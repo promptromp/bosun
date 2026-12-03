@@ -139,6 +139,7 @@ nav:
           - Antigravity windows: plans/antigravity.md
           - The menu bar app, its commands: plans/menu-bar-cli.md
           - The menu bar app itself: plans/menu-bar-app.md
+          - The phone app, into bosun: plans/phone-app.md
           - Ontology MVP 3: plans/ontology-mvp3.md
           - The control panel and starting at login: plans/control-panel.md
   - Project:
