@@ -33,13 +33,15 @@ enum IntentSupport {
     ask.deployment == Deployment.fallback ? "" : "From \(ask.deployment): "
   }
 
-  /// The newest request still Waiting (the set the badge and the card count): CloudKit's recent
+  /// The newest request still Waiting and not snoozed (the set the badge and the card count): CloudKit's recent
   /// asks (the same fetch as theirs) if they answer within `timeout` seconds, the cached ones
-  /// otherwise (the query lags a save; the cache is what the last push showed).
-  static func latestAsk(timeout: Double = 4) async -> Ask? {
+  /// otherwise (the query lags a save; the cache is what the last push showed). With the snoozes running, so an
+  /// intent that finds nothing can say what is set aside.
+  static func latestWaiting(timeout: Double = 4) async -> (ask: Ask?, snoozed: [SnoozeEntry]) {
     let fetched: [Ask]? = await withTimeout(timeout) { try? await PhoneCloud.fetchAsks(answersGrace: 0.3) }
     if let newest = fetched?.first { LatestAsk.save(newest) }
-    return WaitingSet.of((fetched ?? []) + Conversations.all() + [LatestAsk.load()].compactMap { $0 }).first
+    let known = (fetched ?? []) + Conversations.all() + [LatestAsk.load()].compactMap { $0 }
+    return (WaitingSet.shown(known).shown.first, Snoozes.current())
   }
 }
 
@@ -59,7 +61,11 @@ struct AnswerBosunIntent: AppIntent {
       return .result(dialog: IntentDialog(stringLiteral: reply))
     }
     let (locked, event) = await IntentSupport.begin("AnswerBosunIntent")
-    let latest = await IntentSupport.latestAsk()
+    let (latest, snoozed) = await IntentSupport.latestWaiting()
+    if latest == nil, !snoozed.isEmpty {
+      await Recorder.upload([event], source: Source.app)
+      return .result(dialog: IntentDialog(stringLiteral: SnoozeText.answerNothing(snoozed: snoozed.count)))
+    }
     let answer = Recorder.answer(
       askId: latest?.askId ?? "none", text: text, via: "shortcut-answer",
       source: Source.app, locked: locked,
@@ -88,14 +94,21 @@ struct ReadLatestIntent: AppIntent {
     let started = Date()
     let (_, event) = await IntentSupport.begin("ReadLatestIntent")
     let cached = LatestAsk.load()
-    let latest = await IntentSupport.latestAsk(timeout: 1.5)
+    let (latest, snoozed) = await IntentSupport.latestWaiting(timeout: 1.5)
     let ms = Int(Date().timeIntervalSince(started) * 1000)
     let source = latest == nil ? "none" : (latest?.askId == cached?.askId ? "cache" : "cloudkit")
     let readEvent = Recorder.event(
       "intent-read", "askId=\(latest?.askId ?? "none") from=\(source) ms=\(ms)",
       source: Source.app)
     Task.detached { await Recorder.upload([event, readEvent], source: Source.app) }
-    guard let latest else { return .result(dialog: "bosun has nothing for you.") }
+    guard let latest else {
+      guard let nextBack = snoozed.map(\.until).min() else {
+        return .result(dialog: "bosun has nothing for you.")
+      }
+      let reply = SnoozeText.readNothingNew(
+        snoozed: snoozed.count, nextBack: nextBack, now: Date(), calendar: .current, locale: .current)
+      return .result(dialog: IntentDialog(stringLiteral: reply))
+    }
     return .result(dialog: IntentDialog("\(IntentSupport.from(latest))\(latest.title). \(latest.body)"))
   }
 }
@@ -133,7 +146,11 @@ enum ApproveRun {
       return .result(dialog: IntentDialog(stringLiteral: reply))
     }
     let (locked, event) = await IntentSupport.begin(name)
-    let latest = await IntentSupport.latestAsk()
+    let (latest, snoozed) = await IntentSupport.latestWaiting()
+    if latest == nil, !snoozed.isEmpty {
+      await Recorder.upload([event], source: Source.app)
+      return .result(dialog: IntentDialog(stringLiteral: SnoozeText.approveNothing(snoozed: snoozed.count)))
+    }
     let answer = Recorder.answer(
       askId: latest?.askId ?? "none", text: "approve", via: via,
       source: Source.app, locked: locked,

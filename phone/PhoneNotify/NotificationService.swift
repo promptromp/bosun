@@ -61,6 +61,8 @@ final class NotificationService: UNNotificationServiceExtension {
       if let fallback { deliver(fallback) }
       return
     }
+    // Snoozes that ended, or whose request has left Waiting, are dropped on every push.
+    _ = Snoozes.current()
     var items: [Outgoing] = []
     // The real push's size (its userInfo as JSON), to check PushBudget's estimate.
     let pushBytes = Self.bytes(request.content.userInfo)

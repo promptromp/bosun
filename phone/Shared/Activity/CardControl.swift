@@ -289,8 +289,8 @@ enum CardControl {
     }
     var byId: [String: Ask] = [:]
     for ask in asks { byId[ask.askId] = ask }
-    // Only what is still Waiting: never a dismissed, closed, answered or expired request.
-    return WaitingSet.of(Array(byId.values))
+    // Only what is still shown: never a dismissed, closed, answered, expired or snoozed request.
+    return WaitingSet.shown(Array(byId.values)).shown
   }
 
   /// Brings the live card up to date whenever the app gets time (launch, a notification
@@ -306,6 +306,11 @@ enum CardControl {
       let reported = reported(card)
       guard let next = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())
       else {
+        // The card shows a request that was snoozed: it moves to the next one waiting, or goes idle.
+        if current.state == .waiting, isSnoozed(current) {
+          await set(card, CardPlan.nextWaiting(current, known: known, by: path, at: Date()))
+          return "moved askId=\(current.askId) reason=snoozed"
+        }
         // The card shows a request that has left Waiting: it goes idle.
         let hasLeftWaiting =
           current.state == .waiting
@@ -328,6 +333,11 @@ enum CardControl {
     }
     let ms = Int(Date().timeIntervalSince(started) * 1000)
     return "path=\(path) \(census) result=\(result) known=\(known.count) ms=\(ms)"
+  }
+
+  /// Whether a snooze is running on the request a card shows.
+  private static func isSnoozed(_ card: CardState) -> Bool {
+    Snoozes.current().contains { $0.askId == card.askId && $0.deployment == card.deployment }
   }
 
   /// For a card button: nil to act on the press, else why not (and the card is moved to

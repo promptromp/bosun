@@ -62,6 +62,12 @@ enum WaitingSet {
     ).waiting
   }
 
+  /// Waiting split by the snoozes running now: what is shown (the badge, the card, Siri and the list count
+  /// it) and what a snooze hides. A snoozed request can still be answered, so `isGone` is unchanged.
+  static func shown(_ asks: [Ask], now: Date = Date()) -> (shown: [Ask], snoozed: [Ask]) {
+    SnoozeRule.split(of(asks, now: now), entries: Snoozes.current(now: now), now: now)
+  }
+
   /// True when the request has left Waiting: answered (in History or AnsweredAsks) or dismissed, closed by
   /// its Mac, or too old.
   static func isGone(askId: String, deployment: String, sentAt: Date, now: Date = Date()) -> Bool {
