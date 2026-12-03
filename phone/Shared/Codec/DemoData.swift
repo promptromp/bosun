@@ -19,7 +19,8 @@ enum DemoData {
         askId: "ask-demo-approve", title: "Merge PR #42 in invoice-exporter?",
         body: "All checks passed. Two approvals. Squash merge into main.",
         variant: .timeSensitive, window: "api", category: AskCategory.decide, sentAt: ago(120),
-        deployment: "Home"),
+        deployment: "Home",
+        effect: "Squash-merges PR #42 into main and deletes its branch. The release job does not run."),
       Ask(
         askId: "ask-demo-choice-rec", title: "How should I handle the failed export?",
         body: "Three customers are affected.", variant: .active, window: "orchestrator",
@@ -29,7 +30,8 @@ enum DemoData {
         askId: "ask-demo-choice-plain", title: "Which environment should the preview deploy to?",
         body: "The web window finished the dashboard change.", variant: .passive, window: "web",
         category: AskCategory.choiceNoRecommendation, sentAt: ago(3_600), deployment: "Work",
-        options: ["Staging", "Preview", "Both"]),
+        options: ["Staging", "Preview", "Both"],
+        effect: "Deploys the dashboard change to the environment you pick. Production is not touched."),
       Ask(
         askId: "ask-demo-long", title: "Patch the exporter now?", body: longBody, variant: .active,
         window: "api", category: AskCategory.decide, sentAt: ago(7_200), deployment: "Work"),

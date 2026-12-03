@@ -188,6 +188,8 @@ struct Ask: Codable, Equatable, Sendable {
   var options: [String] = []
   /// The recommended option, 1-based, if bosun's agent picked one.
   var recommended: Int?
+  /// What answering sets off, one or two sentences the Mac wrote (a field of its own, never in `meta`); "" if none.
+  var effect: String = ""
 
   var meta: AskMeta {
     AskMeta(
@@ -202,6 +204,18 @@ struct Ask: Codable, Equatable, Sendable {
     let stamp = Int(now.timeIntervalSince1970)
     let tail = UUID().uuidString.prefix(6).lowercased()
     return "ask-\(stamp)-\(tail)"
+  }
+}
+
+/// The `effect` of a request: what answering it sets off.
+enum Effect {
+  static let maxLength = 300
+
+  /// Trimmed; nil or blank reads as ""; over `maxLength` characters, the first 299 and "…".
+  static func clean(_ raw: String?) -> String {
+    let text = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.count > maxLength else { return text }
+    return String(text.prefix(maxLength - 1)) + "…"
   }
 }
 
@@ -244,6 +258,7 @@ enum Outgoing: Codable, Equatable, Sendable {
 extension Ask {
   private enum CodingKeys: String, CodingKey {
     case askId, title, body, variant, window, category, sentAt, deployment, donation, options, recommended
+    case effect
   }
 
   init(from decoder: Decoder) throws {
@@ -259,6 +274,7 @@ extension Ask {
     donation = DonationVariant(lenient: try container.decodeIfPresent(String.self, forKey: .donation))
     options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
     recommended = try container.decodeIfPresent(Int.self, forKey: .recommended)
+    effect = Effect.clean(try container.decodeIfPresent(String.self, forKey: .effect))
   }
 }
 

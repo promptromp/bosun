@@ -50,4 +50,12 @@ final class DemoDataTests: XCTestCase {
     XCTAssertEqual(DemoData.macStatus(scenario: "stopped")?.running, false)
     XCTAssertEqual(DemoData.macStatus(scenario: "password")?.wakeNeedsPassword, true)
   }
+
+  func testDemoEffects() {
+    let asks = DemoData.asks(now: now)
+    XCTAssertTrue(asks.contains { !$0.isChoice && !$0.effect.isEmpty })
+    for id in ["ask-demo-choice-rec", "ask-demo-long"] {
+      XCTAssertEqual(asks.first { $0.askId == id }?.effect, "", id)
+    }
+  }
 }

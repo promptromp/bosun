@@ -29,6 +29,7 @@ DEFINE SCHEMA
         askId           STRING QUERYABLE,
         body            STRING,
         category        STRING,
+        effect          STRING,
         meta            STRING,
         sentAt          TIMESTAMP QUERYABLE SORTABLE,
         title           STRING,
