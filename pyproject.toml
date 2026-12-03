@@ -150,6 +150,9 @@ impacted_map = [
     "tools/bash32_hook.sh=tests/unit/test_bash32_hook.py",
     # The app's pictures, the tool that makes them from the logo, and the logo itself.
     "tools/app_icons.py=tests/unit/test_app_icons.py",
+    "tools/phone_identity.py=tests/unit/test_phone_identity.py",
+    # It reads every tracked file: any change can add the publisher's ids to one.
+    "*=tests/unit/test_publisher_values.py",
     "docs/assets/logo.png=tests/unit/test_app_icons.py",
     "app/Resources/*=tests/unit/test_app_icons.py",
     "app/Resources/MenuBarIcon@2x.png=tests/unit/test_docs_examples.py",
