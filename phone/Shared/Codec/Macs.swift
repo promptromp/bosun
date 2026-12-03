@@ -55,27 +55,27 @@ struct AgentStatus: Codable, Equatable, Sendable {
   }
 }
 
-/// What a window is doing. An unknown string reads `.idle`.
-enum ActivityState: String, Codable, Sendable {
-  case working, waiting, idle
-
-  init(from decoder: Decoder) throws {
-    let raw = try decoder.singleValueContainer().decode(String.self)
-    self = ActivityState(rawValue: raw) ?? .idle
-  }
-}
-
 struct WindowActivity: Codable, Equatable, Sendable {
   static let maxDoingLength = 60
 
+  /// What a window is doing. An unknown string reads `.idle`.
+  enum State: String, Codable, Sendable {
+    case working, waiting, idle
+
+    init(from decoder: Decoder) throws {
+      let raw = try decoder.singleValueContainer().decode(String.self)
+      self = State(rawValue: raw) ?? .idle
+    }
+  }
+
   var window: String
-  var state: ActivityState
+  var state: State
   var doing: String?
   var since: Date
 
   private enum CodingKeys: String, CodingKey { case window, state, doing, since }
 
-  init(window: String, state: ActivityState, doing: String?, since: Date) {
+  init(window: String, state: State, doing: String?, since: Date) {
     self.window = window
     self.state = state
     self.doing = doing
@@ -87,7 +87,7 @@ struct WindowActivity: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     window = WindowName.clean(try container.decode(String.self, forKey: .window))
     since = try container.decode(Date.self, forKey: .since)
-    state = container.lenient(ActivityState.self, .state) ?? .idle
+    state = container.lenient(State.self, .state) ?? .idle
     doing = WindowActivity.cleanDoing(container.lenient(String.self, .doing))
   }
 

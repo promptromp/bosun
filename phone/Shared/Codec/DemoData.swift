@@ -136,7 +136,7 @@ enum DemoData {
   /// What the windows of a demo Mac are doing; Macs not listed report none.
   static func activity(for deployment: String, now: Date) -> [WindowActivity] {
     func entry(
-      _ window: String, _ state: ActivityState, _ ago: TimeInterval, doing: String? = nil
+      _ window: String, _ state: WindowActivity.State, _ ago: TimeInterval, doing: String? = nil
     ) -> WindowActivity {
       WindowActivity(window: window, state: state, doing: doing, since: now.addingTimeInterval(-ago))
     }
