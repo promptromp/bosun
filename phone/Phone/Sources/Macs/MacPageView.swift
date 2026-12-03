@@ -190,10 +190,10 @@ struct MacPageView: View {
       ForEach(status.agents, id: \.agent) { agent in
         VStack(alignment: .leading, spacing: 4) {
           Text(agent.agent).font(.headline)
-          Text(
-            "\(agent.version.isEmpty ? "—" : agent.version) · \(agent.windows) \(agent.windows == 1 ? "window" : "windows")"
-          )
-          .font(.subheadline).foregroundStyle(.secondary)
+          let version = agent.version.isEmpty ? "—" : agent.version
+          let windows = "\(agent.windows) \(agent.windows == 1 ? "window" : "windows")"
+          Text("\(version) · \(windows)")
+            .font(.subheadline).foregroundStyle(.secondary)
           if agent.outdated > 0 {
             Label(
               "\(agent.outdated) \(agent.outdated == 1 ? "window runs" : "windows run") an older version",

@@ -1,5 +1,5 @@
 // swift-tools-version: 6.0
-// Only for `make test`: the shared record codec and its tests. The apps compile the
+// Only for `phone/build.sh test`: the shared record codec and its tests. The apps compile the
 // same sources (Shared/Codec) directly, through project.yml.
 import PackageDescription
 

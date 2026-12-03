@@ -72,10 +72,8 @@ struct CommandSheet: View {
       error = problem
       return
     }
-    if !AppMode.demo,
-      let refused = await FaceID.confirm(
-        reason: CommandText.sentence(command, mac: mac, updateVersion: updateVersion))
-    {
+    let reason = CommandText.sentence(command, mac: mac, updateVersion: updateVersion)
+    if !AppMode.demo, let refused = await FaceID.confirm(reason: reason) {
       error = refused
       return
     }
@@ -125,9 +123,7 @@ enum FaceID {
     do {
       let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
       return ok ? nil : "Face ID didn't confirm it."
-    } catch let laError as LAError
-      where laError.code == .userCancel || laError.code == .systemCancel || laError.code == .appCancel
-    {
+    } catch let laError as LAError where [.userCancel, .systemCancel, .appCancel].contains(laError.code) {
       return ""
     } catch {
       return "Face ID didn't confirm it."

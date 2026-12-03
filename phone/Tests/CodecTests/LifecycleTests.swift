@@ -18,9 +18,7 @@ final class LifecycleTests: XCTestCase {
 
   func split(
     _ asks: [Ask], history: [HistoryEntry] = [], answered: Set<String> = [], closed: [String: String] = [:]
-  )
-    -> (waiting: [Ask], add: [HistoryEntry])
-  {
+  ) -> (waiting: [Ask], add: [HistoryEntry]) {
     WaitingRule.split(
       asks: asks, history: history, answered: answered, closed: closed, historyStartedAt: started,
       now: now)

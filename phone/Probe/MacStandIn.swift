@@ -30,9 +30,9 @@ func requestCommand(_ optionValues: [String: String]) async {
     usageError("--action must be one of \(CommandAction.allCases.map(\.rawValue))")
   }
   let args: [String: String]
-  switch StandIn.parseArgs(
-    (optionValues["arg"] ?? "").isEmpty ? [] : optionValues["arg"]!.components(separatedBy: repeatSeparator))
-  {
+  let argText = optionValues["arg"] ?? ""
+  let argPairs = argText.isEmpty ? [] : argText.components(separatedBy: repeatSeparator)
+  switch StandIn.parseArgs(argPairs) {
   case .success(let parsed): args = parsed
   case .failure(let failure): usageError(failure.reason)
   }
@@ -100,6 +100,11 @@ func answer(_ record: CKRecord, undecodable: inout Set<String>) async throws {
   }
 }
 
+/// The query index or record type the stand-in needs is not in the schema yet.
+func isMissingIndex(_ error: CKError) -> Bool {
+  [.invalidArguments, .unknownItem].contains(error.code)
+}
+
 func serveCommands(_ optionValues: [String: String]) async {
   guard optionValues["dry-run"] != nil else {
     FileHandle.standardError.write(Data((StandIn.dryRunOnly + "\n").utf8))
@@ -124,9 +129,7 @@ func serveCommands(_ optionValues: [String: String]) async {
       for record in try await query(RecordType.command, predicate, sortKey: "requestedAt", ascending: true) {
         try await answer(record, undecodable: &undecodable)
       }
-    } catch let ckError as CKError
-      where firstPoll && (ckError.code == .invalidArguments || ckError.code == .unknownItem)
-    {
+    } catch let ckError as CKError where firstPoll && isMissingIndex(ckError) {
       fail("serve-commands: \(ckError.localizedDescription); \(StandIn.indexHint)")
     } catch {
       emit(["warning": "serve-commands: \(error)"])

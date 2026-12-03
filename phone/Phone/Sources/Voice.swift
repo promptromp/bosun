@@ -70,9 +70,9 @@ final class VoiceListener: @unchecked Sendable {
   /// Starts listening with the first engine `choice` allows that works. Returns the
   /// engine's name, or why none could start (the caller falls back to text). `notes`
   /// collects why earlier engines were skipped.
-  func start(choice: VoiceEngineChoice, onUpdate: @escaping Update, onError: @escaping Failure)
-    async -> (engine: String?, notes: [String])
-  {
+  func start(
+    choice: VoiceEngineChoice, onUpdate: @escaping Update, onError: @escaping Failure
+  ) async -> (engine: String?, notes: [String]) {
     var notes: [String] = []
     if choice == .text { return (nil, ["text chosen"]) }
     let format: AVAudioFormat
@@ -149,9 +149,9 @@ final class VoiceListener: @unchecked Sendable {
   }
 
   @available(iOS 26.0, *)
-  private func startAnalyzer(format: AVAudioFormat, onUpdate: @escaping Update, onError: @escaping Failure)
-    async throws
-  {
+  private func startAnalyzer(
+    format: AVAudioFormat, onUpdate: @escaping Update, onError: @escaping Failure
+  ) async throws {
     guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) else {
       throw VoiceFailure(description: "locale \(Locale.current.identifier) unsupported")
     }
@@ -210,9 +210,9 @@ final class VoiceListener: @unchecked Sendable {
     }
   }
 
-  private func startSFSpeech(format: AVAudioFormat, onUpdate: @escaping Update, onError: @escaping Failure)
-    throws
-  {
+  private func startSFSpeech(
+    format: AVAudioFormat, onUpdate: @escaping Update, onError: @escaping Failure
+  ) throws {
     guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
       throw VoiceFailure(description: "speech recognition not authorized")
     }

@@ -118,8 +118,7 @@ final class PhoneModel: ObservableObject {
   }
 
   nonisolated static func requestSpeech() async -> SFSpeechRecognizerAuthorizationStatus {
-    await withCheckedContinuation {
-      (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+    await withCheckedContinuation { continuation in
       SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
     }
   }

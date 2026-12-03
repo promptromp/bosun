@@ -7,11 +7,8 @@ enum DayHeader {
     locale: Locale = .current
   ) -> String {
     if calendar.isDate(day, inSameDayAs: now) { return "Today" }
-    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
-      calendar.isDate(day, inSameDayAs: yesterday)
-    {
-      return "Yesterday"
-    }
+    let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
+    if let yesterday, calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
     var style = Date.FormatStyle(locale: locale, calendar: calendar).weekday(.abbreviated).month(.abbreviated)
       .day()
     if !calendar.isDate(day, equalTo: now, toGranularity: .year) { style = style.year() }

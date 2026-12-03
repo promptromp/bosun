@@ -92,7 +92,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     let jsonEncoder = JSONEncoder()
     jsonEncoder.dateEncodingStrategy = .iso8601
     jsonEncoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return (try? jsonEncoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    return (try? jsonEncoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
   }
 
   private enum CodingKeys: String, CodingKey {

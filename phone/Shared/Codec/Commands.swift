@@ -31,9 +31,7 @@ struct Command: Equatable, Sendable {
   /// fresh id, `requestedAt` now, state requested. Check it with `CommandTable.argv` before sending.
   static func draft(
     deployment: String, action: CommandAction, args: [String: String] = [:], now: Date = Date()
-  )
-    -> Command
-  {
+  ) -> Command {
     Command(
       commandId: newId(now: now), deployment: Deployment.clean(deployment), action: action, args: args,
       requestedAt: now)
@@ -43,7 +41,7 @@ struct Command: Equatable, Sendable {
   var argsJSON: String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return (try? encoder.encode(args)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    return (try? encoder.encode(args)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
   }
 
   static func decodeArgs(_ json: String) -> [String: String]? {

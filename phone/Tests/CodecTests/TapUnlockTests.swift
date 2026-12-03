@@ -5,9 +5,9 @@ import XCTest
 final class TapUnlockTests: XCTestCase {
   private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
-  private func run(_ unlock: inout TapUnlock, from start: Date, count: Int = 7, step: TimeInterval = 0.2)
-    -> [Bool]
-  {
+  private func run(
+    _ unlock: inout TapUnlock, from start: Date, count: Int = 7, step: TimeInterval = 0.2
+  ) -> [Bool] {
     (0..<count).map { unlock.tap(at: start.addingTimeInterval(Double($0) * step)) }
   }
 

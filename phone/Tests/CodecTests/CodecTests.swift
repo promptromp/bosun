@@ -249,10 +249,12 @@ final class CodecTests: XCTestCase {
 
   func testCachesWrittenBeforeDeploymentsStillDecode() throws {
     let old =
-      #"{"askId":"a","title":"t","body":"b","variant":"active","window":"w","category":"ASK_DECIDE","sentAt":"2026-12-01T10:00:00Z"}"#
+      #"{"askId":"a","title":"t","body":"b","variant":"active","window":"w","category":"ASK_DECIDE","#
+      + #""sentAt":"2026-12-01T10:00:00Z"}"#
     XCTAssertEqual(try JSONLines.decoder().decode(Ask.self, from: Data(old.utf8)).deployment, "default")
     let oldAnswer =
-      #"{"answer":{"_0":{"id":"u","askId":"a","text":"t","via":"in-app","at":"2026-12-01T10:00:00Z","locked":false,"source":"app"}}}"#
+      #"{"answer":{"_0":{"id":"u","askId":"a","text":"t","via":"in-app","at":"2026-12-01T10:00:00Z","#
+      + #""locked":false,"source":"app"}}}"#
     guard case .answer(let answer) = try JSONLines.decoder().decode(Outgoing.self, from: Data(oldAnswer.utf8))
     else {
       return XCTFail("not an answer")

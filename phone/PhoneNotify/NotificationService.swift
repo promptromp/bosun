@@ -236,8 +236,9 @@ final class NotificationService: UNNotificationServiceExtension {
 
   /// The database and zone subscriptions: fetch the Asks zone's changes and show the
   /// newest unshown Ask; on failure or timeout, the generic alert as it came.
-  private func changesPath(_ path: String, subscriptionID: String?, items: inout [Outgoing]) async -> Resolved
-  {
+  private func changesPath(
+    _ path: String, subscriptionID: String?, items: inout [Outgoing]
+  ) async -> Resolved {
     let sub = subscriptionID ?? "nil"
     switch await AsksZoneChanges.shared.next(timeout: Self.fetchTimeout) {
     case .success((let ask?, let pending)):

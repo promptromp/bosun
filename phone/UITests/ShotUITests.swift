@@ -1,5 +1,5 @@
-// Screenshots for Review Focus 4. With BOSUN_SHOTS_DIR set (TEST_RUNNER_ prefix, see `make uitest`) each is also
-// written there as task-6-<screen>-<variant>.png; always attached to the result bundle.
+// Screenshots for Review Focus 4. With BOSUN_SHOTS_DIR set (TEST_RUNNER_ prefix, see `phone/build.sh uitest`)
+// each is also written there as task-6-<screen>-<variant>.png; always attached to the result bundle.
 import XCTest
 
 @MainActor

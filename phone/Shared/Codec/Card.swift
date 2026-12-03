@@ -243,9 +243,9 @@ enum CardPlan {
   /// `known` is the waiting set (`WaitingSet.of`): an answered card's `more` is counted from it, and an answered
   /// card whose count no longer matches (a request dismissed, closed by its Mac, expired, or an older one
   /// fetched) comes back with the count corrected; a newer request still replaces the card.
-  static func next(_ card: CardState?, known: [Ask], answered: [String: String], by: String, at: Date)
-    -> CardState?
-  {
+  static func next(
+    _ card: CardState?, known: [Ask], answered: [String: String], by: String, at: Date
+  ) -> CardState? {
     func show(_ ask: Ask) -> CardState {
       let waiting = CardState.waiting(ask, by: by, at: at)
       return answered[ask.askId].map {

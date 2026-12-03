@@ -5,7 +5,7 @@ import Foundation
 struct TapUnlock: Sendable {
   let taps: Int
   let window: TimeInterval
-  private var count = 0
+  private var tapCount = 0
   private var first = Date.distantPast
 
   init(taps: Int = 7, window: TimeInterval = 3) {
@@ -15,13 +15,13 @@ struct TapUnlock: Sendable {
 
   /// True on the tap that completes the run; the count then starts over.
   mutating func tap(at now: Date) -> Bool {
-    if count == 0 || now.timeIntervalSince(first) > window {
-      count = 0
+    if tapCount == 0 || now.timeIntervalSince(first) > window {
+      tapCount = 0
       first = now
     }
-    count += 1
-    guard count >= taps else { return false }
-    count = 0
+    tapCount += 1
+    guard tapCount >= taps else { return false }
+    tapCount = 0
     return true
   }
 }

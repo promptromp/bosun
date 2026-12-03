@@ -93,7 +93,8 @@ final class HistoryFileTests: XCTestCase {
   }
 
   func testUnreadablePathIsNeverOverwritten() throws {
-    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)  // a folder in its place
+    // A folder in its place.
+    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
     XCTAssertEqual(HistoryFile.load(at: file), .unreadable)
     HistoryFile.add(entry("a", .dismissed), at: file, now: now)
     var isDir: ObjCBool = false

@@ -653,7 +653,11 @@ enum JSONLines {
 
   static func line<T: Encodable>(_ value: T) throws -> String {
     let data = try encoder().encode(value)
-    return String(decoding: data, as: UTF8.self)
+    guard let text = String(data: data, encoding: .utf8) else {
+      throw EncodingError.invalidValue(
+        value, EncodingError.Context(codingPath: [], debugDescription: "not UTF-8"))
+    }
+    return text
   }
 
   /// Decodes every line that parses; a torn or foreign line is skipped, not fatal.
@@ -667,7 +671,7 @@ enum JSONLines {
 
 // MARK: - Config
 
-/// Identifiers from the bundle's Info.plist, which reads them from Local.xcconfig.
+/// Identifiers from the bundle's Info.plist, which reads them from Config/Base.xcconfig.
 enum BosunConfig {
   /// True only in a DEBUG build launched with `-bosunDemo` (see `AppMode`): no container, so no CloudKit call.
   static let demo: Bool = {

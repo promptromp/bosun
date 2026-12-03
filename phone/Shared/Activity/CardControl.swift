@@ -349,9 +349,10 @@ enum CardControl {
       guard let next = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())
       else {
         // The card shows a request that has left Waiting: it goes idle.
-        if current.state == .waiting,
-          WaitingSet.isGone(askId: current.askId, deployment: current.deployment, sentAt: current.sentAt)
-        {
+        let hasLeftWaiting =
+          current.state == .waiting
+          && WaitingSet.isGone(askId: current.askId, deployment: current.deployment, sentAt: current.sentAt)
+        if hasLeftWaiting {
           await set(card, .idle(by: path, at: Date(), deployment: current.deployment))
           return "idled askId=\(current.askId) reason=not-waiting"
         }

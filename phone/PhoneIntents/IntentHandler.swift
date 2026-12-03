@@ -15,7 +15,8 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
     with completion: @escaping ([INSendMessageRecipientResolutionResult]) -> Void
   ) {
     Recorder.note("siri-resolve-recipients", Self.describe(intent), source: Source.intents)
-    let people = intent.recipients?.isEmpty == false ? intent.recipients! : [Self.bosun(window: nil)]
+    let named = intent.recipients ?? []
+    let people = named.isEmpty ? [Self.bosun(window: nil)] : named
     completion(people.map { INSendMessageRecipientResolutionResult.success(with: $0) })
   }
 
@@ -88,8 +89,9 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
   /// customIdentifier, isMe), the conversation, the group name and the content's length.
   static func describe(_ intent: INSendMessageIntent) -> String {
     let people = (intent.recipients ?? []).map { person in
-      "{name=\(person.displayName) handle=\(person.personHandle?.value ?? "nil") type=\(handleType(person.personHandle?.type)) "
-        + "custom=\(person.customIdentifier ?? "nil") isMe=\(person.isMe)}"
+      "{name=\(person.displayName) handle=\(person.personHandle?.value ?? "nil") "
+        + "type=\(handleType(person.personHandle?.type)) custom=\(person.customIdentifier ?? "nil") "
+        + "isMe=\(person.isMe)}"
     }
     return "recipients=\(intent.recipients == nil ? "nil" : "[\(people.joined(separator: ","))]") "
       + "conversation=\(intent.conversationIdentifier ?? "nil") "

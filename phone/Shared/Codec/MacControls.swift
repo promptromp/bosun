@@ -76,7 +76,8 @@ enum MacRows {
 
   /// The tab's one-line explanation when no Mac is known yet.
   static let empty =
-    "No Mac yet. Install bosun on the Mac, sign it in to this iCloud account, and turn on the phone in bosun's settings."
+    "No Mac yet. Install bosun on the Mac, sign it in to this iCloud account, "
+    + "and turn on the phone in bosun's settings."
 }
 
 /// The schedule's days: seven toggles, M to U, carried as the letters of `MTWRFSU`.

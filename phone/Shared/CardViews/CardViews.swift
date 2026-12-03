@@ -35,7 +35,8 @@ struct LockScreenCard: View {
   static let insets = EdgeInsets(top: 18, leading: 14, bottom: 18, trailing: 14)
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 5) {  // 5, not 6: keeps the tallest card (a choice) clear of the 160-point limit
+    // Spacing 5, not 6: keeps the tallest card (a choice) clear of the 160-point limit.
+    VStack(alignment: .leading, spacing: 5) {
       HStack {
         KnotLabel(header).font(.caption).lineLimit(1)
         Spacer()

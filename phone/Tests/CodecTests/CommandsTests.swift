@@ -6,9 +6,9 @@ import XCTest
 final class CommandsTests: XCTestCase {
   let now = Date(timeIntervalSince1970: 1_790_000_000)
 
-  func cmd(_ action: CommandAction, _ args: [String: String] = [:], state: CommandState = .requested)
-    -> Command
-  {
+  func cmd(
+    _ action: CommandAction, _ args: [String: String] = [:], state: CommandState = .requested
+  ) -> Command {
     Command(commandId: "c1", deployment: "home", action: action, args: args, requestedAt: now, state: state)
   }
 

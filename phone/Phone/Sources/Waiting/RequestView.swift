@@ -8,13 +8,16 @@ struct RequestView: View {
   @State private var typed = ""
   @State private var voiceOpen = false
 
+  private var header: String {
+    let window = SpokenName.words(ask.window)
+    return "\(MacName.text(ask.deployment)) · \(window.isEmpty ? "bosun" : window) · \(Ages.text(ask.sentAt))"
+  }
+
   var body: some View {
     Form {
       Section {
-        Text(
-          "\(MacName.text(ask.deployment)) · \(SpokenName.words(ask.window).isEmpty ? "bosun" : SpokenName.words(ask.window)) · \(Ages.text(ask.sentAt))"
-        )
-        .font(.subheadline).foregroundStyle(.secondary)
+        Text(header)
+          .font(.subheadline).foregroundStyle(.secondary)
         Text(ask.title).font(.headline)
         if !ask.body.isEmpty { Text(ask.body) }
       }
@@ -78,10 +81,9 @@ struct RequestView: View {
       onDismiss: {
         model.recompute()
         if !model.waiting.contains(ask) { dismiss() }
-      }
-    ) {
-      NavigationStack { VoiceAnswerView(ask: ask) }
-    }
+      },
+      content: { NavigationStack { VoiceAnswerView(ask: ask) } }
+    )
   }
 
   private func send(_ text: String, via: String) {

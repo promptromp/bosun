@@ -199,10 +199,8 @@ struct SettingsView: View {
   private static var tapWindow: TimeInterval {
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
-      if let index = args.firstIndex(of: "-bosunTapWindow"), index + 1 < args.count,
-        let window = TimeInterval(args[index + 1])
-      {
-        return window
+      if let index = args.firstIndex(of: "-bosunTapWindow"), index + 1 < args.count {
+        if let window = TimeInterval(args[index + 1]) { return window }
       }
     #endif
     return 3

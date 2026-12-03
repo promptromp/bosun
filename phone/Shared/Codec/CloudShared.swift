@@ -208,9 +208,9 @@ enum CloudAsks {
 
   /// The Answers leg's result: all of it (`grace` nil; cancelled with its caller), or what came within `grace`
   /// more seconds (late: none, `answers: late`, and the read is cancelled).
-  private static func answersLeg(_ task: Task<AnswerLeg, Never>, within grace: TimeInterval?) async
-    -> AnswerLeg
-  {
+  private static func answersLeg(
+    _ task: Task<AnswerLeg, Never>, within grace: TimeInterval?
+  ) async -> AnswerLeg {
     guard let grace else {
       return await withTaskCancellationHandler {
         await task.value
@@ -283,10 +283,9 @@ enum CloudAsks {
   }
 
   /// Follows the cursor page by page until `RecentPages` says done.
-  private static func read(_ db: CKDatabase, _ ckQuery: CKQuery, zone: CKRecordZone.ID?, cutoff: Date)
-    async throws
-    -> RecentPages
-  {
+  private static func read(
+    _ db: CKDatabase, _ ckQuery: CKQuery, zone: CKRecordZone.ID?, cutoff: Date
+  ) async throws -> RecentPages {
     var pages = RecentPages(cutoff: cutoff, cap: recentCap)
     var (results, cursor) = try await db.records(matching: ckQuery, inZoneWith: zone, resultsLimit: 200)
     while true {

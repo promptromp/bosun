@@ -1,5 +1,5 @@
 // The Macs tab, a Mac's page and the command sheet in demo mode (no iCloud). With BOSUN_SHOTS_DIR set (see
-// `make uitest`) each screenshot is also written there as task-12-<what>-<variant>.png.
+// `phone/build.sh uitest`) each screenshot is also written there as task-12-<what>-<variant>.png.
 import XCTest
 
 @MainActor

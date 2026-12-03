@@ -79,9 +79,9 @@ enum DemoData {
   static func macStatus(scenario: String) -> MacStatus? {
     let schedule = Schedule(days: "MTWRF", start: "08:30", awakeUntil: "18:00", startAtLogin: true)
     let since = Date(timeIntervalSince1970: 1_790_000_000)
-    func status(running: Bool = true, update: String? = nil, outdated: Int = 0, password: Bool = false)
-      -> MacStatus
-    {
+    func status(
+      running: Bool = true, update: String? = nil, outdated: Int = 0, password: Bool = false
+    ) -> MacStatus {
       MacStatus(
         bosunVersion: "v2026.12.01", updateAvailable: update, running: running,
         since: running ? since : nil, schedule: schedule, wakeNeedsPassword: password,

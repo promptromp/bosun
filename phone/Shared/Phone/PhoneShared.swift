@@ -24,11 +24,10 @@ enum GroupFiles {
 
   private static var realRoot: URL {
     let fm = FileManager.default
-    if !BosunConfig.appGroup.isEmpty,
-      let url = fm.containerURL(forSecurityApplicationGroupIdentifier: BosunConfig.appGroup)
-    {
-      return url
-    }
+    let groupURL =
+      BosunConfig.appGroup.isEmpty
+      ? nil : fm.containerURL(forSecurityApplicationGroupIdentifier: BosunConfig.appGroup)
+    if let groupURL { return groupURL }
     let fallback = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("bosun-group-fallback", isDirectory: true)
     try? fm.createDirectory(at: fallback, withIntermediateDirectories: true)
@@ -262,9 +261,7 @@ enum Recorder {
   static func answer(
     askId: String, text: String, via: String, source: String, locked: Bool? = nil,
     deployment: String = Deployment.fallback, title: String = "", window: String = ""
-  )
-    -> Outgoing
-  {
+  ) -> Outgoing {
     let answer = Answer(
       id: UUID().uuidString, askId: askId, text: text, via: via, at: Date(),
       locked: locked ?? !LockProbe.protectedDataAvailable(), source: source,
@@ -458,9 +455,7 @@ enum Styler {
   static func apply(
     _ variant: Variant, window: String, deployment: String = Deployment.fallback,
     donation: DonationVariant = .v1, to content: UNMutableNotificationContent
-  )
-    async -> (content: UNNotificationContent, failure: String?)
-  {
+  ) async -> (content: UNNotificationContent, failure: String?) {
     let name = senderName(window: window, deployment: deployment)
     var info = content.userInfo
     info["askTitle"] = content.title
@@ -487,9 +482,9 @@ enum Styler {
   /// differs from `v1` by one change; the conversation id and the sender's
   /// customIdentifier are the same in all, since the Intents extension looks the ask up
   /// by them.
-  static func messageIntent(window: String, deployment: String, donation: DonationVariant, body: String)
-    -> INSendMessageIntent
-  {
+  static func messageIntent(
+    window: String, deployment: String, donation: DonationVariant, body: String
+  ) -> INSendMessageIntent {
     let conversation = conversationID(window: window, deployment: deployment)
     let handle =
       donation == .email
@@ -519,9 +514,7 @@ enum Styler {
   private static func communication(
     window: String, deployment: String, donation: DonationVariant,
     content: UNMutableNotificationContent
-  )
-    async -> (content: UNNotificationContent, failure: String?)
-  {
+  ) async -> (content: UNNotificationContent, failure: String?) {
     let intent = messageIntent(window: window, deployment: deployment, donation: donation, body: content.body)
     let interaction = INInteraction(intent: intent, response: nil)
     interaction.direction = .incoming

@@ -1,5 +1,5 @@
 // Build 10's pure pieces for choice asks: matching what was said to an option, and the
-// push's size budget. Compiled everywhere and tested by `make test`.
+// push's size budget. Compiled everywhere and tested by `phone/build.sh test`.
 import Foundation
 
 /// Which option a spoken answer picks: "the recommended one", "option two", words of a
@@ -49,15 +49,13 @@ enum OptionMatch {
     let optionCount = options.count
     func inRange(_ index: Int?) -> Int? { index.flatMap { (1...optionCount).contains($0) ? $0 : nil } }
 
-    if let recommendedIndex = Choice.recommended(recommended, options: options),
-      heard.contains(where: { $0.hasPrefix("recommend") })
-    {
+    let mentionsRecommended = heard.contains { $0.hasPrefix("recommend") }
+    if mentionsRecommended, let recommendedIndex = Choice.recommended(recommended, options: options) {
       return Result(index: recommendedIndex, how: "recommended")
     }
     for (position, word) in heard.enumerated() where pointers.contains(word) && position + 1 < heard.count {
-      if let index = inRange(
-        numbers[heard[position + 1]] ?? soundAlikes[heard[position + 1]] ?? ordinals[heard[position + 1]])
-      {
+      let following = heard[position + 1]
+      if let index = inRange(numbers[following] ?? soundAlikes[following] ?? ordinals[following]) {
         return Result(index: index, how: "number")
       }
     }

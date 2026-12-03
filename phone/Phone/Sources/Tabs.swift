@@ -67,12 +67,16 @@ struct RootView: View {
         await model.loadMacs()
       }
     }
-    .sheet(item: $router.voiceAsk, onDismiss: { Task { await model.loadAsks() } }) { ask in
-      NavigationStack { VoiceAnswerView(ask: ask) }
-    }
-    .sheet(item: $router.chooseAsk, onDismiss: { Task { await model.loadAsks() } }) { ask in
-      NavigationStack { ChoiceView(ask: ask) }.environmentObject(model)
-    }
+    .sheet(
+      item: $router.voiceAsk,
+      onDismiss: { Task { await model.loadAsks() } },
+      content: { ask in NavigationStack { VoiceAnswerView(ask: ask) } }
+    )
+    .sheet(
+      item: $router.chooseAsk,
+      onDismiss: { Task { await model.loadAsks() } },
+      content: { ask in NavigationStack { ChoiceView(ask: ask) }.environmentObject(model) }
+    )
   }
 }
 

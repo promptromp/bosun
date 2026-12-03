@@ -54,9 +54,10 @@ let flags: Set<String> = ["default-zone", "all", "dry-run"]
 func emit(_ object: [String: Any]) {
   guard
     let data = try? JSONSerialization.data(
-      withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+      withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
+    let text = String(data: data, encoding: .utf8)
   else { return }
-  print(String(decoding: data, as: UTF8.self))
+  print(text)
 }
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
@@ -218,9 +219,9 @@ func send(_ optionValues: [String: String]) async {
 }
 
 /// Every record of `type` matching `predicate` in the default zone, following cursors.
-func query(_ type: String, _ predicate: NSPredicate, sortKey: String, ascending: Bool) async throws
-  -> [CKRecord]
-{
+func query(
+  _ type: String, _ predicate: NSPredicate, sortKey: String, ascending: Bool
+) async throws -> [CKRecord] {
   let db = database()
   let ckQuery = CKQuery(recordType: type, predicate: predicate)
   ckQuery.sortDescriptors = [NSSortDescriptor(key: sortKey, ascending: ascending)]
