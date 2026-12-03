@@ -41,7 +41,12 @@ enum IntentSupport {
     let fetched: [Ask]? = await withTimeout(timeout) { try? await PhoneCloud.fetchAsks(answersGrace: 0.3) }
     if let newest = fetched?.first { LatestAsk.save(newest) }
     let known = (fetched ?? []) + Conversations.all() + [LatestAsk.load()].compactMap { $0 }
-    return (WaitingSet.shown(known).shown.first, Snoozes.current())
+    // The snoozes are read once, and only those of requests the phone knows count: what Siri says of the
+    // snoozed matches the list's "Snoozed" row.
+    let now = Date()
+    let entries = Snoozes.current(now: now)
+    let split = WaitingSet.shown(known, entries: entries, now: now)
+    return (split.shown.first, SnoozeRule.running(for: split.snoozed, in: entries, now: now))
   }
 }
 

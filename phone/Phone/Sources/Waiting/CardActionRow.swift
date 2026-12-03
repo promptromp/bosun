@@ -30,9 +30,17 @@ struct SnoozeMenuItems: View {
         Button(
           SnoozeText.label(
             item.choice, until: item.until, now: now, calendar: .current, locale: .current)
-        ) { onSnooze(item.until) }
+        ) { snooze(item.choice) }
       }
     }
+  }
+
+  /// The end is worked out when the choice is tapped, not when the menu was drawn, which may be long ago;
+  /// one that is no longer before the request expires is not made.
+  private func snooze(_ choice: SnoozeChoice) {
+    let now = Date()
+    let until = SnoozeRule.until(choice, now: now, calendar: .current)
+    if SnoozeRule.valid(until: until, now: now, sentAt: ask.sentAt) { onSnooze(until) }
   }
 }
 

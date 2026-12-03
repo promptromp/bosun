@@ -246,11 +246,14 @@ final class PhoneModel: ObservableObject {
     }
     history = HistoryStore.load()
     let now = Date()
-    let split = WaitingSet.shown(asks, now: now)
+    // The snoozes are read once: the split and `snoozes` can never disagree.
+    let entries = Snoozes.current(now: now)
+    let split = WaitingSet.shown(asks, entries: entries, now: now)
     waiting = split.shown.filter { ask in !history.contains { $0.askId == ask.askId } }
     snoozed = split.snoozed.filter { ask in !history.contains { $0.askId == ask.askId } }
-    snoozes = Snoozes.current(now: now)
-    working = WorkingRule.list(macs: macs, shown: waiting, snoozed: snoozed, now: now)
+    snoozes = entries
+    working = WorkingRule.list(
+      macs: macs, shown: waiting, snoozed: snoozed, now: now, asksRead: asksError == nil)
   }
 
   /// The owner swipes a request away: History says "dismissed" and its notifications go.

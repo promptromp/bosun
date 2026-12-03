@@ -69,20 +69,31 @@ enum BackNotice {
 }
 
 enum Snoozes {
-  /// Sets `ask` aside until `until` (a snooze of the same request is replaced): its delivered notifications go
-  /// and its Back notice is scheduled.
-  static func snooze(_ ask: Ask, until: Date) async {
+  /// The store write of a snooze, synchronous: sets `ask` aside until `until` (a snooze of the same request is
+  /// replaced). Nil, and nothing written, when `until` is not after `now` or not before the request expires.
+  /// The notices are `announce`, which the caller does after the screen has moved on.
+  static func set(_ ask: Ask, until: Date, now: Date = Date()) -> SnoozeEntry? {
+    guard SnoozeRule.valid(until: until, now: now, sentAt: ask.sentAt) else { return nil }
     let entry = SnoozeEntry(askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt, until: until)
     SnoozeStore.update { entries in
       entries.filter { !($0.askId == entry.askId && $0.deployment == entry.deployment) } + [entry]
     }
+    return entry
+  }
+
+  /// The notice work of a snooze: the request's delivered notifications go and its Back notice is scheduled.
+  static func announce(_ entry: SnoozeEntry, for ask: Ask) async {
     await DeliveredNotifications.remove(askId: ask.askId)
     await BackNotice.schedule(entry, title: ask.title, window: ask.window)
   }
 
-  /// Ends a snooze at once: the request is shown again and its Back notice is withdrawn.
-  static func wake(askId: String) {
+  /// Ends a snooze at once, in the store: the request is shown again. Its Back notice is `withdraw`n after.
+  static func clear(askId: String) {
     SnoozeStore.update { $0.filter { $0.askId != askId } }
+  }
+
+  /// Withdraws the Back notice of a snooze that ended early.
+  static func withdraw(askId: String) {
     BackNotice.cancel([askId])
   }
 
