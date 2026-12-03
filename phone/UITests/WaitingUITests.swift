@@ -125,13 +125,14 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
     XCTAssertTrue(headline(app, "4 need you \u{00B7} 2 working").waitForExistence(timeout: 10))
     XCTAssertTrue(row(app, "ask-demo-choice-rec").exists)
-    XCTAssertFalse(row(app, "ask-demo-choice-plain").exists, "the third card is folded")
+    // "Show 2 more" says two cards are folded (a row missing from a lazy list proves nothing); after
+    // unfolding the third one exists.
     let fold = app.buttons["waiting-fold"]
     scroll(app, to: fold)
     XCTAssertEqual(fold.label, "Show 2 more")
     fold.tap()
+    XCTAssertTrue(row(app, "ask-demo-choice-plain").waitForExistence(timeout: 10))
     scroll(app, to: row(app, "ask-demo-long"))
-    XCTAssertTrue(row(app, "ask-demo-choice-plain").exists)
     let again = app.buttons["waiting-fold"]
     scroll(app, to: again)
     XCTAssertEqual(again.label, "Show fewer")
@@ -214,7 +215,9 @@ final class WaitingUITests: XCTestCase {
   func testWaitsOnYouRowScrollsToItsCard() {
     let app = launch()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
-    XCTAssertFalse(row(app, "ask-demo-choice-plain").exists, "the third card is folded")
+    let fold = app.buttons["waiting-fold"]
+    scroll(app, to: fold)
+    XCTAssertEqual(fold.label, "Show 2 more", "the third card is folded")
     let waits = app.buttons["working-Work-web"]
     scroll(app, to: waits)
     waits.tap()

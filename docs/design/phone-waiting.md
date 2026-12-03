@@ -98,7 +98,8 @@ the values below are what carries over.
 
 The large title stays "Waiting". Under it, the count: "4 need you · 3 working", "4 need you", "Nothing needs you ·
 3 working", or "Nothing needs you" (from `WaitingCount`, which grows the working part). On iOS before 26, the count
-is the list's first row, as now.
+is the list's first row, as now. When the requests could not be read (`failed`) and none waits, "Nothing needs you"
+is left out, as it may be untrue: "1 snoozed · 2 working", or "Not up to date" when nothing remains.
 
 ### Needs you
 
@@ -129,7 +130,9 @@ is the list's first row, as now.
 - **Empty:** when snoozed requests or Working rows show, Needs you reads "Nothing needs you" (with "· N snoozed"
   when some are snoozed) and the last answer's time under it. With nothing at all, no cards, no snoozed requests
   and no Working rows, the screen is "Nothing waiting" with the last answer's time, as before. The iCloud-failure
-  view never says "Nothing waiting": that would be a false all-clear.
+  view never says "Nothing waiting": that would be a false all-clear. Nor does the list: when the requests could not
+  be read and none is on screen, the Needs you line is "Couldn't reach iCloud. Try again." (not "Nothing needs
+  you"), and the cloud-down line above the cards appears only when there are cards.
 
 ### Snooze
 
@@ -164,6 +167,13 @@ is the list's first row, as now.
   notice.
 - **What it never does:** extend a request's 24 hours, tell the Mac, or stop an answer from elsewhere: an answer on
   another device or a Mac closing the request clears the snooze and its notice.
+- **Order of a snooze, so the card never waits on a notification call:** the entry is written (`Snoozes.set`,
+  which refuses an end not after now or not before the request expires: `SnoozeRule.valid`), the list is worked out
+  again, the card is refreshed, and only then the delivered notifications are removed and the Back notice scheduled
+  (`Snoozes.announce`). Wake now is the same: `clear`, recompute, refresh, then `withdraw`. The end is worked out
+  when the menu item is tapped, not when the menu was drawn, and the list works itself out again when the earliest
+  snooze ends while the app is open. The demo build schedules no notices. Siri counts and times the snoozes of the
+  requests the phone knows (`SnoozeRule.running`), the same ones the list's Snoozed row counts.
 
 ### Working
 
@@ -177,13 +187,20 @@ is the list's first row, as now.
     scrolls to the newest such card, unfolding if it is folded;
   - "waits on you · snoozed" when all of them are snoozed; tapping opens Snoozed;
   - "waits at the Mac", muted, when the phone has none (just answered and the Mac has not reported since, dismissed,
-    expired, or a question that never became a request); tapping opens its Mac's page.
+    expired, or a question that never became a request); tapping opens its Mac's page;
+  - "waiting", muted (`waitingUnknown`), instead of the last one when the requests could not be read (iCloud
+    failed): the phone cannot say there is none, so it does not say "at the Mac". Tapping opens the Mac's page.
 
   A working row opens its Mac's page. "Need you" counts requests only, never windows.
 
-- **The counts:** the headline's "N working" counts windows in state `working`; Working's pill counts its rows,
-  those that wait included (my call).
-- **A Mac whose report is old** (past `MacFreshness`, 15 minutes): its rows are dimmed with "as of 14:02".
+- **The counts:** the headline's "N working" counts windows in state `working` of Macs whose report is fresh
+  (`MacFreshness`); Working's pill counts its rows, those that wait included and those of a Mac with an old report
+  (my call).
+- **A Mac whose report is old** (past `MacFreshness`, 15 minutes): its rows are dimmed with "as of 14:02", or "as of
+  yesterday 17:42" when the report is not from today (`AsOfText`, in the phone's locale's hour style, as Snooze's
+  times are: `ClockText`). Its windows do not count in the headline. **A Mac whose report is older than a day**
+  (`WaitingRule.maxAge`) is left out whole: no rows, not counted as idle or working, and it does not make the
+  section "reported" (a Mac that stopped reporting last week is not news about what works now).
 - **No Mac reports activity** (older Macs, the Mac side not built): the section is not shown, and the headline
   leaves out "working". The section is also hidden when it has no rows (only idle windows).
 
@@ -262,7 +279,7 @@ For bosun's Mac side later: `effect` comes from what the request asks to do (for
 
 - **The core, pure and unit-tested** (`phone/Shared/Codec`): `effect` and `activity` encoded and read back, read
   without them, with wrong types and with over-long text; the "what happens" fallback order; the fold (two, all three
-  at three, unfold); Working's filter, order, idle count and staleness, and its rows' three "waits" readings;
+  at three, unfold); Working's filter, order, idle count and staleness (a day and 15 minutes), and its rows' "waits" readings, with the requests unread;
   snooze's times (the evening choice after 18:00, a time zone change, choices past the request's expiry left out);
   `Snoozes` over Waiting: one that has ended, one for a request answered elsewhere, everything snoozed (the
   headline's, Siri's and approve's words), and the newest not-snoozed pick.

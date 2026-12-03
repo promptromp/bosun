@@ -87,7 +87,7 @@ says how many are snoozed and when the next is back.
 
 **Working** lists the windows on your Macs that are working or that wait, working first. A row has the window's
 name, the Mac and what it is doing ("Work · running the tests"), and on the right how long. A window the Mac says
-waits reads one of three ways:
+waits reads one of three ways (a fourth when iCloud cannot be read, below):
 
 - "waits on you" (amber), when you have a request from that window that is not answered. Tap the row to go to its
   card, which unfolds if it is folded;
@@ -96,8 +96,15 @@ waits reads one of three ways:
   request). Tap the row for the Mac's page.
 
 A working row also opens its Mac's page. Windows that are idle are counted in a footer ("2 idle"). A Mac that has not
-reported for 15 minutes shows its rows dimmed with "as of 14:02". The section is not shown when no Mac reports what
-its windows do, or when no window works or waits.
+reported for 15 minutes shows its rows dimmed with "as of 14:02" ("as of yesterday 17:42" when the report is from
+yesterday), and its windows are not counted in the headline's "working". A Mac that has not reported for 24 hours is
+left out altogether. The section is not shown when no Mac reports what its windows do, or when no window works or
+waits.
+
+When iCloud cannot be read, the phone cannot tell what a waiting window waits on, so those rows read "Lab · waiting"
+(tap for the Mac's page) rather than "waits at the Mac", the Needs you line shows "Couldn't reach iCloud. Try
+again." instead of "Nothing needs you", and the headline leaves "Nothing needs you" out: "2 working", or "Not up to
+date" when nothing else is left to say. Pull down to refresh reloads the requests and the Macs together.
 
 A request leaves Waiting for History when:
 
