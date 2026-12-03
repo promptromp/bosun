@@ -188,6 +188,26 @@ repos:
         language: system
         files: ^app/
         pass_filenames: false
+      # The same three for the iPhone app (phone/), only for a commit that touches phone/; on a Mac only, as
+      # above (it needs Apple's SDKs).
+      - id: swift-format-phone
+        name: swift format lint (the phone app)
+        entry: tools/swift_hook.sh format phone
+        language: system
+        files: ^phone/
+        pass_filenames: false
+      - id: swiftlint-phone
+        name: SwiftLint (the phone app)
+        entry: tools/swift_hook.sh lint phone
+        language: system
+        files: ^phone/
+        pass_filenames: false
+      - id: swift-test-phone
+        name: swift test, warnings as errors (the phone app)
+        entry: tools/swift_hook.sh test phone
+        language: system
+        files: ^phone/
+        pass_filenames: false
       # Last, so that a failing hook above stops the commit before them (fail_fast, at the top): only
       # the tests a change can reach (pytest-impacted; its rules are in pyproject.toml), in parallel.
       # The change is what git has uncommitted, staged or not, and new files, not pre-commit's list of

@@ -1,12 +1,15 @@
 #!/bin/sh
-# One of the menu bar app's Swift checks, run from app/ (the pre-commit hooks of .pre-commit-config.yaml,
-# on files under app/ only). Only on a Mac: the app is AppKit, which no other system can build, and GitHub's
-# Linux images do ship a `swift`, so CI's Linux `lint` job must not try. Off a Mac, or on a Mac without a
-# Swift toolchain, it says so in one line and passes; CI's macOS `app` job runs these for real.
+# One of a Swift package's checks, run from its folder: the menu bar app's (app/, the default) or the iPhone
+# app's (phone/). The pre-commit hooks of .pre-commit-config.yaml, each on files under its package only. Only on
+# a Mac: the menu bar app is AppKit and the phone app needs Apple's SDKs, which no other system has, and GitHub's
+# Linux images do ship a `swift`, so CI's Linux `lint` job must not try. Off a Mac, or on a Mac without a Swift
+# toolchain, it says so in one line and passes; CI's macOS `app` job runs the app's for real.
 #
-#   tools/swift_hook.sh format   swift format lint --strict (the toolchain's swift-format, app/.swift-format)
-#   tools/swift_hook.sh lint     SwiftLint, through the SwiftLintPlugins command plugin Package.resolved pins
-#   tools/swift_hook.sh test     swift test with warnings as errors (incremental: seconds)
+#   tools/swift_hook.sh format [app|phone]   swift format lint --strict over the package's folders (the
+#                                            toolchain's swift-format, app/.swift-format; phone/'s is a link to it)
+#   tools/swift_hook.sh lint [app|phone]     SwiftLint, through the SwiftLintPlugins command plugin the
+#                                            package's Package.resolved pins
+#   tools/swift_hook.sh test [app|phone]     swift test with warnings as errors (incremental: seconds)
 #
 # The coverage floor is `uv run python tools/swift_coverage.py` after `swift test --enable-code-coverage`.
 #
@@ -20,13 +23,32 @@
 # --cache-path would download the 76 MB SwiftLint binary again for every worktree.
 set -eu
 
+usage() {
+  echo "usage: swift_hook.sh format|lint|test [app|phone]" >&2
+  exit 2
+}
+
 check=${1:-}
+package=${2:-app}
+case $package in
+  app)
+    name="the app"
+    off_mac="the app is AppKit; CI's macOS app job runs it"
+    no_swift="CI's app job runs it"
+    ;;
+  phone)
+    name="the phone app"
+    off_mac="it needs Apple's SDKs"
+    no_swift="it needs Xcode"
+    ;;
+  *) usage ;;
+esac
 if [ "$(uname -s)" != Darwin ]; then
-  echo "not a Mac: skipping the app's $check check (the app is AppKit; CI's macOS app job runs it)"
+  echo "not a Mac: skipping $name's $check check ($off_mac)"
   exit 0
 fi
 if ! command -v swift >/dev/null 2>&1; then
-  echo "swift is not installed: skipping the app's $check check (CI's app job runs it)"
+  echo "swift is not installed: skipping $name's $check check ($no_swift)"
   exit 0
 fi
 # A git hook runs with git's variables for this repository (GIT_INDEX_FILE, GIT_DIR, ...), and SwiftPM's own git
@@ -36,7 +58,7 @@ fi
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
   GIT_NAMESPACE GIT_PREFIX
 here="$(cd "$(dirname "$0")" && pwd)"
-cd "$here/../app"
+cd "$here/../$package"
 
 # resolve: SwiftPM's dependencies in this checkout's .build, one resolve at a time on the Mac (see above). A
 # resolve is tried once more, saying so, only when its error is a failed checkout (the failure seen; SwiftPM's
@@ -64,8 +86,17 @@ resolve() {
   return "$status"
 }
 
+# format: swift format over the package's own folders (phone/'s are those of its .swiftlint.yml).
+format() {
+  case $package in
+    app) set -- Sources Tests ;;
+    phone) set -- Phone PhoneActivity PhoneIntents PhoneNotify Probe Shared Tests UITests ;;
+  esac
+  exec swift format lint --strict -r "$@" Package.swift
+}
+
 case $check in
-  format) exec swift format lint --strict -r Sources Tests Package.swift ;;
+  format) format ;;
   lint)
     resolve
     exec swift package plugin --allow-writing-to-package-directory swiftlint lint --strict
@@ -74,8 +105,5 @@ case $check in
     resolve
     exec swift test -Xswiftc -warnings-as-errors
     ;;
-  *)
-    echo "usage: swift_hook.sh format|lint|test" >&2
-    exit 2
-    ;;
+  *) usage ;;
 esac
