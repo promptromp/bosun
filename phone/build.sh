@@ -2,7 +2,8 @@
 # Usage: phone/build.sh <command>
 #
 # Builds bosun's iPhone companion app and its stand-in Mac (BosunProbe), from anywhere: it works in its own
-# folder. Everything but the last four commands is unsigned and offline; those four are the owner's, for a
+# folder. Everything but archive, upload and probe-signed is unsigned and needs no account (the first `test`
+# fetches SwiftLint's plugin through SwiftPM, so it needs the network); those three are the owner's, for a
 # TestFlight upload and the Developer ID build of the stand-in Mac.
 #
 #   gen      the identity (Config/Publisher.xcconfig, from app/publisher.json by tools/phone_identity.py),
@@ -15,8 +16,9 @@
 #            BOSUN_SHOTS_DIR (an absolute folder) has the screenshot tests write their images there, with
 #            BOSUN_SHOT_SUFFIX in their names
 #   icons    the app icons and the knot glyph again from docs/assets/logo.png (tools/phone_icons.py, through uv)
-#   ci       gen, sim and mac
-#   build-number  prints the build number: the UTC time, %Y%m%d.%H%M
+#   ci       gen, then the app and its UI tests compiled for the Simulator (build-for-testing, not run), then mac
+#   build-number  prints the build number: the UTC date and time, <YYYYMMDD>.<HHMM without leading zeros>
+#            (20261203.905 at 09:05, 20261203.5 at 00:05), so that it rises as a number's parts do
 #   archive  gen, then the signed iOS archive of the app into .build/archive/BosunPhone.xcarchive
 #   upload   archive, export it for App Store Connect into .build/export/, then upload the .ipa to TestFlight
 #   probe-signed  gen, then BosunProbe archived and exported Developer ID signed into .build/export-probe/
@@ -76,6 +78,14 @@ build_sim() {
   build BosunPhone 'generic/platform=iOS Simulator' Debug-iphonesimulator/BosunPhone.app
 }
 
+# build_sim_and_tests: the app and the UI tests compiled for the Simulator, unsigned; the tests are not run.
+build_sim_and_tests() {
+  xcodebuild build-for-testing -quiet -project "$PROJECT" -scheme BosunPhone -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO ||
+    die "xcodebuild could not build BosunPhone and its UI tests"
+  echo "built $PHONE_DIR/$DERIVED/Build/Products/Debug-iphonesimulator/BosunPhone.app (and its UI tests)"
+}
+
 build_mac() {
   build BosunProbe 'generic/platform=macOS' Debug/BosunProbe.app
 }
@@ -105,7 +115,9 @@ uitest() {
 }
 
 build_number() {
-  date -u +%Y%m%d.%H%M
+  local now
+  now="$(date -u +%Y%m%d.%H%M)"
+  echo "${now%.*}.$((10#${now#*.}))"
 }
 
 # require_signing_env: the three variables and the key file, before anything else. Names, never values.
@@ -206,8 +218,17 @@ clean() {
   rm -rf .build "$PROJECT" Config/Publisher.xcconfig
 }
 
+# absolute_key_path: a relative APPLE_API_KEY_PATH is the caller's, so it is made absolute before main changes folder.
+absolute_key_path() {
+  case "${APPLE_API_KEY_PATH:-}" in
+    "" | /*) ;;
+    *) APPLE_API_KEY_PATH="$PWD/$APPLE_API_KEY_PATH" ;;
+  esac
+}
+
 main() {
   [ $# -eq 1 ] || die_usage "takes one command"
+  absolute_key_path
   cd "$PHONE_DIR" || die "cannot enter $PHONE_DIR"
   case "$1" in
     gen) gen ;;
@@ -224,7 +245,7 @@ main() {
     icons) icons ;;
     ci)
       gen
-      build_sim
+      build_sim_and_tests
       build_mac
       ;;
     build-number) build_number ;;

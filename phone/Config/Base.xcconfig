@@ -21,5 +21,7 @@ CLOUDKIT_ENV = Production
 MARKETING_VERSION = 0.1
 CURRENT_PROJECT_VERSION = 1
 
-// A fork's own values (another prefix, team or container), git-ignored; it overrides everything above.
+// A fork's own values (another bundle prefix or CloudKit container), git-ignored; it overrides everything above.
+// Not the team: it comes from app/publisher.json (Publisher.xcconfig, and the export options), so one set here
+// would not reach the export.
 #include? "Local.xcconfig"

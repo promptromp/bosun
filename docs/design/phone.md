@@ -200,7 +200,7 @@ App Store Connect API key, whose file and ids come from three environment variab
 `Publisher.xcconfig`, and the export options plist from `tools/phone_identity.py export-options`. `phone/build.sh`
 checks the variables first, names a missing one and never prints a value.
 
-**Build numbers** are the UTC time, `YYYYMMDD.HHMM`, so they rise from any branch and from `main`, and stay above
+**Build numbers** are the UTC date and time, `YYYYMMDD.HHMM` with the time's leading zeros taken off (`20261203.905` at 09:05), so they rise from any branch and from `main`, and stay above
 the proof of concept's, which counted commits.
 
 ## Building and checking
@@ -209,7 +209,7 @@ the proof of concept's, which counted commits.
 project from `phone/project.yml`, so the project is never committed. The shared codec (`phone/Shared/Codec`) is a
 Swift package (`phone/Package.swift`) whose tests need no Xcode project. The commit hooks run `swift format lint`,
 SwiftLint (with `app/`'s limits) and `swift test` with warnings as errors for a commit that touches `phone/`. CI's
-`phone` job, on macOS with Xcode 26, runs the same and the unsigned builds of the app and the stand-in. The UI
+`phone` job, on macOS with Xcode 26, runs the same and the unsigned builds of the app (compiled together with its UI tests, which are not run) and the stand-in. The UI
 tests (`phone/build.sh uitest`, in the Simulator, in demo mode) stay a local run.
 
 ## What is not built

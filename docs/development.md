@@ -50,8 +50,8 @@ new commits, and `main` only takes pull requests that pass them, through GitHub'
   errors, the coverage floor, SwiftLint, `swift format lint --strict` and an ad hoc signed build.
 - **The phone app** has its job too, `phone`, skipped the same way when nothing under `phone/` or what it is built
   from changed (the identity tool, `app/publisher.json`, the Swift format and lint configs it shares with `app/`,
-  `tools/swift_hook.sh`, the workflow, `setup-uv`). Otherwise it runs on a macOS runner with Xcode 26: the shared
-  code's tests with warnings as errors, SwiftLint, `swift format lint` and the unsigned builds (`phone/build.sh ci`).
+  `tools/swift_hook.sh`, `lib/run_locked.py`, the workflow). Otherwise it runs on a macOS runner with Xcode 26: the shared
+  code's tests with warnings as errors, SwiftLint, `swift format lint` and the unsigned builds (`phone/build.sh ci`: the app compiled with its UI tests, and the stand-in Mac).
 - **Dependabot's** patch and minor updates of the GitHub Actions, the sandbox's Docker base image, the pre-commit
   hooks and the uv development dependencies get auto-merge turned on by `.github/workflows/dependabot-auto-merge.yml`,
   which only adds them to the queue once their checks pass; majors and production dependencies wait for a person.
@@ -950,7 +950,7 @@ then add it to the internal testing group, and it reaches the testers' phones.
 The archive may create the signing certificate and profiles it needs. If `xcodebuild` says the key may not, give
 the key a role that may.
 
-The build number is the UTC time, `date -u +%Y%m%d.%H%M` (`phone/build.sh build-number` prints it). It rises with
+The build number is the UTC date and time, `<YYYYMMDD>.<HHMM>` with the leading zeros of the time taken off (`20261203.905` at 09:05; `phone/build.sh build-number` prints it). It rises with
 every upload from any branch or from `main`, and stays above the proof of concept's builds, which counted commits;
 two uploads in the same minute would clash, and App Store Connect refuses the second. The version (`MARKETING_VERSION`,
 0.1) is in `phone/Config/Base.xcconfig`.

@@ -248,8 +248,8 @@ jobs:
           fi
           echo "build=$build" >>"$GITHUB_OUTPUT"
       # The same for the iPhone app (phone/): what it is built from is its folder, the identity tool and publisher
-      # file, the hook script it lints through, the format and lint configs it inherits from app/, this workflow
-      # and setup-uv.
+      # file, the hook script it lints through (and the lock that script runs under), the format and lint configs it
+      # inherits from app/, and this workflow.
       - name: Did anything the phone app depends on change?
         id: phone
         env:
@@ -271,7 +271,7 @@ jobs:
           phone=false
           while IFS= read -r file; do
             case $file in
-              phone/* | tools/phone_identity.py | tools/swift_hook.sh | app/publisher.json | app/.swift-format | app/.swiftlint.yml | app/Tests/.swiftlint.yml | .github/workflows/ci.yml | .github/actions/setup-uv/*)
+              phone/* | tools/phone_identity.py | tools/swift_hook.sh | app/publisher.json | app/.swift-format | app/.swiftlint.yml | app/Tests/.swiftlint.yml | lib/run_locked.py | .github/workflows/ci.yml)
                 echo "Changed: $file"
                 phone=true
                 ;;
@@ -360,7 +360,7 @@ jobs:
           codesign --verify --deep --strict "$OUT/bosun.app"
 
   # The iPhone companion app (phone/, its own Swift package and Xcode project): its tests with warnings as errors,
-  # SwiftLint, swift-format, and the unsigned builds of the app (Simulator) and its stand-in Mac (`phone/build.sh ci`).
+  # SwiftLint, swift-format, and the unsigned builds of the app (Simulator, with its UI tests compiled) and its stand-in Mac (`phone/build.sh ci`).
   # Skipped, which a required check counts as passing, when `changes` finds nothing it depends on. macos-26, not
   # macos-latest: the app needs the iOS 26 SDK, which that image's default Xcode has.
   phone:

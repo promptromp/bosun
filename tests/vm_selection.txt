@@ -98,11 +98,11 @@ none lib/launch/agy.sh
 none lib/harnesses/agy.sh
 # The menu bar app's tests and lint settings: its own CI job (the app suite's parts cover its sources).
 none app/Tests/**
-# The iPhone companion app: built and tested by its own commands, never in the Mac VM.
-none phone/**
 none app/.gitignore
 none app/.swift-format
 none app/.swiftlint.yml
+# The iPhone companion app: built and tested by its own commands, never in the Mac VM.
+none phone/**
 # The console's page and its views (the parts read its API and its token: lib/console_server.py and the views
 # they check are in their covers), the examples, and what only the smoke suite and the unit tests can show.
 none console/**
