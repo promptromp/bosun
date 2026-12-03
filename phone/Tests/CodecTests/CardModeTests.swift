@@ -116,8 +116,10 @@ final class CardModeTests: XCTestCase {
     waiting: Bool = true, askAnswered: Bool = false, sameAnswered: Bool = false
   ) -> Bool {
     CardMode.cardShouldClaim(
-      variant: variant, switches: sw ?? on, cardLive: live, willShow: willShow,
-      stillWaiting: waiting, askAnswered: askAnswered, sameAsAnsweredCard: sameAnswered)
+      variant: variant, switches: sw ?? on,
+      card: CardClaimFacts(
+        cardLive: live, willShow: willShow, stillWaiting: waiting, askAnswered: askAnswered,
+        sameAsAnsweredCard: sameAnswered))
   }
 
   func testCardClaimsOnlyForALiveCardShowingAWaitingOrdinaryRequest() {

@@ -68,13 +68,20 @@ enum CardMode {
   /// Whether the app's background update claims the one alert for the card: card mode and the path
   /// on, an ordinary request, a live card that will show it, and the request still Waiting.
   /// Not for a request already answered, nor one the card already shows answered.
-  static func cardShouldClaim(
-    variant: Variant, switches: CardSwitches, cardLive: Bool, willShow: Bool,
-    stillWaiting: Bool, askAnswered: Bool, sameAsAnsweredCard: Bool
-  ) -> Bool {
-    variant == .active && switches.quietWhileCard && switches.bg && cardLive && willShow && stillWaiting
-      && !askAnswered && !sameAsAnsweredCard
+  static func cardShouldClaim(variant: Variant, switches: CardSwitches, card: CardClaimFacts) -> Bool {
+    variant == .active && switches.quietWhileCard && switches.bg && card.cardLive && card.willShow
+      && card.stillWaiting && !card.askAnswered && !card.sameAsAnsweredCard
   }
+}
+
+/// What the app knows of the card and the request when it decides whether to claim the alert
+/// (`CardMode.cardShouldClaim`).
+struct CardClaimFacts: Sendable {
+  var cardLive: Bool
+  var willShow: Bool
+  var stillWaiting: Bool
+  var askAnswered: Bool
+  var sameAsAnsweredCard: Bool
 }
 
 /// The NSE's choice for a request in card mode.

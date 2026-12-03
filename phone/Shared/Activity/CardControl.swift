@@ -178,10 +178,11 @@ enum CardControl {
       let claims =
         inApp
         && CardMode.cardShouldClaim(
-          variant: ask.variant, switches: CardSwitchStore.load(), cardLive: true,
-          willShow: decision != .older, stillWaiting: waiting,
-          askAnswered: answeredMap()[ask.askId] != nil,
-          sameAsAnsweredCard: decision == .same && current.state == .answered)
+          variant: ask.variant, switches: CardSwitchStore.load(),
+          card: CardClaimFacts(
+            cardLive: true, willShow: decision != .older, stillWaiting: waiting,
+            askAnswered: answeredMap()[ask.askId] != nil,
+            sameAsAnsweredCard: decision == .same && current.state == .answered))
       // Two steps: `cardPending` before the update, `cardAlerted` once it is known to have alerted (the NSE
       // stays quiet only for the second). Won, or a claim that could not be judged: alert (when in doubt).
       let claim = claims ? CardClaims.claim(askId: ask.askId, by: .cardPending) : nil
