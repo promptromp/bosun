@@ -4,36 +4,39 @@ import SwiftUI
 /// unsigned Simulator build. The widget draws the very same view (Shared/CardViews), on the Lock Screen's
 /// dark tint.
 struct CardPreviewView: View {
-    private var samples: [(String, CardState)] {
-        let now = Date()
-        let asks = DemoData.asks(now: now)
-        let choice = CardState.waiting(asks[1], by: "app", at: now)
-        return [
-            ("Idle", CardState.idle(by: "app", at: now)),
-            ("Approval", CardState.waiting(asks[0], by: "app", at: now)),
-            ("Choice, 70-character recommendation", choice),
-            ("Answered", choice.answered(DemoData.longLabel, by: "button", at: now)),
-            ("Answered, 3 more waiting", CardState.waiting(asks[0], by: "app", at: now)
-                .answered("approve", by: "button", at: now, more: 3)),
-        ]
-    }
+  private var samples: [(String, CardState)] {
+    let now = Date()
+    let asks = DemoData.asks(now: now)
+    let choice = CardState.waiting(asks[1], by: "app", at: now)
+    return [
+      ("Idle", CardState.idle(by: "app", at: now)),
+      ("Approval", CardState.waiting(asks[0], by: "app", at: now)),
+      ("Choice, 70-character recommendation", choice),
+      ("Answered", choice.answered(DemoData.longLabel, by: "button", at: now)),
+      (
+        "Answered, 3 more waiting",
+        CardState.waiting(asks[0], by: "app", at: now)
+          .answered("approve", by: "button", at: now, more: 3)
+      ),
+    ]
+  }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(samples, id: \.0) { name, state in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(name).font(.caption).foregroundStyle(.secondary)
-                        // Exactly what the Lock Screen shows; the debugging stamp is below it, never on it.
-                        LockScreenCard(state: state)
-                            .padding(LockScreenCard.insets)
-                            .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 22))
-                        Stamp(state: state)
-                    }
-                }
-            }
-            .padding()
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        ForEach(samples, id: \.0) { name, state in
+          VStack(alignment: .leading, spacing: 4) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            // Exactly what the Lock Screen shows; the debugging stamp is below it, never on it.
+            LockScreenCard(state: state)
+              .padding(LockScreenCard.insets)
+              .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 22))
+            Stamp(state: state)
+          }
         }
-        .accessibilityIdentifier("card-preview")
+      }
+      .padding()
     }
+    .accessibilityIdentifier("card-preview")
+  }
 }

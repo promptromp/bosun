@@ -2,108 +2,108 @@
 import SwiftUI
 
 enum HistoryText {
-    /// The pill: `<answer> · <via label>`, "dismissed", "closed on <Mac>" or "expired".
-    static func pill(_ outcome: Outcome) -> String {
-        switch outcome {
-        case .answered(let text, let via): return "\(text) · \(ViaLabel.text(via))"
-        case .dismissed: return "dismissed"
-        case .closedOnMac(let deployment): return "closed on \(MacName.text(deployment))"
-        case .expired: return "expired"
-        }
+  /// The pill: `<answer> · <via label>`, "dismissed", "closed on <Mac>" or "expired".
+  static func pill(_ outcome: Outcome) -> String {
+    switch outcome {
+    case .answered(let text, let via): return "\(text) · \(ViaLabel.text(via))"
+    case .dismissed: return "dismissed"
+    case .closedOnMac(let deployment): return "closed on \(MacName.text(deployment))"
+    case .expired: return "expired"
     }
+  }
 
-    static func sender(_ entry: HistoryEntry) -> String {
-        let window = SpokenName.words(entry.window).isEmpty ? "bosun" : SpokenName.words(entry.window)
-        return "\(MacName.text(entry.deployment)) · \(window)"
-    }
+  static func sender(_ entry: HistoryEntry) -> String {
+    let window = SpokenName.words(entry.window).isEmpty ? "bosun" : SpokenName.words(entry.window)
+    return "\(MacName.text(entry.deployment)) · \(window)"
+  }
 }
 
 struct OutcomePill: View {
-    let outcome: Outcome
+  let outcome: Outcome
 
-    var body: some View {
-        let answered = outcome.isAnswered
-        Text(HistoryText.pill(outcome))
-            .font(.caption.weight(.medium))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .foregroundStyle(answered ? Color.accentColor : Color.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(answered ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.15)))
-    }
+  var body: some View {
+    let answered = outcome.isAnswered
+    Text(HistoryText.pill(outcome))
+      .font(.caption.weight(.medium))
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .foregroundStyle(answered ? Color.accentColor : Color.secondary)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 4)
+      .background(Capsule().fill(answered ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.15)))
+  }
 }
 
 struct HistoryView: View {
-    @EnvironmentObject var model: PhoneModel
+  @EnvironmentObject var model: PhoneModel
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if model.history.isEmpty {
-                    ContentUnavailableView("No answers yet", systemImage: "clock.arrow.circlepath")
-                } else {
-                    list
-                }
-            }
-            .navigationTitle("History")
-            .navigationDestination(for: HistoryEntry.self) { entry in
-                ReadOnlyRequestView(entry: entry, ask: model.asks.first { $0.askId == entry.askId })
-            }
+  var body: some View {
+    NavigationStack {
+      Group {
+        if model.history.isEmpty {
+          ContentUnavailableView("No answers yet", systemImage: "clock.arrow.circlepath")
+        } else {
+          list
         }
+      }
+      .navigationTitle("History")
+      .navigationDestination(for: HistoryEntry.self) { entry in
+        ReadOnlyRequestView(entry: entry, ask: model.asks.first { $0.askId == entry.askId })
+      }
     }
+  }
 
-    private var list: some View {
-        List {
-            ForEach(HistoryRule.byDay(model.history, calendar: .current), id: \.day) { section in
-                Section(DayHeader.text(section.day)) {
-                    ForEach(section.entries, id: \.askId) { entry in
-                        NavigationLink(value: entry) { row(entry) }
-                            .accessibilityIdentifier("history-\(entry.askId)")
-                    }
-                }
-            }
+  private var list: some View {
+    List {
+      ForEach(HistoryRule.byDay(model.history, calendar: .current), id: \.day) { section in
+        Section(DayHeader.text(section.day)) {
+          ForEach(section.entries, id: \.askId) { entry in
+            NavigationLink(value: entry) { row(entry) }
+              .accessibilityIdentifier("history-\(entry.askId)")
+          }
         }
+      }
     }
+  }
 
-    private func row(_ entry: HistoryEntry) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // The time sits under the sender: beside it, it wrapped mid-word at the large text sizes.
-            Text(HistoryText.sender(entry)).font(.subheadline.weight(.semibold))
-            Text(entry.at, style: .time).font(.caption).foregroundStyle(.secondary)
-            Text(entry.title).font(.body)
-            OutcomePill(outcome: entry.outcome).accessibilityIdentifier("pill-\(entry.askId)")
-        }
+  private func row(_ entry: HistoryEntry) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      // The time sits under the sender: beside it, it wrapped mid-word at the large text sizes.
+      Text(HistoryText.sender(entry)).font(.subheadline.weight(.semibold))
+      Text(entry.at, style: .time).font(.caption).foregroundStyle(.secondary)
+      Text(entry.title).font(.body)
+      OutcomePill(outcome: entry.outcome).accessibilityIdentifier("pill-\(entry.askId)")
     }
+  }
 }
 
 extension HistoryEntry: Hashable {
-    func hash(into hasher: inout Hasher) { hasher.combine(askId) }
+  func hash(into hasher: inout Hasher) { hasher.combine(askId) }
 }
 
 /// A finished request: its text when the ask is still known, and how it ended. No way to answer.
 struct ReadOnlyRequestView: View {
-    let entry: HistoryEntry
-    let ask: Ask?
+  let entry: HistoryEntry
+  let ask: Ask?
 
-    var body: some View {
-        Form {
-            Section {
-                Text("\(HistoryText.sender(entry)) · \(Ages.text(ask?.sentAt ?? entry.at))")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Text(entry.title).font(.headline)
-                if let body = ask?.body, !body.isEmpty { Text(body) }
-            }
-            Section("Outcome") {
-                OutcomePill(outcome: entry.outcome).accessibilityIdentifier("page-pill")
-                if case .answered(let text, let via) = entry.outcome {
-                    LabeledContent("Answer", value: text)
-                    LabeledContent("Sent from", value: ViaLabel.text(via))
-                }
-                LabeledContent("When", value: entry.at.formatted(date: .abbreviated, time: .shortened))
-            }
+  var body: some View {
+    Form {
+      Section {
+        Text("\(HistoryText.sender(entry)) · \(Ages.text(ask?.sentAt ?? entry.at))")
+          .font(.subheadline).foregroundStyle(.secondary)
+        Text(entry.title).font(.headline)
+        if let body = ask?.body, !body.isEmpty { Text(body) }
+      }
+      Section("Outcome") {
+        OutcomePill(outcome: entry.outcome).accessibilityIdentifier("page-pill")
+        if case .answered(let text, let via) = entry.outcome {
+          LabeledContent("Answer", value: text)
+          LabeledContent("Sent from", value: ViaLabel.text(via))
         }
-        .navigationTitle("Request")
-        .navigationBarTitleDisplayMode(.inline)
+        LabeledContent("When", value: entry.at.formatted(date: .abbreviated, time: .shortened))
+      }
     }
+    .navigationTitle("Request")
+    .navigationBarTitleDisplayMode(.inline)
+  }
 }

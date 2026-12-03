@@ -5,183 +5,200 @@ import Foundation
 import UIKit
 
 enum IntentSupport {
-    /// Logs the run with both lock proxies and returns whether the phone looked locked
-    /// (protected data unavailable, read on the main actor).
-    static func begin(_ name: String) async -> (locked: Bool, event: Outgoing) {
-        let uiAvailable = await MainActor.run { UIApplication.shared.isProtectedDataAvailable }
-        let fileAvailable = LockProbe.protectedDataAvailable()
-        let e = Recorder.event("intent-run",
-                               "\(name) isProtectedDataAvailable=\(uiAvailable) fileProbe=\(fileAvailable)",
-                               source: Source.app, locked: !uiAvailable)
-        return (!uiAvailable, e)
-    }
+  /// Logs the run with both lock proxies and returns whether the phone looked locked
+  /// (protected data unavailable, read on the main actor).
+  static func begin(_ name: String) async -> (locked: Bool, event: Outgoing) {
+    let uiAvailable = await MainActor.run { UIApplication.shared.isProtectedDataAvailable }
+    let fileAvailable = LockProbe.protectedDataAvailable()
+    let e = Recorder.event(
+      "intent-run",
+      "\(name) isProtectedDataAvailable=\(uiAvailable) fileProbe=\(fileAvailable)",
+      source: Source.app, locked: !uiAvailable)
+    return (!uiAvailable, e)
+  }
 
-    /// The Face ID switch's reply (nothing recorded), or nil when the phrase may run.
-    static func refusal(_ intent: SiriGate.Intent) -> String? {
-        SiriGate.refusal(for: intent, approveNeedsFaceID: SiriSettings.approveNeedsFaceID,
-                         protectedDataAvailable: LockProbe.protectedDataAvailable())
-    }
+  /// The Face ID switch's reply (nothing recorded), or nil when the phrase may run.
+  static func refusal(_ intent: SiriGate.Intent) -> String? {
+    SiriGate.refusal(
+      for: intent, approveNeedsFaceID: SiriSettings.approveNeedsFaceID,
+      protectedDataAvailable: LockProbe.protectedDataAvailable())
+  }
 
-    /// " on work-laptop", when the ask is not the default deployment's.
-    static func on(_ ask: Ask) -> String {
-        ask.deployment == Deployment.fallback ? "" : " on \(ask.deployment)"
-    }
+  /// " on work-laptop", when the ask is not the default deployment's.
+  static func on(_ ask: Ask) -> String {
+    ask.deployment == Deployment.fallback ? "" : " on \(ask.deployment)"
+  }
 
-    static func from(_ ask: Ask) -> String {
-        ask.deployment == Deployment.fallback ? "" : "From \(ask.deployment): "
-    }
+  static func from(_ ask: Ask) -> String {
+    ask.deployment == Deployment.fallback ? "" : "From \(ask.deployment): "
+  }
 
-    /// The newest request still Waiting (the set the badge and the card count): CloudKit's recent
-    /// asks (the same fetch as theirs) if they answer within `timeout` seconds, the cached ones
-    /// otherwise (the query lags a save; the cache is what the last push showed).
-    static func latestAsk(timeout: Double = 4) async -> Ask? {
-        let fetched: [Ask]? = await withTimeout(timeout) { try? await PhoneCloud.fetchAsks(answersGrace: 0.3) }
-        if let newest = fetched?.first { LatestAsk.save(newest) }
-        return WaitingSet.of((fetched ?? []) + Conversations.all() + [LatestAsk.load()].compactMap { $0 }).first
-    }
+  /// The newest request still Waiting (the set the badge and the card count): CloudKit's recent
+  /// asks (the same fetch as theirs) if they answer within `timeout` seconds, the cached ones
+  /// otherwise (the query lags a save; the cache is what the last push showed).
+  static func latestAsk(timeout: Double = 4) async -> Ask? {
+    let fetched: [Ask]? = await withTimeout(timeout) { try? await PhoneCloud.fetchAsks(answersGrace: 0.3) }
+    if let newest = fetched?.first { LatestAsk.save(newest) }
+    return WaitingSet.of((fetched ?? []) + Conversations.all() + [LatestAsk.load()].compactMap { $0 }).first
+  }
 }
 
 struct AnswerBosunIntent: AppIntent {
-    static let title: LocalizedStringResource = "Answer in bosun"
-    static let description = IntentDescription("Send a free-text answer to bosun's latest ask.")
-    static let openAppWhenRun: Bool = false
-    @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let title: LocalizedStringResource = "Answer in bosun"
+  static let description = IntentDescription("Send a free-text answer to bosun's latest ask.")
+  static let openAppWhenRun: Bool = false
+  @available(iOS 26.0, *)
+  static var supportedModes: IntentModes { .background }
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
-    @Parameter(title: "Answer", requestValueDialog: IntentDialog("What should I tell bosun?"))
-    var text: String
+  @Parameter(title: "Answer", requestValueDialog: IntentDialog("What should I tell bosun?"))
+  var text: String
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        if let reply = IntentSupport.refusal(.answer) { return .result(dialog: IntentDialog(stringLiteral: reply)) }
-        let (locked, e) = await IntentSupport.begin("AnswerBosunIntent")
-        let latest = await IntentSupport.latestAsk()
-        let a = Recorder.answer(askId: latest?.askId ?? "none", text: text, via: "shortcut-answer",
-                                source: Source.app, locked: locked,
-                                deployment: latest?.deployment ?? Deployment.fallback,
-                                title: latest?.title ?? "", window: latest?.window ?? "")
-        if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: text, by: "siri") }
-        await Recorder.upload([e, a], source: Source.app)
-        let about = latest.map { "about \($0.title)\(IntentSupport.on($0))" } ?? "with no open ask"
-        return .result(dialog: IntentDialog("Told bosun \"\(text)\", \(about)."))
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    if let reply = IntentSupport.refusal(.answer) {
+      return .result(dialog: IntentDialog(stringLiteral: reply))
     }
+    let (locked, e) = await IntentSupport.begin("AnswerBosunIntent")
+    let latest = await IntentSupport.latestAsk()
+    let a = Recorder.answer(
+      askId: latest?.askId ?? "none", text: text, via: "shortcut-answer",
+      source: Source.app, locked: locked,
+      deployment: latest?.deployment ?? Deployment.fallback,
+      title: latest?.title ?? "", window: latest?.window ?? "")
+    if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: text, by: "siri") }
+    await Recorder.upload([e, a], source: Source.app)
+    let about = latest.map { "about \($0.title)\(IntentSupport.on($0))" } ?? "with no open ask"
+    return .result(dialog: IntentDialog("Told bosun \"\(text)\", \(about)."))
+  }
 }
 
 struct ReadLatestIntent: AppIntent {
-    static let title: LocalizedStringResource = "What does bosun need"
-    static let description = IntentDescription("Read bosun's latest ask aloud.")
-    static let openAppWhenRun: Bool = false
-    @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let title: LocalizedStringResource = "What does bosun need"
+  static let description = IntentDescription("Read bosun's latest ask aloud.")
+  static let openAppWhenRun: Bool = false
+  @available(iOS 26.0, *)
+  static var supportedModes: IntentModes { .background }
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
-    /// Speaks within about 1.5 s: the cached ask, or CloudKit's if it answers in that time
-    /// with a newer one; the event's upload is not awaited (the outbox keeps it). Build 8
-    /// waited up to 4 s for CloudKit plus the upload and Siri said "we had a problem"; the
-    /// wait is the suspected cause, not an established one (`ms=` in `intent-read` tells).
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let started = Date()
-        let (_, e) = await IntentSupport.begin("ReadLatestIntent")
-        let cached = LatestAsk.load()
-        let latest = await IntentSupport.latestAsk(timeout: 1.5)
-        let ms = Int(Date().timeIntervalSince(started) * 1000)
-        let source = latest == nil ? "none" : (latest?.askId == cached?.askId ? "cache" : "cloudkit")
-        let r = Recorder.event("intent-read", "askId=\(latest?.askId ?? "none") from=\(source) ms=\(ms)",
-                               source: Source.app)
-        Task.detached { await Recorder.upload([e, r], source: Source.app) }
-        guard let latest else { return .result(dialog: "bosun has nothing for you.") }
-        return .result(dialog: IntentDialog("\(IntentSupport.from(latest))\(latest.title). \(latest.body)"))
-    }
+  /// Speaks within about 1.5 s: the cached ask, or CloudKit's if it answers in that time
+  /// with a newer one; the event's upload is not awaited (the outbox keeps it). Build 8
+  /// waited up to 4 s for CloudKit plus the upload and Siri said "we had a problem"; the
+  /// wait is the suspected cause, not an established one (`ms=` in `intent-read` tells).
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    let started = Date()
+    let (_, e) = await IntentSupport.begin("ReadLatestIntent")
+    let cached = LatestAsk.load()
+    let latest = await IntentSupport.latestAsk(timeout: 1.5)
+    let ms = Int(Date().timeIntervalSince(started) * 1000)
+    let source = latest == nil ? "none" : (latest?.askId == cached?.askId ? "cache" : "cloudkit")
+    let r = Recorder.event(
+      "intent-read", "askId=\(latest?.askId ?? "none") from=\(source) ms=\(ms)",
+      source: Source.app)
+    Task.detached { await Recorder.upload([e, r], source: Source.app) }
+    guard let latest else { return .result(dialog: "bosun has nothing for you.") }
+    return .result(dialog: IntentDialog("\(IntentSupport.from(latest))\(latest.title). \(latest.body)"))
+  }
 }
 
 struct ApproveLatestIntent: AppIntent {
-    static let title: LocalizedStringResource = "Approve in bosun"
-    static let description = IntentDescription("Approve bosun's latest ask.")
-    static let openAppWhenRun: Bool = false
-    @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let title: LocalizedStringResource = "Approve in bosun"
+  static let description = IntentDescription("Approve bosun's latest ask.")
+  static let openAppWhenRun: Bool = false
+  @available(iOS 26.0, *)
+  static var supportedModes: IntentModes { .background }
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await ApproveRun.run(name: "ApproveLatestIntent", via: "shortcut-approve", gated: true)
-    }
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    try await ApproveRun.run(name: "ApproveLatestIntent", via: "shortcut-approve", gated: true)
+  }
 }
 
 struct ApproveLatestSecureIntent: AppIntent {
-    static let title: LocalizedStringResource = "Securely approve in bosun"
-    static let description = IntentDescription("Approve bosun's latest ask after unlocking.")
-    static let openAppWhenRun: Bool = false
-    @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+  static let title: LocalizedStringResource = "Securely approve in bosun"
+  static let description = IntentDescription("Approve bosun's latest ask after unlocking.")
+  static let openAppWhenRun: Bool = false
+  @available(iOS 26.0, *)
+  static var supportedModes: IntentModes { .background }
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await ApproveRun.run(name: "ApproveLatestSecureIntent", via: "shortcut-approve-auth", gated: false)
-    }
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    try await ApproveRun.run(name: "ApproveLatestSecureIntent", via: "shortcut-approve-auth", gated: false)
+  }
 }
 
 enum ApproveRun {
-    /// `gated`: the phrase runs without Face ID, so the Face ID switch applies (the secure one asks iOS itself).
-    static func run(name: String, via: String, gated: Bool) async throws -> some IntentResult & ProvidesDialog {
-        if gated, let reply = IntentSupport.refusal(.approve) { return .result(dialog: IntentDialog(stringLiteral: reply)) }
-        let (locked, e) = await IntentSupport.begin(name)
-        let latest = await IntentSupport.latestAsk()
-        let a = Recorder.answer(askId: latest?.askId ?? "none", text: "approve", via: via,
-                                source: Source.app, locked: locked,
-                                deployment: latest?.deployment ?? Deployment.fallback,
-                                title: latest?.title ?? "", window: latest?.window ?? "")
-        if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: "approve", by: "siri") }
-        await Recorder.upload([e, a], source: Source.app)
-        let what = latest.map { "\($0.title)\(IntentSupport.on($0))" } ?? "nothing open"
-        return .result(dialog: IntentDialog("Approved: \(what)."))
+  /// `gated`: the phrase runs without Face ID, so the Face ID switch applies (the secure one asks iOS itself).
+  static func run(name: String, via: String, gated: Bool) async throws -> some IntentResult & ProvidesDialog {
+    if gated, let reply = IntentSupport.refusal(.approve) {
+      return .result(dialog: IntentDialog(stringLiteral: reply))
     }
+    let (locked, e) = await IntentSupport.begin(name)
+    let latest = await IntentSupport.latestAsk()
+    let a = Recorder.answer(
+      askId: latest?.askId ?? "none", text: "approve", via: via,
+      source: Source.app, locked: locked,
+      deployment: latest?.deployment ?? Deployment.fallback,
+      title: latest?.title ?? "", window: latest?.window ?? "")
+    if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: "approve", by: "siri") }
+    await Recorder.upload([e, a], source: Source.app)
+    let what = latest.map { "\($0.title)\(IntentSupport.on($0))" } ?? "nothing open"
+    return .result(dialog: IntentDialog("Approved: \(what)."))
+  }
 }
 
 /// "Show bosun card": starts the Live Activity card (or reuses the live one). A
 /// LiveActivityIntent, so Siri can start it with the app in the background, locked too.
 struct ShowCardIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Show bosun card"
-    static let description = IntentDescription("Put bosun's card on the Lock Screen.")
-    static let openAppWhenRun: Bool = false
-    @available(iOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let title: LocalizedStringResource = "Show bosun card"
+  static let description = IntentDescription("Put bosun's card on the Lock Screen.")
+  static let openAppWhenRun: Bool = false
+  @available(iOS 26.0, *)
+  static var supportedModes: IntentModes { .background }
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let (locked, e) = await IntentSupport.begin("ShowCardIntent")
-        let result = await CardControl.start(by: "siri")
-        let l = Recorder.event("la-start", "path=siri result=\(result) enabled=\(CardControl.enabled) \(CardControl.census())",
-                               source: Source.app, locked: locked)
-        _ = await withTimeout(3) { () -> Bool? in
-            await Recorder.upload([e, l], source: Source.app)
-            return true
-        }
-        if result.hasPrefix("started") || result.hasPrefix("reused") {
-            return .result(dialog: "bosun's card is on your Lock Screen.")
-        }
-        return .result(dialog: IntentDialog("I couldn't show bosun's card: \(result)."))
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    let (locked, e) = await IntentSupport.begin("ShowCardIntent")
+    let result = await CardControl.start(by: "siri")
+    let l = Recorder.event(
+      "la-start", "path=siri result=\(result) enabled=\(CardControl.enabled) \(CardControl.census())",
+      source: Source.app, locked: locked)
+    _ = await withTimeout(3) { () -> Bool? in
+      await Recorder.upload([e, l], source: Source.app)
+      return true
     }
+    if result.hasPrefix("started") || result.hasPrefix("reused") {
+      return .result(dialog: "bosun's card is on your Lock Screen.")
+    }
+    return .result(dialog: IntentDialog("I couldn't show bosun's card: \(result)."))
+  }
 }
 
 struct BosunShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        // Not "Answer bosun" (build 8: Siri asked "bosun or Messages?") and no "Tell X ...",
-        // which Messages also claims; "Reply to bosun" is gone with it.
-        AppShortcut(intent: AnswerBosunIntent(),
-                    phrases: ["Answer in \(.applicationName)", "Respond in \(.applicationName)",
-                              "Give \(.applicationName) an answer"],
-                    shortTitle: "Answer in bosun", systemImageName: "text.bubble")
-        AppShortcut(intent: ReadLatestIntent(),
-                    phrases: ["What does \(.applicationName) need"],
-                    shortTitle: "What bosun needs", systemImageName: "questionmark.bubble")
-        AppShortcut(intent: ApproveLatestIntent(),
-                    phrases: ["Approve in \(.applicationName)"],
-                    shortTitle: "Approve", systemImageName: "checkmark.circle")
-        AppShortcut(intent: ApproveLatestSecureIntent(),
-                    phrases: ["Securely approve in \(.applicationName)"],
-                    shortTitle: "Securely approve", systemImageName: "lock.circle")
-        AppShortcut(intent: ShowCardIntent(),
-                    phrases: ["Show \(.applicationName) card"],
-                    shortTitle: "Show bosun card", systemImageName: "rectangle.on.rectangle")
-    }
+  static var appShortcuts: [AppShortcut] {
+    // Not "Answer bosun" (build 8: Siri asked "bosun or Messages?") and no "Tell X ...",
+    // which Messages also claims; "Reply to bosun" is gone with it.
+    AppShortcut(
+      intent: AnswerBosunIntent(),
+      phrases: [
+        "Answer in \(.applicationName)", "Respond in \(.applicationName)",
+        "Give \(.applicationName) an answer",
+      ],
+      shortTitle: "Answer in bosun", systemImageName: "text.bubble")
+    AppShortcut(
+      intent: ReadLatestIntent(),
+      phrases: ["What does \(.applicationName) need"],
+      shortTitle: "What bosun needs", systemImageName: "questionmark.bubble")
+    AppShortcut(
+      intent: ApproveLatestIntent(),
+      phrases: ["Approve in \(.applicationName)"],
+      shortTitle: "Approve", systemImageName: "checkmark.circle")
+    AppShortcut(
+      intent: ApproveLatestSecureIntent(),
+      phrases: ["Securely approve in \(.applicationName)"],
+      shortTitle: "Securely approve", systemImageName: "lock.circle")
+    AppShortcut(
+      intent: ShowCardIntent(),
+      phrases: ["Show \(.applicationName) card"],
+      shortTitle: "Show bosun card", systemImageName: "rectangle.on.rectangle")
+  }
 }

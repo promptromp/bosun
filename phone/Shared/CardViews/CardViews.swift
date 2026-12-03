@@ -7,182 +7,186 @@ import SwiftUI
 
 /// The knot as a small template image: it takes the surrounding foreground color.
 struct KnotGlyph: View {
-    var body: some View {
-        Image("KnotGlyph").renderingMode(.template)
-    }
+  var body: some View {
+    Image("KnotGlyph").renderingMode(.template)
+  }
 }
 
 /// A caption's label with the knot as its icon.
 struct KnotLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+  let text: String
+  init(_ text: String) { self.text = text }
 
-    var body: some View {
-        Label { Text(text) } icon: { KnotGlyph() }
+  var body: some View {
+    Label {
+      Text(text)
+    } icon: {
+      KnotGlyph()
     }
+  }
 }
 
 struct LockScreenCard: View {
-    let state: CardState
+  let state: CardState
 
-    /// The card's insets on the Lock Screen and in its Diagnostics preview (one value, so the preview is exactly
-    /// what the Lock Screen shows). The same above and below, clear of the strip's rounded corners (the owner found
-    /// 14 tight at both edges on the device). The Lock Screen cuts a card off at 160 points tall.
-    static let insets = EdgeInsets(top: 18, leading: 14, bottom: 18, trailing: 14)
+  /// The card's insets on the Lock Screen and in its Diagnostics preview (one value, so the preview is exactly
+  /// what the Lock Screen shows). The same above and below, clear of the strip's rounded corners (the owner found
+  /// 14 tight at both edges on the device). The Lock Screen cuts a card off at 160 points tall.
+  static let insets = EdgeInsets(top: 18, leading: 14, bottom: 18, trailing: 14)
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {  // 5, not 6: keeps the tallest card (a choice) clear of the 160-point limit
-            HStack {
-                KnotLabel(header).font(.caption).lineLimit(1)
-                Spacer()
-                RequestTime(state: state)
-                PhaseChip(phase: state.state)
-            }
-            Text(state.title).font(.headline).lineLimit(1)
-            if state.state == .answered {
-                Text("Answered: \(state.answer)").font(.subheadline).lineLimit(1)
-                CardMoreRow(state: state)
-            } else if let label = state.recommendedLabel, state.state == .waiting {
-                Text("Recommended: \(label)").font(.subheadline).lineLimit(1)
-                if !state.body.isEmpty { Text(state.body).font(.caption).lineLimit(1) }
-            } else if !state.body.isEmpty {
-                Text(state.body).font(.caption).lineLimit(2)
-            }
-            if state.state == .waiting { CardButtons(state: state) }
-        }
-        .foregroundStyle(.white)
-        // The card is a fixed-width strip: at the accessibility sizes its buttons and chips collapsed to "...".
-        // The largest ordinary size keeps the text large and the layout whole.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+  var body: some View {
+    VStack(alignment: .leading, spacing: 5) {  // 5, not 6: keeps the tallest card (a choice) clear of the 160-point limit
+      HStack {
+        KnotLabel(header).font(.caption).lineLimit(1)
+        Spacer()
+        RequestTime(state: state)
+        PhaseChip(phase: state.state)
+      }
+      Text(state.title).font(.headline).lineLimit(1)
+      if state.state == .answered {
+        Text("Answered: \(state.answer)").font(.subheadline).lineLimit(1)
+        CardMoreRow(state: state)
+      } else if let label = state.recommendedLabel, state.state == .waiting {
+        Text("Recommended: \(label)").font(.subheadline).lineLimit(1)
+        if !state.body.isEmpty { Text(state.body).font(.caption).lineLimit(1) }
+      } else if !state.body.isEmpty {
+        Text(state.body).font(.caption).lineLimit(2)
+      }
+      if state.state == .waiting { CardButtons(state: state) }
     }
+    .foregroundStyle(.white)
+    // The card is a fixed-width strip: at the accessibility sizes its buttons and chips collapsed to "...".
+    // The largest ordinary size keeps the text large and the layout whole.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+  }
 
-    /// The same name as the notification's title: "Home orchestrator".
-    private var header: String {
-        guard state.state != .idle else { return "bosun" }
-        return SpokenName.sender(window: state.window, deployment: state.deployment)
-    }
+  /// The same name as the notification's title: "Home orchestrator".
+  private var header: String {
+    guard state.state != .idle else { return "bosun" }
+    return SpokenName.sender(window: state.window, deployment: state.deployment)
+  }
 }
 
 struct CardButtons: View {
-    let state: CardState
+  let state: CardState
 
-    var body: some View {
-        if state.isChoice { choice } else { approval }
-    }
+  var body: some View {
+    if state.isChoice { choice } else { approval }
+  }
 
-    /// A choice ask: "Use recommended" (when there is one) and "Choose…" (opens the app's
-    /// option list). No per-option buttons.
-    private var choice: some View {
-        HStack(spacing: 8) {
-            if let label = state.recommendedLabel {
-                Button(intent: CardRecommendIntent(askId: state.askId, deployment: state.deployment, label: label)) {
-                    // One line, tail-truncated: the longest label (70 characters) stays inside its button.
-                    Text("★ \(label)").lineLimit(1).truncationMode(.tail)
-                }
-                .tint(.green)
-                .accessibilityLabel("Use recommended: \(label)")
-                .accessibilityIdentifier("card-recommended")
-            }
-            if let url = CardLink.choose(askId: state.askId) {
-                Link(destination: url) { Label("Choose…", systemImage: "list.bullet") }
-                    .font(.caption)
-                    .fixedSize()
-            }
+  /// A choice ask: "Use recommended" (when there is one) and "Choose…" (opens the app's
+  /// option list). No per-option buttons.
+  private var choice: some View {
+    HStack(spacing: 8) {
+      if let label = state.recommendedLabel {
+        Button(intent: CardRecommendIntent(askId: state.askId, deployment: state.deployment, label: label)) {
+          // One line, tail-truncated: the longest label (70 characters) stays inside its button.
+          Text("★ \(label)").lineLimit(1).truncationMode(.tail)
         }
-        .buttonStyle(.borderedProminent)
-        .font(.caption)
+        .tint(.green)
+        .accessibilityLabel("Use recommended: \(label)")
+        .accessibilityIdentifier("card-recommended")
+      }
+      if let url = CardLink.choose(askId: state.askId) {
+        Link(destination: url) { Label("Choose…", systemImage: "list.bullet") }
+          .font(.caption)
+          .fixedSize()
+      }
     }
+    .buttonStyle(.borderedProminent)
+    .font(.caption)
+  }
 
-    private var approval: some View {
-        HStack(spacing: 8) {
-            Button(intent: CardApproveIntent(askId: state.askId, deployment: state.deployment)) {
-                Label("Approve", systemImage: "checkmark")
-            }
-            .tint(.green)
-            Button(intent: CardDenyIntent(askId: state.askId, deployment: state.deployment)) {
-                Label("Deny", systemImage: "xmark")
-            }
-            .tint(.red)
-            if let url = CardLink.voice(askId: state.askId) {
-                Link(destination: url) { Label("Voice", systemImage: "mic") }
-                    .font(.caption)
-            }
-        }
-        .buttonStyle(.borderedProminent)
-        .font(.caption)
+  private var approval: some View {
+    HStack(spacing: 8) {
+      Button(intent: CardApproveIntent(askId: state.askId, deployment: state.deployment)) {
+        Label("Approve", systemImage: "checkmark")
+      }
+      .tint(.green)
+      Button(intent: CardDenyIntent(askId: state.askId, deployment: state.deployment)) {
+        Label("Deny", systemImage: "xmark")
+      }
+      .tint(.red)
+      if let url = CardLink.voice(askId: state.askId) {
+        Link(destination: url) { Label("Voice", systemImage: "mic") }
+          .font(.caption)
+      }
     }
+    .buttonStyle(.borderedProminent)
+    .font(.caption)
+  }
 }
 
 /// The answered card's "3 more waiting" and its Next button (build 48); nothing when no other request waits.
 /// Next is trailing on purpose: the waiting card's Approve is the leading button, so a second tap where Approve
 /// was lands on no button. Next shows the next request quietly (`CardNextIntent`).
 struct CardMoreRow: View {
-    let state: CardState
+  let state: CardState
 
-    var body: some View {
-        if state.state == .answered, let text = CardText.more(state.more) {
-            HStack(spacing: 8) {
-                Text(text).font(.caption).lineLimit(1)
-                Spacer(minLength: 8)
-                Button(intent: CardNextIntent(askId: state.askId)) {
-                    Label("Next", systemImage: "arrow.right")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.gray)
-                .font(.caption)
-                .fixedSize()
-                .accessibilityLabel("Next")
-                .accessibilityIdentifier("card-next")
-            }
+  var body: some View {
+    if state.state == .answered, let text = CardText.more(state.more) {
+      HStack(spacing: 8) {
+        Text(text).font(.caption).lineLimit(1)
+        Spacer(minLength: 8)
+        Button(intent: CardNextIntent(askId: state.askId)) {
+          Label("Next", systemImage: "arrow.right")
         }
+        .buttonStyle(.borderedProminent)
+        .tint(.gray)
+        .font(.caption)
+        .fixedSize()
+        .accessibilityLabel("Next")
+        .accessibilityIdentifier("card-next")
+      }
     }
+  }
 }
 
 struct PhaseChip: View {
-    let phase: CardState.Phase
+  let phase: CardState.Phase
 
-    var body: some View {
-        Text(phase.rawValue)
-            .font(.caption2.bold())
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(color.opacity(0.3), in: Capsule())
-    }
+  var body: some View {
+    Text(phase.rawValue)
+      .font(.caption2.bold())
+      .lineLimit(1)
+      .fixedSize()
+      .padding(.horizontal, 6).padding(.vertical, 2)
+      .background(color.opacity(0.3), in: Capsule())
+  }
 
-    private var color: Color {
-        switch phase {
-        case .waiting: return .orange
-        case .answered: return .green
-        case .idle: return .gray
-        }
+  private var color: Color {
+    switch phase {
+    case .waiting: return .orange
+    case .answered: return .green
+    case .idle: return .gray
     }
+  }
 }
 
 /// Who changed the card last, and when: the witness of which update path landed. Debugging only (Diagnostics).
 struct Stamp: View {
-    let state: CardState
+  let state: CardState
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("by \(state.updatedBy)")
-            Text(state.updatedAt, style: .time)
-        }
-        .font(.system(size: 9).monospaced())
-        .foregroundStyle(.secondary)
+  var body: some View {
+    HStack(spacing: 4) {
+      Text("by \(state.updatedBy)")
+      Text(state.updatedAt, style: .time)
     }
+    .font(.system(size: 9).monospaced())
+    .foregroundStyle(.secondary)
+  }
 }
 
 /// When the request was sent, in the normal font: all the real card says of time. An idle card has none.
 struct RequestTime: View {
-    let state: CardState
+  let state: CardState
 
-    var body: some View {
-        if state.state != .idle {
-            Text(state.sentAt, style: .time)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
+  var body: some View {
+    if state.state != .idle {
+      Text(state.sentAt, style: .time)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
     }
+  }
 }

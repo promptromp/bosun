@@ -3,146 +3,153 @@
 import Foundation
 
 enum CommandAction: String, Codable, CaseIterable, Sendable {
-    case schedule, refresh, update, start, stop
+  case schedule, refresh, update, start, stop
 }
 
 enum CommandState: String, Codable, Sendable {
-    case requested, running, done, failed, expired
+  case requested, running, done, failed, expired
 }
 
 struct Command: Equatable, Sendable {
-    var commandId: String
-    var deployment: String
-    var action: CommandAction
-    var args: [String: String]
-    var requestedAt: Date
-    var state: CommandState = .requested
-    var result: String = ""
-    var finishedAt: Date?
+  var commandId: String
+  var deployment: String
+  var action: CommandAction
+  var args: [String: String]
+  var requestedAt: Date
+  var state: CommandState = .requested
+  var result: String = ""
+  var finishedAt: Date?
 
-    /// Epoch seconds and six random hex characters, unique enough for one owner.
-    static func newId(now: Date) -> String {
-        "\(Int(now.timeIntervalSince1970))-\(UUID().uuidString.prefix(6).lowercased())"
-    }
+  /// Epoch seconds and six random hex characters, unique enough for one owner.
+  static func newId(now: Date) -> String {
+    "\(Int(now.timeIntervalSince1970))-\(UUID().uuidString.prefix(6).lowercased())"
+  }
 
-    static func recordName(_ commandId: String) -> String { "cmd-\(commandId)" }
+  static func recordName(_ commandId: String) -> String { "cmd-\(commandId)" }
 
-    /// The one place the phone builds a command: the Mac's name cleaned as the Mac cleans `--deployment`, a
-    /// fresh id, `requestedAt` now, state requested. Check it with `CommandTable.argv` before sending.
-    static func draft(deployment: String, action: CommandAction, args: [String: String] = [:], now: Date = Date())
-        -> Command
-    {
-        Command(commandId: newId(now: now), deployment: Deployment.clean(deployment), action: action, args: args,
-                requestedAt: now)
-    }
+  /// The one place the phone builds a command: the Mac's name cleaned as the Mac cleans `--deployment`, a
+  /// fresh id, `requestedAt` now, state requested. Check it with `CommandTable.argv` before sending.
+  static func draft(
+    deployment: String, action: CommandAction, args: [String: String] = [:], now: Date = Date()
+  )
+    -> Command
+  {
+    Command(
+      commandId: newId(now: now), deployment: Deployment.clean(deployment), action: action, args: args,
+      requestedAt: now)
+  }
 
-    /// `args` as the record carries it: JSON with sorted keys.
-    var argsJSON: String {
-        let e = JSONEncoder()
-        e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return (try? e.encode(args)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-    }
+  /// `args` as the record carries it: JSON with sorted keys.
+  var argsJSON: String {
+    let e = JSONEncoder()
+    e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return (try? e.encode(args)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+  }
 
-    static func decodeArgs(_ json: String) -> [String: String]? {
-        try? JSONDecoder().decode([String: String].self, from: Data(json.utf8))
-    }
+  static func decodeArgs(_ json: String) -> [String: String]? {
+    try? JSONDecoder().decode([String: String].self, from: Data(json.utf8))
+  }
 }
 
 struct CommandRefusal: Error, Equatable, Sendable {
-    var reason: String
+  var reason: String
 }
 
 enum CommandTable {
-    static let scheduleKeys = ["BOSUN_DAYS", "BOSUN_START_TIME", "BOSUN_AWAKE_UNTIL", "BOSUN_START_AT_LOGIN"]
-    private static let weekdays = Set("MTWRFSU")
+  static let scheduleKeys = ["BOSUN_DAYS", "BOSUN_START_TIME", "BOSUN_AWAKE_UNTIL", "BOSUN_START_AT_LOGIN"]
+  private static let weekdays = Set("MTWRFSU")
 
-    static func argv(_ c: Command) -> Result<[String], CommandRefusal> {
-        switch c.action {
-        case .schedule: return schedule(c.args)
-        case .refresh: return fixed(c, ["bosun", "refresh"])
-        case .update: return fixed(c, ["bosun", "update", "--yes"])
-        case .start: return fixed(c, ["bosun", "morning", "--now", "--background"])
-        case .stop: return stop(c.args)
-        }
+  static func argv(_ c: Command) -> Result<[String], CommandRefusal> {
+    switch c.action {
+    case .schedule: return schedule(c.args)
+    case .refresh: return fixed(c, ["bosun", "refresh"])
+    case .update: return fixed(c, ["bosun", "update", "--yes"])
+    case .start: return fixed(c, ["bosun", "morning", "--now", "--background"])
+    case .stop: return stop(c.args)
     }
+  }
 
-    private static func refuse(_ reason: String) -> Result<[String], CommandRefusal> {
-        .failure(CommandRefusal(reason: reason))
-    }
+  private static func refuse(_ reason: String) -> Result<[String], CommandRefusal> {
+    .failure(CommandRefusal(reason: reason))
+  }
 
-    private static func fixed(_ c: Command, _ argv: [String]) -> Result<[String], CommandRefusal> {
-        c.args.isEmpty ? .success(argv) : refuse("\(c.action.rawValue) takes no arguments")
-    }
+  private static func fixed(_ c: Command, _ argv: [String]) -> Result<[String], CommandRefusal> {
+    c.args.isEmpty ? .success(argv) : refuse("\(c.action.rawValue) takes no arguments")
+  }
 
-    private static func stop(_ args: [String: String]) -> Result<[String], CommandRefusal> {
-        if let extra = args.keys.sorted().first(where: { $0 != "letFinish" }) {
-            return refuse("stop takes only letFinish, not \(extra)")
-        }
-        switch args["letFinish"] {
-        case "true": return .success(["bosun", "quit", "--let-finish"])
-        case "false": return .success(["bosun", "quit", "--stop-now"])
-        default: return refuse("letFinish must be true or false")
-        }
+  private static func stop(_ args: [String: String]) -> Result<[String], CommandRefusal> {
+    if let extra = args.keys.sorted().first(where: { $0 != "letFinish" }) {
+      return refuse("stop takes only letFinish, not \(extra)")
     }
+    switch args["letFinish"] {
+    case "true": return .success(["bosun", "quit", "--let-finish"])
+    case "false": return .success(["bosun", "quit", "--stop-now"])
+    default: return refuse("letFinish must be true or false")
+    }
+  }
 
-    private static func schedule(_ args: [String: String]) -> Result<[String], CommandRefusal> {
-        guard !args.isEmpty else { return refuse("schedule needs at least one of \(scheduleKeys.joined(separator: ", "))") }
-        var pairs: [String] = []
-        for key in args.keys.sorted() {
-            guard scheduleKeys.contains(key) else { return refuse("\(key) is not a schedule setting") }
-            let value = args[key] ?? ""
-            if let problem = problem(key: key, value: value) { return refuse(problem) }
-            pairs.append("\(key)=\(value)")
-        }
-        return .success(["bosun", "settings", "set"] + pairs + ["--json"])
+  private static func schedule(_ args: [String: String]) -> Result<[String], CommandRefusal> {
+    guard !args.isEmpty else {
+      return refuse("schedule needs at least one of \(scheduleKeys.joined(separator: ", "))")
     }
+    var pairs: [String] = []
+    for key in args.keys.sorted() {
+      guard scheduleKeys.contains(key) else { return refuse("\(key) is not a schedule setting") }
+      let value = args[key] ?? ""
+      if let problem = problem(key: key, value: value) { return refuse(problem) }
+      pairs.append("\(key)=\(value)")
+    }
+    return .success(["bosun", "settings", "set"] + pairs + ["--json"])
+  }
 
-    /// Why a value is not acceptable for `key`, nil when it is.
-    private static func problem(key: String, value: String) -> String? {
-        switch key {
-        case "BOSUN_DAYS":
-            let letters = Array(value)
-            let ok = !letters.isEmpty && letters.allSatisfy(weekdays.contains) && Set(letters).count == letters.count
-            return ok ? nil : "BOSUN_DAYS must be letters from MTWRFSU, each at most once"
-        case "BOSUN_START_AT_LOGIN":
-            return value == "0" || value == "1" ? nil : "BOSUN_START_AT_LOGIN must be 0 or 1"
-        default:
-            return isClockTime(value) ? nil : "\(key) must be HH:MM, 24-hour"
-        }
+  /// Why a value is not acceptable for `key`, nil when it is.
+  private static func problem(key: String, value: String) -> String? {
+    switch key {
+    case "BOSUN_DAYS":
+      let letters = Array(value)
+      let ok =
+        !letters.isEmpty && letters.allSatisfy(weekdays.contains) && Set(letters).count == letters.count
+      return ok ? nil : "BOSUN_DAYS must be letters from MTWRFSU, each at most once"
+    case "BOSUN_START_AT_LOGIN":
+      return value == "0" || value == "1" ? nil : "BOSUN_START_AT_LOGIN must be 0 or 1"
+    default:
+      return isClockTime(value) ? nil : "\(key) must be HH:MM, 24-hour"
     }
+  }
 
-    /// `^([01]\d|2[0-3]):[0-5]\d$`, ASCII digits only and no trailing newline. The one `HH:mm` check:
-    /// `ClockTime.parse` goes through it.
-    static func isClockTime(_ s: String) -> Bool {
-        let b = Array(s.utf8)
-        guard b.count == 5, b[2] == UInt8(ascii: ":") else { return false }
-        func digit(_ i: Int, _ range: ClosedRange<UInt8>) -> Bool { range.contains(b[i]) }
-        let zero = UInt8(ascii: "0"), nine = UInt8(ascii: "9")
-        let hourOK =
-            (digit(0, zero...UInt8(ascii: "1")) && digit(1, zero...nine))
-            || (b[0] == UInt8(ascii: "2") && digit(1, zero...UInt8(ascii: "3")))
-        return hourOK && digit(3, zero...UInt8(ascii: "5")) && digit(4, zero...nine)
-    }
+  /// `^([01]\d|2[0-3]):[0-5]\d$`, ASCII digits only and no trailing newline. The one `HH:mm` check:
+  /// `ClockTime.parse` goes through it.
+  static func isClockTime(_ s: String) -> Bool {
+    let b = Array(s.utf8)
+    guard b.count == 5, b[2] == UInt8(ascii: ":") else { return false }
+    func digit(_ i: Int, _ range: ClosedRange<UInt8>) -> Bool { range.contains(b[i]) }
+    let zero = UInt8(ascii: "0")
+    let nine = UInt8(ascii: "9")
+    let hourOK =
+      (digit(0, zero...UInt8(ascii: "1")) && digit(1, zero...nine))
+      || (b[0] == UInt8(ascii: "2") && digit(1, zero...UInt8(ascii: "3")))
+    return hourOK && digit(3, zero...UInt8(ascii: "5")) && digit(4, zero...nine)
+  }
 }
 
 enum CommandRules {
-    /// A command older than this when the Mac sees it is expired, never run.
-    static let maxAge: TimeInterval = 3600
+  /// A command older than this when the Mac sees it is expired, never run.
+  static let maxAge: TimeInterval = 3600
 
-    enum Decision: Equatable, Sendable {
-        case run([String])
-        case expire
-        case refuse(String)
-        case ignore
-    }
+  enum Decision: Equatable, Sendable {
+    case run([String])
+    case expire
+    case refuse(String)
+    case ignore
+  }
 
-    /// `createdAt` is when CloudKit created the record (not the phone's clock). Order: state, age, table.
-    static func decide(_ c: Command, createdAt: Date, now: Date) -> Decision {
-        guard c.state == .requested else { return .ignore }
-        if now.timeIntervalSince(createdAt) > maxAge { return .expire }
-        switch CommandTable.argv(c) {
-        case .success(let argv): return .run(argv)
-        case .failure(let f): return .refuse(f.reason)
-        }
+  /// `createdAt` is when CloudKit created the record (not the phone's clock). Order: state, age, table.
+  static func decide(_ c: Command, createdAt: Date, now: Date) -> Decision {
+    guard c.state == .requested else { return .ignore }
+    if now.timeIntervalSince(createdAt) > maxAge { return .expire }
+    switch CommandTable.argv(c) {
+    case .success(let argv): return .run(argv)
+    case .failure(let f): return .refuse(f.reason)
     }
+  }
 }

@@ -3,102 +3,116 @@
 import Foundation
 
 enum DemoData {
-    /// 70 characters: the longest recommended label a screen has to lay out.
-    static let longLabel = "Roll back the invoice-exporter release and reopen its ticket in review"
+  /// 70 characters: the longest recommended label a screen has to lay out.
+  static let longLabel = "Roll back the invoice-exporter release and reopen its ticket in review"
 
-    /// 200 characters.
-    static let longBody =
-        "The invoice-exporter job failed on 3 of 12 customers after the schema change. The retry used the "
-        + "old column names, so every retry fails the same way. Patch the exporter now, or wait "
-        + "for the migration?"
+  /// 200 characters.
+  static let longBody =
+    "The invoice-exporter job failed on 3 of 12 customers after the schema change. The retry used the "
+    + "old column names, so every retry fails the same way. Patch the exporter now, or wait "
+    + "for the migration?"
 
-    static func asks(now: Date) -> [Ask] {
-        func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
-        return [
-            Ask(askId: "ask-demo-approve", title: "Merge PR #42 in invoice-exporter?",
-                body: "All checks passed. Two approvals. Squash merge into main.",
-                variant: .timeSensitive, window: "api", category: AskCategory.decide, sentAt: ago(120),
-                deployment: "Home"),
-            Ask(askId: "ask-demo-choice-rec", title: "How should I handle the failed export?",
-                body: "Three customers are affected.", variant: .active, window: "orchestrator",
-                category: AskCategory.choice, sentAt: ago(900), deployment: "Home",
-                options: ["Retry now", longLabel, "Skip these customers"], recommended: 2),
-            Ask(askId: "ask-demo-choice-plain", title: "Which environment should the preview deploy to?",
-                body: "The web window finished the dashboard change.", variant: .passive, window: "web",
-                category: AskCategory.choiceNoRecommendation, sentAt: ago(3_600), deployment: "Work",
-                options: ["Staging", "Preview", "Both"]),
-            Ask(askId: "ask-demo-long", title: "Patch the exporter now?", body: longBody, variant: .active,
-                window: "api", category: AskCategory.decide, sentAt: ago(7_200), deployment: "Work"),
-        ]
+  static func asks(now: Date) -> [Ask] {
+    func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
+    return [
+      Ask(
+        askId: "ask-demo-approve", title: "Merge PR #42 in invoice-exporter?",
+        body: "All checks passed. Two approvals. Squash merge into main.",
+        variant: .timeSensitive, window: "api", category: AskCategory.decide, sentAt: ago(120),
+        deployment: "Home"),
+      Ask(
+        askId: "ask-demo-choice-rec", title: "How should I handle the failed export?",
+        body: "Three customers are affected.", variant: .active, window: "orchestrator",
+        category: AskCategory.choice, sentAt: ago(900), deployment: "Home",
+        options: ["Retry now", longLabel, "Skip these customers"], recommended: 2),
+      Ask(
+        askId: "ask-demo-choice-plain", title: "Which environment should the preview deploy to?",
+        body: "The web window finished the dashboard change.", variant: .passive, window: "web",
+        category: AskCategory.choiceNoRecommendation, sentAt: ago(3_600), deployment: "Work",
+        options: ["Staging", "Preview", "Both"]),
+      Ask(
+        askId: "ask-demo-long", title: "Patch the exporter now?", body: longBody, variant: .active,
+        window: "api", category: AskCategory.decide, sentAt: ago(7_200), deployment: "Work"),
+    ]
+  }
+
+  static func history(now: Date) -> [HistoryEntry] {
+    let calendar = Calendar.current
+    let startOfToday = calendar.startOfDay(for: now)
+    let elapsed = now.timeIntervalSince(startOfToday)
+    func today(_ fraction: Double) -> Date { startOfToday.addingTimeInterval(elapsed * fraction) }
+    /// `hour` o'clock on the calendar day `days` before today (so `daysBack(1, ...)` is yesterday).
+    func daysBack(_ days: Int, at hour: Double) -> Date {
+      let day = calendar.date(byAdding: .day, value: -days, to: startOfToday) ?? startOfToday
+      return day.addingTimeInterval(hour * 3_600)
     }
-
-    static func history(now: Date) -> [HistoryEntry] {
-        let calendar = Calendar.current
-        let startOfToday = calendar.startOfDay(for: now)
-        let elapsed = now.timeIntervalSince(startOfToday)
-        func today(_ fraction: Double) -> Date { startOfToday.addingTimeInterval(elapsed * fraction) }
-        /// `hour` o'clock on the calendar day `days` before today (so `daysBack(1, ...)` is yesterday).
-        func daysBack(_ days: Int, at hour: Double) -> Date {
-            let day = calendar.date(byAdding: .day, value: -days, to: startOfToday) ?? startOfToday
-            return day.addingTimeInterval(hour * 3_600)
-        }
-        func entry(_ n: Int, _ deployment: String, _ window: String, _ title: String, _ at: Date,
-                   _ outcome: Outcome) -> HistoryEntry {
-            HistoryEntry(askId: "ask-demo-h\(n)", deployment: deployment, window: window, title: title, at: at,
-                         outcome: outcome)
-        }
-        return [
-            entry(1, "Home", "api", "Run the database migration?", today(0.8),
-                  .answered(text: "approve", via: "action-approve")),
-            entry(2, "Work", "web", "Deploy the preview build?", today(0.4), .dismissed),
-            entry(3, "Home", "orchestrator", "Archive the finished tasks?", today(0.2),
-                  .closedOnMac(deployment: "Home")),
-            entry(4, "Home", "api", "Delete the stale branch?", daysBack(1, at: 21),
-                  .answered(text: "deny", via: "live-deny")),
-            entry(5, "Work", "web", "Pick a color for the badge", daysBack(1, at: 17),
-                  .answered(text: "Blue", via: "in-app-option-1")),
-            entry(6, "Work", "api", "Rotate the staging key?", daysBack(2, at: 19), .expired),
-            entry(7, "Home", "orchestrator", "Reply to the review comment?", daysBack(3, at: 22),
-                  .answered(text: "Looks good, merging", via: "in-app-voice")),
-        ]
+    func entry(
+      _ n: Int, _ deployment: String, _ window: String, _ title: String, _ at: Date,
+      _ outcome: Outcome
+    ) -> HistoryEntry {
+      HistoryEntry(
+        askId: "ask-demo-h\(n)", deployment: deployment, window: window, title: title, at: at,
+        outcome: outcome)
     }
+    return [
+      entry(
+        1, "Home", "api", "Run the database migration?", today(0.8),
+        .answered(text: "approve", via: "action-approve")),
+      entry(2, "Work", "web", "Deploy the preview build?", today(0.4), .dismissed),
+      entry(
+        3, "Home", "orchestrator", "Archive the finished tasks?", today(0.2),
+        .closedOnMac(deployment: "Home")),
+      entry(
+        4, "Home", "api", "Delete the stale branch?", daysBack(1, at: 21),
+        .answered(text: "deny", via: "live-deny")),
+      entry(
+        5, "Work", "web", "Pick a color for the badge", daysBack(1, at: 17),
+        .answered(text: "Blue", via: "in-app-option-1")),
+      entry(6, "Work", "api", "Rotate the staging key?", daysBack(2, at: 19), .expired),
+      entry(
+        7, "Home", "orchestrator", "Reply to the review comment?", daysBack(3, at: 22),
+        .answered(text: "Looks good, merging", via: "in-app-voice")),
+    ]
+  }
 
-    /// The status a stand-in Mac reports for a scenario; nil for an unknown one.
-    static func macStatus(scenario: String) -> MacStatus? {
-        let schedule = Schedule(days: "MTWRF", start: "08:30", awakeUntil: "18:00", startAtLogin: true)
-        let since = Date(timeIntervalSince1970: 1_790_000_000)
-        func status(running: Bool = true, update: String? = nil, outdated: Int = 0, password: Bool = false)
-            -> MacStatus
-        {
-            MacStatus(bosunVersion: "v2026.12.01", updateAvailable: update, running: running,
-                      since: running ? since : nil, schedule: schedule, wakeNeedsPassword: password,
-                      windows: running ? ["orchestrator", "api", "web"] : [],
-                      agents: [AgentStatus(agent: "Claude Code", version: "2.1.0", windows: 3, outdated: outdated)])
-        }
-        switch scenario {
-        case "current": return status()
-        case "outdated": return status(outdated: 2)
-        case "update": return status(update: "v2026.12.02")
-        case "stopped": return status(running: false)
-        case "password": return status(password: true)
-        default: return nil
-        }
+  /// The status a stand-in Mac reports for a scenario; nil for an unknown one.
+  static func macStatus(scenario: String) -> MacStatus? {
+    let schedule = Schedule(days: "MTWRF", start: "08:30", awakeUntil: "18:00", startAtLogin: true)
+    let since = Date(timeIntervalSince1970: 1_790_000_000)
+    func status(running: Bool = true, update: String? = nil, outdated: Int = 0, password: Bool = false)
+      -> MacStatus
+    {
+      MacStatus(
+        bosunVersion: "v2026.12.01", updateAvailable: update, running: running,
+        since: running ? since : nil, schedule: schedule, wakeNeedsPassword: password,
+        windows: running ? ["orchestrator", "api", "web"] : [],
+        agents: [AgentStatus(agent: "Claude Code", version: "2.1.0", windows: 3, outdated: outdated)])
     }
+    switch scenario {
+    case "current": return status()
+    case "outdated": return status(outdated: 2)
+    case "update": return status(update: "v2026.12.02")
+    case "stopped": return status(running: false)
+    case "password": return status(password: true)
+    default: return nil
+    }
+  }
 
-    /// Every case the Macs screens draw: current and fresh, an update, windows on an older version, stopped,
-    /// a wake that needs the password, and one that reported nothing (every field "—").
-    static func macs(now: Date) -> [MacRecord] {
-        func mac(_ name: String, _ scenario: String, ago: TimeInterval) -> MacRecord {
-            MacRecord(deployment: name, reportedAt: now.addingTimeInterval(-ago),
-                      status: macStatus(scenario: scenario) ?? MacStatus())
-        }
-        return [
-            mac("Home", "current", ago: 120),
-            mac("Work", "update", ago: 300),
-            mac("Lab", "outdated", ago: 1_200),
-            mac("Cabin", "stopped", ago: 7_200),
-            mac("Studio", "password", ago: 60),
-            MacRecord(deployment: "Attic", reportedAt: now.addingTimeInterval(-90_000), status: MacStatus()),
-        ]
+  /// Every case the Macs screens draw: current and fresh, an update, windows on an older version, stopped,
+  /// a wake that needs the password, and one that reported nothing (every field "—").
+  static func macs(now: Date) -> [MacRecord] {
+    func mac(_ name: String, _ scenario: String, ago: TimeInterval) -> MacRecord {
+      MacRecord(
+        deployment: name, reportedAt: now.addingTimeInterval(-ago),
+        status: macStatus(scenario: scenario) ?? MacStatus())
     }
+    return [
+      mac("Home", "current", ago: 120),
+      mac("Work", "update", ago: 300),
+      mac("Lab", "outdated", ago: 1_200),
+      mac("Cabin", "stopped", ago: 7_200),
+      mac("Studio", "password", ago: 60),
+      MacRecord(deployment: "Attic", reportedAt: now.addingTimeInterval(-90_000), status: MacStatus()),
+    ]
+  }
 }
