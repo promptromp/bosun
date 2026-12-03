@@ -47,7 +47,7 @@ struct WaitingView: View {
   @EnvironmentObject var model: PhoneModel
   @State private var chooseAsk: Ask?
   @State private var voiceAsk: Ask?
-  @State private var path: [String] = []
+  @State private var path = NavigationPath()
   @State private var unfolded = false
   @State private var snoozedShown = false
 
@@ -63,7 +63,8 @@ struct WaitingView: View {
           WaitingList(
             unfolded: $unfolded, headline: headline,
             onOpen: { path.append($0.askId) }, onChoose: { chooseAsk = $0 }, onVoice: { voiceAsk = $0 },
-            onShowSnoozed: { snoozedShown = true })
+            onShowSnoozed: { snoozedShown = true },
+            onOpenMac: { path.append(MacPageRoute(deployment: $0)) })
         } else if model.asksError != nil {
           failed
         } else {
@@ -81,6 +82,7 @@ struct WaitingView: View {
       .navigationDestination(for: String.self) { id in
         if let ask = model.asks.first(where: { $0.askId == id }) { RequestView(ask: ask) }
       }
+      .navigationDestination(for: MacPageRoute.self) { MacPageView(deployment: $0.deployment) }
       .refreshable { await model.loadAsks() }
       .sheet(item: $chooseAsk, onDismiss: model.recompute) { ask in
         NavigationStack { ChoiceView(ask: ask) }.environmentObject(model)
@@ -131,7 +133,7 @@ struct WaitingView: View {
     #if DEBUG
       guard path.isEmpty, let target = Self.launchOpen else { return }
       let ask = target == "first" ? model.waiting.first : waiting.first { $0.askId == target }
-      if let ask { path = [ask.askId] }
+      if let ask { path.append(ask.askId) }
     #endif
   }
 

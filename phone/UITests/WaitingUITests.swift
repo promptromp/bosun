@@ -189,6 +189,69 @@ final class WaitingUITests: XCTestCase {
     XCTAssertEqual(snoozed.label, "Snoozed \u{00B7} 4")
   }
 
+  /// The demo's Macs report five windows that work or wait, and one idle. The Lab's report is old.
+  func testWorkingRows() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    let api = app.buttons["working-Work-api"]
+    scroll(app, to: api)
+    XCTAssertTrue(api.label.hasPrefix("api, Work \u{00B7} running the tests"), api.label)
+    let lab = app.buttons["working-Lab-orchestrator"]
+    scroll(app, to: lab)
+    XCTAssertTrue(lab.label.contains("waits at the Mac"), lab.label)
+    XCTAssertTrue(lab.label.contains("as of"), lab.label)
+    let waits = app.buttons["working-Home-api"]
+    XCTAssertTrue(waits.label.contains("Home \u{00B7} waits on you"), waits.label)
+    XCTAssertFalse(waits.label.contains("as of"), waits.label)
+    let idle = app.staticTexts["working-idle"]
+    scroll(app, to: idle)
+    XCTAssertEqual(idle.label, "1 idle")
+    let heading = app.descendants(matching: .any)["working-heading"].firstMatch
+    XCTAssertEqual(heading.label, "Working, 5")
+  }
+
+  /// A row that waits on you opens the fold and scrolls to its newest card.
+  func testWaitsOnYouRowScrollsToItsCard() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    XCTAssertFalse(row(app, "ask-demo-choice-plain").exists, "the third card is folded")
+    let waits = app.buttons["working-Work-web"]
+    scroll(app, to: waits)
+    waits.tap()
+    let card = row(app, "ask-demo-choice-plain")
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
+    waitUntil("the card is on screen") { card.isHittable }
+  }
+
+  /// A row whose requests are all snoozed says so, and opens Snoozed.
+  func testSnoozedWaitsOnYouRowOpensSnoozed() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    unfold(app)
+    let snooze = app.buttons["snooze-ask-demo-choice-plain"]
+    scroll(app, to: snooze)
+    snooze.tap()
+    let hour = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch
+    XCTAssertTrue(hour.waitForExistence(timeout: 5))
+    hour.tap()
+    waitGone(row(app, "ask-demo-choice-plain"))
+    let waits = app.buttons["working-Work-web"]
+    scroll(app, to: waits)
+    XCTAssertTrue(waits.label.contains("waits on you \u{00B7} snoozed"), waits.label)
+    waits.tap()
+    XCTAssertTrue(app.buttons["wake-ask-demo-choice-plain"].waitForExistence(timeout: 5))
+  }
+
+  /// A working row opens its Mac's page.
+  func testWorkingRowOpensTheMacPage() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    let api = app.buttons["working-Work-api"]
+    scroll(app, to: api)
+    api.tap()
+    XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5))
+  }
+
   func testMoreMenuDismisses() {
     let app = launch()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))

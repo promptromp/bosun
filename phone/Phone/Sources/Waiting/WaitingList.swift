@@ -24,8 +24,21 @@ struct WaitingList: View {
   let onChoose: (Ask) -> Void
   let onVoice: (Ask) -> Void
   let onShowSnoozed: () -> Void
+  let onOpenMac: (String) -> Void
+  /// The card a Working row asked to scroll to, once the fold is open.
+  @State private var scrollTarget: String?
 
   var body: some View {
+    ScrollViewReader { proxy in
+      list.onChange(of: scrollTarget) { _, target in
+        guard let target else { return }
+        scrollTarget = nil
+        withAnimation { proxy.scrollTo(target, anchor: .top) }
+      }
+    }
+  }
+
+  private var list: some View {
     List {
       WaitingCountRow(text: headline)
       lines
@@ -38,6 +51,9 @@ struct WaitingList: View {
         if model.waiting.count > WaitingFold.shown + 1 { foldButton }
       }
       if !model.snoozed.isEmpty { snoozedRow }
+      WorkingSection(
+        list: model.working, hasAbove: !model.waiting.isEmpty || !model.snoozed.isEmpty,
+        onTap: openWorking)
     }
     .listStyle(.plain)
     .scrollContentBackground(.hidden)
@@ -73,22 +89,23 @@ struct WaitingList: View {
     .plainRow(top: 8, bottom: 8)
   }
 
-  /// "Needs you" with its count in a soft pill, read as one ("Needs you, 4").
   private var heading: some View {
-    HStack {
-      Text("Needs you").font(.headline).foregroundStyle(Palette.ink)
-      Spacer()
-      Text("\(model.waiting.count)").font(.footnote.weight(.semibold)).monospacedDigit()
-        .foregroundStyle(Palette.accent)
-        .padding(.horizontal, 9).padding(.vertical, 3)
-        .background(Capsule().fill(Palette.accentSoft))
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Needs you, \(model.waiting.count)")
-    .accessibilityAddTraits(.isHeader)
-    .accessibilityIdentifier("waiting-heading")
-    .padding(.horizontal, 4)
+    CountHeading(
+      title: "Needs you", count: model.waiting.count, pillGround: Palette.accentSoft,
+      pillText: Palette.accent, identifier: "waiting-heading"
+    )
     .plainRow(top: 4, bottom: 6)
+  }
+
+  /// A Working row's tap: to its newest card (unfolding first), to Snoozed, or to its Mac's page.
+  private func openWorking(_ row: WorkingRow) {
+    switch row.reading {
+    case .waitsOnYou(let askId):
+      unfolded = true
+      scrollTarget = askId
+    case .waitsSnoozed: onShowSnoozed()
+    case .working, .waitsAtMac: onOpenMac(row.deployment)
+    }
   }
 
   // MARK: Cards
@@ -152,7 +169,7 @@ struct WaitingList: View {
 
 extension View {
   /// A list row with no ground, no separator and the screen's 20-point margins.
-  fileprivate func plainRow(top: CGFloat, bottom: CGFloat) -> some View {
+  func plainRow(top: CGFloat, bottom: CGFloat) -> some View {
     listRowBackground(Color.clear)
       .listRowSeparator(.hidden)
       .listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20))
