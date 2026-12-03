@@ -130,9 +130,9 @@ non-empty `effect`, and `ask-demo-choice-rec` and `ask-demo-long` have none (the
 
 **Interfaces:**
 
-- Produces: `enum ActivityState: String, Codable, Sendable { case working, waiting, idle }` (an unknown string reads
-  `.idle`); `struct WindowActivity: Codable, Equatable, Sendable { var window: String; var state: ActivityState;
-  var doing: String?; var since: Date }`; `MacStatus.activity: [WindowActivity]` (init parameter `activity:
+- Produces: `struct WindowActivity: Codable, Equatable, Sendable { var window: String; var state: State; var doing:
+  String?; var since: Date }` with a nested `enum State: String, Codable, Sendable { case working, waiting, idle }`
+  (an unknown string reads `.idle`; nested, since `ActivityState` is ActivityKit's); `MacStatus.activity: [WindowActivity]` (init parameter `activity:
   [WindowActivity] = []`, last); `DemoData.macStatus(scenario: String, now: Date = Date()) -> MacStatus?` with a new
   scenario `"working"`; `DemoData.activity(for deployment: String, now: Date) -> [WindowActivity]`.
 
