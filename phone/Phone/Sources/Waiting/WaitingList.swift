@@ -67,8 +67,9 @@ struct WaitingList: View {
     if let notice = model.notice {
       line(Text(notice)).accessibilityIdentifier("waiting-notice")
     }
-    if model.asksError != nil {
-      // The list is from the last good read: some requests may be missing.
+    if model.asksError != nil, !model.waiting.isEmpty {
+      // The list is from the last good read: some requests may be missing. (With none waiting, the
+      // Needs-you line says so itself.)
       line(Text(CommandText.cloudDown)).accessibilityIdentifier("waiting-error")
     }
   }
@@ -78,11 +79,18 @@ struct WaitingList: View {
       .plainRow(top: 0, bottom: 8)
   }
 
+  /// The Needs-you line when no request waits: "Nothing needs you" (with how many are snoozed), or, when the
+  /// requests could not be read, the cloud-down sentence, since "nothing" would be a false all-clear.
   private var nothing: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(WaitingCount.headline(needYou: 0, working: nil, snoozed: model.snoozed.count))
+    let failed = model.asksError != nil
+    let words =
+      failed
+      ? CommandText.cloudDown
+      : WaitingCount.headline(needYou: 0, working: nil, snoozed: model.snoozed.count)
+    return VStack(alignment: .leading, spacing: 4) {
+      Text(words)
         .font(.headline).foregroundStyle(Palette.ink)
-        .accessibilityIdentifier("waiting-nothing")
+        .accessibilityIdentifier(failed ? "waiting-error" : "waiting-nothing")
       if let last = model.lastAnswered {
         Text("Last answered \(Ages.text(last))").font(.footnote).foregroundStyle(Palette.muted)
       }
@@ -105,7 +113,7 @@ struct WaitingList: View {
       unfolded = true
       scrollTarget = askId
     case .waitsSnoozed: onShowSnoozed()
-    case .working, .waitsAtMac: onOpenMac(row.deployment)
+    case .working, .waitsAtMac, .waitingUnknown: onOpenMac(row.deployment)
     }
   }
 

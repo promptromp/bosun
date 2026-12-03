@@ -81,11 +81,24 @@ struct WaitingView: View {
         try? await Task.sleep(for: .seconds(4))
         if !Task.isCancelled { model.notice = nil }
       }
+      // A snooze that ends while the app is open brings its request back at once.
+      .task(id: nextSnoozeEnd) {
+        guard let end = nextSnoozeEnd else { return }
+        // Looped, since a sleep may end a little early; the half second is the clock's slack.
+        while !Task.isCancelled, Date() <= end {
+          try? await Task.sleep(for: .seconds(max(end.timeIntervalSinceNow, 0) + 0.5))
+        }
+        if !Task.isCancelled { model.recompute() }
+      }
       .navigationDestination(for: String.self) { id in
         if let ask = model.asks.first(where: { $0.askId == id }) { RequestView(ask: ask) }
       }
       .navigationDestination(for: MacPageRoute.self) { MacPageView(deployment: $0.deployment) }
-      .refreshable { await model.loadAsks() }
+      .refreshable {
+        async let macs: Void = model.loadMacs()
+        await model.loadAsks()
+        await macs
+      }
       .sheet(item: $chooseAsk, onDismiss: model.recompute) { ask in
         NavigationStack { ChoiceView(ask: ask) }.environmentObject(model)
       }
@@ -101,8 +114,11 @@ struct WaitingView: View {
   private var headline: String {
     WaitingCount.headline(
       needYou: model.waiting.count, working: model.working.reported ? model.working.working : nil,
-      snoozed: model.snoozed.count)
+      snoozed: model.snoozed.count, failed: model.asksError != nil)
   }
+
+  /// When the earliest snooze ends: the list is worked out again then (no polling).
+  private var nextSnoozeEnd: Date? { model.snoozes.map(\.until).min() }
 
   private var empty: some View {
     ContentUnavailableView {

@@ -99,7 +99,7 @@ struct WorkingRowView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(WindowLabel.text(row.window)).font(.subheadline.weight(.semibold))
           .foregroundStyle(Palette.ink)
-        Text(WorkingText.second(row)).font(.footnote).foregroundStyle(Palette.muted)
+        Text(WorkingText.second(row, now: now)).font(.footnote).foregroundStyle(Palette.muted)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .fixedSize(horizontal: false, vertical: true)
@@ -124,11 +124,12 @@ struct WorkingRowView: View {
 
 /// The words and colours of a Working row.
 enum WorkingText {
-  /// "Work · running the tests", "Home · waits on you", "Lab · waits at the Mac · as of 14:02".
-  static func second(_ row: WorkingRow) -> String {
+  /// "Work · running the tests", "Home · waits on you", "Lab · waits at the Mac · as of 14:02", "Lab · waiting"
+  /// (the requests could not be read), "Attic · working · as of yesterday 17:42".
+  static func second(_ row: WorkingRow, now: Date = Date()) -> String {
     var parts = [MacName.text(row.deployment), reading(row.reading)]
     if let asOf = row.asOf {
-      parts.append("as of \(asOf.formatted(date: .omitted, time: .shortened))")
+      parts.append(AsOfText.text(asOf, now: now, calendar: .current, locale: .current))
     }
     return parts.joined(separator: " \u{00B7} ")
   }
@@ -139,19 +140,20 @@ enum WorkingText {
     case .waitsOnYou: "waits on you"
     case .waitsSnoozed: "waits on you \u{00B7} snoozed"
     case .waitsAtMac: "waits at the Mac"
+    case .waitingUnknown: "waiting"
     }
   }
 
   /// What VoiceOver reads: "api, Work · running the tests, 2 minutes ago".
   static func spoken(_ row: WorkingRow, now: Date) -> String {
-    "\(WindowLabel.text(row.window)), \(second(row)), \(Ages.spoken(row.since, now: now))"
+    "\(WindowLabel.text(row.window)), \(second(row, now: now)), \(Ages.spoken(row.since, now: now))"
   }
 
   static func pillColors(_ reading: WorkingRow.Reading) -> (ground: Color, text: Color) {
     switch reading {
     case .working: (Palette.accentSoft, Palette.accent)
     case .waitsOnYou: (Palette.needsBg, Palette.needsFg)
-    case .waitsSnoozed, .waitsAtMac: (Palette.surface2, Palette.muted)
+    case .waitsSnoozed, .waitsAtMac, .waitingUnknown: (Palette.surface2, Palette.muted)
     }
   }
 }
