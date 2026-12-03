@@ -904,8 +904,8 @@ not update), and `uv` for the icons.
 | `probe-signed` | `gen`, then the stand-in Mac archived and exported with Developer ID signing, in `phone/.build/export-probe/` |
 | `clean` | Removes what the commands made: `phone/.build`, the project and the identity |
 
-It exits 0 when done, 1 when a step failed, and 2 on a usage error, a missing xcodegen or a missing signing
-variable. `uitest` takes `DEVICE` (the Simulator's name, `iPhone 17` by default) or `DEVICE_ID` (one by its id),
+It exits 0 when done, 1 when a step failed (`test` and `uitest` exit with `swift`'s or `xcodebuild`'s own status),
+and 2 on a usage error, a missing xcodegen or a missing signing variable. `uitest` takes `DEVICE` (the Simulator's name, `iPhone 17` by default) or `DEVICE_ID` (one by its id),
 `TEST_ARGS` (more `xcodebuild` arguments), and `BOSUN_SHOTS_DIR`, an absolute folder where the screenshot tests
 write their images, with `BOSUN_SHOT_SUFFIX` in their names.
 
@@ -941,13 +941,14 @@ phone/build.sh upload
 
 It archives the app with the build number, exports it for App Store Connect into `phone/.build/export/`, and
 uploads the `.ipa` with `xcrun altool`. `altool` looks for its key as `AuthKey_<id>.p8` in `API_PRIVATE_KEYS_DIR` or
-its own folders, not at `APPLE_API_KEY_PATH`; when `API_PRIVATE_KEYS_DIR` is unset and your key file has exactly
-that name, `phone/build.sh` names the key's folder for that call. Otherwise set `API_PRIVATE_KEYS_DIR` yourself.
+its own folders, not at `APPLE_API_KEY_PATH`, so the key file must carry that name (as Apple's download does). When
+`API_PRIVATE_KEYS_DIR` is unset, `phone/build.sh` names the key's folder for that call; set it yourself only to
+point at another folder that holds a file of that name.
 The build appears in App Store Connect under TestFlight once Apple has processed it (usually some minutes);
 then add it to the internal testing group, and it reaches the testers' phones.
 
 The archive may create the signing certificate and profiles it needs. If `xcodebuild` says the key may not, give
-the key a role that may (Admin).
+the key a role that may.
 
 The build number is the UTC time, `date -u +%Y%m%d.%H%M` (`phone/build.sh build-number` prints it). It rises with
 every upload from any branch or from `main`, and stays above the proof of concept's builds, which counted commits;
@@ -961,7 +962,7 @@ The app is signed as the publisher of `app/publisher.json`, with the ids in
 developer account, put your own `bundle_id` and `team_id` in your fork's `app/publisher.json` (the export options
 take the team from there too). Any single id can also be overridden in a git-ignored `phone/Config/Local.xcconfig`,
 which `Base.xcconfig` reads last (for example `CLOUDKIT_CONTAINER = iCloud.com.example.bosun` for a container of your
-own). Then set up once:
+own). Then set up once (the steps the proof of concept's setup took, not yet run from this repository):
 
 1. **App IDs** (developer.apple.com, Identifiers): `<bundle_id>.phone` with iCloud (CloudKit), Push Notifications,
    App Groups, Time Sensitive Notifications, Communication Notifications and SiriKit; `<bundle_id>.phone.notify` and
@@ -969,10 +970,10 @@ own). Then set up once:
    (macOS) with iCloud.
 2. **The iCloud container** `iCloud.<bundle_id>.poc` (or your own), assigned to the App IDs with iCloud, and **the
    App Group** `group.<bundle_id>.phone`, assigned to the three iOS App IDs with App Groups.
-3. **The CloudKit schema**, `phone/CloudKit/schema.ckdb`: import it into the Development environment with `xcrun
-   cktool import-schema --team-id <team id> --container-id <container> --environment development --file
-   phone/CloudKit/schema.ckdb` (after `xcrun cktool save-token` once, and `validate-schema` with the same arguments
-   to check it), then deploy it to Production in the CloudKit Console: TestFlight builds and the stand-in use
+3. **The CloudKit schema**, `phone/CloudKit/schema.ckdb`. After `xcrun cktool save-token` once, check it first
+   with `xcrun cktool validate-schema --team-id <team id> --container-id <container> --environment development
+   --file phone/CloudKit/schema.ckdb` (the file has not been through it yet), then import it with `import-schema` and
+   the same arguments, and deploy it to Production in the CloudKit Console: TestFlight builds and the stand-in use
    Production.
 4. **App Store Connect:** an app record for `<bundle_id>.phone`, and an internal TestFlight group with your Apple ID.
 5. **A Developer ID Application certificate** for `probe-signed`.
