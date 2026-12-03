@@ -44,7 +44,9 @@ The app has four tabs, shown as icons: Waiting, History, Macs and Settings.
 ### Waiting
 
 Waiting is a to-do list. Under the title a line counts it: "4 need you · 3 working", or "Nothing needs you" when
-nothing does. (Before iOS 26 the line is the list's first row.)
+no request does (with "· 2 snoozed" when some are set aside). When there is nothing at all to show, no cards, no
+snoozed requests and no Working rows, the screen says "Nothing waiting" and when you last answered. (Before iOS 26
+the count line is the list's first row.)
 
 **Needs you** has one card per request, newest first, whatever Mac it came from. A card shows, top to bottom:
 
@@ -78,7 +80,7 @@ offered, and when none fits the menu says "Expires at 14:32". So a snoozed reque
 still answer it. A snoozed request leaves Needs you, the badge, the Lock Screen card and Siri, and its notification
 goes. A row, "Snoozed · 1", appears under the cards; it opens the list of snoozed requests, each with when it comes
 back ("until 17:00") and Wake now, which brings it back at once. When the time comes the request returns to Waiting
-and a quiet notification, "Back: Push fix-rounding?", says so (no sound, and it stays off the Lock Screen). Snoozing
+and a quiet notification, "Back: Push fix-rounding?", says so (it is delivered passive and silent: no sound, it does not light the screen, and it waits with your notifications). Snoozing
 is this phone's: another phone, the iPad or a Mac does not see it. It never extends the 24 hours, and an answer from
 another device clears it. When everything left is snoozed, the line says "Nothing needs you · 2 snoozed", and Siri
 says how many are snoozed and when the next is back.
@@ -106,7 +108,7 @@ A request leaves Waiting for History when:
 
 The badge, the Lock Screen card and Siri's "What does bosun need" all count the same requests. Answering a request
 anywhere also clears its notifications. If iCloud cannot be reached, Waiting says "Couldn't reach iCloud. Try
-again." rather than "Nothing needs you".
+again." rather than "Nothing waiting".
 
 ### Macs
 

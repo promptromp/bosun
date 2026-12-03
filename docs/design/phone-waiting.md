@@ -1,11 +1,11 @@
 # Design note: the phone's Waiting screen, as a to-do list
 
-The phone app's Waiting tab lists what bosun needs from you. Today it is a plain list, a section per Mac, each row a
+The phone app's Waiting tab lists what bosun needs from you. It was a plain list, a section per Mac, each row a
 window's name, its age, the request's title and the answer buttons. This note turns it into a to-do list: what needs
 you on top, one card per request that says what answering will do, and below it what each agent is doing right now.
 
-Status: built (plan: [the Waiting screen's plan](../plans/phone-waiting.md)). The look (option B2) and approach 1 below were chosen in conversation on 2026-12-03. The
-app itself is described in [the phone app's design note](phone.md); this changes its Waiting tab and adds two fields
+Status: built (plan: [the Waiting screen's plan](../plans/phone-waiting.md)). The look (option B2) and approach 1
+below were chosen in conversation on 2026-12-03. The app itself is described in [the phone app's design note](phone.md); this changes its Waiting tab and adds two fields
 to what a Mac sends, one of them a new field in iCloud.
 
 ## Why
@@ -126,8 +126,10 @@ is the list's first row, as now.
   swipe too.
 - **Snoozed · N:** a row under the cards when any are snoozed; it opens the snoozed requests, each with "until
   17:00" and Wake now.
-- **Empty:** "Nothing needs you", with the last answer's time as now, and how many are snoozed; Working still shows
-  below it.
+- **Empty:** when snoozed requests or Working rows show, Needs you reads "Nothing needs you" (with "· N snoozed"
+  when some are snoozed) and the last answer's time under it. With nothing at all, no cards, no snoozed requests
+  and no Working rows, the screen is "Nothing waiting" with the last answer's time, as before. The iCloud-failure
+  view never says "Nothing waiting": that would be a false all-clear.
 
 ### Snooze
 
