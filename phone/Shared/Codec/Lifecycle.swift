@@ -65,15 +65,8 @@ enum ClosedKey {
   static func key(deployment: String, askId: String) -> String { "\(Deployment.clean(deployment))|\(askId)" }
 }
 
-/// The line at the top of Waiting: how many requests, and across how many Macs when there is more than one.
+/// The line at the top of Waiting.
 enum WaitingCount {
-  /// "1 request", "3 requests", "12 requests · 2 Macs"; nil when nothing is waiting.
-  static func text(requests: Int, macs: Int) -> String? {
-    guard requests > 0 else { return nil }
-    let requestsText = "\(requests) request\(requests == 1 ? "" : "s")"
-    return macs >= 2 ? "\(requestsText) \u{00B7} \(macs) Macs" : requestsText
-  }
-
   /// The Waiting screen's headline: "4 need you · 3 working", "Nothing needs you · 1 snoozed · 2 working".
   /// "working" is left out when nil or 0; "snoozed" shows only when nothing needs you.
   static func headline(needYou: Int, working: Int?, snoozed: Int) -> String {
@@ -140,18 +133,6 @@ enum WaitingRule {
       }
     }
     return (waiting, add)
-  }
-
-  /// Waiting grouped by Mac name: Macs ordered by their newest request, newest first inside.
-  static func groups(_ waiting: [Ask]) -> [(deployment: String, asks: [Ask])] {
-    let sorted = waiting.sorted { $0.sentAt > $1.sentAt }
-    var order: [String] = []
-    var byMac: [String: [Ask]] = [:]
-    for ask in sorted {
-      if byMac[ask.deployment] == nil { order.append(ask.deployment) }
-      byMac[ask.deployment, default: []].append(ask)
-    }
-    return order.map { (deployment: $0, asks: byMac[$0] ?? []) }
   }
 
   private static func entry(_ ask: Ask, at: Date, _ outcome: Outcome) -> HistoryEntry {

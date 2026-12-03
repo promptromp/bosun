@@ -20,7 +20,7 @@ struct WhatHappens: Equatable, Sendable {
   }
 }
 
-/// The buttons of a card, as `AnswerButtons` picks them for each kind of request.
+/// The buttons of a card for each kind of request.
 enum CardActions {
   enum Main: Equatable, Sendable {
     case approve

@@ -10,15 +10,14 @@ import UserNotifications
 final class PhoneModel: ObservableObject {
   @Published var status: [(String, String)] = []
   @Published var asks: [Ask] = []
-  /// What is waiting for an answer and not snoozed (newest first; the tab badge counts it) and the same by
-  /// Mac; from `WaitingRule` and `WaitingSet.shown`.
+  /// What is waiting for an answer and not snoozed (newest first; the tab badge counts it); from
+  /// `WaitingRule` and `WaitingSet.shown`.
   @Published var waiting: [Ask] = []
   /// The requests a snooze hides until its time, and the snoozes themselves.
   @Published var snoozed: [Ask] = []
   @Published var snoozes: [SnoozeEntry] = []
   /// The windows' activity, by Mac, with the waiting ones from `waiting` and `snoozed`.
   @Published var working = WorkingList(rows: [], idle: 0, working: 0, reported: false)
-  @Published var groups: [(deployment: String, asks: [Ask])] = []
   /// The phone's own History (newest first, from `HistoryStore`, seeded in demo mode) and the Macs' reports
   /// (`DemoData` in demo mode).
   @Published var history: [HistoryEntry] = []
@@ -252,7 +251,6 @@ final class PhoneModel: ObservableObject {
     snoozed = split.snoozed.filter { ask in !history.contains { $0.askId == ask.askId } }
     snoozes = Snoozes.current(now: now)
     working = WorkingRule.list(macs: macs, shown: waiting, snoozed: snoozed, now: now)
-    groups = WaitingRule.groups(waiting)
   }
 
   /// The owner swipes a request away: History says "dismissed" and its notifications go.
