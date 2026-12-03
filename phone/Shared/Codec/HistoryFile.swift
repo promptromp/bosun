@@ -50,9 +50,9 @@ enum HistoryFile {
 
   /// Adds the entry unless its request already has one (the first outcome wins), then trims.
   /// An unreadable file is left alone: the answer itself is unaffected.
-  static func add(_ e: HistoryEntry, at url: URL, now: Date) {
+  static func add(_ entry: HistoryEntry, at url: URL, now: Date) {
     guard var stored = resolve(at: url, now: now) else { return }
-    stored.entries = HistoryRule.adding(e, to: stored.entries, now: now)
+    stored.entries = HistoryRule.adding(entry, to: stored.entries, now: now)
     write(stored, to: url)
   }
 
@@ -73,9 +73,9 @@ extension HistoryFile.Stored {
   private enum CodingKeys: String, CodingKey { case version, startedAt, entries }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
-    startedAt = try c.decode(Date.self, forKey: .startedAt)
-    entries = try c.decode([HistoryEntry].self, forKey: .entries)
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+    startedAt = try container.decode(Date.self, forKey: .startedAt)
+    entries = try container.decode([HistoryEntry].self, forKey: .entries)
   }
 }

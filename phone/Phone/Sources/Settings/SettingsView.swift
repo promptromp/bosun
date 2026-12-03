@@ -66,9 +66,9 @@ struct SettingsView: View {
           isOn: Binding(
             get: { model.cardSwitches.quietWhileCard },
             set: { on in
-              var s = model.cardSwitches
-              s.quietWhileCard = on
-              model.setCardSwitches(s)
+              var switches = model.cardSwitches
+              switches.quietWhileCard = on
+              model.setCardSwitches(switches)
             })
         )
         .accessibilityIdentifier("settings-quiet")
@@ -160,32 +160,32 @@ struct SettingsView: View {
 
   private func refreshState() async {
     cardShown = CardControl.live() != nil
-    let s = await UNUserNotificationCenter.current().notificationSettings()
-    notifications = Self.state(of: s.authorizationStatus)
+    let settings = await UNUserNotificationCenter.current().notificationSettings()
+    notifications = Self.state(of: settings.authorizationStatus)
     voice = PermissionState.combine([
       Self.state(of: AVAudioApplication.shared.recordPermission),
       Self.state(of: SFSpeechRecognizer.authorizationStatus()),
     ])
   }
 
-  private static func state(of s: UNAuthorizationStatus) -> PermissionState {
-    switch s {
+  private static func state(of status: UNAuthorizationStatus) -> PermissionState {
+    switch status {
     case .authorized, .provisional, .ephemeral: return .on
     case .denied: return .off
     default: return .notAsked
     }
   }
 
-  private static func state(of s: AVAudioApplication.recordPermission) -> PermissionState {
-    switch s {
+  private static func state(of permission: AVAudioApplication.recordPermission) -> PermissionState {
+    switch permission {
     case .granted: return .on
     case .denied: return .off
     default: return .notAsked
     }
   }
 
-  private static func state(of s: SFSpeechRecognizerAuthorizationStatus) -> PermissionState {
-    switch s {
+  private static func state(of status: SFSpeechRecognizerAuthorizationStatus) -> PermissionState {
+    switch status {
     case .authorized: return .on
     case .denied, .restricted: return .off
     default: return .notAsked
@@ -199,9 +199,10 @@ struct SettingsView: View {
   private static var tapWindow: TimeInterval {
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
-      if let i = args.firstIndex(of: "-bosunTapWindow"), i + 1 < args.count, let t = TimeInterval(args[i + 1])
+      if let index = args.firstIndex(of: "-bosunTapWindow"), index + 1 < args.count,
+        let window = TimeInterval(args[index + 1])
       {
-        return t
+        return window
       }
     #endif
     return 3

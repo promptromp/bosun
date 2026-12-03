@@ -93,8 +93,8 @@ struct MacsView: View {
   #if DEBUG
     static var launchOpen: String? {
       let args = ProcessInfo.processInfo.arguments
-      guard let i = args.firstIndex(of: "-bosunOpenMac"), i + 1 < args.count else { return nil }
-      return Deployment.clean(args[i + 1])
+      guard let index = args.firstIndex(of: "-bosunOpenMac"), index + 1 < args.count else { return nil }
+      return Deployment.clean(args[index + 1])
     }
   #endif
 }

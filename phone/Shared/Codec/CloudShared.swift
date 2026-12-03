@@ -190,12 +190,13 @@ enum CloudAsks {
       answerTask.cancel()
       throw error
     }
-    let (a, d) = legs
+    let (asksLeg, defaultLeg) = legs
     let answered = await answersLeg(answerTask, within: answersGrace)
-    let merged = RecentPages.merged([a.asks, d.asks], cap: recentCap)
-    let fallbacks = [a.fallback.map { "asks: \($0)" }, d.fallback.map { "default: \($0)" }].compactMap { $0 }
+    let merged = RecentPages.merged([asksLeg.asks, defaultLeg.asks], cap: recentCap)
+    let fallbacks = [asksLeg.fallback.map { "asks: \($0)" }, defaultLeg.fallback.map { "default: \($0)" }]
+      .compactMap { $0 }
     return Recent(
-      asks: merged.asks, capped: merged.capped || a.capped || d.capped,
+      asks: merged.asks, capped: merged.capped || asksLeg.capped || defaultLeg.capped,
       fallback: fallbacks.isEmpty ? nil : fallbacks.joined(separator: "; "),
       answers: answered.answers, answersNote: answered.note)
   }
@@ -226,12 +227,12 @@ enum CloudAsks {
   /// saves them), with the query Production already serves (the Mac's `watch`): `at > cutoff`, sorted by `at`.
   /// Page after page to the cap; the latest answer per request. Never throws: a failure is its `note`.
   private static func answers(_ db: CKDatabase, cutoff: Date) async -> AnswerLeg {
-    let q = CKQuery(
+    let ckQuery = CKQuery(
       recordType: RecordType.answer, predicate: NSPredicate(format: "at > %@", cutoff as NSDate))
-    q.sortDescriptors = [NSSortDescriptor(key: "at", ascending: true)]
+    ckQuery.sortDescriptors = [NSSortDescriptor(key: "at", ascending: true)]
     var pages = AnswerPages(cap: recentCap)
     do {
-      var (results, cursor) = try await db.records(matching: q, inZoneWith: nil, resultsLimit: 200)
+      var (results, cursor) = try await db.records(matching: ckQuery, inZoneWith: nil, resultsLimit: 200)
       while true {
         pages.add(results.compactMap { try? $0.1.get() }.compactMap(RecordCodec.answer), more: cursor != nil)
         guard !pages.done, let next = cursor else { break }
@@ -261,32 +262,33 @@ enum CloudAsks {
   private static func leg(_ db: CKDatabase, zone: CKRecordZone.ID?, cutoff: Date) async throws -> Leg {
     do {
       let filtered = query(NSPredicate(format: "sentAt > %@", cutoff as NSDate))
-      let p = try await read(db, filtered, zone: zone, cutoff: cutoff)
-      return Leg(asks: p.asks, capped: p.capped)
-    } catch let e as CKError where e.code == .zoneNotFound && zone != nil {
+      let page = try await read(db, filtered, zone: zone, cutoff: cutoff)
+      return Leg(asks: page.asks, capped: page.capped)
+    } catch let ckError as CKError where ckError.code == .zoneNotFound && zone != nil {
       return Leg(asks: [], capped: false)
     } catch let first {
       do {
-        let p = try await read(db, query(NSPredicate(value: true)), zone: zone, cutoff: cutoff)
-        return Leg(asks: p.asks, capped: p.capped, fallback: String(describing: first))
-      } catch let e as CKError where e.code == .zoneNotFound && zone != nil {
+        let page = try await read(db, query(NSPredicate(value: true)), zone: zone, cutoff: cutoff)
+        return Leg(asks: page.asks, capped: page.capped, fallback: String(describing: first))
+      } catch let ckError as CKError where ckError.code == .zoneNotFound && zone != nil {
         return Leg(asks: [], capped: false)
       }
     }
   }
 
   private static func query(_ predicate: NSPredicate) -> CKQuery {
-    let q = CKQuery(recordType: RecordType.ask, predicate: predicate)
-    q.sortDescriptors = [NSSortDescriptor(key: "sentAt", ascending: false)]
-    return q
+    let ckQuery = CKQuery(recordType: RecordType.ask, predicate: predicate)
+    ckQuery.sortDescriptors = [NSSortDescriptor(key: "sentAt", ascending: false)]
+    return ckQuery
   }
 
   /// Follows the cursor page by page until `RecentPages` says done.
-  private static func read(_ db: CKDatabase, _ q: CKQuery, zone: CKRecordZone.ID?, cutoff: Date) async throws
+  private static func read(_ db: CKDatabase, _ ckQuery: CKQuery, zone: CKRecordZone.ID?, cutoff: Date)
+    async throws
     -> RecentPages
   {
     var pages = RecentPages(cutoff: cutoff, cap: recentCap)
-    var (results, cursor) = try await db.records(matching: q, inZoneWith: zone, resultsLimit: 200)
+    var (results, cursor) = try await db.records(matching: ckQuery, inZoneWith: zone, resultsLimit: 200)
     while true {
       pages.add(results.compactMap { try? $0.1.get() }.compactMap(RecordCodec.ask), more: cursor != nil)
       guard !pages.done, let next = cursor else { return pages }
@@ -298,10 +300,10 @@ enum CloudAsks {
   static func fetch(_ db: CKDatabase, limit: Int) async throws -> [Ask] {
     var all: [Ask] = []
     for zone in [nil, AsksZone.id] as [CKRecordZone.ID?] {
-      let q = CKQuery(recordType: RecordType.ask, predicate: NSPredicate(value: true))
-      q.sortDescriptors = [NSSortDescriptor(key: "sentAt", ascending: false)]
+      let ckQuery = CKQuery(recordType: RecordType.ask, predicate: NSPredicate(value: true))
+      ckQuery.sortDescriptors = [NSSortDescriptor(key: "sentAt", ascending: false)]
       do {
-        let (results, _) = try await db.records(matching: q, inZoneWith: zone, resultsLimit: limit)
+        let (results, _) = try await db.records(matching: ckQuery, inZoneWith: zone, resultsLimit: limit)
         all += results.compactMap { try? $0.1.get() }.compactMap(RecordCodec.ask)
       } catch  where zone != nil {
         // The Asks zone leg is optional: a missing zone (or any error there) must not
@@ -330,13 +332,13 @@ struct RecentPages: Sendable {
 
   /// `more`: the query returned a cursor.
   mutating func add(_ page: [Ask], more: Bool) {
-    for a in page where a.sentAt > cutoff {
+    for ask in page where ask.sentAt > cutoff {
       guard asks.count < cap else {
         capped = true
         done = true
         return
       }
-      asks.append(a)
+      asks.append(ask)
     }
     // Newest first: once one request is past the cutoff, every later one is too.
     let reachedPast = page.contains { $0.sentAt <= cutoff }
@@ -347,7 +349,9 @@ struct RecentPages: Sendable {
   /// Both zones' requests as one list: each request once (its newest copy), newest first, at most `cap`.
   static func merged(_ legs: [[Ask]], cap: Int) -> (asks: [Ask], capped: Bool) {
     var byId: [String: Ask] = [:]
-    for a in legs.joined() where byId[a.askId].map({ a.sentAt > $0.sentAt }) ?? true { byId[a.askId] = a }
+    for ask in legs.joined() where byId[ask.askId].map({ ask.sentAt > $0.sentAt }) ?? true {
+      byId[ask.askId] = ask
+    }
     let sorted = byId.values.sorted { $0.sentAt > $1.sentAt }
     return (Array(sorted.prefix(cap)), sorted.count > cap)
   }
@@ -363,7 +367,7 @@ enum PendingPick {
     maxAge: TimeInterval = 600
   ) -> (Ask?, [Ask]) {
     var byId: [String: Ask] = [:]
-    for a in pending + new where !shown.contains(a.askId) { byId[a.askId] = a }
+    for ask in pending + new where !shown.contains(ask.askId) { byId[ask.askId] = ask }
     let fresh = byId.values.filter { now.timeIntervalSince($0.sentAt) <= maxAge }
       .sorted { $0.sentAt > $1.sentAt }
     guard let newest = fresh.first else { return (nil, []) }
@@ -372,10 +376,10 @@ enum PendingPick {
 
   /// The fresher of two cached latest asks (a lagging CKQuery must not replace what the
   /// extension just cached).
-  static func newer(_ a: Ask?, _ b: Ask?) -> Ask? {
-    guard let a else { return b }
-    guard let b else { return a }
-    return b.sentAt > a.sentAt ? b : a
+  static func newer(_ first: Ask?, _ second: Ask?) -> Ask? {
+    guard let first else { return second }
+    guard let second else { return first }
+    return second.sentAt > first.sentAt ? second : first
   }
 }
 
@@ -385,8 +389,8 @@ enum PendingPick {
 /// at the deadline even if `op` ignores cancellation (it is cancelled and left to finish).
 func withTimeout<T: Sendable>(_ seconds: Double, _ op: @escaping @Sendable () async -> T?) async -> T? {
   let once = Once<T?>()
-  return await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
-    once.set(c)
+  return await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+    once.set(continuation)
     let work = Task {
       let value = await op()
       once.resume(value)
@@ -404,17 +408,17 @@ final class Once<T: Sendable>: @unchecked Sendable {
   private let lock = NSLock()
   private var continuation: CheckedContinuation<T, Never>?
 
-  func set(_ c: CheckedContinuation<T, Never>) {
+  func set(_ newContinuation: CheckedContinuation<T, Never>) {
     lock.lock()
-    continuation = c
+    continuation = newContinuation
     lock.unlock()
   }
 
   func resume(_ value: T) {
     lock.lock()
-    let c = continuation
+    let pendingContinuation = continuation
     continuation = nil
     lock.unlock()
-    c?.resume(returning: value)
+    pendingContinuation?.resume(returning: value)
   }
 }

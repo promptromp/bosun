@@ -22,25 +22,25 @@ struct ChoiceView: View {
         if !ask.body.isEmpty { Text(ask.body) }
       }
       Section("Options") {
-        ForEach(Array(ask.options.enumerated()), id: \.offset) { i, label in
+        ForEach(Array(ask.options.enumerated()), id: \.offset) { index, label in
           Button {
             // Recorded before the first await; the upload goes on after the sheet is gone.
             let model = model
             let ask = ask
-            Task { await model.answerOption(ask, index: i + 1) }
+            Task { await model.answerOption(ask, index: index + 1) }
             sent = label
             if closesWhenDone { dismiss() }
           } label: {
             HStack {
-              Text("\(i + 1). \(label)")
+              Text("\(index + 1). \(label)")
               Spacer()
-              if ask.recommended == i + 1 {
+              if ask.recommended == index + 1 {
                 Label("Recommended", systemImage: "star.fill").font(.caption).labelStyle(.titleAndIcon)
               }
             }
           }
           .disabled(sent != nil)
-          .accessibilityIdentifier("choice-option-\(i + 1)")
+          .accessibilityIdentifier("choice-option-\(index + 1)")
         }
       }
       if sent == nil {

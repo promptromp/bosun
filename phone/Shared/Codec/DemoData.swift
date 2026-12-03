@@ -13,7 +13,7 @@ enum DemoData {
     + "for the migration?"
 
   static func asks(now: Date) -> [Ask] {
-    func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
+    func ago(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
     return [
       Ask(
         askId: "ask-demo-approve", title: "Merge PR #42 in invoice-exporter?",
@@ -47,11 +47,11 @@ enum DemoData {
       return day.addingTimeInterval(hour * 3_600)
     }
     func entry(
-      _ n: Int, _ deployment: String, _ window: String, _ title: String, _ at: Date,
+      _ number: Int, _ deployment: String, _ window: String, _ title: String, _ at: Date,
       _ outcome: Outcome
     ) -> HistoryEntry {
       HistoryEntry(
-        askId: "ask-demo-h\(n)", deployment: deployment, window: window, title: title, at: at,
+        askId: "ask-demo-h\(number)", deployment: deployment, window: window, title: title, at: at,
         outcome: outcome)
     }
     return [

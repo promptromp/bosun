@@ -71,15 +71,15 @@ enum CardControl {
     Card.activities.first { isLive($0.activityState) }
   }
 
-  static func isLive(_ s: ActivityState) -> Bool {
-    switch s {
+  static func isLive(_ state: ActivityState) -> Bool {
+    switch state {
     case .active, .stale: return true
     default: return false
     }
   }
 
-  static func describe(_ s: ActivityState) -> String {
-    switch s {
+  static func describe(_ state: ActivityState) -> String {
+    switch state {
     case .active: return "active"
     case .ended: return "ended"
     case .dismissed: return "dismissed"
@@ -89,8 +89,8 @@ enum CardControl {
   }
 
   /// The card's state: the later of what the system reports and what this phone set.
-  static func state(_ c: Card) -> CardState {
-    CardPlan.current(reported: c.content.state, remembered: CardMemory.load(activityId: c.id))
+  static func state(_ card: Card) -> CardState {
+    CardPlan.current(reported: card.content.state, remembered: CardMemory.load(activityId: card.id))
   }
 
   /// The live card's state, if there is a live card.
@@ -98,18 +98,18 @@ enum CardControl {
 
   /// Remembers, then shows, a new state. `alert`: an alerting update (sound, the card expands),
   /// titled with the sender's name and the ask's title; card mode's, on the background path only.
-  static func set(_ c: Card, _ s: CardState, alert: Bool = false) async {
-    CardMemory.save(activityId: c.id, s)
-    let content = ActivityContent(state: s, staleDate: nil)
+  static func set(_ card: Card, _ state: CardState, alert: Bool = false) async {
+    CardMemory.save(activityId: card.id, state)
+    let content = ActivityContent(state: state, staleDate: nil)
     if alert {
       // Dynamic text through an interpolation, never as a localization key.
-      let sender = SpokenName.sender(window: s.window, deployment: s.deployment)
-      let a = AlertConfiguration(
+      let sender = SpokenName.sender(window: state.window, deployment: state.deployment)
+      let configuration = AlertConfiguration(
         title: LocalizedStringResource("\(sender)"),
-        body: LocalizedStringResource("\(s.title)"), sound: .default)
-      await c.update(content, alertConfiguration: a)
+        body: LocalizedStringResource("\(state.title)"), sound: .default)
+      await card.update(content, alertConfiguration: configuration)
     } else {
-      await c.update(content)
+      await card.update(content)
     }
   }
 
@@ -121,18 +121,18 @@ enum CardControl {
   /// quieten notifications for up to an hour with no card on screen). Only for the app's
   /// own process: the NSE cannot see the card, and finding none there says nothing.
   static func observeLive() -> Card? {
-    guard let c = live() else {
+    guard let card = live() else {
       CardSightingStore.clear()
       return nil
     }
-    CardSightingStore.saw(activityId: c.id, now: Date())
-    watchEnd(c)
-    return c
+    CardSightingStore.saw(activityId: card.id, now: Date())
+    watchEnd(card)
+    return card
   }
 
   /// Clears the sighting when this card ends or is dismissed (while the process runs).
-  private static func watchEnd(_ c: Card) {
-    let id = c.id
+  private static func watchEnd(_ tracked: Card) {
+    let id = tracked.id
     guard watched.withLock({ $0.insert(id).inserted }) else { return }
     Task {
       // Looked up by id: the activity itself is not Sendable.
@@ -141,7 +141,7 @@ enum CardControl {
         watched.withLock { _ = $0.remove(id) }
         return
       }
-      for await s in card.activityStateUpdates where !isLive(s) {
+      for await state in card.activityStateUpdates where !isLive(state) {
         CardSightingStore.clear(activityId: id)
         break
       }
@@ -156,22 +156,23 @@ enum CardControl {
   }
 
   /// `reported=<askId>:<state>`: what iOS itself reports, beside the state judged.
-  static func reported(_ c: Card) -> String {
-    let r = c.content.state
-    return "reported=\(r.askId):\(r.state.rawValue)"
+  static func reported(_ card: Card) -> String {
+    let contentState = card.content.state
+    return "reported=\(contentState.askId):\(contentState.state.rawValue)"
   }
 
   /// What the live card shows, for the log (the Mac reads it through `watch`).
   static func seen() -> String {
-    guard let c = live() else { return "\(census()) live=none" }
-    let s = state(c)
-    return "\(census()) state=\(s.state.rawValue) askId=\(s.askId) updatedBy=\(s.updatedBy) "
-      + "updatedAt=\(ISO.format(s.updatedAt)) deployment=\(s.deployment) \(reported(c))"
+    guard let card = live() else { return "\(census()) live=none" }
+    let cardState = state(card)
+    return
+      "\(census()) state=\(cardState.state.rawValue) askId=\(cardState.askId) updatedBy=\(cardState.updatedBy) "
+      + "updatedAt=\(ISO.format(cardState.updatedAt)) deployment=\(cardState.deployment) \(reported(card))"
   }
 
   static func answeredMap() -> [String: String] {
     var map: [String: String] = [:]
-    for e in AnsweredAsks.load() { map[e.askId] = e.text }
+    for entry in AnsweredAsks.load() { map[entry.askId] = entry.text }
     return map
   }
 
@@ -180,25 +181,25 @@ enum CardControl {
   static func start(by: String, fetch: Double = 2) async -> String {
     let known = await knownAsks(fetch: fetch)
     return await CardGate.shared.run {
-      if let c = observeLive() {
-        if let next = CardPlan.next(state(c), known: known, answered: answeredMap(), by: by, at: Date()) {
-          await set(c, next)
-          return "reused id=\(c.id.prefix(8)) updated=\(next.askId):\(next.state.rawValue)"
+      if let card = observeLive() {
+        if let next = CardPlan.next(state(card), known: known, answered: answeredMap(), by: by, at: Date()) {
+          await set(card, next)
+          return "reused id=\(card.id.prefix(8)) updated=\(next.askId):\(next.state.rawValue)"
         }
-        return "reused id=\(c.id.prefix(8))"
+        return "reused id=\(card.id.prefix(8))"
       }
       guard enabled else { return "disabled" }
       let first =
         CardPlan.next(nil, known: known, answered: answeredMap(), by: by, at: Date())
         ?? .idle(by: by, at: Date())
       do {
-        let c = try Card.request(
+        let card = try Card.request(
           attributes: BosunCardAttributes(deployment: first.deployment),
           content: ActivityContent(state: first, staleDate: nil), pushType: nil)
-        CardMemory.save(activityId: c.id, first)
-        CardSightingStore.saw(activityId: c.id, now: Date())
-        watchEnd(c)
-        return "started id=\(c.id.prefix(8)) askId=\(first.askId) state=\(first.state.rawValue)"
+        CardMemory.save(activityId: card.id, first)
+        CardSightingStore.saw(activityId: card.id, now: Date())
+        watchEnd(card)
+        return "started id=\(card.id.prefix(8)) askId=\(first.askId) state=\(first.state.rawValue)"
       } catch {
         return "error: \(error)"
       }
@@ -212,8 +213,8 @@ enum CardControl {
   /// claim, and never for a request that has left Waiting (which is not shown either).
   static func show(_ ask: Ask, by: String, inApp: Bool = false) async -> String {
     await CardGate.shared.run {
-      guard let c = inApp ? observeLive() : live() else { return "none" }
-      let current = state(c)
+      guard let card = inApp ? observeLive() : live() else { return "none" }
+      let current = state(card)
       let decision = current.decide(ask)
       let waiting = !WaitingSet.isGone(askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt)
       guard waiting else { return "gone" }
@@ -232,16 +233,16 @@ enum CardControl {
       if decision == .same {
         guard alert else { return "\(decision.rawValue) \(claimed)" }
         // A fresh stamp, so the alerting update never carries the very state the card already has.
-        await set(c, current.restamped(by: by, at: Date()), alert: true)
-        let marked = markAlerted(ask, claim: claim, card: c.id)
+        await set(card, current.restamped(by: by, at: Date()), alert: true)
+        let marked = markAlerted(ask, claim: claim, card: card.id)
         return "same+alert \(claimed) \(marked) alertedAgeMs=\(ageMs(ask))"
       }
       guard decision == .show else { return "\(decision.rawValue) \(claimed)" }
       var next = CardState.waiting(ask, by: by, at: Date())
       if let text = answeredMap()[ask.askId] { next = next.answered(text, by: by, at: Date()) }
-      await set(c, next, alert: alert)
+      await set(card, next, alert: alert)
       guard alert else { return "ok \(claimed)" }
-      let marked = markAlerted(ask, claim: claim, card: c.id)
+      let marked = markAlerted(ask, claim: claim, card: card.id)
       return "ok+alert \(claimed) \(marked) alertedAgeMs=\(ageMs(ask))"
     }
   }
@@ -269,16 +270,16 @@ enum CardControl {
   static func markAnswered(askId: String, text: String, by: String) async -> String {
     let known = await knownAsks(fetch: 0)
     return await CardGate.shared.run {
-      guard let c = live() else { return "none" }
-      let current = state(c)
+      guard let card = live() else { return "none" }
+      let current = state(card)
       guard current.askId == askId else {
         if let next = CardPlan.next(current, known: known, answered: answeredMap(), by: by, at: Date()) {
-          await set(c, next)
+          await set(card, next)
         }
         return "other-ask"
       }
       await set(
-        c, current.answered(text, by: by, at: Date(), more: CardPlan.more(for: current, known: known)))
+        card, current.answered(text, by: by, at: Date(), more: CardPlan.more(for: current, known: known)))
       return "ok"
     }
   }
@@ -290,11 +291,11 @@ enum CardControl {
   static func showNext(after askId: String, by: String) async -> String {
     let known = await knownAsks(fetch: 1.5)
     return await CardGate.shared.run {
-      guard let c = live() else { return "none" }
-      let current = state(c)
+      guard let card = live() else { return "none" }
+      let current = state(card)
       guard current.state == .answered, current.askId == askId else { return "moved" }
       let next = CardPlan.nextWaiting(current, known: known, by: by, at: Date())
-      await set(c, next)
+      await set(card, next)
       guard next.state != .idle else { return "idle" }
       return "ok askId=\(next.askId) more=\(CardPlan.more(for: next, known: known))"
     }
@@ -303,14 +304,14 @@ enum CardControl {
   /// Ends every card that is not ended yet, removed from the Lock Screen at once.
   static func endAll(by: String) async -> Int {
     await CardGate.shared.run {
-      var n = 0
+      var count = 0
       CardSightingStore.clear()
-      for c in Card.activities where isLive(c.activityState) {
-        let final = CardState.idle(by: by, at: Date(), deployment: c.attributes.deployment)
-        await c.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .immediate)
-        n += 1
+      for card in Card.activities where isLive(card.activityState) {
+        let final = CardState.idle(by: by, at: Date(), deployment: card.attributes.deployment)
+        await card.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .immediate)
+        count += 1
       }
-      return n
+      return count
     }
   }
 
@@ -329,7 +330,7 @@ enum CardControl {
       asks += fetched ?? []
     }
     var byId: [String: Ask] = [:]
-    for a in asks { byId[a.askId] = a }
+    for ask in asks { byId[ask.askId] = ask }
     // Only what is still Waiting: never a dismissed, closed, answered or expired request.
     return WaitingSet.of(Array(byId.values))
   }
@@ -342,26 +343,26 @@ enum CardControl {
     let started = Date()
     let known = await knownAsks(fetch: fetch)
     let result: String = await CardGate.shared.run {
-      guard let c = observeLive() else { return "none" }
-      let current = state(c)
-      let reported = reported(c)
+      guard let card = observeLive() else { return "none" }
+      let current = state(card)
+      let reported = reported(card)
       guard let next = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())
       else {
         // The card shows a request that has left Waiting: it goes idle.
         if current.state == .waiting,
           WaitingSet.isGone(askId: current.askId, deployment: current.deployment, sentAt: current.sentAt)
         {
-          await set(c, .idle(by: path, at: Date(), deployment: current.deployment))
+          await set(card, .idle(by: path, at: Date(), deployment: current.deployment))
           return "idled askId=\(current.askId) reason=not-waiting"
         }
         // iOS still reports something other than what this phone set: set it again.
-        if c.content.state != current {
-          await set(c, current)
+        if card.content.state != current {
+          await set(card, current)
           return "reapplied askId=\(current.askId) state=\(current.state.rawValue) \(reported)"
         }
         return "fresh askId=\(current.askId) state=\(current.state.rawValue) \(reported)"
       }
-      await set(c, next)
+      await set(card, next)
       return
         "ok askId=\(next.askId) state=\(next.state.rawValue) was=\(current.askId):\(current.state.rawValue) "
         + reported
@@ -378,8 +379,8 @@ enum CardControl {
       let answered = answeredMap()
       // No live card (a button on an ended card still on the Lock Screen): refuse only
       // an ask this phone already answered.
-      guard let c = live() else { return answered[askId] == nil ? nil : "reason=answered card=none" }
-      let card = state(c)
+      guard let liveCard = live() else { return answered[askId] == nil ? nil : "reason=answered card=none" }
+      let card = state(liveCard)
       guard card.askId == askId else { return "reason=card-moved card=\(card.askId)" }
       switch CardFreshness.check(card, known: known, answered: Set(answered.keys), sameDeployment: true) {
       case .fresh:
@@ -389,7 +390,7 @@ enum CardControl {
       case .answered:
         if card.state != .answered {
           await set(
-            c,
+            liveCard,
             card.answered(
               answered[askId] ?? "answered", by: "button-stale", at: Date(),
               more: CardPlan.more(for: card, known: known)))
@@ -401,7 +402,7 @@ enum CardControl {
           next = next.answered(
             text, by: "button-stale", at: Date(), more: CardPlan.more(for: next, known: known))
         }
-        await set(c, next)
+        await set(liveCard, next)
         return "reason=newer newest=\(ask.askId)"
       }
     }

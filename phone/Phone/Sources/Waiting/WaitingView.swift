@@ -4,9 +4,9 @@ import SwiftUI
 enum Ages {
   /// "2 min. ago" style, abbreviated.
   static func text(_ date: Date, now: Date = Date()) -> String {
-    let f = RelativeDateTimeFormatter()
-    f.unitsStyle = .abbreviated
-    return f.localizedString(for: date, relativeTo: now)
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .abbreviated
+    return formatter.localizedString(for: date, relativeTo: now)
   }
 }
 
@@ -194,8 +194,8 @@ struct WaitingView: View {
   #if DEBUG
     static var launchOpen: String? {
       let args = ProcessInfo.processInfo.arguments
-      guard let i = args.firstIndex(of: "-bosunOpen"), i + 1 < args.count else { return nil }
-      return args[i + 1]
+      guard let index = args.firstIndex(of: "-bosunOpen"), index + 1 < args.count else { return nil }
+      return args[index + 1]
     }
   #endif
 }

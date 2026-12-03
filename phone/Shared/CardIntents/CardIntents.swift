@@ -23,10 +23,10 @@ enum CardButton {
       let card = await CardControl.markAnswered(
         askId: askId, text: "\(text) (not sent: ran in \(process))",
         by: "button@\(process)")
-      let e = Event(
+      let event = Event(
         id: UUID().uuidString, name: "la-button", detail: detail + " card=\(card) sent=no",
         at: Date(), source: Source.widget, locked: !protectedData)
-      EventLog.append(LogLine(event: e))
+      EventLog.append(LogLine(event: event))
       return
     }
     // The stale guard: the card may show an ask that was answered or overtaken (build
@@ -34,26 +34,26 @@ enum CardButton {
     // asks known (the cache, and CloudKit for about 1 s) before answering.
     let known = await CardControl.knownAsks(fetch: 1)
     if let stale = await CardControl.staleness(askId: askId, known: known) {
-      let e = Recorder.event(
+      let event = Recorder.event(
         "la-button", detail + " result=stale \(stale)", source: Source.app,
         locked: !protectedData)
       _ = await withTimeout(5) { () -> Bool? in
-        await Recorder.upload([e], source: Source.app)
+        await Recorder.upload([event], source: Source.app)
         return true
       }
       return
     }
     let shown = known.first { $0.askId == askId }
     // The answer is recorded first, so any card change after it shows it answered.
-    let a = Recorder.answer(
+    let answer = Recorder.answer(
       askId: askId, text: text, via: via, source: Source.app, locked: !protectedData,
       deployment: deployment, title: shown?.title ?? "", window: shown?.window ?? "")
     let card = await CardControl.markAnswered(askId: askId, text: text, by: "button")
-    let e = Recorder.event(
+    let event = Recorder.event(
       "la-button", detail + " result=ok card=\(card)", source: Source.app,
       locked: !protectedData)
     _ = await withTimeout(8) { () -> Bool? in
-      await Recorder.upload([e, a], source: Source.app)
+      await Recorder.upload([event, answer], source: Source.app)
       return true
     }
   }
@@ -65,17 +65,17 @@ enum CardButton {
     let detail =
       "action=next askId=\(askId) locked=\(!protectedData) protectedData=\(protectedData) process=\(process)"
     guard inApp else {
-      let e = Event(
+      let event = Event(
         id: UUID().uuidString, name: "la-button", detail: detail + " result=skipped reason=not-in-app",
         at: Date(), source: Source.widget, locked: !protectedData)
-      EventLog.append(LogLine(event: e))
+      EventLog.append(LogLine(event: event))
       return
     }
     let result = await CardControl.showNext(after: askId, by: "button-next")
-    let e = Recorder.event(
+    let event = Recorder.event(
       "la-button", detail + " result=\(result)", source: Source.app, locked: !protectedData)
     _ = await withTimeout(5) { () -> Bool? in
-      await Recorder.upload([e], source: Source.app)
+      await Recorder.upload([event], source: Source.app)
       return true
     }
   }

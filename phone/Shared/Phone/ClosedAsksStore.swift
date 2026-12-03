@@ -14,9 +14,9 @@ enum ClosedAsksStore {
     }
   }
 
-  static func save(_ m: [String: String]) {
+  static func save(_ closed: [String: String]) {
     queue.sync {
-      if let data = try? JSONEncoder().encode(m) {
+      if let data = try? JSONEncoder().encode(closed) {
         try? data.write(to: GroupFiles.closedAsks, options: [.atomic])
       }
     }

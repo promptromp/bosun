@@ -10,32 +10,34 @@ enum Outcome: Codable, Equatable, Sendable {
   private enum Key: String, CodingKey { case kind, text, via, deployment }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: Key.self)
-    switch try c.decode(String.self, forKey: .kind) {
+    let container = try decoder.container(keyedBy: Key.self)
+    switch try container.decode(String.self, forKey: .kind) {
     case "answered":
       self = .answered(
-        text: try c.decode(String.self, forKey: .text), via: try c.decode(String.self, forKey: .via))
+        text: try container.decode(String.self, forKey: .text),
+        via: try container.decode(String.self, forKey: .via))
     case "dismissed": self = .dismissed
-    case "closedOnMac": self = .closedOnMac(deployment: try c.decode(String.self, forKey: .deployment))
+    case "closedOnMac":
+      self = .closedOnMac(deployment: try container.decode(String.self, forKey: .deployment))
     case "expired": self = .expired
     case let other:
       throw DecodingError.dataCorruptedError(
-        forKey: .kind, in: c, debugDescription: "unknown outcome \(other)")
+        forKey: .kind, in: container, debugDescription: "unknown outcome \(other)")
     }
   }
 
   func encode(to encoder: Encoder) throws {
-    var c = encoder.container(keyedBy: Key.self)
+    var container = encoder.container(keyedBy: Key.self)
     switch self {
     case .answered(let text, let via):
-      try c.encode("answered", forKey: .kind)
-      try c.encode(text, forKey: .text)
-      try c.encode(via, forKey: .via)
-    case .dismissed: try c.encode("dismissed", forKey: .kind)
+      try container.encode("answered", forKey: .kind)
+      try container.encode(text, forKey: .text)
+      try container.encode(via, forKey: .via)
+    case .dismissed: try container.encode("dismissed", forKey: .kind)
     case .closedOnMac(let deployment):
-      try c.encode("closedOnMac", forKey: .kind)
-      try c.encode(deployment, forKey: .deployment)
-    case .expired: try c.encode("expired", forKey: .kind)
+      try container.encode("closedOnMac", forKey: .kind)
+      try container.encode(deployment, forKey: .deployment)
+    case .expired: try container.encode("expired", forKey: .kind)
     }
   }
 }
@@ -145,9 +147,9 @@ enum HistoryRule {
   static let maxEntries = 500
 
   /// Adds an entry unless the request already has one (the first outcome wins), then trims.
-  static func adding(_ e: HistoryEntry, to list: [HistoryEntry], now: Date) -> [HistoryEntry] {
-    guard !list.contains(where: { $0.askId == e.askId }) else { return trimmed(list, now: now) }
-    return trimmed(list + [e], now: now)
+  static func adding(_ entry: HistoryEntry, to list: [HistoryEntry], now: Date) -> [HistoryEntry] {
+    guard !list.contains(where: { $0.askId == entry.askId }) else { return trimmed(list, now: now) }
+    return trimmed(list + [entry], now: now)
   }
 
   static func trimmed(_ list: [HistoryEntry], now: Date) -> [HistoryEntry] {  // newest first

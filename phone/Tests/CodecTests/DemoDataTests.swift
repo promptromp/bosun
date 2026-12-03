@@ -22,8 +22,8 @@ final class DemoDataTests: XCTestCase {
 
     let history = DemoData.history(now: now)
     var kinds = Set<String>()
-    for e in history {
-      switch e.outcome {
+    for entry in history {
+      switch entry.outcome {
       case .answered: kinds.insert("answered")
       case .dismissed: kinds.insert("dismissed")
       case .closedOnMac: kinds.insert("closedOnMac")

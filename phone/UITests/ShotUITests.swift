@@ -29,36 +29,38 @@ final class ShotUITests: XCTestCase {
     "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
   ]
 
-  private func scroll(_ app: XCUIApplication, to e: XCUIElement) {
+  private func scroll(_ app: XCUIApplication, to element: XCUIElement) {
     // A list builds its rows lazily: swipe until the element exists and can be tapped.
-    _ = e.waitForExistence(timeout: 3)
-    var n = 0
-    while !(e.exists && e.isHittable), n < 15 {
+    _ = element.waitForExistence(timeout: 3)
+    var attempts = 0
+    while !(element.exists && element.isHittable), attempts < 15 {
       app.swipeUp(velocity: .slow)
-      n += 1
+      attempts += 1
     }
-    XCTAssertTrue(e.exists && e.isHittable, "could not scroll to \(e)")
+    XCTAssertTrue(element.exists && element.isHittable, "could not scroll to \(element)")
   }
 
   /// Nudges the list by short drags until the element sits in the upper middle of the screen, clear of
   /// both bars, so its whole row can be seen.
-  private func center(_ app: XCUIApplication, e: XCUIElement) {
+  private func center(_ app: XCUIApplication, element: XCUIElement) {
     let height = app.windows.firstMatch.frame.height
     for _ in 0..<12 {
-      let y = e.frame.midY
-      if y > height * 0.3, y < height * 0.45 { return }
-      let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y > height * 0.45 ? 0.7 : 0.4))
-      let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y > height * 0.45 ? 0.6 : 0.5))
+      let centerY = element.frame.midY
+      if centerY > height * 0.3, centerY < height * 0.45 { return }
+      let from = app.coordinate(
+        withNormalizedOffset: CGVector(dx: 0.5, dy: centerY > height * 0.45 ? 0.7 : 0.4))
+      let to = app.coordinate(
+        withNormalizedOffset: CGVector(dx: 0.5, dy: centerY > height * 0.45 ? 0.6 : 0.5))
       from.press(forDuration: 0.1, thenDragTo: to)
     }
   }
 
   private func shot(_ name: String, suffix: String, task: Int = 6) {
     let screenshot = XCUIScreen.main.screenshot()
-    let a = XCTAttachment(screenshot: screenshot)
-    a.name = "task-\(task)-\(name)-\(suffix)"
-    a.lifetime = .keepAlways
-    add(a)
+    let attachment = XCTAttachment(screenshot: screenshot)
+    attachment.name = "task-\(task)-\(name)-\(suffix)"
+    attachment.lifetime = .keepAlways
+    add(attachment)
     if let dir = ProcessInfo.processInfo.environment["BOSUN_SHOTS_DIR"], !dir.isEmpty {
       try? screenshot.pngRepresentation.write(
         to: URL(fileURLWithPath: dir).appendingPathComponent("task-\(task)-\(name)-\(suffix).png"))
@@ -66,8 +68,8 @@ final class ShotUITests: XCTestCase {
   }
 
   private var envSuffix: String? {
-    let s = ProcessInfo.processInfo.environment["BOSUN_SHOT_SUFFIX"]
-    return (s?.isEmpty ?? true) ? nil : s
+    let suffix = ProcessInfo.processInfo.environment["BOSUN_SHOT_SUFFIX"]
+    return (suffix?.isEmpty ?? true) ? nil : suffix
   }
 
   func testDefaultSize() {
@@ -84,7 +86,7 @@ final class ShotUITests: XCTestCase {
   func testAccessibilitySize() {
     let app = launch(Self.big)
     scroll(app, to: app.buttons["recommended-ask-demo-choice-rec"])
-    center(app, e: app.buttons["recommended-ask-demo-choice-rec"])
+    center(app, element: app.buttons["recommended-ask-demo-choice-rec"])
     shot("waiting-star", suffix: "xxxl")
     app.terminate()
 
@@ -106,10 +108,10 @@ final class ShotUITests: XCTestCase {
     XCTAssertTrue(first.waitForExistence(timeout: 10))
     shot("history", suffix: variant, task: 7)
     // Further down: the rest of the days (twice at the large size, which shows fewer rows).
-    for n in 1...3 {
+    for step in 1...3 {
       app.swipeUp(velocity: .slow)
       app.swipeUp(velocity: .slow)
-      shot("history-\(n)", suffix: variant, task: 7)
+      shot("history-\(step)", suffix: variant, task: 7)
     }
     app.terminate()
 
@@ -144,10 +146,10 @@ final class ShotUITests: XCTestCase {
     XCTAssertTrue(
       app.descendants(matching: .any)["settings-show-card"].firstMatch.waitForExistence(timeout: 10))
     shot("settings", suffix: variant, task: 8)
-    for n in 1...5 {
+    for step in 1...5 {
       app.swipeUp(velocity: .slow)
       app.swipeUp(velocity: .slow)
-      shot("settings-\(n)", suffix: variant, task: 8)
+      shot("settings-\(step)", suffix: variant, task: 8)
     }
   }
 

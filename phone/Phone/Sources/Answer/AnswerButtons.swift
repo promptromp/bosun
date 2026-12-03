@@ -21,8 +21,10 @@ struct AnswerButtons: View {
 
   @ViewBuilder private var content: some View {
     if ask.isChoice {
-      if let label = ask.recommendedLabel, let n = ask.recommended {
-        capsule("★ \(label)", id: "recommended", tint: .blue) { onAnswer(label, ChoiceVia.inApp(n)) }
+      if let label = ask.recommendedLabel, let optionNumber = ask.recommended {
+        capsule("★ \(label)", id: "recommended", tint: .blue) {
+          onAnswer(label, ChoiceVia.inApp(optionNumber))
+        }
       }
       capsule("Choose", icon: "list.bullet", id: "choose", tint: .gray, action: onChoose)
     } else {

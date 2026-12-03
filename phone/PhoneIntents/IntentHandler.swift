@@ -41,11 +41,11 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
     let askId = ask?.askId ?? "none"
     let deployment = ask?.deployment ?? Deployment.fallback
     let locked = !LockProbe.protectedDataAvailable()
-    let a = Recorder.answer(
+    let answer = Recorder.answer(
       askId: askId, text: intent.content ?? "", via: "siri-reply",
       source: Source.intents, locked: locked, deployment: deployment,
       title: ask?.title ?? "", window: ask?.window ?? "")
-    let e = Recorder.event(
+    let event = Recorder.event(
       "siri-reply",
       "conversation=\(conversation) askId=\(askId) deployment=\(deployment) "
         + "found=\(ask != nil) matched=\(matched) protectedData=\(!locked) \(Self.describe(intent))",
@@ -53,7 +53,7 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
     // Give the upload a few seconds, then answer Siri; the outbox keeps the rest.
     Task {
       _ = await withTimeout(3) { () -> Bool? in
-        await Recorder.upload([a, e], source: Source.intents)
+        await Recorder.upload([answer, event], source: Source.intents)
         return true
       }
       completion(INSendMessageIntentResponse(code: .success, userActivity: nil))
@@ -87,9 +87,9 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
   /// Everything Siri handed over: each recipient (name, handle and its type,
   /// customIdentifier, isMe), the conversation, the group name and the content's length.
   static func describe(_ intent: INSendMessageIntent) -> String {
-    let people = (intent.recipients ?? []).map { p in
-      "{name=\(p.displayName) handle=\(p.personHandle?.value ?? "nil") type=\(handleType(p.personHandle?.type)) "
-        + "custom=\(p.customIdentifier ?? "nil") isMe=\(p.isMe)}"
+    let people = (intent.recipients ?? []).map { person in
+      "{name=\(person.displayName) handle=\(person.personHandle?.value ?? "nil") type=\(handleType(person.personHandle?.type)) "
+        + "custom=\(person.customIdentifier ?? "nil") isMe=\(person.isMe)}"
     }
     return "recipients=\(intent.recipients == nil ? "nil" : "[\(people.joined(separator: ","))]") "
       + "conversation=\(intent.conversationIdentifier ?? "nil") "
@@ -97,8 +97,8 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
       + "sender=\(intent.sender?.customIdentifier ?? "nil") content=\"\(intent.content ?? "")\""
   }
 
-  private static func handleType(_ t: INPersonHandleType?) -> String {
-    switch t {
+  private static func handleType(_ personHandleType: INPersonHandleType?) -> String {
+    switch personHandleType {
     case .none: return "nil"
     case .some(.unknown): return "unknown"
     case .some(.emailAddress): return "email"

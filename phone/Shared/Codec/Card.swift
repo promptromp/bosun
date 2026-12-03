@@ -41,9 +41,9 @@ struct CardState: Codable, Hashable, Sendable {
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
 
-  static func truncate(_ s: String, _ limit: Int) -> String {
-    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-    return t.count <= limit ? t : String(t.prefix(limit - 1)) + "…"
+  static func truncate(_ text: String, _ limit: Int) -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.count <= limit ? trimmed : String(trimmed.prefix(limit - 1)) + "…"
   }
 
   static func waiting(_ ask: Ask, by: String, at: Date) -> CardState {
@@ -63,22 +63,22 @@ struct CardState: Codable, Hashable, Sendable {
 
   /// `more`: the other requests still waiting (`CardPlan.more`), for the card's Next.
   func answered(_ text: String, by: String, at: Date, more: Int = 0) -> CardState {
-    var s = self
-    s.state = .answered
-    s.answer = Self.truncate(text, Self.answerLimit)
-    s.updatedBy = by
-    s.updatedAt = at
-    s.more = more
-    return s
+    var updated = self
+    updated.state = .answered
+    updated.answer = Self.truncate(text, Self.answerLimit)
+    updated.updatedBy = by
+    updated.updatedAt = at
+    updated.more = more
+    return updated
   }
 
   /// The same content with a new stamp: an alerting update for the request the card already shows sends
   /// this, never the unchanged state (whether iOS alerts for an update that changes nothing is not known).
   func restamped(by: String, at: Date) -> CardState {
-    var s = self
-    s.updatedBy = by
-    s.updatedAt = at
-    return s
+    var updated = self
+    updated.updatedBy = by
+    updated.updatedAt = at
+    return updated
   }
 
   enum ShowDecision: String, Sendable {
@@ -110,9 +110,9 @@ struct CardState: Codable, Hashable, Sendable {
 /// The card's words that are worked out, not fixed.
 enum CardText {
   /// "1 more waiting", "3 more waiting": the answered card's row beside Next; nil for none.
-  static func more(_ n: Int) -> String? {
-    guard n > 0 else { return nil }
-    return "\(n) more waiting"
+  static func more(_ count: Int) -> String? {
+    guard count > 0 else { return nil }
+    return "\(count) more waiting"
   }
 }
 
@@ -127,11 +127,11 @@ enum CardLink {
   }
 
   static func url(_ target: Target, askId: String) -> URL? {
-    var c = URLComponents()
-    c.scheme = scheme
-    c.host = target.rawValue
-    c.queryItems = [URLQueryItem(name: "askId", value: askId)]
-    return c.url
+    var components = URLComponents()
+    components.scheme = scheme
+    components.host = target.rawValue
+    components.queryItems = [URLQueryItem(name: "askId", value: askId)]
+    return components.url
   }
 
   static func voice(askId: String) -> URL? { url(.voice, askId: askId) }
@@ -169,10 +169,10 @@ struct CardSwitches: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey { case nse, bg, quietWhileCard }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    nse = try c.decodeIfPresent(Bool.self, forKey: .nse) ?? true
-    bg = try c.decodeIfPresent(Bool.self, forKey: .bg) ?? true
-    quietWhileCard = try c.decodeIfPresent(Bool.self, forKey: .quietWhileCard) ?? false
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    nse = try container.decodeIfPresent(Bool.self, forKey: .nse) ?? true
+    bg = try container.decodeIfPresent(Bool.self, forKey: .bg) ?? true
+    quietWhileCard = try container.decodeIfPresent(Bool.self, forKey: .quietWhileCard) ?? false
   }
 }
 
@@ -186,20 +186,20 @@ extension CardState {
   }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    askId = try c.decode(String.self, forKey: .askId)
-    window = try c.decode(String.self, forKey: .window)
-    deployment = try c.decode(String.self, forKey: .deployment)
-    title = try c.decode(String.self, forKey: .title)
-    body = try c.decode(String.self, forKey: .body)
-    sentAt = try c.decode(Date.self, forKey: .sentAt)
-    state = try c.decode(Phase.self, forKey: .state)
-    answer = try c.decode(String.self, forKey: .answer)
-    updatedBy = try c.decode(String.self, forKey: .updatedBy)
-    updatedAt = try c.decode(Date.self, forKey: .updatedAt)
-    options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
-    recommended = try c.decodeIfPresent(Int.self, forKey: .recommended)
-    more = try c.decodeIfPresent(Int.self, forKey: .more) ?? 0
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    askId = try container.decode(String.self, forKey: .askId)
+    window = try container.decode(String.self, forKey: .window)
+    deployment = try container.decode(String.self, forKey: .deployment)
+    title = try container.decode(String.self, forKey: .title)
+    body = try container.decode(String.self, forKey: .body)
+    sentAt = try container.decode(Date.self, forKey: .sentAt)
+    state = try container.decode(Phase.self, forKey: .state)
+    answer = try container.decode(String.self, forKey: .answer)
+    updatedBy = try container.decode(String.self, forKey: .updatedBy)
+    updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+    options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
+    recommended = try container.decodeIfPresent(Int.self, forKey: .recommended)
+    more = try container.decodeIfPresent(Int.self, forKey: .more) ?? 0
   }
 }
 
@@ -219,9 +219,9 @@ enum CardFreshness {
   /// newer ask from the card's own deployment counts (a button press); otherwise any
   /// deployment's (a refresh). An idle card takes the newest known ask.
   static func check(_ card: CardState, known: [Ask], answered: Set<String>, sameDeployment: Bool) -> Verdict {
-    let newer = known.filter { a in
-      a.askId != card.askId && (!sameDeployment || a.deployment == card.deployment)
-        && (card.state == .idle || a.sentAt > card.sentAt)
+    let newer = known.filter { ask in
+      ask.askId != card.askId && (!sameDeployment || ask.deployment == card.deployment)
+        && (card.state == .idle || ask.sentAt > card.sentAt)
     }
     if let newest = newer.max(by: { $0.sentAt < $1.sentAt }) { return .newer(newest) }
     if card.state != .idle, answered.contains(card.askId) { return .answered }
@@ -286,9 +286,9 @@ enum CardPlan {
     guard card.state == .answered else { return nil }
     let count = more(for: card, known: known)
     guard count != card.more else { return nil }
-    var s = card.restamped(by: by, at: at)
-    s.more = count
-    return s
+    var updated = card.restamped(by: by, at: at)
+    updated.more = count
+    return updated
   }
 
   /// The card's state to judge: the later of what the system reports and what this phone

@@ -47,9 +47,11 @@ final class CardModeTests: XCTestCase {
   let on = CardSwitches(nse: true, bg: true, quietWhileCard: true)
 
   func nse(
-    _ v: Variant = .active, _ sw: CardSwitches? = nil, _ sg: CardSighting?? = nil, _ c: Claimant? = nil
+    _ variant: Variant = .active, _ sw: CardSwitches? = nil, _ sg: CardSighting?? = nil,
+    _ claimant: Claimant? = nil
   ) -> NSEDecision {
-    CardMode.nseDecision(variant: v, switches: sw ?? on, sighting: sg ?? sighting(), now: now, claimant: c)
+    CardMode.nseDecision(
+      variant: variant, switches: sw ?? on, sighting: sg ?? sighting(), now: now, claimant: claimant)
   }
 
   func testNSEWaitsForTheCardOnlyWhenEverythingPointsToQuiet() {
@@ -78,8 +80,8 @@ final class CardModeTests: XCTestCase {
     XCTAssertEqual(nse(.active, nil, nil, .cardPending), .awaitCard)
   }
 
-  func after(_ r: ClaimResult, _ c: Claimant?) -> NSEDecision {
-    CardMode.nseAfterClaim(result: r, claimant: c)
+  func after(_ result: ClaimResult, _ claimant: Claimant?) -> NSEDecision {
+    CardMode.nseAfterClaim(result: result, claimant: claimant)
   }
 
   func testAfterTheWait() {
@@ -101,20 +103,20 @@ final class CardModeTests: XCTestCase {
   }
 
   func testTimeSensitiveAndOthersNeverQuiet() {
-    for v in [Variant.timeSensitive, .communication, .passive] {
-      XCTAssertEqual(nse(v, nil, nil, .cardAlerted), .alert)
-      XCTAssertEqual(nse(v), .alert)
+    for variant in [Variant.timeSensitive, .communication, .passive] {
+      XCTAssertEqual(nse(variant, nil, nil, .cardAlerted), .alert)
+      XCTAssertEqual(nse(variant), .alert)
     }
   }
 
   // MARK: the card's decision
 
   func claim(
-    _ v: Variant = .active, _ sw: CardSwitches? = nil, live: Bool = true, willShow: Bool = true,
+    _ variant: Variant = .active, _ sw: CardSwitches? = nil, live: Bool = true, willShow: Bool = true,
     waiting: Bool = true, askAnswered: Bool = false, sameAnswered: Bool = false
   ) -> Bool {
     CardMode.cardShouldClaim(
-      variant: v, switches: sw ?? on, cardLive: live, willShow: willShow,
+      variant: variant, switches: sw ?? on, cardLive: live, willShow: willShow,
       stillWaiting: waiting, askAnswered: askAnswered, sameAsAnsweredCard: sameAnswered)
   }
 
@@ -178,10 +180,10 @@ final class CardModeTests: XCTestCase {
   }
 
   func testOldCardSwitchesDecode() throws {
-    let s = try JSONDecoder().decode(CardSwitches.self, from: Data(#"{"nse":false,"bg":true}"#.utf8))
-    XCTAssertFalse(s.nse)
-    XCTAssertTrue(s.bg)
-    XCTAssertFalse(s.quietWhileCard)
+    let switches = try JSONDecoder().decode(CardSwitches.self, from: Data(#"{"nse":false,"bg":true}"#.utf8))
+    XCTAssertFalse(switches.nse)
+    XCTAssertTrue(switches.bg)
+    XCTAssertFalse(switches.quietWhileCard)
     XCTAssertEqual(CardSwitches(), CardSwitches(nse: true, bg: true, quietWhileCard: false))
   }
 

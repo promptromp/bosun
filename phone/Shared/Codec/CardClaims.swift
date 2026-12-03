@@ -62,9 +62,10 @@ struct ClaimDirectory: Sendable {
     let fm = FileManager.default
     let files =
       (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-    for f in files {
-      let modified = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-      if let modified, now.timeIntervalSince(modified) > Self.maxAge { try? fm.removeItem(at: f) }
+    for file in files {
+      let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?
+        .contentModificationDate
+      if let modified, now.timeIntervalSince(modified) > Self.maxAge { try? fm.removeItem(at: file) }
     }
   }
 }

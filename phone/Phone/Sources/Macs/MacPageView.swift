@@ -38,13 +38,13 @@ struct MacPageView: View {
     .navigationTitle(mac)
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await model.loadMacs() }
-    .sheet(item: $command) { c in
-      NavigationStack { CommandSheet(command: c, updateVersion: sheetVersion) }
+    .sheet(item: $command) { item in
+      NavigationStack { CommandSheet(command: item, updateVersion: sheetVersion) }
         .environmentObject(model)
         .presentationDetents(detents)
     }
-    .sheet(item: $picker) { p in
-      NavigationStack { TimePickerSheet(picker: p, deployment: deployment, status: status) }
+    .sheet(item: $picker) { pick in
+      NavigationStack { TimePickerSheet(picker: pick, deployment: deployment, status: status) }
         .environmentObject(model)
         .presentationDetents(detents)
     }
@@ -174,8 +174,8 @@ struct MacPageView: View {
 
   private func timeRow(_ title: String, value: String?, enabled: Bool, key: String) -> some View {
     Button {
-      if let value, let t = ClockTime.parse(value) {
-        picker = SchedulePicker(key: key, title: title, hour: t.hour, minute: t.minute)
+      if let value, let parsed = ClockTime.parse(value) {
+        picker = SchedulePicker(key: key, title: title, hour: parsed.hour, minute: parsed.minute)
       }
     } label: {
       ValueRow(title: title, value: value.flatMap { $0.isEmpty ? nil : $0 } ?? "—")
@@ -258,8 +258,8 @@ struct MacPageView: View {
   private func openCommandIfAsked() {
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
-      guard command == nil, let i = args.firstIndex(of: "-bosunOpenCommand"), i + 1 < args.count,
-        let action = CommandAction(rawValue: args[i + 1])
+      guard command == nil, let index = args.firstIndex(of: "-bosunOpenCommand"), index + 1 < args.count,
+        let action = CommandAction(rawValue: args[index + 1])
       else { return }
       switch action {
       case .schedule: send(.schedule, ["BOSUN_DAYS": "MTWRFS"])
@@ -292,15 +292,15 @@ struct TimePickerSheet: View {
     self.picker = picker
     self.deployment = deployment
     self.status = status
-    var c = DateComponents()
-    c.hour = picker.hour
-    c.minute = picker.minute
-    _time = State(initialValue: Calendar.current.date(from: c) ?? Date())
+    var components = DateComponents()
+    components.hour = picker.hour
+    components.minute = picker.minute
+    _time = State(initialValue: Calendar.current.date(from: components) ?? Date())
   }
 
   private var value: String {
-    let c = Calendar.current.dateComponents([.hour, .minute], from: time)
-    return ClockTime.format(hour: c.hour ?? 0, minute: c.minute ?? 0)
+    let components = Calendar.current.dateComponents([.hour, .minute], from: time)
+    return ClockTime.format(hour: components.hour ?? 0, minute: components.minute ?? 0)
   }
 
   private var unchanged: Bool { ClockTime.parse(value).map { $0 == (picker.hour, picker.minute) } ?? true }

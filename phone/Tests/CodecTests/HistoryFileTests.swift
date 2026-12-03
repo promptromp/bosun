@@ -24,7 +24,7 @@ final class HistoryFileTests: XCTestCase {
   }
 
   func stored() -> HistoryFile.Stored? {
-    if case .ok(let s) = HistoryFile.load(at: file) { return s }
+    if case .ok(let contents) = HistoryFile.load(at: file) { return contents }
     return nil
   }
 
@@ -44,11 +44,11 @@ final class HistoryFileTests: XCTestCase {
 
     let old = #"{"startedAt":"2026-09-21T12:00:00.000Z","entries":[]}"#
     try Data(old.utf8).write(to: file)
-    guard case .ok(let s) = HistoryFile.load(at: file) else {
+    guard case .ok(let contents) = HistoryFile.load(at: file) else {
       return XCTFail("a version-less file must load")
     }
-    XCTAssertEqual(s.version, 1)
-    XCTAssertEqual(s.startedAt, ISO.parse("2026-09-21T12:00:00Z"))
+    XCTAssertEqual(contents.version, 1)
+    XCTAssertEqual(contents.startedAt, ISO.parse("2026-09-21T12:00:00Z"))
   }
 
   func testSameRequestTwiceKeepsTheFirstOutcome() {
@@ -59,8 +59,9 @@ final class HistoryFileTests: XCTestCase {
 
   func testStartedAtSurvivesAdds() {
     HistoryFile.add(entry("a", .dismissed), at: file, now: now)
-    for i in 1...3 {
-      HistoryFile.add(entry("b\(i)", .expired), at: file, now: now.addingTimeInterval(Double(i) * 100))
+    for index in 1...3 {
+      HistoryFile.add(
+        entry("b\(index)", .expired), at: file, now: now.addingTimeInterval(Double(index) * 100))
     }
     XCTAssertEqual(stored()?.startedAt, now)
     XCTAssertEqual(stored()?.entries.count, 4)

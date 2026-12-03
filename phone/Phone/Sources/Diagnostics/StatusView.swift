@@ -23,18 +23,18 @@ struct StatusView: View {
           isOn: Binding(
             get: { model.cardSwitches.nse },
             set: { on in
-              var s = model.cardSwitches
-              s.nse = on
-              model.setCardSwitches(s)
+              var switches = model.cardSwitches
+              switches.nse = on
+              model.setCardSwitches(switches)
             }))
         Toggle(
           "Update from silent pushes",
           isOn: Binding(
             get: { model.cardSwitches.bg },
             set: { on in
-              var s = model.cardSwitches
-              s.bg = on
-              model.setCardSwitches(s)
+              var switches = model.cardSwitches
+              switches.bg = on
+              model.setCardSwitches(switches)
             }))
       }
       Section("Status") {

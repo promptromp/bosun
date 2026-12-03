@@ -21,11 +21,11 @@ struct Schedule: Codable, Equatable, Sendable {
   }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    days = c.lenient(String.self, .days) ?? ""
-    start = c.lenient(String.self, .start) ?? ""
-    awakeUntil = c.lenient(String.self, .awakeUntil) ?? ""
-    startAtLogin = c.lenient(Bool.self, .startAtLogin)
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    days = container.lenient(String.self, .days) ?? ""
+    start = container.lenient(String.self, .start) ?? ""
+    awakeUntil = container.lenient(String.self, .awakeUntil) ?? ""
+    startAtLogin = container.lenient(Bool.self, .startAtLogin)
   }
 }
 
@@ -47,11 +47,11 @@ struct AgentStatus: Codable, Equatable, Sendable {
   /// Without a readable name the entry is dropped (the list keeps the others); any other bad field
   /// reads as unreported: an empty version, no windows.
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    agent = try c.decode(String.self, forKey: .agent)
-    version = c.lenient(String.self, .version) ?? ""
-    windows = c.lenient(Int.self, .windows) ?? 0
-    outdated = c.lenient(Int.self, .outdated) ?? 0
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    agent = try container.decode(String.self, forKey: .agent)
+    version = container.lenient(String.self, .version) ?? ""
+    windows = container.lenient(Int.self, .windows) ?? 0
+    outdated = container.lenient(Int.self, .outdated) ?? 0
   }
 }
 
@@ -74,24 +74,25 @@ struct MacStatus: Codable, Equatable, Sendable {
   /// unreported while the rest is kept; only JSON that is not an object gives an empty status. Dates are
   /// ISO 8601 with an offset, with or without fractional seconds (Python's `isoformat()` writes six digits).
   static func decode(_ json: String) -> MacStatus {
-    let d = JSONDecoder()
-    d.dateDecodingStrategy = .custom { dec in
-      let c = try dec.singleValueContainer()
-      let s = try c.decode(String.self)
-      guard let date = ISO.parse(s) else {
-        throw DecodingError.dataCorruptedError(in: c, debugDescription: "not ISO 8601 with an offset: \(s)")
+    let jsonDecoder = JSONDecoder()
+    jsonDecoder.dateDecodingStrategy = .custom { dec in
+      let container = try dec.singleValueContainer()
+      let text = try container.decode(String.self)
+      guard let date = ISO.parse(text) else {
+        throw DecodingError.dataCorruptedError(
+          in: container, debugDescription: "not ISO 8601 with an offset: \(text)")
       }
       return date
     }
-    return (try? d.decode(MacStatus.self, from: Data(json.utf8))) ?? MacStatus()
+    return (try? jsonDecoder.decode(MacStatus.self, from: Data(json.utf8))) ?? MacStatus()
   }
 
   /// The JSON the record carries: ISO 8601 dates, sorted keys.
   var json: String {
-    let e = JSONEncoder()
-    e.dateEncodingStrategy = .iso8601
-    e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return (try? e.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    let jsonEncoder = JSONEncoder()
+    jsonEncoder.dateEncodingStrategy = .iso8601
+    jsonEncoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return (try? jsonEncoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -119,17 +120,17 @@ struct MacStatus: Codable, Equatable, Sendable {
   }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    version = c.lenient(Int.self, .version) ?? MacStatus.currentVersion
-    bosunVersion = c.lenient(String.self, .bosunVersion)
-    updateAvailable = c.lenient(String.self, .updateAvailable)
-    running = c.lenient(Bool.self, .running)
-    since = c.lenient(Date.self, .since)
-    schedule = c.lenient(Schedule.self, .schedule)
-    wakeNeedsPassword = c.lenient(Bool.self, .wakeNeedsPassword)
-    windows = c.lenientArray(String.self, .windows)
-    agents = c.lenientArray(AgentStatus.self, .agents)
-    closed = c.lenientArray(String.self, .closed)
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    version = container.lenient(Int.self, .version) ?? MacStatus.currentVersion
+    bosunVersion = container.lenient(String.self, .bosunVersion)
+    updateAvailable = container.lenient(String.self, .updateAvailable)
+    running = container.lenient(Bool.self, .running)
+    since = container.lenient(Date.self, .since)
+    schedule = container.lenient(Schedule.self, .schedule)
+    wakeNeedsPassword = container.lenient(Bool.self, .wakeNeedsPassword)
+    windows = container.lenientArray(String.self, .windows)
+    agents = container.lenientArray(AgentStatus.self, .agents)
+    closed = container.lenientArray(String.self, .closed)
   }
 }
 
@@ -142,17 +143,17 @@ extension KeyedDecodingContainer {
   /// The array's elements that decode as `T`, in order; a malformed element is skipped, and a field that
   /// is missing or not an array reads as empty.
   func lenientArray<T: Decodable>(_ type: T.Type, _ key: Key) -> [T] {
-    guard var u = try? nestedUnkeyedContainer(forKey: key) else { return [] }
+    guard var container = try? nestedUnkeyedContainer(forKey: key) else { return [] }
     var out: [T] = []
-    while !u.isAtEnd {
-      let before = u.currentIndex
-      if let value = try? u.decode(T.self) {
+    while !container.isAtEnd {
+      let before = container.currentIndex
+      if let value = try? container.decode(T.self) {
         out.append(value)
-      } else if (try? u.decodeNil()) != true {
-        _ = try? u.decode(SkippedElement.self)
+      } else if (try? container.decodeNil()) != true {
+        _ = try? container.decode(SkippedElement.self)
       }
       // Never loop on an element that cannot be passed over.
-      if u.currentIndex == before { break }
+      if container.currentIndex == before { break }
     }
     return out
   }

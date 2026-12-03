@@ -12,24 +12,24 @@ final class CommandsTests: XCTestCase {
     Command(commandId: "c1", deployment: "home", action: action, args: args, requestedAt: now, state: state)
   }
 
-  func argv(_ c: Command) -> [String]? { try? CommandTable.argv(c).get() }
+  func argv(_ command: Command) -> [String]? { try? CommandTable.argv(command).get() }
 
-  func reason(_ c: Command) -> String? {
-    if case .failure(let f) = CommandTable.argv(c) { return f.reason }
+  func reason(_ command: Command) -> String? {
+    if case .failure(let failure) = CommandTable.argv(command) { return failure.reason }
     return nil
   }
 
   func testCommandRoundTrip() {
-    var c = cmd(.schedule, ["BOSUN_DAYS": "MTWRF"])
-    c.result = "ok"
-    c.finishedAt = now
-    c.state = .done
-    let r = RecordCodec.record(c)
-    XCTAssertEqual(r.recordType, "Command")
-    XCTAssertEqual(r.recordID.recordName, "cmd-c1")
-    XCTAssertEqual(r.recordID.zoneID.zoneName, CKRecordZone.ID.defaultZoneName)
-    XCTAssertEqual(r["args"] as? String, #"{"BOSUN_DAYS":"MTWRF"}"#)
-    XCTAssertEqual(RecordCodec.command(r), c)
+    var command = cmd(.schedule, ["BOSUN_DAYS": "MTWRF"])
+    command.result = "ok"
+    command.finishedAt = now
+    command.state = .done
+    let ckRecord = RecordCodec.record(command)
+    XCTAssertEqual(ckRecord.recordType, "Command")
+    XCTAssertEqual(ckRecord.recordID.recordName, "cmd-c1")
+    XCTAssertEqual(ckRecord.recordID.zoneID.zoneName, CKRecordZone.ID.defaultZoneName)
+    XCTAssertEqual(ckRecord["args"] as? String, #"{"BOSUN_DAYS":"MTWRF"}"#)
+    XCTAssertEqual(RecordCodec.command(ckRecord), command)
   }
 
   func testCommandReadsNilWhenUnknownOrIncomplete() {
@@ -41,20 +41,20 @@ final class CommandsTests: XCTestCase {
     state["state"] = "paused"
     XCTAssertNil(RecordCodec.command(state))
     for field in ["commandId", "deployment", "action", "requestedAt", "state"] {
-      let r = RecordCodec.record(cmd(.refresh))
-      r[field] = nil
-      XCTAssertNil(RecordCodec.command(r), "missing \(field)")
+      let ckRecord = RecordCodec.record(cmd(.refresh))
+      ckRecord[field] = nil
+      XCTAssertNil(RecordCodec.command(ckRecord), "missing \(field)")
     }
     let wrongType = CKRecord(recordType: "Ask", recordID: good.recordID)
     XCTAssertNil(RecordCodec.command(wrongType))
   }
 
   func testNewId() {
-    let a = Command.newId(now: now)
-    let b = Command.newId(now: now)
-    XCTAssertTrue(a.hasPrefix("1790000000-"))
-    XCTAssertEqual(a.count, "1790000000-".count + 6)
-    XCTAssertNotEqual(a, b)
+    let first = Command.newId(now: now)
+    let second = Command.newId(now: now)
+    XCTAssertTrue(first.hasPrefix("1790000000-"))
+    XCTAssertEqual(first.count, "1790000000-".count + 6)
+    XCTAssertNotEqual(first, second)
   }
 
   func testArgvTable() {
@@ -94,21 +94,22 @@ final class CommandsTests: XCTestCase {
     XCTAssertEqual(reason(cmd(.stop))?.contains("letFinish"), true)
     XCTAssertEqual(reason(cmd(.stop, ["letFinish": "yes"]))?.contains("letFinish"), true)
     XCTAssertEqual(reason(cmd(.stop, ["letFinish": "true", "x": "1"]))?.contains("x"), true)
-    for a in [CommandAction.refresh, .update, .start] {
-      XCTAssertNotNil(reason(cmd(a, ["x": "1"])), "\(a) takes no args")
+    for action in [CommandAction.refresh, .update, .start] {
+      XCTAssertNotNil(reason(cmd(action, ["x": "1"])), "\(action) takes no args")
     }
   }
 
   func testDecideRunsOnce() {
-    let c = cmd(.refresh)
+    let command = cmd(.refresh)
     let made = now.addingTimeInterval(-59 * 60)
-    XCTAssertEqual(CommandRules.decide(c, createdAt: made, now: now), .run(["bosun", "refresh"]))
+    XCTAssertEqual(CommandRules.decide(command, createdAt: made, now: now), .run(["bosun", "refresh"]))
     XCTAssertEqual(
-      CommandRules.decide(c, createdAt: now.addingTimeInterval(-3600), now: now), .run(["bosun", "refresh"]))
-    for s in [CommandState.running, .done, .failed, .expired] {
-      XCTAssertEqual(CommandRules.decide(cmd(.refresh, state: s), createdAt: made, now: now), .ignore)
+      CommandRules.decide(command, createdAt: now.addingTimeInterval(-3600), now: now),
+      .run(["bosun", "refresh"]))
+    for state in [CommandState.running, .done, .failed, .expired] {
+      XCTAssertEqual(CommandRules.decide(cmd(.refresh, state: state), createdAt: made, now: now), .ignore)
       XCTAssertEqual(
-        CommandRules.decide(cmd(.refresh, state: s), createdAt: now.addingTimeInterval(-7200), now: now),
+        CommandRules.decide(cmd(.refresh, state: state), createdAt: now.addingTimeInterval(-7200), now: now),
         .ignore,
         "state is checked before age")
     }
@@ -123,8 +124,8 @@ final class CommandsTests: XCTestCase {
   }
 
   func testDecideRefuses() {
-    let d = CommandRules.decide(cmd(.stop), createdAt: now, now: now)
-    guard case .refuse(let why) = d else { return XCTFail("expected refuse, got \(d)") }
+    let decision = CommandRules.decide(cmd(.stop), createdAt: now, now: now)
+    guard case .refuse(let why) = decision else { return XCTFail("expected refuse, got \(decision)") }
     XCTAssertTrue(why.contains("letFinish"))
   }
 }

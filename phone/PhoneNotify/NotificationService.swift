@@ -67,12 +67,12 @@ final class NotificationService: UNNotificationServiceExtension {
     let note = CKNotification(fromRemoteNotificationDictionary: content.userInfo)
     let resolved: Resolved
     switch note {
-    case let q as CKQueryNotification:
-      resolved = await queryPath(q, content: content, items: &items)
-    case let z as CKRecordZoneNotification:
-      resolved = await changesPath("zone", subscriptionID: z.subscriptionID, items: &items)
-    case let d as CKDatabaseNotification:
-      resolved = await changesPath("db", subscriptionID: d.subscriptionID, items: &items)
+    case let queryNotification as CKQueryNotification:
+      resolved = await queryPath(queryNotification, content: content, items: &items)
+    case let zoneNotification as CKRecordZoneNotification:
+      resolved = await changesPath("zone", subscriptionID: zoneNotification.subscriptionID, items: &items)
+    case let databaseNotification as CKDatabaseNotification:
+      resolved = await changesPath("db", subscriptionID: databaseNotification.subscriptionID, items: &items)
     default:
       items.append(
         Recorder.event(
@@ -193,43 +193,45 @@ final class NotificationService: UNNotificationServiceExtension {
     case .alert:
       return (variant, switches.quietWhileCard ? note("alert") : "off")
     case .alertAndClaim:
-      let r = CardClaims.claim(askId: askId, by: .notification)
-      return (variant, note("alert claim=\(r)"))
+      let claimResult = CardClaims.claim(askId: askId, by: .notification)
+      return (variant, note("alert claim=\(claimResult)"))
     case .passive:
       return (.passive, note("passive card-alerted"))
     case .awaitCard:
-      let r = CardClaims.claim(askId: askId, by: .notification)
+      let claimResult = CardClaims.claim(askId: askId, by: .notification)
       let claimant = CardClaims.claimant(askId: askId)
-      let outcome = CardMode.nseAfterClaim(result: r, claimant: claimant)
+      let outcome = CardMode.nseAfterClaim(result: claimResult, claimant: claimant)
       let detail = note(
-        "\(outcome == .passive ? "passive" : "alert") claim=\(r) claimant=\(claimant?.rawValue ?? "none")")
+        "\(outcome == .passive ? "passive" : "alert") claim=\(claimResult) claimant=\(claimant?.rawValue ?? "none")"
+      )
       return (outcome == .passive ? .passive : variant, detail)
     }
   }
 
   private func queryPath(
-    _ q: CKQueryNotification, content: UNMutableNotificationContent,
+    _ notification: CKQueryNotification, content: UNMutableNotificationContent,
     items: inout [Outgoing]
   ) async -> Resolved {
-    var pushed = PushCodec.parse(fields: q.recordFields, recordName: q.recordID?.recordName)
+    var pushed = PushCodec.parse(
+      fields: notification.recordFields, recordName: notification.recordID?.recordName)
     if !pushed.missing.isEmpty {
       items.append(
         Recorder.event(
-          "nse-missing-fields", "missing=\(pushed.missing) isPruned=\(q.isPruned)",
+          "nse-missing-fields", "missing=\(pushed.missing) isPruned=\(notification.isPruned)",
           source: Source.notify))
     }
-    var r = Resolved(
+    var resolved = Resolved(
       path: "query", askId: pushed.askId ?? "unknown", meta: pushed.meta, sentAt: pushed.sentAt)
     // The packed fields did not come: fetch the record itself, within a few seconds.
-    if pushed.meta == nil, let id = q.recordID, let ask = await Self.fetchAsk(id) {
+    if pushed.meta == nil, let id = notification.recordID, let ask = await Self.fetchAsk(id) {
       pushed.meta = ask.meta
-      r.meta = ask.meta
-      r.sentAt = r.sentAt ?? ask.sentAt
-      if content.title.isEmpty { r.title = ask.title }
-      if content.body.isEmpty { r.body = ask.body }
+      resolved.meta = ask.meta
+      resolved.sentAt = resolved.sentAt ?? ask.sentAt
+      if content.title.isEmpty { resolved.title = ask.title }
+      if content.body.isEmpty { resolved.body = ask.body }
       items.append(Recorder.event("nse-fetched-record", id.recordName, source: Source.notify))
     }
-    return r
+    return resolved
   }
 
   /// The database and zone subscriptions: fetch the Asks zone's changes and show the
@@ -259,7 +261,7 @@ final class NotificationService: UNNotificationServiceExtension {
   /// The payload's size as JSON, or -1 if it does not serialize.
   private static func bytes(_ userInfo: [AnyHashable: Any]) -> Int {
     var dict: [String: Any] = [:]
-    for (k, v) in userInfo { dict["\(k)"] = v }
+    for (key, value) in userInfo { dict["\(key)"] = value }
     guard JSONSerialization.isValidJSONObject(dict),
       let data = try? JSONSerialization.data(withJSONObject: dict)
     else { return -1 }

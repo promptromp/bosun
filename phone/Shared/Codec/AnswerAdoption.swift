@@ -7,7 +7,9 @@ enum AnswerAdoption {
   /// askId -> the latest answer (by `at`; on a tie, the later in the list), with its text, via and time.
   static func latest(_ answers: [Answer]) -> [String: Answer] {
     var newest: [String: Answer] = [:]
-    for a in answers where newest[a.askId].map({ a.at >= $0.at }) ?? true { newest[a.askId] = a }
+    for answer in answers where newest[answer.askId].map({ answer.at >= $0.at }) ?? true {
+      newest[answer.askId] = answer
+    }
     return newest
   }
 
@@ -18,7 +20,7 @@ enum AnswerAdoption {
     ask: Ask, answer: Answer
   )] {
     var asks: [String: Ask] = [:]
-    for a in fetched { asks[a.askId] = a }
+    for fetchedAsk in fetched { asks[fetchedAsk.askId] = fetchedAsk }
     return cloud.keys.sorted().compactMap { askId in
       guard ownedByARequest(askId), !done.contains(askId), let ask = asks[askId], let answer = cloud[askId]
       else {
@@ -56,13 +58,13 @@ struct AnswerPages: Sendable {
 
   /// `more`: the query returned a cursor.
   mutating func add(_ page: [Answer], more: Bool) {
-    for a in page {
+    for answer in page {
       guard answers.count < cap else {
         capped = true
         done = true
         return
       }
-      answers.append(a)
+      answers.append(answer)
     }
     if answers.count >= cap, more { capped = true }
     if !more || answers.count >= cap { done = true }

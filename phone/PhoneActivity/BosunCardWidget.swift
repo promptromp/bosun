@@ -22,43 +22,44 @@ struct BosunCardWidget: Widget {
         .activityBackgroundTint(Color.black.opacity(0.8))
         .activitySystemActionForegroundColor(.white)
     } dynamicIsland: { context in
-      let s = context.state
+      let state = context.state
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           KnotLabel(
-            s.state == .idle ? "bosun" : SpokenName.sender(window: s.window, deployment: s.deployment)
+            state.state == .idle
+              ? "bosun" : SpokenName.sender(window: state.window, deployment: state.deployment)
           )
           .font(.caption).lineLimit(1)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          PhaseChip(phase: s.state)
+          PhaseChip(phase: state.state)
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(s.title).font(.headline).lineLimit(1)
+          Text(state.title).font(.headline).lineLimit(1)
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack(alignment: .leading, spacing: 6) {
             Text(
-              s.state == .answered
-                ? "Answered: \(s.answer)"
-                : (s.recommendedLabel.map { "Recommended: \($0)" } ?? s.body)
+              state.state == .answered
+                ? "Answered: \(state.answer)"
+                : (state.recommendedLabel.map { "Recommended: \($0)" } ?? state.body)
             ).font(.caption).lineLimit(2)
-            if s.state == .waiting { CardButtons(state: s) }
-            CardMoreRow(state: s)
+            if state.state == .waiting { CardButtons(state: state) }
+            CardMoreRow(state: state)
           }
         }
       } compactLeading: {
         KnotGlyph()
       } compactTrailing: {
-        Text(s.state == .waiting ? "ask" : (s.state == .answered ? "done" : "–")).font(.caption2)
+        Text(state.state == .waiting ? "ask" : (state.state == .answered ? "done" : "–")).font(.caption2)
       } minimal: {
         // The brand mark in every state; orange says "waiting" (the compact trailing text says "ask").
-        KnotGlyph().foregroundStyle(s.state == .waiting ? Color.orange : Color.primary)
+        KnotGlyph().foregroundStyle(state.state == .waiting ? Color.orange : Color.primary)
       }
       // Only while waiting: an idle or answered card has no ask to answer.
       .widgetURL(
-        s.state == .waiting
-          ? (s.isChoice ? CardLink.choose(askId: s.askId) : CardLink.voice(askId: s.askId)) : nil
+        state.state == .waiting
+          ? (state.isChoice ? CardLink.choose(askId: state.askId) : CardLink.voice(askId: state.askId)) : nil
       )
       .keylineTint(.orange)
     }

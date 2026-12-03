@@ -83,9 +83,9 @@ enum AnsweredAsks {
     guard !valid.isEmpty else { return }
     queue.sync {
       var list = load()
-      for e in valid {
-        list.removeAll { $0.askId == e.askId }
-        list.append(e)
+      for entry in valid {
+        list.removeAll { $0.askId == entry.askId }
+        list.append(entry)
       }
       if let data = try? JSONEncoder().encode(Array(list.suffix(200))) {
         try? data.write(to: GroupFiles.answeredAsks, options: [.atomic])
@@ -103,8 +103,8 @@ enum CardSwitchStore {
       ?? CardSwitches()
   }
 
-  static func save(_ s: CardSwitches) {
-    if let data = try? JSONEncoder().encode(s) {
+  static func save(_ switches: CardSwitches) {
+    if let data = try? JSONEncoder().encode(switches) {
       try? data.write(to: GroupFiles.cardSwitches, options: [.atomic])
     }
   }
@@ -147,10 +147,10 @@ enum EventLog {
       }
       // One write with O_APPEND: lines from the app and the extensions interleave
       // whole, not torn (small writes to a local file are atomic).
-      guard let h = try? FileHandle(forWritingTo: url) else { return }
-      defer { try? h.close() }
-      _ = try? h.seekToEnd()
-      try? h.write(contentsOf: data)
+      guard let handle = try? FileHandle(forWritingTo: url) else { return }
+      defer { try? handle.close() }
+      _ = try? handle.seekToEnd()
+      try? handle.write(contentsOf: data)
     }
   }
 
@@ -163,16 +163,16 @@ enum EventLog {
 // MARK: - The outbox and the recorder
 
 enum Outbox {
-  static func file(for o: Outgoing) -> URL {
-    GroupFiles.outbox.appendingPathComponent(o.recordName + ".json")
+  static func file(for outgoing: Outgoing) -> URL {
+    GroupFiles.outbox.appendingPathComponent(outgoing.recordName + ".json")
   }
 
   /// One file per record, written before the save and removed after a confirmed one,
   /// so an extension killed mid-upload leaves it for the app to send later.
-  static func enqueue(_ o: Outgoing) {
+  static func enqueue(_ outgoing: Outgoing) {
     try? FileManager.default.createDirectory(at: GroupFiles.outbox, withIntermediateDirectories: true)
-    if let data = try? JSONLines.encoder().encode(o) {
-      try? data.write(to: file(for: o), options: [.atomic])
+    if let data = try? JSONLines.encoder().encode(outgoing) {
+      try? data.write(to: file(for: outgoing), options: [.atomic])
     }
   }
 
@@ -180,36 +180,36 @@ enum Outbox {
     let urls =
       (try? FileManager.default.contentsOfDirectory(at: GroupFiles.outbox, includingPropertiesForKeys: nil))
       ?? []
-    let d = JSONLines.decoder()
+    let jsonDecoder = JSONLines.decoder()
     return urls.filter { $0.pathExtension == "json" }.compactMap { url in
-      (try? Data(contentsOf: url)).flatMap { try? d.decode(Outgoing.self, from: $0) }
+      (try? Data(contentsOf: url)).flatMap { try? jsonDecoder.decode(Outgoing.self, from: $0) }
     }
   }
 
   /// Saves one record. Returns nil on success, else the error's description.
-  static func send(_ o: Outgoing) async -> String? {
+  static func send(_ outgoing: Outgoing) async -> String? {
     guard !BosunConfig.containerID.isEmpty else { return "no BosunContainerID in Info.plist" }
     let db = CKContainer(identifier: BosunConfig.containerID).privateCloudDatabase
     do {
-      _ = try await db.save(RecordCodec.record(o))
-      try? FileManager.default.removeItem(at: file(for: o))
+      _ = try await db.save(RecordCodec.record(outgoing))
+      try? FileManager.default.removeItem(at: file(for: outgoing))
       return nil
     } catch let error as CKError where error.code == .serverRecordChanged {
       // Already saved by an earlier attempt whose reply was lost: done.
-      try? FileManager.default.removeItem(at: file(for: o))
+      try? FileManager.default.removeItem(at: file(for: outgoing))
       return nil
     } catch let error as CKError where error.code == .invalidArguments {
       // Production refuses fields its schema lacks: an Answer's `deployment` until the
       // build 5 schema is deployed. Save it without, so answers still flow.
-      guard case .answer(let a) = o else { return String(describing: error) }
+      guard case .answer(let answer) = outgoing else { return String(describing: error) }
       do {
-        _ = try await db.save(RecordCodec.legacyRecord(a))
-        try? FileManager.default.removeItem(at: file(for: o))
-        let e = Event(
+        _ = try await db.save(RecordCodec.legacyRecord(answer))
+        try? FileManager.default.removeItem(at: file(for: outgoing))
+        let event = Event(
           id: UUID().uuidString, name: "answer-saved-legacy",
-          detail: "\(a.id) without deployment=\(a.deployment): \(error.localizedDescription)",
+          detail: "\(answer.id) without deployment=\(answer.deployment): \(error.localizedDescription)",
           at: Date(), source: "outbox", locked: !LockProbe.protectedDataAvailable())
-        EventLog.append(LogLine(event: e))
+        EventLog.append(LogLine(event: event))
         return nil
       } catch {
         return String(describing: error)
@@ -223,8 +223,8 @@ enum Outbox {
   static func flush() async -> (Int, Int) {
     var sent = 0
     var failed = 0
-    for o in pending() {
-      if await send(o) == nil { sent += 1 } else { failed += 1 }
+    for outgoing in pending() {
+      if await send(outgoing) == nil { sent += 1 } else { failed += 1 }
     }
     return (sent, failed)
   }
@@ -242,20 +242,20 @@ enum Recorder {
   /// `upload` to try CloudKit now.
   @discardableResult
   static func event(_ name: String, _ detail: String = "", source: String, locked: Bool? = nil) -> Outgoing {
-    let e = Event(
+    let recorded = Event(
       id: UUID().uuidString, name: name, detail: detail, at: Date(), source: source,
       locked: locked ?? !LockProbe.protectedDataAvailable())
-    EventLog.append(LogLine(event: e))
-    let o = Outgoing.event(e)
-    Outbox.enqueue(o)
-    return o
+    EventLog.append(LogLine(event: recorded))
+    let outgoing = Outgoing.event(recorded)
+    Outbox.enqueue(outgoing)
+    return outgoing
   }
 
   /// An Event that is not part of a batch the caller uploads: logged, queued, and sent
   /// to CloudKit in the background right away (best effort; the outbox keeps it).
   static func note(_ name: String, _ detail: String = "", source: String, locked: Bool? = nil) {
-    let o = event(name, detail, source: source, locked: locked)
-    Task.detached { await upload([o], source: source) }
+    let outgoing = event(name, detail, source: source, locked: locked)
+    Task.detached { await upload([outgoing], source: source) }
   }
 
   @discardableResult
@@ -265,37 +265,37 @@ enum Recorder {
   )
     -> Outgoing
   {
-    let a = Answer(
+    let answer = Answer(
       id: UUID().uuidString, askId: askId, text: text, via: via, at: Date(),
       locked: locked ?? !LockProbe.protectedDataAvailable(), source: source,
       deployment: Deployment.clean(deployment))
     // Queued first: a process killed after this still sends the answer (the app flushes the outbox).
     // Only then is it recorded as answered (which takes the request out of Waiting and refuses a
     // second answer) and its notification cleared, so nothing says "answered" for an answer never queued.
-    let o = Outgoing.answer(a)
-    Outbox.enqueue(o)
-    EventLog.append(LogLine(answer: a))
+    let outgoing = Outgoing.answer(answer)
+    Outbox.enqueue(outgoing)
+    EventLog.append(LogLine(answer: answer))
     AnsweredAsks.add(askId, text: text)
     // The ids AnsweredAsks ignores (no ask at hand) have nothing to record or clear.
     if !askId.isEmpty, askId != "none", askId != "unknown" {
       HistoryStore.add(
         HistoryEntry(
-          askId: askId, deployment: a.deployment, window: window, title: title,
+          askId: askId, deployment: answer.deployment, window: window, title: title,
           at: Date(), outcome: .answered(text: text, via: via)))
       Task { await DeliveredNotifications.remove(askId: askId) }
     }
-    return o
+    return outgoing
   }
 
   /// Best effort: logs a failure as an Event (which stays local; the app retries
   /// both from the outbox when it next runs).
   static func upload(_ items: [Outgoing], source: String) async {
-    for o in items {
-      if let err = await Outbox.send(o) {
-        let e = Event(
-          id: UUID().uuidString, name: "upload-failed", detail: "\(o.recordName): \(err)",
+    for outgoing in items {
+      if let err = await Outbox.send(outgoing) {
+        let event = Event(
+          id: UUID().uuidString, name: "upload-failed", detail: "\(outgoing.recordName): \(err)",
           at: Date(), source: source, locked: !LockProbe.protectedDataAvailable())
-        EventLog.append(LogLine(event: e))
+        EventLog.append(LogLine(event: event))
       }
     }
   }
@@ -311,17 +311,17 @@ enum RecentAsks {
   /// `answersGrace`: nil for the app's own Waiting load (the Answers awaited in full), a short wait (0.3 s) for
   /// every time-limited caller (the card, Siri), so the Answers never cost them the asks (`CloudAsks.recent`).
   static func fetch(_ db: CKDatabase, source: String, answersGrace: TimeInterval?) async throws -> [Ask] {
-    let r = try await CloudAsks.recent(db, now: Date(), answersGrace: answersGrace)
-    if r.capped || r.fallback != nil || r.answersNote != nil {
+    let recent = try await CloudAsks.recent(db, now: Date(), answersGrace: answersGrace)
+    if recent.capped || recent.fallback != nil || recent.answersNote != nil {
       let detail = [
-        "kept=\(r.asks.count)", "capped=\(r.capped)", "cap=\(CloudAsks.recentCap)",
-        "path=\(r.fallback == nil ? "filtered" : "fallback")", r.fallback, r.answersNote,
+        "kept=\(recent.asks.count)", "capped=\(recent.capped)", "cap=\(CloudAsks.recentCap)",
+        "path=\(recent.fallback == nil ? "filtered" : "fallback")", recent.fallback, recent.answersNote,
       ]
       Recorder.note("asks-fetch", detail.compactMap { $0 }.joined(separator: " "), source: source)
     }
-    adopt(r.answers, fetched: r.asks, source: source)
-    RecentAsksCache.save(r.asks)
-    return r.asks
+    adopt(recent.answers, fetched: recent.asks, source: source)
+    RecentAsksCache.save(recent.asks)
+    return recent.asks
   }
 
   /// Answers given on any device signed in to this Apple ID (an older build, another phone) count as answered
@@ -335,9 +335,9 @@ enum RecentAsks {
     let adopted = AnswerAdoption.toAdopt(cloud: cloud, fetched: fetched, done: done)
     guard !adopted.isEmpty else { return }
     AnsweredAsks.add(adopted.map { AnsweredAsks.Entry(askId: $0.ask.askId, text: $0.answer.text) })
-    for a in adopted {
-      HistoryStore.add(AnswerAdoption.historyEntry(a.ask, a.answer))
-      let askId = a.ask.askId
+    for adoption in adopted {
+      HistoryStore.add(AnswerAdoption.historyEntry(adoption.ask, adoption.answer))
+      let askId = adoption.ask.askId
       Task { await DeliveredNotifications.remove(askId: askId) }
     }
     Recorder.note("answers-adopted", "count=\(adopted.count)", source: source)
@@ -551,7 +551,7 @@ enum ZoneFetchError: Error, CustomStringConvertible {
     switch self {
     case .timeout: return "timeout"
     case .zoneNotFound: return "zoneNotFound"
-    case .other(let s): return s
+    case .other(let message): return message
     }
   }
 }
@@ -596,8 +596,8 @@ actor AsksZoneChanges {
     }
     guard let fetched else { return .failure(.timeout) }
     switch fetched {
-    case .failure(let e):
-      return .failure(e)
+    case .failure(let error):
+      return .failure(error)
     case .success:
       let (next, left) = PendingPick.take(
         pending: PendingStore.load(), new: [], now: Date(),
@@ -627,11 +627,11 @@ actor AsksZoneChanges {
         ZoneToken.save(changes.changeToken)
         token = changes.changeToken
         if !changes.moreComing { return .success([]) }
-      } catch let e as CKError where e.code == .changeTokenExpired && !retriedExpired {
+      } catch let ckError as CKError where ckError.code == .changeTokenExpired && !retriedExpired {
         retriedExpired = true
         token = nil
         ZoneToken.save(nil)
-      } catch let e as CKError where e.code == .zoneNotFound {
+      } catch let ckError as CKError where ckError.code == .zoneNotFound {
         return .failure(.zoneNotFound)
       } catch {
         return .failure(.other(String(describing: error)))
@@ -666,7 +666,7 @@ enum PendingStore {
 
   static func save(_ asks: [Ask]) {
     var byId: [String: Ask] = [:]
-    for a in asks { byId[a.askId] = a }
+    for ask in asks { byId[ask.askId] = ask }
     if let data = try? JSONLines.encoder().encode(Array(byId.values)) {
       try? data.write(to: GroupFiles.pendingAsks, options: [.atomic])
     }

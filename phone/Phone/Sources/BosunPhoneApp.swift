@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     let received = Date()
     NotificationCenter.default.post(name: .bosunAsksChanged, object: nil)
     let note = CKNotification(fromRemoteNotificationDictionary: userInfo)
-    guard let q = note as? CKQueryNotification, let sub = q.subscriptionID,
+    guard let queryNotification = note as? CKQueryNotification, let sub = queryNotification.subscriptionID,
       SubscriptionIDs.silentAll.contains(sub)
     else {
       Recorder.note(
@@ -97,9 +97,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
       completionHandler(.noData)
       return
     }
-    let pushed = PushCodec.parse(fields: q.recordFields, recordName: q.recordID?.recordName)
-    let title = q.recordFields?["title"] as? String
-    let recordID = q.recordID
+    let pushed = PushCodec.parse(
+      fields: queryNotification.recordFields, recordName: queryNotification.recordID?.recordName)
+    let title = queryNotification.recordFields?["title"] as? String
+    let recordID = queryNotification.recordID
     let state = application.applicationState.rawValue
     let done = UncheckedBox(completionHandler)
     Task.detached {
@@ -149,12 +150,12 @@ enum CardBackground {
     Conversations.remember(ask)
     let latency = pushed.sentAt.map { "\(PushCodec.latencyMs(sentAt: $0, now: received))" } ?? "unknown"
     let detail = await CardControl.pathUpdate(ask, path: "bg", timeout: 5)
-    let e = Recorder.event(
+    let event = Recorder.event(
       "la-update",
       "\(detail) subscription=\(subscription) latencyMs=\(latency) appState=\(appState) "
         + "body=\(ask.body.isEmpty ? "missing" : "fetched")",
       source: Source.app)
-    await Recorder.upload([e], source: Source.app)
+    await Recorder.upload([event], source: Source.app)
   }
 }
 
@@ -270,7 +271,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
 
   static func askId(from userInfo: [AnyHashable: Any]) -> String {
     if let id = userInfo["askId"] as? String { return id }
-    if let n = CKNotificationBridge.queryRecordName(userInfo) { return n }
+    if let recordName = CKNotificationBridge.queryRecordName(userInfo) { return recordName }
     return "unknown"
   }
 }

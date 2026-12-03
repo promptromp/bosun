@@ -10,11 +10,11 @@ enum IntentSupport {
   static func begin(_ name: String) async -> (locked: Bool, event: Outgoing) {
     let uiAvailable = await MainActor.run { UIApplication.shared.isProtectedDataAvailable }
     let fileAvailable = LockProbe.protectedDataAvailable()
-    let e = Recorder.event(
+    let event = Recorder.event(
       "intent-run",
       "\(name) isProtectedDataAvailable=\(uiAvailable) fileProbe=\(fileAvailable)",
       source: Source.app, locked: !uiAvailable)
-    return (!uiAvailable, e)
+    return (!uiAvailable, event)
   }
 
   /// The Face ID switch's reply (nothing recorded), or nil when the phrase may run.
@@ -58,15 +58,15 @@ struct AnswerBosunIntent: AppIntent {
     if let reply = IntentSupport.refusal(.answer) {
       return .result(dialog: IntentDialog(stringLiteral: reply))
     }
-    let (locked, e) = await IntentSupport.begin("AnswerBosunIntent")
+    let (locked, event) = await IntentSupport.begin("AnswerBosunIntent")
     let latest = await IntentSupport.latestAsk()
-    let a = Recorder.answer(
+    let answer = Recorder.answer(
       askId: latest?.askId ?? "none", text: text, via: "shortcut-answer",
       source: Source.app, locked: locked,
       deployment: latest?.deployment ?? Deployment.fallback,
       title: latest?.title ?? "", window: latest?.window ?? "")
     if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: text, by: "siri") }
-    await Recorder.upload([e, a], source: Source.app)
+    await Recorder.upload([event, answer], source: Source.app)
     let about = latest.map { "about \($0.title)\(IntentSupport.on($0))" } ?? "with no open ask"
     return .result(dialog: IntentDialog("Told bosun \"\(text)\", \(about)."))
   }
@@ -86,15 +86,15 @@ struct ReadLatestIntent: AppIntent {
   /// wait is the suspected cause, not an established one (`ms=` in `intent-read` tells).
   func perform() async throws -> some IntentResult & ProvidesDialog {
     let started = Date()
-    let (_, e) = await IntentSupport.begin("ReadLatestIntent")
+    let (_, event) = await IntentSupport.begin("ReadLatestIntent")
     let cached = LatestAsk.load()
     let latest = await IntentSupport.latestAsk(timeout: 1.5)
     let ms = Int(Date().timeIntervalSince(started) * 1000)
     let source = latest == nil ? "none" : (latest?.askId == cached?.askId ? "cache" : "cloudkit")
-    let r = Recorder.event(
+    let readEvent = Recorder.event(
       "intent-read", "askId=\(latest?.askId ?? "none") from=\(source) ms=\(ms)",
       source: Source.app)
-    Task.detached { await Recorder.upload([e, r], source: Source.app) }
+    Task.detached { await Recorder.upload([event, readEvent], source: Source.app) }
     guard let latest else { return .result(dialog: "bosun has nothing for you.") }
     return .result(dialog: IntentDialog("\(IntentSupport.from(latest))\(latest.title). \(latest.body)"))
   }
@@ -132,15 +132,15 @@ enum ApproveRun {
     if gated, let reply = IntentSupport.refusal(.approve) {
       return .result(dialog: IntentDialog(stringLiteral: reply))
     }
-    let (locked, e) = await IntentSupport.begin(name)
+    let (locked, event) = await IntentSupport.begin(name)
     let latest = await IntentSupport.latestAsk()
-    let a = Recorder.answer(
+    let answer = Recorder.answer(
       askId: latest?.askId ?? "none", text: "approve", via: via,
       source: Source.app, locked: locked,
       deployment: latest?.deployment ?? Deployment.fallback,
       title: latest?.title ?? "", window: latest?.window ?? "")
     if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: "approve", by: "siri") }
-    await Recorder.upload([e, a], source: Source.app)
+    await Recorder.upload([event, answer], source: Source.app)
     let what = latest.map { "\($0.title)\(IntentSupport.on($0))" } ?? "nothing open"
     return .result(dialog: IntentDialog("Approved: \(what)."))
   }
@@ -157,13 +157,13 @@ struct ShowCardIntent: LiveActivityIntent {
   static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let (locked, e) = await IntentSupport.begin("ShowCardIntent")
+    let (locked, event) = await IntentSupport.begin("ShowCardIntent")
     let result = await CardControl.start(by: "siri")
-    let l = Recorder.event(
+    let startEvent = Recorder.event(
       "la-start", "path=siri result=\(result) enabled=\(CardControl.enabled) \(CardControl.census())",
       source: Source.app, locked: locked)
     _ = await withTimeout(3) { () -> Bool? in
-      await Recorder.upload([e, l], source: Source.app)
+      await Recorder.upload([event, startEvent], source: Source.app)
       return true
     }
     if result.hasPrefix("started") || result.hasPrefix("reused") {

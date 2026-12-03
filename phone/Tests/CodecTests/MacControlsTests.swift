@@ -65,13 +65,13 @@ final class MacControlsTests: XCTestCase {
   }
 
   func testClosedMapKeysEachEntryByItsMac() {
-    var a = MacStatus()
-    a.closed = ["x", "y"]
-    var b = MacStatus()
-    b.closed = ["y", "z"]
+    var first = MacStatus()
+    first.closed = ["x", "y"]
+    var second = MacStatus()
+    second.closed = ["y", "z"]
     let macs = [
-      MacRecord(deployment: "Home", reportedAt: now.addingTimeInterval(-10), status: a),
-      MacRecord(deployment: "Work", reportedAt: now, status: b),
+      MacRecord(deployment: "Home", reportedAt: now.addingTimeInterval(-10), status: first),
+      MacRecord(deployment: "Work", reportedAt: now, status: second),
     ]
     XCTAssertEqual(
       MacRows.closedMap(macs), ["Home|x": "Home", "Home|y": "Home", "Work|y": "Work", "Work|z": "Work"])
@@ -85,11 +85,11 @@ final class MacControlsTests: XCTestCase {
     let closed = MacRows.closedMap([MacRecord(deployment: "Work", reportedAt: now, status: work)])
     let homeAsk = ask("home-ask", "Home", ago: 60)
     let workAsk = ask("home-ask", "Work", ago: 60)
-    let r = WaitingRule.split(
+    let result = WaitingRule.split(
       asks: [homeAsk], history: [], answered: [], closed: closed,
       historyStartedAt: .distantPast, now: now)
-    XCTAssertEqual(r.waiting.map(\.askId), ["home-ask"])
-    XCTAssertTrue(r.add.isEmpty)
+    XCTAssertEqual(result.waiting.map(\.askId), ["home-ask"])
+    XCTAssertTrue(result.add.isEmpty)
     XCTAssertFalse(
       WaitingRule.isGone(
         askId: "home-ask", deployment: "Home", sentAt: homeAsk.sentAt, history: [],
@@ -109,10 +109,10 @@ final class MacControlsTests: XCTestCase {
   func testAnOldFormatClosedFileClosesNothing() {
     // Before per-Mac keys the file held request id -> Mac.
     let old = ["ask-1": "Home"]
-    let a = ask("ask-1", "Home", ago: 60)
+    let homeAsk = ask("ask-1", "Home", ago: 60)
     XCTAssertEqual(
       WaitingRule.split(
-        asks: [a], history: [], answered: [], closed: old, historyStartedAt: .distantPast,
+        asks: [homeAsk], history: [], answered: [], closed: old, historyStartedAt: .distantPast,
         now: now
       )
       .waiting.count, 1)
@@ -164,11 +164,11 @@ final class MacControlsTests: XCTestCase {
   }
 
   func testFormattedTimesPassTheMacTable() {
-    for (h, m) in [(0, 0), (8, 5), (23, 59)] {
-      let c = Command(
+    for (hour, minute) in [(0, 0), (8, 5), (23, 59)] {
+      let command = Command(
         commandId: "1", deployment: "Home", action: .schedule,
-        args: ["BOSUN_START_TIME": ClockTime.format(hour: h, minute: m)], requestedAt: now)
-      guard case .success = CommandTable.argv(c) else { return XCTFail("\(h):\(m)") }
+        args: ["BOSUN_START_TIME": ClockTime.format(hour: hour, minute: minute)], requestedAt: now)
+      guard case .success = CommandTable.argv(command) else { return XCTFail("\(hour):\(minute)") }
     }
   }
 
@@ -204,9 +204,9 @@ final class MacControlsTests: XCTestCase {
         days: "MTWRF", start: "", awakeUntil: "18:00",
         startAtLogin: false))
     partial.agents = [AgentStatus(agent: "Claude Code", version: "2.1", windows: 1, outdated: 0)]
-    let c = MacControls(partial)
-    XCTAssertTrue(c.days && c.awakeUntil)
-    XCTAssertFalse(c.start || c.restart)
+    let controls = MacControls(partial)
+    XCTAssertTrue(controls.days && controls.awakeUntil)
+    XCTAssertFalse(controls.start || controls.restart)
   }
 
   // MARK: The sheet
@@ -248,13 +248,13 @@ final class MacControlsTests: XCTestCase {
   }
 
   func testDraftBuildsTheCommandTheSheetChecks() {
-    let c = Command.draft(
+    let command = Command.draft(
       deployment: " Home|x ", action: .schedule, args: ["BOSUN_START_TIME": "08:30"], now: now)
-    XCTAssertEqual(c.deployment, "Home/x")
-    XCTAssertEqual(c.state, .requested)
-    XCTAssertEqual(c.requestedAt, now)
-    XCTAssertTrue(c.commandId.hasPrefix("\(Int(now.timeIntervalSince1970))-"))
-    XCTAssertNil(CommandText.problem(c))
+    XCTAssertEqual(command.deployment, "Home/x")
+    XCTAssertEqual(command.state, .requested)
+    XCTAssertEqual(command.requestedAt, now)
+    XCTAssertTrue(command.commandId.hasPrefix("\(Int(now.timeIntervalSince1970))-"))
+    XCTAssertNil(CommandText.problem(command))
     let bad = Command.draft(
       deployment: "Home", action: .schedule, args: ["BOSUN_START_TIME": "25:00"], now: now)
     XCTAssertEqual(CommandText.problem(bad), "BOSUN_START_TIME must be HH:MM, 24-hour")
@@ -265,12 +265,14 @@ final class MacControlsTests: XCTestCase {
   }
 
   func testOneClockValidator() {
-    for s in ["00:00", "08:30", "23:59", "24:00", "8:30", "12:60", "+1:30", "08:3", "", "08:30\n", "０８:30"] {
+    for text in [
+      "00:00", "08:30", "23:59", "24:00", "8:30", "12:60", "+1:30", "08:3", "", "08:30\n", "０８:30",
+    ] {
       XCTAssertEqual(
-        ClockTime.parse(s) != nil,
+        ClockTime.parse(text) != nil,
         CommandTable.argv(
-          Command.draft(deployment: "H", action: .schedule, args: ["BOSUN_START_TIME": s], now: now)
-        ).isSuccess, s)
+          Command.draft(deployment: "H", action: .schedule, args: ["BOSUN_START_TIME": text], now: now)
+        ).isSuccess, text)
     }
   }
 
@@ -289,8 +291,8 @@ final class MacControlsTests: XCTestCase {
   }
 
   func testEveryActionHasWords() {
-    for a in CommandAction.allCases {
-      XCTAssertEqual(CommandText.buttonTitle(a), "\(CommandText.verb(a)) with Face ID")
+    for action in CommandAction.allCases {
+      XCTAssertEqual(CommandText.buttonTitle(action), "\(CommandText.verb(action)) with Face ID")
     }
     XCTAssertEqual(CommandText.buttonTitle(.update), "Update with Face ID")
   }

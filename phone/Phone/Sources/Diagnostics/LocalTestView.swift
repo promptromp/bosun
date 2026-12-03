@@ -18,8 +18,8 @@ struct LocalTestView: View {
         }
       }
       Section("Schedule, then lock the phone") {
-        ForEach(Variant.allCases, id: \.self) { v in
-          Button(v.rawValue) { Task { await model.scheduleLocal(v) } }
+        ForEach(Variant.allCases, id: \.self) { variant in
+          Button(variant.rawValue) { Task { await model.scheduleLocal(variant) } }
         }
       }
       Section("Choice asks (build 10)") {
@@ -27,9 +27,9 @@ struct LocalTestView: View {
         Button("Choice, no recommendation") { Task { await model.scheduleChoice(recommended: nil) } }
       }
       Section("Siri Reply variants (communication; set aside)") {
-        ForEach(DonationVariant.allCases, id: \.self) { d in
-          Button("communication · \(d.rawValue)") {
-            Task { await model.scheduleLocal(.communication, donation: d) }
+        ForEach(DonationVariant.allCases, id: \.self) { donation in
+          Button("communication · \(donation.rawValue)") {
+            Task { await model.scheduleLocal(.communication, donation: donation) }
           }
         }
         Toggle(

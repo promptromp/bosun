@@ -4,13 +4,13 @@ import XCTest
 
 final class DayHeaderTests: XCTestCase {
   private var cal: Calendar {
-    var c = Calendar(identifier: .gregorian)
-    c.timeZone = TimeZone(identifier: "UTC")!
-    return c
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    return calendar
   }
   private let us = Locale(identifier: "en_US")
-  private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12, _ min: Int = 0) -> Date {
-    cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+  private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12, _ min: Int = 0) -> Date {
+    cal.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: min))!
   }
   private func text(_ day: Date, now: Date) -> String {
     DayHeader.text(day, now: now, calendar: cal, locale: us)
@@ -30,13 +30,13 @@ final class DayHeaderTests: XCTestCase {
   }
 
   func testEarlierDayThisYearHasNoYear() {
-    let t = text(date(2026, 11, 30), now: date(2026, 12, 2))
-    XCTAssertEqual(t, "Mon, Nov 30")
-    XCTAssertFalse(t.contains("2026"))
+    let header = text(date(2026, 11, 30), now: date(2026, 12, 2))
+    XCTAssertEqual(header, "Mon, Nov 30")
+    XCTAssertFalse(header.contains("2026"))
   }
 
   func testDayLastYearHasTheYear() {
-    let t = text(date(2025, 12, 30), now: date(2026, 1, 2))
-    XCTAssertTrue(t.contains("2025"), t)
+    let header = text(date(2025, 12, 30), now: date(2026, 1, 2))
+    XCTAssertTrue(header.contains("2025"), header)
   }
 }

@@ -10,33 +10,33 @@ final class CodecTests: XCTestCase {
     let ask = Ask(
       askId: "ask-1", title: "Merge?", body: "PR 12 is green", variant: .communication,
       window: "orchestrator", category: AskCategory.decideAuth, sentAt: when)
-    let r = RecordCodec.record(ask)
-    XCTAssertEqual(r.recordType, "Ask")
-    XCTAssertEqual(r.recordID.recordName, "ask-1")
-    XCTAssertEqual(r["meta"] as? String, "v2|communication|orchestrator|ASK_DECIDE_AUTH|default")
-    XCTAssertEqual(RecordCodec.ask(r), ask)
+    let ckRecord = RecordCodec.record(ask)
+    XCTAssertEqual(ckRecord.recordType, "Ask")
+    XCTAssertEqual(ckRecord.recordID.recordName, "ask-1")
+    XCTAssertEqual(ckRecord["meta"] as? String, "v2|communication|orchestrator|ASK_DECIDE_AUTH|default")
+    XCTAssertEqual(RecordCodec.ask(ckRecord), ask)
   }
 
   func testAnswerAndEventRoundTrip() {
-    let a = Answer(
+    let answer = Answer(
       id: "u1", askId: "ask-1", text: "yes", via: "siri-reply", at: when, locked: true, source: "intents")
-    let ar = RecordCodec.record(a)
+    let ar = RecordCodec.record(answer)
     XCTAssertEqual(ar["locked"] as? Int64, 1)
-    XCTAssertEqual(RecordCodec.answer(ar), a)
+    XCTAssertEqual(RecordCodec.answer(ar), answer)
     XCTAssertNil(RecordCodec.event(ar), "an Answer record is not an Event")
 
-    let e = Event(
+    let event = Event(
       id: "u2", name: "nse-received", detail: "latencyMs=900", at: when, source: "notify", locked: false)
-    let er = RecordCodec.record(e)
+    let er = RecordCodec.record(event)
     XCTAssertEqual(er["locked"] as? Int64, 0)
-    XCTAssertEqual(RecordCodec.event(er), e)
-    XCTAssertEqual(RecordCodec.record(Outgoing.event(e)).recordID.recordName, "u2")
+    XCTAssertEqual(RecordCodec.event(er), event)
+    XCTAssertEqual(RecordCodec.record(Outgoing.event(event)).recordID.recordName, "u2")
   }
 
   func testAskFallsBackToMetaWhenFieldsAreMissing() {
-    let r = CKRecord(recordType: "Ask", recordID: CKRecord.ID(recordName: "ask-2"))
-    r["meta"] = "v1|timeSensitive|ci|ASK_DECIDE"
-    let ask = RecordCodec.ask(r)
+    let ckRecord = CKRecord(recordType: "Ask", recordID: CKRecord.ID(recordName: "ask-2"))
+    ckRecord["meta"] = "v1|timeSensitive|ci|ASK_DECIDE"
+    let ask = RecordCodec.ask(ckRecord)
     XCTAssertEqual(ask?.askId, "ask-2")
     XCTAssertEqual(ask?.variant, .timeSensitive)
     XCTAssertEqual(ask?.window, "ci")
@@ -66,10 +66,10 @@ final class CodecTests: XCTestCase {
   }
 
   func testMetaPacksAndRejectsGarbage() {
-    let m = AskMeta(variant: .passive, window: "a|b", category: AskCategory.decide)
-    XCTAssertEqual(m.packed, "v2|passive|a/b|ASK_DECIDE|default")
+    let meta = AskMeta(variant: .passive, window: "a|b", category: AskCategory.decide)
+    XCTAssertEqual(meta.packed, "v2|passive|a/b|ASK_DECIDE|default")
     XCTAssertEqual(
-      AskMeta(packed: m.packed), AskMeta(variant: .passive, window: "a/b", category: "ASK_DECIDE"))
+      AskMeta(packed: meta.packed), AskMeta(variant: .passive, window: "a/b", category: "ASK_DECIDE"))
     XCTAssertEqual(
       AskMeta(packed: "v1|passive|w|ASK_DECIDE")?.deployment, "default", "build 4's v1 still parses")
     XCTAssertNil(AskMeta(packed: "v2|passive|w|ASK_DECIDE"), "v2 needs its fifth part")
@@ -105,24 +105,26 @@ final class CodecTests: XCTestCase {
   }
 
   func testJSONLinesRoundTripAndSkipTornLines() throws {
-    let a = Answer(
+    let answer = Answer(
       id: "u1", askId: "ask-1", text: "ship it", via: "action-text", at: when, locked: false, source: "app")
-    let e = Event(id: "u2", name: "intent-run", detail: "AnswerBosun", at: when, source: "app", locked: true)
+    let event = Event(
+      id: "u2", name: "intent-run", detail: "AnswerBosun", at: when, source: "app", locked: true)
     let text =
-      try [LogLine(answer: a), LogLine(event: e)].map { try JSONLines.line($0) }.joined(separator: "\n")
+      try [LogLine(answer: answer), LogLine(event: event)].map { try JSONLines.line($0) }.joined(
+        separator: "\n")
       + "\n{\"kind\":\"ev"
-    XCTAssertFalse(try JSONLines.line(LogLine(answer: a)).contains("\n"), "one record, one line")
+    XCTAssertFalse(try JSONLines.line(LogLine(answer: answer)).contains("\n"), "one record, one line")
     let back = JSONLines.decodeAll(LogLine.self, from: text)
-    XCTAssertEqual(back, [LogLine(answer: a), LogLine(event: e)])
+    XCTAssertEqual(back, [LogLine(answer: answer), LogLine(event: event)])
     XCTAssertEqual(back[0].via, "action-text")
   }
 
   func testOutgoingIsCodable() throws {
-    let o = Outgoing.answer(
+    let outgoing = Outgoing.answer(
       Answer(id: "u9", askId: "a", text: "t", via: "in-app", at: when, locked: false, source: "app"))
-    let data = try JSONLines.encoder().encode(o)
-    XCTAssertEqual(try JSONLines.decoder().decode(Outgoing.self, from: data), o)
-    XCTAssertEqual(o.recordName, "u9")
+    let data = try JSONLines.encoder().encode(outgoing)
+    XCTAssertEqual(try JSONLines.decoder().decode(Outgoing.self, from: data), outgoing)
+    XCTAssertEqual(outgoing.recordName, "u9")
   }
 
   func testVariantAndCategoryAreLenient() {
@@ -155,23 +157,23 @@ final class CodecTests: XCTestCase {
       askId: "ask-z", title: "t", body: "b", variant: .active, window: "w",
       category: AskCategory.decide, sentAt: when)
     XCTAssertEqual(RecordCodec.record(ask).recordID.zoneID.zoneName, CKRecordZone.ID.defaultZoneName)
-    let r = RecordCodec.record(ask, zone: AsksZone.id)
-    XCTAssertEqual(r.recordID.zoneID.zoneName, "Asks")
-    XCTAssertEqual(r.recordID.recordName, "ask-z")
-    XCTAssertEqual(RecordCodec.ask(r), ask)
+    let ckRecord = RecordCodec.record(ask, zone: AsksZone.id)
+    XCTAssertEqual(ckRecord.recordID.zoneID.zoneName, "Asks")
+    XCTAssertEqual(ckRecord.recordID.recordName, "ask-z")
+    XCTAssertEqual(RecordCodec.ask(ckRecord), ask)
   }
 
   func testSubscriptionsAreFixedAndShaped() {
-    let q = Subscriptions.query()
-    XCTAssertEqual(q.subscriptionID, "bosun-ask-created-v1")
-    XCTAssertEqual(q.notificationInfo?.desiredKeys, ["meta", "sentAt"])
-    XCTAssertEqual(q.notificationInfo?.alertLocalizationArgs, ["body"])
-    let d = Subscriptions.database()
-    XCTAssertEqual(d.subscriptionID, "bosun-db-v1")
-    let z = Subscriptions.zone()
-    XCTAssertEqual(z.subscriptionID, "bosun-zone-asks-v1")
-    XCTAssertEqual(z.zoneID.zoneName, "Asks")
-    for info in [d.notificationInfo, z.notificationInfo] {
+    let querySubscription = Subscriptions.query()
+    XCTAssertEqual(querySubscription.subscriptionID, "bosun-ask-created-v1")
+    XCTAssertEqual(querySubscription.notificationInfo?.desiredKeys, ["meta", "sentAt"])
+    XCTAssertEqual(querySubscription.notificationInfo?.alertLocalizationArgs, ["body"])
+    let databaseSubscription = Subscriptions.database()
+    XCTAssertEqual(databaseSubscription.subscriptionID, "bosun-db-v1")
+    let zoneSubscription = Subscriptions.zone()
+    XCTAssertEqual(zoneSubscription.subscriptionID, "bosun-zone-asks-v1")
+    XCTAssertEqual(zoneSubscription.zoneID.zoneName, "Asks")
+    for info in [databaseSubscription.notificationInfo, zoneSubscription.notificationInfo] {
       XCTAssertEqual(info?.title, "bosun")
       XCTAssertEqual(info?.alertBody, "bosun needs you")
       XCTAssertEqual(info?.soundName, "default")
@@ -226,20 +228,21 @@ final class CodecTests: XCTestCase {
     let ask = Ask(
       askId: "ask-d", title: "t", body: "b", variant: .timeSensitive, window: "ci",
       category: AskCategory.decide, sentAt: when, deployment: "work-laptop")
-    let r = RecordCodec.record(ask)
-    XCTAssertEqual(r["meta"] as? String, "v2|timeSensitive|ci|ASK_DECIDE|work-laptop")
-    XCTAssertNil(r["deployment"], "an Ask needs no new field: the deployment rides in meta")
-    XCTAssertEqual(RecordCodec.ask(r)?.deployment, "work-laptop")
+    let ckRecord = RecordCodec.record(ask)
+    XCTAssertEqual(ckRecord["meta"] as? String, "v2|timeSensitive|ci|ASK_DECIDE|work-laptop")
+    XCTAssertNil(ckRecord["deployment"], "an Ask needs no new field: the deployment rides in meta")
+    XCTAssertEqual(RecordCodec.ask(ckRecord)?.deployment, "work-laptop")
     XCTAssertEqual(
-      PushCodec.parse(fields: ["meta": r["meta"]!], recordName: "ask-d").meta?.deployment, "work-laptop")
+      PushCodec.parse(fields: ["meta": ckRecord["meta"]!], recordName: "ask-d").meta?.deployment,
+      "work-laptop")
 
-    let a = Answer(
+    let answer = Answer(
       id: "u", askId: "ask-d", text: "ok", via: "in-app", at: when, locked: false, source: "app",
       deployment: "work-laptop")
-    XCTAssertEqual(RecordCodec.record(a)["deployment"] as? String, "work-laptop")
-    XCTAssertEqual(RecordCodec.answer(RecordCodec.record(a)), a)
-    XCTAssertNil(RecordCodec.legacyRecord(a)["deployment"], "for a Production schema without the field")
-    XCTAssertEqual(RecordCodec.answer(RecordCodec.legacyRecord(a))?.deployment, "default")
+    XCTAssertEqual(RecordCodec.record(answer)["deployment"] as? String, "work-laptop")
+    XCTAssertEqual(RecordCodec.answer(RecordCodec.record(answer)), answer)
+    XCTAssertNil(RecordCodec.legacyRecord(answer)["deployment"], "for a Production schema without the field")
+    XCTAssertEqual(RecordCodec.answer(RecordCodec.legacyRecord(answer))?.deployment, "default")
     XCTAssertEqual(Deployment.clean("  a|b  "), "a/b")
     XCTAssertEqual(Deployment.clean(""), "default")
   }
@@ -250,27 +253,27 @@ final class CodecTests: XCTestCase {
     XCTAssertEqual(try JSONLines.decoder().decode(Ask.self, from: Data(old.utf8)).deployment, "default")
     let oldAnswer =
       #"{"answer":{"_0":{"id":"u","askId":"a","text":"t","via":"in-app","at":"2026-12-01T10:00:00Z","locked":false,"source":"app"}}}"#
-    guard case .answer(let a) = try JSONLines.decoder().decode(Outgoing.self, from: Data(oldAnswer.utf8))
+    guard case .answer(let answer) = try JSONLines.decoder().decode(Outgoing.self, from: Data(oldAnswer.utf8))
     else {
       return XCTFail("not an answer")
     }
-    XCTAssertEqual(a.deployment, "default")
+    XCTAssertEqual(answer.deployment, "default")
   }
 
   func testPendingPickSkipsAsksAnotherPushShowed() {
-    let a = Ask(
+    let ask = Ask(
       askId: "x", title: "", body: "", variant: .active, window: "w", category: "ASK_DECIDE", sentAt: when)
-    XCTAssertNil(PendingPick.take(pending: [], new: [a], now: when, shown: ["x"]).0)
+    XCTAssertNil(PendingPick.take(pending: [], new: [ask], now: when, shown: ["x"]).0)
   }
 
   // MARK: Build 9
 
   func testSilentSubscriptionIsContentAvailableOnly() {
-    let s = Subscriptions.silent()
-    XCTAssertEqual(s.subscriptionID, "bosun-ask-silent-v1")
-    XCTAssertEqual(s.recordType, "Ask")
-    XCTAssertTrue(s.querySubscriptionOptions.contains(.firesOnRecordCreation))
-    let info = s.notificationInfo
+    let silentSubscription = Subscriptions.silent()
+    XCTAssertEqual(silentSubscription.subscriptionID, "bosun-ask-silent-v1")
+    XCTAssertEqual(silentSubscription.recordType, "Ask")
+    XCTAssertTrue(silentSubscription.querySubscriptionOptions.contains(.firesOnRecordCreation))
+    let info = silentSubscription.notificationInfo
     XCTAssertEqual(info?.shouldSendContentAvailable, true)
     XCTAssertEqual(info?.shouldSendMutableContent, false)
     XCTAssertNil(info?.title)
@@ -280,15 +283,15 @@ final class CodecTests: XCTestCase {
     XCTAssertNil(info?.soundName)
     XCTAssertNil(info?.category)
     XCTAssertLessThanOrEqual(info?.desiredKeys?.count ?? 0, 3, "CloudKit sends at most three desiredKeys")
-    XCTAssertNil(s.zoneID)
+    XCTAssertNil(silentSubscription.zoneID)
     XCTAssertEqual(
       SubscriptionKind.allCases.filter(\.needsAsksZone), [.database, .zone, .silentAsks],
       "only the kinds scoped to the Asks zone create it")
-    let z = Subscriptions.make(.silentAsks) as? CKQuerySubscription
-    XCTAssertEqual(z?.subscriptionID, "bosun-ask-silent-asks-v1")
-    XCTAssertEqual(z?.zoneID?.zoneName, "Asks")
-    XCTAssertEqual(z?.notificationInfo?.shouldSendContentAvailable, true)
-    XCTAssertNil(z?.notificationInfo?.alertBody)
+    let silentAsks = Subscriptions.make(.silentAsks) as? CKQuerySubscription
+    XCTAssertEqual(silentAsks?.subscriptionID, "bosun-ask-silent-asks-v1")
+    XCTAssertEqual(silentAsks?.zoneID?.zoneName, "Asks")
+    XCTAssertEqual(silentAsks?.notificationInfo?.shouldSendContentAvailable, true)
+    XCTAssertNil(silentAsks?.notificationInfo?.alertBody)
     XCTAssertEqual(SubscriptionIDs.silentAll, ["bosun-ask-silent-v1", "bosun-ask-silent-asks-v1"])
   }
 
@@ -297,11 +300,11 @@ final class CodecTests: XCTestCase {
       variant: .communication, window: "orchestrator", category: AskCategory.decide,
       deployment: "work")
     XCTAssertEqual(plain.packed, "v2|communication|orchestrator|ASK_DECIDE|work", "build 8 still reads it")
-    for d in DonationVariant.allCases where d != .v1 {
-      var m = plain
-      m.donation = d
-      XCTAssertEqual(m.packed, "v3|communication|orchestrator|ASK_DECIDE|work|\(d.rawValue)")
-      XCTAssertEqual(AskMeta(packed: m.packed), m)
+    for donation in DonationVariant.allCases where donation != .v1 {
+      var changed = plain
+      changed.donation = donation
+      XCTAssertEqual(changed.packed, "v3|communication|orchestrator|ASK_DECIDE|work|\(donation.rawValue)")
+      XCTAssertEqual(AskMeta(packed: changed.packed), changed)
     }
     XCTAssertEqual(AskMeta(packed: "v3|active|w|ASK_DECIDE|work|bogus")?.donation, .v1, "unknown reads as v1")
     XCTAssertNil(AskMeta(packed: "v3|active|w|ASK_DECIDE|work"), "v3 needs its sixth part")
@@ -317,13 +320,13 @@ final class CodecTests: XCTestCase {
 
   func testPackedMetaHasABoundedLength() {
     let long = String(repeating: "x", count: 500)
-    let m = AskMeta(
+    let meta = AskMeta(
       variant: .timeSensitive, window: long, category: AskCategory.decideAuth,
       deployment: long, donation: .group)
     // v3 | timeSensitive | 40 | ASK_DECIDE_AUTH | 40 | group, and five separators.
-    XCTAssertEqual(m.packed.count, 2 + 13 + 40 + 15 + 40 + 5 + 5)
-    XCTAssertLessThanOrEqual(m.packed.count, 120)
-    XCTAssertEqual(AskMeta(packed: m.packed)?.window.count, 40)
+    XCTAssertEqual(meta.packed.count, 2 + 13 + 40 + 15 + 40 + 5 + 5)
+    XCTAssertLessThanOrEqual(meta.packed.count, 120)
+    XCTAssertEqual(AskMeta(packed: meta.packed)?.window.count, 40)
     XCTAssertEqual(Deployment.clean(long).count, 40, "the cap is in the shared clean function")
     XCTAssertEqual(WindowName.clean("a|b"), "a/b")
   }
@@ -352,16 +355,16 @@ final class CodecTests: XCTestCase {
     let ask = Ask(
       askId: "a1", title: String(repeating: "t", count: 100), body: String(repeating: "b", count: 300),
       variant: .active, window: "ci", category: AskCategory.decide, sentAt: when, deployment: "work")
-    let s = CardState.waiting(ask, by: "nse", at: when)
-    XCTAssertEqual(s.state, .waiting)
-    XCTAssertEqual(s.title.count, CardState.titleLimit)
-    XCTAssertEqual(s.body.count, CardState.bodyLimit)
-    XCTAssertTrue(s.body.hasSuffix("…"))
-    XCTAssertEqual(s.deployment, "work")
-    XCTAssertEqual(s.updatedBy, "nse")
+    let cardState = CardState.waiting(ask, by: "nse", at: when)
+    XCTAssertEqual(cardState.state, .waiting)
+    XCTAssertEqual(cardState.title.count, CardState.titleLimit)
+    XCTAssertEqual(cardState.body.count, CardState.bodyLimit)
+    XCTAssertTrue(cardState.body.hasSuffix("…"))
+    XCTAssertEqual(cardState.deployment, "work")
+    XCTAssertEqual(cardState.updatedBy, "nse")
 
     let later = when.addingTimeInterval(5)
-    let done = s.answered("approve", by: "button", at: later)
+    let done = cardState.answered("approve", by: "button", at: later)
     XCTAssertEqual(done.state, .answered)
     XCTAssertEqual(done.answer, "approve")
     XCTAssertEqual(done.askId, "a1")
@@ -380,10 +383,10 @@ final class CodecTests: XCTestCase {
         askId: id, title: "t", body: "b", variant: .active, window: "w", category: AskCategory.decide,
         sentAt: when.addingTimeInterval(offset))
     }
-    let s = CardState.waiting(ask("a", 0), by: "nse", at: when)
-    XCTAssertEqual(s.decide(ask("a", 0)), .same, "the same push through the other path")
-    XCTAssertEqual(s.decide(ask("old", -10)), .older)
-    XCTAssertEqual(s.decide(ask("b", 1)), .show)
+    let cardState = CardState.waiting(ask("a", 0), by: "nse", at: when)
+    XCTAssertEqual(cardState.decide(ask("a", 0)), .same, "the same push through the other path")
+    XCTAssertEqual(cardState.decide(ask("old", -10)), .older)
+    XCTAssertEqual(cardState.decide(ask("b", 1)), .show)
     XCTAssertEqual(CardState.idle(by: "app", at: when).decide(ask("old", -10)), .show)
   }
 
@@ -505,8 +508,8 @@ final class CodecTests: XCTestCase {
 
   func testVoiceMatchesAnOption() {
     let opts = ["Retry in the client", "Retry in the queue", "Wait for the fix"]
-    func m(_ s: String, rec: Int? = 2) -> Int? {
-      OptionMatch.match(s, options: opts, recommended: rec)?.index
+    func m(_ text: String, rec: Int? = 2) -> Int? {
+      OptionMatch.match(text, options: opts, recommended: rec)?.index
     }
     XCTAssertEqual(m("option two"), 2)
     XCTAssertEqual(m("Option 3."), 3)
@@ -536,12 +539,12 @@ final class CodecTests: XCTestCase {
 
   func testCardCarriesTheChoice() throws {
     let ask = choiceAsk(["Retry in the client", "Retry in the queue", "Wait"], recommended: 2)
-    let s = CardState.waiting(ask, by: "nse", at: when)
-    XCTAssertTrue(s.isChoice)
-    XCTAssertEqual(s.recommendedLabel, "Retry in the queue")
-    XCTAssertEqual(s.ask?.options, ask.options)
-    XCTAssertEqual(s.ask?.recommended, 2)
-    XCTAssertEqual(s.ask?.category, AskCategory.choice)
+    let cardState = CardState.waiting(ask, by: "nse", at: when)
+    XCTAssertTrue(cardState.isChoice)
+    XCTAssertEqual(cardState.recommendedLabel, "Retry in the queue")
+    XCTAssertEqual(cardState.ask?.options, ask.options)
+    XCTAssertEqual(cardState.ask?.recommended, 2)
+    XCTAssertEqual(cardState.ask?.category, AskCategory.choice)
     let link = try XCTUnwrap(CardLink.choose(askId: "ask-c"))
     XCTAssertEqual(CardLink.parse(link)?.target, .choose)
     XCTAssertEqual(CardLink.parse(link)?.askId, "ask-c")

@@ -78,14 +78,14 @@ let repeatSeparator = "\u{1F}"
 func parse(_ argv: [String]) -> (String, [String: String])? {
   let args = argv.filter { !$0.hasPrefix("-psn_") }
   var cleaned: [String] = []
-  var i = 0
-  while i < args.count {
-    if args[i].hasPrefix("-NS") {
-      i += 2
+  var index = 0
+  while index < args.count {
+    if args[index].hasPrefix("-NS") {
+      index += 2
       continue
     }
-    cleaned.append(args[i])
-    i += 1
+    cleaned.append(args[index])
+    index += 1
   }
   guard let cmd = cleaned.first else { return nil }
   var opts: [String: String] = [:]
@@ -111,10 +111,10 @@ func parse(_ argv: [String]) -> (String, [String: String])? {
 
 /// Opt-in: without --deployment or $BOSUN_DEPLOYMENT it is `default`, which adds nothing
 /// to the notification (no subtitle, build 4's sender name).
-func deployment(_ o: [String: String]) -> String {
-  if let d = o["deployment"] { return Deployment.clean(d) }
-  if let d = ProcessInfo.processInfo.environment["BOSUN_DEPLOYMENT"], !d.isEmpty {
-    return Deployment.clean(d)
+func deployment(_ optionValues: [String: String]) -> String {
+  if let explicit = optionValues["deployment"] { return Deployment.clean(explicit) }
+  if let fromEnvironment = ProcessInfo.processInfo.environment["BOSUN_DEPLOYMENT"], !fromEnvironment.isEmpty {
+    return Deployment.clean(fromEnvironment)
   }
   return Deployment.fallback
 }
@@ -125,8 +125,8 @@ func database() -> CKDatabase {
   return CKContainer(identifier: id).privateCloudDatabase
 }
 
-func describe(_ s: CKAccountStatus) -> String {
-  switch s {
+func describe(_ status: CKAccountStatus) -> String {
+  switch status {
   case .available: return "available"
   case .noAccount: return "noAccount"
   case .restricted: return "restricted"
@@ -136,27 +136,29 @@ func describe(_ s: CKAccountStatus) -> String {
   }
 }
 
-func status(_ o: [String: String]) async {
+func status(_ optionValues: [String: String]) async {
   let id = BosunConfig.containerID
   guard !id.isEmpty else { fail("no BosunContainerID in Info.plist") }
   let env = (Bundle.main.object(forInfoDictionaryKey: "BosunCloudKitEnv") as? String) ?? ""
   do {
-    let s = try await CKContainer(identifier: id).accountStatus()
+    let accountStatus = try await CKContainer(identifier: id).accountStatus()
     emit([
-      "command": "status", "accountStatus": describe(s), "container": id, "environment": env,
-      "deployment": deployment(o),
+      "command": "status", "accountStatus": describe(accountStatus), "container": id, "environment": env,
+      "deployment": deployment(optionValues),
     ])
   } catch {
     fail("accountStatus: \(error)")
   }
 }
 
-func send(_ o: [String: String]) async {
-  guard let rawVariant = o["variant"], let variant = Variant(rawValue: rawVariant) else {
+func send(_ optionValues: [String: String]) async {
+  guard let rawVariant = optionValues["variant"], let variant = Variant(rawValue: rawVariant) else {
     usageError("--variant must be one of \(Variant.allCases.map(\.rawValue))")
   }
-  guard let title = o["title"], let body = o["body"] else { usageError("--title and --body are required") }
-  let optionLabels = o["option"].map { $0.components(separatedBy: repeatSeparator) } ?? []
+  guard let title = optionValues["title"], let body = optionValues["body"] else {
+    usageError("--title and --body are required")
+  }
+  let optionLabels = optionValues["option"].map { $0.components(separatedBy: repeatSeparator) } ?? []
   let options = Choice.options(optionLabels)
   guard
     optionLabels.isEmpty || (optionLabels.count <= Choice.maxOptions && options.count == optionLabels.count)
@@ -164,38 +166,39 @@ func send(_ o: [String: String]) async {
     usageError("--option takes 2-6 non-empty labels")
   }
   var recommended: Int?
-  if let raw = o["recommend"] {
-    guard let n = Int(raw), Choice.recommended(n, options: options) != nil else {
+  if let raw = optionValues["recommend"] {
+    guard let number = Int(raw), Choice.recommended(number, options: options) != nil else {
       usageError("--recommend must be 1...\(options.count), with --option")
     }
-    recommended = n
+    recommended = number
   }
   let category =
-    Choice.category(options: options, recommended: recommended) ?? o["category"] ?? AskCategory.decide
+    Choice.category(options: options, recommended: recommended) ?? optionValues["category"]
+    ?? AskCategory.decide
   guard AskCategory.all.contains(category) else { usageError("--category must be one of \(AskCategory.all)") }
   let donation: DonationVariant
-  if let raw = o["donation"] {
-    guard let d = DonationVariant(rawValue: raw) else {
+  if let raw = optionValues["donation"] {
+    guard let parsed = DonationVariant(rawValue: raw) else {
       usageError("--donation must be one of \(DonationVariant.allCases.map(\.rawValue))")
     }
-    donation = d
+    donation = parsed
   } else {
     donation = .v1
   }
   // The Asks zone unless asked otherwise (build 11): only the database/zone subscription's
   // plain alert lets the NSE restyle the notification.
-  let zoneName = o["default-zone"] != nil ? "default" : (o["zone"] ?? "asks")
+  let zoneName = optionValues["default-zone"] != nil ? "default" : (optionValues["zone"] ?? "asks")
   guard zoneName == "default" || zoneName == "asks" else { usageError("--zone must be default or asks") }
   let db = database()
   let zone: CKRecordZone.ID? = zoneName == "asks" ? AsksZone.id : nil
-  let who = deployment(o)
+  let who = deployment(optionValues)
   do {
     if zone != nil { try await AsksZone.ensure(db) }
     // sentAt is stamped last, just before the save, so latencyMs measures the push only.
     let now = Date()
     let full = Ask(
       askId: Ask.newId(now: now), title: title, body: body, variant: variant,
-      window: o["window"] ?? "orchestrator", category: category, sentAt: now, deployment: who,
+      window: optionValues["window"] ?? "orchestrator", category: category, sentAt: now, deployment: who,
       donation: donation, options: options, recommended: recommended)
     // The retired default-zone path's push carries the title and body: keep it under
     // APNs' 4096 bytes by cutting a long body (options never are). The Asks zone's push
@@ -219,71 +222,77 @@ func query(_ type: String, _ predicate: NSPredicate, sortKey: String, ascending:
   -> [CKRecord]
 {
   let db = database()
-  let q = CKQuery(recordType: type, predicate: predicate)
-  q.sortDescriptors = [NSSortDescriptor(key: sortKey, ascending: ascending)]
+  let ckQuery = CKQuery(recordType: type, predicate: predicate)
+  ckQuery.sortDescriptors = [NSSortDescriptor(key: sortKey, ascending: ascending)]
   var out: [CKRecord] = []
-  var (results, cursor) = try await db.records(matching: q, resultsLimit: CKQueryOperation.maximumResults)
+  var (results, cursor) = try await db.records(
+    matching: ckQuery, resultsLimit: CKQueryOperation.maximumResults)
   out += results.compactMap { try? $0.1.get() }
-  while let c = cursor {
-    (results, cursor) = try await db.records(continuingMatchFrom: c)
+  while let pageCursor = cursor {
+    (results, cursor) = try await db.records(continuingMatchFrom: pageCursor)
     out += results.compactMap { try? $0.1.get() }
   }
   return out
 }
 
-func row(_ r: CKRecord) -> [String: Any] {
-  if let a = RecordCodec.answer(r) {
+func row(_ record: CKRecord) -> [String: Any] {
+  if let answer = RecordCodec.answer(record) {
     var row: [String: Any] = [
-      "type": "Answer", "id": a.id, "askId": a.askId, "text": a.text, "via": a.via,
-      "at": ISO.format(a.at), "locked": a.locked, "source": a.source,
-      "deployment": r["deployment"] == nil ? "" : a.deployment,
+      "type": "Answer", "id": answer.id, "askId": answer.askId, "text": answer.text, "via": answer.via,
+      "at": ISO.format(answer.at), "locked": answer.locked, "source": answer.source,
+      "deployment": record["deployment"] == nil ? "" : answer.deployment,
     ]
     // A choice: the label is the text; the via names how it was picked.
-    if let option = ChoiceVia.option(a.via) {
-      row["choice"] = a.text
+    if let option = ChoiceVia.option(answer.via) {
+      row["choice"] = answer.text
       row["option"] = option
     }
-    if a.via.hasSuffix("-recommended") {
-      row["choice"] = a.text
+    if answer.via.hasSuffix("-recommended") {
+      row["choice"] = answer.text
       row["option"] = "recommended"
     }
     return row
   }
-  if let e = RecordCodec.event(r) {
+  if let event = RecordCodec.event(record) {
     return [
-      "type": "Event", "id": e.id, "name": e.name, "detail": e.detail, "at": ISO.format(e.at),
-      "locked": e.locked, "source": e.source,
+      "type": "Event", "id": event.id, "name": event.name, "detail": event.detail, "at": ISO.format(event.at),
+      "locked": event.locked, "source": event.source,
     ]
   }
-  return ["type": r.recordType, "id": r.recordID.recordName]
+  return ["type": record.recordType, "id": record.recordID.recordName]
 }
 
-func askRow(_ k: Ask) -> [String: Any] {
+func askRow(_ ask: Ask) -> [String: Any] {
   [
-    "type": "Ask", "askId": k.askId, "title": k.title, "body": k.body, "variant": k.variant.rawValue,
-    "window": k.window, "category": k.category, "sentAt": ISO.format(k.sentAt), "deployment": k.deployment,
-    "donation": k.donation.rawValue, "options": k.options, "recommended": k.recommended ?? 0,
+    "type": "Ask", "askId": ask.askId, "title": ask.title, "body": ask.body, "variant": ask.variant.rawValue,
+    "window": ask.window, "category": ask.category, "sentAt": ISO.format(ask.sentAt),
+    "deployment": ask.deployment,
+    "donation": ask.donation.rawValue, "options": ask.options, "recommended": ask.recommended ?? 0,
   ]
 }
 
 /// Whether this Mac should act on the Answer: its deployment's, or an unrouted one (none
 /// recorded, or `default`: build 4, local tests, generic alerts, shortcuts with no ask).
-func isMine(_ r: CKRecord, deployment: String) -> Bool {
-  guard r.recordType == RecordType.answer, let d = r["deployment"] as? String else { return true }
-  let clean = Deployment.clean(d)
+func isMine(_ record: CKRecord, deployment: String) -> Bool {
+  guard record.recordType == RecordType.answer, let recordDeployment = record["deployment"] as? String else {
+    return true
+  }
+  let clean = Deployment.clean(recordDeployment)
   return clean == Deployment.fallback || clean == deployment
 }
 
-func watch(_ o: [String: String]) async {
+func watch(_ optionValues: [String: String]) async {
   var since = Date()
-  if let s = o["since"] {
-    guard let d = ISO.parse(s) else { usageError("--since must be ISO 8601, e.g. 2026-12-02T10:00:00Z") }
-    since = d
+  if let sinceText = optionValues["since"] {
+    guard let date = ISO.parse(sinceText) else {
+      usageError("--since must be ISO 8601, e.g. 2026-12-02T10:00:00Z")
+    }
+    since = date
   }
-  let interval = Double(o["interval"] ?? "5") ?? 5
-  let timeout = o["timeout"].flatMap(Double.init)
-  let all = o["all"] != nil
-  let mine = deployment(o)
+  let interval = Double(optionValues["interval"] ?? "5") ?? 5
+  let timeout = optionValues["timeout"].flatMap(Double.init)
+  let all = optionValues["all"] != nil
+  let mine = deployment(optionValues)
   let started = Date()
   // The bound stays at --since: `at` is the phone's clock at creation, and a record can
   // be saved long after it was made (the outbox retries, an extension uploading after
@@ -299,9 +308,9 @@ func watch(_ o: [String: String]) async {
         let records = try await query(
           type, NSPredicate(format: "at > %@", since as NSDate),
           sortKey: "at", ascending: true)
-        for r in records where !seen.contains(r.recordID.recordName) {
-          seen.insert(r.recordID.recordName)
-          if all || isMine(r, deployment: mine) { emit(row(r)) }
+        for record in records where !seen.contains(record.recordID.recordName) {
+          seen.insert(record.recordID.recordName)
+          if all || isMine(record, deployment: mine) { emit(row(record)) }
         }
       } catch {
         emit(["warning": "query \(type): \(error)"])
@@ -315,10 +324,10 @@ func watch(_ o: [String: String]) async {
   }
 }
 
-func asks(_ o: [String: String]) async {
-  let limit = Int(o["limit"] ?? "10") ?? 10
+func asks(_ optionValues: [String: String]) async {
+  let limit = Int(optionValues["limit"] ?? "10") ?? 10
   do {
-    for k in try await CloudAsks.fetch(database(), limit: limit) { emit(askRow(k)) }
+    for ask in try await CloudAsks.fetch(database(), limit: limit) { emit(askRow(ask)) }
   } catch {
     fail("query Ask: \(error)")
   }
@@ -329,8 +338,8 @@ func asks(_ o: [String: String]) async {
 /// subscription in a production container") until it exists in Development and the schema
 /// is deployed, so a Development build runs this once per kind. Subscriptions.make is the
 /// same code the phone registers with.
-func subscribe(_ o: [String: String]) async {
-  guard let kind = SubscriptionKind(rawValue: o["kind"] ?? "database") else {
+func subscribe(_ optionValues: [String: String]) async {
+  guard let kind = SubscriptionKind(rawValue: optionValues["kind"] ?? "database") else {
     usageError("--kind must be one of \(SubscriptionKind.allCases.map(\.rawValue))")
   }
   let db = database()
@@ -343,14 +352,14 @@ func subscribe(_ o: [String: String]) async {
   }
 }
 
-func unsubscribe(_ o: [String: String]) async {
-  guard let raw = o["kind"], let kind = SubscriptionKind(rawValue: raw) else {
+func unsubscribe(_ optionValues: [String: String]) async {
+  guard let raw = optionValues["kind"], let kind = SubscriptionKind(rawValue: raw) else {
     usageError("--kind must be one of \(SubscriptionKind.allCases.map(\.rawValue))")
   }
   do {
     _ = try await database().deleteSubscription(withID: kind.id)
     emit(["command": "unsubscribe", "kind": kind.rawValue, "subscriptionID": kind.id, "result": "deleted"])
-  } catch let e as CKError where e.code == .unknownItem {
+  } catch let ckError as CKError where ckError.code == .unknownItem {
     emit(["command": "unsubscribe", "kind": kind.rawValue, "subscriptionID": kind.id, "result": "absent"])
   } catch {
     fail("unsubscribe \(kind.rawValue): \(error)")

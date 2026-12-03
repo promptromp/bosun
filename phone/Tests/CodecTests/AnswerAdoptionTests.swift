@@ -63,10 +63,10 @@ final class AnswerAdoptionTests: XCTestCase {
   }
 
   func testAnAdoptedAnswersHistoryEntryHasTheRequestAndTheAnswersOwnTimeAndVia() {
-    let a = answer("ask-1", "Looks good", ago: 3_600, via: "in-app-voice")
-    let e = AnswerAdoption.historyEntry(ask("ask-1", deployment: "work"), a)
+    let cloudAnswer = answer("ask-1", "Looks good", ago: 3_600, via: "in-app-voice")
+    let historyEntry = AnswerAdoption.historyEntry(ask("ask-1", deployment: "work"), cloudAnswer)
     XCTAssertEqual(
-      e,
+      historyEntry,
       HistoryEntry(
         askId: "ask-1", deployment: "work", window: "api", title: "Merge ask-1?",
         at: now.addingTimeInterval(-3_600),
@@ -90,21 +90,21 @@ final class AnswerAdoptionTests: XCTestCase {
   }
 
   func testAnswerPagesAreReadToTheEnd() {
-    var p = AnswerPages(cap: 500)
-    p.add([answer("a", "x", ago: 30), answer("b", "x", ago: 20)], more: true)
-    XCTAssertFalse(p.done, "a cursor means more to read")
-    p.add([answer("c", "x", ago: 10)], more: false)
-    XCTAssertTrue(p.done)
-    XCTAssertFalse(p.capped)
-    XCTAssertEqual(p.answers.map(\.askId), ["a", "b", "c"])
+    var pages = AnswerPages(cap: 500)
+    pages.add([answer("a", "x", ago: 30), answer("b", "x", ago: 20)], more: true)
+    XCTAssertFalse(pages.done, "a cursor means more to read")
+    pages.add([answer("c", "x", ago: 10)], more: false)
+    XCTAssertTrue(pages.done)
+    XCTAssertFalse(pages.capped)
+    XCTAssertEqual(pages.answers.map(\.askId), ["a", "b", "c"])
   }
 
   func testAnswerPagesStopAtTheCapAndSaySo() {
-    var p = AnswerPages(cap: 3)
-    p.add((0..<5).map { answer("a\($0)", "x", ago: Double(100 - $0)) }, more: false)
-    XCTAssertTrue(p.done)
-    XCTAssertTrue(p.capped)
-    XCTAssertEqual(p.answers.count, 3)
+    var pages = AnswerPages(cap: 3)
+    pages.add((0..<5).map { answer("a\($0)", "x", ago: Double(100 - $0)) }, more: false)
+    XCTAssertTrue(pages.done)
+    XCTAssertTrue(pages.capped)
+    XCTAssertEqual(pages.answers.count, 3)
 
     var exact = AnswerPages(cap: 3)
     exact.add((0..<3).map { answer("a\($0)", "x", ago: Double(100 - $0)) }, more: true)

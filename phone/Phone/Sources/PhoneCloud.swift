@@ -3,10 +3,12 @@ import Foundation
 
 enum CKNotificationBridge {
   static func queryRecordName(_ userInfo: [AnyHashable: Any]) -> String? {
-    guard let n = CKNotification(fromRemoteNotificationDictionary: userInfo) as? CKQueryNotification else {
+    guard
+      let notification = CKNotification(fromRemoteNotificationDictionary: userInfo) as? CKQueryNotification
+    else {
       return nil
     }
-    return n.recordID?.recordName
+    return notification.recordID?.recordName
   }
 }
 
@@ -43,7 +45,7 @@ enum PhoneCloud {
     do {
       _ = try await db.subscription(for: kind.id)
       return "yes"
-    } catch let e as CKError where e.code == .unknownItem {
+    } catch let ckError as CKError where ckError.code == .unknownItem {
       return "no"
     } catch {
       return "error: \(Self.short(error))"
@@ -72,10 +74,10 @@ enum PhoneCloud {
 
   private static func registerLogged(_ kind: SubscriptionKind) async -> String? {
     let error = await register(kind)
-    let e = Recorder.event(
+    let event = Recorder.event(
       "subscription-register", "kind=\(kind.rawValue) id=\(kind.id) result=\(error ?? "ok") path=launch",
       source: Source.app)
-    await Recorder.upload([e], source: Source.app)
+    await Recorder.upload([event], source: Source.app)
     return error
   }
 
@@ -89,8 +91,8 @@ enum PhoneCloud {
   /// The Macs' reports (the default zone: no push), one record per Mac name.
   static func fetchMacs() async throws -> [MacRecord] {
     guard let db else { throw CloudUnavailable() }
-    let q = CKQuery(recordType: RecordType.mac, predicate: NSPredicate(value: true))
-    let (results, _) = try await db.records(matching: q, resultsLimit: 100)
+    let ckQuery = CKQuery(recordType: RecordType.mac, predicate: NSPredicate(value: true))
+    let (results, _) = try await db.records(matching: ckQuery, resultsLimit: 100)
     return results.compactMap { try? $0.1.get() }.compactMap(RecordCodec.macRecord)
   }
 
@@ -98,19 +100,20 @@ enum PhoneCloud {
   /// was lost is not sent again (which could run the command twice): a record already there
   /// (`serverRecordChanged`, as `Outbox.send` takes it) counts as sent, and after any other error one read
   /// by its record ID decides; found, it is sent and the sheet polls it. Refused in demo mode.
-  static func send(_ c: Command) async throws -> Command {
+  static func send(_ command: Command) async throws -> Command {
     guard let db else { throw CommandUnavailable(reason: AppMode.demo ? "Demo mode" : noContainer) }
     do {
-      _ = try await db.save(RecordCodec.record(c))
-      return c
-    } catch let e as CKError where e.code == .serverRecordChanged {
-      Recorder.note("command-send-existing", "\(c.action.rawValue) \(short(e))", source: Source.app)
-      return c
+      _ = try await db.save(RecordCodec.record(command))
+      return command
+    } catch let ckError as CKError where ckError.code == .serverRecordChanged {
+      Recorder.note(
+        "command-send-existing", "\(command.action.rawValue) \(short(ckError))", source: Source.app)
+      return command
     } catch {
-      if let found = (try? await fetchCommand(id: c.commandId)) ?? nil {
+      if let found = (try? await fetchCommand(id: command.commandId)) ?? nil {
         Recorder.note(
           "command-send-found",
-          "\(c.action.rawValue) state=\(found.state.rawValue) "
+          "\(command.action.rawValue) state=\(found.state.rawValue) "
             + "after \(short(error))", source: Source.app)
         return found
       }
@@ -123,7 +126,7 @@ enum PhoneCloud {
     guard let db else { throw CloudUnavailable() }
     do {
       return RecordCodec.command(try await db.record(for: CKRecord.ID(recordName: Command.recordName(id))))
-    } catch let e as CKError where e.code == .unknownItem {
+    } catch let ckError as CKError where ckError.code == .unknownItem {
       return nil
     }
   }

@@ -13,26 +13,26 @@ final class MacsTests: XCTestCase {
       wakeNeedsPassword: false, windows: ["orchestrator", "api"],
       agents: [AgentStatus(agent: "claude", version: "2.1.0", windows: 2, outdated: 1)], closed: ["ask-1"])
     let mac = MacRecord(deployment: "home", reportedAt: when, status: status)
-    let r = RecordCodec.record(mac)
-    XCTAssertEqual(r.recordType, "Mac")
-    XCTAssertEqual(r.recordID.recordName, "mac-home")
+    let ckRecord = RecordCodec.record(mac)
+    XCTAssertEqual(ckRecord.recordType, "Mac")
+    XCTAssertEqual(ckRecord.recordID.recordName, "mac-home")
     XCTAssertEqual(MacRecord.recordName("home"), "mac-home")
-    XCTAssertEqual(r.recordID.zoneID.zoneName, CKRecordZone.ID.defaultZoneName)
-    XCTAssertEqual(r["deployment"] as? String, "home")
-    XCTAssertEqual(RecordCodec.macRecord(r), mac)
+    XCTAssertEqual(ckRecord.recordID.zoneID.zoneName, CKRecordZone.ID.defaultZoneName)
+    XCTAssertEqual(ckRecord["deployment"] as? String, "home")
+    XCTAssertEqual(RecordCodec.macRecord(ckRecord), mac)
   }
 
   func testMacRecordRejectsOtherTypes() {
-    let r = CKRecord(recordType: "Ask", recordID: CKRecord.ID(recordName: "mac-x"))
-    XCTAssertNil(RecordCodec.macRecord(r))
+    let ckRecord = CKRecord(recordType: "Ask", recordID: CKRecord.ID(recordName: "mac-x"))
+    XCTAssertNil(RecordCodec.macRecord(ckRecord))
   }
 
   func testMacStatusLenient() {
-    let s = MacStatus.decode(#"{"version":2,"bosunVersion":"v2026.12.01","new":1}"#)
-    XCTAssertEqual(s.bosunVersion, "v2026.12.01")
-    XCTAssertEqual(s.version, 2)
-    XCTAssertEqual(s.windows, [])
-    XCTAssertNil(s.schedule)
+    let status = MacStatus.decode(#"{"version":2,"bosunVersion":"v2026.12.01","new":1}"#)
+    XCTAssertEqual(status.bosunVersion, "v2026.12.01")
+    XCTAssertEqual(status.version, 2)
+    XCTAssertEqual(status.windows, [])
+    XCTAssertNil(status.schedule)
 
     let bad = MacStatus.decode("not json")
     XCTAssertEqual(bad, MacStatus())
@@ -53,38 +53,38 @@ final class MacsTests: XCTestCase {
                  {"agent":"codex","version":7,"windows":1,"outdated":0}],
        "windows":["orchestrator",3,"api"],"closed":["ask-1",null,"ask-2"]}
       """#
-    let s = MacStatus.decode(json)
-    XCTAssertEqual(s.bosunVersion, "v2026.12.01")
-    XCTAssertNil(s.running, "a bad Bool reads as unreported")
-    XCTAssertEqual(s.wakeNeedsPassword, true)
-    let schedule = try XCTUnwrap(s.schedule)
+    let status = MacStatus.decode(json)
+    XCTAssertEqual(status.bosunVersion, "v2026.12.01")
+    XCTAssertNil(status.running, "a bad Bool reads as unreported")
+    XCTAssertEqual(status.wakeNeedsPassword, true)
+    let schedule = try XCTUnwrap(status.schedule)
     XCTAssertEqual(schedule.days, "MTWRF")
     XCTAssertEqual(schedule.start, "", "a bad time reads as unreported: shown as a dash, its control off")
     XCTAssertEqual(schedule.awakeUntil, "18:00")
     XCTAssertEqual(schedule.startAtLogin, true)
     XCTAssertEqual(
-      s.agents,
+      status.agents,
       [
         AgentStatus(agent: "claude", version: "2.1.0", windows: 0, outdated: 1),
         AgentStatus(agent: "codex", version: "", windows: 1, outdated: 0),
       ])
-    XCTAssertEqual(s.windows, ["orchestrator", "api"])
-    XCTAssertEqual(s.closed, ["ask-1", "ask-2"])
-    XCTAssertFalse(MacControls(s).start)
+    XCTAssertEqual(status.windows, ["orchestrator", "api"])
+    XCTAssertEqual(status.closed, ["ask-1", "ask-2"])
+    XCTAssertFalse(MacControls(status).start)
   }
 
   func testABadStartAtLoginIsUnreported() throws {
-    let s = MacStatus.decode(
+    let status = MacStatus.decode(
       #"{"schedule":{"days":"MT","start":"09:00","awakeUntil":"18:00","startAtLogin":"on"}}"#)
-    XCTAssertNil(try XCTUnwrap(s.schedule).startAtLogin)
-    XCTAssertFalse(MacControls(s).startAtLogin, "nothing to toggle while it is unknown")
-    XCTAssertTrue(MacControls(s).awakeUntil)
+    XCTAssertNil(try XCTUnwrap(status.schedule).startAtLogin)
+    XCTAssertFalse(MacControls(status).startAtLogin, "nothing to toggle while it is unknown")
+    XCTAssertTrue(MacControls(status).awakeUntil)
   }
 
   func testPythonIsoformatDates() throws {
     // What Python's datetime.isoformat() writes for an aware time: microseconds and a numeric offset.
-    let s = MacStatus.decode(#"{"since":"2026-12-02T09:00:00.123456+00:00","closed":["a"]}"#)
-    let since = try XCTUnwrap(s.since)
+    let status = MacStatus.decode(#"{"since":"2026-12-02T09:00:00.123456+00:00","closed":["a"]}"#)
+    let since = try XCTUnwrap(status.since)
     XCTAssertEqual(
       since.timeIntervalSince(try XCTUnwrap(ISO.parse("2026-12-02T09:00:00Z"))), 0.123456, accuracy: 0.001)
     XCTAssertEqual(
@@ -108,8 +108,8 @@ final class MacsTests: XCTestCase {
   }
 
   func testMacRecordWithBadStatusStillReads() {
-    let r = RecordCodec.record(MacRecord(deployment: "home", reportedAt: when, status: MacStatus()))
-    r["status"] = "garbage"
-    XCTAssertEqual(RecordCodec.macRecord(r)?.status, MacStatus())
+    let ckRecord = RecordCodec.record(MacRecord(deployment: "home", reportedAt: when, status: MacStatus()))
+    ckRecord["status"] = "garbage"
+    XCTAssertEqual(RecordCodec.macRecord(ckRecord)?.status, MacStatus())
   }
 }

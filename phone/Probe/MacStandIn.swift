@@ -3,13 +3,13 @@
 import CloudKit
 import Foundation
 
-func macReport(_ o: [String: String]) async {
-  let scenario = o["scenario"] ?? "current"
+func macReport(_ optionValues: [String: String]) async {
+  let scenario = optionValues["scenario"] ?? "current"
   guard var status = DemoData.macStatus(scenario: scenario) else {
     usageError("--scenario must be one of current, outdated, update, stopped, password")
   }
-  status.closed = StandIn.parseClosed(o["close"] ?? "")
-  let who = deployment(o)
+  status.closed = StandIn.parseClosed(optionValues["close"] ?? "")
+  let who = deployment(optionValues)
   do {
     let now = Date()
     let record = RecordCodec.record(MacRecord(deployment: who, reportedAt: now, status: status))
@@ -25,25 +25,26 @@ func macReport(_ o: [String: String]) async {
   }
 }
 
-func requestCommand(_ o: [String: String]) async {
-  guard let raw = o["action"], let action = CommandAction(rawValue: raw) else {
+func requestCommand(_ optionValues: [String: String]) async {
+  guard let raw = optionValues["action"], let action = CommandAction(rawValue: raw) else {
     usageError("--action must be one of \(CommandAction.allCases.map(\.rawValue))")
   }
   let args: [String: String]
-  switch StandIn.parseArgs((o["arg"] ?? "").isEmpty ? [] : o["arg"]!.components(separatedBy: repeatSeparator))
+  switch StandIn.parseArgs(
+    (optionValues["arg"] ?? "").isEmpty ? [] : optionValues["arg"]!.components(separatedBy: repeatSeparator))
   {
-  case .success(let a): args = a
-  case .failure(let f): usageError(f.reason)
+  case .success(let parsed): args = parsed
+  case .failure(let failure): usageError(failure.reason)
   }
   let now = Date()
-  let c = Command(
-    commandId: Command.newId(now: now), deployment: deployment(o), action: action, args: args,
+  let command = Command(
+    commandId: Command.newId(now: now), deployment: deployment(optionValues), action: action, args: args,
     requestedAt: now)
   do {
-    _ = try await database().save(RecordCodec.record(c))
+    _ = try await database().save(RecordCodec.record(command))
     emit([
-      "command": "command", "commandId": c.commandId, "deployment": c.deployment, "action": raw,
-      "args": args, "state": c.state.rawValue,
+      "command": "command", "commandId": command.commandId, "deployment": command.deployment, "action": raw,
+      "args": args, "state": command.state.rawValue,
     ])
   } catch {
     fail("save Command: \(error)")
@@ -56,7 +57,7 @@ func saveIfUnchanged(_ record: CKRecord) async throws -> CKRecord? {
     saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged)
   do {
     return try saved[record.recordID]?.get()
-  } catch let e as CKError where e.code == .serverRecordChanged {
+  } catch let ckError as CKError where ckError.code == .serverRecordChanged {
     return nil
   }
 }
@@ -70,7 +71,7 @@ func finishCommand(_ record: CKRecord, _ outcome: StandIn.Outcome) async throws 
 
 /// Answers one `.requested` command; prints one line.
 func answer(_ record: CKRecord, undecodable: inout Set<String>) async throws {
-  guard let c = RecordCodec.command(record) else {
+  guard let command = RecordCodec.command(record) else {
     if undecodable.insert(record.recordID.recordName).inserted {
       print(StandIn.undecodableLine(record.recordID.recordName))
     }
@@ -78,13 +79,13 @@ func answer(_ record: CKRecord, undecodable: inout Set<String>) async throws {
   }
   // Server time, never the client's requestedAt. A saved record always has one, so the fallback is unreachable.
   let created = record.creationDate ?? Date()
-  let decision = CommandRules.decide(c, createdAt: created, now: Date())
+  let decision = CommandRules.decide(command, createdAt: created, now: Date())
   guard let outcome = StandIn.outcome(decision) else { return }
   var target = record
   if case .run = decision {
     record["state"] = CommandState.running.rawValue
     guard let claimed = try await saveIfUnchanged(record) else {
-      print(StandIn.skippedLine(c.action.rawValue))
+      print(StandIn.skippedLine(command.action.rawValue))
       return
     }
     target = claimed
@@ -92,23 +93,23 @@ func answer(_ record: CKRecord, undecodable: inout Set<String>) async throws {
   // Expire and refuse are saved without a claim: two pollers would write the same outcome.
   do {
     try await finishCommand(target, outcome)
-    print(StandIn.line(c.action.rawValue, outcome))
+    print(StandIn.line(command.action.rawValue, outcome))
   } catch {
     // After a claim the record stays `running`; say so and let the batch go on.
-    print(StandIn.stuckLine(c.action.rawValue, id: c.commandId, "\(error)"))
+    print(StandIn.stuckLine(command.action.rawValue, id: command.commandId, "\(error)"))
   }
 }
 
-func serveCommands(_ o: [String: String]) async {
-  guard o["dry-run"] != nil else {
+func serveCommands(_ optionValues: [String: String]) async {
+  guard optionValues["dry-run"] != nil else {
     FileHandle.standardError.write(Data((StandIn.dryRunOnly + "\n").utf8))
     exit(2)
   }
-  let who = deployment(o)
-  guard let interval = StandIn.positive(o["interval"] ?? "5") else {
+  let who = deployment(optionValues)
+  guard let interval = StandIn.positive(optionValues["interval"] ?? "5") else {
     usageError("--interval must be a number above 0")
   }
-  guard let timeout = StandIn.positive(o["timeout"] ?? "600") else {
+  guard let timeout = StandIn.positive(optionValues["timeout"] ?? "600") else {
     usageError("--timeout must be a number above 0")
   }
   let started = Date()
@@ -120,11 +121,13 @@ func serveCommands(_ o: [String: String]) async {
       let predicate = NSPredicate(
         format: "deployment == %@ AND state == %@", who,
         CommandState.requested.rawValue)
-      for r in try await query(RecordType.command, predicate, sortKey: "requestedAt", ascending: true) {
-        try await answer(r, undecodable: &undecodable)
+      for record in try await query(RecordType.command, predicate, sortKey: "requestedAt", ascending: true) {
+        try await answer(record, undecodable: &undecodable)
       }
-    } catch let e as CKError where firstPoll && (e.code == .invalidArguments || e.code == .unknownItem) {
-      fail("serve-commands: \(e.localizedDescription); \(StandIn.indexHint)")
+    } catch let ckError as CKError
+      where firstPoll && (ckError.code == .invalidArguments || ckError.code == .unknownItem)
+    {
+      fail("serve-commands: \(ckError.localizedDescription); \(StandIn.indexHint)")
     } catch {
       emit(["warning": "serve-commands: \(error)"])
     }

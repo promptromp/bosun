@@ -48,9 +48,10 @@ enum Deployment {
   static let fallback = "default"
 
   /// Keeps it short and free of the separators the packed formats use.
-  static func clean(_ s: String?) -> String {
-    let t = (s ?? "").replacingOccurrences(of: "|", with: "/").trimmingCharacters(in: .whitespacesAndNewlines)
-    return t.isEmpty ? fallback : String(t.prefix(40))
+  static func clean(_ value: String?) -> String {
+    let cleaned = (value ?? "").replacingOccurrences(of: "|", with: "/").trimmingCharacters(
+      in: .whitespacesAndNewlines)
+    return cleaned.isEmpty ? fallback : String(cleaned.prefix(40))
   }
 }
 
@@ -58,8 +59,8 @@ enum Deployment {
 enum WindowName {
   static let maxLength = 40
 
-  static func clean(_ s: String) -> String {
-    String(s.replacingOccurrences(of: "|", with: "/").prefix(maxLength))
+  static func clean(_ name: String) -> String {
+    String(name.replacingOccurrences(of: "|", with: "/").prefix(maxLength))
   }
 }
 
@@ -111,14 +112,15 @@ enum SpokenName {
   }
 
   /// The deployment as words, the first letter capitalised: "home" -> "Home".
-  static func deployment(_ d: String) -> String {
-    let w = words(d)
-    return w.prefix(1).uppercased() + w.dropFirst()
+  static func deployment(_ deploymentName: String) -> String {
+    let readable = words(deploymentName)
+    return readable.prefix(1).uppercased() + readable.dropFirst()
   }
 
-  static func sender(window: String, deployment d: String) -> String {
-    let w = words(window).isEmpty ? "bosun" : words(window)
-    return d == Deployment.fallback ? w : "\(deployment(d)) \(w)"
+  static func sender(window: String, deployment deploymentName: String) -> String {
+    let windowWords = words(window).isEmpty ? "bosun" : words(window)
+    return deploymentName == Deployment.fallback
+      ? windowWords : "\(deployment(deploymentName)) \(windowWords)"
   }
 }
 
@@ -127,21 +129,22 @@ enum SpokenName {
 /// customIdentifier, no conversation). Build 8 then filed the answer as `conv:none`.
 enum RecipientMatch {
   /// Lowercase letters and digits only.
-  static func normalize(_ s: String) -> String {
+  static func normalize(_ text: String) -> String {
     String(
-      s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
+      text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
   }
 
   /// A spoken name against a window's name, loosely: equal, one a prefix of the other
   /// (Siri heard "Orchestra" for "orchestrator"), or at most two edits apart, for names
   /// of four characters or more.
   static func matches(_ spoken: String, window: String) -> Bool {
-    let a = normalize(spoken)
-    let w = normalize(window)
-    guard !a.isEmpty, !w.isEmpty else { return false }
-    if a == w { return true }
-    guard min(a.count, w.count) >= 4 else { return false }
-    return w.hasPrefix(a) || a.hasPrefix(w) || editDistance(a, w) <= 2
+    let normalizedSpoken = normalize(spoken)
+    let normalizedWindow = normalize(window)
+    guard !normalizedSpoken.isEmpty, !normalizedWindow.isEmpty else { return false }
+    if normalizedSpoken == normalizedWindow { return true }
+    guard min(normalizedSpoken.count, normalizedWindow.count) >= 4 else { return false }
+    return normalizedWindow.hasPrefix(normalizedSpoken) || normalizedSpoken.hasPrefix(normalizedWindow)
+      || editDistance(normalizedSpoken, normalizedWindow) <= 2
   }
 
   /// The ask for `names` among `asks`: a window named (the whole name or one of its
@@ -164,20 +167,22 @@ enum RecipientMatch {
     return (latest, saidBosun ? "bosun" : "latest")
   }
 
-  static func editDistance(_ a: String, _ b: String) -> Int {
-    let a = Array(a)
-    let b = Array(b)
-    var row = Array(0...b.count)
-    for i in 1...max(a.count, 1) where !a.isEmpty {
-      var prev = row[0]
-      row[0] = i
-      for j in stride(from: 1, through: b.count, by: 1) {
-        let cur = row[j]
-        row[j] = min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] == b[j - 1] ? 0 : 1))
-        prev = cur
+  static func editDistance(_ first: String, _ second: String) -> Int {
+    let left = Array(first)
+    let right = Array(second)
+    var row = Array(0...right.count)
+    for leftIndex in 1...max(left.count, 1) where !left.isEmpty {
+      var previous = row[0]
+      row[0] = leftIndex
+      for rightIndex in stride(from: 1, through: right.count, by: 1) {
+        let current = row[rightIndex]
+        row[rightIndex] = min(
+          row[rightIndex] + 1, row[rightIndex - 1] + 1,
+          previous + (left[leftIndex - 1] == right[rightIndex - 1] ? 0 : 1))
+        previous = current
       }
     }
-    return a.isEmpty ? b.count : row[b.count]
+    return left.isEmpty ? right.count : row[right.count]
   }
 }
 
@@ -360,8 +365,8 @@ enum Outgoing: Codable, Equatable, Sendable {
 
   var recordName: String {
     switch self {
-    case .answer(let a): return a.id
-    case .event(let e): return e.id
+    case .answer(let answer): return answer.id
+    case .event(let event): return event.id
     }
   }
 }
@@ -372,66 +377,66 @@ enum RecordCodec {
   /// `zone` nil: the default zone (the query subscription's); else e.g. `AsksZone.id`.
   static func record(_ ask: Ask, zone: CKRecordZone.ID? = nil) -> CKRecord {
     let id = zone.map { CKRecord.ID(recordName: ask.askId, zoneID: $0) } ?? CKRecord.ID(recordName: ask.askId)
-    let r = CKRecord(recordType: RecordType.ask, recordID: id)
-    r["askId"] = ask.askId
-    r["title"] = ask.title
-    r["body"] = ask.body
-    r["variant"] = ask.variant.rawValue
-    r["window"] = ask.window
-    r["category"] = ask.category
-    r["meta"] = ask.meta.packed
-    r["sentAt"] = ask.sentAt
-    return r
+    let ckRecord = CKRecord(recordType: RecordType.ask, recordID: id)
+    ckRecord["askId"] = ask.askId
+    ckRecord["title"] = ask.title
+    ckRecord["body"] = ask.body
+    ckRecord["variant"] = ask.variant.rawValue
+    ckRecord["window"] = ask.window
+    ckRecord["category"] = ask.category
+    ckRecord["meta"] = ask.meta.packed
+    ckRecord["sentAt"] = ask.sentAt
+    return ckRecord
   }
 
   static func record(_ answer: Answer) -> CKRecord {
-    let r = CKRecord(recordType: RecordType.answer, recordID: CKRecord.ID(recordName: answer.id))
-    r["askId"] = answer.askId
-    r["text"] = answer.text
-    r["via"] = answer.via
-    r["at"] = answer.at
-    r["locked"] = Int64(answer.locked ? 1 : 0)
-    r["source"] = answer.source
-    r["deployment"] = answer.deployment
-    return r
+    let ckRecord = CKRecord(recordType: RecordType.answer, recordID: CKRecord.ID(recordName: answer.id))
+    ckRecord["askId"] = answer.askId
+    ckRecord["text"] = answer.text
+    ckRecord["via"] = answer.via
+    ckRecord["at"] = answer.at
+    ckRecord["locked"] = Int64(answer.locked ? 1 : 0)
+    ckRecord["source"] = answer.source
+    ckRecord["deployment"] = answer.deployment
+    return ckRecord
   }
 
   /// The same Answer without the field build 5 added, for a Production schema that does
   /// not have it yet (CloudKit refuses a record with an unknown field there).
   static func legacyRecord(_ answer: Answer) -> CKRecord {
-    let r = record(answer)
-    r["deployment"] = nil
-    return r
+    let ckRecord = record(answer)
+    ckRecord["deployment"] = nil
+    return ckRecord
   }
 
   static func record(_ event: Event) -> CKRecord {
-    let r = CKRecord(recordType: RecordType.event, recordID: CKRecord.ID(recordName: event.id))
-    r["name"] = event.name
-    r["detail"] = event.detail
-    r["at"] = event.at
-    r["source"] = event.source
-    r["locked"] = Int64(event.locked ? 1 : 0)
-    return r
+    let ckRecord = CKRecord(recordType: RecordType.event, recordID: CKRecord.ID(recordName: event.id))
+    ckRecord["name"] = event.name
+    ckRecord["detail"] = event.detail
+    ckRecord["at"] = event.at
+    ckRecord["source"] = event.source
+    ckRecord["locked"] = Int64(event.locked ? 1 : 0)
+    return ckRecord
   }
 
   static func record(_ outgoing: Outgoing) -> CKRecord {
     switch outgoing {
-    case .answer(let a): return record(a)
-    case .event(let e): return record(e)
+    case .answer(let answer): return record(answer)
+    case .event(let event): return record(event)
     }
   }
 
-  static func ask(_ r: CKRecord) -> Ask? {
-    guard r.recordType == RecordType.ask else { return nil }
-    let meta = AskMeta(packed: r["meta"] as? String)
+  static func ask(_ record: CKRecord) -> Ask? {
+    guard record.recordType == RecordType.ask else { return nil }
+    let meta = AskMeta(packed: record["meta"] as? String)
     return Ask(
-      askId: (r["askId"] as? String) ?? r.recordID.recordName,
-      title: (r["title"] as? String) ?? "",
-      body: (r["body"] as? String) ?? "",
-      variant: Variant(lenient: (r["variant"] as? String) ?? meta?.variant.rawValue),
-      window: (r["window"] as? String) ?? meta?.window ?? "bosun",
-      category: AskCategory.lenient((r["category"] as? String) ?? meta?.category),
-      sentAt: (r["sentAt"] as? Date) ?? r.creationDate ?? Date(timeIntervalSince1970: 0),
+      askId: (record["askId"] as? String) ?? record.recordID.recordName,
+      title: (record["title"] as? String) ?? "",
+      body: (record["body"] as? String) ?? "",
+      variant: Variant(lenient: (record["variant"] as? String) ?? meta?.variant.rawValue),
+      window: (record["window"] as? String) ?? meta?.window ?? "bosun",
+      category: AskCategory.lenient((record["category"] as? String) ?? meta?.category),
+      sentAt: (record["sentAt"] as? Date) ?? record.creationDate ?? Date(timeIntervalSince1970: 0),
       deployment: meta?.deployment ?? Deployment.fallback,
       donation: meta?.donation ?? .v1,
       options: meta?.options ?? [],
@@ -439,84 +444,85 @@ enum RecordCodec {
     )
   }
 
-  static func answer(_ r: CKRecord) -> Answer? {
-    guard r.recordType == RecordType.answer else { return nil }
+  static func answer(_ record: CKRecord) -> Answer? {
+    guard record.recordType == RecordType.answer else { return nil }
     return Answer(
-      id: r.recordID.recordName,
-      askId: (r["askId"] as? String) ?? "",
-      text: (r["text"] as? String) ?? "",
-      via: (r["via"] as? String) ?? "",
-      at: (r["at"] as? Date) ?? r.creationDate ?? Date(timeIntervalSince1970: 0),
-      locked: lockedFlag(r["locked"]),
-      source: (r["source"] as? String) ?? "",
-      deployment: Deployment.clean(r["deployment"] as? String)
+      id: record.recordID.recordName,
+      askId: (record["askId"] as? String) ?? "",
+      text: (record["text"] as? String) ?? "",
+      via: (record["via"] as? String) ?? "",
+      at: (record["at"] as? Date) ?? record.creationDate ?? Date(timeIntervalSince1970: 0),
+      locked: lockedFlag(record["locked"]),
+      source: (record["source"] as? String) ?? "",
+      deployment: Deployment.clean(record["deployment"] as? String)
     )
   }
 
-  static func event(_ r: CKRecord) -> Event? {
-    guard r.recordType == RecordType.event else { return nil }
+  static func event(_ record: CKRecord) -> Event? {
+    guard record.recordType == RecordType.event else { return nil }
     return Event(
-      id: r.recordID.recordName,
-      name: (r["name"] as? String) ?? "",
-      detail: (r["detail"] as? String) ?? "",
-      at: (r["at"] as? Date) ?? r.creationDate ?? Date(timeIntervalSince1970: 0),
-      source: (r["source"] as? String) ?? "",
-      locked: lockedFlag(r["locked"])
+      id: record.recordID.recordName,
+      name: (record["name"] as? String) ?? "",
+      detail: (record["detail"] as? String) ?? "",
+      at: (record["at"] as? Date) ?? record.creationDate ?? Date(timeIntervalSince1970: 0),
+      source: (record["source"] as? String) ?? "",
+      locked: lockedFlag(record["locked"])
     )
   }
 
   // The Mac and Command records live in the default zone: they cause no push.
 
-  static func record(_ m: MacRecord) -> CKRecord {
-    let r = CKRecord(
-      recordType: RecordType.mac, recordID: CKRecord.ID(recordName: MacRecord.recordName(m.deployment)))
-    r["deployment"] = m.deployment
-    r["reportedAt"] = m.reportedAt
-    r["status"] = m.status.json
-    return r
+  static func record(_ mac: MacRecord) -> CKRecord {
+    let ckRecord = CKRecord(
+      recordType: RecordType.mac, recordID: CKRecord.ID(recordName: MacRecord.recordName(mac.deployment)))
+    ckRecord["deployment"] = mac.deployment
+    ckRecord["reportedAt"] = mac.reportedAt
+    ckRecord["status"] = mac.status.json
+    return ckRecord
   }
 
-  static func macRecord(_ r: CKRecord) -> MacRecord? {
-    guard r.recordType == RecordType.mac, let deployment = r["deployment"] as? String,
-      let reportedAt = r["reportedAt"] as? Date
+  static func macRecord(_ record: CKRecord) -> MacRecord? {
+    guard record.recordType == RecordType.mac, let deployment = record["deployment"] as? String,
+      let reportedAt = record["reportedAt"] as? Date
     else { return nil }
     return MacRecord(
       deployment: deployment, reportedAt: reportedAt,
-      status: MacStatus.decode((r["status"] as? String) ?? ""))
+      status: MacStatus.decode((record["status"] as? String) ?? ""))
   }
 
-  static func record(_ c: Command) -> CKRecord {
-    let r = CKRecord(
-      recordType: RecordType.command, recordID: CKRecord.ID(recordName: Command.recordName(c.commandId)))
-    r["commandId"] = c.commandId
-    r["deployment"] = c.deployment
-    r["action"] = c.action.rawValue
-    r["args"] = c.argsJSON
-    r["requestedAt"] = c.requestedAt
-    r["state"] = c.state.rawValue
-    r["result"] = c.result
-    r["finishedAt"] = c.finishedAt
-    return r
+  static func record(_ command: Command) -> CKRecord {
+    let ckRecord = CKRecord(
+      recordType: RecordType.command, recordID: CKRecord.ID(recordName: Command.recordName(command.commandId))
+    )
+    ckRecord["commandId"] = command.commandId
+    ckRecord["deployment"] = command.deployment
+    ckRecord["action"] = command.action.rawValue
+    ckRecord["args"] = command.argsJSON
+    ckRecord["requestedAt"] = command.requestedAt
+    ckRecord["state"] = command.state.rawValue
+    ckRecord["result"] = command.result
+    ckRecord["finishedAt"] = command.finishedAt
+    return ckRecord
   }
 
   /// nil when the action or state is not a known value or a required field is missing.
-  static func command(_ r: CKRecord) -> Command? {
-    guard r.recordType == RecordType.command,
-      let commandId = r["commandId"] as? String, let deployment = r["deployment"] as? String,
-      let action = (r["action"] as? String).flatMap(CommandAction.init(rawValue:)),
-      let args = (r["args"] as? String).flatMap(Command.decodeArgs),
-      let requestedAt = r["requestedAt"] as? Date,
-      let state = (r["state"] as? String).flatMap(CommandState.init(rawValue:))
+  static func command(_ record: CKRecord) -> Command? {
+    guard record.recordType == RecordType.command,
+      let commandId = record["commandId"] as? String, let deployment = record["deployment"] as? String,
+      let action = (record["action"] as? String).flatMap(CommandAction.init(rawValue:)),
+      let args = (record["args"] as? String).flatMap(Command.decodeArgs),
+      let requestedAt = record["requestedAt"] as? Date,
+      let state = (record["state"] as? String).flatMap(CommandState.init(rawValue:))
     else { return nil }
     return Command(
       commandId: commandId, deployment: deployment, action: action, args: args,
-      requestedAt: requestedAt, state: state, result: (r["result"] as? String) ?? "",
-      finishedAt: r["finishedAt"] as? Date)
+      requestedAt: requestedAt, state: state, result: (record["result"] as? String) ?? "",
+      finishedAt: record["finishedAt"] as? Date)
   }
 
   private static func lockedFlag(_ value: Any?) -> Bool {
-    if let n = value as? NSNumber { return n.int64Value != 0 }
-    if let i = value as? Int64 { return i != 0 }
+    if let number = value as? NSNumber { return number.int64Value != 0 }
+    if let integer = value as? Int64 { return integer != 0 }
     return false
   }
 }
@@ -551,12 +557,12 @@ enum PushCodec {
   /// device reported latencyMs=978307201299 for a 1.3 s push.
   static func lenientDate(_ value: Any?) -> Date? {
     switch value {
-    case let d as Date:
-      return d
-    case let n as NSNumber:
-      return Date(timeIntervalSinceReferenceDate: n.doubleValue)
-    case let s as String:
-      return ISO.parse(s)
+    case let date as Date:
+      return date
+    case let number as NSNumber:
+      return Date(timeIntervalSinceReferenceDate: number.doubleValue)
+    case let string as String:
+      return ISO.parse(string)
     default:
       return nil
     }
@@ -571,17 +577,17 @@ enum PushCodec {
 
 enum ISO {
   static func format(_ date: Date) -> String {
-    let f = ISO8601DateFormatter()
-    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return f.string(from: date)
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.string(from: date)
   }
 
-  static func parse(_ s: String) -> Date? {
-    let f = ISO8601DateFormatter()
-    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let d = f.date(from: s) { return d }
-    f.formatOptions = [.withInternetDateTime]
-    return f.date(from: s)
+  static func parse(_ text: String) -> Date? {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = formatter.date(from: text) { return date }
+    formatter.formatOptions = [.withInternetDateTime]
+    return formatter.date(from: text)
   }
 }
 
@@ -598,51 +604,51 @@ struct LogLine: Codable, Equatable, Sendable {
   var via: String?
   var deployment: String?
 
-  init(event e: Event) {
+  init(event: Event) {
     kind = "event"
-    at = e.at
-    source = e.source
-    locked = e.locked
-    name = e.name
-    detail = e.detail
+    at = event.at
+    source = event.source
+    locked = event.locked
+    name = event.name
+    detail = event.detail
   }
 
-  init(answer a: Answer) {
+  init(answer: Answer) {
     kind = "answer"
-    at = a.at
-    source = a.source
-    locked = a.locked
+    at = answer.at
+    source = answer.source
+    locked = answer.locked
     name = "answer"
-    detail = "via=\(a.via)"
-    askId = a.askId
-    text = a.text
-    via = a.via
-    deployment = a.deployment
+    detail = "via=\(answer.via)"
+    askId = answer.askId
+    text = answer.text
+    via = answer.via
+    deployment = answer.deployment
   }
 }
 
 enum JSONLines {
   static func encoder() -> JSONEncoder {
-    let e = JSONEncoder()
-    e.dateEncodingStrategy = .custom { date, enc in
-      var c = enc.singleValueContainer()
-      try c.encode(ISO.format(date))
+    let jsonEncoder = JSONEncoder()
+    jsonEncoder.dateEncodingStrategy = .custom { date, enc in
+      var container = enc.singleValueContainer()
+      try container.encode(ISO.format(date))
     }
-    e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return e
+    jsonEncoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return jsonEncoder
   }
 
   static func decoder() -> JSONDecoder {
-    let d = JSONDecoder()
-    d.dateDecodingStrategy = .custom { dec in
-      let c = try dec.singleValueContainer()
-      let s = try c.decode(String.self)
-      guard let date = ISO.parse(s) else {
-        throw DecodingError.dataCorruptedError(in: c, debugDescription: "not ISO 8601: \(s)")
+    let jsonDecoder = JSONDecoder()
+    jsonDecoder.dateDecodingStrategy = .custom { dec in
+      let container = try dec.singleValueContainer()
+      let text = try container.decode(String.self)
+      guard let date = ISO.parse(text) else {
+        throw DecodingError.dataCorruptedError(in: container, debugDescription: "not ISO 8601: \(text)")
       }
       return date
     }
-    return d
+    return jsonDecoder
   }
 
   static func line<T: Encodable>(_ value: T) throws -> String {
@@ -652,9 +658,9 @@ enum JSONLines {
 
   /// Decodes every line that parses; a torn or foreign line is skipped, not fatal.
   static func decodeAll<T: Decodable>(_ type: T.Type, from text: String) -> [T] {
-    let d = decoder()
+    let jsonDecoder = decoder()
     return text.split(whereSeparator: \.isNewline).compactMap { line in
-      try? d.decode(T.self, from: Data(line.utf8))
+      try? jsonDecoder.decode(T.self, from: Data(line.utf8))
     }
   }
 }
@@ -692,18 +698,18 @@ extension Ask {
   }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    askId = try c.decode(String.self, forKey: .askId)
-    title = try c.decode(String.self, forKey: .title)
-    body = try c.decode(String.self, forKey: .body)
-    variant = try c.decode(Variant.self, forKey: .variant)
-    window = try c.decode(String.self, forKey: .window)
-    category = try c.decode(String.self, forKey: .category)
-    sentAt = try c.decode(Date.self, forKey: .sentAt)
-    deployment = try c.decodeIfPresent(String.self, forKey: .deployment) ?? Deployment.fallback
-    donation = DonationVariant(lenient: try c.decodeIfPresent(String.self, forKey: .donation))
-    options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
-    recommended = try c.decodeIfPresent(Int.self, forKey: .recommended)
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    askId = try container.decode(String.self, forKey: .askId)
+    title = try container.decode(String.self, forKey: .title)
+    body = try container.decode(String.self, forKey: .body)
+    variant = try container.decode(Variant.self, forKey: .variant)
+    window = try container.decode(String.self, forKey: .window)
+    category = try container.decode(String.self, forKey: .category)
+    sentAt = try container.decode(Date.self, forKey: .sentAt)
+    deployment = try container.decodeIfPresent(String.self, forKey: .deployment) ?? Deployment.fallback
+    donation = DonationVariant(lenient: try container.decodeIfPresent(String.self, forKey: .donation))
+    options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
+    recommended = try container.decodeIfPresent(Int.self, forKey: .recommended)
   }
 }
 
@@ -713,14 +719,14 @@ extension Answer {
   }
 
   init(from decoder: Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    id = try c.decode(String.self, forKey: .id)
-    askId = try c.decode(String.self, forKey: .askId)
-    text = try c.decode(String.self, forKey: .text)
-    via = try c.decode(String.self, forKey: .via)
-    at = try c.decode(Date.self, forKey: .at)
-    locked = try c.decode(Bool.self, forKey: .locked)
-    source = try c.decode(String.self, forKey: .source)
-    deployment = try c.decodeIfPresent(String.self, forKey: .deployment) ?? Deployment.fallback
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(String.self, forKey: .id)
+    askId = try container.decode(String.self, forKey: .askId)
+    text = try container.decode(String.self, forKey: .text)
+    via = try container.decode(String.self, forKey: .via)
+    at = try container.decode(Date.self, forKey: .at)
+    locked = try container.decode(Bool.self, forKey: .locked)
+    source = try container.decode(String.self, forKey: .source)
+    deployment = try container.decodeIfPresent(String.self, forKey: .deployment) ?? Deployment.fallback
   }
 }

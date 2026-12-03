@@ -16,8 +16,8 @@ final class WaitingUITests: XCTestCase {
 
   private func row(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.otherElements["row-\(id)"] }
 
-  private func waitGone(_ e: XCUIElement) {
-    let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: e)
+  private func waitGone(_ element: XCUIElement) {
+    let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
     XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 8), .completed)
   }
 
@@ -63,8 +63,10 @@ final class WaitingUITests: XCTestCase {
     let elements = app.descendants(matching: .any)
       .matching(NSPredicate(format: "identifier BEGINSWITH 'mac-count-'")).allElementsBoundByIndex
     var byMac: [String: Int] = [:]
-    for e in elements where byMac[e.identifier] == nil {
-      byMac[e.identifier] = e.label.split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) }
+    for element in elements where byMac[element.identifier] == nil {
+      byMac[element.identifier] = element.label.split(whereSeparator: { !$0.isNumber }).first.flatMap {
+        Int($0)
+      }
     }
     let headers = Array(byMac.keys)
     let counts = byMac.values.compactMap { $0 }
@@ -78,11 +80,11 @@ final class WaitingUITests: XCTestCase {
 
   func testSwipeDismissRemovesTheRow() {
     let app = launch()
-    let r = row(app, "ask-demo-choice-plain")
-    XCTAssertTrue(r.waitForExistence(timeout: 10))
-    r.swipeLeft()
+    let rowElement = row(app, "ask-demo-choice-plain")
+    XCTAssertTrue(rowElement.waitForExistence(timeout: 10))
+    rowElement.swipeLeft()
     app.buttons["Dismiss"].tap()
-    waitGone(r)
+    waitGone(rowElement)
     waitForBadge(app, 3)
   }
 

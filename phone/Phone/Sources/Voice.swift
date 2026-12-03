@@ -176,9 +176,9 @@ final class VoiceListener: @unchecked Sendable {
     let results = Task {
       var finalized = ""
       do {
-        for try await r in transcriber.results {
-          let text = String(r.text.characters)
-          if r.isFinal {
+        for try await result in transcriber.results {
+          let text = String(result.text.characters)
+          if result.isFinal {
             finalized += text
             onUpdate(finalized)
           } else {
@@ -387,17 +387,17 @@ final class VoiceModel: ObservableObject {
       ask.isChoice
       ? " option=\(match.map { "\($0.index) how=\($0.how)" } ?? (asSaid ? "as-said" : "none")) said=\"\(said)\""
       : ""
-    let e = Recorder.event(
+    let event = Recorder.event(
       "voice-final",
       "askId=\(ask.askId) deployment=\(ask.deployment) engine=\(engineName) chars=\(said.count)"
         + choice,
       source: Source.app, locked: locked)
-    let a = Recorder.answer(
+    let answer = Recorder.answer(
       askId: ask.askId, text: text, via: "in-app-voice", source: Source.app, locked: locked,
       deployment: ask.deployment, title: ask.title, window: ask.window)
     phase = .sent
     _ = await CardControl.markAnswered(askId: ask.askId, text: text, by: "voice")
-    if !BosunConfig.demo { await Recorder.upload([e, a], source: Source.app) }
+    if !BosunConfig.demo { await Recorder.upload([event, answer], source: Source.app) }
   }
 
   func cancel() async {
@@ -446,14 +446,14 @@ struct VoiceAnswerView: View {
       }
       if voice.ask.isChoice {
         Section("Options") {
-          ForEach(Array(voice.ask.options.enumerated()), id: \.offset) { i, label in
+          ForEach(Array(voice.ask.options.enumerated()), id: \.offset) { index, label in
             HStack {
-              Text("\(i + 1). \(label)")
-              if voice.ask.recommended == i + 1 {
+              Text("\(index + 1). \(label)")
+              if voice.ask.recommended == index + 1 {
                 Text("recommended").font(.caption).foregroundStyle(.secondary)
               }
               Spacer()
-              if voice.matched?.index == i + 1 {
+              if voice.matched?.index == index + 1 {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
               }
             }

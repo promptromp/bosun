@@ -49,8 +49,8 @@ final class CardClaimsTests: XCTestCase {
 
   func testConcurrentClaimsHaveOneWinner() {
     let results = Results()
-    DispatchQueue.concurrentPerform(iterations: 40) { i in
-      results.add(dir.claim(askId: "race", by: i % 2 == 0 ? .cardPending : .notification, now: now))
+    DispatchQueue.concurrentPerform(iterations: 40) { index in
+      results.add(dir.claim(askId: "race", by: index % 2 == 0 ? .cardPending : .notification, now: now))
     }
     XCTAssertEqual(results.values.filter { $0 == .won }.count, 1)
     XCTAssertEqual(results.values.filter { $0 == .lost }.count, 39)
@@ -78,9 +78,9 @@ final class CardClaimsTests: XCTestCase {
 private final class Results: @unchecked Sendable {
   private let lock = NSLock()
   private var all: [ClaimResult] = []
-  func add(_ r: ClaimResult) {
+  func add(_ result: ClaimResult) {
     lock.lock()
-    all.append(r)
+    all.append(result)
     lock.unlock()
   }
   var values: [ClaimResult] {

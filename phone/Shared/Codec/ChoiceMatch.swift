@@ -39,35 +39,39 @@ enum OptionMatch {
     "doesnt", "isnt", "shouldnt", "wont", "except", "but",
   ]
 
-  static func tokens(_ s: String) -> [String] {
-    s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+  static func tokens(_ text: String) -> [String] {
+    text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
   }
 
   static func match(_ transcript: String, options: [String], recommended: Int?) -> Result? {
-    let t = tokens(transcript)
-    guard !t.isEmpty, !options.isEmpty, !t.contains(where: negations.contains) else { return nil }
-    let n = options.count
-    func inRange(_ i: Int?) -> Int? { i.flatMap { (1...n).contains($0) ? $0 : nil } }
+    let heard = tokens(transcript)
+    guard !heard.isEmpty, !options.isEmpty, !heard.contains(where: negations.contains) else { return nil }
+    let optionCount = options.count
+    func inRange(_ index: Int?) -> Int? { index.flatMap { (1...optionCount).contains($0) ? $0 : nil } }
 
-    if let r = Choice.recommended(recommended, options: options),
-      t.contains(where: { $0.hasPrefix("recommend") })
+    if let recommendedIndex = Choice.recommended(recommended, options: options),
+      heard.contains(where: { $0.hasPrefix("recommend") })
     {
-      return Result(index: r, how: "recommended")
+      return Result(index: recommendedIndex, how: "recommended")
     }
-    for (k, w) in t.enumerated() where pointers.contains(w) && k + 1 < t.count {
-      if let i = inRange(numbers[t[k + 1]] ?? soundAlikes[t[k + 1]] ?? ordinals[t[k + 1]]) {
-        return Result(index: i, how: "number")
+    for (position, word) in heard.enumerated() where pointers.contains(word) && position + 1 < heard.count {
+      if let index = inRange(
+        numbers[heard[position + 1]] ?? soundAlikes[heard[position + 1]] ?? ordinals[heard[position + 1]])
+      {
+        return Result(index: index, how: "number")
       }
     }
-    if let i = labelMatch(t, options: options) { return Result(index: i, how: "label") }
-    for w in t {
-      if let o = ordinals[w], let i = inRange(o == -1 ? n : o) { return Result(index: i, how: "ordinal") }
+    if let index = labelMatch(heard, options: options) { return Result(index: index, how: "label") }
+    for word in heard {
+      if let ordinal = ordinals[word], let index = inRange(ordinal == -1 ? optionCount : ordinal) {
+        return Result(index: index, how: "ordinal")
+      }
     }
-    let content = t.filter { !fillers.contains($0) }
-    if content.count == 1, let i = inRange(numbers[content[0]] ?? soundAlikes[content[0]]) {
-      return Result(index: i, how: "number")
+    let content = heard.filter { !fillers.contains($0) }
+    if content.count == 1, let index = inRange(numbers[content[0]] ?? soundAlikes[content[0]]) {
+      return Result(index: index, how: "number")
     }
-    if t == ["one"] { return Result(index: 1, how: "number") }
+    if heard == ["one"] { return Result(index: 1, how: "number") }
     return nil
   }
 
@@ -80,7 +84,7 @@ enum OptionMatch {
     let scores: [Double] = options.map { label in
       let words = tokens(label).filter { $0.count >= 3 && !fillers.contains($0) }
       guard !words.isEmpty else { return 0 }
-      let hit = words.filter { w in said.contains { similar($0, w) } }.count
+      let hit = words.filter { word in said.contains { similar($0, word) } }.count
       return Double(hit) / Double(words.count)
     }
     guard let best = scores.max(), best >= 0.5 else { return nil }
@@ -89,10 +93,10 @@ enum OptionMatch {
   }
 
   /// Equal, or for longer words a prefix ("retrying"/"retry") or one edit apart.
-  static func similar(_ a: String, _ b: String) -> Bool {
-    if a == b { return true }
-    guard min(a.count, b.count) >= 5 else { return false }
-    return a.hasPrefix(b) || b.hasPrefix(a) || RecipientMatch.editDistance(a, b) <= 1
+  static func similar(_ word: String, _ other: String) -> Bool {
+    if word == other { return true }
+    guard min(word.count, other.count) >= 5 else { return false }
+    return word.hasPrefix(other) || other.hasPrefix(word) || RecipientMatch.editDistance(word, other) <= 1
   }
 }
 
@@ -130,24 +134,24 @@ enum PushBudget {
 
   /// The ask with its body (then, if need be, its title) cut to fit, ending in "…".
   static func fit(_ ask: Ask) -> Ask {
-    var a = ask
-    while estimate(a) > target, !a.body.isEmpty {
-      a.body = trimmed(a.body, by: estimate(a) - target)
+    var fitted = ask
+    while estimate(fitted) > target, !fitted.body.isEmpty {
+      fitted.body = trimmed(fitted.body, by: estimate(fitted) - target)
     }
-    while estimate(a) > target, !a.title.isEmpty {
-      a.title = trimmed(a.title, by: estimate(a) - target)
+    while estimate(fitted) > target, !fitted.title.isEmpty {
+      fitted.title = trimmed(fitted.title, by: estimate(fitted) - target)
     }
-    return a
+    return fitted
   }
 
-  /// `s` shortened by at least `bytes` UTF-8 bytes (and the ellipsis's), ending in "…".
-  private static func trimmed(_ s: String, by bytes: Int) -> String {
-    var t = s.hasSuffix("…") ? String(s.dropLast()) : s
+  /// `text` shortened by at least `bytes` UTF-8 bytes (and the ellipsis's), ending in "…".
+  private static func trimmed(_ text: String, by bytes: Int) -> String {
+    var kept = text.hasSuffix("…") ? String(text.dropLast()) : text
     var removed = 0
-    while removed < bytes + 3, !t.isEmpty {
-      removed += String(t.removeLast()).utf8.count
+    while removed < bytes + 3, !kept.isEmpty {
+      removed += String(kept.removeLast()).utf8.count
     }
-    return t.isEmpty ? "" : t + "…"
+    return kept.isEmpty ? "" : kept + "…"
   }
 }
 
@@ -158,7 +162,7 @@ enum ChoiceVia {
 
   /// N from `...-option-N`, else nil.
   static func option(_ via: String) -> Int? {
-    guard let r = via.range(of: "-option-", options: .backwards) else { return nil }
-    return Int(via[r.upperBound...])
+    guard let range = via.range(of: "-option-", options: .backwards) else { return nil }
+    return Int(via[range.upperBound...])
   }
 }

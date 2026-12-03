@@ -14,31 +14,31 @@ final class RecentAsksTests: XCTestCase {
   }
 
   func testFilteredPagesAreReadToTheEnd() {
-    var p = RecentPages(cutoff: cutoff, cap: 500)
-    p.add([ask("a", ago: 10), ask("b", ago: 20)], more: true)
-    XCTAssertFalse(p.done, "a cursor means more to read")
-    p.add([ask("c", ago: 30)], more: false)
-    XCTAssertTrue(p.done)
-    XCTAssertFalse(p.capped)
-    XCTAssertEqual(p.asks.map(\.askId), ["a", "b", "c"])
+    var pages = RecentPages(cutoff: cutoff, cap: 500)
+    pages.add([ask("a", ago: 10), ask("b", ago: 20)], more: true)
+    XCTAssertFalse(pages.done, "a cursor means more to read")
+    pages.add([ask("c", ago: 30)], more: false)
+    XCTAssertTrue(pages.done)
+    XCTAssertFalse(pages.capped)
+    XCTAssertEqual(pages.asks.map(\.askId), ["a", "b", "c"])
   }
 
   func testTheUnfilteredFallbackStopsAtTheFirstRequestPastTheWindow() {
     // Newest first and unfiltered: a request older than the cutoff ends the reading, and is not kept.
-    var p = RecentPages(cutoff: cutoff, cap: 500)
-    p.add(
+    var pages = RecentPages(cutoff: cutoff, cap: 500)
+    pages.add(
       [ask("a", ago: 10), ask("old", ago: WaitingRule.fetchWindow + 1), ask("older", ago: 40 * 86_400)],
       more: true)
-    XCTAssertTrue(p.done, "nothing newer can follow on a later page")
-    XCTAssertEqual(p.asks.map(\.askId), ["a"])
+    XCTAssertTrue(pages.done, "nothing newer can follow on a later page")
+    XCTAssertEqual(pages.asks.map(\.askId), ["a"])
   }
 
   func testTheCapStopsAndSaysSo() {
-    var p = RecentPages(cutoff: cutoff, cap: 3)
-    p.add((0..<5).map { ask("a\($0)", ago: Double($0 + 1)) }, more: true)
-    XCTAssertTrue(p.done)
-    XCTAssertTrue(p.capped)
-    XCTAssertEqual(p.asks.map(\.askId), ["a0", "a1", "a2"], "the newest are kept")
+    var pages = RecentPages(cutoff: cutoff, cap: 3)
+    pages.add((0..<5).map { ask("a\($0)", ago: Double($0 + 1)) }, more: true)
+    XCTAssertTrue(pages.done)
+    XCTAssertTrue(pages.capped)
+    XCTAssertEqual(pages.asks.map(\.askId), ["a0", "a1", "a2"], "the newest are kept")
 
     var full = RecentPages(cutoff: cutoff, cap: 3)
     full.add((0..<3).map { ask("a\($0)", ago: Double($0 + 1)) }, more: false)
@@ -51,11 +51,12 @@ final class RecentAsksTests: XCTestCase {
   }
 
   func testMergeDedupesSortsAndCaps() {
-    let r = RecentPages.merged(
+    let result = RecentPages.merged(
       [[ask("a", ago: 30), ask("b", ago: 10)], [ask("a", ago: 5), ask("c", ago: 20)]], cap: 500)
-    XCTAssertEqual(r.asks.map(\.askId), ["a", "b", "c"])
-    XCTAssertEqual(r.asks.first?.sentAt, now.addingTimeInterval(-5), "the newer copy of a request is kept")
-    XCTAssertFalse(r.capped)
+    XCTAssertEqual(result.asks.map(\.askId), ["a", "b", "c"])
+    XCTAssertEqual(
+      result.asks.first?.sentAt, now.addingTimeInterval(-5), "the newer copy of a request is kept")
+    XCTAssertFalse(result.capped)
     let capped = RecentPages.merged([[ask("a", ago: 1), ask("b", ago: 2)], [ask("c", ago: 3)]], cap: 2)
     XCTAssertEqual(capped.asks.map(\.askId), ["a", "b"])
     XCTAssertTrue(capped.capped)

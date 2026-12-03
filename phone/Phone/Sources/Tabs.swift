@@ -7,8 +7,8 @@ enum AppTab: String {
   static var launchChoice: AppTab? {
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
-      guard let i = args.firstIndex(of: "-bosunTab"), i + 1 < args.count else { return nil }
-      return AppTab(rawValue: args[i + 1])
+      guard let index = args.firstIndex(of: "-bosunTab"), index + 1 < args.count else { return nil }
+      return AppTab(rawValue: args[index + 1])
     #else
       return nil
     #endif

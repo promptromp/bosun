@@ -9,8 +9,8 @@ struct CardSighting: Codable, Equatable, Sendable {
   /// The sighting after the app saw the card `activityId` at `now`: a new card (or an
   /// untrustworthy start dated in the future) begins at `now`; the same one only updates `seenAt`.
   static func after(saw activityId: String, now: Date, previous: CardSighting?) -> CardSighting {
-    if let p = previous, p.activityId == activityId, p.startedAt <= now {
-      return CardSighting(activityId: activityId, startedAt: p.startedAt, seenAt: now)
+    if let sighting = previous, sighting.activityId == activityId, sighting.startedAt <= now {
+      return CardSighting(activityId: activityId, startedAt: sighting.startedAt, seenAt: now)
     }
     return CardSighting(activityId: activityId, startedAt: now, seenAt: now)
   }
@@ -21,11 +21,11 @@ enum CardMode {
   static let cardLifetime: TimeInterval = 8 * 3600
   static let trustWindow: TimeInterval = 3600
 
-  static func showing(_ s: CardSighting?, now: Date) -> Bool {
-    guard let s else { return false }
+  static func showing(_ sighting: CardSighting?, now: Date) -> Bool {
+    guard let sighting else { return false }
     // A sighting dated in the future is never trusted: when in doubt, alert.
-    let age = now.timeIntervalSince(s.startedAt)
-    let unseen = now.timeIntervalSince(s.seenAt)
+    let age = now.timeIntervalSince(sighting.startedAt)
+    let unseen = now.timeIntervalSince(sighting.seenAt)
     return (0...cardLifetime).contains(age) && (0...trustWindow).contains(unseen)
   }
 

@@ -34,21 +34,21 @@ final class MacsUITests: XCTestCase {
   }
 
   /// A list builds its rows lazily: swipes up until the element exists.
-  private func reveal(_ app: XCUIApplication, _ e: XCUIElement) {
-    var n = 0
-    while !e.exists, n < 8 {
+  private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
+    var attempts = 0
+    while !element.exists, attempts < 8 {
       app.swipeUp(velocity: .slow)
-      n += 1
+      attempts += 1
     }
-    XCTAssertTrue(e.exists, "could not reach \(e)")
+    XCTAssertTrue(element.exists, "could not reach \(element)")
   }
 
   private func shot(_ name: String, _ variant: String) {
     let screenshot = XCUIScreen.main.screenshot()
-    let a = XCTAttachment(screenshot: screenshot)
-    a.name = "task-12-\(name)-\(variant)"
-    a.lifetime = .keepAlways
-    add(a)
+    let attachment = XCTAttachment(screenshot: screenshot)
+    attachment.name = "task-12-\(name)-\(variant)"
+    attachment.lifetime = .keepAlways
+    add(attachment)
     if let dir = ProcessInfo.processInfo.environment["BOSUN_SHOTS_DIR"], !dir.isEmpty {
       try? screenshot.pngRepresentation.write(
         to: URL(fileURLWithPath: dir).appendingPathComponent("task-12-\(name)-\(variant).png"))
@@ -56,10 +56,10 @@ final class MacsUITests: XCTestCase {
   }
 
   private func scrollShots(_ app: XCUIApplication, _ name: String, _ variant: String, pages: Int) {
-    for n in 1...pages {
+    for page in 1...pages {
       app.swipeUp(velocity: .slow)
       app.swipeUp(velocity: .slow)
-      shot("\(name)-\(n)", variant)
+      shot("\(name)-\(page)", variant)
     }
   }
 
@@ -153,8 +153,8 @@ final class MacsUITests: XCTestCase {
   func testScheduleRowsAccessibility() {
     let app = launch(["-bosunOpenMac", "Home"] + Self.big)
     XCTAssertTrue(element(app, "mac-state").waitForExistence(timeout: 10))
-    for n in 1...8 {
-      shot("schedule-\(n)", "xxxl")
+    for page in 1...8 {
+      shot("schedule-\(page)", "xxxl")
       app.swipeUp(velocity: .slow)
     }
   }

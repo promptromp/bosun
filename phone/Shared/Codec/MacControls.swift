@@ -22,10 +22,10 @@ enum MacRows {
     let cutoff = WaitingRule.fetchCutoff(now: now)
     let asks = allAsks.filter { $0.sentAt > cutoff }
     var records: [String: MacRecord] = [:]
-    for m in macs {
-      let name = Deployment.clean(m.deployment)
-      if let kept = records[name], kept.reportedAt >= m.reportedAt { continue }
-      records[name] = m
+    for mac in macs {
+      let name = Deployment.clean(mac.deployment)
+      if let kept = records[name], kept.reportedAt >= mac.reportedAt { continue }
+      records[name] = mac
     }
     let names = Set(records.keys).union(asks.map { Deployment.clean($0.deployment) })
     return names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.map { name in
@@ -33,9 +33,9 @@ enum MacRows {
       let record = records[name]
       var windows = record?.status.windows ?? []
       if windows.isEmpty {
-        for w in mine.sorted(by: { $0.sentAt > $1.sentAt }).map(\.window)
-        where !w.isEmpty && !windows.contains(w) {
-          windows.append(w)
+        for window in mine.sorted(by: { $0.sentAt > $1.sentAt }).map(\.window)
+        where !window.isEmpty && !windows.contains(window) {
+          windows.append(window)
         }
       }
       return MacRow(
@@ -50,9 +50,9 @@ enum MacRows {
   /// keyed by that Mac and the request id (`ClosedKey`), so a Mac's list closes only that Mac's requests.
   static func closedMap(_ macs: [MacRecord]) -> [String: String] {
     var out: [String: String] = [:]
-    for m in macs {
-      let name = Deployment.clean(m.deployment)
-      for id in m.status.closed { out[ClosedKey.key(deployment: name, askId: id)] = name }
+    for mac in macs {
+      let name = Deployment.clean(mac.deployment)
+      for id in mac.status.closed { out[ClosedKey.key(deployment: name, askId: id)] = name }
     }
     return out
   }
@@ -96,9 +96,9 @@ enum MacDays {
   /// `days` with `letter` flipped; nil when that would leave no day (the Mac refuses an empty list).
   static func toggled(_ days: String, _ letter: Character) -> String? {
     guard letters.contains(letter) else { return nil }
-    var s = selected(days)
-    if s.contains(letter) { s.remove(letter) } else { s.insert(letter) }
-    return s.isEmpty ? nil : string(s)
+    var selection = selected(days)
+    if selection.contains(letter) { selection.remove(letter) } else { selection.insert(letter) }
+    return selection.isEmpty ? nil : string(selection)
   }
 
   /// "Mon–Fri" for a run, else the names with commas ("Mon, Wed, Fri"); "—" for none.
@@ -119,10 +119,10 @@ enum ClockTime {
   }
 
   /// nil unless `s` is exactly `HH:mm` with a valid hour and minute.
-  static func parse(_ s: String) -> (hour: Int, minute: Int)? {
-    guard CommandTable.isClockTime(s) else { return nil }
-    let b = Array(s.utf8)
-    let digit = { (i: Int) in Int(b[i]) - 48 }
+  static func parse(_ text: String) -> (hour: Int, minute: Int)? {
+    guard CommandTable.isClockTime(text) else { return nil }
+    let bytes = Array(text.utf8)
+    let digit = { (index: Int) in Int(bytes[index]) - 48 }
     return (digit(0) * 10 + digit(1), digit(3) * 10 + digit(4))
   }
 }
@@ -143,19 +143,19 @@ struct MacControls: Equatable, Sendable {
   var startBosun: Bool
   var showPasswordNote: Bool
 
-  init(_ s: MacStatus) {
-    let known = s.schedule
+  init(_ status: MacStatus) {
+    let known = status.schedule
     // A wake change (days, start time) needs the Mac's password when it says so.
-    let wake = s.wakeNeedsPassword != true
+    let wake = status.wakeNeedsPassword != true
     days = wake && !(known?.days.isEmpty ?? true)
     start = wake && !(known?.start.isEmpty ?? true)
     awakeUntil = !(known?.awakeUntil.isEmpty ?? true)
     startAtLogin = known?.startAtLogin != nil
-    restart = s.running == true && s.agents.contains { $0.outdated > 0 }
-    update = !(s.updateAvailable ?? "").isEmpty
-    stop = s.running == true
-    startBosun = s.running == false
-    showPasswordNote = s.wakeNeedsPassword == true && known != nil
+    restart = status.running == true && status.agents.contains { $0.outdated > 0 }
+    update = !(status.updateAvailable ?? "").isEmpty
+    stop = status.running == true
+    startBosun = status.running == false
+    showPasswordNote = status.wakeNeedsPassword == true && known != nil
   }
 }
 
@@ -175,17 +175,17 @@ enum CommandText {
   static func buttonTitle(_ action: CommandAction) -> String { "\(verb(action)) with Face ID" }
 
   /// One sentence for what will happen. `mac` is the Mac as the screen names it.
-  static func sentence(_ c: Command, mac: String, updateVersion: String?) -> String {
+  static func sentence(_ command: Command, mac: String, updateVersion: String?) -> String {
     let version = updateVersion.flatMap { $0.isEmpty ? nil : $0 }
-    switch c.action {
-    case .schedule: return "\(mac) will change its schedule: \(scheduleChanges(c.args))."
+    switch command.action {
+    case .schedule: return "\(mac) will change its schedule: \(scheduleChanges(command.args))."
     case .refresh: return "\(mac) will restart its idle windows on the new version of their agent."
     // `bosun update --yes` installs whatever is newest when it runs, which may be past the version reported.
     case .update:
       return "\(mac) will update bosun to the newest version\(version.map { " (\($0) is available)" } ?? "")."
     case .start: return "\(mac) will start bosun now."
     case .stop:
-      return c.args["letFinish"] == "true"
+      return command.args["letFinish"] == "true"
         ? "\(mac) will stop bosun for today once its windows finish what they are doing."
         : "\(mac) will stop bosun for today now, windows included."
     }
@@ -193,28 +193,28 @@ enum CommandText {
 
   private static func scheduleChanges(_ args: [String: String]) -> String {
     CommandTable.scheduleKeys.compactMap { key -> String? in
-      guard let v = args[key] else { return nil }
+      guard let value = args[key] else { return nil }
       switch key {
-      case "BOSUN_DAYS": return "days \(MacDays.summary(v))"
-      case "BOSUN_START_TIME": return "starts at \(v)"
-      case "BOSUN_AWAKE_UNTIL": return "awake until \(v)"
-      default: return "start at login \(v == "1" ? "on" : "off")"
+      case "BOSUN_DAYS": return "days \(MacDays.summary(value))"
+      case "BOSUN_START_TIME": return "starts at \(value)"
+      case "BOSUN_AWAKE_UNTIL": return "awake until \(value)"
+      default: return "start at login \(value == "1" ? "on" : "off")"
       }
     }.joined(separator: ", ")
   }
 
   /// "Runs `bosun refresh` on Home", or the table's refusal.
-  static func runsLine(_ c: Command, mac: String) -> String {
-    switch CommandTable.argv(c) {
+  static func runsLine(_ command: Command, mac: String) -> String {
+    switch CommandTable.argv(command) {
     case .success(let argv): return "Runs `\(argv.joined(separator: " "))` on \(mac)"
-    case .failure(let f): return f.reason
+    case .failure(let failure): return failure.reason
     }
   }
 
   /// Why the table would refuse this command, nil when it would run it. The sheet checks it before it
   /// offers Face ID and again before it sends.
-  static func problem(_ c: Command) -> String? {
-    if case .failure(let f) = CommandTable.argv(c) { return f.reason }
+  static func problem(_ command: Command) -> String? {
+    if case .failure(let failure) = CommandTable.argv(command) { return failure.reason }
     return nil
   }
 

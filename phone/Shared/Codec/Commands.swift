@@ -41,9 +41,9 @@ struct Command: Equatable, Sendable {
 
   /// `args` as the record carries it: JSON with sorted keys.
   var argsJSON: String {
-    let e = JSONEncoder()
-    e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return (try? e.encode(args)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return (try? encoder.encode(args)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
   }
 
   static func decodeArgs(_ json: String) -> [String: String]? {
@@ -59,13 +59,13 @@ enum CommandTable {
   static let scheduleKeys = ["BOSUN_DAYS", "BOSUN_START_TIME", "BOSUN_AWAKE_UNTIL", "BOSUN_START_AT_LOGIN"]
   private static let weekdays = Set("MTWRFSU")
 
-  static func argv(_ c: Command) -> Result<[String], CommandRefusal> {
-    switch c.action {
-    case .schedule: return schedule(c.args)
-    case .refresh: return fixed(c, ["bosun", "refresh"])
-    case .update: return fixed(c, ["bosun", "update", "--yes"])
-    case .start: return fixed(c, ["bosun", "morning", "--now", "--background"])
-    case .stop: return stop(c.args)
+  static func argv(_ command: Command) -> Result<[String], CommandRefusal> {
+    switch command.action {
+    case .schedule: return schedule(command.args)
+    case .refresh: return fixed(command, ["bosun", "refresh"])
+    case .update: return fixed(command, ["bosun", "update", "--yes"])
+    case .start: return fixed(command, ["bosun", "morning", "--now", "--background"])
+    case .stop: return stop(command.args)
     }
   }
 
@@ -73,8 +73,8 @@ enum CommandTable {
     .failure(CommandRefusal(reason: reason))
   }
 
-  private static func fixed(_ c: Command, _ argv: [String]) -> Result<[String], CommandRefusal> {
-    c.args.isEmpty ? .success(argv) : refuse("\(c.action.rawValue) takes no arguments")
+  private static func fixed(_ command: Command, _ argv: [String]) -> Result<[String], CommandRefusal> {
+    command.args.isEmpty ? .success(argv) : refuse("\(command.action.rawValue) takes no arguments")
   }
 
   private static func stop(_ args: [String: String]) -> Result<[String], CommandRefusal> {
@@ -119,15 +119,15 @@ enum CommandTable {
 
   /// `^([01]\d|2[0-3]):[0-5]\d$`, ASCII digits only and no trailing newline. The one `HH:mm` check:
   /// `ClockTime.parse` goes through it.
-  static func isClockTime(_ s: String) -> Bool {
-    let b = Array(s.utf8)
-    guard b.count == 5, b[2] == UInt8(ascii: ":") else { return false }
-    func digit(_ i: Int, _ range: ClosedRange<UInt8>) -> Bool { range.contains(b[i]) }
+  static func isClockTime(_ text: String) -> Bool {
+    let bytes = Array(text.utf8)
+    guard bytes.count == 5, bytes[2] == UInt8(ascii: ":") else { return false }
+    func digit(_ index: Int, _ range: ClosedRange<UInt8>) -> Bool { range.contains(bytes[index]) }
     let zero = UInt8(ascii: "0")
     let nine = UInt8(ascii: "9")
     let hourOK =
       (digit(0, zero...UInt8(ascii: "1")) && digit(1, zero...nine))
-      || (b[0] == UInt8(ascii: "2") && digit(1, zero...UInt8(ascii: "3")))
+      || (bytes[0] == UInt8(ascii: "2") && digit(1, zero...UInt8(ascii: "3")))
     return hourOK && digit(3, zero...UInt8(ascii: "5")) && digit(4, zero...nine)
   }
 }
@@ -144,12 +144,12 @@ enum CommandRules {
   }
 
   /// `createdAt` is when CloudKit created the record (not the phone's clock). Order: state, age, table.
-  static func decide(_ c: Command, createdAt: Date, now: Date) -> Decision {
-    guard c.state == .requested else { return .ignore }
+  static func decide(_ command: Command, createdAt: Date, now: Date) -> Decision {
+    guard command.state == .requested else { return .ignore }
     if now.timeIntervalSince(createdAt) > maxAge { return .expire }
-    switch CommandTable.argv(c) {
+    switch CommandTable.argv(command) {
     case .success(let argv): return .run(argv)
-    case .failure(let f): return .refuse(f.reason)
+    case .failure(let failure): return .refuse(failure.reason)
     }
   }
 }

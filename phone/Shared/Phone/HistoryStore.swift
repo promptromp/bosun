@@ -17,8 +17,8 @@ enum HistoryStore {
   }
 
   /// Adds the entry unless its request already has one (the first outcome wins), then trims.
-  static func add(_ e: HistoryEntry) {
-    queue.sync { HistoryFile.add(e, at: GroupFiles.history, now: Date()) }
+  static func add(_ entry: HistoryEntry) {
+    queue.sync { HistoryFile.add(entry, at: GroupFiles.history, now: Date()) }
   }
 
   /// Demo launch: seeds the demo History when the demo folder is fresh (no file yet).
@@ -26,7 +26,7 @@ enum HistoryStore {
     queue.sync {
       guard HistoryFile.load(at: GroupFiles.history) == .absent else { return }
       let now = Date()
-      for e in entries { HistoryFile.add(e, at: GroupFiles.history, now: now) }
+      for entry in entries { HistoryFile.add(entry, at: GroupFiles.history, now: now) }
     }
   }
 }

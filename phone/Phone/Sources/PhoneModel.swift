@@ -46,20 +46,20 @@ final class PhoneModel: ObservableObject {
   // MARK: Status
 
   func refresh() async {
-    let s = await UNUserNotificationCenter.current().notificationSettings()
+    let settings = await UNUserNotificationCenter.current().notificationSettings()
     var rows: [(String, String)] = [
-      ("authorization", Self.describe(s.authorizationStatus)),
-      ("alert", Self.describe(s.alertSetting)),
-      ("sound", Self.describe(s.soundSetting)),
-      ("badge", Self.describe(s.badgeSetting)),
-      ("lockScreen", Self.describe(s.lockScreenSetting)),
-      ("notificationCenter", Self.describe(s.notificationCenterSetting)),
-      ("timeSensitive", Self.describe(s.timeSensitiveSetting)),
-      ("announcement", Self.describe(s.announcementSetting)),
-      ("directMessages", Self.describe(s.directMessagesSetting)),
-      ("scheduledDelivery", Self.describe(s.scheduledDeliverySetting)),
-      ("criticalAlert", Self.describe(s.criticalAlertSetting)),
-      ("showPreviews", "\(s.showPreviewsSetting.rawValue)"),
+      ("authorization", Self.describe(settings.authorizationStatus)),
+      ("alert", Self.describe(settings.alertSetting)),
+      ("sound", Self.describe(settings.soundSetting)),
+      ("badge", Self.describe(settings.badgeSetting)),
+      ("lockScreen", Self.describe(settings.lockScreenSetting)),
+      ("notificationCenter", Self.describe(settings.notificationCenterSetting)),
+      ("timeSensitive", Self.describe(settings.timeSensitiveSetting)),
+      ("announcement", Self.describe(settings.announcementSetting)),
+      ("directMessages", Self.describe(settings.directMessagesSetting)),
+      ("scheduledDelivery", Self.describe(settings.scheduledDeliverySetting)),
+      ("criticalAlert", Self.describe(settings.criticalAlertSetting)),
+      ("showPreviews", "\(settings.showPreviewsSetting.rawValue)"),
       // An unsigned (demo) build has no Siri entitlement, and asking traps.
       ("siri", BosunConfig.demo ? "demo" : Self.describe(INPreferences.siriAuthorizationStatus())),
     ]
@@ -106,20 +106,21 @@ final class PhoneModel: ObservableObject {
   /// would inherit main-actor isolation, and Swift 6 traps if Intents calls it back
   /// on another thread.
   nonisolated static func requestSiri() async -> INSiriAuthorizationStatus {
-    await withCheckedContinuation { (c: CheckedContinuation<INSiriAuthorizationStatus, Never>) in
-      INPreferences.requestSiriAuthorization { c.resume(returning: $0) }
+    await withCheckedContinuation { (continuation: CheckedContinuation<INSiriAuthorizationStatus, Never>) in
+      INPreferences.requestSiriAuthorization { continuation.resume(returning: $0) }
     }
   }
 
   nonisolated static func requestMicrophone() async -> Bool {
-    await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-      AVAudioApplication.requestRecordPermission { c.resume(returning: $0) }
+    await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+      AVAudioApplication.requestRecordPermission { continuation.resume(returning: $0) }
     }
   }
 
   nonisolated static func requestSpeech() async -> SFSpeechRecognizerAuthorizationStatus {
-    await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
-      SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
+    await withCheckedContinuation {
+      (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+      SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
     }
   }
 
@@ -140,10 +141,10 @@ final class PhoneModel: ObservableObject {
     let result = error ?? "ok"
     registration[kind.rawValue] = result
     lastAction = "\(kind.rawValue) subscription: \(result)"
-    let o = Recorder.event(
+    let outgoing = Recorder.event(
       "subscription-register", "kind=\(kind.rawValue) id=\(kind.id) result=\(result)",
       source: Source.app)
-    await Recorder.upload([o], source: Source.app)
+    await Recorder.upload([outgoing], source: Source.app)
     return error
   }
 
@@ -165,25 +166,25 @@ final class PhoneModel: ObservableObject {
   func startCard() async {
     let result = await CardControl.start(by: "app")
     lastAction = "card: \(result)"
-    let o = Recorder.event(
+    let outgoing = Recorder.event(
       "la-start", "path=app result=\(result) enabled=\(CardControl.enabled) \(CardControl.census())",
       source: Source.app)
-    await Recorder.upload([o], source: Source.app)
+    await Recorder.upload([outgoing], source: Source.app)
     await refresh()
   }
 
   func endCard() async {
-    let n = await CardControl.endAll(by: "app")
-    lastAction = "card: ended \(n)"
-    let o = Recorder.event("la-end", "ended=\(n) \(CardControl.census())", source: Source.app)
-    await Recorder.upload([o], source: Source.app)
+    let ended = await CardControl.endAll(by: "app")
+    lastAction = "card: ended \(ended)"
+    let outgoing = Recorder.event("la-end", "ended=\(ended) \(CardControl.census())", source: Source.app)
+    await Recorder.upload([outgoing], source: Source.app)
     await refresh()
   }
 
-  func setCardSwitches(_ s: CardSwitches) {
-    cardSwitches = s
-    CardSwitchStore.save(s)
-    Recorder.note("la-switches", "nse=\(s.nse) bg=\(s.bg)", source: Source.app)
+  func setCardSwitches(_ switches: CardSwitches) {
+    cardSwitches = switches
+    CardSwitchStore.save(switches)
+    Recorder.note("la-switches", "nse=\(switches.nse) bg=\(switches.bg)", source: Source.app)
   }
 
   // MARK: Siri vocabulary
@@ -366,14 +367,14 @@ final class PhoneModel: ObservableObject {
 
   func answer(_ ask: Ask, text: String, via: String = "in-app") async {
     guard !refuseSecond(ask) else { return }
-    let o = Recorder.answer(
+    let outgoing = Recorder.answer(
       askId: ask.askId, text: text, via: via, source: Source.app,
       locked: !UIApplication.shared.isProtectedDataAvailable, deployment: ask.deployment,
       title: ask.title, window: ask.window)
     // The row leaves Waiting now, not after the upload: the Outbox retries delivery.
     recompute()
     _ = await CardControl.markAnswered(askId: ask.askId, text: text, by: "app")
-    if !demo { await Recorder.upload([o], source: Source.app) }
+    if !demo { await Recorder.upload([outgoing], source: Source.app) }
     lastAction = "answered \(ask.askId): \(text)"
   }
 
@@ -381,13 +382,13 @@ final class PhoneModel: ObservableObject {
   func answerOption(_ ask: Ask, index: Int) async {
     guard ask.options.indices.contains(index - 1), !refuseSecond(ask) else { return }
     let label = ask.options[index - 1]
-    let o = Recorder.answer(
+    let outgoing = Recorder.answer(
       askId: ask.askId, text: label, via: ChoiceVia.inApp(index), source: Source.app,
       locked: !UIApplication.shared.isProtectedDataAvailable, deployment: ask.deployment,
       title: ask.title, window: ask.window)
     recompute()
     _ = await CardControl.markAnswered(askId: ask.askId, text: label, by: "app")
-    if !demo { await Recorder.upload([o], source: Source.app) }
+    if !demo { await Recorder.upload([outgoing], source: Source.app) }
     lastAction = "answered \(ask.askId): \(label)"
   }
 
@@ -397,52 +398,52 @@ final class PhoneModel: ObservableObject {
 
   // MARK: Descriptions
 
-  static func describe(_ s: UNAuthorizationStatus) -> String {
-    switch s {
+  static func describe(_ status: UNAuthorizationStatus) -> String {
+    switch status {
     case .notDetermined: return "notDetermined"
     case .denied: return "denied"
     case .authorized: return "authorized"
     case .provisional: return "provisional"
     case .ephemeral: return "ephemeral"
-    @unknown default: return "unknown(\(s.rawValue))"
+    @unknown default: return "unknown(\(status.rawValue))"
     }
   }
 
-  static func describe(_ s: UNNotificationSetting) -> String {
-    switch s {
+  static func describe(_ setting: UNNotificationSetting) -> String {
+    switch setting {
     case .notSupported: return "notSupported"
     case .disabled: return "disabled"
     case .enabled: return "enabled"
-    @unknown default: return "unknown(\(s.rawValue))"
+    @unknown default: return "unknown(\(setting.rawValue))"
     }
   }
 
-  static func describe(_ s: AVAudioApplication.recordPermission) -> String {
-    switch s {
+  static func describe(_ permission: AVAudioApplication.recordPermission) -> String {
+    switch permission {
     case .undetermined: return "undetermined"
     case .denied: return "denied"
     case .granted: return "granted"
-    @unknown default: return "unknown(\(s.rawValue))"
+    @unknown default: return "unknown(\(permission.rawValue))"
     }
   }
 
-  static func describe(_ s: SFSpeechRecognizerAuthorizationStatus) -> String {
-    switch s {
+  static func describe(_ status: SFSpeechRecognizerAuthorizationStatus) -> String {
+    switch status {
     case .notDetermined: return "notDetermined"
     case .denied: return "denied"
     case .restricted: return "restricted"
     case .authorized: return "authorized"
-    @unknown default: return "unknown(\(s.rawValue))"
+    @unknown default: return "unknown(\(status.rawValue))"
     }
   }
 
-  static func describe(_ s: INSiriAuthorizationStatus) -> String {
-    switch s {
+  static func describe(_ status: INSiriAuthorizationStatus) -> String {
+    switch status {
     case .notDetermined: return "notDetermined"
     case .restricted: return "restricted"
     case .denied: return "denied"
     case .authorized: return "authorized"
-    @unknown default: return "unknown(\(s.rawValue))"
+    @unknown default: return "unknown(\(status.rawValue))"
     }
   }
 }

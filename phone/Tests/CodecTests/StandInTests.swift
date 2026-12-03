@@ -4,8 +4,8 @@ import XCTest
 
 final class StandInTests: XCTestCase {
   func testArgsSplitAtFirstEquals() {
-    let r = try? StandIn.parseArgs(["BOSUN_DAYS=MTWRF", "k=a=b", "e="]).get()
-    XCTAssertEqual(r, ["BOSUN_DAYS": "MTWRF", "k": "a=b", "e": ""])
+    let parsed = try? StandIn.parseArgs(["BOSUN_DAYS=MTWRF", "k=a=b", "e="]).get()
+    XCTAssertEqual(parsed, ["BOSUN_DAYS": "MTWRF", "k": "a=b", "e": ""])
   }
 
   func testBadArgsRefused() {

@@ -20,16 +20,16 @@ struct RequestView: View {
       }
       Section(ask.isChoice ? "Options" : "Answer") {
         if ask.isChoice {
-          ForEach(Array(ask.options.enumerated()), id: \.offset) { i, label in
+          ForEach(Array(ask.options.enumerated()), id: \.offset) { index, label in
             Button {
-              send(label, via: ChoiceVia.inApp(i + 1))
+              send(label, via: ChoiceVia.inApp(index + 1))
             } label: {
               HStack {
-                if ask.recommended == i + 1 { Image(systemName: "star.fill").foregroundStyle(.blue) }
+                if ask.recommended == index + 1 { Image(systemName: "star.fill").foregroundStyle(.blue) }
                 Text(label)
               }
             }
-            .accessibilityIdentifier("option-\(i + 1)")
+            .accessibilityIdentifier("option-\(index + 1)")
           }
         } else {
           Button {

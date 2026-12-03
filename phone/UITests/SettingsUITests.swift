@@ -24,13 +24,13 @@ final class SettingsUITests: XCTestCase {
     XCTAssertTrue(condition(), what, line: line)
   }
 
-  private func scroll(_ app: XCUIApplication, to e: XCUIElement) {
-    var n = 0
-    while !(e.exists && e.isHittable), n < 15 {
+  private func scroll(_ app: XCUIApplication, to element: XCUIElement) {
+    var attempts = 0
+    while !(element.exists && element.isHittable), attempts < 15 {
       app.swipeUp(velocity: .slow)
-      n += 1
+      attempts += 1
     }
-    XCTAssertTrue(e.exists && e.isHittable, "could not scroll to \(e)")
+    XCTAssertTrue(element.exists && element.isHittable, "could not scroll to \(element)")
   }
 
   func testSevenTapsOnVersionShowAndHideDiagnostics() {

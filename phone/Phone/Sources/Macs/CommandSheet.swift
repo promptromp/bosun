@@ -79,16 +79,16 @@ struct CommandSheet: View {
       error = refused
       return
     }
-    var c = command
-    c.requestedAt = Date()
+    var sending = command
+    sending.requestedAt = Date()
     do {
-      sent = try await PhoneCloud.send(c)
-    } catch let e as CommandUnavailable {
-      error = e.reason
+      sent = try await PhoneCloud.send(sending)
+    } catch let unavailable as CommandUnavailable {
+      error = unavailable.reason
     } catch let failure {
       error = CommandText.sendFailed
       Recorder.note(
-        "command-send-failed", "\(c.action.rawValue) \(PhoneCloud.short(failure))", source: Source.app)
+        "command-send-failed", "\(sending.action.rawValue) \(PhoneCloud.short(failure))", source: Source.app)
     }
   }
 
@@ -125,7 +125,9 @@ enum FaceID {
     do {
       let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
       return ok ? nil : "Face ID didn't confirm it."
-    } catch let e as LAError where e.code == .userCancel || e.code == .systemCancel || e.code == .appCancel {
+    } catch let laError as LAError
+      where laError.code == .userCancel || laError.code == .systemCancel || laError.code == .appCancel
+    {
       return ""
     } catch {
       return "Face ID didn't confirm it."

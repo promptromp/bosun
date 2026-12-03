@@ -33,8 +33,8 @@ enum StandIn {
   }
 
   /// What a decision ends in; nil for `.ignore`. A `.run` is claimed first by the caller.
-  static func outcome(_ d: CommandRules.Decision) -> Outcome? {
-    switch d {
+  static func outcome(_ decision: CommandRules.Decision) -> Outcome? {
+    switch decision {
     case .run(let argv): return Outcome(state: .done, result: wouldRun(argv))
     case .expire: return Outcome(state: .expired, result: "older than an hour")
     case .refuse(let reason): return Outcome(state: .failed, result: reason)
@@ -43,8 +43,8 @@ enum StandIn {
   }
 
   /// The line printed per command, such as `refresh: done (would run: bosun refresh)`.
-  static func line(_ action: String, _ o: Outcome) -> String {
-    "\(action): \(o.state.rawValue) (\(o.result))"
+  static func line(_ action: String, _ outcome: Outcome) -> String {
+    "\(action): \(outcome.state.rawValue) (\(outcome.result))"
   }
 
   static func skippedLine(_ action: String) -> String { "\(action): skipped (another poller took it)" }
@@ -60,7 +60,7 @@ enum StandIn {
 
   /// A positive number, nil for anything else (non-numeric, zero, negative, NaN, infinite).
   static func positive(_ text: String) -> Double? {
-    guard let v = Double(text), v.isFinite, v > 0 else { return nil }
-    return v
+    guard let value = Double(text), value.isFinite, value > 0 else { return nil }
+    return value
   }
 }
