@@ -43,7 +43,7 @@ let usage = """
          query: retired, iOS ignores the NSE's changes to its localization-key alert;
          silent: a content-available push on Ask creation, for the Live Activity card)
     unsubscribe --kind query|database|zone|silent|silentAsks   (deletes it; a missing one counts as deleted)
-    mac-report [--scenario current|outdated|update|stopped|password] [--close <askId>,<askId>]
+    mac-report [--scenario current|outdated|update|stopped|password|working] [--close <askId>,<askId>]
          (a stand-in Mac: saves this deployment's Mac record, overwriting it)
     command --action schedule|refresh|update|start|stop [--arg K=V ...]
          (saves a requested Command, to test without the phone)

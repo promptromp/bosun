@@ -28,14 +28,14 @@ enum CardControl {
     Card.activities.first { isLive($0.activityState) }
   }
 
-  static func isLive(_ state: ActivityState) -> Bool {
+  static func isLive(_ state: ActivityKit.ActivityState) -> Bool {
     switch state {
     case .active, .stale: return true
     default: return false
     }
   }
 
-  static func describe(_ state: ActivityState) -> String {
+  static func describe(_ state: ActivityKit.ActivityState) -> String {
     switch state {
     case .active: return "active"
     case .ended: return "ended"

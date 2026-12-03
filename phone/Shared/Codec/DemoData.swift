@@ -75,7 +75,7 @@ enum DemoData {
   }
 
   /// The status a stand-in Mac reports for a scenario; nil for an unknown one.
-  static func macStatus(scenario: String) -> MacStatus? {
+  static func macStatus(scenario: String, now: Date = Date()) -> MacStatus? {
     let schedule = Schedule(days: "MTWRF", start: "08:30", awakeUntil: "18:00", startAtLogin: true)
     let since = Date(timeIntervalSince1970: 1_790_000_000)
     func status(
@@ -88,6 +88,20 @@ enum DemoData {
         agents: [AgentStatus(agent: "Claude Code", version: "2.1.0", windows: 3, outdated: outdated)])
     }
     switch scenario {
+    case "working":
+      var working = status()
+      working.windows = ["orchestrator", "api", "web", "docs"]
+      working.activity = [
+        WindowActivity(
+          window: "api", state: .working, doing: "running the tests", since: now.addingTimeInterval(-120)),
+        WindowActivity(
+          window: "web", state: .working, doing: "writing the dashboard",
+          since: now.addingTimeInterval(-1_080)),
+        WindowActivity(
+          window: "orchestrator", state: .waiting, doing: nil, since: now.addingTimeInterval(-240)),
+        WindowActivity(window: "docs", state: .idle, doing: nil, since: now.addingTimeInterval(-3_600)),
+      ]
+      return working
     case "current": return status()
     case "outdated": return status(outdated: 2)
     case "update": return status(update: "v2026.12.02")
@@ -103,7 +117,11 @@ enum DemoData {
     func mac(_ name: String, _ scenario: String, ago: TimeInterval) -> MacRecord {
       MacRecord(
         deployment: name, reportedAt: now.addingTimeInterval(-ago),
-        status: macStatus(scenario: scenario) ?? MacStatus())
+        status: {
+          var status = macStatus(scenario: scenario, now: now) ?? MacStatus()
+          status.activity = activity(for: name, now: now)
+          return status
+        }())
     }
     return [
       mac("Home", "current", ago: 120),
@@ -113,5 +131,25 @@ enum DemoData {
       mac("Studio", "password", ago: 60),
       MacRecord(deployment: "Attic", reportedAt: now.addingTimeInterval(-90_000), status: MacStatus()),
     ]
+  }
+
+  /// What the windows of a demo Mac are doing; Macs not listed report none.
+  static func activity(for deployment: String, now: Date) -> [WindowActivity] {
+    func entry(
+      _ window: String, _ state: ActivityState, _ ago: TimeInterval, doing: String? = nil
+    ) -> WindowActivity {
+      WindowActivity(window: window, state: state, doing: doing, since: now.addingTimeInterval(-ago))
+    }
+    switch deployment {
+    case "Home":
+      return [
+        entry("api", .waiting, 120), entry("orchestrator", .working, 300, doing: "planning the release"),
+        entry("web", .idle, 5_400),
+      ]
+    case "Work":
+      return [entry("web", .waiting, 3_600), entry("api", .working, 60, doing: "running the tests")]
+    case "Lab": return [entry("orchestrator", .waiting, 1_500)]
+    default: return []
+    }
   }
 }
