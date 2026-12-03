@@ -64,23 +64,47 @@ final class NotificationService: UNNotificationServiceExtension {
     var items: [Outgoing] = []
     // The real push's size (its userInfo as JSON), to check PushBudget's estimate.
     let pushBytes = Self.bytes(request.content.userInfo)
+    let resolved = await resolve(content, items: &items)
+    Self.applyText(resolved, to: content, items: &items)
+    let meta = Self.tag(content, resolved: resolved)
+    items.append(
+      Self.receivedEvent(resolved, meta: meta, content: content, pushBytes: pushBytes, received: received))
+    if resolved.askId != "unknown" {
+      items.append(await Self.cacheAndShowOnCard(resolved, meta: meta, content: content, received: received))
+    }
+
+    // A choice ask's body says which option is recommended (after the Ask is cached
+    // with its own body).
+    content.body = Choice.body(content.body, options: meta.options, recommended: meta.recommended)
+    let styled = await Self.present(content, resolved: resolved, meta: meta, items: &items)
+    // Show it first; the upload is best effort and the app retries the outbox.
+    deliver(styled)
+    await Recorder.upload(items, source: Source.notify)
+  }
+
+  /// The Ask behind the push, by the kind of push.
+  private func resolve(_ content: UNMutableNotificationContent, items: inout [Outgoing]) async -> Resolved {
     let note = CKNotification(fromRemoteNotificationDictionary: content.userInfo)
-    let resolved: Resolved
     switch note {
     case let queryNotification as CKQueryNotification:
-      resolved = await queryPath(queryNotification, content: content, items: &items)
+      return await queryPath(queryNotification, content: content, items: &items)
     case let zoneNotification as CKRecordZoneNotification:
-      resolved = await changesPath("zone", subscriptionID: zoneNotification.subscriptionID, items: &items)
+      return await changesPath("zone", subscriptionID: zoneNotification.subscriptionID, items: &items)
     case let databaseNotification as CKDatabaseNotification:
-      resolved = await changesPath("db", subscriptionID: databaseNotification.subscriptionID, items: &items)
+      return await changesPath("db", subscriptionID: databaseNotification.subscriptionID, items: &items)
     default:
       items.append(
         Recorder.event(
           "nse-not-cloudkit", "keys=\(content.userInfo.keys.map { "\($0)" }.sorted())",
           source: Source.notify))
-      resolved = Resolved(path: "none", askId: "unknown")
+      return Resolved(path: "none", askId: "unknown")
     }
+  }
 
+  /// The title and body the path found, or the plain generic alert when a fetch found nothing.
+  private static func applyText(
+    _ resolved: Resolved, to content: UNMutableNotificationContent, items: inout [Outgoing]
+  ) {
     if let title = resolved.title, !title.isEmpty { content.title = title }
     if let body = resolved.body, !body.isEmpty { content.body = body }
     if resolved.askId == "unknown", resolved.path == "db" || resolved.path == "zone" {
@@ -92,6 +116,10 @@ final class NotificationService: UNNotificationServiceExtension {
       items.append(
         Recorder.event("nse-generic", "path=\(resolved.path) \(resolved.note)", source: Source.notify))
     }
+  }
+
+  /// The category, thread and userInfo by the Ask's meta; returns the meta.
+  private static func tag(_ content: UNMutableNotificationContent, resolved: Resolved) -> AskMeta {
     // No meta: the variant is unknown (presented as an ordinary request, never quietened by card mode).
     let meta =
       resolved.meta
@@ -112,36 +140,46 @@ final class NotificationService: UNNotificationServiceExtension {
       info["recommended"] = meta.recommended ?? 0
     }
     content.userInfo = info
+    return meta
+  }
 
+  private static func receivedEvent(
+    _ resolved: Resolved, meta: AskMeta, content: UNMutableNotificationContent, pushBytes: Int, received: Date
+  ) -> Outgoing {
     let latency = resolved.sentAt.map { "\(PushCodec.latencyMs(sentAt: $0, now: received))" } ?? "unknown"
-    items.append(
-      Recorder.event(
-        "nse-received",
-        "path=\(resolved.path) askId=\(resolved.askId) deployment=\(meta.deployment) "
-          + "variant=\(meta.variant.rawValue) window=\(meta.window) "
-          + "category=\(content.categoryIdentifier) donation=\(meta.donation.rawValue) "
-          + "options=\(meta.options.count) recommended=\(meta.recommended ?? 0) pushBytes=\(pushBytes) "
-          + "latencyMs=\(latency)"
-          + (resolved.note.isEmpty ? "" : " \(resolved.note)"),
-        source: Source.notify))
-    if resolved.askId != "unknown" {
-      let ask = Ask(
-        askId: resolved.askId, title: content.title, body: content.body, variant: meta.variant,
-        window: meta.window, category: meta.category, sentAt: resolved.sentAt ?? received,
-        deployment: meta.deployment, donation: meta.donation, options: meta.options,
-        recommended: meta.recommended)
-      LatestAsk.save(ask)
-      Conversations.remember(ask)
-      ShownAsks.add(ask.askId)
-      // The card first, before deliver: once the content handler runs, the extension
-      // may be killed. Capped, so a stuck ActivityKit call cannot hold the alert.
-      let card = await CardControl.pathUpdate(ask, path: "nse", timeout: Self.cardTimeout)
-      items.append(Recorder.event("la-update", card, source: Source.notify))
-    }
+    return Recorder.event(
+      "nse-received",
+      "path=\(resolved.path) askId=\(resolved.askId) deployment=\(meta.deployment) "
+        + "variant=\(meta.variant.rawValue) window=\(meta.window) "
+        + "category=\(content.categoryIdentifier) donation=\(meta.donation.rawValue) "
+        + "options=\(meta.options.count) recommended=\(meta.recommended ?? 0) pushBytes=\(pushBytes) "
+        + "latencyMs=\(latency)"
+        + (resolved.note.isEmpty ? "" : " \(resolved.note)"),
+      source: Source.notify)
+  }
 
-    // A choice ask's body says which option is recommended (after the Ask is cached
-    // with its own body).
-    content.body = Choice.body(content.body, options: meta.options, recommended: meta.recommended)
+  /// Caches the Ask as shown, then puts it on the card; returns the card's `la-update` event.
+  private static func cacheAndShowOnCard(
+    _ resolved: Resolved, meta: AskMeta, content: UNMutableNotificationContent, received: Date
+  ) async -> Outgoing {
+    let ask = Ask(
+      askId: resolved.askId, title: content.title, body: content.body, variant: meta.variant,
+      window: meta.window, category: meta.category, sentAt: resolved.sentAt ?? received,
+      deployment: meta.deployment, donation: meta.donation, options: meta.options,
+      recommended: meta.recommended)
+    LatestAsk.save(ask)
+    Conversations.remember(ask)
+    ShownAsks.add(ask.askId)
+    // The card first, before deliver: once the content handler runs, the extension
+    // may be killed. Capped, so a stuck ActivityKit call cannot hold the alert.
+    let card = await CardControl.pathUpdate(ask, path: "nse", timeout: Self.cardTimeout)
+    return Recorder.event("la-update", card, source: Source.notify)
+  }
+
+  /// The content styled as card mode says to present it.
+  private static func present(
+    _ content: UNMutableNotificationContent, resolved: Resolved, meta: AskMeta, items: inout [Outgoing]
+  ) async -> UNNotificationContent {
     let (presented, why) = await Self.cardModeVariant(
       askId: resolved.askId, variant: meta.variant,
       sentAt: resolved.sentAt)
@@ -159,9 +197,7 @@ final class NotificationService: UNNotificationServiceExtension {
     if let failure {
       items.append(Recorder.event("style-failed", "\(resolved.askId): \(failure)", source: Source.notify))
     }
-    // Show it first; the upload is best effort and the app retries the outbox.
-    deliver(styled)
-    await Recorder.upload(items, source: Source.notify)
+    return styled
   }
 
   /// Card mode: the variant to present, by the pure `CardMode.nseDecision` and `nseAfterClaim`; this does the
