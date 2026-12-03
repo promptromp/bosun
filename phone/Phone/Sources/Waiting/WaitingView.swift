@@ -24,18 +24,20 @@ enum MacName {
   }
 }
 
-/// Puts the Waiting count under the large title on iOS 26 and later (`.navigationSubtitle`); before that
-/// the list shows it as its first row (`WaitingCountRow`), so the availability split lives only here.
+/// Puts the Waiting count under the large title on iOS 26 and later (`.navigationSubtitle`); before that, and at
+/// the accessibility sizes (where the subtitle is cut short), the list shows it as its first row
+/// (`WaitingCountRow`), so the availability and size split lives only here.
 struct WaitingCountSubtitle: ViewModifier {
   let text: String?
+  @Environment(\.dynamicTypeSize) private var typeSize
 
-  static var isNative: Bool {
-    if #available(iOS 26, *) { true } else { false }
+  static func isNative(accessibilitySize: Bool) -> Bool {
+    if #available(iOS 26, *) { !accessibilitySize } else { false }
   }
 
   @ViewBuilder
   func body(content: Content) -> some View {
-    if #available(iOS 26, *), let text {
+    if #available(iOS 26, *), let text, Self.isNative(accessibilitySize: typeSize.isAccessibilitySize) {
       content.navigationSubtitle(text)
     } else {
       content

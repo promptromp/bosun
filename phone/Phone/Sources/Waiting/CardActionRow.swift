@@ -39,8 +39,28 @@ struct SnoozeMenuItems: View {
 struct CardActionRow: View {
   let ask: Ask
   let handlers: CardHandlers
+  @Environment(\.dynamicTypeSize) private var typeSize
+  /// The round buttons grow with the text, so that their glyphs never spill out of them or into each other.
+  @ScaledMetric(relativeTo: .footnote) private var diameter: CGFloat = 36
+
+  /// At the accessibility sizes the actions stack, the main answer's label wrapping instead of being cut.
+  private var stacked: Bool { typeSize.isAccessibilitySize }
 
   var body: some View {
+    if stacked {
+      VStack(alignment: .leading, spacing: 0) {
+        answers
+        HStack(spacing: 4) {
+          Spacer(minLength: 0)
+          circles
+        }
+      }
+    } else {
+      fitting
+    }
+  }
+
+  private var fitting: some View {
     ViewThatFits(in: .horizontal) {
       HStack(spacing: 4) {
         answers
@@ -76,19 +96,30 @@ struct CardActionRow: View {
     }
   }
 
-  /// A long label is cut with "…" on one line; the full text is on the request's page.
+  /// A long label is cut with "…" on one line, or wraps over the full width when stacked; the full text is
+  /// also on the request's page.
   private func mainButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+      Text(title).font(.subheadline.weight(.semibold)).lineLimit(stacked ? nil : 1)
+        .truncationMode(.tail)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: stacked)
+        .frame(maxWidth: stacked ? .infinity : nil)
         .foregroundStyle(Palette.accentText)
-        .padding(.horizontal, 18).padding(.vertical, 9)
-        .background(Capsule().fill(Palette.accent))
+        .padding(.horizontal, stacked ? 24 : 18).padding(.vertical, stacked ? 16 : 9)
+        .background(mainShape.fill(Palette.accent))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .accessibilityLabel(title)
     .accessibilityIdentifier("\(id)-\(ask.askId)")
+  }
+
+  /// A capsule on one line; once the label wraps, a capsule's radius would cut into the words, so the
+  /// stacked button is a rounded rectangle.
+  private var mainShape: AnyShape {
+    stacked ? AnyShape(RoundedRectangle(cornerRadius: 28, style: .continuous)) : AnyShape(Capsule())
   }
 
   private func secondButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
@@ -128,14 +159,14 @@ struct CardActionRow: View {
     .accessibilityIdentifier("more-\(ask.askId)")
   }
 
-  /// A 36-point round button inside the 44-point touch target.
+  /// A 36-point round button inside the 44-point touch target; both grow with the text.
   private func circle(_ symbol: String) -> some View {
     Image(systemName: symbol)
       .font(.footnote.weight(.semibold))
       .foregroundStyle(Palette.muted)
-      .frame(width: 36, height: 36)
+      .frame(width: diameter, height: diameter)
       .background(Circle().fill(Palette.surface2))
-      .frame(width: 44, height: 44)
+      .frame(width: diameter + 8, height: diameter + 8)
       .contentShape(Rectangle())
   }
 }

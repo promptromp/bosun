@@ -4,9 +4,10 @@ import SwiftUI
 /// The count as the list's first row, for iOS before 26.
 private struct WaitingCountRow: View {
   let text: String
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    if !WaitingCountSubtitle.isNative {
+    if !WaitingCountSubtitle.isNative(accessibilitySize: typeSize.isAccessibilitySize) {
       Text(text).font(.footnote).foregroundStyle(Palette.muted)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
