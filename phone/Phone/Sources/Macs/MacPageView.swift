@@ -38,13 +38,13 @@ struct MacPageView: View {
     .navigationTitle(mac)
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await model.loadMacs() }
-    .sheet(item: $command) { item in
-      NavigationStack { CommandSheet(command: item, updateVersion: sheetVersion) }
+    .sheet(item: $command) { sheetCommand in
+      NavigationStack { CommandSheet(command: sheetCommand, updateVersion: sheetVersion) }
         .environmentObject(model)
         .presentationDetents(detents)
     }
-    .sheet(item: $picker) { pick in
-      NavigationStack { TimePickerSheet(picker: pick, deployment: deployment, status: status) }
+    .sheet(item: $picker) { schedulePicker in
+      NavigationStack { TimePickerSheet(picker: schedulePicker, deployment: deployment, status: status) }
         .environmentObject(model)
         .presentationDetents(detents)
     }

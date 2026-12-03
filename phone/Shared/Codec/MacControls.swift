@@ -119,7 +119,7 @@ enum ClockTime {
     String(format: "%02d:%02d", min(max(hour, 0), 23), min(max(minute, 0), 59))
   }
 
-  /// nil unless `s` is exactly `HH:mm` with a valid hour and minute.
+  /// nil unless `text` is exactly `HH:mm` with a valid hour and minute.
   static func parse(_ text: String) -> (hour: Int, minute: Int)? {
     guard CommandTable.isClockTime(text) else { return nil }
     let bytes = Array(text.utf8)

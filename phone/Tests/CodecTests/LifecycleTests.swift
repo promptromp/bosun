@@ -26,17 +26,17 @@ final class LifecycleTests: XCTestCase {
 
   func testAnsweredOnThisPhoneLeavesWaitingEvenWithoutHistory() {
     // In AnsweredAsks but not in History: answered with a build from before History (item 3).
-    let pending = ask("ask-1", at: now.addingTimeInterval(-60))
-    let result = split([pending, ask("ask-2", at: now.addingTimeInterval(-30))], answered: ["ask-1"])
+    let answeredAsk = ask("ask-1", at: now.addingTimeInterval(-60))
+    let result = split([answeredAsk, ask("ask-2", at: now.addingTimeInterval(-30))], answered: ["ask-1"])
     XCTAssertEqual(result.waiting.map(\.askId), ["ask-2"])
     XCTAssertTrue(result.add.isEmpty, "no History entry is made up for it")
     XCTAssertTrue(
       WaitingRule.isGone(
-        askId: "ask-1", deployment: "home", sentAt: pending.sentAt,
+        askId: "ask-1", deployment: "home", sentAt: answeredAsk.sentAt,
         records: WaitingRecords(history: [], answered: ["ask-1"], closed: [:]), now: now))
     XCTAssertFalse(
       WaitingRule.isGone(
-        askId: "ask-2", deployment: "home", sentAt: pending.sentAt,
+        askId: "ask-2", deployment: "home", sentAt: answeredAsk.sentAt,
         records: WaitingRecords(history: [], answered: ["ask-1"], closed: [:]), now: now))
     // Answered, then past a day: never filed as expired.
     XCTAssertTrue(split([ask("ask-1", at: now.addingTimeInterval(-90_000))], answered: ["ask-1"]).add.isEmpty)

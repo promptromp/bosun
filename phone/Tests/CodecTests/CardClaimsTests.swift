@@ -49,6 +49,8 @@ final class CardClaimsTests: XCTestCase {
 
   func testConcurrentClaimsHaveOneWinner() {
     let results = Results()
+    // Locals, not self's properties: the closure is @Sendable and the test case is not.
+    let (dir, now) = (dir!, now)
     DispatchQueue.concurrentPerform(iterations: 40) { index in
       results.add(dir.claim(askId: "race", by: index % 2 == 0 ? .cardPending : .notification, now: now))
     }
