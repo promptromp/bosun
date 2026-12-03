@@ -4,7 +4,7 @@ The phone app's Waiting tab lists what bosun needs from you. Today it is a plain
 window's name, its age, the request's title and the answer buttons. This note turns it into a to-do list: what needs
 you on top, one card per request that says what answering will do, and below it what each agent is doing right now.
 
-Status: design, not built. The look (option B2) and approach 1 below were chosen in conversation on 2026-12-03. The
+Status: built (plan: [the Waiting screen's plan](../plans/phone-waiting.md)). The look (option B2) and approach 1 below were chosen in conversation on 2026-12-03. The
 app itself is described in [the phone app's design note](phone.md); this changes its Waiting tab and adds two fields
 to what a Mac sends, one of them a new field in iCloud.
 
@@ -38,7 +38,7 @@ progress, and whose approval cards spell out exactly what will happen, where and
   same ones when it is built (approach 2, below, set aside for its own design).
 - **Urgency.** No order or grouping by how urgent a request is: bosun does not say so yet.
 - **The Lock Screen card, notifications and History** keep their look. Only snooze reaches them (a snoozed request
-  is not "waiting" anywhere).
+  is not "waiting" anywhere, and its re-delivered push stays off the card and arrives quietly: passive, no sound).
 - **Snooze across devices.** It is this phone's: a Mac, another phone or the iPad does not see it.
 
 ## Must not happen
@@ -126,7 +126,8 @@ is the list's first row, as now.
   swipe too.
 - **Snoozed · N:** a row under the cards when any are snoozed; it opens the snoozed requests, each with "until
   17:00" and Wake now.
-- **Empty:** "Nothing needs you", with the last answer's time, as now; Working still shows below it.
+- **Empty:** "Nothing needs you", with the last answer's time as now, and how many are snoozed; Working still shows
+  below it.
 
 ### Snooze
 
@@ -182,7 +183,7 @@ is the list's first row, as now.
   those that wait included (my call).
 - **A Mac whose report is old** (past `MacFreshness`, 15 minutes): its rows are dimmed with "as of 14:02".
 - **No Mac reports activity** (older Macs, the Mac side not built): the section is not shown, and the headline
-  leaves out "working".
+  leaves out "working". The section is also hidden when it has no rows (only idle windows).
 
 ### The look
 
@@ -210,7 +211,8 @@ bosun's palette, the console's tokens (`console/app.css`), kept as one set of na
 - **Type:** the system's text styles, so that Dynamic Type scales them; the title a semibold headline, the who line
   and Working's second line footnote.
 - **The actions at large sizes** wrap: when the row does not fit (a long option, large type, a small phone), snooze
-  and more move to their own line under the answers (`ViewThatFits`).
+  and more move to their own line under the answers (`ViewThatFits`). At accessibility text sizes the buttons stack
+  and the headline moves into the list as its first row.
 - **Accessibility:** each card reads as one element ("work, invoice-exporter, 4 minutes ago. Push fix-rounding and
   open a pull request? Pushes 3 commits…") with the buttons as its actions; the counts read with their headings.
 
