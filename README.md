@@ -104,7 +104,9 @@ asks first.
 
 On a Mac, an optional [menu bar app](docs/menu-bar-app.md) shows at a glance whether bosun is well, from
 login whatever the hour, and has Start and Stop, updates, the console and a Settings window (the schedule, starting
-at login) in its menu.
+at login) in its menu. An [iPhone app](docs/phone-app.md), in an early version that only its maintainer has
+through TestFlight, is where bosun will ask you things while you are away from the Mac: bosun's own side does not
+send to it yet.
 
 ## Status
 
@@ -133,6 +135,7 @@ The guides, design notes and roadmap are also a website, with search:
 | [Getting started](docs/getting-started.md) | From the install line to your first morning, and how you work with bosun day to day: the orchestrator, your phone, what wakes it |
 | [Setup](docs/setup.md) | What you need, the install, the first start, and what to do when stuck |
 | [The menu bar app](docs/menu-bar-app.md) | The icon, its menu, stopping and starting, starting at login, its Settings window |
+| [The phone app](docs/phone-app.md) | The iPhone app, an early version: requests on the Lock Screen, answering by button, card or voice, your Macs |
 | [Updating and uninstalling](docs/updating.md) | Updating, update channels, trying a branch, going back, and taking bosun off |
 | [Configuration](docs/configuration.md) | Config files, model and effort, connectors, Codex and Antigravity windows, logins, where bosun keeps things |
 | [How a day runs](docs/day.md) | What runs when: the morning, check-ins, the watchdog, the evening, and how windows are resumed and refreshed |

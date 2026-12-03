@@ -1,0 +1,260 @@
+# Design note: the phone app
+
+bosun asks you things: an approval, which of two ways to go, a question only you can answer. Today it asks in a
+terminal window or a chat, which you see only at the Mac. This adds an iPhone app that puts the question on your
+Lock Screen in about a second, through your own iCloud account, and brings the answer back as fast: by a
+notification button, from a Lock Screen card, by voice or by typing.
+
+Status: a proof of concept showed the path on a real iPhone with AirPods; its design as an everyday app (the
+"companion MVP") was approved on 2026-12-02 and its TestFlight builds passed their checks on a device on 2026-12-03.
+The app then moved into this repository under `phone/` ([plan](../plans/phone-app.md)), with every identifier
+taken from `app/publisher.json`. bosun's own Mac side is not built: a stand-in Mac sends the requests. The guide is
+[The phone app](../phone-app.md).
+
+## Why
+
+- **Answering bosun is the main job.** Most answers are one tap on the Lock Screen; the app is for the harder ones
+  (a choice among options, a spoken or typed answer) and for seeing what waits and what was answered.
+- **Seeing and steering each Mac** is the second: its schedule, its agents and their versions, bosun's version, and
+  start, stop and update, through commands bosun already has.
+- **Nothing in between.** Each person's requests live in their own private iCloud database. There is no server of
+  bosun's and no push key to keep.
+
+## Goals
+
+1. Four tabs, shown as icons: **Waiting**, **History**, **Macs**, **Settings**. The screens the proof of concept was
+   tested with stay, in a hidden fifth tab, **Diagnostics**, in every build.
+2. bosun's knot as the app icon and as the card's one-colour glyph.
+3. Answer buttons that never overflow, at every text size.
+4. Answering in one place clears the other: a request's notifications go when it is answered anywhere.
+5. An optional card mode: while the Lock Screen card shows, it alerts and the notification stays quiet.
+6. The Macs tab: each Mac's reported status, and controls that send it commands.
+7. The pure logic (record formats, decisions, matching, state) in a tested core, apart from SwiftUI, ActivityKit
+   and CloudKit calls.
+
+## Non-goals
+
+- **bosun's Mac side**: the helper bosun would ship to send requests and run commands, `bosun phone ...`, the
+  watchdog as a sender, and phone answers counting as approvals. That is the next project.
+- **Syncing from bosun's ledger.** Later, what the phone shows should come from the ledger. For now the phone keeps
+  its own bounded History, and nothing may make that switch harder: every request, answer and command carries its
+  id, and the phone's stores are caches it can rebuild.
+- **The App Store**: a submission, a privacy policy, a demo mode for reviewers, testers beyond the maintainer.
+- **Siri's "Reply" and communication-style notifications.** Tried, and set aside: Siri kept asking who the message
+  was for. The App Shortcut phrases do that job.
+- An iPad layout beyond what SwiftUI gives.
+
+## Anti-goals
+
+- **A missed request.** Nothing may make a request less likely to reach you than a plain notification. Card mode is
+  off by default for this reason, and its worst case is two alerts, never none.
+- **A Mac command that runs when you did not mean it**: twice, a day late after the Mac slept, or something other
+  than what the sheet said.
+- **Debug clutter in the default screens**: no event logs, ids, latencies or test buttons outside Diagnostics.
+- **Text that runs off a button or the screen**, at any text size.
+
+## The records
+
+Everything lives in the private database of one iCloud container. Five record types:
+
+| Record | Zone | Written by | What it holds |
+|---|---|---|---|
+| `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, and `meta` (below) |
+| `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, ...), the Mac's name, whether the phone was locked |
+| `Event` | default | the phone | A line of the phone's log (name, detail, source), which the stand-in's `watch` shows |
+| `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, each agent's version and outdated windows, and the requests it closed in the last 24 hours |
+| `Command` | default | the phone, then the Mac | One per control (`cmd-<id>`): the action and its arguments, when it was asked; the Mac sets its state (requested, running, done, failed, expired), a one-line result and when it finished |
+
+The record types and their indexes are in `phone/CloudKit/schema.ckdb`. A new type or index is made in the
+Development environment and deployed to Production in the CloudKit Console, by hand: TestFlight builds use
+Production.
+
+**Why only requests are in a custom zone.** The database subscription that alerts fires for any change in any
+custom zone. So only `Ask` records go there, and everything that must not alert (answers, the phone's log, Mac
+status, commands) goes in the default zone. For the same reason a request is never edited after it is sent: a Mac
+closes a request by listing its id in its own `Mac` record.
+
+**Why `meta`.** A CloudKit push carries at most three of the record's fields. The notification needs more (the
+variant, the window, the category, the Mac's name, a choice's options and recommendation), so they travel packed
+in one field, `meta`, with a version in front (`v2|...`, and `v4|...` only for a choice, which an older build shows
+as a plain approval). The notification service extension fetches the record when `meta` is missing.
+
+## The subscriptions
+
+| Subscription | Kind | Registered | What it does |
+|---|---|---|---|
+| `bosun-db-v1` | database | at every launch | A plain "bosun needs you" alert with mutable content; the notification service extension rewrites it with the Mac and window as the sender, the title, the buttons for the request's kind, and its interruption level |
+| `bosun-zone-asks-v1` | the `Asks` zone | at launch, only if the database one is refused | The same |
+| `bosun-ask-silent-asks-v1` | silent, the `Asks` zone | at every launch | A content-available push with no alert, which wakes the app to update the card |
+| `bosun-ask-silent-v1` | silent, no zone | by hand only (Diagnostics, or the stand-in) | The older silent push; whether it covers the `Asks` zone was never established |
+| `bosun-ask-created-v1` | query | never (retired) | Its alert used localization keys, and iOS discards every change the extension makes to such an alert. The stand-in can still delete it |
+
+Registering a subscription that exists is harmless, so the app does it at every launch, background launches
+included. The Mac polls (`BosunProbe watch`) rather than subscribing: pushes to Macs are reported unreliable.
+
+## The Lock Screen card and card mode
+
+The card is a Live Activity. Two facts from the proof of concept shape it:
+
+- **Only the app changes the card.** The notification service extension cannot see it. The card changes when the
+  app runs: at launch, after a notification button, on coming to the foreground, or when the silent push wakes it.
+  iOS rations those wake-ups and never wakes an app the user swiped closed.
+- **Only the app in the foreground, or an App Intent, starts the card** (the "Show bosun card" phrase, or a Shortcuts
+  automation each morning). It lasts 8 hours, and up to 4 more on the Lock Screen.
+
+The card shows the newest request still waiting. Answered stays answered: every way of answering records the answer
+before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
+A button on a card that has moved on (a newer request came, or the request was answered elsewhere) answers nothing.
+After an answer, with more waiting, the card offers Next.
+
+**Card mode** ("Quiet notifications while it shows", off by default) gives one alert per request, not two. The
+rule, in `CardMode` (`phone/Shared/Codec/CardMode.swift`):
+
+- Only a request read explicitly as ordinary (`active`) is ever quietened. A time-sensitive request always alerts,
+  card or not: a quiet notification is neither read aloud on AirPods nor let through a Focus, and an urgent request
+  must not depend on iOS waking the app. An unknown variant (from a newer Mac) alerts too.
+- The card counts as showing only within its 8 hours and if the app saw it in the last hour.
+- Whoever claims the request first alerts. The claim is a file per request in the App Group, made by a hard link,
+  which exactly one process can win. The notification service extension waits up to 3 seconds for the card's
+  alert; it delivers quietly only when the card won the claim and its alerting update finished. A claim still
+  pending, a claim error or an update cut short all leave the notification alerting.
+
+So the worst case is two alerts, never none. On the device, the one ordinary request sent with card mode on got its
+wake-up 32 seconds late, so the notification alerted after its 3-second wait, as designed. The quiet path is not
+yet proven on a device (see [the next build](#the-next-build)).
+
+## Waiting and History
+
+One rule (`WaitingRule`) decides what is waiting, and the Waiting tab, its badge, the card and Siri's "What does
+bosun need" all use it. A request has left Waiting when any of these holds:
+
+- it is in History, or it was answered on this phone;
+- it was answered on another device signed in to the same Apple ID: each fetch also reads the day's `Answer`
+  records, and an answer the phone has not seen moves its request to History with the answer's own time and way,
+  and clears its notifications;
+- its Mac lists it as closed;
+- it is older than 24 hours.
+
+Every reader fetches the requests of the last 25 hours, an hour past the limit, so that a request just past 24
+hours is fetched once more and filed in History as expired. History keeps 30 days, at most 500 entries, oldest
+dropped first, each keyed by the request's id so that a later sync from the ledger can replace it. Requests that
+expired before History began (the proof of concept's test requests) are dropped without an entry.
+
+## Mac commands
+
+The controls are a closed list. Each action maps to exactly one command line on the Mac:
+
+| Action | Arguments | Runs |
+|---|---|---|
+| `schedule` | any of `BOSUN_DAYS`, `BOSUN_START_TIME`, `BOSUN_AWAKE_UNTIL`, `BOSUN_START_AT_LOGIN` | `bosun settings set K=V... --json` |
+| `refresh` | none | `bosun refresh` |
+| `update` | none | `bosun update --yes` |
+| `start` | none | `bosun morning --now --background` |
+| `stop` | `letFinish` | `bosun quit --let-finish` or `--stop-now` |
+
+The rules (`CommandRules`, `CommandTable`):
+
+- **The phone** shows what will run, asks for Face ID, writes the command, and follows its state while the sheet
+  is open.
+- **Expiry.** The Mac runs a command only if it is at most 60 minutes old when it sees it, by iCloud's creation
+  date of the record, not the phone's clock. An older one is marked expired and never runs.
+- **Exactly once.** The Mac acts only on `requested` commands, and sets `running` with a save that fails if the
+  record changed since it read it, before it runs anything.
+- **Unknown actions or arguments** are marked failed with the reason, never run.
+- **A wake that needs the Mac's password.** Changing the days or the start time moves the Mac's wake, which needs
+  `sudo`. When the Mac reports that it would ask for a password, the phone says so and offers only the other two
+  schedule settings.
+
+The stand-in Mac (`BosunProbe serve-commands --dry-run`) applies these rules and marks each command done with
+"would run: ..."; it starts no process, and `--dry-run` is its only mode.
+
+## Where the identifiers come from
+
+Every identifier the app is built and signed with derives from `app/publisher.json`, the one file that may hold the
+publisher's bundle id and Team ID (CLAUDE.md, "Publishing"). `phone/build.sh gen` runs `tools/phone_identity.py
+xcconfig`, which writes `BUNDLE_PREFIX` (the `bundle_id`) and `DEVELOPMENT_TEAM` (the `team_id`) into the
+git-ignored `phone/Config/Publisher.xcconfig`; `phone/Config/Base.xcconfig` adds fixed suffixes;
+`phone/project.yml` gives them to the targets. `tests/unit/test_publisher_values.py` fails if either value
+appears in any other tracked file.
+
+| What | Identifier |
+|---|---|
+| The app | `<bundle_id>.phone` |
+| The notification service extension | `<bundle_id>.phone.notify` |
+| The Intents extension | `<bundle_id>.phone.intents` |
+| The Live Activity widget | `<bundle_id>.phone.activity` |
+| The UI tests | `<bundle_id>.phone.uitests` |
+| The stand-in Mac | `<bundle_id>.probe` |
+| The App Group | `group.<bundle_id>.phone` |
+| The iCloud container | `iCloud.<bundle_id>.poc` |
+| The CloudKit environment | `Production` |
+| The team | `<team_id>` |
+
+They are exactly the proof of concept's, so the TestFlight app installed from there keeps updating and keeps its
+data. The container keeps its `.poc` name for that reason. A fork puts its own values in its `app/publisher.json`,
+and can override any single id in a git-ignored `phone/Config/Local.xcconfig`, which `Base.xcconfig` reads last.
+
+**Signing.** The archive, the upload and the stand-in's Developer ID build use Xcode's automatic signing with an
+App Store Connect API key, whose file and ids come from three environment variables of the person who signs
+([Uploading to TestFlight](../development.md#uploading-to-testflight)). The team comes only from
+`Publisher.xcconfig`, and the export options plist from `tools/phone_identity.py export-options`. `phone/build.sh`
+checks the variables first, names a missing one and never prints a value.
+
+**Build numbers** are the UTC time, `YYYYMMDD.HHMM`, so they rise from any branch and from `main`, and stay above
+the proof of concept's, which counted commits.
+
+## Building and checking
+
+`phone/build.sh` builds everything ([development guide](../development.md#the-phone-app)); xcodegen makes the Xcode
+project from `phone/project.yml`, so the project is never committed. The shared codec (`phone/Shared/Codec`) is a
+Swift package (`phone/Package.swift`) whose tests need no Xcode project. The commit hooks run `swift format lint`,
+SwiftLint (with `app/`'s limits) and `swift test` with warnings as errors for a commit that touches `phone/`. CI's
+`phone` job, on macOS with Xcode 26, runs the same and the unsigned builds of the app and the stand-in. The UI
+tests (`phone/build.sh uitest`, in the Simulator, in demo mode) stay a local run.
+
+## What is not built
+
+- **bosun's Mac side.** Nothing in bosun sends to the phone or runs its commands yet; the stand-in Mac does both,
+  and runs nothing.
+- **The product container.** The app still uses the proof of concept's iCloud container. A permanent container
+  (and new App IDs, if they change) comes before the app goes to anyone else; nothing stored needs to carry over.
+- **An upload from CI.** CI builds unsigned; TestFlight uploads are the maintainer's, from a Mac
+  (`phone/build.sh upload`).
+- **One Swift package of the record format**, shared by bosun.app and the phone, for when the Mac side is built.
+- **CodeQL over `phone/`.** CodeQL scans the menu bar app's Swift, not the phone app's.
+
+## The next build
+
+From the TestFlight builds' reviews, in order:
+
+1. **History needs its own source.** One 25-hour fetch serves Waiting, the Macs rows and History, so a request is
+   filed in History as expired only if the app loads while the request is 24 to 25 hours old; otherwise it leaves
+   Waiting with no History entry, and History's page loses the body after 25 hours. Give History its own source
+   rather than widening the shared window.
+2. **The card at large text sizes is taller than the Lock Screen allows.** At the largest size the app allows, the
+   choice card measures about 188 points; the Lock Screen cuts a card at 160. At the default size the tallest card
+   is 154.
+3. **Card mode's quiet path is unproven on a device.** Watch the `card-mode` and `la-update path=bg` timings over a
+   normal day before tuning the 3-second wait.
+4. **A lost reply when saving a command** can still lead, on one path, to a second send.
+5. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
+6. **A to-do style Waiting panel.** A greeting with the count at the top; one card per request, with a bold title
+   and a two-line summary of who asks and why; under it the request's primary action, then snooze, done and a
+   "more" menu; and past the first few cards, the rest folded under "Show N more".
+
+Smaller items left for later, each to check again since some may be moot:
+
+- **Waiting and History:** a formatter built per call, rows without combined accessibility labels, a fetch with no
+  guard against an older slow one, the `via` label cut short at the largest text size in History, a day boundary an
+  hour off across daylight saving time.
+- **Answer layouts:** the starred row on a 375-point phone falls back to three spaced lines; a lone button takes the
+  spare width; the request page mixes tint colours; a refresh that drops the open request shows a blank page.
+- **The card:** a card that ended before the app began watching is missed; a refresh can idle a card for one cycle
+  while an older request waits; the Dynamic Island's smallest view shows an orange knot while waiting.
+- **The stores:** the App Group stores' queues are per process, so a write from another process can lose an update;
+  a History write that fails is not reported; the move of a corrupt file and the closed-requests store have no test.
+- **The Macs tab:** toggle titles hyphenate at the largest text size; a fast double tap on the card toggle can race;
+  "No Mac yet" appears twice; a stopped Mac's line lacks "since"; day cells are narrow on a 375-point phone.
+- **The stand-in Mac:** a few error paths are reported as the wrong kind of failure (a failed expire save as "stuck
+  running", a missing per-record result as success).
+- **The answers read** sorts oldest first, so at its 500 cap it would keep the oldest.

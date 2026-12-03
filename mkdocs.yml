@@ -96,6 +96,7 @@ nav:
       - Getting started: getting-started.md
       - Setup: setup.md
       - The menu bar app: menu-bar-app.md
+      - The phone app: phone-app.md
       - Updating and uninstalling: updating.md
       - Configuration: configuration.md
       - How a day runs: day.md
@@ -116,6 +117,7 @@ nav:
       - Agents: design/harnesses.md
       - Antigravity windows: design/antigravity.md
       - The menu bar app: design/menu-bar.md
+      - The phone app: design/phone.md
       - The control panel and starting at login: design/control-panel.md
       - Connectors: design/connectors.md
       - Approvals: design/approvals.md

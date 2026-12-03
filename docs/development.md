@@ -1,8 +1,8 @@
 # Development
 
 How to work on bosun itself: the checks every commit runs, the tests and how long each takes, the docs site, the
-sandboxes that try an install without touching your Mac, and releasing the menu bar app. `CLAUDE.md` has the limits
-and conventions in full.
+sandboxes that try an install without touching your Mac, releasing the menu bar app, and building and uploading the
+phone app. `CLAUDE.md` has the limits and conventions in full.
 
 ## Set up once
 
@@ -32,7 +32,7 @@ On GitHub, every pull request to `main` runs the same checks (`.github/workflows
 new commits, and `main` only takes pull requests that pass them, through GitHub's merge queue.
 
 <details class="note" markdown>
-<summary>How the merge queue, the smoke shards, the app job and Dependabot work</summary>
+<summary>How the merge queue, the smoke shards, the app and phone jobs and Dependabot work</summary>
 
 - **The merge queue.** Once a pull request's checks pass, `gh pr merge --squash` (or the Merge button) adds it to the
   queue, which builds it on top of the latest `main` and the pull requests ahead of it, runs the same checks again on
@@ -48,6 +48,10 @@ new commits, and `main` only takes pull requests that pass them, through GitHub'
   `uv.lock` or `pyproject.toml`), it is skipped: a cheap Linux job, `changes`, looks first, so no macOS runner starts,
   and a skipped job counts as passing for the required check. Otherwise it runs the Swift tests with warnings as
   errors, the coverage floor, SwiftLint, `swift format lint --strict` and an ad hoc signed build.
+- **The phone app** has its job too, `phone`, skipped the same way when nothing under `phone/` or what it is built
+  from changed (the identity tool, `app/publisher.json`, the Swift format and lint configs it shares with `app/`,
+  `tools/swift_hook.sh`, the workflow, `setup-uv`). Otherwise it runs on a macOS runner with Xcode 26: the shared
+  code's tests with warnings as errors, SwiftLint, `swift format lint` and the unsigned builds (`phone/build.sh ci`).
 - **Dependabot's** patch and minor updates of the GitHub Actions, the sandbox's Docker base image, the pre-commit
   hooks and the uv development dependencies get auto-merge turned on by `.github/workflows/dependabot-auto-merge.yml`,
   which only adds them to the queue once their checks pass; majors and production dependencies wait for a person.
@@ -873,6 +877,106 @@ they cannot say is the publisher's: they leave it and say why. So on each Mac, r
 updating to that version (the old version still knows the app), or delete `~/Applications/bosun.app` by hand after
 it; then `bosun app install` installs the new app, which macOS sees as a new one, and `bosun app login on` turns
 Open at Login on again.
+
+## The phone app
+
+The iPhone app ([guide](phone-app.md), [design](design/phone.md)) is in `phone/`: the app, its three extensions
+(notifications, Siri, the Lock Screen card), the shared code, the UI tests, the stand-in Mac (`BosunProbe`) and the
+CloudKit schema. Its Xcode project is made from `phone/project.yml` by xcodegen and
+never committed. You need a Mac with Xcode 26 or newer (the app is built with the iOS 26 SDK and runs on iOS 18
+or newer), xcodegen (`brew install xcodegen`; CI pins its version and SHA-256 in the workflow, which Dependabot does
+not update), and `uv` for the icons.
+
+`phone/build.sh <command>` works from any folder and puts its builds in `phone/.build`:
+
+| Command | What it does |
+|---|---|
+| `gen` | Writes the identity, `phone/Config/Publisher.xcconfig`, from `app/publisher.json` (`tools/phone_identity.py`), then the project, `phone/BosunPhone.xcodeproj` |
+| `sim` | `gen`, then the app for the Simulator (Debug, unsigned) |
+| `mac` | `gen`, then the stand-in Mac for macOS (Debug, unsigned) |
+| `test` | The shared code's tests (`swift test`; no Xcode project needed) |
+| `uitest` | `gen`, then the UI tests in the Simulator, in demo mode, unsigned |
+| `icons` | The app icons and the card's knot glyph again, from `docs/assets/logo.png` (`tools/phone_icons.py`, through `uv`) |
+| `ci` | `gen`, `sim` and `mac`: what CI builds |
+| `build-number` | Prints the build number the signed commands would use |
+| `archive` | `gen`, then the signed iOS archive, in `phone/.build/archive/` |
+| `upload` | `archive`, then the export for App Store Connect and its upload to TestFlight |
+| `probe-signed` | `gen`, then the stand-in Mac archived and exported with Developer ID signing, in `phone/.build/export-probe/` |
+| `clean` | Removes what the commands made: `phone/.build`, the project and the identity |
+
+It exits 0 when done, 1 when a step failed, and 2 on a usage error, a missing xcodegen or a missing signing
+variable. `uitest` takes `DEVICE` (the Simulator's name, `iPhone 17` by default) or `DEVICE_ID` (one by its id),
+`TEST_ARGS` (more `xcodebuild` arguments), and `BOSUN_SHOTS_DIR`, an absolute folder where the screenshot tests
+write their images, with `BOSUN_SHOT_SUFFIX` in their names.
+
+Unsigned builds cannot use iCloud, the App Group or notifications: they show that the code compiles, and the UI
+tests run on demo data. Everything that talks to iCloud needs a signed build on a device (and, for the stand-in, the
+Developer ID build).
+
+The commit hooks run `swift format lint`, SwiftLint and `swift test` with warnings as errors for a commit that
+touches `phone/` (or the format and lint configs it shares with `app/`: `phone/.swift-format` links to
+`app/.swift-format`, and phone's SwiftLint config inherits `app/.swiftlint.yml`), through
+`tools/swift_hook.sh <check> phone`. CI's `phone` job runs the same and `phone/build.sh ci` on a macOS runner,
+only when `phone/` or what it is built from changes. The UI tests are a local run.
+
+### Uploading to TestFlight
+
+The signed commands (`archive`, `upload`, `probe-signed`) use Xcode's automatic signing with an App Store Connect
+API key. Set three variables in your own terminal; never paste a key or its ids into a chat, an issue or a pull
+request:
+
+| Variable | What it is |
+|---|---|
+| `APPLE_API_KEY_PATH` | The path to the key's `.p8` file |
+| `APPLE_API_KEY_ID` | The key's id |
+| `APPLE_API_ISSUER_ID` | The Issuer ID at the top of App Store Connect's keys page |
+
+The team comes from `app/publisher.json`'s `team_id`, through the generated `Publisher.xcconfig`, never from the
+environment. `phone/build.sh` checks the three variables and the key file before anything else, names a missing one
+(exit 2), and prints no value. Then:
+
+```sh
+phone/build.sh upload
+```
+
+It archives the app with the build number, exports it for App Store Connect into `phone/.build/export/`, and
+uploads the `.ipa` with `xcrun altool`. `altool` looks for its key as `AuthKey_<id>.p8` in `API_PRIVATE_KEYS_DIR` or
+its own folders, not at `APPLE_API_KEY_PATH`; when `API_PRIVATE_KEYS_DIR` is unset and your key file has exactly
+that name, `phone/build.sh` names the key's folder for that call. Otherwise set `API_PRIVATE_KEYS_DIR` yourself.
+The build appears in App Store Connect under TestFlight once Apple has processed it (usually some minutes);
+then add it to the internal testing group, and it reaches the testers' phones.
+
+The archive may create the signing certificate and profiles it needs. If `xcodebuild` says the key may not, give
+the key a role that may (Admin).
+
+The build number is the UTC time, `date -u +%Y%m%d.%H%M` (`phone/build.sh build-number` prints it). It rises with
+every upload from any branch or from `main`, and stays above the proof of concept's builds, which counted commits;
+two uploads in the same minute would clash, and App Store Connect refuses the second. The version (`MARKETING_VERSION`,
+0.1) is in `phone/Config/Base.xcconfig`.
+
+### A fork's own app
+
+The app is signed as the publisher of `app/publisher.json`, with the ids in
+[the design note](design/phone.md#where-the-identifiers-come-from). To build and install it under your own Apple
+developer account, put your own `bundle_id` and `team_id` in your fork's `app/publisher.json` (the export options
+take the team from there too). Any single id can also be overridden in a git-ignored `phone/Config/Local.xcconfig`,
+which `Base.xcconfig` reads last (for example `CLOUDKIT_CONTAINER = iCloud.com.example.bosun` for a container of your
+own). Then set up once:
+
+1. **App IDs** (developer.apple.com, Identifiers): `<bundle_id>.phone` with iCloud (CloudKit), Push Notifications,
+   App Groups, Time Sensitive Notifications, Communication Notifications and SiriKit; `<bundle_id>.phone.notify` and
+   `<bundle_id>.phone.intents` with iCloud and App Groups; `<bundle_id>.phone.activity` with none; `<bundle_id>.probe`
+   (macOS) with iCloud.
+2. **The iCloud container** `iCloud.<bundle_id>.poc` (or your own), assigned to the App IDs with iCloud, and **the
+   App Group** `group.<bundle_id>.phone`, assigned to the three iOS App IDs with App Groups.
+3. **The CloudKit schema**, `phone/CloudKit/schema.ckdb`: import it into the Development environment with `xcrun
+   cktool import-schema --team-id <team id> --container-id <container> --environment development --file
+   phone/CloudKit/schema.ckdb` (after `xcrun cktool save-token` once, and `validate-schema` with the same arguments
+   to check it), then deploy it to Production in the CloudKit Console: TestFlight builds and the stand-in use
+   Production.
+4. **App Store Connect:** an app record for `<bundle_id>.phone`, and an internal TestFlight group with your Apple ID.
+5. **A Developer ID Application certificate** for `probe-signed`.
+6. Sign in to the same iCloud account on the Mac and the iPhone.
 
 ## Testing without waiting for the schedule
 
