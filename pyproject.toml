@@ -157,6 +157,8 @@ impacted_map = [
     "phone/Shared/Assets.xcassets/KnotGlyph.imageset/*=tests/unit/test_phone_icons.py",
     # The phone app (phone/): its xcconfig and the project that reads it; its Swift is read by no Python test.
     "phone/Config/*=tests/unit/test_phone_config.py",
+    "app/Package.resolved=tests/unit/test_phone_config.py",
+    "phone/Package.resolved=tests/unit/test_phone_config.py",
     "phone/project.yml=tests/unit/test_phone_config.py",
     "phone/**=tests/unit/test_impacted_rules.py",
     # It reads every tracked file: any change can add the publisher's ids to one.

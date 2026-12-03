@@ -3,6 +3,7 @@ tools/phone_identity.py writes into Config/Publisher.xcconfig, and project.yml r
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "phone" / "Config" / "Base.xcconfig"
 PROJECT = ROOT / "phone" / "project.yml"
+PINS = (ROOT / "app" / "Package.resolved", ROOT / "phone" / "Package.resolved")
 REFERENCE = re.compile(r"\$\((\w+)\)")
 
 
@@ -63,6 +65,31 @@ class PhoneConfigTest(unittest.TestCase):
             "MARKETING_VERSION": "0.1",
         }
         self.assertEqual({key: resolve(values, key) for key in expected}, expected)
+
+    def test_the_derived_ids_come_from_the_phone_id(self) -> None:
+        """project.yml spells the activity and UI test ids as $(PHONE_BUNDLE_ID) plus a suffix."""
+        text = PROJECT.read_text()
+        ids = set(re.findall(r'PRODUCT_BUNDLE_IDENTIFIER: "([^"]+)"', text))
+        self.assertIn("$(PHONE_BUNDLE_ID).activity", ids)
+        self.assertIn("$(PHONE_BUNDLE_ID).uitests", ids)
+        values = {**settings(BASE.read_text()), "BUNDLE_PREFIX": "com.example.bosun"}
+        derived = [i for i in sorted(ids) if "PHONE_BUNDLE_ID" in i]
+        self.assertEqual(
+            {i: REFERENCE.sub(lambda m: resolve(values, m.group(1)), i) for i in derived},
+            {
+                "$(PHONE_BUNDLE_ID).activity": "com.example.bosun.phone.activity",
+                "$(PHONE_BUNDLE_ID).uitests": "com.example.bosun.phone.uitests",
+                "$(PHONE_BUNDLE_ID)": "com.example.bosun.phone",
+            },
+        )
+
+    def test_swiftlint_plugins_pin_matches_the_apps(self) -> None:
+        def pin(path: Path) -> dict[str, str]:
+            pins = json.loads(path.read_text())["pins"]
+            (found,) = [p for p in pins if p["identity"] == "swiftlintplugins"]
+            return {"version": found["state"]["version"], "revision": found["state"]["revision"]}
+
+        self.assertEqual(pin(PINS[0]), pin(PINS[1]))
 
     def test_the_includes_come_in_order(self) -> None:
         lines = [line.strip() for line in BASE.read_text().splitlines() if line.strip()]

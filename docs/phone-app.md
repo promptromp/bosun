@@ -101,7 +101,7 @@ tested with; seven more taps hide it again.
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
 still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button. When you answer the
 request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
-ID. iOS keeps a card for 8 hours, then ends it; start it again from Settings or with Siri.
+ID. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
 
 The card changes only when iOS lets the app run: when you open it, answer a notification, or when a quiet push
 from iCloud wakes it. iOS rations those wake-ups and never wakes an app you swiped closed, so the card can lag
