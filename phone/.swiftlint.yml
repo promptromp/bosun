@@ -11,5 +11,8 @@ included:
   - Shared
   - Tests
   - UITests
+# The parent's own folders: its `included:` stays in force under parent_config, so leave them out here.
 excluded:
   - .build
+  - ../app/Sources
+  - ../app/Tests
