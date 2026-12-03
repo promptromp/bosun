@@ -103,10 +103,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     let recordID = queryNotification.recordID
     let state = application.applicationState.rawValue
     let done = UncheckedBox(completionHandler)
+    let push = SilentPush(pushed: pushed, title: title, recordID: recordID, received: received)
     Task.detached {
-      await CardBackground.update(
-        pushed: pushed, title: title, recordID: recordID, received: received,
-        appState: state, subscription: sub)
+      await CardBackground.update(push, appState: state, subscription: sub)
       DispatchQueue.main.async { done.value(.newData) }
     }
   }
@@ -122,12 +121,18 @@ enum CardRefresh {
   }
 }
 
+/// What a silent push said of its ask, and when it came.
+struct SilentPush: Sendable {
+  var pushed: PushedAsk
+  var title: String?
+  var recordID: CKRecord.ID?
+  var received: Date
+}
+
 /// The silent push's path to the card (`la-update path=bg`).
 enum CardBackground {
-  static func update(
-    pushed: PushedAsk, title: String?, recordID: CKRecord.ID?, received: Date, appState: Int,
-    subscription: String
-  ) async {
+  static func update(_ push: SilentPush, appState: Int, subscription: String) async {
+    let (pushed, title, recordID, received) = (push.pushed, push.title, push.recordID, push.received)
     guard let askId = pushed.askId else {
       await Recorder.upload(
         [Recorder.event("la-update", "path=bg result=no-record", source: Source.app)],
@@ -178,74 +183,75 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
   ) {
     let content = response.notification.request.content
     let askId = Self.askId(from: content.userInfo)
-    let deployment = Deployment.clean(content.userInfo["deployment"] as? String)
-    // The NSE keeps the ask's own title in `askTitle` (the notification's title is the sender).
-    let title = (content.userInfo["askTitle"] as? String) ?? ""
-    let window = (content.userInfo["window"] as? String) ?? ""
+    let about = RespondedAsk(
+      askId: askId, deployment: Deployment.clean(content.userInfo["deployment"] as? String),
+      // The NSE keeps the ask's own title in `askTitle` (the notification's title is the sender).
+      title: (content.userInfo["askTitle"] as? String) ?? "",
+      window: (content.userInfo["window"] as? String) ?? "")
     let action = response.actionIdentifier
     let locked = !LockProbe.protectedDataAvailable()
-    var items: [Outgoing] = []
-    switch action {
-    case ActionID.approve:
-      items.append(
-        Recorder.answer(
-          askId: askId, text: "approve", via: "action-approve", source: Source.app, locked: locked,
-          deployment: deployment, title: title, window: window))
-    case ActionID.deny:
-      items.append(
-        Recorder.answer(
-          askId: askId, text: "deny", via: "action-deny", source: Source.app, locked: locked,
-          deployment: deployment, title: title, window: window))
-    case ActionID.reply:
-      let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
-      items.append(
-        Recorder.answer(
-          askId: askId, text: text, via: "action-text", source: Source.app, locked: locked,
-          deployment: deployment, title: title, window: window))
-    case ActionID.useRecommended:
-      let ask = Self.ask(from: content, askId: askId)
-      if let label = ask.recommendedLabel {
-        items.append(
-          Recorder.answer(
-            askId: askId, text: label, via: "action-recommended", source: Source.app,
-            locked: locked, deployment: deployment, title: title, window: window))
-      } else {
-        items.append(
-          Recorder.event("choice-no-recommendation", "askId=\(askId)", source: Source.app, locked: locked))
-      }
-    case ActionID.choose:
-      // A .foreground action: the app is opening on the ask's option list.
-      let ask = Self.ask(from: content, askId: askId)
-      Task { @MainActor in AppRouter.shared.chooseAsk = ask }
-    case ActionID.voice:
-      // A .foreground action: the app is opening; show the ask's voice answer screen,
-      // built from the notification itself (not the lagging CloudKit list).
-      let ask = Self.ask(from: content, askId: askId)
-      Task { @MainActor in AppRouter.shared.voiceAsk = ask }
-    default:
-      break
-    }
+    var items = Self.items(for: response, about: about, locked: locked)
     items.append(
       Recorder.event(
         "notification-response",
-        "action=\(action) askId=\(askId) deployment=\(deployment) category=\(content.categoryIdentifier)",
+        "action=\(action) askId=\(askId) deployment=\(about.deployment) category=\(content.categoryIdentifier)",
         source: Source.app, locked: locked))
     let done = UncheckedBox(completionHandler)
     let batch = items
-    let answered: String? =
-      switch action {
-      case ActionID.approve: "approve"
-      case ActionID.deny: "deny"
-      case ActionID.reply: (response as? UNTextInputNotificationResponse)?.userText ?? ""
-      case ActionID.useRecommended: Self.ask(from: content, askId: askId).recommendedLabel
-      default: nil
-      }
+    let answered = Self.answeredText(for: response, askId: askId)
     Task.detached {
       if let answered { _ = await CardControl.markAnswered(askId: askId, text: answered, by: "notification") }
       await Recorder.upload(batch, source: Source.app)
       let refresh = await CardControl.refresh(path: "response", fetch: 2)
       await Recorder.upload([Recorder.event("la-update", refresh, source: Source.app)], source: Source.app)
       DispatchQueue.main.async { done.value() }
+    }
+  }
+
+  /// What the response's action records: an answer, a note that a choice had no recommendation, or nothing
+  /// (choose and voice open the app on the ask instead).
+  static func items(for response: UNNotificationResponse, about: RespondedAsk, locked: Bool) -> [Outgoing] {
+    let content = response.notification.request.content
+    switch response.actionIdentifier {
+    case ActionID.approve:
+      return [about.answer("approve", via: "action-approve", locked: locked)]
+    case ActionID.deny:
+      return [about.answer("deny", via: "action-deny", locked: locked)]
+    case ActionID.reply:
+      let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+      return [about.answer(text, via: "action-text", locked: locked)]
+    case ActionID.useRecommended:
+      let ask = Self.ask(from: content, askId: about.askId)
+      if let label = ask.recommendedLabel {
+        return [about.answer(label, via: "action-recommended", locked: locked)]
+      }
+      return [
+        Recorder.event("choice-no-recommendation", "askId=\(about.askId)", source: Source.app, locked: locked)
+      ]
+    case ActionID.choose:
+      // A .foreground action: the app is opening on the ask's option list.
+      let ask = Self.ask(from: content, askId: about.askId)
+      Task { @MainActor in AppRouter.shared.chooseAsk = ask }
+    case ActionID.voice:
+      // A .foreground action: the app is opening; show the ask's voice answer screen,
+      // built from the notification itself (not the lagging CloudKit list).
+      let ask = Self.ask(from: content, askId: about.askId)
+      Task { @MainActor in AppRouter.shared.voiceAsk = ask }
+    default:
+      break
+    }
+    return []
+  }
+
+  /// The answer the card is marked with, for the actions that answer.
+  static func answeredText(for response: UNNotificationResponse, askId: String) -> String? {
+    switch response.actionIdentifier {
+    case ActionID.approve: "approve"
+    case ActionID.deny: "deny"
+    case ActionID.reply: (response as? UNTextInputNotificationResponse)?.userText ?? ""
+    case ActionID.useRecommended:
+      Self.ask(from: response.notification.request.content, askId: askId).recommendedLabel
+    default: nil
     }
   }
 
@@ -273,6 +279,20 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
     if let id = userInfo["askId"] as? String { return id }
     if let recordName = CKNotificationBridge.queryRecordName(userInfo) { return recordName }
     return "unknown"
+  }
+}
+
+/// The ask a notification response is about, as the notification carries it.
+struct RespondedAsk {
+  var askId: String
+  var deployment: String
+  var title: String
+  var window: String
+
+  func answer(_ text: String, via: String, locked: Bool) -> Outgoing {
+    Recorder.answer(
+      askId: askId, text: text, via: via, source: Source.app, locked: locked, deployment: deployment,
+      title: title, window: window)
   }
 }
 
