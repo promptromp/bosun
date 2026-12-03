@@ -89,6 +89,19 @@ final class SnoozeTests: XCTestCase {
     XCTAssertEqual(result.snoozed.map(\.askId), ["a"])
   }
 
+  func testHolds() {
+    let now = at(14, 32)
+    let entries = [
+      entry("a", sentAt: at(13, 0), until: at(15, 32)),
+      entry("b", sentAt: at(13, 0), until: at(14, 32)),
+    ]
+    XCTAssertTrue(SnoozeRule.holds(entries, askId: "a", deployment: "home", now: now))
+    // An ended snooze, another request, and the same id on another Mac hold nothing.
+    XCTAssertFalse(SnoozeRule.holds(entries, askId: "b", deployment: "home", now: now))
+    XCTAssertFalse(SnoozeRule.holds(entries, askId: "c", deployment: "home", now: now))
+    XCTAssertFalse(SnoozeRule.holds(entries, askId: "a", deployment: "work", now: now))
+  }
+
   func testPruned() {
     let now = at(14, 32)
     let sent = now.addingTimeInterval(-3600)

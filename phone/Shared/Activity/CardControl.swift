@@ -175,6 +175,8 @@ enum CardControl {
       let decision = current.decide(ask)
       let waiting = !WaitingSet.isGone(askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt)
       guard waiting else { return "gone" }
+      // A snoozed request stays off the card (`staleness` ignores snoozes: it can still be answered).
+      guard !Snoozes.holds(askId: ask.askId, deployment: ask.deployment) else { return "skip reason=snoozed" }
       let claims =
         inApp
         && CardMode.cardShouldClaim(
@@ -307,7 +309,7 @@ enum CardControl {
       guard let next = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())
       else {
         // The card shows a request that was snoozed: it moves to the next one waiting, or goes idle.
-        if current.state == .waiting, isSnoozed(current) {
+        if current.state == .waiting, Snoozes.holds(askId: current.askId, deployment: current.deployment) {
           await set(card, CardPlan.nextWaiting(current, known: known, by: path, at: Date()))
           return "moved askId=\(current.askId) reason=snoozed"
         }
@@ -333,11 +335,6 @@ enum CardControl {
     }
     let ms = Int(Date().timeIntervalSince(started) * 1000)
     return "path=\(path) \(census) result=\(result) known=\(known.count) ms=\(ms)"
-  }
-
-  /// Whether a snooze is running on the request a card shows.
-  private static func isSnoozed(_ card: CardState) -> Bool {
-    Snoozes.current().contains { $0.askId == card.askId && $0.deployment == card.deployment }
   }
 
   /// For a card button: nil to act on the press, else why not (and the card is moved to

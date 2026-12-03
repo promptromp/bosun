@@ -132,6 +132,8 @@ struct SilentPush: Sendable {
 /// The silent push's path to the card (`la-update path=bg`).
 enum CardBackground {
   static func update(_ push: SilentPush, appState: Int, subscription: String) async {
+    // A silent wake is a moment to drop snoozes that ended or whose request left Waiting, and withdraw their notices.
+    _ = Snoozes.current()
     let (pushed, title, recordID, received) = (push.pushed, push.title, push.recordID, push.received)
     guard let askId = pushed.askId else {
       await Recorder.upload(

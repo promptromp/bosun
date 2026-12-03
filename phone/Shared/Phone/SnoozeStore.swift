@@ -86,6 +86,11 @@ enum Snoozes {
     BackNotice.cancel([askId])
   }
 
+  /// Whether a snooze is running on the request now.
+  static func holds(askId: String, deployment: String, now: Date = Date()) -> Bool {
+    SnoozeRule.holds(current(now: now), askId: askId, deployment: deployment, now: now)
+  }
+
   /// The snoozes still running. Ones that ended are dropped, and ones whose request has left Waiting (answered,
   /// dismissed, closed by its Mac, expired) too, with their notices withdrawn.
   static func current(now: Date = Date()) -> [SnoozeEntry] {

@@ -62,6 +62,11 @@ enum SnoozeRule {
     return (shown, snoozed)
   }
 
+  /// Whether a snooze is running on the request (a re-delivered push for it is shown quietly or not at all).
+  static func holds(_ entries: [SnoozeEntry], askId: String, deployment: String, now: Date) -> Bool {
+    entries.contains { $0.until > now && key($0.deployment, $0.askId) == key(deployment, askId) }
+  }
+
   /// Entries still worth keeping. One that ended is dropped; one whose request has left Waiting is dropped and
   /// its id goes in `cancel`, so its scheduled reminder is withdrawn.
   static func pruned(
