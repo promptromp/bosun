@@ -73,6 +73,20 @@ enum WaitingCount {
     let requestsText = "\(requests) request\(requests == 1 ? "" : "s")"
     return macs >= 2 ? "\(requestsText) \u{00B7} \(macs) Macs" : requestsText
   }
+
+  /// The Waiting screen's headline: "4 need you · 3 working", "Nothing needs you · 1 snoozed · 2 working".
+  /// "working" is left out when nil or 0; "snoozed" shows only when nothing needs you.
+  static func headline(needYou: Int, working: Int?, snoozed: Int) -> String {
+    var parts: [String] = []
+    if needYou > 0 {
+      parts.append(needYou == 1 ? "1 needs you" : "\(needYou) need you")
+    } else {
+      parts.append("Nothing needs you")
+      if snoozed > 0 { parts.append("\(snoozed) snoozed") }
+    }
+    if let working, working > 0 { parts.append("\(working) working") }
+    return parts.joined(separator: " \u{00B7} ")
+  }
 }
 
 /// What says a request has left Waiting, besides its age: the phone's History, the ids answered on this

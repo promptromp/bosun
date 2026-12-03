@@ -199,4 +199,17 @@ final class LifecycleTests: XCTestCase {
     XCTAssertEqual(WaitingCount.text(requests: 12, macs: 2), "12 requests \u{00B7} 2 Macs")
     XCTAssertEqual(WaitingCount.text(requests: 2, macs: 2), "2 requests \u{00B7} 2 Macs")
   }
+
+  func testWaitingHeadline() {
+    XCTAssertEqual(WaitingCount.headline(needYou: 4, working: 3, snoozed: 0), "4 need you \u{00B7} 3 working")
+    XCTAssertEqual(WaitingCount.headline(needYou: 1, working: nil, snoozed: 2), "1 needs you")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 3, snoozed: 0), "Nothing needs you \u{00B7} 3 working")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 0, snoozed: 2), "Nothing needs you \u{00B7} 2 snoozed")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 2, snoozed: 1),
+      "Nothing needs you \u{00B7} 1 snoozed \u{00B7} 2 working")
+    XCTAssertEqual(WaitingCount.headline(needYou: 0, working: nil, snoozed: 0), "Nothing needs you")
+  }
 }
