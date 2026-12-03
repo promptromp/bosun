@@ -72,6 +72,8 @@ ignore tools/**
 # section builds Swift (the `app` section runs app/build.sh against a stand-in swift: it covers build.sh, the
 # bundle's resources, VERSION and publisher.json).
 ignore app/**
+# The iPhone companion app: Swift and its Xcode project, built by phone/build.sh; no smoke section runs it.
+ignore phone/**
 # The console page's JavaScript check: only the `syntax` section (the catch-all, which still runs) calls it.
 ignore tests/js/**
 ignore tests/js_check.sh

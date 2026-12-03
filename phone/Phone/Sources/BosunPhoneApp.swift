@@ -1,0 +1,247 @@
+import CloudKit
+import SwiftUI
+import UIKit
+import UserNotifications
+
+@main
+struct BosunPhoneApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        #if DEBUG
+        // `-bosunResetDiagnostics`: the tests' start from a known state. Not `-diagnosticsShown NO`, which
+        // would sit in the argument domain and override what the taps write.
+        if ProcessInfo.processInfo.arguments.contains("-bosunResetDiagnostics") {
+            UserDefaults.standard.removeObject(forKey: "diagnosticsShown")
+        }
+        #endif
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .onOpenURL { url in AppRouter.shared.openCardLink(url) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // What the card shows when I next look, so the Mac sees it through `watch`.
+            if phase == .active, !AppMode.demo {
+                Recorder.note("la-seen", CardControl.seen(), source: Source.app)
+                CardRefresh.run(path: "foreground", fetch: 3)
+            }
+        }
+    }
+}
+
+/// Set up in didFinishLaunching, not in a view: notification actions and App Intents
+/// launch the app in the background with no UI.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    let notificationDelegate = NotificationDelegate()
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = notificationDelegate
+        center.setNotificationCategories(Categories.all())
+        application.registerForRemoteNotifications()
+        let locked = !application.isProtectedDataAvailable
+        Recorder.note("app-launch", "background=\(application.applicationState == .background)",
+                       source: Source.app, locked: locked)
+        // Background launches too (a notification action, a card button, a silent push).
+        guard !AppMode.demo else { return true }
+        Task.detached { await PhoneCloud.registerAtLaunch() }
+        CardRefresh.run(path: "launch", fetch: 3)
+        Task.detached {
+            let (sent, failed) = await Outbox.flush()
+            if sent + failed > 0 {
+                Recorder.note("outbox-flush", "sent=\(sent) failed=\(failed)", source: Source.app)
+            }
+        }
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        // The token itself is not logged; its length shows registration worked.
+        Recorder.note("apns-registered", "tokenBytes=\(deviceToken.count)", source: Source.app)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Recorder.note("apns-failed", String(describing: error), source: Source.app)
+    }
+
+    /// Background pushes. Only the silent subscription's (content-available, no alert)
+    /// moves the card; anything else is logged. bosun-db-v1 and the query subscription
+    /// send alerts with mutable content, which go to the NSE, not here.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        let received = Date()
+        NotificationCenter.default.post(name: .bosunAsksChanged, object: nil)
+        let note = CKNotification(fromRemoteNotificationDictionary: userInfo)
+        guard let q = note as? CKQueryNotification, let sub = q.subscriptionID, SubscriptionIDs.silentAll.contains(sub)
+        else {
+            Recorder.note("remote-notification",
+                          "keys=\(userInfo.keys.map { "\($0)" }.sorted()) subscription=\(note?.subscriptionID ?? "nil") "
+                              + "state=\(application.applicationState.rawValue)",
+                          source: Source.app)
+            completionHandler(.noData)
+            return
+        }
+        let pushed = PushCodec.parse(fields: q.recordFields, recordName: q.recordID?.recordName)
+        let title = q.recordFields?["title"] as? String
+        let recordID = q.recordID
+        let state = application.applicationState.rawValue
+        let done = UncheckedBox(completionHandler)
+        Task.detached {
+            await CardBackground.update(pushed: pushed, title: title, recordID: recordID, received: received,
+                                        appState: state, subscription: sub)
+            DispatchQueue.main.async { done.value(.newData) }
+        }
+    }
+}
+
+/// A card refresh in the background, logged as `la-update path=<path>`.
+enum CardRefresh {
+    static func run(path: String, fetch: Double) {
+        Task.detached {
+            let detail = await CardControl.refresh(path: path, fetch: fetch)
+            await Recorder.upload([Recorder.event("la-update", detail, source: Source.app)], source: Source.app)
+        }
+    }
+}
+
+/// The silent push's path to the card (`la-update path=bg`).
+enum CardBackground {
+    static func update(pushed: PushedAsk, title: String?, recordID: CKRecord.ID?, received: Date, appState: Int,
+                       subscription: String) async {
+        guard let askId = pushed.askId else {
+            await Recorder.upload([Recorder.event("la-update", "path=bg result=no-record", source: Source.app)],
+                                  source: Source.app)
+            return
+        }
+        let meta = pushed.meta ?? AskMeta(variant: .unknown, window: "bosun", category: AskCategory.decide)
+        var ask = Ask(askId: askId, title: title ?? "", body: "", variant: meta.variant, window: meta.window,
+                      category: meta.category, sentAt: pushed.sentAt ?? received, deployment: meta.deployment,
+                      donation: meta.donation, options: meta.options, recommended: meta.recommended)
+        // The body is not among the three desiredKeys: fetch the record, briefly.
+        if let recordID, !BosunConfig.containerID.isEmpty {
+            let fetched: Ask? = await withTimeout(4) {
+                (try? await PhoneCloud.db?.record(for: recordID)).flatMap(RecordCodec.ask)
+            }
+            if let fetched { ask = fetched }
+        }
+        LatestAsk.save(ask)
+        Conversations.remember(ask)
+        let latency = pushed.sentAt.map { "\(PushCodec.latencyMs(sentAt: $0, now: received))" } ?? "unknown"
+        let detail = await CardControl.pathUpdate(ask, path: "bg", timeout: 5)
+        let e = Recorder.event("la-update", "\(detail) subscription=\(subscription) latencyMs=\(latency) appState=\(appState) "
+                                   + "body=\(ask.body.isEmpty ? "missing" : "fetched")",
+                               source: Source.app)
+        await Recorder.upload([e], source: Source.app)
+    }
+}
+
+/// Handles notification buttons and the text reply, for local and CloudKit notifications.
+final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    // The completion-handler forms, not the async ones: the async forms' implicit handler
+    // is reported to assert when it runs off the main thread, and Swift 6 rejects
+    // @MainActor on them (non-Sendable parameters). The handler is called on main.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        NotificationCenter.default.post(name: .bosunAsksChanged, object: nil)
+        completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let content = response.notification.request.content
+        let askId = Self.askId(from: content.userInfo)
+        let deployment = Deployment.clean(content.userInfo["deployment"] as? String)
+        // The NSE keeps the ask's own title in `askTitle` (the notification's title is the sender).
+        let title = (content.userInfo["askTitle"] as? String) ?? ""
+        let window = (content.userInfo["window"] as? String) ?? ""
+        let action = response.actionIdentifier
+        let locked = !LockProbe.protectedDataAvailable()
+        var items: [Outgoing] = []
+        switch action {
+        case ActionID.approve:
+            items.append(Recorder.answer(askId: askId, text: "approve", via: "action-approve", source: Source.app, locked: locked,
+                                         deployment: deployment, title: title, window: window))
+        case ActionID.deny:
+            items.append(Recorder.answer(askId: askId, text: "deny", via: "action-deny", source: Source.app, locked: locked,
+                                         deployment: deployment, title: title, window: window))
+        case ActionID.reply:
+            let text = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+            items.append(Recorder.answer(askId: askId, text: text, via: "action-text", source: Source.app, locked: locked,
+                                         deployment: deployment, title: title, window: window))
+        case ActionID.useRecommended:
+            let ask = Self.ask(from: content, askId: askId)
+            if let label = ask.recommendedLabel {
+                items.append(Recorder.answer(askId: askId, text: label, via: "action-recommended", source: Source.app,
+                                             locked: locked, deployment: deployment, title: title, window: window))
+            } else {
+                items.append(Recorder.event("choice-no-recommendation", "askId=\(askId)", source: Source.app, locked: locked))
+            }
+        case ActionID.choose:
+            // A .foreground action: the app is opening on the ask's option list.
+            let ask = Self.ask(from: content, askId: askId)
+            Task { @MainActor in AppRouter.shared.chooseAsk = ask }
+        case ActionID.voice:
+            // A .foreground action: the app is opening; show the ask's voice answer screen,
+            // built from the notification itself (not the lagging CloudKit list).
+            let ask = Self.ask(from: content, askId: askId)
+            Task { @MainActor in AppRouter.shared.voiceAsk = ask }
+        default:
+            break
+        }
+        items.append(Recorder.event("notification-response",
+                                    "action=\(action) askId=\(askId) deployment=\(deployment) category=\(content.categoryIdentifier)",
+                                    source: Source.app, locked: locked))
+        let done = UncheckedBox(completionHandler)
+        let batch = items
+        let answered: String? = switch action {
+        case ActionID.approve: "approve"
+        case ActionID.deny: "deny"
+        case ActionID.reply: (response as? UNTextInputNotificationResponse)?.userText ?? ""
+        case ActionID.useRecommended: Self.ask(from: content, askId: askId).recommendedLabel
+        default: nil
+        }
+        Task.detached {
+            if let answered { _ = await CardControl.markAnswered(askId: askId, text: answered, by: "notification") }
+            await Recorder.upload(batch, source: Source.app)
+            let refresh = await CardControl.refresh(path: "response", fetch: 2)
+            await Recorder.upload([Recorder.event("la-update", refresh, source: Source.app)], source: Source.app)
+            DispatchQueue.main.async { done.value() }
+        }
+    }
+
+    static func ask(from content: UNNotificationContent, askId: String) -> Ask {
+        let info = content.userInfo
+        let title = (info["askTitle"] as? String) ?? (content.subtitle.isEmpty ? content.title : content.subtitle)
+        let options = Choice.options((info["options"] as? [String]) ?? [])
+        let recommended = Choice.recommended(info["recommended"] as? Int, options: options)
+        // The body without the "Recommended: ..." line the NSE added.
+        let added = Choice.body("", options: options, recommended: recommended)
+        var body = content.body
+        if !added.isEmpty, body.hasSuffix(added) {
+            body = String(body.dropLast(added.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return Ask(askId: askId, title: title, body: body,
+                   variant: Variant(lenient: info["variant"] as? String),
+                   window: (info["window"] as? String) ?? "bosun",
+                   category: AskCategory.lenient(content.categoryIdentifier), sentAt: Date(),
+                   deployment: Deployment.clean(info["deployment"] as? String), options: options,
+                   recommended: recommended)
+    }
+
+    static func askId(from userInfo: [AnyHashable: Any]) -> String {
+        if let id = userInfo["askId"] as? String { return id }
+        if let n = CKNotificationBridge.queryRecordName(userInfo) { return n }
+        return "unknown"
+    }
+}
+
+/// Carries a system completion handler across a Task boundary; it is only called once, on main.
+struct UncheckedBox<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
+}

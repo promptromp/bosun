@@ -1,0 +1,194 @@
+# bosun's iPhone companion app. Generate the Xcode project with `phone/build.sh gen`
+# (xcodegen); the .xcodeproj is disposable and gitignored.
+#
+# Every identifier comes from Config/Base.xcconfig, derived from app/publisher.json.
+name: BosunPhone
+
+options:
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # MARKETING_VERSION and CURRENT_PROJECT_VERSION come from Base.xcconfig at the
+    # project level, so the app and its extensions share them (App Store validation
+    # requires it).
+
+targets:
+  BosunPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: Phone
+      - path: Shared/Codec
+      - path: Shared/Phone
+      - path: Shared/Activity
+      - path: Shared/CardIntents
+      - path: Shared/CardViews
+      - path: Shared/Assets.xcassets
+    dependencies:
+      - target: BosunPhoneNotify
+        embed: true
+      - target: BosunPhoneIntents
+        embed: true
+      - target: BosunPhoneActivity
+        embed: true
+      - sdk: Intents.framework
+      - sdk: CloudKit.framework
+      - sdk: ActivityKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: BosunPhone
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PHONE_BUNDLE_ID)"
+        INFOPLIST_FILE: Phone/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Phone/BosunPhone.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "6.0"
+
+  # UI tests drive the Simulator build in demo mode (`-bosunDemo`, its own store folder). Simulator only,
+  # never signed: `phone/build.sh uitest`.
+  BosunPhoneUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: BosunPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PHONE_BUNDLE_ID).uitests"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: BosunPhone
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: NO
+        SWIFT_VERSION: "6.0"
+
+  BosunPhoneNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PhoneNotify
+      - path: Shared/Codec
+      - path: Shared/Phone
+      - path: Shared/Activity
+    dependencies:
+      - sdk: Intents.framework
+      - sdk: CloudKit.framework
+      - sdk: ActivityKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: BosunPhoneNotify
+        PRODUCT_BUNDLE_IDENTIFIER: "$(NOTIFY_BUNDLE_ID)"
+        INFOPLIST_FILE: PhoneNotify/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: PhoneNotify/BosunPhoneNotify.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        # Swift 5 mode: UNNotificationServiceExtension's stored content handler and
+        # CloudKit callbacks fight strict concurrency for no gain in a spike.
+        SWIFT_VERSION: "5.0"
+
+  BosunPhoneIntents:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PhoneIntents
+      - path: Shared/Codec
+      - path: Shared/Phone
+    dependencies:
+      - sdk: Intents.framework
+      - sdk: CloudKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: BosunPhoneIntents
+        PRODUCT_BUNDLE_IDENTIFIER: "$(INTENTS_BUNDLE_ID)"
+        INFOPLIST_FILE: PhoneIntents/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: PhoneIntents/BosunPhoneIntents.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        # Swift 5 mode: INSendMessageIntentHandling's completion callbacks are not
+        # Sendable-audited.
+        SWIFT_VERSION: "5.0"
+
+  # The Live Activity card's views (build 9). Bundle id $(PHONE_BUNDLE_ID).activity, no
+  # entitlements: no App Group, no iCloud. Its Info.plist has no BosunContainerID, so the
+  # shared code it compiles can never create a CKContainer here.
+  BosunPhoneActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PhoneActivity
+      - path: Shared/Codec
+      - path: Shared/Phone
+      - path: Shared/Activity
+      - path: Shared/CardIntents
+      - path: Shared/CardViews
+      - path: Shared/Assets.xcassets
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+      - sdk: Intents.framework
+      - sdk: CloudKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: BosunPhoneActivity
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PHONE_BUNDLE_ID).activity"
+        INFOPLIST_FILE: PhoneActivity/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+
+  BosunProbe:
+    type: application
+    platform: macOS
+    sources:
+      - path: Probe
+      - path: Shared/Codec
+    dependencies:
+      - sdk: CloudKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: BosunProbe
+        PRODUCT_BUNDLE_IDENTIFIER: "$(PROBE_BUNDLE_ID)"
+        INFOPLIST_FILE: Probe/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Probe/BosunProbe.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_VERSION: "6.0"
+
+schemes:
+  BosunPhone:
+    build:
+      targets:
+        BosunPhone: all
+        BosunPhoneNotify: all
+        BosunPhoneIntents: all
+        BosunPhoneActivity: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - BosunPhoneUITests
+    archive:
+      config: Release
+  BosunProbe:
+    build:
+      targets:
+        BosunProbe: all
+    run:
+      config: Debug
+    archive:
+      config: Release

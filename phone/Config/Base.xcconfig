@@ -1,0 +1,25 @@
+// The phone app's build settings, which project.yml gives every target. Every identifier derives from
+// BUNDLE_PREFIX, which `phone/build.sh gen` writes with DEVELOPMENT_TEAM into Publisher.xcconfig (git-ignored)
+// from app/publisher.json; no tracked file but that one names either value.
+#include "Publisher.xcconfig"
+
+PHONE_BUNDLE_ID = $(BUNDLE_PREFIX).phone
+NOTIFY_BUNDLE_ID = $(BUNDLE_PREFIX).phone.notify
+INTENTS_BUNDLE_ID = $(BUNDLE_PREFIX).phone.intents
+PROBE_BUNDLE_ID = $(BUNDLE_PREFIX).probe
+
+PHONE_DISPLAY_NAME = bosun
+PROBE_DISPLAY_NAME = BosunProbe
+
+CLOUDKIT_CONTAINER = iCloud.$(BUNDLE_PREFIX).poc
+APP_GROUP = group.$(BUNDLE_PREFIX).phone
+
+// TestFlight builds talk to the Production CloudKit environment, so the Mac probe does too.
+CLOUDKIT_ENV = Production
+
+// At the project level, so the app and its extensions share them (App Store validation requires it).
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1
+
+// A fork's own values (another prefix, team or container), git-ignored; it overrides everything above.
+#include? "Local.xcconfig"
