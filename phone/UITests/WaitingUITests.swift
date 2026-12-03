@@ -167,6 +167,28 @@ final class WaitingUITests: XCTestCase {
     waitForBadge(app, 4)
   }
 
+  /// Every request snoozed: the empty line still says how many are set aside, and so does the Snoozed row.
+  func testNothingNeedsYouSaysHowManyAreSnoozed() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    unfold(app)
+    for id in ["ask-demo-approve", "ask-demo-choice-rec", "ask-demo-choice-plain", "ask-demo-long"] {
+      let snooze = app.buttons["snooze-\(id)"]
+      scroll(app, to: snooze)
+      snooze.tap()
+      let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch
+      XCTAssertTrue(first.waitForExistence(timeout: 5))
+      first.tap()
+      waitUntil("\(id) is snoozed") { !row(app, id).exists }
+    }
+    let nothing = app.staticTexts["waiting-nothing"]
+    XCTAssertTrue(nothing.waitForExistence(timeout: 10))
+    XCTAssertEqual(nothing.label, "Nothing needs you \u{00B7} 4 snoozed")
+    let snoozed = app.buttons["waiting-snoozed"]
+    scroll(app, to: snoozed)
+    XCTAssertEqual(snoozed.label, "Snoozed \u{00B7} 4")
+  }
+
   func testMoreMenuDismisses() {
     let app = launch()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))

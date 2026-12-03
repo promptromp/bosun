@@ -63,12 +63,13 @@ struct WaitingList: View {
 
   private var nothing: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text("Nothing needs you").font(.headline).foregroundStyle(Palette.ink)
+      Text(WaitingCount.headline(needYou: 0, working: nil, snoozed: model.snoozed.count))
+        .font(.headline).foregroundStyle(Palette.ink)
+        .accessibilityIdentifier("waiting-nothing")
       if let last = model.lastAnswered {
         Text("Last answered \(Ages.text(last))").font(.footnote).foregroundStyle(Palette.muted)
       }
     }
-    .accessibilityElement(children: .combine)
     .plainRow(top: 8, bottom: 8)
   }
 
