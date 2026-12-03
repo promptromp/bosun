@@ -152,13 +152,8 @@ func status(_ optionValues: [String: String]) async {
   }
 }
 
-func send(_ optionValues: [String: String]) async {
-  guard let rawVariant = optionValues["variant"], let variant = Variant(rawValue: rawVariant) else {
-    usageError("--variant must be one of \(Variant.allCases.map(\.rawValue))")
-  }
-  guard let title = optionValues["title"], let body = optionValues["body"] else {
-    usageError("--title and --body are required")
-  }
+/// `--option` and `--recommend`: a choice's labels and its recommendation, or a usage error.
+func choiceOptions(_ optionValues: [String: String]) -> (options: [String], recommended: Int?) {
   let optionLabels = optionValues["option"].map { $0.components(separatedBy: repeatSeparator) } ?? []
   let options = Choice.options(optionLabels)
   guard
@@ -173,6 +168,17 @@ func send(_ optionValues: [String: String]) async {
     }
     recommended = number
   }
+  return (options, recommended)
+}
+
+func send(_ optionValues: [String: String]) async {
+  guard let rawVariant = optionValues["variant"], let variant = Variant(rawValue: rawVariant) else {
+    usageError("--variant must be one of \(Variant.allCases.map(\.rawValue))")
+  }
+  guard let title = optionValues["title"], let body = optionValues["body"] else {
+    usageError("--title and --body are required")
+  }
+  let (options, recommended) = choiceOptions(optionValues)
   let category =
     Choice.category(options: options, recommended: recommended) ?? optionValues["category"]
     ?? AskCategory.decide
