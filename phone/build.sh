@@ -13,6 +13,7 @@
 #            (default "iPhone 17"), DEVICE_ID picks one by id instead, TEST_ARGS adds xcodebuild arguments,
 #            BOSUN_SHOTS_DIR (an absolute folder) has the screenshot tests write their images there, with
 #            BOSUN_SHOT_SUFFIX in their names
+#   icons    the app icons and the knot glyph again from docs/assets/logo.png (tools/phone_icons.py, through uv)
 #   ci       gen, sim and mac
 #   clean    removes what the commands made: .build, the project and the identity
 #
@@ -34,7 +35,7 @@ die() {
 
 die_usage() {
   echo "phone/build.sh: $*" >&2
-  echo "Usage: phone/build.sh gen|sim|mac|test|uitest|ci|clean" >&2
+  echo "Usage: phone/build.sh gen|sim|mac|test|uitest|icons|ci|clean" >&2
   exit 2
 }
 
@@ -67,6 +68,10 @@ build_mac() {
 
 unit_tests() {
   swift test --scratch-path .build/spm
+}
+
+icons() {
+  (cd "$PHONE_DIR/.." && uv run python tools/phone_icons.py) || die "cannot make the icons"
 }
 
 uitest() {
@@ -104,6 +109,7 @@ main() {
       ;;
     test) unit_tests ;;
     uitest) uitest ;;
+    icons) icons ;;
     ci)
       gen
       build_sim
