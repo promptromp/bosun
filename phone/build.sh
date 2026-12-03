@@ -23,6 +23,8 @@
 #            The three signing commands read the App Store Connect API key from APPLE_API_KEY_PATH (the .p8
 #            file), APPLE_API_KEY_ID and APPLE_API_ISSUER_ID, and check them first (exit 2 naming the
 #            variable, never its value). The team comes from Config/Publisher.xcconfig. No value is printed.
+#            upload's altool looks for AuthKey_<id>.p8 in API_PRIVATE_KEYS_DIR or its own folders: when that is
+#            unset and the key file has exactly that name, its folder is named for the upload call only.
 #   clean    removes what the commands made: .build, the project and the identity
 #
 # Every identifier is derived from app/publisher.json (Config/Base.xcconfig); a git-ignored
@@ -133,7 +135,7 @@ archive_signed() {
   rm -rf "$archive"
   xcodebuild archive -quiet -project "$PROJECT" -scheme "$scheme" -destination "$destination" \
     -archivePath "$archive" -derivedDataPath "$DERIVED" CURRENT_PROJECT_VERSION="$number" \
-    -allowProvisioningUpdates "${ASC_AUTH[@]}" >/dev/null || die "xcodebuild could not archive $scheme"
+    -allowProvisioningUpdates "${ASC_AUTH[@]}" || die "xcodebuild could not archive $scheme"
   [ -d "$archive" ] || die "no archive was produced"
 }
 
@@ -144,7 +146,7 @@ export_signed() {
   python3 -I ../tools/phone_identity.py export-options --method "$method" --out "$folder/ExportOptions.plist" ||
     die "cannot make the export options from app/publisher.json"
   xcodebuild -exportArchive -archivePath "$archive" -exportPath "$folder" \
-    -exportOptionsPlist "$folder/ExportOptions.plist" -allowProvisioningUpdates "${ASC_AUTH[@]}" >/dev/null ||
+    -exportOptionsPlist "$folder/ExportOptions.plist" -allowProvisioningUpdates "${ASC_AUTH[@]}" ||
     die "xcodebuild could not export $archive"
 }
 
@@ -155,6 +157,16 @@ archive_app() {
   echo "archived $PHONE_DIR/$ARCHIVE (build $number)"
 }
 
+# altool_upload <ipa>: altool finds its key as AuthKey_<id>.p8 in API_PRIVATE_KEYS_DIR or its own folders, not by
+# APPLE_API_KEY_PATH. Unless the folder is already set, a key file of that name has its folder named, for this call only.
+altool_upload() (
+  local dir
+  if [ -z "${API_PRIVATE_KEYS_DIR:-}" ] && [ "$(basename "$APPLE_API_KEY_PATH")" = "AuthKey_${APPLE_API_KEY_ID}.p8" ]; then
+    dir="$(cd "$(dirname "$APPLE_API_KEY_PATH")" && pwd)" && export API_PRIVATE_KEYS_DIR="$dir"
+  fi
+  xcrun altool --upload-app -f "$1" -t ios --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER_ID"
+)
+
 upload_app() {
   local ipa
   archive_app
@@ -163,8 +175,7 @@ upload_app() {
   for ipa in "$EXPORT"/*.ipa; do break; done
   [ -f "$ipa" ] || die "no .ipa was exported"
   echo "exported $PHONE_DIR/$ipa"
-  xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER_ID" ||
-    die "altool could not upload the build"
+  altool_upload "$ipa" || die "altool could not upload the build"
   echo "uploaded; it appears in App Store Connect > TestFlight after processing"
 }
 
