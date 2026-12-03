@@ -70,11 +70,57 @@ final class WorkingTests: XCTestCase {
     XCTAssertEqual(list.rows.map(\.reading), [.waitsOnYou(askId: "new")])
   }
 
+  /// `WindowName.clean` turns "|" into "/" and keeps 40 characters: a Mac's raw spelling and the request's
+  /// match once both are cleaned, and would not without it.
   func testWindowNamesAreMatchedCleaned() {
+    let long = String(repeating: "w", count: 45)
     let list = WorkingRule.list(
-      macs: [mac("Home", [entry("a|b", .waiting, 10)])],
-      shown: [ask("x", window: "a|b", deployment: "Home", ago: 5)], snoozed: [], now: now)
-    XCTAssertEqual(list.rows.map(\.reading), [.waitsOnYou(askId: "x")])
+      macs: [mac("Home", [entry("a|b", .waiting, 10), entry(long, .waiting, 20)])],
+      shown: [
+        ask("x", window: "a/b", deployment: "Home", ago: 5),
+        ask("y", window: String(long.prefix(WindowName.maxLength)), deployment: "Home", ago: 5),
+      ], snoozed: [], now: now)
+    XCTAssertEqual(list.rows.map(\.reading), [.waitsOnYou(askId: "x"), .waitsOnYou(askId: "y")])
+  }
+
+  func testRequestsThatCouldNotBeReadLeaveAWaitingWindowUnknown() {
+    let macs = [
+      mac("Home", [entry("a", .waiting, 10), entry("b", .waiting, 20), entry("c", .waiting, 30)])
+    ]
+    let shown = [ask("x", window: "a", deployment: "Home", ago: 5)]
+    let snoozed = [ask("s", window: "b", deployment: "Home", ago: 5)]
+    let unread = WorkingRule.list(macs: macs, shown: shown, snoozed: snoozed, now: now, asksRead: false)
+    // What the phone does know still counts; only a window it knows nothing about reads "unknown".
+    XCTAssertEqual(
+      unread.rows.map(\.reading), [.waitsOnYou(askId: "x"), .waitsSnoozed, .waitingUnknown])
+    let read = WorkingRule.list(macs: macs, shown: shown, snoozed: snoozed, now: now)
+    XCTAssertEqual(read.rows.map(\.reading), [.waitsOnYou(askId: "x"), .waitsSnoozed, .waitsAtMac])
+  }
+
+  func testAMacOlderThanADayIsLeftOut() {
+    let stale = mac(
+      "Attic", [entry("a", .working, 100, doing: "x"), entry("b", .idle, 100)], ago: 25 * 3600)
+    let only = WorkingRule.list(macs: [stale], shown: [], snoozed: [], now: now)
+    XCTAssertEqual(only.rows, [])
+    XCTAssertFalse(only.reported)
+    XCTAssertEqual(only.idle, 0)
+    XCTAssertEqual(only.working, 0)
+    let both = WorkingRule.list(
+      macs: [stale, mac("Home", [entry("c", .idle, 10)])], shown: [], snoozed: [], now: now)
+    XCTAssertTrue(both.reported)
+    XCTAssertEqual(both.idle, 1)
+  }
+
+  func testAStaleMacsWorkingWindowShowsButIsNotCounted() {
+    let macs = [
+      mac("Lab", [entry("a", .working, 100, doing: "x")], ago: 3600),
+      mac("Home", [entry("b", .working, 50, doing: "y")]),
+    ]
+    let list = WorkingRule.list(macs: macs, shown: [], snoozed: [], now: now)
+    XCTAssertEqual(list.rows.map(\.window), ["b", "a"])
+    XCTAssertEqual(list.rows.map(\.asOf), [nil, now.addingTimeInterval(-3600)])
+    XCTAssertEqual(list.working, 1)
+    XCTAssertTrue(list.reported)
   }
 
   func testNoActivityAnywhere() {

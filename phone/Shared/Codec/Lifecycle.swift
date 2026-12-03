@@ -68,17 +68,19 @@ enum ClosedKey {
 /// The line at the top of Waiting.
 enum WaitingCount {
   /// The Waiting screen's headline: "4 need you · 3 working", "Nothing needs you · 1 snoozed · 2 working".
-  /// "working" is left out when nil or 0; "snoozed" shows only when nothing needs you.
-  static func headline(needYou: Int, working: Int?, snoozed: Int) -> String {
+  /// "working" is left out when nil or 0; "snoozed" shows only when nothing needs you. With `failed` (the
+  /// requests could not be read) and none waiting, "Nothing needs you" is not said, as it may be untrue: the
+  /// remaining parts are the headline, or "Not up to date" when nothing remains.
+  static func headline(needYou: Int, working: Int?, snoozed: Int, failed: Bool = false) -> String {
     var parts: [String] = []
     if needYou > 0 {
       parts.append(needYou == 1 ? "1 needs you" : "\(needYou) need you")
     } else {
-      parts.append("Nothing needs you")
+      if !failed { parts.append("Nothing needs you") }
       if snoozed > 0 { parts.append("\(snoozed) snoozed") }
     }
     if let working, working > 0 { parts.append("\(working) working") }
-    return parts.joined(separator: " \u{00B7} ")
+    return parts.isEmpty ? "Not up to date" : parts.joined(separator: " \u{00B7} ")
   }
 }
 

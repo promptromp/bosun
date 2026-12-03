@@ -4,10 +4,7 @@ import Foundation
 /// moment is the same `Date` wherever it is read; "tomorrow" means the calendar day after `now`'s.
 enum SnoozeText {
   private static func clock(_ date: Date, calendar: Calendar, locale: Locale) -> String {
-    // Two-digit hours ("09:00") in a 24-hour locale; the locale still decides am/pm.
-    date.formatted(
-      Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
-        .hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits))
+    ClockText.time(date, calendar: calendar, locale: locale)
   }
 
   private static func isToday(_ date: Date, now: Date, calendar: Calendar) -> Bool {

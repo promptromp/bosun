@@ -89,6 +89,24 @@ final class SnoozeTests: XCTestCase {
     XCTAssertEqual(result.snoozed.map(\.askId), ["a"])
   }
 
+  /// Siri's count and next return time come from the entries of the requests the phone knows, not all entries.
+  func testRunningKeepsTheEntriesOfTheSnoozedRequestsOnly() {
+    let now = at(14, 32)
+    let known = ask("a", sentAt: now.addingTimeInterval(-60))
+    let entries = [
+      entry("a", sentAt: known.sentAt, until: at(15, 32)),
+      entry("gone", sentAt: known.sentAt, until: at(14, 40)),
+      entry("ended", sentAt: known.sentAt, until: at(14, 0)),
+    ]
+    XCTAssertEqual(
+      SnoozeRule.running(for: [known], in: entries, now: now).map(\.askId), ["a"])
+    XCTAssertEqual(
+      SnoozeRule.running(for: [ask("ended", sentAt: known.sentAt)], in: entries, now: now), [])
+    XCTAssertEqual(
+      SnoozeRule.running(for: [ask("a", sentAt: known.sentAt, deployment: "work")], in: entries, now: now),
+      [])
+  }
+
   func testHolds() {
     let now = at(14, 32)
     let entries = [
@@ -140,6 +158,42 @@ final class SnoozeTests: XCTestCase {
     XCTAssertEqual(SnoozeText.until(at(17, 0), now: now, calendar: cal, locale: gb), "until 17:00")
     XCTAssertEqual(
       SnoozeText.until(at(9, 0, day: 15), now: now, calendar: cal, locale: gb), "until tomorrow 09:00")
+  }
+
+  /// A 12-hour locale reads its own hour style (the space before AM may be a narrow no-break one).
+  func testClockFollowsTheLocalesHourStyle() {
+    let us = Locale(identifier: "en_US")
+    func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{202F}", with: " ") }
+    let now = at(14, 32)
+    XCTAssertEqual(
+      plain(SnoozeText.label(.evening, until: at(18, 0), now: now, calendar: cal, locale: us)),
+      "This evening (6:00 PM)")
+    XCTAssertEqual(
+      plain(SnoozeText.label(.morning, until: at(9, 0, day: 15), now: now, calendar: cal, locale: us)),
+      "Tomorrow morning (9:00 AM)")
+    XCTAssertEqual(
+      plain(SnoozeText.until(at(17, 5), now: now, calendar: cal, locale: us)), "until 5:05 PM")
+    XCTAssertEqual(
+      plain(AsOfText.text(at(14, 2), now: now, calendar: cal, locale: us)), "as of 2:02 PM")
+  }
+
+  func testAsOfSaysTheDayWhenItIsNotToday() {
+    let now = at(10, 0)
+    XCTAssertEqual(AsOfText.text(at(7, 2), now: now, calendar: cal, locale: gb), "as of 07:02")
+    XCTAssertEqual(
+      AsOfText.text(at(17, 42, day: 13), now: now, calendar: cal, locale: gb), "as of yesterday 17:42")
+  }
+
+  /// A snooze must end after now and before the request expires.
+  func testValidUntil() {
+    let now = at(14, 32)
+    let sent = now.addingTimeInterval(-3600)
+    let expiry = sent.addingTimeInterval(WaitingRule.maxAge)
+    XCTAssertTrue(SnoozeRule.valid(until: now.addingTimeInterval(1), now: now, sentAt: sent))
+    XCTAssertFalse(SnoozeRule.valid(until: now, now: now, sentAt: sent))
+    XCTAssertFalse(SnoozeRule.valid(until: now.addingTimeInterval(-60), now: now, sentAt: sent))
+    XCTAssertTrue(SnoozeRule.valid(until: expiry.addingTimeInterval(-1), now: now, sentAt: sent))
+    XCTAssertFalse(SnoozeRule.valid(until: expiry, now: now, sentAt: sent))
   }
 
   func testSiriWords() {

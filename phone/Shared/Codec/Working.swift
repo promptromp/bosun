@@ -7,6 +7,8 @@ struct WorkingRow: Equatable, Sendable {
     case waitsOnYou(askId: String)
     case waitsSnoozed
     case waitsAtMac
+    /// The Mac says it waits, and the phone could not read the requests to say on what.
+    case waitingUnknown
   }
 
   var deployment: String
@@ -20,6 +22,7 @@ struct WorkingRow: Equatable, Sendable {
 struct WorkingList: Equatable, Sendable {
   var rows: [WorkingRow]
   var idle: Int
+  /// The windows working now, of the Macs whose report is fresh (`MacFreshness`): the headline's count.
   var working: Int
   /// Whether any Mac reported any window's activity at all.
   var reported: Bool
@@ -27,47 +30,71 @@ struct WorkingList: Equatable, Sendable {
 
 enum WorkingRule {
   /// The working windows by `since` (newest first), then the waiting ones the same way; idle windows are counted.
-  static func list(macs: [MacRecord], shown: [Ask], snoozed: [Ask], now: Date) -> WorkingList {
-    var working: [WorkingRow] = []
-    var waiting: [WorkingRow] = []
-    var idle = 0
-    var reported = false
-    for mac in macs {
-      let deployment = Deployment.clean(mac.deployment)
-      let asOf = MacFreshness.fresh(reportedAt: mac.reportedAt, now: now) ? nil : mac.reportedAt
-      for entry in mac.status.activity {
-        reported = true
-        let window = WindowName.clean(entry.window)
-        func row(_ reading: WorkingRow.Reading) -> WorkingRow {
-          WorkingRow(
-            deployment: deployment, window: window, reading: reading, since: entry.since, asOf: asOf)
-        }
-        switch entry.state {
-        case .idle: idle += 1
-        case .working: working.append(row(.working(doing: entry.doing)))
-        case .waiting:
-          waiting.append(row(waitingReading(deployment, window, shown: shown, snoozed: snoozed)))
-        }
-      }
+  /// A Mac whose report is older than `WaitingRule.maxAge` is left out whole. `asksRead` is false when the
+  /// requests could not be read: a waiting window the phone knows no request of then reads `waitingUnknown`.
+  static func list(
+    macs: [MacRecord], shown: [Ask], snoozed: [Ask], now: Date, asksRead: Bool = true
+  ) -> WorkingList {
+    let known = Requests(shown: shown, snoozed: snoozed, read: asksRead)
+    var tally = Tally()
+    for mac in macs where now.timeIntervalSince(mac.reportedAt) <= WaitingRule.maxAge {
+      tally.add(mac, now: now, known: known)
     }
     return WorkingList(
-      rows: newestFirst(working) + newestFirst(waiting), idle: idle, working: working.count,
-      reported: reported)
+      rows: newestFirst(tally.working) + newestFirst(tally.waiting), idle: tally.idle,
+      working: tally.counted, reported: tally.reported)
   }
 
   private static func newestFirst(_ rows: [WorkingRow]) -> [WorkingRow] {
     rows.sorted { $0.since > $1.since }
   }
 
-  private static func waitingReading(
-    _ deployment: String, _ window: String, shown: [Ask], snoozed: [Ask]
-  ) -> WorkingRow.Reading {
-    func matches(_ ask: Ask) -> Bool {
-      Deployment.clean(ask.deployment) == deployment && WindowName.clean(ask.window) == window
+  /// What the phone knows of the requests, to say what a waiting window waits on.
+  private struct Requests {
+    let shown: [Ask]
+    let snoozed: [Ask]
+    let read: Bool
+
+    func reading(_ deployment: String, _ window: String) -> WorkingRow.Reading {
+      func matches(_ ask: Ask) -> Bool {
+        Deployment.clean(ask.deployment) == deployment && WindowName.clean(ask.window) == window
+      }
+      if let newest = shown.filter(matches).max(by: { $0.sentAt < $1.sentAt }) {
+        return .waitsOnYou(askId: newest.askId)
+      }
+      if snoozed.contains(where: matches) { return .waitsSnoozed }
+      return read ? .waitsAtMac : .waitingUnknown
     }
-    if let newest = shown.filter(matches).max(by: { $0.sentAt < $1.sentAt }) {
-      return .waitsOnYou(askId: newest.askId)
+  }
+
+  /// The rows and counts so far, one Mac at a time.
+  private struct Tally {
+    var working: [WorkingRow] = []
+    var waiting: [WorkingRow] = []
+    var idle = 0
+    /// The working windows of Macs with a fresh report.
+    var counted = 0
+    var reported = false
+
+    mutating func add(_ mac: MacRecord, now: Date, known: Requests) {
+      let fresh = MacFreshness.fresh(reportedAt: mac.reportedAt, now: now)
+      let deployment = Deployment.clean(mac.deployment)
+      for entry in mac.status.activity {
+        reported = true
+        let window = WindowName.clean(entry.window)
+        func row(_ reading: WorkingRow.Reading) -> WorkingRow {
+          WorkingRow(
+            deployment: deployment, window: window, reading: reading, since: entry.since,
+            asOf: fresh ? nil : mac.reportedAt)
+        }
+        switch entry.state {
+        case .idle: idle += 1
+        case .working:
+          working.append(row(.working(doing: entry.doing)))
+          if fresh { counted += 1 }
+        case .waiting: waiting.append(row(known.reading(deployment, window)))
+        }
+      }
     }
-    return snoozed.contains(where: matches) ? .waitsSnoozed : .waitsAtMac
   }
 }

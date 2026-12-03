@@ -193,4 +193,16 @@ final class LifecycleTests: XCTestCase {
       "Nothing needs you \u{00B7} 1 snoozed \u{00B7} 2 working")
     XCTAssertEqual(WaitingCount.headline(needYou: 0, working: nil, snoozed: 0), "Nothing needs you")
   }
+
+  /// With the requests unread (iCloud failed) "Nothing needs you" would be a false all-clear.
+  func testWaitingHeadlineWhenTheRequestsCouldNotBeRead() {
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 2, snoozed: 1, failed: true),
+      "1 snoozed \u{00B7} 2 working")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: nil, snoozed: 0, failed: true), "Not up to date")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 3, working: 2, snoozed: 1, failed: true),
+      "3 need you \u{00B7} 2 working")
+  }
 }

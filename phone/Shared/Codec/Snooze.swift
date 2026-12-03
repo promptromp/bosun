@@ -45,6 +45,11 @@ enum SnoozeRule {
       .filter { $0.until < expiry }
   }
 
+  /// Whether a snooze may be made to end at `until`: after `now`, and before the request expires.
+  static func valid(until: Date, now: Date, sentAt: Date) -> Bool {
+    until > now && until < sentAt.addingTimeInterval(WaitingRule.maxAge)
+  }
+
   /// Waiting split into what is still shown and what a running snooze hides; order is kept.
   static func split(
     _ waiting: [Ask], entries: [SnoozeEntry], now: Date
@@ -60,6 +65,13 @@ enum SnoozeRule {
       }
     }
     return (shown, snoozed)
+  }
+
+  /// The running snoozes of the given (snoozed) requests: what Siri counts and takes the next return time
+  /// from, so that it agrees with the list.
+  static func running(for snoozed: [Ask], in entries: [SnoozeEntry], now: Date) -> [SnoozeEntry] {
+    let keys = Set(snoozed.map { key($0.deployment, $0.askId) })
+    return entries.filter { $0.until > now && keys.contains(key($0.deployment, $0.askId)) }
   }
 
   /// Whether a snooze is running on the request (a re-delivered push for it is shown quietly or not at all).
