@@ -20,8 +20,8 @@ final class LifecycleTests: XCTestCase {
     _ asks: [Ask], history: [HistoryEntry] = [], answered: Set<String> = [], closed: [String: String] = [:]
   ) -> (waiting: [Ask], add: [HistoryEntry]) {
     WaitingRule.split(
-      asks: asks, history: history, answered: answered, closed: closed, historyStartedAt: started,
-      now: now)
+      asks: asks, records: WaitingRecords(history: history, answered: answered, closed: closed),
+      historyStartedAt: started, now: now)
   }
 
   func testAnsweredOnThisPhoneLeavesWaitingEvenWithoutHistory() {
@@ -32,12 +32,12 @@ final class LifecycleTests: XCTestCase {
     XCTAssertTrue(result.add.isEmpty, "no History entry is made up for it")
     XCTAssertTrue(
       WaitingRule.isGone(
-        askId: "ask-1", deployment: "home", sentAt: pending.sentAt, history: [],
-        answered: ["ask-1"], closed: [:], now: now))
+        askId: "ask-1", deployment: "home", sentAt: pending.sentAt,
+        records: WaitingRecords(history: [], answered: ["ask-1"], closed: [:]), now: now))
     XCTAssertFalse(
       WaitingRule.isGone(
-        askId: "ask-2", deployment: "home", sentAt: pending.sentAt, history: [],
-        answered: ["ask-1"], closed: [:], now: now))
+        askId: "ask-2", deployment: "home", sentAt: pending.sentAt,
+        records: WaitingRecords(history: [], answered: ["ask-1"], closed: [:]), now: now))
     // Answered, then past a day: never filed as expired.
     XCTAssertTrue(split([ask("ask-1", at: now.addingTimeInterval(-90_000))], answered: ["ask-1"]).add.isEmpty)
   }
@@ -165,27 +165,31 @@ final class LifecycleTests: XCTestCase {
     let sent = now.addingTimeInterval(-3600)
     XCTAssertFalse(
       WaitingRule.isGone(
-        askId: "a", deployment: "home", sentAt: sent, history: [], answered: [], closed: [:], now: now))
+        askId: "a", deployment: "home", sentAt: sent,
+        records: WaitingRecords(history: [], answered: [], closed: [:]), now: now))
     XCTAssertTrue(
       WaitingRule.isGone(
-        askId: "a", deployment: "home", sentAt: sent, history: [], answered: [], closed: ["home|a": "home"],
+        askId: "a", deployment: "home", sentAt: sent,
+        records: WaitingRecords(history: [], answered: [], closed: ["home|a": "home"]),
         now: now))
     XCTAssertTrue(
       WaitingRule.isGone(
-        askId: "a", deployment: "home", sentAt: now.addingTimeInterval(-WaitingRule.maxAge - 1), history: [],
-        answered: [], closed: [:], now: now))
+        askId: "a", deployment: "home", sentAt: now.addingTimeInterval(-WaitingRule.maxAge - 1),
+        records: WaitingRecords(history: [], answered: [], closed: [:]), now: now))
     XCTAssertFalse(
       WaitingRule.isGone(
-        askId: "a", deployment: "home", sentAt: sent, history: [], answered: [], closed: ["home|b": "home"],
+        askId: "a", deployment: "home", sentAt: sent,
+        records: WaitingRecords(history: [], answered: [], closed: ["home|b": "home"]),
         now: now))
     XCTAssertFalse(
       WaitingRule.isGone(
-        askId: "a", deployment: "home", sentAt: sent, history: [], answered: [], closed: ["work|a": "work"],
+        askId: "a", deployment: "home", sentAt: sent,
+        records: WaitingRecords(history: [], answered: [], closed: ["work|a": "work"]),
         now: now))
     XCTAssertTrue(
       WaitingRule.isGone(
-        askId: "a", deployment: "home", sentAt: sent, history: [entry("a", at: now)], answered: [],
-        closed: [:], now: now))
+        askId: "a", deployment: "home", sentAt: sent,
+        records: WaitingRecords(history: [entry("a", at: now)], answered: [], closed: [:]), now: now))
   }
 
   func testWaitingCountText() {

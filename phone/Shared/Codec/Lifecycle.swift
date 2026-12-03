@@ -75,6 +75,14 @@ enum WaitingCount {
   }
 }
 
+/// What says a request has left Waiting, besides its age: the phone's History, the ids answered on this
+/// phone (AnsweredAsks, which may predate History) and the Macs' closed lists (ClosedKey -> the Mac).
+struct WaitingRecords: Sendable {
+  var history: [HistoryEntry]
+  var answered: Set<String>
+  var closed: [String: String]
+}
+
 enum WaitingRule {
   static let maxAge: TimeInterval = 86_400
 
@@ -86,30 +94,27 @@ enum WaitingRule {
   static func fetchCutoff(now: Date) -> Date { now.addingTimeInterval(-fetchWindow) }
 
   /// True when the request has left Waiting: in History (answered, dismissed, ...), answered on this
-  /// phone (`answered`, the ids AnsweredAsks keeps, which may predate History), closed by its Mac, or
+  /// phone (`records.answered`, the ids AnsweredAsks keeps, which may predate History), closed by its Mac, or
   /// older than a day. The pure counterpart of one `split` step, for a single request.
   static func isGone(
-    askId: String, deployment: String, sentAt: Date, history: [HistoryEntry],
-    answered: Set<String>, closed: [String: String], now: Date
+    askId: String, deployment: String, sentAt: Date, records: WaitingRecords, now: Date
   ) -> Bool {
-    history.contains { $0.askId == askId } || answered.contains(askId)
-      || closed[ClosedKey.key(deployment: deployment, askId: askId)] != nil
+    records.history.contains { $0.askId == askId } || records.answered.contains(askId)
+      || records.closed[ClosedKey.key(deployment: deployment, askId: askId)] != nil
       || now.timeIntervalSince(sentAt) > maxAge
   }
 
   /// Requests still waiting (newest first), and the History entries to add for
-  /// requests that just expired or were closed by their Mac. One answered on this phone (`answered`)
+  /// requests that just expired or were closed by their Mac. One answered on this phone (`records.answered`)
   /// is done whether or not History has it, and gets no entry here.
   static func split(
-    asks: [Ask], history: [HistoryEntry], answered: Set<String>,
-    closed: [String: String],  // ClosedKey -> the Mac
-    historyStartedAt: Date, now: Date
+    asks: [Ask], records: WaitingRecords, historyStartedAt: Date, now: Date
   ) -> (waiting: [Ask], add: [HistoryEntry]) {
-    let done = Set(history.map(\.askId)).union(answered)
+    let done = Set(records.history.map(\.askId)).union(records.answered)
     var waiting: [Ask] = []
     var add: [HistoryEntry] = []
     for ask in asks.sorted(by: { $0.sentAt > $1.sentAt }) where !done.contains(ask.askId) {
-      if let deployment = closed[ClosedKey.key(deployment: ask.deployment, askId: ask.askId)] {
+      if let deployment = records.closed[ClosedKey.key(deployment: ask.deployment, askId: ask.askId)] {
         add.append(entry(ask, at: now, .closedOnMac(deployment: deployment)))
       } else if now.timeIntervalSince(ask.sentAt) > maxAge {
         // Before History began these are leftovers (test requests): drop without a trace.

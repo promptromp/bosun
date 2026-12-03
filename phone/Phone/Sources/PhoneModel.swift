@@ -234,9 +234,7 @@ final class PhoneModel: ObservableObject {
   /// on their Mac go to History, and their notifications are removed.
   func recompute() {
     let result = WaitingRule.split(
-      asks: asks, history: HistoryStore.load(), answered: AnsweredAsks.ids(),
-      closed: ClosedAsksStore.load(), historyStartedAt: HistoryStore.startedAt(),
-      now: Date())
+      asks: asks, records: WaitingSet.records(), historyStartedAt: HistoryStore.startedAt(), now: Date())
     for entry in result.add {
       HistoryStore.add(entry)
       Task { await DeliveredNotifications.remove(askId: entry.askId) }

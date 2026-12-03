@@ -58,16 +58,18 @@ enum CardClaims {
 enum WaitingSet {
   static func of(_ asks: [Ask], now: Date = Date()) -> [Ask] {
     WaitingRule.split(
-      asks: asks, history: HistoryStore.load(), answered: AnsweredAsks.ids(),
-      closed: ClosedAsksStore.load(), historyStartedAt: HistoryStore.startedAt(), now: now
+      asks: asks, records: records(), historyStartedAt: HistoryStore.startedAt(), now: now
     ).waiting
   }
 
   /// True when the request has left Waiting: answered (in History or AnsweredAsks) or dismissed, closed by
   /// its Mac, or too old.
   static func isGone(askId: String, deployment: String, sentAt: Date, now: Date = Date()) -> Bool {
-    WaitingRule.isGone(
-      askId: askId, deployment: deployment, sentAt: sentAt, history: HistoryStore.load(),
-      answered: AnsweredAsks.ids(), closed: ClosedAsksStore.load(), now: now)
+    WaitingRule.isGone(askId: askId, deployment: deployment, sentAt: sentAt, records: records(), now: now)
+  }
+
+  /// History, AnsweredAsks and the Macs' closed lists, as they are now.
+  static func records() -> WaitingRecords {
+    WaitingRecords(history: HistoryStore.load(), answered: AnsweredAsks.ids(), closed: ClosedAsksStore.load())
   }
 }

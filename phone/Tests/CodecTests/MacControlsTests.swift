@@ -86,24 +86,24 @@ final class MacControlsTests: XCTestCase {
     let homeAsk = ask("home-ask", "Home", ago: 60)
     let workAsk = ask("home-ask", "Work", ago: 60)
     let result = WaitingRule.split(
-      asks: [homeAsk], history: [], answered: [], closed: closed,
+      asks: [homeAsk], records: WaitingRecords(history: [], answered: [], closed: closed),
       historyStartedAt: .distantPast, now: now)
     XCTAssertEqual(result.waiting.map(\.askId), ["home-ask"])
     XCTAssertTrue(result.add.isEmpty)
     XCTAssertFalse(
       WaitingRule.isGone(
-        askId: "home-ask", deployment: "Home", sentAt: homeAsk.sentAt, history: [],
-        answered: [], closed: closed, now: now))
+        askId: "home-ask", deployment: "Home", sentAt: homeAsk.sentAt,
+        records: WaitingRecords(history: [], answered: [], closed: closed), now: now))
     // The same id from Work itself is closed, and History names Work.
     let own = WaitingRule.split(
-      asks: [workAsk], history: [], answered: [], closed: closed,
+      asks: [workAsk], records: WaitingRecords(history: [], answered: [], closed: closed),
       historyStartedAt: .distantPast, now: now)
     XCTAssertTrue(own.waiting.isEmpty)
     XCTAssertEqual(own.add.first?.outcome, .closedOnMac(deployment: "Work"))
     XCTAssertTrue(
       WaitingRule.isGone(
-        askId: "home-ask", deployment: "Work", sentAt: workAsk.sentAt, history: [],
-        answered: [], closed: closed, now: now))
+        askId: "home-ask", deployment: "Work", sentAt: workAsk.sentAt,
+        records: WaitingRecords(history: [], answered: [], closed: closed), now: now))
   }
 
   func testAnOldFormatClosedFileClosesNothing() {
@@ -112,7 +112,8 @@ final class MacControlsTests: XCTestCase {
     let homeAsk = ask("ask-1", "Home", ago: 60)
     XCTAssertEqual(
       WaitingRule.split(
-        asks: [homeAsk], history: [], answered: [], closed: old, historyStartedAt: .distantPast,
+        asks: [homeAsk], records: WaitingRecords(history: [], answered: [], closed: old),
+        historyStartedAt: .distantPast,
         now: now
       )
       .waiting.count, 1)
