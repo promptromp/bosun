@@ -5,6 +5,7 @@
 // Build 11: every change runs one at a time (`CardGate`), reads the card's state as the
 // later of what the system reports and what this phone last set (`CardMemory`), and
 // decides what to show with the pure `CardPlan`, which consults this phone's answers.
+// `CardGate` and `CardMemory` have files of their own beside this one.
 import ActivityKit
 import CloudKit
 import Foundation
@@ -14,50 +15,6 @@ struct BosunCardAttributes: ActivityAttributes {
   typealias ContentState = CardState
   /// The deployment the card was started for (the ask's own is in the content state).
   var deployment: String
-}
-
-/// Card changes run one at a time per process, in order (an actor alone is re-entrant at
-/// every await: a refresh fetching CloudKit would let another change interleave).
-actor CardGate {
-  static let shared = CardGate()
-  private var busy = false
-  private var waiters: [CheckedContinuation<Void, Never>] = []
-
-  func run<T: Sendable>(_ op: @Sendable () async -> T) async -> T {
-    if busy {
-      await withCheckedContinuation { waiters.append($0) }
-    } else {
-      busy = true
-    }
-    let value = await op()
-    if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
-    return value
-  }
-}
-
-/// The state this phone last set on a card (App Group), in case `Activity.content` reports
-/// an update late (a guess, not established: the logs carry both states to tell).
-enum CardMemory {
-  private struct Saved: Codable {
-    var activityId: String
-    var state: CardState
-  }
-
-  private static var file: URL { GroupFiles.root.appendingPathComponent("card-last.json") }
-
-  static func load(activityId: String) -> CardState? {
-    guard let data = try? Data(contentsOf: file),
-      let saved = try? JSONDecoder().decode(Saved.self, from: data),
-      saved.activityId == activityId
-    else { return nil }
-    return saved.state
-  }
-
-  static func save(activityId: String, _ state: CardState) {
-    if let data = try? JSONEncoder().encode(Saved(activityId: activityId, state: state)) {
-      try? data.write(to: file, options: [.atomic])
-    }
-  }
 }
 
 enum CardControl {
