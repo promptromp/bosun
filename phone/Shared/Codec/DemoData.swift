@@ -46,32 +46,29 @@ enum DemoData {
       let day = calendar.date(byAdding: .day, value: -days, to: startOfToday) ?? startOfToday
       return day.addingTimeInterval(hour * 3_600)
     }
-    func entry(
-      _ number: Int, _ deployment: String, _ window: String, _ title: String, _ at: Date,
-      _ outcome: Outcome
-    ) -> HistoryEntry {
-      HistoryEntry(
-        askId: "ask-demo-h\(number)", deployment: deployment, window: window, title: title, at: at,
-        outcome: outcome)
-    }
+    func id(_ number: Int) -> String { "ask-demo-h\(number)" }
     return [
-      entry(
-        1, "Home", "api", "Run the database migration?", today(0.8),
-        .answered(text: "approve", via: "action-approve")),
-      entry(2, "Work", "web", "Deploy the preview build?", today(0.4), .dismissed),
-      entry(
-        3, "Home", "orchestrator", "Archive the finished tasks?", today(0.2),
-        .closedOnMac(deployment: "Home")),
-      entry(
-        4, "Home", "api", "Delete the stale branch?", daysBack(1, at: 21),
-        .answered(text: "deny", via: "live-deny")),
-      entry(
-        5, "Work", "web", "Pick a color for the badge", daysBack(1, at: 17),
-        .answered(text: "Blue", via: "in-app-option-1")),
-      entry(6, "Work", "api", "Rotate the staging key?", daysBack(2, at: 19), .expired),
-      entry(
-        7, "Home", "orchestrator", "Reply to the review comment?", daysBack(3, at: 22),
-        .answered(text: "Looks good, merging", via: "in-app-voice")),
+      HistoryEntry(
+        askId: id(1), deployment: "Home", window: "api", title: "Run the database migration?",
+        at: today(0.8), outcome: .answered(text: "approve", via: "action-approve")),
+      HistoryEntry(
+        askId: id(2), deployment: "Work", window: "web", title: "Deploy the preview build?",
+        at: today(0.4), outcome: .dismissed),
+      HistoryEntry(
+        askId: id(3), deployment: "Home", window: "orchestrator", title: "Archive the finished tasks?",
+        at: today(0.2), outcome: .closedOnMac(deployment: "Home")),
+      HistoryEntry(
+        askId: id(4), deployment: "Home", window: "api", title: "Delete the stale branch?",
+        at: daysBack(1, at: 21), outcome: .answered(text: "deny", via: "live-deny")),
+      HistoryEntry(
+        askId: id(5), deployment: "Work", window: "web", title: "Pick a color for the badge",
+        at: daysBack(1, at: 17), outcome: .answered(text: "Blue", via: "in-app-option-1")),
+      HistoryEntry(
+        askId: id(6), deployment: "Work", window: "api", title: "Rotate the staging key?",
+        at: daysBack(2, at: 19), outcome: .expired),
+      HistoryEntry(
+        askId: id(7), deployment: "Home", window: "orchestrator", title: "Reply to the review comment?",
+        at: daysBack(3, at: 22), outcome: .answered(text: "Looks good, merging", via: "in-app-voice")),
     ]
   }
 
