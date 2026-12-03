@@ -35,6 +35,13 @@ final class WaitingCardsTests: XCTestCase {
       "Recommended: Rebase")
   }
 
+  func testAChoiceWithNothingElseShowsItsBody() {
+    XCTAssertEqual(
+      WhatHappens.of(ask(body: "Pick one\nmore", options: ["Squash", "Rebase"])),
+      WhatHappens(text: "Pick one\nmore", clamped: true))
+    XCTAssertNil(WhatHappens.of(ask(body: " ", options: ["Squash", "Rebase"])))
+  }
+
   func testLongEffectIsCutLikeTheRecord() {
     let long = String(repeating: "x", count: 400)
     XCTAssertEqual(WhatHappens.of(ask(effect: long))?.text, Effect.clean(long))

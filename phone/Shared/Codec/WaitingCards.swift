@@ -8,14 +8,13 @@ struct WhatHappens: Equatable, Sendable {
   /// The view shows this text on two lines at most (a request's own words, not the Mac's).
   var clamped: Bool
 
-  /// The Mac's effect; else the recommendation; else, for an approval, its body; else nothing.
+  /// The Mac's effect; else the recommendation; else its body; else nothing.
   static func of(_ ask: Ask) -> WhatHappens? {
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { return WhatHappens(text: effect, clamped: false) }
     if let label = ask.recommendedLabel {
       return WhatHappens(text: "Recommended: \(label)", clamped: false)
     }
-    guard !ask.isChoice else { return nil }
     let body = ask.body.trimmingCharacters(in: .whitespacesAndNewlines)
     return body.isEmpty ? nil : WhatHappens(text: body, clamped: true)
   }
