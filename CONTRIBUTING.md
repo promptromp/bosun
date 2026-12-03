@@ -24,7 +24,7 @@ uv sync && uv run pre-commit install
 
 Commits then run ruff, mypy --strict, the complexity limits, shellcheck, shfmt, hadolint, actionlint,
 zizmor, spelling and link checks, a build of the [docs site](docs/development.md#the-docs-site), the
-secrets scans and the unit tests the change can reach (and for a change under `app/`, on a Mac with Swift,
+secrets scans and the unit tests the change can reach (and for a change under `app/` or `phone/`, on a Mac with Swift,
 `swift format lint`, SwiftLint and `swift test`); pushes also run the smoke sections the change can reach (unless
 this exact tree passed the whole suite here in the last 24 hours).
 
@@ -53,8 +53,8 @@ parts your change touches.
 ## Pull requests
 
 Open them against `main`, one topic each, saying what changed, why, and how you tested it. CI runs
-the hooks, the unit tests on Python 3.13 and 3.14, the menu bar app's build and tests (quick when `app/` is
-untouched), gitleaks and CodeQL; in the merge queue, the macOS smoke sections your change can reach, as the pre-push hook does, split over three runners (the whole suite runs nightly);
+the hooks, the unit tests on Python 3.13 and 3.14, the menu bar app's and the iPhone app's builds and tests (the `app` and `phone` jobs, skipped when
+`app/` and `phone/` are untouched), gitleaks and CodeQL; in the merge queue, the macOS smoke sections your change can reach, as the pre-push hook does, split over three runners (the whole suite runs nightly);
 `main` takes a pull request once those pass and its review threads are resolved, through the merge
 queue: `gh pr merge --squash` (or the Merge button) adds it to the queue, which runs the checks again
 on the pull request on top of the latest `main` and merges it (squashed) when they pass. You never

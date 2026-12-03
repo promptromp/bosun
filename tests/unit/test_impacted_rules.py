@@ -186,6 +186,7 @@ class PluginTest(unittest.TestCase):
                 "tests/unit/test_impacted_rules.py",
                 "tests/unit/test_smoke_selection.py",
                 "tests/unit/test_vm_selection.py",
+                "tests/unit/test_publisher_values.py",
             },
         )
 
@@ -209,6 +210,7 @@ class PluginTest(unittest.TestCase):
                 "tests/unit/test_impacted_rules.py",
                 "tests/unit/test_smoke_selection.py",
                 "tests/unit/test_vm_selection.py",
+                "tests/unit/test_publisher_values.py",
             },
         )
 

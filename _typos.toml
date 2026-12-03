@@ -6,6 +6,12 @@ unparseable = "unparseable" # a fine spelling
 duplicat = "duplicat"       # a word stem in a test's pattern
 skipp = "skipp"             # a word cut short in a fixture's quoted text
 admi = "admi"               # --admi\n, a guard probe's escaped --admin
+alikes = "alikes"           # the phone app's soundAlikes: sound-alike words for numbers
+itms = "itms"               # Apple's ITMS-<number> upload error codes
+
+# Swift only: anywhere else `fo` is still a typo
+[type.swift.extend-words]
+fo = "fo" # a key of CloudKit's push payload, in the phone app's sample push
 
 # rough.js, vendored as published (its minified names are not words)
 [files]

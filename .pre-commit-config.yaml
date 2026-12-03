@@ -22,9 +22,9 @@ repos:
       - id: check-shebang-scripts-are-executable
       - id: check-symlinks
       - id: check-toml
-      - id: check-xml # a launchd plist, or bosun.app's Info.plist template: plutil lets through XML that is not valid
+      - id: check-xml # a launchd plist, bosun.app's Info.plist template or an app's entitlements: plutil lets through XML that is not valid
         types: [file]
-        files: \.plist(\.in)?$
+        files: \.(plist(\.in)?|entitlements)$
       - id: check-yaml
         exclude: ^mkdocs\.yml$ # Python tags it cannot load; the docs-site hook below reads it
       - id: detect-aws-credentials
@@ -187,6 +187,26 @@ repos:
         entry: tools/swift_hook.sh test
         language: system
         files: ^app/
+        pass_filenames: false
+      # The same three for the iPhone app (phone/), only for a commit that touches phone/ or the app/ format and
+      # lint configs it inherits; on a Mac only, as above (it needs Apple's SDKs).
+      - id: swift-format-phone
+        name: swift format lint (the phone app)
+        entry: tools/swift_hook.sh format phone
+        language: system
+        files: ^(phone/|app/\.swift-format$|app/\.swiftlint\.yml$|app/Tests/\.swiftlint\.yml$)
+        pass_filenames: false
+      - id: swiftlint-phone
+        name: SwiftLint (the phone app)
+        entry: tools/swift_hook.sh lint phone
+        language: system
+        files: ^(phone/|app/\.swift-format$|app/\.swiftlint\.yml$|app/Tests/\.swiftlint\.yml$)
+        pass_filenames: false
+      - id: swift-test-phone
+        name: swift test, warnings as errors (the phone app)
+        entry: tools/swift_hook.sh test phone
+        language: system
+        files: ^(phone/|app/\.swift-format$|app/\.swiftlint\.yml$|app/Tests/\.swiftlint\.yml$)
         pass_filenames: false
       # Last, so that a failing hook above stops the commit before them (fail_fast, at the top): only
       # the tests a change can reach (pytest-impacted; its rules are in pyproject.toml), in parallel.

@@ -1,0 +1,12 @@
+# What phone/build.sh makes: the project, its builds, the identity from app/publisher.json.
+.build/
+.swiftpm/
+*.xcodeproj/
+Config/Publisher.xcconfig
+# A fork's own values, included last by Config/Base.xcconfig.
+Config/Local.xcconfig
+DerivedData/
+xcuserdata/
+*.xcarchive
+# Screenshots the UI tests write for review.
+shots/

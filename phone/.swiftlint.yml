@@ -1,0 +1,18 @@
+# The repo's rules and limits, from the menu bar app's config; only the folders differ. Run through the
+# SwiftLintPlugins command plugin, whose version Package.resolved pins, from this folder:
+#   swift package plugin --allow-writing-to-package-directory swiftlint lint --strict
+parent_config: ../app/.swiftlint.yml
+included:
+  - Phone
+  - PhoneActivity
+  - PhoneIntents
+  - PhoneNotify
+  - Probe
+  - Shared
+  - Tests
+  - UITests
+# The parent's own folders: its `included:` stays in force under parent_config, so leave them out here.
+excluded:
+  - .build
+  - ../app/Sources
+  - ../app/Tests

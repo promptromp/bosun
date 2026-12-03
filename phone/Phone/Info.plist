@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>$(PHONE_DISPLAY_NAME)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
+	<key>NSSiriUsageDescription</key>
+	<string>bosun uses Siri so you can hear and answer what your coding agents need while your phone is locked.</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>bosun</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>bo sun</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>bo sun</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>bo sun</string>
+		</dict>
+	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>bosun asks for Face ID before it sends a command to one of your Macs.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>bosun listens when you choose Answer by voice, so you can dictate your answer.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>bosun turns your spoken answer into text for your coding agents.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).card</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>bosunpoc</string>
+			</array>
+		</dict>
+	</array>
+	<key>BosunContainerID</key>
+	<string>$(CLOUDKIT_CONTAINER)</string>
+	<key>BosunAppGroup</key>
+	<string>$(APP_GROUP)</string>
+</dict>
+</plist>

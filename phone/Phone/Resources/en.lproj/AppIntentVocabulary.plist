@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Example phrases for the SiriKit intent the app supports. App Store Connect flags a build
+	     (ITMS-90626, "Invalid Siri Support") when a supported intent has none for a language. -->
+	<key>IntentPhrases</key>
+	<array>
+		<dict>
+			<key>IntentName</key>
+			<string>INSendMessageIntent</string>
+			<key>IntentExamples</key>
+			<array>
+				<string>Reply to bosun go ahead</string>
+				<string>Send a message with bosun saying use option two</string>
+				<string>Tell bosun to wait until tomorrow</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

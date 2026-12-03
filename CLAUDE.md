@@ -277,6 +277,20 @@ of truth, so don't copy rules into this file.
   from `swift build`, `app/Resources/Info.plist.in`, signed with the bundle id from `app/publisher.json` as its
   identifier, zipped; what `bosun app install --build` runs, ad hoc) and the pictures `tools/app_icons.py` made once
   from `docs/assets/logo.png` (`app/Resources/`; `tests/unit/test_app_icons.py` checks them).
+- The iPhone app (`phone/`; guide `docs/phone-app.md`, design `docs/design/phone.md`, plan `docs/plans/phone-app.md`):
+  an xcodegen project (`phone/project.yml`, the project itself never committed; targets: the app, its notification
+  service, Intents and Live Activity extensions, the UI tests, and `BosunProbe`, the stand-in Mac that sends requests
+  and answers commands until bosun's Mac side exists) and a Swift package of the shared codec (`phone/Package.swift`,
+  over `phone/Shared/Codec`, the pure core and its tests). `phone/build.sh` (its `# Usage:` header: gen, sim, mac,
+  test, uitest, icons, ci, build-number, archive, upload, probe-signed, clean) replaces a Makefile, as `app/build.sh`
+  does. Every id derives from `$(BUNDLE_PREFIX)` in `phone/Config/Base.xcconfig`, which `tools/phone_identity.py
+  xcconfig` writes with the team into the git-ignored `phone/Config/Publisher.xcconfig` from `app/publisher.json` (and
+  `export-options` the export plists); a git-ignored `phone/Config/Local.xcconfig` overrides them for a fork;
+  `tests/unit/test_publisher_values.py` fails on the publisher's values in any other tracked file. Signing reads the
+  App Store Connect key from `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` and prints no value;
+  the build number is the UTC time. `tools/phone_icons.py` makes the icons and the card's knot glyph from
+  `docs/assets/logo.png` (`phone/build.sh icons`). Its hooks and CI job are under Tooling. The iCloud container keeps
+  the proof of concept's `.poc` name, so the installed TestFlight app keeps its data.
 - `orchestrator/policy.md` (appended to the orchestrator's system prompt),
   `orchestrator/plugin/commands/chores.md` (the chores procedure), `orchestrator/settings.json`
   (the orchestrator's own permissions, generic; a site replaces it with
@@ -439,7 +453,10 @@ tests, which come last (CI's `lint` job runs a copy with `fail_fast: false`, so 
   `/bin/bash` is not 3.2 (CI's Linux `lint`).
 - Swift (the menu bar app in `app/`; three hooks on `files: ^app/`, so a Python-only commit pays nothing, each
   run only on a Mac and skipping with one line elsewhere or when `swift` is absent, through `tools/swift_hook.sh`:
-  CI's Linux `lint` job has a `swift` that cannot build AppKit, and the macOS `app` job runs them): `swift format lint --strict` (the
+  CI's Linux `lint` job has a `swift` that cannot build AppKit, and the macOS `app` job runs them; and the same three
+  for the iPhone app, `tools/swift_hook.sh <check> phone`, on `phone/` and on the configs it shares,
+  `app/.swift-format` (which `phone/.swift-format` links to), `app/.swiftlint.yml` (which phone's SwiftLint config
+  inherits, linting only phone's folders) and `app/Tests/.swiftlint.yml`, run in CI by the macOS `phone` job): `swift format lint --strict` (the
   toolchain's swift-format, `app/.swift-format`), SwiftLint (the SwiftLintPlugins package's command plugin, its version
   pinned in `app/Package.resolved`; `app/.swiftlint.yml` has the repo's limits: cyclomatic 10, function body 60, type
   body 300, file 400; `force_unwrapping`, `force_try` and `force_cast` errors in Sources, allowed in Tests; no `print`
@@ -528,7 +545,13 @@ bundle must verify; a cheap Linux job, `changes`, compares the pull request or m
 `needs` it and is skipped (no macOS runner starts, and a skipped job counts as passing) when nothing under `app/`,
 `tools/contract_samples.py`, `tools/swift_coverage.py`, the workflow, `.github/actions/setup-uv/`, `uv.lock` or
 `pyproject.toml` changed, so it can be required on every pull request, as `changes` is, so that a failed `changes`
-cannot skip `app` past the ruleset), and
+cannot skip `app` past the ruleset), the iPhone app (`phone`, on `macos-26`, which `changes` decides the same way
+from its own list: `phone/`, `tools/phone_identity.py`, `tools/swift_hook.sh`, `app/publisher.json`,
+`app/.swift-format`, `app/.swiftlint.yml`, `app/Tests/.swiftlint.yml`, `lib/run_locked.py` and the workflow:
+a check of Xcode 26 or newer, xcodegen installed from its release zip at a version and SHA-256 the workflow pins,
+which Dependabot does not bump (change both together), `swift test` with warnings as errors in `phone/`, SwiftLint,
+`swift format lint` and `phone/build.sh ci`, the unsigned builds of the app (compiled together with its UI tests) and the
+stand-in Mac; running the UI tests and TestFlight uploads stay local), and
 gitleaks over the pull request's or merge group's commits (`gitleaks`; a made-up value in a test carries a
 `gitleaks:allow` comment). `.github/workflows/install.yml` runs the install for real on a clean macOS
 runner (`tests/install_e2e.sh`, the VM's `run` suite, from an origin with a release in it,
@@ -560,7 +583,8 @@ request only; a merge group's checks may take 60 minutes, `check_response_timeou
 (`tools/release.py gate`) therefore reads the required checks on main's head commit itself, the merge
 group's, and falls back to the pull request's for commits merged before the queue. The rules are
 in `.github/rulesets/main.json`. A new or renamed job goes in its list too, applied with `gh api -X PUT
-repos/{owner}/{repo}/rulesets/<id> --input .github/rulesets/main.json`. Dependabot
+repos/{owner}/{repo}/rulesets/<id> --input .github/rulesets/main.json` (`phone` is in the file's list, applied once
+the pull request that brings it is merged, so that its absence never blocks a merge before). Dependabot
 (`.github/dependabot.yml`) opens monthly grouped updates of the actions, `uv.lock` and the hook
 revisions, and security updates as advisories come out. `.github/workflows/dependabot-auto-merge.yml`
 enables auto-merge (squash) on a Dependabot pull request that is a patch or minor update of a GitHub

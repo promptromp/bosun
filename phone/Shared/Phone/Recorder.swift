@@ -1,0 +1,140 @@
+// The outbox of records owed to CloudKit, and the recorder that fills it and uploads.
+import CloudKit
+import Foundation
+
+enum Outbox {
+  static func file(for outgoing: Outgoing) -> URL {
+    GroupFiles.outbox.appendingPathComponent(outgoing.recordName + ".json")
+  }
+
+  /// One file per record, written before the save and removed after a confirmed one,
+  /// so an extension killed mid-upload leaves it for the app to send later.
+  static func enqueue(_ outgoing: Outgoing) {
+    try? FileManager.default.createDirectory(at: GroupFiles.outbox, withIntermediateDirectories: true)
+    if let data = try? JSONLines.encoder().encode(outgoing) {
+      try? data.write(to: file(for: outgoing), options: [.atomic])
+    }
+  }
+
+  static func pending() -> [Outgoing] {
+    let urls =
+      (try? FileManager.default.contentsOfDirectory(at: GroupFiles.outbox, includingPropertiesForKeys: nil))
+      ?? []
+    let jsonDecoder = JSONLines.decoder()
+    return urls.filter { $0.pathExtension == "json" }.compactMap { url in
+      (try? Data(contentsOf: url)).flatMap { try? jsonDecoder.decode(Outgoing.self, from: $0) }
+    }
+  }
+
+  /// Saves one record. Returns nil on success, else the error's description.
+  static func send(_ outgoing: Outgoing) async -> String? {
+    guard !BosunConfig.containerID.isEmpty else { return "no BosunContainerID in Info.plist" }
+    let db = CKContainer(identifier: BosunConfig.containerID).privateCloudDatabase
+    do {
+      _ = try await db.save(RecordCodec.record(outgoing))
+      try? FileManager.default.removeItem(at: file(for: outgoing))
+      return nil
+    } catch let error as CKError where error.code == .serverRecordChanged {
+      // Already saved by an earlier attempt whose reply was lost: done.
+      try? FileManager.default.removeItem(at: file(for: outgoing))
+      return nil
+    } catch let error as CKError where error.code == .invalidArguments {
+      // Production refuses fields its schema lacks: an Answer's `deployment` until the
+      // build 5 schema is deployed. Save it without, so answers still flow.
+      guard case .answer(let answer) = outgoing else { return String(describing: error) }
+      do {
+        _ = try await db.save(RecordCodec.legacyRecord(answer))
+        try? FileManager.default.removeItem(at: file(for: outgoing))
+        let event = Event(
+          id: UUID().uuidString, name: "answer-saved-legacy",
+          detail: "\(answer.id) without deployment=\(answer.deployment): \(error.localizedDescription)",
+          at: Date(), source: "outbox", locked: !LockProbe.protectedDataAvailable())
+        EventLog.append(LogLine(event: event))
+        return nil
+      } catch {
+        return String(describing: error)
+      }
+    } catch {
+      return String(describing: error)
+    }
+  }
+
+  /// Retries everything pending. Returns (sent, failed).
+  static func flush() async -> (Int, Int) {
+    var sent = 0
+    var failed = 0
+    for outgoing in pending() {
+      if await send(outgoing) == nil { sent += 1 } else { failed += 1 }
+    }
+    return (sent, failed)
+  }
+}
+
+enum Source {
+  static let app = "app"
+  static let intents = "intents"
+  static let notify = "notify"
+  static let widget = "widget"
+}
+
+enum Recorder {
+  /// Writes the Event to the App Group log and the outbox, and returns it; call
+  /// `upload` to try CloudKit now.
+  @discardableResult
+  static func event(_ name: String, _ detail: String = "", source: String, locked: Bool? = nil) -> Outgoing {
+    let recorded = Event(
+      id: UUID().uuidString, name: name, detail: detail, at: Date(), source: source,
+      locked: locked ?? !LockProbe.protectedDataAvailable())
+    EventLog.append(LogLine(event: recorded))
+    let outgoing = Outgoing.event(recorded)
+    Outbox.enqueue(outgoing)
+    return outgoing
+  }
+
+  /// An Event that is not part of a batch the caller uploads: logged, queued, and sent
+  /// to CloudKit in the background right away (best effort; the outbox keeps it).
+  static func note(_ name: String, _ detail: String = "", source: String, locked: Bool? = nil) {
+    let outgoing = event(name, detail, source: source, locked: locked)
+    Task.detached { await upload([outgoing], source: source) }
+  }
+
+  @discardableResult
+  static func answer(
+    askId: String, text: String, via: String, source: String, locked: Bool? = nil,
+    deployment: String = Deployment.fallback, title: String = "", window: String = ""
+  ) -> Outgoing {
+    let answer = Answer(
+      id: UUID().uuidString, askId: askId, text: text, via: via, at: Date(),
+      locked: locked ?? !LockProbe.protectedDataAvailable(), source: source,
+      deployment: Deployment.clean(deployment))
+    // Queued first: a process killed after this still sends the answer (the app flushes the outbox).
+    // Only then is it recorded as answered (which takes the request out of Waiting and refuses a
+    // second answer) and its notification cleared, so nothing says "answered" for an answer never queued.
+    let outgoing = Outgoing.answer(answer)
+    Outbox.enqueue(outgoing)
+    EventLog.append(LogLine(answer: answer))
+    AnsweredAsks.add(askId, text: text)
+    // The ids AnsweredAsks ignores (no ask at hand) have nothing to record or clear.
+    if !askId.isEmpty, askId != "none", askId != "unknown" {
+      HistoryStore.add(
+        HistoryEntry(
+          askId: askId, deployment: answer.deployment, window: window, title: title,
+          at: Date(), outcome: .answered(text: text, via: via)))
+      Task { await DeliveredNotifications.remove(askId: askId) }
+    }
+    return outgoing
+  }
+
+  /// Best effort: logs a failure as an Event (which stays local; the app retries
+  /// both from the outbox when it next runs).
+  static func upload(_ items: [Outgoing], source: String) async {
+    for outgoing in items {
+      if let err = await Outbox.send(outgoing) {
+        let event = Event(
+          id: UUID().uuidString, name: "upload-failed", detail: "\(outgoing.recordName): \(err)",
+          at: Date(), source: source, locked: !LockProbe.protectedDataAvailable())
+        EventLog.append(LogLine(event: event))
+      }
+    }
+  }
+}

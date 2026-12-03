@@ -55,6 +55,48 @@ class SwiftHookTest(unittest.TestCase):
         self.assertIn("swift test -Xswiftc -warnings-as-errors", seen)
         self.assertNotIn("GIT_", seen.replace("swift ", ""), seen)
 
+    def run_hook(self, *args: str) -> subprocess.CompletedProcess[str]:
+        env = {"PATH": str(self.bin), "HOME": str(self.home)}
+        return subprocess.run(
+            ["sh", str(HOOK), *args], env=env, capture_output=True, text=True, check=False, timeout=60
+        )
+
+    def test_the_app_is_the_default_package(self) -> None:
+        self.tool("swift", f'echo "$(pwd) swift $*" >>"{self.seen}"')
+        result = self.run_hook("format")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.seen.read_text(),
+            f"{ROOT / 'app'} swift format lint --strict -r Sources Tests Package.swift\n",
+        )
+
+    def test_phone_runs_in_phone_over_its_own_folders(self) -> None:
+        self.tool("swift", f'echo "$(pwd) swift $*" >>"{self.seen}"')
+        result = self.run_hook("format", "phone")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        folders = "Phone PhoneActivity PhoneIntents PhoneNotify Probe Shared Tests UITests"
+        self.assertEqual(
+            self.seen.read_text(), f"{ROOT / 'phone'} swift format lint --strict -r {folders} Package.swift\n"
+        )
+        result = self.run_hook("test", "phone")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{ROOT / 'phone'} swift test -Xswiftc -warnings-as-errors", self.seen.read_text())
+
+    def test_an_unknown_package_is_a_usage_error(self) -> None:
+        result = self.run_hook("lint", "watch")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage: swift_hook.sh format|lint|test [app|phone]", result.stderr)
+        self.assertFalse(self.seen.exists())
+
+    def test_off_a_mac_the_skip_names_the_package(self) -> None:
+        self.tool("uname", "echo Linux")
+        result = self.run_hook("lint", "phone")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not a Mac: skipping the phone app's lint check", result.stdout)
+        result = self.run_hook("lint")
+        self.assertIn("not a Mac: skipping the app's lint check", result.stdout)
+        self.assertFalse(self.seen.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,258 @@
+#!/bin/bash
+# Usage: phone/build.sh <command>
+#
+# Builds bosun's iPhone companion app and its stand-in Mac (BosunProbe), from anywhere: it works in its own
+# folder. Everything but archive, upload and probe-signed is unsigned and needs no account (the first `test`
+# fetches SwiftLint's plugin through SwiftPM, so it needs the network); those three are the owner's, for a
+# TestFlight upload and the Developer ID build of the stand-in Mac.
+#
+#   gen      the identity (Config/Publisher.xcconfig, from app/publisher.json by tools/phone_identity.py),
+#            then the Xcode project BosunPhone.xcodeproj from project.yml with xcodegen
+#   sim      gen, then the app for the Simulator (Debug, unsigned)
+#   mac      gen, then BosunProbe for macOS (Debug, unsigned)
+#   test     the shared codec's tests with swift test (no Xcode project needed)
+#   uitest   gen, then the UI tests in the Simulator, in demo mode, unsigned. DEVICE names the simulator
+#            (default "iPhone 17"), DEVICE_ID picks one by id instead, TEST_ARGS adds xcodebuild arguments,
+#            BOSUN_SHOTS_DIR (an absolute folder) has the screenshot tests write their images there, with
+#            BOSUN_SHOT_SUFFIX in their names
+#   icons    the app icons and the knot glyph again from docs/assets/logo.png (tools/phone_icons.py, through uv)
+#   ci       gen, then the app and its UI tests compiled for the Simulator (build-for-testing, not run), then mac
+#   build-number  prints the build number: the UTC date and time, <YYYYMMDD>.<HHMM without leading zeros>
+#            (20261203.905 at 09:05, 20261203.5 at 00:05), so that it rises as a number's parts do
+#   archive  gen, then the signed iOS archive of the app into .build/archive/BosunPhone.xcarchive
+#   upload   archive, export it for App Store Connect into .build/export/, then upload the .ipa to TestFlight
+#   probe-signed  gen, then BosunProbe archived and exported Developer ID signed into .build/export-probe/
+#            The three signing commands read the App Store Connect API key from APPLE_API_KEY_PATH (the .p8
+#            file), APPLE_API_KEY_ID and APPLE_API_ISSUER_ID, and check them first (exit 2 naming the
+#            variable, never its value). The team comes from Config/Publisher.xcconfig. No value is printed.
+#            upload's altool looks for AuthKey_<id>.p8 in API_PRIVATE_KEYS_DIR or its own folders: when that is
+#            unset and the key file has exactly that name, its folder is named for the upload call only.
+#   clean    removes what the commands made: .build, the project and the identity
+#
+# Every identifier is derived from app/publisher.json (Config/Base.xcconfig); a git-ignored
+# Config/Local.xcconfig overrides them for a fork. Builds go to phone/.build.
+# Exit status: 0 done, 1 failed (test and uitest: swift's or xcodebuild's own status), 2 usage, xcodegen
+# missing, or a signing variable missing.
+set -Eeuo pipefail
+
+PHONE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT="BosunPhone.xcodeproj"
+DERIVED=".build/DerivedData"
+UITEST_DERIVED=".build/DerivedUITests"
+ARCHIVE=".build/archive/BosunPhone.xcarchive"
+EXPORT=".build/export"
+PROBE_ARCHIVE=".build/archive/BosunProbe.xcarchive"
+PROBE_EXPORT=".build/export-probe"
+
+die() {
+  echo "phone/build.sh: $*" >&2
+  exit 1
+}
+
+die_usage() {
+  echo "phone/build.sh: $*" >&2
+  echo "Usage: phone/build.sh gen|sim|mac|test|uitest|icons|ci|build-number|archive|upload|probe-signed|clean" >&2
+  exit 2
+}
+
+gen() {
+  command -v xcodegen >/dev/null 2>&1 || {
+    echo "phone/build.sh: xcodegen is not installed (brew install xcodegen)" >&2
+    exit 2
+  }
+  python3 -I ../tools/phone_identity.py xcconfig --out Config/Publisher.xcconfig ||
+    die "cannot make Config/Publisher.xcconfig from app/publisher.json"
+  xcodegen generate --quiet || die "xcodegen failed"
+}
+
+# build <scheme> <destination> <what it made>: an unsigned Debug build into .build/DerivedData.
+build() {
+  local scheme="$1" destination="$2" made="$3"
+  xcodebuild build -quiet -project "$PROJECT" -scheme "$scheme" -configuration Debug \
+    -destination "$destination" -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO ||
+    die "xcodebuild could not build $scheme"
+  echo "built $PHONE_DIR/$DERIVED/Build/Products/$made"
+}
+
+build_sim() {
+  build BosunPhone 'generic/platform=iOS Simulator' Debug-iphonesimulator/BosunPhone.app
+}
+
+# build_sim_and_tests: the app and the UI tests compiled for the Simulator, unsigned; the tests are not run.
+build_sim_and_tests() {
+  xcodebuild build-for-testing -quiet -project "$PROJECT" -scheme BosunPhone -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO ||
+    die "xcodebuild could not build BosunPhone and its UI tests"
+  echo "built $PHONE_DIR/$DERIVED/Build/Products/Debug-iphonesimulator/BosunPhone.app (and its UI tests)"
+}
+
+build_mac() {
+  build BosunProbe 'generic/platform=macOS' Debug/BosunProbe.app
+}
+
+unit_tests() {
+  swift test --scratch-path .build/spm
+}
+
+icons() {
+  (cd "$PHONE_DIR/.." && uv run python tools/phone_icons.py) || die "cannot make the icons"
+}
+
+uitest() {
+  local destination extra=()
+  gen
+  if [ -n "${DEVICE_ID:-}" ]; then
+    destination="id=$DEVICE_ID"
+  else
+    destination="platform=iOS Simulator,name=${DEVICE:-iPhone 17}"
+  fi
+  # TEST_ARGS is a list of xcodebuild arguments, split on spaces as make did.
+  # shellcheck disable=SC2206 # the split is the point
+  [ -z "${TEST_ARGS:-}" ] || extra=($TEST_ARGS)
+  TEST_RUNNER_BOSUN_SHOTS_DIR="${BOSUN_SHOTS_DIR:-}" TEST_RUNNER_BOSUN_SHOT_SUFFIX="${BOSUN_SHOT_SUFFIX:-}" \
+    xcodebuild test -project "$PROJECT" -scheme BosunPhone -configuration Debug -destination "$destination" \
+    -derivedDataPath "$UITEST_DERIVED" CODE_SIGNING_ALLOWED=NO ${extra[@]+"${extra[@]}"}
+}
+
+build_number() {
+  local now
+  now="$(date -u +%Y%m%d.%H%M)"
+  echo "${now%.*}.$((10#${now#*.}))"
+}
+
+# require_signing_env: the three variables and the key file, before anything else. Names, never values.
+require_signing_env() {
+  local name
+  for name in APPLE_API_KEY_PATH APPLE_API_KEY_ID APPLE_API_ISSUER_ID; do
+    [ -n "${!name:-}" ] || {
+      echo "phone/build.sh: $name is not set" >&2
+      exit 2
+    }
+  done
+  [ -f "$APPLE_API_KEY_PATH" ] || {
+    echo "phone/build.sh: no key file at APPLE_API_KEY_PATH" >&2
+    exit 2
+  }
+}
+
+# asc_auth: the key's xcodebuild arguments, in ASC_AUTH. Called after require_signing_env; nothing echoes them.
+asc_auth() {
+  ASC_AUTH=(-authenticationKeyPath "$APPLE_API_KEY_PATH" -authenticationKeyID "$APPLE_API_KEY_ID"
+    -authenticationKeyIssuerID "$APPLE_API_ISSUER_ID")
+}
+
+# archive_signed <scheme> <destination> <archive> <build number>: the team is in Config/Publisher.xcconfig.
+archive_signed() {
+  local scheme="$1" destination="$2" archive="$3" number="$4"
+  rm -rf "$archive"
+  xcodebuild archive -quiet -project "$PROJECT" -scheme "$scheme" -destination "$destination" \
+    -archivePath "$archive" -derivedDataPath "$DERIVED" CURRENT_PROJECT_VERSION="$number" \
+    -allowProvisioningUpdates "${ASC_AUTH[@]}" || die "xcodebuild could not archive $scheme"
+  [ -d "$archive" ] || die "no archive was produced"
+}
+
+# export_signed <archive> <folder> <method>: the options file (the team inside) is made by phone_identity.py.
+export_signed() {
+  local archive="$1" folder="$2" method="$3"
+  mkdir -p "$folder"
+  python3 -I ../tools/phone_identity.py export-options --method "$method" --out "$folder/ExportOptions.plist" ||
+    die "cannot make the export options from app/publisher.json"
+  xcodebuild -exportArchive -archivePath "$archive" -exportPath "$folder" \
+    -exportOptionsPlist "$folder/ExportOptions.plist" -allowProvisioningUpdates "${ASC_AUTH[@]}" ||
+    die "xcodebuild could not export $archive"
+}
+
+archive_app() {
+  local number
+  number="$(build_number)"
+  archive_signed BosunPhone 'generic/platform=iOS' "$ARCHIVE" "$number"
+  echo "archived $PHONE_DIR/$ARCHIVE (build $number)"
+}
+
+# altool_upload <ipa>: altool finds its key as AuthKey_<id>.p8 in API_PRIVATE_KEYS_DIR or its own folders, not by
+# APPLE_API_KEY_PATH. Unless the folder is already set, a key file of that name has its folder named, for this call only.
+altool_upload() (
+  local dir
+  if [ -z "${API_PRIVATE_KEYS_DIR:-}" ] && [ "$(basename "$APPLE_API_KEY_PATH")" = "AuthKey_${APPLE_API_KEY_ID}.p8" ]; then
+    dir="$(cd "$(dirname "$APPLE_API_KEY_PATH")" && pwd)" && export API_PRIVATE_KEYS_DIR="$dir"
+  fi
+  xcrun altool --upload-app -f "$1" -t ios --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER_ID"
+)
+
+upload_app() {
+  local ipa
+  archive_app
+  rm -rf "$EXPORT"
+  export_signed "$ARCHIVE" "$EXPORT" app-store-connect
+  for ipa in "$EXPORT"/*.ipa; do break; done
+  [ -f "$ipa" ] || die "no .ipa was exported"
+  echo "exported $PHONE_DIR/$ipa"
+  altool_upload "$ipa" || die "altool could not upload the build"
+  echo "uploaded; it appears in App Store Connect > TestFlight after processing"
+}
+
+probe_signed() {
+  local number
+  number="$(build_number)"
+  rm -rf "$PROBE_EXPORT"
+  archive_signed BosunProbe 'generic/platform=macOS' "$PROBE_ARCHIVE" "$number"
+  export_signed "$PROBE_ARCHIVE" "$PROBE_EXPORT" developer-id
+  [ -d "$PROBE_EXPORT/BosunProbe.app" ] || die "no BosunProbe.app was exported"
+  echo "exported $PHONE_DIR/$PROBE_EXPORT/BosunProbe.app (build $number)"
+  echo "run it: $PHONE_DIR/$PROBE_EXPORT/BosunProbe.app/Contents/MacOS/BosunProbe status"
+}
+
+# signed <command>: the variables first, then gen, then the command.
+signed() {
+  require_signing_env
+  gen
+  asc_auth
+  case "$1" in
+    archive) archive_app ;;
+    upload) upload_app ;;
+    *) probe_signed ;;
+  esac
+}
+
+clean() {
+  rm -rf .build "$PROJECT" Config/Publisher.xcconfig
+}
+
+# absolute_key_path: a relative APPLE_API_KEY_PATH is the caller's, so it is made absolute before main changes folder.
+absolute_key_path() {
+  case "${APPLE_API_KEY_PATH:-}" in
+    "" | /*) ;;
+    *) APPLE_API_KEY_PATH="$PWD/$APPLE_API_KEY_PATH" ;;
+  esac
+}
+
+main() {
+  [ $# -eq 1 ] || die_usage "takes one command"
+  absolute_key_path
+  cd "$PHONE_DIR" || die "cannot enter $PHONE_DIR"
+  case "$1" in
+    gen) gen ;;
+    sim)
+      gen
+      build_sim
+      ;;
+    mac)
+      gen
+      build_mac
+      ;;
+    test) unit_tests ;;
+    uitest) uitest ;;
+    icons) icons ;;
+    ci)
+      gen
+      build_sim_and_tests
+      build_mac
+      ;;
+    build-number) build_number ;;
+    archive | upload | probe-signed) signed "$1" ;;
+    clean) clean ;;
+    *) die_usage "unknown command: $1" ;;
+  esac
+}
+
+main "$@"
