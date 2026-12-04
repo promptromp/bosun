@@ -50,24 +50,23 @@ class FileCoverage:
         return 100.0 if self.lines == 0 else 100.0 * self.covered / self.lines
 
 
+def file_coverage(item: Mapping[str, Any]) -> FileCoverage | None:
+    """One `files` entry of the summary as a file of a TARGET; None for another target or no line counts."""
+    name = str(item.get("filename", ""))
+    lines = (item.get("summary") or {}).get("lines")
+    if not isinstance(lines, dict):
+        return None
+    for target in TARGETS:
+        marker = f"/Sources/{target}/"
+        if marker in name:
+            return FileCoverage(target, name.split(marker, 1)[1], int(lines["count"]), int(lines["covered"]))
+    return None
+
+
 def source_files(summary: Mapping[str, Any]) -> list[FileCoverage]:
     """The files of the TARGETS in an `llvm-cov export -summary-only` object (another shape holds none)."""
-    files: list[FileCoverage] = []
-    for block in summary.get("data") or []:
-        for item in block.get("files") or []:
-            name = str(item.get("filename", ""))
-            lines = (item.get("summary") or {}).get("lines")
-            if not isinstance(lines, dict):
-                continue
-            for target in TARGETS:
-                marker = f"/Sources/{target}/"
-                if marker in name:
-                    files.append(
-                        FileCoverage(
-                            target, name.split(marker, 1)[1], int(lines["count"]), int(lines["covered"])
-                        )
-                    )
-    return sorted(files, key=lambda f: (f.target, f.name))
+    found = (file_coverage(item) for block in summary.get("data") or [] for item in block.get("files") or [])
+    return sorted((f for f in found if f is not None), key=lambda f: (f.target, f.name))
 
 
 def percent(files: Sequence[FileCoverage]) -> float:
