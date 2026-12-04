@@ -44,18 +44,52 @@ enum RelayAnswers {
     return (jobs, handled)
   }
 
-  /// "approve" -> ask.yes, "deny" -> ask.no (only when the ask has them); a match by OptionMatch
-  /// against options -> .choice; else .text.
+  /// In order: the tapped option, when its label is the text; an exact, unique label; "approve" -> ask.yes and
+  /// "deny" -> ask.no (only when the ask has them); a text that is nothing but an option reference ("option
+  /// two", "the second", "2", "the recommended one"), matched by OptionMatch; else the text, trimmed. A text
+  /// with more words than a reference is never matched, so the window never gets an answer that wasn't given.
   static func args(_ answer: Answer, for ask: ReportAsk) -> AnswerArgs {
     let said = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // The labels the phone shows: the kept options, which its `in-app-option-N` counts.
+    let labels = Choice.options(ask.options)
+    if let label = tapped(answer.via, said, labels) ?? exactLabel(said, labels) { return .choice(label) }
     switch said.lowercased() {
     case "approve": if let yes = ask.yes { return .choice(yes) }
     case "deny": if let no = ask.no { return .choice(no) }
     default: break
     }
-    let found = OptionMatch.match(said, options: ask.options, recommended: ask.recommended)
-    if let label = found.flatMap({ ask.options[safe: $0.index - 1] }) { return .choice(label) }
-    return .text(said.isEmpty ? "" : answer.text)
+    if let label = referenced(said, labels, recommended: ask.recommended) { return .choice(label) }
+    return .text(said)
+  }
+
+  /// The option a text that is nothing but a reference names; never one picked by the words of a label.
+  private static func referenced(_ said: String, _ labels: [String], recommended: Int?) -> String? {
+    guard OptionMatch.isReference(said),
+      let found = OptionMatch.match(said, options: labels, recommended: recommended), found.how != "label"
+    else { return nil }
+    return labels[safe: found.index - 1]
+  }
+
+  /// The text as a label carries it, or nil when cleaning would cut it (a longer text is never a label).
+  private static func asLabel(_ said: String) -> String? {
+    let cleaned = Choice.clean(said)
+    return cleaned.count == said.count ? cleaned : nil
+  }
+
+  /// The option the phone's `via` names, when its label is the text.
+  private static func tapped(_ via: String, _ said: String, _ labels: [String]) -> String? {
+    guard let index = ChoiceVia.option(via), let label = labels[safe: index - 1], asLabel(said) == label
+    else {
+      return nil
+    }
+    return label
+  }
+
+  /// The one label equal to the text.
+  private static func exactLabel(_ said: String, _ labels: [String]) -> String? {
+    guard let cleaned = asLabel(said) else { return nil }
+    let equal = labels.filter { $0 == cleaned }
+    return equal.count == 1 ? equal[0] : nil
   }
 
   /// The outcome for a `bosun phone answer` exit code (nil = unknown, a timeout or a crash).
