@@ -493,13 +493,13 @@ def resolve(workdir: str, name: str) -> str | None:
     return session_id if session_id and rollout_exists(session_id) else None
 
 
-def keep(_window: str, _workdir: str, _name: str, _session_id: str) -> bool:
+def keep(_window: str, _workdir: str, _name: str, _session_id: str, _dry_run: bool = False) -> bool:
     """Nothing to keep: Codex's table is filled by its own turn-end hook, also in a window an older bosun
     launched."""
     return False
 
 
-def adopt(_window: str, _workdir: str, _name: str) -> str | None:
+def adopt(_window: str, _workdir: str, _name: str, _dry_run: bool = False) -> str | None:
     """Nothing to adopt: Codex's table is filled by its own turn-end hook."""
     return None
 

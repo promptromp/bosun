@@ -45,14 +45,16 @@ conversations and refresh's fresh ones are recorded like any other: by name, whe
 `cwd` is the folder's real path and whose transcript exists. It never looks at titles. Its signature stays, so
 `launch`, `refresh` and `doctor` call it as before.
 
-**A new conversation.** `run_new` in `lib/launch/claude.sh` makes a UUID, writes `{id, cwd, window}` under the conversation's name,
-then starts Claude with `--session-id <uuid> --name <name>`. If Claude refuses the id (already in use: never for a
-fresh UUID), the launch fails as any failed start does.
+**A new conversation.** `run_new` in `lib/launch/claude.sh` makes a UUID, writes `{id, cwd, window}` under the
+conversation's name, then starts Claude with `--session-id <uuid> --name <name>`. If Claude refuses the id (already in
+use: never for a fresh UUID), the launch fails as any failed start does.
 
 **Following the conversation.** A SessionStart hook (`bosun hook session --window <window> --conversation
 <name>`, sync, short timeout, always installed in bosun's Claude launches, not behind `BOSUN_HOOK_SIGNALS`) moves
 the entry to the payload's `session_id` only when its `source` is `clear` (compaction keeps the id: checked live)
-and the payload's `cwd` is the entry's. So `/clear` keeps the window on the
+and the payload's `cwd` is the entry's folder or inside its worktrees folder, `<folder>.worktrees/` (where a repo
+window works; compared by path components, both resolved; the entry keeps its folder). So `/clear` keeps the window
+on the
 conversation that followed, while a `/resume` inside the window to some other conversation (`source: resume`)
 never hands that conversation to bosun. The hook lives only in bosun's launch settings, so it never runs in a
 conversation bosun did not launch.
@@ -67,13 +69,20 @@ answers, and `resolve` itself stays read-only (doctor and dry runs call it):
    it stops the agent, refresh asks the agent's module to keep that conversation under the window's conversation
    name (`agent_state keep <harness> <window> <dir> <name> <session id>`; Codex and agy have nothing to do,
    their tables are filled by their hooks);
-2. **bosun's own signals**, when `bosun launch` finds no entry (a window that was not running): the newest
+2. **bosun's own signals**, when `bosun launch` finds no entry (a window that was not running), and before that
+   when an update's `bosun refresh --update-restart` starts such a window (so that its decision between the update's
+   prompt and a new conversation sees the entry, as keep's does): the newest
    `SessionStart` id in `signals/<window>.jsonl` whose transcript is in the window's folder and still titled the
    conversation's name (`agent_state adopt <harness> <window> <dir> <name>`; those hooks only run in windows bosun
    launched);
 3. **nothing:** the window starts a new conversation.
 
-Each says so in its log: refresh "kept <id> as <name>", launch "adopted <id> from its signals as '<name>'"; a
+An entry `resolve` would not answer (another folder's, or its transcript gone, as after `update --back` and forward
+again) counts as none for both. A dry run (`refresh --dry-run`) asks the same without writing (`agent_state
+would-keep` and `would-adopt`), so that it says what the real run would decide.
+
+Each says so in its log: refresh "kept <id> as <name>" (and before an update's start, "adopted <id> from its signals
+as '<name>'"), launch "adopted <id> from its signals as '<name>'", a dry run "would keep" and "would adopt"; a
 window with neither starts a new conversation, as any start with no conversation does. The update's summary says
 per window whether it resumed its conversation ("restarted", with the update's prompt) or started a new one
 ("started its next conversation", with that conversation's own prompt): an update's restart starts a new one when the
@@ -117,7 +126,10 @@ in the VM, 2026-12-04: 37 checks passed, none failed.
 
 - The smoke suite's setups make conversations by title (`make_session`) and also write the record; its fake
   Claudes take `--session-id`. Done.
-- The record's lock and file helpers are `lib/agent_files.py`'s, as Codex's and agy's are. Done.
+- The record's lock is claude_state's own (`names_locked`); its file helpers (`read_object`, `write_atomically`)
+  are `lib/agent_files.py`'s, as Codex's and agy's are. Done.
 - `keep` and `adopt` were checked in the smoke suite and unit tests, not live: the VM installs this version from
   nothing, so it has no window an older bosun launched. A run of an update from a version before this one
   (`tests/sandbox.sh mac work --base <ref>`) would show them through a real update.
+- A live check of `/clear` after entering a worktree (the payload's `cwd`, and which project folder Claude Code then
+  writes the new transcript in): the hook accepts a `cwd` inside `<folder>.worktrees/`, checked only in unit tests.

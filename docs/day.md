@@ -133,8 +133,9 @@ conversation after the clear. A `/resume` to another conversation inside the win
 
 A window an older bosun launched has no entry yet. It gets one once: when `bosun refresh` (or `bosun update`)
 restarts it, the conversation it runs is kept as the window's ("kept <id> as <name>" in the log); when it was not
-running, `bosun launch` takes the newest conversation bosun's own session-start signals of the window name, in its
-folder and still titled as the window's ("adopted <id> from its signals"). Otherwise it starts a new conversation.
+running, `bosun launch` (or, for an update, `bosun refresh` just before it) takes the newest conversation bosun's own
+session-start signals of the window name, in its folder and still titled as the window's ("adopted <id> from its
+signals"). Otherwise it starts a new conversation. `bosun refresh --dry-run` says what it would keep or adopt.
 
 Every repo window on Claude Code gets `--name <name> --remote-control <name>` (the name is for display), plus
 `BOSUN_CLAUDE_FLAGS`. A [Codex window](configuration.md#running-repo-sessions-on-codex) resumes from bosun's own

@@ -326,12 +326,12 @@ def resolve(workdir: str, name: str) -> str | None:
     return conversation_id if conversation_id and conversation_file(conversation_id).exists() else None
 
 
-def keep(_window: str, _workdir: str, _name: str, _session_id: str) -> bool:
+def keep(_window: str, _workdir: str, _name: str, _session_id: str, _dry_run: bool = False) -> bool:
     """Nothing to keep: agy's table is filled by its own hooks, also in a window an older bosun launched."""
     return False
 
 
-def adopt(_window: str, _workdir: str, _name: str) -> str | None:
+def adopt(_window: str, _workdir: str, _name: str, _dry_run: bool = False) -> str | None:
     """Nothing to adopt: agy's table is filled by its own hooks."""
     return None
 

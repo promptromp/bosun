@@ -2664,6 +2664,28 @@ check "... (its launch has the fresh conversation's prompt)" wait_for 30 bash -c
     grep -qF -e "--name gamma-$3-1 " <<<"$screen" && grep -q "fresh.*conversation" <<<"$screen" && ! grep -q bosun-was-updated <<<"$screen"' \
   _ "$SOCKET" "$gamma_pane" "$(date +%F)"
 rm -f "$BOSUN_STATE_DIR/conversations/gamma"
+# A window an older bosun launched, its agent not running and its conversation with no entry in the record: the
+# update's start adopts that conversation from the window's own SessionStart signals before it decides, so the
+# launch resumes it with the update's prompt (exit 0), as a dry run says it would.
+wait_for 30 bash -c '[ -z "$(pgrep -P "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")")" ]' _ "$SOCKET"
+GAMMA_OLD=22222222-0000-0000-0000-000000000004
+make_session "$REPO_B" "$GAMMA_OLD" gamma 202601060000
+jq 'del(.gamma)' "$BOSUN_STATE_DIR/claude-sessions.json" >"$WORK/claude-sessions.json" &&
+  mv "$WORK/claude-sessions.json" "$BOSUN_STATE_DIR/claude-sessions.json"
+mkdir -p "$BOSUN_STATE_DIR/signals"
+printf '{"at":"2026-01-06T00:00:00+00:00","event":"SessionStart","kind":"startup","session":"%s"}\n' "$GAMMA_OLD" >>"$BOSUN_STATE_DIR/signals/gamma.jsonl"
+check "... and a dry run says it would adopt the conversation of a window an older bosun launched, not running" bash -c '
+  out="$("$1" refresh --dry-run --update-restart "$2" gamma 2>&1)"
+  [ $? -eq 0 ] && grep -qF "gamma: would adopt $3 from its signals as '"'"'gamma'"'"'" <<<"$out" &&
+    ! grep -q "starts a new conversation" <<<"$out" && ! jq -e .gamma "$4/claude-sessions.json" >/dev/null' \
+  _ "$BOSUN" "$WORK/update-prompt" "$GAMMA_OLD" "$BOSUN_STATE_DIR"
+gamma_pane="$(pane_of gamma)"
+check "... which the update's start adopts, and resumes with the update's prompt (exit 0, not 4)" bash -c '
+  out="$("$1" refresh --update-restart "$2" gamma 2>&1)"
+  [ $? -eq 0 ] && grep -qF "gamma: adopted $3 from its signals as '"'"'gamma'"'"'" <<<"$out"' _ "$BOSUN" "$WORK/update-prompt" "$GAMMA_OLD"
+check "... (its launch has the update's prompt)" wait_for 30 launched_with_update_prompt gamma "$gamma_pane"
+check "... recorded for the window" jq -e --arg id "$GAMMA_OLD" --arg d "$(cd "$REPO_B" && pwd -P)" \
+  '.gamma == {id: $id, cwd: $d, window: "gamma"}' "$BOSUN_STATE_DIR/claude-sessions.json"
 cat >"$WORK/typing-claude.sh" <<'SH'
 printf '%s\n\342\235\257 half a prompt\n%s\n' "────────────────────" "────────────────────"
 exec sleep 600
@@ -2713,6 +2735,10 @@ wait_for 30 pgrep -P "$beta_pane"
 beta_pid="$(pgrep -P "$beta_pane" | head -1)"
 printf '{"pid":%d,"status":"idle","version":"2.0.0","statusUpdatedAt":%d,"name":"beta-2026-01-05-1","cwd":"%s","sessionId":"22222222-0000-0000-0000-000000000003"}' \
   "$beta_pid" $((($(date +%s) - 3600) * 1000)) "$REPO_B" >"$HOME/.claude/sessions/$beta_pid.json"
+check "a dry run of an update's restart says it would keep it, and keeps nothing" bash -c '
+  out="$("$1" refresh --dry-run --update-restart "$2" beta 2>&1)"
+  grep -qF "beta: would keep 22222222-0000-0000-0000-000000000003 as beta-2026-01-05-1" <<<"$out" &&
+    ! jq -e ".\"beta-2026-01-05-1\"" "$3/claude-sessions.json" >/dev/null' _ "$BOSUN" "$WORK/update-prompt" "$BOSUN_STATE_DIR"
 check "a restart keeps the conversation of a Claude an older bosun launched" contains "$("$BOSUN" refresh beta 2>&1)" \
   "beta: kept 22222222-0000-0000-0000-000000000003 as beta-2026-01-05-1"
 check "... in the record, for the window" jq -e --arg d "$(cd "$REPO_B" && pwd -P)" \

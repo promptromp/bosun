@@ -387,11 +387,24 @@ class AgentStateTest(unittest.TestCase):
         for agent in (codex_state, agy_state):
             self.assertFalse(agent.keep("api", "/repo", "api", SESSION_ID))
             self.assertIsNone(agent.adopt("api", "/repo", "api"))
+            self.assertFalse(agent.keep("api", "/repo", "api", SESSION_ID, True))
+            self.assertIsNone(agent.adopt("api", "/repo", "api", True))
+
+    def test_would_keep_and_would_adopt_ask_without_writing(self) -> None:
+        with mock.patch.object(claude_state, "keep", return_value=True) as keep:
+            self.assertEqual(agent_state.main(["would-keep", "claude", "api", "/repo", "api", "s1"]), 0)
+            keep.assert_called_with("api", "/repo", "api", "s1", True)
+        with (
+            mock.patch.object(claude_state, "adopt", return_value="s1") as adopt,
+            mock.patch("builtins.print"),
+        ):
+            self.assertEqual(agent_state.main(["would-adopt", "claude", "api", "/repo", "api"]), 0)
+            adopt.assert_called_with("api", "/repo", "api", True)
 
     def test_keep_and_adopt_go_to_the_agent_named(self) -> None:
         with mock.patch.object(claude_state, "keep", return_value=True) as keep:
             self.assertEqual(agent_state.main(["keep", "claude", "api", "/repo", "api", "s1"]), 0)
-            keep.assert_called_with("api", "/repo", "api", "s1")
+            keep.assert_called_with("api", "/repo", "api", "s1", False)
         with mock.patch.object(claude_state, "keep", return_value=False):
             self.assertEqual(
                 agent_state.main(["keep", "claude", "api", "/repo", "api", "s1"]), agent_files.NOT_FOUND
@@ -401,7 +414,7 @@ class AgentStateTest(unittest.TestCase):
             mock.patch("builtins.print") as printed,
         ):
             self.assertEqual(agent_state.main(["adopt", "claude", "api", "/repo", "api"]), 0)
-            adopt.assert_called_with("api", "/repo", "api")
+            adopt.assert_called_with("api", "/repo", "api", False)
             printed.assert_called_with("s1")
         with mock.patch.object(claude_state, "adopt", return_value=None):
             self.assertEqual(

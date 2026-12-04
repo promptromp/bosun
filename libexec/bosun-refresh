@@ -45,7 +45,8 @@
 #                    orchestrator still on yesterday's starts today's as a new day does (the morning
 #                    chores), a repo window with a fresh conversation pending starts it with the
 #                    fresh conversation's prompt, and one whose conversation bosun has no record of
-#                    (none kept, or its transcript gone) starts a new one as a new one starts. A
+#                    (none kept or adopted, or its transcript gone) starts a new conversation, with
+#                    the prompt any new conversation of that window gets. A
 #                    window whose agent is not running is relaunched,
 #                    a missing one created: with the update's prompt when its launch resumes a
 #                    conversation, else as a new conversation starts (the orchestrator's morning
@@ -92,6 +93,7 @@ LAUNCH_POLL_SECONDS=0.5
 AGENT_SETTLE_SECONDS="${BOSUN_AGENT_SETTLE_SECONDS:-2}" # how long a started agent must last; the variable is for tests
 
 DRY_RUN=0
+would_have="" # what a dry run's keep or adopt would have recorded (refresh_window resets it)
 DRAIN_ONLY=0
 RESTART_IDLE=0
 UNLESS_ACTIVE=0
@@ -206,16 +208,21 @@ agent_name_of() { agent_display_name "$(agent_session_field "$1" harness)" 2>/de
 # before its agent stops, the conversation it runs is kept as the window's, once (agent_state keep; design:
 # docs/design/own-conversations.md). Only for an agent bosun launched (as restart_reason tells), never one
 # you started yourself in the window; a failure never stops the restart.
+# A dry run asks without writing (would-keep) and sets would_have, which starts_new_conversation then counts.
 keep_conversation() { # <name> <dir> <agent_pid>
-  local by_bosun conversation session_id code=0
+  local by_bosun conversation session_id code=0 ask=keep said=kept
+  [ "$DRY_RUN" = "1" ] && ask=would-keep said="would keep"
   IFS=$'\t' read -r _ _ by_bosun <<<"$(agent_launch_model_effort "$3")"
   [ "$by_bosun" = "yes" ] || return 0
   conversation="$(agent_session_field "$3" name)"
   session_id="$(agent_session_field "$3" sessionId)"
   [ -n "$conversation" ] && [ -n "$session_id" ] || return 0
-  agent_state keep "$(agent_session_field "$3" harness)" "$1" "$2" "$conversation" "$session_id" >/dev/null 2>&1 || code=$?
+  agent_state "$ask" "$(agent_session_field "$3" harness)" "$1" "$2" "$conversation" "$session_id" >/dev/null 2>&1 || code=$?
   case $code in
-    0) log "$1: kept $session_id as $conversation" ;;
+    0)
+      log "$1: $said $session_id as $conversation"
+      if [ "$DRY_RUN" = "1" ]; then would_have="$conversation"; fi
+      ;;
     "$RESOLVE_NOT_FOUND") ;;
     *) log "$1: warning: could not keep its conversation $session_id as $conversation; restarting anyway" ;;
   esac
@@ -383,8 +390,29 @@ update_restart_prompt() { # <name> <dir> <agent_pid>
 # Whether window <name>'s launch in <dir> starts a new conversation: there is none there under the
 # name its next launch takes up (launch's own lookup, on the agent it starts).
 starts_new_conversation() { # <name> <dir>
+  [ -n "$would_have" ] && [ "$would_have" = "$(expected_session_name "$1")" ] && return 1
   agent_state resolve "${RESTART_HARNESS:-$(window_harness "$1")}" "$2" "$(expected_session_name "$1")" >/dev/null 2>&1
   [ $? -eq "$RESOLVE_NOT_FOUND" ]
+}
+
+# A window an older bosun launched has no entry in the record yet: its update's start adopts it first, from the
+# window's own signals, as its launch would (adopt_conversation in bosun-launch), so that the decision below sees
+# it (as update_restart_agent keeps first). A dry run asks without writing and sets would_have. A failure only
+# says so: the start goes on.
+adopt_before_start() { # <name> <dir>
+  local conversation adopted code=0 ask=adopt said=adopted
+  [ "$DRY_RUN" = "1" ] && ask=would-adopt said="would adopt"
+  conversation="$(expected_session_name "$1")"
+  adopted="$(agent_state "$ask" "${RESTART_HARNESS:-$(window_harness "$1")}" "$1" "$2" "$conversation" 2>/dev/null)" || code=$?
+  case $code in
+    0)
+      log "$1: $said $adopted from its signals as '$conversation'"
+      if [ "$DRY_RUN" = "1" ]; then would_have="$conversation"; fi
+      ;;
+    "$RESOLVE_NOT_FOUND") ;;
+    *) log "$1: warning: could not look for its conversation in its signals; going on" ;;
+  esac
+  return 0
 }
 
 # Sets start_prompt for a start of window <name>, in <dir>, whose agent is not running: UPDATE_PROMPT
@@ -393,7 +421,9 @@ starts_new_conversation() { # <name> <dir>
 # a blank one; that one sets next_conversation.
 choose_start_prompt() { # <name> <dir>
   start_prompt="$UPDATE_PROMPT"
-  if [ -n "$UPDATE_PROMPT" ] && starts_new_conversation "$1" "$2"; then
+  [ -n "$UPDATE_PROMPT" ] || return 0
+  adopt_before_start "$1" "$2"
+  if starts_new_conversation "$1" "$2"; then
     start_prompt="$(next_conversation_prompt "$1")"
     next_conversation=1
     log "$1: its launch starts a new conversation ($(expected_session_name "$1")), as a new one starts, not with the update's prompt"
@@ -410,8 +440,9 @@ update_restart_agent() { # <name> <dir> <window_id> <agent_pid>
     left_running=1
     return 0
   fi
-  # Kept first (restart_in keeps again, which then finds the entry), so that the decision below sees it.
-  [ "$DRY_RUN" = "1" ] || keep_conversation "$1" "$2" "$4"
+  # Kept first (restart_in keeps again, which then finds the entry), so that the decision below sees it; a dry
+  # run only asks.
+  keep_conversation "$1" "$2" "$4"
   if restarts_elsewhere "$1" "$2" "$4"; then
     start="into $(expected_session_name "$1"), as its next conversation starts"
     next_conversation=1
@@ -424,6 +455,7 @@ update_restart_agent() { # <name> <dir> <window_id> <agent_pid>
 # nothing when quiet).
 refresh_window() { # <name> <dir> <kind> <model> <effort>
   local name="$1" dir="$2" kind="$3" pane_pid window_id agent_pid
+  would_have="" # what a dry run's keep or adopt would have recorded, for this window
   # A folder that is gone: skipped, and for an update a restart that failed, which its summary reports.
   if window_dir_missing "$name" "$dir"; then
     [ -z "$UPDATE_PROMPT" ]

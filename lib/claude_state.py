@@ -256,10 +256,11 @@ def remember(name: str, session_id: str, workdir: str, window: str) -> None:
 
 
 def remember_if_new(name: str, session_id: str, workdir: str, window: str) -> bool:
-    """remember, only when <name> has no entry yet (checked and written under one hold of the lock)."""
+    """remember, only when <name> has no entry resolve would answer in <workdir> (none, or a stale one:
+    another folder's, or its transcript gone), checked and written under one hold of the lock."""
     with names_locked():
         names = known_names()
-        if name in names:
+        if recorded_id(names.get(name), workdir):
             return False
         write_entry(names, name, session_id, workdir, window)
         return True
@@ -283,12 +284,21 @@ def follow(conversation: str, window: str, payload: Mapping[str, Any]) -> str:
         entry = names.get(conversation)
         if not isinstance(entry, dict):
             return "no entry"
-        if not cwd or os.path.realpath(cwd) != entry.get("cwd"):
+        if not in_folder(cwd, str(entry.get("cwd") or "")):
             return "other folder"
         if entry.get("id") == session_id:
             return "same"
-        write_entry(names, conversation, session_id, cwd, window)
+        write_entry(names, conversation, session_id, str(entry["cwd"]), window)
         return "moved"
+
+
+def in_folder(cwd: str, folder: str) -> bool:
+    """Whether <cwd> is the window's <folder> or inside its worktrees folder, <folder>.worktrees (where a repo
+    window works: worktrees_folder in lib/common.sh), compared by path components, both resolved."""
+    if not cwd or not folder:
+        return False
+    here, root = Path(os.path.realpath(cwd)), Path(os.path.realpath(folder))
+    return here == root or here.is_relative_to(root.with_name(root.name + ".worktrees"))
 
 
 def cmd_follow(args: list[str]) -> int:
@@ -324,32 +334,42 @@ def titled_here(workdir: str, session_id: str, name: str | None = None) -> bool:
 # ---- a window an older bosun launched: its conversation, once (design: docs/design/own-conversations.md)
 
 
-def keep(window: str, workdir: str, name: str, session_id: str) -> bool:
+def keep(window: str, workdir: str, name: str, session_id: str, dry_run: bool = False) -> bool:
     """Record the running agent's conversation <session_id> as <name> for <window>, which an older bosun
-    launched before this record existed: only when <name> has no entry and its transcript is in <workdir>'s
-    folder. `bosun refresh` asks it before it stops the agent for a restart."""
-    if not name or name in known_names() or not titled_here(workdir, session_id):
+    launched before this record existed: only when <name> has no entry resolve would answer and its
+    transcript is in <workdir>'s folder. `bosun refresh` asks it before it stops the agent for a restart;
+    <dry_run> answers whether it would, writing nothing."""
+    if not name or resolve(workdir, name) or not titled_here(workdir, session_id):
         return False
-    return remember_if_new(name, session_id, workdir, window)
+    return dry_run or remember_if_new(name, session_id, workdir, window)
 
 
-def adopt(window: str, workdir: str, name: str) -> str | None:
-    """When <name> has no entry: the newest conversation bosun's own SessionStart signals of <window> name
-    whose transcript is in <workdir>'s folder and still titled <name> (those hooks run only in windows bosun
-    launched), recorded as <name>. `bosun launch` asks it before it looks the conversation up."""
-    if not name or name in known_names():
+def adopt(window: str, workdir: str, name: str, dry_run: bool = False) -> str | None:
+    """When <name> has no entry resolve would answer: the newest conversation bosun's own SessionStart
+    signals of <window> name whose transcript is in <workdir>'s folder and still titled <name> (those hooks
+    run only in windows bosun launched), recorded as <name>. `bosun launch` asks it before it looks the
+    conversation up, `bosun refresh` before an update's start; <dry_run> answers which, writing nothing."""
+    if not name or resolve(workdir, name):
         return None
+    checked: set[str] = set()  # each transcript read once, however many lines name it
     for line in signals.lines_last_first(signals.signals_path(state_dir(), window)):
         session_id = str(line.get("session") or "")
-        if line.get("event") == signals.SESSION_START and titled_here(workdir, session_id, name):
-            return session_id if remember_if_new(name, session_id, workdir, window) else None
+        if line.get("event") != signals.SESSION_START or session_id in checked:
+            continue
+        checked.add(session_id)
+        if titled_here(workdir, session_id, name):
+            return session_id if dry_run or remember_if_new(name, session_id, workdir, window) else None
     return None
 
 
 def resolve(workdir: str, name: str) -> str | None:
     """The conversation bosun recorded as <name> in <workdir>, if its transcript is still there. It reads
     only the record (never titles) and writes nothing, so doctor and dry runs may call it."""
-    entry = known_names().get(name)
+    return recorded_id(known_names().get(name), workdir)
+
+
+def recorded_id(entry: object, workdir: str) -> str | None:
+    """The session id of the record's <entry>, when it is <workdir>'s and its transcript is still there."""
     if not isinstance(entry, dict) or entry.get("cwd") != os.path.realpath(workdir):
         return None
     session_id = entry.get("id")

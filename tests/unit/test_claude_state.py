@@ -231,6 +231,34 @@ class KeepAdoptTest(ResolveTestCase):
         self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "later"))  # it has an entry now
         self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "running")
 
+    def test_keep_and_adopt_replace_a_stale_entry(self) -> None:
+        """An entry resolve would not answer (its transcript gone, as after `update --back` and forward, or
+        another folder's) counts as none."""
+        self.transcript("running", "alpha")
+        resolve.remember("alpha", "gone", WORKDIR, "alpha")
+        self.assertTrue(resolve.keep("alpha", WORKDIR, "alpha", "running"))
+        self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "running")
+        self.transcript("mine", "bosun")
+        resolve.remember("bosun", "mine", "/work/other", "bosun")
+        self.signal("bosun", "mine")
+        self.assertEqual(resolve.adopt("bosun", WORKDIR, "bosun"), "mine")
+        self.assertEqual(resolve.known_names()["bosun"]["cwd"], os.path.realpath(WORKDIR))
+
+    def test_dry_run_answers_without_writing(self) -> None:
+        self.transcript("running", "alpha")
+        self.signal("alpha", "running")
+        self.assertTrue(resolve.keep("alpha", WORKDIR, "alpha", "running", dry_run=True))
+        self.assertEqual(resolve.adopt("alpha", WORKDIR, "alpha", dry_run=True), "running")
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_adopt_reads_each_transcript_once(self) -> None:
+        self.transcript("renamed", "bosun", "other")
+        for _ in range(3):
+            self.signal("bosun", "renamed")
+        with mock.patch.object(resolve, "titled_here", wraps=resolve.titled_here) as titled:
+            self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.assertEqual(titled.call_count, 1)
+
 
 class FollowTest(ResolveTestCase):
     """The SessionStart hook moves a window's entry to the conversation that follows a /clear, and to nothing
@@ -265,6 +293,26 @@ class FollowTest(ResolveTestCase):
         payload = self.payload("clear", "after")
         del payload["cwd"]
         self.assertEqual(resolve.follow("alpha", "alpha", payload), "other folder")
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "before")
+
+    def test_follow_moves_id_on_clear_inside_worktrees_folder(self) -> None:
+        """A repo window works in <repo>.worktrees/...: a /clear there is its own, and the entry keeps its
+        folder."""
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        inside = WORKDIR + ".worktrees/fix-export"
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after", inside)), "moved")
+        self.assertEqual(
+            resolve.known_names(),
+            {"alpha": {"id": "after", "cwd": os.path.realpath(WORKDIR), "window": "alpha"}},
+        )
+
+    def test_follow_ignores_folder_with_similar_prefix(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        for cwd in (WORKDIR + ".worktreesX/fix", WORKDIR + "-other", WORKDIR + "2"):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(
+                    resolve.follow("alpha", "alpha", self.payload("clear", "after", cwd)), "other folder"
+                )
         self.assertEqual(resolve.known_names()["alpha"]["id"], "before")
 
     def test_follow_without_entry_records_nothing(self) -> None:
