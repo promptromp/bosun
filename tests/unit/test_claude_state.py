@@ -231,18 +231,20 @@ class KeepAdoptTest(ResolveTestCase):
         self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "later"))  # it has an entry now
         self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "running")
 
-    def test_keep_and_adopt_replace_a_stale_entry(self) -> None:
-        """An entry resolve would not answer (its transcript gone, as after `update --back` and forward, or
-        another folder's) counts as none."""
+    def test_keep_and_adopt_leave_a_stale_entry(self) -> None:
+        """Once: a name with any entry is never kept or adopted again, also one whose transcript is not there
+        (the id a /clear moved it to has none until its first turn), nor one of another folder."""
         self.transcript("running", "alpha")
-        resolve.remember("alpha", "gone", WORKDIR, "alpha")
-        self.assertTrue(resolve.keep("alpha", WORKDIR, "alpha", "running"))
-        self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "running")
-        self.transcript("mine", "bosun")
-        resolve.remember("bosun", "mine", "/work/other", "bosun")
-        self.signal("bosun", "mine")
-        self.assertEqual(resolve.adopt("bosun", WORKDIR, "bosun"), "mine")
-        self.assertEqual(resolve.known_names()["bosun"]["cwd"], os.path.realpath(WORKDIR))
+        self.signal("alpha", "running")
+        resolve.remember("alpha", "after-clear", WORKDIR, "alpha")
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "running"))
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "running", dry_run=True))
+        self.assertIsNone(resolve.adopt("alpha", WORKDIR, "alpha"))
+        self.assertIsNone(resolve.adopt("alpha", WORKDIR, "alpha", dry_run=True))
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "after-clear")
+        resolve.remember("alpha", "running", "/work/other", "alpha")
+        self.assertIsNone(resolve.adopt("alpha", WORKDIR, "alpha"))
+        self.assertEqual(resolve.known_names()["alpha"]["cwd"], os.path.realpath("/work/other"))
 
     def test_dry_run_answers_without_writing(self) -> None:
         self.transcript("running", "alpha")
@@ -356,6 +358,13 @@ class FollowTest(ResolveTestCase):
             mock.patch.object(resolve, "write_atomically", side_effect=OSError("disk full")),
         ):
             self.assertEqual(resolve.main(argv), 0)
+        self.assertTrue(out.getvalue().startswith("ERROR: "), out.getvalue())
+        resolve.remember("root", "before", "/", "root")  # "/" has no name to make a worktrees folder of
+        with (
+            mock.patch("sys.stdin", io.StringIO(json.dumps(self.payload("clear", "after", "/work")))),
+            mock.patch("sys.stdout", io.StringIO()) as out,
+        ):
+            self.assertEqual(resolve.main(["follow", "--window", "root", "--conversation", "root"]), 0)
         self.assertTrue(out.getvalue().startswith("ERROR: "), out.getvalue())
         with mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(resolve.main(["follow", "--window", "alpha"]), agent_files.USAGE)
