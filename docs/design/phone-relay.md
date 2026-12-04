@@ -320,7 +320,7 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   - launchd's copy waits while another holds it, checking every 10 seconds, so it can't start a respawn loop.
   - A copy you start by hand prints "the relay is already running (pid N)" and exits 0.
 - **Power:**
-  - the 5-second timer allows 0.5 seconds of slack;
+  - the engine ticks once a second, and the timer allows 0.5 seconds of slack;
   - one user-initiated activity that allows idle sleep spans the loop, and it never holds a sleep assertion;
   - it polls at once on wake, or after a gap longer than twice the interval; the daily sweep keeps its own day,
     and a network error doesn't count as its run;
@@ -331,8 +331,8 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   The stand-in's Answer query never moved its lower bound, so each poll read everything again.
 - **Housekeeping.** Once a day, at most 200 records in all per sweep, it deletes:
   - Answer and Event records older than 7 days;
-  - finished Commands (done, failed or expired) whose `requestedAt` is older than 7 days, found by `state` and sorted by `requestedAt`, so no
-    new index has to be deployed.
+  - finished Commands (done, failed or expired) whose `requestedAt` is older than 7 days, found by `state` and
+    sorted by `requestedAt`, so no new index has to be deployed.
 
   Ask records are never deleted. They stay until a device check shows that deleting one in the `Asks` zone doesn't
   set off the alerting subscription.

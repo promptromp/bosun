@@ -190,7 +190,7 @@ enum CommandText {
       return command.args["letFinish"] == "true"
         ? "\(mac) will stop bosun for today once its windows finish what they are doing."
         : "\(mac) will stop bosun for today now, windows included."
-    case .message: return "Send “\(command.args["window"] ?? "")” on \(mac) your message."
+    case .message: return "Send your message to “\(command.args["window"] ?? "")” on \(mac)."
     }
   }
 

@@ -225,7 +225,7 @@ They are exactly the proof of concept's, so the TestFlight app installed from th
 data. The container keeps its `.poc` name for that reason. A fork puts its own values in its `app/publisher.json`,
 and can override any single id in a git-ignored `phone/Config/Local.xcconfig`, which `Base.xcconfig` reads last.
 
-**Signing.** The archive, the upload and the relay's Developer ID build uses Xcode's automatic signing with an
+**Signing.** The archive, the upload and the relay's Developer ID build use Xcode's automatic signing with an
 App Store Connect API key, whose file and ids come from three environment variables of the person who signs
 ([Uploading to TestFlight](../development.md#uploading-to-testflight)). The team comes only from
 `Publisher.xcconfig`, and the export options plist from `tools/phone_identity.py export-options`. `phone/build.sh`

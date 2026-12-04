@@ -301,7 +301,7 @@ final class MacControlsTests: XCTestCase {
   func testMessageSentence() {
     let message = command(.message, ["window": "api", "text": "ship it"])
     XCTAssertEqual(
-      CommandText.sentence(message, mac: "Home", updateVersion: nil), "Send “api” on Home your message.")
+      CommandText.sentence(message, mac: "Home", updateVersion: nil), "Send your message to “api” on Home.")
     XCTAssertEqual(CommandText.buttonTitle(.message), "Send with Face ID")
     XCTAssertEqual(
       CommandText.runsLine(message, mac: "Home"), "Runs `bosun send --no-item api -` on Home\n“ship it”")
