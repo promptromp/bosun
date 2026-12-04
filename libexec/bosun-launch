@@ -251,6 +251,21 @@ run_agent() {
 
 RESOLVE_NOT_FOUND=3
 
+# A window an older bosun launched has no entry in its agent's record of the conversations bosun started:
+# it gets one, once, from bosun's own signals of the window (agent_state adopt; design:
+# docs/design/own-conversations.md). Never in a dry run, and a failure only says so: the launch goes on.
+adopt_conversation() {
+  local adopted code=0
+  [ "$BOSUN_LAUNCH_DRY_RUN" = "1" ] && return 0
+  adopted="$(agent_state adopt "$harness" "$name" "$PWD" "$session_name" 2>/dev/null)" || code=$?
+  case $code in
+    0) log "adopted $adopted from its signals as '$session_name'" ;;
+    "$RESOLVE_NOT_FOUND") ;;
+    *) log "warning: '$name': could not look for its conversation in its signals; going on" ;;
+  esac
+}
+adopt_conversation
+
 session_id="$(agent_state resolve "$harness" "$PWD" "$session_name" 2>/dev/null)"
 case $? in
   0) ;;

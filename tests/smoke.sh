@@ -1110,7 +1110,7 @@ check "answers from bosun's record, not a newer or longer title" test "$("$BOSUN
 check "--live finds a running holder" test "$("$BOSUN" resolve --live 22222222-0000-0000-0000-000000000001)" = "$$"
 check "unknown names exit 3, distinct from failures" bash -c '"$1" resolve "$2" gamma 2>/dev/null; [ $? -eq 3 ]' _ "$BOSUN" "$REPO_B"
 
-section launch-dry-run "launch (dry run)" covers 'libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send'
+section launch-dry-run "launch (dry run)" covers 'libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send,lib/claude_state.py,lib/signals.py'
 # alpha's and gamma's launches with the defaults, each made once and read by every check of what it holds.
 alpha_default="$(cd "$REPO_A" && "$BOSUN" launch alpha 2>&1)"
 out="$alpha_default"
@@ -1168,6 +1168,19 @@ printf 'mine\n' >"$WT_THERE.worktrees"
 out="$(wt_launch "$WT_THERE" alpha)"
 check "one that cannot be made is a line, and the window starts anyway" bash -c '
   grep -q "warning: .alpha.: $2.worktrees is there, but is not a folder, so the window starts without it" <<<"$1" && [ -e "$3" ]' _ "$out" "$WT_THERE" "$WORK/worktrees-agent-ran"
+# A window an older bosun launched has no entry in the record of the conversations bosun started: a real launch
+# adopts the newest one its own SessionStart signals name (in its folder, still titled its name); a dry run never.
+WT_ID=33333333-0000-0000-0000-000000000001
+make_session "$WT_REPO" "$WT_ID" alpha 202601050000
+mkdir -p "$WT_STATE/signals"
+printf '{"at":"2026-01-05T00:00:00+00:00","event":"SessionStart","kind":"startup","session":"%s"}\n' "$WT_ID" >"$WT_STATE/signals/alpha.jsonl"
+out="$(cd "$WT_REPO" && BOSUN_STATE_DIR="$WT_STATE" BOSUN_LOG_DIR="$WT_STATE/logs" "$BOSUN" launch alpha 2>&1)"
+check "a dry-run launch adopts no conversation" bash -c '
+  grep -q "starting a new one" <<<"$1" && ! jq -e .alpha "$2/claude-sessions.json" >/dev/null 2>&1' _ "$out" "$WT_STATE"
+out="$(wt_launch "$WT_REPO" alpha)"
+check "a launch with no entry adopts the conversation its signals name, and resumes it" bash -c '
+  grep -q "adopted $2 from its signals" <<<"$1" && grep -q "resuming .alpha. ($2)" <<<"$1"' _ "$out" "$WT_ID"
+check "... recorded for the window" jq -e --arg id "$WT_ID" --arg d "$WT_REPO" '.alpha == {id: $id, cwd: $d, window: "alpha"}' "$WT_STATE/claude-sessions.json"
 gamma_default="$(cd "$REPO_B" && "$BOSUN" launch gamma 2>&1)"
 check "a sessions.yml entry overrides model and effort" bash -c 'grep -q -- "--model sonnet" <<<"$1" && grep -q "effortLevel\\\\\":\\\\\"high" <<<"$1"' _ "$gamma_default"
 check "... and its own auto-compact window" contains "$gamma_default" "--autocompact 500000"
@@ -2582,6 +2595,20 @@ check "... starts it on the agent configured now (Codex)" wait_for 30 bash -c '
     tmux -L "$1" capture-pane -p -J -S -500 -t "=smoke:gamma" | grep -q turn-end' _ "$SOCKET" "$gamma_pane"
 rm -f "$BOSUN_CONFIG_DIR/bosun.env"
 cp "$WORK/sessions.yml.on-claude" "$BOSUN_CONFIG_DIR/sessions.yml"
+# A Claude an older bosun launched (its --remote-control), on a conversation with no entry in the record: a
+# restart keeps that conversation as the window's before it stops the agent.
+make_session "$REPO_B" 22222222-0000-0000-0000-000000000003 beta-2026-01-05-1 202601050000
+kill "$beta_pid" 2>/dev/null
+wait_for 30 bash -c '! pgrep -P "$1" >/dev/null' _ "$beta_pane"
+tmux -L "$SOCKET" send-keys -t "$beta_window" "bash $WORK/old-claude.sh" Enter
+wait_for 30 pgrep -P "$beta_pane"
+beta_pid="$(pgrep -P "$beta_pane" | head -1)"
+printf '{"pid":%d,"status":"idle","version":"2.0.0","statusUpdatedAt":%d,"name":"beta-2026-01-05-1","cwd":"%s","sessionId":"22222222-0000-0000-0000-000000000003"}' \
+  "$beta_pid" $((($(date +%s) - 3600) * 1000)) "$REPO_B" >"$HOME/.claude/sessions/$beta_pid.json"
+check "a restart keeps the conversation of a Claude an older bosun launched" contains "$("$BOSUN" refresh beta 2>&1)" \
+  "beta: kept 22222222-0000-0000-0000-000000000003 as beta-2026-01-05-1"
+check "... in the record, for the window" jq -e --arg d "$(cd "$REPO_B" && pwd -P)" \
+  '."beta-2026-01-05-1" == {id: "22222222-0000-0000-0000-000000000003", cwd: $d, window: "beta"}' "$BOSUN_STATE_DIR/claude-sessions.json"
 "$BOSUN" stop >/dev/null 2>&1
 
 section restart-shells "restarts leave no shells behind (zsh with a prompt helper in its startup file)" covers 'libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop'

@@ -10,6 +10,12 @@ Usage: agent_state.py registered <pid>...               the first of them that i
        agent_state.py context <pid>                     how large its conversation is
        agent_state.py launch <pid>                      model<TAB>effort<TAB>bosun it was launched with
        agent_state.py resolve <harness> <dir> <name>    the session that agent knows by <name> in <dir>
+       agent_state.py keep <harness> <window> <dir> <name> <id>
+                                                        record the running session <id> as <name>, for a
+                                                        window an older bosun launched (exit 3: not kept)
+       agent_state.py adopt <harness> <window> <dir> <name>
+                                                        record the newest session the window's own signals
+                                                        name as <name>, when <name> has none; prints it
        agent_state.py trusted <harness> <dir>           exit 0 if that agent trusts <dir>
        agent_state.py set-trust <harness> <dir> <true|false>
        agent_state.py setup <harness>                   make that agent's one-time setup, if it needs one
@@ -59,6 +65,8 @@ class Agent(Protocol):
     def launch_settings(self, pid: str) -> LaunchSettings: ...
     def conversation_size(self, pid: str) -> int | None: ...
     def resolve(self, workdir: str, name: str) -> str | None: ...
+    def keep(self, window: str, workdir: str, name: str, session_id: str) -> bool: ...
+    def adopt(self, window: str, workdir: str, name: str) -> str | None: ...
     def trusted(self, directory: str) -> bool: ...
     def trust_recorded(self, directory: str) -> bool | None: ...  # None: its config cannot be read
     def set_trust(self, directory: str, trust: bool) -> None: ...
@@ -227,6 +235,14 @@ def cmd_resolve(harness: str, args: list[str]) -> int:
     return emit(AGENTS[harness].resolve(args[0], args[1]))
 
 
+def cmd_keep(harness: str, args: list[str]) -> int:
+    return 0 if AGENTS[harness].keep(*args) else NOT_FOUND
+
+
+def cmd_adopt(harness: str, args: list[str]) -> int:
+    return emit(AGENTS[harness].adopt(*args))
+
+
 def cmd_trusted(harness: str, args: list[str]) -> int:
     return 0 if AGENTS[harness].trusted(args[0]) else NOT_FOUND
 
@@ -315,6 +331,8 @@ COMMANDS: dict[str, Command] = {
 }
 PER_AGENT = {
     "resolve": (2, cmd_resolve),
+    "keep": (4, cmd_keep),
+    "adopt": (3, cmd_adopt),
     "trusted": (1, cmd_trusted),
     "set-trust": (2, cmd_set_trust),
     "setup": (0, cmd_setup),

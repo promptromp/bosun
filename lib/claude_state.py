@@ -82,6 +82,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import signals
 from agent_files import (
     NOT_FOUND,
     USAGE,
@@ -216,9 +217,12 @@ def named_sessions(workdir: str) -> list[tuple[float, str, str]]:
 # someone started by hand with the same title is theirs.
 
 
+def state_dir() -> Path:
+    return Path(os.environ.get("BOSUN_STATE_DIR") or HOME / ".local" / "state" / "bosun")
+
+
 def names_path() -> Path:
-    state_dir = os.environ.get("BOSUN_STATE_DIR") or HOME / ".local" / "state" / "bosun"
-    return Path(state_dir) / NAMES_FILE
+    return state_dir() / NAMES_FILE
 
 
 def known_names() -> dict[str, Any]:
@@ -236,12 +240,63 @@ def names_locked() -> Iterator[None]:
         yield
 
 
+def write_entry(names: dict[str, Any], name: str, session_id: str, workdir: str, window: str) -> None:
+    """<names> with <name> set, written: only with the record's lock held."""
+    names[name] = {"id": session_id, "cwd": os.path.realpath(workdir), "window": window}
+    write_atomically(names_path(), json.dumps(names, indent=1))
+
+
 def remember(name: str, session_id: str, workdir: str, window: str) -> None:
     """Record <name> as the conversation <session_id> in <workdir>, which bosun started for <window>."""
     with names_locked():
+        write_entry(known_names(), name, session_id, workdir, window)
+
+
+def remember_if_new(name: str, session_id: str, workdir: str, window: str) -> bool:
+    """remember, only when <name> has no entry yet (checked and written under one hold of the lock)."""
+    with names_locked():
         names = known_names()
-        names[name] = {"id": session_id, "cwd": os.path.realpath(workdir), "window": window}
-        write_atomically(names_path(), json.dumps(names, indent=1))
+        if name in names:
+            return False
+        write_entry(names, name, session_id, workdir, window)
+        return True
+
+
+def titled_here(workdir: str, session_id: str, name: str | None = None) -> bool:
+    """Whether <session_id>'s transcript is in <workdir>'s project folder (and, given <name>, its latest
+    title is <name>)."""
+    if not session_id or Path(session_id).name != session_id:
+        return False
+    transcript = transcript_path(workdir, session_id)
+    try:
+        return transcript.is_file() and (name is None or latest_title(transcript) == name)
+    except OSError:
+        return False  # vanished or unreadable
+
+
+# ---- a window an older bosun launched: its conversation, once (design: docs/design/own-conversations.md)
+
+
+def keep(window: str, workdir: str, name: str, session_id: str) -> bool:
+    """Record the running agent's conversation <session_id> as <name> for <window>, which an older bosun
+    launched before this record existed: only when <name> has no entry and its transcript is in <workdir>'s
+    folder. `bosun refresh` asks it before it stops the agent for a restart."""
+    if not name or name in known_names() or not titled_here(workdir, session_id):
+        return False
+    return remember_if_new(name, session_id, workdir, window)
+
+
+def adopt(window: str, workdir: str, name: str) -> str | None:
+    """When <name> has no entry: the newest conversation bosun's own SessionStart signals of <window> name
+    whose transcript is in <workdir>'s folder and still titled <name> (those hooks run only in windows bosun
+    launched), recorded as <name>. `bosun launch` asks it before it looks the conversation up."""
+    if not name or name in known_names():
+        return None
+    for line in signals.lines_last_first(signals.signals_path(state_dir(), window)):
+        session_id = str(line.get("session") or "")
+        if line.get("event") == signals.SESSION_START and titled_here(workdir, session_id, name):
+            return session_id if remember_if_new(name, session_id, workdir, window) else None
+    return None
 
 
 def resolve(workdir: str, name: str) -> str | None:

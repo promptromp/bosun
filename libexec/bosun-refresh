@@ -200,6 +200,23 @@ may_restart() { # <status>
 # The name of the agent running as <agent_pid>, for messages.
 agent_name_of() { agent_display_name "$(agent_session_field "$1" harness)" 2>/dev/null || echo "the agent"; }
 
+# A window an older bosun launched has no entry in its agent's record of the conversations bosun started:
+# before its agent stops, the conversation it runs is kept as the window's, once (agent_state keep; design:
+# docs/design/own-conversations.md). Only for an agent bosun launched (as restart_reason tells), never one
+# you started yourself in the window; a failure never stops the restart.
+keep_conversation() { # <name> <dir> <agent_pid>
+  local by_bosun conversation session_id
+  IFS=$'\t' read -r _ _ by_bosun <<<"$(agent_launch_model_effort "$3")"
+  [ "$by_bosun" = "yes" ] || return 0
+  conversation="$(agent_session_field "$3" name)"
+  session_id="$(agent_session_field "$3" sessionId)"
+  [ -n "$conversation" ] && [ -n "$session_id" ] || return 0
+  if agent_state keep "$(agent_session_field "$3" harness)" "$1" "$2" "$conversation" "$session_id" >/dev/null 2>&1; then
+    log "$1: kept $session_id as $conversation"
+  fi
+  return 0
+}
+
 restart_in() { # <window_id> <dir> <name> <agent_pid> [prompt]
   local window_id="$1" name="$3" pid="$4"
   if ! may_restart "$(agent_session_field "$pid" status)"; then
@@ -207,6 +224,7 @@ restart_in() { # <window_id> <dir> <name> <agent_pid> [prompt]
     left_running=1
     return 0
   fi
+  keep_conversation "$name" "$2" "$pid"
   stop_process "$name" "$pid" "$(agent_name_of "$pid")" || return 1
   if [ -n "${5:-}" ]; then
     relaunch_in_window "$window_id" "$name" "$5" "$2" "" "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"

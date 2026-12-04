@@ -17,6 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
 import agent_state
+import agy_state
 import claude_state
 import codex_state
 
@@ -372,6 +373,40 @@ class AgentStateTest(unittest.TestCase):
     def test_every_agent_in_the_table_is_named_for_its_key(self) -> None:
         for name, agent in agent_state.AGENTS.items():
             self.assertEqual(agent.HARNESS, name)
+
+    def test_every_agent_has_what_the_protocol_asks(self) -> None:
+        wanted = [name for name in vars(agent_state.Agent) if not name.startswith("_")]
+        self.assertIn("keep", wanted)
+        self.assertIn("adopt", wanted)
+        for harness, agent in agent_state.AGENTS.items():
+            for name in wanted:
+                with self.subTest(agent=harness, function=name):
+                    self.assertTrue(callable(getattr(agent, name, None)))
+
+    def test_codex_and_agy_keep_and_adopt_nothing(self) -> None:
+        for agent in (codex_state, agy_state):
+            self.assertFalse(agent.keep("api", "/repo", "api", SESSION_ID))
+            self.assertIsNone(agent.adopt("api", "/repo", "api"))
+
+    def test_keep_and_adopt_go_to_the_agent_named(self) -> None:
+        with mock.patch.object(claude_state, "keep", return_value=True) as keep:
+            self.assertEqual(agent_state.main(["keep", "claude", "api", "/repo", "api", "s1"]), 0)
+            keep.assert_called_with("api", "/repo", "api", "s1")
+        with mock.patch.object(claude_state, "keep", return_value=False):
+            self.assertEqual(
+                agent_state.main(["keep", "claude", "api", "/repo", "api", "s1"]), agent_files.NOT_FOUND
+            )
+        with (
+            mock.patch.object(claude_state, "adopt", return_value="s1") as adopt,
+            mock.patch("builtins.print") as printed,
+        ):
+            self.assertEqual(agent_state.main(["adopt", "claude", "api", "/repo", "api"]), 0)
+            adopt.assert_called_with("api", "/repo", "api")
+            printed.assert_called_with("s1")
+        with mock.patch.object(claude_state, "adopt", return_value=None):
+            self.assertEqual(
+                agent_state.main(["adopt", "claude", "api", "/repo", "api"]), agent_files.NOT_FOUND
+            )
 
 
 class McpNamesTest(unittest.TestCase):

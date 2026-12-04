@@ -493,6 +493,17 @@ def resolve(workdir: str, name: str) -> str | None:
     return session_id if session_id and rollout_exists(session_id) else None
 
 
+def keep(_window: str, _workdir: str, _name: str, _session_id: str) -> bool:
+    """Nothing to keep: Codex's table is filled by its own turn-end hook, also in a window an older bosun
+    launched."""
+    return False
+
+
+def adopt(_window: str, _workdir: str, _name: str) -> str | None:
+    """Nothing to adopt: Codex's table is filled by its own turn-end hook."""
+    return None
+
+
 def turn_report(conversation: str, payload: Mapping[str, Any]) -> TurnReport | str:
     """What Codex's report at the end of a turn says about <conversation>'s session, or why it is
     ignored: it is also the report of a hidden helper, which is no one's session."""

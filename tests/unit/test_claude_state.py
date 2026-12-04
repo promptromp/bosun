@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -22,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib"))
 import agent_files  # noqa: E402
 import claude_state as resolve  # noqa: E402  (most tests exercise the lookup)
+import signals  # noqa: E402
 
 
 loader = importlib.machinery.SourceFileLoader("bosun_resolve", str(ROOT / "libexec" / "bosun-resolve"))
@@ -172,6 +174,62 @@ class NamesTest(ResolveTestCase):
     def test_list(self) -> None:
         self.transcript("s1", "alpha")
         self.assertEqual(self.main(WORKDIR, "--list"), (0, "s1  alpha"))
+
+
+class KeepAdoptTest(ResolveTestCase):
+    """A window an older bosun launched has no entry: keep takes the running agent's conversation, adopt the
+    newest one bosun's own SessionStart signals name, each only when the name has no entry."""
+
+    def signal(self, window: str, session: str) -> None:
+        payload = {"hook_event_name": signals.SESSION_START, "session_id": session, "source": "startup"}
+        line = signals.signal_from(payload, datetime.now(UTC))
+        assert line is not None
+        signals.append(self.root / "state", window, line, 1 << 20)
+
+    def test_adopt_only_same_folder_and_title(self) -> None:
+        other = resolve.project_dir("/work/other")
+        other.mkdir(parents=True)
+        title = {"type": "custom-title", "customTitle": "bosun"}
+        (other / "elsewhere.jsonl").write_text(json.dumps(title) + "\n")
+        self.transcript("older", "bosun")
+        self.transcript("mine", "bosun")
+        self.transcript("renamed", "bosun", "other")
+        for session in ("older", "mine", "elsewhere", "renamed"):
+            self.signal("bosun", session)
+        self.assertEqual(resolve.adopt("bosun", WORKDIR, "bosun"), "mine")
+        entry = resolve.known_names()["bosun"]
+        self.assertEqual(entry, {"id": "mine", "cwd": os.path.realpath(WORKDIR), "window": "bosun"})
+        self.assertEqual(resolve.resolve(WORKDIR, "bosun"), "mine")
+
+    def test_adopt_finds_nothing_without_signals(self) -> None:
+        self.transcript("mine", "bosun")
+        self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.signal("another-window", "mine")
+        self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_adopt_leaves_an_existing_entry(self) -> None:
+        self.transcript("recorded", "bosun")
+        self.transcript("newer", "bosun")
+        resolve.remember("bosun", "recorded", WORKDIR, "bosun")
+        self.signal("bosun", "newer")
+        self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.assertEqual(resolve.known_names()["bosun"]["id"], "recorded")
+
+    def test_keep_only_without_entry(self) -> None:
+        self.transcript("running", "alpha")
+        self.transcript("later", "alpha")
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "gone"))  # no transcript in the folder
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "../running"))  # not a session id
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "", "running"))
+        self.assertFalse(resolve.names_path().exists())
+        self.assertTrue(resolve.keep("alpha", WORKDIR, "alpha", "running"))
+        self.assertEqual(
+            resolve.known_names(),
+            {"alpha": {"id": "running", "cwd": os.path.realpath(WORKDIR), "window": "alpha"}},
+        )
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "later"))  # it has an entry now
+        self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "running")
 
 
 class LiveTest(ResolveTestCase):
