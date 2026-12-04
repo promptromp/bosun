@@ -7,12 +7,16 @@ import Foundation
 enum CloudOps {
   /// The most seconds one request may take (`timeoutIntervalForRequest`).
   static let requestTimeout: TimeInterval = 30
+  /// The most seconds a whole call may take, retries included (`timeoutIntervalForResource`, 7 days by default), so
+  /// that a call that waits for the network can't freeze the relay's tick.
+  static let resourceTimeout: TimeInterval = 60
 
-  /// What every store call runs under: the quality of service it asks for, and the request timeout.
+  /// What every store call runs under: the quality of service it asks for, and both timeouts.
   static func configuration(_ quality: QualityOfService) -> CKOperation.Configuration {
     let configuration = CKOperation.Configuration()
     configuration.qualityOfService = quality
     configuration.timeoutIntervalForRequest = requestTimeout
+    configuration.timeoutIntervalForResource = resourceTimeout
     return configuration
   }
 

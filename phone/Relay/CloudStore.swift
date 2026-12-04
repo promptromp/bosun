@@ -1,7 +1,8 @@
 // The relay's record store over the private database: the engine's `RecordStore`, in iCloud. Every call runs
-// under a quality of service and a 30 s request timeout (`CloudOps.configuration`), and every CloudKit error
-// leaves as a `StoreError`. The sweep is in CloudStore+Sweep.swift. No test reaches it (nothing may touch
-// iCloud); the mapping it relies on, `StoreError.from(code:retryAfter:)`, is the codec's and tested there.
+// under a quality of service (user-initiated, the sweep utility), a 30 s request timeout and a 60 s bound on the
+// whole call (`CloudOps.configuration`), and every CloudKit error leaves as a `StoreError`. The sweep is in
+// CloudStore+Sweep.swift. No test reaches it (nothing may touch iCloud); the mapping it relies on,
+// `StoreError.from(code:retryAfter:)`, is the codec's and tested there.
 import CloudKit
 import Foundation
 import Synchronization
@@ -42,14 +43,14 @@ final class CloudStore: RecordStore {
     try Self.nameable(ask.askId)
     try await ensureAsksZone()
     let record = RecordCodec.record(ask, zone: AsksZone.id)
-    try await perform(.utility) { database in
+    try await perform(.userInitiated) { database in
       guard try await CloudOps.saveIfUnchanged(database, record) != nil else { throw StoreError.exists }
     }
   }
 
   private func ensureAsksZone() async throws(StoreError) {
     if asksZoneReady.withLock({ $0 }) { return }
-    try await perform(.utility) { database in try await AsksZone.ensure(database) }
+    try await perform(.userInitiated) { database in try await AsksZone.ensure(database) }
     asksZoneReady.withLock { $0 = true }
   }
 
@@ -61,7 +62,7 @@ final class CloudStore: RecordStore {
       throw StoreError.other("the Mac status is not UTF-8 text")
     }
     let record = RecordCodec.record(deployment: deployment, reportedAt: at, statusJSON: json)
-    try await perform(.utility) { database in
+    try await perform(.userInitiated) { database in
       _ = try await CloudOps.save(database, record, policy: .allKeys)
     }
   }
@@ -89,7 +90,7 @@ final class CloudStore: RecordStore {
   // MARK: Commands
 
   func requestedCommands(deployment: String) async throws(StoreError) -> [(Command, createdAt: Date)] {
-    let records = try await perform(.utility) { database in
+    let records = try await perform(.userInitiated) { database in
       try await CloudOps.requestedCommandRecords(database, deployment: deployment)
     }
     var read: [String: CKRecord] = [:]
@@ -116,7 +117,8 @@ final class CloudStore: RecordStore {
   /// record another poller changed is left alone, and a failed save is dropped: the next read sees it again.
   private func failUnreadable(_ record: CKRecord) async {
     RecordCodec.setOutcome(record, state: .failed, result: Self.unreadableResult, at: Date())
-    _ = try? await perform(.utility) { database in try await CloudOps.saveIfUnchanged(database, record) }
+    _ = try? await perform(.userInitiated) { database in try await CloudOps.saveIfUnchanged(database, record)
+    }
   }
 
   /// false: another poller took the command, or it is gone.
@@ -135,7 +137,7 @@ final class CloudStore: RecordStore {
 
   func finish(_ command: Command) async throws(StoreError) {
     let name = Command.recordName(command.commandId)
-    try await perform(.utility) { database in
+    try await perform(.userInitiated) { database in
       guard let record = try await self.record(named: name, database) else {
         throw StoreError.other("the command's record is gone")
       }
@@ -170,7 +172,7 @@ final class CloudStore: RecordStore {
 
   func saveEvent(_ event: Event) async throws(StoreError) {
     let record = RecordCodec.record(event)
-    try await perform(.utility) { database in _ = try await database.save(record) }
+    try await perform(.userInitiated) { database in _ = try await database.save(record) }
   }
 }
 

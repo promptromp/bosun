@@ -311,7 +311,9 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   - the 5-second timer allows 0.5 seconds of slack;
   - one user-initiated activity that allows idle sleep spans the loop, and it never holds a sleep assertion;
   - it polls at once on wake, or after a gap longer than twice the interval;
-  - every CloudKit operation sets its quality of service, since the default is work that can wait.
+  - every CloudKit operation sets its quality of service, since the default is work that can wait: user-initiated,
+    and utility for the daily sweep. Each also has a 30-second request timeout and a 60-second bound on the whole
+    call, so a call that waits for the network can't freeze the tick.
 - **What it reads:** only the open asks' answers and the requested commands, so no poll reads back through the day.
   The stand-in's Answer query never moved its lower bound, so each poll read everything again.
 - **Housekeeping.** Once a day, at most 200 records in all per sweep, it deletes:
@@ -412,6 +414,7 @@ The order:
   - CloudKit at login after a restart, the check still pending;
   - an hour of the timer's ticks, on battery with the display asleep;
   - what the relay logs after a 10-minute sleep;
+  - a minute offline: each CloudKit call ends within its 60-second bound, the relay shows `offline` and backs off;
   - a day of polling, counting throttle errors;
   - live checks of Claude Code's prompt keys, and of whether the transcript holds a prompt's tool call before the
     prompt shows.
