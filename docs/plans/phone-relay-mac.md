@@ -26,9 +26,9 @@ relay as a launchd job. Each Mac gets a fixed id and a name I choose.
   between them.
 - **The relay itself** is the phone session's Swift (`phone/Relay`, plan
   [`phone-relay.md`](phone-relay.md)). This plan installs its signed bundle and runs it from launchd. It changes none
-  of its code except where "Open for the owner" says so.
+  of its code.
 
-**Tech Stack:** Python 3.13 (mypy --strict), bash 3.2, launchd, tmux, Swift 6 (only Task 6's fixture edits and Task 14),
+**Tech Stack:** Python 3.13 (mypy --strict), bash 3.2, launchd, tmux, Swift 6 (only Task 6's edits to the phone's tests),
 the Tart VM's live suite.
 
 **Spec:** [`docs/design/phone-relay.md`](../design/phone-relay.md): "bosun's side: `bosun phone`", "Trust", "Who
@@ -68,7 +68,7 @@ builds what" (the `bosun` window's list) and "Testing". Also "Left for later" it
   - `id`, `window`, `kind` (`permission` | `question` | `dialog`), `title`, `body`, `options`;
   - `yes` and `no`, for a permission only;
   - `recommended` (1-based), `takesText`, `effect` (at most 300 characters), `category`;
-  - `variant` (`timeSensitive` for a permission), `since`, `held`.
+  - `variant` (`timeSensitive` on every kind: a waiting window has stopped its work), `since`, `held`.
 
   Categories: `ASK_DECIDE`, `ASK_DECIDE_AUTH`, `ASK_CHOICE`, `ASK_CHOICE_NOREC`, `ASK_AT_MAC`. A question has 2 to 6
   options, never an empty one ("Left for later" 4: the phone's `Choice.clean` drops a label that is empty after it is
@@ -90,11 +90,14 @@ builds what" (the `bosun` window's list) and "Testing". Also "Left for later" it
   - 0: typed;
   - 1: typed nothing, so a later answer may try;
   - 3: the ask is gone or changed (also a check that fails after the first key);
-  - 4: refused (a dialog, an unknown label, text where none is taken, an agent with no answer keys);
+  - 4: refused (a dialog, a label that is not the report's own, text where none is taken, an agent with no answer
+    keys);
   - 2: usage.
 
   `--json` prints one object on each path.
 
+- **`--choice` carries the report's own option label:** for a question one of `options`, for a permission the ask's
+  `yes` or `no` label (`Yes`, `No` in the sample). There are no lowercase aliases.
 - **A message from the phone:**
   - it comes to `bosun send --no-item <window> -` (the relay's fixed argv), with the text on stdin;
   - it is at most 2,000 characters, counted in Python as code points, and not empty;
@@ -138,8 +141,14 @@ builds what" (the `bosun` window's list) and "Testing". Also "Left for later" it
 ## What depends on the live facts
 
 Task 1 records what Claude Code really does. Tasks 4 and 10 build on that record: the permission kind and the answer
-keys. Until they are built, every ask is a `dialog` and every answer exits 4. Tasks 2, 3, 8, 9, 12, 13 and 14 do not
-depend on it, and may run before or beside Task 1.
+keys. Until they are built, every ask is a `dialog` and every answer exits 4.
+
+**Order:** the tasks run one after another, in plan order (1, 2, 3, 4, 4b if needed, 5 to 13, 15). They share
+`pyproject.toml`, `lib/file_tables.py`, `lib/common.sh` and `bin/bosun`, and some depend on others: 3 on 2, 9 on 7
+and 8, 12 on 3 and 7, 13 on 12. Only Task 1's VM run may overlap with later tasks.
+
+**Not built here:** the name field in bosun.app's Settings window. It waits for install-feedback item 4; until then
+the name is set by `bosun init` and `bosun settings set`.
 
 ---
 
@@ -187,8 +196,10 @@ depend on it, and may run before or beside Task 1.
 - [ ] **Step 1:** Write `part_prompts` and its `covers`. `uv run pytest tests/unit/test_vm_selection.py -q` passes,
   and `tests/sandbox.sh mac live claude --list --only prompts` names `install,prompts`.
 - [ ] **Step 2:** The controller runs `tests/sandbox.sh mac live claude --only prompts` and copies the recorded
-  folder into `tests/fixtures/claude/prompts/<version>/`. Add that glob to the part's `covers`, and run
-  `uv run pytest tests/unit/test_vm_selection.py tests/unit/test_impacted_rules.py -q`.
+  folder into `tests/fixtures/claude/prompts/<version>/`. Add that glob to the part's `covers`, add
+  `ignore tests/fixtures/claude/**` to `tests/smoke_selection.txt` (the unit tests read the fixtures; no smoke
+  section does), and run `uv run pytest tests/unit/test_vm_selection.py tests/unit/test_impacted_rules.py
+  tests/unit/test_smoke_selection.py -q`.
 - [ ] **Step 3:** Read `facts.json`. Write each answer into "What depends on the live facts" above, as a line under
   that heading. If `call_in_transcript_when_shown` is false, or the transcript's call cannot be told from the
   payload's, add Task 4b below. Whatever the run did not settle stays "dialog / exit 4".
@@ -205,7 +216,8 @@ depend on it, and may run before or beside Task 1.
   - `valid_deployment(id: str) -> bool`: a valid record name, `mac-<id>` valid, `clean_deployment(id) == id`, and
     ASCII only;
   - `ask_id(key: str, pid: int, session: str) -> str` is `<key>:<pid>:<session>`. A part outside `[A-Za-z0-9_-]+` is
-    replaced by its sha256 hex, cut to 32 characters. The result always passes `valid_record_name`.
+    replaced by its sha256 hex, cut to 32 characters, and so is a part that starts with `_` or a key longer than 100
+    bytes. The result always passes `valid_record_name`, and stays under 255 bytes.
 - Test: `tests/unit/test_phone_ids.py`. It reads the phone's vector files in place:
   `phone/Tests/CodecTests/Fixtures/deployment-clean.json` and `record-name.json`.
 - Modify: `pyproject.toml`'s `impacted_map`, adding `phone/Tests/CodecTests/Fixtures/*=tests/unit/test_phone_ids.py`.
@@ -213,8 +225,8 @@ depend on it, and may run before or beside Task 1.
 - [ ] **Step 1:** The failing tests:
   - `test_deployment_clean_vectors`: every case of `deployment-clean.json`;
   - `test_record_name_vectors`: every case of `record-name.json`, `valid` and `validMac`;
-  - `test_ask_id_is_always_a_record_name`: for keys `toolu_01A`, `wait-1733300000000`, `"a b|c"`, `_x` and 300
-    characters of `é`, the result passes `valid_record_name`;
+  - `test_ask_id_is_always_a_record_name`: for keys `toolu_01A`, `wait-1796376300000`, `"a b|c"`, `_x`, 300
+    characters of `é` and 300 of `a`, the result passes `valid_record_name`;
   - `test_ask_id_keeps_a_clean_key`: `ask_id("toolu-0001", 4242, "session-a") == "toolu-0001:4242:session-a"`;
   - `test_valid_deployment_refuses_what_clean_changes`: `" acme "`, `"a|b"`, 41 characters and `"café"` are refused.
 - [ ] **Step 2:** `uv run pytest tests/unit/test_phone_ids.py -q` fails.
@@ -233,10 +245,12 @@ depend on it, and may run before or beside Task 1.
   frozenset())`. `_mac_name` refuses more than 40 code points, `|` and control characters, and refuses white space
   at either end. Neither side ever cuts a name it accepted. `BOSUN_DEPLOYMENT` is not offered: it is fixed.
 - Modify: `lib/init_plan.py`. `Answers` gains `mac_name: str` (recommended: the Mac's `ComputerName`, cut and checked
-  as above) and `deployment: str`. `env_groups` writes both. `deployment` is written only on a new install, as
-  `phone_ids`-checked `LocalHostName`, lower-cased; `default` if that fails. `lib/init_detect.py` reads both names
+  as above) and `deployment: str`. `env_groups` writes both. `deployment` is written only on a new install, by
+  `init_plan.deployment_from(local_host_name) -> str`: lower-cased, checked by `phone_ids.valid_deployment`, and
+  `default` if that fails. Task 12's `relay on` uses the same function. `lib/init_detect.py` reads both names
   with `scutil --get ComputerName` and `scutil --get LocalHostName` (`stdin=DEVNULL`). `lib/init_wizard.py` asks for
-  the name, with the recommendation already filled in.
+  the name, with the recommendation already filled in, and `ALWAYS_ASKED` grows by one.
+- Modify: `tests/sandbox/fresh_user.sh`, so the Docker first-day walk answers the new question.
 - Create: `tests/sandbox/macos/scutil`, a stand-in that answers `--get ComputerName` with `Acme laptop` and
   `--get LocalHostName` with `acme-laptop`, and exits 1 otherwise. Add a check of the real one to
   `tests/install_e2e.sh` in the part that runs `init` (CLAUDE.md, "A macOS tool bosun starts to use").
@@ -253,13 +267,14 @@ depend on it, and may run before or beside Task 1.
 - [ ] **Step 2:** The tests fail.
 - [ ] **Step 3:** Implement. Run `uv run python tools/contract_samples.py`: `settings get --json` lists the new key,
   so the app's fixture changes.
-- [ ] **Step 4:** The unit tests pass, and so do `tests/smoke.sh --only init,settings` (the sections' ids as
-  `--list` prints them), `tests/sandbox.sh init` (Docker) and `(cd app && swift test -Xswiftc -warnings-as-errors)`
+- [ ] **Step 4:** The unit tests pass, and so do `tests/smoke.sh --only settings,example-configs,config-loading`,
+  `tests/sandbox.sh init` (Docker) and `(cd app && swift test -Xswiftc -warnings-as-errors)`
   over the regenerated fixture.
 - [ ] **Step 5:** Commit `A name per Mac for the phone, and a fixed id set once at setup`.
 
-(plan's call) An existing install has no `BOSUN_DEPLOYMENT`. `bosun phone relay on` writes it once, from
-`LocalHostName` as above, before it renders the job. Until then the report says `default`. No `CONFIG_ADDED` entry is
+(plan's call) An existing install has no `BOSUN_DEPLOYMENT`. `bosun phone relay on` writes it once, with
+`init_plan.deployment_from`, before it renders the job. It writes `bosun.env` through `init_plan.set_settings` and
+`init.write_with_backup` under the settings lock, as `settings set` does. Until then the report says `default`. No `CONFIG_ADDED` entry is
 needed, because nothing changes for an install that never turns the relay on.
 
 ### Task 4: What a waiting Claude window asks
@@ -271,12 +286,19 @@ needed, because nothing changes for an install that never turns the relay on.
   - `@dataclass(frozen=True) class Ask`: `key`, `kind`, `tool`, `title`, `body`, `options: tuple[str, ...]`,
     `yes: str | None`, `no: str | None` (a permission's option labels, as the recorded screen shows them, from
     `facts.json`), `recommended: int | None`, `takes_text`, `effect`, `started: datetime`;
-  - `@dataclass(frozen=True) class ToolCall`: `id`, `tool`, `input`, `at`.
+  - `@dataclass(frozen=True) class PendingCall`: `id`, `tool`, `input`, `at` (named so, because
+    `claude_state.ToolCall` already exists);
+  - `@dataclass(frozen=True) class AnswerKeys`: `yes`, `no`, `text_pick`, `text_submit` (key tuples) and
+    `question: Callable[[int], tuple[str, ...]]`.
 - Create: `lib/claude_prompts.py` (pure):
-  - `read_ask(window, unresolved: Sequence[ToolCall], signals: Signals, waiting_since: datetime | None, now) -> Ask | None`;
-  - `unresolved_calls(entries) -> list[ToolCall]` (a `tool_use` with no `tool_result` after it, main transcript only).
-- Modify: `lib/agent_files.py`, also adding `AskReader` (fields: `read: Callable[[Mapping[str, Any], Path, str], Ask |
-  None]`, `keys`, `watch: Callable[[Path], tuple[Path, ...]]`) and `Profile.asks: AskReader | None = None`.
+  - `read_ask(window, unresolved: Sequence[PendingCall], signals: Signals, waiting_since: datetime | None, now) -> Ask | None`;
+  - `unresolved_calls(entries) -> list[PendingCall]` (a `tool_use` with no `tool_result` after it, main transcript only).
+- Modify: `lib/agent_files.py`, also adding `AskReader` and `Profile.asks: AskReader | None = None`. Its fields:
+  - `read: Callable[[Mapping[str, Any], Path, str], Ask | None]` (the window's `sessions --json` agent entry, the
+    state folder, the window's name);
+  - `watch: Callable[[Path], tuple[Path, ...]]`;
+  - `keys: AnswerKeys | None = None` and `shows: Callable[[Ask, str], bool] | None = None`. Both stay `None` until
+    Task 10, so every answer exits 4 until then.
 - Modify: `lib/claude_state.py`. `PROFILE.asks` reads the transcript tail (through `TranscriptReader`) and the
   window's `Signals`. `watch` gives the signals folder and `~/.claude/sessions`.
 - Modify: `lib/signals.py`. A PermissionRequest line keeps `tool_use_id` when the payload has one (Task 1). This is
@@ -386,7 +408,7 @@ The pieces:
   - `closed` is left out: the relay owns it;
   - `updateAvailable` and `wakeNeedsPassword` are left out while unknown.
 - **`asks`:** longest wait first. The category is `ASK_DECIDE_AUTH` for a permission, `ASK_CHOICE` or
-  `ASK_CHOICE_NOREC` for a question, and `ASK_AT_MAC` for a dialog. `held` follows the hold rule (an unknown idle
+  `ASK_CHOICE_NOREC` for a question, and `ASK_AT_MAC` for a dialog. `variant` is `timeSensitive` on every kind. `held` follows the hold rule (an unknown idle
   time means not held). `since` is `status_since`, else the call's start, else `now`.
 
 - [ ] **Step 1:** The failing tests:
@@ -399,6 +421,7 @@ The pieces:
   - `test_blank_name_is_left_out`;
   - `test_outdated_counts_older_windows`;
   - `test_question_category_follows_recommended`;
+  - `test_variant_is_time_sensitive_on_every_kind`;
   - `test_unknowns_are_left_out_not_false`;
   - `test_kinds_are_strings_and_names_never_empty` (the spec's smaller items: a `kind` that is not a string, an
     empty `mac.name`; bosun never sends either).
@@ -428,12 +451,16 @@ The pieces:
 
   It changes three things the old hand-written sample got wrong:
 
-  - the dialog's window becomes `acme-docs` and its id `wait-1733304300000:4244:session-c`, so there is one ask per
+  - the dialog's window becomes `acme-docs` and its id `wait-1796376300000:4244:session-c` (2026-12-04T09:25:00Z, its `since`), so there is one ask per
     window and the id is one bosun makes;
   - `acme-web` joins `windows` as the `working` window, with "Running the invoice-exporter tests";
   - the titles and effects become the builder's.
-- Modify: the phone's tests that pin what changed (`phone/Tests/CodecTests/RelayReportTests.swift`'s windows and
-  activity, `RelayEngineRefusalTests.swift`'s `dialog` id, and any test that pins the old effect text).
+- Modify: the phone's tests that pin what changed, and no others (the owner's ruling; the PR description lists
+  them):
+  - `phone/Tests/CodecTests/RelayReportTests.swift`'s windows and activity;
+  - the old dialog id `notif-0003:4244:session-c` in `RelayEngineRefusalTests.swift`, `RelayEngineTests.swift` and
+    `RelayEngineStoreFailedTests.swift`;
+  - any test that `grep -rn` in `phone/Tests` finds pinning the old titles or effects.
 - Modify: `tests/unit/test_contract_samples.py` and `pyproject.toml`
   (`phone/Tests/CodecTests/Fixtures/phone-report.json=tests/unit/test_contract_samples.py`).
 
@@ -450,15 +477,17 @@ The pieces:
 
 **Files:**
 
-- Create: `libexec/bosun-phone`. Its `# Usage:` header holds `report [--json]`, `answer <id> (--choice <label> |
-  --text -) [--json]`, and `relay on [--bundle <path>] | off | status [--json]`. It dispatches to
-  `lib/phone_live.py`, `lib/phone_answer.py` and `lib/phone_relay.py`.
+- Create: `libexec/bosun-phone` with only `report [--json]`, which runs `lib/phone_live.py`. Its `# Usage:` header
+  lists only what is built; Tasks 11 and 12 add `answer` and `relay` to the header and the dispatch.
 - Create: `lib/phone_live.py`:
-  - `facts(env, now) -> PhoneFacts`, from `bosun sessions --json`, `settings.view`, `update_check`'s installed
-    version, the active item per window (`activity`) and the tmux session's creation time;
+  - `facts(env, now) -> PhoneFacts`, from `bosun sessions --json`, `settings.view`, the active item per window
+    (`activity`) and the tmux session's creation time. `bosun_version` is
+    `update_check.version_at(versions.commit_of(BOSUN_ROOT), <the install repo's local tags>)` (no network), else the
+    commit's short id;
   - `idle_seconds()`, from `HIDIdleTime` in `ioreg -c IOHIDSystem -d 4` (`stdin=DEVNULL`), in nanoseconds;
   - the slow cache, `$BOSUN_STATE_DIR/phone-slow.json`. A detached child refreshes `updateAvailable` (every 6 h,
-    through `update_lookup`) and `wakeNeedsPassword` (every 10 min, through `settings`' `sudo -n -l pmset` check).
+    through `update_lookup`) and `wakeNeedsPassword` (every 10 min). The wake check runs the same `sudo -n -l pmset
+    <wake args>` as `libexec/bosun-settings` (line 131), moved into one function both call, never copied.
     The report never waits for it, so the first report leaves both out (plan's call).
 - Modify: `tests/sandbox/macos/ioreg`. It also answers `-c IOHIDSystem` with a `HIDIdleTime`, from
   `$BOSUN_TEST_IDLE_NS` (default 0).
@@ -496,11 +525,13 @@ The pieces:
 - Modify: `lib/approvals.py`. `Speaker` gains `phone: frozenset[str] = frozenset()`, and `is_genuine` requires
   `"you"`. Reword the docstrings that say "sent from my phone" / "(Remote Control)": Remote Control prompts stay
   mine; a relay message is the phone's and is not genuine. Do the same in `lib/knowledge.py`'s `quote_verified`
-  docstring and in `docs/design/approvals.md` (lines 120 and 339).
+  docstring, `lib/activity.py` (line 79), `lib/hook.py` (line 21) and `docs/design/approvals.md` (lines 120 and
+  339).
 - Modify: `lib/hook.py`. `record_prompt` reads both lists. A phone message is recorded with `via: "phone"` on the
   user-said entry. Run `tests/unit/test_store_formats.py`; if the digest moves, this is a format change (CLAUDE.md, "A
   data format change") and the tag moves to the entry's text prefix `"(from the phone) "` instead (plan's call).
-- Modify: `lib/file_tables.py`, adding the `phone.jsonl` row next to `pasted.jsonl`'s.
+- `phone.jsonl` lives in `events/`, beside `pasted.jsonl`, which `("events", WORKING)` in `lib/file_tables.py`
+  already covers: no new row.
 - Test: `tests/unit/test_activity.py`, `test_approvals.py`, `test_events.py`, `test_hook.py`, `test_knowledge.py`.
 
 - [ ] **Step 1:** The failing tests:
@@ -558,7 +589,8 @@ The pieces:
   - `question_keys(position) -> tuple[str, ...]`;
   - `screen_shows(ask, screen_text) -> bool`, which recognises the recorded screen by its markers, not by Claude
     Code's version number.
-- Modify: `lib/claude_state.py`. `PROFILE.asks.keys` points at these.
+- Modify: `lib/claude_state.py`. `PROFILE.asks` gets `keys=AnswerKeys(...)` built from these constants, and
+  `shows=screen_shows`.
 - Test: `tests/unit/test_claude_prompts.py`, over `tests/fixtures/claude/prompts/<version>/screens/*.txt`.
 
 - [ ] **Step 1:** The failing tests:
@@ -576,25 +608,32 @@ The pieces:
 **Files:**
 
 - Create: `lib/phone_answer.py`:
-  - `plan(ask: Ask | None, wanted_id, choice: str | None, text: str | None, keys) -> Plan | Refusal`;
+  - `find(wanted_id, asks: Mapping[str, tuple[str, Ask]]) -> tuple[str, Ask] | None`: the window and ask whose id,
+    rebuilt as the report does (`ask_id(ask.key, pid, session)`), equals `wanted_id`;
+  - `plan(found: tuple[str, Ask] | None, choice: str | None, text: str | None, keys: AnswerKeys | None) -> Plan |
+    Refusal`;
   - `run(plan, ports: Ports) -> Outcome`.
 
-  `Ports` holds: `lock(timeout) -> bool`, `read_ask(window) -> Ask | None`, `screen(window) -> str`,
+  `Ports` holds: `lock(timeout) -> bool`, `asks() -> Mapping[str, tuple[str, Ask]]` (every waiting window's ask by
+  rebuilt id, from `sessions --json` and `Profile.asks`), `read_ask(window) -> Ask | None`, `screen(window) -> str`,
   `press(window, key)`, `paste(window, text)` (through `pane_input`, noted as bosun's paste first), and `now()`.
 
 - Modify: `lib/phone_live.py`, which provides the live `Ports`: a Mac-wide lock (`$BOSUN_STATE_DIR/phone-answer.lock`,
   through `run_locked`), and the ask read again through the window's agent's `Profile.asks`. A row for each in
   `lib/file_tables.py`.
-- Modify: `docs/commands.md`.
+- Modify: `libexec/bosun-phone`, adding `answer` to the `# Usage:` header and the dispatch; `docs/commands.md`.
+- Modify: `tests/smoke.sh`, adding `lib/phone_answer.py` to section `phone-report`'s `covers`.
 - Test: `tests/unit/test_phone_answer.py`, and smoke checks in `phone-report` with a fake window.
 
 The rules:
 
 - **Exit 1:** the lock is not had within 10 s.
-- **Exit 3:** the ask is gone, or its id, kind or options differ.
+- **Exit 3:** no waiting window's rebuilt id equals the one asked for, or the ask read again differs in kind or
+  options.
 - **Exit 4:**
   - a dialog;
-  - `--choice` not among the options (and not `yes`/`no` for a permission);
+  - `--choice` that is not exactly one of the report's own labels: `options` for a question, the ask's `yes` or `no`
+    for a permission;
   - `--text` where `takesText` is false;
   - no keys for the agent.
 - **`--text` on a permission** takes the "No, and tell Claude" path (spec).
@@ -604,7 +643,8 @@ The rules:
   does, that is still 0, with `confirmed: false` (plan's call: the keys were typed).
 
 - [ ] **Step 1:** The failing tests:
-  - `test_choice_yes_presses_the_recorded_key`;
+  - `test_choice_yes_presses_the_recorded_key` (`--choice Yes`, the ask's own label);
+  - `test_lowercase_yes_is_4` (`--choice yes` when the label is `Yes`);
   - `test_text_on_permission_takes_the_tell_claude_path`;
   - `test_gone_is_3`, `test_changed_options_is_3`;
   - `test_dialog_is_4`, `test_unknown_label_is_4`, `test_text_not_taken_is_4`;
@@ -623,15 +663,18 @@ The rules:
 
 **Files:**
 
-- Create: `templates/launchd-relay.plist`, with the values in Global Constraints and `EnvironmentVariables` holding
-  `PATH`, `HOME`, `BOSUN_CONFIG_DIR`, `BOSUN_STATE_DIR` and `BOSUN_VIA_RELAY=1`. The log is
+- Create: `templates/launchd-relay.plist`, with the values in Global Constraints. Its environment is rendered by
+  `launchd_env_xml BOSUN_VIA_RELAY=1` (`lib/common.sh`), as the other jobs' is (the spec: "the template environment
+  of bosun's other jobs"); the relay's `--state` names its folder. The log is
   `$BOSUN_LOG_DIR/relay.launchd.out`, so `lib/log_files.py` cuts it as it cuts the other launchd logs.
 - Modify: `lib/common.sh`:
   - `relay_label`, `relay_plist` and `relay_bundle` (`~/.local/share/bosun-relay/BosunRelay.app`; plan's call: not in
     a version folder, and outside the install, so an update or a prune never moves it);
   - `render_relay_plist`;
   - `job_labels` gains the label, and `job_kinds` prints `relay` for it;
-  - `reload_changed_jobs` re-renders it only while its plist exists, the way the app's login job works.
+  - `render_job` gains a case for the label;
+  - `reload_changed_jobs`' own list of labels (line 1882) gains it, re-rendered only while its plist exists, the way
+    the app's login job works.
 - Modify: `lib/update_facts.py`. `dropped_jobs` already drops only `bosun` jobs; add a test that `relay` is never
   dropped. `update --back` to a version without the job leaves it loaded, and the relay then reports `bosunTooOld`
   (spec).
@@ -642,11 +685,19 @@ The rules:
     to the fixed path, writes `BOSUN_DEPLOYMENT` if unset (Task 3), renders, loads, and checks `launchctl print`;
   - `on` without `--bundle` uses the bundle already placed, and with none there exits 1, naming `--bundle`;
   - `off` boots the job out and removes the plist, and keeps the bundle and the state;
-  - `status` reports the job's state, the relay's `status --json` (its state and build), and the Login Items switch
-    when the relay reports it (`loginItem`, Open for the owner), else `unknown`.
+  - `status` reports the job's state, and passes through the relay's `status --json`: `health`, `lastGoodPoll`,
+    `lastError`, `pausedUntil` and `build` (the spec's account, last good poll, last error and throttled until). The
+    Login Items switch is `unknown` until the relay reports `loginItem` (a follow-up proposed to the phone side).
 - Modify: `lib/file_tables.py`, adding `("relay", WORKING)` for `$BOSUN_STATE_DIR/relay/`, the relay's `--state`.
-- Modify: `lib/uninstall_plan.py`. Steps for the job, the bundle folder and the state, in `lib/uninstall_macos.py`'s
-  style.
+- Modify: `lib/uninstall_detect.py` (whether the job, the bundle folder and the state are here) and
+  `lib/uninstall_plan.py` (steps for each, in `lib/uninstall_macos.py`'s style).
+- Modify: `libexec/bosun-phone`, adding `relay` to the `# Usage:` header and the dispatch; `docs/commands.md`.
+- Modify: `tests/smoke.sh`, adding:
+
+  ```
+  section phone-relay "bosun phone relay: on, status, off, and what doctor and app remove say" covers 'libexec/bosun-phone,lib/phone_relay.py,templates/launchd-relay.plist'
+  ```
+
 - Modify: `tests/sandbox/macos/codesign` and `launchctl`, if the stand-ins lack what `on` asks.
 - Modify: `tests/install_e2e.sh`, adding part `relay` (`covers 'lib/phone_relay.py,templates/launchd-relay.plist,
   libexec/bosun-phone,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'`). It turns the relay on with an ad
@@ -683,8 +734,11 @@ The rules:
 - Modify: `libexec/bosun-app` (`remove`). It prints the same line.
 - Modify: `libexec/bosun-doctor`. One line, from `phone_relay.status` (or "not installed"); a relay that is loaded but
   not running is a warning.
-- Modify: `docs/menu-bar-app.md` and `docs/doctor.md`, or the guide where doctor's lines are listed.
-- Test: `tests/unit/test_quit.py` (`test_quit_says_relay_stays`), smoke checks for doctor's line and `app remove`.
+- Modify: `docs/menu-bar-app.md`; doctor's line goes in `docs/commands.md` (its `bosun doctor` details) and
+  `docs/phone-app.md`.
+- Modify: `tests/smoke.sh`, adding `libexec/bosun-app,libexec/bosun-doctor` to section `phone-relay`'s `covers`.
+- Test: `tests/unit/test_quit.py` (`test_quit_says_relay_stays`); in section `phone-relay`, the checks for doctor's
+  line and for `app remove`.
 
 - [ ] **Step 1:** The failing tests: `test_quit_says_relay_stays`, `test_quit_json_has_relay_loaded`; smoke checks
   `doctor names the relay` and `app remove says the relay stays`.
@@ -697,26 +751,9 @@ The rules:
 (Spec contradiction, settled) `bosun uninstall` removes the relay (Task 12), and its text says so. "The relay stays"
 applies to Quit and `app remove` only.
 
-### Task 14: The name in the menu bar app's Settings window
+### Task 14: not built here
 
-**Files:**
-
-- Modify: `app/Sources/BosunMenuCore/Settings.swift` (`BOSUN_MAC_NAME` key) and `SettingsState`, adding a text field
-  checked as in Task 3: 40 characters, no `|`, no control characters. `ContractSettings.swift` reads it from `settings
-  get --json`, which already lists it after Task 3.
-- Modify: `app/Sources/BosunMenu/SettingsWindow.swift`, adding a "Name on the phone" row.
-- Test: `app/Tests/BosunMenuCoreTests/SettingsTests.swift` (`testMacNameRefusesBar`, `testMacNameSavesThroughSet`),
-  with the coverage floor kept.
-
-- [ ] **Step 1:** The failing tests `testMacNameRefusesBar` and `testMacNameSavesThroughSet`.
-- [ ] **Step 2:** `(cd app && swift test --filter Settings)` fails.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `(cd app && swift test --enable-code-coverage -Xswiftc -warnings-as-errors)`, then
-  `uv run python tools/swift_coverage.py`, pass.
-- [ ] **Step 5:** Commit `app: this Mac's name on the phone, in Settings`.
-
-(plan's call) "The app's Settings" in ROADMAP item 1 is read as bosun.app's Settings window, which today cannot change
-the name. Showing the name on the phone ("From <name>: …") is the phone session's, and already reads `status.name`.
+The name field in bosun.app's Settings window waits for install-feedback item 4 (the owner's ruling).
 
 ### Task 15: The docs
 
@@ -727,7 +764,8 @@ the name. Showing the name on the phone ("From <name>: …") is the phone sessio
 - Modify: `docs/design/phone-relay.md`: a status line for bosun's side, and the "(plan's call)" values from here
   that the spec left open.
 - Modify: `docs/commands.md`, checking that the rows from Tasks 7, 11 and 12 are there.
-- Modify: `ROADMAP.md`. "The iPhone app" item 1 is done, and the relay's Mac side is built.
+- Modify: `ROADMAP.md`. The relay's Mac side is built. "The iPhone app" item 1 stays open: the name is set by `bosun
+  init` and `bosun settings set`, and the Settings window's field waits for install-feedback item 4.
 - Modify: `CLAUDE.md`'s "Where things live", adding a `bosun phone` bullet with the modules of this plan.
 - Modify: `README.md`'s guide table, only if a new page was added.
 
@@ -763,23 +801,26 @@ the name. Showing the name on the phone ("From <name>: …") is the phone sessio
   1, 10).
 - **"Left for later" 4** (no empty option): Task 4. **The smaller items** that touch bosun (a `kind` that is not a
   string, an empty `mac.name`): Task 5. The rest are the phone side's.
-- **ROADMAP item 1:** Tasks 3 and 14.
+- **ROADMAP item 1:** the key, `init` and `settings` in Task 3; the Settings window's field is not built here (it
+  waits for install-feedback item 4).
 
-## Open for the owner
+## Decided
 
-1. **A flag instead of the environment variable.** `send --from-phone` in the relay's argv would be plainer than
-   `BOSUN_VIA_RELAY`, but it is a change on the phone session's side (`Commands.swift`'s message argv). Task 9 works
-   without it.
-2. **The Login Items state.** Python can't read it (`SMAppService.statusForLegacyPlist` is Swift). The relay's
-   `status --json` would need a `loginItem` field, which is the phone session's work. Until then, `relay status` says
-   `unknown`.
-3. **Where the bundle lives** (`~/.local/share/bosun-relay/`), and that `relay off` keeps it.
-4. **Task 14's target.** It is read as bosun.app's Settings window; if "the app" meant the iPhone app, Task 14 moves
-   to the phone session.
-5. **The deployment id from `LocalHostName`.** It is readable, but it says the Mac's network name to iCloud. The
-   alternative is a random id.
-6. **The sample's changes** in Task 6 (`acme-docs` and `acme-web`, the new dialog id). They move four of the phone's
-   tests.
+The owner's rulings on what this plan left open (2026-12-04):
+
+1. **How a phone message is told apart:** `BOSUN_VIA_RELAY=1` in the plist, with no change on the phone's side now.
+   A `send --from-phone` flag stays a later option, which would touch Task 9 and the plist.
+2. **The Login Items state:** `relay status` says `unknown` until the relay reports `loginItem`, a follow-up proposed
+   to the phone side.
+3. **The bundle:** `~/.local/share/bosun-relay/`. `relay off` keeps it, and `bosun uninstall` removes it.
+4. **The name field in bosun.app's Settings window** is not built here. It is install-feedback item 4. This branch
+   keeps `BOSUN_MAC_NAME` as a key, in `settings get|set` and in `init` (Task 3), since the contract needs it.
+5. **The deployment id** comes from `LocalHostName`, cleaned and written once. It goes only to the owner's own private
+   iCloud database.
+6. **The sample:** Task 6 may change it, and the fewest phone tests that read it, in this pull request. The pull
+   request's description lists them.
+7. **The plan's calls** above are accepted as written.
+8. **Order:** the tasks run in plan order, as "What depends on the live facts" says.
 
 ## Contradictions found in the spec
 
