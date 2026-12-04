@@ -3663,12 +3663,14 @@ check "... under the name the guard looks the orchestrator up by (BOSUN_ORCHESTR
   [ "$(tmux_cmd display-message -p -t =smoke:orch "#{window_name}")" = "$BOSUN_ORCHESTRATOR" ] &&
   python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import events
 sys.exit(sys.argv[4] not in events.speaker(sys.argv[2], sys.argv[3], \"\").phone)" "$1/lib" "$BOSUN_STATE_DIR" "$BOSUN_ORCHESTRATOR" "$2"' _ "$ROOT" "$phone_hash"
-check "via relay refuses /model" fails_with "never starts with /" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"  /model opus"' _ "$BOSUN"
+check "via relay refuses /model" fails_with "never starts with /, ! or #" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"  /model opus"' _ "$BOSUN"
 check "via relay refuses more than 2,000 characters" fails_with "longer than 2,000 characters (2,001)" bash -c '
   python3 -c "print(\"é\" * 2001)" | BOSUN_VIA_RELAY=1 "$1" send --no-item orch -' _ "$BOSUN"
-check "... and delivered neither" bash -c '! grep -q "model\|é" "$1"' _ "$WORK/phone-received.txt"
+check "... and delivered none of them" bash -c '! grep -q "model\|é\|ls\|note" "$1"' _ "$WORK/phone-received.txt"
 check "via relay takes only --no-item <window> -" fails_with "send takes only: --no-item <window> -" env BOSUN_VIA_RELAY=1 "$BOSUN" send orch hello
 check "... and never starts or opens a window" fails_with "send takes only" env BOSUN_VIA_RELAY=1 "$BOSUN" send --start gamma hi
+check "via relay refuses ! (the shell) and # (memory)" fails_with "never starts with /, ! or #" bash -c '
+  BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"!ls" || exit 1; BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<" #note"' _ "$BOSUN"
 check "any value of the mark is the relay, not only 1" fails_with "never starts with /" bash -c 'BOSUN_VIA_RELAY=true "$1" send --no-item orch - <<<"/clear"' _ "$BOSUN"
 check "a send without it is bosun's paste, as before" bash -c '
   "$1" send --no-item orch - <<<"pasted by bosun" >/dev/null 2>&1 && grep -q "$2" "$3"' _ "$BOSUN" \

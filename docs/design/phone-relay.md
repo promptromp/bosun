@@ -454,7 +454,10 @@ The reviews' items not fixed in the first build, each to check again since some 
    was throttled, had no account or was refused is still stamped, so it waits a day. Both affect only the status.
 4. **Empty options:** `recommended` and the options' positions count the list as bosun sent it, so bosun's report
    must never send an empty option.
-5. **Set aside from the final review:** `tools/phone_identity.py`'s hardcoded `.probe`, the state file's growth, the
+5. **A phone message queued for the orchestrator over 6 hours** can age out of the phone list before it is
+   delivered: only repo windows have the prompt hook that notes it again at delivery, so the orchestrator then
+   reads it as text bosun did not paste (a known limit).
+6. **Set aside from the final review:** `tools/phone_identity.py`'s hardcoded `.probe`, the state file's growth, the
    status file rewritten on every good pass, a floor under watch events, a log line per health change, SIGTERM
    waiting for a whole pass, and `failUnreadable`'s `try?`.
 

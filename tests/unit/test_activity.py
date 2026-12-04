@@ -60,14 +60,15 @@ class TestWhoSaid(unittest.TestCase):
 
 
 class TestPhoneMessageProblem(unittest.TestCase):
-    def test_phone_message_problem_refuses_slash_after_space(self) -> None:
-        for text in ("/model opus", "  /clear", "\n\t/effort high"):
+    def test_phone_message_problem_refuses_slash_bang_and_hash_after_space(self) -> None:
+        refused = ("/model opus", "  /clear", "\n\t/effort high", "!ls", "  ! rm -r x", " #note", "#remember")
+        for text in refused:
             with self.subTest(text=text):
-                self.assertIn("/", activity.phone_message_problem(text) or "")
+                self.assertIn("/, ! or #", activity.phone_message_problem(text) or "")
         for text in ("", "   \n"):
             with self.subTest(text=text):
                 self.assertIn("empty", activity.phone_message_problem(text) or "")
-        self.assertIsNone(activity.phone_message_problem("go with b, not /model"))
+        self.assertIsNone(activity.phone_message_problem("go with b, not /model! #2 please"))
 
     def test_phone_message_problem_counts_code_points(self) -> None:
         self.assertIsNone(activity.phone_message_problem("é" * activity.PHONE_MESSAGE_MAX))

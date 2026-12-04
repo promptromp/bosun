@@ -59,6 +59,9 @@ NOT_TYPED_PREFIXES = (
     "<command-",
 )
 SLASH = "/"
+# What a message from the phone never starts with, after white space: / (a slash command), ! (Claude Code's
+# shell mode) and # (its memory). Refused for every agent, whatever its own prefixes do.
+PHONE_REFUSED_STARTS = ("/", "!", "#")
 PASTED = re.compile(r"</?pasted_content[^>]*>")
 
 
@@ -109,17 +112,14 @@ def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "", phone
 
 def phone_message_problem(text: str) -> str | None:
     """Why `bosun send` refuses <text> from the phone through the relay, or None: an empty message, one
-    over PHONE_MESSAGE_MAX code points, or one that starts with / after white space (a slash command can
-    change settings for every session)."""
+    over PHONE_MESSAGE_MAX code points, or one that starts with one of PHONE_REFUSED_STARTS after white
+    space (a slash command can change settings for every session; ! runs a shell, # writes memory)."""
     if not text.strip():
         return "the message from the phone is empty"
     if len(text) > PHONE_MESSAGE_MAX:
         return f"the message from the phone is longer than {PHONE_MESSAGE_MAX:,} characters ({len(text):,})"
-    if text.lstrip().startswith(SLASH):
-        return (
-            "a message from the phone never starts with / "
-            "(a slash command can change every session's settings)"
-        )
+    if text.lstrip().startswith(PHONE_REFUSED_STARTS):
+        return "a message from the phone never starts with /, ! or # (a command, the shell or memory)"
     return None
 
 
