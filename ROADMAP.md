@@ -454,8 +454,8 @@ The Ask record gained `effect`.
 
 **Next, in order:**
 
-1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), proposed 2026-12-04). **The relay's
-   phone side is built** (branch `phone-link`, not merged yet): `phone/Relay`, unlock-first answers, the "Needs you at
+1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **The relay's
+   phone side is built** (pull request #111): `phone/Relay`, unlock-first answers, the "Needs you at
    the Mac" card and "Tell a window…". **bosun's side is next**, in the `bosun` window:
    `bosun phone report|answer|relay`. The relay, a signed
    helper kept running by launchd, carries records between iCloud and bosun. With it:
@@ -479,7 +479,9 @@ The Ask record gained `effect`.
    - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's "Next"
      section);
    - encrypting a prompt's text in iCloud;
-   - the relay's release and a notarized install for other Macs.
+   - the relay's release and a notarized install for other Macs;
+   - the reviews' items left for later, listed in the design note's
+     [Left for later](docs/design/phone-relay.md#left-for-later).
 2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
    there.
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):

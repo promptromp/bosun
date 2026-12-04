@@ -442,6 +442,49 @@ The order:
     prompt shows.
 - **Login Items and launchd behaviour** in a Tart clone, with a signed build.
 
+## Left for later
+
+The reviews' items not fixed in the first build, each to check again since some may be moot:
+
+1. **A claim that throws because of a throttle or a missing account** finishes the command as failed, though the
+   claim can't have landed. It should drop the `claiming` entry and try again on the next pass.
+2. **Two Macs on one deployment:** if the state save after a lost claim race fails, the `claiming` entry left behind
+   is finished at the next start, over the other Mac's record.
+3. **`storeFailed` stays** after a refused sweep or answers read until that same work next succeeds, and a sweep that
+   was throttled, had no account or was refused is still stamped, so it waits a day. Both affect only the status.
+4. **Empty options:** `recommended` and the options' positions count the list as bosun sent it, so bosun's report
+   must never send an empty option.
+5. **Set aside from the final review:** `tools/phone_identity.py`'s hardcoded `.probe`, the state file's growth, the
+   status file rewritten on every good pass, a floor under watch events, a log line per health change, SIGTERM
+   waiting for a whole pass, and `failUnreadable`'s `try?`.
+
+Smaller items:
+
+- **The report:** a `kind` that isn't a string fails the whole report (it should fail closed to a dialog); no test
+  that an unknown `mac.status` field survives; a big integer in `mac.status` passes through `Any`.
+- **The engine's tests:** a sent ask that comes back held, a pause beating a wake, a wake or gap skipping the backoff,
+  the re-entrant tick guard, a blank id with a name, an empty `mac.name`.
+- **The bosun runner:** invalid UTF-8 on stderr empties the line; a group member that ignores SIGTERM outlives the
+  leader, and the SIGKILL path is untested; an infinite or NaN timeout traps; cancellation is ignored; spawn
+  attribute and `fcntl` return codes are dropped.
+- **CloudKit:** the create-only save runs atomically in a custom zone, so a whole-request partial failure may be
+  missed; cached records are changed in place (safe only with one caller at a time); `finish`'s fetch fallback
+  doesn't check the state; the sweep's count drops earlier batches after a later failure; the pure adapters (partial
+  failure, the cutoff filter, `deletedCount`) have no tests; CloudKit retrying a save that landed would read as a lost
+  claim and leave "Running".
+- **The lifecycle:** a missing watch folder is retried only when the list changes, and a folder made again keeps a
+  dead watch; a SIGTERM between taking the lock and the hand-over skips the save; the temporary file's name is per
+  process only, and a SIGKILL mid-write leaves it; `misconfigured`'s status write uses `try?`; `run` with `--state`
+  and no value retries with only a log line, so `status` says `running: false`; a Mac id that turns invalid leaves
+  the last good report's asks open, so their answers still run.
+- **The phone:** the request page shows the at-the-Mac line without a set effect; a card button refuses only an ask it
+  knows; no UI test that the at-the-Mac card's menu lacks "Answer by voice"; an at-the-Mac ask in card mode may wait
+  up to 3 s in the notification service; the poll in "Tell a window…" restarts when its row scrolls off screen; its
+  error stays after the draft changes; a working window whose cleaned name differs from the Mac's list (over 40
+  characters, or `|`) gets no "Tell this window…"; the 2,000-character counter assumes an English locale; a Mac's
+  display name can end in a space after the cut; two records for one Mac can show different names on Working and
+  elsewhere; the Macs UI test types Return in a multi-line field and reads an error without waiting for it.
+
 ## Open questions
 
 - **The transcript's timing.** Does Claude Code write a prompt's tool call to the transcript before the prompt
