@@ -60,8 +60,9 @@ source "$(dirname "$0")/../lib/common.sh"
 LOG_TO_FILE=0 # it runs on every prompt, and writes its errors to its own day's file (log() in lib/common.sh)
 # The agent route never dies on the config: a bosun.env that cannot be read would otherwise exit 1, which an
 # agent takes as a refusal of every tool in every window. It reads what it can (read_config falls back to
-# the defaults and the environment) and says so in the hook log.
-if [ "${1:-}" = "agent" ]; then
+# the defaults and the environment) and says so in the hook log. So does the session route, which must never
+# fail a session's start.
+if [ "${1:-}" = "agent" ] || [ "${1:-}" = "session" ]; then
   read_config
   mkdir -p "$BOSUN_STATE_DIR" "$BOSUN_LOG_DIR" 2>/dev/null || true
 else
@@ -106,6 +107,8 @@ session() {
   said="$(BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/claude_state.py" follow "$@" 2>>"$log_file")" ||
     said="ERROR: bosun hook session $* exited with status $?"
   [ -z "$said" ] || BOSUN_COMMAND=hook log "$said" >>"$log_file" 2>/dev/null
+  [ -z "$BOSUN_ENV_ERROR" ] || BOSUN_COMMAND=hook log "ERROR: bosun.env $BOSUN_ENV_FAULT, so this hook ran on the defaults: ${BOSUN_ENV_ERROR//$'\n'/ }" \
+    >>"$log_file" 2>/dev/null
   return 0
 }
 

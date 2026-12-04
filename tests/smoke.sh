@@ -1250,7 +1250,6 @@ check "... and logs what it did in the hook log" bash -c 'grep -qE "\[hook\] fol
 printf '{"hook_event_name":"SessionStart","source":"resume","session_id":"someone-elses","cwd":"%s"}' "$REPO_A" |
   BOSUN_STATE_DIR="$follow_state" "$BOSUN" hook session --window alpha --conversation alpha
 check "a /resume to another conversation moves nothing" jq -e '.alpha.id == "after-clear"' "$follow_state/claude-sessions.json"
-check "the session hook never fails the session start" bash -c 'echo "{broken" | BOSUN_STATE_DIR=/nonexistent/x "$1" hook session --window alpha --conversation alpha' _ "$BOSUN"
 printf '{"session_id":"s1","hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"spend limit"}' | "$BOSUN" hook signal --window alpha
 check "the signal hook records the event for the window" bash -c 'jq -e "select(.event == \"StopFailure\" and .kind == \"rate_limit\" and .session == \"s1\")" "$1" >/dev/null' _ "$BOSUN_STATE_DIR/signals/alpha.jsonl"
 # Its own log folder: the line it logs is an ERROR, which `bosun status --json` counts for an hour.
@@ -1275,6 +1274,23 @@ printf 'BOSUN_DRAIN_PROMPT=before\nif then fi\n' >"$WORK/broken-cfg/bosun.env"
 check "an agent's own hook exits 0 with nothing on stdout even when bosun.env does not parse" exits_0_saying_nothing env BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_LOG_DIR="$WORK/broken-logs" "$BOSUN" hook agent --harness agy --event Stop
 check "... and says in the hook log that bosun.env did not parse" bash -c 'grep -qE "\[hook\] ERROR: bosun.env does not parse, so this hook ran on the defaults" "$1"/hook-*.log' _ "$WORK/broken-logs"
 check "any other hook still refuses a bosun.env that does not parse" fails_with "bosun.env does not parse" env BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_LOG_DIR="$WORK/broken-logs" "$BOSUN" hook signal --window alpha
+# The session hook runs in the foreground at every session start: it never fails it, nor says anything to Claude.
+# Its own log folders: the lines it logs are ERROR lines, which `bosun status --json` counts for an hour.
+session_hook_quiet() { # <payload> <env assignment>...: exit 0 and nothing on stdout
+  local payload="$1" out
+  shift
+  out="$(printf '%s' "$payload" | env "$@" "$BOSUN" hook session --window alpha --conversation alpha 2>/dev/null)" &&
+    [ -z "$out" ]
+}
+clear_payload="{\"hook_event_name\":\"SessionStart\",\"source\":\"clear\",\"session_id\":\"after\",\"cwd\":\"$REPO_A\"}"
+mkdir -p "$WORK/session-logs" "$WORK/session-env-logs"
+check "the session hook never fails the session start, when it cannot write the record" \
+  session_hook_quiet "$clear_payload" BOSUN_STATE_DIR=/nonexistent/x BOSUN_LOG_DIR="$WORK/session-logs"
+check "... and says why in the hook log, as an ERROR line for the watchdog" bash -c '
+  grep -qE "\[hook\] ERROR: follow .alpha. \(alpha\), session after: the record was not written" "$1"/hook-*.log' _ "$WORK/session-logs"
+check "... nor when bosun.env does not parse" session_hook_quiet "$clear_payload" \
+  BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_STATE_DIR="$WORK/session-env-state" BOSUN_LOG_DIR="$WORK/session-env-logs"
+check "... which it says in the hook log" bash -c 'grep -qE "\[hook\] ERROR: bosun.env does not parse, so this hook ran on the defaults" "$1"/hook-*.log' _ "$WORK/session-env-logs"
 printf 'BOSUN_DRAIN_PROMPT="$NOT_SET_UNDER_LAUNCHD"\n' >"$WORK/broken-cfg/bosun.env"
 check "an agent's own hook exits 0 with nothing on stdout when bosun.env stops before its end when read" exits_0_saying_nothing env BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_LOG_DIR="$WORK/broken-logs" "$BOSUN" hook agent --harness agy --event Stop
 check "... and says so in the hook log" bash -c 'grep -qE "\[hook\] ERROR: bosun.env stops before its end when read, so this hook ran on the defaults: .*NOT_SET_UNDER_LAUNCHD" "$1"/hook-*.log' _ "$WORK/broken-logs"
