@@ -88,7 +88,7 @@ final class RelayScheduleTests: XCTestCase {
     XCTAssertEqual(due(sched, 159), [])
     XCTAssertEqual(due(sched, 159, watch: true), [])
     XCTAssertEqual(due(sched, 160), [.report, .answers, .commands])
-    XCTAssertEqual(dueAfterGap(sched, 160), Set(RelayWork.allCases))
+    XCTAssertEqual(dueAfterGap(sched, 160), [.report, .answers, .commands], "a gap; the sweep keeps its day")
   }
 
   func testBackoffDoublesTo60() {
@@ -96,7 +96,7 @@ final class RelayScheduleTests: XCTestCase {
     XCTAssertEqual(sched.backoff, 0)
     var seen: [TimeInterval] = []
     for _ in 0..<7 {
-      sched.networkFailed()
+      sched.networkFailed(at: t0)
       seen.append(sched.backoff)
     }
     XCTAssertEqual(seen, [5, 10, 20, 40, 60, 60, 60])
@@ -106,7 +106,7 @@ final class RelayScheduleTests: XCTestCase {
 
   func testBackoffDelaysEachKindAfterItsOwnLastRun() {
     var sched = fresh()
-    for _ in 0..<3 { sched.networkFailed() }  // 20 sched
+    for _ in 0..<3 { sched.networkFailed(at: t0) }  // 20 sched
     XCTAssertEqual(due(sched, 19.4), [])
     XCTAssertEqual(due(sched, 19.4, watch: true), [])
     XCTAssertEqual(due(sched, 20), [.answers, .commands])
@@ -115,19 +115,37 @@ final class RelayScheduleTests: XCTestCase {
     XCTAssertTrue(due(sched, 39.5).contains(.answers))
   }
 
-  func testGapOverTwiceTheIntervalMakesEverythingDue() {
+  func testGapOverTwiceTheIntervalMakesEverythingButTheSweepDue() {
     let sched = fresh()
     XCTAssertEqual(dueAfterGap(sched, 10), [.answers, .commands])
-    XCTAssertEqual(dueAfterGap(sched, 10.5), Set(RelayWork.allCases))
-    XCTAssertEqual(dueAfterGap(sched, 10.5, open: false), [.report, .commands, .sweep])
+    XCTAssertEqual(dueAfterGap(sched, 10.5), [.report, .answers, .commands])
+    XCTAssertEqual(dueAfterGap(sched, 10.5, open: false), [.report, .commands])
   }
 
-  func testWokeMakesEverythingDueUntilTheNextTick() {
+  func testWokeMakesEverythingButTheSweepDueUntilTheNextTick() {
     var sched = fresh()
     sched.woke()
-    XCTAssertEqual(dueAfterGap(sched, 1), Set(RelayWork.allCases))
-    XCTAssertEqual(dueAfterGap(sched, 1, open: false), [.report, .commands, .sweep])
+    XCTAssertEqual(dueAfterGap(sched, 1), [.report, .answers, .commands])
+    XCTAssertEqual(dueAfterGap(sched, 1, open: false), [.report, .commands])
     sched.ticked(at: at(1))
     XCTAssertEqual(dueAfterGap(sched, 2), [])
+  }
+
+  func testTheSweepFollowsItsOwnDay() {
+    var sched = fresh()
+    sched.woke()
+    XCTAssertFalse(dueAfterGap(sched, 3_600).contains(.sweep), "a wake an hour later")
+    XCTAssertTrue(dueAfterGap(sched, 86_400).contains(.sweep), "a day later")
+  }
+
+  func testAnUnstampedSweepWaitsOutTheBackoffFromTheFailure() {
+    // The sweep is due (never run), and a network error ended the pass without stamping it.
+    var sched = RelaySchedule()
+    sched.networkFailed(at: t0)
+    sched.ticked(at: t0)
+    for second in 1...4 { XCTAssertFalse(due(sched, TimeInterval(second)).contains(.sweep), "+\(second) s") }
+    XCTAssertTrue(due(sched, 5).contains(.sweep))
+    sched.succeeded()
+    XCTAssertTrue(due(sched, 1).contains(.sweep), "no backoff once the network is back")
   }
 }

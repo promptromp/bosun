@@ -319,7 +319,8 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
 - **Power:**
   - the 5-second timer allows 0.5 seconds of slack;
   - one user-initiated activity that allows idle sleep spans the loop, and it never holds a sleep assertion;
-  - it polls at once on wake, or after a gap longer than twice the interval;
+  - it polls at once on wake, or after a gap longer than twice the interval; the daily sweep keeps its own day,
+    and a network error doesn't count as its run;
   - every CloudKit operation sets its quality of service, since the default is work that can wait: user-initiated,
     and utility for the daily sweep. Each also has a 30-second request timeout and a 60-second bound on the whole
     call, so a call that waits for the network can't freeze the tick.

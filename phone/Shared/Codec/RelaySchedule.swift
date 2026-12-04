@@ -15,6 +15,8 @@ struct RelaySchedule: Equatable, Sendable {
   var pausedUntil: Date?
   /// Network failures in a row.
   var failures = 0
+  /// When the last of them happened: nothing is due before the backoff from it, work never run included.
+  var failedAt: Date?
   /// When the engine last finished a tick; set by `ticked`, never by `due`.
   var lastTick: Date?
   /// Set by `woke`, cleared by the next `ticked`.
@@ -42,22 +44,23 @@ struct RelaySchedule: Equatable, Sendable {
     return Self.backoffs[min(failures, Self.backoffs.count) - 1]
   }
 
-  /// What is due now. Nothing while paused. Work never run is due at once. Everything is due after a wake
-  /// or a gap since the last tick of more than twice the shortest interval (answers still only while asks
-  /// are open); that also skips the backoff, since a wake is when the network may be back. A watch event
-  /// makes the report due, but not before the backoff.
+  /// What is due now. Nothing while paused. Work never run is due at once, but not before the backoff. Everything
+  /// but the sweep is due after a wake or a gap since the last tick of more than twice the shortest interval
+  /// (answers still only while asks are open); that also skips the backoff, since a wake is when the network may
+  /// be back. The sweep follows its own day. A watch event makes the report due, but not before the backoff.
   func due(now: Date, openAsks: Bool, heldAsks: Bool, watchFired: Bool) -> Set<RelayWork> {
     if let pausedUntil, now < pausedUntil { return [] }
     let everything = wakePending || lastTick.map { now.timeIntervalSince($0) > Self.gapLimit } == true
     return Set(
       RelayWork.allCases.filter { work in
         if work == .answers && !openAsks { return false }
-        if everything { return true }
+        if everything && work != .sweep { return true }
         return isDue(work, now: now, heldAsks: heldAsks, watchFired: watchFired)
       })
   }
 
   private func isDue(_ work: RelayWork, now: Date, heldAsks: Bool, watchFired: Bool) -> Bool {
+    if failures > 0, let failedAt, now.timeIntervalSince(failedAt) < backoff - Self.leeway { return false }
     guard let last = last[work] else { return true }
     let elapsed = now.timeIntervalSince(last)
     let watched = work == .report && watchFired
@@ -83,8 +86,9 @@ struct RelaySchedule: Equatable, Sendable {
     pausedUntil = now.addingTimeInterval(retryAfter)
   }
 
-  mutating func networkFailed() {
+  mutating func networkFailed(at now: Date) {
     failures += 1
+    failedAt = now
   }
 
   mutating func succeeded() {

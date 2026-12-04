@@ -82,7 +82,8 @@ actor RelayEngine {
       now: clock.now(), openAsks: !openAsks.isEmpty, heldAsks: heldAsks, watchFired: watched)
     for work in RelayWork.allCases where due.contains(work) && pass.stop == nil {
       await run(work)
-      schedule.ran(work, at: clock.now())
+      // A sweep a network error cut short isn't stamped, so the day's sweep doesn't slip a day.
+      if work != .sweep || pass.stop != .network { schedule.ran(work, at: clock.now()) }
     }
     endPass(due: due)
     busy = false
@@ -134,9 +135,10 @@ actor RelayEngine {
       schedule.throttled(retryAfter: retryAfter, now: now)
       storeHealth = .throttled
     case .network?:
-      // Every kind of work that was due waits out the backoff, not only the one that failed.
-      for work in due { schedule.ran(work, at: now) }
-      schedule.networkFailed()
+      // Every kind of work that was due waits out the backoff, not only the one that failed. The sweep keeps its
+      // own day, and the backoff from `failedAt` holds it back meanwhile.
+      for work in due where work != .sweep { schedule.ran(work, at: now) }
+      schedule.networkFailed(at: now)
       storeHealth = .offline
     case .noAccount?:
       storeHealth = .noAccount
