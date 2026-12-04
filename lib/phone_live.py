@@ -495,8 +495,9 @@ def answer_command(
     text = sys.stdin.read().rstrip("\n") if args.text == "-" else None  # as `bosun send`'s $(cat) reads it
     try:
         outcome = phone_answer.answer(args.id, args.choice, text, ports or LivePorts(env))
-    except (OSError, subprocess.SubprocessError, LookupError) as error:  # before any key: run catches its own
-        outcome = phone_answer.Outcome(phone_answer.GONE, f"the windows could not be read: {error}")
+    except Exception as error:  # noqa: BLE001 (broad on purpose, a backstop: answer catches its own, and
+        # whatever still escapes must print JSON, never a traceback; nothing is known pressed)
+        outcome = phone_answer.Outcome(phone_answer.GONE, phone_answer.unexpected(error))
     if args.json:
         print(json.dumps(outcome.json(args.id)))
     elif outcome.error:

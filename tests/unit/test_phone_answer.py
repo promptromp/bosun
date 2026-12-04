@@ -351,6 +351,56 @@ class TestRefusedTextAndFailures(unittest.TestCase):
         self.assertEqual((outcome.exit, outcome.partial), (3, False))
 
 
+class TestUnexpectedErrors(unittest.TestCase):
+    def test_read_ask_raising_before_any_key_is_3_not_partial(self) -> None:
+        class BadRecord(FakePorts):
+            def read_ask(self, window: str) -> tuple[str, Ask] | None:
+                raise OverflowError("timestamp out of range: secret screen text")
+
+        outcome = answer(BadRecord(permission(), [screen("perm-digit-shown")]), choice="Yes")
+        self.assertEqual((outcome.exit, outcome.partial, outcome.error), (3, False, outcome.error))
+        self.assertIn("OverflowError", outcome.error or "")
+        self.assertNotIn("secret", outcome.error or "")  # the class only, never the message
+
+    def test_confirm_wait_raising_after_a_key_is_3_partial(self) -> None:
+        class FailsAfterKey(FakePorts):
+            def read_ask(self, window: str) -> tuple[str, Ask] | None:
+                if self.pressed():
+                    raise ValueError("bad statusUpdatedAt")
+                return (ID, self.ask)
+
+        ports = FailsAfterKey(permission(), [screen("perm-digit-shown"), screen("perm-digit-after-1")])
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual((outcome.exit, outcome.partial), (3, True))
+        self.assertEqual(ports.pressed(), ["1"])
+
+    def test_asks_raising_is_3_not_partial(self) -> None:
+        class NoSessions(FakePorts):
+            def asks(self) -> Mapping[str, tuple[str, Ask]]:
+                raise TypeError("pid is not a number")
+
+        outcome = answer(NoSessions(permission(), ["x"]), choice="Yes")
+        self.assertEqual((outcome.exit, outcome.partial, outcome.error), (3, False, outcome.error))
+        self.assertIn("TypeError", outcome.error or "")
+
+    def test_changed_ask_leaves_no_note(self) -> None:
+        ports = FakePorts(permission(), [screen("perm-digit-shown")], reads=[None])
+        self.assertEqual(answer(ports, text="skip it").exit, 3)
+        self.assertNotIn("note", [kind for kind, _ in ports.done])
+
+    def test_screen_checked_before_each_key_of_a_step(self) -> None:
+        keys = AnswerKeys(
+            yes=("1", "Enter"), no=("n",), text_pick=("t",), text_submit=(), question=lambda n: (str(n),)
+        )
+        reader = AskReader(read=CLAUDE.read, watch=CLAUDE.watch, keys=keys, shows=claude_prompts.screen_shows)
+        ports = FakePorts(
+            permission(), [screen("perm-digit-shown"), screen("perm-digit-after-1")], reader_=reader
+        )
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual((outcome.exit, outcome.partial), (3, True))
+        self.assertEqual(ports.pressed(), ["1"])  # Enter never pressed into what replaced the prompt
+
+
 def namespace(choice: str | None = None, text: str | None = None, json: bool = True) -> argparse.Namespace:
     return argparse.Namespace(id=ID, choice=choice, text=text, json=json)
 
@@ -379,6 +429,14 @@ class TestAnswerCommand(unittest.TestCase):
         code, _, _ = self.run_command(ports, namespace(text="-"), stdin="skip it\n")
         self.assertEqual(code, 0)
         self.assertEqual(ports.done[-1], ("paste", "skip it"))
+
+    def test_anything_escaping_still_prints_json(self) -> None:
+        class Broken(FakePorts):
+            def lock(self, timeout: float) -> bool:
+                raise RuntimeError("lock folder gone")
+
+        code, out, _ = self.run_command(Broken(permission(), ["x"]), namespace(choice="Yes"))
+        self.assertEqual((code, json.loads(out)["exit"], json.loads(out)["partial"]), (3, 3, False))
 
     def test_windows_unreadable_before_any_key_is_3_not_partial(self) -> None:
         class Unreadable(FakePorts):

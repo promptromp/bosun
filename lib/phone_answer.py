@@ -13,17 +13,17 @@ rebuilt as the report builds it, is the one asked for (exit 3 when none is), and
   (lib/activity.py's phone_message_problem: empty, over 2,000 characters, starting with /, ! or #), an agent
   without keys: exit 4.
 
-`run` notes any text as bosun's paste before the first key, so it never reads as my words whatever becomes
-of it. Just before the first key it reads the ask again and compares its id (key, pid, session), kind and
-options, and before every key it checks the screen still shows the ask: a failure is exit 3, with `partial`
-once a key was pressed. After the last key it waits, at most 5 s, for the window to stop waiting at the ask;
-when it does not, the answer still counts (exit 0, `confirmed` false), the keys having been typed. Nothing
-is ever retried.
+Just before the first key `run` reads the ask again and compares its id (key, pid, session), kind and
+options, then notes any text as bosun's paste, so it never reads as my words whatever becomes of it; before
+every key it checks the screen still shows the ask. A failure, or any unexpected error after the lock, is
+exit 3, with `partial` once a key was pressed. After the last key it waits, at most 5 s, for the window to
+stop waiting at the ask; when it does not, the answer still counts (exit 0, `confirmed` false), the keys
+having been typed. `confirmed` means the window stopped waiting within 5 s, or for a text answer that the
+prompt was sent. Nothing is ever retried.
 """
 
 from __future__ import annotations
 
-import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -208,41 +208,41 @@ class Typing:
         return self.shows is not None and self.shows(self.plan.ask, ports.screen(self.plan.window))
 
 
-def do_step(step: Step, typing: Typing, ports: Ports) -> Outcome | None:
-    """One step; an Outcome when the run stops there."""
+def send_prompt(step: Prompt, typing: Typing, ports: Ports) -> Outcome | None:
+    """The text as a new prompt, once the window takes input again."""
     window = typing.plan.window
-    if isinstance(step, Prompt):
-        if not wait_for(ports, lambda: ports.takes_input(window)):
-            return typing.gone(
-                "the window did not take input again after the dialog closed; the text was not sent"
-            )
-        return (
-            None if ports.paste(window, step.text) else typing.gone("the text could not be sent as a prompt")
+    if not wait_for(ports, lambda: ports.takes_input(window)):
+        return typing.gone(
+            "the window did not take input again after the dialog closed; the text was not sent"
         )
-    if not typing.screen_ok(ports):
-        return typing.gone("the window's screen no longer shows that prompt")
-    if isinstance(step, Type):
-        ports.type_text(window, step.text)
-    else:
-        for key in step.keys:
+    return None if ports.paste(window, step.text) else typing.gone("the text could not be sent as a prompt")
+
+
+def do_step(step: Step, typing: Typing, ports: Ports) -> Outcome | None:
+    """One step, the screen checked before each of its keys; an Outcome when the run stops there."""
+    if isinstance(step, Prompt):
+        return send_prompt(step, typing, ports)
+    window = typing.plan.window
+    for key in step.keys if isinstance(step, Press) else (step.text,):
+        if not typing.screen_ok(ports):
+            return typing.gone("the window's screen no longer shows that prompt")
+        if isinstance(step, Type):
+            ports.type_text(window, key)
+        else:
             ports.press(window, key)
-    typing.pressed = True
+        typing.pressed = True
     return None
 
 
-def run(plan: Plan, ports: Ports) -> Outcome:
-    """Types the planned answer, checking before every key."""
-    reader = ports.reader(plan.window)
-    typing = Typing(plan, reader.shows if reader else None)
-    if plan.text is not None:
-        ports.note(plan.window, plan.text)
+def typed(typing: Typing, ports: Ports) -> Outcome:
+    """The planned answer typed: the ask read again, the text noted, the steps, the confirmation."""
+    plan = typing.plan
     if not same_ask(plan, ports.read_ask(plan.window)):
         return typing.gone("the window's prompt changed")
+    if plan.text is not None:
+        ports.note(plan.window, plan.text)  # before the first key, and only for the ask still there
     for step in plan.steps:
-        try:
-            stopped = do_step(step, typing, ports)
-        except (OSError, LookupError, subprocess.SubprocessError) as error:  # tmux or the window went away
-            stopped = typing.gone(f"the window could not be reached: {error}")
+        stopped = do_step(step, typing, ports)
         if stopped is not None:
             return stopped
     if isinstance(plan.steps[-1], Prompt):
@@ -253,11 +253,31 @@ def run(plan: Plan, ports: Ports) -> Outcome:
     return Outcome(OK, window=plan.window, confirmed=confirmed)
 
 
+def unexpected(error: Exception) -> str:
+    """An unexpected failure's words: its class only, never its message (which may hold screen text)."""
+    return f"the answer stopped on an unexpected {type(error).__name__}"
+
+
+def run(plan: Plan, ports: Ports) -> Outcome:
+    """Types the planned answer, checking before every key; never retried."""
+    reader = ports.reader(plan.window)
+    typing = Typing(plan, reader.shows if reader else None)
+    try:
+        return typed(typing, ports)
+    except Exception as error:  # noqa: BLE001 (broad on purpose: tmux, an agent's reader or a bad record can
+        # fail anywhere; the phone must still learn whether a key was pressed, as JSON, never a traceback)
+        return typing.gone(unexpected(error))
+
+
 def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -> Outcome:
     """The whole answer: the lock, the ask found, the plan, the keys."""
     if not ports.lock(LOCK_SECONDS):
         return Outcome(NOT_LOCKED, f"another answer still runs after {LOCK_SECONDS:.0f} s; nothing typed")
-    found = find(wanted_id, ports.asks())
-    reader = ports.reader(found[1][0]) if found else None
-    planned = plan(found, choice, text, reader.keys if reader else None)
+    try:
+        found = find(wanted_id, ports.asks())
+        reader = ports.reader(found[1][0]) if found else None
+        planned = plan(found, choice, text, reader.keys if reader else None)
+    except Exception as error:  # noqa: BLE001 (broad on purpose: reading the windows can fail in many ways
+        # before any key; the phone gets exit 3 as JSON, never a traceback)
+        return Outcome(GONE, unexpected(error))
     return planned if isinstance(planned, Outcome) else run(planned, ports)
