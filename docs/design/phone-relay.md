@@ -281,8 +281,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     long after it was given.
     - **The earliest Answer wins,** by iCloud's creation date: a notification button, the card and another device
       can all answer one ask.
-    - **Approve and Deny** map to the ask's `yes` and `no` labels. A spoken or typed choice is matched to a label
-      with `ChoiceMatch`. Anything else is passed as text.
+    - **Approve and Deny** map to the ask's `yes` and `no` labels. A tapped option, a text equal to one label, or
+      a text that is nothing but an option reference ("option two", "the recommended one", matched with
+      `ChoiceMatch`) is that option. Anything else is passed as text.
+    - **`--choice` carries bosun's own label,** the report's option at the matched index, though matching compares
+      the labels the phone shows (trimmed, `|` as `/`, cut at 40 characters). A text equal to two shown labels (a
+      shared 40-character prefix) names neither and goes as text; a tap still names its option by index.
     - **Once only.** The relay records in its state file, across restarts, each Answer it handled and each ask it
       answered.
       - After exit 0, 3 or 4, the ask is done, and later Answers to it are ignored.

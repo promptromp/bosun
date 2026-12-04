@@ -59,47 +59,52 @@ enum RelayAnswers {
   /// "deny" -> ask.no (only when the ask has them); a text that is nothing but an option reference ("option
   /// two", "the second", "2", "the recommended one"), matched by OptionMatch; else the text, trimmed. A text
   /// with more words than a reference is never matched, so the window never gets an answer that wasn't given.
+  /// Matching compares the labels the phone shows; `--choice` carries the report's own label at that index, which
+  /// is what bosun takes. A text equal to two shown labels (a shared 40-character prefix) names neither.
   static func args(_ answer: Answer, for ask: ReportAsk) -> AnswerArgs {
     let said = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    // The labels the phone shows: the kept options, which its `in-app-option-N` counts.
-    let labels = Choice.options(ask.options)
-    if let label = tapped(answer.via, said, labels) ?? exactLabel(said, labels) { return .choice(label) }
+    // The kept options, which the phone's `in-app-option-N` counts; `shown` as compared, trimmed after the cut.
+    let kept = Choice.kept(ask.options)
+    let shown = kept.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if let index = tapped(answer.via, said, shown) ?? exactLabel(said, shown) {
+      return .choice(kept[index].raw)
+    }
     switch said.lowercased() {
     case "approve": if let yes = ask.yes { return .choice(yes) }
     case "deny": if let no = ask.no { return .choice(no) }
     default: break
     }
-    if let label = referenced(said, labels, recommended: ask.recommended) { return .choice(label) }
+    if let index = referenced(said, shown, recommended: ask.recommended) { return .choice(kept[index].raw) }
     return .text(said)
   }
 
-  /// The option a text that is nothing but a reference names; never one picked by the words of a label.
-  private static func referenced(_ said: String, _ labels: [String], recommended: Int?) -> String? {
+  /// The index of the option a text that is nothing but a reference names; never one picked by a label's words.
+  private static func referenced(_ said: String, _ shown: [String], recommended: Int?) -> Int? {
     guard OptionMatch.isReference(said),
-      let found = OptionMatch.match(said, options: labels, recommended: recommended), found.how != "label"
+      let found = OptionMatch.match(said, options: shown, recommended: recommended), found.how != "label",
+      shown.indices.contains(found.index - 1)
     else { return nil }
-    return labels[safe: found.index - 1]
+    return found.index - 1
   }
 
-  /// The text as a label carries it, or nil when cleaning would cut it (a longer text is never a label).
+  /// The text as the phone shows a label, or nil when cleaning would cut it (a longer text is never a label).
   private static func asLabel(_ said: String) -> String? {
     let cleaned = Choice.clean(said)
-    return cleaned.count == said.count ? cleaned : nil
+    return cleaned.count == said.count ? cleaned.trimmingCharacters(in: .whitespacesAndNewlines) : nil
   }
 
-  /// The option the phone's `via` names, when its label is the text.
-  private static func tapped(_ via: String, _ said: String, _ labels: [String]) -> String? {
-    guard let index = ChoiceVia.option(via), let label = labels[safe: index - 1], asLabel(said) == label
-    else {
-      return nil
-    }
-    return label
+  /// The index the phone's `via` names, when its label is the text.
+  private static func tapped(_ via: String, _ said: String, _ shown: [String]) -> Int? {
+    guard let option = ChoiceVia.option(via), shown.indices.contains(option - 1),
+      asLabel(said) == shown[option - 1]
+    else { return nil }
+    return option - 1
   }
 
-  /// The one label equal to the text.
-  private static func exactLabel(_ said: String, _ labels: [String]) -> String? {
+  /// The index of the one label equal to the text; none when two are.
+  private static func exactLabel(_ said: String, _ shown: [String]) -> Int? {
     guard let cleaned = asLabel(said) else { return nil }
-    let equal = labels.filter { $0 == cleaned }
+    let equal = shown.indices.filter { shown[$0] == cleaned }
     return equal.count == 1 ? equal[0] : nil
   }
 
