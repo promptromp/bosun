@@ -24,6 +24,7 @@ from claude_prompts import pending_calls, read_ask, unresolved_calls
 
 RECORD = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "claude" / "prompts" / "2.1.332"
 PAYLOADS = RECORD / "payloads"
+SCREENS = RECORD / "screens"
 FACTS = json.loads((RECORD / "facts.json").read_text())
 WINDOW = "acme-api"
 SESSION = "668220d0-123c-4a19-8e08-556108583ab5"
@@ -633,10 +634,117 @@ class TestRecordedFacts(unittest.TestCase):
     def test_permission_labels_and_text_from_the_record(self) -> None:
         markers = FACTS["permission"]["markers"]
         yes_digit = FACTS["permission"]["keys"]["yes"][0]
-        self.assertIn(f"{yes_digit}. {claude_prompts.PERMISSION_YES}", markers)
-        self.assertEqual(FACTS["observations"]["perm-text"]["no_row"], f"4. {claude_prompts.PERMISSION_NO}")
-        self.assertIn(f"4. {claude_prompts.PERMISSION_NO}", markers)
+        self.assertIn(f"{yes_digit}. {claude_prompts.PERMISSION_YES_LABEL}", markers)
+        no_row = FACTS["observations"]["perm-text"]["no_row"]
+        self.assertEqual(no_row, f"4. {claude_prompts.PERMISSION_NO_LABEL}")
+        self.assertIn(f"4. {claude_prompts.PERMISSION_NO_LABEL}", markers)
         self.assertEqual(claude_prompts.PERMISSION_TAKES_TEXT, bool(FACTS["permission"]["keys"].get("text")))
+
+    def test_keys_match_recorded_facts(self) -> None:
+        keys = FACTS["permission"]["keys"]
+        self.assertEqual(claude_prompts.PERMISSION_YES, tuple(keys["yes"]))
+        self.assertEqual(claude_prompts.PERMISSION_NO, tuple(keys["no"]))
+        self.assertEqual(claude_prompts.PERMISSION_TEXT, tuple(keys["text"]["pick"]))
+        # The text's own Enter is the new prompt's, not a key inside the dialog (the record's note).
+        self.assertEqual(keys["text"]["submit"], ["Enter"])
+        self.assertIn("then the text sent as a new prompt with Enter", " ".join(FACTS["notes"]))
+        self.assertEqual(
+            FACTS["observations"]["perm-text"]["no_row_digit"], claude_prompts.PERMISSION_TEXT[0]
+        )
+        self.assertEqual(FACTS["question"]["pick"], "digit")
+        self.assertEqual(claude_prompts.question_keys(2), ("2",))
+        self.assertEqual(
+            claude_prompts.question_keys(claude_prompts.MAX_OPTIONS), (str(claude_prompts.MAX_OPTIONS),)
+        )
+        for position in (0, claude_prompts.MAX_OPTIONS + 1):
+            with self.subTest(position=position), self.assertRaises(ValueError):
+                claude_prompts.question_keys(position)
+
+    def test_profile_answers_with_these_keys(self) -> None:
+        reader = claude_state.PROFILE.asks
+        assert reader is not None and reader.keys is not None
+        self.assertEqual((reader.keys.yes, reader.keys.no), (("1",), ("Escape",)))
+        self.assertEqual((reader.keys.text_pick, reader.keys.text_submit), (("4",), ()))
+        self.assertIs(reader.keys.question, claude_prompts.question_keys)
+        self.assertIs(reader.shows, claude_prompts.screen_shows)
+
+
+def screen(name: str) -> str:
+    return (SCREENS / f"{name}.txt").read_text()
+
+
+def permission(command: str) -> Ask:
+    asked = call("toolu_x", "Bash", {"command": command}, T0)
+    return claude_prompts.permission_ask(WINDOW, asked, T0)
+
+
+def fruit_question() -> Ask:
+    """The question the q-* experiments asked, from q-digit's recorded call."""
+    recorded = use_entry("q-digit")["message"]["content"][0]
+    asked = call(recorded["id"], "AskUserQuestion", recorded["input"], T0)
+    ask = claude_prompts.question_ask(WINDOW, asked, T0)
+    assert ask is not None
+    return ask
+
+
+class TestScreenShows(unittest.TestCase):
+    """screen_shows: the recorded markers on the pane, never Claude Code's version."""
+
+    def test_screen_shows_recorded_permission(self) -> None:
+        for name in (
+            "perm-digit-shown",
+            "perm-enter-shown",
+            "perm-esc-shown",
+            "perm-text-shown",
+            "subagent-shown",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(claude_prompts.screen_shows(permission("touch probe"), screen(name)))
+
+    def test_screen_shows_recorded_question(self) -> None:
+        for name in ("q-digit-shown", "q-arrows-shown", "q-other-shown", "q-arrows-after-down1"):
+            with self.subTest(name=name):
+                self.assertTrue(claude_prompts.screen_shows(fruit_question(), screen(name)))
+
+    def test_screen_shows_refuses_after_answer(self) -> None:
+        for name in (
+            "perm-digit-after-1",
+            "perm-enter-after-enter",
+            "perm-esc-after-escape",
+            "perm-text-after-pick",
+            "perm-text-after-submit",
+            "subagent-after-enter",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(claude_prompts.screen_shows(permission("touch probe"), screen(name)))
+        for name in ("q-digit-after-2", "q-arrows-after-enter", "q-other-after-submit"):
+            with self.subTest(name=name):
+                self.assertFalse(claude_prompts.screen_shows(fruit_question(), screen(name)))
+
+    def test_unknown_screen_is_not_shown(self) -> None:
+        for text in (
+            "",
+            "$ ls\nREADME.md\n",
+            "Do you want to make this edit to notes.md?\n 1. Yes\n 3. No\n",
+            # Three rows: 4 would pick nothing, so no key is sent.
+            "Do you want to proceed?\n 1. Yes\n 2. Yes, and don't ask again\n 3. No\n",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(claude_prompts.screen_shows(permission("touch probe"), text))
+                self.assertFalse(claude_prompts.screen_shows(fruit_question(), text))
+
+    def test_a_question_is_not_another_questions_screen(self) -> None:
+        other = call("toolu_o", "AskUserQuestion", question_input(["Pear", "Plum"]), T0)
+        ask = claude_prompts.question_ask(WINDOW, other, T0)
+        assert ask is not None
+        self.assertFalse(claude_prompts.screen_shows(ask, screen("q-digit-shown")))
+        # A permission's screen is no question's, nor the other way round.
+        self.assertFalse(claude_prompts.screen_shows(fruit_question(), screen("perm-digit-shown")))
+        self.assertFalse(claude_prompts.screen_shows(permission("touch probe"), screen("q-digit-shown")))
+
+    def test_a_dialog_is_never_shown(self) -> None:
+        dialog = claude_prompts.dialog_ask(WINDOW, "wait-1", [], T0)
+        self.assertFalse(claude_prompts.screen_shows(dialog, screen("perm-digit-shown")))
 
 
 class TestReader(unittest.TestCase):
@@ -668,8 +776,6 @@ class TestReader(unittest.TestCase):
         ask = claude_state.read_ask(self.agent, self.state, WINDOW, self.now)
         assert ask is not None
         self.assertEqual((ask.kind, ask.key), ("permission", "toolu_010000000000000000000024"))
-        self.assertIsNone(reader.keys)
-        self.assertIsNone(reader.shows)
 
     def test_a_window_that_does_not_wait_asks_nothing(self) -> None:
         reader = claude_state.PROFILE.asks

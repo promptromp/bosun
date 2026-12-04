@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import signals
 from agent_files import Ask, PendingCall
 from redact import redact
+from screen_text import NBSP, OTHER_ESCAPES, SGR
 
 
 ASK_USER_TOOL = "AskUserQuestion"
@@ -52,11 +53,27 @@ ELLIPSIS = "…"
 TURN_BOUNDARIES = (signals.STOP, signals.STOP_FAILURE, signals.SESSION_START)
 REQUEST_NOTIFICATION = "permission_prompt"  # the Notification that follows a PermissionRequest
 
-# Recorded on Claude Code 2.1.332 (tests/fixtures/claude/prompts/2.1.332/facts.json, held by a test):
-# the permission's rows "1. Yes" and "4. No", and "no, with text" as 4 then the text sent as a new prompt.
-PERMISSION_YES = "Yes"
-PERMISSION_NO = "No"
+# Recorded on Claude Code 2.1.332 (tests/fixtures/claude/prompts/2.1.332/facts.json, held by tests): the
+# permission's rows "1. Yes" and "4. No", and "no, with text" as 4 then the text sent as a new prompt.
+PERMISSION_YES_LABEL = "Yes"
+PERMISSION_NO_LABEL = "No"
 PERMISSION_TAKES_TEXT = True
+# The keys that answer it (tmux key names): 1 runs the call, Esc refuses it, and 4 refuses it before a text,
+# which is then sent as a new prompt of its own (pasted and Enter, as `bosun send` does), never typed into the
+# dialog: the dialog has no row to tell Claude, and 4 closes it at once.
+PERMISSION_YES = ("1",)
+PERMISSION_NO = ("Escape",)
+PERMISSION_TEXT = ("4",)
+# What the pane shows while it asks: the permission's question, its first row and the "No" row, and the
+# row after a question's options (each line read without its escapes and the mark of the selected row). A
+# screen without them is not the prompt, whatever Claude Code's version: an answer is never keyed into it.
+PERMISSION_MARKERS = (
+    "Do you want to proceed?",
+    f"{PERMISSION_YES[0]}. {PERMISSION_YES_LABEL}",
+    f"{PERMISSION_TEXT[0]}. {PERMISSION_NO_LABEL}",  # the row PERMISSION_TEXT picks
+)
+QUESTION_OTHER_ROW = "Type something."
+SELECTED = "\u276f"  # the mark before the selected row
 
 # A permission's title and effect by tool: (title, effect), with {window}, {path} and {url} filled in.
 PERMISSION_TEXTS = {
@@ -286,8 +303,8 @@ def permission_ask(window: str, call: PendingCall, started: datetime) -> Ask:
         title=title,
         body=cut(asked_text(call), BODY_CHARS),
         options=(),
-        yes=PERMISSION_YES,
-        no=PERMISSION_NO,
+        yes=PERMISSION_YES_LABEL,
+        no=PERMISSION_NO_LABEL,
         recommended=None,
         takes_text=PERMISSION_TAKES_TEXT,
         effect=effect,
@@ -341,6 +358,59 @@ def question_ask(window: str, call: PendingCall, started: datetime) -> Ask | Non
         effect=f"Answers {window}'s question.",
         started=started,
     )
+
+
+def question_keys(position: int) -> tuple[str, ...]:
+    """The keys that pick a question's option at <position> (1-based): its digit, which picks and submits at
+    once (2.1.332's record: pick by digit). A question offers at most MAX_OPTIONS, so one digit each."""
+    if not 1 <= position <= MAX_OPTIONS:
+        raise ValueError(f"no option {position}: a question has 1 to {MAX_OPTIONS}")
+    return (str(position),)
+
+
+def screen_lines(screen_text: str) -> list[str]:
+    """The pane's lines as read: no escapes, no selection mark, no surrounding blanks."""
+    lines = (
+        OTHER_ESCAPES.sub("", SGR.sub("", line)).replace(NBSP, " ").strip()
+        for line in screen_text.splitlines()
+    )
+    return [line.removeprefix(SELECTED).strip() for line in lines]
+
+
+def in_order(lines: Sequence[str], wanted: Sequence[Callable[[str], bool]]) -> bool:
+    """Whether a line matching each of <wanted> is there, each below the one before."""
+    at = 0
+    for matches in wanted:
+        at = next((n + 1 for n in range(at, len(lines)) if matches(lines[n])), -1)
+        if at < 0:
+            return False
+    return True
+
+
+def option_row(position: int, label: str) -> Callable[[str], bool]:
+    row = f"{position}. {label}"
+    return lambda line: line in (row, f"{row} (Recommended)")
+
+
+def title_line(title: str) -> Callable[[str], bool]:
+    if title.endswith(ELLIPSIS):
+        return lambda line: line.startswith(title.removesuffix(ELLIPSIS))
+    return lambda line: line == title
+
+
+def screen_shows(ask: Ask, screen_text: str) -> bool:
+    """Whether the pane (<screen_text>, a capture of it) still shows <ask>, by the recorded markers: for a
+    permission its question, its first row and the "No" row that 4 picks, for a question its title, each
+    option's row and the row after them. A dialog has no keys, so it is never shown; neither is a screen
+    after the answer."""
+    lines = screen_lines(screen_text)
+    if ask.kind == "permission":
+        return in_order(lines, [m.__eq__ for m in PERMISSION_MARKERS])
+    if ask.kind == "question":
+        rows = [option_row(n, label) for n, label in enumerate(ask.options, 1)]
+        other = f"{len(ask.options) + 1}. {QUESTION_OTHER_ROW}".__eq__
+        return in_order(lines, [title_line(ask.title), *rows, other])
+    return False
 
 
 def dialog_body(asking: Sequence[dict[str, Any]]) -> str:

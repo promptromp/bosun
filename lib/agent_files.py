@@ -120,7 +120,10 @@ class AnswerKeys:
 
     yes: tuple[str, ...]
     no: tuple[str, ...]
-    text_pick: tuple[str, ...]  # a permission's "no", before its text is sent as a new prompt
+    # A permission's "no, with a text": <text_pick> answers the dialog, then <text_submit> follows the
+    # typed text inside it. Empty <text_submit>: the dialog takes no text, which goes as a new prompt of its
+    # own instead (pasted and submitted as `bosun send` does), once the window takes input again.
+    text_pick: tuple[str, ...]
     text_submit: tuple[str, ...]
     question: Callable[[int], tuple[str, ...]]  # the keys that pick a question's option (1-based)
 

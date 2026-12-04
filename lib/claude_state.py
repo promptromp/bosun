@@ -90,6 +90,7 @@ import signals
 from agent_files import (
     NOT_FOUND,
     USAGE,
+    AnswerKeys,
     Ask,
     AskReader,
     Command,
@@ -199,7 +200,18 @@ PROFILE = Profile(
     connectors="connectors_claude",
     plugins="plugins_claude",
     verifies_quotes=True,
-    asks=AskReader(read=read_ask, watch=ask_watch),
+    asks=AskReader(
+        read=read_ask,
+        watch=ask_watch,
+        keys=AnswerKeys(
+            yes=claude_prompts.PERMISSION_YES,
+            no=claude_prompts.PERMISSION_NO,
+            text_pick=claude_prompts.PERMISSION_TEXT,
+            text_submit=(),  # the text goes as a new prompt of its own, not into the dialog
+            question=claude_prompts.question_keys,
+        ),
+        shows=claude_prompts.screen_shows,
+    ),
 )
 MODEL_FLAG = re.compile(r"(?:^|\s)--model\s+(\S+)")
 EFFORT_SETTING = re.compile(r'"effortLevel":"([a-z]+)"')
