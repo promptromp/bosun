@@ -134,6 +134,42 @@ final class RelayEngineTests: XCTestCase {
     XCTAssertNotNil(rig.states.current.macDigest)
   }
 
+  func testAFullyGoodPassClearsLastError() async throws {
+    let rig = RelayRig()
+    rig.bosun.reply("phone report", RunResult(exit: 1, stdout: Data(), lastErrorLine: "boom"))
+    await rig.engine.tick(watchFired: false)
+    var snapshot = await rig.engine.snapshot
+    XCTAssertEqual(snapshot.lastError, "bosun phone report: exit 1")
+
+    rig.clock.advance(11)
+    await rig.engine.tick(watchFired: false)
+    snapshot = await rig.engine.snapshot
+    XCTAssertEqual(
+      snapshot.lastError, "bosun phone report: exit 1", "commands read fine, the report still failed")
+
+    rig.bosun.reply("phone report", RelayFixture.ok(try RelayFixture.reportData()))
+    rig.clock.advance(31)
+    await rig.engine.tick(watchFired: false)
+    snapshot = await rig.engine.snapshot
+    XCTAssertEqual(snapshot.health, .ok)
+    XCTAssertNil(snapshot.lastError)
+  }
+
+  func testWatchFoldersAreTheLastGoodReports() async throws {
+    let rig = RelayRig()
+    var folders = await rig.engine.watchFolders
+    XCTAssertEqual(folders, [])
+    await rig.engine.tick(watchFired: false)
+    folders = await rig.engine.watchFolders
+    XCTAssertEqual(folders, ["/Users/me/.local/state/bosun/signals"])
+
+    rig.bosun.reply("phone report", RunResult(exit: 1, stdout: Data(), lastErrorLine: "boom"))
+    rig.clock.advance(31)
+    await rig.engine.tick(watchFired: false)
+    folders = await rig.engine.watchFolders
+    XCTAssertEqual(folders, ["/Users/me/.local/state/bosun/signals"], "a failed report keeps them")
+  }
+
   // MARK: Answers
 
   func testStateIsWrittenBeforeAnswering() async throws {

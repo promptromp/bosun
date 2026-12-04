@@ -12,6 +12,8 @@ struct RelayPass: Sendable {
   var stop: StoreError?
   /// The store answered at least once (a record's own error included).
   var reached = false
+  /// Something went to `lastError` during the pass.
+  var errored = false
 }
 
 actor RelayEngine {
@@ -93,6 +95,9 @@ actor RelayEngine {
 
   var heldAsks: Bool { lastReport?.asks.contains(where: \.held) ?? false }
 
+  /// The folders the last good report said to watch; the relay re-arms its watches when they change.
+  var watchFolders: [String] { lastReport?.watch ?? [] }
+
   /// The last good report's Mac name, or the fallback before there was one.
   var deployment: String { state.deployment ?? deploymentFallback }
 
@@ -123,6 +128,8 @@ actor RelayEngine {
         schedule.succeeded()
         storeHealth = .ok
         lastGoodPoll = now
+        // A fully good pass: nothing failed in it, and no earlier report failure still stands.
+        if !pass.errored && health == .ok { lastError = nil }
       }
     }
     let wake = wokeWhileBusy
@@ -164,7 +171,7 @@ actor RelayEngine {
 
   private func reportFailed(_ health: RelayHealth, _ reason: String) {
     reportHealth = health
-    lastError = reason
+    noteError(reason)
   }
 
   /// Saves each unheld ask not yet sent; one that exists already counts as sent.
@@ -186,7 +193,7 @@ actor RelayEngine {
   private func saveMacIfDue(_ report: RelayReport) async {
     let closed = RelayAsks.closedIds(state)
     guard let status = try? MacStatusPatch.withClosed(report.mac.status, closed: closed) else {
-      lastError = "the Mac's status is not a JSON object"
+      noteError("the Mac's status is not a JSON object")
       return
     }
     let digest = Self.digest(status)
@@ -224,7 +231,7 @@ actor RelayEngine {
       case .throttled, .network, .noAccount: pass.stop = pass.stop ?? error
       case .exists, .changed, .other: pass.reached = true
       }
-      if error != .exists { lastError = "\(what): \(Self.reason(error))" }
+      if error != .exists { noteError("\(what): \(Self.reason(error))") }
       return .failure(error)
     }
   }
@@ -251,9 +258,15 @@ actor RelayEngine {
       try states.save(state)
       return true
     } catch {
-      lastError = "couldn't save the state file"
+      noteError("couldn't save the state file")
       return false
     }
+  }
+
+  /// Every error goes through here, so a pass knows whether it was fully good.
+  func noteError(_ reason: String) {
+    lastError = reason
+    pass.errored = true
   }
 
   func saveEvent(_ name: String, _ detail: String) async {

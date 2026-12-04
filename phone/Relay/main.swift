@@ -1,7 +1,14 @@
-// BosunRelay: the Mac side of the spike. A command line inside an app bundle (CloudKit
-// needs the bundle's entitlements and provisioning profile). Prints JSON lines.
+// BosunRelay: the Mac side of bosun's iPhone app. A command line inside an app bundle (CloudKit
+// needs the bundle's entitlements and provisioning profile).
 //
-//   BosunRelay.app/Contents/MacOS/BosunRelay status
+//   BosunRelay.app/Contents/MacOS/BosunRelay run --bosun <path> [--state <dir>] [--deployment <name>]
+//       [--label <job label>]
+//   ... status --json [--state <dir>]
+//
+// run and status --json are the relay itself (Relay/RelayMain.swift). The rest are test commands, the
+// stand-in's, and print JSON lines:
+//
+//   ... status
 //   ... send --variant communication --title T --body B [--window W] [--category ASK_DECIDE_AUTH] [--zone asks]
 //   ... watch [--since <ISO8601>] [--interval 5] [--timeout <sec>] [--all]
 //   ... asks [--limit N]
@@ -12,7 +19,7 @@
 //
 // mac-report, command and serve-commands: the stand-in Mac (Relay/MacStandIn.swift).
 //
-// Every command takes --deployment <name>: which bosun this Mac is (a work laptop, a
+// Every test command takes --deployment <name>: which bosun this Mac is (a work laptop, a
 // personal Mac; several can share one iCloud account). Default: $BOSUN_DEPLOYMENT, else
 // "default" (opt-in, so the working path's notifications stay as they were).
 import CloudKit
@@ -21,8 +28,13 @@ import Foundation
 setvbuf(stdout, nil, _IOLBF, 0)  // line-buffered: `watch` is read through pipes
 
 let usage = """
-  usage: BosunRelay <command> [options] [--deployment NAME]
-    status
+  usage: BosunRelay <command> [options]
+    run --bosun PATH [--state DIR] [--deployment NAME] [--label JOB_LABEL]
+         (the relay's loop, which launchd keeps running; DIR: ~/Library/Application Support/BosunRelay)
+    status --json [--state DIR]          (what the running relay last wrote, and whether it runs)
+
+  Test commands (the stand-in), each with [--deployment NAME]:
+    status                               (the container, environment and iCloud account)
     send --variant <active|timeSensitive|communication|passive|unknown> --title T --body B [--window W]
          [--category ASK_DECIDE|ASK_DECIDE_AUTH] [--zone asks|default] [--default-zone]
          [--donation v1|me|group|email] [--option LABEL ... (2-6, repeatable) [--recommend N]]
@@ -49,11 +61,12 @@ let usage = """
          (saves a requested Command, to test without the phone)
     serve-commands --dry-run [--interval 5] [--timeout 600]
          (answers this deployment's requested commands with "would run: ..."; starts nothing)
-  --deployment NAME   which bosun this is (default: $BOSUN_DEPLOYMENT, else "default")
+  --deployment NAME   which bosun this is (default: $BOSUN_DEPLOYMENT, else "default"; for run, "default"
+                      until bosun's report names the Mac)
   """
 
 /// Options that take no value.
-let flags: Set<String> = ["default-zone", "all", "dry-run"]
+let flags: Set<String> = ["default-zone", "all", "dry-run", "json"]
 
 func emit(_ object: [String: Any]) {
   guard
@@ -367,6 +380,8 @@ guard let (command, options) = parse(Array(CommandLine.arguments.dropFirst())) e
 }
 
 switch command {
+case "run": await RelayMain.run(options)
+case "status" where options["json"] != nil: RelayMain.status(options)
 case "status": await status(options)
 case "send": await send(options)
 case "watch": await watch(options)
