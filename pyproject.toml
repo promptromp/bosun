@@ -160,6 +160,8 @@ impacted_map = [
     "app/Package.resolved=tests/unit/test_phone_config.py",
     "phone/Package.resolved=tests/unit/test_phone_config.py",
     "phone/project.yml=tests/unit/test_phone_config.py",
+    # The phone's codec vectors, which bosun's own ids are held to.
+    "phone/Tests/CodecTests/Fixtures/*=tests/unit/test_phone_ids.py",
     "phone/**=tests/unit/test_impacted_rules.py",
     # It reads every tracked file: any change can add the publisher's ids to one.
     "*=tests/unit/test_publisher_values.py",

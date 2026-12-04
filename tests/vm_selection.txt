@@ -123,6 +123,7 @@ none lib/ws_summary.py
 none lib/lineage.py
 none lib/tickets.py
 none lib/similar.py
+none lib/phone_ids.py
 none lib/repo_mask.py
 none libexec/bosun-attach
 none libexec/bosun-chores
