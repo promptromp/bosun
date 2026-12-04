@@ -160,7 +160,7 @@ final class RelayEngineTests: XCTestCase {
     XCTAssertEqual(last.at, rig.clock.now())
     let status = try XCTUnwrap(try JSONSerialization.jsonObject(with: last.status) as? [String: Any])
     XCTAssertEqual(status["closed"] as? [String], [permission])
-    XCTAssertEqual(status["bosun"] as? String, "2026.12.1", "fields the relay doesn't change are kept")
+    XCTAssertEqual(status["bosunVersion"] as? String, "2026.12.1", "fields the relay doesn't change are kept")
     XCTAssertEqual((status["windows"] as? [Any])?.count, 2)
     XCTAssertEqual(rig.states.current.closed.keys.sorted(), [permission])
     XCTAssertEqual(rig.states.current.macSavedAt, rig.clock.now())

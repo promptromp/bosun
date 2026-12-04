@@ -33,7 +33,7 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(report.asks[2].held, true)
     XCTAssertEqual(report.asks[0].since, ISO.parse("2026-12-04T09:15:00Z"))
     let status = try JSONSerialization.jsonObject(with: report.mac.status) as? [String: Any]
-    XCTAssertEqual(status?["bosun"] as? String, "2026.12.1")
+    XCTAssertEqual(status?["bosunVersion"] as? String, "2026.12.1")
   }
 
   func testUnknownFieldsAndHigherContractAreRead() throws {
@@ -144,6 +144,23 @@ final class RelayReportTests: XCTestCase {
       })
       XCTAssertEqual(report.mac.deployment, "acme-laptop", "id \(id)")
     }
+  }
+
+  /// The contract sample's `mac.status` is what the phone reads: bosun builds its report to this shape.
+  func testSampleStatusIsWhatThePhoneReads() throws {
+    let report = try decode(sampleObject())
+    let status = MacStatus.decode(try XCTUnwrap(String(bytes: report.mac.status, encoding: .utf8)))
+    XCTAssertEqual(status.version, 1)
+    XCTAssertEqual(status.bosunVersion, "2026.12.1")
+    XCTAssertEqual(status.name, "Acme laptop")
+    XCTAssertEqual(status.windows, ["orchestrator", "acme-api"])
+    XCTAssertEqual(status.running, true)
+    XCTAssertEqual(status.schedule?.days, "MTWRF")
+    XCTAssertEqual(status.agents.map(\.agent), ["claude"])
+    XCTAssertEqual(status.activity.map(\.window), ["orchestrator", "acme-api"])
+    XCTAssertEqual(status.activity.map(\.state), [.waiting, .working])
+    XCTAssertEqual(status.activity.last?.doing, "Running the invoice-exporter tests")
+    XCTAssertEqual(status.closed, [])
   }
 
   func testSampleCarriesIdAndStatusName() throws {

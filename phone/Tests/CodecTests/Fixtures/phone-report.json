@@ -6,10 +6,15 @@
     "status": {
       "version": 1,
       "name": "Acme laptop",
-      "bosun": "2026.12.1",
-      "windows": [
-        {"name": "orchestrator", "activity": "waiting"},
-        {"name": "acme-api", "activity": "working"}
+      "bosunVersion": "2026.12.1",
+      "running": true,
+      "since": "2026-12-04T08:00:00Z",
+      "schedule": {"days": "MTWRF", "start": "09:00", "awakeUntil": "18:00", "startAtLogin": true},
+      "windows": ["orchestrator", "acme-api"],
+      "agents": [{"agent": "claude", "version": "2.1.240", "windows": 2, "outdated": 0}],
+      "activity": [
+        {"window": "orchestrator", "state": "waiting", "doing": "Which export format?", "since": "2026-12-04T09:20:30Z"},
+        {"window": "acme-api", "state": "working", "doing": "Running the invoice-exporter tests", "since": "2026-12-04T09:15:00Z"}
       ],
       "closed": []
     }
