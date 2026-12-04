@@ -1841,15 +1841,17 @@ MAX_SAID_ENTRIES = 1000
 DIRECT_TASK = "direct"  # the task of an item a window took on without a hand-over
 
 
-def add_user_said(window: str, text: str, session: str = "") -> dict[str, Any]:
+def add_user_said(window: str, text: str, session: str = "", via: str = "") -> dict[str, Any]:
     """Record a prompt I typed in <window> (its UserPromptSubmit hook calls this) on the item(s)
-    it is about; returns the entry. The text is kept verbatim up to MAX_SAID_LENGTH, redacted."""
+    it is about; returns the entry. The text is kept verbatim up to MAX_SAID_LENGTH, redacted. <via>
+    "phone": a message I sent from the phone through the relay, kept on the entry."""
     kept = redact.redact(activity.unwrap(text))[: activity.MAX_SAID_LENGTH]
     with locked_ledger(write=True) as ledger:
         holding = activity.held(ledger["items"].values(), window, is_open)
         items, also = activity.attribute(kept, holding)
         entry = {"at": now(), "window": window, "text": kept, "items": items, "also_held": also}
         entry.update({"session": session} if session else {})
+        entry.update({"via": via} if via else {})
         said = ledger.setdefault("said", [])
         said.append(entry)
         del said[:-MAX_SAID_ENTRIES]
@@ -1862,8 +1864,9 @@ def add_user_said(window: str, text: str, session: str = "") -> dict[str, Any]:
 def said_lines(entry: dict[str, Any]) -> list[str]:
     on = ", ".join(entry["items"]) or "(no item held there)"
     also = f" (the window also held {', '.join(entry['also_held'])})" if entry.get("also_held") else ""
+    via = " from the phone" if entry.get("via") == "phone" else ""
     return [
-        f"{entry['at']} in {entry['window']} on {on}{also}:",
+        f"{entry['at']} in {entry['window']}{via} on {on}{also}:",
         *(f"  {line}" for line in entry["text"].splitlines()),
     ]
 

@@ -8,7 +8,8 @@ stores proposals and approvals, lib/guard.py runs the checks as hooks.
   a spec only exactly: the same channel, thread and text (whitespace-normalized), the same command
   string, the same tool and arguments.
 - An approval (`ledger approve <id> --quote '<my words>'`) is good for one call, and only while
-  the quote says yes in a prompt I typed (or sent from my phone) in the calling session, between
+  the quote says yes in a prompt I typed (or sent by Remote Control; never a relay message from the
+  phone app) in the calling session, between
   the proposal and the approval (approval_quote_in, QUOTE_RULE): in a prompt with no negation and no
   question anywhere (quoted text left out), all of it holding an approving phrase or a bare choice, or
   at least MIN_QUOTE_CHARS of its whole words holding an approving phrase. Text bosun pasted, other
@@ -135,19 +136,26 @@ def call_matches(spec: dict[str, Any], tool_name: str, tool_input: dict[str, Any
 @dataclass(frozen=True)
 class Speaker:
     """How to tell my prompts in the orchestrator's transcript from everything else: what
-    bosun pasted there (hashes, `bosun send`) and its drain prompt."""
+    bosun pasted there (hashes, `bosun send`), its drain prompt, and what I sent from the phone through
+    the relay (hashes, events' phone list: mine, but never a quote)."""
 
     pasted: frozenset[str] = frozenset()
     drain_prompt: str = ""
+    phone: frozenset[str] = frozenset()
 
 
 def is_genuine(text: str, speaker: Speaker) -> bool:
-    """A prompt I typed or sent from my phone: not pasted by bosun ([bosun ...], "Ledger
-    item", check-in and drain prompts, slash commands), not injected (a tag-like opening)."""
+    """A prompt I typed (also by Claude Code's Remote Control, whose prompts are ordinary user turns):
+    not pasted by bosun ([bosun ...], "Ledger item", check-in and drain prompts, slash commands), not
+    injected (a tag-like opening), and not a message from the phone through the relay, which is mine
+    but never genuine (activity.who_said must say "you")."""
     stripped = activity.unwrap(text)
     if stripped.startswith(INJECTED_OPENING):
         return False
-    return activity.is_mine(text, speaker.pasted, speaker.drain_prompt)
+    who = activity.who_said(
+        text, pasted=speaker.pasted, phone=speaker.phone, drain_prompt=speaker.drain_prompt
+    )
+    return who == "you"
 
 
 # A quote that is not a whole prompt counts for an approval only at this length, and only holding an
@@ -218,7 +226,7 @@ SELECTION = re.compile(rf"(?:(?:approve|send|do|go with|ship)\s+)?{CHOICE}(?:,?\
 QUOTED = re.compile(r'"[^"]*"|(?<!\w)\'[^\']*\'(?!\w)')
 LEFT_OUT = " ... "
 QUOTE_RULE = (
-    "a quote counts only from a prompt typed (or sent from the phone) in this session after the proposal "
+    "a quote counts only from a prompt typed (or sent by Remote Control) in this session after the proposal "
     "that holds no negation and no question: no, not, never, wait, stop, hold, cancel, abort, later, "
     "nevermind, never mind, scratch that, forget it, no way, not now or a word ending in n't (typed without "
     "the apostrophe, only those it lists, such as dont, isnt, mustnt), anywhere in it, nor a question mark; "

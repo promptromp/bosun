@@ -4,6 +4,7 @@
 Usage: events.py dispatch [--dry-run]    (facts JSON on stdin; run it as `bosun events`)
        events.py covered                 mark every pending event delivered (a check-in went out)
        events.py pasted <window>         `bosun send` pastes the text on stdin into <window>
+       events.py phone <window>          `bosun send` from the relay pastes my message on stdin into <window>
        events.py status | list [--all]
 
 With BOSUN_EVENTS_ENABLED=1, the ledger appends an event when a repo session reports, records
@@ -72,6 +73,10 @@ LOCK_FILE = "lock"
 PASTED_FILE = "pasted.jsonl"
 PASTED_HOURS = 30
 PASTED_KEEP = 500
+# Messages I sent a window from the phone through the relay (`bosun send` under BOSUN_VIA_RELAY), by hash,
+# kept as the paste list is (PASTED_HOURS, PASTED_KEEP): mine, marked as the phone's, never a quote of my
+# words (activity.who_said; a hash on the paste list wins).
+PHONE_FILE = "phone.jsonl"
 SECONDS_PER_HOUR = 3600
 DELIVERED_RETENTION_DAYS = 7
 WAITING_SEEN_KEEP = 100  # prompts remembered as already turned into waiting events
@@ -206,12 +211,23 @@ def before(at: str, cutoff: float) -> bool:
 
 def note_pasted(state_dir: Path, window: str, text: str) -> None:
     """`bosun send` is about to paste <text> into <window>."""
-    now = datetime.now(UTC)
+    _note(state_dir, PASTED_FILE, window, text, datetime.now(UTC))
+
+
+def note_phone(state_dir: Path, window: str, text: str, now: datetime) -> None:
+    """`bosun send` from the relay is about to paste <text>, a message I sent from the phone, into
+    <window> (at <now>)."""
+    _note(state_dir, PHONE_FILE, window, text, now)
+
+
+def _note(state_dir: Path, name: str, window: str, text: str, now: datetime) -> None:
+    """Add <text>'s hash for <window> to the list <name>, dropping what is older than PASTED_HOURS and
+    keeping at most PASTED_KEEP earlier lines."""
     line = json.dumps(
         {"at": now.isoformat(timespec="seconds"), "window": window, "hash": activity.prompt_hash(text)}
     )
     with locked(state_dir) as directory:
-        path = directory / PASTED_FILE
+        path = directory / name
         lines = path.read_text().splitlines() if path.exists() else []
         recent = [old for old in lines if _pasted_since(old, now) is not None]
         replace_text(path, "\n".join([*recent[-PASTED_KEEP:], line]) + "\n")
@@ -232,18 +248,32 @@ def speaker(
     state_dir: str | os.PathLike[str] | None, window: str, drain_prompt: str, now: datetime | None = None
 ) -> approvals.Speaker:
     """How to tell my prompts in <window> from what bosun put there: the hashes of what it pasted
-    (pasted_hashes; none without a state folder or a window) and its drain prompt. What the guard, `ledger
-    approve` and kg check a quote of my words with."""
-    known = (
-        pasted_hashes(Path(state_dir), window, now or datetime.now(UTC)) if state_dir and window else set()
+    (pasted_hashes) and of what I sent from the phone (phone_hashes; none of either without a state
+    folder or a window), and its drain prompt. What the guard, `ledger approve` and kg check a quote of
+    my words with."""
+    if not (state_dir and window):
+        return approvals.Speaker(drain_prompt=drain_prompt)
+    when = now or datetime.now(UTC)
+    return approvals.Speaker(
+        pasted=frozenset(pasted_hashes(Path(state_dir), window, when)),
+        drain_prompt=drain_prompt,
+        phone=frozenset(phone_hashes(Path(state_dir), window, when)),
     )
-    return approvals.Speaker(frozenset(known), drain_prompt)
 
 
 def pasted_hashes(state_dir: Path, window: str, now: datetime) -> set[str]:
     """Hashes of what bosun pasted into <window> in the last PASTED_HOURS."""
+    return _hashes(state_dir, PASTED_FILE, window, now)
+
+
+def phone_hashes(state_dir: Path, window: str, now: datetime) -> set[str]:
+    """Hashes of what I sent <window> from the phone in the last PASTED_HOURS."""
+    return _hashes(state_dir, PHONE_FILE, window, now)
+
+
+def _hashes(state_dir: Path, name: str, window: str, now: datetime) -> set[str]:
     try:
-        lines = (events_dir(state_dir) / PASTED_FILE).read_text().splitlines()
+        lines = (events_dir(state_dir) / name).read_text().splitlines()
     except FileNotFoundError:
         return set()
     entries = (_pasted_since(line, now) for line in lines)
@@ -607,6 +637,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("covered")
     pasted_parser = sub.add_parser("pasted")
     pasted_parser.add_argument("window")
+    phone_parser = sub.add_parser("phone")
+    phone_parser.add_argument("window")
     sub.add_parser("status")
     list_parser = sub.add_parser("list")
     list_parser.add_argument("--all", action="store_true")
@@ -622,6 +654,9 @@ def main(argv: list[str]) -> int:
             print(cover(state_dir, now))
         elif args.command == "pasted":
             note_pasted(state_dir, args.window, sys.stdin.read())
+        elif args.command == "phone":
+            # the real clock: BOSUN_EVENTS_NOW is the dispatcher's, and a back-dated entry would expire early
+            note_phone(state_dir, args.window, sys.stdin.read(), datetime.now(UTC))
         elif args.command == "status":
             print(render_status(state_dir, now))
         elif args.command == "list":

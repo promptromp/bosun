@@ -18,10 +18,12 @@ and exit 0. A wrong command line exits 2 here, and `bosun hook` turns that into 
 
 Run it as `bosun hook user-prompt --window <window>`: `bosun launch` installs it as the
 UserPromptSubmit hook of a repo window's Claude when BOSUN_EVENTS_ENABLED=1. It records each
-prompt I type in the window (also from my phone) as a `user-said` ledger entry on the item(s) the
-window holds (lib/activity.py), so the orchestrator never asks me again what I already decided
-there. Prompts bosun pasted (`bosun send`), slash commands and messages Claude Code
-injects (peer sessions, background tasks) are not mine and are skipped.
+prompt I type in the window (also by Claude Code's Remote Control) as a `user-said` ledger entry on the
+item(s) the window holds (lib/activity.py), so the orchestrator never asks me again what I already decided
+there. A message I sent from the phone through the relay (on events' phone list) is recorded too, with
+`via: "phone"`; it is mine, but never a quote of my words (approvals.is_genuine). Prompts bosun pasted
+(`bosun send`), slash commands and messages Claude Code injects (peer sessions, background tasks) are not
+mine and are skipped.
 
 It never blocks or changes the prompt: it reads the JSON, forks, and the parent exits 0 at once;
 the child does the work and logs what it did (errors as ERROR lines, which the watchdog reports)
@@ -85,14 +87,22 @@ def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str
         return f"ignored: a {payload.get('hook_event_name')} hook"
     text = str(payload.get("prompt") or "")
     state_dir = Path(env["BOSUN_STATE_DIR"])
-    pasted = events.pasted_hashes(state_dir, window, datetime.now(UTC))
-    if not activity.is_mine(text, pasted, env.get("BOSUN_DRAIN_PROMPT", "")):
+    now = datetime.now(UTC)
+    who = activity.who_said(
+        text,
+        pasted=events.pasted_hashes(state_dir, window, now),
+        phone=events.phone_hashes(state_dir, window, now),
+        drain_prompt=env.get("BOSUN_DRAIN_PROMPT", ""),
+    )
+    if who is None:
         return f"skipped in {window}: not typed by me ({activity.excerpt(text, 60)!r})"
     ledger.configure_from_environment(command="hook")
     ledger.STORE.caller_window = window
-    entry = ledger.add_user_said(window, text, str(payload.get("session_id") or ""))
+    via = "phone" if who == "phone" else ""
+    entry = ledger.add_user_said(window, text, str(payload.get("session_id") or ""), via)
     on = ", ".join(entry["items"]) or "no item (the window holds none)"
-    return f"user-said in {window} recorded on {on}"
+    tag = " (from the phone)" if via else ""
+    return f"user-said in {window}{tag} recorded on {on}"
 
 
 def turn_end(

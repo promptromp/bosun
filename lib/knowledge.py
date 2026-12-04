@@ -931,10 +931,10 @@ def speaker() -> approvals.Speaker:
 
 
 def quote_verified(quote: str, transcript: Path, after: datetime | None = None) -> bool:
-    """Whether <quote> is a run of whole words (approvals.words_in) of a prompt I typed (or sent from my
-    phone) in that session in the last QUOTE_MAX_AGE, and after <after> when given (when what it decides
-    on was proposed): an approval's genuine-prompt test. Pasted and injected text and tool results never
-    count."""
+    """Whether <quote> is a run of whole words (approvals.words_in) of a prompt I typed (or sent by Claude
+    Code's Remote Control) in that session in the last QUOTE_MAX_AGE, and after <after> when given (when what
+    it decides on was proposed): an approval's genuine-prompt test. Pasted and injected text, tool results
+    and messages from the phone through the relay never count."""
     who = speaker()
     since = CLOCK() - QUOTE_MAX_AGE
     prompts = claude_state.delivered_prompts(transcript)

@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, Literal
 
 from similar import words
 
@@ -75,15 +75,34 @@ def prompt_hash(text: str) -> str:
     return hashlib.sha256(" ".join(unwrap(text).split()).encode()).hexdigest()[:16]
 
 
-def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "") -> bool:
-    """Whether a prompt is something I typed (or sent from my phone): not a prompt bosun
-    pasted (by hash, or by its known openings), not a slash command, not injected by Claude Code."""
+# Who said a prompt that is mine: "you", typed in the window (also by Claude Code's Remote Control, whose
+# prompts are ordinary user turns), or "phone", a message the relay delivered (`bosun send` noted it on
+# events' phone list). Only "you" is ever a quote of my words (approvals.is_genuine).
+Who = Literal["you", "phone"]
+
+
+def who_said(
+    text: str, pasted: Iterable[str] = (), phone: Iterable[str] = (), drain_prompt: str = ""
+) -> Who | None:
+    """Who said a prompt: None when it is not mine (a prompt bosun pasted, by hash or by its known
+    openings, a slash command, something Claude Code injected); "phone" when its hash is on the phone
+    list; else "you". The paste list wins over the phone list: what bosun types (an answer from the
+    phone included) is never mine."""
     stripped = unwrap(text)
     if not stripped or stripped.startswith((SLASH, *NOT_TYPED_PREFIXES, *BOSUN_PREFIXES)):
-        return False
+        return None
     if drain_prompt and " ".join(stripped.split()) == " ".join(drain_prompt.split()):
-        return False
-    return prompt_hash(stripped) not in set(pasted)
+        return None
+    digest = prompt_hash(stripped)
+    if digest in set(pasted):
+        return None
+    return "phone" if digest in set(phone) else "you"
+
+
+def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "", phone: Iterable[str] = ()) -> bool:
+    """Whether a prompt is mine (who_said): typed in the window, by Remote Control or from the phone
+    through the relay; not pasted by bosun, not a slash command, not injected by Claude Code."""
+    return who_said(text, pasted=pasted, phone=phone, drain_prompt=drain_prompt) is not None
 
 
 def held(items: Iterable[Item], window: str, is_open: Callable[[Item], bool]) -> list[Item]:

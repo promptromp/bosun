@@ -157,6 +157,24 @@ class HookTest(unittest.TestCase):
         [event] = events.read_queue(events.events_dir(self.state_dir))
         self.assertEqual((event.type, event.origin, event.item), ("user-said", WINDOW, PR))
 
+    def test_hook_tags_phone_said(self) -> None:
+        """A message from the phone (on phone.jsonl) is mine, recorded with via "phone"; one typed at
+        the desk has no via; one on both lists is bosun's paste and skipped."""
+        events.note_phone(self.state_dir, WINDOW, "go with option b", datetime.now(UTC))
+        self.assertEqual(self.run_hook(self.payload("go with option b")), 0)
+        self.assertEqual(self.run_hook(self.payload("and keep the tests")), 0)
+        events.note_phone(self.state_dir, WINDOW, "Please look at the footer", datetime.now(UTC))
+        events.note_pasted(self.state_dir, WINDOW, "Please look at the footer")
+        self.assertEqual(self.run_hook(self.payload("Please look at the footer")), 0)
+        phone, typed = self.said()
+        self.assertEqual((phone["text"], phone["via"], phone["items"]), ("go with option b", "phone", [PR]))
+        self.assertEqual(typed["text"], "and keep the tests")
+        self.assertNotIn("via", typed)
+        self.assertIn(f" in {WINDOW} from the phone on {PR}", ledger.said_lines(phone)[0])
+        self.assertNotIn("from the phone", ledger.said_lines(typed)[0])
+        self.assertIn(f"user-said in {WINDOW} (from the phone) recorded on {PR}", self.log())
+        self.assertIn("skipped in exporter: not typed by me", self.log())
+
     def test_bosuns_own_prompts_are_skipped(self) -> None:
         events.note_pasted(self.state_dir, WINDOW, "Please look at the footer")
         for prompt in (

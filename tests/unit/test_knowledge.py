@@ -420,6 +420,17 @@ class SessionQuoteTest(KnowledgeTestCase):
         self.assertEqual(self.fact(self.f(1))["status"], km.PROPOSED)
         self.assertIn("stays proposed", out)
 
+    def test_phone_quote_is_refused_by_knowledge(self) -> None:
+        """A message I sent from the phone through the relay is mine, but never a quote of my words."""
+        self.seed()
+        knowledge.configure(self.root, git=self.git, state_dir=str(self.state), caller_window="alpha")
+        sent = f"note for later: {QUOTE}"
+        events.note_phone(self.state, "alpha", sent, datetime.now(UTC))
+        self.session(typed(sent, START - timedelta(hours=1)))
+        out = self.propose_mine()
+        self.assertEqual(self.fact(self.f(1))["status"], km.PROPOSED)
+        self.assertIn("stays proposed", out)
+
     def test_a_paste_is_remembered_as_long_as_a_quote_looks_back(self) -> None:
         """Longer, in fact: a paste queued behind a long turn reaches the transcript hours later."""
         self.assertLess(knowledge.QUOTE_MAX_AGE, timedelta(hours=events.PASTED_HOURS))

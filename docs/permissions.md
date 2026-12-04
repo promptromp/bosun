@@ -65,10 +65,11 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
 1. The orchestrator proposes the outward call exactly: the message and where it goes, the command, or the tool and
    its arguments (`bosun ledger propose <id> --send slack --channel C --text -`, `--run '<command>'`, `--tool <tool>
    --args-json -`), and lists it under *Needs your approval*.
-2. You answer in your own words ("1 and 3 yes"), in the terminal or from your phone.
+2. You answer in your own words ("1 and 3 yes"), in the terminal or by Claude Code's Remote Control. A message you
+   send from bosun's iPhone app is yours, but it never counts as an approval.
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook
    (`bosun guard --permission-request`) lets exactly that call through, once, if your words say yes, as far as a list
-   of phrases can tell, in a prompt you typed (or sent from your phone) in that session after the proposal. The
+   of phrases can tell, in a prompt you typed (or sent by Remote Control) in that session after the proposal. The
    prompt holds no negation anywhere (no, not, never, wait, stop, hold, cancel, abort, later, nevermind, scratch
    that, forget it, no way, not now, or a word ending in n't; without the apostrophe, only the words the rule lists,
    such as dont, isnt, mustnt) and no question mark, text you put in quotation marks left out; and your words are all
