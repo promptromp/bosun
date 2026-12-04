@@ -142,6 +142,14 @@ enum RecordCodec {
     return ckRecord
   }
 
+  /// Sets a Command record's outcome fields, the one place their names are written for an update. Used on a
+  /// record that `command(_:)` can't read as well as on one it can.
+  static func setOutcome(_ record: CKRecord, state: CommandState, result: String, at finishedAt: Date) {
+    record["state"] = state.rawValue
+    record["result"] = result
+    record["finishedAt"] = finishedAt
+  }
+
   /// nil when the action or state is not a known value or a required field is missing.
   static func command(_ record: CKRecord) -> Command? {
     guard record.recordType == RecordType.command,

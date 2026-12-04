@@ -88,14 +88,29 @@ final class CloudStore: RecordStore {
     }
     var read: [String: CKRecord] = [:]
     var found: [(Command, createdAt: Date)] = []
+    var unreadable: [CKRecord] = []
     for record in records {
-      guard let command = RecordCodec.command(record) else { continue }
+      guard let command = RecordCodec.command(record) else {
+        unreadable.append(record)
+        continue
+      }
       read[record.recordID.recordName] = record
       // A fetched record always has a creation date; `now` is the safe stand-in (a command is never expired by it).
       found.append((command, createdAt: record.creationDate ?? Date()))
     }
     commandRecords.withLock { $0 = read }
+    for record in unreadable { await failUnreadable(record) }
     return found
+  }
+
+  /// What the phone shows after "Failed: " for a command this build can't read (a newer phone's action).
+  static let unreadableResult = "this Mac's relay doesn't know this command"
+
+  /// Finishes a `requested` command that doesn't decode, so the phone doesn't show it pending for ever. A
+  /// record another poller changed is left alone, and a failed save is dropped: the next read sees it again.
+  private func failUnreadable(_ record: CKRecord) async {
+    RecordCodec.setOutcome(record, state: .failed, result: Self.unreadableResult, at: Date())
+    _ = try? await perform(.utility) { database in try await CloudOps.saveIfUnchanged(database, record) }
   }
 
   /// false: another poller took the command, or it is gone.

@@ -66,9 +66,7 @@ enum CloudOps {
   static func finish(
     _ database: CKDatabase, _ record: CKRecord, state: CommandState, result: String, at finishedAt: Date
   ) async throws {
-    record["state"] = state.rawValue
-    record["result"] = result
-    record["finishedAt"] = finishedAt
+    RecordCodec.setOutcome(record, state: state, result: result, at: finishedAt)
     _ = try await database.save(record)
   }
 }
