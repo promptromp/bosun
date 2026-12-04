@@ -36,12 +36,15 @@ enum ReadReply {
 /// When "Approve in bosun" and "Answer in bosun" must not act. Pure: a failed fetch with no request known is a
 /// guess, never "nothing open", so nothing is recorded and Siri says so.
 enum VoiceAct {
-  enum Action: Sendable { case approve, answer }
+  /// `reply` is Siri's "Send a message to bosun" (and a Reply to an announced notification).
+  enum Action: Sendable { case approve, answer, reply }
 
   /// The reply when the phrase must not act, or nil when it acts (on `latest`, or on no open ask as today).
   static func refusal(_ action: Action, latest: Ask?, snoozed: Int, fetched: Bool) -> String? {
     let result = action == .approve ? "nothing was approved" : "your answer wasn't sent"
     if let latest { return latest.needsMac ? "That request needs you at the Mac, so \(result)." : nil }
+    // A message reply acts on whatever ask it matched, or on none; only an at-the-Mac ask stops it.
+    if action == .reply { return nil }
     if !fetched {
       return "\(ReadReply.problemStem), so \(result). Try again in a moment."
     }

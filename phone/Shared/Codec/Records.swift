@@ -25,6 +25,12 @@ enum Variant: String, CaseIterable, Codable, Sendable {
   init(lenient raw: String?) {
     self = raw.flatMap { Variant(rawValue: $0) } ?? .unknown
   }
+
+  /// How a request of `category` is presented: a communication notification offers Siri's Reply, which an
+  /// at-the-Mac request must never get, so it is an ordinary one.
+  func presented(category: String) -> Variant {
+    self == .communication && category == AskCategory.atMac ? .active : self
+  }
 }
 
 enum AskCategory {

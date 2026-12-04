@@ -109,6 +109,15 @@ final class ReadReplyTests: XCTestCase {
     }
   }
 
+  func testAnAtMacRequestRefusesSirisMessageReply() {
+    XCTAssertEqual(
+      refusal(.reply, latest: ask(category: AskCategory.atMac)),
+      "That request needs you at the Mac, so your answer wasn't sent.")
+    // Any other request, or none, is replied to as before.
+    XCTAssertNil(refusal(.reply, latest: ask()))
+    XCTAssertNil(refusal(.reply, snoozed: 2, fetched: false))
+  }
+
   func testAFailedFetchWithNothingKnownRefusesBothActions() {
     let approve =
       "There was a problem getting bosun's latest activity, so nothing was approved. Try again in a moment."

@@ -196,9 +196,9 @@ final class NotificationService: UNNotificationServiceExtension {
   private static func present(
     _ content: UNMutableNotificationContent, resolved: Resolved, meta: AskMeta, items: inout [Outgoing]
   ) async -> UNNotificationContent {
+    let variant = meta.variant.presented(category: meta.category)
     let (presented, why) = await Self.cardModeVariant(
-      askId: resolved.askId, variant: meta.variant,
-      sentAt: resolved.sentAt)
+      askId: resolved.askId, variant: variant, sentAt: resolved.sentAt)
     if why != "off" {
       items.append(
         Recorder.event(

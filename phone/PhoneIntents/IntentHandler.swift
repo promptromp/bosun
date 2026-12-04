@@ -42,6 +42,21 @@ final class IntentHandler: INExtension, INSendMessageIntentHandling {
     let askId = ask?.askId ?? "none"
     let deployment = ask?.deployment ?? Deployment.fallback
     let locked = !LockProbe.protectedDataAvailable()
+    // An at-the-Mac ask takes no answer from the phone: nothing is filed, and Siri is told it failed.
+    if VoiceAct.refusal(.reply, latest: ask, snoozed: 0, fetched: true) != nil {
+      let refused = Recorder.event(
+        "siri-reply",
+        "conversation=\(conversation) askId=\(askId) deployment=\(deployment) result=at-mac",
+        source: Source.intents, locked: locked)
+      Task {
+        _ = await withTimeout(3) { () -> Bool? in
+          await Recorder.upload([refused], source: Source.intents)
+          return true
+        }
+        completion(INSendMessageIntentResponse(code: .failure, userActivity: nil))
+      }
+      return
+    }
     let answer = Recorder.answer(
       askId: askId, text: intent.content ?? "", via: "siri-reply",
       source: Source.intents, locked: locked, deployment: deployment,
