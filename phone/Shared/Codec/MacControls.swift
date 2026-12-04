@@ -170,6 +170,7 @@ enum CommandText {
     case .update: return "Update"
     case .start: return "Start"
     case .stop: return "Stop"
+    case .message: return "Send"
     }
   }
 
@@ -189,6 +190,7 @@ enum CommandText {
       return command.args["letFinish"] == "true"
         ? "\(mac) will stop bosun for today once its windows finish what they are doing."
         : "\(mac) will stop bosun for today now, windows included."
+    case .message: return "Send your message to “\(command.args["window"] ?? "")” on \(mac)."
     }
   }
 
@@ -204,10 +206,17 @@ enum CommandText {
     }.joined(separator: ", ")
   }
 
-  /// "Runs `bosun refresh` on Home", or the table's refusal.
+  /// A message's text is shown up to this many characters, then an ellipsis.
+  static let shownTextLimit = 200
+
+  /// "Runs `bosun refresh` on Home", or the table's refusal. A message adds its text, quoted, on its own line.
   static func runsLine(_ command: Command, mac: String) -> String {
     switch CommandTable.argv(command) {
-    case .success(let argv): return "Runs `\(argv.joined(separator: " "))` on \(mac)"
+    case .success(let argv):
+      let line = "Runs `\(argv.joined(separator: " "))` on \(mac)"
+      guard let text = CommandTable.input(command) else { return line }
+      let shown = text.count > shownTextLimit ? "\(text.prefix(shownTextLimit))…" : text
+      return "\(line)\n“\(shown)”"
     case .failure(let failure): return failure.reason
     }
   }

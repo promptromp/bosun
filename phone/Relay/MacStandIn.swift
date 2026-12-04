@@ -13,9 +13,7 @@ func macReport(_ optionValues: [String: String]) async {
   let who = deployment(optionValues)
   do {
     let record = RecordCodec.record(MacRecord(deployment: who, reportedAt: now, status: status))
-    let (saved, _) = try await database().modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
-    // The call throws only for the whole request; each record's own failure is in its result.
-    _ = try saved[record.recordID]?.get()
+    _ = try await CloudOps.save(database(), record, policy: .allKeys)
     emit([
       "command": "mac-report", "deployment": who, "scenario": scenario, "reportedAt": ISO.format(now),
       "closed": status.closed,
@@ -51,24 +49,6 @@ func requestCommand(_ optionValues: [String: String]) async {
   }
 }
 
-/// Saves `record` only if the server's copy is the one fetched. false: another poller changed it.
-func saveIfUnchanged(_ record: CKRecord) async throws -> CKRecord? {
-  let (saved, _) = try await database().modifyRecords(
-    saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged)
-  do {
-    return try saved[record.recordID]?.get()
-  } catch let ckError as CKError where ckError.code == .serverRecordChanged {
-    return nil
-  }
-}
-
-func finishCommand(_ record: CKRecord, _ outcome: StandIn.Outcome) async throws {
-  record["state"] = outcome.state.rawValue
-  record["result"] = outcome.result
-  record["finishedAt"] = Date()
-  _ = try await database().save(record)
-}
-
 /// Answers one `.requested` command; prints one line.
 func answer(_ record: CKRecord, undecodable: inout Set<String>) async throws {
   guard let command = RecordCodec.command(record) else {
@@ -84,7 +64,7 @@ func answer(_ record: CKRecord, undecodable: inout Set<String>) async throws {
   var target = record
   if case .run = decision {
     record["state"] = CommandState.running.rawValue
-    guard let claimed = try await saveIfUnchanged(record) else {
+    guard let claimed = try await CloudOps.saveIfUnchanged(database(), record) else {
       print(StandIn.skippedLine(command.action.rawValue))
       return
     }
@@ -92,7 +72,8 @@ func answer(_ record: CKRecord, undecodable: inout Set<String>) async throws {
   }
   // Expire and refuse are saved without a claim: two pollers would write the same outcome.
   do {
-    try await finishCommand(target, outcome)
+    try await CloudOps.finish(
+      database(), target, state: outcome.state, result: outcome.result, at: Date())
     print(StandIn.line(command.action.rawValue, outcome))
   } catch {
     // After a claim the record stays `running`; say so and let the batch go on.
@@ -123,10 +104,7 @@ func serveCommands(_ optionValues: [String: String]) async {
   var firstPoll = true
   while true {
     do {
-      let predicate = NSPredicate(
-        format: "deployment == %@ AND state == %@", who,
-        CommandState.requested.rawValue)
-      for record in try await query(RecordType.command, predicate, sortKey: "requestedAt", ascending: true) {
+      for record in try await CloudOps.requestedCommandRecords(database(), deployment: who) {
         try await answer(record, undecodable: &undecodable)
       }
     } catch let ckError as CKError where firstPoll && isMissingIndex(ckError) {

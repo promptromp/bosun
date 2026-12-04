@@ -150,21 +150,21 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "6.0"
 
-  BosunProbe:
+  BosunRelay:
     type: application
     platform: macOS
     sources:
-      - path: Probe
+      - path: Relay
       - path: Shared/Codec
     dependencies:
       - sdk: CloudKit.framework
     settings:
       base:
-        PRODUCT_NAME: BosunProbe
-        PRODUCT_BUNDLE_IDENTIFIER: "$(PROBE_BUNDLE_ID)"
-        INFOPLIST_FILE: Probe/Info.plist
+        PRODUCT_NAME: BosunRelay
+        PRODUCT_BUNDLE_IDENTIFIER: "$(RELAY_BUNDLE_ID)"
+        INFOPLIST_FILE: Relay/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Probe/BosunProbe.entitlements
+        CODE_SIGN_ENTITLEMENTS: Relay/BosunRelay.entitlements
         ENABLE_HARDENED_RUNTIME: YES
         SWIFT_VERSION: "6.0"
 
@@ -184,10 +184,10 @@ schemes:
         - BosunPhoneUITests
     archive:
       config: Release
-  BosunProbe:
+  BosunRelay:
     build:
       targets:
-        BosunProbe: all
+        BosunRelay: all
     run:
       config: Debug
     archive:

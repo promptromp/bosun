@@ -39,6 +39,9 @@ struct WorkingSection: View {
   /// Whether a card or the Snoozed row sits above, which the 28 points above the heading are counted from.
   let hasAbove: Bool
   let onTap: (WorkingRow) -> Void
+  /// Whether a working row may be told something (its Mac reported that window), and what telling does.
+  let canTell: (WorkingRow) -> Bool
+  let onTell: (WorkingRow) -> Void
 
   var body: some View {
     if !list.rows.isEmpty {
@@ -57,14 +60,9 @@ struct WorkingSection: View {
     return VStack(spacing: 0) {
       ForEach(Array(list.rows.enumerated()), id: \.offset) { index, row in
         if index > 0 { separator }
-        Button {
-          onTap(row)
-        } label: {
-          WorkingRowView(row: row, now: now)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(WorkingText.spoken(row, now: now))
-        .accessibilityIdentifier("working-\(row.deployment)-\(row.window)")
+        rowControl(row, now: now)
+          .accessibilityLabel(WorkingText.spoken(row, now: now))
+          .accessibilityIdentifier("working-\(row.deployment)-\(row.window)")
       }
       if list.idle > 0 {
         separator
@@ -77,6 +75,35 @@ struct WorkingSection: View {
     .background(Palette.surface)
     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     .softShadow()
+  }
+
+  /// A tap goes where the row's reading says. A working row that can be told something is a `Menu` whose
+  /// primary action is that tap, so that a long press offers "Tell this window…" for this row: one
+  /// `.contextMenu` per row does not work, the list keeping one for the whole group's cell.
+  @ViewBuilder private func rowControl(_ row: WorkingRow, now: Date) -> some View {
+    let label = WorkingRowView(row: row, now: now)
+    if isWorking(row), canTell(row) {
+      Menu {
+        Button("Tell this window\u{2026}", systemImage: "text.bubble") { onTell(row) }
+      } label: {
+        label
+      } primaryAction: {
+        onTap(row)
+      }
+      .buttonStyle(.plain)
+    } else {
+      Button {
+        onTap(row)
+      } label: {
+        label
+      }
+      .buttonStyle(.plain)
+    }
+  }
+
+  private func isWorking(_ row: WorkingRow) -> Bool {
+    if case .working = row.reading { return true }
+    return false
   }
 
   private var separator: some View { Palette.line.frame(height: 0.5) }
@@ -127,7 +154,7 @@ enum WorkingText {
   /// "Work · running the tests", "Home · waits on you", "Lab · waits at the Mac · as of 14:02", "Lab · waiting"
   /// (the requests could not be read), "Attic · working · as of yesterday 17:42".
   static func second(_ row: WorkingRow, now: Date = Date()) -> String {
-    var parts = [MacName.text(row.deployment), reading(row.reading)]
+    var parts = [MacTitle.text(deployment: row.deployment, statusName: row.macName), reading(row.reading)]
     if let asOf = row.asOf {
       parts.append(AsOfText.text(asOf, now: now, calendar: .current, locale: .current))
     }

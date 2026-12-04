@@ -1,0 +1,496 @@
+# Design note: the phone relay
+
+The phone app answers requests, but so far only a stand-in Mac has sent them. This note covers bosun's own side:
+
+- a window waiting at a prompt shows up on the phone;
+- your Approve, Deny, choice or reply reaches that window;
+- the phone can send a window a message;
+- later, you approve the orchestrator's proposals from the phone.
+
+A small signed helper, the **relay**, carries records between iCloud and bosun. It only runs bosun's own commands.
+
+Status: the relay's phone side is built (branch `phone-link`); bosun's side is next, 2026-12-04. Decided with the owner:
+
+- the first version answers prompts and sends messages; orchestrator proposals come next;
+- the phone is unlocked before an answer;
+- the relay is a helper of its own, kept running by launchd;
+- a request waits while you are using the Mac;
+- the relay keeps running after Quit;
+- old records are deleted after 7 days;
+- a phone message counts as your words, but never as an approval quote.
+
+Two research reports, kept outside the repository, are behind it: "Mac link component placement" and "Mac link
+build guidance". The phone app is in [its design note](phone.md).
+
+## Why
+
+- **The phone app exists to answer bosun,** and so far bosun sends it nothing.
+- **A waiting window stalls the day.** A window that asks to run a command while you are away from the desk waits
+  until you are back, and bosun pauses its check-ins meanwhile.
+- **Approving and rejecting from the phone** is the point of its buttons. "Tell the bosun window to take the next
+  item" should work from the phone too, by voice, with no terminal.
+
+## Goals
+
+1. **A Claude Code window at a permission prompt or a question appears on the phone,** with:
+   - the window;
+   - what is asked, in plain words;
+   - what answering does;
+   - the Mac's one-time choices.
+
+   That includes the orchestrator's outward calls, which wait at a permission prompt: a Slack message, a merge, a
+   push. It arrives about 10 seconds after the window starts waiting when you are away from the Mac, and after up
+   to 2 minutes while you are using it.
+2. **The phone's answer reaches that window** only if it still waits at the same prompt. It never reaches a later
+   prompt, and never arrives twice.
+3. **A window takes a message from the phone,** by `bosun send`'s rules: an idle window takes it at once, a busy one
+   adds it to the running turn, and a waiting one refuses it.
+4. **Start, stop, refresh, update and the schedule work from the phone,** through the commands in
+   [the phone app's design note](phone.md#mac-commands). Start works while bosun is stopped or quit.
+5. **The relay holds no logic of bosun's.** It runs bosun's commands, and the phone shows what `bosun phone report
+   --json` prints.
+
+## Non-goals
+
+- **Orchestrator proposals in the first version.** They come next, in the section "Next: proposals from the
+  phone".
+- **The agent's own dialogs (Claude Code's, Codex's or agy's):** the auto-mode setup, sign-in and folder trust. The phone says the window needs you
+  at the Mac, with no buttons. These are consent choices, and bosun never answers them.
+- **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. The other agents' prompts
+  show as "needs you at the Mac" until their modules can read and answer them.
+- **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.
+- **Other people's Macs.** Release, notarization and an install from a download come after the owner has used the
+  relay for a while. The first version is built and installed from a checkout.
+- **A new iCloud container or App ID.** The relay uses the stand-in's App ID and the proof of concept's container,
+  until the product container replaces both ([what is not built](phone.md#what-is-not-built)).
+
+## Anti-goals
+
+- **An answer that lands on the wrong prompt.** Two prompts in a row in one window must never take each other's
+  answer.
+- **An answer bosun gives on its own.** The relay passes on your answers and nothing else. It never picks a choice,
+  and never answers a dialog that isn't the agent's.
+  - An ask fails closed: unless bosun knows exactly what was asked, it is a `dialog`, with no buttons.
+- **"Don't ask again" from the phone.** The choice that saves a permission rule stays at the Mac. The phone offers
+  only the one-time choices.
+- **A relay that goes quiet and stays quiet.** It never exits on purpose. Every failure is a state it reports, shown
+  by `bosun doctor`, the menu and the phone.
+- **Secrets leaving the Mac.** A prompt's text, such as a command line or a path, passes through `lib/redact.py`
+  before it is written to iCloud.
+
+## Approaches
+
+**Where the relay lives** was settled in the placement report.
+
+- bosun.app is optional, and its Quit is a real quit.
+- The check-in loop dies with `bosun stop`.
+- The watchdog runs only every five minutes.
+
+So the relay is a helper of its own, with a launchd job. On 2026-12-04 the owner's Mac showed this works: a
+Developer ID copy of the stand-in, started by launchd, read the Production container.
+
+**Where the logic lives:**
+
+- **(A, chosen) In bosun.** `bosun phone report --json` prints the Mac record and the open asks in the phone's
+  format, and `bosun phone answer` does the answering. The relay is only transport: it uploads, polls and calls
+  bosun. Everything that knows a window, a prompt or an agent stays in Python, next to the code that already reads
+  them (`lib/signals.py`, `lib/claude_state.py`, `lib/console_sessions.py`), with its tests.
+- **(B) In the relay.** The relay would read bosun's state files and tmux itself. That puts a second reader of
+  bosun's internals in Swift, and breaks the rule that the apps read only `bosun ... --json`.
+
+**How the relay polls:**
+
+- **(A, chosen for now) Queries on the default zone,** as the stand-in does, at the cadence below.
+- **(B) Change tokens on a custom zone,** as the build guidance recommends. That is one request per poll instead of
+  two.
+  - The cost: the phone's alerting subscription fires on any change in any custom zone. Before answers and commands
+    could move into one, the Asks-zone subscription would have to become the main alert path. That path guards
+    the app's worst failure, a missed request, and it would need checking on a device.
+  - B comes back if the day-long throttle test (below) shows A costs too much.
+
+## The parts
+
+```
+ phone ──iCloud (private DB)── relay ── bosun phone report --json   (what to show)
+                                    ├── bosun phone answer ...      (an answer)
+                                    ├── bosun send --no-item ...    (a message)
+                                    └── bosun settings/refresh/...  (the Mac commands)
+```
+
+### bosun's side: `bosun phone`
+
+**`bosun phone report --json`** prints one object with `"contract": 1`. Its fields are only ever added to.
+
+- **`mac`:** this Mac's `id`, `name` and `status`, the phone's `MacStatus` JSON:
+  - bosun's version, the schedule, the windows and their `activity`;
+  - the agents and any update;
+  - whether a wake change needs the password;
+  - the display name again, as `status.name`, so that the phone shows it.
+
+  `id` and `name` are two things:
+
+  - **`id`** is the identifier fixed at setup (`BOSUN_DEPLOYMENT`). Every record is keyed by it: the Mac record,
+    its asks, and the answers and commands routed to it. It is cleaned the way the phone's `Deployment.clean`
+    cleans it, and renaming a Mac never changes it, so renaming never splits the Mac's records on the phone.
+  - **`name`** is the display name (`BOSUN_MAC_NAME`). The phone shows it for the Mac, in headers, requests, the
+    Mac page and the sentences about its commands, and guesses a name from the id when there is none.
+
+  The relay keys by `id`, and by the cleaned `name` when `id` is missing or blank (today's bosun sends none, and
+  its name is the identifier). When neither is set the key is `default`. `status.name` is optional and a
+  blank one counts as missing, so an older Mac record still decodes (`MacStatus.currentVersion` stays 1). Both
+  the id and the shown name are cut to 40 characters.
+
+  The one cleaning rule is the test vector `phone/Tests/CodecTests/Fixtures/deployment-clean.json`, a list of
+  `{"in": ..., "out": ...}` pairs. The phone's tests run it against `Deployment.clean`, and bosun's tests run the
+  same file against its own cleaning, so the two sides cannot drift.
+
+  Cleaning keeps any letters, but an iCloud record name doesn't: it must be printable ASCII with no spaces, at
+  most 255 bytes, and not start with `_`. The relay checks the id, and the Mac record's name `mac-<id>`, before
+  it makes any record. An id that fails makes the relay `misconfigured` ("this Mac's id can't name an iCloud
+  record: use letters, digits, - and _"), and nothing is saved or polled for that Mac. An ask whose id fails is
+  dropped with one `lastError` line. The rule is the second vector,
+  `phone/Tests/CodecTests/Fixtures/record-name.json`, a list of `{"in": ..., "valid": ...}` pairs of Mac ids,
+  so bosun's setup can refuse an id the relay would refuse.
+
+- **`asks`:** one per waiting window, longest wait first. Each ask has:
+  - **`id`:** one prompt's identity. For a Claude Code window it is the unresolved tool call's id in the
+    transcript, with the agent's pid and session. Text that arrives later through a signal is not part of it.
+  - **`window`.**
+  - **`kind`:** fails closed.
+    - `permission` only when a PermissionRequest signal is the newest asking signal since the wait began, with no
+      slack back into the earlier turn.
+    - `question` only for an AskUserQuestion call read from the transcript: one question, one answer, 2 to 6
+      options, as the phone's `Choice` allows.
+    - Anything else is a `dialog`. That covers a `permission_prompt` notification with no request (Claude Code's
+      own auto-mode screen is one), a turn whose earlier request was already answered, and every Codex and agy
+      prompt.
+  - **`title` and `body`,** redacted.
+  - **`options`:** the one-time choices, as labels. A `dialog` has none. A `permission` ask's `yes` and `no` name its
+    two labels.
+  - **`recommended`, `takesText` and `effect`.** `effect` is at most 300 characters on what answering does.
+  - **The record's own fields,** so the relay maps nothing:
+    - `category`: `ASK_DECIDE_AUTH` for a permission, a choice category for a question, and a new `ASK_AT_MAC`,
+      with no actions, for a dialog;
+    - `variant`: `timeSensitive`, since a waiting window stops its work;
+    - `since`.
+  - **`held`:** true while the ask waits for you to leave the Mac. An ask is sent once the Mac has had no keyboard or
+    mouse input for 60 seconds, or once it has waited 2 minutes.
+- **`watch`:** folders whose change means "ask again", so the relay doesn't need to know bosun's paths.
+
+**`bosun phone answer <ask id> (--choice <label> | --text -) [--json]`** reads the window again and answers only if
+it still waits at that ask: the same agent, session and tool call. Right before each key, it checks the screen again.
+
+| Exit | Meaning |
+|---|---|
+| 0 | it typed the answer |
+| 1 | it typed nothing |
+| 3 | the ask is gone or changed |
+| 4 | it refuses: a `dialog`, a label not among the options, or text where the prompt takes none |
+
+- **On a `permission` ask, `--text`** takes the prompt's "no, and do this instead" path, then types the text.
+- **No module types answers yet:** today every agent's screen has readers only. Claude Code's comes first, from
+  recorded screens of its prompts. Its keys (Yes, No, the numbers, Esc), its question tabs and whether "Other"
+  takes text are each checked live first.
+- **Text it types is noted as bosun's before the first key,** like every paste. If the prompt closes before the keys
+  land, the text then arrives as an ordinary prompt and still never reads as genuine (see Trust).
+
+**`bosun phone relay on [--bundle <path>] | off | status [--json]`:**
+
+- **`on`** places the bundle at a fixed path in bosun's own folders. That is not a version's folder, so an update
+  leaves it alone. In the first version the bundle comes from `phone/build.sh relay` by `--bundle`; later it comes
+  from a release. `on` then renders and loads the launchd job, and checks `launchctl print`.
+- **`off`** boots the job out and removes the plist. It is the relay's only off switch.
+- **`status`** reports:
+  - the job;
+  - the Login Items switch (`statusForLegacyPlist`);
+  - the relay's own state: the account, the last good poll, the last error, throttled until;
+  - its build.
+
+**Messages** use `bosun send --no-item <window> -`, with the text on standard input, at most 2,000 characters.
+
+- **`send`'s checks apply:**
+  - a waiting window refuses it;
+  - a window you typed in a moment ago is waited for, up to `BOSUN_SEND_WAIT_SECONDS`;
+  - text starting with `/` is refused, since a slash command can change settings for every session.
+- **The result:** `send`'s exit status and last error line become the command's result.
+- **It counts as yours:** bosun records it as something you said in that window, tagged "from the phone". It feeds
+  the window's activity and its current item, as your typing does. It is never a quote for an approval.
+  - **How:** the phone's send path writes its own list of hashes, beside the list of bosun's pastes.
+    `activity.is_mine` accepts what is on it, tagged from the phone. `approvals.is_genuine` and the knowledge
+    base's quote check reject it explicitly.
+  - **A test covers both sides,** and that a phone message is not taken for a paste of bosun's.
+
+**The launchd job** is a new kind of its own, since it is its own program, like bosun.app's, yet it runs bosun
+commands. Wiring it in:
+
+- Its label goes in `job_kinds`, `render_job` and the list in `reload_changed_jobs`.
+- It is covered by `dropped_jobs` and by `update --back`. An older bosun may lack `bosun phone`, so the relay reports
+  "bosun too old" and waits.
+- A reload restarts it. It gets its own `STATE_FILES` rows, and an uninstall step for the bundle, as bosun.app has.
+
+The plist's values:
+
+- `Program`: the bundle's executable, run as `run --bosun <install link>`;
+- `RunAtLoad`, unconditional `KeepAlive`, and `ThrottleInterval` 10;
+- `LimitLoadToSessionType` Aqua, the first template to use it;
+- `AbandonProcessGroup`, so that a detached `bosun update` survives the relay's restart;
+- `AssociatedBundleIdentifiers` set to the relay's bundle id, so Login Items names the relay;
+- the template environment of bosun's other jobs;
+- standard input from `/dev/null`, one log in bosun's log folder, and `Umask` 077;
+- `ProcessType` left at the default until the cadence test.
+
+**Quit and stop** leave the relay running, since it is how the phone starts bosun. Neither touches it today, so
+this is only wording: Quit's and uninstall's text say the relay stays, and how to turn it off.
+
+### The relay (`phone/Relay`, grown from `phone/Probe`)
+
+- **One app-like bundle:** `LSUIElement`, hardened runtime, CloudKit linked explicitly, and the stand-in's
+  entitlements. Its commands:
+  - `run --bosun <path> [--state <dir>] [--deployment <name>] [--label <job label>]`: the loop launchd starts. The
+    state folder defaults to `~/Library/Application Support/BosunRelay`. `--label` is the job's label, which tells
+    the relay it is launchd's copy (the label equals `XPC_SERVICE_NAME`). It never exits on its arguments, since
+    launchd would only start it again: a flag it doesn't know is ignored with one log line (a newer bosun's plist
+    may pass one), and a missing or unusable `--bosun`, or a known flag without a value, is `misconfigured`;
+  - `status --json [--state <dir>]`: one shot, taking only those flags (any other exits 2) and always exiting 0. It
+    prints `contract` (1) and `running`, from a probe of the lock. When the relay has written `status.json` it adds
+    `health`, `lastGoodPoll`, `lastError`, `pausedUntil`, `openAsks` and `build`. Its fields only grow;
+  - the stand-in's old test commands, listed apart.
+- **The state folder** is 0700 and its files 0600:
+  - `relay.flock`, the lock;
+  - `relay.lock`, a JSON record of the holder's pid, start time and build, for `status` and for people;
+  - `state.json`, what survives a restart, and `state.json.bad`, a file that could not be read, set aside;
+  - `status.json`, what `status` reads.
+- **Health** is one of `ok`, `noAccount`, `offline`, `throttled`, `bosunTooOld`, `reportFailed`, `storeFailed`
+  and `misconfigured`. `storeFailed` means iCloud refused a write (a quota, a zone gone, a bad container): it lasts
+  until that work's calls succeed again, with the call in `lastError`. Only a call that succeeded counts as
+  reaching iCloud, and `lastGoodPoll` moves only on a pass with no store error of any kind. A zone that is gone
+  (zoneNotFound, userDeletedZone) is made again before the next ask, and CloudKit's
+  `accountTemporarilyUnavailable` reads as `noAccount`.
+- **The loop.** Its pure decisions are in the codec package and tested with an injected clock. The CloudKit calls
+  and processes around them are thin.
+  - **Asks.** It runs `bosun phone report --json` when a `watch` folder changes, every 10 seconds while an ask is
+    held, and every 30 seconds otherwise.
+    - A new unheld ask is saved as an `Ask` record named after its id, with a save that only creates. A save that
+      fails because the record exists means the ask was already sent, so a restart never sends one twice.
+    - An ask that is gone goes into the Mac record's `closed` list, which the relay owns and keeps for 24 hours in
+      its state file. The phone drops a closed ask from Waiting, as it does today.
+  - **The Mac record** is saved when `mac` changes, no more than once every 2 seconds, and at least every 5
+    minutes. The phone marks a Mac stale after 15.
+  - **Answers.** While it has an open ask, it polls every 5 seconds for Answers whose `askId` is one of the open
+    asks; the schema already indexes `askId`. It never filters by the phone's `at`, since an answer can be saved
+    long after it was given.
+    - **The earliest Answer wins,** by iCloud's creation date: a notification button, the card and another device
+      can all answer one ask.
+    - **Approve and Deny** map to the ask's `yes` and `no` labels. A tapped option, a text equal to one label, or
+      a text that is nothing but an option reference ("option two", "the recommended one", matched with
+      `ChoiceMatch`) is that option. Anything else is passed as text.
+    - **`--choice` carries bosun's own label,** the report's option at the matched index, though matching compares
+      the labels the phone shows (trimmed, `|` as `/`, cut at 40 characters). A text equal to two shown labels (a
+      shared 40-character prefix) names neither and goes as text; a tap still names its option by index.
+    - **Once only.** The relay records in its state file, across restarts, each Answer it handled and each ask it
+      answered.
+      - After exit 0, 3 or 4, the ask is done, and later Answers to it are ignored.
+      - After exit 1, or when bosun never started, nothing was typed, so a later Answer may try again.
+      - It never retries an answer whose result is unknown, such as after a timeout or a signal. A lost answer can
+        be given again; a double answer can't be undone.
+    - **A run without an exit status says why,** in the runner's words rather than bosun's last line: "timed out
+      after 120 s", "killed by signal 9" or "couldn't start: <reason>". A failed command's result and the
+      relay's `lastError` show it.
+    - **The result** goes into an `Event` record, which the phone's Diagnostics shows. The ask leaves Waiting when
+      the Mac lists it in `closed`.
+  - **Commands** are polled every 10 seconds, with the claim, the 60-minute expiry and the closed table from
+    [the phone app's design note](phone.md#mac-commands), plus the new `message` action.
+    - **`update` is started detached,** in its own session, as bosun.app does it, since the update reloads the
+      relay's job. The relay marks the command done with "update started", and the phone follows the version in
+      the Mac record.
+    - **So is a stop that lets windows finish,** since `bosun quit --let-finish` waits up to 10 minutes, past the
+      120 seconds a command gets. Its result is "stop started" (or "stop didn't start"), and the phone sees bosun
+      stop through the Mac record's `running`. `CommandTable.detached` is the one list of such commands.
+    - **A claimed command never stays `running`.** Its id goes into the state file before bosun runs, then its
+      outcome, and it leaves only once the finish lands in iCloud. A failed finish is sent again on the next
+      commands pass with the same result, and the command is never run again. At start, a claim still `running`
+      (the relay died between claim and finish) is finished as failed, "the relay restarted before it finished".
+      A claim that can't be written to the state file is finished as failed without running, and a record that
+      is gone counts as finished.
+    - **Nor does a claim whose answer is lost.** A `claiming` entry goes into the state file before iCloud is asked.
+      A yes makes it the claim; another poller's claim drops it. A claim call that throws (its reply lost to the
+      60-second bound or a dropped connection, though it may have landed), or a `claiming` entry found at start,
+      is finished as failed, "the relay lost track of this command; it didn't run", and never run. The finish reads
+      the server's copy, so it lands whether the claim did or not, and a failed one is retried as above.
+- **It never exits on purpose:**
+  - No iCloud account, no network, a throttle, a bad record or a bosun too old to have `bosun phone` are each a
+    state, with backoff.
+  - A setup problem, such as no state folder or no container id, is logged once and tried again every 10 seconds.
+    Health is `misconfigured`, with the reason in `lastError`, so `status` says why.
+  - On either throttle error, every request waits until the retry-after time.
+  - It exits only on SIGTERM, with code 0 and never sooner than 10 seconds after it started (launchd's throttle
+    interval), or as a copy started by hand that finds the lock held. SIGTERM also removes `relay.lock`.
+- **One copy.** The lock is a kernel `flock` on `relay.flock`, held for the process's life, so a crash frees it.
+  - launchd's copy waits while another holds it, checking every 10 seconds, so it can't start a respawn loop.
+  - A copy you start by hand prints "the relay is already running (pid N)" and exits 0.
+- **Power:**
+  - the engine ticks once a second, and the timer allows 0.5 seconds of slack;
+  - one user-initiated activity that allows idle sleep spans the loop, and it never holds a sleep assertion;
+  - it polls at once on wake, or after a gap longer than twice the interval; the daily sweep keeps its own day,
+    and a network error doesn't count as its run;
+  - every CloudKit operation sets its quality of service, since the default is work that can wait: user-initiated,
+    and utility for the daily sweep. Each also has a 30-second request timeout and a 60-second bound on the whole
+    call, so a call that waits for the network can't freeze the tick.
+- **What it reads:** only the open asks' answers and the requested commands, so no poll reads back through the day.
+  The stand-in's Answer query never moved its lower bound, so each poll read everything again.
+- **Housekeeping.** Once a day, at most 200 records in all per sweep, it deletes:
+  - Answer and Event records older than 7 days;
+  - finished Commands (done, failed or expired) whose `requestedAt` is older than 7 days, found by `state` and
+    sorted by `requestedAt`, so no new index has to be deployed.
+
+  Ask records are never deleted. They stay until a device check shows that deleting one in the `Asks` zone doesn't
+  set off the alerting subscription.
+
+### The phone
+
+- **Unlock first.** Every answer to a real window's ask needs the phone unlocked, so the Siri Face ID setting
+  changes nothing now:
+  - the notification's Approve, Deny, Reply and Use recommended actions are marked `.authenticationRequired`;
+  - the card's and Siri's answer intents require authentication;
+  - reading what waits, and hearing it, still work while locked.
+- **The `dialog` kind** (`ASK_AT_MAC`) shows "needs you at the Mac", with no answer buttons. An older build reads an
+  unknown category as Approve and Deny, but `bosun phone answer` refuses both, so nothing is pressed.
+- **"Tell a window…"** is on each running window's row in Working, and on the Mac's page: dictate or type, Face ID,
+  then a `message` command (`window`, `text`).
+- **The command table** gains `message`, which runs `bosun send --no-item <window> -`. An unknown window, text over
+  2,000 characters, or text starting with `/` is refused, as other bad arguments are.
+
+## Trust
+
+A record in the private database proves the iCloud account. It doesn't prove the phone, Face ID or this app: another
+app of the same team that holds the container's entitlement could write one. So:
+
+- **Every record is checked against what the Mac shows right now:**
+  - an answer goes through only if `bosun phone answer` finds the same prompt;
+  - a message goes through only if `send` accepts the window;
+  - a command must be in the closed table.
+- **A prompt's Approve is the Mac's own one-time Yes,** the same key you would press at the desk. It never saves a
+  rule.
+- **A phone message or answer is never a quote of your words.** bosun notes what it types or pastes before it
+  delivers it, so the genuine-prompt test in `lib/approvals.py` never counts it. That includes the knowledge base's
+  quote check. Today's docstrings say "sent from the phone" where they mean Claude Code's Remote Control; they are
+  reworded so they don't read as this app.
+- **The first version holds no key of its own.** A per-Mac key that signs records is room left in the format, not a
+  step now.
+
+## Next: proposals from the phone
+
+With approvals on, the orchestrator proposes an outward call and you approve it in its session with your words.
+Approving it from the phone takes an approval of its own kind, not a quote:
+
+- **The relay sends each proposal that needs you** as an ask of kind `proposal`, with the action's text and its
+  spec's hash.
+- **The phone's Approve or Reject,** behind Face ID, becomes `bosun phone answer`. That records an approval from the
+  phone (the Answer's id, its `via`, the spec hash) or a rejection, and only while the proposal's spec is unchanged.
+- **The guard** then lets exactly that call through, as with any approval.
+- **To settle in its own design note:**
+  - how far an approval from the phone may reach (every proposal, or only some kinds of call), given what a record
+    proves (see Trust);
+  - whether a signed record is needed first;
+  - the change to [the approvals design](approvals.md).
+
+## Who builds what
+
+The work is split between the two sessions, as the owner decided. The contract between them is `bosun phone report
+--json` and the exit codes of `bosun phone answer`. `tools/contract_samples.py` writes its sample into the phone's
+test fixtures, as it does for bosun.app.
+
+- **The `bosun` window:**
+  - `bosun phone report|answer|relay`;
+  - kinds and ids from the transcript and the signals, and the hold;
+  - Claude Code's answer keys, with recorded screens;
+  - phone messages counting as yours, and the docstrings;
+  - the launchd job, its kind and uninstall;
+  - the Quit wording and a `bosun doctor` line;
+  - `docs/commands.md`, the setup in `docs/phone-app.md`, unit tests and smoke sections.
+- **This session** (`phone/`):
+  - the relay;
+  - `message` in the command table;
+  - the phone's unlock rules, the `dialog` card and "Tell a window…";
+  - `phone/build.sh relay`, the manual Developer ID export, since the automatic one fails on the cloud-managed
+    certificate;
+  - `docs/design/phone.md`.
+
+The order:
+
+1. This note.
+2. The contract and its sample.
+3. Both sides, built against the sample at once.
+4. The relay against the real `bosun phone` on the owner's Mac.
+
+## Testing
+
+- **Unit tests for the relay's decisions,** with an injected clock: cadence, the hold, backoff, claims, the closed
+  list, answer mapping and the lock.
+- **The relay end to end,** against a fake `bosun` on PATH that prints the contract's sample and records the answers
+  and messages it gets.
+- **bosun's side:** unit tests and smoke sections, including:
+  - a phone answer or message is never a genuine prompt;
+  - two prompts in a row get different ids, and one prompt keeps its id.
+- **On the owner's Mac** (the VM has no iCloud):
+  - CloudKit at login after a restart, the check still pending;
+  - an hour of the timer's ticks, on battery with the display asleep;
+  - what the relay logs after a 10-minute sleep;
+  - a minute offline: each CloudKit call ends within its 60-second bound, the relay shows `offline` and backs off;
+  - a day of polling, counting throttle errors;
+  - live checks of Claude Code's prompt keys, and of whether the transcript holds a prompt's tool call before the
+    prompt shows.
+- **Login Items and launchd behaviour** in a Tart clone, with a signed build.
+
+## Left for later
+
+The reviews' items not fixed in the first build, each to check again since some may be moot:
+
+1. **A claim that throws because of a throttle or a missing account** finishes the command as failed, though the
+   claim can't have landed. It should drop the `claiming` entry and try again on the next pass.
+2. **Two Macs on one deployment:** if the state save after a lost claim race fails, the `claiming` entry left behind
+   is finished at the next start, over the other Mac's record.
+3. **`storeFailed` stays** after a refused sweep or answers read until that same work next succeeds, and a sweep that
+   was throttled, had no account or was refused is still stamped, so it waits a day. Both affect only the status.
+4. **Empty options:** `recommended` and the options' positions count the list as bosun sent it, so bosun's report
+   must never send an empty option.
+5. **Set aside from the final review:** `tools/phone_identity.py`'s hardcoded `.probe`, the state file's growth, the
+   status file rewritten on every good pass, a floor under watch events, a log line per health change, SIGTERM
+   waiting for a whole pass, and `failUnreadable`'s `try?`.
+
+Smaller items:
+
+- **The report:** a `kind` that isn't a string fails the whole report (it should fail closed to a dialog); no test
+  that an unknown `mac.status` field survives; a big integer in `mac.status` passes through `Any`.
+- **The engine's tests:** a sent ask that comes back held, a pause beating a wake, a wake or gap skipping the backoff,
+  the re-entrant tick guard, a blank id with a name, an empty `mac.name`.
+- **The bosun runner:** invalid UTF-8 on stderr empties the line; a group member that ignores SIGTERM outlives the
+  leader, and the SIGKILL path is untested; an infinite or NaN timeout traps; cancellation is ignored; spawn
+  attribute and `fcntl` return codes are dropped.
+- **CloudKit:** the create-only save runs atomically in a custom zone, so a whole-request partial failure may be
+  missed; cached records are changed in place (safe only with one caller at a time); `finish`'s fetch fallback
+  doesn't check the state; the sweep's count drops earlier batches after a later failure; the pure adapters (partial
+  failure, the cutoff filter, `deletedCount`) have no tests; CloudKit retrying a save that landed would read as a lost
+  claim and leave "Running".
+- **The lifecycle:** a missing watch folder is retried only when the list changes, and a folder made again keeps a
+  dead watch; a SIGTERM between taking the lock and the hand-over skips the save; the temporary file's name is per
+  process only, and a SIGKILL mid-write leaves it; `misconfigured`'s status write uses `try?`; `run` with `--state`
+  and no value retries with only a log line, so `status` says `running: false`; a Mac id that turns invalid leaves
+  the last good report's asks open, so their answers still run.
+- **The phone:** the request page shows the at-the-Mac line without a set effect; a card button refuses only an ask it
+  knows; no UI test that the at-the-Mac card's menu lacks "Answer by voice"; an at-the-Mac ask in card mode may wait
+  up to 3 s in the notification service; the poll in "Tell a window…" restarts when its row scrolls off screen; its
+  error stays after the draft changes; a working window whose cleaned name differs from the Mac's list (over 40
+  characters, or `|`) gets no "Tell this window…"; the 2,000-character counter assumes an English locale; a Mac's
+  display name can end in a space after the cut; two records for one Mac can show different names on Working and
+  elsewhere; the Macs UI test types Return in a multi-line field and reads an error without waiting for it.
+
+## Open questions
+
+- **The transcript's timing.** Does Claude Code write a prompt's tool call to the transcript before the prompt
+  shows? If not, an async PreToolUse hook records the call's id.
+- **The `ProcessType`, and whether App Nap slows the timer.** The cadence test answers it.
+- **Encrypting a prompt's text in iCloud** with CloudKit's encrypted fields. They can't travel in a push, so the
+  phone would fetch every request. It's worth it once requests reach anyone but the owner.
+- **Login Items' name for the relay.** Does Login Items need the bundle registered with Launch Services to show the
+  relay's name rather than the publisher's?

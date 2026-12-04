@@ -1,134 +1,8 @@
-// BosunProbe: the Mac side of the spike. A command line inside an app bundle (CloudKit
-// needs the bundle's entitlements and provisioning profile). Prints JSON lines.
-//
-//   BosunProbe.app/Contents/MacOS/BosunProbe status
-//   ... send --variant communication --title T --body B [--window W] [--category ASK_DECIDE_AUTH] [--zone asks]
-//   ... watch [--since <ISO8601>] [--interval 5] [--timeout <sec>] [--all]
-//   ... asks [--limit N]
-//   ... subscribe --kind query|database|zone|silent
-//   ... send ... --variant communication --donation v1|me|group|email   (Siri Reply variants)
-//   ... send ... --option "Retry in the client" --option "Retry in the queue" --option "Wait" [--recommend 2]
-//   ... send ... --effect "Pushes 3 commits. Nothing is merged."   (what answering sets off, at most 300 characters)
-//
-// mac-report, command and serve-commands: the stand-in Mac (Probe/MacStandIn.swift).
-//
-// Every command takes --deployment <name>: which bosun this Mac is (a work laptop, a
-// personal Mac; several can share one iCloud account). Default: $BOSUN_DEPLOYMENT, else
-// "default" (opt-in, so the working path's notifications stay as they were).
+// The stand-in's test commands (status, send, watch, asks, subscribe, unsubscribe), which print JSON lines.
+// main.swift dispatches them and holds what they share (emit, fail, usageError, database, deployment); the
+// stand-in Mac's own commands are in MacStandIn.swift.
 import CloudKit
 import Foundation
-
-setvbuf(stdout, nil, _IOLBF, 0)  // line-buffered: `watch` is read through pipes
-
-let usage = """
-  usage: BosunProbe <command> [options] [--deployment NAME]
-    status
-    send --variant <active|timeSensitive|communication|passive|unknown> --title T --body B [--window W]
-         [--category ASK_DECIDE|ASK_DECIDE_AUTH] [--zone asks|default] [--default-zone]
-         [--donation v1|me|group|email] [--option LABEL ... (2-6, repeatable) [--recommend N]]
-         [--effect TEXT]
-         (--effect: what answering sets off, at most 300 characters (a new field: deploy the schema first,
-          docs/design/phone-waiting.md))
-         (--zone asks, the default since build 11: the database/zone subscription's plain-alert path;
-          --zone default: the retired query subscription's, whose localization-key alert iOS shows raw;
-          --variant unknown: as a newer Mac's variant reads, shown as active but never quietened by card mode;
-          --donation: how a communication notification donates it, carried in meta, default v1;
-          --option: a choice ask, labels of at most 40 characters; --recommend: the recommended one, 1-based;
-          the category follows: ASK_CHOICE with a recommendation, ASK_CHOICE_NOREC without)
-    watch [--since <ISO8601>] [--interval 5] [--timeout <sec>] [--all]
-         (Answers for this deployment, or with none recorded; --all: every deployment's)
-    asks [--limit N]                     (both zones, newest first)
-    subscribe --kind database|zone|silent|silentAsks|query (creates that subscription in this build's environment;
-         silentAsks: the silent one scoped to the Asks zone;
-         query: retired, iOS ignores the NSE's changes to its localization-key alert;
-         silent: a content-available push on Ask creation, for the Live Activity card)
-    unsubscribe --kind query|database|zone|silent|silentAsks   (deletes it; a missing one counts as deleted)
-    mac-report [--scenario current|outdated|update|stopped|password|working] [--close <askId>,<askId>]
-         (a stand-in Mac: saves this deployment's Mac record, overwriting it)
-    command --action schedule|refresh|update|start|stop [--arg K=V ...]
-         (saves a requested Command, to test without the phone)
-    serve-commands --dry-run [--interval 5] [--timeout 600]
-         (answers this deployment's requested commands with "would run: ..."; starts nothing)
-  --deployment NAME   which bosun this is (default: $BOSUN_DEPLOYMENT, else "default")
-  """
-
-/// Options that take no value.
-let flags: Set<String> = ["default-zone", "all", "dry-run"]
-
-func emit(_ object: [String: Any]) {
-  guard
-    let data = try? JSONSerialization.data(
-      withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
-    let text = String(data: data, encoding: .utf8)
-  else { return }
-  print(text)
-}
-
-func fail(_ message: String, code: Int32 = 1) -> Never {
-  emit(["error": message])
-  exit(code)
-}
-
-func usageError(_ message: String) -> Never {
-  FileHandle.standardError.write(Data((message + "\n" + usage + "\n").utf8))
-  exit(2)
-}
-
-/// Joins the values of the one repeatable option, `--option`, in its dictionary entry.
-let repeatSeparator = "\u{1F}"
-
-/// `--key value` pairs (and `--flag`s) after the command. LaunchServices' own arguments
-/// (-psn_, -NS...) are dropped. `--option` may repeat: its values are joined by
-/// `repeatSeparator`.
-func parse(_ argv: [String]) -> (String, [String: String])? {
-  let args = argv.filter { !$0.hasPrefix("-psn_") }
-  var cleaned: [String] = []
-  var index = 0
-  while index < args.count {
-    if args[index].hasPrefix("-NS") {
-      index += 2
-      continue
-    }
-    cleaned.append(args[index])
-    index += 1
-  }
-  guard let cmd = cleaned.first else { return nil }
-  var opts: [String: String] = [:]
-  var rest = Array(cleaned.dropFirst())
-  while !rest.isEmpty {
-    let key = rest.removeFirst()
-    guard key.hasPrefix("--") else { usageError("bad option: \(key)") }
-    let name = String(key.dropFirst(2))
-    if flags.contains(name) {
-      opts[name] = "1"
-      continue
-    }
-    guard !rest.isEmpty else { usageError("\(key) needs a value") }
-    let value = rest.removeFirst()
-    if name == "option" || name == "arg", let earlier = opts[name] {
-      opts[name] = earlier + repeatSeparator + value
-      continue
-    }
-    opts[name] = value
-  }
-  return (cmd, opts)
-}
-
-/// Opt-in: without --deployment or $BOSUN_DEPLOYMENT it is `default`, which adds nothing
-/// to the notification (no subtitle, build 4's sender name).
-func deployment(_ optionValues: [String: String]) -> String {
-  if let explicit = optionValues["deployment"] { return Deployment.clean(explicit) }
-  if let fromEnvironment = ProcessInfo.processInfo.environment["BOSUN_DEPLOYMENT"], !fromEnvironment.isEmpty {
-    return Deployment.clean(fromEnvironment)
-  }
-  return Deployment.fallback
-}
-
-func database() -> CKDatabase {
-  let id = BosunConfig.containerID
-  guard !id.isEmpty else { fail("no BosunContainerID in Info.plist") }
-  return CKContainer(identifier: id).privateCloudDatabase
-}
 
 func describe(_ status: CKAccountStatus) -> String {
   switch status {
@@ -229,24 +103,6 @@ func send(_ optionValues: [String: String]) async {
   }
 }
 
-/// Every record of `type` matching `predicate` in the default zone, following cursors.
-func query(
-  _ type: String, _ predicate: NSPredicate, sortKey: String, ascending: Bool
-) async throws -> [CKRecord] {
-  let db = database()
-  let ckQuery = CKQuery(recordType: type, predicate: predicate)
-  ckQuery.sortDescriptors = [NSSortDescriptor(key: sortKey, ascending: ascending)]
-  var out: [CKRecord] = []
-  var (results, cursor) = try await db.records(
-    matching: ckQuery, resultsLimit: CKQueryOperation.maximumResults)
-  out += results.compactMap { try? $0.1.get() }
-  while let pageCursor = cursor {
-    (results, cursor) = try await db.records(continuingMatchFrom: pageCursor)
-    out += results.compactMap { try? $0.1.get() }
-  }
-  return out
-}
-
 func row(_ record: CKRecord) -> [String: Any] {
   if let answer = RecordCodec.answer(record) {
     var row: [String: Any] = [
@@ -317,8 +173,8 @@ func watch(_ optionValues: [String: String]) async {
   while true {
     for type in [RecordType.answer, RecordType.event] {
       do {
-        let records = try await query(
-          type, NSPredicate(format: "at > %@", since as NSDate),
+        let records = try await CloudOps.records(
+          database(), type, NSPredicate(format: "at > %@", since as NSDate),
           sortKey: "at", ascending: true)
         for record in records where !seen.contains(record.recordID.recordName) {
           seen.insert(record.recordID.recordName)
@@ -377,24 +233,3 @@ func unsubscribe(_ optionValues: [String: String]) async {
     fail("unsubscribe \(kind.rawValue): \(error)")
   }
 }
-
-guard let (command, options) = parse(Array(CommandLine.arguments.dropFirst())) else {
-  // No arguments (double-clicked, or run from Xcode): there is no window in this spike.
-  print(usage)
-  exit(0)
-}
-
-switch command {
-case "status": await status(options)
-case "send": await send(options)
-case "watch": await watch(options)
-case "asks": await asks(options)
-case "subscribe": await subscribe(options)
-case "unsubscribe": await unsubscribe(options)
-case "mac-report": await macReport(options)
-case "command": await requestCommand(options)
-case "serve-commands": await serveCommands(options)
-case "help", "--help", "-h": print(usage)
-default: usageError("unknown command: \(command)")
-}
-exit(0)

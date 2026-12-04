@@ -5,8 +5,8 @@ request reaches the Lock Screen in about a second, Siri can read it to you on Ai
 button, from the Lock Screen card, by voice or by typing. The app also lists what is still waiting, what you
 answered, and each Mac that runs bosun, with a few controls for it.
 
-It is an early version. bosun's own Mac side does not send requests to the phone yet: today the requests come from
-a stand-in Mac, `BosunProbe`, which is part of the app's code ([The stand-in Mac](#the-stand-in-mac)). The app is
+It is an early version. bosun's own side of the relay is not built, so bosun does not send requests to the phone yet: today the requests come from
+the relay's test commands, which are part of the app's code ([The relay](#the-relay)). The app is
 not in the App Store either; only its maintainer has it, through TestFlight.
 
 Design: [design/phone.md](design/phone.md). Building it: [The phone app](development.md#the-phone-app) in the
@@ -63,8 +63,13 @@ The buttons depend on the request:
 - **A choice with a recommendation:** a starred button with the recommended answer's own words ("★ By month"),
   Choose…, and the round buttons.
 - **A choice without one:** Choose… and the round buttons.
+- **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
+  answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
+  on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
 
 Approve, the starred answer and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
+Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen
+card's buttons, Siri's answers and Siri's message reply ask for Face ID or the passcode first. Reading what waits still works while locked.
 The more button (three dots) offers Open, Answer by voice, Snooze and Dismiss. Swiping a card still dismisses it.
 
 Tap the card itself for the whole request: the full text, every option (the recommended one starred), a large
@@ -130,11 +135,20 @@ controls each send one command to that Mac, after a sheet that names the command
 | Update to the new version | `bosun update --yes` |
 | Start bosun | `bosun morning --now --background` |
 | Stop bosun for today | `bosun quit --let-finish` or `--stop-now` |
+| Tell a window | `bosun send --no-item WINDOW -`, the text on its standard input |
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
-while that Mac sleeps. A command the Mac sees more than an hour after you sent it expires and never runs. Today
-only the stand-in Mac answers these commands, and it runs nothing: it marks each one done with "would run: bosun
-...". A field the Mac has not reported shows as "—", and its control is greyed.
+while that Mac sleeps. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
+starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. Today
+only the relay's test command answers these, and it runs nothing: it marks each one done with "would run: bosun
+...". Once bosun's side is built the relay runs them for real. A field the Mac has not reported shows as "—", and its control is greyed.
+
+"Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
+and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and
+a count that turns red past 2,000 characters. A message that is over 2,000 characters or starts with `/` (which an
+agent would run as its own command) is refused with the reason under the field, and the button stays off until the
+message is allowed. Send with Face ID, and the sheet follows the command as above. While the message is sent, the
+window and the text are locked.
 
 ### Settings
 
@@ -142,7 +156,8 @@ only the stand-in Mac answers these commands, and it runs nothing: it marks each
   Start it each morning, which opens Shortcuts so that you can add an automation that runs "Show bosun card" (an
   app cannot start the card by itself in the background).
 - **Permissions:** Notifications, and Microphone and speech, each with its state and a way to allow it.
-- **Siri:** "Approve by voice needs Face ID", on by default.
+- **Siri:** "Approve by voice needs Face ID", on by default. It changes nothing now: every answer needs the phone
+  unlocked, so voice approval behaves as a plain approve.
 - **About:** the version and build number.
 
 For debugging, tapping Version seven times shows a fifth tab, Diagnostics, with the screens the app was first
@@ -151,9 +166,9 @@ tested with; seven more taps hide it again.
 ## The Lock Screen card
 
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
-still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button. When you answer the
+still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs. When you answer the
 request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
-ID. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
+ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
 
 The card changes only when iOS lets the app run: when you open it, answer a notification, or when a quiet push
 from iCloud wakes it. iOS rations those wake-ups and never wakes an app you swiped closed, so the card can lag
@@ -175,42 +190,69 @@ the phone stays in your pocket. You can also say:
 | "What does bosun need" | Siri reads the newest waiting request |
 | "Answer in bosun" (or "Respond in bosun", "Give bosun an answer") | Siri asks what to tell bosun, and sends what you say as the answer to the newest request |
 | "Approve in bosun" | Approves the newest request |
-| "Securely approve in bosun" | The same, after Face ID or the passcode |
+| "Securely approve in bosun" | The same as "Approve in bosun", which also needs the phone unlocked |
 | "Show bosun card" | Starts the Lock Screen card |
 
 When iCloud can't be reached and the phone has nothing saved to read, "What does bosun need" says "There was a problem getting bosun's latest activity" instead of saying nothing waits. "Approve in bosun" and "Answer in bosun" then do nothing and say so ("There was a problem getting bosun's latest activity, so nothing was approved", "..., so your answer wasn't sent"), rather than acting on a guess.
 
-With "Approve by voice needs Face ID" on (the default) and the phone locked, "Approve in bosun" records nothing and
-tells you to say "Securely approve in bosun", and "Answer in bosun" asks you to unlock first. Turn the setting off
-to answer and approve from a locked phone by voice alone.
+"Approve in bosun" and "Answer in bosun" need the phone unlocked: iOS asks for Face ID or the passcode before they
+run, and so does a message sent with "Send a message to bosun" or a Reply to an announced request. When the newest
+request is one of the agent's own dialogs, both say it needs you at the Mac and record nothing, a message reply
+fails and records nothing, Siri announces it without offering a Reply, and "What does bosun need" adds "It needs you at the Mac."
 
 A spoken answer in the app ("Answer by voice" on a notification, or the microphone button) listens at once and
 shows what it heard. On a choice it ticks the option it understood ("option two", "the second one", "the
 recommended one"); "Send what I said" sends your words instead.
 
-## The stand-in Mac
+## The relay
 
-Until bosun's Mac side is built, `BosunProbe` plays a Mac: a small Mac app with a command line, in `phone/Probe/`.
-It sends requests, reports a canned Mac status, and answers the phone's commands without running them. It needs
-the Developer ID build (`phone/build.sh probe-signed`, the maintainer's signing), signed in to the same iCloud
-account as the phone; the unsigned `phone/build.sh mac` build only shows that it compiles.
+The relay is `BosunRelay`, a small signed Mac helper in `phone/Relay/`. It carries requests, answers and commands
+between iCloud and bosun, and runs only bosun's own commands. Its phone side is built. bosun's side of it
+(`bosun phone report|answer|relay`) is not, so for now no bosun window reaches the phone, and
+`bosun phone relay on` (which will install the relay as a launchd job once bosun's side exists) does not exist yet.
+Design: [design/phone-relay.md](design/phone-relay.md).
+
+It needs the Developer ID build, signed in to the same iCloud account as the phone. The unsigned `phone/build.sh
+mac` build only shows that it compiles. The Developer ID export is manual: set `BOSUN_RELAY_PROFILE` to the name of
+a Developer ID provisioning profile for the relay's bundle id, then run `phone/build.sh relay`. The build prints the
+variable's name, never a value, and leaves `phone/.build/export-relay/BosunRelay.app`.
 
 ```sh
-P=phone/.build/export-probe/BosunProbe.app/Contents/MacOS/BosunProbe
-$P status                                                     # the container, environment and account
-$P send --deployment home --variant timeSensitive --title "Deploy?" --body "PR 12 is green" --window ci
-$P send --deployment home --variant active --title "Which base?" --body "Branch from?" --option main --option release
-$P watch --deployment home --timeout 120                      # the answers, as they arrive
-$P send --deployment home --variant active --title "Push fix-rounding?" --body "PR 12" --window invoice-exporter \
+R=phone/.build/export-relay/BosunRelay.app/Contents/MacOS/BosunRelay
+$R run --bosun /path/to/bosun [--state DIR] [--deployment NAME] [--label JOB-LABEL]   # the loop launchd keeps running
+$R status --json [--state DIR]                                # whether it runs, its health and last poll
+```
+
+- **`run`** never exits on purpose. A setup problem is logged once and tried again every 10 seconds, and `status`
+  shows it as `misconfigured`. That includes its arguments: a flag it doesn't know is ignored with one log line,
+  and a missing or unusable `--bosun`, or a known flag without a value, is `misconfigured`. A second copy started
+  by hand says "the relay is already running (pid N)" and exits 0.
+- **`status --json`** always exits 0 and prints `contract` and `running`, plus `health` (`ok`, `noAccount`,
+  `offline`, `throttled`, `bosunTooOld`, `reportFailed`, `storeFailed` (iCloud refused a write) or
+  `misconfigured`), `lastGoodPoll` (the last pass with no store error), `lastError`,
+  `pausedUntil`, `openAsks` and `build` once the relay has written them.
+- **The state folder** is `~/Library/Application Support/BosunRelay`, private to you.
+
+### The old stand-in commands
+
+The relay keeps the stand-in's test commands, which play a Mac for the phone: they send requests, report a canned
+Mac status and answer commands without running them.
+
+```sh
+$R status                                                     # the container, environment and account
+$R send --deployment home --variant timeSensitive --title "Deploy?" --body "PR 12 is green" --window ci
+$R send --deployment home --variant active --title "Which base?" --body "Branch from?" --option main --option release
+$R watch --deployment home --timeout 120                      # the answers, as they arrive
+$R send --deployment home --variant active --title "Push fix-rounding?" --body "PR 12" --window invoice-exporter \
   --effect "Pushes 3 commits and opens a pull request. Nothing is merged."   # the line a card's box shows
-$P mac-report --deployment home --scenario outdated           # a Mac status: current, outdated, update, stopped, password
-$P mac-report --deployment home --scenario working            # what each window does, for the Working list
-$P serve-commands --deployment home --dry-run --timeout 600   # answers the phone's commands with "would run: ..."
+$R mac-report --deployment home --scenario outdated           # a Mac status: current, outdated, update, stopped, password
+$R mac-report --deployment home --scenario working            # what each window does, for the Working list
+$R serve-commands --deployment home --dry-run --timeout 600   # answers the phone's commands with "would run: ..."
 ```
 
 `--effect TEXT` (at most 300 characters) is a new field on the request record. A request with an effect needs the
 `effect` field deployed first: in the CloudKit Console, "Deploy Schema Changes" to Production, as for any new field.
 The `working` scenario reports two windows working, one waiting and one idle.
 
-`$P help` lists every command and option. `--deployment` is the Mac's name (default `$BOSUN_DEPLOYMENT`, else
-`default`).
+`$R help` lists every command and option. `--deployment` is the Mac's id, the key its records go by (default
+`$BOSUN_DEPLOYMENT`, else `default`).

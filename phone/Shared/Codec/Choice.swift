@@ -18,7 +18,12 @@ enum Choice {
   /// The options kept: cleaned, empty ones dropped, at most six; fewer than two is no
   /// choice at all (an approval).
   static func options(_ raw: [String]) -> [String] {
-    let kept = Array(raw.map(clean).filter { !$0.isEmpty }.prefix(maxOptions))
+    kept(raw).map(\.label)
+  }
+
+  /// The same options, each beside the raw label it was cleaned from, which is what bosun itself takes back.
+  static func kept(_ raw: [String]) -> [(raw: String, label: String)] {
+    let kept = Array(raw.map { (raw: $0, label: clean($0)) }.filter { !$0.label.isEmpty }.prefix(maxOptions))
     return kept.count >= minOptions ? kept : []
   }
 

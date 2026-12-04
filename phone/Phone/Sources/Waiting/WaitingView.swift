@@ -18,9 +18,10 @@ enum Ages {
 }
 
 enum MacName {
-  /// The Mac's name for a header: the unset deployment is "This Mac".
-  static func text(_ deployment: String) -> String {
-    deployment == Deployment.fallback ? "This Mac" : SpokenName.deployment(deployment)
+  /// The Mac's name for a header: the display name its status carries, else a guess from the id (the unset
+  /// deployment is "This Mac"). `macs` is what the model holds.
+  static func text(_ deployment: String, macs: [MacRecord]) -> String {
+    MacTitle.text(deployment: deployment, macs: macs)
   }
 }
 

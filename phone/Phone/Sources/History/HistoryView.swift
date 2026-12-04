@@ -3,27 +3,28 @@ import SwiftUI
 
 enum HistoryText {
   /// The pill: `<answer> · <via label>`, "dismissed", "closed on <Mac>" or "expired".
-  static func pill(_ outcome: Outcome) -> String {
+  static func pill(_ outcome: Outcome, macs: [MacRecord]) -> String {
     switch outcome {
     case .answered(let text, let via): return "\(text) · \(ViaLabel.text(via))"
     case .dismissed: return "dismissed"
-    case .closedOnMac(let deployment): return "closed on \(MacName.text(deployment))"
+    case .closedOnMac(let deployment): return "closed on \(MacName.text(deployment, macs: macs))"
     case .expired: return "expired"
     }
   }
 
-  static func sender(_ entry: HistoryEntry) -> String {
+  static func sender(_ entry: HistoryEntry, macs: [MacRecord]) -> String {
     let window = SpokenName.words(entry.window).isEmpty ? "bosun" : SpokenName.words(entry.window)
-    return "\(MacName.text(entry.deployment)) · \(window)"
+    return "\(MacName.text(entry.deployment, macs: macs)) · \(window)"
   }
 }
 
 struct OutcomePill: View {
   let outcome: Outcome
+  let macs: [MacRecord]
 
   var body: some View {
     let answered = outcome.isAnswered
-    Text(HistoryText.pill(outcome))
+    Text(HistoryText.pill(outcome, macs: macs))
       .font(.caption.weight(.medium))
       .lineLimit(1)
       .truncationMode(.tail)
@@ -48,7 +49,8 @@ struct HistoryView: View {
       }
       .navigationTitle("History")
       .navigationDestination(for: HistoryEntry.self) { entry in
-        ReadOnlyRequestView(entry: entry, ask: model.asks.first { $0.askId == entry.askId })
+        ReadOnlyRequestView(
+          entry: entry, ask: model.asks.first { $0.askId == entry.askId }, macs: model.macs)
       }
     }
   }
@@ -69,10 +71,10 @@ struct HistoryView: View {
   private func row(_ entry: HistoryEntry) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       // The time sits under the sender: beside it, it wrapped mid-word at the large text sizes.
-      Text(HistoryText.sender(entry)).font(.subheadline.weight(.semibold))
+      Text(HistoryText.sender(entry, macs: model.macs)).font(.subheadline.weight(.semibold))
       Text(entry.at, style: .time).font(.caption).foregroundStyle(.secondary)
       Text(entry.title).font(.body)
-      OutcomePill(outcome: entry.outcome).accessibilityIdentifier("pill-\(entry.askId)")
+      OutcomePill(outcome: entry.outcome, macs: model.macs).accessibilityIdentifier("pill-\(entry.askId)")
     }
   }
 }
@@ -85,17 +87,18 @@ extension HistoryEntry: Hashable {
 struct ReadOnlyRequestView: View {
   let entry: HistoryEntry
   let ask: Ask?
+  let macs: [MacRecord]
 
   var body: some View {
     Form {
       Section {
-        Text("\(HistoryText.sender(entry)) · \(Ages.text(ask?.sentAt ?? entry.at))")
+        Text("\(HistoryText.sender(entry, macs: macs)) · \(Ages.text(ask?.sentAt ?? entry.at))")
           .font(.subheadline).foregroundStyle(.secondary)
         Text(entry.title).font(.headline)
         if let body = ask?.body, !body.isEmpty { Text(body) }
       }
       Section("Outcome") {
-        OutcomePill(outcome: entry.outcome).accessibilityIdentifier("page-pill")
+        OutcomePill(outcome: entry.outcome, macs: macs).accessibilityIdentifier("page-pill")
         if case .answered(let text, let via) = entry.outcome {
           LabeledContent("Answer", value: text)
           LabeledContent("Sent from", value: ViaLabel.text(via))

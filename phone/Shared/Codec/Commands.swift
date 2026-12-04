@@ -3,14 +3,15 @@
 import Foundation
 
 enum CommandAction: String, Codable, CaseIterable, Sendable {
-  case schedule, refresh, update, start, stop
+  case schedule, refresh, update, start, stop, message
 }
 
 enum CommandState: String, Codable, Sendable {
   case requested, running, done, failed, expired
 }
 
-struct Command: Equatable, Sendable {
+/// Codable for the relay's state file, which keeps a claimed command until its finish lands.
+struct Command: Codable, Equatable, Sendable {
   var commandId: String
   var deployment: String
   var action: CommandAction
@@ -64,7 +65,41 @@ enum CommandTable {
     case .update: return fixed(command, ["bosun", "update", "--yes"])
     case .start: return fixed(command, ["bosun", "morning", "--now", "--background"])
     case .stop: return stop(command.args)
+    case .message: return message(command.args)
     }
+  }
+
+  static let messageLimit = 2000
+
+  /// Started detached, in its own session, and never waited for: a command whose bosun run can outlast the relay's
+  /// budget for one. `update` reloads the relay's own job, and a stop that lets windows finish (`bosun quit
+  /// --let-finish`) waits up to 10 minutes. The phone follows each through the Mac record.
+  static func detached(_ command: Command) -> Bool {
+    switch command.action {
+    case .update: true
+    case .stop: command.args["letFinish"] == "true"
+    case .schedule, .refresh, .start, .message: false
+    }
+  }
+
+  /// What goes to the command's standard input: a message's text exactly as given, nil for every other action.
+  static func input(_ command: Command) -> String? {
+    command.action == .message ? command.args["text"] : nil
+  }
+
+  private static func message(_ args: [String: String]) -> Result<[String], CommandRefusal> {
+    if let extra = args.keys.sorted().first(where: { $0 != "window" && $0 != "text" }) {
+      return refuse("message takes only window and text, not \(extra)")
+    }
+    guard let window = args["window"], let text = args["text"],
+      !window.isEmpty, WindowName.clean(window) == window, !text.isEmpty
+    else { return refuse("message needs window and text") }
+    if window.hasPrefix("-") { return refuse("a window name can't start with -") }
+    if text.count > messageLimit { return refuse("the message is over \(messageLimit) characters") }
+    if text.drop(while: { $0.isWhitespace }).first == "/" {
+      return refuse("a message can't start with /")
+    }
+    return .success(["bosun", "send", "--no-item", window, "-"])
   }
 
   private static func refuse(_ reason: String) -> Result<[String], CommandRefusal> {

@@ -35,6 +35,12 @@ enum DemoData {
       Ask(
         askId: "ask-demo-long", title: "Patch the exporter now?", body: longBody, variant: .active,
         window: "api", category: AskCategory.decide, sentAt: ago(7_200), deployment: "Work"),
+      // The oldest, so it is the last card: the first screen keeps its approval and its choice. Its window
+      // is no demo Mac's waiting one, so the Working rows don't change.
+      Ask(
+        askId: "ask-demo-at-mac", title: "Trust the files in this folder?",
+        body: "Claude Code asks this before the docs window works in a new folder.", variant: .active,
+        window: "docs", category: AskCategory.atMac, sentAt: ago(10_800), deployment: "Work"),
     ]
   }
 

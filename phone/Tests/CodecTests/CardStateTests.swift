@@ -32,6 +32,28 @@ final class CardStateTests: XCTestCase {
     XCTAssertEqual(data.flatMap { try? JSONDecoder().decode(CardState.self, from: $0) }, done)
   }
 
+  func testAnAtMacRequestKeepsItsKindOnTheCard() throws {
+    let ask = Ask(
+      askId: "a2", title: "Trust this folder?", body: "", variant: .active, window: "docs",
+      category: AskCategory.atMac, sentAt: when, deployment: "work")
+    let card = CardState.waiting(ask, by: "nse", at: when)
+    XCTAssertTrue(card.atMac)
+    XCTAssertEqual(card.ask?.category, AskCategory.atMac)
+    XCTAssertEqual(card.answered("approve", by: "x", at: when).ask?.category, AskCategory.atMac)
+    let plain = CardState.waiting(
+      Ask(
+        askId: "a3", title: "t", body: "", variant: .active, window: "w", category: AskCategory.decide,
+        sentAt: when), by: "nse", at: when)
+    XCTAssertFalse(plain.atMac)
+    // A card stored before the field existed decodes as an ordinary one.
+    var object = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(card)) as? [String: Any])
+    object.removeValue(forKey: "atMac")
+    let old = try JSONDecoder().decode(CardState.self, from: JSONSerialization.data(withJSONObject: object))
+    XCTAssertFalse(old.atMac)
+    XCTAssertEqual(try JSONDecoder().decode(CardState.self, from: JSONEncoder().encode(card)), card)
+  }
+
   func testCardShowsOnlyANewerDifferentAsk() {
     func ask(_ id: String, _ offset: TimeInterval) -> Ask {
       Ask(

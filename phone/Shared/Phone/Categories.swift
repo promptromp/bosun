@@ -15,16 +15,23 @@ enum ActionID {
 enum Categories {
   static func all() -> Set<UNNotificationCategory> {
     [
-      make(AskCategory.decide, authApprove: false), make(AskCategory.decideAuth, authApprove: true),
+      approval(AskCategory.decide), approval(AskCategory.decideAuth),
       choice(AskCategory.choice, recommended: true),
-      choice(AskCategory.choiceNoRecommendation, recommended: false),
+      choice(AskCategory.choiceNoRecommendation, recommended: false), atMac(),
     ]
+  }
+
+  /// The agent's own dialogs: only the Mac can answer them, so the notification has no actions.
+  private static func atMac() -> UNNotificationCategory {
+    UNNotificationCategory(
+      identifier: AskCategory.atMac, actions: [], intentIdentifiers: [], options: [.customDismissAction])
   }
 
   /// Two fixed categories for choice asks (build 10): no per-option buttons, since action
   /// titles are fixed when a category is registered.
   private static func choice(_ id: String, recommended: Bool) -> UNNotificationCategory {
-    let use = UNNotificationAction(identifier: ActionID.useRecommended, title: "Use recommended", options: [])
+    let use = UNNotificationAction(
+      identifier: ActionID.useRecommended, title: "Use recommended", options: [.authenticationRequired])
     let choose = UNNotificationAction(identifier: ActionID.choose, title: "Choose…", options: [.foreground])
     let voice = UNNotificationAction(
       identifier: ActionID.voice, title: "Answer by voice", options: [.foreground])
@@ -33,13 +40,14 @@ enum Categories {
       intentIdentifiers: [], options: [.customDismissAction])
   }
 
-  private static func make(_ id: String, authApprove: Bool) -> UNNotificationCategory {
+  private static func approval(_ id: String) -> UNNotificationCategory {
     let approve = UNNotificationAction(
       identifier: ActionID.approve, title: "Approve",
-      options: authApprove ? [.authenticationRequired] : [])
-    let deny = UNNotificationAction(identifier: ActionID.deny, title: "Deny", options: [.destructive])
+      options: [.authenticationRequired])
+    let deny = UNNotificationAction(
+      identifier: ActionID.deny, title: "Deny", options: [.destructive, .authenticationRequired])
     let reply = UNTextInputNotificationAction(
-      identifier: ActionID.reply, title: "Reply", options: [],
+      identifier: ActionID.reply, title: "Reply", options: [.authenticationRequired],
       textInputButtonTitle: "Send", textInputPlaceholder: "Answer bosun")
     // Opens the app on the ask's answer screen, listening at once.
     let voice = UNNotificationAction(

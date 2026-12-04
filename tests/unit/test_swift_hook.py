@@ -74,7 +74,7 @@ class SwiftHookTest(unittest.TestCase):
         self.tool("swift", f'echo "$(pwd) swift $*" >>"{self.seen}"')
         result = self.run_hook("format", "phone")
         self.assertEqual(result.returncode, 0, result.stderr)
-        folders = "Phone PhoneActivity PhoneIntents PhoneNotify Probe Shared Tests UITests"
+        folders = "Phone PhoneActivity PhoneIntents PhoneNotify Relay Shared Tests UITests"
         self.assertEqual(
             self.seen.read_text(), f"{ROOT / 'phone'} swift format lint --strict -r {folders} Package.swift\n"
         )

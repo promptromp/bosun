@@ -44,6 +44,15 @@ enum CardButton {
       return
     }
     let shown = known.first { $0.askId == askId }
+    if shown?.needsMac == true {
+      let event = Recorder.event(
+        "la-button", detail + " result=at-mac", source: Source.app, locked: !protectedData)
+      _ = await withTimeout(5) { () -> Bool? in
+        await Recorder.upload([event], source: Source.app)
+        return true
+      }
+      return
+    }
     // The answer is recorded first, so any card change after it shows it answered.
     let answer = Recorder.answer(
       askId: askId, text: text, via: via, source: Source.app, locked: !protectedData,
@@ -84,7 +93,7 @@ enum CardButton {
 struct CardApproveIntent: LiveActivityIntent {
   static let title: LocalizedStringResource = "Approve from the bosun card"
   static let isDiscoverable = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   @Parameter(title: "Ask") var askId: String
   @Parameter(title: "Deployment") var deployment: String
@@ -105,7 +114,7 @@ struct CardApproveIntent: LiveActivityIntent {
 struct CardDenyIntent: LiveActivityIntent {
   static let title: LocalizedStringResource = "Deny from the bosun card"
   static let isDiscoverable = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   @Parameter(title: "Ask") var askId: String
   @Parameter(title: "Deployment") var deployment: String
@@ -127,7 +136,7 @@ struct CardDenyIntent: LiveActivityIntent {
 struct CardRecommendIntent: LiveActivityIntent {
   static let title: LocalizedStringResource = "Use bosun's recommended option"
   static let isDiscoverable = false
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   @Parameter(title: "Ask") var askId: String
   @Parameter(title: "Deployment") var deployment: String

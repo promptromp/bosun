@@ -72,6 +72,11 @@ class PhoneIdentityTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out.read_text(), "old")
 
+    def developer_id_plist(self) -> dict[str, object]:
+        text = phone_identity.export_options_text(self.good(), "developer-id", "a profile")
+        options: dict[str, object] = plistlib.loads(text.encode())
+        return options
+
     def test_export_options_are_a_plist_with_the_team(self) -> None:
         store = plistlib.loads(phone_identity.export_options_text(self.good(), "app-store-connect").encode())
         self.assertEqual(store["method"], "app-store-connect")
@@ -80,9 +85,38 @@ class PhoneIdentityTest(unittest.TestCase):
         self.assertEqual(store["signingStyle"], "automatic")
         self.assertIs(store["manageAppVersionAndBuildNumber"], False)
         self.assertIs(store["uploadSymbols"], True)
-        direct = plistlib.loads(phone_identity.export_options_text(self.good(), "developer-id").encode())
+        direct = self.developer_id_plist()
         self.assertEqual(direct["method"], "developer-id")
         self.assertNotIn("uploadSymbols", direct)
+
+    def test_developer_id_export_is_manual_with_the_named_profile(self) -> None:
+        direct = self.developer_id_plist()
+        self.assertEqual(direct["signingStyle"], "manual")
+        self.assertEqual(direct["signingCertificate"], "Developer ID Application")
+        self.assertEqual(direct["provisioningProfiles"], {"com.example.bosun.probe": "a profile"})
+        self.assertEqual(direct["teamID"], "EXAMPLE123")
+
+    def test_developer_id_needs_a_profile(self) -> None:
+        out = self.dir / "ExportOptions.plist"
+        publisher = str(self.publisher(GOOD))
+        argv = ["export-options", "--method", "developer-id", "--out", str(out), "--publisher", publisher]
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            phone_identity.main(argv)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertFalse(out.exists())
+        code, _, _ = self.run_main([*argv, "--profile", "a profile"])
+        self.assertEqual(code, 0)
+        self.assertTrue(out.exists())
+
+    def test_app_store_connect_is_unchanged(self) -> None:
+        store = plistlib.loads(phone_identity.export_options_text(self.good(), "app-store-connect").encode())
+        self.assertEqual(store["signingStyle"], "automatic")
+        self.assertNotIn("signingCertificate", store)
+        self.assertNotIn("provisioningProfiles", store)
+        argv = ["export-options", "--method", "app-store-connect", "--out", str(self.dir / "o.plist")]
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            phone_identity.main([*argv, "--profile", "a profile"])
+        self.assertEqual(caught.exception.code, 2)
 
     def test_the_cli_writes_the_file_and_prints_nothing(self) -> None:
         publisher = self.publisher(GOOD)

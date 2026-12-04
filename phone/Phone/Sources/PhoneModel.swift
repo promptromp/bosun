@@ -310,7 +310,7 @@ final class PhoneModel: ObservableObject {
   }
 
   func answer(_ ask: Ask, text: String, via: String = "in-app") async {
-    guard !refuseSecond(ask) else { return }
+    guard !ask.needsMac, !refuseSecond(ask) else { return }
     let outgoing = Recorder.answer(
       askId: ask.askId, text: text, via: via, source: Source.app,
       locked: !UIApplication.shared.isProtectedDataAvailable, deployment: ask.deployment,
@@ -324,7 +324,8 @@ final class PhoneModel: ObservableObject {
 
   /// A choice from the app's option list: the label, `via in-app-option-N`.
   func answerOption(_ ask: Ask, index: Int) async {
-    guard ask.options.indices.contains(index - 1), !refuseSecond(ask) else { return }
+    // An ask at the Mac takes no answer from the phone, as `answer` refuses it too.
+    guard !ask.needsMac, ask.options.indices.contains(index - 1), !refuseSecond(ask) else { return }
     let label = ask.options[index - 1]
     let outgoing = Recorder.answer(
       askId: ask.askId, text: label, via: ChoiceVia.inApp(index), source: Source.app,

@@ -1,0 +1,19 @@
+[
+  {"in": "acme-laptop", "out": "acme-laptop"},
+  {"in": "Acme-Laptop", "out": "Acme-Laptop"},
+  {"in": "Acme Laptop", "out": "Acme Laptop"},
+  {"in": "acme  laptop", "out": "acme  laptop"},
+  {"in": "acme|laptop", "out": "acme/laptop"},
+  {"in": "|", "out": "/"},
+  {"in": "  acme-laptop  ", "out": "acme-laptop"},
+  {"in": "\tacme-laptop\n", "out": "acme-laptop"},
+  {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+  {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+  {"in": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  ", "out": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbb", "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "},
+  {"in": "", "out": "default"},
+  {"in": "   ", "out": "default"},
+  {"in": " \t\n ", "out": "default"},
+  {"in": "Büro-Mac", "out": "Büro-Mac"},
+  {"in": "家のMac", "out": "家のMac"}
+]

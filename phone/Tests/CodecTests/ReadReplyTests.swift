@@ -16,10 +16,10 @@ final class ReadReplyTests: XCTestCase {
 
   var now: Date { at(14, 32) }
 
-  func ask(deployment: String = Deployment.fallback) -> Ask {
+  func ask(deployment: String = Deployment.fallback, category: String = AskCategory.decideAuth) -> Ask {
     Ask(
       askId: "a1", title: "T", body: "B", variant: .active, window: "orchestrator",
-      category: AskCategory.decideAuth, sentAt: now, deployment: deployment)
+      category: category, sentAt: now, deployment: deployment)
   }
 
   func snooze(_ id: String, until: Date) -> SnoozeEntry {
@@ -67,6 +67,14 @@ final class ReadReplyTests: XCTestCase {
       "\(problem) 1 snoozed, back tomorrow at 09:00.")
   }
 
+  func testAnAtMacRequestIsReadWithWhereToAnswerIt() {
+    XCTAssertEqual(
+      text(latest: ask(category: AskCategory.atMac)), "T. B It needs you at the Mac.")
+    XCTAssertEqual(
+      text(latest: ask(deployment: "work-laptop", category: AskCategory.atMac)),
+      "From work-laptop: T. B It needs you at the Mac.")
+  }
+
   func testAFailedFetchNeverSaysNothingWaits() {
     XCTAssertNotEqual(text(fetched: false), "bosun has nothing for you.")
     XCTAssertFalse(
@@ -87,6 +95,27 @@ final class ReadReplyTests: XCTestCase {
         XCTAssertNil(refusal(action, latest: ask(), snoozed: 2, fetched: fetched))
       }
     }
+  }
+
+  func testAnAtMacRequestRefusesBothActionsWhateverTheFetchSaid() {
+    let latest = ask(category: AskCategory.atMac)
+    for fetched in [true, false] {
+      XCTAssertEqual(
+        refusal(.approve, latest: latest, fetched: fetched),
+        "That request needs you at the Mac, so nothing was approved.")
+      XCTAssertEqual(
+        refusal(.answer, latest: latest, snoozed: 2, fetched: fetched),
+        "That request needs you at the Mac, so your answer wasn't sent.")
+    }
+  }
+
+  func testAnAtMacRequestRefusesSirisMessageReply() {
+    XCTAssertEqual(
+      refusal(.reply, latest: ask(category: AskCategory.atMac)),
+      "That request needs you at the Mac, so your answer wasn't sent.")
+    // Any other request, or none, is replied to as before.
+    XCTAssertNil(refusal(.reply, latest: ask()))
+    XCTAssertNil(refusal(.reply, snoozed: 2, fetched: false))
   }
 
   func testAFailedFetchWithNothingKnownRefusesBothActions() {

@@ -439,7 +439,7 @@ through Siri) is where you are. Design note: [docs/design/phone.md](docs/design/
 - the Siri phrases;
 - the Lock Screen card;
 - a Macs page;
-- the stand-in Mac (`BosunProbe`), which sends the requests and answers the Macs page's commands;
+- the stand-in Mac, which sent the requests and answered the Macs page's commands (now the relay's test commands);
 - CI's `phone` job.
 
 **Done (2026-12-04): Waiting as a to-do list** (#109, [design](docs/design/phone-waiting.md),
@@ -454,12 +454,34 @@ The Ask record gained `effect`.
 
 **Next, in order:**
 
-1. **bosun's Mac side.** bosun itself sends what waits on you, with `effect` and each Mac's activity, and acts on
-   the answers: a window at a prompt, or a proposal waiting for approval. Until then the stand-in Mac sends, and
-   nothing runs. Open questions:
-   - which answers bosun trusts, since an approval's quote must be a genuine prompt
-     ([docs/design/approvals.md](docs/design/approvals.md));
-   - what writes to CloudKit, since bosun.app holds no entitlements: a signed helper.
+1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **The relay's
+   phone side is built** (pull request #111): `phone/Relay`, unlock-first answers, the "Needs you at
+   the Mac" card and "Tell a window…". **bosun's side is next**, in the `bosun` window:
+   `bosun phone report|answer|relay`. The relay, a signed
+   helper kept running by launchd, carries records between iCloud and bosun. With it:
+   - a Claude Code window at a prompt appears on the phone, and your Approve, Deny, choice or reply reaches it;
+   - a window takes a message from the phone;
+   - Start works while bosun is quit.
+
+   It runs bosun's own commands: `bosun phone report|answer|relay` (the `bosun` window's part) and `phone/Relay`
+   (the phone side's). On 2026-12-04 the owner's Mac showed a launchd-started Developer ID helper reading iCloud.
+   It needs **a name for each Mac** (the owner's request, 2026-12-04, part of the install feedback).
+
+   - **Today:** the phone tells Macs apart by name, but setup never asks for one and the Settings window can't
+     change it.
+   - **What changes:** setup asks for a display name, defaulting to the macOS computer name. The app's Settings and
+     `bosun settings` change it later. A fixed identifier is set once at setup, so a rename never splits a Mac's
+     records.
+   - **What the phone shows:** "From <name>: …".
+
+   Next and later:
+
+   - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's "Next"
+     section);
+   - encrypting a prompt's text in iCloud;
+   - the relay's release and a notarized install for other Macs;
+   - the reviews' items left for later, listed in the design note's
+     [Left for later](docs/design/phone-relay.md#left-for-later).
 2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
    there.
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):

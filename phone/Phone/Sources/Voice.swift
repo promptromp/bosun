@@ -33,6 +33,7 @@ final class AppRouter: ObservableObject {
       "la-\(target.rawValue)-open",
       "askId=\(ask.askId) found=\(fromCard?.askId == askId) "
         + "options=\(ask.options.count)", source: Source.app)
+    guard !ask.needsMac else { return }
     switch target {
     case .voice: voiceAsk = ask
     case .choose: chooseAsk = ask
@@ -160,6 +161,11 @@ final class VoiceModel: ObservableObject {
   /// `asSaid`: send the transcript even when it matched an option.
   func send(asSaid: Bool = false) async {
     await stop()
+    // An ask at the Mac takes no answer from the phone; the screen never opens for one, but a stale card could.
+    guard !ask.needsMac else {
+      Recorder.note("answer-refused", "askId=\(ask.askId) via=in-app-voice at-mac", source: Source.app)
+      return
+    }
     // One answer per ask in the app.
     if let earlier = AnsweredAsks.text(for: ask.askId) {
       phase = .sent

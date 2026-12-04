@@ -32,7 +32,8 @@ struct SnoozedView: View {
     let entry = model.snoozes.first { $0.askId == ask.askId && $0.deployment == ask.deployment }
     return VStack(alignment: .leading, spacing: 6) {
       Text(ask.title).font(.headline).foregroundStyle(Palette.ink)
-      Text("\(MacName.text(ask.deployment)) \u{00B7} \(WindowLabel.text(ask.window))")
+      let mac = MacName.text(ask.deployment, macs: model.macs)
+      Text("\(mac) \u{00B7} \(WindowLabel.text(ask.window))")
         .font(.footnote).foregroundStyle(Palette.muted)
       HStack {
         if let entry {

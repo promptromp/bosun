@@ -59,7 +59,7 @@ struct BosunCardWidget: Widget {
       }
       // Only while waiting: an idle or answered card has no ask to answer.
       .widgetURL(
-        cardState.state == .waiting
+        cardState.state == .waiting && !cardState.atMac
           ? (cardState.isChoice
             ? CardLink.choose(askId: cardState.askId) : CardLink.voice(askId: cardState.askId)) : nil
       )

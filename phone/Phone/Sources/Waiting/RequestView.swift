@@ -10,7 +10,8 @@ struct RequestView: View {
 
   private var header: String {
     let window = SpokenName.words(ask.window)
-    return "\(MacName.text(ask.deployment)) · \(window.isEmpty ? "bosun" : window) · \(Ages.text(ask.sentAt))"
+    let mac = MacName.text(ask.deployment, macs: model.macs)
+    return "\(mac) · \(window.isEmpty ? "bosun" : window) · \(Ages.text(ask.sentAt))"
   }
 
   var body: some View {
@@ -21,6 +22,34 @@ struct RequestView: View {
         Text(ask.title).font(.headline)
         if !ask.body.isEmpty { Text(ask.body) }
       }
+      if ask.needsMac { atMacSection } else { answerSections }
+    }
+    .navigationTitle("Request")
+    .navigationBarTitleDisplayMode(.inline)
+    .sheet(
+      isPresented: $voiceOpen,
+      onDismiss: {
+        model.recompute()
+        if !model.waiting.contains(ask) { dismiss() }
+      },
+      content: { NavigationStack { VoiceAnswerView(ask: ask) } }
+    )
+  }
+
+  /// The agent's own dialog (Claude Code's, Codex's or agy's): no way to answer it here, only where to.
+  private var atMacSection: some View {
+    Section {
+      Label(CardActions.atMacLabel, systemImage: "desktopcomputer")
+        .font(.headline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(CardActions.atMacLabel)
+        .accessibilityIdentifier("request-at-mac")
+      Text(WhatHappens.atMac).foregroundStyle(.secondary)
+    }
+  }
+
+  @ViewBuilder private var answerSections: some View {
+    Group {
       Section(ask.isChoice ? "Options" : "Answer") {
         if ask.isChoice {
           ForEach(Array(ask.options.enumerated()), id: \.offset) { index, label in
@@ -74,16 +103,6 @@ struct RequestView: View {
           .accessibilityIdentifier("request-send")
       }
     }
-    .navigationTitle("Request")
-    .navigationBarTitleDisplayMode(.inline)
-    .sheet(
-      isPresented: $voiceOpen,
-      onDismiss: {
-        model.recompute()
-        if !model.waiting.contains(ask) { dismiss() }
-      },
-      content: { NavigationStack { VoiceAnswerView(ask: ask) } }
-    )
   }
 
   private func send(_ text: String, via: String) {

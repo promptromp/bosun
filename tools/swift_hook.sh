@@ -90,7 +90,7 @@ resolve() {
 format() {
   case $package in
     app) set -- Sources Tests ;;
-    phone) set -- Phone PhoneActivity PhoneIntents PhoneNotify Probe Shared Tests UITests ;;
+    phone) set -- Phone PhoneActivity PhoneIntents PhoneNotify Relay Shared Tests UITests ;;
   esac
   exec swift format lint --strict -r "$@" Package.swift
 }

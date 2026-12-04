@@ -168,4 +168,26 @@ final class MacsTests: XCTestCase {
   func testOlderStatusHasNoActivity() {
     XCTAssertEqual(MacStatus.decode(#"{"version": 1, "windows": ["api"]}"#).activity, [])
   }
+
+  func testMacStatusWithoutNameDecodes() {
+    let old = MacStatus.decode(#"{"version": 1, "bosunVersion": "v2026.12.01", "windows": ["api"]}"#)
+    XCTAssertNil(old.name)
+    XCTAssertEqual(old.windows, ["api"], "an old record keeps all it had")
+    XCTAssertEqual(MacStatus.currentVersion, 1, "an added optional field needs no new version")
+  }
+
+  func testMacStatusNameIsTrimmedAndBlankIsMissing() {
+    XCTAssertEqual(MacStatus.decode(#"{"name": "  Acme laptop \n"}"#).name, "Acme laptop")
+    XCTAssertNil(MacStatus.decode(#"{"name": "   "}"#).name)
+    XCTAssertNil(MacStatus.decode(#"{"name": ""}"#).name)
+    let wrong = MacStatus.decode(#"{"name": 5, "bosunVersion": "v1"}"#)
+    XCTAssertNil(wrong.name, "a name of the wrong type reads as missing")
+    XCTAssertEqual(wrong.bosunVersion, "v1")
+  }
+
+  func testMacStatusNameRoundTrips() {
+    let status = MacStatus(bosunVersion: "v2026.12.01", name: "Acme laptop")
+    XCTAssertEqual(MacStatus.decode(status.json), status)
+    XCTAssertNil(MacStatus.decode(MacStatus().json).name)
+  }
 }

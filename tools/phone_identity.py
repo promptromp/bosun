@@ -4,8 +4,9 @@ Xcode reads, so no other tracked file names either value:
 
     python3 -I tools/phone_identity.py xcconfig --out phone/Config/Publisher.xcconfig [--publisher <path>]
     python3 -I tools/phone_identity.py export-options --method {app-store-connect,developer-id} --out <path>
-        [--publisher <path>]
+        [--profile <name>] [--publisher <path>]
 
+`--profile` names the provisioning profile of a manual Developer ID export, required for that method only.
 It exits 0 and prints nothing; on a publisher file it refuses it exits 2 with one line on stderr naming the
 key, never the value, and leaves any earlier output file as it was. It never prints a value.
 """
@@ -65,7 +66,7 @@ def xcconfig_text(p: Publisher) -> str:
     )
 
 
-def export_options_text(p: Publisher, method: str) -> str:
+def export_options_text(p: Publisher, method: str, profile: str | None = None) -> str:
     options: dict[str, object] = {
         "method": method,
         "destination": "export",
@@ -75,6 +76,12 @@ def export_options_text(p: Publisher, method: str) -> str:
     }
     if method == "app-store-connect":
         options["uploadSymbols"] = True
+    else:
+        if not profile:
+            raise IdentityError("a developer-id export needs a profile name")
+        options["signingStyle"] = "manual"
+        options["signingCertificate"] = "Developer ID Application"
+        options["provisioningProfiles"] = {f"{p.bundle_id}.probe": profile}
     return plistlib.dumps(options).decode()
 
 
@@ -100,11 +107,15 @@ def parser() -> argparse.ArgumentParser:
         one.add_argument("--publisher", type=Path, default=DEFAULT_PUBLISHER)
         if name == "export-options":
             one.add_argument("--method", choices=METHODS, required=True)
+            one.add_argument("--profile", default=None)
     return ap
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    ap = parser()
+    args = ap.parse_args(argv)
+    if args.command == "export-options" and (args.method == "developer-id") != bool(args.profile):
+        ap.error("--profile is required for --method developer-id, and for it only")
     try:
         publisher = read_publisher(args.publisher)
     except IdentityError as error:
@@ -113,7 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "xcconfig":
         write_atomically(args.out, xcconfig_text(publisher))
     else:
-        write_atomically(args.out, export_options_text(publisher, args.method))
+        write_atomically(args.out, export_options_text(publisher, args.method, args.profile))
     return 0
 
 

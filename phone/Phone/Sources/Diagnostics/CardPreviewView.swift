@@ -8,6 +8,7 @@ struct CardPreviewView: View {
     let now = Date()
     let asks = DemoData.asks(now: now)
     let choice = CardState.waiting(asks[1], by: "app", at: now)
+    let atMac = asks.first { $0.needsMac }.map { CardState.waiting($0, by: "app", at: now) }
     return [
       ("Idle", CardState.idle(by: "app", at: now)),
       ("Approval", CardState.waiting(asks[0], by: "app", at: now)),
@@ -18,7 +19,7 @@ struct CardPreviewView: View {
         CardState.waiting(asks[0], by: "app", at: now)
           .answered("approve", by: "button", at: now, more: 3)
       ),
-    ]
+    ] + [atMac].compactMap { $0 }.map { ("Needs you at the Mac", $0) }
   }
 
   var body: some View {

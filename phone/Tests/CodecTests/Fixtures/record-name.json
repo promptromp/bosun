@@ -1,0 +1,12 @@
+[
+  {"in": "acme-laptop", "valid": true},
+  {"in": "default", "valid": true},
+  {"in": "Acme-Laptop_2", "valid": true},
+  {"in": "Büro-Mac", "valid": false},
+  {"in": "家のMac", "valid": false},
+  {"in": "_x", "valid": false},
+  {"in": "", "valid": false},
+  {"in": " ", "valid": false},
+  {"in": "Acme Laptop", "valid": false},
+  {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": false}
+]

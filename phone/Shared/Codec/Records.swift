@@ -25,6 +25,12 @@ enum Variant: String, CaseIterable, Codable, Sendable {
   init(lenient raw: String?) {
     self = raw.flatMap { Variant(rawValue: $0) } ?? .unknown
   }
+
+  /// How a request of `category` is presented: a communication notification offers Siri's Reply, which an
+  /// at-the-Mac request must never get, so it is an ordinary one.
+  func presented(category: String) -> Variant {
+    self == .communication && category == AskCategory.atMac ? .active : self
+  }
 }
 
 enum AskCategory {
@@ -34,7 +40,9 @@ enum AskCategory {
   static let choice = "ASK_CHOICE"
   /// A choice ask without one: Choose…, Answer by voice.
   static let choiceNoRecommendation = "ASK_CHOICE_NOREC"
-  static let all = [decide, decideAuth, choice, choiceNoRecommendation]
+  /// A prompt only the Mac can answer (a bosun `dialog`): no actions, the phone only says to go there.
+  static let atMac = "ASK_AT_MAC"
+  static let all = [decide, decideAuth, choice, choiceNoRecommendation, atMac]
 
   static func lenient(_ raw: String?) -> String {
     guard let raw, all.contains(raw) else { return decide }
@@ -199,6 +207,8 @@ struct Ask: Codable, Equatable, Sendable {
 
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
+  /// The agent's own dialog: only the Mac can answer it, so no screen, intent or notification offers an answer.
+  var needsMac: Bool { category == AskCategory.atMac }
 
   static func newId(now: Date = Date()) -> String {
     let stamp = Int(now.timeIntervalSince1970)

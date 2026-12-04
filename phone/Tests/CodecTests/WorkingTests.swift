@@ -130,4 +130,16 @@ final class WorkingTests: XCTestCase {
     XCTAssertEqual(list.idle, 0)
     XCTAssertEqual(list.working, 0)
   }
+
+  func testARowCarriesItsMacsDisplayName() {
+    var named = mac("acme-laptop", [entry("api", .working, 60, doing: "x")])
+    named.status.name = "Acme laptop"
+    let plain = mac("acme-lab", [entry("web", .working, 30, doing: "y")])
+    let list = WorkingRule.list(macs: [named, plain], shown: [], snoozed: [], now: now)
+    let namedRow = list.rows.filter { $0.deployment == "acme-laptop" }
+    let plainRow = list.rows.filter { $0.deployment == "acme-lab" }
+    XCTAssertEqual(namedRow.map(\.macName), ["Acme laptop"])
+    XCTAssertEqual(plainRow.count, 1)
+    XCTAssertNil(plainRow.first?.macName, "a Mac without a name has none")
+  }
 }

@@ -192,7 +192,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
       window: (content.userInfo["window"] as? String) ?? "")
     let action = response.actionIdentifier
     let locked = !LockProbe.protectedDataAvailable()
-    var items = Self.items(for: response, about: about, locked: locked)
+    // The category has no actions; a response that names one anyway answers nothing.
+    let atMac = content.categoryIdentifier == AskCategory.atMac
+    var items = atMac ? [] : Self.items(for: response, about: about, locked: locked)
     items.append(
       Recorder.event(
         "notification-response",
@@ -200,7 +202,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
         source: Source.app, locked: locked))
     let done = UncheckedBox(completionHandler)
     let batch = items
-    let answered = Self.answeredText(for: response, askId: askId)
+    let answered = atMac ? nil : Self.answeredText(for: response, askId: askId)
     Task.detached {
       if let answered { _ = await CardControl.markAnswered(askId: askId, text: answered, by: "notification") }
       await Recorder.upload(batch, source: Source.app)

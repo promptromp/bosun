@@ -12,6 +12,7 @@ struct MacPageView: View {
   let deployment: String
   @State private var command: Command?
   @State private var picker: SchedulePicker?
+  @State private var tell: TellTarget?
   @State private var daysDraft: String?
   /// The version an update sheet names, taken when the sheet opens so it cannot change under it.
   @State private var sheetVersion: String?
@@ -25,7 +26,7 @@ struct MacPageView: View {
   private var record: MacRecord? { model.macs.first { Deployment.clean($0.deployment) == deployment } }
   private var status: MacStatus { record?.status ?? MacStatus() }
   private var controls: MacControls { MacControls(status) }
-  private var mac: String { MacName.text(deployment) }
+  private var mac: String { MacName.text(deployment, macs: model.macs) }
 
   var body: some View {
     List {
@@ -33,6 +34,7 @@ struct MacPageView: View {
       scheduleSection
       agentsSection
       bosunSection
+      tellSection
       runSection
     }
     .navigationTitle(mac)
@@ -42,6 +44,11 @@ struct MacPageView: View {
       NavigationStack { CommandSheet(command: sheetCommand, updateVersion: sheetVersion) }
         .environmentObject(model)
         .presentationDetents(detents)
+    }
+    .sheet(item: $tell) { target in
+      NavigationStack { MessageSheet(target: target) }
+        .environmentObject(model)
+        .presentationDetents([.large])
     }
     .sheet(item: $picker) { schedulePicker in
       NavigationStack { TimePickerSheet(picker: schedulePicker, deployment: deployment, status: status) }
@@ -64,6 +71,16 @@ struct MacPageView: View {
         .accessibilityIdentifier("mac-state")
       } else {
         Text("No report from this Mac yet").foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  /// "Tell a window…", while the Mac has reported windows to tell.
+  @ViewBuilder private var tellSection: some View {
+    if let target = TellTarget(record: record) {
+      Section {
+        Button("Tell a window\u{2026}") { tell = target }
+          .accessibilityIdentifier("tell-window-button")
       }
     }
   }

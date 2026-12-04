@@ -1,15 +1,15 @@
 #!/bin/bash
 # Usage: phone/build.sh <command>
 #
-# Builds bosun's iPhone companion app and its stand-in Mac (BosunProbe), from anywhere: it works in its own
-# folder. Everything but archive, upload and probe-signed is unsigned and needs no account (the first `test`
-# fetches SwiftLint's plugin through SwiftPM, so it needs the network); those three are the owner's, for a
-# TestFlight upload and the Developer ID build of the stand-in Mac.
+# Builds bosun's iPhone companion app and the relay (the stand-in Mac until bosun's side exists, BosunRelay),
+# from anywhere: it works in its own folder. Everything but archive, upload and relay is unsigned and
+# needs no account (the first `test` fetches SwiftLint's plugin through SwiftPM, so it needs the network); those
+# three are the owner's, for a TestFlight upload and the Developer ID build of the relay.
 #
 #   gen      the identity (Config/Publisher.xcconfig, from app/publisher.json by tools/phone_identity.py),
 #            then the Xcode project BosunPhone.xcodeproj from project.yml with xcodegen
 #   sim      gen, then the app for the Simulator (Debug, unsigned)
-#   mac      gen, then BosunProbe for macOS (Debug, unsigned)
+#   mac      gen, then BosunRelay for macOS (Debug, unsigned)
 #   test     the shared codec's tests with swift test (no Xcode project needed)
 #   uitest   gen, then the UI tests in the Simulator, in demo mode, unsigned. DEVICE names the simulator
 #            (default "iPhone 17"), DEVICE_ID picks one by id instead, TEST_ARGS adds xcodebuild arguments,
@@ -21,7 +21,10 @@
 #            (20261203.905 at 09:05, 20261203.5 at 00:05), so that it rises as a number's parts do
 #   archive  gen, then the signed iOS archive of the app into .build/archive/BosunPhone.xcarchive
 #   upload   archive, export it for App Store Connect into .build/export/, then upload the .ipa to TestFlight
-#   probe-signed  gen, then BosunProbe archived and exported Developer ID signed into .build/export-probe/
+#   relay    gen, then BosunRelay archived and exported Developer ID signed into .build/export-relay/. The
+#            export is manual: the local Developer ID Application certificate and the provisioning profile
+#            named by BOSUN_RELAY_PROFILE (exit 2 naming the variable when it is unset); it takes no
+#            -allowProvisioningUpdates, since the key cannot use Apple's cloud-managed certificate.
 #            The three signing commands read the App Store Connect API key from APPLE_API_KEY_PATH (the .p8
 #            file), APPLE_API_KEY_ID and APPLE_API_ISSUER_ID, and check them first (exit 2 naming the
 #            variable, never its value). The team comes from Config/Publisher.xcconfig. No value is printed.
@@ -41,8 +44,8 @@ DERIVED=".build/DerivedData"
 UITEST_DERIVED=".build/DerivedUITests"
 ARCHIVE=".build/archive/BosunPhone.xcarchive"
 EXPORT=".build/export"
-PROBE_ARCHIVE=".build/archive/BosunProbe.xcarchive"
-PROBE_EXPORT=".build/export-probe"
+RELAY_ARCHIVE=".build/archive/BosunRelay.xcarchive"
+RELAY_EXPORT=".build/export-relay"
 
 die() {
   echo "phone/build.sh: $*" >&2
@@ -51,7 +54,7 @@ die() {
 
 die_usage() {
   echo "phone/build.sh: $*" >&2
-  echo "Usage: phone/build.sh gen|sim|mac|test|uitest|icons|ci|build-number|archive|upload|probe-signed|clean" >&2
+  echo "Usage: phone/build.sh gen|sim|mac|test|uitest|icons|ci|build-number|archive|upload|relay|clean" >&2
   exit 2
 }
 
@@ -87,7 +90,7 @@ build_sim_and_tests() {
 }
 
 build_mac() {
-  build BosunProbe 'generic/platform=macOS' Debug/BosunProbe.app
+  build BosunRelay 'generic/platform=macOS' Debug/BosunRelay.app
 }
 
 unit_tests() {
@@ -151,15 +154,24 @@ archive_signed() {
   [ -d "$archive" ] || die "no archive was produced"
 }
 
-# export_signed <archive> <folder> <method>: the options file (the team inside) is made by phone_identity.py.
+# export_signed <archive> <folder> <method> [<profile name>]: the options file (the team inside) is made by
+# phone_identity.py. Developer ID is exported by hand with the named profile, so it takes no signing arguments.
 export_signed() {
-  local archive="$1" folder="$2" method="$3"
+  local archive="$1" folder="$2" method="$3" profile="${4:-}" extra=()
   mkdir -p "$folder"
-  python3 -I ../tools/phone_identity.py export-options --method "$method" --out "$folder/ExportOptions.plist" ||
-    die "cannot make the export options from app/publisher.json"
-  xcodebuild -exportArchive -archivePath "$archive" -exportPath "$folder" \
-    -exportOptionsPlist "$folder/ExportOptions.plist" -allowProvisioningUpdates "${ASC_AUTH[@]}" ||
-    die "xcodebuild could not export $archive"
+  if [ -n "$profile" ]; then
+    extra=(--profile "$profile")
+  fi
+  python3 -I ../tools/phone_identity.py export-options --method "$method" --out "$folder/ExportOptions.plist" \
+    ${extra[@]+"${extra[@]}"} || die "cannot make the export options from app/publisher.json"
+  if [ "$method" = developer-id ]; then
+    xcodebuild -exportArchive -archivePath "$archive" -exportPath "$folder" \
+      -exportOptionsPlist "$folder/ExportOptions.plist" || die "xcodebuild could not export $archive"
+  else
+    xcodebuild -exportArchive -archivePath "$archive" -exportPath "$folder" \
+      -exportOptionsPlist "$folder/ExportOptions.plist" -allowProvisioningUpdates "${ASC_AUTH[@]}" ||
+      die "xcodebuild could not export $archive"
+  fi
 }
 
 archive_app() {
@@ -191,26 +203,32 @@ upload_app() {
   echo "uploaded; it appears in App Store Connect > TestFlight after processing"
 }
 
-probe_signed() {
+relay_signed() {
   local number
   number="$(build_number)"
-  rm -rf "$PROBE_EXPORT"
-  archive_signed BosunProbe 'generic/platform=macOS' "$PROBE_ARCHIVE" "$number"
-  export_signed "$PROBE_ARCHIVE" "$PROBE_EXPORT" developer-id
-  [ -d "$PROBE_EXPORT/BosunProbe.app" ] || die "no BosunProbe.app was exported"
-  echo "exported $PHONE_DIR/$PROBE_EXPORT/BosunProbe.app (build $number)"
-  echo "run it: $PHONE_DIR/$PROBE_EXPORT/BosunProbe.app/Contents/MacOS/BosunProbe status"
+  rm -rf "$RELAY_EXPORT"
+  archive_signed BosunRelay 'generic/platform=macOS' "$RELAY_ARCHIVE" "$number"
+  export_signed "$RELAY_ARCHIVE" "$RELAY_EXPORT" developer-id "$BOSUN_RELAY_PROFILE"
+  [ -d "$RELAY_EXPORT/BosunRelay.app" ] || die "no BosunRelay.app was exported"
+  echo "exported $PHONE_DIR/$RELAY_EXPORT/BosunRelay.app (build $number)"
+  echo "run it: $PHONE_DIR/$RELAY_EXPORT/BosunRelay.app/Contents/MacOS/BosunRelay status"
 }
 
 # signed <command>: the variables first, then gen, then the command.
 signed() {
   require_signing_env
+  if [ "$1" = relay ]; then
+    [ -n "${BOSUN_RELAY_PROFILE:-}" ] || {
+      echo "phone/build.sh: BOSUN_RELAY_PROFILE is not set" >&2
+      exit 2
+    }
+  fi
   gen
   asc_auth
   case "$1" in
     archive) archive_app ;;
     upload) upload_app ;;
-    *) probe_signed ;;
+    *) relay_signed ;;
   esac
 }
 
@@ -249,7 +267,7 @@ main() {
       build_mac
       ;;
     build-number) build_number ;;
-    archive | upload | probe-signed) signed "$1" ;;
+    archive | upload | relay) signed "$1" ;;
     clean) clean ;;
     *) die_usage "unknown command: $1" ;;
   esac

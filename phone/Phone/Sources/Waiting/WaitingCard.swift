@@ -4,9 +4,13 @@ import SwiftUI
 
 struct WaitingCard: View {
   let ask: Ask
+  /// The Mac records the model holds, for the Mac's display name.
+  let macs: [MacRecord]
   let handlers: CardHandlers
 
-  private var who: String { "\(MacName.text(ask.deployment)) \u{00B7} \(WindowLabel.text(ask.window))" }
+  private var who: String {
+    "\(MacName.text(ask.deployment, macs: macs)) \u{00B7} \(WindowLabel.text(ask.window))"
+  }
 
   var body: some View {
     let now = Date()
@@ -53,7 +57,7 @@ struct WaitingCard: View {
 
   /// "work, invoice-exporter, 4 minutes ago. Push the fix? Pushes 3 commits…": the card read as one element.
   private func spoken(_ happens: WhatHappens?, now: Date) -> String {
-    let mac = MacName.text(ask.deployment)
+    let mac = MacName.text(ask.deployment, macs: macs)
     let age = Ages.spoken(ask.sentAt, now: now)
     let head = "\(mac), \(WindowLabel.text(ask.window)), \(age)."
     return [head, ask.title, happens?.text].compactMap { $0 }.joined(separator: " ")

@@ -881,7 +881,7 @@ Open at Login on again.
 ## The phone app
 
 The iPhone app ([guide](phone-app.md), [design](design/phone.md)) is in `phone/`: the app, its three extensions
-(notifications, Siri, the Lock Screen card), the shared code, the UI tests, the stand-in Mac (`BosunProbe`) and the
+(notifications, Siri, the Lock Screen card), the shared code, the UI tests, the relay (`BosunRelay`, the Mac helper) and the
 CloudKit schema. Its Xcode project is made from `phone/project.yml` by xcodegen and
 never committed. You need a Mac with Xcode 26 or newer (the app is built with the iOS 26 SDK and runs on iOS 18
 or newer), xcodegen (`brew install xcodegen`; CI pins its version and SHA-256 in the workflow, which Dependabot does
@@ -893,7 +893,7 @@ not update), and `uv` for the icons.
 |---|---|
 | `gen` | Writes the identity, `phone/Config/Publisher.xcconfig`, from `app/publisher.json` (`tools/phone_identity.py`), then the project, `phone/BosunPhone.xcodeproj` |
 | `sim` | `gen`, then the app for the Simulator (Debug, unsigned) |
-| `mac` | `gen`, then the stand-in Mac for macOS (Debug, unsigned) |
+| `mac` | `gen`, then the relay for macOS (Debug, unsigned) |
 | `test` | The shared code's tests (`swift test`; no Xcode project needed) |
 | `uitest` | `gen`, then the UI tests in the Simulator, in demo mode, unsigned |
 | `icons` | The app icons and the card's knot glyph again, from `docs/assets/logo.png` (`tools/phone_icons.py`, through `uv`) |
@@ -901,7 +901,7 @@ not update), and `uv` for the icons.
 | `build-number` | Prints the build number the signed commands would use |
 | `archive` | `gen`, then the signed iOS archive, in `phone/.build/archive/` |
 | `upload` | `archive`, then the export for App Store Connect and its upload to TestFlight |
-| `probe-signed` | `gen`, then the stand-in Mac archived and exported with Developer ID signing, in `phone/.build/export-probe/` |
+| `relay` | `gen`, then the relay archived and exported with Developer ID signing, in `phone/.build/export-relay/`; needs `BOSUN_RELAY_PROFILE`, the name of a Developer ID profile for the relay's bundle id (exit 2 naming the variable when it is unset), and the export is manual, so it does not use `-allowProvisioningUpdates` |
 | `clean` | Removes what the commands made: `phone/.build`, the project and the identity |
 
 It exits 0 when done, 1 when a step failed (`test` and `uitest` exit with `swift`'s or `xcodebuild`'s own status),
@@ -910,7 +910,7 @@ and 2 on a usage error, a missing xcodegen or a missing signing variable. `uites
 write their images, with `BOSUN_SHOT_SUFFIX` in their names.
 
 Unsigned builds cannot use iCloud, the App Group or notifications: they show that the code compiles, and the UI
-tests run on demo data. Everything that talks to iCloud needs a signed build on a device (and, for the stand-in, the
+tests run on demo data. Everything that talks to iCloud needs a signed build on a device (and, for the relay, the
 Developer ID build).
 
 The commit hooks run `swift format lint`, SwiftLint and `swift test` with warnings as errors for a commit that
@@ -921,8 +921,9 @@ only when `phone/` or what it is built from changes. The UI tests are a local ru
 
 ### Uploading to TestFlight
 
-The signed commands (`archive`, `upload`, `probe-signed`) use Xcode's automatic signing with an App Store Connect
-API key. Set three variables in your own terminal; never paste a key or its ids into a chat, an issue or a pull
+The signed commands (`archive`, `upload`) use Xcode's automatic signing with an App Store Connect
+API key; `relay` reads the same key to check the environment, but exports with a local certificate and the profile
+named by `BOSUN_RELAY_PROFILE`. Set three variables in your own terminal; never paste a key or its ids into a chat, an issue or a pull
 request:
 
 | Variable | What it is |
@@ -973,10 +974,11 @@ own). Then set up once (the steps the proof of concept's setup took, not yet run
 3. **The CloudKit schema**, `phone/CloudKit/schema.ckdb`. After `xcrun cktool save-token` once, check it first
    with `xcrun cktool validate-schema --team-id <team id> --container-id <container> --environment development
    --file phone/CloudKit/schema.ckdb` (the file has not been through it yet), then import it with `import-schema` and
-   the same arguments, and deploy it to Production in the CloudKit Console: TestFlight builds and the stand-in use
+   the same arguments, and deploy it to Production in the CloudKit Console: TestFlight builds and the relay use
    Production.
 4. **App Store Connect:** an app record for `<bundle_id>.phone`, and an internal TestFlight group with your Apple ID.
-5. **A Developer ID Application certificate** for `probe-signed`.
+5. **A Developer ID Application certificate** and a Developer ID provisioning profile for `<bundle_id>.probe`, for
+   `relay`.
 6. Sign in to the same iCloud account on the Mac and the iPhone.
 
 ## Testing without waiting for the schedule

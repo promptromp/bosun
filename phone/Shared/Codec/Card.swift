@@ -37,6 +37,8 @@ struct CardState: Codable, Hashable, Sendable {
   /// How many other requests are still waiting, for the answered card's "3 more waiting" and its Next
   /// button (build 48). Meaningful on the answered phase only: 0 elsewhere.
   var more: Int = 0
+  /// The agent's own dialog (`ASK_AT_MAC`): the card says it needs the Mac and offers no answer.
+  var atMac: Bool = false
 
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
@@ -52,7 +54,8 @@ struct CardState: Codable, Hashable, Sendable {
       title: truncate(ask.title.isEmpty ? "bosun" : ask.title, titleLimit),
       body: truncate(ask.body, bodyLimit), sentAt: ask.sentAt, state: .waiting, answer: "",
       updatedBy: by, updatedAt: at, options: Choice.options(ask.options),
-      recommended: Choice.recommended(ask.recommended, options: Choice.options(ask.options)))
+      recommended: Choice.recommended(ask.recommended, options: Choice.options(ask.options)),
+      atMac: ask.needsMac)
   }
 
   static func idle(by: String, at: Date, deployment: String = Deployment.fallback) -> CardState {
@@ -102,7 +105,9 @@ struct CardState: Codable, Hashable, Sendable {
     guard state != .idle, !askId.isEmpty else { return nil }
     return Ask(
       askId: askId, title: title, body: body, variant: .active, window: window,
-      category: Choice.category(options: options, recommended: recommended) ?? AskCategory.decide,
+      category: atMac
+        ? AskCategory.atMac
+        : Choice.category(options: options, recommended: recommended) ?? AskCategory.decide,
       sentAt: sentAt, deployment: deployment, options: options, recommended: recommended)
   }
 }
@@ -182,7 +187,7 @@ extension CardState {
   private enum CodingKeys: String, CodingKey {
     case askId, window, deployment, title, body, sentAt, state, answer, updatedBy, updatedAt, options,
       recommended,
-      more
+      more, atMac
   }
 
   init(from decoder: Decoder) throws {
@@ -200,6 +205,7 @@ extension CardState {
     options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
     recommended = try container.decodeIfPresent(Int.self, forKey: .recommended)
     more = try container.decodeIfPresent(Int.self, forKey: .more) ?? 0
+    atMac = try container.decodeIfPresent(Bool.self, forKey: .atMac) ?? false
   }
 }
 

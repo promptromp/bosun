@@ -298,6 +298,20 @@ final class MacControlsTests: XCTestCase {
     XCTAssertEqual(CommandText.buttonTitle(.update), "Update with Face ID")
   }
 
+  func testMessageSentence() {
+    let message = command(.message, ["window": "api", "text": "ship it"])
+    XCTAssertEqual(
+      CommandText.sentence(message, mac: "Home", updateVersion: nil), "Send your message to “api” on Home.")
+    XCTAssertEqual(CommandText.buttonTitle(.message), "Send with Face ID")
+    XCTAssertEqual(
+      CommandText.runsLine(message, mac: "Home"), "Runs `bosun send --no-item api -` on Home\n“ship it”")
+    let long = command(.message, ["window": "api", "text": String(repeating: "x", count: 300)])
+    XCTAssertEqual(
+      CommandText.runsLine(long, mac: "Home"),
+      "Runs `bosun send --no-item api -` on Home\n“\(String(repeating: "x", count: 200))…”")
+    XCTAssertEqual(CommandText.runsLine(command(.message), mac: "Home"), "message needs window and text")
+  }
+
   func testStateLines() {
     XCTAssertEqual(CommandText.stateLine(.requested, result: "", mac: "Home", macFresh: true), "Sent")
     XCTAssertEqual(
@@ -310,7 +324,7 @@ final class MacControlsTests: XCTestCase {
       CommandText.stateLine(.failed, result: "exit 1", mac: "Home", macFresh: true), "Failed: exit 1")
     XCTAssertEqual(CommandText.stateLine(.failed, result: "", mac: "Home", macFresh: true), "Failed")
     XCTAssertEqual(CommandText.stateLine(.expired, result: "", mac: "Home", macFresh: true), "Expired")
-    XCTAssertEqual(CommandAction.allCases.count, 5)
+    XCTAssertEqual(CommandAction.allCases.count, 6)
     XCTAssertEqual(
       [CommandState.requested, .running, .done, .failed, .expired].map(CommandText.isFinal),
       [false, false, true, true, true])

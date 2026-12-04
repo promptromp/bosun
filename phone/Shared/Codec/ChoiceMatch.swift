@@ -43,6 +43,18 @@ enum OptionMatch {
     text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
   }
 
+  /// True when the text is nothing but a reference to an option: every word is a number, an ordinal, a word
+  /// for the recommendation or a filler ("option two please", "the second one", "2", "the recommended one").
+  /// The relay matches only such a text, so a sentence that also says something else is sent whole.
+  static func isReference(_ text: String) -> Bool {
+    let heard = tokens(text)
+    return !heard.isEmpty
+      && heard.allSatisfy { word in
+        fillers.contains(word) || pointers.contains(word) || numbers[word] != nil || soundAlikes[word] != nil
+          || ordinals[word] != nil || word.hasPrefix("recommend")
+      }
+  }
+
   static func match(_ transcript: String, options: [String], recommended: Int?) -> Result? {
     let heard = tokens(transcript)
     guard !heard.isEmpty, !options.isEmpty, !heard.contains(where: negations.contains) else { return nil }
