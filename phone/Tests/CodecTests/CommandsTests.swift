@@ -181,6 +181,13 @@ final class CommandsTests: XCTestCase {
     XCTAssertNotNil(argv(message(text: "see /tmp")))
   }
 
+  func testMessageRefusesWindowStartingWithDash() {
+    for window in ["-h", "--new", "--list"] {
+      XCTAssertEqual(reason(message(window: window)), "a window name can't start with -", window)
+    }
+    XCTAssertEqual(argv(message(window: "a-b")), ["bosun", "send", "--no-item", "a-b", "-"])
+  }
+
   func testMessageKeepsNewlinesAndUnicode() {
     let text = "line one\nline two — café 日本語 👍🏽"
     XCTAssertNotNil(argv(message(text: text)))

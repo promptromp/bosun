@@ -82,8 +82,9 @@ enum CommandTable {
     guard let window = args["window"], let text = args["text"],
       !window.isEmpty, WindowName.clean(window) == window, !text.isEmpty
     else { return refuse("message needs window and text") }
+    if window.hasPrefix("-") { return refuse("a window name can't start with -") }
     if text.count > messageLimit { return refuse("the message is over \(messageLimit) characters") }
-    if text.drop(while: { $0.isWhitespace || $0.isNewline }).first == "/" {
+    if text.drop(while: { $0.isWhitespace }).first == "/" {
       return refuse("a message can't start with /")
     }
     return .success(["bosun", "send", "--no-item", window, "-"])
