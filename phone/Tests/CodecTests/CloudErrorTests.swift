@@ -16,9 +16,11 @@ final class CloudErrorTests: XCTestCase {
     }
   }
 
-  func testZoneBusyWaitsThirtySeconds() {
+  func testZoneBusyWaitsForTheRetryAfterElseThirtySeconds() {
     XCTAssertEqual(
       StoreError.from(code: CloudErrorCode.zoneBusy, retryAfter: nil), .throttled(retryAfter: 30))
+    XCTAssertEqual(
+      StoreError.from(code: CloudErrorCode.zoneBusy, retryAfter: 4.5), .throttled(retryAfter: 4.5))
   }
 
   func testNetworkErrors() {

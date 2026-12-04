@@ -40,10 +40,8 @@ extension StoreError {
   /// with the code only: never a record's contents or ids.
   static func from(code: Int, retryAfter: Double?) -> StoreError {
     switch code {
-    case CloudErrorCode.requestRateLimited, CloudErrorCode.serviceUnavailable:
+    case CloudErrorCode.requestRateLimited, CloudErrorCode.serviceUnavailable, CloudErrorCode.zoneBusy:
       .throttled(retryAfter: retryAfter ?? defaultRetryAfter)
-    case CloudErrorCode.zoneBusy:
-      .throttled(retryAfter: defaultRetryAfter)
     case CloudErrorCode.networkUnavailable, CloudErrorCode.networkFailure:
       .network
     case CloudErrorCode.notAuthenticated, CloudErrorCode.accountTemporarilyUnavailable:
