@@ -137,6 +137,10 @@ is left out, as it may be untrue: "1 snoozed · 2 working", or "Not up to date" 
   no request of its own to read, Siri says "There was a problem getting bosun's latest activity. Try again in a
   moment." (with snoozed ones: "There was a problem getting bosun's latest activity. 2 snoozed, the next back at
   17:00."), never "bosun has nothing for you." or "Nothing new." A cached request is still read.
+  "Approve in bosun" and "Answer in bosun" follow it: with no request known and no answer from CloudKit they record
+  nothing and say "There was a problem getting bosun's latest activity, so nothing was approved. Try again in a
+  moment." or "..., so your answer wasn't sent. Try again in a moment." (`VoiceAct.refusal`); a known request is
+  acted on as before, and only an answered fetch with nothing open acts on no open ask.
 
 ### Snooze
 

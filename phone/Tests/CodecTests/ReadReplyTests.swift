@@ -72,4 +72,51 @@ final class ReadReplyTests: XCTestCase {
     XCTAssertFalse(
       text(snoozed: [snooze("b", until: at(17, 0))], fetched: false).contains("Nothing new"))
   }
+
+  // MARK: VoiceAct
+
+  func refusal(
+    _ action: VoiceAct.Action, latest: Ask? = nil, snoozed: Int = 0, fetched: Bool = true
+  ) -> String? {
+    VoiceAct.refusal(action, latest: latest, snoozed: snoozed, fetched: fetched)
+  }
+
+  func testAKnownRequestIsActedOnWhateverTheFetchSaid() {
+    for action in [VoiceAct.Action.approve, .answer] {
+      for fetched in [true, false] {
+        XCTAssertNil(refusal(action, latest: ask(), snoozed: 2, fetched: fetched))
+      }
+    }
+  }
+
+  func testAFailedFetchWithNothingKnownRefusesBothActions() {
+    let approve =
+      "There was a problem getting bosun's latest activity, so nothing was approved. Try again in a moment."
+    let answer =
+      "There was a problem getting bosun's latest activity, so your answer wasn't sent. Try again in a moment."
+    for snoozed in [0, 3] {
+      XCTAssertEqual(refusal(.approve, snoozed: snoozed, fetched: false), approve)
+      XCTAssertEqual(refusal(.answer, snoozed: snoozed, fetched: false), answer)
+    }
+  }
+
+  func testAnsweredFetchWithOnlySnoozedSaysSoUnchanged() {
+    XCTAssertEqual(
+      refusal(.approve, snoozed: 2), SnoozeText.approveNothing(snoozed: 2))
+    XCTAssertEqual(
+      refusal(.answer, snoozed: 2), SnoozeText.answerNothing(snoozed: 2))
+  }
+
+  func testAnsweredFetchWithNothingActsOnNoOpenAsk() {
+    XCTAssertNil(refusal(.approve))
+    XCTAssertNil(refusal(.answer))
+  }
+
+  func testAFailedFetchWithNothingKnownNeverActs() {
+    for action in [VoiceAct.Action.approve, .answer] {
+      for snoozed in 0...3 {
+        XCTAssertNotNil(refusal(action, snoozed: snoozed, fetched: false))
+      }
+    }
+  }
 }

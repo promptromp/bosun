@@ -73,10 +73,12 @@ struct AnswerBosunIntent: AppIntent {
     }
     let (locked, event) = await IntentSupport.begin("AnswerBosunIntent")
     let waiting = await IntentSupport.latestWaiting()
-    let (latest, snoozed) = (waiting.ask, waiting.snoozed)
-    if latest == nil, !snoozed.isEmpty {
+    let latest = waiting.ask
+    let refusal = VoiceAct.refusal(
+      .answer, latest: latest, snoozed: waiting.snoozed.count, fetched: waiting.fetched)
+    if let reply = refusal {
       await Recorder.upload([event], source: Source.app)
-      return .result(dialog: IntentDialog(stringLiteral: SnoozeText.answerNothing(snoozed: snoozed.count)))
+      return .result(dialog: IntentDialog(stringLiteral: reply))
     }
     let answer = Recorder.answer(
       askId: latest?.askId ?? "none", text: text, via: "shortcut-answer",
@@ -155,10 +157,12 @@ enum ApproveRun {
     }
     let (locked, event) = await IntentSupport.begin(name)
     let waiting = await IntentSupport.latestWaiting()
-    let (latest, snoozed) = (waiting.ask, waiting.snoozed)
-    if latest == nil, !snoozed.isEmpty {
+    let latest = waiting.ask
+    let refusal = VoiceAct.refusal(
+      .approve, latest: latest, snoozed: waiting.snoozed.count, fetched: waiting.fetched)
+    if let reply = refusal {
       await Recorder.upload([event], source: Source.app)
-      return .result(dialog: IntentDialog(stringLiteral: SnoozeText.approveNothing(snoozed: snoozed.count)))
+      return .result(dialog: IntentDialog(stringLiteral: reply))
     }
     let answer = Recorder.answer(
       askId: latest?.askId ?? "none", text: "approve", via: via,
