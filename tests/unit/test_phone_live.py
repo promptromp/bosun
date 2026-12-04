@@ -90,6 +90,20 @@ def test_write_slow_keeps_the_other_part_and_leaves_no_temporary(tmp_path: Path)
     assert [p.name for p in tmp_path.iterdir()] == [phone_live.SLOW_FILE]
 
 
+def test_write_slow_cut_short_leaves_no_temporary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write that fails before the rename (a full disk, a refused rename) removes its temporary file."""
+    phone_live.write_slow(tmp_path, update=("v2026.12.02", NOW))
+
+    def refuse(*_: Any) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr("phone_live.os.replace", refuse)
+    with pytest.raises(OSError):
+        phone_live.write_slow(tmp_path, wake=(True, NOW))
+    assert [p.name for p in tmp_path.iterdir()] == [phone_live.SLOW_FILE]
+    assert "wake" not in phone_live.read_slow(tmp_path)
+
+
 def test_update_available_names_the_newer_version_unless_skipped() -> None:
     newer = {"available": True, "skipped": False, "latest": {"version": "v2026.12.03"}, "error": None}
     assert phone_live.newer_version(newer) == "v2026.12.03"

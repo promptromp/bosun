@@ -97,8 +97,11 @@ remove_app() {
   app_py quit || exit 1
   login_off
   app_py delete || exit
-  if job_loaded "$(relay_label)"; then echo "The phone relay keeps running (bosun phone relay off stops it)."; fi
+  if relay_loaded; then echo "The phone relay keeps running (bosun phone relay off stops it)."; fi
 }
+
+# Whether the phone relay's job is loaded, asking launchctl for at most 5 seconds (quit's limit for the same look).
+relay_loaded() { run_with_timeout 5 launchctl print "gui/$(id -u)/$(relay_label)" >/dev/null 2>&1; }
 
 # Open at Login off: unloaded, its plist removed (reload_job with nothing to load).
 login_off() { reload_job "$(app_label)" /dev/null "$(app_plist)" || die "could not turn Open at Login off"; }

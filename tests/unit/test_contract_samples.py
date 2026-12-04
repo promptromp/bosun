@@ -306,3 +306,18 @@ class PhoneReportSampleTest(unittest.TestCase):
         self.assertEqual((asks[0]["yes"], asks[0]["no"], asks[0]["takesText"]), ("Yes", "No", True))
         self.assertEqual(report["mac"]["status"]["name"], "Acme laptop")
         self.assertEqual(report["watch"], ["/Users/me/.local/state/bosun/signals"])
+        # the phone's relay tests name the dialog by its id (RelayEngine*Tests), and its report test the
+        # windows, the activity's states and the working acme-web row's words (RelayReportTests)
+        dialog = asks[2]
+        self.assertEqual(
+            (dialog["id"], dialog["window"], dialog["kind"]),
+            ("wait-1796376300000:4244:session-c", "acme-docs", "dialog"),
+        )
+        status = report["mac"]["status"]
+        self.assertEqual(status["bosunVersion"], "2026.12.1")
+        self.assertEqual(status["windows"], ["orchestrator", "acme-api", "acme-docs", "acme-web"])
+        activity = status["activity"]
+        self.assertEqual([e["state"] for e in activity], ["waiting", "waiting", "waiting", "working"])
+        working = activity[-1]
+        self.assertEqual(working["window"], "acme-web")
+        self.assertEqual(working["doing"], "Running the invoice-exporter tests")

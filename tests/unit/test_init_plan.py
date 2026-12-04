@@ -264,6 +264,18 @@ class RecommendTest(unittest.TestCase):
         plan = init_plan.build_plan(the_facts, answers, DirState(), force=True)
         self.assertEqual(init_plan.parse_env(plan.files[0].text)["BOSUN_DEPLOYMENT"], "acme-a")
 
+    def test_an_empty_deployment_line_is_unset_and_replaceable(self) -> None:
+        text = 'BOSUN_DEPLOYMENT=""\n'
+        env = init_plan.parse_env(text)
+        the_facts = facts(local_host_name="Acme-Laptop", files={"bosun.env": text}, env=env)
+        self.assertEqual(init_plan.recommend(the_facts).deployment, "")
+        answers = replace(init_plan.recommend(the_facts), deployment="acme-b")
+        keep = init_plan.settings_to_keep(the_facts, answers)
+        self.assertNotIn("BOSUN_DEPLOYMENT", keep)
+        merged = init_plan.merge_env(text, answers, keep)
+        self.assertEqual(init_plan.parse_env(merged)["BOSUN_DEPLOYMENT"], "acme-b")
+        self.assertEqual(merged.count("BOSUN_DEPLOYMENT="), 1)
+
     def test_deployment_from_local_host_name_is_checked(self) -> None:
         self.assertEqual(init_plan.deployment_from("Acme-Laptop"), "acme-laptop")
         self.assertEqual(init_plan.deployment_from("acme-laptop"), "acme-laptop")

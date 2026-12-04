@@ -165,6 +165,16 @@ class OnTest(World):
         self.assertIsNone(again.deployment)
         self.assertEqual((self.config / "bosun.env").read_text(), text)
 
+    def test_on_replaces_an_empty_deployment_line(self) -> None:
+        """BOSUN_DEPLOYMENT="" in bosun.env is unset: `on` writes the id in its place, one line of it."""
+        path = self.config / "bosun.env"
+        path.write_text('BOSUN_START_TIME="09:00"\nBOSUN_DEPLOYMENT=""\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            placed = self.on(self.built, {**self.env, "BOSUN_DEPLOYMENT": ""})
+        self.assertEqual(placed.deployment, "acme-laptop")
+        lines = [line for line in path.read_text().splitlines() if line.startswith("BOSUN_DEPLOYMENT=")]
+        self.assertEqual(lines, ['BOSUN_DEPLOYMENT="acme-laptop"'])
+
     def test_on_without_bundle_uses_the_placed_one_or_refuses(self) -> None:
         with self.assertRaises(phone_relay.RelayError) as refused:
             self.on(None)

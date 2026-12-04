@@ -161,8 +161,12 @@ def write_slow(
         cache["wake"] = {"at": wake[1].isoformat(timespec="seconds"), "needsPassword": wake[0]}
     state_dir.mkdir(parents=True, exist_ok=True)
     temporary = state_dir / f".{SLOW_FILE}.{os.getpid()}"
-    temporary.write_text(json.dumps(cache) + "\n")
-    os.replace(temporary, state_dir / SLOW_FILE)
+    try:
+        temporary.write_text(json.dumps(cache) + "\n")
+        os.replace(temporary, state_dir / SLOW_FILE)
+    except BaseException:  # cut short (a full disk, a refused rename, a signal): no temporary file left
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def newer_version(answer: Mapping[str, Any]) -> str | None:

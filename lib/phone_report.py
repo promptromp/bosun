@@ -101,7 +101,8 @@ def _status(facts: PhoneFacts) -> dict[str, Any]:
     name = (facts.mac_name or "").strip()
     if name:
         status["name"] = name[:DEPLOYMENT_MAX]
-    status["bosunVersion"] = facts.bosun_version
+    if facts.bosun_version:  # an unknown version is left out, never sent empty
+        status["bosunVersion"] = facts.bosun_version
     status["running"] = facts.running
     if facts.since:
         status["since"] = _time(facts.since)

@@ -178,7 +178,12 @@ def test_unknowns_are_left_out_not_false() -> None:
         assert key not in status
     known = phone_report.report(_facts(wake_needs_password=False))["mac"]["status"]
     assert known["wakeNeedsPassword"] is False
-    assert known["wakeNeedsPassword"] is False
+
+
+def test_empty_bosun_version_is_left_out() -> None:
+    assert "bosunVersion" not in phone_report.report(_facts(bosun_version=""))["mac"]["status"]
+    known = phone_report.report(_facts(bosun_version="v2026.12.05"))["mac"]["status"]
+    assert known["bosunVersion"] == "v2026.12.05"
 
 
 def test_kinds_are_strings_and_names_never_empty() -> None:
