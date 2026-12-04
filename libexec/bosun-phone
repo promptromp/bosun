@@ -1,0 +1,51 @@
+#!/bin/bash
+# Usage: bosun phone report [--json]
+#
+# What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
+# (running, since when, the schedule, each window's activity and agent version, bosun's version, whether a newer
+# bosun exists, whether the wake needs a password) and what each waiting window asks (a permission, a question or
+# a dialog). It only reads, also while bosun is stopped, and starts no agent.
+#   report  the object (always JSON; --json is accepted). A newer bosun and the wake's password are learned
+#           slowly, by a detached refresh the report never waits for and caches in
+#           $BOSUN_STATE_DIR/phone-slow.json, so the first report leaves both out.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+load_config
+
+# The slow cache's refresh (internal: a report starts it, detached): one at a time, and only for the parts that are
+# due. The wake is asked of sudo here, by the same check `bosun settings set` makes; the rest is lib/phone_live.py's.
+refresh_slow() {
+  lock_here phone-slow 0 || exit 0 # another refresh runs: nothing to do
+  local wake=skip due
+  due="$(phone_live due)" || exit 1
+  case " $due " in
+    *" wake "*)
+      if wake_sudo_allowed "$BOSUN_DAYS" "$BOSUN_START_TIME"; then wake=yes; else wake=no; fi
+      ;;
+  esac
+  phone_live refresh-slow --wake "$wake"
+}
+
+# lib/phone_live.py with the config it reads, passed as it was loaded (load_config does not export it).
+phone_live() { # <args...>
+  BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_SESSION_NAME="$BOSUN_SESSION_NAME" BOSUN_TMUX_SOCKET="$BOSUN_TMUX_SOCKET" \
+    BOSUN_DAYS="$BOSUN_DAYS" BOSUN_START_TIME="$BOSUN_START_TIME" BOSUN_AWAKE_UNTIL="$BOSUN_AWAKE_UNTIL" \
+    BOSUN_START_AT_LOGIN="$BOSUN_START_AT_LOGIN" BOSUN_MAC_NAME="$BOSUN_MAC_NAME" BOSUN_DEPLOYMENT="$BOSUN_DEPLOYMENT" \
+    BOSUN_UPDATE_CHANNEL="$BOSUN_UPDATE_CHANNEL" python3 "$BOSUN_ROOT/lib/phone_live.py" "$@"
+}
+
+case "${1:-}" in
+  "" | -h | --help)
+    usage
+    [ -n "${1:-}" ]
+    ;;
+  report)
+    shift
+    for arg in "$@"; do
+      [ "$arg" = --json ] || die_usage "unknown argument $arg"
+    done
+    phone_live report "$@"
+    ;;
+  refresh-slow) refresh_slow ;;
+  *) die_usage "unknown command $1" ;;
+esac

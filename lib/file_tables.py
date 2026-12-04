@@ -61,6 +61,9 @@ STATE_FILES = (
     ("update.json", WORKING),  # the update's record (docs/design/update.md)
     ("update.json.tmp", WORKING),
     ("update.lock", WORKING),
+    ("phone-slow.json", WORKING),  # what `bosun phone report` learned slowly (a newer bosun, the wake)
+    (".phone-slow.json.*", WORKING),
+    ("phone-slow.lock", WORKING),  # held by the refresh that finds those out
     ("update-skip.json", WORKING),  # the release `--skip` said not to offer
     (".update-skip.json.tmp", WORKING),
     ("quit.json", WORKING),  # bosun is stopped until started (lib/quit_state.py)

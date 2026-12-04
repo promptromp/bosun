@@ -50,6 +50,7 @@ Inside the tmux session
   trust       Mark repo folders as trusted by each agent in use, so unattended starts do not stall
   guard       Permission guard hooks for the orchestrator (asks before MCP writes, denies force pushes; approvals)
   sessions    Every window with its agent, session id, status and transcript (--json)
+  phone       What the phone relay sends the phone: the Mac's status and what its windows ask (report)
   events      Push events from repo sessions (reports, what I typed there, drafts, windows at a
               prompt) to the idle orchestrator (the check-in loop, with BOSUN_EVENTS_ENABLED=1)
   slack-watch Look for new Slack mentions, DMs and thread replies (read-only headless Claude) and

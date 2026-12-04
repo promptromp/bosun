@@ -2593,6 +2593,30 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py'
+# refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
+phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
+  local report
+  report="$(env ${2:+"$2"} "$BOSUN" phone report --json </dev/null)" && jq -e "$1" <<<"$report" >/dev/null
+}
+check "report while stopped says so, with no asks, and (the first one) leaves out what is learned slowly" phone_check '.contract == 1 and .asks == [] and .mac.status.running == false and .mac.status.windows == [] and
+  (.mac.status | has("updateAvailable") == false and has("wakeNeedsPassword") == false)' BOSUN_SESSION_NAME=no-such-session
+check "report with a waiting fake window has its one dialog" phone_check '
+  (.asks | length) == 1 and .asks[0].kind == "dialog" and .asks[0].window == "gamma" and .asks[0].category == "ASK_AT_MAC"
+  and .mac.status.running == true and ([.mac.status.activity[] | select(.state == "waiting") | .window] == ["gamma"])'
+check "report ids are record names" bash -c '
+  "$2" phone report --json </dev/null | jq -r ".mac.id, .asks[].id" | python3 -c "
+import sys
+sys.path.insert(0, sys.argv[1] + \"/lib\")
+import phone_ids
+lines = sys.stdin.read().split()
+sys.exit(0 if lines and phone_ids.valid_deployment(lines[0]) and all(map(phone_ids.valid_record_name, lines)) else 1)" "$1"' _ "$ROOT" "$BOSUN"
+mkdir -p "$WORK/ioreg-bin"
+cp "$ROOT/tests/sandbox/macos/ioreg" "$WORK/ioreg-bin/ioreg" # the stand-in: a desk idle for BOSUN_TEST_IDLE_NS
+check "the idle time is the Mac's, from ioreg" test "$(PATH="$WORK/ioreg-bin:$PATH" BOSUN_TEST_IDLE_NS=2500000000 python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import phone_live; print(phone_live.idle_seconds())' "$ROOT")" = 2.5
+check "a refresh in the background learns the wake" wait_for 30 bash -c '[ -f "$1/phone-slow.json" ] && jq -e ".wake.needsPassword | type == \"boolean\"" "$1/phone-slow.json" >/dev/null' _ "$BOSUN_STATE_DIR"
+check "... and the next report says it" phone_check '.mac.status.wakeNeedsPassword | type == "boolean"'
+
 # A real restart in a window: the manifest folder, a split window, and what an update asks of each window (refresh
 # --update-restart, which bosun update runs), on refresh's fake Claude windows. It ends their session.
 section update-restart "refresh in a window and --update-restart (refresh's fake Claude windows)" needs refresh covers 'libexec/bosun-refresh,libexec/bosun-launch,libexec/bosun-stop,lib/launch_record.py,lib/claude_state.py,lib/pane_input.py,lib/codex_state.py'

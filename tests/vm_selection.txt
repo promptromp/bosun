@@ -104,6 +104,8 @@ none app/.swiftlint.yml
 # The iPhone companion app: built and tested by its own commands, never in the Mac VM.
 none phone/**
 none lib/phone_report.py
+none lib/phone_live.py
+none libexec/bosun-phone
 # The console's page and its views (the parts read its API and its token: lib/console_server.py and the views
 # they check are in their covers), the examples, and what only the smoke suite and the unit tests can show.
 none console/**

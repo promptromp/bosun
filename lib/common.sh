@@ -2059,6 +2059,14 @@ wake_args_for() { # [days] [start HH:MM]
   wake_args=(repeat wakeorpoweron "${1:-$BOSUN_DAYS}" "$(shift_time "${2:-$BOSUN_START_TIME}" "$BOSUN_WAKE_DELAY_MINUTES"):00")
 }
 
+# Whether sudo allows, without a password, the very pmset command set_wake would run for <days> and <start>
+# (wake_args_for): `sudo -n -l` asks sudoers without running it. `bosun settings set` asks it before it writes,
+# and `bosun phone report` to tell the phone whether the wake needs a password. Succeeds when it does.
+wake_sudo_allowed() { # [days] [start HH:MM]
+  wake_args_for "$@"
+  sudo -n -l pmset "${wake_args[@]}" >/dev/null 2>&1
+}
+
 # Whose the Mac's repeating wake is, for the settings in force (bosun.env and the environment): lib/settings.py's
 # wake-owner, which `bosun settings`, doctor and install.sh share. ours, leftover (bosun's, though BOSUN_WAKE=0),
 # other or none. <schedule>: what `pmset -g sched` printed; "": it is asked.
