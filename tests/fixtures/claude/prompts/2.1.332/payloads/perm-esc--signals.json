@@ -1,0 +1,9 @@
+[
+  {
+    "at": "2026-12-04T18:38:57+00:00",
+    "event": "PermissionRequest",
+    "kind": "Bash",
+    "session": "668220d0-123c-4a19-8e08-556108583ab5",
+    "detail": "touch probe-esc"
+  }
+]

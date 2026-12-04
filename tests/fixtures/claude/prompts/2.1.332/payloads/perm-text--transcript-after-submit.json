@@ -1,0 +1,380 @@
+[
+  {
+    "type": "file-history-snapshot",
+    "messageId": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+    "snapshot": {
+      "messageId": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:39:12.094Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "eca5b221-1d91-45bc-972f-ed82d6884ca0",
+    "isSidechain": false,
+    "promptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Run exactly this shell command with the Bash tool, and nothing else: touch probe-text. Then reply with just: done."
+    },
+    "uuid": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+    "timestamp": "2026-12-04T18:39:11.960Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "turnPosition": {
+      "promptIndex": 4,
+      "turnIndex": 4
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request-blob",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": null,
+    "trimmed": "724 characters left out of the fixture"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:12.106Z",
+    "trimmed": "1631 characters left out of the fixture"
+  },
+  {
+    "parentUuid": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000014",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_010000000000000000000015",
+          "name": "Bash",
+          "input": {
+            "command": "touch probe-text",
+            "description": "Create empty file probe-text"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 226,
+        "cache_read_input_tokens": 31212,
+        "output_tokens": 81,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 226
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 4,
+            "output_tokens": 81,
+            "cache_read_input_tokens": 31212,
+            "cache_creation_input_tokens": 226,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 226,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "toolInputStreamMs": 305,
+    "wireToolInputs": {
+      "toolu_010000000000000000000015": {
+        "command": "touch probe-text",
+        "description": "Create empty file probe-text"
+      }
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000016",
+    "requestRef": "e12143a7-d6b2-4735-8858-5ba30357fc84",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "40feacb7-5f33-4c80-a724-ca9239d3a6f6",
+    "timestamp": "2026-12-04T18:39:12.936Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "40feacb7-5f33-4c80-a724-ca9239d3a6f6",
+    "isSidechain": false,
+    "promptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+          "is_error": true,
+          "tool_use_id": "toolu_010000000000000000000015"
+        }
+      ]
+    },
+    "uuid": "4f19039c-d7a3-438e-b681-a32a5e7ac878",
+    "timestamp": "2026-12-04T18:39:13.571Z",
+    "toolUseResult": "User rejected tool use",
+    "toolDenialKind": "user-rejected",
+    "toolDenialBeforeRun": true,
+    "sourceToolAssistantUUID": "40feacb7-5f33-4c80-a724-ca9239d3a6f6",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "4f19039c-d7a3-438e-b681-a32a5e7ac878",
+    "isSidechain": false,
+    "promptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Request interrupted by user for tool use]"
+        }
+      ]
+    },
+    "rowSource": "harness",
+    "uuid": "fdf6d492-292a-46c6-85f9-af22d4ea1bd6",
+    "timestamp": "2026-12-04T18:39:13.571Z",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "file-history-snapshot",
+    "messageId": "dbde2f03-e6e1-480c-b108-ab787f77b6fa",
+    "snapshot": {
+      "messageId": "dbde2f03-e6e1-480c-b108-ab787f77b6fa",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:39:15.072Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "fdf6d492-292a-46c6-85f9-af22d4ea1bd6",
+    "isSidechain": false,
+    "promptId": "0086841e-9a5e-48fe-98bf-bca2c8c3790c",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Do not create that file. Reply with just: skipped"
+    },
+    "uuid": "dbde2f03-e6e1-480c-b108-ab787f77b6fa",
+    "timestamp": "2026-12-04T18:39:14.926Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "0086841e-9a5e-48fe-98bf-bca2c8c3790c",
+    "turnPosition": {
+      "promptIndex": 5,
+      "turnIndex": 5
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request-blob",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": null,
+    "trimmed": "659 characters left out of the fixture"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:15.085Z",
+    "trimmed": "1631 characters left out of the fixture"
+  },
+  {
+    "parentUuid": "dbde2f03-e6e1-480c-b108-ab787f77b6fa",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000045",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "skipped"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 201,
+        "cache_read_input_tokens": 31438,
+        "output_tokens": 5,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 201
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 4,
+            "output_tokens": 5,
+            "cache_read_input_tokens": 31438,
+            "cache_creation_input_tokens": 201,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 201,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000046",
+    "requestRef": "41b21bcb-2ef9-4bc5-af3a-0b77d7ab63ea",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "f0bfa725-88d1-415a-bb1f-3a5b00393758",
+    "timestamp": "2026-12-04T18:39:15.627Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "f0bfa725-88d1-415a-bb1f-3a5b00393758",
+    "isSidechain": false,
+    "type": "system",
+    "subtype": "stop_hook_summary",
+    "hookCount": 2,
+    "hookInfos": [
+      {
+        "command": "/opt/homebrew/bin/python3 /Users/admin/prompts-recorder.py /Users/admin/prompts-record/2.1.332/payloads/inbox ",
+        "durationMs": 31
+      },
+      {
+        "command": "/Users/admin/.local/share/bosun/bin/bosun hook signal --window acme-prompts "
+      }
+    ],
+    "hookErrors": [],
+    "failedHookErrorIndexes": [],
+    "hookAdditionalContext": [],
+    "preventedContinuation": false,
+    "stopReason": "",
+    "hasOutput": false,
+    "level": "suggestion",
+    "timestamp": "2026-12-04T18:39:15.670Z",
+    "uuid": "5451521f-4fbc-41b8-afa7-3bc93594844e",
+    "toolUseID": "bc78a536-99c6-4bfd-86a6-fd856da304b5",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "5451521f-4fbc-41b8-afa7-3bc93594844e",
+    "isSidechain": false,
+    "type": "system",
+    "subtype": "turn_duration",
+    "durationMs": 747,
+    "messageCount": 33,
+    "timestamp": "2026-12-04T18:39:15.671Z",
+    "uuid": "a229e1e9-d2a8-410b-b192-b16182c28507",
+    "isMeta": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  }
+]

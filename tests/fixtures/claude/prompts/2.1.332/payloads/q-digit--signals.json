@@ -1,0 +1,15 @@
+[
+  {
+    "at": "2026-12-04T18:39:51+00:00",
+    "event": "PermissionRequest",
+    "kind": "AskUserQuestion",
+    "session": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "at": "2026-12-04T18:39:52+00:00",
+    "event": "Stop",
+    "kind": "",
+    "session": "668220d0-123c-4a19-8e08-556108583ab5",
+    "running": []
+  }
+]

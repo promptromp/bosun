@@ -1,0 +1,24 @@
+
+[38;5;246m[48;5;237m❯ [38;5;231mCall the AskUserQuestion tool exactly once, with two questions, multiSelect [39m
+  [38;5;231mfalse for both. First: question "Which fruit should the probe use?", header [39m
+  [38;5;231m"Fruit", options "Apple", "Banana", "Cherry" (a short description each). [39m
+  [38;5;231mSecond: question "Which color should the probe use?", header "Color", options[39m
+  [38;5;231m"Red", "Green", "Blue" (a short description each). When I have answered, [39m
+  [38;5;231mreply with just the answers you got.[39m
+
+[38;5;246m[49m────────────────────────────────────────────────────────────────────────────────
+[39m←  ☒ Fruit  ☒ Color [38;5;16m[48;5;153m ✔ Submit [38;5;246m[49m →[39m
+
+[1m[38;5;231mReview your answers[0m
+
+ ● Which fruit should the probe use?
+   [38;5;114m→ Apple[39m
+ ● Which color should the probe use?
+   [38;5;114m→ Red[39m
+
+[38;5;153m❯[39m [38;5;246m1. [38;5;153mSubmit answers[39m
+  [38;5;246m2. [39mCancel
+
+
+
+[38;5;244m───────────────────────────────────────────────────────────────── acme-prompts ─

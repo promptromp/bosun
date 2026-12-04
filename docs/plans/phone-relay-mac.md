@@ -143,6 +143,67 @@ builds what" (the `bosun` window's list) and "Testing". Also "Left for later" it
 Task 1 records what Claude Code really does. Tasks 4 and 10 build on that record: the permission kind and the answer
 keys. Until they are built, every ask is a `dialog` and every answer exits 4.
 
+**Recorded on Claude Code 2.1.332** (Task 1's run, 17 passed; `tests/fixtures/claude/prompts/2.1.332/`: `facts.json`,
+the raw `observations.jsonl`, the screens with their escapes, the hooks' payloads and transcript snapshots; message,
+tool-use and agent ids replaced by placeholders of the same length, the same in every file):
+
+- **The call in the transcript when the prompt shows: not always.** For 3 of the 7 prompts (perm-enter, q-digit,
+  q-multi), the snapshot of the transcript taken as soon as the prompt was seen had no tool_use yet. In perm-digit the
+  call appeared 112 ms after the prompt. The recorder's check at PermissionRequest time found the call only in
+  perm-digit. The transcript lags the prompt, so **Task 4b is needed**.
+- **`permission_payload_has_tool_use_id`: false**, for the subagent's PermissionRequest too. The payload holds
+  `cwd`, `effort`, `hook_event_name`, `permission_mode`, `permission_suggestions` (absent for AskUserQuestion),
+  `prompt_id`, `session_id`, `tool_input`, `tool_name` and `transcript_path`.
+  - Once the transcript holds the call, it matches the payload by tool name and equal `tool_input`: the recorder
+    matched perm-digit's call that way.
+  - The PreToolUse payload 35 to 55 ms earlier carries `tool_use_id`, with the same `tool_name` and `tool_input`. That
+    is where Task 4b takes the id from while the transcript lags.
+- **`status_updated_at_stable`: true.** `statusUpdatedAt` in `~/.claude/sessions/<pid>.json` did not change over
+  20 s of waiting, so the `dialog` key `wait-<ms>` can use it.
+- **`subagent_unresolved_is_agent_call`: false, for a background agent; a foreground subagent was not seen, so that
+  case stays `dialog`.**
+  - The Agent call was backgrounded ("Backgrounded agent"). The main turn ended with "done", and when the
+    subagent's Bash prompt showed, the main transcript had no unresolved call (`unresolved_at_show: []`).
+  - The screen's header was "Bash command · from the general-purpose agent".
+  - The subagent's PreToolUse and PermissionRequest carry `agent_id` and `agent_type`, so a subagent's prompt stays a
+    `dialog`. Task 4b's hook keeps `agent_id`, so that a subagent's call is never taken for the window's own.
+  - Claude Code also fires SubagentStop for its own helper after a turn (`agent_type` empty, a suggested next
+    prompt in `last_assistant_message`). That is no subagent of the user's.
+- **The Bash permission's screen.**
+  - It says "Do you want to proceed?", then four rows:
+    1. "Yes"
+    2. "Yes, and always allow access to <dir>", with "from this project" wrapped onto the next line
+    3. "Yes, and switch to auto mode · auto mode handles these prompts for you"
+    4. "No"
+  - Under the rows: "Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents".
+  - This version has no "No, and tell Claude what to do differently" row, so a row's digit is read from the screen.
+- **The keys of the Bash permission** (`permission.keys`):
+  - `1` selects and also submits: yes.
+  - Enter on the default is yes as well.
+  - Esc rejects. The screen shows "Interrupted · What should Claude do instead?", and the window is idle again.
+  - `4` (No) rejects the same way at once and opens no text field. Text typed after it lands in the input box as a
+    new prompt, and Enter sends it as a plain user message, not in the tool_result.
+  - So "no, with text" is `4`, then the text sent as an ordinary prompt (`takes_text`).
+- **The signals of the Bash permission.**
+  - The PermissionRequest signal comes at once (bosun's signals: kind `Bash`, detail the command).
+  - The `permission_prompt` Notification came only about 6 s later, and never for a prompt answered sooner.
+  - So the permission kind rests on the PermissionRequest signal, not the Notification.
+- **AskUserQuestion's signals** (`question.signal`: `none`): no Notification fires, so no `elicitation_dialog`.
+  Instead it fires a PermissionRequest for the tool `AskUserQuestion` (bosun's signals: kind `AskUserQuestion`).
+- **AskUserQuestion's screen.**
+  - The question, then the options numbered, each with its description under it. "(Recommended)" stays in the label
+    on screen.
+  - Then "N. Type something.", a rule, and "N+1. Chat about this".
+  - Under them: "Enter to select · Tab/Arrow keys to navigate · Esc to cancel".
+- **AskUserQuestion's keys.**
+  - `question.pick`: `digit`. For one question, a digit picks and submits: `2` returned `Banana (Recommended)`, the
+    label with its suffix.
+  - Down, Down, Enter picked Cherry.
+  - `question.other_row` is `4. Type something.` Its digit keeps the menu up with a text field, and the typed text
+    is sent by Enter ("Durian"). The tool_result then reads "The user answered: …".
+  - `question.multi_tabs`: true. Two questions show the tabs `← ☐ Fruit ☐ Color ✔ Submit →`. A digit answers the
+    current tab and moves to the next, and Enter on Submit sends.
+
 **Order:** the tasks run one after another, in plan order (1, 2, 3, 4, 4b if needed, 5 to 13, 15). They share
 `pyproject.toml`, `lib/file_tables.py`, `lib/common.sh` and `bin/bosun`, and some depend on others: 3 on 2, 9 on 7
 and 8, 12 on 3 and 7, 13 on 12. Only Task 1's VM run may overlap with later tasks.
@@ -193,17 +254,17 @@ the name is set by `bosun init` and `bosun settings set`.
   `test_vm_selection.py`): Step 2 adds `tests/fixtures/claude/prompts/**` to the part's `covers`, and Task 4 adds
   `lib/claude_prompts.py`.
 
-- [ ] **Step 1:** Write `part_prompts` and its `covers`. `uv run pytest tests/unit/test_vm_selection.py -q` passes,
+- [x] **Step 1:** Write `part_prompts` and its `covers`. `uv run pytest tests/unit/test_vm_selection.py -q` passes,
   and `tests/sandbox.sh mac live claude --list --only prompts` names `install,prompts`.
-- [ ] **Step 2:** The controller runs `tests/sandbox.sh mac live claude --only prompts` and copies the recorded
+- [x] **Step 2:** The controller runs `tests/sandbox.sh mac live claude --only prompts` and copies the recorded
   folder into `tests/fixtures/claude/prompts/<version>/`. Add that glob to the part's `covers`, add
   `ignore tests/fixtures/claude/**` to `tests/smoke_selection.txt` (the unit tests read the fixtures; no smoke
   section does), and run `uv run pytest tests/unit/test_vm_selection.py tests/unit/test_impacted_rules.py
   tests/unit/test_smoke_selection.py -q`.
-- [ ] **Step 3:** Read `facts.json`. Write each answer into "What depends on the live facts" above, as a line under
+- [x] **Step 3:** Read `facts.json`. Write each answer into "What depends on the live facts" above, as a line under
   that heading. If `call_in_transcript_when_shown` is false, or the transcript's call cannot be told from the
   payload's, add Task 4b below. Whatever the run did not settle stays "dialog / exit 4".
-- [ ] **Step 4:** Commit `live: Claude Code's prompts recorded in the VM, the facts the phone's answers rest on`.
+- [x] **Step 4:** Commit `live: Claude Code's prompts recorded in the VM, the facts the phone's answers rest on`.
 
 ### Task 2: Ids: the deployment, record names and ask ids
 
@@ -365,12 +426,13 @@ The rules (spec, "What counts as which kind", with the plan's numbers):
 - [ ] **Step 4:** All of the above pass.
 - [ ] **Step 5:** Commit `claude: what a waiting window asks, read from its transcript and signals`.
 
-### Task 4b (only if Task 1 found the call missing when the prompt shows): the call id from a hook
+### Task 4b (needed: Task 1 found the call missing from the transcript when the prompt shows): the call id from a hook
 
 **Files:**
 
 - Modify: `lib/signals.py` and `lib/common.sh` (`signal_hook_settings`). An async `PreToolUse` hook records
-  `{"event":"PreToolUse","kind":<tool>,"tool_use_id":...}`, only for the tools a permission can ask for.
+  `{"event":"PreToolUse","kind":<tool>,"tool_use_id":...}`, only for the tools a permission can ask for, with
+  `agent_id` when the payload has one (a subagent's call, which is never the window's own: Task 1, 2.1.332).
 - Modify: `lib/claude_prompts.py`. The unresolved call then comes from the newest PreToolUse with no PostToolUse
   after it.
 - Test: `test_call_from_pre_tool_use_when_transcript_lags`. `tests/sandbox/live.sh` `part_prompts` checks it again.

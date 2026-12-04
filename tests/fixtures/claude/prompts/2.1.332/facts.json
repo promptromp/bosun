@@ -1,0 +1,283 @@
+{
+  "claude": "2.1.332",
+  "call_in_transcript_when_shown": true,
+  "call_in_transcript_at_hook": true,
+  "permission_payload_has_tool_use_id": false,
+  "subagent_permission_payload_has_tool_use_id": false,
+  "subagent_permission_payload_has_agent_id": true,
+  "status_updated_at_stable": true,
+  "subagent_unresolved_is_agent_call": null,
+  "permission": {
+    "keys": {
+      "yes": [
+        "1"
+      ],
+      "yes_default": [
+        "Enter"
+      ],
+      "no": [
+        "Escape"
+      ],
+      "text": {
+        "pick": [
+          "4"
+        ],
+        "submit": [
+          "Enter"
+        ]
+      }
+    },
+    "markers": [
+      "Do you want to proceed?",
+      "1. Yes",
+      "2. Yes, and always allow access to /Users/admin/Development/acme-prompts",
+      "3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+      "4. No"
+    ]
+  },
+  "question": {
+    "signal": "none",
+    "pick": "digit",
+    "other_row": "4. Type something.",
+    "multi_tabs": true,
+    "markers": [
+      "Which fruit should the probe use?",
+      "1. Apple",
+      "2. Banana (Recommended)",
+      "3. Cherry",
+      "4. Type something.",
+      "5. Chat about this"
+    ]
+  },
+  "observations": {
+    "perm-digit": {
+      "shown_after_ms": 3496,
+      "bosun_status_shown": "waiting",
+      "call_in_transcript_at_show": true,
+      "watched_ms": 19752,
+      "call_seen_after_ms": 112,
+      "status_updated_at_stable": true,
+      "changed_after_1": true,
+      "menu_after_1": false,
+      "ran_after_1": true
+    },
+    "perm-enter": {
+      "shown_after_ms": 2914,
+      "bosun_status_shown": "waiting",
+      "changed_after_enter": true,
+      "menu_after_enter": false,
+      "ran": true
+    },
+    "perm-esc": {
+      "shown_after_ms": 3111,
+      "bosun_status_shown": "waiting",
+      "changed_after_escape": true,
+      "menu_after_escape": false,
+      "ran": false
+    },
+    "perm-text": {
+      "shown_after_ms": 2602,
+      "bosun_status_shown": "waiting",
+      "no_row": "4. No",
+      "no_row_digit": "4",
+      "changed_after_pick": true,
+      "menu_after_pick": false,
+      "changed_after_typed": true,
+      "menu_after_typed": false,
+      "changed_after_submit": true,
+      "menu_after_submit": false,
+      "ran": false,
+      "text_in_transcript": [
+        {
+          "type": "user",
+          "tool_result": false
+        },
+        {
+          "type": "api-request-blob",
+          "tool_result": true
+        }
+      ]
+    },
+    "subagent": {
+      "shown_after_ms": 4888,
+      "bosun_status_shown": "waiting",
+      "unresolved_at_show": [],
+      "changed_after_enter": true,
+      "menu_after_enter": false,
+      "ran": true
+    },
+    "q-digit": {
+      "shown_after_ms": 2845,
+      "bosun_status_shown": "waiting",
+      "changed_after_2": true,
+      "menu_after_2": false,
+      "tool_result": "Your questions have been answered: \"Which fruit should the probe use?\"=\"Banana (Recommended)\". You can now continue with these answers in mind.",
+      "tool_use_result": {
+        "questions": [
+          {
+            "question": "Which fruit should the probe use?",
+            "header": "Fruit",
+            "options": [
+              {
+                "label": "Apple",
+                "description": "A red fruit"
+              },
+              {
+                "label": "Banana (Recommended)",
+                "description": "A yellow fruit"
+              },
+              {
+                "label": "Cherry",
+                "description": "A small dark fruit"
+              }
+            ],
+            "multiSelect": false
+          }
+        ],
+        "answers": {
+          "Which fruit should the probe use?": "Banana (Recommended)"
+        },
+        "annotations": {}
+      }
+    },
+    "q-arrows": {
+      "shown_after_ms": 3437,
+      "bosun_status_shown": "waiting",
+      "changed_after_down1": true,
+      "menu_after_down1": true,
+      "changed_after_down2": true,
+      "menu_after_down2": true,
+      "changed_after_enter": true,
+      "menu_after_enter": false,
+      "tool_result": "Your questions have been answered: \"Which fruit should the probe use?\"=\"Cherry\". You can now continue with these answers in mind.",
+      "tool_use_result": {
+        "questions": [
+          {
+            "question": "Which fruit should the probe use?",
+            "header": "Fruit",
+            "options": [
+              {
+                "label": "Apple",
+                "description": "A red fruit"
+              },
+              {
+                "label": "Banana (Recommended)",
+                "description": "A yellow fruit"
+              },
+              {
+                "label": "Cherry",
+                "description": "A small dark fruit"
+              }
+            ],
+            "multiSelect": false
+          }
+        ],
+        "answers": {
+          "Which fruit should the probe use?": "Cherry"
+        },
+        "annotations": {}
+      }
+    },
+    "q-other": {
+      "shown_after_ms": 3300,
+      "bosun_status_shown": "waiting",
+      "other_row": "4. Type something.",
+      "changed_after_pick": true,
+      "menu_after_pick": true,
+      "changed_after_typed": true,
+      "menu_after_typed": true,
+      "changed_after_submit": true,
+      "menu_after_submit": false,
+      "tool_result": "The user answered: \"Which fruit should the probe use?\"=\"Durian\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+      "tool_use_result": {
+        "questions": [
+          {
+            "question": "Which fruit should the probe use?",
+            "header": "Fruit",
+            "options": [
+              {
+                "label": "Apple",
+                "description": "A red fruit"
+              },
+              {
+                "label": "Banana (Recommended)",
+                "description": "A yellow fruit"
+              },
+              {
+                "label": "Cherry",
+                "description": "A small dark fruit"
+              }
+            ],
+            "multiSelect": false
+          }
+        ],
+        "answers": {
+          "Which fruit should the probe use?": "Durian"
+        },
+        "annotations": {}
+      }
+    },
+    "q-multi": {
+      "shown_after_ms": 3312,
+      "bosun_status_shown": "waiting",
+      "tabs_line": "←  ☐ Fruit  ☐ Color  ✔ Submit  →",
+      "changed_after_1a": true,
+      "menu_after_1a": true,
+      "changed_after_1b": true,
+      "menu_after_1b": true,
+      "changed_after_enter1": true,
+      "menu_after_enter1": false,
+      "tool_result": "Your questions have been answered: \"Which fruit should the probe use?\"=\"Apple\", \"Which color should the probe use?\"=\"Red\". You can now continue with these answers in mind.",
+      "tool_use_result": {
+        "questions": [
+          {
+            "question": "Which fruit should the probe use?",
+            "header": "Fruit",
+            "options": [
+              {
+                "label": "Apple",
+                "description": "A red fruit"
+              },
+              {
+                "label": "Banana",
+                "description": "A yellow fruit"
+              },
+              {
+                "label": "Cherry",
+                "description": "A small dark fruit"
+              }
+            ],
+            "multiSelect": false
+          },
+          {
+            "question": "Which color should the probe use?",
+            "header": "Color",
+            "options": [
+              {
+                "label": "Red",
+                "description": "Color of ripe apples"
+              },
+              {
+                "label": "Green",
+                "description": "Color of fresh leaves"
+              },
+              {
+                "label": "Blue",
+                "description": "Color of the sky"
+              }
+            ],
+            "multiSelect": false
+          }
+        ],
+        "answers": {
+          "Which fruit should the probe use?": "Apple",
+          "Which color should the probe use?": "Red"
+        },
+        "annotations": {}
+      }
+    }
+  },
+  "notes": [
+    "subagent_unresolved_is_agent_call: not settled by this run; see observations and the screens"
+  ]
+}
