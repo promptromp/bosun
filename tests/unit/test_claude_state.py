@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 
@@ -36,10 +40,11 @@ class ResolveTestCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        patches = [
+        patches: list[Any] = [
             mock.patch.object(resolve, "PROJECTS_DIR", root / "projects"),
             mock.patch.object(resolve, "LIVE_SESSIONS_DIR", root / "sessions"),
             mock.patch.object(resolve, "CONFIG_FILE", root / "claude.json"),
+            mock.patch.dict(os.environ, {"BOSUN_STATE_DIR": str(root / "state")}),
         ]
         self.root = root
         for patch in patches:
@@ -71,21 +76,67 @@ class ResolveTestCase(unittest.TestCase):
 
 
 class NamesTest(ResolveTestCase):
-    def test_most_recent_exact_match_wins(self) -> None:
-        self.transcript("old", "alpha", age=100)
-        self.transcript("new", "alpha", age=10)
-        self.transcript("other", "alpha-extended", age=1)
-        self.assertEqual(self.main(WORKDIR, "alpha"), (0, "new"))
+    def test_resolve_reads_only_the_record(self) -> None:
+        self.transcript("s1", "bosun")
+        self.assertIsNone(resolve.resolve(WORKDIR, "bosun"))
+        resolve.remember("bosun", "s1", WORKDIR, "orchestrator")
+        self.assertEqual(resolve.resolve(WORKDIR, "bosun"), "s1")
+        self.assertEqual(
+            resolve.known_names(),
+            {"bosun": {"id": "s1", "cwd": os.path.realpath(WORKDIR), "window": "orchestrator"}},
+        )
 
-    def test_the_latest_title_counts_after_a_rename(self) -> None:
-        self.transcript("renamed", "alpha", "beta", age=1)
-        self.assertEqual(self.main(WORKDIR, "beta"), (0, "renamed"))
-        self.assertEqual(self.main(WORKDIR, "alpha")[0], agent_files.NOT_FOUND)
+    def test_resolve_ignores_hand_started_same_title(self) -> None:
+        self.transcript("mine", "bosun", age=100)
+        resolve.remember("bosun", "mine", WORKDIR, "orchestrator")
+        self.transcript("by-hand", "bosun", age=1)  # newer, same title, not bosun's
+        self.assertEqual(resolve.resolve(WORKDIR, "bosun"), "mine")
 
-    def test_unreadable_entries_are_skipped(self) -> None:
-        (self.project / "broken.jsonl").mkdir()
-        self.transcript("good", "alpha")
-        self.assertEqual(self.main(WORKDIR, "alpha"), (0, "good"))
+    def test_resolve_needs_same_folder_and_transcript(self) -> None:
+        resolve.remember("alpha", "gone", WORKDIR, "alpha")
+        self.assertIsNone(resolve.resolve(WORKDIR, "alpha"))  # no transcript
+        self.transcript("s1", "alpha")
+        resolve.remember("alpha", "s1", WORKDIR, "alpha")
+        self.assertIsNone(resolve.resolve("/work/other", "alpha"))  # another folder
+        self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "s1")
+
+    def test_resolve_with_garbled_record(self) -> None:
+        self.transcript("s1", "alpha")
+        resolve.names_path().parent.mkdir(parents=True, exist_ok=True)
+        resolve.names_path().write_text("{not json")
+        self.assertIsNone(resolve.resolve(WORKDIR, "alpha"))
+        self.assertEqual(resolve.known_names(), {})
+        resolve.names_path().write_text(json.dumps({"alpha": "s1"}))  # an entry that is not an object
+        self.assertIsNone(resolve.resolve(WORKDIR, "alpha"))
+
+    def test_resolve_writes_nothing(self) -> None:
+        self.transcript("s1", "bosun")
+        signals = self.root / "state" / "signals"
+        signals.mkdir(parents=True)
+        line = {"event": "SessionStart", "session_id": "s1", "cwd": WORKDIR, "source": "startup"}
+        (signals / "bosun.jsonl").write_text(json.dumps(line) + "\n")
+        self.assertIsNone(resolve.resolve(WORKDIR, "bosun"))
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_remember_keeps_other_entries_under_lock(self) -> None:
+        """A writer that comes while another holds the lock waits, then reads what that one wrote."""
+        lock = resolve.names_path().with_name(resolve.NAMES_LOCK)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        env = {**os.environ, "BOSUN_STATE_DIR": str(lock.parent)}
+        script = str(ROOT / "lib" / "claude_state.py")
+        command = [sys.executable, script, "remember", "b", "s2", WORKDIR, "beta"]
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL)
+            # written while the child waits for the lock: it must read this before it writes its own
+            agent_files.write_atomically(resolve.names_path(), json.dumps({"a": {"id": "s1"}}))
+        self.assertEqual(child.wait(timeout=30), 0)
+        self.assertEqual(set(resolve.known_names()), {"a", "b"})
+
+    def test_new_id_is_a_uuid(self) -> None:
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            self.assertEqual(resolve.main(["new-id"]), 0)
+        self.assertEqual(str(uuid.UUID(out.getvalue().strip())), out.getvalue().strip())
 
     def test_exit_codes(self) -> None:
         self.assertEqual(self.main(WORKDIR, "missing")[0], agent_files.NOT_FOUND)
@@ -93,6 +144,13 @@ class NamesTest(ResolveTestCase):
         code, out = self.main("--help")
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("Usage: bosun resolve <workdir> <name>"), out)
+
+    def test_the_command_answers_from_the_record(self) -> None:
+        self.transcript("s1", "alpha")
+        self.assertEqual(self.main(WORKDIR, "alpha")[0], agent_files.NOT_FOUND)
+        with mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(resolve.main(["remember", "alpha", "s1", WORKDIR, "alpha"]), 0)
+        self.assertEqual(self.main(WORKDIR, "alpha"), (0, "s1"))
 
     def test_list(self) -> None:
         self.transcript("s1", "alpha")

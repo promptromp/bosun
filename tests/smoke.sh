@@ -1074,17 +1074,21 @@ launch_settings() {
   done
 }
 project_dir() { echo "$HOME/.claude/projects/${1//[^A-Za-z0-9-]/-}"; }
-make_session() { # dir id title mtime
+# make_session <dir> <id> <title> <mtime> [<window>]: a titled transcript; with a window, one bosun started for
+# it, in its record of the conversations it started (a window resumes only those), without one a conversation
+# someone started by hand.
+make_session() {
   local p
   p="$(project_dir "$1")"
   mkdir -p "$p"
   printf '{"type":"user"}\n{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$3" "$2" >"$p/$2.jsonl"
   touch -t "$4" "$p/$2.jsonl"
+  [ -z "${5:-}" ] || python3 "$ROOT/lib/claude_state.py" remember "$3" "$2" "$1" "$5"
 }
 make_session "$REPO_A" 11111111-0000-0000-0000-000000000001 alpha 202601010000
-make_session "$REPO_A" 11111111-0000-0000-0000-000000000002 alpha 202601020000
+make_session "$REPO_A" 11111111-0000-0000-0000-000000000002 alpha 202601020000 alpha
 make_session "$REPO_A" 11111111-0000-0000-0000-000000000003 alpha-extended 202601030000
-make_session "$REPO_B" 22222222-0000-0000-0000-000000000001 beta 202601010000
+make_session "$REPO_B" 22222222-0000-0000-0000-000000000001 beta 202601010000 beta
 
 cat >"$BOSUN_CONFIG_DIR/sessions.yml" <<EOF
 sessions:
@@ -1102,7 +1106,7 @@ EOF
 section resolve "resolve" covers 'libexec/bosun-resolve'
 # The lookup's rules (prefixes, unreadable transcripts, idle and reused pids) are tests/unit/test_claude_state.py's,
 # which loads this command; here, its dispatch through bin/bosun, this run's real pid and the exit code.
-check "picks most recent exact match" test "$("$BOSUN" resolve "$REPO_A" alpha)" = 11111111-0000-0000-0000-000000000002
+check "answers from bosun's record, not a newer or longer title" test "$("$BOSUN" resolve "$REPO_A" alpha)" = 11111111-0000-0000-0000-000000000002
 check "--live finds a running holder" test "$("$BOSUN" resolve --live 22222222-0000-0000-0000-000000000001)" = "$$"
 check "unknown names exit 3, distinct from failures" bash -c '"$1" resolve "$2" gamma 2>/dev/null; [ $? -eq 3 ]' _ "$BOSUN" "$REPO_B"
 
@@ -2522,7 +2526,7 @@ launched_with_update_prompt() {
 wait_for 30 launched_with_update_prompt gamma
 gamma_pane="$(pane_of gamma)"
 # gamma has a conversation of its own to resume, so its relaunch is a resume, with the update's prompt.
-make_session "$REPO_B" 22222222-0000-0000-0000-000000000002 gamma 202601020000
+make_session "$REPO_B" 22222222-0000-0000-0000-000000000002 gamma 202601020000 gamma
 check "... relaunches one whose agent is not running, with the update's prompt" update_restart gamma
 check "... (it runs launch again)" wait_for 30 launched_with_update_prompt gamma "$gamma_pane"
 tmux -L "$SOCKET" kill-window -t "=smoke:gamma"
@@ -3208,7 +3212,7 @@ zeta_pid="$(claude_in zeta)"
 kill "$zeta_pid"
 wait_for 30 bash -c '! pgrep -P "$(tmux -L "$1" display -p -t =smoke:zeta "#{pane_pid}")" >/dev/null' _ "$SOCKET"
 # A real Claude leaves its conversation to resume; this fake writes none, so zeta is given one.
-make_session "$REPO_A" 44444444-0000-0000-0000-000000000001 zeta 202601040000
+make_session "$REPO_A" 44444444-0000-0000-0000-000000000001 zeta 202601040000 zeta
 check "... and once its agent has exited, an update's restart" env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_AGENT_SETTLE_SECONDS=0.5 "$BOSUN" refresh --update-restart "$WORK/update-prompt" zeta
 check "... starts it again" wait_for 30 another_claude_in zeta "$zeta_pid"
 check "... keeping them too, resuming its conversation with the update's prompt" bash -c '

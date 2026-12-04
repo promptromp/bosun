@@ -49,7 +49,7 @@ class AgentProfileTest(unittest.TestCase):
         assert claude.names_sessions
         assert claude.statuses == {"idle", "busy", "shell", "waiting"}
         assert claude.remote_control and claude.autocompact and claude.subagents
-        assert claude.state_files == ()
+        assert claude.state_files == ("claude-sessions.json", "claude-sessions.lock")
         codex = codex_state.PROFILE
         assert (codex.bin_key, codex.flags_key, codex.model_key) == (
             "BOSUN_CODEX_BIN",

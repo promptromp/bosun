@@ -3,8 +3,9 @@
 #        bosun resolve <workdir> --list        list named sessions, newest first
 #        bosun resolve --live <session-uuid>   print the PID of a running claude holding it
 #
-# Picks the most recently modified session in <workdir>'s project dir whose *latest*
-# custom title equals <name> exactly. Exit codes: 0 found, 3 no such session (or none live), 2 usage;
+# Prints the session bosun recorded as <name> when it started it in <workdir> (its own
+# record, never a title), if its transcript is still there.
+# Exit codes: 0 found, 3 no such session (or none live), 2 usage;
 # anything else is an error, so callers never mistake a failure for "not found".
 # The knowledge of Claude Code's files lives in lib/claude_state.py.
 """Resolve a Claude Code session name to a session UUID, without the interactive picker.
