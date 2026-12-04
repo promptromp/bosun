@@ -406,23 +406,28 @@ def last_index(lines: Sequence[str], wanted: str, before: int | None = None) -> 
     return next((n for n in range(end - 1, -1, -1) if lines[n] == wanted), -1)
 
 
+def joined(lines: Sequence[str]) -> str:
+    """Lines as one: each stripped, the blank ones left out, joined by one space. The dialog wraps a long line
+    at a word, the space it broke at gone (2.1.332's record: a wrapped prompt and a wrapped row), so a command
+    and its wrapped rows join the same, and a newline in the command reads as one of those breaks."""
+    return " ".join(line.strip() for line in lines if line.strip())
+
+
 def shown_command(body: str) -> str | None:
-    """The line of a permission's body the dialog shows whole: its first, unless it was cut or redacted
-    (then None: no line on the pane can be told to be it)."""
-    line = body.split("\n", 1)[0].strip()
-    if not line or line.endswith((ELLIPSIS, "...")) or REDACTED.search(line):
+    """A permission's body as its dialog shows it, joined (`joined`); None when it was cut or redacted, or is
+    empty: then nothing on the pane can be told to be it."""
+    if body.rstrip().endswith((ELLIPSIS, "...")) or REDACTED.search(body):
         return None
-    return line
+    return joined(body.splitlines()) or None
 
 
 def command_in_dialog(lines: Sequence[str], command: str, asks: int) -> bool:
-    """Whether <command> is the command of the dialog that asks at <asks>: the first non-blank line after the
-    first dashed rule below its title line (the one under the rule above it), above its question."""
+    """Whether <command> (shown_command's) is the command of the dialog that asks at <asks>: its box's lines
+    between the first two dashed rules below its title line (the one under the rule above it), joined."""
     top = next((n for n in range(asks - 1, -1, -1) if is_rule(lines[n])), -1)
     box = lines[top + 2 : asks] if top >= 0 else []
-    dashed = next((n for n, line in enumerate(box) if line.startswith(COMMAND_RULE)), -1)
-    shown = next((line for line in box[dashed + 1 :] if line), None) if dashed >= 0 else None
-    return shown == command
+    rules = [n for n, line in enumerate(box) if line.startswith(COMMAND_RULE)]
+    return len(rules) >= len("()") and joined(box[rules[0] + 1 : rules[1]]) == command
 
 
 def rows_are_permissions(rows: Sequence[str]) -> bool:
@@ -441,6 +446,17 @@ def permission_shows(lines: Sequence[str], body: str) -> bool:
     if command is None or asks < 0:
         return False
     return command_in_dialog(lines, command, asks) and rows_are_permissions(lines[asks:])
+
+
+VERIFIED_TOOLS = ("Bash",)  # the tools whose permission dialog was recorded: the command between dashed rules
+
+
+def ask_verifiable(ask: Ask) -> bool:
+    """Whether screen_shows can ever tell <ask> on the pane, so that the phone may answer it: a question, or a
+    permission of a recorded tool whose body is whole. Any other ask is answered at the Mac (a dialog)."""
+    if ask.kind == "question":
+        return True
+    return ask.kind == "permission" and ask.tool in VERIFIED_TOOLS and shown_command(ask.body) is not None
 
 
 def screen_shows(ask: Ask, screen_text: str) -> bool:

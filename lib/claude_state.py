@@ -212,6 +212,7 @@ PROFILE = Profile(
             text_as_prompt=True,  # the text goes as a new prompt of its own, not into the dialog
         ),
         shows=claude_prompts.screen_shows,
+        verifiable=claude_prompts.ask_verifiable,
     ),
 )
 MODEL_FLAG = re.compile(r"(?:^|\s)--model\s+(\S+)")

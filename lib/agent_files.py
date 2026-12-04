@@ -142,6 +142,18 @@ class AskReader:
     keys: AnswerKeys | None = None  # None: its prompts are not answered from the phone
     # (an ask, a capture of its pane) -> whether the screen still shows that ask; None: never checked
     shows: Callable[[Ask, str], bool] | None = None
+    # (an ask) -> whether `shows` can ever tell it on the pane; None: no ask can be
+    verifiable: Callable[[Ask], bool] | None = None
+
+    def answerable(self, ask: Ask) -> bool:
+        """Whether the phone may answer <ask>: keys to type it, and a screen check that can verify it. Any
+        other waiting ask is a dialog, answered at the Mac (lib/phone_live.py's report and answer alike)."""
+        return (
+            self.keys is not None
+            and self.shows is not None
+            and self.verifiable is not None
+            and self.verifiable(ask)
+        )
 
 
 class SetupError(Exception):

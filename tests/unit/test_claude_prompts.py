@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import textwrap
 import unittest
 from collections.abc import Sequence
 from dataclasses import replace
@@ -698,6 +699,29 @@ def fruit_question() -> Ask:
     return ask
 
 
+class TestVerifiable(unittest.TestCase):
+    """ask_verifiable: what screen_shows can ever tell; the rest is answered at the Mac."""
+
+    def test_a_whole_bash_permission_and_a_question_are_verifiable(self) -> None:
+        self.assertTrue(claude_prompts.ask_verifiable(permission("touch probe-digit")))
+        self.assertTrue(claude_prompts.ask_verifiable(fruit_question()))
+
+    def test_other_tools_and_cut_redacted_or_empty_bodies_are_not(self) -> None:
+        bash = permission("touch probe-digit")
+        for ask in (
+            replace(bash, tool="Edit"),
+            replace(bash, tool="Write"),
+            replace(bash, tool="WebFetch"),
+            replace(bash, tool="mcp__acme__search"),
+            replace(bash, body="touch probe-di" + claude_prompts.ELLIPSIS),
+            replace(bash, body="touch <token>"),
+            replace(bash, body="  "),
+            replace(bash, kind="dialog"),
+        ):
+            with self.subTest(tool=ask.tool, body=ask.body, kind=ask.kind):
+                self.assertFalse(claude_prompts.ask_verifiable(ask))
+
+
 class TestScreenShows(unittest.TestCase):
     """screen_shows: the recorded markers on the pane, never Claude Code's version."""
 
@@ -722,9 +746,31 @@ class TestScreenShows(unittest.TestCase):
         redacted = shown.replace("touch probe-digit", "touch <token>")
         self.assertFalse(claude_prompts.screen_shows(permission("touch <token>"), redacted))
 
-    def test_a_multi_line_command_by_its_first_line(self) -> None:
+    def test_a_multi_line_command_is_shown_whole(self) -> None:
+        """Every line of it, not its first alone."""
         ask = permission("touch probe-digit\necho done")
-        self.assertTrue(claude_prompts.screen_shows(ask, screen("perm-digit-shown")))
+        self.assertFalse(claude_prompts.screen_shows(ask, screen("perm-digit-shown")))
+        both = screen("perm-digit-shown").replace(
+            " touch probe-digit\n", " touch probe-digit\n echo done\n", 1
+        )
+        self.assertTrue(claude_prompts.screen_shows(ask, both))
+
+    def test_a_long_command_wrapped_in_the_box_is_shown(self) -> None:
+        """A 100-character command, wrapped at a word in the recorded 80-column box (as 2.1.332 wraps the
+        prompt and row 2 on the same screen), matches; another command in its place still does not."""
+        command = "touch " + " ".join(f"probe-{n:02d}" for n in range(9)) + " probe-extra"
+        command = command + "x" * (100 - len(command))
+        self.assertEqual(len(command), 100)
+        rows = textwrap.wrap(command, 78)
+        self.assertGreater(len(rows), 1)
+        wrapped = screen("perm-digit-shown").replace(
+            " touch probe-digit\n", "".join(f" {row}\n" for row in rows), 1
+        )
+        self.assertTrue(claude_prompts.screen_shows(permission(command), wrapped))
+        self.assertFalse(
+            claude_prompts.screen_shows(permission(command.replace("probe-05", "probe-55")), wrapped)
+        )
+        self.assertFalse(claude_prompts.screen_shows(permission(rows[0]), wrapped))  # its first row is not it
 
     def test_the_command_is_the_first_line_in_the_dashed_box(self) -> None:
         """Not any line of the dialog: a later line of the command, or the description, is not it."""

@@ -9,7 +9,8 @@
 # a dialog). It only reads, also while bosun is stopped, and starts no agent.
 #   report  the object (always JSON; --json is accepted). A newer bosun and the wake's password are learned
 #           slowly, by a detached refresh the report never waits for and caches in
-#           $BOSUN_STATE_DIR/phone-slow.json, so the first report leaves both out.
+#           $BOSUN_STATE_DIR/phone-slow.json, so the first report leaves both out. The wake's password is
+#           asked about (sudo -n -l) only with BOSUN_WAKE=1, and left out otherwise.
 #   answer  types the phone's answer into the window that waits at <ask id> (the report's id), only while it
 #           still does: the ask read again just before the first key, the screen checked before every key.
 #           --choice is exactly one of the ask's own labels (a question's option, a permission's Yes or No);
@@ -43,7 +44,7 @@ refresh_slow() {
   local wake=skip due
   due="$(phone_live due)" || exit 1
   case " $due " in
-    *" wake "*)
+    *" wake "*) # due only with BOSUN_WAKE=1 (phone_live.py's due): never asked when bosun sets no wake
       if wake_sudo_allowed "$BOSUN_DAYS" "$BOSUN_START_TIME"; then wake=yes; else wake=no; fi
       ;;
   esac
@@ -55,7 +56,7 @@ phone_live() { # <args...>
   BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_SESSION_NAME="$BOSUN_SESSION_NAME" BOSUN_TMUX_SOCKET="$BOSUN_TMUX_SOCKET" \
     BOSUN_DAYS="$BOSUN_DAYS" BOSUN_START_TIME="$BOSUN_START_TIME" BOSUN_AWAKE_UNTIL="$BOSUN_AWAKE_UNTIL" \
     BOSUN_START_AT_LOGIN="$BOSUN_START_AT_LOGIN" BOSUN_MAC_NAME="$BOSUN_MAC_NAME" BOSUN_DEPLOYMENT="$BOSUN_DEPLOYMENT" \
-    BOSUN_UPDATE_CHANNEL="$BOSUN_UPDATE_CHANNEL" python3 "$BOSUN_ROOT/lib/phone_live.py" "$@"
+    BOSUN_UPDATE_CHANNEL="$BOSUN_UPDATE_CHANNEL" BOSUN_WAKE="$BOSUN_WAKE" python3 "$BOSUN_ROOT/lib/phone_live.py" "$@"
 }
 
 # Usage errors exit 2, with --json as an object too (the relay reads one on every exit).

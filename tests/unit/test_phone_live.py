@@ -205,3 +205,75 @@ def test_facts_survive_a_failing_sessions_command(tmp_path: Path) -> None:
     env = {"BOSUN_STATE_DIR": str(tmp_path)}
     found = phone_live.facts(env, NOW, run=run, spawn=lambda: None)
     assert found.windows == () and found.running is False and found.idle_seconds is None
+
+
+def test_wake_password_only_with_bosun_wake(tmp_path: Path) -> None:
+    started: list[int] = []
+    _cache(tmp_path, NOW - timedelta(hours=1), NOW - timedelta(minutes=11), needs=True)
+    assert phone_live.due(phone_live.read_slow(tmp_path), NOW, wake=False) == (False, False)
+    assert phone_live.slow_facts(tmp_path, NOW, lambda: started.append(1), wake=False) == (None, None)
+    assert started == []  # nothing due: no refresh, no sudo
+    assert phone_live.wake_set({"BOSUN_WAKE": "1"}) and not phone_live.wake_set({"BOSUN_WAKE": "0"})
+    assert not phone_live.wake_set({})
+    env = {"BOSUN_STATE_DIR": str(tmp_path), "BOSUN_WAKE": "0"}
+    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_needs_password is None
+    env["BOSUN_WAKE"] = "1"
+    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_needs_password is True
+
+
+def _claude_window(name: str = "w", status: str = "idle") -> dict[str, Any]:
+    return {"name": name, "harness": "claude", "agent": {"pid": 7, "sessionId": "s", "status": status}}
+
+
+def test_watch_names_each_in_use_readers_folders_once_sorted(tmp_path: Path) -> None:
+    import claude_state
+
+    reader = claude_state.PROFILE.asks
+    assert reader is not None
+    entries = [_claude_window("a"), _claude_window("b"), {"name": "c", "agent": None}]
+    expected = tuple(sorted({str(p) for p in reader.watch(tmp_path)}))
+    assert phone_live.watch_folders(entries, tmp_path) == expected
+    assert len(expected) == 2
+    assert (
+        phone_live.watch_folders([{"name": "x", "harness": "no-reader-agent", "agent": {}}], tmp_path) == ()
+    )
+    sessions = json.dumps(entries)
+    found = phone_live.facts(
+        {"BOSUN_STATE_DIR": str(tmp_path)}, NOW, run=lambda _a: sessions, spawn=lambda: None
+    )
+    assert found.watch == expected
+
+
+def test_a_permission_the_answer_cannot_verify_is_a_dialog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An Edit permission, or a Bash one whose body was cut: the phone gets no buttons, its words kept."""
+    import types
+    from dataclasses import replace
+
+    import agent_state
+    import claude_prompts
+    import claude_state
+    from agent_files import PendingCall
+
+    reader = claude_state.PROFILE.asks
+    assert reader is not None
+    asked: dict[str, Any] = {}
+
+    def read(_agent: Any, _state: Path, window: str) -> Any:
+        return claude_prompts.permission_ask(
+            window, PendingCall("toolu_1", asked["tool"], asked["input"], NOW), NOW
+        )
+
+    profile = replace(claude_state.PROFILE, asks=replace(reader, read=read))
+    monkeypatch.setitem(agent_state.AGENTS, "claude", types.SimpleNamespace(PROFILE=profile))
+    entries = [_claude_window(status="waiting")]
+    for tool, tool_input, kind in (
+        ("Bash", {"command": "touch probe-digit"}, "permission"),
+        ("Edit", {"file_path": "/Users/me/acme/a.py"}, "dialog"),
+        ("Bash", {"command": "echo " + "x" * 2000}, "dialog"),
+    ):
+        asked.update(tool=tool, input=tool_input)
+        ask = phone_live.window_facts(entries, Path("."), lambda _w: None, NOW)[0].ask
+        assert ask is not None and ask.kind == kind, (tool, ask)
+        if kind == "dialog":
+            assert ask.key == "toolu_1" and ask.yes is None and ask.effect == phone_live.AT_THE_MAC
+            assert ask.title  # what it asks, kept

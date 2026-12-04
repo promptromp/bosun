@@ -2616,6 +2616,8 @@ cp "$ROOT/tests/sandbox/macos/ioreg" "$WORK/ioreg-bin/ioreg" # the stand-in: a d
 check "the idle time is the Mac's, from ioreg" test "$(PATH="$WORK/ioreg-bin:$PATH" BOSUN_TEST_IDLE_NS=2500000000 python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import phone_live; print(phone_live.idle_seconds())' "$ROOT")" = 2.5
 check "a refresh in the background learns the wake" wait_for 30 bash -c '[ -f "$1/phone-slow.json" ] && jq -e ".wake.needsPassword | type == \"boolean\"" "$1/phone-slow.json" >/dev/null' _ "$BOSUN_STATE_DIR"
 check "... and the next report says it" phone_check '.mac.status.wakeNeedsPassword | type == "boolean"'
+check "... but never while bosun sets no wake (BOSUN_WAKE=0)" phone_check '.mac.status | has("wakeNeedsPassword") == false' BOSUN_WAKE=0
+check "report names the folders to watch for its agents' asks, once each, sorted" phone_check '(.watch | length) > 0 and .watch == (.watch | unique)'
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '.asks[0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"

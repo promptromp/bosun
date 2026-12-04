@@ -20,6 +20,9 @@ exit 3, with `partial` once a key was pressed. After the last key it waits, at m
 stop waiting at the ask; when it does not, the answer still counts (exit 0, `confirmed` false), the keys
 having been typed. `confirmed` means the window stopped waiting within 5 s, or for a text answer that the
 prompt was sent. Nothing is ever retried.
+
+The whole answer stays within TOTAL_SECONDS (50 s), under the relay's 60 s kill: the lock waits at most 10 s,
+each wait 5 s, and the text's `bosun send` at most 30 s and never past the 50.
 """
 
 from __future__ import annotations
@@ -45,6 +48,9 @@ REFUSED = 4
 LOCK_SECONDS = 10.0
 SETTLE = timedelta(seconds=5)  # how long the window gets to take the answer, or to take input again
 POLL_SECONDS = 0.2
+# The whole answer's budget, under the relay's 60 s kill (RelayEngine.answerTimeout): the lock (10 s), the
+# reads, the waits (5 s each) and the text's send (lib/phone_live.py: at most 30 s, and only what is left).
+TOTAL_SECONDS = 50.0
 
 Found = tuple[str, Ask]  # a waiting window and what it asks
 

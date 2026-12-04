@@ -513,6 +513,24 @@ class TestLivePorts(unittest.TestCase):
             phone_live.LivePorts({"BOSUN_STATE_DIR": "/nonexistent"}).press(WINDOW, "Escape")
         self.assertEqual(run.call_args.args[0], ["tmux", "send-keys", "-t", "@7", "Escape"])
 
+    def test_the_send_stays_inside_the_answers_budget(self) -> None:
+        self.assertLess(phone_answer.TOTAL_SECONDS, 60)  # the relay kills an answer at 60 s
+        with mock.patch("phone_live.subprocess.run") as run, mock.patch("phone_live.time.monotonic") as clock:
+            run.return_value = subprocess.CompletedProcess([], 0, "", "")
+            clock.return_value = 1000.0
+            ports = phone_live.LivePorts({"BOSUN_STATE_DIR": "/nonexistent"})
+            self.assertTrue(ports.paste(WINDOW, "x"))
+            self.assertEqual(run.call_args.kwargs["timeout"], phone_live.SEND_SECONDS)
+            self.assertEqual(run.call_args.kwargs["env"]["BOSUN_SEND_WAIT_SECONDS"], "25")
+            clock.return_value = 1000.0 + phone_answer.TOTAL_SECONDS - 12  # 12 s left of the budget
+            self.assertTrue(ports.paste(WINDOW, "x"))
+            self.assertEqual(run.call_args.kwargs["timeout"], 12)
+            self.assertEqual(run.call_args.kwargs["env"]["BOSUN_SEND_WAIT_SECONDS"], "7")
+            clock.return_value = 1000.0 + phone_answer.TOTAL_SECONDS
+            run.reset_mock()
+            self.assertFalse(ports.paste(WINDOW, "x"))  # nothing left: no send at all
+            run.assert_not_called()
+
     def test_a_failed_send_is_no_paste(self) -> None:
         with mock.patch("phone_live.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 1, "", "bosun: window is waiting")

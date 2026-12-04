@@ -31,6 +31,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -57,8 +58,10 @@ from phone_report import PhoneFacts, WindowFacts
 
 ROOT = Path(__file__).resolve().parents[1]
 SLOW_FILE = "phone-slow.json"
+AT_THE_MAC = "Answer it at the Mac."
 ANSWER_LOCK = "phone-answer.lock"  # one answer at a time, Mac-wide
-SEND_SECONDS = 120  # `bosun send` waits for the input line itself (BOSUN_SEND_WAIT_SECONDS)
+SEND_SECONDS = 30  # the most `bosun send` gets for an answer's text (phone_answer.TOTAL_SECONDS)
+SEND_SPARE = 5  # send's own wait for the input line (BOSUN_SEND_WAIT_SECONDS) ends this much before
 TAKES_INPUT = ("idle", "busy", "shell")  # agent_takes_input in lib/agents.sh
 UPDATE_EVERY = timedelta(hours=6)
 WAKE_EVERY = timedelta(minutes=10)
@@ -125,24 +128,33 @@ def _is_due(part: Any, now: datetime, every: timedelta) -> bool:
     return at is None or now - at >= every or at - now > every  # a clock moved back counts as due
 
 
-def due(cache: Mapping[str, Any], now: datetime) -> tuple[bool, bool]:
-    """(the update look is due, the wake check is due)."""
-    return _is_due(cache.get("update"), now, UPDATE_EVERY), _is_due(cache.get("wake"), now, WAKE_EVERY)
+def due(cache: Mapping[str, Any], now: datetime, *, wake: bool = True) -> tuple[bool, bool]:
+    """(the update look is due, the wake check is due); the wake check never is when bosun sets no wake
+    (<wake> false: BOSUN_WAKE is not 1)."""
+    return _is_due(cache.get("update"), now, UPDATE_EVERY), wake and _is_due(
+        cache.get("wake"), now, WAKE_EVERY
+    )
+
+
+def wake_set(env: Mapping[str, str]) -> bool:
+    """Whether bosun sets the Mac's wake (BOSUN_WAKE=1): only then is its password asked about."""
+    return env.get("BOSUN_WAKE") == "1"
 
 
 def slow_facts(
-    state_dir: Path, now: datetime, start_refresh: Callable[[], None]
+    state_dir: Path, now: datetime, start_refresh: Callable[[], None], *, wake: bool = True
 ) -> tuple[str | None, bool | None]:
     """(the newer version, whether the wake needs a password) as the cache last had them, None for what it
-    never learned; with a part due, <start_refresh> is called (once) and the answer is not waited for."""
+    never learned, and the wake's always None when bosun sets none (<wake> false); with a part due,
+    <start_refresh> is called (once) and the answer is not waited for."""
     cache = read_slow(state_dir)
-    if any(due(cache, now)):
+    if any(due(cache, now, wake=wake)):
         start_refresh()
     available = (cache.get("update") or {}).get("available")
     needs = (cache.get("wake") or {}).get("needsPassword")
     return (
         available if isinstance(available, str) and available else None,
-        needs if isinstance(needs, bool) else None,
+        needs if wake and isinstance(needs, bool) else None,
     )
 
 
@@ -260,12 +272,30 @@ def _held_titles(state_dir: Path) -> Callable[[str], str | None]:
 def _ask_of(
     agent: Mapping[str, Any], harness: str, state_dir: Path, window: str, now: datetime
 ) -> Ask | None:
-    """What the window asks, through its agent's profile: no reader there is a dialog."""
+    """What the window asks, through its agent's profile: no reader there is a dialog, and so is an ask the
+    phone cannot answer (AskReader.answerable), its own words kept."""
     if agent.get("status") != "waiting":
         return None
     module = agent_state.AGENTS.get(harness)
     reader = module.PROFILE.asks if module else None
-    return reader.read(agent, state_dir, window) if reader else _dialog(agent, window, now)
+    if reader is None:
+        return _dialog(agent, window, now)
+    ask = reader.read(agent, state_dir, window)
+    return ask if ask is None or ask.kind == "dialog" or reader.answerable(ask) else _at_the_mac(ask)
+
+
+def _at_the_mac(ask: Ask) -> Ask:
+    """<ask> as a dialog: what it asks, and no way to answer it from the phone."""
+    return replace(
+        ask,
+        kind="dialog",
+        options=(),
+        yes=None,
+        no=None,
+        recommended=None,
+        takes_text=False,
+        effect=AT_THE_MAC,
+    )
 
 
 def _dialog(agent: Mapping[str, Any], window: str, now: datetime) -> Ask:
@@ -285,7 +315,7 @@ def _dialog(agent: Mapping[str, Any], window: str, now: datetime) -> Ask:
         no=None,
         recommended=None,
         takes_text=False,
-        effect="Answer it at the Mac.",
+        effect=AT_THE_MAC,
         started=since,
     )
 
@@ -331,6 +361,23 @@ def window_facts(
     )
 
 
+def harness_of(entry: Mapping[str, Any]) -> str:
+    agent = entry.get("agent")
+    return str((agent.get("harness") if isinstance(agent, Mapping) else None) or entry.get("harness") or "")
+
+
+def watch_folders(entries: Sequence[Mapping[str, Any]], state_dir: Path) -> tuple[str, ...]:
+    """The folders whose change means a window's ask may have: each in-use agent's reader's (AskReader.watch),
+    once each and sorted, so that the same windows print the same report."""
+    readers = (
+        agent_state.AGENTS.get(harness_of(entry))
+        for entry in entries
+        if isinstance(entry.get("agent"), Mapping)
+    )
+    asks = {module.PROFILE.asks for module in readers if module and module.PROFILE.asks}
+    return tuple(sorted({str(folder) for reader in asks for folder in reader.watch(state_dir)}))
+
+
 def sessions(run: Run, bosun: str) -> list[Mapping[str, Any]]:
     """`bosun sessions --json`'s windows; none when it cannot be had or is no list (the report goes on)."""
     try:
@@ -352,7 +399,7 @@ def facts(
     bosun = str(ROOT / "bin" / "bosun")
     entries = sessions(run, bosun)
     update_available, wake_needs_password = slow_facts(
-        state_dir, now, spawn or (lambda: start_refresh(bosun))
+        state_dir, now, spawn or (lambda: start_refresh(bosun)), wake=wake_set(env)
     )
     since = session_created(env, run)
     return PhoneFacts(
@@ -367,7 +414,7 @@ def facts(
         idle_seconds=idle_seconds(run),
         now=now,
         windows=window_facts(entries, state_dir, _held_titles(state_dir), now),
-        watch=(),
+        watch=watch_folders(entries, state_dir),
     )
 
 
@@ -386,6 +433,7 @@ class LivePorts:
         self.bosun = str(ROOT / "bin" / "bosun")
         self.harness: dict[str, str] = {}
         self.held: int | None = None
+        self.deadline = time.monotonic() + phone_answer.TOTAL_SECONDS
 
     def lock(self, timeout: float) -> bool:
         self.held = run_locked.acquire(
@@ -469,8 +517,18 @@ class LivePorts:
     def note(self, window: str, text: str) -> None:
         events.note_pasted(self.state_dir, window, text)
 
+    def send_seconds(self) -> float:
+        """What is left for the send: at most SEND_SECONDS, and never past the answer's whole budget."""
+        return min(float(SEND_SECONDS), self.deadline - time.monotonic())
+
     def paste(self, window: str, text: str) -> bool:
+        seconds = self.send_seconds()
+        if seconds < 1:
+            return False
         env = {k: v for k, v in os.environ.items() if k != "BOSUN_VIA_RELAY"}
+        env["BOSUN_SEND_WAIT_SECONDS"] = str(
+            max(1, int(seconds) - SEND_SPARE)
+        )  # send gives up first, saying why
         try:
             done = subprocess.run(  # bosun's own send, no shell
                 [self.bosun, "send", "--no-item", window, "-"],
@@ -478,7 +536,7 @@ class LivePorts:
                 capture_output=True,
                 text=True,
                 env=env,
-                timeout=SEND_SECONDS,
+                timeout=seconds,
                 check=False,
             )
         except (OSError, subprocess.SubprocessError):
@@ -554,7 +612,9 @@ def main(argv: Sequence[str]) -> int:
     if args.command == "answer":
         return answer_command(os.environ, args)
     if args.command == "due":
-        update_due, wake_due = due(read_slow(Path(os.environ["BOSUN_STATE_DIR"])), now)
+        update_due, wake_due = due(
+            read_slow(Path(os.environ["BOSUN_STATE_DIR"])), now, wake=wake_set(os.environ)
+        )
         print(" ".join(name for name, is_due in (("update", update_due), ("wake", wake_due)) if is_due))
         return 0
     refresh_slow(os.environ, args.wake, now)
