@@ -96,12 +96,25 @@ struct CardActionRow: View {
       }
     case .choose:
       mainButton("Choose…", id: "choose", action: handlers.choose)
+    case .atMac:
+      atMacNote
     }
     switch actions.second {
     case .deny: secondButton("Deny", id: "deny") { handlers.answer("deny", "in-app") }
     case .choose: secondButton("Choose…", id: "choose", action: handlers.choose)
     case nil: EmptyView()
     }
+  }
+
+  /// In place of the answers on a request only the Mac can answer: a note, never a button.
+  private var atMacNote: some View {
+    Label(CardActions.atMacLabel, systemImage: "desktopcomputer")
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(Palette.accent)
+      .frame(minHeight: 44, alignment: .leading)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(CardActions.atMacLabel)
+      .accessibilityIdentifier("at-mac-\(ask.askId)")
   }
 
   /// A long label is cut with "…" on one line, or wraps over the full width when stacked; the full text is
@@ -155,7 +168,7 @@ struct CardActionRow: View {
     .accessibilityIdentifier("snooze-\(ask.askId)")
     Menu {
       Button("Open", action: handlers.open)
-      Button("Answer by voice", action: handlers.voice)
+      if !ask.needsMac { Button("Answer by voice", action: handlers.voice) }
       Menu("Snooze") { SnoozeMenuItems(ask: ask, onSnooze: handlers.snooze) }
       Button("Dismiss", role: .destructive, action: handlers.dismiss)
     } label: {

@@ -38,6 +38,21 @@ final class DemoDataTests: XCTestCase {
     XCTAssertTrue(history.allSatisfy { !waitingIds.contains($0.askId) })
   }
 
+  func testDemoHasAnAtMacRequest() {
+    let asks = DemoData.asks(now: now)
+    let atMac = asks.filter { $0.category == AskCategory.atMac }
+    XCTAssertEqual(atMac.map(\.askId), ["ask-demo-at-mac"])
+    XCTAssertEqual(atMac.first?.needsMac, true)
+    XCTAssertEqual(atMac.first?.effect, "")
+    XCTAssertEqual(atMac.first?.options, [])
+    // It is the oldest, so the first screen still shows the approval and the recommended choice.
+    XCTAssertEqual(asks.min { $0.sentAt < $1.sentAt }?.askId, "ask-demo-at-mac")
+    // No window of a demo Mac is waiting at it, so the Working rows stay as they were.
+    let macs = DemoData.macs(now: now)
+    let list = WorkingRule.list(macs: macs, shown: asks, snoozed: [], now: now)
+    XCTAssertFalse(list.rows.contains { $0.reading == .waitsOnYou(askId: "ask-demo-at-mac") })
+  }
+
   func testMacStatusScenarios() {
     XCTAssertNil(DemoData.macStatus(scenario: "bogus"))
     let current = DemoData.macStatus(scenario: "current")

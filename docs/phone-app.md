@@ -63,8 +63,13 @@ The buttons depend on the request:
 - **A choice with a recommendation:** a starred button with the recommended answer's own words ("★ By month"),
   Choose…, and the round buttons.
 - **A choice without one:** Choose… and the round buttons.
+- **One of Claude Code's own dialogs** (signing in, trusting a folder): "Needs you at the Mac" in place of the
+  answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
+  on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
 
 Approve, the starred answer and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
+Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen
+card's buttons and Siri's answers ask for Face ID or the passcode first. Reading what waits still works while locked.
 The more button (three dots) offers Open, Answer by voice, Snooze and Dismiss. Swiping a card still dismisses it.
 
 Tap the card itself for the whole request: the full text, every option (the recommended one starred), a large
@@ -151,9 +156,9 @@ tested with; seven more taps hide it again.
 ## The Lock Screen card
 
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
-still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button. When you answer the
+still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of Claude Code's own dialogs. When you answer the
 request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
-ID. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
+ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
 
 The card changes only when iOS lets the app run: when you open it, answer a notification, or when a quiet push
 from iCloud wakes it. iOS rations those wake-ups and never wakes an app you swiped closed, so the card can lag
@@ -180,9 +185,9 @@ the phone stays in your pocket. You can also say:
 
 When iCloud can't be reached and the phone has nothing saved to read, "What does bosun need" says "There was a problem getting bosun's latest activity" instead of saying nothing waits. "Approve in bosun" and "Answer in bosun" then do nothing and say so ("There was a problem getting bosun's latest activity, so nothing was approved", "..., so your answer wasn't sent"), rather than acting on a guess.
 
-With "Approve by voice needs Face ID" on (the default) and the phone locked, "Approve in bosun" records nothing and
-tells you to say "Securely approve in bosun", and "Answer in bosun" asks you to unlock first. Turn the setting off
-to answer and approve from a locked phone by voice alone.
+"Approve in bosun" and "Answer in bosun" need the phone unlocked: iOS asks for Face ID or the passcode before they
+run. When the newest request is one of Claude Code's own dialogs, both say it needs you at the Mac and record
+nothing, and "What does bosun need" adds "It needs you at the Mac."
 
 A spoken answer in the app ("Answer by voice" on a notification, or the microphone button) listens at once and
 shows what it heard. On a choice it ticks the option it understood ("option two", "the second one", "the

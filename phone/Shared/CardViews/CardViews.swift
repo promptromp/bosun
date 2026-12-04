@@ -72,7 +72,14 @@ struct CardButtons: View {
   let state: CardState
 
   var body: some View {
-    if state.isChoice { choice } else { approval }
+    if state.atMac {
+      Text(CardActions.atMacLabel).font(.caption.weight(.semibold)).lineLimit(1)
+        .accessibilityIdentifier("card-at-mac")
+    } else if state.isChoice {
+      choice
+    } else {
+      approval
+    }
   }
 
   /// A choice ask: "Use recommended" (when there is one) and "Choose…" (opens the app's

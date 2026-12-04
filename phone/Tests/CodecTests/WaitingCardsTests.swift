@@ -7,11 +7,12 @@ final class WaitingCardsTests: XCTestCase {
   let when = Date(timeIntervalSince1970: 1_790_000_000)
 
   func ask(
-    body: String = "b", options: [String] = [], recommended: Int? = nil, effect: String = ""
+    body: String = "b", options: [String] = [], recommended: Int? = nil, effect: String = "",
+    category: String = AskCategory.decide
   ) -> Ask {
     Ask(
       askId: "ask-1", title: "Merge?", body: body, variant: .active, window: "w",
-      category: AskCategory.decide, sentAt: when, options: options, recommended: recommended,
+      category: category, sentAt: when, options: options, recommended: recommended,
       effect: effect)
   }
 
@@ -27,6 +28,31 @@ final class WaitingCardsTests: XCTestCase {
       WhatHappens(text: "Line one\nLine two\nLine three", clamped: true))
     XCTAssertNil(WhatHappens.of(ask(body: "")))
     XCTAssertNil(WhatHappens.of(ask(body: "  ")))
+  }
+
+  func testAtMacWhatHappens() {
+    let line = "Answer it at the Mac. bosun never answers this one for you."
+    XCTAssertEqual(
+      WhatHappens.of(ask(category: AskCategory.atMac)), WhatHappens(text: line, clamped: false))
+    // The line replaces the body, whatever the request wrote.
+    XCTAssertEqual(WhatHappens.of(ask(body: "", category: AskCategory.atMac))?.text, line)
+    // The Mac's own effect still wins.
+    XCTAssertEqual(
+      WhatHappens.of(ask(effect: "Trusts this folder.", category: AskCategory.atMac))?.text,
+      "Trusts this folder.")
+  }
+
+  func testAtMacHasNoAnswerButtons() {
+    let atMac = CardActions.of(ask(category: AskCategory.atMac))
+    XCTAssertEqual(atMac.main, .atMac)
+    XCTAssertNil(atMac.second)
+    // Whatever options an at-the-Mac request carries, none is offered.
+    let withOptions = CardActions.of(
+      ask(options: ["Squash", "Rebase"], recommended: 2, category: AskCategory.atMac))
+    XCTAssertEqual(withOptions.main, .atMac)
+    XCTAssertNil(withOptions.second)
+    XCTAssertTrue(ask(category: AskCategory.atMac).needsMac)
+    XCTAssertFalse(ask().needsMac)
   }
 
   func testBlankEffectFallsBack() {

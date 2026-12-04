@@ -33,6 +33,7 @@ final class AppRouter: ObservableObject {
       "la-\(target.rawValue)-open",
       "askId=\(ask.askId) found=\(fromCard?.askId == askId) "
         + "options=\(ask.options.count)", source: Source.app)
+    guard !ask.needsMac else { return }
     switch target {
     case .voice: voiceAsk = ask
     case .choose: chooseAsk = ask

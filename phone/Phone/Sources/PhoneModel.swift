@@ -310,7 +310,7 @@ final class PhoneModel: ObservableObject {
   }
 
   func answer(_ ask: Ask, text: String, via: String = "in-app") async {
-    guard !refuseSecond(ask) else { return }
+    guard !ask.needsMac, !refuseSecond(ask) else { return }
     let outgoing = Recorder.answer(
       askId: ask.askId, text: text, via: via, source: Source.app,
       locked: !UIApplication.shared.isProtectedDataAvailable, deployment: ask.deployment,

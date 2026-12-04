@@ -62,7 +62,7 @@ struct AnswerBosunIntent: AppIntent {
   static let openAppWhenRun: Bool = false
   @available(iOS 26.0, *)
   static var supportedModes: IntentModes { .background }
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   @Parameter(title: "Answer", requestValueDialog: IntentDialog("What should I tell bosun?"))
   var text: String
@@ -129,7 +129,7 @@ struct ApproveLatestIntent: AppIntent {
   static let openAppWhenRun: Bool = false
   @available(iOS 26.0, *)
   static var supportedModes: IntentModes { .background }
-  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
     try await ApproveRun.run(name: "ApproveLatestIntent", via: "shortcut-approve", gated: true)

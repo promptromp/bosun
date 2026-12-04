@@ -13,13 +13,18 @@ enum ReadReply {
     latest: Ask?, snoozed: [SnoozeEntry], fetched: Bool, now: Date, calendar: Calendar,
     locale: Locale
   ) -> String {
-    if let latest { return "\(from(latest))\(latest.title). \(latest.body)" }
+    if let latest { return "\(from(latest))\(latest.title). \(latest.body)\(atMacNote(latest))" }
     guard let nextBack = snoozed.map(\.until).min() else {
       return fetched ? "bosun has nothing for you." : "\(problem) Try again in a moment."
     }
     let sentence = SnoozeText.snoozedBack(
       snoozed: snoozed.count, nextBack: nextBack, now: now, calendar: calendar, locale: locale)
     return "\(fetched ? "Nothing new." : problem) \(sentence)"
+  }
+
+  /// " It needs you at the Mac." for a request only the Mac can answer, so Siri doesn't leave you waiting to say yes.
+  private static func atMacNote(_ ask: Ask) -> String {
+    ask.needsMac ? " It needs you at the Mac." : ""
   }
 
   /// "", or "From work-laptop: " when the ask is not the default deployment's.
@@ -35,9 +40,9 @@ enum VoiceAct {
 
   /// The reply when the phrase must not act, or nil when it acts (on `latest`, or on no open ask as today).
   static func refusal(_ action: Action, latest: Ask?, snoozed: Int, fetched: Bool) -> String? {
-    if latest != nil { return nil }
+    let result = action == .approve ? "nothing was approved" : "your answer wasn't sent"
+    if let latest { return latest.needsMac ? "That request needs you at the Mac, so \(result)." : nil }
     if !fetched {
-      let result = action == .approve ? "nothing was approved" : "your answer wasn't sent"
       return "\(ReadReply.problemStem), so \(result). Try again in a moment."
     }
     guard snoozed > 0 else { return nil }

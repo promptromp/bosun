@@ -8,10 +8,15 @@ struct WhatHappens: Equatable, Sendable {
   /// The view shows this text on two lines at most (a request's own words, not the Mac's).
   var clamped: Bool
 
-  /// The Mac's effect; else the recommendation; else its body; else nothing.
+  /// The line of a request only the Mac can answer.
+  static let atMac = "Answer it at the Mac. bosun never answers this one for you."
+
+  /// The Mac's effect; else, for a request only the Mac can answer, where to answer it; else the
+  /// recommendation; else its body; else nothing.
   static func of(_ ask: Ask) -> WhatHappens? {
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { return WhatHappens(text: effect, clamped: false) }
+    if ask.needsMac { return WhatHappens(text: atMac, clamped: false) }
     if let label = ask.recommendedLabel {
       return WhatHappens(text: "Recommended: \(label)", clamped: false)
     }
@@ -26,7 +31,12 @@ enum CardActions {
     case approve
     case recommended(label: String, option: Int)
     case choose
+    /// No answer button: the request is Claude Code's own dialog, and the card says it needs the Mac.
+    case atMac
   }
+
+  /// What the card says in place of the answer buttons.
+  static let atMacLabel = "Needs you at the Mac"
 
   enum Second: Equatable, Sendable {
     case deny
@@ -34,6 +44,7 @@ enum CardActions {
   }
 
   static func of(_ ask: Ask) -> (main: Main, second: Second?) {
+    if ask.needsMac { return (.atMac, nil) }
     guard ask.isChoice else { return (.approve, .deny) }
     if let label = ask.recommendedLabel, let option = ask.recommended {
       return (.recommended(label: label, option: option), .choose)
