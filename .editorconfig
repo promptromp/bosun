@@ -21,3 +21,8 @@ switch_case_indent = true
 indent_style = space
 indent_size = 2
 switch_case_indent = true
+
+# The relay tests' stand-in for bosun: a shell script with no extension.
+[phone/Tests/CodecTests/Fixtures/fake-bosun]
+indent_style = space
+indent_size = 2

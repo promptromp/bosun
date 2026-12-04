@@ -1,0 +1,50 @@
+#!/bin/sh
+# A stand-in for `bosun`, for the relay's process-runner tests (ProcessBosunRunnerTests). It is copied to a
+# temp folder for each test, with its log beside it.
+#
+#   FAKE_BOSUN_LOG       the file it appends to (required); its process id goes to "$FAKE_BOSUN_LOG.pid"
+#   FAKE_BOSUN_WAIT_FOR  wait until this path exists (polling, at most 30 s) before anything else
+#   FAKE_BOSUN_SLEEP     run `sleep` for this long in the background, log its pid, and wait for it
+#   FAKE_BOSUN_REPORT    what `phone report --json` prints (else a small sample)
+#   FAKE_BOSUN_STDERR    what it prints on standard error
+#   FAKE_BOSUN_EXIT      its exit status (default 0)
+#
+# `phone report --json` prints the report. Any other call appends its arguments and its standard input to the
+# log: one line "args: [a] [b]", then "input:", the text, and "--".
+log=${FAKE_BOSUN_LOG:?FAKE_BOSUN_LOG is not set}
+sample='{"contract":1,"mac":{"name":"acme-laptop","status":{"version":1,"closed":[]}},"asks":[],"watch":[]}'
+
+printf '%s\n' "$$" >"$log.pid"
+
+if [ -n "${FAKE_BOSUN_WAIT_FOR:-}" ]; then
+  waited=0
+  while [ ! -e "$FAKE_BOSUN_WAIT_FOR" ] && [ "$waited" -lt 300 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+fi
+
+if [ -n "${FAKE_BOSUN_SLEEP:-}" ]; then
+  sleep "$FAKE_BOSUN_SLEEP" &
+  printf 'sleep-pid: %s\n' "$!" >>"$log"
+  wait
+fi
+
+if [ "$1" = phone ] && [ "$2" = report ] && [ "$3" = --json ]; then
+  printf '%s\n' "${FAKE_BOSUN_REPORT:-$sample}"
+else
+  {
+    printf 'args:'
+    for arg in "$@"; do
+      printf ' [%s]' "$arg"
+    done
+    printf '\ninput:\n'
+    cat
+    printf '\n--\n'
+  } >>"$log"
+fi
+
+if [ -n "${FAKE_BOSUN_STDERR:-}" ]; then
+  printf '%s' "$FAKE_BOSUN_STDERR" >&2
+fi
+exit "${FAKE_BOSUN_EXIT:-0}"
