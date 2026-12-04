@@ -1,7 +1,7 @@
 // The relay's own commands: `run`, the loop launchd keeps running, and `status --json`, what the loop last wrote
 // and whether it runs. The decisions are the codec's (RelayLock, RelayEngine, RelayStatusOutput); this is the
-// glue to the kernel, the files and AppKit. The loop itself is RelayLoop.swift, its folder watches
-// RelayWatch.swift.
+// glue to the kernel, the files and AppKit. The lock is RelayLockFile.swift, the loop RelayLoop.swift, its
+// folder watches RelayWatch.swift.
 import AppKit
 import Darwin
 import Foundation
@@ -14,7 +14,10 @@ struct SystemClock: RelayClock {
 struct RelayPaths: Sendable {
   let folder: URL
   var status: URL { folder.appendingPathComponent("status.json") }
+  /// Who holds the lock, for `status` and people.
   var lock: URL { folder.appendingPathComponent("relay.lock") }
+  /// The lock itself: the kernel's `flock` on this file.
+  var flock: URL { folder.appendingPathComponent("relay.flock") }
 
   /// `--state <dir>`, else `~/Library/Application Support/BosunRelay`.
   init(_ options: [String: String]) {
@@ -25,42 +28,6 @@ struct RelayPaths: Sendable {
         "Library/Application Support", isDirectory: true)
       folder = support.appendingPathComponent("BosunRelay", isDirectory: true)
     }
-  }
-}
-
-/// The lock file and what the kernel says about it.
-enum LockFile {
-  static func read(_ url: URL) -> LockInfo? {
-    (try? Data(contentsOf: url)).flatMap(RelayLock.decode)
-  }
-
-  static func write(_ info: LockInfo, to url: URL) throws {
-    try PrivateFile.write(RelayLock.encode(info), to: url)
-  }
-
-  /// Removes the lock only while it is still this process's.
-  static func removeIfMine(_ url: URL) {
-    if read(url)?.pid == getpid() { unlink(url.path) }
-  }
-
-  /// `kill(pid, 0)`: EPERM means it exists but is another user's. 0 and below name groups, never a copy.
-  static func pidAlive(_ pid: Int32) -> Bool {
-    pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
-  }
-
-  /// `kern.boottime`; the distant past when it can't be read, so that an old lock is honoured, not taken.
-  static func bootTime() -> Date {
-    var boot = timeval()
-    var size = MemoryLayout<timeval>.size
-    var mib: [Int32] = [CTL_KERN, KERN_BOOTTIME]
-    guard sysctl(&mib, 2, &boot, &size, nil, 0) == 0 else { return .distantPast }
-    return Date(timeIntervalSince1970: TimeInterval(boot.tv_sec) + TimeInterval(boot.tv_usec) / 1_000_000)
-  }
-
-  /// The lock, and whether its pid is alive; this process's own pid counts as dead (a reused pid's leftover).
-  static func look(_ url: URL) -> (existing: LockInfo?, alive: Bool) {
-    let existing = read(url)
-    return (existing, existing.map { $0.pid != getpid() && pidAlive($0.pid) } ?? false)
   }
 }
 
@@ -91,17 +58,17 @@ enum RelayMain {
   static func status(_ options: [String: String]) -> Never {
     only(statusOptions, in: options, for: "status --json")
     let paths = RelayPaths(options)
-    let lock = LockFile.look(paths.lock)
-    let running = RelayLock.held(lock.existing, pidAlive: lock.alive, bootTime: LockFile.bootTime())
+    let running = LockFile.heldByAnother(paths.flock)
     let snapshot = try? Data(contentsOf: paths.status)
     let printed = RelayStatusOutput.json(snapshot: snapshot, running: running)
-    line(String(bytes: printed, encoding: .utf8) ?? "{}")
+    line(String(bytes: printed, encoding: .utf8) ?? RelayStatusOutput.minimal(running: running))
     exit(0)
   }
 
   // MARK: run
 
-  /// The loop runs until SIGTERM, on AppKit's run loop.
+  /// The loop runs until SIGTERM, on AppKit's run loop. A setup problem is never an exit: the relay says why
+  /// once and tries again every 10 s, since launchd would only start it again.
   @MainActor
   static func run(_ options: [String: String]) async -> Never {
     only(runOptions, in: options, for: "run")
@@ -109,22 +76,22 @@ enum RelayMain {
     let started = Date()
     let terminator = Terminator(started: started, minimumLife: minimumLife)
     let paths = RelayPaths(options)
-    do {
-      try PrivateFile.makeFolder(paths.folder)
-    } catch {
-      line("bosun relay: can't make \(paths.folder.path): \(error)", to: .standardError)
-      terminator.exit(code: 1)
-      await park()
-    }
-    // Checked here, since `database()` would exit at once, inside the first 10 s and holding the lock.
-    guard !BosunConfig.containerID.isEmpty else {
-      line("bosun relay: no BosunContainerID in Info.plist", to: .standardError)
-      terminator.exit(code: 1)
-      await park()
+    retrying { () -> String? in
+      do {
+        try PrivateFile.makeFolder(paths.folder)
+        return nil
+      } catch {
+        return "can't make \(paths.folder.path): \(error)"
+      }
     }
     let launchd = RelayLock.launchedByLaunchd(
       environment: ProcessInfo.processInfo.environment, label: options["label"])
-    takeLock(paths.lock, mine: LockInfo(pid: getpid(), startedAt: started, build: build), launchd: launchd)
+    lockDescriptor = takeLock(paths, launchd: launchd)
+    recordHolder(paths, LockInfo(pid: getpid(), startedAt: started, build: build), terminator: terminator)
+    // Checked before `database()`, which would exit at once.
+    retrying(
+      { BosunConfig.containerID.isEmpty ? "no BosunContainerID in Info.plist" : nil },
+      failing: { reason in writeMisconfigured(reason, paths) })
     let loop = RelayLoop(
       engine: engine(options, bosun: bosun, paths: paths), paths: paths, terminator: terminator)
     current = loop
@@ -138,6 +105,8 @@ enum RelayMain {
 
   /// Keeps the loop for the process's life.
   @MainActor private static var current: RelayLoop?
+  /// The flock's descriptor, open for the process's life; the kernel frees the lock when the process dies.
+  @MainActor private static var lockDescriptor: Int32 = -1
 
   /// Suspends the top-level task for good, which leaves the main queue and run loop to AppKit.
   private static func park() async -> Never {
@@ -153,28 +122,66 @@ enum RelayMain {
       states: FileStateStore(folder: paths.folder), deploymentFallback: deployment, build: build)
   }
 
-  /// Takes the lock, waits while launchd's copy finds it held, or exits 0 when a copy started by hand does.
-  private static func takeLock(_ url: URL, mine: LockInfo, launchd: Bool) {
+  // MARK: Setup
+
+  /// Runs `attempt` until it returns nil, every `RelayLock.recheck` seconds. Each new reason is logged once and
+  /// handed to `failing`. SIGTERM still ends the run meanwhile (`Terminator`).
+  private static func retrying(_ attempt: () -> String?, failing: (String) -> Void = { _ in }) {
+    var logged: String?
+    while let reason = attempt() {
+      logOnce(reason, &logged)
+      failing(reason)
+      Thread.sleep(forTimeInterval: RelayLock.recheck)
+    }
+  }
+
+  private static func logOnce(_ reason: String, _ logged: inout String?) {
+    guard reason != logged else { return }
+    line("bosun relay: \(reason); trying again every \(Int(RelayLock.recheck)) s", to: .standardError)
+    logged = reason
+  }
+
+  /// Takes the flock and returns its descriptor. While another copy holds it, launchd's copy tries again every
+  /// 10 s and a copy started by hand says so and exits 0.
+  private static func takeLock(_ paths: RelayPaths, launchd: Bool) -> Int32 {
+    var logged: String?
     while true {
-      let (existing, alive) = LockFile.look(url)
-      let decision = RelayLock.decide(
-        existing: existing, pidAlive: alive, bootTime: LockFile.bootTime(), launchedByLaunchd: launchd)
-      switch decision {
+      let attempt = LockFile.take(paths.flock)
+      if case .failed(let reason) = attempt {
+        logOnce(reason, &logged)
+        Thread.sleep(forTimeInterval: RelayLock.recheck)
+        continue
+      }
+      let taken: Int32? = if case .taken(let fd) = attempt { fd } else { nil }
+      switch RelayLock.decide(heldByAnother: taken == nil, launchedByLaunchd: launchd) {
       case .take:
-        do {
-          try LockFile.write(mine, to: url)
-          // Another copy may have written between the read and the write: the file says who won.
-          if LockFile.read(url)?.pid == mine.pid { return }
-        } catch {
-          line("bosun relay: can't write \(url.path): \(error)", to: .standardError)
-          Thread.sleep(forTimeInterval: RelayLock.recheck)
-        }
+        if let taken { return taken }
       case .wait:
         Thread.sleep(forTimeInterval: RelayLock.recheck)
       case .exit:
-        line("the relay is already running (pid \(existing?.pid ?? 0))")
+        let holder = LockFile.read(paths.lock).map { String($0.pid) } ?? "unknown"
+        line("the relay is already running (pid \(holder))")
         exit(0)
       }
     }
+  }
+
+  /// Writes `relay.lock`; from now on a SIGTERM before the loop starts removes it too.
+  private static func recordHolder(_ paths: RelayPaths, _ mine: LockInfo, terminator: Terminator) {
+    do {
+      try LockFile.write(mine, to: paths.lock)
+    } catch {
+      line("bosun relay: can't write \(paths.lock.path): \(error)", to: .standardError)
+    }
+    terminator.handOver {
+      LockFile.removeIfMine(paths.lock)
+      terminator.exit(code: 0)
+    }
+  }
+
+  /// What `status --json` shows while the loop can't start; written only while this copy holds the lock.
+  private static func writeMisconfigured(_ reason: String, _ paths: RelayPaths) {
+    let snapshot = RelayStatusOutput.misconfigured(reason, build: build)
+    try? PrivateFile.write(RelayStatusOutput.encode(snapshot), to: paths.status)
   }
 }

@@ -1,8 +1,9 @@
-// The relay's one-copy rule, over its lock file (`relay.lock` in its state folder). Pure: the relay reads the
-// file, asks the kernel whether the pid is alive and when the Mac booted, and acts on the decision.
+// The relay's one-copy rule. One copy is the kernel's: an exclusive `flock` on `relay.flock` in the state folder,
+// held for the process's life and freed when it dies. Pure: the relay tries the flock and acts on the decision.
+// `relay.lock` beside it says who holds it, for `status` and people only.
 import Foundation
 
-/// What the lock file holds: who took it, when, and which build.
+/// What `relay.lock` holds: who took the flock, when, and which build.
 struct LockInfo: Codable, Equatable, Sendable {
   var pid: Int32
   var startedAt: Date
@@ -19,21 +20,12 @@ enum LockDecision: Equatable, Sendable {
 }
 
 enum RelayLock {
-  /// How often launchd's waiting copy looks at the lock again.
+  /// How often launchd's waiting copy tries the lock again.
   static let recheck: TimeInterval = 10
 
-  static func decide(
-    existing: LockInfo?, pidAlive: Bool, bootTime: Date, launchedByLaunchd: Bool
-  ) -> LockDecision {
-    guard held(existing, pidAlive: pidAlive, bootTime: bootTime) else { return .take }
+  static func decide(heldByAnother: Bool, launchedByLaunchd: Bool) -> LockDecision {
+    guard heldByAnother else { return .take }
     return launchedByLaunchd ? .wait : .exit
-  }
-
-  /// Whether a running copy holds the lock: one taken since the Mac booted (an older pid may be another
-  /// program's now) whose process is alive.
-  static func held(_ existing: LockInfo?, pidAlive: Bool, bootTime: Date) -> Bool {
-    guard let existing else { return false }
-    return pidAlive && existing.startedAt >= bootTime
   }
 
   /// launchd sets `XPC_SERVICE_NAME` to the job's label, which bosun passes as `--label`; a shell started from
@@ -47,7 +39,7 @@ enum RelayLock {
     try JSONLines.encoder().encode(info)
   }
 
-  /// The lock in a lock file, or nil when there is none worth honouring (torn, or not a lock).
+  /// What a `relay.lock` file says, or nil when it is torn or not a lock.
   static func decode(_ data: Data) -> LockInfo? {
     try? JSONLines.decoder().decode(LockInfo.self, from: data)
   }

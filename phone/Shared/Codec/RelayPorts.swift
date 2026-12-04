@@ -53,6 +53,8 @@ protocol StateStore: Sendable {
 
 enum RelayHealth: String, Codable, Sendable {
   case ok, noAccount, offline, throttled, bosunTooOld, reportFailed
+  /// The relay can't start its loop (no container id in its bundle); it says why in `lastError` and retries.
+  case misconfigured
 }
 
 /// What `status --json` prints, beside "running".

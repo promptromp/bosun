@@ -3,44 +3,17 @@ import XCTest
 @testable import BosunCodec
 
 final class RelayLockTests: XCTestCase {
-  private let boot = Date(timeIntervalSince1970: 1_796_370_000)
-  private var afterBoot: LockInfo {
-    LockInfo(pid: 4242, startedAt: boot.addingTimeInterval(60), build: "20261204.1200")
+  func testFreeLockTakes() {
+    XCTAssertEqual(RelayLock.decide(heldByAnother: false, launchedByLaunchd: true), .take)
+    XCTAssertEqual(RelayLock.decide(heldByAnother: false, launchedByLaunchd: false), .take)
   }
 
-  private func decide(_ existing: LockInfo?, alive: Bool, launchd: Bool) -> LockDecision {
-    RelayLock.decide(existing: existing, pidAlive: alive, bootTime: boot, launchedByLaunchd: launchd)
+  func testHeldLockMakesLaunchdWait() {
+    XCTAssertEqual(RelayLock.decide(heldByAnother: true, launchedByLaunchd: true), .wait)
   }
 
-  func testNoLockTakes() {
-    XCTAssertEqual(decide(nil, alive: false, launchd: true), .take)
-    XCTAssertEqual(decide(nil, alive: false, launchd: false), .take)
-  }
-
-  func testDeadPidTakes() {
-    XCTAssertEqual(decide(afterBoot, alive: false, launchd: true), .take)
-    XCTAssertEqual(decide(afterBoot, alive: false, launchd: false), .take)
-  }
-
-  func testLockFromBeforeBootTakes() {
-    // Its pid may be alive again, as another program's.
-    let stale = LockInfo(pid: 4242, startedAt: boot.addingTimeInterval(-3_600), build: "20261203.0900")
-    XCTAssertEqual(decide(stale, alive: true, launchd: true), .take)
-    XCTAssertEqual(decide(stale, alive: true, launchd: false), .take)
-  }
-
-  func testLiveLockMakesLaunchdWait() {
-    XCTAssertEqual(decide(afterBoot, alive: true, launchd: true), .wait)
-  }
-
-  func testLiveLockMakesHandRunExit() {
-    XCTAssertEqual(decide(afterBoot, alive: true, launchd: false), .exit)
-  }
-
-  func testHeldIsALiveLockFromThisBoot() {
-    XCTAssertTrue(RelayLock.held(afterBoot, pidAlive: true, bootTime: boot))
-    XCTAssertFalse(RelayLock.held(afterBoot, pidAlive: false, bootTime: boot))
-    XCTAssertFalse(RelayLock.held(nil, pidAlive: true, bootTime: boot))
+  func testHeldLockMakesHandRunExit() {
+    XCTAssertEqual(RelayLock.decide(heldByAnother: true, launchedByLaunchd: false), .exit)
   }
 
   func testLaunchedByLaunchdIsTheJobsLabel() {
@@ -54,12 +27,14 @@ final class RelayLockTests: XCTestCase {
   }
 
   func testLockFileIsPidStartedAtAndBuild() throws {
-    let data = try RelayLock.encode(afterBoot)
+    let info = LockInfo(
+      pid: 4242, startedAt: Date(timeIntervalSince1970: 1_796_370_060), build: "20261204.1200")
+    let data = try RelayLock.encode(info)
     let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     XCTAssertEqual(Set(object.keys), ["pid", "startedAt", "build"])
     XCTAssertEqual(object["pid"] as? Int, 4242)
     XCTAssertEqual(object["startedAt"] as? String, "2026-12-04T07:41:00.000Z")
-    XCTAssertEqual(RelayLock.decode(data), afterBoot)
+    XCTAssertEqual(RelayLock.decode(data), info)
     XCTAssertNil(RelayLock.decode(Data("not json".utf8)))
   }
 }

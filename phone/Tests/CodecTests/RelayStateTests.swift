@@ -79,6 +79,24 @@ final class RelayStateTests: XCTestCase {
       ])
   }
 
+  func testStatusFallbackStillHasContractAndRunning() throws {
+    for running in [false, true] {
+      let printed = Data(RelayStatusOutput.minimal(running: running).utf8)
+      let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: printed) as? [String: Any])
+      XCTAssertEqual(object as NSDictionary, ["contract": 1, "running": running])
+    }
+  }
+
+  func testMisconfiguredSnapshot() throws {
+    let snapshot = RelayStatusOutput.misconfigured("no BosunContainerID in Info.plist", build: "dev")
+    XCTAssertEqual(snapshot.health, .misconfigured)
+    XCTAssertEqual(snapshot.lastError, "no BosunContainerID in Info.plist")
+    XCTAssertEqual(snapshot.openAsks, 0)
+    let printed = RelayStatusOutput.json(snapshot: try RelayStatusOutput.encode(snapshot), running: true)
+    let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: printed) as? [String: Any])
+    XCTAssertEqual(object["health"] as? String, "misconfigured")
+  }
+
   func testStatusWithAnUnreadableSnapshotIsJustRunning() throws {
     let printed = RelayStatusOutput.json(snapshot: Data("{torn".utf8), running: true)
     let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: printed) as? [String: Any])
