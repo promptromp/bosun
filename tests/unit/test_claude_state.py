@@ -8,7 +8,6 @@ import importlib.util
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -119,18 +118,36 @@ class NamesTest(ResolveTestCase):
         self.assertFalse(resolve.names_path().exists())
 
     def test_remember_keeps_other_entries_under_lock(self) -> None:
-        """A writer that comes while another holds the lock waits, then reads what that one wrote."""
+        """remember reads and replaces the record with its lock held, so a second writer waits for it and
+        reads what it wrote, and keeps the entries already there."""
+        resolve.remember("a", "s1", WORKDIR, "alpha")
         lock = resolve.names_path().with_name(resolve.NAMES_LOCK)
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ, "BOSUN_STATE_DIR": str(lock.parent)}
-        script = str(ROOT / "lib" / "claude_state.py")
-        command = [sys.executable, script, "remember", "b", "s2", WORKDIR, "beta"]
-        with lock.open("w") as held:
-            fcntl.flock(held, fcntl.LOCK_EX)
-            child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL)
-            # written while the child waits for the lock: it must read this before it writes its own
-            agent_files.write_atomically(resolve.names_path(), json.dumps({"a": {"id": "s1"}}))
-        self.assertEqual(child.wait(timeout=30), 0)
+        held_at: list[str] = []
+
+        def probe(step: str) -> None:
+            """Note <step> if another open file cannot take the lock now: it is held."""
+            with lock.open("a") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held_at.append(step)
+
+        read, write = resolve.known_names, agent_files.write_atomically
+
+        def probed_read() -> dict[str, Any]:
+            probe("read")
+            return read()
+
+        def probed_write(path: Path, text: str, mode: int | None = None) -> None:
+            probe("write")
+            write(path, text, mode)
+
+        with (
+            mock.patch.object(resolve, "known_names", probed_read),
+            mock.patch.object(resolve, "write_atomically", probed_write),
+        ):
+            resolve.remember("b", "s2", WORKDIR, "beta")
+        self.assertEqual(held_at, ["read", "write"])
         self.assertEqual(set(resolve.known_names()), {"a", "b"})
 
     def test_new_id_is_a_uuid(self) -> None:

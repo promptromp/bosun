@@ -231,7 +231,7 @@ def names_locked() -> Iterator[None]:
     """The record's lock held, so that two writers never lose each other's entry."""
     path = names_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_name(NAMES_LOCK).open("w") as lock:
+    with path.with_name(NAMES_LOCK).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
