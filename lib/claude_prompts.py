@@ -1,0 +1,328 @@
+"""What a waiting Claude Code window asks, read from its transcript and bosun's signals (pure; design:
+docs/design/phone-relay.md, "What counts as which kind"; the plan's facts: docs/plans/phone-relay-mac.md,
+"What depends on the live facts").
+
+Every ask fails closed to a `dialog`, which only the Mac answers:
+
+- `permission`: the newest asking signal of this wait is a PermissionRequest of the window's own (no
+  `agent`: a subagent's prompt stays a dialog), and the call it asks about is the one it names, or else the
+  newest unresolved call, whose tool and input are a check, never the selector (an earlier, answered call
+  can have the same input: on 2.1.332 matching by input took q-digit's call for q-arrows'). The
+  `permission_prompt` Notification that follows a request (about 6 s later on 2.1.332) is passed over for
+  the request behind it.
+- `question`: an AskUserQuestion call with one question, 2 to 6 options as the phone's `Choice` keeps
+  them, and no multiSelect. AskUserQuestion fires a PermissionRequest of its own, so it is classed before a
+  permission, and is never one.
+- `dialog`: anything else that waits. Its key is the newest unresolved call's id, else `wait-<ms>` from
+  when the wait began (the record's statusUpdatedAt, stable through a wait on 2.1.332), so one wait keeps
+  one key.
+
+The wait's signals are those from 30 s before the record says it began (the hook can land first), never
+back past the turn's last Stop, StopFailure or SessionStart. Matching a request to its call is one function,
+`pick_call`, over candidates: the transcript's unresolved calls here, a hook's record of them later.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import signals
+from agent_files import Ask, PendingCall
+from redact import redact
+
+
+ASK_USER_TOOL = "AskUserQuestion"
+FRESH_WAIT = timedelta(seconds=5)  # with no call yet, a shorter wait is left out: its signal may still come
+BODY_CHARS = 600
+EFFECT_CHARS = 300
+MIN_OPTIONS, MAX_OPTIONS = 2, 6  # the phone's Choice
+RECOMMENDED = re.compile(r"\s*\(Recommended\)$")
+ELLIPSIS = "…"
+TURN_BOUNDARIES = (signals.STOP, signals.STOP_FAILURE, signals.SESSION_START)
+REQUEST_NOTIFICATION = "permission_prompt"  # the Notification that follows a PermissionRequest
+
+# Recorded on Claude Code 2.1.332 (tests/fixtures/claude/prompts/2.1.332/facts.json, held by a test):
+# the permission's rows "1. Yes" and "4. No", and "no, with text" as 4 then the text sent as a new prompt.
+PERMISSION_YES = "Yes"
+PERMISSION_NO = "No"
+PERMISSION_TAKES_TEXT = True
+
+# A permission's title and effect by tool: (title, effect), with {window}, {path} and {url} filled in.
+PERMISSION_TEXTS = {
+    "Bash": ("Run a command in {window}", "Runs this command in {window}'s folder, once."),
+    "Edit": ("Change a file in {window}", "Changes {path}, once."),
+    "Write": ("Change a file in {window}", "Changes {path}, once."),
+    "WebFetch": ("Fetch a page in {window}", "Fetches {url}, once."),
+}
+MCP_TEXTS = ("Use {server} in {window}", "Calls {tool} on {server}, once.")
+OTHER_TEXTS = ("{tool} in {window}", "")
+
+
+def cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + ELLIPSIS
+
+
+def choice_clean(label: str) -> str:
+    """A label as the phone's Choice.clean keeps it: `|` as `/`, trimmed, at most 40 characters."""
+    return label.replace("|", "/").strip()[:40]
+
+
+# ---- the transcript ---------------------------------------------------------------------------
+
+
+def blocks(entry: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
+    content = (entry.get("message") or {}).get("content")
+    return (
+        [b for b in content if isinstance(b, Mapping) and b.get("type") == kind]
+        if isinstance(content, list)
+        else []
+    )
+
+
+def entry_at(entry: Mapping[str, Any]) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(entry.get("timestamp")))
+    except ValueError:
+        return None
+
+
+def pending(entry: Mapping[str, Any]) -> list[PendingCall]:
+    """The tool calls an assistant entry makes."""
+    at = entry_at(entry) if entry.get("type") == "assistant" else None
+    if at is None:
+        return []
+    uses = blocks(entry, "tool_use")
+    inputs = [use.get("input") for use in uses]
+    return [
+        PendingCall(
+            str(use.get("id")), str(use.get("name") or ""), given if isinstance(given, Mapping) else {}, at
+        )
+        for use, given in zip(uses, inputs, strict=True)
+    ]
+
+
+def unresolved_calls(entries: Iterable[Mapping[str, Any]]) -> list[PendingCall]:
+    """The main transcript's tool calls with no result after them, oldest first (a subagent's are on its
+    sidechain)."""
+    calls: dict[str, PendingCall] = {}
+    for entry in entries:
+        if entry.get("isSidechain"):
+            continue
+        for result in blocks(entry, "tool_result") if entry.get("type") == "user" else []:
+            calls.pop(str(result.get("tool_use_id")), None)
+        calls.update((call.id, call) for call in pending(entry))
+    return list(calls.values())
+
+
+# ---- the signals ------------------------------------------------------------------------------
+
+
+def signal_at(entry: Mapping[str, Any]) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(entry.get("at")))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.astimezone()
+
+
+def is_asking(entry: Mapping[str, Any]) -> bool:
+    event = entry.get("event")
+    return event == signals.PERMISSION_REQUEST or (
+        event == signals.NOTIFICATION and entry.get("kind") in signals.ASKING
+    )
+
+
+def wait_signals(found: signals.Signals, waiting_since: datetime | None) -> list[dict[str, Any]]:
+    """The asking signals of this wait, newest first: back to 30 s before it began, never past the turn's
+    end."""
+    lower = waiting_since - signals.WAITING_SLACK if waiting_since else None
+    asking = []
+    for entry in found.entries:
+        if entry.get("event") in TURN_BOUNDARIES:
+            break
+        at = signal_at(entry)
+        if lower is not None and (at is None or at < lower):
+            break
+        if is_asking(entry):
+            asking.append(entry)
+    return asking
+
+
+def deciding(asking: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """The newest asking signal, passing over a request's own Notification for the request behind it."""
+    later = (
+        e
+        for e in asking
+        if not (e["event"] == signals.NOTIFICATION and e.get("kind") == REQUEST_NOTIFICATION)
+    )
+    return next(later, asking[0] if asking else None)
+
+
+def pick_call(candidates: Sequence[PendingCall], request: Mapping[str, Any]) -> PendingCall | None:
+    """The call a PermissionRequest asks about, of <candidates> (oldest first): the one it names, else the
+    newest; its tool and input are checked against the request's, never used to choose."""
+    named = request.get("tool_use_id")
+    chosen = (
+        next((c for c in candidates if c.id == named), None)
+        if named
+        else (candidates[-1] if candidates else None)
+    )
+    if chosen is None or chosen.tool != request.get("kind"):
+        return None
+    return chosen if signals.asked(chosen.input) == str(request.get("detail") or "") else None
+
+
+def asked_call(unresolved: Sequence[PendingCall], asking: Sequence[dict[str, Any]]) -> PendingCall | None:
+    """The call a permission or question is about, or None for a dialog."""
+    request = deciding(asking)
+    if request is None:  # no signal: only a question can be read from the transcript alone
+        newest = unresolved[-1] if unresolved else None
+        return newest if newest and newest.tool == ASK_USER_TOOL else None
+    if request["event"] != signals.PERMISSION_REQUEST or request.get("agent"):
+        return None
+    return pick_call(unresolved, request)
+
+
+# ---- the kinds --------------------------------------------------------------------------------
+
+
+def permission_texts(tool: str, window: str, tool_input: Mapping[str, Any]) -> tuple[str, str]:
+    parts = tool.split("__", 2)  # mcp__<server>__<tool>
+    mcp = len(parts) == len(("mcp", "server", "tool")) and parts[0] == "mcp" and all(parts)
+    title, effect = MCP_TEXTS if mcp else PERMISSION_TEXTS.get(tool, OTHER_TEXTS)
+    fields = {
+        "window": window,
+        "tool": parts[2] if mcp else tool,
+        "server": parts[1] if mcp else "",
+        "path": redact(str(tool_input.get("file_path") or "")),
+        "url": redact(str(tool_input.get("url") or "")),
+    }
+    return title.format(**fields), cut(effect.format(**fields), EFFECT_CHARS)
+
+
+def permission_ask(window: str, call: PendingCall, started: datetime) -> Ask:
+    title, effect = permission_texts(call.tool, window, call.input)
+    asked = next((str(call.input[f]) for f in signals.ASK_FIELDS if call.input.get(f)), "")
+    return Ask(
+        key=call.id,
+        kind="permission",
+        tool=call.tool,
+        title=title,
+        body=cut(redact(asked), BODY_CHARS),
+        options=(),
+        yes=PERMISSION_YES,
+        no=PERMISSION_NO,
+        recommended=None,
+        takes_text=PERMISSION_TAKES_TEXT,
+        effect=effect,
+        started=started,
+    )
+
+
+def one_question(tool_input: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The call's question, if it has exactly one, single-choice, with 2 to 6 options."""
+    questions = tool_input.get("questions")
+    if not (isinstance(questions, list) and len(questions) == 1 and isinstance(questions[0], Mapping)):
+        return None
+    question = questions[0]
+    options = question.get("options")
+    if question.get("multiSelect") or not isinstance(question.get("question"), str):
+        return None
+    if not (isinstance(options, list) and MIN_OPTIONS <= len(options) <= MAX_OPTIONS):
+        return None
+    return question if all(isinstance(o, Mapping) for o in options) else None
+
+
+def question_labels(options: Sequence[Mapping[str, Any]]) -> tuple[tuple[str, ...], int | None] | None:
+    """A question's labels with " (Recommended)" taken off, and the one it marks (1-based; None for none or
+    several); None when a label would be empty on the phone, which drops it and shifts the positions after."""
+    raw = [str(option.get("label") or "") for option in options]
+    labels = tuple(RECOMMENDED.sub("", label) for label in raw)
+    if not all(choice_clean(label) for label in labels):
+        return None
+    marked = [n for n, label in enumerate(raw, 1) if RECOMMENDED.search(label)]
+    return labels, (marked[0] if len(marked) == 1 else None)
+
+
+def question_ask(window: str, call: PendingCall, started: datetime) -> Ask | None:
+    question = one_question(call.input)
+    labelled = question_labels(question["options"]) if question else None
+    if question is None or labelled is None:
+        return None
+    descriptions = (redact(str(option.get("description") or "")) for option in question["options"])
+    return Ask(
+        key=call.id,
+        kind="question",
+        tool=call.tool,
+        title=cut(redact(str(question["question"])), BODY_CHARS),
+        body=cut("\n".join(descriptions), BODY_CHARS),
+        options=labelled[0],
+        yes=None,
+        no=None,
+        recommended=labelled[1],
+        takes_text=False,
+        effect=f"Answers {window}'s question.",
+        started=started,
+    )
+
+
+def dialog_body(asking: Sequence[dict[str, Any]]) -> str:
+    """The newest asking Notification's detail, else what the newest asking signal says."""
+    notified = next((e for e in asking if e["event"] == signals.NOTIFICATION), None)
+    if notified is not None:
+        return str(notified.get("detail") or notified.get("kind") or "")
+    newest = asking[0] if asking else {}
+    return f"{newest.get('kind', '')}: {newest.get('detail', '')}".strip(": ")
+
+
+def dialog_ask(window: str, key: str, asking: Sequence[dict[str, Any]], started: datetime) -> Ask:
+    return Ask(
+        key=key,
+        kind="dialog",
+        tool="",
+        title=f"{window} needs you at the Mac",
+        body=cut(dialog_body(asking), BODY_CHARS),
+        options=(),
+        yes=None,
+        no=None,
+        recommended=None,
+        takes_text=False,
+        effect="",
+        started=started,
+    )
+
+
+def read_ask(
+    window: str,
+    unresolved: Sequence[PendingCall],
+    found: signals.Signals,
+    waiting_since: datetime | None,
+    now: datetime,
+) -> Ask | None:
+    """What <window> asks while it waits (<unresolved>: its pending calls, oldest first; <waiting_since>:
+    when its record says the wait began), or None to leave it out of this report: no call yet and under 5 s
+    of waiting."""
+    asking = wait_signals(found, waiting_since)
+    began = waiting_since or (signal_at(asking[-1]) if asking else None)
+    if not unresolved and (began is None or now - began < FRESH_WAIT):
+        return None
+    started = began if began is not None else unresolved[-1].at
+    ask = call_ask(window, asked_call(unresolved, asking), started)
+    key = unresolved[-1].id if unresolved else f"wait-{int(started.timestamp() * 1000)}"
+    return ask or dialog_ask(window, key, asking, started)
+
+
+def call_ask(window: str, call: PendingCall | None, started: datetime) -> Ask | None:
+    """The question or permission about <call>, or None when it makes neither (a dialog)."""
+    if call is None:
+        return None
+    if call.tool == ASK_USER_TOOL:
+        return question_ask(window, call, started)  # it fires a PermissionRequest too, but is never one
+    return permission_ask(window, call, started)

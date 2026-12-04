@@ -11,6 +11,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -81,6 +82,59 @@ class AgentHooks:
     answer: Callable[[str, Mapping[str, Any], Mapping[str, str]], str]
 
 
+@dataclass(frozen=True)
+class Ask:
+    """What a waiting window asks, whichever agent (design: docs/design/phone-relay.md): what the phone's
+    report and its answer read, so that neither imports an agent's module."""
+
+    key: str  # one prompt's identity in its session: the pending call's id, or wait-<ms> with none
+    kind: str  # permission | question | dialog
+    tool: str  # the tool the prompt is about, "" for none
+    title: str
+    body: str
+    options: tuple[str, ...]  # a question's labels, as the answer takes them back; () otherwise
+    yes: str | None  # a permission's option labels, as its screen shows them; None for other kinds
+    no: str | None
+    recommended: int | None  # a question's recommended option, 1-based
+    takes_text: bool  # whether an answer may carry text
+    effect: str  # what answering does, at most 300 characters
+    started: datetime  # when the wait began
+
+
+@dataclass(frozen=True)
+class PendingCall:
+    """A tool call the agent made that has no result yet (named so beside claude_state.ToolCall)."""
+
+    id: str
+    tool: str
+    input: Mapping[str, Any]
+    at: datetime
+
+
+@dataclass(frozen=True)
+class AnswerKeys:
+    """The keys that answer an agent's prompt."""
+
+    yes: tuple[str, ...]
+    no: tuple[str, ...]
+    text_pick: tuple[str, ...]  # a permission's "no", before its text is sent as a new prompt
+    text_submit: tuple[str, ...]
+    question: Callable[[int], tuple[str, ...]]  # the keys that pick a question's option (1-based)
+
+
+@dataclass(frozen=True)
+class AskReader:
+    """How bosun reads what an agent's waiting window asks, and answers it."""
+
+    # (the window's `sessions --json` agent entry, bosun's state folder, the window's name) -> its ask
+    read: Callable[[Mapping[str, Any], Path, str], Ask | None]
+    # (bosun's state folder) -> the folders whose change means its windows' asks may have changed
+    watch: Callable[[Path], tuple[Path, ...]]
+    keys: AnswerKeys | None = None  # None: its prompts are not answered from the phone
+    # (an ask, a capture of its pane) -> whether the screen still shows that ask; None: never checked
+    shows: Callable[[Ask, str], bool] | None = None
+
+
 class SetupError(Exception):
     """An agent's one-time setup could not be made; the text says why, for a person to act on."""
 
@@ -130,6 +184,8 @@ class Profile:
     # the files it writes in bosun's log folder (fnmatch patterns), which the morning's pruning removes once
     # not written for its keep, and `bosun uninstall` knows as bosun's (lib/log_files.py's agent_logs)
     log_files: tuple[str, ...] = ()
+    # how what its waiting windows ask is read (bosun phone report) and answered; None: every ask is a dialog
+    asks: AskReader | None = None
 
 
 def command_line(pid: int | str) -> str:

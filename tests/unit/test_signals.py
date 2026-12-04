@@ -64,6 +64,15 @@ class SignalFromTest(unittest.TestCase):
         self.assertEqual((line["kind"], line["detail"]), ("Bash", "make deploy-docs"))
         self.assertEqual(line["session"], SESSION)
         self.assertNotIn("transcript_path", line)
+        self.assertNotIn("tool_use_id", line)  # 2.1.332's payload has none
+
+    def test_a_permission_request_keeps_the_call_it_names(self) -> None:
+        line = signals.signal_from({**PERMISSION, "tool_use_id": "toolu_0001"}, NOON)
+        assert line is not None
+        self.assertEqual(line["tool_use_id"], "toolu_0001")
+        other = signals.signal_from({**STOP_CLEAN, "tool_use_id": "toolu_0001"}, NOON)
+        assert other is not None
+        self.assertNotIn("tool_use_id", other)
 
     def test_a_stop_keeps_only_the_work_still_running(self) -> None:
         line = signals.signal_from(STOP_RUNNING, NOON)

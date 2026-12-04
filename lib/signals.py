@@ -119,6 +119,8 @@ def signal_from(payload: Mapping[str, Any], now: datetime) -> dict[str, Any] | N
     line["session"] = str(payload.get("session_id") or "")
     if payload.get("agent_id"):
         line["agent"] = str(payload["agent_id"])
+    if event == PERMISSION_REQUEST and payload.get("tool_use_id"):
+        line["tool_use_id"] = str(payload["tool_use_id"])  # the call it asks about (none on 2.1.332)
     if detail:
         line["detail"] = detail
     if event == STOP:

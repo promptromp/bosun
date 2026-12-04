@@ -162,6 +162,8 @@ impacted_map = [
     "phone/project.yml=tests/unit/test_phone_config.py",
     # The phone's codec vectors, which bosun's own ids are held to.
     "phone/Tests/CodecTests/Fixtures/*=tests/unit/test_phone_ids.py",
+    # Claude Code's recorded prompts, which the ask's rules are tested over (the fixtures run every test already).
+    "tests/fixtures/claude/**=tests/unit/test_claude_prompts.py",
     "phone/**=tests/unit/test_impacted_rules.py",
     # It reads every tracked file: any change can add the publisher's ids to one.
     "*=tests/unit/test_publisher_values.py",

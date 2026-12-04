@@ -79,16 +79,19 @@ import tempfile
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import claude_prompts
 import signals
 from agent_files import (
     NOT_FOUND,
     USAGE,
+    Ask,
+    AskReader,
     Command,
     LaunchSettings,
     Profile,
@@ -131,6 +134,50 @@ def unknown_command_lines(capture: str) -> list[str]:
     return [line.strip() for line in capture.splitlines() if UNKNOWN_COMMAND in line]
 
 
+# ---- what a waiting window asks (lib/claude_prompts.py) ------------------------------------------
+
+ASK_TAIL_BYTES = 1 << 20  # the transcript's tail read for the calls still pending: the current turn's
+
+
+def transcript_tail(transcript: Path, limit: int = ASK_TAIL_BYTES) -> list[dict[str, Any]]:
+    """The entries at the end of <transcript>, up to about <limit> bytes of them, oldest first."""
+    entries: list[dict[str, Any]] = []
+    size = 0
+    try:
+        for line in reversed_lines(transcript):
+            size += len(line) + 1
+            if size > limit:
+                break
+            with contextlib.suppress(ValueError):
+                entry = json.loads(line)
+                if isinstance(entry, dict):
+                    entries.append(entry)
+    except OSError:
+        return []
+    return entries[::-1]
+
+
+def read_ask(agent: Mapping[str, Any], state: Path, window: str) -> Ask | None:
+    """What a waiting window's Claude asks (<agent>: its `bosun sessions --json` entry), from its transcript's
+    pending calls and the window's signals; None when it does not wait, or waits too briefly to say."""
+    if agent.get("status") != "waiting":
+        return None
+    transcript = agent.get("transcript")
+    entries = transcript_tail(Path(transcript)) if isinstance(transcript, str) and transcript else []
+    changed = agent.get("statusUpdatedAt")
+    since = datetime.fromtimestamp(changed / 1000, UTC) if isinstance(changed, (int, float)) else None
+    session = agent.get("sessionId")
+    found = signals.Signals.load(state, window, session if isinstance(session, str) else None)
+    return claude_prompts.read_ask(
+        window, claude_prompts.unresolved_calls(entries), found, since, datetime.now(UTC)
+    )
+
+
+def ask_watch(state: Path) -> tuple[Path, ...]:
+    """What changes when a window's ask may have: its signals, and the running sessions' records."""
+    return (state / signals.SIGNALS_DIR, LIVE_SESSIONS_DIR)
+
+
 HARNESS = "claude"
 NAMES_FILE = "claude-sessions.json"  # in bosun's state dir: the conversations bosun started, by name
 NAMES_LOCK = "claude-sessions.lock"  # held while one writer reads and replaces it
@@ -151,6 +198,7 @@ PROFILE = Profile(
     connectors="connectors_claude",
     plugins="plugins_claude",
     verifies_quotes=True,
+    asks=AskReader(read=read_ask, watch=ask_watch),
 )
 MODEL_FLAG = re.compile(r"(?:^|\s)--model\s+(\S+)")
 EFFORT_SETTING = re.compile(r'"effortLevel":"([a-z]+)"')
