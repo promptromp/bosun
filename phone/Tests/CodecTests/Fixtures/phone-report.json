@@ -1,72 +1,116 @@
 {
+  "asks": [
+    {
+      "body": "npm test --workspace invoice-exporter",
+      "category": "ASK_DECIDE_AUTH",
+      "effect": "Runs this command in acme-api's folder, once.",
+      "held": false,
+      "id": "toolu-0001:4242:session-a",
+      "kind": "permission",
+      "no": "No",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:15:00Z",
+      "takesText": true,
+      "title": "Run a command in acme-api",
+      "variant": "timeSensitive",
+      "window": "acme-api",
+      "yes": "Yes"
+    },
+    {
+      "body": "One row per invoice line.\nOne object per invoice.\nColumns, for the data team.",
+      "category": "ASK_CHOICE",
+      "effect": "Answers orchestrator's question.",
+      "held": false,
+      "id": "toolu-0002:4243:session-b",
+      "kind": "question",
+      "options": [
+        "CSV",
+        "JSON",
+        "Parquet"
+      ],
+      "recommended": 2,
+      "since": "2026-12-04T09:20:30Z",
+      "takesText": false,
+      "title": "Which export format?",
+      "variant": "timeSensitive",
+      "window": "orchestrator"
+    },
+    {
+      "body": "A screen that only the Mac can answer.",
+      "category": "ASK_AT_MAC",
+      "effect": "",
+      "held": true,
+      "id": "wait-1796376300000:4244:session-c",
+      "kind": "dialog",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:25:00Z",
+      "takesText": false,
+      "title": "acme-docs needs you at the Mac",
+      "variant": "timeSensitive",
+      "window": "acme-docs"
+    }
+  ],
   "contract": 1,
   "mac": {
     "id": "acme-laptop",
     "name": "acme-laptop",
     "status": {
-      "version": 1,
-      "name": "Acme laptop",
-      "bosunVersion": "2026.12.1",
-      "running": true,
-      "since": "2026-12-04T08:00:00Z",
-      "schedule": {"days": "MTWRF", "start": "09:00", "awakeUntil": "18:00", "startAtLogin": true},
-      "windows": ["orchestrator", "acme-api"],
-      "agents": [{"agent": "claude", "version": "2.1.240", "windows": 2, "outdated": 0}],
       "activity": [
-        {"window": "orchestrator", "state": "waiting", "doing": "Which export format?", "since": "2026-12-04T09:20:30Z"},
-        {"window": "acme-api", "state": "working", "doing": "Running the invoice-exporter tests", "since": "2026-12-04T09:15:00Z"}
+        {
+          "doing": "Which export format?",
+          "since": "2026-12-04T09:20:30Z",
+          "state": "waiting",
+          "window": "orchestrator"
+        },
+        {
+          "doing": "Run a command in acme-api",
+          "since": "2026-12-04T09:15:00Z",
+          "state": "waiting",
+          "window": "acme-api"
+        },
+        {
+          "doing": "acme-docs needs you at the Mac",
+          "since": "2026-12-04T09:25:00Z",
+          "state": "waiting",
+          "window": "acme-docs"
+        },
+        {
+          "doing": "Running the invoice-exporter tests",
+          "since": "2026-12-04T09:10:00Z",
+          "state": "working",
+          "window": "acme-web"
+        }
       ],
-      "closed": []
+      "agents": [
+        {
+          "agent": "claude",
+          "outdated": 0,
+          "version": "2.1.240",
+          "windows": 4
+        }
+      ],
+      "bosunVersion": "2026.12.1",
+      "name": "Acme laptop",
+      "running": true,
+      "schedule": {
+        "awakeUntil": "18:00",
+        "days": "MTWRF",
+        "start": "09:00",
+        "startAtLogin": true
+      },
+      "since": "2026-12-04T08:00:00Z",
+      "version": 1,
+      "windows": [
+        "orchestrator",
+        "acme-api",
+        "acme-docs",
+        "acme-web"
+      ]
     }
   },
-  "asks": [
-    {
-      "id": "toolu-0001:4242:session-a",
-      "window": "acme-api",
-      "kind": "permission",
-      "title": "Run a command in acme-api",
-      "body": "npm test --workspace invoice-exporter",
-      "options": [],
-      "yes": "Yes",
-      "no": "No",
-      "recommended": null,
-      "takesText": true,
-      "effect": "Runs the invoice-exporter tests on this Mac.",
-      "category": "ASK_DECIDE_AUTH",
-      "variant": "timeSensitive",
-      "since": "2026-12-04T09:15:00Z",
-      "held": false
-    },
-    {
-      "id": "toolu-0002:4243:session-b",
-      "window": "orchestrator",
-      "kind": "question",
-      "title": "Which export format?",
-      "body": "The invoice exporter can write more than one format.",
-      "options": ["CSV", "JSON", "Parquet"],
-      "recommended": 2,
-      "takesText": false,
-      "effect": "Sets the default export format for acme invoices.",
-      "category": "ASK_CHOICE",
-      "variant": "timeSensitive",
-      "since": "2026-12-04T09:20:30Z",
-      "held": false
-    },
-    {
-      "id": "notif-0003:4244:session-c",
-      "window": "acme-api",
-      "kind": "dialog",
-      "title": "acme-api needs you at the Mac",
-      "body": "A screen that only the Mac can answer.",
-      "options": [],
-      "recommended": null,
-      "takesText": false,
-      "effect": "",
-      "category": "ASK_AT_MAC",
-      "variant": "timeSensitive",
-      "since": "2026-12-04T09:25:00Z",
-      "held": true
-    }
-  ],
-  "watch": ["/Users/me/.local/state/bosun/signals"]
+  "watch": [
+    "/Users/me/.local/state/bosun/signals"
+  ]
 }

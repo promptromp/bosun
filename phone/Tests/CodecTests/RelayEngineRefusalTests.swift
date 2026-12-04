@@ -6,7 +6,7 @@ import XCTest
 /// and refused, and bosun never runs for it.
 final class RelayEngineRefusalTests: XCTestCase {
   private let permission = "toolu-0001:4242:session-a"
-  private let dialog = "notif-0003:4244:session-c"
+  private let dialog = "wait-1796376300000:4244:session-c"
 
   private func seen(_ name: String, ask: String, locked: Bool = false, at seconds: Double) -> SeenAnswer {
     let answer = Answer(

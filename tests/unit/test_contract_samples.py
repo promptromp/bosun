@@ -265,3 +265,40 @@ class WhatTheAppReadsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhoneReportSampleTest(unittest.TestCase):
+    def test_phone_report_sample_is_current(self) -> None:
+        for name, value in cs.phone_samples().items():
+            with self.subTest(name=name):
+                on_disk = (cs.PHONE_FIXTURES / name).read_text()
+                self.assertEqual(on_disk, cs.render(value), f"{name} is stale: write the fixtures again")
+
+    def test_write_phone_keeps_the_vectors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "deployment-clean.json").write_text("{}")
+            cs.write_phone(folder)
+            kept = sorted(p.name for p in folder.glob("*.json"))
+            self.assertEqual(kept, ["deployment-clean.json", "phone-report.json"])
+
+    def test_app_samples_have_no_phone_report(self) -> None:
+        self.assertNotIn("phone-report", SAMPLES)
+        with tempfile.TemporaryDirectory() as tmp:
+            cs.write(Path(tmp))
+            self.assertFalse((Path(tmp) / "phone-report.json").exists())
+
+    def test_the_sample_keeps_the_values_the_phone_pins(self) -> None:
+        report = cs.phone_samples()["phone-report.json"]
+        asks = report["asks"]
+        self.assertEqual(
+            [a["id"] for a in asks],
+            ["toolu-0001:4242:session-a", "toolu-0002:4243:session-b", "wait-1796376300000:4244:session-c"],
+        )
+        self.assertEqual([a["window"] for a in asks], ["acme-api", "orchestrator", "acme-docs"])
+        self.assertEqual([a["held"] for a in asks], [False, False, True])
+        self.assertEqual(asks[0]["since"], "2026-12-04T09:15:00Z")
+        self.assertEqual((asks[1]["options"], asks[1]["recommended"]), (["CSV", "JSON", "Parquet"], 2))
+        self.assertEqual((asks[0]["yes"], asks[0]["no"], asks[0]["takesText"]), ("Yes", "No", True))
+        self.assertEqual(report["mac"]["status"]["name"], "Acme laptop")
+        self.assertEqual(report["watch"], ["/Users/me/.local/state/bosun/signals"])
