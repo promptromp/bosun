@@ -2068,13 +2068,14 @@ def approving_session() -> SessionPrompts | None:
 
 def check_approval_quote(
     item_id: str, proposal: dict[str, Any], approval: dict[str, Any], session: SessionPrompts | None
-) -> None:
+) -> bool:
     """Refuse an approval whose quote the guard would not take (approvals.quote_verified), checked in
-    the session that records it; from no session there is nothing to check it in yet."""
+    the session that records it; True when it was checked there, False from no session, where there is
+    nothing to check it in yet."""
     if session is None:
-        return
+        return False
     if approvals.quote_verified(approval, proposal["proposed_at"], session.prompts, session.speaker):
-        return
+        return True
     raise LedgerError(
         f"the quote {approval['quote']!r} does not count as my approval of {item_id} in this session, so "
         f"nothing was recorded: {approvals.QUOTE_RULE}. Quote my reply as I typed it: all of it when it is "
@@ -2105,9 +2106,10 @@ def cmd_approve(args: argparse.Namespace) -> str:
         if (proposal.get("approval") or {}).get("used_at"):
             raise LedgerError(f"{args.id}'s approval was already used; propose it again for another call")
         approval = {"at": now(), "quote": quote, "hash": approvals.spec_hash(proposal["spec"])}
-        check_approval_quote(args.id, proposal, approval, session)
+        checked = check_approval_quote(args.id, proposal, approval, session)
         proposal["approval"] = approval
-        record(item, "approved", quote, action=proposal["action"])
+        verified = {approvals.VERIFIED_KEY: approval["at"]} if checked else {}
+        record(item, approvals.APPROVED_EVENT, quote, action=proposal["action"], **verified)
     return f"ok: {args.id} approved ('{quote}'); make exactly the proposed call now"
 
 

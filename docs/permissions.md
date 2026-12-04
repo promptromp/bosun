@@ -14,7 +14,8 @@ anything you care about.
 
 By default "after your approval" means a Claude Code permission prompt, which waits until you look. With
 [approvals in chat](#approvals-approve-once-in-chat) on, the orchestrator proposes the exact action and you
-approve it in one line, from your phone if you like.
+approve it in one line, in the terminal or from your phone through Claude Code's Remote Control. A message you
+send from bosun's iPhone app never approves anything.
 
 The full rules, tool by tool, are at the [end of this page](#the-rules-in-full).
 

@@ -126,7 +126,13 @@ call only when all of these hold:
   slash commands, text `bosun send` pasted), never a message from bosun's phone app through the relay
   (`bosun send` notes it on the phone list, `events/phone.jsonl`: mine, marked as the phone's, never
   genuine; a hash on both lists is bosun's paste), nor anything that opens like a tag
-  (`<cross-session-message>`, `<agent-message>`, ...).
+  (`<cross-session-message>`, `<agent-message>`, ...). Those lists keep 30 hours, and a prompt may reach
+  the transcript up to 6 hours after it was noted, so a prompt delivered more than 24 hours before the
+  check (`events.CLASSIFIED_HOURS`, carried on `Speaker.since`) cannot be told apart and never counts.
+  An approval `ledger approve` verified in the session that recorded it keeps counting past that: its
+  `approved` history entry holds `verified` (the approval's time), which lifts only the age limit at the
+  call (the quote must still be in the calling session's prompts); an entry trimmed from the history no
+  longer does. Kept on the history entry, which is local whole, it changes no field of the ledger.
 - **Once.** Allowing it marks the approval used (`approval-used` in the item's history). A retry,
   or the same call again, needs a new proposal and approval. This holds even if the call then
   fails (Slack down, a merge conflict): a used approval never lets a second call through. Decided

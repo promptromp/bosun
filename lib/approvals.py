@@ -137,11 +137,14 @@ def call_matches(spec: dict[str, Any], tool_name: str, tool_input: dict[str, Any
 class Speaker:
     """How to tell my prompts in the orchestrator's transcript from everything else: what
     bosun pasted there (hashes, `bosun send`), its drain prompt, and what I sent from the phone through
-    the relay (hashes, events' phone list: mine, but never a quote)."""
+    the relay (hashes, events' phone list: mine, but never a quote); and <since>, how far back a prompt
+    can be told apart from those lists at all (events.CLASSIFIED_HOURS: an older one may have lost its
+    entry, so it is never a quote unless the approval was checked when recorded; None: no limit)."""
 
     pasted: frozenset[str] = frozenset()
     drain_prompt: str = ""
     phone: frozenset[str] = frozenset()
+    since: datetime | None = None
 
 
 def is_genuine(text: str, speaker: Speaker) -> bool:
@@ -327,14 +330,36 @@ def transcript_prompts(transcript: str) -> PromptSource:
 
 
 def quote_verified(
-    approval: dict[str, Any], proposed_at: str, prompts: PromptSource, speaker: Speaker
+    approval: dict[str, Any], proposed_at: str, prompts: PromptSource, speaker: Speaker, checked: bool = False
 ) -> bool:
     """The approval's quote says yes (approval_quote_in) in a genuine prompt made after the proposal and
-    before the approval."""
+    before the approval, and no earlier than speaker.since, unless <checked>: the approval was verified
+    when it was recorded (verified_when), which lifts only that age limit."""
     start = datetime.fromisoformat(proposed_at)
+    if speaker.since is not None and not checked:
+        start = max(start, speaker.since)
     end = datetime.fromisoformat(approval["at"]) + APPROVAL_GRACE
     texts = [p.text for p in prompts(start) if p.at <= end and is_genuine(p.text, speaker)]
     return approval_quote_in(str(approval.get("quote", "")), texts)
+
+
+# The history event `ledger approve` records, and its key that says the quote was verified in the session
+# that recorded it (the approval's own "at"): kept on the history entry, which is local whole, so the
+# ledger's field table and format do not change.
+APPROVED_EVENT = "approved"
+VERIFIED_KEY = "verified"
+
+
+def verified_when(item: Item, approval: dict[str, Any]) -> bool:
+    """Whether `ledger approve` verified <approval>'s quote when it recorded it: the item's history holds
+    its approved entry with the approval's time and quote (its note). One trimmed from the history no
+    longer says so."""
+    return any(
+        entry.get("event") == APPROVED_EVENT
+        and entry.get(VERIFIED_KEY) == approval.get("at")
+        and entry.get("note") == approval.get("quote")
+        for entry in item.get("history") or []
+    )
 
 
 # ---- verdicts ---------------------------------------------------------------------------------
@@ -365,8 +390,9 @@ def pending_specs(items: dict[str, Item]) -> Iterable[tuple[Item, dict[str, Any]
             yield item, proposal
 
 
-def approval_problem(proposal: dict[str, Any], prompts: PromptSource, speaker: Speaker) -> str | None:
-    """Why a matching proposal's approval does not let the call through, or None."""
+def approval_problem(item: Item, prompts: PromptSource, speaker: Speaker) -> str | None:
+    """Why the approval of <item>'s matching proposal does not let the call through, or None."""
+    proposal = item["proposal"]
     approval = proposal.get("approval")
     if not approval:
         return "is proposed but not approved yet"
@@ -374,7 +400,7 @@ def approval_problem(proposal: dict[str, Any], prompts: PromptSource, speaker: S
         return "was approved in an earlier version; the proposal changed since"
     if approval.get("used_at"):
         return f"had its one approval used at {approval['used_at']}; propose and approve it again"
-    if not quote_verified(approval, proposal["proposed_at"], prompts, speaker):
+    if not quote_verified(approval, proposal["proposed_at"], prompts, speaker, verified_when(item, approval)):
         return f"has an approval whose quote ({approval.get('quote', '')!r}) does not count: {QUOTE_RULE}"
     return None
 
@@ -385,7 +411,7 @@ def approved(items: dict[str, Item], call: Call, prompts: PromptSource, speaker:
     for item, proposal in pending_specs(items):
         if not call_matches(proposal["spec"], call.tool, call.tool_input):
             continue
-        problem = approval_problem(proposal, prompts, speaker)
+        problem = approval_problem(item, prompts, speaker)
         if problem is None:
             return Verdict(APPROVED, item["id"])
         problems.append(f"{item['id']} {problem}")

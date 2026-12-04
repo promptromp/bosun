@@ -63,7 +63,8 @@ pmset wake 08:01 ─> launchd runs the 08:00 job it missed during sleep ──> 
 
 The orchestrator hands review tasks and fixes on your pull requests to the repo windows on its own, each with the
 rules for what that kind of task may do (post a review, push to your branch). Anything else other people would
-see waits for your approval, which you can give from your phone. The ledger's stable ids and state machines make
+see waits for your approval, which you can give from your phone through Claude Code's Remote Control (a message
+from bosun's iPhone app never approves). The ledger's stable ids and state machines make
 this safe to run again across runs and days. Repo windows may run on Claude Code, Codex or Antigravity (a
 preview); see [Configuration](configuration.md#running-repo-sessions-on-codex).
 

@@ -44,7 +44,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +77,12 @@ PASTED_KEEP = 500
 # kept as the paste list is (PASTED_HOURS, PASTED_KEEP): mine, marked as the phone's, never a quote of my
 # words (activity.who_said; a hash on the paste list wins).
 PHONE_FILE = "phone.jsonl"
+# How far back a prompt can still be told apart from those lists: a paste or a phone message may reach the
+# transcript up to QUEUED_HOURS after it was noted, so one delivered earlier than PASTED_HOURS - QUEUED_HOURS
+# ago may have lost its entry, and would read as typed. An older prompt is never a quote of my words
+# (approvals.Speaker.since; an approval checked when it was recorded keeps counting, approvals.verified_when).
+QUEUED_HOURS = 6
+CLASSIFIED_HOURS = PASTED_HOURS - QUEUED_HOURS
 SECONDS_PER_HOUR = 3600
 DELIVERED_RETENTION_DAYS = 7
 WAITING_SEEN_KEEP = 100  # prompts remembered as already turned into waiting events
@@ -249,16 +255,24 @@ def speaker(
 ) -> approvals.Speaker:
     """How to tell my prompts in <window> from what bosun put there: the hashes of what it pasted
     (pasted_hashes) and of what I sent from the phone (phone_hashes; none of either without a state
-    folder or a window), and its drain prompt. What the guard, `ledger approve` and kg check a quote of
-    my words with."""
+    folder or a window), its drain prompt, and since when a prompt can be told apart at all
+    (CLASSIFIED_HOURS before <now>). What the guard, `ledger approve` and kg check a quote of my words
+    with."""
+    when = now or clock()
+    since = when - timedelta(hours=CLASSIFIED_HOURS)
     if not (state_dir and window):
-        return approvals.Speaker(drain_prompt=drain_prompt)
-    when = now or datetime.now(UTC)
+        return approvals.Speaker(drain_prompt=drain_prompt, since=since)
     return approvals.Speaker(
         pasted=frozenset(pasted_hashes(Path(state_dir), window, when)),
         drain_prompt=drain_prompt,
         phone=frozenset(phone_hashes(Path(state_dir), window, when)),
+        since=since,
     )
+
+
+def clock() -> datetime:
+    """Now (UTC), for speaker: what the tests move to check a quote hours later."""
+    return datetime.now(UTC)
 
 
 def pasted_hashes(state_dir: Path, window: str, now: datetime) -> set[str]:
