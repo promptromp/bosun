@@ -205,16 +205,18 @@ agent_name_of() { agent_display_name "$(agent_session_field "$1" harness)" 2>/de
 # docs/design/own-conversations.md). Only for an agent bosun launched (as restart_reason tells), never one
 # you started yourself in the window; a failure never stops the restart.
 keep_conversation() { # <name> <dir> <agent_pid>
-  local by_bosun conversation session_id
+  local by_bosun conversation session_id code=0
   IFS=$'\t' read -r _ _ by_bosun <<<"$(agent_launch_model_effort "$3")"
   [ "$by_bosun" = "yes" ] || return 0
   conversation="$(agent_session_field "$3" name)"
   session_id="$(agent_session_field "$3" sessionId)"
   [ -n "$conversation" ] && [ -n "$session_id" ] || return 0
-  if agent_state keep "$(agent_session_field "$3" harness)" "$1" "$2" "$conversation" "$session_id" >/dev/null 2>&1; then
-    log "$1: kept $session_id as $conversation"
-  fi
-  return 0
+  agent_state keep "$(agent_session_field "$3" harness)" "$1" "$2" "$conversation" "$session_id" >/dev/null 2>&1 || code=$?
+  case $code in
+    0) log "$1: kept $session_id as $conversation" ;;
+    "$RESOLVE_NOT_FOUND") ;;
+    *) log "$1: warning: could not keep its conversation $session_id as $conversation; restarting anyway" ;;
+  esac
 }
 
 restart_in() { # <window_id> <dir> <name> <agent_pid> [prompt]
