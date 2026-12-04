@@ -492,13 +492,11 @@ def answer_command(
     env: Mapping[str, str], args: argparse.Namespace, ports: phone_answer.Ports | None = None
 ) -> int:
     """`bosun phone answer`: the outcome as JSON with --json, else its error on stderr; its exit code."""
-    text = sys.stdin.read() if args.text == "-" else None
+    text = sys.stdin.read().rstrip("\n") if args.text == "-" else None  # as `bosun send`'s $(cat) reads it
     try:
         outcome = phone_answer.answer(args.id, args.choice, text, ports or LivePorts(env))
-    except (OSError, subprocess.SubprocessError, LookupError) as error:  # tmux went away mid-answer
-        outcome = phone_answer.Outcome(
-            phone_answer.GONE, f"the window could not be reached: {error}", partial=True
-        )
+    except (OSError, subprocess.SubprocessError, LookupError) as error:  # before any key: run catches its own
+        outcome = phone_answer.Outcome(phone_answer.GONE, f"the windows could not be read: {error}")
     if args.json:
         print(json.dumps(outcome.json(args.id)))
     elif outcome.error:

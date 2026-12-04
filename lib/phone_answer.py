@@ -9,7 +9,9 @@ rebuilt as the report builds it, is the one asked for (exit 3 when none is), and
   Code: the dialog has no row to tell the agent), the keys refuse the call and the text then goes as a new
   prompt of its own, once the window takes input again (at most 5 s); an agent with `text_submit` keys types
   the text into the dialog instead, and one with neither refuses `--text`;
-- a dialog, a label not among the ask's, text where it takes none, an agent without keys: exit 4.
+- a dialog, a label not among the ask's, text where it takes none, text `bosun send` refuses from the relay
+  (lib/activity.py's phone_message_problem: empty, over 2,000 characters, starting with /, ! or #), an agent
+  without keys: exit 4.
 
 `run` notes any text as bosun's paste before the first key, so it never reads as my words whatever becomes
 of it. Just before the first key it reads the ask again and compares its id (key, pid, session), kind and
@@ -21,6 +23,7 @@ is ever retried.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -30,6 +33,7 @@ from typing import Any, Protocol
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from activity import phone_message_problem
 from agent_files import AnswerKeys, Ask, AskReader
 
 
@@ -139,6 +143,9 @@ def text_steps(ask: Ask, text: str, keys: AnswerKeys) -> tuple[Step, ...] | str:
     """The steps that answer with <text>; else why not."""
     if not ask.takes_text:
         return "this prompt takes no text"
+    problem = phone_message_problem(text)  # what `bosun send` refuses from the relay, refused here too
+    if problem:
+        return problem
     if keys.text_as_prompt:
         return (Press(keys.text_pick), Prompt(text))
     if keys.text_submit:
@@ -232,7 +239,10 @@ def run(plan: Plan, ports: Ports) -> Outcome:
     if not same_ask(plan, ports.read_ask(plan.window)):
         return typing.gone("the window's prompt changed")
     for step in plan.steps:
-        stopped = do_step(step, typing, ports)
+        try:
+            stopped = do_step(step, typing, ports)
+        except (OSError, LookupError, subprocess.SubprocessError) as error:  # tmux or the window went away
+            stopped = typing.gone(f"the window could not be reached: {error}")
         if stopped is not None:
             return stopped
     if isinstance(plan.steps[-1], Prompt):

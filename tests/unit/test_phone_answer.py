@@ -3,12 +3,16 @@ and the screens it recorded (tests/fixtures/claude/prompts/2.1.332/screens/)."""
 
 from __future__ import annotations
 
+import argparse
+import io
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from collections.abc import Mapping
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -315,6 +319,76 @@ class TestAnswer(unittest.TestCase):
                 self.assertEqual(shown["error"] is None, code == 0)
 
 
+class TestRefusedTextAndFailures(unittest.TestCase):
+    def test_text_send_refuses_from_the_relay_is_4(self) -> None:
+        for text in ("/model opus", "!rm -rf x", " #remember", "x" * 2001, "  "):
+            with self.subTest(text=text[:12]):
+                ports = FakePorts(permission(), [screen("perm-digit-shown")])
+                self.assertEqual(answer(ports, text=text).exit, 4)
+                self.assertEqual(ports.done, [("lock", "10.0")])  # not noted, nothing pressed
+
+    def test_window_gone_mid_answer_is_3_partial_only_after_a_key(self) -> None:
+        class Vanishing(FakePorts):
+            def press(self, window: str, key: str) -> None:
+                if self.pressed():
+                    raise LookupError("no window")
+                super().press(window, key)
+
+        keys = AnswerKeys(
+            yes=("1",), no=("n",), text_pick=("t",), text_submit=("Enter",), question=lambda n: (str(n),)
+        )
+        reader = AskReader(read=CLAUDE.read, watch=CLAUDE.watch, keys=keys, shows=lambda ask, text: True)
+        ports = Vanishing(permission(), ["any"], reader_=reader)
+        outcome = answer(ports, text="later")
+        self.assertEqual((outcome.exit, outcome.partial), (3, True))
+
+        class GoneAtOnce(FakePorts):
+            def press(self, window: str, key: str) -> None:
+                raise subprocess.CalledProcessError(1, "tmux")
+
+        at_once = GoneAtOnce(permission(), [screen("perm-digit-shown")])
+        outcome = answer(at_once, choice="Yes")
+        self.assertEqual((outcome.exit, outcome.partial), (3, False))
+
+
+def namespace(choice: str | None = None, text: str | None = None, json: bool = True) -> argparse.Namespace:
+    return argparse.Namespace(id=ID, choice=choice, text=text, json=json)
+
+
+class TestAnswerCommand(unittest.TestCase):
+    def run_command(self, ports: object, args: argparse.Namespace, stdin: str = "") -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(stdin)), redirect_stdout(out), redirect_stderr(err):
+            code = phone_live.answer_command({}, args, ports)  # type: ignore[arg-type]
+        return code, out.getvalue(), err.getvalue()
+
+    def test_json_is_printed(self) -> None:
+        ports = FakePorts(permission(), [screen("perm-digit-shown")], locked=False)
+        code, out, _ = self.run_command(ports, namespace(choice="Yes"))
+        self.assertEqual((code, json.loads(out)["exit"], json.loads(out)["id"]), (1, 1, ID))
+
+    def test_without_json_the_error_goes_to_stderr(self) -> None:
+        ports = FakePorts(question(), [screen("q-digit-shown")])
+        code, out, err = self.run_command(ports, namespace(choice="Durian", json=False))
+        self.assertEqual((code, out), (4, ""))
+        self.assertIn("not one of the question's options", err)
+
+    def test_text_is_read_from_stdin_without_its_newline(self) -> None:
+        ports = FakePorts(permission(), [screen("perm-digit-shown"), screen("perm-text-after-pick")])
+        ports.takes_input_after = 1
+        code, _, _ = self.run_command(ports, namespace(text="-"), stdin="skip it\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(ports.done[-1], ("paste", "skip it"))
+
+    def test_windows_unreadable_before_any_key_is_3_not_partial(self) -> None:
+        class Unreadable(FakePorts):
+            def asks(self) -> Mapping[str, tuple[str, Ask]]:
+                raise OSError("tmux is gone")
+
+        code, out, _ = self.run_command(Unreadable(permission(), ["x"]), namespace(choice="Yes"))
+        self.assertEqual((code, json.loads(out)["partial"]), (3, False))
+
+
 class TestLivePorts(unittest.TestCase):
     """phone_live's ports: the text is bosun's paste, never the phone's, whatever the relay's mark says."""
 
@@ -336,6 +410,25 @@ class TestLivePorts(unittest.TestCase):
         now = datetime.now(UTC)
         self.assertIn(activity.prompt_hash("skip it"), events.pasted_hashes(state, WINDOW, now))
         self.assertEqual(events.phone_hashes(state, WINDOW, now), set())
+
+    def test_target_is_the_window_id_by_exact_name(self) -> None:
+        env = {"BOSUN_STATE_DIR": "/nonexistent", "BOSUN_SESSION_NAME": "acme", "BOSUN_TMUX_SOCKET": "sock"}
+        listing = "@1\tacme-api-2\n@7\tacme-api\n"
+        with mock.patch("phone_live.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, listing, "")
+            ports = phone_live.LivePorts(env)
+            self.assertEqual(ports.target(WINDOW), "@7")
+            self.assertEqual(run.call_args.args[0][:5], ["tmux", "-L", "sock", "list-windows", "-t"])
+            self.assertEqual(run.call_args.args[0][5], "=acme")
+            with self.assertRaises(LookupError):
+                ports.target("acme-web")
+            self.assertEqual(ports.screen("acme-web"), "")  # no window shows no prompt
+
+    def test_press_sends_the_key_to_the_window_id(self) -> None:
+        with mock.patch("phone_live.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "@7\tacme-api\n", "")
+            phone_live.LivePorts({"BOSUN_STATE_DIR": "/nonexistent"}).press(WINDOW, "Escape")
+        self.assertEqual(run.call_args.args[0], ["tmux", "send-keys", "-t", "@7", "Escape"])
 
     def test_a_failed_send_is_no_paste(self) -> None:
         with mock.patch("phone_live.subprocess.run") as run:

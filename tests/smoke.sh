@@ -2619,6 +2619,15 @@ check "... and the next report says it" phone_check '.mac.status.wakeNeedsPasswo
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '.asks[0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
+check "answer's live ports read gamma's screen and its ask by the report's id" bash -c '
+  BOSUN_STATE_DIR="$2" python3 -c "
+import os, sys
+sys.path.insert(0, sys.argv[1] + \"/lib\")
+import phone_live
+ports = phone_live.LivePorts(os.environ)
+again = ports.read_ask(\"gamma\")
+print(again[0] if again else \"none\")
+sys.stdout.write(ports.screen(\"gamma\"))" "$1" >"$4" && [ "$(head -n 1 "$4")" = "$3" ] && [ -n "$5" ] && [ "$(tail -n +2 "$4")" = "$5" ]' _ "$ROOT" "$BOSUN_STATE_DIR" "$gamma_ask" "$WORK/answer-ports.txt" "$gamma_screen"
 check "answer refuses a dialog with 4, in JSON" bash -c '
   out="$("$1" phone answer "$2" --choice Yes --json </dev/null)"; [ $? -eq 4 ] &&
     jq -e ".exit == 4 and .answered == false and .window == \"gamma\" and .partial == false" <<<"$out" >/dev/null' _ "$BOSUN" "$gamma_ask"
