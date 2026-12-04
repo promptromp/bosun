@@ -286,13 +286,13 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   - every CloudKit operation sets its quality of service, since the default is work that can wait.
 - **What it reads:** only the open asks' answers and the requested commands, so no poll reads back through the day.
   The stand-in's Answer query never moved its lower bound, so each poll read everything again.
-- **Housekeeping.** Once a day, in batches of at most 200, it deletes:
+- **Housekeeping.** Once a day, at most 200 records in all per sweep, it deletes:
   - Answer and Event records older than 7 days;
-  - finished Commands whose `requestedAt` is older than 7 days, found by `state` and sorted by `requestedAt`, so no
+  - finished Commands (done, failed or expired) whose `requestedAt` is older than 7 days, found by `state` and sorted by `requestedAt`, so no
     new index has to be deployed.
 
-  Today nothing is ever deleted. Ask records stay until a device check shows that deleting one in the `Asks` zone
-  doesn't set off the alerting subscription.
+  Ask records are never deleted. They stay until a device check shows that deleting one in the `Asks` zone doesn't
+  set off the alerting subscription.
 
 ### The phone
 

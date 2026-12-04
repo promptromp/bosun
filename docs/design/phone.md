@@ -193,7 +193,7 @@ The relay ([design](phone-relay.md)) applies these rules and runs the command li
 
 ## The records: who deletes what
 
-The relay deletes records, in batches of at most 200, once a day: `Answer` and `Event` records older than 7 days
+The relay deletes records once a day, at most 200 in all per sweep: `Answer` and `Event` records older than 7 days
 (by `at`) and finished commands (done, failed or expired) older than 7 days (by `requestedAt`). It never deletes an
 `Ask`: a device check must first show that deleting one in the `Asks` zone doesn't set off the alerting
 subscription.
