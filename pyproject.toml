@@ -162,6 +162,7 @@ impacted_map = [
     "phone/project.yml=tests/unit/test_phone_config.py",
     # The phone's codec vectors, which bosun's own ids are held to.
     "phone/Tests/CodecTests/Fixtures/*=tests/unit/test_phone_ids.py",
+    "phone/Tests/CodecTests/Fixtures/phone-report.json=tests/unit/test_phone_report.py",
     # Claude Code's recorded prompts, which the ask's rules are tested over (the fixtures run every test already).
     "tests/fixtures/claude/**=tests/unit/test_claude_prompts.py",
     "phone/**=tests/unit/test_impacted_rules.py",

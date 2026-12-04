@@ -76,6 +76,7 @@ ignore app/**
 # The iPhone companion app: Swift and its Xcode project, built by phone/build.sh; no smoke section runs it.
 ignore phone/**
 # The phone relay's ids: pure, read by no command yet (a later task's command brings its section's covers).
+ignore lib/phone_report.py
 # The console page's JavaScript check: only the `syntax` section (the catch-all, which still runs) calls it.
 ignore tests/js/**
 ignore tests/js_check.sh
