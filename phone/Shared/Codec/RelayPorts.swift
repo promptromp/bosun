@@ -53,6 +53,9 @@ protocol StateStore: Sendable {
 
 enum RelayHealth: String, Codable, Sendable {
   case ok, noAccount, offline, throttled, bosunTooOld, reportFailed
+  /// iCloud refused a write (or a read) that reached it: a quota, a zone gone, a bad container. `lastError` says
+  /// which call; it stays until that work's calls succeed again.
+  case storeFailed
   /// The relay can't start its loop (no container id in its bundle); it says why in `lastError` and retries.
   case misconfigured
 }

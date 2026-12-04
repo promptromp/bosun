@@ -260,8 +260,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   - `relay.lock`, a JSON record of the holder's pid, start time and build, for `status` and for people;
   - `state.json`, what survives a restart, and `state.json.bad`, a file that could not be read, set aside;
   - `status.json`, what `status` reads.
-- **Health** is one of `ok`, `noAccount`, `offline`, `throttled`, `bosunTooOld`, `reportFailed` and
-  `misconfigured`.
+- **Health** is one of `ok`, `noAccount`, `offline`, `throttled`, `bosunTooOld`, `reportFailed`, `storeFailed`
+  and `misconfigured`. `storeFailed` means iCloud refused a write (a quota, a zone gone, a bad container): it lasts
+  until that work's calls succeed again, with the call in `lastError`. Only a call that succeeded counts as
+  reaching iCloud, and `lastGoodPoll` moves only on a pass with no store error of any kind. A zone that is gone
+  (zoneNotFound, userDeletedZone) is made again before the next ask, and CloudKit's
+  `accountTemporarilyUnavailable` reads as `noAccount`.
 - **The loop.** Its pure decisions are in the codec package and tested with an injected clock. The CloudKit calls
   and processes around them are thin.
   - **Asks.** It runs `bosun phone report --json` when a `watch` folder changes, every 10 seconds while an ask is

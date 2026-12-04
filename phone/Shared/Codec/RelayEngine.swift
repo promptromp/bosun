@@ -10,10 +10,17 @@ import Foundation
 struct RelayPass: Sendable {
   /// The first throttle, network or account error: it ends the pass.
   var stop: StoreError?
-  /// The store answered at least once (a record's own error included).
+  /// A store call succeeded (`.exists` included: the record is there).
   var reached = false
+  /// The work whose store calls succeeded, and the work iCloud refused (`.other`).
+  var reachedWork: Set<RelayWork> = []
+  var refusedWork: Set<RelayWork> = []
+  /// A store call failed with a record's own error (`.changed` or `.other`): the pass was not a good poll.
+  var storeErrored = false
   /// Something went to `lastError` during the pass.
   var errored = false
+  /// The work running now, which a store call's outcome is counted for.
+  var work: RelayWork?
 }
 
 actor RelayEngine {
@@ -32,6 +39,8 @@ actor RelayEngine {
   var lastReport: RelayReport?
   var pass = RelayPass()
   var storeHealth = RelayHealth.ok
+  /// The work iCloud refused, until its calls succeed again: health is `storeFailed` meanwhile.
+  var refusedWork: Set<RelayWork> = []
   var reportHealth = RelayHealth.ok
   var lastGoodPoll: Date?
   var lastError: String?
@@ -107,6 +116,7 @@ actor RelayEngine {
   var deployment: String { state.deployment ?? deploymentFallback }
 
   private func run(_ work: RelayWork) async {
+    pass.work = work
     switch work {
     case .report: await runReport()
     case .answers: await runAnswers()
@@ -129,13 +139,7 @@ actor RelayEngine {
     case .noAccount?:
       storeHealth = .noAccount
     default:
-      if pass.reached {
-        schedule.succeeded()
-        storeHealth = .ok
-        lastGoodPoll = now
-        // A fully good pass: nothing failed in it, and no earlier report failure still stands.
-        if !pass.errored && health == .ok { lastError = nil }
-      }
+      settleStore(now: now)
     }
     let wake = wokeWhileBusy
     wokeWhileBusy = false
@@ -232,13 +236,14 @@ actor RelayEngine {
   func reach<T: Sendable>(_ what: String, _ call: () async throws -> T) async -> Result<T, StoreError> {
     do {
       let value = try await call()
-      pass.reached = true
+      pass.reachedStore()
       return .success(value)
     } catch {
       let error = error as? StoreError ?? .other("not a store error")
       switch error {
       case .throttled, .network, .noAccount: pass.stop = pass.stop ?? error
-      case .exists, .changed, .other: pass.reached = true
+      case .exists: pass.reachedStore()
+      case .changed, .other: pass.storeFailed(error)
       }
       if error != .exists { noteError("\(what): \(Self.reason(error))") }
       return .failure(error)

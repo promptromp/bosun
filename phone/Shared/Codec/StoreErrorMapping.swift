@@ -19,6 +19,17 @@ enum CloudErrorCode {
   static let serverRecordChanged = 14
   /// `CKError.Code.zoneBusy`
   static let zoneBusy = 23
+  /// `CKError.Code.zoneNotFound`
+  static let zoneNotFound = 26
+  /// `CKError.Code.userDeletedZone`
+  static let userDeletedZone = 28
+  /// `CKError.Code.accountTemporarilyUnavailable`
+  static let accountTemporarilyUnavailable = 36
+
+  /// The zone the call wrote to is gone: the store makes it again before its next write there.
+  static func zoneGone(_ code: Int) -> Bool {
+    code == zoneNotFound || code == userDeletedZone
+  }
 }
 
 extension StoreError {
@@ -35,7 +46,7 @@ extension StoreError {
       .throttled(retryAfter: defaultRetryAfter)
     case CloudErrorCode.networkUnavailable, CloudErrorCode.networkFailure:
       .network
-    case CloudErrorCode.notAuthenticated:
+    case CloudErrorCode.notAuthenticated, CloudErrorCode.accountTemporarilyUnavailable:
       .noAccount
     default:
       .other("CloudKit error \(code)")

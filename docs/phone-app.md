@@ -227,7 +227,8 @@ $R status --json [--state DIR]                                # whether it runs,
   and a missing or unusable `--bosun`, or a known flag without a value, is `misconfigured`. A second copy started
   by hand says "the relay is already running (pid N)" and exits 0.
 - **`status --json`** always exits 0 and prints `contract` and `running`, plus `health` (`ok`, `noAccount`,
-  `offline`, `throttled`, `bosunTooOld`, `reportFailed` or `misconfigured`), `lastGoodPoll`, `lastError`,
+  `offline`, `throttled`, `bosunTooOld`, `reportFailed`, `storeFailed` (iCloud refused a write) or
+  `misconfigured`), `lastGoodPoll` (the last pass with no store error), `lastError`,
   `pausedUntil`, `openAsks` and `build` once the relay has written them.
 - **The state folder** is `~/Library/Application Support/BosunRelay`, private to you.
 

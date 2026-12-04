@@ -28,6 +28,10 @@ final class CloudStore: RecordStore {
     do {
       return try await database.configuredWith(configuration: CloudOps.configuration(quality), body: body)
     } catch {
+      // The Asks zone was deleted (a reset, or the owner): make it again before the next ask.
+      if let code = StoreError.cloudCode(error), CloudErrorCode.zoneGone(code) {
+        asksZoneReady.withLock { $0 = false }
+      }
       throw StoreError.from(error)
     }
   }
@@ -179,6 +183,13 @@ extension StoreError {
     guard let ckError = error as? CKError else { return .other("not a CloudKit error: \(type(of: error))") }
     if ckError.code == .partialFailure, let inner = firstRecordError(ckError) { return from(inner) }
     return from(code: ckError.code.rawValue, retryAfter: ckError.retryAfterSeconds)
+  }
+
+  /// The CloudKit code `from` reads, a partial failure's first record error's; nil for any other error.
+  static func cloudCode(_ error: Error) -> Int? {
+    guard let ckError = error as? CKError else { return nil }
+    if ckError.code == .partialFailure, let inner = firstRecordError(ckError) { return cloudCode(inner) }
+    return ckError.code.rawValue
   }
 
   private static func firstRecordError(_ error: CKError) -> Error? {
