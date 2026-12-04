@@ -46,8 +46,9 @@ enum PrivateFile {
   }
 }
 
-/// The engine's state in `<state>/state.json`. A file that doesn't decode is set aside as `state.json.bad` (one
-/// copy, replaced by the next) and the relay starts from an empty state, saying so on standard error.
+/// The engine's state in `<state>/state.json`. A file that can't be read or doesn't decode is set aside as
+/// `state.json.bad` (one copy, replaced by the next) and the relay starts from an empty state, saying so on
+/// standard error.
 struct FileStateStore: StateStore {
   let file: URL
 
@@ -55,14 +56,15 @@ struct FileStateStore: StateStore {
     file = folder.appendingPathComponent("state.json")
   }
 
+  /// A file that exists but can't be read is set aside too, so the next save never overwrites it unsaid.
   func load() -> RelayState {
-    guard let data = try? Data(contentsOf: file) else { return RelayState() }
-    if let state = RelayState.read(data) { return state }
+    guard FileManager.default.fileExists(atPath: file.path) else { return RelayState() }
+    if let data = try? Data(contentsOf: file), let state = RelayState.read(data) { return state }
     let aside = file.appendingPathExtension("bad")
     let moved = rename(file.path, aside.path) == 0
     let what = moved ? "set aside as \(aside.lastPathComponent)" : "could not be set aside"
     FileHandle.standardError.write(
-      Data("bosun relay: \(file.path) didn't decode, \(what); starting empty\n".utf8))
+      Data("bosun relay: \(file.path) couldn't be read, \(what); starting empty\n".utf8))
     return RelayState()
   }
 

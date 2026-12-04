@@ -116,6 +116,12 @@ enum RelayMain {
       terminator.exit(code: 1)
       await park()
     }
+    // Checked here, since `database()` would exit at once, inside the first 10 s and holding the lock.
+    guard !BosunConfig.containerID.isEmpty else {
+      line("bosun relay: no BosunContainerID in Info.plist", to: .standardError)
+      terminator.exit(code: 1)
+      await park()
+    }
     let launchd = RelayLock.launchedByLaunchd(
       environment: ProcessInfo.processInfo.environment, label: options["label"])
     takeLock(paths.lock, mine: LockInfo(pid: getpid(), startedAt: started, build: build), launchd: launchd)
