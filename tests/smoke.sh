@@ -1178,8 +1178,10 @@ printf 'mine\n' >"$WT_THERE.worktrees"
 out="$(wt_launch "$WT_THERE" alpha)"
 check "one that cannot be made is a line, and the window starts anyway" bash -c '
   grep -q "warning: .alpha.: $2.worktrees is there, but is not a folder, so the window starts without it" <<<"$1" && [ -e "$3" ]' _ "$out" "$WT_THERE" "$WORK/worktrees-agent-ran"
-# A window an older bosun launched has no entry in the record of the conversations bosun started: a real launch
-# adopts the newest one its own SessionStart signals name (in its folder, still titled its name); a dry run never.
+# A window an older bosun launched has no entry in the record of the conversations bosun started (the real
+# launches above made one: gone, as an older bosun left it): a real launch adopts the newest one its own
+# SessionStart signals name (in its folder, still titled its name); a dry run never.
+rm -f "$WT_STATE/claude-sessions.json"
 WT_ID=33333333-0000-0000-0000-000000000001
 make_session "$WT_REPO" "$WT_ID" alpha 202601050000
 mkdir -p "$WT_STATE/signals"
@@ -1191,6 +1193,54 @@ out="$(wt_launch "$WT_REPO" alpha)"
 check "a launch with no entry adopts the conversation its signals name, and resumes it" bash -c '
   grep -q "adopted $2 from its signals" <<<"$1" && grep -q "resuming .alpha. ($2)" <<<"$1"' _ "$out" "$WT_ID"
 check "... recorded for the window" jq -e --arg id "$WT_ID" --arg d "$WT_REPO" '.alpha == {id: $id, cwd: $d, window: "alpha"}' "$WT_STATE/claude-sessions.json"
+# A window's first launch: bosun makes its conversation's id, records it under the conversation's name (here not
+# the window's), and starts Claude with it; the next launch resumes that one, never a newer transcript someone
+# titled as the conversation in the same folder. The fake writes its transcript where Claude Code would, at the id
+# it was given or resumes, and keeps its arguments.
+NEW_STATE="$WORK/new-conversation-state"
+NEW_REPO="$WORK/worktrees/ledger"
+git init -q "$NEW_REPO"
+NEW_REPO="$(cd "$NEW_REPO" && pwd -P)"
+mkdir -p "$NEW_STATE/conversations"
+echo alpha-2026-01-06-1 >"$NEW_STATE/conversations/alpha"
+cat >"$WORK/id-claude" <<'FAKE'
+#!/bin/bash
+printf '%s\n' "$@" >"$ID_CLAUDE_ARGS"
+id="" name=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --session-id | --resume) id="$2" ;;
+    --name) name="$2" ;;
+    --) break ;;
+  esac
+  shift
+done
+folder="$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+mkdir -p "$folder"
+[ -z "$id" ] || printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$name" "$id" >>"$folder/$id.jsonl"
+FAKE
+chmod +x "$WORK/id-claude"
+new_launch() { # <state folder>
+  (cd "$NEW_REPO" && BOSUN_LAUNCH_DRY_RUN=0 BOSUN_CLAUDE_BIN="$WORK/id-claude" ID_CLAUDE_ARGS="$WORK/id-claude.args" \
+    BOSUN_STATE_DIR="$1" BOSUN_LOG_DIR="$1/logs" "$BOSUN" launch alpha 2>&1)
+}
+new_launch "$NEW_STATE" >/dev/null
+new_id="$(grep -A1 -x -- --session-id "$WORK/id-claude.args" | tail -n 1)"
+check "a window's first launch records its conversation, by name, with the id its Claude was started with" jq -e \
+  --arg id "$new_id" --arg d "$NEW_REPO" '.["alpha-2026-01-06-1"] == {id: $id, cwd: $d, window: "alpha"} and ($id | length) == 36' \
+  "$NEW_STATE/claude-sessions.json"
+touch -t 202601060000 "$(project_dir "$NEW_REPO")/$new_id.jsonl"
+make_session "$NEW_REPO" 55555555-0000-0000-0000-000000000001 alpha-2026-01-06-1 202601070000
+out="$(new_launch "$NEW_STATE")"
+check "the next launch resumes it, not a newer transcript titled as its conversation in the same folder" bash -c '
+  grep -q "resuming .alpha-2026-01-06-1. ($2)" <<<"$1" && grep -qx -- "$2" "$3" && grep -qx -- --resume "$3" && ! grep -qx -- --session-id "$3"' \
+  _ "$out" "$new_id" "$WORK/id-claude.args"
+rm -f "$WORK/id-claude.args"
+mkdir -p "$WORK/unrecordable-state/claude-sessions.json"
+check "a launch that cannot record its new conversation fails, and never starts Claude" bash -c '
+  ! out="$(cd "$1" && BOSUN_LAUNCH_DRY_RUN=0 BOSUN_CLAUDE_BIN="$2" ID_CLAUDE_ARGS="$3" BOSUN_STATE_DIR="$4" BOSUN_LOG_DIR="$4/logs" "$5" launch alpha 2>&1)" &&
+  grep -q "could not record" <<<"$out" && [ ! -e "$3" ]' _ "$NEW_REPO" "$WORK/id-claude" "$WORK/id-claude.args" "$WORK/unrecordable-state" "$BOSUN"
+check "... saying why in its window's error file" grep -q "could not record .alpha." "$WORK/unrecordable-state/launches/smoke/alpha.error"
 gamma_default="$(cd "$REPO_B" && "$BOSUN" launch gamma 2>&1)"
 check "a sessions.yml entry overrides model and effort" bash -c 'grep -q -- "--model sonnet" <<<"$1" && grep -q "effortLevel\\\\\":\\\\\"high" <<<"$1"' _ "$gamma_default"
 check "... and its own auto-compact window" contains "$gamma_default" "--autocompact 500000"

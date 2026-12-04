@@ -2,7 +2,8 @@
 # Claude Code's stand-in, for the sandboxes and the clean Mac (tests/install_e2e.sh, tests/work_e2e.sh,
 # tests/sandbox/world.sh): logged in, it answers the login check, `claude mcp list` (no servers) and the
 # Slack watcher's call, and a window's session behaves where bosun can see it as one does: its
-# running-session record, a transcript named as --name says (so the next launch resumes it), the hooks its
+# running-session record, a transcript at the id --session-id gives (bosun's record of it is what the next
+# launch resumes; a random id without one) and titled as --name says, the hooks its
 # --settings give it (SessionStart, UserPromptSubmit and Stop), and prompts from its command line and from
 # its input (bosun send). It answers bosun update's prompts as an agent does: the take-stock prompt by
 # saving the background command it runs (`bosun update note --stock`), the update prompt by starting again
@@ -66,12 +67,13 @@ NAME="" WINDOW="" SESSION_ID="" SETTINGS="" PROMPT="" CWD="" TRANSCRIPT="" RECOR
 BACKGROUND_PIDS=""
 
 parse_session_args() {
-	local resume=""
+	local resume="" session_id=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--name) NAME="${2:-}" ;;
 		--remote-control) WINDOW="${2:-}" ;;
 		--resume) resume="${2:-}" ;;
+		--session-id) session_id="${2:-}" ;;
 		--settings) SETTINGS="${2:-}" ;;
 		--)
 			PROMPT="${2:-}"
@@ -81,7 +83,7 @@ parse_session_args() {
 		shift
 	done
 	[ -f "$SETTINGS" ] && SETTINGS="$(cat "$SETTINGS")"
-	SESSION_ID="${resume:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
+	SESSION_ID="${resume:-${session_id:-$(python3 -c 'import uuid; print(uuid.uuid4())')}}"
 }
 
 say() { # <line>: on its screen, and in its log

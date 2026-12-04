@@ -77,9 +77,26 @@ first_prompt() { # <window> <prompt given, or empty>
   fi
 }
 
+# A new conversation starts with an id bosun made (--session-id), on record under the conversation's name
+# before Claude starts (claude_state.py remember; design: docs/design/own-conversations.md), so that the window's
+# next launch resumes it by bosun's record alone. A record that cannot be written fails the launch. If Claude
+# then fails to start, the entry names an id with no transcript, which resolve takes as none: the next launch
+# starts a new conversation. A dry run makes the id, which it prints, but writes nothing. Never on a resume.
 # Prompts go after `--`, so one that starts with "-" is not read as an option.
+# shellcheck disable=SC2154  # name (the window) and session_name: libexec/bosun-launch's
 run_new() { # <prompt, or empty>
-  if [ -n "$1" ]; then run_agent "${agent_args[@]}" -- "$1"; else run_agent "${agent_args[@]}"; fi
+  local session_id
+  session_id="$(python3 "$BOSUN_ROOT/lib/claude_state.py" new-id)" || die "could not make an id for '$session_name'"
+  if [ "$BOSUN_LAUNCH_DRY_RUN" != "1" ]; then
+    env BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/claude_state.py" \
+      remember "$session_name" "$session_id" "$PWD" "$name" ||
+      die "could not record '$session_name' as $session_id in $BOSUN_STATE_DIR/claude-sessions.json; not starting it"
+  fi
+  if [ -n "$1" ]; then
+    run_agent "${agent_args[@]}" --session-id "$session_id" -- "$1"
+  else
+    run_agent "${agent_args[@]}" --session-id "$session_id"
+  fi
 }
 
 run_resumed() { # <session id> [prompt]
