@@ -23,7 +23,7 @@ append and a trim hold the window's lock (`<window>.lock` beside its file), and 
 | SessionEnd | `reason` | | |
 
 The tool events are recorded only for the tools a permission can ask for (`SIGNAL_CALL_TOOLS` in
-`lib/common.sh`: Bash, the file edits, WebFetch, WebSearch, AskUserQuestion, ExitPlanMode, MCP tools). They say
+`lib/common.sh`: Bash, the file edits, Read, Glob and Grep, WebFetch, WebSearch, AskUserQuestion, ExitPlanMode, MCP tools). They say
 which call a waiting window's prompt is about while its transcript still lags the prompt (it did for 4 of 9
 prompts on Claude Code 2.1.332): `lib/claude_prompts.py` takes the newest call with a PreToolUse and no
 PostToolUse, nor a result in the transcript, as the candidate, with its tool and input a check.

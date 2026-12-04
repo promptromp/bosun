@@ -1149,7 +1149,7 @@ worktrees_folder() {
 # (`bosun hook signal`): they never block or change anything, so the session never waits on them. A tool
 # call's start and end are recorded only for the tools a permission can ask for (SIGNAL_CALL_TOOLS): the
 # call a prompt is about, by its id, while the transcript lags (lib/claude_prompts.py).
-SIGNAL_CALL_TOOLS="Bash|Edit|Write|MultiEdit|NotebookEdit|WebFetch|WebSearch|AskUserQuestion|ExitPlanMode|mcp__.*"
+SIGNAL_CALL_TOOLS="Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Glob|Grep|WebFetch|WebSearch|AskUserQuestion|ExitPlanMode|mcp__.*"
 signal_hook_settings() { # <window>
   [ "$BOSUN_HOOK_SIGNALS" = "1" ] || return 0
   jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" hook signal --window "$1")" --arg tools "$SIGNAL_CALL_TOOLS" '

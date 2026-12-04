@@ -590,10 +590,13 @@ class TestPreToolUse(unittest.TestCase):
         self.assertEqual(pending_calls([use_entry("perm-enter")], found), [])
 
     def test_a_subagents_call_is_never_the_windows(self) -> None:
-        """subagent: the Agent call is the window's own, the subagent's Bash call (agent_id) is not."""
+        """subagent: its Bash call (agent_id) is not the window's; the same line without agent_id is."""
         hooked = [signal_at_received(path) for path in sorted(PAYLOADS.glob("subagent--*-PreToolUse.json"))]
-        self.assertEqual([bool(line.get("agent")) for line in hooked], [False, True])
-        self.assertEqual([c.tool for c in pending_calls([], signals_of(*hooked))], ["Agent"])
+        subagents = [line for line in hooked if line.get("agent")]
+        self.assertEqual([line["kind"] for line in subagents], ["Bash"])  # a tool the hook's matcher has
+        self.assertEqual(pending_calls([], signals_of(*subagents)), [])
+        own = {k: v for k, v in subagents[0].items() if k != "agent"}
+        self.assertEqual([c.tool for c in pending_calls([], signals_of(own))], ["Bash"])
 
     def test_a_post_tool_use_line_before_its_pre_tool_use(self) -> None:
         """The hooks are async: a fast call's PostToolUse line can land first."""

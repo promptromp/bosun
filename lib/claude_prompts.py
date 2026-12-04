@@ -21,7 +21,9 @@ The wait's signals are those from 30 s before the record says it began (the hook
 back past the turn's last Stop, StopFailure or SessionStart. The candidates are the calls still pending
 (`pending_calls`): the transcript's, and those the async PreToolUse hook recorded with no PostToolUse yet,
 since the transcript can lag the prompt (4 of 9 prompts on 2.1.332). Matching a request to its call is one
-function, `pick_call`, over them: the newest, its tool and input a check.
+function, `pick_call`, over them: the newest, its tool and input a check. A known limit: when the PreToolUse
+line itself lands more than 5 s after the prompt and the transcript still lags, a dialog's key moves from
+`wait-<ms>` to the call's id.
 """
 
 from __future__ import annotations
