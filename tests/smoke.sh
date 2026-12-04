@@ -3762,6 +3762,7 @@ check "off unloads the job" bash -c 'BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="
   grep -q "^launchctl bootout gui/$(id -u)/$2.relay\$" "$4"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN" "$RELAY_LOG"
 check "... removes its plist" test ! -e "$RELAY_PLIST"
 check "... and keeps the bundle and the relay's state" test -x "$RELAY_PLACED/Contents/MacOS/BosunRelay" -a -e "$BOSUN_STATE_DIR/relay/status.json"
+check "off again, with the job off already, is no error" phone_relay off
 check "status after off says the job is not loaded, and exits 0" bash -c '
   BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay status </dev/null | grep -q "job: not loaded"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
 check "relay with no subcommand is a usage error" fails_with_status 2 "relay takes on, off or status" phone_relay

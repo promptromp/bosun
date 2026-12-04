@@ -2175,6 +2175,7 @@ phone_text_in_transcript() {
 phone_answer_live() {
   local id yes
   echo "the phone's answers to a real Claude's permission prompts"
+  PW_TRANSCRIPT="" # this window's own, not the prompts part's from earlier in the run
   if prompts_setup && pw_send phone-yes "$(perm_ask phone-yes)" && pw_await phone-yes 120; then
     id="$(phone_ask id)" yes="$(phone_ask yes)"
     check "bosun phone report --json shows the ask" test -n "$id"

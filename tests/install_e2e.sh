@@ -150,6 +150,7 @@ exec sleep 86400
   check "bosun phone report --json is the Mac's report" bash -c '"$1" phone report --json </dev/null | jq -e ".contract == 1"' _ "$bosun"
   check "bosun phone answer to an ask that is not there exits 3, in JSON" bash -c '
     out="$("$1" phone answer no-such-ask --choice Yes --json </dev/null)"; rc=$?; [ "$rc" = 3 ] && jq -e ".exit == 3" <<<"$out"' _ "$bosun"
+  rm -rf "$HOME/relay-build" # its name holds "bosun": uninstall's last check finds anything left that does
 }
 
 # The tools `bosun app` runs (docs/design/menu-bar.md), for real, on a bundle made here. No Developer ID is on
