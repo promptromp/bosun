@@ -1,0 +1,84 @@
+# A window resumes only conversations bosun started
+
+Status: approved 2026-12-04. Found on the first real install: the `bosun` window resumed a conversation the
+person had started by hand in the same folder and titled `bosun`, then refused to start because it was open in
+another terminal.
+
+## Why
+
+On Claude Code, `bosun launch` chose the conversation to resume by its title: the newest transcript in the
+window's folder whose latest custom title equals the window's conversation name (`claude_state.resolve`). Nothing
+said who had started it, so a conversation the person titled the same way (`--name`, `/rename`) was taken over.
+Codex and agy never had this: their `resolve` reads only a table bosun writes itself (`codex-sessions.json`,
+`agy-sessions.json`). This brings Claude Code to the same rule.
+
+Goals: a window resumes a Claude conversation only when bosun started it, or adopted it once on the update that
+brings this rule; a window keeps its conversation across restarts, `/clear` and an update; the refusal when
+bosun's own conversation is open elsewhere stays. Non-goals: changing Codex's or agy's tables (they already hold:
+checked against Codex 0.174 and agy 1.5.24); naming conversations differently. Anti-goal: a window that starts
+blank where it had a conversation of its own.
+
+## Approaches
+
+1. **bosun picks the id (chosen).** A new conversation starts with `--session-id <uuid>` that bosun made, and the
+   id goes in bosun's record before Claude starts. Resume reads only the record. `--name` stays, for display.
+2. **Record from a hook only.** A SessionStart hook in bosun's launch settings writes the id once Claude starts.
+   No new flag, but the hook is async, so a launch right after could miss the id, and a failed hook loses it.
+3. **Mark the transcript.** Tell bosun's conversations apart by something Claude writes (`bridge-session`,
+   `agent-name`). Rejected: a person's own conversation can carry the same entries.
+
+The record follows the conversation too: Claude Code gives a conversation a new id on `/clear` (and possibly on
+other starts: checked live), so the SessionStart hook of approach 2 also runs, and moves the record to the new id.
+
+## Design
+
+**The record.** `claude-sessions.json` in bosun's state folder, the same shape as Codex's `codex-sessions.json`:
+`{"<conversation name>": {"id": "<session id>", "cwd": "<realpath>", "window": "<window>"}}`. Written atomically
+under a lock. A row in `STATE_FILES` (`lib/file_tables.py`) and in Claude's `PROFILE.state_files`.
+
+**Which conversation a window should run** (`expected_session_name`) is unchanged: the orchestrator's
+`<name>-<date>`, a repo window's name, or the fresh one `bosun refresh` started (still kept in
+`conversations/<window>`, which says which name a window is on, not who started it). The orchestrator's dated
+conversations and refresh's fresh ones are recorded like any other: by name, when bosun starts them.
+
+**Resolve.** `claude_state.resolve(workdir, name)` answers from the record only: the entry for the name whose
+`cwd` is the folder's real path and whose transcript exists. It never looks at titles. Its signature stays, so
+`launch`, `refresh` and `doctor` call it as before.
+
+**A new conversation.** `run_new` in `lib/launch/claude.sh` makes a UUID, writes `{id, cwd, window}` under the conversation's name,
+then starts Claude with `--session-id <uuid> --name <name>`. If Claude refuses the id (already in use: never for a
+fresh UUID), the launch fails as any failed start does.
+
+**Following the conversation.** A SessionStart hook (`bosun hook session --window <window> --conversation <name>`, sync, short timeout,
+always installed in bosun's Claude launches, not behind `BOSUN_HOOK_SIGNALS`) writes the payload's `session_id`
+under the conversation's name when it differs and the payload's `cwd` is the entry's. So `/clear` keeps the window on the
+conversation that followed. A hook in a conversation bosun did not launch never runs, since it lives only in
+bosun's launch settings.
+
+**Kept.** A recorded conversation that is running in another process: today's refusal and exit 1. A conversation
+with no entry, or whose transcript is gone: a new conversation, as now.
+
+**Existing installs (the update).** The first `bosun update` to this version fills the record once, for each
+Claude window's current conversation name (`expected_session_name`), from the first that answers:
+
+1. the Claude running in the window now (`bosun sessions --json`: its `sessionId` and `name`), taken before the
+   update stops anything;
+2. the newest `SessionStart` id in `signals/<window>.jsonl` whose transcript is in the window's folder (those
+   hooks only run in windows bosun launched);
+3. nothing: the window starts a new conversation at its next launch.
+
+The update's plan and summary say, per window, which one it was. One accepted limit: a conversation of the
+person's that bosun had already taken over by title before this version (and still runs, or whose signals were
+recorded) is kept as the window's; the person can `bosun refresh --fresh <window>` to leave it.
+
+**Docs.** `docs/day.md` ("How sessions are resumed"), `docs/commands.md` (launch, doctor's line),
+`docs/design/harnesses.md` (the flow table), and the install section of `ROADMAP.md` (the install-feedback list).
+
+## Left to the builder
+
+- Checked live first (`tests/sandbox.sh mac live claude`, never on this Mac): `--session-id` with `--name` and
+  `--remote-control`; whether `--resume <id>` keeps the id; which SessionStart sources change it (`clear`,
+  `compact`); the smoke suite's stand-in Claude learns `--session-id` and the hook.
+- Where the one-time fill runs in the update (a step of `lib/update.py` beside the other once-only work, or a
+  state migration in `lib/migrations.py`), and how its plan line reads.
+- The record's lock and file helpers (reuse `lib/agent_files.py`'s, as Codex and agy do).

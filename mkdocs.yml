@@ -125,6 +125,7 @@ nav:
       - Approvals: design/approvals.md
       - Events: design/events.md
       - Signals: design/signals.md
+      - Resuming only bosun's own conversations: design/own-conversations.md
       - Lineage and trackers: design/lineage.md
       - Workstreams: design/workstreams.md
       - Ontology: design/knowledge.md
@@ -141,6 +142,7 @@ nav:
           - Connectors: plans/connectors.md
           - Agents that say what they can do: plans/agent-profiles.md
           - Antigravity windows: plans/antigravity.md
+          - Resuming only bosun's own conversations: plans/own-conversations.md
           - The menu bar app, its commands: plans/menu-bar-cli.md
           - The menu bar app itself: plans/menu-bar-app.md
           - The phone app, into bosun: plans/phone-app.md
