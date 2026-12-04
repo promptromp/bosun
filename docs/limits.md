@@ -15,13 +15,15 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
 
 ## The agents
 
-- **Claude Code's internals.** bosun relies on parts of Claude Code that are not a public API, all read and written
-  in `lib/claude_state.py`: transcript `custom-title` entries in `~/.claude/projects/` (name resolution),
-  `~/.claude/sessions/<pid>.json` (`status`, `version`, `statusUpdatedAt`), folder trust in `~/.claude.json`, and
-  the error fields of failed requests and `claude auth status --json` (login detection, verified on 2.1.304). It was
-  last run from a clean install on Claude Code 2.1.308, and asks for 2.1.283 or newer. If a Claude Code update
-  changes these, `tests/smoke.sh` still passes (it uses fixtures), so check with `bosun refresh --dry-run` and `bosun
-  doctor` after major updates, and with `tests/sandbox.sh mac live claude` if you can.
+- **Claude Code's internals.** bosun relies on parts of Claude Code that are not a public API, all read and written in
+  `lib/claude_state.py`: the transcripts in `~/.claude/projects/` (whether a recorded conversation is still there, and
+  its `custom-title` entries, read only once to keep a window an older bosun started), the SessionStart hook's
+  `session_id` and `source` (following a conversation across `/clear`), `~/.claude/sessions/<pid>.json` (`status`,
+  `version`, `statusUpdatedAt`), folder trust in `~/.claude.json`, and the error fields of failed requests and `claude
+  auth status --json` (login detection, verified on 2.1.304). It was last run from a clean install on Claude Code
+  2.1.308, and asks for 2.1.283 or newer. If a Claude Code update changes these, `tests/smoke.sh` still passes (it
+  uses fixtures), so check with `bosun refresh --dry-run` and `bosun doctor` after major updates, and with
+  `tests/sandbox.sh mac live claude` if you can.
 - **Codex's internals,** likewise, all in `lib/codex_state.py`: the session files in `~/.codex/sessions/`,
   `[projects]` in `~/.codex/config.toml`, the JSON of its `notify=` program and the screens `lib/pane_input.py`
   reads. Verified on Codex 0.166.0. After a Codex update, check with `bosun doctor`, and with `tests/sandbox.sh mac

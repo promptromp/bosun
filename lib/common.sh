@@ -1046,13 +1046,15 @@ build_model_effort_args() { # <model> <effort> [settings-file] [extra settings J
 # with BOSUN_APPROVALS_ENABLED=1, the approvals hooks (`bosun guard --approvals`, `--permission-request`
 # and, after the call, `--post-tool-use` for both PostToolUse and PostToolUseFailure; lib/guard.py); with
 # BOSUN_COMPACT_CONTEXT=1 the compaction hook (compact_hook_settings); with BOSUN_HOOK_SIGNALS=1
-# the signal hooks (signal_hook_settings), the last two on by default; and rules that let it read the
+# the signal hooks (signal_hook_settings), the last two on by default; given its conversation's name, the
+# hook that follows it across /clear (session_hook_settings), always; and rules that let it read the
 # install's folders (install_read_settings).
-orchestrator_extra_settings() {
+orchestrator_extra_settings() { # [<conversation>]
   {
     guard_hook_settings
     approvals_hook_settings
     compact_hook_settings --orchestrator
+    session_hook_settings "$BOSUN_ORCHESTRATOR" "${1:-}"
     signal_hook_settings "$BOSUN_ORCHESTRATOR"
     install_read_settings
   } | merge_settings
@@ -1095,15 +1097,18 @@ approvals_hook_settings() {
 # The settings a repo session on Claude Code gets on top of its model and effort: with
 # BOSUN_EVENTS_ENABLED=1, the UserPromptSubmit hook that records what you type in <window> (`bosun
 # hook`); with BOSUN_COMPACT_CONTEXT=1 the compaction hook (compact_hook_settings); and with
-# BOSUN_HOOK_SIGNALS=1 the signal hooks (signal_hook_settings). The last two are on by default.
-# Nothing when all three are off. Its worktrees folder is lib/launch/claude.sh's (worktrees_folder_settings).
-repo_session_settings() { # <window>
+# BOSUN_HOOK_SIGNALS=1 the signal hooks (signal_hook_settings). The last two are on by default. Given its
+# conversation's name, the hook that follows it across /clear (session_hook_settings), always.
+# Nothing when all three are off and no name is given. Its worktrees folder is lib/launch/claude.sh's
+# (worktrees_folder_settings).
+repo_session_settings() { # <window> [<conversation>]
   {
     if [ "$BOSUN_EVENTS_ENABLED" = "1" ]; then
       jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" hook user-prompt --window "$1")" \
         '{hooks: {UserPromptSubmit: [{hooks: [{type: "command", command: $command, timeout: 10}]}]}}'
     fi
     compact_hook_settings --window "$1"
+    session_hook_settings "$1" "${2:-}"
     signal_hook_settings "$1"
   } | merge_settings
 }
@@ -1138,6 +1143,17 @@ signal_hook_settings() { # <window>
     [{hooks: [{type: "command", command: $command, async: true, timeout: 10}]}] as $hook
     | {hooks: {Notification: $hook, PermissionRequest: $hook, Stop: $hook, StopFailure: $hook,
         SessionStart: $hook, SessionEnd: $hook}}'
+}
+
+# The SessionStart hook that moves bosun's record of <conversation> to the conversation that follows a /clear
+# in <window> (`bosun hook session`, claude_state.follow), always on in bosun's Claude launches: only there,
+# so it never runs in a conversation bosun did not launch. Sync, so the record has moved before the next
+# prompt; short, and it always exits 0, so it never holds up or fails the session's start. Nothing without a
+# name (`bosun doctor` asks for the rest of the settings).
+session_hook_settings() { # <window> <conversation>
+  [ -n "$2" ] || return 0
+  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" hook session --window "$1" --conversation "$2")" \
+    '{hooks: {SessionStart: [{hooks: [{type: "command", command: $command, timeout: 10}]}]}}'
 }
 
 # With BOSUN_COMPACT_CONTEXT=1, the SessionStart hook (matcher compact) that adds back what the

@@ -1073,18 +1073,32 @@ launch_settings() {
     if [ "${args[$i]}" = --settings ]; then printf '%s\n' "${args[$((i + 1))]}"; fi
   done
 }
+# runs_session_hook <settings JSON> <window> <conversation>: its SessionStart runs `bosun hook session` for them,
+# sync, with a 10-second timeout, on every source.
+runs_session_hook() {
+  jq -e --arg tail "hook session --window $2 --conversation $3 " '[.hooks.SessionStart[]
+    | select(has("matcher") | not) | .hooks[] | select(.command | endswith($tail))
+    | select(.timeout == 10 and (.async // false) == false)] | length == 1' <<<"$1" >/dev/null || {
+    jq -c .hooks.SessionStart <<<"$1"
+    return 1
+  }
+}
 project_dir() { echo "$HOME/.claude/projects/${1//[^A-Za-z0-9-]/-}"; }
-make_session() { # dir id title mtime
+# make_session <dir> <id> <title> <mtime> [<window>]: a titled transcript; with a window, one bosun started for
+# it, in its record of the conversations it started (a window resumes only those), without one a conversation
+# someone started by hand.
+make_session() {
   local p
   p="$(project_dir "$1")"
   mkdir -p "$p"
   printf '{"type":"user"}\n{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$3" "$2" >"$p/$2.jsonl"
   touch -t "$4" "$p/$2.jsonl"
+  [ -z "${5:-}" ] || python3 "$ROOT/lib/claude_state.py" remember "$3" "$2" "$1" "$5"
 }
 make_session "$REPO_A" 11111111-0000-0000-0000-000000000001 alpha 202601010000
-make_session "$REPO_A" 11111111-0000-0000-0000-000000000002 alpha 202601020000
+make_session "$REPO_A" 11111111-0000-0000-0000-000000000002 alpha 202601020000 alpha
 make_session "$REPO_A" 11111111-0000-0000-0000-000000000003 alpha-extended 202601030000
-make_session "$REPO_B" 22222222-0000-0000-0000-000000000001 beta 202601010000
+make_session "$REPO_B" 22222222-0000-0000-0000-000000000001 beta 202601010000 beta
 
 cat >"$BOSUN_CONFIG_DIR/sessions.yml" <<EOF
 sessions:
@@ -1102,11 +1116,11 @@ EOF
 section resolve "resolve" covers 'libexec/bosun-resolve'
 # The lookup's rules (prefixes, unreadable transcripts, idle and reused pids) are tests/unit/test_claude_state.py's,
 # which loads this command; here, its dispatch through bin/bosun, this run's real pid and the exit code.
-check "picks most recent exact match" test "$("$BOSUN" resolve "$REPO_A" alpha)" = 11111111-0000-0000-0000-000000000002
+check "answers from bosun's record, not a newer or longer title" test "$("$BOSUN" resolve "$REPO_A" alpha)" = 11111111-0000-0000-0000-000000000002
 check "--live finds a running holder" test "$("$BOSUN" resolve --live 22222222-0000-0000-0000-000000000001)" = "$$"
 check "unknown names exit 3, distinct from failures" bash -c '"$1" resolve "$2" gamma 2>/dev/null; [ $? -eq 3 ]' _ "$BOSUN" "$REPO_B"
 
-section launch-dry-run "launch (dry run)" covers 'libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send'
+section launch-dry-run "launch (dry run)" covers 'libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send,lib/claude_state.py,lib/signals.py'
 # alpha's and gamma's launches with the defaults, each made once and read by every check of what it holds.
 alpha_default="$(cd "$REPO_A" && "$BOSUN" launch alpha 2>&1)"
 out="$alpha_default"
@@ -1164,6 +1178,69 @@ printf 'mine\n' >"$WT_THERE.worktrees"
 out="$(wt_launch "$WT_THERE" alpha)"
 check "one that cannot be made is a line, and the window starts anyway" bash -c '
   grep -q "warning: .alpha.: $2.worktrees is there, but is not a folder, so the window starts without it" <<<"$1" && [ -e "$3" ]' _ "$out" "$WT_THERE" "$WORK/worktrees-agent-ran"
+# A window an older bosun launched has no entry in the record of the conversations bosun started (the real
+# launches above made one: gone, as an older bosun left it): a real launch adopts the newest one its own
+# SessionStart signals name (in its folder, still titled its name); a dry run never.
+rm -f "$WT_STATE/claude-sessions.json"
+WT_ID=33333333-0000-0000-0000-000000000001
+make_session "$WT_REPO" "$WT_ID" alpha 202601050000
+mkdir -p "$WT_STATE/signals"
+printf '{"at":"2026-01-05T00:00:00+00:00","event":"SessionStart","kind":"startup","session":"%s"}\n' "$WT_ID" >"$WT_STATE/signals/alpha.jsonl"
+out="$(cd "$WT_REPO" && BOSUN_STATE_DIR="$WT_STATE" BOSUN_LOG_DIR="$WT_STATE/logs" "$BOSUN" launch alpha 2>&1)"
+check "a dry-run launch adopts no conversation" bash -c '
+  grep -q "starting a new one" <<<"$1" && ! jq -e .alpha "$2/claude-sessions.json" >/dev/null 2>&1' _ "$out" "$WT_STATE"
+out="$(wt_launch "$WT_REPO" alpha)"
+check "a launch with no entry adopts the conversation its signals name, and resumes it" bash -c '
+  grep -q "adopted $2 from its signals" <<<"$1" && grep -q "resuming .alpha. ($2)" <<<"$1"' _ "$out" "$WT_ID"
+check "... recorded for the window" jq -e --arg id "$WT_ID" --arg d "$WT_REPO" '.alpha == {id: $id, cwd: $d, window: "alpha"}' "$WT_STATE/claude-sessions.json"
+# A window's first launch: bosun makes its conversation's id, records it under the conversation's name (here not
+# the window's), and starts Claude with it; the next launch resumes that one, never a newer transcript someone
+# titled as the conversation in the same folder. The fake writes its transcript where Claude Code would, at the id
+# it was given or resumes, and keeps its arguments.
+NEW_STATE="$WORK/new-conversation-state"
+NEW_REPO="$WORK/worktrees/ledger"
+git init -q "$NEW_REPO"
+NEW_REPO="$(cd "$NEW_REPO" && pwd -P)"
+mkdir -p "$NEW_STATE/conversations"
+echo alpha-2026-01-06-1 >"$NEW_STATE/conversations/alpha"
+cat >"$WORK/id-claude" <<'FAKE'
+#!/bin/bash
+printf '%s\n' "$@" >"$ID_CLAUDE_ARGS"
+id="" name=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --session-id | --resume) id="$2" ;;
+    --name) name="$2" ;;
+    --) break ;;
+  esac
+  shift
+done
+folder="$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+mkdir -p "$folder"
+[ -z "$id" ] || printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$name" "$id" >>"$folder/$id.jsonl"
+FAKE
+chmod +x "$WORK/id-claude"
+new_launch() { # <state folder>
+  (cd "$NEW_REPO" && BOSUN_LAUNCH_DRY_RUN=0 BOSUN_CLAUDE_BIN="$WORK/id-claude" ID_CLAUDE_ARGS="$WORK/id-claude.args" \
+    BOSUN_STATE_DIR="$1" BOSUN_LOG_DIR="$1/logs" "$BOSUN" launch alpha 2>&1)
+}
+new_launch "$NEW_STATE" >/dev/null
+new_id="$(grep -A1 -x -- --session-id "$WORK/id-claude.args" | tail -n 1)"
+check "a window's first launch records its conversation, by name, with the id its Claude was started with" jq -e \
+  --arg id "$new_id" --arg d "$NEW_REPO" '.["alpha-2026-01-06-1"] == {id: $id, cwd: $d, window: "alpha"} and ($id | length) == 36' \
+  "$NEW_STATE/claude-sessions.json"
+touch -t 202601060000 "$(project_dir "$NEW_REPO")/$new_id.jsonl"
+make_session "$NEW_REPO" 55555555-0000-0000-0000-000000000001 alpha-2026-01-06-1 202601070000
+out="$(new_launch "$NEW_STATE")"
+check "the next launch resumes it, not a newer transcript titled as its conversation in the same folder" bash -c '
+  grep -q "resuming .alpha-2026-01-06-1. ($2)" <<<"$1" && grep -qx -- "$2" "$3" && grep -qx -- --resume "$3" && ! grep -qx -- --session-id "$3"' \
+  _ "$out" "$new_id" "$WORK/id-claude.args"
+rm -f "$WORK/id-claude.args"
+mkdir -p "$WORK/unrecordable-state/claude-sessions.json"
+check "a launch that cannot record its new conversation fails, and never starts Claude" bash -c '
+  ! out="$(cd "$1" && BOSUN_LAUNCH_DRY_RUN=0 BOSUN_CLAUDE_BIN="$2" ID_CLAUDE_ARGS="$3" BOSUN_STATE_DIR="$4" BOSUN_LOG_DIR="$4/logs" "$5" launch alpha 2>&1)" &&
+  grep -q "could not record" <<<"$out" && [ ! -e "$3" ]' _ "$NEW_REPO" "$WORK/id-claude" "$WORK/id-claude.args" "$WORK/unrecordable-state" "$BOSUN"
+check "... saying why in its window's error file" grep -q "could not record .alpha." "$WORK/unrecordable-state/launches/smoke/alpha.error"
 gamma_default="$(cd "$REPO_B" && "$BOSUN" launch gamma 2>&1)"
 check "a sessions.yml entry overrides model and effort" bash -c 'grep -q -- "--model sonnet" <<<"$1" && grep -q "effortLevel\\\\\":\\\\\"high" <<<"$1"' _ "$gamma_default"
 check "... and its own auto-compact window" contains "$gamma_default" "--autocompact 500000"
@@ -1208,6 +1285,21 @@ check "the compaction hook adds nothing when it is off" test -z "$(echo '{}' | B
 check "the compaction hook never fails the session start" bash -c 'echo "{}" | BOSUN_STATE_DIR=/nonexistent/x "$1" hook compact-context --window alpha' _ "$BOSUN"
 check "repo sessions get the async signal hooks" bash -c 'grep -qE "hook.{0,2} signal.{0,2} --window.{0,2} alpha" <<<"$1" && grep -q "StopFailure" <<<"$1" && grep -q "PermissionRequest" <<<"$1" && grep -qE "async.{0,4}true" <<<"$1"' _ "$alpha_default"
 check "BOSUN_HOOK_SIGNALS=0 leaves the signal hooks out" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -q "StopFailure" <<<"$1"' _ "$hooks_off"
+# The SessionStart hook that keeps bosun's record on the conversation across /clear: in every Claude launch, sync,
+# short, on no matcher (so on a clear), whatever the signal settings.
+check "repo sessions get the session hook, sync and short, for their conversation" \
+  runs_session_hook "$(launch_settings "$alpha_default")" alpha alpha
+check "... also with the signal and compaction hooks off" runs_session_hook "$(launch_settings "$hooks_off")" alpha alpha
+follow_state="$WORK/follow-state"
+BOSUN_STATE_DIR="$follow_state" python3 "$ROOT/lib/claude_state.py" remember alpha before-clear "$REPO_A" alpha
+follow_said="$(printf '{"hook_event_name":"SessionStart","source":"clear","session_id":"after-clear","cwd":"%s"}' "$REPO_A" |
+  BOSUN_STATE_DIR="$follow_state" "$BOSUN" hook session --window alpha --conversation alpha)"
+check "on a /clear the session hook moves the record to the new conversation, saying nothing to Claude" bash -c '
+  [ -z "$1" ] && jq -e ".alpha.id == \"after-clear\"" "$2/claude-sessions.json" >/dev/null' _ "$follow_said" "$follow_state"
+check "... and logs what it did in the hook log" bash -c 'grep -qE "\[hook\] follow .alpha. \(alpha\), session after-clear: moved" "$1"/hook-*.log' _ "$BOSUN_LOG_DIR"
+printf '{"hook_event_name":"SessionStart","source":"resume","session_id":"someone-elses","cwd":"%s"}' "$REPO_A" |
+  BOSUN_STATE_DIR="$follow_state" "$BOSUN" hook session --window alpha --conversation alpha
+check "a /resume to another conversation moves nothing" jq -e '.alpha.id == "after-clear"' "$follow_state/claude-sessions.json"
 printf '{"session_id":"s1","hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"spend limit"}' | "$BOSUN" hook signal --window alpha
 check "the signal hook records the event for the window" bash -c 'jq -e "select(.event == \"StopFailure\" and .kind == \"rate_limit\" and .session == \"s1\")" "$1" >/dev/null' _ "$BOSUN_STATE_DIR/signals/alpha.jsonl"
 # Its own log folder: the line it logs is an ERROR, which `bosun status --json` counts for an hour.
@@ -1232,6 +1324,23 @@ printf 'BOSUN_DRAIN_PROMPT=before\nif then fi\n' >"$WORK/broken-cfg/bosun.env"
 check "an agent's own hook exits 0 with nothing on stdout even when bosun.env does not parse" exits_0_saying_nothing env BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_LOG_DIR="$WORK/broken-logs" "$BOSUN" hook agent --harness agy --event Stop
 check "... and says in the hook log that bosun.env did not parse" bash -c 'grep -qE "\[hook\] ERROR: bosun.env does not parse, so this hook ran on the defaults" "$1"/hook-*.log' _ "$WORK/broken-logs"
 check "any other hook still refuses a bosun.env that does not parse" fails_with "bosun.env does not parse" env BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_LOG_DIR="$WORK/broken-logs" "$BOSUN" hook signal --window alpha
+# The session hook runs in the foreground at every session start: it never fails it, nor says anything to Claude.
+# Its own log folders: the lines it logs are ERROR lines, which `bosun status --json` counts for an hour.
+session_hook_quiet() { # <payload> <env assignment>...: exit 0 and nothing on stdout
+  local payload="$1" out
+  shift
+  out="$(printf '%s' "$payload" | env "$@" "$BOSUN" hook session --window alpha --conversation alpha 2>/dev/null)" &&
+    [ -z "$out" ]
+}
+clear_payload="{\"hook_event_name\":\"SessionStart\",\"source\":\"clear\",\"session_id\":\"after\",\"cwd\":\"$REPO_A\"}"
+mkdir -p "$WORK/session-logs" "$WORK/session-env-logs"
+check "the session hook never fails the session start, when it cannot write the record" \
+  session_hook_quiet "$clear_payload" BOSUN_STATE_DIR=/nonexistent/x BOSUN_LOG_DIR="$WORK/session-logs"
+check "... and says why in the hook log, as an ERROR line for the watchdog" bash -c '
+  grep -qE "\[hook\] ERROR: follow .alpha. \(alpha\), session after: the record was not written" "$1"/hook-*.log' _ "$WORK/session-logs"
+check "... nor when bosun.env does not parse" session_hook_quiet "$clear_payload" \
+  BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_STATE_DIR="$WORK/session-env-state" BOSUN_LOG_DIR="$WORK/session-env-logs"
+check "... which it says in the hook log" bash -c 'grep -qE "\[hook\] ERROR: bosun.env does not parse, so this hook ran on the defaults" "$1"/hook-*.log' _ "$WORK/session-env-logs"
 printf 'BOSUN_DRAIN_PROMPT="$NOT_SET_UNDER_LAUNCHD"\n' >"$WORK/broken-cfg/bosun.env"
 check "an agent's own hook exits 0 with nothing on stdout when bosun.env stops before its end when read" exits_0_saying_nothing env BOSUN_CONFIG_DIR="$WORK/broken-cfg" BOSUN_LOG_DIR="$WORK/broken-logs" "$BOSUN" hook agent --harness agy --event Stop
 check "... and says so in the hook log" bash -c 'grep -qE "\[hook\] ERROR: bosun.env stops before its end when read, so this hook ran on the defaults: .*NOT_SET_UNDER_LAUNCHD" "$1"/hook-*.log' _ "$WORK/broken-logs"
@@ -1754,6 +1863,8 @@ jq '.permissions.allow += ["Bash(acme-tool:*)"] | .permissions.deny += ["Bash(rm
 check "... a site's settings keep their own allow and deny rules, the read rule added once" \
   reads_install_only "$(orchestrator_settings "$WORK/site-settings.json")" "Bash(acme-tool:*)" "Bash(rm -rf:*)"
 check "orchestrator launches with its auto-compact window and the compaction hook" bash -c 'grep -q -- "--autocompact 300000" <<<"$1" && grep -qE "compact-context.{0,2} --orchestrator" <<<"$1"' _ "$out"
+check "orchestrator gets the session hook for its dated conversation" \
+  runs_session_hook "$(launch_settings "$orch_default")" orch "orch-$(date +%F)"
 check "orchestrator gets the async signal hooks next to the guard" bash -c 'grep -qE "hook.{0,2} signal.{0,2} --window.{0,2} orch" <<<"$1" && grep -q "PermissionRequest" <<<"$1"' _ "$out"
 check "orchestrator starts with the morning chores" contains "$out" "/bosun:chores\ morning"
 out="$(cd "$REPO_A" && BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_MORNING_CHORES=0 "$BOSUN" launch orch 2>&1)"
@@ -2503,6 +2614,21 @@ tmux -L "$SOCKET" kill-window -t "=smoke:by-hand"
 check "... leaves a window waiting for you running, and exits 3" bash -c '"$1" refresh --update-restart "$2" gamma >/dev/null 2>&1; [ $? -eq 3 ] && kill -0 "$3"' _ "$BOSUN" "$WORK/update-prompt" "$gamma_pid"
 gamma_record busy 3600
 check "... and a busy one" bash -c '"$1" refresh --update-restart "$2" gamma >/dev/null 2>&1; [ $? -eq 3 ] && kill -0 "$3"' _ "$BOSUN" "$WORK/update-prompt" "$gamma_pid"
+# A running window whose conversation bosun has no record of (none kept: its transcript is not in the window's
+# folder) would start blank: it starts as its next conversation, never with the update's prompt, and exits 4.
+gamma_record idle 5
+gamma_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:gamma" '#{pane_pid}')"
+check "... restarts an idle one with no conversation on record as its next conversation, and exits 4" bash -c '
+  out="$("$1" refresh --update-restart "$2" gamma 2>&1)"
+  [ $? -eq 4 ] && grep -qF "gamma: restart for the update (idle), into gamma, as its next conversation starts" <<<"$out"' \
+  _ "$BOSUN" "$WORK/update-prompt"
+check "... (its launch has no update prompt)" wait_for 30 bash -c '
+  [ "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")" != "$2" ] && screen="$(tmux -L "$1" capture-pane -p -J -S -200 -t =smoke:gamma)" &&
+    grep -q "dry-run: would run:" <<<"$screen" && ! grep -q bosun-was-updated <<<"$screen"' _ "$SOCKET" "$gamma_pane"
+# gamma has a conversation of its own from here on, so an update's restart resumes it with the update's prompt.
+make_session "$REPO_B" 22222222-0000-0000-0000-000000000002 gamma 202601020000 gamma
+wait_for 30 bash -c '[ -z "$(pgrep -P "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")")" ]' _ "$SOCKET"
+gamma_pid="$(fake_claude gamma idle 2.0.0 5)"
 gamma_record idle 5
 check "... restarts an idle one at once, however briefly idle" update_restart gamma
 check "... stopping the old process" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$gamma_pid"
@@ -2521,8 +2647,7 @@ launched_with_update_prompt() {
 }
 wait_for 30 launched_with_update_prompt gamma
 gamma_pane="$(pane_of gamma)"
-# gamma has a conversation of its own to resume, so its relaunch is a resume, with the update's prompt.
-make_session "$REPO_B" 22222222-0000-0000-0000-000000000002 gamma 202601020000
+# gamma's conversation of its own (above) is resumed, so its relaunch is a resume, with the update's prompt.
 check "... relaunches one whose agent is not running, with the update's prompt" update_restart gamma
 check "... (it runs launch again)" wait_for 30 launched_with_update_prompt gamma "$gamma_pane"
 tmux -L "$SOCKET" kill-window -t "=smoke:gamma"
@@ -2539,6 +2664,28 @@ check "... (its launch has the fresh conversation's prompt)" wait_for 30 bash -c
     grep -qF -e "--name gamma-$3-1 " <<<"$screen" && grep -q "fresh.*conversation" <<<"$screen" && ! grep -q bosun-was-updated <<<"$screen"' \
   _ "$SOCKET" "$gamma_pane" "$(date +%F)"
 rm -f "$BOSUN_STATE_DIR/conversations/gamma"
+# A window an older bosun launched, its agent not running and its conversation with no entry in the record: the
+# update's start adopts that conversation from the window's own SessionStart signals before it decides, so the
+# launch resumes it with the update's prompt (exit 0), as a dry run says it would.
+wait_for 30 bash -c '[ -z "$(pgrep -P "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")")" ]' _ "$SOCKET"
+GAMMA_OLD=22222222-0000-0000-0000-000000000004
+make_session "$REPO_B" "$GAMMA_OLD" gamma 202601060000
+jq 'del(.gamma)' "$BOSUN_STATE_DIR/claude-sessions.json" >"$WORK/claude-sessions.json" &&
+  mv "$WORK/claude-sessions.json" "$BOSUN_STATE_DIR/claude-sessions.json"
+mkdir -p "$BOSUN_STATE_DIR/signals"
+printf '{"at":"2026-01-06T00:00:00+00:00","event":"SessionStart","kind":"startup","session":"%s"}\n' "$GAMMA_OLD" >>"$BOSUN_STATE_DIR/signals/gamma.jsonl"
+check "... and a dry run says it would adopt the conversation of a window an older bosun launched, not running" bash -c '
+  out="$("$1" refresh --dry-run --update-restart "$2" gamma 2>&1)"
+  [ $? -eq 0 ] && grep -qF "gamma: would adopt $3 from its signals as '"'"'gamma'"'"'" <<<"$out" &&
+    ! grep -q "starts a new conversation" <<<"$out" && ! jq -e .gamma "$4/claude-sessions.json" >/dev/null' \
+  _ "$BOSUN" "$WORK/update-prompt" "$GAMMA_OLD" "$BOSUN_STATE_DIR"
+gamma_pane="$(pane_of gamma)"
+check "... which the update's start adopts, and resumes with the update's prompt (exit 0, not 4)" bash -c '
+  out="$("$1" refresh --update-restart "$2" gamma 2>&1)"
+  [ $? -eq 0 ] && grep -qF "gamma: adopted $3 from its signals as '"'"'gamma'"'"'" <<<"$out"' _ "$BOSUN" "$WORK/update-prompt" "$GAMMA_OLD"
+check "... (its launch has the update's prompt)" wait_for 30 launched_with_update_prompt gamma "$gamma_pane"
+check "... recorded for the window" jq -e --arg id "$GAMMA_OLD" --arg d "$(cd "$REPO_B" && pwd -P)" \
+  '.gamma == {id: $id, cwd: $d, window: "gamma"}' "$BOSUN_STATE_DIR/claude-sessions.json"
 cat >"$WORK/typing-claude.sh" <<'SH'
 printf '%s\n\342\235\257 half a prompt\n%s\n' "────────────────────" "────────────────────"
 exec sleep 600
@@ -2578,6 +2725,24 @@ check "... starts it on the agent configured now (Codex)" wait_for 30 bash -c '
     tmux -L "$1" capture-pane -p -J -S -500 -t "=smoke:gamma" | grep -q turn-end' _ "$SOCKET" "$gamma_pane"
 rm -f "$BOSUN_CONFIG_DIR/bosun.env"
 cp "$WORK/sessions.yml.on-claude" "$BOSUN_CONFIG_DIR/sessions.yml"
+# A Claude an older bosun launched (its --remote-control), on a conversation with no entry in the record: a
+# restart keeps that conversation as the window's before it stops the agent.
+make_session "$REPO_B" 22222222-0000-0000-0000-000000000003 beta-2026-01-05-1 202601050000
+kill "$beta_pid" 2>/dev/null
+wait_for 30 bash -c '! pgrep -P "$1" >/dev/null' _ "$beta_pane"
+tmux -L "$SOCKET" send-keys -t "$beta_window" "bash $WORK/old-claude.sh" Enter
+wait_for 30 pgrep -P "$beta_pane"
+beta_pid="$(pgrep -P "$beta_pane" | head -1)"
+printf '{"pid":%d,"status":"idle","version":"2.0.0","statusUpdatedAt":%d,"name":"beta-2026-01-05-1","cwd":"%s","sessionId":"22222222-0000-0000-0000-000000000003"}' \
+  "$beta_pid" $((($(date +%s) - 3600) * 1000)) "$REPO_B" >"$HOME/.claude/sessions/$beta_pid.json"
+check "a dry run of an update's restart says it would keep it, and keeps nothing" bash -c '
+  out="$("$1" refresh --dry-run --update-restart "$2" beta 2>&1)"
+  grep -qF "beta: would keep 22222222-0000-0000-0000-000000000003 as beta-2026-01-05-1" <<<"$out" &&
+    ! jq -e ".\"beta-2026-01-05-1\"" "$3/claude-sessions.json" >/dev/null' _ "$BOSUN" "$WORK/update-prompt" "$BOSUN_STATE_DIR"
+check "a restart keeps the conversation of a Claude an older bosun launched" contains "$("$BOSUN" refresh beta 2>&1)" \
+  "beta: kept 22222222-0000-0000-0000-000000000003 as beta-2026-01-05-1"
+check "... in the record, for the window" jq -e --arg d "$(cd "$REPO_B" && pwd -P)" \
+  '."beta-2026-01-05-1" == {id: "22222222-0000-0000-0000-000000000003", cwd: $d, window: "beta"}' "$BOSUN_STATE_DIR/claude-sessions.json"
 "$BOSUN" stop >/dev/null 2>&1
 
 section restart-shells "restarts leave no shells behind (zsh with a prompt helper in its startup file)" covers 'libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop'
@@ -3195,6 +3360,8 @@ another_claude_in() { # <window> <old pid>: a fake Claude other than that one ru
   local pid
   pid="$(claude_in "$1")" && [ -n "$pid" ] && [ "$pid" != "$2" ]
 }
+# A real Claude leaves its conversation to resume; this fake writes none, so zeta is given one.
+make_session "$REPO_A" 44444444-0000-0000-0000-000000000001 zeta 202601040000 zeta
 check "... and an update's restart of it" env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_AGENT_SETTLE_SECONDS=0.5 "$BOSUN" refresh --update-restart "$WORK/update-prompt" zeta
 check "... starts it again" wait_for 30 another_claude_in zeta "$zeta_pid"
 check "... keeping its --model and --effort, with the update's prompt" bash -c '
@@ -3207,8 +3374,6 @@ check "a send --new window launched on Claude, the default agent now Codex, fing
 zeta_pid="$(claude_in zeta)"
 kill "$zeta_pid"
 wait_for 30 bash -c '! pgrep -P "$(tmux -L "$1" display -p -t =smoke:zeta "#{pane_pid}")" >/dev/null' _ "$SOCKET"
-# A real Claude leaves its conversation to resume; this fake writes none, so zeta is given one.
-make_session "$REPO_A" 44444444-0000-0000-0000-000000000001 zeta 202601040000
 check "... and once its agent has exited, an update's restart" env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_AGENT_SETTLE_SECONDS=0.5 "$BOSUN" refresh --update-restart "$WORK/update-prompt" zeta
 check "... starts it again" wait_for 30 another_claude_in zeta "$zeta_pid"
 check "... keeping them too, resuming its conversation with the update's prompt" bash -c '
@@ -6515,12 +6680,19 @@ migrations.run(migrations.Context(pathlib.Path(sys.argv[2]), pathlib.Path(sys.ar
 if [ "\$1" = "--version" ]; then echo "2.0.0 (Claude Code)"; exit 0; fi
 window=""
 name=""
+session=""
 previous=""
 for arg in "\$@"; do
   if [ "\$previous" = "--remote-control" ]; then window="\$arg"; fi
   if [ "\$previous" = "--name" ]; then name="\$arg"; fi
+  if [ "\$previous" = "--session-id" ]; then session="\$arg"; fi
   previous="\$arg"
 done
+# As a real Claude, a new conversation leaves its transcript, which the next start resumes.
+if [ -n "\$session" ]; then
+  project="\$HOME/.claude/projects/\$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+  mkdir -p "\$project" && echo '{"type":"user"}' >"\$project/\$session.jsonl"
+fi
 prompt="\${!#}"
 printf '%s' "\$prompt" >"$U/prompt.\$window.\$\$"
 printf '{"pid":%d,"status":"%s","version":"2.0.0","statusUpdatedAt":%d,"name":"%s"}' \$\$ "\$(cat "$U/status.\$window")" "\$(date +%s)000" "\$name" >"\$HOME/.claude/sessions/\$\$.json"

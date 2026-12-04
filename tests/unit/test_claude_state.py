@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
@@ -11,7 +12,10 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 
@@ -19,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib"))
 import agent_files  # noqa: E402
 import claude_state as resolve  # noqa: E402  (most tests exercise the lookup)
+import signals  # noqa: E402
 
 
 loader = importlib.machinery.SourceFileLoader("bosun_resolve", str(ROOT / "libexec" / "bosun-resolve"))
@@ -36,10 +41,11 @@ class ResolveTestCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        patches = [
+        patches: list[Any] = [
             mock.patch.object(resolve, "PROJECTS_DIR", root / "projects"),
             mock.patch.object(resolve, "LIVE_SESSIONS_DIR", root / "sessions"),
             mock.patch.object(resolve, "CONFIG_FILE", root / "claude.json"),
+            mock.patch.dict(os.environ, {"BOSUN_STATE_DIR": str(root / "state")}),
         ]
         self.root = root
         for patch in patches:
@@ -71,21 +77,85 @@ class ResolveTestCase(unittest.TestCase):
 
 
 class NamesTest(ResolveTestCase):
-    def test_most_recent_exact_match_wins(self) -> None:
-        self.transcript("old", "alpha", age=100)
-        self.transcript("new", "alpha", age=10)
-        self.transcript("other", "alpha-extended", age=1)
-        self.assertEqual(self.main(WORKDIR, "alpha"), (0, "new"))
+    def test_resolve_reads_only_the_record(self) -> None:
+        self.transcript("s1", "bosun")
+        self.assertIsNone(resolve.resolve(WORKDIR, "bosun"))
+        resolve.remember("bosun", "s1", WORKDIR, "orchestrator")
+        self.assertEqual(resolve.resolve(WORKDIR, "bosun"), "s1")
+        self.assertEqual(
+            resolve.known_names(),
+            {"bosun": {"id": "s1", "cwd": os.path.realpath(WORKDIR), "window": "orchestrator"}},
+        )
 
-    def test_the_latest_title_counts_after_a_rename(self) -> None:
-        self.transcript("renamed", "alpha", "beta", age=1)
-        self.assertEqual(self.main(WORKDIR, "beta"), (0, "renamed"))
-        self.assertEqual(self.main(WORKDIR, "alpha")[0], agent_files.NOT_FOUND)
+    def test_resolve_ignores_hand_started_same_title(self) -> None:
+        self.transcript("mine", "bosun", age=100)
+        resolve.remember("bosun", "mine", WORKDIR, "orchestrator")
+        self.transcript("by-hand", "bosun", age=1)  # newer, same title, not bosun's
+        self.assertEqual(resolve.resolve(WORKDIR, "bosun"), "mine")
 
-    def test_unreadable_entries_are_skipped(self) -> None:
-        (self.project / "broken.jsonl").mkdir()
-        self.transcript("good", "alpha")
-        self.assertEqual(self.main(WORKDIR, "alpha"), (0, "good"))
+    def test_resolve_needs_same_folder_and_transcript(self) -> None:
+        resolve.remember("alpha", "gone", WORKDIR, "alpha")
+        self.assertIsNone(resolve.resolve(WORKDIR, "alpha"))  # no transcript
+        self.transcript("s1", "alpha")
+        resolve.remember("alpha", "s1", WORKDIR, "alpha")
+        self.assertIsNone(resolve.resolve("/work/other", "alpha"))  # another folder
+        self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "s1")
+
+    def test_resolve_with_garbled_record(self) -> None:
+        self.transcript("s1", "alpha")
+        resolve.names_path().parent.mkdir(parents=True, exist_ok=True)
+        resolve.names_path().write_text("{not json")
+        self.assertIsNone(resolve.resolve(WORKDIR, "alpha"))
+        self.assertEqual(resolve.known_names(), {})
+        resolve.names_path().write_text(json.dumps({"alpha": "s1"}))  # an entry that is not an object
+        self.assertIsNone(resolve.resolve(WORKDIR, "alpha"))
+
+    def test_resolve_writes_nothing(self) -> None:
+        self.transcript("s1", "bosun")
+        signals = self.root / "state" / "signals"
+        signals.mkdir(parents=True)
+        line = {"event": "SessionStart", "session_id": "s1", "cwd": WORKDIR, "source": "startup"}
+        (signals / "bosun.jsonl").write_text(json.dumps(line) + "\n")
+        self.assertIsNone(resolve.resolve(WORKDIR, "bosun"))
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_remember_keeps_other_entries_under_lock(self) -> None:
+        """remember reads and replaces the record with its lock held, so a second writer waits for it and
+        reads what it wrote, and keeps the entries already there."""
+        resolve.remember("a", "s1", WORKDIR, "alpha")
+        lock = resolve.names_path().with_name(resolve.NAMES_LOCK)
+        held_at: list[str] = []
+
+        def probe(step: str) -> None:
+            """Note <step> if another open file cannot take the lock now: it is held."""
+            with lock.open("a") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held_at.append(step)
+
+        read, write = resolve.known_names, agent_files.write_atomically
+
+        def probed_read() -> dict[str, Any]:
+            probe("read")
+            return read()
+
+        def probed_write(path: Path, text: str, mode: int | None = None) -> None:
+            probe("write")
+            write(path, text, mode)
+
+        with (
+            mock.patch.object(resolve, "known_names", probed_read),
+            mock.patch.object(resolve, "write_atomically", probed_write),
+        ):
+            resolve.remember("b", "s2", WORKDIR, "beta")
+        self.assertEqual(held_at, ["read", "write"])
+        self.assertEqual(set(resolve.known_names()), {"a", "b"})
+
+    def test_new_id_is_a_uuid(self) -> None:
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            self.assertEqual(resolve.main(["new-id"]), 0)
+        self.assertEqual(str(uuid.UUID(out.getvalue().strip())), out.getvalue().strip())
 
     def test_exit_codes(self) -> None:
         self.assertEqual(self.main(WORKDIR, "missing")[0], agent_files.NOT_FOUND)
@@ -94,9 +164,210 @@ class NamesTest(ResolveTestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("Usage: bosun resolve <workdir> <name>"), out)
 
+    def test_the_command_answers_from_the_record(self) -> None:
+        self.transcript("s1", "alpha")
+        self.assertEqual(self.main(WORKDIR, "alpha")[0], agent_files.NOT_FOUND)
+        with mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(resolve.main(["remember", "alpha", "s1", WORKDIR, "alpha"]), 0)
+        self.assertEqual(self.main(WORKDIR, "alpha"), (0, "s1"))
+
     def test_list(self) -> None:
         self.transcript("s1", "alpha")
         self.assertEqual(self.main(WORKDIR, "--list"), (0, "s1  alpha"))
+
+
+class KeepAdoptTest(ResolveTestCase):
+    """A window an older bosun launched has no entry: keep takes the running agent's conversation, adopt the
+    newest one bosun's own SessionStart signals name, each only when the name has no entry."""
+
+    def signal(self, window: str, session: str) -> None:
+        payload = {"hook_event_name": signals.SESSION_START, "session_id": session, "source": "startup"}
+        line = signals.signal_from(payload, datetime.now(UTC))
+        assert line is not None
+        signals.append(self.root / "state", window, line, 1 << 20)
+
+    def test_adopt_only_same_folder_and_title(self) -> None:
+        other = resolve.project_dir("/work/other")
+        other.mkdir(parents=True)
+        title = {"type": "custom-title", "customTitle": "bosun"}
+        (other / "elsewhere.jsonl").write_text(json.dumps(title) + "\n")
+        self.transcript("older", "bosun")
+        self.transcript("mine", "bosun")
+        self.transcript("renamed", "bosun", "other")
+        for session in ("older", "mine", "elsewhere", "renamed"):
+            self.signal("bosun", session)
+        self.assertEqual(resolve.adopt("bosun", WORKDIR, "bosun"), "mine")
+        entry = resolve.known_names()["bosun"]
+        self.assertEqual(entry, {"id": "mine", "cwd": os.path.realpath(WORKDIR), "window": "bosun"})
+        self.assertEqual(resolve.resolve(WORKDIR, "bosun"), "mine")
+
+    def test_adopt_finds_nothing_without_signals(self) -> None:
+        self.transcript("mine", "bosun")
+        self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.signal("another-window", "mine")
+        self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_adopt_leaves_an_existing_entry(self) -> None:
+        self.transcript("recorded", "bosun")
+        self.transcript("newer", "bosun")
+        resolve.remember("bosun", "recorded", WORKDIR, "bosun")
+        self.signal("bosun", "newer")
+        self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.assertEqual(resolve.known_names()["bosun"]["id"], "recorded")
+
+    def test_keep_only_without_entry(self) -> None:
+        self.transcript("running", "alpha")
+        self.transcript("later", "alpha")
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "gone"))  # no transcript in the folder
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "../running"))  # not a session id
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "", "running"))
+        self.assertFalse(resolve.names_path().exists())
+        self.assertTrue(resolve.keep("alpha", WORKDIR, "alpha", "running"))
+        self.assertEqual(
+            resolve.known_names(),
+            {"alpha": {"id": "running", "cwd": os.path.realpath(WORKDIR), "window": "alpha"}},
+        )
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "later"))  # it has an entry now
+        self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "running")
+
+    def test_keep_and_adopt_leave_a_stale_entry(self) -> None:
+        """Once: a name with any entry is never kept or adopted again, also one whose transcript is not there
+        (the id a /clear moved it to has none until its first turn), nor one of another folder."""
+        self.transcript("running", "alpha")
+        self.signal("alpha", "running")
+        resolve.remember("alpha", "after-clear", WORKDIR, "alpha")
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "running"))
+        self.assertFalse(resolve.keep("alpha", WORKDIR, "alpha", "running", dry_run=True))
+        self.assertIsNone(resolve.adopt("alpha", WORKDIR, "alpha"))
+        self.assertIsNone(resolve.adopt("alpha", WORKDIR, "alpha", dry_run=True))
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "after-clear")
+        resolve.remember("alpha", "running", "/work/other", "alpha")
+        self.assertIsNone(resolve.adopt("alpha", WORKDIR, "alpha"))
+        self.assertEqual(resolve.known_names()["alpha"]["cwd"], os.path.realpath("/work/other"))
+
+    def test_dry_run_answers_without_writing(self) -> None:
+        self.transcript("running", "alpha")
+        self.signal("alpha", "running")
+        self.assertTrue(resolve.keep("alpha", WORKDIR, "alpha", "running", dry_run=True))
+        self.assertEqual(resolve.adopt("alpha", WORKDIR, "alpha", dry_run=True), "running")
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_adopt_reads_each_transcript_once(self) -> None:
+        self.transcript("renamed", "bosun", "other")
+        for _ in range(3):
+            self.signal("bosun", "renamed")
+        with mock.patch.object(resolve, "titled_here", wraps=resolve.titled_here) as titled:
+            self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
+        self.assertEqual(titled.call_count, 1)
+
+
+class FollowTest(ResolveTestCase):
+    """The SessionStart hook moves a window's entry to the conversation that follows a /clear, and to nothing
+    else: a /resume to another conversation inside the window is not bosun's."""
+
+    def payload(self, source: str, session: str, cwd: str = WORKDIR) -> dict[str, Any]:
+        return {"hook_event_name": "SessionStart", "source": source, "session_id": session, "cwd": cwd}
+
+    def test_follow_moves_id_on_clear(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "moved")
+        self.assertEqual(
+            resolve.known_names(),
+            {"alpha": {"id": "after", "cwd": os.path.realpath(WORKDIR), "window": "alpha"}},
+        )
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "same")
+
+    def test_follow_ignores_resume_source(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        record = resolve.names_path().read_text()
+        for source in [s for s in ("resume", "startup", "compact", "") if s not in resolve.FOLLOWED_SOURCES]:
+            self.assertEqual(resolve.follow("alpha", "alpha", self.payload(source, "other")), "not followed")
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "")), "not followed")
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "../x")), "not followed")
+        self.assertEqual(resolve.names_path().read_text(), record)
+
+    def test_follow_ignores_other_folder(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        self.assertEqual(
+            resolve.follow("alpha", "alpha", self.payload("clear", "after", "/work/other")), "other folder"
+        )
+        payload = self.payload("clear", "after")
+        del payload["cwd"]
+        self.assertEqual(resolve.follow("alpha", "alpha", payload), "other folder")
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "before")
+
+    def test_follow_moves_id_on_clear_inside_worktrees_folder(self) -> None:
+        """A repo window works in <repo>.worktrees/...: a /clear there is its own, and the entry keeps its
+        folder."""
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        inside = WORKDIR + ".worktrees/fix-export"
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after", inside)), "moved")
+        self.assertEqual(
+            resolve.known_names(),
+            {"alpha": {"id": "after", "cwd": os.path.realpath(WORKDIR), "window": "alpha"}},
+        )
+
+    def test_follow_ignores_folder_with_similar_prefix(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        for cwd in (WORKDIR + ".worktreesX/fix", WORKDIR + "-other", WORKDIR + "2"):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(
+                    resolve.follow("alpha", "alpha", self.payload("clear", "after", cwd)), "other folder"
+                )
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "before")
+
+    def test_follow_without_entry_records_nothing(self) -> None:
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "no entry")
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_follow_reads_and_writes_under_one_hold_of_the_lock(self) -> None:
+        """/clear arriving while a launch writes: the check and the write are one hold of the lock."""
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        holds: list[str] = []
+        locked = resolve.names_locked
+
+        def counted() -> Any:
+            holds.append("hold")
+            return locked()
+
+        with mock.patch.object(resolve, "names_locked", counted):
+            self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "moved")
+        self.assertEqual(holds, ["hold"])
+
+    def test_follow_command_line(self) -> None:
+        """The hook's command: payload on stdin, one line out, exit 0 whatever came in."""
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        argv = ["follow", "--window", "alpha", "--conversation", "alpha"]
+        for stdin, said in (
+            (json.dumps(self.payload("clear", "after")), "moved"),
+            ("{broken", "not followed"),
+            ("[]", "not followed"),
+        ):
+            with (
+                mock.patch("sys.stdin", io.StringIO(stdin)),
+                mock.patch("sys.stdout", io.StringIO()) as out,
+            ):
+                self.assertEqual(resolve.main(argv), 0)
+            self.assertEqual(out.getvalue().count("\n"), 1)
+            self.assertIn(said, out.getvalue())
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "after")
+        with (
+            mock.patch("sys.stdin", io.StringIO(json.dumps(self.payload("clear", "later")))),
+            mock.patch("sys.stdout", io.StringIO()) as out,
+            mock.patch.object(resolve, "write_atomically", side_effect=OSError("disk full")),
+        ):
+            self.assertEqual(resolve.main(argv), 0)
+        self.assertTrue(out.getvalue().startswith("ERROR: "), out.getvalue())
+        resolve.remember("root", "before", "/", "root")  # "/" has no name to make a worktrees folder of
+        with (
+            mock.patch("sys.stdin", io.StringIO(json.dumps(self.payload("clear", "after", "/work")))),
+            mock.patch("sys.stdout", io.StringIO()) as out,
+        ):
+            self.assertEqual(resolve.main(["follow", "--window", "root", "--conversation", "root"]), 0)
+        self.assertTrue(out.getvalue().startswith("ERROR: "), out.getvalue())
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(resolve.main(["follow", "--window", "alpha"]), agent_files.USAGE)
 
 
 class LiveTest(ResolveTestCase):

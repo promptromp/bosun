@@ -36,7 +36,13 @@ None of these are public APIs. If a Claude Code update changes them, this is the
   them; the managed settings files (managed-settings.json, managed-settings.d/*.json, in
   /Library/Application Support/ClaudeCode on macOS): their `enabledPlugins` over every other source
 
-Usage: claude_state.py resolve <workdir> <name>    the most recent session named exactly <name>
+Usage: claude_state.py resolve <workdir> <name>    the session bosun recorded as <name> in <workdir>
+       claude_state.py remember <name> <session-uuid> <workdir> <window>
+                                                   record <name> as that session, started by bosun
+       claude_state.py follow --window <window> --conversation <name>
+                                                   the SessionStart hook (payload on stdin): after a
+                                                   /clear, <name>'s entry follows to the new session
+       claude_state.py new-id                      a new session id (a UUID)
        claude_state.py list <workdir>              named sessions, newest first
        claude_state.py live <session-uuid>         pid of a running Claude holding the session
        claude_state.py registered <pid>...         the first <pid> that is a running Claude
@@ -62,6 +68,7 @@ Exit codes: 0 found / done, 3 not found, 2 usage.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -69,6 +76,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -77,6 +85,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import signals
 from agent_files import (
     NOT_FOUND,
     USAGE,
@@ -123,6 +132,8 @@ def unknown_command_lines(capture: str) -> list[str]:
 
 
 HARNESS = "claude"
+NAMES_FILE = "claude-sessions.json"  # in bosun's state dir: the conversations bosun started, by name
+NAMES_LOCK = "claude-sessions.lock"  # held while one writer reads and replaces it
 BIN_KEY = "BOSUN_CLAUDE_BIN"  # the setting that names its command
 PROFILE = Profile(
     bin_key=BIN_KEY,
@@ -133,7 +144,7 @@ PROFILE = Profile(
     remote_control=True,
     autocompact=True,
     subagents=True,
-    state_files=(),
+    state_files=(NAMES_FILE, NAMES_LOCK),
     display_name="Claude Code",
     setup_preview=("One Claude Code session per repo, and the orchestrator runs on it too.",),
     screen=Screen(claude_typed_text, never_asks, unknown_command_lines),
@@ -204,8 +215,167 @@ def named_sessions(workdir: str) -> list[tuple[float, str, str]]:
     return sorted(sessions, reverse=True)
 
 
+# ---- the conversations bosun started, by name -------------------------------------------------
+# A window resumes only a conversation bosun recorded here, never one found by its title: a conversation
+# someone started by hand with the same title is theirs.
+
+
+def state_dir() -> Path:
+    return Path(os.environ.get("BOSUN_STATE_DIR") or HOME / ".local" / "state" / "bosun")
+
+
+def names_path() -> Path:
+    return state_dir() / NAMES_FILE
+
+
+def known_names() -> dict[str, Any]:
+    """The record: name -> {id, cwd, window}; a missing or garbled file reads as empty."""
+    return read_object(names_path()) or {}
+
+
+@contextlib.contextmanager
+def names_locked() -> Iterator[None]:
+    """The record's lock held, so that two writers never lose each other's entry."""
+    path = names_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(NAMES_LOCK).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def write_entry(names: dict[str, Any], name: str, session_id: str, workdir: str, window: str) -> None:
+    """<names> with <name> set, written: only with the record's lock held."""
+    names[name] = {"id": session_id, "cwd": os.path.realpath(workdir), "window": window}
+    write_atomically(names_path(), json.dumps(names, indent=1))
+
+
+def remember(name: str, session_id: str, workdir: str, window: str) -> None:
+    """Record <name> as the conversation <session_id> in <workdir>, which bosun started for <window>."""
+    with names_locked():
+        write_entry(known_names(), name, session_id, workdir, window)
+
+
+def remember_if_new(name: str, session_id: str, workdir: str, window: str) -> bool:
+    """remember, only when <name> has no entry at all, also a stale one (a followed id has no transcript until
+    its first turn): checked and written under one hold of the lock."""
+    with names_locked():
+        names = known_names()
+        if name in names:
+            return False
+        write_entry(names, name, session_id, workdir, window)
+        return True
+
+
+# ---- following a window's conversation across /clear (design: docs/design/own-conversations.md) -------
+# Claude Code gives the conversation a new session id on /clear; the SessionStart hook bosun installs in its
+# own launches (`bosun hook session`) moves the window's entry to it. Never on a /resume to another one.
+FOLLOWED_SOURCES = ("clear",)
+
+
+def follow(conversation: str, window: str, payload: Mapping[str, Any]) -> str:
+    """Move <conversation>'s entry to the payload's session id, when its source is one bosun follows and its
+    folder is the entry's: "moved", "same", "not followed", "no entry" or "other folder"."""
+    session_id = str(payload.get("session_id") or "")
+    if payload.get("source") not in FOLLOWED_SOURCES or not session_id or Path(session_id).name != session_id:
+        return "not followed"
+    cwd = str(payload.get("cwd") or "")
+    with names_locked():
+        names = known_names()
+        entry = names.get(conversation)
+        if not isinstance(entry, dict):
+            return "no entry"
+        if not in_folder(cwd, str(entry.get("cwd") or "")):
+            return "other folder"
+        if entry.get("id") == session_id:
+            return "same"
+        write_entry(names, conversation, session_id, str(entry["cwd"]), window)
+        return "moved"
+
+
+def in_folder(cwd: str, folder: str) -> bool:
+    """Whether <cwd> is <folder> or inside <folder>.worktrees/ (the window's worktrees folder when the
+    window's folder is the repo's top level), compared by path components, both resolved."""
+    if not cwd or not folder:
+        return False
+    here, root = Path(os.path.realpath(cwd)), Path(os.path.realpath(folder))
+    return here == root or here.is_relative_to(root.with_name(root.name + ".worktrees"))
+
+
+def cmd_follow(args: list[str]) -> int:
+    """The SessionStart hook: the payload on stdin, one line out, and exit 0 whatever came in."""
+    flags = dict(zip(args[::2], args[1::2], strict=True))
+    window, conversation = flags.get("--window", ""), flags.get("--conversation", "")
+    try:
+        payload = json.loads(sys.stdin.read())
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        payload = {}
+    said = f"follow {conversation!r} ({window}), session {payload.get('session_id')}"
+    try:
+        print(f"{said}: {follow(conversation, window, payload)}")
+    except (OSError, ValueError) as err:  # the watchdog reports the hook log's ERROR lines
+        print(f"ERROR: {said}: the record was not written: {err}")
+    return 0
+
+
+def titled_here(workdir: str, session_id: str, name: str | None = None) -> bool:
+    """Whether <session_id>'s transcript is in <workdir>'s project folder (and, given <name>, its latest
+    title is <name>)."""
+    if not session_id or Path(session_id).name != session_id:
+        return False
+    transcript = transcript_path(workdir, session_id)
+    try:
+        return transcript.is_file() and (name is None or latest_title(transcript) == name)
+    except OSError:
+        return False  # vanished or unreadable
+
+
+# ---- a window an older bosun launched: its conversation, once (design: docs/design/own-conversations.md)
+
+
+def keep(window: str, workdir: str, name: str, session_id: str, dry_run: bool = False) -> bool:
+    """Record the running agent's conversation <session_id> as <name> for <window>, which an older bosun
+    launched before this record existed: only when <name> has no entry at all and its transcript is in
+    <workdir>'s folder. `bosun refresh` asks it before it stops the agent for a restart;
+    <dry_run> answers whether it would, writing nothing."""
+    if not name or name in known_names() or not titled_here(workdir, session_id):
+        return False
+    return dry_run or remember_if_new(name, session_id, workdir, window)
+
+
+def adopt(window: str, workdir: str, name: str, dry_run: bool = False) -> str | None:
+    """When <name> has no entry at all: the newest conversation bosun's own SessionStart
+    signals of <window> name whose transcript is in <workdir>'s folder and still titled <name> (those hooks
+    run only in windows bosun launched), recorded as <name>. `bosun launch` asks it before it looks the
+    conversation up, `bosun refresh` before an update's start; <dry_run> answers which, writing nothing."""
+    if not name or name in known_names():
+        return None
+    checked: set[str] = set()  # each transcript read once, however many lines name it
+    for line in signals.lines_last_first(signals.signals_path(state_dir(), window)):
+        session_id = str(line.get("session") or "")
+        if line.get("event") != signals.SESSION_START or session_id in checked:
+            continue
+        checked.add(session_id)
+        if titled_here(workdir, session_id, name):
+            return session_id if dry_run or remember_if_new(name, session_id, workdir, window) else None
+    return None
+
+
 def resolve(workdir: str, name: str) -> str | None:
-    return next((session_id for _, session_id, title in named_sessions(workdir) if title == name), None)
+    """The conversation bosun recorded as <name> in <workdir>, if its transcript is still there. It reads
+    only the record (never titles) and writes nothing, so doctor and dry runs may call it."""
+    return recorded_id(known_names().get(name), workdir)
+
+
+def recorded_id(entry: object, workdir: str) -> str | None:
+    """The session id of the record's <entry>, when it is <workdir>'s and its transcript is still there."""
+    if not isinstance(entry, dict) or entry.get("cwd") != os.path.realpath(workdir):
+        return None
+    session_id = entry.get("id")
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    return session_id if transcript_path(workdir, session_id).is_file() else None
 
 
 def transcript_path(workdir: str, session_id: str) -> Path:
@@ -1589,8 +1759,13 @@ def remove_memory_note(note: Path) -> None:
 def cmd_resolve(args: list[str]) -> int:
     session_id = resolve(args[0], args[1])
     if session_id is None:
-        print(f"no session named {args[1]!r} under {project_dir(args[0])}", file=sys.stderr)
+        print(f"no conversation bosun recorded as {args[1]!r} in {args[0]}", file=sys.stderr)
     return emit(session_id)
+
+
+def cmd_remember(args: list[str]) -> int:
+    remember(args[0], args[1], args[2], args[3])
+    return 0
 
 
 def cmd_list(args: list[str]) -> int:
@@ -1728,6 +1903,9 @@ def cmd_api_error(args: list[str]) -> int:
 # subcommand -> (number of arguments, or None for any; handler)
 COMMANDS: dict[str, Command] = {
     "resolve": (2, cmd_resolve),
+    "remember": (4, cmd_remember),
+    "follow": (4, cmd_follow),
+    "new-id": (0, lambda _args: emit(str(uuid.uuid4()))),
     "list": (1, cmd_list),
     "live": (1, lambda args: emit(live_pid(args[0]))),
     "registered": (None, cmd_registered),

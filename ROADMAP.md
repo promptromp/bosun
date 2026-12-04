@@ -392,6 +392,22 @@ Mac sleeping in the middle of an update (its hold lifts after an hour), and comm
 HOME. A window left at a permission prompt no longer holds its update open or blocks the next one: the update
 stops waiting once only such windows are left, and the next one takes them over (2026-11-17).
 
+**The first real install (2026-12-04).** It went smoothly; these came out of it:
+
+1. [x] A window resumes only conversations bosun started. The `bosun` window took over a conversation started by
+   hand in the same folder under the same name, then refused to start because it was open in another terminal.
+   Now a new conversation starts with an id bosun chose and recorded, the window resumes only what the record
+   names, and the record follows `/clear`; a window an older bosun launched is kept on its conversation once.
+   Run in the macOS VM with real Claude Code. Design note:
+   [docs/design/own-conversations.md](docs/design/own-conversations.md).
+2. [ ] The model question offers the agent's own default first.
+3. [ ] The repo question's "N prompts" label says what it counts.
+4. [ ] A name for each Mac.
+5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
+   readable, and "Open Orchestrator" and "Attach to Session" items.
+6. [ ] The installer's look.
+7. [ ] Claude Code's own dialogs read as `waiting`.
+
 ### Docs site
 
 **Done (2026-11-02):** a docs site, <https://promptromp.github.io/bosun/>, built with MkDocs

@@ -437,6 +437,7 @@ twice. On a disk without them (exFAT, some network shares), writes stop and say 
 | `loaded-<morning\|learn\|watchdog>` | When bosun's morning, learning and watchdog jobs were last loaded (a fresh load, or one that moves the job's time or days). The watchdog owes no run that was due before then, and counts a watchdog job that never ran from it |
 | `started-<session>` | When `bosun start` last made the session. On a day no morning run is owed, as on install day, the watchdog watches the session from then |
 | `login.json` | The last Claude Code login check |
+| `claude-sessions.json` (and its lock) | Which Claude Code conversation each window's conversation name stands for: only the ones bosun started, or kept once from an older bosun ([How sessions are resumed](day.md#how-sessions-are-resumed)) |
 | `codex-sessions.json` | Which Codex session each window's name stands for |
 | `connectors.json` | What `claude mcp list` last showed for the connectors a list names, for a launch whose lookup fails |
 | `agent-changes.json` (and its locks) | What bosun changed in the agents' own files and the worktrees folders it made, so that `bosun uninstall` takes back only that |

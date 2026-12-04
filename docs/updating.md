@@ -82,6 +82,11 @@ what a window is started with: installing or enabling one (`claude plugin instal
 changes what its launch switches off, so the next update restarts the orchestrator, even an update that changes
 nothing else.
 
+The update that brings "a window resumes only conversations bosun started" restarts every Claude Code
+window once, since its launch settings gained the hook that follows a window's conversation across `/clear`. Each
+keeps its conversation: the restart records the one it runs as the window's before it stops it
+([How sessions are resumed](day.md#how-sessions-are-resumed)).
+
 Tasks already handed to a repo window keep the text they had. The summary lists them, so you can send a
 `bosun delegate --update` where a changed rule matters.
 

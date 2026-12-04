@@ -225,7 +225,7 @@ minutes app/settings 2.2
 minutes app/reboot 2.1
 minutes live 2.0
 minutes live/install 0.5
-minutes live/windows 1.0
+minutes live/windows 3.0
 minutes live/hand-over 1.5
 minutes live/ontology 4.0
 minutes live/plugin-pickup 1.0
