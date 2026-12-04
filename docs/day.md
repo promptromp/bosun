@@ -119,15 +119,26 @@ The menu bar app's Quit bosun.app only closes the icon and leaves bosun running,
 
 ## How sessions are resumed
 
-`claude --resume <name>` opens a picker when several sessions share a name or prefix, which would stop an
-unattended start. So `bosun launch` reads the session transcripts in `~/.claude/projects/`, picks the most
-recently active session whose name is exactly `<name>`, and resumes it by its id. If there is none, it starts a
-new session with that name. If the session is already open in another terminal (per
+A window resumes only a conversation bosun started for it. On Claude Code, `bosun launch` starts a new
+conversation with an id it chose (`--session-id`) and writes that id under the conversation's name in its own
+record, `claude-sessions.json` in the state folder, before Claude starts. The next launch resumes the id the record
+names for that name in that folder, if its transcript is still there, and otherwise starts a new conversation. It
+never goes by a conversation's title, so one you start yourself in the same folder under the same name
+(`claude --name`, `/rename`) is never taken over. If bosun's conversation is already open in another terminal (per
 `~/.claude/sessions/<pid>.json`), it refuses rather than run two copies on one transcript.
 
-Every repo window on Claude Code gets `--name <name> --remote-control <name>`, plus `BOSUN_CLAUDE_FLAGS`. Codex
-has no session names, so a [Codex window](configuration.md#running-repo-sessions-on-codex) resumes from bosun's
-own table, `codex-sessions.json`.
+The record follows the window's conversation: `/clear` in a window gives it a new id, and bosun's SessionStart hook
+(`bosun hook session`, in every Claude window bosun starts) moves the record to it, so the next start resumes the
+conversation after the clear. A `/resume` to another conversation inside the window moves nothing.
+
+A window an older bosun launched has no entry yet. It gets one once: when `bosun refresh` (or `bosun update`)
+restarts it, the conversation it runs is kept as the window's ("kept <id> as <name>" in the log); when it was not
+running, `bosun launch` takes the newest conversation bosun's own session-start signals of the window name, in its
+folder and still titled as the window's ("adopted <id> from its signals"). Otherwise it starts a new conversation.
+
+Every repo window on Claude Code gets `--name <name> --remote-control <name>` (the name is for display), plus
+`BOSUN_CLAUDE_FLAGS`. A [Codex window](configuration.md#running-repo-sessions-on-codex) resumes from bosun's own
+table in the same way, `codex-sessions.json`, and an Antigravity window from `agy-sessions.json`.
 
 ## Steady state: the session already exists
 

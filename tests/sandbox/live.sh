@@ -335,6 +335,93 @@ real_windows() {
   check "after a restart the repo window is back" wait_for 120 idle exporter
   check "... on the same session" test "$(window exporter sessionId)" = "$before"
   check "the orchestrator is back too" wait_for 120 idle orchestrator
+  check "the record holds the orchestrator's conversation as the one it runs" records orchestrator "$(window orchestrator sessionId)"
+  if [ "$AGENT" = "claude" ]; then own_conversations; fi
+}
+
+# ---- a window resumes only conversations bosun started (docs/design/own-conversations.md) ----------------------
+recorded_id() { jq -r --arg n "$1" '.[$n].id // empty' "$STATE/claude-sessions.json" 2>/dev/null; } # <conversation>
+# <window> <session id>: the record names it as a conversation of <window>
+records() {
+  [ -n "$2" ] && jq -e --arg w "$1" --arg id "$2" 'to_entries | any(.value.window == $w and .value.id == $id)' \
+    "$STATE/claude-sessions.json" >/dev/null 2>&1
+}
+# <transcript>: its latest custom title
+title_of() { jq -R -r 'fromjson? | select(.type == "custom-title") | .customTitle' "$1" 2>/dev/null | tail -1; }
+moved_from() { # <conversation> <id before>
+  local now
+  now="$(recorded_id "$1")"
+  [ -n "$now" ] && [ "$now" != "$2" ]
+}
+runs() { [ "$(window "$1" sessionId)" = "$2" ]; } # <window> <session id>
+# <window>: the session id of its newest SessionStart signal of source compact
+compact_start() {
+  jq -r 'select(.event == "SessionStart" and .kind == "compact") | .session' "$STATE/signals/$1.jsonl" 2>/dev/null | tail -1
+}
+compacted() { [ -n "$(compact_start "$1")" ]; }
+# What settles these checks, in the run's output, whether they passed or not.
+show_own_conversations() {
+  echo "  --- claude-sessions.json"
+  sed 's/^/  /' "$STATE/claude-sessions.json" 2>/dev/null
+  echo
+  echo "  --- exporter's SessionStart signals"
+  grep -h '"SessionStart"' "$STATE/signals/exporter.jsonl" 2>/dev/null | tail -8 | sed 's/^/  /'
+  echo "  --- the session hook's lines"
+  grep -h "follow '" "$STATE"/logs/hook-*.log 2>/dev/null | tail -8 | sed 's/^/  /'
+}
+# The repo window's conversation is bosun's record's: a conversation started by hand in the repo with the window's
+# name is not taken, /clear moves the record to the conversation that follows, and whether /compact changes the id.
+own_conversations() {
+  local dir="$HOME/Development/exporter" project recorded hand cleared compact_id
+  echo "own conversations"
+  recorded="$(window exporter sessionId)"
+  project="$(dirname "$(transcript_of exporter)")"
+  check "the record holds the repo window's conversation as the one it runs" test -n "$recorded" -a "$(recorded_id exporter)" = "$recorded"
+  if launch_line_has exporter "--session-id"; then
+    echo "  note  the repo window started with --session-id, --name and --remote-control: $(ps -o command= -p "$(pid_of exporter)" | grep -oE -- '--(session-id|name|remote-control) [^ ]+' | tr '\n' ' ')"
+  else
+    echo "  note  the repo window's launch line has no --session-id (it resumed): its first start (source startup in its signals, below) is not on screen"
+  fi
+  check "the orchestrator started with --session-id or resumed" bash -c 'ps -o command= -p "$1" | grep -qE -- "--(session-id|resume) "' _ "$(pid_of orchestrator)"
+  # By hand, while the window is stopped, so that it is the newest conversation in the folder, titled as the window's.
+  bosun stop >/dev/null 2>&1
+  hand="$(cd "$dir" && claude -p "Reply with the single word OK. Do not use any tools." --name exporter --model haiku \
+    --max-turns 1 --output-format json </dev/null 2>"$OUT/by-hand.err" | jq -r '.session_id // empty' 2>/dev/null)"
+  check "a conversation started by hand in the repo is kept" test -n "$hand" -a -f "$project/$hand.jsonl"
+  check "... titled as the window's conversation (so the old rule would have taken it)" test "$(title_of "$project/$hand.jsonl")" = exporter
+  bosun start >/dev/null 2>&1
+  check "after a restart the repo window is back" wait_for 120 idle exporter
+  check "... on its own conversation, not the one started by hand" runs exporter "$recorded"
+  # /clear, as a person types it; then a turn, so that the conversation after it has a transcript.
+  type_into exporter "/clear"
+  check "/clear moves the record to the conversation that follows" wait_for 60 moved_from exporter "$recorded"
+  cleared="$(recorded_id exporter)"
+  check "... the one the window runs" wait_for 30 runs exporter "$cleared"
+  wait_for 60 idle exporter || true
+  check "the window takes a message after /clear" bosun send --no-item exporter "Reply with just: ready"
+  check "... and answers" wait_for 120 idle exporter
+  check "... in the conversation's transcript" wait_for 30 test -f "$project/$cleared.jsonl"
+  bosun stop >/dev/null 2>&1
+  bosun start >/dev/null 2>&1
+  check "after a restart the repo window is back" wait_for 120 idle exporter
+  check "... on the conversation after /clear" runs exporter "$cleared"
+  check "... which is not the one before it" test "$cleared" != "$recorded"
+  check "the orchestrator is back too" wait_for 120 idle orchestrator
+  # Whether compaction changes the session id: a fact for FOLLOWED_SOURCES, not a check.
+  type_into exporter "/compact"
+  if wait_for 240 compacted exporter; then
+    compact_id="$(compact_start exporter)"
+    if [ "$compact_id" = "$cleared" ]; then
+      echo "  note  /compact keeps the session id ($compact_id): FOLLOWED_SOURCES needs no compact"
+    else
+      echo "  note  /compact changed the session id ($cleared -> $compact_id): FOLLOWED_SOURCES needs compact"
+    fi
+  else
+    echo "  note  no SessionStart of source compact within 240 seconds: whether /compact changes the id is not settled"
+    screen_of exporter | tail -8
+  fi
+  check "the repo window is idle again after /compact" wait_for 240 idle exporter
+  show_own_conversations
 }
 
 hand_over() {
@@ -1544,7 +1631,7 @@ other_steps() {
 }
 other_steps "$@"
 part install "the first-run screens, the install by what it says, the world's windows named and its ontology seeded" covers 'get.sh,bin/bosun,install.sh,lib/preflight.sh,lib/harnesses/claude.sh,lib/harnesses/codex.sh,lib/init*.py,lib/claude_state.py,lib/codex_state.py,libexec/bosun-init,libexec/bosun-doctor,tests/sandbox/live/**,tests/fixtures/knowledge/acme-import.jsonl'
-part windows "real windows, and a restart that comes back on the same session" needs install paid covers 'lib/launch/claude.sh,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line'
+part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line'
 part hand-over "a real task, from the orchestrator to the repo window, reported and a pull request opened" needs windows paid covers 'orchestrator/policy.md,orchestrator/plugin/**,orchestrator/tasks/**,lib/delegate.py,libexec/bosun-delegate,lib/hook.py,lib/ledger.py,lib/guard.py,libexec/bosun-guard,lib/common.sh#repo_slug_of_dir'
 part ontology "the ontology end to end: a brief's pack, a retired environment, routing, a rule captured in my words" needs windows paid covers 'orchestrator/knowledge.md,lib/knowledge.py,lib/knowledge_query.py,lib/knowledge_review.py,lib/knowledge_model.py,libexec/bosun-kg,lib/agent_state.py,lib/approvals.py,lib/delegate.py,lib/common.sh#knowledge_rules,lib/common.sh#window_knowledge_prompt,lib/common.sh#orchestrator_policy'
 part plugin-pickup "whether a running Claude picks up a changed command file of its plugin" needs install paid covers 'orchestrator/plugin/**'

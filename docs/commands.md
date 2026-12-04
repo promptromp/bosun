@@ -56,7 +56,7 @@ commands print JSON for it, as described there.
 |---|---|
 | `bosun watchdog [--once\|--dry-run\|--status\|--list\|--facts] [--only <check>,...]` | Look for problems that need you and alert you once per problem: a missing or failed morning run, a missing session or check-in loop, an agent stopped at a screen or waiting at a prompt, errors in the logs, stuck ledger items, an expired login, a window whose every reply is "Credit balance too low", and more. Its launchd job runs it every 5 minutes. `--list` prints the checks, `--status` each one's current result; `--facts` prints what it reads of tmux, ps and launchd, as JSON (what the console reads). See [Watchdog](watchdog.md#watchdog) |
 | `bosun orphans [--apply]` | List the helpers that earlier window starts left behind: what a pane's launch shell (`<shell> -lic <checkout>/bin/bosun launch ...` or `... checkin --loop ...`) forked off while reading your startup files (a prompt theme's git-status daemon, say), adopted by launchd, with no children and not tmux itself. `--apply` stops them (SIGTERM, after checking the pid again). `launch`, `checkin --loop`, `refresh` and `stop` stop such helpers themselves |
-| `bosun resolve <dir> <name>` / `<dir> --list` / `--live <uuid>` | Show how a Claude Code session name resolves to a session (exit 3: no such session, or none live). Codex windows are not covered: bosun's table for those is `codex-sessions.json` |
+| `bosun resolve <dir> <name>` / `<dir> --list` / `--live <uuid>` | Show the Claude Code conversation bosun recorded under a name in a folder, from its own record `claude-sessions.json`, never a title (exit 3: no such conversation, or none live). Codex windows are not covered: bosun's table for those is `codex-sessions.json` |
 
 ## Updating and removing
 
@@ -73,7 +73,7 @@ You rarely type these: bosun's windows, hooks and jobs run them.
 |---|---|
 | `bosun launch [--model M] [--effort E] [--harness H] [--no-prompt] <name> [prompt \| --prompt-file <file>]` / `launch --fingerprint <name>` | Start or resume a named session in the current folder, with the window's model and effort, and record what the agent was launched with. See [details](#bosun-refresh-and-bosun-launch) |
 | `bosun guard [--approvals\|--permission-request\|--post-tool-use]` | The orchestrator's PreToolUse hook (see [Permissions](permissions.md)); with `BOSUN_APPROVALS_ENABLED=1` also its approval hooks (see [Approvals](permissions.md#approvals-approve-once-in-chat)) |
-| `bosun hook user-prompt\|compact-context\|signal\|turn-end\|agent` | What the agents call: Claude Code's hooks; `turn-end --harness <agent>`, what an agent that reports its turns (Codex) runs when one ends (Codex windows started before keep `codex-turn-end`, which works as before); and `agent --harness <agent> --event <event>`, an agent's own hooks (the plugin bosun installs into Antigravity runs it). The hook's JSON comes in on stdin and the answer goes out on stdout, in the foreground whether or not events are on; it always exits 0, since the agent takes any other exit as a refusal of its tool, and an error is a line in the hook log. Among them is what records what you type in a window (see [Events](events.md#events-from-repo-sessions)) |
+| `bosun hook user-prompt\|compact-context\|signal\|session\|turn-end\|agent` | What the agents call: Claude Code's hooks (`session --window <window> --conversation <name>`, in every Claude window bosun starts, moves bosun's record of the window's conversation to the one that follows a `/clear`: [How sessions are resumed](day.md#how-sessions-are-resumed)); `turn-end --harness <agent>`, what an agent that reports its turns (Codex) runs when one ends (Codex windows started before keep `codex-turn-end`, which works as before); and `agent --harness <agent> --event <event>`, an agent's own hooks (the plugin bosun installs into Antigravity runs it). The hook's JSON comes in on stdin and the answer goes out on stdout, in the foreground whether or not events are on; it always exits 0, since the agent takes any other exit as a refusal of its tool, and an error is a line in the hook log. Among them is what records what you type in a window (see [Events](events.md#events-from-repo-sessions)) |
 
 ## Details
 
@@ -192,7 +192,9 @@ describes. Two modes are for `bosun update`, and neither takes another mode, `--
   background work.
 
 `bosun launch` resumes a named session in the current folder, with the window's model and effort (`--harness`: on
-that agent instead of the configured one), and records what the agent was launched with in
+that agent instead of the configured one): only a conversation bosun started for it, which its agent's record names
+(on Claude Code a new one starts with an id bosun chose, `--session-id`, recorded before it starts; see
+[How sessions are resumed](day.md#how-sessions-are-resumed)). It records what the agent was launched with in
 `launches/<session>/<name>.json` in the state folder: bosun's commit, the agent, model and effort, the folder, any
 `--model` or `--effort` it was given, and a fingerprint of the agent's arguments and the files they name (with the
 conversation's name and the orchestrator's policy text left out). A repo window's launch first makes the folder its
@@ -304,9 +306,9 @@ or an update holds it, and a watchdog job that never ran warns three intervals a
   [Plugins](configuration.md#plugins-which-of-yours-each-window-loads).
 - **What the last `bosun update` left to you**: what to change by hand in your own files (warns), and the config keys
   it added that `bosun.env` does not set, with the value each has now and what it means.
-- **Each window's conversation**: the one it resumes, or the new one it starts. A conversation running in its own
-  window is fine; one open somewhere else, such as `claude --resume` in another terminal, warns, since bosun starts
-  no second copy of it while that runs.
+- **Each window's conversation**: the one it resumes (only one bosun started for it, from its record), or the new one
+  it starts. A conversation running in its own window is fine; one open somewhere else, such as `claude --resume` in
+  another terminal, warns, since bosun starts no second copy of it while that runs.
 
 </details>
 

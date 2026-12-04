@@ -1,6 +1,6 @@
 # A window resumes only conversations bosun started
 
-Status: approved 2026-12-04. Found on the first real install: the `bosun` window resumed a conversation the
+Status: built 2026-12-04, and run in the macOS VM with real Claude Code (below). Approved 2026-12-04. Found on the first real install: the `bosun` window resumed a conversation the
 person had started by hand in the same folder and titled `bosun`, then refused to start because it was open in
 another terminal.
 
@@ -27,8 +27,8 @@ blank where it had a conversation of its own.
 3. **Mark the transcript.** Tell bosun's conversations apart by something Claude writes (`bridge-session`,
    `agent-name`). Rejected: a person's own conversation can carry the same entries.
 
-The record follows the conversation too: Claude Code gives a conversation a new id on `/clear` (and possibly on
-other starts: checked live), so the SessionStart hook of approach 2 also runs, and moves the record to the new id.
+The record follows the conversation too: Claude Code gives a conversation a new id on `/clear` (and on no other
+start: checked live, below), so the SessionStart hook of approach 2 also runs, and moves the record to the new id.
 
 ## Design
 
@@ -51,8 +51,8 @@ fresh UUID), the launch fails as any failed start does.
 
 **Following the conversation.** A SessionStart hook (`bosun hook session --window <window> --conversation
 <name>`, sync, short timeout, always installed in bosun's Claude launches, not behind `BOSUN_HOOK_SIGNALS`) moves
-the entry to the payload's `session_id` only when its `source` is `clear` (and `compact`, if the live check shows
-compaction changes the id) and the payload's `cwd` is the entry's. So `/clear` keeps the window on the
+the entry to the payload's `session_id` only when its `source` is `clear` (compaction keeps the id: checked live)
+and the payload's `cwd` is the entry's. So `/clear` keeps the window on the
 conversation that followed, while a `/resume` inside the window to some other conversation (`source: resume`)
 never hands that conversation to bosun. The hook lives only in bosun's launch settings, so it never runs in a
 conversation bosun did not launch.
@@ -73,8 +73,15 @@ answers, and `resolve` itself stays read-only (doctor and dry runs call it):
    launched);
 3. **nothing:** the window starts a new conversation.
 
-Launch says which in its log line ("adopted ... from the running window", "from its signals", "starting a new
-one"), and the update's summary says per window whether it resumed its conversation or started a new one.
+Each says so in its log: refresh "kept <id> as <name>", launch "adopted <id> from its signals as '<name>'"; a
+window with neither starts a new conversation, as any start with no conversation does. The update's summary says
+per window whether it was restarted on its conversation ("restarted") or started its next one ("started its next
+conversation": the window's next launch takes up another name, or, when it was not running, finds no conversation to
+resume).
+
+**Rollout.** The launch settings of every Claude Code window gained the session hook, so the update that brings this
+restarts every Claude window once (its fingerprint changed); refresh keeps the running conversation first, so each
+comes back on it.
 
 Accepted limits: a window that was not running and has no `SessionStart` line left (signals off, or the line
 trimmed from a long-lived file) starts a new conversation; a conversation of the person's that bosun had already
@@ -90,11 +97,28 @@ of `ROADMAP.md` (the install-feedback list).
 - The update needs no step of its own: refresh keeps the running conversation, launch adopts from signals.
 - `/clear` is followed; `/resume` to another conversation is not.
 
-## Left to the builder
+## What the live run settled
 
-- Checked live first (`tests/sandbox.sh mac live claude`, never on this Mac): `--session-id` with `--name` and
-  `--remote-control`; whether `--resume <id>` keeps the id; which SessionStart sources change it (`clear`,
-  `compact`).
-- The smoke suite's setups that make conversations by title (`make_session` in `tests/smoke.sh`, six callers) and
-  its fake Claudes learn the record and `--session-id`.
-- The record's lock and file helpers (reuse `lib/agent_files.py`'s, as Codex and agy do).
+`tests/sandbox.sh mac live claude --only windows` (the `windows` part of `tests/sandbox/live.sh`), real Claude Code
+in the VM, 2026-12-04: 37 checks passed, none failed.
+
+- `--session-id <uuid>` with `--name <name>` and `--remote-control <name>` starts the window: the repo window's first
+  SessionStart (source `startup`) carries the id bosun recorded, and the orchestrator runs the id recorded for it.
+- `--resume <id>` keeps the id: each restart's SessionStart (source `resume`) carries the recorded id.
+- `/clear` gives a new id (source `clear`), and the hook moved the record to it; the next restart resumed the
+  conversation after the clear.
+- `/compact` keeps the id (source `compact`, the same id), so `FOLLOWED_SOURCES` stays `("clear",)`.
+- A conversation started by hand in the repo with `claude -p --name exporter`, newer than the window's and titled the
+  same, was not taken: the window's restart resumed its recorded conversation.
+
+## Left
+
+- The smoke suite's setups make conversations by title (`make_session`) and also write the record; its fake
+  Claudes take `--session-id`. Done.
+- The record's lock and file helpers are `lib/agent_files.py`'s, as Codex's and agy's are. Done.
+- `keep` and `adopt` were checked in the smoke suite and unit tests, not live: the VM installs this version from
+  nothing, so it has no window an older bosun launched. A run of an update from a version before this one
+  (`tests/sandbox.sh mac work --base <ref>`) would show them through a real update.
+- An update's restart of a running window whose `keep` finds nothing to keep (its transcript not in the window's
+  folder) or whose recorded transcript is gone still gets the update's prompt in the new conversation, and its
+  summary says "restarted": only a window that was not running is told apart (`started its next conversation`).
