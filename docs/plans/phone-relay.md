@@ -546,6 +546,9 @@ struct RelayStatus: Codable, Equatable, Sendable {    // what status --json prin
 
 ### Task 11: The relay's `run` and `status`
 
+> Built with a kernel `flock` on `relay.flock` and a `misconfigured` health instead of an exit (rulings 17 and 18
+> in the build); see [the design note](../design/phone-relay.md#the-relay-phonerelay-grown-from-phoneprobe).
+
 **Files:**
 
 - Create: `phone/Relay/RelayMain.swift`.

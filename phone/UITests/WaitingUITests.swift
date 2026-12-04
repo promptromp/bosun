@@ -147,7 +147,7 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts[effect].waitForExistence(timeout: 5))
   }
 
-  /// Claude Code's own dialog: the card says it needs the Mac and offers no answer, here or on its page.
+  /// The agent's own dialog: the card says it needs the Mac and offers no answer, here or on its page.
   func testAtMacCardHasNoAnswerButtons() {
     let app = launch()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))

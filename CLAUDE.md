@@ -279,10 +279,11 @@ of truth, so don't copy rules into this file.
   from `docs/assets/logo.png` (`app/Resources/`; `tests/unit/test_app_icons.py` checks them).
 - The iPhone app (`phone/`; guide `docs/phone-app.md`, design `docs/design/phone.md`, plan `docs/plans/phone-app.md`):
   an xcodegen project (`phone/project.yml`, the project itself never committed; targets: the app, its notification
-  service, Intents and Live Activity extensions, the UI tests, and `BosunProbe`, the stand-in Mac that sends requests
-  and answers commands until bosun's Mac side exists) and a Swift package of the shared codec (`phone/Package.swift`,
-  over `phone/Shared/Codec`, the pure core and its tests). `phone/build.sh` (its `# Usage:` header: gen, sim, mac,
-  test, uitest, icons, ci, build-number, archive, upload, probe-signed, clean) replaces a Makefile, as `app/build.sh`
+  service, Intents and Live Activity extensions, the UI tests, and `BosunRelay`, the relay that carries requests,
+  answers and commands between iCloud and bosun) and a Swift package of the shared codec (`phone/Package.swift`,
+  over `phone/Shared/Codec`, the pure core and its tests; the relay's AppKit, CloudKit and launchd side is
+  `phone/Relay/`, and its pure engine `phone/Shared/Codec/Relay*.swift`, tested in `phone/Tests/CodecTests`). `phone/build.sh` (its `# Usage:` header: gen, sim, mac,
+  test, uitest, icons, ci, build-number, archive, upload, relay, clean) replaces a Makefile, as `app/build.sh`
   does. Every id derives from `$(BUNDLE_PREFIX)` in `phone/Config/Base.xcconfig`, which `tools/phone_identity.py
   xcconfig` writes with the team into the git-ignored `phone/Config/Publisher.xcconfig` from `app/publisher.json` (and
   `export-options` the export plists); a git-ignored `phone/Config/Local.xcconfig` overrides them for a fork;

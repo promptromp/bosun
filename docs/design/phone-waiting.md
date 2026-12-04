@@ -276,7 +276,7 @@ For bosun's Mac side later: `effect` comes from what the request asks to do (for
 
 ## The stand-in Mac
 
-`BosunProbe` sends both, so the screen can be seen on a phone before the Mac side exists:
+The relay's test commands (`BosunRelay`, once the stand-in Mac) send both, so the screen can be seen on a phone before the Mac side exists:
 
 - `send` takes `--effect <text>`;
 - `mac-report --scenario working` reports `activity`: two windows working, one waiting and one idle;

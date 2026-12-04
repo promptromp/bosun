@@ -21,7 +21,7 @@ enum Categories {
     ]
   }
 
-  /// Claude Code's own dialogs: only the Mac can answer them, so the notification has no actions.
+  /// The agent's own dialogs: only the Mac can answer them, so the notification has no actions.
   private static func atMac() -> UNNotificationCategory {
     UNNotificationCategory(
       identifier: AskCategory.atMac, actions: [], intentIdentifiers: [], options: [.customDismissAction])

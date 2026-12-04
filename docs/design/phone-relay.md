@@ -9,7 +9,7 @@ The phone app answers requests, but so far only a stand-in Mac has sent them. Th
 
 A small signed helper, the **relay**, carries records between iCloud and bosun. It only runs bosun's own commands.
 
-Status: a proposal, 2026-12-04. Decided with the owner:
+Status: the relay's phone side is built (branch `phone-link`); bosun's side is next, 2026-12-04. Decided with the owner:
 
 - the first version answers prompts and sends messages; orchestrator proposals come next;
 - the phone is unlocked before an answer;
@@ -54,7 +54,7 @@ build guidance". The phone app is in [its design note](phone.md).
 
 - **Orchestrator proposals in the first version.** They come next, in the section "Next: proposals from the
   phone".
-- **Claude Code's own dialogs:** the auto-mode setup, sign-in and folder trust. The phone says the window needs you
+- **The agent's own dialogs (Claude Code's, Codex's or agy's):** the auto-mode setup, sign-in and folder trust. The phone says the window needs you
   at the Mac, with no buttons. These are consent choices, and bosun never answers them.
 - **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. The other agents' prompts
   show as "needs you at the Mac" until their modules can read and answer them.
@@ -224,9 +224,20 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
 
 - **One app-like bundle:** `LSUIElement`, hardened runtime, CloudKit linked explicitly, and the stand-in's
   entitlements. Its commands:
-  - `run`: the loop launchd starts;
-  - `status --json`: one shot, from the state file the loop writes;
-  - the stand-in's test commands, listed apart.
+  - `run --bosun <path> [--state <dir>] [--deployment <name>] [--label <job label>]`: the loop launchd starts. The
+    state folder defaults to `~/Library/Application Support/BosunRelay`. `--label` is the job's label, which tells
+    the relay it is launchd's copy (the label equals `XPC_SERVICE_NAME`);
+  - `status --json [--state <dir>]`: one shot, taking only those flags (any other exits 2) and always exiting 0. It
+    prints `contract` (1) and `running`, from a probe of the lock. When the relay has written `status.json` it adds
+    `health`, `lastGoodPoll`, `lastError`, `pausedUntil`, `openAsks` and `build`. Its fields only grow;
+  - the stand-in's old test commands, listed apart.
+- **The state folder** is 0700 and its files 0600:
+  - `relay.flock`, the lock;
+  - `relay.lock`, a JSON record of the holder's pid, start time and build, for `status` and for people;
+  - `state.json`, what survives a restart, and `state.json.bad`, a file that could not be read, set aside;
+  - `status.json`, what `status` reads.
+- **Health** is one of `ok`, `noAccount`, `offline`, `throttled`, `bosunTooOld`, `reportFailed` and
+  `misconfigured`.
 - **The loop.** Its pure decisions are in the codec package and tested with an injected clock. The CloudKit calls
   and processes around them are thin.
   - **Asks.** It runs `bosun phone report --json` when a `watch` folder changes, every 10 seconds while an ask is
@@ -260,10 +271,14 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
 - **It never exits on purpose:**
   - No iCloud account, no network, a throttle, a bad record or a bosun too old to have `bosun phone` are each a
     state, with backoff.
+  - A setup problem, such as no state folder or no container id, is logged once and tried again every 10 seconds.
+    Health is `misconfigured`, with the reason in `lastError`, so `status` says why.
   - On either throttle error, every request waits until the retry-after time.
-  - It handles SIGTERM within `ExitTimeOut`, and never exits in its first 10 seconds.
-- **One copy.** A lock file in its state folder holds the pid, start time and build. launchd's copy waits for a held
-  lock rather than exiting, so it can't start a respawn loop. A copy you start by hand exits.
+  - It exits only on SIGTERM, with code 0 and never sooner than 10 seconds after it started (launchd's throttle
+    interval), or as a copy started by hand that finds the lock held. SIGTERM also removes `relay.lock`.
+- **One copy.** The lock is a kernel `flock` on `relay.flock`, held for the process's life, so a crash frees it.
+  - launchd's copy waits while another holds it, checking every 10 seconds, so it can't start a respawn loop.
+  - A copy you start by hand prints "the relay is already running (pid N)" and exits 0.
 - **Power:**
   - the 5-second timer allows 0.5 seconds of slack;
   - one user-initiated activity that allows idle sleep spans the loop, and it never holds a sleep assertion;
@@ -281,7 +296,8 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
 
 ### The phone
 
-- **Unlock first.** Every answer to a real window's ask needs the phone unlocked:
+- **Unlock first.** Every answer to a real window's ask needs the phone unlocked, so the Siri Face ID setting
+  changes nothing now:
   - the notification's Approve, Deny, Reply and Use recommended actions are marked `.authenticationRequired`;
   - the card's and Siri's answer intents require authentication;
   - reading what waits, and hearing it, still work while locked.

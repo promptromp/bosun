@@ -31,7 +31,7 @@ enum CardActions {
     case approve
     case recommended(label: String, option: Int)
     case choose
-    /// No answer button: the request is Claude Code's own dialog, and the card says it needs the Mac.
+    /// No answer button: the request is the agent's own dialog, and the card says it needs the Mac.
     case atMac
   }
 

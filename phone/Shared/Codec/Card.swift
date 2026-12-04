@@ -37,7 +37,7 @@ struct CardState: Codable, Hashable, Sendable {
   /// How many other requests are still waiting, for the answered card's "3 more waiting" and its Next
   /// button (build 48). Meaningful on the answered phase only: 0 elsewhere.
   var more: Int = 0
-  /// Claude Code's own dialog (`ASK_AT_MAC`): the card says it needs the Mac and offers no answer.
+  /// The agent's own dialog (`ASK_AT_MAC`): the card says it needs the Mac and offers no answer.
   var atMac: Bool = false
 
   var isChoice: Bool { !options.isEmpty }

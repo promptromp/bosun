@@ -207,7 +207,7 @@ struct Ask: Codable, Equatable, Sendable {
 
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
-  /// Claude Code's own dialog: only the Mac can answer it, so no screen, intent or notification offers an answer.
+  /// The agent's own dialog: only the Mac can answer it, so no screen, intent or notification offers an answer.
   var needsMac: Bool { category == AskCategory.atMac }
 
   static func newId(now: Date = Date()) -> String {

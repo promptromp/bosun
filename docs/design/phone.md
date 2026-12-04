@@ -8,7 +8,7 @@ notification button, from a Lock Screen card, by voice or by typing.
 Status: a proof of concept showed the path on a real iPhone with AirPods; its design as an everyday app (the
 "companion MVP") was approved on 2026-12-02 and its TestFlight builds passed their checks on a device on 2026-12-03.
 The app then moved into this repository under `phone/` ([plan](../plans/phone-app.md)), with every identifier
-taken from `app/publisher.json`. bosun's own Mac side is not built: a stand-in Mac sends the requests. The guide is
+taken from `app/publisher.json`. The relay, the Mac helper that carries requests, answers and commands between iCloud and bosun, is built on the phone's side ([the phone relay](phone-relay.md)); bosun's own side of it is not. The guide is
 [The phone app](../phone-app.md).
 
 ## Why
@@ -61,7 +61,7 @@ Everything lives in the private database of one iCloud container. Five record ty
 |---|---|---|---|
 | `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, `meta` (below) and `effect`, an optional line (at most 300 characters) that says what answering sets off; it is not in `meta` nor in the push, so older builds ignore it |
 | `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, ...), the Mac's name, whether the phone was locked |
-| `Event` | default | the phone | A line of the phone's log (name, detail, source), which the stand-in's `watch` shows |
+| `Event` | default | the phone | A line of the phone's log (name, detail, source), which the relay's Diagnostics line and the stand-in's `watch` show |
 | `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, and the requests it closed in the last 24 hours |
 | `Command` | default | the phone, then the Mac | One per control (`cmd-<id>`): the action and its arguments, when it was asked; the Mac sets its state (requested, running, done, failed, expired), a one-line result and when it finished |
 
@@ -86,11 +86,11 @@ as a plain approval). The notification service extension fetches the record when
 | `bosun-db-v1` | database | at every launch | A plain "bosun needs you" alert with mutable content; the notification service extension rewrites it with the Mac and window as the sender, the title, the buttons for the request's kind, and its interruption level |
 | `bosun-zone-asks-v1` | the `Asks` zone | at launch, only if the database one is refused | The same |
 | `bosun-ask-silent-asks-v1` | silent, the `Asks` zone | at every launch | A content-available push with no alert, which wakes the app to update the card |
-| `bosun-ask-silent-v1` | silent, no zone | by hand only (Diagnostics, or the stand-in) | The older silent push; whether it covers the `Asks` zone was never established |
-| `bosun-ask-created-v1` | query | never (retired) | Its alert used localization keys, and iOS discards every change the extension makes to such an alert. The stand-in can still delete it |
+| `bosun-ask-silent-v1` | silent, no zone | by hand only (Diagnostics, or the relay's test commands) | The older silent push; whether it covers the `Asks` zone was never established |
+| `bosun-ask-created-v1` | query | never (retired) | Its alert used localization keys, and iOS discards every change the extension makes to such an alert. The relay's test commands can still delete it |
 
 Registering a subscription that exists is harmless, so the app does it at every launch, background launches
-included. The Mac polls (`BosunProbe watch`) rather than subscribing: pushes to Macs are reported unreliable.
+included. The relay polls rather than subscribing: pushes to Macs are reported unreliable.
 
 ## The Lock Screen card and card mode
 
@@ -159,6 +159,7 @@ The controls are a closed list. Each action maps to exactly one command line on 
 | `update` | none | `bosun update --yes` |
 | `start` | none | `bosun morning --now --background` |
 | `stop` | `letFinish` | `bosun quit --let-finish` or `--stop-now` |
+| `message` | `window`, `text` | `bosun send --no-item <window> -`, the text on standard input |
 
 The rules (`CommandRules`, `CommandTable`):
 
@@ -173,8 +174,29 @@ The rules (`CommandRules`, `CommandTable`):
   `sudo`. When the Mac reports that it would ask for a password, the phone says so and offers only the other two
   schedule settings.
 
-The stand-in Mac (`BosunProbe serve-commands --dry-run`) applies these rules and marks each command done with
-"would run: ..."; it starts no process, and `--dry-run` is its only mode.
+A `message` takes only `window` and `text`. The text is at most 2,000 characters, not empty, and doesn't start with
+`/` after leading white space, since an agent would run that as its own command. `update` is started detached, in its
+own session, and its result is `update started`.
+
+The relay ([design](phone-relay.md)) applies these rules and runs the command lines. Its test command `serve-commands
+--dry-run` marks each command done with "would run: ...", and starts no process.
+
+## Answers: unlock first, and what only the Mac answers
+
+- **Every answer needs the phone unlocked:** a notification's actions, the Lock Screen card's buttons, Siri's App
+  Intents and Siri's message reply. Reading what waits, and hearing it, still work while locked. The Siri setting
+  "Approve by voice needs Face ID" therefore behaves like a plain approve, since iOS unlocks first; it is kept in
+  the app for now.
+- **`ASK_AT_MAC`** is the category of a request that only the Mac can answer, the agent's own dialog: Claude Code's,
+  Codex's or agy's. The phone shows "Needs you at the Mac", with no answer button in the app, the notification, the
+  card or Siri.
+
+## The records: who deletes what
+
+The relay deletes records, in batches of at most 200, once a day: `Answer` and `Event` records older than 7 days
+(by `at`) and finished commands (done, failed or expired) older than 7 days (by `requestedAt`). It never deletes an
+`Ask`: a device check must first show that deleting one in the `Asks` zone doesn't set off the alerting
+subscription.
 
 ## Where the identifiers come from
 
@@ -192,7 +214,7 @@ appears in any other tracked file.
 | The Intents extension | `<bundle_id>.phone.intents` |
 | The Live Activity widget | `<bundle_id>.phone.activity` |
 | The UI tests | `<bundle_id>.phone.uitests` |
-| The stand-in Mac | `<bundle_id>.probe` |
+| The relay (once the stand-in Mac) | `<bundle_id>.probe` |
 | The App Group | `group.<bundle_id>.phone` |
 | The iCloud container | `iCloud.<bundle_id>.poc` |
 | The CloudKit environment | `Production` |
@@ -202,7 +224,7 @@ They are exactly the proof of concept's, so the TestFlight app installed from th
 data. The container keeps its `.poc` name for that reason. A fork puts its own values in its `app/publisher.json`,
 and can override any single id in a git-ignored `phone/Config/Local.xcconfig`, which `Base.xcconfig` reads last.
 
-**Signing.** The archive, the upload and the stand-in's Developer ID build use Xcode's automatic signing with an
+**Signing.** The archive, the upload and the relay's Developer ID build uses Xcode's automatic signing with an
 App Store Connect API key, whose file and ids come from three environment variables of the person who signs
 ([Uploading to TestFlight](../development.md#uploading-to-testflight)). The team comes only from
 `Publisher.xcconfig`, and the export options plist from `tools/phone_identity.py export-options`. `phone/build.sh`
@@ -217,13 +239,14 @@ the proof of concept's, which counted commits.
 project from `phone/project.yml`, so the project is never committed. The shared codec (`phone/Shared/Codec`) is a
 Swift package (`phone/Package.swift`) whose tests need no Xcode project. The commit hooks run `swift format lint`,
 SwiftLint (with `app/`'s limits) and `swift test` with warnings as errors for a commit that touches `phone/`. CI's
-`phone` job, on macOS with Xcode 26, runs the same and the unsigned builds of the app (compiled together with its UI tests, which are not run) and the stand-in. The UI
+`phone` job, on macOS with Xcode 26, runs the same and the unsigned builds of the app (compiled together with its UI tests, which are not run) and the relay. The UI
 tests (`phone/build.sh uitest`, in the Simulator, in demo mode) stay a local run.
 
 ## What is not built
 
-- **bosun's Mac side.** Nothing in bosun sends to the phone or runs its commands yet; the stand-in Mac does both,
-  and runs nothing. Its design is [the phone relay](phone-relay.md).
+- **bosun's side of the relay.** The relay is built and runs bosun's own commands, `bosun phone report|answer|relay`
+  and `bosun send`, but those commands are the `bosun` window's work and are not built yet, so nothing in bosun
+  sends to the phone. Its design is [the phone relay](phone-relay.md).
 - **The product container.** The app still uses the proof of concept's iCloud container. A permanent container
   (and new App IDs, if they change) comes before the app goes to anyone else; nothing stored needs to carry over.
 - **An upload from CI.** CI builds unsigned; TestFlight uploads are the maintainer's, from a Mac
@@ -262,7 +285,7 @@ Smaller items left for later, each to check again since some may be moot:
   a History write that fails is not reported; the move of a corrupt file and the closed-requests store have no test.
 - **The Macs tab:** toggle titles hyphenate at the largest text size; a fast double tap on the card toggle can race;
   "No Mac yet" appears twice; a stopped Mac's line lacks "since"; day cells are narrow on a 375-point phone.
-- **The stand-in Mac:** a few error paths are reported as the wrong kind of failure (a failed expire save as "stuck
+- **The relay's test commands** (the old stand-in): a few error paths are reported as the wrong kind of failure (a failed expire save as "stuck
   running", a missing per-record result as success).
 - **The answers read** sorts oldest first, so at its 500 cap it would keep the oldest.
 - **Snooze** (from the to-do Waiting build, [its design note](phone-waiting.md)):

@@ -35,7 +35,7 @@ struct RequestView: View {
     )
   }
 
-  /// Claude Code's own dialog: no way to answer it here, only where to.
+  /// The agent's own dialog (Claude Code's, Codex's or agy's): no way to answer it here, only where to.
   private var atMacSection: some View {
     Section {
       Label(CardActions.atMacLabel, systemImage: "desktopcomputer")

@@ -439,7 +439,7 @@ through Siri) is where you are. Design note: [docs/design/phone.md](docs/design/
 - the Siri phrases;
 - the Lock Screen card;
 - a Macs page;
-- the stand-in Mac (`BosunProbe`), which sends the requests and answers the Macs page's commands;
+- the stand-in Mac, which sent the requests and answered the Macs page's commands (now the relay's test commands);
 - CI's `phone` job.
 
 **Done (2026-12-04): Waiting as a to-do list** (#109, [design](docs/design/phone-waiting.md),
@@ -454,8 +454,11 @@ The Ask record gained `effect`.
 
 **Next, in order:**
 
-1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), proposed 2026-12-04). A signed
-   helper kept running by launchd carries records between iCloud and bosun. With it:
+1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), proposed 2026-12-04). **The relay's
+   phone side is built** (branch `phone-link`, not merged yet): `phone/Relay`, unlock-first answers, the "Needs you at
+   the Mac" card and "Tell a window…". **bosun's side is next**, in the `bosun` window:
+   `bosun phone report|answer|relay`. The relay, a signed
+   helper kept running by launchd, carries records between iCloud and bosun. With it:
    - a Claude Code window at a prompt appears on the phone, and your Approve, Deny, choice or reply reaches it;
    - a window takes a message from the phone;
    - Start works while bosun is quit.
