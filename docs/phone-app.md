@@ -223,7 +223,9 @@ $R status --json [--state DIR]                                # whether it runs,
 ```
 
 - **`run`** never exits on purpose. A setup problem is logged once and tried again every 10 seconds, and `status`
-  shows it as `misconfigured`. A second copy started by hand says "the relay is already running (pid N)" and exits 0.
+  shows it as `misconfigured`. That includes its arguments: a flag it doesn't know is ignored with one log line,
+  and a missing or unusable `--bosun`, or a known flag without a value, is `misconfigured`. A second copy started
+  by hand says "the relay is already running (pid N)" and exits 0.
 - **`status --json`** always exits 0 and prints `contract` and `running`, plus `health` (`ok`, `noAccount`,
   `offline`, `throttled`, `bosunTooOld`, `reportFailed` or `misconfigured`), `lastGoodPoll`, `lastError`,
   `pausedUntil`, `openAsks` and `build` once the relay has written them.

@@ -32,7 +32,6 @@ struct RelayPaths: Sendable {
 }
 
 enum RelayMain {
-  static let runOptions: Set<String> = ["bosun", "state", "deployment", "label"]
   static let statusOptions: Set<String> = ["json", "state"]
   /// launchd's ThrottleInterval: the relay never exits sooner after it started.
   static let minimumLife: TimeInterval = 10
@@ -68,13 +67,19 @@ enum RelayMain {
   // MARK: run
 
   /// The loop runs until SIGTERM, on AppKit's run loop. A setup problem is never an exit: the relay says why
-  /// once and tries again every 10 s, since launchd would only start it again.
+  /// once and tries again every 10 s, since launchd would only start it again. That covers its arguments too:
+  /// an unknown flag is ignored with one line, and a missing or unusable `--bosun`, or a known flag without a
+  /// value, is `misconfigured` (in `status.json` once the state folder is known).
   @MainActor
-  static func run(_ options: [String: String]) async -> Never {
-    only(runOptions, in: options, for: "run")
-    guard let bosun = options["bosun"], !bosun.isEmpty else { usageError("run needs --bosun <path>") }
+  static func run(_ arguments: RelayRunArguments) async -> Never {
+    for flag in arguments.ignored {
+      line("bosun relay: ignoring \(flag), which this relay doesn't know", to: .standardError)
+    }
+    let options = arguments.values
     let started = Date()
     let terminator = Terminator(started: started, minimumLife: minimumLife)
+    // Without its value the state folder is unknown, so there is nowhere to say why but the log.
+    if let reason = arguments.problems["state"] { retrying { reason } }
     let paths = RelayPaths(options)
     retrying { () -> String? in
       do {
@@ -88,10 +93,10 @@ enum RelayMain {
       environment: ProcessInfo.processInfo.environment, label: options["label"])
     lockDescriptor = takeLock(paths, launchd: launchd)
     recordHolder(paths, LockInfo(pid: getpid(), startedAt: started, build: build), terminator: terminator)
-    // Checked before `database()`, which would exit at once.
-    retrying(
-      { BosunConfig.containerID.isEmpty ? "no BosunContainerID in Info.plist" : nil },
-      failing: { reason in writeMisconfigured(reason, paths) })
+    // The container is checked before `database()`, which would exit at once.
+    retrying({ setupProblem(arguments) }, failing: { reason in writeMisconfigured(reason, paths) })
+    // Present and executable: setupProblem checked it.
+    let bosun = options["bosun"] ?? ""
     let loop = RelayLoop(
       engine: engine(options, bosun: bosun, paths: paths), paths: paths, terminator: terminator)
     current = loop
@@ -123,6 +128,17 @@ enum RelayMain {
   }
 
   // MARK: Setup
+
+  /// Why the loop can't start yet: a known flag without a value, a missing or unusable `--bosun`, or no container
+  /// id in the bundle; nil when it can.
+  private static func setupProblem(_ arguments: RelayRunArguments) -> String? {
+    if let problem = arguments.firstProblem { return problem }
+    guard let bosun = arguments.values["bosun"] else { return "run needs --bosun <path>" }
+    guard FileManager.default.isExecutableFile(atPath: bosun) else {
+      return "--bosun \(bosun) is not an executable file"
+    }
+    return BosunConfig.containerID.isEmpty ? "no BosunContainerID in Info.plist" : nil
+  }
 
   /// Runs `attempt` until it returns nil, every `RelayLock.recheck` seconds. Each new reason is logged once and
   /// handed to `failing`. SIGTERM still ends the run meanwhile (`Terminator`).

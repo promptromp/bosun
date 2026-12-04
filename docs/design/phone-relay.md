@@ -248,7 +248,9 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   entitlements. Its commands:
   - `run --bosun <path> [--state <dir>] [--deployment <name>] [--label <job label>]`: the loop launchd starts. The
     state folder defaults to `~/Library/Application Support/BosunRelay`. `--label` is the job's label, which tells
-    the relay it is launchd's copy (the label equals `XPC_SERVICE_NAME`);
+    the relay it is launchd's copy (the label equals `XPC_SERVICE_NAME`). It never exits on its arguments, since
+    launchd would only start it again: a flag it doesn't know is ignored with one log line (a newer bosun's plist
+    may pass one), and a missing or unusable `--bosun`, or a known flag without a value, is `misconfigured`;
   - `status --json [--state <dir>]`: one shot, taking only those flags (any other exits 2) and always exiting 0. It
     prints `contract` (1) and `running`, from a probe of the lock. When the relay has written `status.json` it adds
     `health`, `lastGoodPoll`, `lastError`, `pausedUntil`, `openAsks` and `build`. Its fields only grow;
