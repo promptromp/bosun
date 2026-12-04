@@ -163,8 +163,8 @@ def test_unknowns_are_left_out_not_false() -> None:
     status = phone_report.report(_facts())["mac"]["status"]
     for key in ("updateAvailable", "wakeNeedsPassword", "closed", "schedule"):
         assert key not in status
-    known = phone_report.report(_facts(update_available=False, wake_needs_password=False))["mac"]["status"]
-    assert known["updateAvailable"] is False
+    known = phone_report.report(_facts(wake_needs_password=False))["mac"]["status"]
+    assert known["wakeNeedsPassword"] is False
     assert known["wakeNeedsPassword"] is False
 
 
@@ -264,3 +264,20 @@ def test_report_matches_the_phones_sample_shape() -> None:
     owned = {"closed", "updateAvailable", "wakeNeedsPassword"}
     assert set(sample["mac"]["status"]) - set(out["mac"]["status"]) <= owned
     assert set(out["mac"]["status"]) <= set(sample["mac"]["status"])
+
+
+def test_update_available_is_the_newer_version_string() -> None:
+    # The phone decodes `updateAvailable` as `String?` (phone/Shared/Codec/Macs.swift, MacStatus), leniently:
+    # a bool would be dropped silently. So a string when an update is known, and left out otherwise.
+    status = phone_report.report(_facts(update_available="2026.12.2"))["mac"]["status"]
+    assert status["updateAvailable"] == "2026.12.2"
+    assert isinstance(status["updateAvailable"], str)
+    assert "updateAvailable" not in phone_report.report(_facts(update_available=None))["mac"]["status"]
+
+
+def test_a_naive_datetime_is_taken_as_utc() -> None:
+    naive = NOW.replace(tzinfo=None)
+    w = _window(status="waiting", status_since=naive, ask=_ask(started=NOW))
+    out = phone_report.report(_facts(w, idle_seconds=1.0))
+    assert out["asks"][0]["since"] == "2026-12-04T09:30:00Z"
+    assert out["asks"][0]["held"] is True

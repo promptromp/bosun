@@ -27,6 +27,8 @@ _CATEGORIES = {"permission": "ASK_DECIDE_AUTH", "dialog": "ASK_AT_MAC"}
 
 @dataclass(frozen=True)
 class WindowFacts:
+    """One window's facts; every datetime is tz-aware (a naive one is taken as UTC)."""
+
     name: str
     agent: str
     version: str | None
@@ -40,6 +42,8 @@ class WindowFacts:
 
 @dataclass(frozen=True)
 class PhoneFacts:
+    """The Mac's facts; every datetime is tz-aware (a naive one is taken as UTC)."""
+
     deployment: str | None  # BOSUN_DEPLOYMENT
     mac_name: str | None  # BOSUN_MAC_NAME
     bosun_version: str
@@ -47,15 +51,20 @@ class PhoneFacts:
     since: datetime | None
     schedule: Mapping[str, Any] | None  # days, start, awakeUntil, startAtLogin, as the phone names them
     wake_needs_password: bool | None
-    update_available: bool | None
+    update_available: str | None  # the newer version when one is known to be available; None: none or unknown
     idle_seconds: float | None  # the Mac's input idle time, None when unknown
     now: datetime
     windows: tuple[WindowFacts, ...]
     watch: tuple[str, ...]
 
 
+def _aware(moment: datetime) -> datetime:
+    """Every datetime is meant to be tz-aware (they are compared); a naive one is taken as UTC."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
 def _time(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _aware(moment).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -101,7 +110,7 @@ def _status(facts: PhoneFacts) -> dict[str, Any]:
     status["windows"] = [w.name for w in facts.windows]
     status["agents"] = _agents(facts.windows)
     status["activity"] = [_activity(w, facts.now) for w in facts.windows]
-    if facts.update_available is not None:
+    if facts.update_available:  # the phone decodes a String (phone/Shared/Codec/Macs.swift)
         status["updateAvailable"] = facts.update_available
     if facts.wake_needs_password is not None:
         status["wakeNeedsPassword"] = facts.wake_needs_password
@@ -117,12 +126,12 @@ def _category(ask: Ask) -> str:
 def _held(facts: PhoneFacts, since: datetime) -> bool:
     if facts.idle_seconds is None:
         return False
-    waited = (facts.now - since).total_seconds()
+    waited = (_aware(facts.now) - _aware(since)).total_seconds()
     return facts.idle_seconds < HOLD_IDLE_SECONDS and waited < HOLD_WAIT_SECONDS
 
 
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
-    since = window.status_since or ask.started or facts.now
+    since = _aware(window.status_since or ask.started or facts.now)
     entry: dict[str, Any] = {
         "id": ask_id(ask.key, window.pid, window.session),
         "window": window.name,
