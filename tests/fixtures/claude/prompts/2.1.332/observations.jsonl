@@ -1,6 +1,5 @@
 {"exp":"perm-digit","key":"shown_after_ms","value":3496}
 {"exp":"perm-digit","key":"bosun_status_shown","value":"waiting"}
-{"exp":"perm-digit","key":"call_in_transcript_at_show","value":true}
 {"exp":"perm-digit","key":"watched_ms","value":19752}
 {"exp":"perm-digit","key":"call_seen_after_ms","value":112}
 {"exp":"perm-digit","key":"status_updated_at_stable","value":true}
@@ -73,3 +72,19 @@
 {"exp":"q-multi","key":"menu_after_enter1","value":false}
 {"exp":"q-multi","key":"tool_result","value":"Your questions have been answered: \"Which fruit should the probe use?\"=\"Apple\", \"Which color should the probe use?\"=\"Red\". You can now continue with these answers in mind."}
 {"exp":"q-multi","key":"tool_use_result","value":{"questions":[{"question":"Which fruit should the probe use?","header":"Fruit","options":[{"label":"Apple","description":"A red fruit"},{"label":"Banana","description":"A yellow fruit"},{"label":"Cherry","description":"A small dark fruit"}],"multiSelect":false},{"question":"Which color should the probe use?","header":"Color","options":[{"label":"Red","description":"Color of ripe apples"},{"label":"Green","description":"Color of fresh leaves"},{"label":"Blue","description":"Color of the sky"}],"multiSelect":false}],"answers":{"Which fruit should the probe use?":"Apple","Which color should the probe use?":"Red"},"annotations":{}}}
+{"exp":"perm-digit","key":"call_in_transcript_at_show","value":true}
+{"exp":"perm-digit","key":"call_in_transcript_at_hook","value":true}
+{"exp":"perm-enter","key":"call_in_transcript_at_show","value":false}
+{"exp":"perm-enter","key":"call_in_transcript_at_hook","value":false}
+{"exp":"perm-esc","key":"call_in_transcript_at_show","value":true}
+{"exp":"perm-esc","key":"call_in_transcript_at_hook","value":false}
+{"exp":"perm-text","key":"call_in_transcript_at_show","value":true}
+{"exp":"perm-text","key":"call_in_transcript_at_hook","value":false}
+{"exp":"q-digit","key":"call_in_transcript_at_show","value":false}
+{"exp":"q-digit","key":"call_in_transcript_at_hook","value":false}
+{"exp":"q-arrows","key":"call_in_transcript_at_show","value":false}
+{"exp":"q-arrows","key":"call_in_transcript_at_hook","value":false}
+{"exp":"q-other","key":"call_in_transcript_at_show","value":true}
+{"exp":"q-other","key":"call_in_transcript_at_hook","value":false}
+{"exp":"q-multi","key":"call_in_transcript_at_show","value":false}
+{"exp":"q-multi","key":"call_in_transcript_at_hook","value":false}

@@ -1666,17 +1666,23 @@ call_ids() { # <text>, the transcript as an array on stdin
 prompts_recorder() {
   cat <<'PY'
 import json, os, sys, time
-def call_found(lines, tool_input, tool_use_id):
+def parts(entry, kind):
+    content = (entry.get("message") or {}).get("content")
+    return [p for p in content if isinstance(p, dict) and p.get("type") == kind] if isinstance(content, list) else []
+def call_found(lines, tool_name, tool_input):
+    # The newest tool_use with no tool_result after it; its name and input are a check, never the selector (an
+    # earlier call with the same input, already answered, is not this one).
+    uses, done = [], set()
     for line in lines:
         try:
             entry = json.loads(line)
         except ValueError:
             continue
-        for part in (entry.get("message") or {}).get("content") or [] if entry.get("type") == "assistant" else []:
-            if isinstance(part, dict) and part.get("type") == "tool_use" and (
-                    (tool_use_id and part.get("id") == tool_use_id) or (tool_input is not None and part.get("input") == tool_input)):
-                return part.get("id")
-    return None
+        uses += parts(entry, "tool_use") if entry.get("type") == "assistant" else []
+        done |= {p.get("tool_use_id") for p in parts(entry, "tool_result")}
+    open_uses = [u for u in uses if u.get("id") not in done]
+    newest = open_uses[-1] if open_uses else {}
+    return newest.get("id") if newest.get("name") == tool_name and newest.get("input") == tool_input else None
 try:
     raw, now, inbox = sys.stdin.buffer.read(), time.time_ns(), sys.argv[1]
     try:
@@ -1692,7 +1698,7 @@ try:
         path = payload.get("transcript_path")
         if path and os.path.exists(path):
             lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
-            found = call_found(lines, payload.get("tool_input"), payload.get("tool_use_id"))
+            found = call_found(lines, payload.get("tool_name"), payload.get("tool_input"))
             side.update(transcript_lines=len(lines), call_in_transcript=found is not None, matched_tool_use_id=found)
         with open(name + ".side.json", "w") as out:
             json.dump(side, out)
@@ -1824,7 +1830,21 @@ pw_collect() { # <exp>
   done
   transcript_since >"$PW_REC/payloads/$1--transcript.json"
   tail -n +$((PW_SIG0 + 1)) "$STATE/signals/$PW.jsonl" 2>/dev/null | jsonl_array >"$PW_REC/payloads/$1--signals.json"
+  call_facts "$1"
   return 0
+}
+# <exp>: for the window's own prompt (a PermissionRequest without agent_id; a subagent's call is in its own
+# transcript), whether the transcript held its call when the prompt was first seen (by tool name and input, in what
+# the transcript gained since the prompt went in), and when the hook ran (the side file).
+call_facts() {
+  local pr
+  pr="$(find "$PW_REC/payloads" -name "$1--*-PermissionRequest.json" 2>/dev/null | sort | head -1)"
+  [ -n "$pr" ] && jq -e '.agent_id == null' "$pr" >/dev/null 2>&1 || return 0
+  [ ! -f "$PW_REC/payloads/$1--transcript-shown.json" ] ||
+    obs "$1" call_in_transcript_at_show "$(jq -c --slurpfile pr "$pr" '$pr[0] as $p | [.[]? | select(.type == "assistant")
+      | .message.content[]? | select(.type == "tool_use" and .name == $p.tool_name and .input == $p.tool_input)] | length > 0' \
+      "$PW_REC/payloads/$1--transcript-shown.json")"
+  obs "$1" call_in_transcript_at_hook "$(jq -c '.call_in_transcript' "${pr%.json}.side.json" 2>/dev/null || echo null)"
 }
 pw_settle() { # <exp> [seconds]: the turn over, or the window recovered; then what it left, kept
   wait_for "${2:-180}" settled "$PW" || pw_recover "$1"
@@ -1866,7 +1886,6 @@ perm_watch() { # <exp> <marker>
   record="$(session_record)" t="$PW_TRANSCRIPT" start="$(ms)"
   cp "$record" "$PW_REC/payloads/$1--session-record-shown.json" 2>/dev/null
   first="$(jq -r '.statusUpdatedAt // empty' "$record" 2>/dev/null)"
-  obs "$1" call_in_transcript_at_show "$(bool call_in_array "$PW_REC/payloads/$1--transcript-shown.json" "$2")"
   while [ "$SECONDS" -lt "$end" ] && menu_shows; do
     now="$(jq -r '.statusUpdatedAt // empty' "$record" 2>/dev/null)"
     [ "$now" = "$first" ] || moved=true
@@ -1875,6 +1894,7 @@ perm_watch() { # <exp> <marker>
   done
   cp "$record" "$PW_REC/payloads/$1--session-record-later.json" 2>/dev/null
   obs "$1" watched_ms "$(($(ms) - start))"
+  # From the watch's start to the poll that first found the call: its first poll when the call was there already.
   obs "$1" call_seen_after_ms "${seen:-null}"
   if [ -z "$first" ]; then
     obs "$1" status_updated_at_stable null
@@ -2050,9 +2070,10 @@ facts_jq() {
   echo '(reduce .[] as $o ({}; .[$o.exp][$o.key] = $o.value)) as $x
   | ($x["perm-digit"] // {}) as $d | ($x["perm-text"] // {}) as $t | ($x["q-digit"] // {}) as $q
   | def has_key($k): if . == null then null else has($k) end;
+  def across($k): [$x[] | .[$k]? | select(. != null)] | if length == 0 then null else all end;
   {claude: $claude,
-   call_in_transcript_when_shown: $d.call_in_transcript_at_show,
-   call_in_transcript_at_hook: ($side.call_in_transcript // null),
+   call_in_transcript_when_shown: across("call_in_transcript_at_show"),
+   call_in_transcript_at_hook: across("call_in_transcript_at_hook"),
    permission_payload_has_tool_use_id: ($pr | has_key("tool_use_id")),
    subagent_permission_payload_has_tool_use_id: ($spr | has_key("tool_use_id")),
    subagent_permission_payload_has_agent_id: ($spr | has_key("agent_id")),
@@ -2074,16 +2095,18 @@ facts_jq() {
      markers: $qmarkers},
    observations: $x}
   | .notes = [paths(. == null) | map(tostring) | join(".") | select(startswith("observations") | not)
-              | . + ": not settled by this run; see observations and the screens"]'
+              | . + ": not settled by this run; see observations and the screens"]
+    + ["call_in_transcript_when_shown: false when any of the window prompts had no tool_use of its name and input in the transcript as it was first seen (each: observations.<exp>.call_in_transcript_at_show)",
+       "call_in_transcript_at_hook: the same as the PermissionRequest hook ran, by the newest call with no result after it, its name and input a check (each: observations.<exp>.call_in_transcript_at_hook)",
+       "permission.keys.text: 4 (No), then the text sent as a new prompt with Enter, not keys inside the dialog"]'
 }
 prompts_facts() {
-  local pr side spr
+  local pr spr
   pr="$(find "$PW_REC/payloads" -name 'perm-digit--*-PermissionRequest.json' 2>/dev/null | sort | head -1)"
   spr="$(find "$PW_REC/payloads" -name 'subagent--*-PermissionRequest.json' 2>/dev/null | sort | head -1)"
-  side="${pr%.json}.side.json"
   touch "$PW_REC/observations.jsonl"
   jq -s --arg claude "${PW_REC##*/}" \
-    --argjson pr "$(cat "$pr" 2>/dev/null || echo null)" --argjson spr "$(cat "$spr" 2>/dev/null || echo null)" --argjson side "$(cat "$side" 2>/dev/null || echo null)" \
+    --argjson pr "$(cat "$pr" 2>/dev/null || echo null)" --argjson spr "$(cat "$spr" 2>/dev/null || echo null)" \
     --argjson pmarkers "$(markers_of "$PW_REC/screens/perm-digit-shown.plain.txt")" \
     --argjson qmarkers "$(markers_of "$PW_REC/screens/q-digit-shown.plain.txt")" \
     --arg qsignal "$(notification_kinds q-digit)" "$(facts_jq)" "$PW_REC/observations.jsonl" >"$PW_REC/facts.json"

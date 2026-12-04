@@ -1,7 +1,7 @@
 {
   "claude": "2.1.332",
-  "call_in_transcript_when_shown": true,
-  "call_in_transcript_at_hook": true,
+  "call_in_transcript_when_shown": false,
+  "call_in_transcript_at_hook": false,
   "permission_payload_has_tool_use_id": false,
   "subagent_permission_payload_has_tool_use_id": false,
   "subagent_permission_payload_has_agent_id": true,
@@ -53,27 +53,32 @@
     "perm-digit": {
       "shown_after_ms": 3496,
       "bosun_status_shown": "waiting",
-      "call_in_transcript_at_show": true,
       "watched_ms": 19752,
       "call_seen_after_ms": 112,
       "status_updated_at_stable": true,
       "changed_after_1": true,
       "menu_after_1": false,
-      "ran_after_1": true
+      "ran_after_1": true,
+      "call_in_transcript_at_show": true,
+      "call_in_transcript_at_hook": true
     },
     "perm-enter": {
       "shown_after_ms": 2914,
       "bosun_status_shown": "waiting",
       "changed_after_enter": true,
       "menu_after_enter": false,
-      "ran": true
+      "ran": true,
+      "call_in_transcript_at_show": false,
+      "call_in_transcript_at_hook": false
     },
     "perm-esc": {
       "shown_after_ms": 3111,
       "bosun_status_shown": "waiting",
       "changed_after_escape": true,
       "menu_after_escape": false,
-      "ran": false
+      "ran": false,
+      "call_in_transcript_at_show": true,
+      "call_in_transcript_at_hook": false
     },
     "perm-text": {
       "shown_after_ms": 2602,
@@ -96,7 +101,9 @@
           "type": "api-request-blob",
           "tool_result": true
         }
-      ]
+      ],
+      "call_in_transcript_at_show": true,
+      "call_in_transcript_at_hook": false
     },
     "subagent": {
       "shown_after_ms": 4888,
@@ -138,7 +145,9 @@
           "Which fruit should the probe use?": "Banana (Recommended)"
         },
         "annotations": {}
-      }
+      },
+      "call_in_transcript_at_show": false,
+      "call_in_transcript_at_hook": false
     },
     "q-arrows": {
       "shown_after_ms": 3437,
@@ -176,7 +185,9 @@
           "Which fruit should the probe use?": "Cherry"
         },
         "annotations": {}
-      }
+      },
+      "call_in_transcript_at_show": false,
+      "call_in_transcript_at_hook": false
     },
     "q-other": {
       "shown_after_ms": 3300,
@@ -215,7 +226,9 @@
           "Which fruit should the probe use?": "Durian"
         },
         "annotations": {}
-      }
+      },
+      "call_in_transcript_at_show": true,
+      "call_in_transcript_at_hook": false
     },
     "q-multi": {
       "shown_after_ms": 3312,
@@ -274,10 +287,16 @@
           "Which color should the probe use?": "Red"
         },
         "annotations": {}
-      }
+      },
+      "call_in_transcript_at_show": false,
+      "call_in_transcript_at_hook": false
     }
   },
   "notes": [
-    "subagent_unresolved_is_agent_call: not settled by this run; see observations and the screens"
+    "subagent_unresolved_is_agent_call: not settled by this run; see observations and the screens",
+    "call_in_transcript_when_shown: false when any of the window prompts had no tool_use of its name and input in the transcript as it was first seen (each: observations.<exp>.call_in_transcript_at_show)",
+    "call_in_transcript_at_hook: the same as the PermissionRequest hook ran, by the newest call with no result after it, its name and input a check (each: observations.<exp>.call_in_transcript_at_hook)",
+    "permission.keys.text: 4 (No), then the text sent as a new prompt with Enter, not keys inside the dialog",
+    "fixture: the observations call_in_transcript_at_show and call_in_transcript_at_hook of each experiment were derived after the run from the saved payloads (the run recorded only perm-digit at show; its side files matched by equal input, so q-arrows and q-other matched the earlier, answered call of q-digit, toolu_010000000000000000000018, which is no hook-time find)"
   ]
 }

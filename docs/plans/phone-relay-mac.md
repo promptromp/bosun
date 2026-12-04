@@ -122,9 +122,11 @@ builds what" (the `bosun` window's list) and "Testing". Also "Left for later" it
 ## Review Focus
 
 1. **Several unresolved tool calls, or a subagent's prompt.** If the newest permission request names an `agent`, or
-   more than one call is unresolved and the request's tool and detail match none or several of them, the ask is a
-   `dialog`. Two prompts in a row would otherwise share an id, and the second answer would land on the wrong
-   prompt. Test: Task 4, `test_subagent_prompt_is_a_dialog` and `test_two_unresolved_calls_match_by_tool_or_dialog`.
+   the newest unresolved call's tool and input do not match the request's, the ask is a `dialog`. The newest
+   unresolved call is the selector, its tool and input only a check: matching by input took an earlier, answered call
+   with the same input in Task 1. Two prompts in a row would otherwise share an id, and the second answer would land
+   on the wrong prompt. Test: Task 4, `test_subagent_prompt_is_a_dialog`,
+   `test_newest_unresolved_call_checked_by_tool_and_input` and `test_earlier_call_with_same_input_is_not_taken`.
 2. **bosun stopped, quit, or with no tmux server.** `bosun phone report --json` still exits 0, with `mac` (`running`
    false) and no asks, because the phone's Start depends on the Mac record. Test: Task 7, smoke section
    `phone-report`, check `report while stopped`; Task 5, `test_no_windows_is_a_mac_and_no_asks`.
@@ -147,21 +149,29 @@ keys. Until they are built, every ask is a `dialog` and every answer exits 4.
 the raw `observations.jsonl`, the screens with their escapes, the hooks' payloads and transcript snapshots; message,
 tool-use and agent ids replaced by placeholders of the same length, the same in every file):
 
-- **The call in the transcript when the prompt shows: not always.** For 3 of the 7 prompts (perm-enter, q-digit,
-  q-multi), the snapshot of the transcript taken as soon as the prompt was seen had no tool_use yet. In perm-digit the
-  call appeared 112 ms after the prompt. The recorder's check at PermissionRequest time found the call only in
-  perm-digit. The transcript lags the prompt, so **Task 4b is needed**.
+- **The call in the transcript when the prompt shows: not always** (`call_in_transcript_when_shown` and
+  `call_in_transcript_at_hook` are both false, each experiment's answer in `observations`). For 4 of the 9 prompts
+  (perm-enter, q-digit, q-arrows, q-multi), the snapshot of the transcript taken as soon as the prompt was seen had no
+  tool_use of its name and input yet; the subagent's call is in its own transcript, never the main one. In perm-digit
+  the call was already there at show (its `call_seen_after_ms`, 112, is only the watch's first poll). The
+  recorder's check at PermissionRequest time found the prompt's own call only in perm-digit. The transcript lags the
+  prompt, so **Task 4b is needed**.
+- **Matching by equal input picks the wrong call.** The recorder at first took the first tool_use whose input equalled
+  the payload's: for q-arrows and q-other it returned `toolu_010000000000000000000018`, the call of q-digit, earlier
+  and answered, with the identical question. So **a PermissionRequest matches the newest PreToolUse with no
+  PostToolUse after it, its tool name and input a check, never the selector** (Task 4b), and Task 4's transcript
+  fallback likewise takes the newest unresolved call. The recorder now does the same.
 - **`permission_payload_has_tool_use_id`: false**, for the subagent's PermissionRequest too. The payload holds
   `cwd`, `effort`, `hook_event_name`, `permission_mode`, `permission_suggestions` (absent for AskUserQuestion),
   `prompt_id`, `session_id`, `tool_input`, `tool_name` and `transcript_path`.
-  - Once the transcript holds the call, it matches the payload by tool name and equal `tool_input`: the recorder
-    matched perm-digit's call that way.
+  - Once the transcript holds the call, its tool name and `tool_input` equal the payload's (in perm-digit), which is
+    a check on the newest unresolved call, never a way to find it (the bullet above).
   - The PreToolUse payload 35 to 55 ms earlier carries `tool_use_id`, with the same `tool_name` and `tool_input`. That
     is where Task 4b takes the id from while the transcript lags.
 - **`status_updated_at_stable`: true.** `statusUpdatedAt` in `~/.claude/sessions/<pid>.json` did not change over
   20 s of waiting, so the `dialog` key `wait-<ms>` can use it.
-- **`subagent_unresolved_is_agent_call`: false, for a background agent; a foreground subagent was not seen, so that
-  case stays `dialog`.**
+- **`subagent_unresolved_is_agent_call`: null (not settled): a background agent, with an empty list of unresolved
+  calls. A foreground subagent was not seen, so that case stays `dialog`.**
   - The Agent call was backgrounded ("Backgrounded agent"). The main turn ended with "done", and when the
     subagent's Bash prompt showed, the main transcript had no unresolved call (`unresolved_at_show: []`).
   - The screen's header was "Bash command · from the general-purpose agent".
@@ -378,8 +388,9 @@ The rules (spec, "What counts as which kind", with the plan's numbers):
     or SessionStart), is a PermissionRequest;
   - it has no `agent`;
   - its tool equals the call's tool;
-  - the call is the one unresolved call, or the only one whose tool and detail match, or the one whose id the signal
-    names.
+  - the call is the one whose id the signal names, or else the newest unresolved call, whose tool and input must
+    match the request's: they are a check, never the selector, since an earlier answered call can have the same input
+    (Task 1, 2.1.332). With no match it is a `dialog`.
 
   Its title and effect come from a table keyed by tool:
 
@@ -410,7 +421,10 @@ The rules (spec, "What counts as which kind", with the plan's numbers):
   - `test_permission_needs_the_newest_signal_to_be_the_request`;
   - `test_no_signals_is_a_dialog`;
   - `test_subagent_prompt_is_a_dialog`;
-  - `test_two_unresolved_calls_match_by_tool_or_dialog`;
+  - `test_newest_unresolved_call_checked_by_tool_and_input`: two unresolved calls, the newest taken when its tool and
+    input match the request's, a `dialog` when they do not;
+  - `test_earlier_call_with_same_input_is_not_taken`: q-digit's answered call and q-arrows' with the same question
+    (Task 1's payloads) give q-arrows' id;
   - `test_question_three_options_recommended`: `recommended == 2` for `["CSV", "JSON (Recommended)", "Parquet"]`,
     and the label sent is `JSON`, with the suffix stripped;
   - `test_question_blank_option_is_a_dialog`, `test_question_seven_options_is_a_dialog`,
@@ -433,9 +447,12 @@ The rules (spec, "What counts as which kind", with the plan's numbers):
 - Modify: `lib/signals.py` and `lib/common.sh` (`signal_hook_settings`). An async `PreToolUse` hook records
   `{"event":"PreToolUse","kind":<tool>,"tool_use_id":...}`, only for the tools a permission can ask for, with
   `agent_id` when the payload has one (a subagent's call, which is never the window's own: Task 1, 2.1.332).
-- Modify: `lib/claude_prompts.py`. The unresolved call then comes from the newest PreToolUse with no PostToolUse
-  after it.
-- Test: `test_call_from_pre_tool_use_when_transcript_lags`. `tests/sandbox/live.sh` `part_prompts` checks it again.
+- Modify: `lib/claude_prompts.py`. A PermissionRequest matches the newest PreToolUse with no PostToolUse after it
+  (and no `agent_id`), with tool name and input as a check, never as the selector: an earlier call with the identical
+  input, already answered, matched by input in Task 1 (q-arrows and q-other took q-digit's call). With no PreToolUse
+  line, Task 4's transcript fallback likewise takes the newest unresolved call.
+- Test: `test_call_from_pre_tool_use_when_transcript_lags` and `test_newest_pre_tool_use_not_an_earlier_equal_one`.
+  `tests/sandbox/live.sh` `part_prompts` checks it again.
 
 - [ ] **Step 1:** The failing test `test_call_from_pre_tool_use_when_transcript_lags`, and
   `test_pre_tool_use_line_keeps_the_id` in `tests/unit/test_signals.py`.
