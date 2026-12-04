@@ -378,6 +378,24 @@ class TestQuestion(unittest.TestCase):
                 assert ask is not None
                 self.assertEqual((ask.kind, ask.key), ("dialog", "toolu_q"))
 
+    def test_question_same_label_twice_is_a_dialog(self) -> None:
+        ask = self.ask(question_input(["CSV", "CSV (Recommended)"]))
+        assert ask is not None
+        self.assertEqual(ask.kind, "dialog")
+
+    def test_transcript_lagging_the_prompt(self) -> None:
+        """q-arrows: the call is not in the transcript as the prompt shows (left out while the wait is fresh),
+        and is there a moment later, in the snapshot after the first key."""
+        lines = recorded_signals("q-arrows", keep=1)
+        since = signal_at(lines[0])
+        lagging = unresolved_calls(transcript("q-arrows"))
+        self.assertEqual(lagging, [])
+        self.assertIsNone(ask_of(lagging, lines, since, timedelta(seconds=1)))
+        caught_up = unresolved_calls(transcript("q-arrows", "after-down1"))
+        ask = ask_of(caught_up, lines, since, timedelta(seconds=2))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("question", "toolu_010000000000000000000029"))
+
     def test_question_seven_options_is_a_dialog(self) -> None:
         ask = self.ask(question_input([f"Format {n}" for n in range(1, 8)]))
         assert ask is not None
@@ -495,11 +513,13 @@ class TestReader(unittest.TestCase):
             "statusUpdatedAt": record["statusUpdatedAt"],
             "transcript": str(self.transcript),
         }
+        self.now = datetime.fromtimestamp(record["statusUpdatedAt"] / 1000, UTC) + timedelta(seconds=20)
 
     def test_reads_a_waiting_window(self) -> None:
         reader = claude_state.PROFILE.asks
         assert reader is not None
-        ask = reader.read(self.agent, self.state, WINDOW)
+        self.assertIs(reader.read, claude_state.read_ask)
+        ask = claude_state.read_ask(self.agent, self.state, WINDOW, self.now)
         assert ask is not None
         self.assertEqual((ask.kind, ask.key), ("permission", "toolu_010000000000000000000024"))
         self.assertIsNone(reader.keys)
@@ -508,12 +528,14 @@ class TestReader(unittest.TestCase):
     def test_a_window_that_does_not_wait_asks_nothing(self) -> None:
         reader = claude_state.PROFILE.asks
         assert reader is not None
-        self.assertIsNone(reader.read({**self.agent, "status": "busy"}, self.state, WINDOW))
+        self.assertIsNone(
+            claude_state.read_ask({**self.agent, "status": "busy"}, self.state, WINDOW, self.now)
+        )
 
     def test_no_transcript_yet(self) -> None:
         reader = claude_state.PROFILE.asks
         assert reader is not None
-        ask = reader.read({**self.agent, "transcript": None}, self.state, WINDOW)
+        ask = claude_state.read_ask({**self.agent, "transcript": None}, self.state, WINDOW, self.now)
         assert ask is not None
         self.assertEqual(ask.kind, "dialog")
         self.assertEqual(ask.key, f"wait-{self.agent['statusUpdatedAt']}")

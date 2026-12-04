@@ -157,7 +157,7 @@ def transcript_tail(transcript: Path, limit: int = ASK_TAIL_BYTES) -> list[dict[
     return entries[::-1]
 
 
-def read_ask(agent: Mapping[str, Any], state: Path, window: str) -> Ask | None:
+def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime | None = None) -> Ask | None:
     """What a waiting window's Claude asks (<agent>: its `bosun sessions --json` entry), from its transcript's
     pending calls and the window's signals; None when it does not wait, or waits too briefly to say."""
     if agent.get("status") != "waiting":
@@ -169,7 +169,7 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str) -> Ask | None:
     session = agent.get("sessionId")
     found = signals.Signals.load(state, window, session if isinstance(session, str) else None)
     return claude_prompts.read_ask(
-        window, claude_prompts.unresolved_calls(entries), found, since, datetime.now(UTC)
+        window, claude_prompts.unresolved_calls(entries), found, since, now or datetime.now(UTC)
     )
 
 

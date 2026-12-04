@@ -242,10 +242,11 @@ def one_question(tool_input: Mapping[str, Any]) -> Mapping[str, Any] | None:
 
 def question_labels(options: Sequence[Mapping[str, Any]]) -> tuple[tuple[str, ...], int | None] | None:
     """A question's labels with " (Recommended)" taken off, and the one it marks (1-based; None for none or
-    several); None when a label would be empty on the phone, which drops it and shifts the positions after."""
+    several); None when a label would be empty on the phone, which drops it and shifts the positions after, or
+    two are the same, which an answer by label could not tell apart."""
     raw = [str(option.get("label") or "") for option in options]
     labels = tuple(RECOMMENDED.sub("", label) for label in raw)
-    if not all(choice_clean(label) for label in labels):
+    if not all(choice_clean(label) for label in labels) or len(set(labels)) < len(labels):
         return None
     marked = [n for n, label in enumerate(raw, 1) if RECOMMENDED.search(label)]
     return labels, (marked[0] if len(marked) == 1 else None)
