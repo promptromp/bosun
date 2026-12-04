@@ -184,11 +184,14 @@ def bosun_version() -> str:
     id."""
     try:
         commit = versions.commit_of(ROOT)
-    except RuntimeError:
-        return "unknown"
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return ""
     if install_paths.is_version_folder(ROOT):
         repo = ROOT.parent / install_paths.REPO
-        done = versions.git("--git-dir", str(repo), "show-ref", "--tags", "-d")
+        try:
+            done = versions.git("--git-dir", str(repo), "show-ref", "--tags", "-d")
+        except (OSError, subprocess.SubprocessError):
+            return commit[: update_check.SHORT]
         tags = update_check.parse_ls_remote(done.stdout.replace(" ", "\t")) if done.returncode == 0 else []
         return update_check.version_at(commit, tags) or commit[: update_check.SHORT]
     return commit[: update_check.SHORT]
@@ -239,24 +242,25 @@ def _held_titles(state_dir: Path) -> Callable[[str], str | None]:
     return title_of
 
 
-def _ask_of(agent: Mapping[str, Any], harness: str, state_dir: Path, window: str) -> Ask | None:
+def _ask_of(
+    agent: Mapping[str, Any], harness: str, state_dir: Path, window: str, now: datetime
+) -> Ask | None:
     """What the window asks, through its agent's profile: no reader there is a dialog."""
     if agent.get("status") != "waiting":
         return None
     module = agent_state.AGENTS.get(harness)
     reader = module.PROFILE.asks if module else None
-    return reader.read(agent, state_dir, window) if reader else _dialog(agent, window)
+    return reader.read(agent, state_dir, window) if reader else _dialog(agent, window, now)
 
 
-def _dialog(agent: Mapping[str, Any], window: str) -> Ask:
+def _dialog(agent: Mapping[str, Any], window: str, now: datetime) -> Ask:
+    """A waiting window with no asks reader: a dialog. Its key never depends on the clock (a record with no
+    statusUpdatedAt is wait-0: the ask id also holds the window pid and session)."""
     changed = agent.get("statusUpdatedAt")
-    since = (
-        datetime.fromtimestamp(changed / 1000, UTC)
-        if isinstance(changed, (int, float))
-        else datetime.now(UTC)
-    )
+    stamp = int(changed) if isinstance(changed, (int, float)) else 0
+    since = datetime.fromtimestamp(stamp / 1000, UTC) if stamp else now
     return Ask(
-        key=f"wait-{int(since.timestamp() * 1000)}",
+        key=f"wait-{stamp}",
         kind="dialog",
         tool="",
         title=f"{window} waits for you",
@@ -277,7 +281,11 @@ def _since(agent: Mapping[str, Any]) -> datetime | None:
 
 
 def _window(
-    entry: Mapping[str, Any], agent: Mapping[str, Any], state_dir: Path, title_of: Callable[[str], str | None]
+    entry: Mapping[str, Any],
+    agent: Mapping[str, Any],
+    state_dir: Path,
+    title_of: Callable[[str], str | None],
+    now: datetime,
 ) -> WindowFacts:
     name = str(entry.get("name") or "")
     harness = str(agent.get("harness") or entry.get("harness") or "")
@@ -290,19 +298,31 @@ def _window(
         status=str(agent.get("status") or "idle"),
         status_since=_since(agent),
         item_title=title_of(name),
-        ask=_ask_of(agent, harness, state_dir, name),
+        ask=_ask_of(agent, harness, state_dir, name, now),
     )
 
 
 def window_facts(
-    entries: Sequence[Mapping[str, Any]], state_dir: Path, title_of: Callable[[str], str | None]
+    entries: Sequence[Mapping[str, Any]],
+    state_dir: Path,
+    title_of: Callable[[str], str | None],
+    now: datetime,
 ) -> tuple[WindowFacts, ...]:
     """One WindowFacts per window an agent runs in (`bosun sessions --json`'s entries)."""
     return tuple(
-        _window(entry, entry["agent"], state_dir, title_of)
+        _window(entry, entry["agent"], state_dir, title_of, now)
         for entry in entries
         if isinstance(entry.get("agent"), Mapping)
     )
+
+
+def sessions(run: Run, bosun: str) -> list[Mapping[str, Any]]:
+    """`bosun sessions --json`'s windows; none when it cannot be had or is no list (the report goes on)."""
+    try:
+        found = json.loads(run([bosun, "sessions", "--json"]) or "[]")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+    return [entry for entry in found if isinstance(entry, Mapping)] if isinstance(found, list) else []
 
 
 def facts(
@@ -315,7 +335,7 @@ def facts(
     """The Mac's facts now. <run> runs a read-only command; <spawn> starts the slow cache's refresh."""
     state_dir = Path(env["BOSUN_STATE_DIR"])
     bosun = str(ROOT / "bin" / "bosun")
-    entries = json.loads(run([bosun, "sessions", "--json"]) or "[]")
+    entries = sessions(run, bosun)
     update_available, wake_needs_password = slow_facts(
         state_dir, now, spawn or (lambda: start_refresh(bosun))
     )
@@ -331,7 +351,7 @@ def facts(
         update_available=update_available,
         idle_seconds=idle_seconds(run),
         now=now,
-        windows=window_facts(entries, state_dir, _held_titles(state_dir)),
+        windows=window_facts(entries, state_dir, _held_titles(state_dir), now),
         watch=(),
     )
 

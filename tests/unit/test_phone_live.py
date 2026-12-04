@@ -1,12 +1,14 @@
 """lib/phone_live.py: the live facts behind `bosun phone report`: idle time, the slow cache, the windows."""
 
 import json
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import phone_live
 import pytest
+import versions
 
 
 NOW = datetime(2026, 12, 4, 9, 30, tzinfo=UTC)
@@ -128,7 +130,64 @@ def test_window_facts_skip_windows_without_an_agent() -> None:
             },
         },
     ]
-    found = phone_live.window_facts(entries, Path("."), lambda _window: None)
+    found = phone_live.window_facts(entries, Path("."), lambda _window: None, NOW)
     assert [w.name for w in found] == ["b"]
     assert found[0].pid == 7 and found[0].session == "s-b" and found[0].agent == "claude"
     assert found[0].status_since == datetime.fromtimestamp(1_796_400_000, UTC)
+
+
+def _waiting(**agent: Any) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": "w",
+            "harness": "no-reader-agent",  # not in AGENTS: its asks are dialogs
+            "agent": {"pid": 7, "sessionId": "s", "status": "waiting", **agent},
+        }
+    ]
+
+
+def _ask_at(now: datetime, **agent: Any) -> Any:
+    return phone_live.window_facts(_waiting(**agent), Path("."), lambda _w: None, now)[0].ask
+
+
+def test_dialog_key_is_stable_across_reports_without_a_status_time() -> None:
+    first, later = _ask_at(NOW), _ask_at(NOW + timedelta(minutes=5))
+    assert first.key == later.key == "wait-0"
+    assert first.started == NOW and later.started == NOW + timedelta(minutes=5)
+
+
+def test_dialog_key_follows_the_status_time_when_there_is_one() -> None:
+    ask = _ask_at(NOW, statusUpdatedAt=1_796_400_000_000)
+    assert ask.key == "wait-1796400000000"
+    assert ask.started == datetime.fromtimestamp(1_796_400_000, UTC)
+
+
+def test_sessions_failing_or_garbage_is_no_windows() -> None:
+    def raising(_argv: list[str]) -> str:
+        raise OSError("gone")
+
+    def slow(_argv: list[str]) -> str:
+        raise subprocess.TimeoutExpired("bosun", 10)
+
+    assert phone_live.sessions(raising, "bosun") == []
+    assert phone_live.sessions(slow, "bosun") == []
+    assert phone_live.sessions(lambda _a: "not json", "bosun") == []
+    assert phone_live.sessions(lambda _a: '{"a": 1}', "bosun") == []
+    assert phone_live.sessions(lambda _a: '[{"name": "a"}, 3]', "bosun") == [{"name": "a"}]
+
+
+def test_bosun_version_without_git_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_git(_root: Path) -> str:
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(versions, "commit_of", no_git)
+    assert phone_live.bosun_version() == ""
+
+
+def test_facts_survive_a_failing_sessions_command(tmp_path: Path) -> None:
+    def run(argv: list[str]) -> str:
+        raise OSError("nothing runs")
+
+    env = {"BOSUN_STATE_DIR": str(tmp_path)}
+    found = phone_live.facts(env, NOW, run=run, spawn=lambda: None)
+    assert found.windows == () and found.running is False and found.idle_seconds is None
