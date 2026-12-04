@@ -328,5 +328,13 @@ final class MacsUITests: XCTestCase {
     confirm.tap()
     XCTAssertEqual(element(app, "command-error").label, "Demo mode")
     XCTAssertFalse(element(app, "command-state").exists)
+    // The send was refused, so the sheet unlocks again (it locks from the press until the write is over).
+    XCTAssertTrue(field.isEnabled)
+    XCTAssertTrue(element(app, "message-window").isEnabled)
+    XCTAssertTrue(confirm.isEnabled)
+    field.tap()
+    field.typeText("!")
+    // 19 characters, the Return that closed the keyboard (a line break in this field), and the "!".
+    XCTAssertEqual(element(app, "message-count").label, "21 / 2,000")
   }
 }

@@ -28,6 +28,7 @@ struct MessageSheet: View {
   @State private var window: String
   @State private var text = ""
   @State private var sent: Command?
+  @State private var busy = false
 
   init(target: TellTarget) {
     self.target = target
@@ -38,18 +39,25 @@ struct MessageSheet: View {
     Command.draft(deployment: target.deployment, action: .message, args: ["window": window, "text": text])
   }
 
+  /// What the sheet shows: the draft until the command is sent, then the command that was sent.
+  private var shownWindow: String { sent?.args["window"] ?? window }
+  private var shownText: String { sent?.args["text"] ?? text }
+  /// From the press of the send button on, the draft cannot change under the command. A failed send
+  /// unlocks it again.
+  private var locked: Bool { busy || sent != nil }
+
   /// The codec's refusal, once there is something to refuse (an empty field only leaves the button off).
-  private var refusal: String? { text.isEmpty ? nil : CommandText.problem(command) }
-  private var over: Bool { text.count > CommandTable.messageLimit }
+  private var refusal: String? { text.isEmpty || sent != nil ? nil : CommandText.problem(command) }
+  private var over: Bool { shownText.count > CommandTable.messageLimit }
 
   var body: some View {
     Form {
       Section {
-        Picker("Window", selection: $window) {
+        Picker("Window", selection: Binding(get: { shownWindow }, set: { window = $0 })) {
           ForEach(target.windows, id: \.self) { Text(WindowLabel.text($0)).tag($0) }
         }
         .accessibilityIdentifier("message-window")
-        TextField("Message", text: $text, axis: .vertical)
+        TextField("Message", text: Binding(get: { shownText }, set: { text = $0 }), axis: .vertical)
           .lineLimit(3...10)
           .accessibilityIdentifier("message-text")
       } footer: {
@@ -58,13 +66,13 @@ struct MessageSheet: View {
             Text(refusal).foregroundStyle(.red).accessibilityIdentifier("message-refusal")
           }
           Spacer()
-          Text("\(text.count.formatted()) / \(CommandTable.messageLimit.formatted())")
+          Text("\(shownText.count.formatted()) / \(CommandTable.messageLimit.formatted())")
             .monospacedDigit().foregroundStyle(over ? Color.red : Color.secondary)
             .accessibilityIdentifier("message-count")
         }
       }
-      .disabled(sent != nil)
-      CommandSendSection(command: command, updateVersion: nil, sent: $sent)
+      .disabled(locked)
+      CommandSendSection(command: command, updateVersion: nil, sent: $sent, busy: $busy)
     }
     .navigationTitle("Tell a window")
     .navigationBarTitleDisplayMode(.inline)

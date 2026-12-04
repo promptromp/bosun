@@ -8,6 +8,7 @@ struct CommandSheet: View {
   let command: Command
   let updateVersion: String?
   @State private var sent: Command?
+  @State private var busy = false
 
   private var mac: String { MacName.text(command.deployment) }
 
@@ -20,7 +21,7 @@ struct CommandSheet: View {
           .font(.footnote).foregroundStyle(.secondary)
           .accessibilityIdentifier("command-runs")
       }
-      CommandSendSection(command: command, updateVersion: updateVersion, sent: $sent)
+      CommandSendSection(command: command, updateVersion: updateVersion, sent: $sent, busy: $busy)
     }
     .navigationTitle("Run on \(mac)")
     .navigationBarTitleDisplayMode(.inline)

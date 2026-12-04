@@ -6,10 +6,13 @@ struct CommandSendSection: View {
   @EnvironmentObject var model: PhoneModel
   let command: Command
   let updateVersion: String?
-  /// The command as the Mac's record last showed it; nil until it is sent. The sheet reads it to lock what it
-  /// asks for once the command is out.
+  /// The command as the Mac's record last showed it; nil until it is sent. The sheet reads it to show what was
+  /// sent.
   @Binding var sent: Command?
-  @State private var busy = false
+  /// True from the press of the button until Face ID and the write are over (the command is then in `sent`,
+  /// or `error` says why not). The sheet locks what it asks for meanwhile, so that what is sent is what it
+  /// shows.
+  @Binding var busy: Bool
   @State private var error: String?
   /// Reads of the command's record that failed in a row.
   @State private var failures = 0
