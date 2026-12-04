@@ -238,6 +238,20 @@ of truth, so don't copy rules into this file.
   `init_plan.set_settings` and `init.write_with_backup`) and `libexec/bosun-settings` (the command: what a change needs
   done, the reload, `sudo pmset` for the wake, the keep-awake, and the put-back when a step fails). The app's Settings
   window is a view over these two commands.
+- The phone relay, bosun's side (`bosun phone report|answer|relay`, design: `docs/design/phone-relay.md`, plan:
+  `docs/plans/phone-relay-mac.md`, guide: `docs/phone-app.md`): `libexec/bosun-phone` (the command), `lib/phone_report.py`
+  (pure: the report the phone decodes; its sample `phone/Tests/CodecTests/Fixtures/phone-report.json`, written by
+  `tools/contract_samples.py`), `lib/phone_ids.py` (pure: the deployment id, iCloud record names and ask ids, held to
+  the phone's test vectors), `lib/claude_prompts.py` (pure: what a waiting Claude Code window asks, from its transcript
+  and the signals, and the keys that answer it, recorded in `tests/fixtures/claude/prompts/<version>/`; read through
+  `Profile.asks`, an `AskReader` with `AnswerKeys` in `lib/agent_files.py`), `lib/phone_answer.py` (pure over `Ports`:
+  the answer typed only while the window still waits at that ask, the screen checked before every key),
+  `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the answer lock) and
+  `lib/phone_relay.py` (the relay's bundle checked and placed, the deployment id written once, `status` and
+  `doctor`); the launchd job is `templates/launchd-relay.plist` (`relay_label`, `render_relay_plist` in
+  `lib/common.sh`). A phone message is `bosun send` under `BOSUN_VIA_RELAY=1` (the relay's plist; `bin/bosun` keeps it
+  only for `send` and `phone`), noted as mine in `lib/activity.py` and never genuine in `lib/approvals.py`. Quit, `app
+  remove` and `bosun doctor` name the relay; `bosun uninstall` removes it.
 - The menu bar app's lifecycle (`bosun app`, design: `docs/design/menu-bar.md`): `libexec/bosun-app` (the commands, and
   `login on|off`, which render and load `templates/launchd-app.plist` through `render_app_plist`, `app_label` and
   `reload_job` in `lib/common.sh`; the login job is there while its plist is, which `reload_changed_jobs` keeps current

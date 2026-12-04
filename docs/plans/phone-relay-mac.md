@@ -168,6 +168,9 @@ tool-use and agent ids replaced by placeholders of the same length, the same in 
     a check on the newest unresolved call, never a way to find it (the bullet above).
   - The PreToolUse payload 35 to 55 ms earlier carries `tool_use_id`, with the same `tool_name` and `tool_input`. That
     is where Task 4b takes the id from while the transcript lags.
+- **`pre_tool_use_is_call`: true** (recorded by the second live run, 2026-12-05). For every window prompt, the newest
+  PreToolUse line of its tool in bosun's signals named the call the transcript ends with. That run asked only Bash
+  permissions and AskUserQuestion; Read, Glob and Grep, which the signal's matcher also covers, were not run live.
 - **`status_updated_at_stable`: true.** `statusUpdatedAt` in `~/.claude/sessions/<pid>.json` did not change over
   20 s of waiting, so the `dialog` key `wait-<ms>` can use it.
 - **`subagent_unresolved_is_agent_call`: null (not settled): a background agent, with an empty list of unresolved
@@ -664,7 +667,8 @@ The pieces:
 
 - Modify: `lib/claude_prompts.py`. These are constants and readers, all taken from Task 1's `facts.json` and never
   guessed:
-  - `PERMISSION_YES`, `PERMISSION_NO` and `PERMISSION_TEXT` (the keys to pick "No, and tell Claude", then to submit);
+  - `PERMISSION_YES`, `PERMISSION_NO` and `PERMISSION_TEXT` (`4`, the "No" row; the text then goes as a new prompt of
+    its own, `AnswerKeys.text_as_prompt`, since 2.1.332's dialog has no "No, and tell Claude" row);
   - `question_keys(position) -> tuple[str, ...]`;
   - `screen_shows(ask, screen_text) -> bool`, which recognises the recorded screen by its markers, not by Claude
     Code's version number.
@@ -715,7 +719,8 @@ The rules:
     for a permission;
   - `--text` where `takesText` is false;
   - no keys for the agent.
-- **`--text` on a permission** takes the "No, and tell Claude" path (spec).
+- **`--text` on a permission** takes the recorded path: `4` (No), then, once the window takes input again, the text
+  pasted and sent as its own prompt (`text_as_prompt`). The spec's "No, and tell Claude" row does not exist on 2.1.332.
 - **The screen check** (`screen_shows`) runs before every key. A failure before the first key exits 3; a failure
   after it also exits 3, with `partial: true` in the JSON.
 - **After the last key**, the answer waits (injected clock, at most 5 s) for the window to stop waiting. If it never

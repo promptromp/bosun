@@ -243,6 +243,9 @@ shows for a window it leaves running.
   replacing nothing.
 - **`--id <ledger id>`** names the work item (checked, prefixed, noted in its history); the orchestrator must give
   `--id` or `--no-item`.
+- **From the phone relay** (`BOSUN_VIA_RELAY=1`, set only in the relay's launchd job): the message is noted as
+  mine, from the phone (it counts for the window's activity, never as an approval's quote), and refused when it is
+  empty, over 2,000 characters, or starts with `/`, `!` or `#`. See [the phone app](phone-app.md#setting-up-the-mac).
 
 ### `bosun status`
 

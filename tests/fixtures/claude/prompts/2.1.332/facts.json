@@ -2,6 +2,7 @@
   "claude": "2.1.332",
   "call_in_transcript_when_shown": false,
   "call_in_transcript_at_hook": false,
+  "pre_tool_use_is_call": true,
   "permission_payload_has_tool_use_id": false,
   "subagent_permission_payload_has_tool_use_id": false,
   "subagent_permission_payload_has_agent_id": true,
@@ -297,6 +298,7 @@
     "call_in_transcript_when_shown: false when any of the window prompts had no tool_use of its name and input in the transcript as it was first seen (each: observations.<exp>.call_in_transcript_at_show)",
     "call_in_transcript_at_hook: the same as the PermissionRequest hook ran, by the newest call with no result after it, its name and input a check (each: observations.<exp>.call_in_transcript_at_hook)",
     "permission.keys.text: 4 (No), then the text sent as a new prompt with Enter, not keys inside the dialog",
-    "fixture: the observations call_in_transcript_at_show and call_in_transcript_at_hook of each experiment were derived after the run from the saved payloads (the run recorded only perm-digit at show; its side files matched by equal input, so q-arrows and q-other matched the earlier, answered call of q-digit, toolu_010000000000000000000018, which is no hook-time find)"
+    "fixture: the observations call_in_transcript_at_show and call_in_transcript_at_hook of each experiment were derived after the run from the saved payloads (the run recorded only perm-digit at show; its side files matched by equal input, so q-arrows and q-other matched the earlier, answered call of q-digit, toolu_010000000000000000000018, which is no hook-time find)",
+    "pre_tool_use_is_call: for each window prompt, the newest PreToolUse line of its tool in bosun's signals names the call the transcript ends with (each: observations.<exp>.pre_tool_use_is_call); recorded by the second live run (Bash and AskUserQuestion prompts only), its per-experiment observations not copied here"
   ]
 }

@@ -9,7 +9,11 @@ The phone app answers requests, but so far only a stand-in Mac has sent them. Th
 
 A small signed helper, the **relay**, carries records between iCloud and bosun. It only runs bosun's own commands.
 
-Status: the relay's phone side is built (branch `phone-link`); bosun's side is next, 2026-12-04. Decided with the owner:
+Status: the relay's phone side is built (branch `phone-link`), and bosun's side is built (branch `phone-relay-mac`:
+`bosun phone report|answer|relay`, phone messages, the launchd job, quit, `app remove` and `bosun doctor`). Its live
+runs passed on 2026-12-05: the Mac VM's `run` part `relay` (33 checks, none failed) and a live Claude Code
+`phone-answer` (22 checks, none failed), the first answer typed into a real Claude prompt. Proposals from the phone
+come next. Decided with the owner:
 
 - the first version answers prompts and sends messages; orchestrator proposals come next;
 - the phone is unlocked before an answer;
@@ -379,8 +383,8 @@ app of the same team that holds the container's entitlement could write one. So:
   rule.
 - **A phone message or answer is never a quote of your words.** bosun notes what it types or pastes before it
   delivers it, so the genuine-prompt test in `lib/approvals.py` never counts it. That includes the knowledge base's
-  quote check. Today's docstrings say "sent from the phone" where they mean Claude Code's Remote Control; they are
-  reworded so they don't read as this app.
+  quote check. Docstrings that said "sent from the phone" where they meant Claude Code's Remote Control were
+  reworded, so "from the phone" in bosun's code now means this app, through the relay.
 - **The first version holds no key of its own.** A per-Mac key that signs records is room left in the format, not a
   step now.
 
@@ -399,6 +403,32 @@ Approving it from the phone takes an approval of its own kind, not a quote:
     proves (see Trust);
   - whether a signed record is needed first;
   - the change to [the approvals design](approvals.md).
+
+## The calls bosun's build made
+
+What the sections above left open, as bosun's side settled it (accepted by the owner, 2026-12-04):
+
+- **Ask ids:** `<call id>:<pid>:<session>`, and `wait-<ms>:<pid>:<session>` for a dialog with no call; any part
+  that is not clean is hashed.
+- **"No slack back into the earlier turn":** the 30 s slack is for timing only (the hook can land before the session
+  record says waiting). It never reaches back past the last Stop, StopFailure or SessionStart.
+- **The idle time** is `ioreg`'s `HIDIdleTime`. If it can't be read, the ask is not held.
+- **`updateAvailable` and `wakeNeedsPassword`** come from a cache that a detached refresh fills
+  (`phone-slow.json`), and are left out until it has an answer.
+- **An answer cut short between keys** exits 3, with `partial: true`.
+- **The bundle** is placed at `~/.local/share/bosun-relay/BosunRelay.app`, and the relay's state goes to
+  `$BOSUN_STATE_DIR/relay/`. `relay off` keeps both; `bosun uninstall` removes them.
+- **A phone message is told apart** by `BOSUN_VIA_RELAY=1` in the relay's plist, which `bin/bosun` keeps only for
+  `send` and `phone`. The `/` refusal and the 2,000-character limit apply only on that path. A `send --from-phone`
+  flag stays a later option.
+- **An existing install's deployment id** (`BOSUN_DEPLOYMENT`, from `LocalHostName`, cleaned) is written once, by
+  `relay on`.
+- **The Login Items switch:** `relay status` says `unknown` until the relay reports `loginItem` (Left for later).
+- **Quit and `bosun app remove`** say the relay keeps running; `bosun uninstall` removes it.
+- **The transcript's timing** (an open question until then): Claude Code 2.1.332 does not always write a prompt's
+  tool call to the transcript before the prompt shows, so an async PreToolUse hook records the call's id. The second
+  live run recorded that the newest PreToolUse names the prompt's call (`pre_tool_use_is_call`), for Bash and
+  AskUserQuestion; Read, Glob and Grep were not run live.
 
 ## Who builds what
 
@@ -463,7 +493,12 @@ The reviews' items not fixed in the first build, each to check again since some 
 5. **A phone message queued for the orchestrator over 6 hours** can age out of the phone list before it is
    delivered: only repo windows have the prompt hook that notes it again at delivery, so the orchestrator then
    reads it as text bosun did not paste (a known limit).
-6. **Set aside from the final review:** `tools/phone_identity.py`'s hardcoded `.probe`, the state file's growth, the
+6. **For the phone side, from bosun's reviews:**
+   - the relay must never send `bosun phone answer`'s standard error to the phone as `lastError`: the last line of a
+     traceback can hold the screen's text. It should send the JSON's `error`, or the exit code's meaning;
+   - `relay status --json` should report `loginItem`, the Login Items switch, which `bosun phone relay status`
+     shows as `unknown` until then.
+7. **Set aside from the final review:** `tools/phone_identity.py`'s hardcoded `.probe`, the state file's growth, the
    status file rewritten on every good pass, a floor under watch events, a log line per health change, SIGTERM
    waiting for a whole pass, and `failUnreadable`'s `try?`.
 
@@ -496,8 +531,6 @@ Smaller items:
 
 ## Open questions
 
-- **The transcript's timing.** Does Claude Code write a prompt's tool call to the transcript before the prompt
-  shows? If not, an async PreToolUse hook records the call's id.
 - **The `ProcessType`, and whether App Nap slows the timer.** The cadence test answers it.
 - **Encrypting a prompt's text in iCloud** with CloudKit's encrypted fields. They can't travel in a push, so the
   phone would fetch every request. It's worth it once requests reach anyone but the owner.
