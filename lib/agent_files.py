@@ -126,6 +126,9 @@ class AnswerKeys:
     text_pick: tuple[str, ...]
     text_submit: tuple[str, ...]
     question: Callable[[int], tuple[str, ...]]  # the keys that pick a question's option (1-based)
+    # True: after <text_pick>, the text is sent as a new prompt of its own, never typed into the dialog, and
+    # <text_submit> stays empty (Claude Code 2.1.332's record: its "Enter" is the new prompt's).
+    text_as_prompt: bool = False
 
 
 @dataclass(frozen=True)

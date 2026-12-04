@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -665,6 +666,7 @@ class TestRecordedFacts(unittest.TestCase):
         assert reader is not None and reader.keys is not None
         self.assertEqual((reader.keys.yes, reader.keys.no), (("1",), ("Escape",)))
         self.assertEqual((reader.keys.text_pick, reader.keys.text_submit), (("4",), ()))
+        self.assertTrue(reader.keys.text_as_prompt)
         self.assertIs(reader.keys.question, claude_prompts.question_keys)
         self.assertIs(reader.shows, claude_prompts.screen_shows)
 
@@ -676,6 +678,12 @@ def screen(name: str) -> str:
 def permission(command: str) -> Ask:
     asked = call("toolu_x", "Bash", {"command": command}, T0)
     return claude_prompts.permission_ask(WINDOW, asked, T0)
+
+
+def probe_command(screen_name: str) -> str:
+    """The command a perm-* or subagent experiment asked to run: touch probe-<its name's last part>."""
+    experiment = screen_name.split("-after-", maxsplit=1)[0].removesuffix("-shown")
+    return f"touch probe-{experiment.split('-')[-1]}"
 
 
 def fruit_question() -> Ask:
@@ -691,15 +699,37 @@ class TestScreenShows(unittest.TestCase):
     """screen_shows: the recorded markers on the pane, never Claude Code's version."""
 
     def test_screen_shows_recorded_permission(self) -> None:
-        for name in (
-            "perm-digit-shown",
-            "perm-enter-shown",
-            "perm-esc-shown",
-            "perm-text-shown",
-            "subagent-shown",
-        ):
-            with self.subTest(name=name):
-                self.assertTrue(claude_prompts.screen_shows(permission("touch probe"), screen(name)))
+        for experiment in ("perm-digit", "perm-enter", "perm-esc", "perm-text", "subagent"):
+            with self.subTest(experiment=experiment):
+                ask = permission(probe_command(experiment))
+                self.assertTrue(claude_prompts.screen_shows(ask, screen(f"{experiment}-shown")))
+
+    def test_another_commands_dialog_is_not_shown(self) -> None:
+        """The whole line: "touch probe" is not perm-digit's "touch probe-digit"."""
+        for command in ("touch probe", "touch probe-digi", "touch probe-text", "rm probe-digit"):
+            with self.subTest(command=command):
+                self.assertFalse(claude_prompts.screen_shows(permission(command), screen("perm-digit-shown")))
+
+    def test_a_cut_or_redacted_command_is_not_shown(self) -> None:
+        shown = screen("perm-digit-shown")
+        asked = permission("touch probe-digit")
+        for body in ("touch probe-di" + claude_prompts.ELLIPSIS, "touch probe-di...", ""):
+            with self.subTest(body=body):
+                self.assertFalse(claude_prompts.screen_shows(replace(asked, body=body), shown))
+        redacted = shown.replace("touch probe-digit", "touch <token>")
+        self.assertFalse(claude_prompts.screen_shows(permission("touch <token>"), redacted))
+
+    def test_a_multi_line_command_by_its_first_line(self) -> None:
+        ask = permission("touch probe-digit\necho done")
+        self.assertTrue(claude_prompts.screen_shows(ask, screen("perm-digit-shown")))
+
+    def test_a_yes_no_question_is_not_a_permission(self) -> None:
+        """A question laid out as Yes ... No, with its Type something. row after: never a permission's."""
+        rows = "Do you want to proceed?\n 1. Yes\n 2. Maybe\n 3. Later\n 4. No\n"
+        text = "─" * 40 + "\n Deploy\n touch probe\n" + rows
+        self.assertTrue(claude_prompts.screen_shows(permission("touch probe"), text))
+        with_other = text + " 5. Type something.\n"
+        self.assertFalse(claude_prompts.screen_shows(permission("touch probe"), with_other))
 
     def test_screen_shows_recorded_question(self) -> None:
         for name in ("q-digit-shown", "q-arrows-shown", "q-other-shown", "q-arrows-after-down1"):
@@ -716,7 +746,8 @@ class TestScreenShows(unittest.TestCase):
             "subagent-after-enter",
         ):
             with self.subTest(name=name):
-                self.assertFalse(claude_prompts.screen_shows(permission("touch probe"), screen(name)))
+                ask = permission(probe_command(name))
+                self.assertFalse(claude_prompts.screen_shows(ask, screen(name)))
         for name in ("q-digit-after-2", "q-arrows-after-enter", "q-other-after-submit"):
             with self.subTest(name=name):
                 self.assertFalse(claude_prompts.screen_shows(fruit_question(), screen(name)))

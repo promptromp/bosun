@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import signals
 from agent_files import Ask, PendingCall
 from redact import redact
-from screen_text import NBSP, OTHER_ESCAPES, SGR
+from screen_text import NBSP, OTHER_ESCAPES, SGR, is_rule
 
 
 ASK_USER_TOOL = "AskUserQuestion"
@@ -73,6 +73,7 @@ PERMISSION_MARKERS = (
     f"{PERMISSION_TEXT[0]}. {PERMISSION_NO_LABEL}",  # the row PERMISSION_TEXT picks
 )
 QUESTION_OTHER_ROW = "Type something."
+REDACTED = re.compile(r"<(?:redacted|key|aws-key|token|jwt|email)>")  # lib/redact.py's placeholders
 SELECTED = "\u276f"  # the mark before the selected row
 
 # A permission's title and effect by tool: (title, effect), with {window}, {path} and {url} filled in.
@@ -398,14 +399,54 @@ def title_line(title: str) -> Callable[[str], bool]:
     return lambda line: line == title
 
 
+def last_index(lines: Sequence[str], wanted: str, before: int | None = None) -> int:
+    """The index of the last line that is <wanted> (above <before>), or -1."""
+    end = len(lines) if before is None else before
+    return next((n for n in range(end - 1, -1, -1) if lines[n] == wanted), -1)
+
+
+def shown_command(body: str) -> str | None:
+    """The line of a permission's body the dialog shows whole: its first, unless it was cut or redacted
+    (then None: no line on the pane can be told to be it)."""
+    line = body.split("\n", 1)[0].strip()
+    if not line or line.endswith((ELLIPSIS, "...")) or REDACTED.search(line):
+        return None
+    return line
+
+
+def command_in_dialog(lines: Sequence[str], command: str, asks: int) -> bool:
+    """Whether <command> is a line of the dialog that asks at <asks>: below its title line (the one under the
+    rule above it) and above its question."""
+    top = next((n for n in range(asks - 1, -1, -1) if is_rule(lines[n])), -1)
+    return top >= 0 and command in lines[top + 2 : asks]
+
+
+def rows_are_permissions(rows: Sequence[str]) -> bool:
+    """The recorded question and rows in order, the row after "4. No" no question's "Type something." row."""
+    if not in_order(rows, [m.__eq__ for m in PERMISSION_MARKERS]):
+        return False
+    no_row = rows.index(PERMISSION_MARKERS[-1])
+    after = next((line for line in rows[no_row + 1 :] if line), "")
+    return not after.endswith(QUESTION_OTHER_ROW)
+
+
+def permission_shows(lines: Sequence[str], body: str) -> bool:
+    """A permission dialog showing the call's command (the body's first line, whole) and the recorded rows."""
+    command = shown_command(body)
+    asks = last_index(lines, PERMISSION_MARKERS[0])
+    if command is None or asks < 0:
+        return False
+    return command_in_dialog(lines, command, asks) and rows_are_permissions(lines[asks:])
+
+
 def screen_shows(ask: Ask, screen_text: str) -> bool:
     """Whether the pane (<screen_text>, a capture of it) still shows <ask>, by the recorded markers: for a
-    permission its question, its first row and the "No" row that 4 picks, for a question its title, each
+    permission its command, question, first row and the "No" row that 4 picks, for a question its title, each
     option's row and the row after them. A dialog has no keys, so it is never shown; neither is a screen
     after the answer."""
     lines = screen_lines(screen_text)
     if ask.kind == "permission":
-        return in_order(lines, [m.__eq__ for m in PERMISSION_MARKERS])
+        return permission_shows(lines, ask.body)
     if ask.kind == "question":
         rows = [option_row(n, label) for n, label in enumerate(ask.options, 1)]
         other = f"{len(ask.options) + 1}. {QUESTION_OTHER_ROW}".__eq__

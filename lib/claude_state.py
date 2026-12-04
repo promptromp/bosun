@@ -207,8 +207,9 @@ PROFILE = Profile(
             yes=claude_prompts.PERMISSION_YES,
             no=claude_prompts.PERMISSION_NO,
             text_pick=claude_prompts.PERMISSION_TEXT,
-            text_submit=(),  # the text goes as a new prompt of its own, not into the dialog
+            text_submit=(),
             question=claude_prompts.question_keys,
+            text_as_prompt=True,  # the text goes as a new prompt of its own, not into the dialog
         ),
         shows=claude_prompts.screen_shows,
     ),
