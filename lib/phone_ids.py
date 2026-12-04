@@ -18,11 +18,13 @@ _PART = re.compile(r"[A-Za-z0-9_-]+")
 _HASH_LENGTH = 32
 _FIRST_PRINTABLE = 0x21
 _LAST_PRINTABLE = 0x7E
-_KEY_MAX_BYTES = 100
+_PART_MAX_BYTES = 100
 
 
 def clean_deployment(text: str) -> str:
     """The phone's `Deployment.clean`: `|` becomes `/`, trimmed, at most 40 characters, `default` if empty."""
+    # str.strip() also trims U+001C-U+001F, which Swift's .whitespacesAndNewlines does not;
+    # valid_deployment refuses control characters anyway.
     cleaned = text.replace("|", "/").strip()
     return cleaned[:DEPLOYMENT_MAX] if cleaned else DEPLOYMENT_FALLBACK
 
@@ -39,6 +41,7 @@ def valid_deployment(id: str) -> bool:  # noqa: A002 - the brief's name for the 
     return (
         id.isascii()
         and valid_record_name(id)
+        # Redundant after the 40-character cut (it cannot fail), but the spec names it.
         and valid_record_name(f"mac-{id}")
         and clean_deployment(id) == id
     )
@@ -48,15 +51,11 @@ def _hashed(part: str) -> str:
     return hashlib.sha256(part.encode()).hexdigest()[:_HASH_LENGTH]
 
 
-def _safe(part: str, *, limit: int | None = None) -> str:
-    odd = (
-        not _PART.fullmatch(part)
-        or part.startswith("_")
-        or (limit is not None and len(part.encode()) > limit)
-    )
+def _safe(part: str, *, limit: int) -> str:
+    odd = not _PART.fullmatch(part) or part.startswith("_") or len(part.encode()) > limit
     return _hashed(part) if odd else part
 
 
 def ask_id(key: str, pid: int, session: str) -> str:
     """`<key>:<pid>:<session>`, each part made safe for a record name; always passes `valid_record_name`."""
-    return f"{_safe(key, limit=_KEY_MAX_BYTES)}:{pid}:{_safe(session)}"
+    return f"{_safe(key, limit=_PART_MAX_BYTES)}:{pid}:{_safe(session, limit=_PART_MAX_BYTES)}"

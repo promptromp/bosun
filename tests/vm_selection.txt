@@ -123,6 +123,7 @@ none lib/ws_summary.py
 none lib/lineage.py
 none lib/tickets.py
 none lib/similar.py
+# Pure and read by no command yet: the task that adds the command removes this line and covers the module.
 none lib/phone_ids.py
 none lib/repo_mask.py
 none libexec/bosun-attach

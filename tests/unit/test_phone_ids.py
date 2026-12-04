@@ -28,16 +28,17 @@ def test_record_name_vectors() -> None:
     for case in cases:
         name = str(case["in"])
         assert phone_ids.valid_record_name(name) is case["valid"], case
-        if "validMac" in case:
-            both = phone_ids.valid_record_name(name) and phone_ids.valid_record_name(f"mac-{name}")
-            assert both is case["validMac"], case
+        # The phone's `validMac`: the id and its Mac record's name (`mac-<id>`) both valid.
+        mac = phone_ids.valid_record_name(name) and phone_ids.valid_record_name(f"mac-{name}")
+        assert mac == case["valid"], case
 
 
 @pytest.mark.parametrize("key", ["toolu_01A", "wait-1796376300000", "a b|c", "_x", "é" * 300, "a" * 300])
 def test_ask_id_is_always_a_record_name(key: str) -> None:
-    result = phone_ids.ask_id(key, 4242, "session-a")
-    assert phone_ids.valid_record_name(result)
-    assert len(result.encode()) < 255
+    for session in ("session-a", "s" * 300, "é" * 300, "_s", "a b"):
+        result = phone_ids.ask_id(key, 4242, session)
+        assert phone_ids.valid_record_name(result), (key[:5], session[:5])
+        assert len(result.encode()) < 255
 
 
 def test_ask_id_hashes_odd_session_and_long_key() -> None:
