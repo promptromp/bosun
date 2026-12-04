@@ -73,6 +73,7 @@ PERMISSION_MARKERS = (
     f"{PERMISSION_TEXT[0]}. {PERMISSION_NO_LABEL}",  # the row PERMISSION_TEXT picks
 )
 QUESTION_OTHER_ROW = "Type something."
+COMMAND_RULE = "\u254c"  # the dashed rule above and below a permission's command
 REDACTED = re.compile(r"<(?:redacted|key|aws-key|token|jwt|email)>")  # lib/redact.py's placeholders
 SELECTED = "\u276f"  # the mark before the selected row
 
@@ -415,10 +416,13 @@ def shown_command(body: str) -> str | None:
 
 
 def command_in_dialog(lines: Sequence[str], command: str, asks: int) -> bool:
-    """Whether <command> is a line of the dialog that asks at <asks>: below its title line (the one under the
-    rule above it) and above its question."""
+    """Whether <command> is the command of the dialog that asks at <asks>: the first non-blank line after the
+    first dashed rule below its title line (the one under the rule above it), above its question."""
     top = next((n for n in range(asks - 1, -1, -1) if is_rule(lines[n])), -1)
-    return top >= 0 and command in lines[top + 2 : asks]
+    box = lines[top + 2 : asks] if top >= 0 else []
+    dashed = next((n for n, line in enumerate(box) if line.startswith(COMMAND_RULE)), -1)
+    shown = next((line for line in box[dashed + 1 :] if line), None) if dashed >= 0 else None
+    return shown == command
 
 
 def rows_are_permissions(rows: Sequence[str]) -> bool:

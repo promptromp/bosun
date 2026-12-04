@@ -680,6 +680,9 @@ def permission(command: str) -> Ask:
     return claude_prompts.permission_ask(WINDOW, asked, T0)
 
 
+DASHES = "╌" * 40  # the rules around a permission's command
+
+
 def probe_command(screen_name: str) -> str:
     """The command a perm-* or subagent experiment asked to run: touch probe-<its name's last part>."""
     experiment = screen_name.split("-after-", maxsplit=1)[0].removesuffix("-shown")
@@ -723,10 +726,22 @@ class TestScreenShows(unittest.TestCase):
         ask = permission("touch probe-digit\necho done")
         self.assertTrue(claude_prompts.screen_shows(ask, screen("perm-digit-shown")))
 
+    def test_the_command_is_the_first_line_in_the_dashed_box(self) -> None:
+        """Not any line of the dialog: a later line of the command, or the description, is not it."""
+        rows = "Do you want to proceed?\n 1. Yes\n 2. Yes, always\n 3. Yes, auto\n 4. No\n"
+        two_lines = f"{'─' * 40}\n Bash command\n Run tests\n{DASHES}\n cd sub\n npm test\n{DASHES}\n{rows}"
+        self.assertFalse(claude_prompts.screen_shows(permission("npm test"), two_lines))
+        self.assertTrue(claude_prompts.screen_shows(permission("cd sub\nnpm test"), two_lines))
+        described = f"{'─' * 40}\n Bash command\n npm test\n{DASHES}\n make check\n{DASHES}\n{rows}"
+        self.assertFalse(claude_prompts.screen_shows(permission("npm test"), described))
+        self.assertTrue(claude_prompts.screen_shows(permission("make check"), described))
+        undashed = f"{'─' * 40}\n Bash command\n npm test\n{rows}"
+        self.assertFalse(claude_prompts.screen_shows(permission("npm test"), undashed))
+
     def test_a_yes_no_question_is_not_a_permission(self) -> None:
         """A question laid out as Yes ... No, with its Type something. row after: never a permission's."""
         rows = "Do you want to proceed?\n 1. Yes\n 2. Maybe\n 3. Later\n 4. No\n"
-        text = "─" * 40 + "\n Deploy\n touch probe\n" + rows
+        text = f"{'─' * 40}\n Deploy\n{DASHES}\n touch probe\n{DASHES}\n{rows}"
         self.assertTrue(claude_prompts.screen_shows(permission("touch probe"), text))
         with_other = text + " 5. Type something.\n"
         self.assertFalse(claude_prompts.screen_shows(permission("touch probe"), with_other))
