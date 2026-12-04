@@ -12,9 +12,11 @@ enum RelayAsks {
     report.asks.filter { !$0.held && state.sent[$0.id] == nil }
   }
 
-  /// Sent asks missing from a report that succeeded join `closed`; entries older than 24 h leave.
+  /// For a report that succeeded: an ask it lists leaves `closed`, because it is open again; sent asks
+  /// it misses join `closed`; entries older than 24 h leave.
   static func closing(_ report: RelayReport, _ state: inout RelayState, now: Date) {
     let open = Set(report.asks.map(\.id))
+    for id in open { state.closed[id] = nil }
     for id in state.sent.keys where !open.contains(id) {
       state.closed[id] = now
       state.sent[id] = nil

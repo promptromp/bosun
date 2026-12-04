@@ -38,6 +38,18 @@ final class RelayAsksTests: XCTestCase {
     XCTAssertEqual(Set(state.sent.keys), ["b"])
   }
 
+  func testReappearingAskLeavesClosed() throws {
+    var state = RelayState()
+    state.sent = ["a": start]
+    RelayAsks.closing(try report([]), &state, now: start.addingTimeInterval(10))
+    XCTAssertEqual(RelayAsks.closedIds(state), ["a"])
+    let again = try report([("a", false)])
+    RelayAsks.closing(again, &state, now: start.addingTimeInterval(20))
+    XCTAssertTrue(state.closed.isEmpty)
+    XCTAssertEqual(RelayAsks.closedIds(state), [])
+    XCTAssertEqual(RelayAsks.toSend(again, state).map(\.id), ["a"])
+  }
+
   func testAskNeverSentIsNotClosed() throws {
     var state = RelayState()
     state.sent = ["a": start]
