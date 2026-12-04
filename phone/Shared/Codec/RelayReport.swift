@@ -70,7 +70,7 @@ struct ReportAsk: Decodable, Equatable, Sendable {
   }
 }
 
-private struct MacName: Decodable { var name: String }
+private struct ReportJSONMac: Decodable { var name: String }
 
 /// `decode(_:)` is the entry point; the type is not `Decodable`, because `mac.status` is kept as raw bytes.
 struct RelayReport: Sendable {
@@ -81,7 +81,7 @@ struct RelayReport: Sendable {
 
   private struct Typed: Decodable {
     var contract: Int
-    var mac: MacName
+    var mac: ReportJSONMac
     var asks: [ReportAsk]
     var watch: [String]?
   }
