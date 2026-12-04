@@ -5,6 +5,7 @@ Usage: events.py dispatch [--dry-run]    (facts JSON on stdin; run it as `bosun 
        events.py covered                 mark every pending event delivered (a check-in went out)
        events.py pasted <window>         `bosun send` pastes the text on stdin into <window>
        events.py phone <window>          `bosun send` from the relay pastes my message on stdin into <window>
+       events.py phone-check             whether the phone may send the message on stdin (exit 3: no, and why)
        events.py status | list [--all]
 
 With BOSUN_EVENTS_ENABLED=1, the ledger appends an event when a repo session reports, records
@@ -637,6 +638,19 @@ def render_list(state_dir: Path, show_all: bool) -> str:
     return "\n".join(rows) or "(no events)"
 
 
+PHONE_REFUSED = 3  # events.py phone-check: the message is not one the phone may send
+
+
+def phone_check(text: str) -> int:
+    """`events.py phone-check`: 0 for a message the phone may send (activity.phone_message_problem), else
+    PHONE_REFUSED with why on stderr."""
+    problem = activity.phone_message_problem(text)
+    if problem:
+        print(problem, file=sys.stderr)
+        return PHONE_REFUSED
+    return 0
+
+
 def current_time(env: Mapping[str, str]) -> datetime:
     """Now (UTC); BOSUN_EVENTS_NOW (epoch seconds) for tests."""
     override = env.get("BOSUN_EVENTS_NOW")
@@ -653,6 +667,7 @@ def build_parser() -> argparse.ArgumentParser:
     pasted_parser.add_argument("window")
     phone_parser = sub.add_parser("phone")
     phone_parser.add_argument("window")
+    sub.add_parser("phone-check")
     sub.add_parser("status")
     list_parser = sub.add_parser("list")
     list_parser.add_argument("--all", action="store_true")
@@ -661,6 +676,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "phone-check":
+        return phone_check(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     now = current_time(os.environ)
     try:
         state_dir = Path(os.environ["BOSUN_STATE_DIR"])

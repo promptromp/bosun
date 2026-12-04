@@ -27,6 +27,11 @@
 # agent is running in the window; otherwise they print the window's last output and exit 1.
 # With BOSUN_SEND_DRY_RUN=1 (set by `bosun chores --dry-run`), deliveries and new windows
 # are only logged.
+#
+# With BOSUN_VIA_RELAY=1 (any non-empty value; the phone relay's launchd job; bosun unsets it for every other command), the
+# message is mine, sent from the phone: only `send --no-item <window> -` is taken, the message is at
+# most 2,000 characters and never starts with /, and it is noted as the phone's (events/phone.jsonl),
+# never as bosun's paste: mine, but never a quote of my words for an approval or the ontology.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 load_config
@@ -66,7 +71,7 @@ send_message() {
   agent_pid="$(agent_pid_under "$pane_pid")" || die "window '$window' is not running an agent"
   harness="$(agent_session_field "$agent_pid" harness)"
   wait_until_pasteable "$window" "$window_id" "$pane_id" "$pane_pid" "$agent_pid" "$harness"
-  note_bosun_prompt "$window" "$message"
+  if via_relay; then note_phone_message "$window" "$message"; else note_bosun_prompt "$window" "$message"; fi
   rejected_before="$(rejected_count "$pane_id" "$harness")"
   # A buffer per call, so overlapping sends never swap messages.
   buffer="bosun-send-$$"
@@ -230,6 +235,27 @@ start_in_window() {
   confirm_started "$window" "$window_id" "started Claude in $SESSION:$window"
 }
 
+# Any value counts (not only 1): a mistyped mark must never make the phone's message bosun's own paste.
+via_relay() { [ -n "${BOSUN_VIA_RELAY:-}" ]; }
+
+# Dies unless the arguments are the one form the relay sends: --no-item <window> -.
+refuse_unless_relay_form() { # <send's arguments...>
+  [ $# -eq 3 ] && [ "$1" = --no-item ] && [ "$3" = - ] ||
+    die_usage "from the phone relay (BOSUN_VIA_RELAY=1), send takes only: --no-item <window> - (the message on stdin)"
+}
+
+# Dies unless the phone may send <message> (lib/activity.py's phone_message_problem, saying why).
+refuse_unless_phone_message() { # <message>
+  local why
+  why="$(printf '%s' "$1" | python3 "$BOSUN_ROOT/lib/events.py" phone-check 2>&1)" || die "${why:-the message from the phone was refused}; nothing sent"
+}
+
+# Notes <text>, sent from the phone, for <window>: mine, marked as the phone's, never bosun's paste.
+note_phone_message() { # <window> <text>
+  BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/events.py" phone "$1" <<<"$2" ||
+    die "could not note the message from the phone for $1; nothing sent"
+}
+
 # Prints the message argument; "-" reads it from stdin. Run it in $(...) and check its status.
 message_arg() { # <message|->
   local text
@@ -257,6 +283,7 @@ send_plain() {
   [ $# -eq 2 ] || die_usage "give a window and a message"
   window="$1"
   message="$(message_arg "$2")" || exit $?
+  if via_relay; then refuse_unless_phone_message "$message"; fi
   if [ -n "$item" ]; then
     "$BOSUN" ledger show "$item" >/dev/null 2>&1 || die "no ledger item $item; check the id (bosun ledger list)"
     grep -qF -- "$item" <<<"$message" || message="Ledger item $item: $message"
@@ -268,6 +295,12 @@ send_plain() {
   fi
 }
 
+if via_relay; then
+  case "${1:-}" in
+    --list | -h | --help) ;;
+    *) refuse_unless_relay_form "$@" ;;
+  esac
+fi
 case "${1:-}" in
   --list) list_windows ;;
   --new)

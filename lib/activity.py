@@ -38,6 +38,8 @@ MID_TURN = ("busy", "shell", "waiting")
 # What I said, as kept: verbatim up to this many characters; history notes and listings show less.
 MAX_SAID_LENGTH = 2000
 EXCERPT_LENGTH = 200
+# The longest message the phone sends a window through the relay, in code points (docs/design/phone-relay.md).
+PHONE_MESSAGE_MAX = 2000
 # Prompts bosun itself types into a window (delegate, send, check-in, refresh), and messages
 # Claude Code injects that are not mine (peer sessions, background tasks). Never "user-said".
 BOSUN_PREFIXES = (
@@ -103,6 +105,22 @@ def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "", phone
     """Whether a prompt is mine (who_said): typed in the window, by Remote Control or from the phone
     through the relay; not pasted by bosun, not a slash command, not injected by Claude Code."""
     return who_said(text, pasted=pasted, phone=phone, drain_prompt=drain_prompt) is not None
+
+
+def phone_message_problem(text: str) -> str | None:
+    """Why `bosun send` refuses <text> from the phone through the relay, or None: an empty message, one
+    over PHONE_MESSAGE_MAX code points, or one that starts with / after white space (a slash command can
+    change settings for every session)."""
+    if not text.strip():
+        return "the message from the phone is empty"
+    if len(text) > PHONE_MESSAGE_MAX:
+        return f"the message from the phone is longer than {PHONE_MESSAGE_MAX:,} characters ({len(text):,})"
+    if text.lstrip().startswith(SLASH):
+        return (
+            "a message from the phone never starts with / "
+            "(a slash command can change every session's settings)"
+        )
+    return None
 
 
 def held(items: Iterable[Item], window: str, is_open: Callable[[Item], bool]) -> list[Item]:

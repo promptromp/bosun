@@ -3630,6 +3630,51 @@ check "... and the ledger has the new window and the move" bash -c '
 check "--start dry-run only logs" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" send --start gamma hi 2>&1)" "dry-run: would start Claude in smoke:gamma"
 "$BOSUN" stop >/dev/null 2>&1
 
+# What the phone relay's launchd job runs (BOSUN_VIA_RELAY=1): a message that is mine, sent from the phone.
+section phone-send "send from the phone relay (BOSUN_VIA_RELAY): the phone's note, never a /command, at most 2,000" covers 'libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,bin/bosun,lib/events.py,lib/activity.py'
+no_session
+BOSUN_VIA_RELAY=1 "$BOSUN" start >/dev/null 2>&1
+wait_for 30 has_windows "orch alpha beta gamma checkin "
+check "via relay is not inherited by start: the tmux server, and so every window, runs without it" bash -c '
+  tmux -L "$1" show-environment -g | grep -q "^BOSUN_STATE_DIR=" && ! tmux -L "$1" show-environment -g | grep -q "^BOSUN_VIA_RELAY="' _ "$SOCKET"
+cat >"$WORK/phone-echo-claude" <<FAKE
+#!/bin/bash
+printf '{"pid":%d,"status":"idle"}' \$\$ >"\$HOME/.claude/sessions/\$\$.json"
+exec cat >"$WORK/phone-received.txt"
+FAKE
+chmod +x "$WORK/phone-echo-claude"
+tmux -L "$SOCKET" respawn-pane -k -t "=smoke:orch" "$WORK/phone-echo-claude; sleep 1"
+phone_echo_in_orch() { # the orchestrator's pane runs the echo fake, recorded as a Claude session
+  local pane_pid
+  pane_pid="$(tmux -L "$SOCKET" list-panes -t "=smoke:orch" -F '#{pane_pid}' 2>/dev/null)" || return 1
+  bash -c 'source "$1/lib/common.sh"
+    for pid in $(descendants "$2") "$2"; do [ -f "$HOME/.claude/sessions/$pid.json" ] && exit 0; done
+    exit 1' _ "$ROOT" "$pane_pid"
+}
+check "the orchestrator's window runs the echo fake" wait_for 30 phone_echo_in_orch
+phone_hash="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash(sys.argv[2]))' "$ROOT/lib" "go with option b")"
+check "via relay delivers my message" bash -c '
+  BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"go with option b" >/dev/null 2>&1' _ "$BOSUN"
+check "... into the window" wait_for 30 grep -qx "go with option b" "$WORK/phone-received.txt"
+check "via relay notes the phone" grep -q "\"window\": \"orch\".*\"hash\": \"$phone_hash\"" "$BOSUN_STATE_DIR/events/phone.jsonl"
+check "... and not as bosun's paste" bash -c '! grep -qs "$1" "$2"' _ "$phone_hash" "$BOSUN_STATE_DIR/events/pasted.jsonl"
+check "... under the name the guard looks the orchestrator up by (BOSUN_ORCHESTRATOR), and kg by (the window's name)" bash -c '
+  source "$1/lib/common.sh"; load_config
+  [ "$(tmux_cmd display-message -p -t =smoke:orch "#{window_name}")" = "$BOSUN_ORCHESTRATOR" ] &&
+  python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import events
+sys.exit(sys.argv[4] not in events.speaker(sys.argv[2], sys.argv[3], \"\").phone)" "$1/lib" "$BOSUN_STATE_DIR" "$BOSUN_ORCHESTRATOR" "$2"' _ "$ROOT" "$phone_hash"
+check "via relay refuses /model" fails_with "never starts with /" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"  /model opus"' _ "$BOSUN"
+check "via relay refuses more than 2,000 characters" fails_with "longer than 2,000 characters (2,001)" bash -c '
+  python3 -c "print(\"é\" * 2001)" | BOSUN_VIA_RELAY=1 "$1" send --no-item orch -' _ "$BOSUN"
+check "... and delivered neither" bash -c '! grep -q "model\|é" "$1"' _ "$WORK/phone-received.txt"
+check "via relay takes only --no-item <window> -" fails_with "send takes only: --no-item <window> -" env BOSUN_VIA_RELAY=1 "$BOSUN" send orch hello
+check "... and never starts or opens a window" fails_with "send takes only" env BOSUN_VIA_RELAY=1 "$BOSUN" send --start gamma hi
+check "any value of the mark is the relay, not only 1" fails_with "never starts with /" bash -c 'BOSUN_VIA_RELAY=true "$1" send --no-item orch - <<<"/clear"' _ "$BOSUN"
+check "a send without it is bosun's paste, as before" bash -c '
+  "$1" send --no-item orch - <<<"pasted by bosun" >/dev/null 2>&1 && grep -q "$2" "$3"' _ "$BOSUN" \
+  "$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash("pasted by bosun"))' "$ROOT/lib")" "$BOSUN_STATE_DIR/events/pasted.jsonl"
+"$BOSUN" stop >/dev/null 2>&1
+
 section checkin-loop-timing "check-in loop timing" covers 'libexec/bosun-checkin,libexec/bosun-chores'
 # loop_ticks <ticks> <out> [VAR=value...]: runs `bosun checkin --loop` with those settings until its dispatcher has
 # ticked <ticks> times, then stops it, and prints `<ticks seen> <1 if it was still running>`. A tick is a new

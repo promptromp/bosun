@@ -113,6 +113,13 @@ case "$command" in
         exit 0
         ;;
     esac
+    # The phone relay's mark (BOSUN_VIA_RELAY=1, set by its launchd job) is for send and phone alone: any
+    # other command runs without it, so that `bosun start` from the phone never starts the tmux server, and
+    # with it every window, carrying it.
+    case "$command" in
+      send | phone) ;;
+      *) unset BOSUN_VIA_RELAY ;;
+    esac
     BOSUN_COMMAND="$command" exec "$target" "$@"
     ;;
 esac

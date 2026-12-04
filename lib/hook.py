@@ -99,6 +99,9 @@ def record_prompt(window: str, payload: Mapping[str, Any], env: Mapping[str, str
     ledger.configure_from_environment(command="hook")
     ledger.STORE.caller_window = window
     via = "phone" if who == "phone" else ""
+    if via:
+        # noted again at delivery: a message queued for hours keeps its entry as long as a quote looks back
+        events.note_phone(state_dir, window, text, now)
     entry = ledger.add_user_said(window, text, str(payload.get("session_id") or ""), via)
     on = ", ".join(entry["items"]) or "no item (the window holds none)"
     tag = " (from the phone)" if via else ""

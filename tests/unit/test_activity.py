@@ -59,5 +59,21 @@ class TestWhoSaid(unittest.TestCase):
         self.assertFalse(approvals.is_genuine(drain, approvals.Speaker(frozenset(), drain)))
 
 
+class TestPhoneMessageProblem(unittest.TestCase):
+    def test_phone_message_problem_refuses_slash_after_space(self) -> None:
+        for text in ("/model opus", "  /clear", "\n\t/effort high"):
+            with self.subTest(text=text):
+                self.assertIn("/", activity.phone_message_problem(text) or "")
+        for text in ("", "   \n"):
+            with self.subTest(text=text):
+                self.assertIn("empty", activity.phone_message_problem(text) or "")
+        self.assertIsNone(activity.phone_message_problem("go with b, not /model"))
+
+    def test_phone_message_problem_counts_code_points(self) -> None:
+        self.assertIsNone(activity.phone_message_problem("é" * activity.PHONE_MESSAGE_MAX))
+        self.assertEqual(activity.PHONE_MESSAGE_MAX, 2000)
+        self.assertIn("2,000", activity.phone_message_problem("é" * 2001) or "")
+
+
 if __name__ == "__main__":
     unittest.main()
