@@ -34,7 +34,9 @@ enum AskCategory {
   static let choice = "ASK_CHOICE"
   /// A choice ask without one: Choose…, Answer by voice.
   static let choiceNoRecommendation = "ASK_CHOICE_NOREC"
-  static let all = [decide, decideAuth, choice, choiceNoRecommendation]
+  /// A prompt only the Mac can answer (a bosun `dialog`): no actions, the phone only says to go there.
+  static let atMac = "ASK_AT_MAC"
+  static let all = [decide, decideAuth, choice, choiceNoRecommendation, atMac]
 
   static func lenient(_ raw: String?) -> String {
     guard let raw, all.contains(raw) else { return decide }

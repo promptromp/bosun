@@ -14,6 +14,8 @@ let package = Package(
   ],
   targets: [
     .target(name: "BosunCodec", path: "Shared/Codec"),
-    .testTarget(name: "CodecTests", dependencies: ["BosunCodec"], path: "Tests/CodecTests"),
+    .testTarget(
+      name: "CodecTests", dependencies: ["BosunCodec"], path: "Tests/CodecTests",
+      resources: [.copy("Fixtures")]),
   ]
 )
