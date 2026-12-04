@@ -3744,6 +3744,10 @@ make_relay "$WORK/relay-other/BosunRelay.app" "$relay_id.other"
 check "on with nothing placed and no --bundle says to give --bundle (exit 1)" fails_with "--bundle <path>" phone_relay on
 check "on refuses a bundle whose id is not the relay's" fails_with "not the relay's $relay_id" phone_relay on --bundle "$WORK/relay-other/BosunRelay.app"
 check "... and places nothing" test ! -e "$RELAY_PLACED"
+make_relay "$WORK/relay-broken/BosunRelay.app" "$relay_id"
+touch "$WORK/relay-broken/BosunRelay.app/Contents/_CodeSignature/broken"
+check "on refuses a bundle whose signature does not verify (exit 1)" fails_with "does not verify" phone_relay on --bundle "$WORK/relay-broken/BosunRelay.app"
+check "... and places nothing" test ! -e "$RELAY_PLACED"
 out="$(phone_relay on --bundle "$WORK/relay-build/BosunRelay.app" 2>&1)"
 check "on with an ad hoc bundle warns that it is not the publisher's Developer ID, and turns the relay on" contains "$out" "warning: it is not signed with the publisher's Developer ID"
 check "... places the bundle" test -x "$RELAY_PLACED/Contents/MacOS/BosunRelay"
@@ -3765,6 +3769,14 @@ check "... and keeps the bundle and the relay's state" test -x "$RELAY_PLACED/Co
 check "off again, with the job off already, is no error" phone_relay off
 check "status after off says the job is not loaded, and exits 0" bash -c '
   BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay status </dev/null | grep -q "job: not loaded"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+# launchd refusing the job: a stand-in whose bootstrap fails, the rest as the sandbox's
+mv "$HOME/.local/bin/launchctl" "$WORK/launchctl-sandbox"
+printf '#!/bin/bash\n[ "$1" = bootstrap ] && { echo "launchctl $*" >>"%s"; exit 5; }\nexec "%s" "$@"\n' "$RELAY_LOG" "$WORK/launchctl-sandbox" >"$HOME/.local/bin/launchctl"
+chmod +x "$HOME/.local/bin/launchctl"
+check "on when launchd will not load the job fails, saying the job was removed (exit 1)" fails_with "relay not turned on; the job was removed" phone_relay on
+check "... and leaves no plist for the next login or update to load" test ! -e "$RELAY_PLIST"
+check "... nor the job loaded" bash -c '! "$1" print "gui/$(id -u)/$2.relay"' _ "$WORK/launchctl-sandbox" "$RELAY_LABEL"
+mv "$WORK/launchctl-sandbox" "$HOME/.local/bin/launchctl"
 check "relay with no subcommand is a usage error" fails_with_status 2 "relay takes on, off or status" phone_relay
 rm -rf "$HOME/.local/share/bosun-relay" "$HOME/.sandbox/launchd"
 plain_fake launchctl 113

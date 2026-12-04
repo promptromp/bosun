@@ -111,6 +111,40 @@ class OnTest(World):
         self.assertIn("does not verify", str(refused.exception))
         self.assertFalse(self.placed.exists())
 
+    def test_a_placed_copy_that_does_not_verify_is_removed_and_the_one_before_put_back(self) -> None:
+        self.on(self.built)
+        (self.placed / "Contents" / "v1").write_text("the relay placed before")
+        newer = self.home / "newer" / "BosunRelay.app"
+        write_relay(newer)
+        placed = str(self.placed)
+        real = self.tools.__call__
+
+        def copy_breaks(argv: Sequence[str]) -> Run:
+            if argv[0] == "codesign" and argv[-1] == placed:
+                self.tools.calls.append(list(argv))
+                return Run(1, "", f"{placed}: a sealed resource is missing or invalid")
+            return real(argv)
+
+        with self.assertRaises(phone_relay.RelayError) as refused:
+            phone_relay.on(newer, self.placed, self.env, copy_breaks, publisher=PUBLISHER, host=lambda: "x")
+        self.assertIn("the relay there before stays", str(refused.exception))
+        self.assertEqual((self.placed / "Contents" / "v1").read_text(), "the relay placed before")
+        self.assertEqual(sorted(p.name for p in self.placed.parent.iterdir()), ["BosunRelay.app"])
+        self.assertIn(["codesign", "--verify", "--deep", "--strict", placed], self.tools.calls)
+
+    def test_a_first_copy_that_does_not_verify_leaves_nothing_placed(self) -> None:
+        placed = str(self.placed)
+        real = self.tools.__call__
+
+        def copy_breaks(argv: Sequence[str]) -> Run:
+            return Run(1, "", "broken") if argv[0] == "codesign" and argv[-1] == placed else real(argv)
+
+        with self.assertRaises(phone_relay.RelayError):
+            phone_relay.on(
+                self.built, self.placed, self.env, copy_breaks, publisher=PUBLISHER, host=lambda: "x"
+            )
+        self.assertEqual(list(self.placed.parent.iterdir()), [])
+
     def test_on_warns_on_ad_hoc(self) -> None:
         self.tools.developer_id = False
         placed = self.on(self.built)

@@ -144,8 +144,10 @@ def developer_id_warning(bundle: Path, publisher: Publisher, run: Runner) -> str
     )
 
 
-def place(source: Path, placed: Path) -> None:
-    """<source> copied to <placed>, replacing what is there whole: copied beside it first, then renamed."""
+def place(source: Path, placed: Path, check: Callable[[Path], str | None]) -> None:
+    """<source> copied to <placed>, replacing what is there whole: copied beside it first, then renamed. The
+    copy is checked where it lands (<check>: a problem, or None); one with a problem is removed, the bundle
+    that was there put back, and RelayError raised."""
     placed.parent.mkdir(parents=True, exist_ok=True)
     fresh = placed.with_name(f".{placed.name}.new-{os.getpid()}")
     aside = placed.with_name(f".{placed.name}.old-{os.getpid()}")
@@ -154,6 +156,12 @@ def place(source: Path, placed: Path) -> None:
     if placed.exists():
         placed.rename(aside)
     fresh.rename(placed)
+    problem = check(placed)
+    if problem:
+        shutil.rmtree(placed, ignore_errors=True)
+        if aside.exists():
+            aside.rename(placed)
+        raise RelayError(f"refused the copy placed at {placed}: {problem}; the relay there before stays")
     shutil.rmtree(aside, ignore_errors=True)
 
 
@@ -197,12 +205,16 @@ def on(
     source = bundle or placed
     if bundle is None and not placed.exists():
         raise RelayError(f"no relay is placed at {placed}: give its bundle with --bundle <path>")
-    problem = bundle_problem(source, relay_bundle_id(publisher)) or signature_problem(source, run)
+
+    def check(root: Path) -> str | None:
+        return bundle_problem(root, relay_bundle_id(publisher)) or signature_problem(root, run)
+
+    problem = check(source)
     if problem:
         raise RelayError(f"refused {source}: {problem}")
     warning = developer_id_warning(source, publisher, run)
     if bundle is not None and bundle.resolve() != placed.resolve():
-        place(bundle, placed)
+        place(bundle, placed, check)
     return Placed(placed, (warning,) if warning else (), write_deployment(env, host))
 
 

@@ -106,6 +106,13 @@ answer() { # <args...>
   phone_live "${args[@]}"
 }
 
+# A failed load leaves no plist that launchd would load at the next login, or an update's reload: the job booted
+# out and its plist removed. The placed bundle and BOSUN_DEPLOYMENT stay.
+relay_not_on() { # <why>
+  reload_job "$(relay_label)" /dev/null "$(relay_plist)" >/dev/null 2>&1
+  die "relay not turned on; the job was removed: $1"
+}
+
 # bosun phone relay on: the bundle checked and placed (lib/phone_relay.py), the config read again for the deployment
 # id it may have written, then the job rendered, loaded (reload_job) and checked loaded.
 relay_on() { # [--bundle <path>]
@@ -124,12 +131,12 @@ relay_on() { # [--bundle <path>]
     rm -f "$rendered"
     die "could not render the relay's launchd job"
   fi
-  reload_job "$(relay_label)" "$rendered" "$(relay_plist)" || {
+  if ! reload_job "$(relay_label)" "$rendered" "$(relay_plist)"; then
     rm -f "$rendered"
-    die "could not load the relay's launchd job"
-  }
+    relay_not_on "launchctl could not load it"
+  fi
   rm -f "$rendered"
-  job_loaded "$(relay_label)" || die "launchd does not show the relay's job $(relay_label) after loading it"
+  job_loaded "$(relay_label)" || relay_not_on "launchd does not show $(relay_label) after loading it"
   echo "the relay is on: launchd runs $(relay_bundle) as $(relay_label) (bosun phone relay status says how it is)"
 }
 
