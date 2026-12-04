@@ -158,7 +158,8 @@ def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, di
 
 def _asks(facts: PhoneFacts) -> list[dict[str, Any]]:
     found = [_ask(facts, w, w.ask) for w in facts.windows if w.ask is not None]
-    return [entry for _, entry in sorted(found, key=lambda pair: pair[0])]  # stable: longest wait first
+    # longest wait first, then by window: the same state is the same report, whatever the windows' order
+    return [entry for _, entry in sorted(found, key=lambda pair: (pair[0], pair[1]["window"]))]
 
 
 def report(facts: PhoneFacts) -> dict[str, Any]:

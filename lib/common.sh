@@ -1704,17 +1704,28 @@ app_label() { echo "$BOSUN_LAUNCHD_LABEL.app"; }
 app_plist() { echo "$HOME/Library/LaunchAgents/$(app_label).plist"; }
 app_bundle() { echo "$HOME/Applications/bosun.app"; }
 
+# The phone relay's job (templates/launchd-relay.plist): there while its plist is, which `bosun phone relay on`
+# makes and `relay off` removes; install.sh and `bosun update` keep a present one current and never make one. Its
+# bundle lives outside the install and every version's folder, so an update or a prune never moves it, and `off`
+# keeps it and the relay's state ($BOSUN_STATE_DIR/relay, its --state); uninstall removes both.
+relay_label() { echo "$BOSUN_LAUNCHD_LABEL.relay"; }
+relay_plist() { echo "$HOME/Library/LaunchAgents/$(relay_label).plist"; }
+relay_bundle() { echo "$HOME/.local/share/bosun-relay/BosunRelay.app"; }
+relay_state_dir() { echo "$BOSUN_STATE_DIR/relay"; }
+
 # Every launchd job bosun can have loaded: what `bosun uninstall` looks for.
 # Each launchd job's label and what it runs, a line each, tab-separated: `bosun`, a bosun command through the
-# install link; `app`, the menu bar app's own binary (its Open at Login job). An update unloads a `bosun` job the
-# version it goes to does not list, as it would run a command that version lacks, and never an `app` one, which
-# runs no bosun and which no reload makes again (lib/update_facts.py, dropped_jobs).
+# install link; `app`, the menu bar app's own binary (its Open at Login job); `relay`, the phone relay's own binary,
+# which runs bosun commands itself. An update unloads a `bosun` job the version it goes to does not list, as it
+# would run a command that version lacks, and never an `app` or `relay` one, which no reload makes again: a relay
+# left to an older bosun says that bosun is too old (lib/update_facts.py, dropped_jobs).
 job_kinds() {
   local label
   for label in "$BOSUN_LAUNCHD_LABEL" "$(watchdog_label)" "$(learn_label)" "$(console_label)" "$(now_label)" "$(login_label)" "$(waketest_label)"; do
     printf '%s\tbosun\n' "$label"
   done
   printf '%s\tapp\n' "$(app_label)"
+  printf '%s\trelay\n' "$(relay_label)"
 }
 job_labels() { job_kinds | cut -f1 | paste -sd ' ' -; } # every label, on one line (bosun uninstall's list)
 
@@ -1750,6 +1761,23 @@ render_app_plist() {
     <"$BOSUN_ROOT/templates/launchd-app.plist"
 }
 
+# The relay's plist: its bundle's program (CFBundleExecutable is the product's name, BosunRelay), run with the
+# install link, its state folder, its label and this Mac's deployment id (`default` while unset, as the phone
+# cleans an empty one); the environment of bosun's other jobs, and BOSUN_VIA_RELAY=1, which marks what it sends
+# as mine, from the phone (bin/bosun keeps it for send and phone alone).
+render_relay_plist() {
+  local bundle_id
+  bundle_id="$(jq -r '.bundle_id // empty' "$BOSUN_ROOT/app/publisher.json")" && [ -n "$bundle_id" ] || return 1
+  ENV_XML="$(launchd_env_xml BOSUN_VIA_RELAY=1)" LABEL="$(relay_label)" PROGRAM="$(relay_bundle)/Contents/MacOS/BosunRelay" \
+  BOSUN="$BOSUN_CMD" STATE="$(relay_state_dir)" DEPLOYMENT="${BOSUN_DEPLOYMENT:-default}" BUNDLE_ID="$bundle_id.probe" \
+  LOGS="$BOSUN_LOG_DIR" \
+    ruby -e 'print STDIN.read
+      .gsub("__LABEL__", ENV["LABEL"]).gsub("__PROGRAM__", ENV["PROGRAM"]).gsub("__BOSUN__", ENV["BOSUN"])
+      .gsub("__STATE__", ENV["STATE"]).gsub("__DEPLOYMENT__", ENV["DEPLOYMENT"]).gsub("__BUNDLE_ID__", ENV["BUNDLE_ID"])
+      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
+    <"$BOSUN_ROOT/templates/launchd-relay.plist"
+}
+
 render_learn_plist() {
   ENV_XML="$(launchd_env_xml)" CALENDAR="$(launchd_calendar_xml "$BOSUN_LEARN_AT" "$BOSUN_DAYS")" \
   LABEL="$(learn_label)" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" \
@@ -1779,7 +1807,7 @@ job_wanted() { # <label>
 # The plist of the launchd job <label> as this version renders it from the config: the morning job,
 # the watchdog, learning with BOSUN_LEARN_ENABLED=1, the console with BOSUN_CONSOLE_ALWAYS=1, the job
 # that runs the morning run now, the login job with BOSUN_START_AT_LOGIN=1 (job_setting), and the app's login
-# job while its plist is there; nothing for a job not wanted.
+# job and the phone relay's while each one's plist is there; nothing for a job not wanted.
 render_job() { # <label>
   case "$1" in
     "$BOSUN_LAUNCHD_LABEL") render_launchd_plist "$1" "$BOSUN_START_TIME" "$BOSUN_DAYS" "" BOSUN_TRIGGER=launchd ;;
@@ -1789,6 +1817,7 @@ render_job() { # <label>
     "$(now_label)") render_now_plist ;;
     "$(login_label)") if job_wanted "$1"; then render_login_plist; fi ;;
     "$(app_label)") if [ -e "$(app_plist)" ]; then render_app_plist; fi ;;
+    "$(relay_label)") if [ -e "$(relay_plist)" ]; then render_relay_plist; fi ;;
   esac
 }
 
@@ -1893,7 +1922,7 @@ job_changed() { # <label> <rendered> <installed>
 reload_changed_jobs() { # [--dry-run]
   local label installed rendered status=0 changed
   rendered="$(mktemp)" || return 1
-  for label in "$BOSUN_LAUNCHD_LABEL" "$(watchdog_label)" "$(learn_label)" "$(console_label)" "$(now_label)" "$(login_label)" "$(app_label)"; do
+  for label in "$BOSUN_LAUNCHD_LABEL" "$(watchdog_label)" "$(learn_label)" "$(console_label)" "$(now_label)" "$(login_label)" "$(app_label)" "$(relay_label)"; do
     installed="$HOME/Library/LaunchAgents/$label.plist"
     if ! render_job "$label" >"$rendered"; then
       log "ERROR: could not render the plist of $label" >&2

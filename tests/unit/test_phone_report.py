@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import phone_live
 import phone_report
 import pytest
 from agent_files import Ask
@@ -94,6 +95,18 @@ def test_no_windows_is_a_mac_and_no_asks() -> None:
 def test_asks_longest_wait_first() -> None:
     out = phone_report.report(_asks(("new", 5), ("old", 500), ("mid", 50)))
     assert [a["window"] for a in out["asks"]] == ["old", "mid", "new"]
+
+
+def test_the_same_state_is_the_same_report() -> None:
+    """Asks that waited as long go by window, whatever order the windows came in (the windows' own lists keep
+    tmux's order), and the printed report sorts its keys: the relay compares reports before it writes."""
+    first = phone_report.report(_asks(("b", 50), ("a", 50), ("c", 500)))
+    second = phone_report.report(_asks(("a", 50), ("c", 500), ("b", 50)))
+    assert first["asks"] == second["asks"]
+    assert [a["window"] for a in first["asks"]] == ["c", "a", "b"]
+    again = phone_report.report(_asks(("b", 50), ("a", 50), ("c", 500)))
+    assert phone_live.report_text(first) == phone_live.report_text(again)
+    assert phone_live.report_text(first) == json.dumps(first, indent=2, sort_keys=True)
 
 
 @pytest.mark.parametrize(("idle", "waited", "held"), [(59, 119, True), (60, 0, False), (0, 120, False)])

@@ -114,6 +114,7 @@ impacted_map = [
     "bin/bosun=tests/unit/test_update.py",
     "bin/bosun=tests/unit/test_update_back.py",
     "bin/bosun=tests/unit/test_update_facts.py",
+    "bin/bosun=tests/unit/test_phone_relay.py",
     "bin/bosun=tests/unit/test_update_gate.py",
     # What a test reads of bosun's programs to hold a constant to it (the watchdog job's interval), or a
     # command's usage to its table (the watchdog's checks).

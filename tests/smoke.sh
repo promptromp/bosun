@@ -3717,6 +3717,59 @@ check "... noted as bosun's paste" grep -q "$answer_hash" "$BOSUN_STATE_DIR/even
 check "... and never as the phone's" bash -c '! grep -qs "$1" "$2"' _ "$answer_hash" "$BOSUN_STATE_DIR/events/phone.jsonl"
 "$BOSUN" stop >/dev/null 2>&1
 
+section phone-relay "bosun phone relay: on, status, off (the stand-ins for launchctl, codesign and scutil)" covers 'libexec/bosun-phone,lib/phone_relay.py,templates/launchd-relay.plist'
+# launchd remembers what it loaded (~/.sandbox/launchd) and logs what it was asked, codesign signs and verifies a
+# stand-in seal, scutil names the Mac: this section's alone, put back to the plain stand-ins at its end. Its own
+# config (no BOSUN_DEPLOYMENT yet) and launchd label.
+RELAY_LOG="$HOME/.sandbox/system.log"
+RELAY_CFG="$WORK/relay-config"
+RELAY_LABEL="com.bosun.smoke-relay"
+RELAY_PLIST="$HOME/Library/LaunchAgents/$RELAY_LABEL.relay.plist"
+RELAY_PLACED="$HOME/.local/share/bosun-relay/BosunRelay.app"
+mkdir -p "$HOME/.sandbox" "$RELAY_CFG"
+printf 'BOSUN_START_TIME="09:00"\n' >"$RELAY_CFG/bosun.env"
+for tool in launchctl codesign scutil; do install -m 755 "$ROOT/tests/sandbox/macos/$tool" "$HOME/.local/bin/$tool"; done
+phone_relay() { BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" phone relay "$@" </dev/null; }
+# make_relay <folder> <bundle id>: a stand-in relay bundle, signed ad hoc; its status --json says it is not running
+make_relay() {
+  mkdir -p "$1/Contents/MacOS"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string><key>CFBundleExecutable</key><string>BosunRelay</string></dict></plist>\n' "$2" >"$1/Contents/Info.plist"
+  printf '#!/bin/sh\necho "$*" >>"%s"\n[ "$1" = status ] && echo %s\nexit 0\n' "$WORK/relay-argv" "'{\"contract\":1,\"running\":false}'" >"$1/Contents/MacOS/BosunRelay"
+  chmod +x "$1/Contents/MacOS/BosunRelay"
+  codesign --force --sign - --identifier "$2" "$1" >/dev/null
+}
+relay_id="$(jq -r .bundle_id "$ROOT/app/publisher.json").probe"
+make_relay "$WORK/relay-build/BosunRelay.app" "$relay_id"
+make_relay "$WORK/relay-other/BosunRelay.app" "$relay_id.other"
+check "on with nothing placed and no --bundle says to give --bundle (exit 1)" fails_with "--bundle <path>" phone_relay on
+check "on refuses a bundle whose id is not the relay's" fails_with "not the relay's $relay_id" phone_relay on --bundle "$WORK/relay-other/BosunRelay.app"
+check "... and places nothing" test ! -e "$RELAY_PLACED"
+out="$(phone_relay on --bundle "$WORK/relay-build/BosunRelay.app" 2>&1)"
+check "on with an ad hoc bundle warns that it is not the publisher's Developer ID, and turns the relay on" contains "$out" "warning: it is not signed with the publisher's Developer ID"
+check "... places the bundle" test -x "$RELAY_PLACED/Contents/MacOS/BosunRelay"
+check "... writes this Mac's deployment id once" grep -qx 'BOSUN_DEPLOYMENT="acme-laptop"' "$RELAY_CFG/bosun.env"
+check "... and bootstraps its job from the plist it rendered with that id and the relay's mark" bash -c '
+  grep -q "^launchctl bootstrap gui/$(id -u) $2\$" "$1" && grep -q "<string>acme-laptop</string>" "$2" && grep -q "<key>BOSUN_VIA_RELAY</key><string>1</string>" "$2"' _ "$RELAY_LOG" "$RELAY_PLIST"
+check "status --json says the job is loaded and passes the relay's own status through" bash -c '
+  relay_json="$(BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay status --json </dev/null)" &&
+  jq -e ".job.loaded == true and .relay.contract == 1 and .relay.running == false and .loginItem == \"unknown\"" <<<"$relay_json"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+check "... asking the placed relay with its state folder" grep -qx "status --json --state $BOSUN_STATE_DIR/relay" "$WORK/relay-argv"
+check "on again without --bundle uses the placed one and keeps the id" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 && [ "$(grep -c "^BOSUN_DEPLOYMENT=" "$1/bosun.env")" = 1 ]' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+mkdir -p "$BOSUN_STATE_DIR/relay"
+echo '{}' >"$BOSUN_STATE_DIR/relay/status.json"
+check "off unloads the job" bash -c 'BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay off </dev/null >/dev/null &&
+  grep -q "^launchctl bootout gui/$(id -u)/$2.relay\$" "$4"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN" "$RELAY_LOG"
+check "... removes its plist" test ! -e "$RELAY_PLIST"
+check "... and keeps the bundle and the relay's state" test -x "$RELAY_PLACED/Contents/MacOS/BosunRelay" -a -e "$BOSUN_STATE_DIR/relay/status.json"
+check "status after off says the job is not loaded, and exits 0" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay status </dev/null | grep -q "job: not loaded"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+check "relay with no subcommand is a usage error" fails_with_status 2 "relay takes on, off or status" phone_relay
+rm -rf "$HOME/.local/share/bosun-relay" "$HOME/.sandbox/launchd"
+plain_fake launchctl 113
+plain_fake codesign 0
+plain_fake scutil 0
+
 section checkin-loop-timing "check-in loop timing" covers 'libexec/bosun-checkin,libexec/bosun-chores'
 # loop_ticks <ticks> <out> [VAR=value...]: runs `bosun checkin --loop` with those settings until its dispatcher has
 # ticked <ticks> times, then stops it, and prints `<ticks seen> <1 if it was still running>`. A tick is a new

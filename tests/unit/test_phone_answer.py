@@ -438,6 +438,31 @@ class TestAnswerCommand(unittest.TestCase):
         code, out, _ = self.run_command(Broken(permission(), ["x"]), namespace(choice="Yes"))
         self.assertEqual((code, json.loads(out)["exit"], json.loads(out)["partial"]), (3, 3, False))
 
+    def test_an_unexpected_error_s_traceback_goes_to_stderr_never_into_the_json(self) -> None:
+        """The JSON names the class only (it may reach the phone); the traceback, with its message, is for the
+        relay's log."""
+
+        class Broken(FakePorts):
+            def lock(self, timeout: float) -> bool:
+                raise RuntimeError("lock folder gone")
+
+        code, out, err = self.run_command(Broken(permission(), ["x"]), namespace(choice="Yes"))
+        self.assertEqual(code, 3)
+        self.assertNotIn("lock folder gone", out)
+        self.assertIn("Traceback", err)
+        self.assertIn("RuntimeError: lock folder gone", err)
+
+        class BadKeys(FakePorts):
+            def press(self, window: str, key: str) -> None:
+                raise OverflowError("secret screen text")
+
+        code, out, err = self.run_command(
+            BadKeys(permission(), [screen("perm-digit-shown")]), namespace(choice="Yes")
+        )
+        self.assertEqual(code, 3)
+        self.assertNotIn("secret", out)
+        self.assertIn("OverflowError: secret screen text", err)
+
     def test_windows_unreadable_before_any_key_is_3_not_partial(self) -> None:
         class Unreadable(FakePorts):
             def asks(self) -> Mapping[str, tuple[str, Ask]]:

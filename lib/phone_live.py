@@ -521,6 +521,11 @@ def refresh_slow(env: Mapping[str, str], wake: str, now: datetime) -> None:
         write_slow(state_dir, wake=(wake == "no", now))
 
 
+def report_text(report: Mapping[str, Any]) -> str:
+    """The report as printed: its keys sorted, so the same state prints the same text (the relay compares)."""
+    return json.dumps(report, indent=2, sort_keys=True)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bosun phone", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -540,7 +545,7 @@ def main(argv: Sequence[str]) -> int:
     args = build_parser().parse_args(list(argv))
     now = datetime.now(UTC)
     if args.command == "report":
-        print(json.dumps(phone_report.report(facts(os.environ, now)), indent=2 if args.json else None))
+        print(report_text(phone_report.report(facts(os.environ, now))))
         return 0
     if args.command == "answer":
         return answer_command(os.environ, args)

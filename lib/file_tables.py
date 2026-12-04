@@ -65,6 +65,7 @@ STATE_FILES = (
     (".phone-slow.json.*", WORKING),
     ("phone-slow.lock", WORKING),  # held by the refresh that finds those out
     ("phone-answer.lock", WORKING),  # one `bosun phone answer` at a time, Mac-wide
+    ("relay", WORKING),  # the phone relay's state (its --state: its lock, state.json, status.json)
     ("update-skip.json", WORKING),  # the release `--skip` said not to offer
     (".update-skip.json.tmp", WORKING),
     ("quit.json", WORKING),  # bosun is stopped until started (lib/quit_state.py)

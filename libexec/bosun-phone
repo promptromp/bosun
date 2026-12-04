@@ -1,6 +1,7 @@
 #!/bin/bash
 # Usage: bosun phone report [--json]
 #        bosun phone answer <ask id> (--choice <label> | --text -) [--json]
+#        bosun phone relay on [--bundle <path>] | off | status [--json]
 #
 # What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
 # (running, since when, the schedule, each window's activity and agent version, bosun's version, whether a newer
@@ -20,6 +21,17 @@
 #           or changed ("partial": true once a key was pressed; never retried); 4: refused (a dialog, a label
 #           not among the ask's, text where it takes none, an agent whose prompts are not answered).
 #           With --json it prints one object on every exit.
+#   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
+#           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
+#           signature whole) and placed at ~/.local/share/bosun-relay/BosunRelay.app, a warning when it is not
+#           the publisher's Developer ID; without --bundle, the one placed already. BOSUN_DEPLOYMENT is written to
+#           bosun.env if it is unset. Then the job is rendered and loaded, and checked loaded. Exit 1: refused.
+#           off: the job unloaded and its plist removed; the bundle and the relay's state ($BOSUN_STATE_DIR/relay)
+#           stay. It is the relay's only off switch: quit and stop leave it running, since the phone starts
+#           bosun through it.
+#           status: the job, the Login Items switch (unknown until the relay reports it) and the relay's own
+#           status (its health, last good poll, last error, paused until, build); a relay that cannot say is
+#           `relay: null` with why. Always exit 0.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 load_config
@@ -94,6 +106,56 @@ answer() { # <args...>
   phone_live "${args[@]}"
 }
 
+# bosun phone relay on: the bundle checked and placed (lib/phone_relay.py), the config read again for the deployment
+# id it may have written, then the job rendered, loaded (reload_job) and checked loaded.
+relay_on() { # [--bundle <path>]
+  local place rendered
+  place=(place --to "$(relay_bundle)")
+  case "$#:${1:-}" in
+    0:) ;;
+    2:--bundle) place+=(--bundle "$2") ;;
+    *) die_usage "relay on takes only --bundle <path>" ;;
+  esac
+  BOSUN_CONFIG_DIR="$BOSUN_CONFIG_DIR" BOSUN_DEPLOYMENT="$BOSUN_DEPLOYMENT" \
+    python3 "$BOSUN_ROOT/lib/phone_relay.py" "${place[@]}" || exit 1
+  load_config
+  rendered="$(mktemp)" || die "could not make a temporary file"
+  if ! render_relay_plist >"$rendered" || ! plutil -lint -s "$rendered" >&2; then
+    rm -f "$rendered"
+    die "could not render the relay's launchd job"
+  fi
+  reload_job "$(relay_label)" "$rendered" "$(relay_plist)" || {
+    rm -f "$rendered"
+    die "could not load the relay's launchd job"
+  }
+  rm -f "$rendered"
+  job_loaded "$(relay_label)" || die "launchd does not show the relay's job $(relay_label) after loading it"
+  echo "the relay is on: launchd runs $(relay_bundle) as $(relay_label) (bosun phone relay status says how it is)"
+}
+
+relay_off() {
+  reload_job "$(relay_label)" /dev/null "$(relay_plist)" || die "could not turn the relay off"
+  echo "the relay is off; its bundle ($(relay_bundle)) and state ($(relay_state_dir)) stay for bosun phone relay on"
+}
+
+relay() { # <on|off|status> [args...]
+  local sub="${1:-}"
+  [ $# -eq 0 ] || shift
+  case "$sub" in
+    on) relay_on "$@" ;;
+    off)
+      [ $# -eq 0 ] || die_usage "relay off takes no arguments"
+      relay_off
+      ;;
+    status)
+      case "$#:${1:-}" in 0: | 1:--json) ;; *) die_usage "relay status takes only --json" ;; esac
+      python3 "$BOSUN_ROOT/lib/phone_relay.py" status --label "$(relay_label)" --bundle "$(relay_bundle)" \
+        --state "$(relay_state_dir)" "$@"
+      ;;
+    *) die_usage "relay takes on, off or status" ;;
+  esac
+}
+
 case "${1:-}" in
   "" | -h | --help)
     usage
@@ -109,6 +171,10 @@ case "${1:-}" in
   answer)
     shift
     answer "$@"
+    ;;
+  relay)
+    shift
+    relay "$@"
     ;;
   refresh-slow) refresh_slow ;;
   *) die_usage "unknown command $1" ;;

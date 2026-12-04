@@ -269,7 +269,7 @@ launchd_for_real() {
 }
 
 jobs_are_gone() {
-  for job in "$LABEL" "$LABEL.watchdog" "$LABEL.learn" "$LABEL.console" "$LABEL.login"; do
+  for job in "$LABEL" "$LABEL.watchdog" "$LABEL.learn" "$LABEL.console" "$LABEL.login" "$LABEL.relay"; do
     check "$job is unloaded" bash -c '! launchctl print "$1"' _ "$DOMAIN/$job"
     check "... launchd cannot run it" bash -c '! launchctl kickstart "$1"' _ "$DOMAIN/$job"
     check "... and its plist is gone" test ! -e "$HOME/Library/LaunchAgents/$job.plist"

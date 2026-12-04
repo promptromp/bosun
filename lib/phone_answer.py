@@ -25,6 +25,7 @@ prompt was sent. Nothing is ever retried.
 from __future__ import annotations
 
 import sys
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -254,7 +255,9 @@ def typed(typing: Typing, ports: Ports) -> Outcome:
 
 
 def unexpected(error: Exception) -> str:
-    """An unexpected failure's words: its class only, never its message (which may hold screen text)."""
+    """An unexpected failure's words: its class only, never its message (which may hold screen text). The
+    whole traceback goes to stderr, outside the JSON, for the relay's log."""
+    traceback.print_exception(error, file=sys.stderr)
     return f"the answer stopped on an unexpected {type(error).__name__}"
 
 

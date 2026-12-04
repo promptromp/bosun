@@ -207,10 +207,12 @@ recommended one"); "Send what I said" sends your words instead.
 ## The relay
 
 The relay is `BosunRelay`, a small signed Mac helper in `phone/Relay/`. It carries requests, answers and commands
-between iCloud and bosun, and runs only bosun's own commands. Its phone side is built. bosun's side of it
-(`bosun phone report|answer|relay`) is not, so for now no bosun window reaches the phone, and
-`bosun phone relay on` (which will install the relay as a launchd job once bosun's side exists) does not exist yet.
-Design: [design/phone-relay.md](design/phone-relay.md).
+between iCloud and bosun, and runs only bosun's own commands. `bosun phone relay on --bundle
+phone/.build/export-relay/BosunRelay.app` checks the build (its bundle id, its signature; a warning when it is not
+the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app`, sets this Mac's
+`BOSUN_DEPLOYMENT` if it is unset, and runs it as a launchd job. `bosun phone relay status` says how it is, and
+`bosun phone relay off` is its only off switch: quitting or stopping bosun leaves it running, since the phone starts
+bosun through it. Design: [design/phone-relay.md](design/phone-relay.md).
 
 It needs the Developer ID build, signed in to the same iCloud account as the phone. The unsigned `phone/build.sh
 mac` build only shows that it compiles. The Developer ID export is manual: set `BOSUN_RELAY_PROFILE` to the name of

@@ -2162,6 +2162,37 @@ prompts() {
   prompts_emit
 }
 
+# The phone's answers through `bosun phone answer`, as the relay runs it, to a real Claude's permission prompts in
+# the prompts part's window: Yes by its label (the touch runs), then No with the phone's text on stdin (it does
+# not run, and the text reaches Claude as my prompt).
+PHONE_TEXT="use a different name"
+phone_ask() { # <jq field>: the field of this window's one permission ask in `bosun phone report --json`
+  bosun phone report --json </dev/null | jq -r --arg w "$PW" "[.asks[] | select(.window == \$w and .kind == \"permission\")] | if length == 1 then .[0].$1 // empty else empty end"
+}
+phone_text_in_transcript() {
+  [ -n "$PW_TRANSCRIPT" ] && jq -e -s --arg t "$PHONE_TEXT" 'any(.[]; .type == "user" and ((.message.content | tostring) | contains($t)))' "$PW_TRANSCRIPT" >/dev/null
+}
+phone_answer_live() {
+  local id yes
+  echo "the phone's answers to a real Claude's permission prompts"
+  if prompts_setup && pw_send phone-yes "$(perm_ask phone-yes)" && pw_await phone-yes 120; then
+    id="$(phone_ask id)" yes="$(phone_ask yes)"
+    check "bosun phone report --json shows the ask" test -n "$id"
+    check "bosun phone answer --choice <its yes label> exits 0" bosun phone answer "$id" --choice "${yes:-Yes}" --json
+    check "... and the touch runs" wait_for 60 test -e "$PW_DIR/probe-phone-yes"
+    pw_settle phone-yes
+    if pw_send phone-text "$(perm_ask phone-text)" && pw_await phone-text 120; then
+      id="$(phone_ask id)"
+      check "a second ask is in the report" test -n "$id"
+      check "bosun phone answer --text - (the phone's text on stdin) exits 0" bash -c 'printf %s "$2" | bosun phone answer "$1" --text - --json' _ "$id" "$PHONE_TEXT"
+      pw_settle phone-text
+      check "... a No: the touch does not run" test ! -e "$PW_DIR/probe-phone-text"
+      check "... and the text reaches Claude as a prompt in its transcript" wait_for 30 phone_text_in_transcript
+    fi
+  fi
+  prompts_teardown
+}
+
 source "$(dirname "$0")/live_agy.sh"
 
 # ---- the parts of `go` on Claude Code and Codex (tests/sandbox/e2e_parts.sh) ----------------------------------------
@@ -2174,6 +2205,7 @@ claude_only() { # <what>: Claude Code's alone (its sessions are where quotes are
 part_install() { install_it; }
 part_windows() { real_windows; }
 part_prompts() { claude_only "Claude Code's prompts" && prompts; }
+part_phone_answer() { claude_only "the phone's answers" && phone_answer_live; }
 part_hand_over() {
   hand_over
   show_what_happened
@@ -2233,6 +2265,7 @@ other_steps "$@"
 part install "the first-run screens, the install by what it says, the world's windows named and its ontology seeded" covers 'get.sh,bin/bosun,install.sh,lib/preflight.sh,lib/harnesses/claude.sh,lib/harnesses/codex.sh,lib/init*.py,lib/claude_state.py,lib/codex_state.py,libexec/bosun-init,libexec/bosun-doctor,tests/sandbox/live/**,tests/fixtures/knowledge/acme-import.jsonl'
 part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line'
 part prompts "Claude Code's prompts recorded: screens, keys, transcript timing" needs install paid covers 'lib/claude_state.py,lib/claude_prompts.py,lib/signals.py,lib/common.sh#signal_hook_settings,lib/pane_input.py,lib/screen_text.py,tests/fixtures/claude/prompts/**'
+part phone-answer "the phone's answers (bosun phone answer, as the relay runs it) to a real Claude's permission prompts" needs install paid covers 'lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,libexec/bosun-phone'
 part hand-over "a real task, from the orchestrator to the repo window, reported and a pull request opened" needs windows paid covers 'orchestrator/policy.md,orchestrator/plugin/**,orchestrator/tasks/**,lib/delegate.py,libexec/bosun-delegate,lib/hook.py,lib/ledger.py,lib/guard.py,libexec/bosun-guard,lib/common.sh#repo_slug_of_dir'
 part ontology "the ontology end to end: a brief's pack, a retired environment, routing, a rule captured in my words" needs windows paid covers 'orchestrator/knowledge.md,lib/knowledge.py,lib/knowledge_query.py,lib/knowledge_review.py,lib/knowledge_model.py,libexec/bosun-kg,lib/agent_state.py,lib/approvals.py,lib/delegate.py,lib/common.sh#knowledge_rules,lib/common.sh#window_knowledge_prompt,lib/common.sh#orchestrator_policy'
 part plugin-pickup "whether a running Claude picks up a changed command file of its plugin" needs install paid covers 'orchestrator/plugin/**'
