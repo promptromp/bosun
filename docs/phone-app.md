@@ -36,23 +36,75 @@ The app has four tabs, shown as icons: Waiting, History, Macs and Settings.
 
 | Tab | What it shows |
 |---|---|
-| **Waiting** (a tray, with a count badge) | Every request of the last 24 hours that is still open, grouped by Mac, newest first. Each row has the window that asks, its age, the title, and quick buttons |
+| **Waiting** (a tray, with a count badge) | What needs you: every request of the last 24 hours that is still open, newest first, one card each, and below them what your agents are doing now |
 | **History** (a clock) | What left Waiting in the last 30 days (at most 500 entries), grouped by day, with the answer and how it was given |
 | **Macs** (a computer) | One row per Mac that reported or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
 | **Settings** (a gear) | The Lock Screen card, the permissions, Siri, and the version |
 
 ### Waiting
 
-The quick buttons depend on the request:
+Waiting is a to-do list. Under the title a line counts it: "4 need you · 3 working", or "Nothing needs you" when
+no request does (with "· 2 snoozed" when some are set aside). When there is nothing at all to show, no cards, no
+snoozed requests and no Working rows, the screen says "Nothing waiting" and when you last answered. (Before iOS 26
+the count line is the list's first row.)
 
-- **A yes-or-no request:** Approve, Deny, and a round microphone button for a spoken answer.
-- **A choice with a recommendation:** a starred button with the recommended answer's own words ("★ Retry in the
-  queue"), Choose, and the microphone.
-- **A choice without one:** Choose and the microphone.
+**Needs you** has one card per request, newest first, whatever Mac it came from. A card shows, top to bottom:
 
-Tap a row for the whole request: the full text, every option (the recommended one starred), a large microphone
-button and a field for a typed answer. Labels never run off a button: a long one is cut short with "…", and the
-buttons wrap to a second line at large text sizes.
+- the Mac and the window that ask ("Work · invoice-exporter"), and how long ago;
+- the title, in bold;
+- a box that says what answering will do. It is the line the Mac sent with the request. A choice with a
+  recommendation and no such line says "Recommended: By month". Otherwise the box shows the first two lines of the
+  request's text, and a request with no text has no box;
+- the buttons.
+
+The buttons depend on the request:
+
+- **A yes-or-no request:** Approve, Deny, and round buttons to snooze and for more.
+- **A choice with a recommendation:** a starred button with the recommended answer's own words ("★ By month"),
+  Choose…, and the round buttons.
+- **A choice without one:** Choose… and the round buttons.
+
+Approve, the starred answer and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
+The more button (three dots) offers Open, Answer by voice, Snooze and Dismiss. Swiping a card still dismisses it.
+
+Tap the card itself for the whole request: the full text, every option (the recommended one starred), a large
+microphone button and a field for a typed answer. Labels never run off a button: a long one is cut short with "…".
+At large text sizes the card's buttons stack, one under the other, and the count line moves into the list.
+
+**The fold.** The first two cards show. The rest are under "Show 2 more", which opens them in place ("Show fewer"
+closes them again). With three requests all three show: the fold never hides just one.
+
+**Snooze.** The round clock button sets a request aside until later. It offers In an hour, This evening (18:00) and
+Tomorrow morning (09:00), in the phone's time zone. A choice that would end after the request expires is not
+offered, and when none fits the menu says "Expires at 14:32". So a snoozed request always comes back while you can
+still answer it. A snoozed request leaves Needs you, the badge, the Lock Screen card and Siri, and its notification
+goes. A row, "Snoozed · 1", appears under the cards; it opens the list of snoozed requests, each with when it comes
+back ("until 17:00") and Wake now, which brings it back at once. When the time comes the request returns to Waiting
+and a quiet notification, "Back: Push fix-rounding?", says so (it is delivered passive and silent: no sound, it does not light the screen, and it waits with your notifications). Snoozing
+is this phone's: another phone, the iPad or a Mac does not see it. It never extends the 24 hours, and an answer from
+another device clears it. When everything left is snoozed, the line says "Nothing needs you · 2 snoozed", and Siri
+says how many are snoozed and when the next is back.
+
+**Working** lists the windows on your Macs that are working or that wait, working first. A row has the window's
+name, the Mac and what it is doing ("Work · running the tests"), and on the right how long. A window the Mac says
+waits reads one of three ways (a fourth when iCloud cannot be read, below):
+
+- "waits on you" (amber), when you have a request from that window that is not answered. Tap the row to go to its
+  card, which unfolds if it is folded;
+- "waits on you · snoozed", when all of its requests are snoozed. Tap the row for the Snoozed list;
+- "waits at the Mac", when you have no request from it (you just answered, or it asked a question that never became a
+  request). Tap the row for the Mac's page.
+
+A working row also opens its Mac's page. Windows that are idle are counted in a footer ("2 idle"). A Mac that has not
+reported for 15 minutes shows its rows dimmed with "as of 14:02" ("as of yesterday 17:42" when the report is from
+yesterday), and its windows are not counted in the headline's "working". A Mac that has not reported for 24 hours is
+left out altogether. The section is not shown when no Mac reports what its windows do, or when no window works or
+waits.
+
+When iCloud cannot be read, the phone cannot tell what a waiting window waits on, so those rows read "Lab · waiting"
+(tap for the Mac's page) rather than "waits at the Mac", the Needs you line shows "Couldn't reach iCloud. Try
+again." instead of "Nothing needs you", and the headline leaves "Nothing needs you" out: "2 working", or "Not up to
+date" when nothing else is left to say. Pull down to refresh reloads the requests and the Macs together.
 
 A request leaves Waiting for History when:
 
@@ -126,6 +178,8 @@ the phone stays in your pocket. You can also say:
 | "Securely approve in bosun" | The same, after Face ID or the passcode |
 | "Show bosun card" | Starts the Lock Screen card |
 
+When iCloud can't be reached and the phone has nothing saved to read, "What does bosun need" says "There was a problem getting bosun's latest activity" instead of saying nothing waits. "Approve in bosun" and "Answer in bosun" then do nothing and say so ("There was a problem getting bosun's latest activity, so nothing was approved", "..., so your answer wasn't sent"), rather than acting on a guess.
+
 With "Approve by voice needs Face ID" on (the default) and the phone locked, "Approve in bosun" records nothing and
 tells you to say "Securely approve in bosun", and "Answer in bosun" asks you to unlock first. Turn the setting off
 to answer and approve from a locked phone by voice alone.
@@ -147,9 +201,16 @@ $P status                                                     # the container, e
 $P send --deployment home --variant timeSensitive --title "Deploy?" --body "PR 12 is green" --window ci
 $P send --deployment home --variant active --title "Which base?" --body "Branch from?" --option main --option release
 $P watch --deployment home --timeout 120                      # the answers, as they arrive
+$P send --deployment home --variant active --title "Push fix-rounding?" --body "PR 12" --window invoice-exporter \
+  --effect "Pushes 3 commits and opens a pull request. Nothing is merged."   # the line a card's box shows
 $P mac-report --deployment home --scenario outdated           # a Mac status: current, outdated, update, stopped, password
+$P mac-report --deployment home --scenario working            # what each window does, for the Working list
 $P serve-commands --deployment home --dry-run --timeout 600   # answers the phone's commands with "would run: ..."
 ```
+
+`--effect TEXT` (at most 300 characters) is a new field on the request record. A request with an effect needs the
+`effect` field deployed first: in the CloudKit Console, "Deploy Schema Changes" to Production, as for any new field.
+The `working` scenario reports two windows working, one waiting and one idle.
 
 `$P help` lists every command and option. `--deployment` is the Mac's name (default `$BOSUN_DEPLOYMENT`, else
 `default`).

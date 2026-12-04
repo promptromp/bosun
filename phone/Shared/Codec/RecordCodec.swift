@@ -15,6 +15,8 @@ enum RecordCodec {
     ckRecord["category"] = ask.category
     ckRecord["meta"] = ask.meta.packed
     ckRecord["sentAt"] = ask.sentAt
+    let effect = Effect.clean(ask.effect)
+    if !effect.isEmpty { ckRecord["effect"] = effect }
     return ckRecord
   }
 
@@ -69,7 +71,8 @@ enum RecordCodec {
       deployment: meta?.deployment ?? Deployment.fallback,
       donation: meta?.donation ?? .v1,
       options: meta?.options ?? [],
-      recommended: meta?.recommended
+      recommended: meta?.recommended,
+      effect: Effect.clean(record["effect"] as? String)
     )
   }
 

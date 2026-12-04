@@ -77,14 +77,32 @@ final class ShotUITests: XCTestCase {
     let app = launch([])
     XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
     shot("waiting", suffix: suffix)
+    // The Working section, scrolled into view.
+    scroll(app, to: app.buttons["working-Work-api"])
+    shot("waiting-working", suffix: suffix)
     app.terminate()
     let open = launch(["-bosunOpen", "ask-demo-choice-rec"])
     XCTAssertTrue(open.buttons["request-voice"].waitForExistence(timeout: 10))
     shot("request-rec", suffix: suffix)
   }
 
+  func testWaitingDark() {
+    dark()
+    let app = launch([])
+    XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
+    shot("waiting", suffix: "default-dark")
+    scroll(app, to: app.buttons["working-Work-api"])
+    shot("waiting-working", suffix: "default-dark")
+  }
+
   func testAccessibilitySize() {
     let app = launch(Self.big)
+    XCTAssertTrue(app.otherElements["row-ask-demo-approve"].waitForExistence(timeout: 10))
+    shot("waiting", suffix: "xxxl")
+    scroll(app, to: app.buttons["working-Work-api"])
+    shot("waiting-working", suffix: "xxxl")
+    app.terminate()
+    app.launch()
     scroll(app, to: app.buttons["recommended-ask-demo-choice-rec"])
     center(app, element: app.buttons["recommended-ask-demo-choice-rec"])
     shot("waiting-star", suffix: "xxxl")

@@ -5,13 +5,13 @@ import Foundation
 
 func macReport(_ optionValues: [String: String]) async {
   let scenario = optionValues["scenario"] ?? "current"
-  guard var status = DemoData.macStatus(scenario: scenario) else {
-    usageError("--scenario must be one of current, outdated, update, stopped, password")
+  let now = Date()
+  guard var status = DemoData.macStatus(scenario: scenario, now: now) else {
+    usageError("--scenario must be one of current, outdated, update, stopped, password, working")
   }
   status.closed = StandIn.parseClosed(optionValues["close"] ?? "")
   let who = deployment(optionValues)
   do {
-    let now = Date()
     let record = RecordCodec.record(MacRecord(deployment: who, reportedAt: now, status: status))
     let (saved, _) = try await database().modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
     // The call throws only for the whole request; each record's own failure is in its result.

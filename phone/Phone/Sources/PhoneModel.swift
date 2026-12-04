@@ -10,9 +10,14 @@ import UserNotifications
 final class PhoneModel: ObservableObject {
   @Published var status: [(String, String)] = []
   @Published var asks: [Ask] = []
-  /// What is waiting for an answer (newest first) and the same by Mac; from `WaitingRule`.
+  /// What is waiting for an answer and not snoozed (newest first; the tab badge counts it); from
+  /// `WaitingRule` and `WaitingSet.shown`.
   @Published var waiting: [Ask] = []
-  @Published var groups: [(deployment: String, asks: [Ask])] = []
+  /// The requests a snooze hides until its time, and the snoozes themselves.
+  @Published var snoozed: [Ask] = []
+  @Published var snoozes: [SnoozeEntry] = []
+  /// The windows' activity, by Mac, with the waiting ones from `waiting` and `snoozed`.
+  @Published var working = WorkingList(rows: [], idle: 0, working: 0, reported: false)
   /// The phone's own History (newest first, from `HistoryStore`, seeded in demo mode) and the Macs' reports
   /// (`DemoData` in demo mode).
   @Published var history: [HistoryEntry] = []
@@ -240,8 +245,15 @@ final class PhoneModel: ObservableObject {
       Task { await DeliveredNotifications.remove(askId: entry.askId) }
     }
     history = HistoryStore.load()
-    waiting = result.waiting.filter { ask in !history.contains { $0.askId == ask.askId } }
-    groups = WaitingRule.groups(waiting)
+    let now = Date()
+    // The snoozes are read once: the split and `snoozes` can never disagree.
+    let entries = Snoozes.current(now: now)
+    let split = WaitingSet.shown(asks, entries: entries, now: now)
+    waiting = split.shown.filter { ask in !history.contains { $0.askId == ask.askId } }
+    snoozed = split.snoozed.filter { ask in !history.contains { $0.askId == ask.askId } }
+    snoozes = entries
+    working = WorkingRule.list(
+      macs: macs, shown: waiting, snoozed: snoozed, now: now, asksRead: asksError == nil)
   }
 
   /// The owner swipes a request away: History says "dismissed" and its notifications go.
@@ -260,6 +272,7 @@ final class PhoneModel: ObservableObject {
     if demo {
       macs = DemoData.macs(now: Date())
       macsError = nil
+      recompute()
       return
     }
     do {

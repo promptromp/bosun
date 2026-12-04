@@ -50,4 +50,37 @@ final class DemoDataTests: XCTestCase {
     XCTAssertEqual(DemoData.macStatus(scenario: "stopped")?.running, false)
     XCTAssertEqual(DemoData.macStatus(scenario: "password")?.wakeNeedsPassword, true)
   }
+
+  func testDemoEffects() {
+    let asks = DemoData.asks(now: now)
+    XCTAssertTrue(asks.contains { !$0.isChoice && !$0.effect.isEmpty })
+    for id in ["ask-demo-choice-rec", "ask-demo-long"] {
+      XCTAssertEqual(asks.first { $0.askId == id }?.effect, "", id)
+    }
+  }
+
+  func testWorkingScenarioActivity() throws {
+    let now = Date(timeIntervalSince1970: 1_790_000_000)
+    let status = try XCTUnwrap(DemoData.macStatus(scenario: "working", now: now))
+    XCTAssertEqual(status.windows, ["orchestrator", "api", "web", "docs"])
+    XCTAssertTrue(status.activity.contains { $0.state == .working })
+    XCTAssertEqual(status.activity.filter { $0.state == .waiting }.count, 1)
+    XCTAssertEqual(status.activity.filter { $0.state == .idle }.count, 1)
+    XCTAssertTrue(status.activity.allSatisfy { $0.since < now })
+  }
+
+  func testMacsActivity() {
+    let now = Date(timeIntervalSince1970: 1_790_000_000)
+    let macs = DemoData.macs(now: now)
+    func activity(_ name: String) -> [WindowActivity] {
+      macs.first { $0.deployment == name }?.status.activity ?? []
+    }
+    XCTAssertEqual(activity("Home").map(\.window), ["api", "orchestrator", "web"])
+    XCTAssertEqual(activity("Home").map(\.state), [.waiting, .working, .idle])
+    XCTAssertEqual(activity("Home")[1].doing, "planning the release")
+    XCTAssertEqual(activity("Work").map(\.state), [.waiting, .working])
+    XCTAssertEqual(activity("Work")[1].doing, "running the tests")
+    XCTAssertEqual(activity("Lab").map(\.window), ["orchestrator"])
+    for name in ["Cabin", "Studio", "Attic"] { XCTAssertEqual(activity(name), [], name) }
+  }
 }

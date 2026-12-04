@@ -1,4 +1,4 @@
-// Waiting: the requests from the owner's Macs that still need an answer, a section per Mac.
+// Waiting: the requests from the owner's Macs that still need an answer, as a to-do list of cards.
 import SwiftUI
 
 enum Ages {
@@ -6,6 +6,13 @@ enum Ages {
   static func text(_ date: Date, now: Date = Date()) -> String {
     let formatter = RelativeDateTimeFormatter()
     formatter.unitsStyle = .abbreviated
+    return formatter.localizedString(for: date, relativeTo: now)
+  }
+
+  /// "4 minutes ago", in full, for what VoiceOver reads.
+  static func spoken(_ date: Date, now: Date = Date()) -> String {
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .full
     return formatter.localizedString(for: date, relativeTo: now)
   }
 }
@@ -17,34 +24,23 @@ enum MacName {
   }
 }
 
-/// Puts the Waiting count under the large title on iOS 26 and later (`.navigationSubtitle`); before that
-/// the list shows it as its first row (`WaitingCountRow`), so the availability split lives only here.
+/// Puts the Waiting count under the large title on iOS 26 and later (`.navigationSubtitle`); before that, and at
+/// the accessibility sizes (where the subtitle is cut short), the list shows it as its first row
+/// (`WaitingCountRow`), so the availability and size split lives only here.
 struct WaitingCountSubtitle: ViewModifier {
   let text: String?
+  @Environment(\.dynamicTypeSize) private var typeSize
 
-  static var isNative: Bool {
-    if #available(iOS 26, *) { true } else { false }
+  static func isNative(accessibilitySize: Bool) -> Bool {
+    if #available(iOS 26, *) { !accessibilitySize } else { false }
   }
 
   @ViewBuilder
   func body(content: Content) -> some View {
-    if #available(iOS 26, *), let text {
+    if #available(iOS 26, *), let text, Self.isNative(accessibilitySize: typeSize.isAccessibilitySize) {
       content.navigationSubtitle(text)
     } else {
       content
-    }
-  }
-}
-
-/// The count as the list's first row, for iOS before 26.
-private struct WaitingCountRow: View {
-  let text: String?
-
-  var body: some View {
-    if let text, !WaitingCountSubtitle.isNative {
-      Text(text).font(.footnote).foregroundStyle(.secondary)
-        .listRowBackground(Color.clear)
-        .accessibilityIdentifier("waiting-count")
     }
   }
 }
@@ -53,13 +49,24 @@ struct WaitingView: View {
   @EnvironmentObject var model: PhoneModel
   @State private var chooseAsk: Ask?
   @State private var voiceAsk: Ask?
-  @State private var path: [String] = []
+  @State private var path = NavigationPath()
+  @State private var unfolded = false
+  @State private var snoozedShown = false
+
+  /// Cards, snoozed requests or working windows to show; else the error, else "Nothing waiting".
+  private var showsList: Bool {
+    !model.waiting.isEmpty || !model.snoozed.isEmpty || !model.working.rows.isEmpty
+  }
 
   var body: some View {
     NavigationStack(path: $path) {
       Group {
-        if !model.groups.isEmpty {
-          list
+        if showsList {
+          WaitingList(
+            unfolded: $unfolded, headline: headline,
+            onOpen: { path.append($0.askId) }, onChoose: { chooseAsk = $0 }, onVoice: { voiceAsk = $0 },
+            onShowSnoozed: { snoozedShown = true },
+            onOpenMac: { path.append(MacPageRoute(deployment: $0)) })
         } else if model.asksError != nil {
           failed
         } else {
@@ -67,30 +74,51 @@ struct WaitingView: View {
         }
       }
       .navigationTitle("Waiting")
-      .modifier(WaitingCountSubtitle(text: countText))
+      .modifier(WaitingCountSubtitle(text: showsList ? headline : nil))
       // A refused second answer says so briefly in the default UI (the details are in Diagnostics).
       .task(id: model.notice) {
         guard model.notice != nil else { return }
         try? await Task.sleep(for: .seconds(4))
         if !Task.isCancelled { model.notice = nil }
       }
+      // A snooze that ends while the app is open brings its request back at once.
+      .task(id: nextSnoozeEnd) {
+        guard let end = nextSnoozeEnd else { return }
+        // Looped, since a sleep may end a little early; the half second is the clock's slack.
+        while !Task.isCancelled, Date() <= end {
+          try? await Task.sleep(for: .seconds(max(end.timeIntervalSinceNow, 0) + 0.5))
+        }
+        if !Task.isCancelled { model.recompute() }
+      }
       .navigationDestination(for: String.self) { id in
         if let ask = model.asks.first(where: { $0.askId == id }) { RequestView(ask: ask) }
       }
-      .refreshable { await model.loadAsks() }
+      .navigationDestination(for: MacPageRoute.self) { MacPageView(deployment: $0.deployment) }
+      .refreshable {
+        async let macs: Void = model.loadMacs()
+        await model.loadAsks()
+        await macs
+      }
       .sheet(item: $chooseAsk, onDismiss: model.recompute) { ask in
         NavigationStack { ChoiceView(ask: ask) }.environmentObject(model)
       }
       .sheet(item: $voiceAsk, onDismiss: model.recompute) { ask in
         NavigationStack { VoiceAnswerView(ask: ask) }
       }
+      .sheet(isPresented: $snoozedShown) { SnoozedView().environmentObject(model) }
       .onChange(of: model.waiting) { _, waiting in openFirstIfAsked(waiting) }
     }
   }
 
-  private var countText: String? {
-    WaitingCount.text(requests: model.waiting.count, macs: model.groups.count)
+  /// "4 need you · 2 working": the working count only when a Mac reports activity.
+  private var headline: String {
+    WaitingCount.headline(
+      needYou: model.waiting.count, working: model.working.reported ? model.working.working : nil,
+      snoozed: model.snoozed.count, failed: model.asksError != nil)
   }
+
+  /// When the earliest snooze ends: the list is worked out again then (no polling).
+  private var nextSnoozeEnd: Date? { model.snoozes.map(\.until).min() }
 
   private var empty: some View {
     ContentUnavailableView {
@@ -98,7 +126,7 @@ struct WaitingView: View {
     } description: {
       VStack(spacing: 4) {
         if let notice = model.notice { Text(notice).accessibilityIdentifier("waiting-notice") }
-        if let last = lastAnswered {
+        if let last = model.lastAnswered {
           Text("Last answered \(Ages.text(last))")
         }
       }
@@ -118,76 +146,12 @@ struct WaitingView: View {
     .accessibilityIdentifier("waiting-error")
   }
 
-  private var lastAnswered: Date? {
-    model.history.first { entry in
-      if case .answered = entry.outcome { return true }
-      return false
-    }?.at
-  }
-
-  private var list: some View {
-    List {
-      WaitingCountRow(text: countText)
-      if let notice = model.notice {
-        Text(notice).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("waiting-notice")
-      }
-      if model.asksError != nil {
-        // The list is from the last good read: some requests may be missing.
-        Text(CommandText.cloudDown).font(.footnote).foregroundStyle(.secondary)
-          .accessibilityIdentifier("waiting-error")
-      }
-      ForEach(model.groups, id: \.deployment) { group in
-        Section {
-          ForEach(group.asks, id: \.askId) { ask in row(ask) }
-        } header: {
-          header(group.deployment, count: group.asks.count)
-        }
-      }
-    }
-  }
-
-  /// The Mac's name leading and its request count trailing, read as one phrase ("home, 8 requests").
-  private func header(_ deployment: String, count: Int) -> some View {
-    let name = MacName.text(deployment)
-    return HStack {
-      Text(name)
-      Spacer()
-      Text("\(count)").monospacedDigit().accessibilityIdentifier("mac-count-\(deployment)")
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(name), \(count) request\(count == 1 ? "" : "s")")
-  }
-
-  private func row(_ ask: Ask) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text(SpokenName.words(ask.window).isEmpty ? "bosun" : SpokenName.words(ask.window))
-          .font(.subheadline.weight(.semibold))
-        Spacer()
-        Text(Ages.text(ask.sentAt)).font(.caption).foregroundStyle(.secondary)
-      }
-      Text(ask.title).font(.body).accessibilityIdentifier("title-\(ask.askId)")
-      AnswerButtons(
-        ask: ask,
-        onAnswer: { text, via in Task { await model.answer(ask, text: text, via: via) } },
-        onChoose: { chooseAsk = ask },
-        onVoice: { voiceAsk = ask })
-    }
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("row-\(ask.askId)")
-    .contentShape(Rectangle())
-    .onTapGesture { path.append(ask.askId) }
-    .swipeActions(edge: .trailing) {
-      Button("Dismiss", role: .destructive) { model.dismiss(ask) }
-    }
-  }
-
   /// DEBUG only: `-bosunOpen first` (or an ask id) opens that request's page at launch, for screenshots.
   private func openFirstIfAsked(_ waiting: [Ask]) {
     #if DEBUG
       guard path.isEmpty, let target = Self.launchOpen else { return }
-      let ask = target == "first" ? model.groups.first?.asks.first : waiting.first { $0.askId == target }
-      if let ask { path = [ask.askId] }
+      let ask = target == "first" ? model.waiting.first : waiting.first { $0.askId == target }
+      if let ask { path.append(ask.askId) }
     #endif
   }
 
@@ -198,4 +162,14 @@ struct WaitingView: View {
       return args[index + 1]
     }
   #endif
+}
+
+extension PhoneModel {
+  /// When the newest request answered on this phone was answered, for "Last answered".
+  var lastAnswered: Date? {
+    history.first { entry in
+      if case .answered = entry.outcome { return true }
+      return false
+    }?.at
+  }
 }

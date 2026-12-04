@@ -8,6 +8,7 @@
 //   ... subscribe --kind query|database|zone|silent
 //   ... send ... --variant communication --donation v1|me|group|email   (Siri Reply variants)
 //   ... send ... --option "Retry in the client" --option "Retry in the queue" --option "Wait" [--recommend 2]
+//   ... send ... --effect "Pushes 3 commits. Nothing is merged."   (what answering sets off, at most 300 characters)
 //
 // mac-report, command and serve-commands: the stand-in Mac (Probe/MacStandIn.swift).
 //
@@ -25,6 +26,9 @@ let usage = """
     send --variant <active|timeSensitive|communication|passive|unknown> --title T --body B [--window W]
          [--category ASK_DECIDE|ASK_DECIDE_AUTH] [--zone asks|default] [--default-zone]
          [--donation v1|me|group|email] [--option LABEL ... (2-6, repeatable) [--recommend N]]
+         [--effect TEXT]
+         (--effect: what answering sets off, at most 300 characters (a new field: deploy the schema first,
+          docs/design/phone-waiting.md))
          (--zone asks, the default since build 11: the database/zone subscription's plain-alert path;
           --zone default: the retired query subscription's, whose localization-key alert iOS shows raw;
           --variant unknown: as a newer Mac's variant reads, shown as active but never quietened by card mode;
@@ -39,7 +43,7 @@ let usage = """
          query: retired, iOS ignores the NSE's changes to its localization-key alert;
          silent: a content-available push on Ask creation, for the Live Activity card)
     unsubscribe --kind query|database|zone|silent|silentAsks   (deletes it; a missing one counts as deleted)
-    mac-report [--scenario current|outdated|update|stopped|password] [--close <askId>,<askId>]
+    mac-report [--scenario current|outdated|update|stopped|password|working] [--close <askId>,<askId>]
          (a stand-in Mac: saves this deployment's Mac record, overwriting it)
     command --action schedule|refresh|update|start|stop [--arg K=V ...]
          (saves a requested Command, to test without the phone)
@@ -206,7 +210,8 @@ func send(_ optionValues: [String: String]) async {
     let full = Ask(
       askId: Ask.newId(now: now), title: title, body: body, variant: variant,
       window: optionValues["window"] ?? "orchestrator", category: category, sentAt: now, deployment: who,
-      donation: donation, options: options, recommended: recommended)
+      donation: donation, options: options, recommended: recommended,
+      effect: Effect.clean(optionValues["effect"]))
     // The retired default-zone path's push carries the title and body: keep it under
     // APNs' 4096 bytes by cutting a long body (options never are). The Asks zone's push
     // carries no record fields (the NSE fetches the record), so nothing is cut there.

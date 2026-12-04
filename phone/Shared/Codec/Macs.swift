@@ -55,6 +55,51 @@ struct AgentStatus: Codable, Equatable, Sendable {
   }
 }
 
+struct WindowActivity: Codable, Equatable, Sendable {
+  static let maxDoingLength = 60
+
+  /// What a window is doing. An unknown string reads `.idle`.
+  enum State: String, Codable, Sendable {
+    case working, waiting, idle
+
+    init(from decoder: Decoder) throws {
+      let raw = try decoder.singleValueContainer().decode(String.self)
+      self = State(rawValue: raw) ?? .idle
+    }
+  }
+
+  var window: String
+  var state: State
+  var doing: String?
+  var since: Date
+
+  private enum CodingKeys: String, CodingKey { case window, state, doing, since }
+
+  init(window: String, state: State, doing: String?, since: Date) {
+    self.window = window
+    self.state = state
+    self.doing = doing
+    self.since = since
+  }
+
+  /// Without a readable `window` or `since` the entry is dropped (the list keeps the others).
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    window = WindowName.clean(try container.decode(String.self, forKey: .window))
+    since = try container.decode(Date.self, forKey: .since)
+    state = container.lenient(State.self, .state) ?? .idle
+    doing = WindowActivity.cleanDoing(container.lenient(String.self, .doing))
+  }
+
+  /// Trimmed; blank is nil; over 60 characters, the first 59 and "…".
+  static func cleanDoing(_ raw: String?) -> String? {
+    let text = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return nil }
+    guard text.count > maxDoingLength else { return text }
+    return String(text.prefix(maxDoingLength - 1)) + "…"
+  }
+}
+
 struct MacStatus: Codable, Equatable, Sendable {
   static let currentVersion = 1
 
@@ -69,6 +114,8 @@ struct MacStatus: Codable, Equatable, Sendable {
   var agents: [AgentStatus] = []
   /// Request ids this Mac closed in the last 24 hours.
   var closed: [String] = []
+  /// What each window is doing, as the Mac last saw it.
+  var activity: [WindowActivity] = []
 
   /// Never throws: unknown keys are ignored, and a missing or malformed field (at any depth) reads as
   /// unreported while the rest is kept; only JSON that is not an object gives an empty status. Dates are
@@ -97,7 +144,7 @@ struct MacStatus: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case version, bosunVersion, updateAvailable, running, since, schedule, wakeNeedsPassword, windows, agents,
-      closed
+      closed, activity
   }
 
   init() {}
@@ -105,7 +152,8 @@ struct MacStatus: Codable, Equatable, Sendable {
   init(
     version: Int = MacStatus.currentVersion, bosunVersion: String? = nil, updateAvailable: String? = nil,
     running: Bool? = nil, since: Date? = nil, schedule: Schedule? = nil, wakeNeedsPassword: Bool? = nil,
-    windows: [String] = [], agents: [AgentStatus] = [], closed: [String] = []
+    windows: [String] = [], agents: [AgentStatus] = [], closed: [String] = [],
+    activity: [WindowActivity] = []
   ) {
     self.version = version
     self.bosunVersion = bosunVersion
@@ -117,6 +165,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     self.windows = windows
     self.agents = agents
     self.closed = closed
+    self.activity = activity
   }
 
   init(from decoder: Decoder) throws {
@@ -131,6 +180,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     windows = container.lenientArray(String.self, .windows)
     agents = container.lenientArray(AgentStatus.self, .agents)
     closed = container.lenientArray(String.self, .closed)
+    activity = container.lenientArray(WindowActivity.self, .activity)
   }
 }
 

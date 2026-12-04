@@ -28,19 +28,47 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(condition(), what, line: line)
   }
 
+  /// The headline ("4 need you · 2 working"): the navigation subtitle on iOS 26 and later, the list's first
+  /// row before. Matched by its start, since the working part arrives with the Macs' reports.
+  private func headline(_ app: XCUIApplication, _ prefix: String) -> XCUIElement {
+    app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+  }
+
   /// `.badge` reaches the accessibility value after the view updates: wait for it. iOS 26.x's tab bar
   /// exposes no badge in the accessibility tree at all (the value stays empty, whatever the wait), so
-  /// there the Waiting rows, which the badge counts, are waited for instead.
+  /// there the headline's "<n> need you" is waited for instead: it counts the same requests as the badge,
+  /// which folded cards on screen no longer do.
   private func waitForBadge(_ app: XCUIApplication, _ count: Int, line: UInt = #line) {
     if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
-      let rows = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'row-'"))
-      waitUntil("expected \(count) rows", line: line) { rows.count == count }
+      let prefix = count == 1 ? "1 needs you" : "\(count) need you"
+      XCTAssertTrue(
+        headline(app, prefix).waitForExistence(timeout: 10), "expected the headline to start \(prefix)",
+        line: line)
     } else {
       let tab = app.tabBars.buttons.element(boundBy: 0)
       waitUntil("badge is \"\(tab.value ?? "nil")\", expected \(count)", line: line) {
         ((tab.value as? String) ?? "").hasPrefix("\(count)")
       }
     }
+  }
+
+  /// A list builds its rows lazily and the cards are tall: swipe until the element is on screen.
+  private func scroll(_ app: XCUIApplication, to element: XCUIElement, line: UInt = #line) {
+    _ = element.waitForExistence(timeout: 3)
+    var attempts = 0
+    while !(element.exists && element.isHittable), attempts < 15 {
+      app.swipeUp(velocity: .slow)
+      attempts += 1
+    }
+    XCTAssertTrue(element.exists && element.isHittable, "could not scroll to \(element)", line: line)
+  }
+
+  /// Taps "Show N more" and waits for the third card, which the fold hid.
+  private func unfold(_ app: XCUIApplication) {
+    let fold = app.buttons["waiting-fold"]
+    scroll(app, to: fold)
+    fold.tap()
+    XCTAssertTrue(row(app, "ask-demo-choice-plain").waitForExistence(timeout: 10))
   }
 
   func testApproveRemovesTheRowAndLowersTheBadge() {
@@ -52,37 +80,15 @@ final class WaitingUITests: XCTestCase {
     waitForBadge(app, 3)
   }
 
-  /// The count line (the navigation subtitle on iOS 26 and later, the list's first row before) and each
-  /// Mac header's count agree with the rows the demo data puts on screen.
-  func testCountsMatchTheRowsOnScreen() {
-    let app = launch()
-    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
-    let rows = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'row-'")).count
-    // A header may surface as its count alone ("2") or as the combined phrase ("Home, 2 requests"):
-    // one entry per Mac, its number the first run of digits in the label.
-    let elements = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "identifier BEGINSWITH 'mac-count-'")).allElementsBoundByIndex
-    var byMac: [String: Int] = [:]
-    for element in elements where byMac[element.identifier] == nil {
-      byMac[element.identifier] = element.label.split(whereSeparator: { !$0.isNumber }).first.flatMap {
-        Int($0)
-      }
-    }
-    let headers = Array(byMac.keys)
-    let counts = byMac.values.compactMap { $0 }
-    XCTAssertEqual(counts.count, headers.count, "every header shows a number: \(byMac)")
-    XCTAssertEqual(counts.reduce(0, +), rows, "the Macs' counts add up to the rows")
-    XCTAssertGreaterThan(headers.count, 1, "the demo data has more than one Mac")
-    let expected = "\(rows) requests \u{00B7} \(headers.count) Macs"
-    let line = app.staticTexts[expected]
-    XCTAssertTrue(line.waitForExistence(timeout: 10), "the count line reads \(expected)")
-  }
-
   func testSwipeDismissRemovesTheRow() {
     let app = launch()
+    // The plain choice is the third card, folded at first.
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    unfold(app)
     let rowElement = row(app, "ask-demo-choice-plain")
-    XCTAssertTrue(rowElement.waitForExistence(timeout: 10))
-    rowElement.swipeLeft()
+    scroll(app, to: rowElement)
+    // From the title, clear of the card's buttons.
+    app.staticTexts["title-ask-demo-choice-plain"].swipeLeft()
     app.buttons["Dismiss"].tap()
     waitGone(rowElement)
     waitForBadge(app, 3)
@@ -103,12 +109,161 @@ final class WaitingUITests: XCTestCase {
 
   func testChooseOpensTheChoiceSheet() {
     let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    unfold(app)
     let choose = app.buttons["choose-ask-demo-choice-plain"]
-    XCTAssertTrue(choose.waitForExistence(timeout: 10))
+    scroll(app, to: choose)
     choose.tap()
     XCTAssertTrue(app.buttons["choice-option-1"].waitForExistence(timeout: 5))
     app.buttons["choice-option-1"].tap()
     waitGone(row(app, "ask-demo-choice-plain"))
+  }
+
+  /// The demo data has four requests and two working windows: two cards show, the rest are under the fold.
+  func testHeadlineAndFold() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    XCTAssertTrue(headline(app, "4 need you \u{00B7} 2 working").waitForExistence(timeout: 10))
+    XCTAssertTrue(row(app, "ask-demo-choice-rec").exists)
+    // "Show 2 more" says two cards are folded (a row missing from a lazy list proves nothing); after
+    // unfolding the third one exists.
+    let fold = app.buttons["waiting-fold"]
+    scroll(app, to: fold)
+    XCTAssertEqual(fold.label, "Show 2 more")
+    fold.tap()
+    XCTAssertTrue(row(app, "ask-demo-choice-plain").waitForExistence(timeout: 10))
+    scroll(app, to: row(app, "ask-demo-long"))
+    let again = app.buttons["waiting-fold"]
+    scroll(app, to: again)
+    XCTAssertEqual(again.label, "Show fewer")
+    again.tap()
+    waitGone(row(app, "ask-demo-long"))
+  }
+
+  func testWhatHappensShowsTheEffect() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    let effect = "Squash-merges PR #42 into main and deletes its branch. The release job does not run."
+    XCTAssertTrue(app.staticTexts[effect].waitForExistence(timeout: 5))
+  }
+
+  func testSnoozeHidesAndWakeBringsBack() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    waitForBadge(app, 4)
+    app.buttons["snooze-ask-demo-approve"].tap()
+    let hour = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch
+    XCTAssertTrue(hour.waitForExistence(timeout: 5))
+    hour.tap()
+    waitGone(row(app, "ask-demo-approve"))
+    waitForBadge(app, 3)
+    let snoozed = app.buttons["waiting-snoozed"]
+    scroll(app, to: snoozed)
+    XCTAssertEqual(snoozed.label, "Snoozed \u{00B7} 1")
+    snoozed.tap()
+    let wake = app.buttons["wake-ask-demo-approve"]
+    XCTAssertTrue(wake.waitForExistence(timeout: 5))
+    wake.tap()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    waitForBadge(app, 4)
+  }
+
+  /// Every request snoozed: the empty line still says how many are set aside, and so does the Snoozed row.
+  func testNothingNeedsYouSaysHowManyAreSnoozed() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    unfold(app)
+    for id in ["ask-demo-approve", "ask-demo-choice-rec", "ask-demo-choice-plain", "ask-demo-long"] {
+      let snooze = app.buttons["snooze-\(id)"]
+      scroll(app, to: snooze)
+      snooze.tap()
+      let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch
+      XCTAssertTrue(first.waitForExistence(timeout: 5))
+      first.tap()
+      waitUntil("\(id) is snoozed") { !row(app, id).exists }
+    }
+    let nothing = app.staticTexts["waiting-nothing"]
+    XCTAssertTrue(nothing.waitForExistence(timeout: 10))
+    XCTAssertEqual(nothing.label, "Nothing needs you \u{00B7} 4 snoozed")
+    let snoozed = app.buttons["waiting-snoozed"]
+    scroll(app, to: snoozed)
+    XCTAssertEqual(snoozed.label, "Snoozed \u{00B7} 4")
+  }
+
+  /// The demo's Macs report five windows that work or wait, and one idle. The Lab's report is old.
+  func testWorkingRows() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    let api = app.buttons["working-Work-api"]
+    scroll(app, to: api)
+    XCTAssertTrue(api.label.hasPrefix("api, Work \u{00B7} running the tests"), api.label)
+    let lab = app.buttons["working-Lab-orchestrator"]
+    scroll(app, to: lab)
+    XCTAssertTrue(lab.label.contains("waits at the Mac"), lab.label)
+    XCTAssertTrue(lab.label.contains("as of"), lab.label)
+    let waits = app.buttons["working-Home-api"]
+    XCTAssertTrue(waits.label.contains("Home \u{00B7} waits on you"), waits.label)
+    XCTAssertFalse(waits.label.contains("as of"), waits.label)
+    let idle = app.staticTexts["working-idle"]
+    scroll(app, to: idle)
+    XCTAssertEqual(idle.label, "1 idle")
+    let heading = app.descendants(matching: .any)["working-heading"].firstMatch
+    XCTAssertEqual(heading.label, "Working, 5")
+  }
+
+  /// A row that waits on you opens the fold and scrolls to its newest card.
+  func testWaitsOnYouRowScrollsToItsCard() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    let fold = app.buttons["waiting-fold"]
+    scroll(app, to: fold)
+    XCTAssertEqual(fold.label, "Show 2 more", "the third card is folded")
+    let waits = app.buttons["working-Work-web"]
+    scroll(app, to: waits)
+    waits.tap()
+    let card = row(app, "ask-demo-choice-plain")
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
+    waitUntil("the card is on screen") { card.isHittable }
+  }
+
+  /// A row whose requests are all snoozed says so, and opens Snoozed.
+  func testSnoozedWaitsOnYouRowOpensSnoozed() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    unfold(app)
+    let snooze = app.buttons["snooze-ask-demo-choice-plain"]
+    scroll(app, to: snooze)
+    snooze.tap()
+    let hour = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch
+    XCTAssertTrue(hour.waitForExistence(timeout: 5))
+    hour.tap()
+    waitGone(row(app, "ask-demo-choice-plain"))
+    let waits = app.buttons["working-Work-web"]
+    scroll(app, to: waits)
+    XCTAssertTrue(waits.label.contains("waits on you \u{00B7} snoozed"), waits.label)
+    waits.tap()
+    XCTAssertTrue(app.buttons["wake-ask-demo-choice-plain"].waitForExistence(timeout: 5))
+  }
+
+  /// A working row opens its Mac's page.
+  func testWorkingRowOpensTheMacPage() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    let api = app.buttons["working-Work-api"]
+    scroll(app, to: api)
+    api.tap()
+    XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5))
+  }
+
+  func testMoreMenuDismisses() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    app.buttons["more-ask-demo-approve"].tap()
+    let dismiss = app.buttons["Dismiss"]
+    XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+    dismiss.tap()
+    waitGone(row(app, "ask-demo-approve"))
+    waitForBadge(app, 3)
   }
 
   func testAnsweredRequestAppearsInHistoryUnderToday() {

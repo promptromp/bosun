@@ -175,6 +175,8 @@ enum CardControl {
       let decision = current.decide(ask)
       let waiting = !WaitingSet.isGone(askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt)
       guard waiting else { return "gone" }
+      // A snoozed request stays off the card (`staleness` ignores snoozes: it can still be answered).
+      guard !Snoozes.holds(askId: ask.askId, deployment: ask.deployment) else { return "skip reason=snoozed" }
       let claims =
         inApp
         && CardMode.cardShouldClaim(
@@ -289,8 +291,8 @@ enum CardControl {
     }
     var byId: [String: Ask] = [:]
     for ask in asks { byId[ask.askId] = ask }
-    // Only what is still Waiting: never a dismissed, closed, answered or expired request.
-    return WaitingSet.of(Array(byId.values))
+    // Only what is still shown: never a dismissed, closed, answered, expired or snoozed request.
+    return WaitingSet.shown(Array(byId.values)).shown
   }
 
   /// Brings the live card up to date whenever the app gets time (launch, a notification
@@ -306,6 +308,11 @@ enum CardControl {
       let reported = reported(card)
       guard let next = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())
       else {
+        // The card shows a request that was snoozed: it moves to the next one waiting, or goes idle.
+        if current.state == .waiting, Snoozes.holds(askId: current.askId, deployment: current.deployment) {
+          await set(card, CardPlan.nextWaiting(current, known: known, by: path, at: Date()))
+          return "moved askId=\(current.askId) reason=snoozed"
+        }
         // The card shows a request that has left Waiting: it goes idle.
         let hasLeftWaiting =
           current.state == .waiting

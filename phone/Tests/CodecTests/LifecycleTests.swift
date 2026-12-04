@@ -98,17 +98,6 @@ final class LifecycleTests: XCTestCase {
     XCTAssertEqual(result.waiting.map(\.askId), ["b", "a"])
   }
 
-  func testGroupsOrderMacsByNewestRequest() {
-    let start = now.addingTimeInterval(-3600)
-    let h1 = ask("h1", at: start, deployment: "home")
-    let workAsk = ask("w", at: start.addingTimeInterval(300), deployment: "work")
-    let h2 = ask("h2", at: start.addingTimeInterval(600), deployment: "home")
-    let groups = WaitingRule.groups([h1, workAsk, h2])
-    XCTAssertEqual(groups.map(\.deployment), ["home", "work"])
-    XCTAssertEqual(groups[0].asks.map(\.askId), ["h2", "h1"])
-    XCTAssertEqual(groups[1].asks.map(\.askId), ["w"])
-  }
-
   func testFirstOutcomeWins() {
     let first = entry("x", at: now, .answered(text: "yes", via: "in-app"))
     var list = HistoryRule.adding(first, to: [], now: now)
@@ -192,11 +181,28 @@ final class LifecycleTests: XCTestCase {
         records: WaitingRecords(history: [entry("a", at: now)], answered: [], closed: [:]), now: now))
   }
 
-  func testWaitingCountText() {
-    XCTAssertNil(WaitingCount.text(requests: 0, macs: 0))
-    XCTAssertEqual(WaitingCount.text(requests: 1, macs: 1), "1 request")
-    XCTAssertEqual(WaitingCount.text(requests: 3, macs: 1), "3 requests")
-    XCTAssertEqual(WaitingCount.text(requests: 12, macs: 2), "12 requests \u{00B7} 2 Macs")
-    XCTAssertEqual(WaitingCount.text(requests: 2, macs: 2), "2 requests \u{00B7} 2 Macs")
+  func testWaitingHeadline() {
+    XCTAssertEqual(WaitingCount.headline(needYou: 4, working: 3, snoozed: 0), "4 need you \u{00B7} 3 working")
+    XCTAssertEqual(WaitingCount.headline(needYou: 1, working: nil, snoozed: 2), "1 needs you")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 3, snoozed: 0), "Nothing needs you \u{00B7} 3 working")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 0, snoozed: 2), "Nothing needs you \u{00B7} 2 snoozed")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 2, snoozed: 1),
+      "Nothing needs you \u{00B7} 1 snoozed \u{00B7} 2 working")
+    XCTAssertEqual(WaitingCount.headline(needYou: 0, working: nil, snoozed: 0), "Nothing needs you")
+  }
+
+  /// With the requests unread (iCloud failed) "Nothing needs you" would be a false all-clear.
+  func testWaitingHeadlineWhenTheRequestsCouldNotBeRead() {
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: 2, snoozed: 1, failed: true),
+      "1 snoozed \u{00B7} 2 working")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 0, working: nil, snoozed: 0, failed: true), "Not up to date")
+    XCTAssertEqual(
+      WaitingCount.headline(needYou: 3, working: 2, snoozed: 1, failed: true),
+      "3 need you \u{00B7} 2 working")
   }
 }

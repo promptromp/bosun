@@ -118,6 +118,7 @@ nav:
       - Antigravity windows: design/antigravity.md
       - The menu bar app: design/menu-bar.md
       - The phone app: design/phone.md
+      - The phone's Waiting screen: design/phone-waiting.md
       - The control panel and starting at login: design/control-panel.md
       - Connectors: design/connectors.md
       - Approvals: design/approvals.md
@@ -142,6 +143,7 @@ nav:
           - The menu bar app, its commands: plans/menu-bar-cli.md
           - The menu bar app itself: plans/menu-bar-app.md
           - The phone app, into bosun: plans/phone-app.md
+          - The phone's Waiting screen: plans/phone-waiting.md
           - Ontology MVP 3: plans/ontology-mvp3.md
           - The control panel and starting at login: plans/control-panel.md
   - Project:

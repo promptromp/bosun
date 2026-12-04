@@ -1,0 +1,83 @@
+import XCTest
+
+@testable import BosunCodec
+
+/// What a Waiting card shows: its "what happens" line, its buttons, its fold and its short age.
+final class WaitingCardsTests: XCTestCase {
+  let when = Date(timeIntervalSince1970: 1_790_000_000)
+
+  func ask(
+    body: String = "b", options: [String] = [], recommended: Int? = nil, effect: String = ""
+  ) -> Ask {
+    Ask(
+      askId: "ask-1", title: "Merge?", body: body, variant: .active, window: "w",
+      category: AskCategory.decide, sentAt: when, options: options, recommended: recommended,
+      effect: effect)
+  }
+
+  func testWhatHappensOrder() {
+    XCTAssertEqual(
+      WhatHappens.of(ask(effect: "Merges the invoice-exporter PR.")),
+      WhatHappens(text: "Merges the invoice-exporter PR.", clamped: false))
+    XCTAssertEqual(
+      WhatHappens.of(ask(options: ["Squash", "Rebase"], recommended: 2)),
+      WhatHappens(text: "Recommended: Rebase", clamped: false))
+    XCTAssertEqual(
+      WhatHappens.of(ask(body: "  Line one\nLine two\nLine three \n")),
+      WhatHappens(text: "Line one\nLine two\nLine three", clamped: true))
+    XCTAssertNil(WhatHappens.of(ask(body: "")))
+    XCTAssertNil(WhatHappens.of(ask(body: "  ")))
+  }
+
+  func testBlankEffectFallsBack() {
+    XCTAssertEqual(
+      WhatHappens.of(ask(options: ["Squash", "Rebase"], recommended: 2, effect: "  "))?.text,
+      "Recommended: Rebase")
+  }
+
+  func testAChoiceWithNothingElseShowsItsBody() {
+    XCTAssertEqual(
+      WhatHappens.of(ask(body: "Pick one\nmore", options: ["Squash", "Rebase"])),
+      WhatHappens(text: "Pick one\nmore", clamped: true))
+    XCTAssertNil(WhatHappens.of(ask(body: " ", options: ["Squash", "Rebase"])))
+  }
+
+  func testLongEffectIsCutLikeTheRecord() {
+    let long = String(repeating: "x", count: 400)
+    XCTAssertEqual(WhatHappens.of(ask(effect: long))?.text, Effect.clean(long))
+  }
+
+  func testActions() {
+    let approval = CardActions.of(ask())
+    XCTAssertEqual(approval.main, .approve)
+    XCTAssertEqual(approval.second, .deny)
+    let picked = CardActions.of(ask(options: ["Squash", "Rebase"], recommended: 2))
+    XCTAssertEqual(picked.main, .recommended(label: "Rebase", option: 2))
+    XCTAssertEqual(picked.second, .choose)
+    let open = CardActions.of(ask(options: ["Squash", "Rebase"]))
+    XCTAssertEqual(open.main, .choose)
+    XCTAssertNil(open.second)
+  }
+
+  func testFold() {
+    XCTAssertEqual(WaitingFold.visible(2, unfolded: false), 2)
+    XCTAssertEqual(WaitingFold.visible(3, unfolded: false), 3)
+    XCTAssertEqual(WaitingFold.visible(4, unfolded: false), 2)
+    XCTAssertEqual(WaitingFold.hidden(4, unfolded: false), 2)
+    XCTAssertEqual(WaitingFold.visible(4, unfolded: true), 4)
+    XCTAssertEqual(WaitingFold.hidden(4, unfolded: true), 0)
+    XCTAssertEqual(WaitingFold.hidden(3, unfolded: false), 0)
+  }
+
+  func testShortDuration() {
+    func text(_ seconds: TimeInterval) -> String {
+      ShortDuration.text(since: when, now: when.addingTimeInterval(seconds))
+    }
+    XCTAssertEqual(text(30), "now")
+    XCTAssertEqual(text(4 * 60), "4 min")
+    XCTAssertEqual(text(59 * 60), "59 min")
+    XCTAssertEqual(text(2 * 3600 + 5 * 60), "2 h")
+    XCTAssertEqual(text(26 * 3600), "1 d")
+    XCTAssertEqual(text(-10), "now")
+  }
+}

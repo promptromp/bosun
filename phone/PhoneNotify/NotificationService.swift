@@ -61,6 +61,8 @@ final class NotificationService: UNNotificationServiceExtension {
       if let fallback { deliver(fallback) }
       return
     }
+    // Snoozes that ended, or whose request has left Waiting, are dropped on every push.
+    _ = Snoozes.current()
     var items: [Outgoing] = []
     // The real push's size (its userInfo as JSON), to check PushBudget's estimate.
     let pushBytes = Self.bytes(request.content.userInfo)
@@ -76,7 +78,13 @@ final class NotificationService: UNNotificationServiceExtension {
     // A choice ask's body says which option is recommended (after the Ask is cached
     // with its own body).
     content.body = Choice.body(content.body, options: meta.options, recommended: meta.recommended)
-    let styled = await Self.present(content, resolved: resolved, meta: meta, items: &items)
+    var styled = await Self.present(content, resolved: resolved, meta: meta, items: &items)
+    // A push delivered again for a request that is snoozed stays in Notification Center, quietly.
+    if resolved.askId != "unknown", Snoozes.holds(askId: resolved.askId, deployment: meta.deployment) {
+      styled = Self.quietly(styled)
+      items.append(
+        Recorder.event("nse-snoozed", "askId=\(resolved.askId) delivered=passive", source: Source.notify))
+    }
     // Show it first; the upload is best effort and the app retries the outbox.
     deliver(styled)
     await Recorder.upload(items, source: Source.notify)
@@ -174,6 +182,14 @@ final class NotificationService: UNNotificationServiceExtension {
     // may be killed. Capped, so a stuck ActivityKit call cannot hold the alert.
     let card = await CardControl.pathUpdate(ask, path: "nse", timeout: Self.cardTimeout)
     return Recorder.event("la-update", card, source: Source.notify)
+  }
+
+  /// The same content, passive and without sound (whatever the variant says), so it does not alert.
+  private static func quietly(_ content: UNNotificationContent) -> UNNotificationContent {
+    guard let quiet = content.mutableCopy() as? UNMutableNotificationContent else { return content }
+    quiet.sound = nil
+    quiet.interruptionLevel = .passive
+    return quiet
   }
 
   /// The content styled as card mode says to present it.

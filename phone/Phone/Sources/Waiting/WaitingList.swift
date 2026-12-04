@@ -1,0 +1,186 @@
+// The Waiting list: the headline, the "Needs you" cards with their fold, and the snoozed row.
+import SwiftUI
+
+/// The count as the list's first row, for iOS before 26.
+private struct WaitingCountRow: View {
+  let text: String
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    if !WaitingCountSubtitle.isNative(accessibilitySize: typeSize.isAccessibilitySize) {
+      Text(text).font(.footnote).foregroundStyle(Palette.muted)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 8, trailing: 24))
+        .accessibilityIdentifier("waiting-count")
+    }
+  }
+}
+
+struct WaitingList: View {
+  @EnvironmentObject var model: PhoneModel
+  @Binding var unfolded: Bool
+  let headline: String
+  let onOpen: (Ask) -> Void
+  let onChoose: (Ask) -> Void
+  let onVoice: (Ask) -> Void
+  let onShowSnoozed: () -> Void
+  let onOpenMac: (String) -> Void
+  /// The card a Working row asked to scroll to, once the fold is open.
+  @State private var scrollTarget: String?
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      list.onChange(of: scrollTarget) { _, target in
+        guard let target else { return }
+        scrollTarget = nil
+        withAnimation { proxy.scrollTo(target, anchor: .top) }
+      }
+    }
+  }
+
+  private var list: some View {
+    List {
+      WaitingCountRow(text: headline)
+      lines
+      if model.waiting.isEmpty {
+        nothing
+      } else {
+        heading
+        let visible = WaitingFold.visible(model.waiting.count, unfolded: unfolded)
+        ForEach(model.waiting.prefix(visible), id: \.askId) { ask in card(ask) }
+        if model.waiting.count > WaitingFold.shown + 1 { foldButton }
+      }
+      if !model.snoozed.isEmpty { snoozedRow }
+      WorkingSection(
+        list: model.working, hasAbove: !model.waiting.isEmpty || !model.snoozed.isEmpty,
+        onTap: openWorking)
+    }
+    .listStyle(.plain)
+    .scrollContentBackground(.hidden)
+    .background(Palette.bg)
+  }
+
+  // MARK: Lines and headings
+
+  @ViewBuilder private var lines: some View {
+    if let notice = model.notice {
+      line(Text(notice)).accessibilityIdentifier("waiting-notice")
+    }
+    if model.asksError != nil, !model.waiting.isEmpty {
+      // The list is from the last good read: some requests may be missing. (With none waiting, the
+      // Needs-you line says so itself.)
+      line(Text(CommandText.cloudDown)).accessibilityIdentifier("waiting-error")
+    }
+  }
+
+  private func line(_ text: Text) -> some View {
+    text.font(.footnote).foregroundStyle(Palette.muted)
+      .plainRow(top: 0, bottom: 8)
+  }
+
+  /// The Needs-you line when no request waits: "Nothing needs you" (with how many are snoozed), or, when the
+  /// requests could not be read, the cloud-down sentence, since "nothing" would be a false all-clear.
+  private var nothing: some View {
+    let failed = model.asksError != nil
+    let words =
+      failed
+      ? CommandText.cloudDown
+      : WaitingCount.headline(needYou: 0, working: nil, snoozed: model.snoozed.count)
+    return VStack(alignment: .leading, spacing: 4) {
+      Text(words)
+        .font(.headline).foregroundStyle(Palette.ink)
+        .accessibilityIdentifier(failed ? "waiting-error" : "waiting-nothing")
+      if let last = model.lastAnswered {
+        Text("Last answered \(Ages.text(last))").font(.footnote).foregroundStyle(Palette.muted)
+      }
+    }
+    .plainRow(top: 8, bottom: 8)
+  }
+
+  private var heading: some View {
+    CountHeading(
+      title: "Needs you", count: model.waiting.count, pillGround: Palette.accentSoft,
+      pillText: Palette.accent, identifier: "waiting-heading"
+    )
+    .plainRow(top: 4, bottom: 6)
+  }
+
+  /// A Working row's tap: to its newest card (unfolding first), to Snoozed, or to its Mac's page.
+  private func openWorking(_ row: WorkingRow) {
+    switch row.reading {
+    case .waitsOnYou(let askId):
+      unfolded = true
+      scrollTarget = askId
+    case .waitsSnoozed: onShowSnoozed()
+    case .working, .waitsAtMac, .waitingUnknown: onOpenMac(row.deployment)
+    }
+  }
+
+  // MARK: Cards
+
+  private func card(_ ask: Ask) -> some View {
+    WaitingCard(
+      ask: ask,
+      handlers: CardHandlers(
+        answer: { text, via in Task { await model.answer(ask, text: text, via: via) } },
+        choose: { onChoose(ask) },
+        voice: { onVoice(ask) },
+        open: { onOpen(ask) },
+        snooze: { until in Task { await model.snooze(ask, until: until) } },
+        dismiss: { model.dismiss(ask) })
+    )
+    .plainRow(top: 7, bottom: 7)
+    .swipeActions(edge: .trailing) {
+      Button("Dismiss", role: .destructive) { model.dismiss(ask) }
+    }
+  }
+
+  private var foldButton: some View {
+    let hidden = WaitingFold.hidden(model.waiting.count, unfolded: false)
+    let label = unfolded ? "Show fewer" : "Show \(hidden) more"
+    return Button {
+      withAnimation { unfolded.toggle() }
+    } label: {
+      HStack(spacing: 6) {
+        Text(label)
+        Image(systemName: unfolded ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+      }
+      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accent)
+      .frame(maxWidth: .infinity, minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .accessibilityIdentifier("waiting-fold")
+    .plainRow(top: 0, bottom: 0)
+  }
+
+  private var snoozedRow: some View {
+    let label = "Snoozed \u{00B7} \(model.snoozed.count)"
+    return Button(action: onShowSnoozed) {
+      HStack {
+        Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+        Spacer()
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+          .foregroundStyle(Palette.muted).accessibilityHidden(true)
+      }
+      .padding(.horizontal, 4)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .accessibilityIdentifier("waiting-snoozed")
+    .plainRow(top: 7, bottom: 7)
+  }
+}
+
+extension View {
+  /// A list row with no ground, no separator and the screen's 20-point margins.
+  func plainRow(top: CGFloat, bottom: CGFloat) -> some View {
+    listRowBackground(Color.clear)
+      .listRowSeparator(.hidden)
+      .listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20))
+  }
+}

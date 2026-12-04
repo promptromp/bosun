@@ -59,10 +59,10 @@ Everything lives in the private database of one iCloud container. Five record ty
 
 | Record | Zone | Written by | What it holds |
 |---|---|---|---|
-| `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, and `meta` (below) |
+| `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, `meta` (below) and `effect`, an optional line (at most 300 characters) that says what answering sets off; it is not in `meta` nor in the push, so older builds ignore it |
 | `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, ...), the Mac's name, whether the phone was locked |
 | `Event` | default | the phone | A line of the phone's log (name, detail, source), which the stand-in's `watch` shows |
-| `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, each agent's version and outdated windows, and the requests it closed in the last 24 hours |
+| `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, and the requests it closed in the last 24 hours |
 | `Command` | default | the phone, then the Mac | One per control (`cmd-<id>`): the action and its arguments, when it was asked; the Mac sets its state (requested, running, done, failed, expired), a one-line result and when it finished |
 
 The record types and their indexes are in `phone/CloudKit/schema.ckdb`. A new type or index is made in the
@@ -139,6 +139,14 @@ Every reader fetches the requests of the last 25 hours, an hour past the limit, 
 hours is fetched once more and filed in History as expired. History keeps 30 days, at most 500 entries, oldest
 dropped first, each keyed by the request's id so that a later sync from the ledger can replace it. Requests that
 expired before History began (the proof of concept's test requests) are dropped without an entry.
+
+**Snoozes sit over the rule.** A snoozed request is still waiting: `WaitingRule` does not change. A separate pure
+step (`Snoozes`) takes the snoozed ones out of what the Waiting tab shows and counts, the badge, the card and Next,
+and what Siri reads and "Approve in bosun" and "Answer in bosun" act on. They live on the phone in the App Group
+(`snoozes.json`, keyed by the request's id), and a snooze ends before the request expires. A notification button
+or a card that still shows a snoozed request answers it. The "Back" notice that ends a snooze is passive with no
+sound, and a snoozed request's re-delivered push stays off the Lock Screen card and arrives quietly. The screen is
+described in [its own note](phone-waiting.md).
 
 ## Mac commands
 
@@ -238,9 +246,8 @@ From the TestFlight builds' reviews, in order:
    normal day before tuning the 3-second wait.
 4. **A lost reply when saving a command** can still lead, on one path, to a second send.
 5. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
-6. **A to-do style Waiting panel.** A greeting with the count at the top; one card per request, with a bold title
-   and a two-line summary of who asks and why; under it the request's primary action, then snooze, done and a
-   "more" menu; and past the first few cards, the rest folded under "Show N more".
+6. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
+   cards with what answering does, the fold, snooze and the Working list.
 
 Smaller items left for later, each to check again since some may be moot:
 

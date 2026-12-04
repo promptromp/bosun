@@ -111,4 +111,11 @@ final class CloudSharedTests: XCTestCase {
     XCTAssertNil(silentAsks?.notificationInfo?.alertBody)
     XCTAssertEqual(SubscriptionIDs.silentAll, ["bosun-ask-silent-v1", "bosun-ask-silent-asks-v1"])
   }
+
+  func testEffectIsNeverPushed() {
+    for kind in SubscriptionKind.allCases {
+      let keys = Subscriptions.make(kind).notificationInfo?.desiredKeys ?? []
+      XCTAssertFalse(keys.contains("effect"), "\(kind) must not push effect")
+    }
+  }
 }

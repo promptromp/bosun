@@ -112,4 +112,60 @@ final class MacsTests: XCTestCase {
     ckRecord["status"] = "garbage"
     XCTAssertEqual(RecordCodec.macRecord(ckRecord)?.status, MacStatus())
   }
+
+  // MARK: activity
+
+  private let activityDate = "2026-12-03T10:00:00Z"
+
+  func testActivityRoundTrip() {
+    let status = MacStatus(
+      windows: ["api"],
+      activity: [
+        WindowActivity(window: "api", state: .working, doing: "running the tests", since: when),
+        WindowActivity(window: "web", state: .waiting, doing: nil, since: when),
+        WindowActivity(window: "docs", state: .idle, doing: nil, since: when),
+      ])
+    XCTAssertEqual(MacStatus.decode(status.json), status)
+  }
+
+  func testActivityLenient() {
+    let json = """
+      {"version": 1, "windows": ["api", "web"], "agents": [{"agent": "claude", "version": "2"}],
+       "activity": [
+        {"window": "api", "state": "working", "doing": "running the tests", "since": "\(activityDate)"},
+        {"state": "working", "since": "\(activityDate)"},
+        {"window": "web", "state": "working"},
+        {"window": "docs", "state": "sleeping", "since": "\(activityDate)"},
+        7]}
+      """
+    let status = MacStatus.decode(json)
+    XCTAssertEqual(status.activity.map(\.window), ["api", "docs"])
+    XCTAssertEqual(status.activity.map(\.state), [.working, .idle])
+    XCTAssertEqual(status.version, 1)
+    XCTAssertEqual(status.windows, ["api", "web"])
+    XCTAssertEqual(status.agents.count, 1)
+  }
+
+  func testActivityNotAnArrayReadsEmpty() {
+    let status = MacStatus.decode(#"{"activity": "x", "windows": ["api"]}"#)
+    XCTAssertEqual(status.activity, [])
+    XCTAssertEqual(status.windows, ["api"])
+  }
+
+  func testDoingCutAt60AndBlankIsNil() {
+    func doing(_ text: String) -> String? {
+      let json =
+        #"{"activity": [{"window": "api", "state": "working", "doing": ""# + text
+        + #"", "since": ""# + activityDate + #""}]}"#
+      return MacStatus.decode(json).activity.first?.doing
+    }
+    let long = String(repeating: "a", count: 61)
+    XCTAssertEqual(doing(long), String(repeating: "a", count: 59) + "…")
+    XCTAssertEqual(doing(String(repeating: "a", count: 60)), String(repeating: "a", count: 60))
+    XCTAssertNil(doing("  "))
+  }
+
+  func testOlderStatusHasNoActivity() {
+    XCTAssertEqual(MacStatus.decode(#"{"version": 1, "windows": ["api"]}"#).activity, [])
+  }
 }

@@ -247,4 +247,55 @@ final class CodecTests: XCTestCase {
     XCTAssertEqual(ask.donation, .v1)
     XCTAssertEqual(ask.deployment, "work")
   }
+
+  // MARK: - A request's effect
+
+  private func effectAsk(_ effect: String) -> Ask {
+    Ask(
+      askId: "a1", title: "Push?", body: "b", variant: .active, window: "api",
+      category: AskCategory.decide, sentAt: when, effect: effect)
+  }
+
+  func testEffectRoundTrip() {
+    let ask = effectAsk("Pushes 3 commits. Nothing is merged.")
+    XCTAssertEqual(RecordCodec.record(ask)["effect"] as? String, "Pushes 3 commits. Nothing is merged.")
+    XCTAssertEqual(RecordCodec.ask(RecordCodec.record(ask))?.effect, "Pushes 3 commits. Nothing is merged.")
+  }
+
+  func testEffectNotWrittenWhenEmpty() {  // so a Production schema without the field still takes the record
+    XCTAssertNil(RecordCodec.record(effectAsk(""))["effect"])
+    XCTAssertNil(RecordCodec.record(effectAsk("  \n "))["effect"])
+  }
+
+  func testRecordWithoutEffectReadsEmpty() {
+    let record = RecordCodec.record(effectAsk(""))
+    XCTAssertNil(record["effect"])
+    XCTAssertEqual(RecordCodec.ask(record)?.effect, "")
+  }
+
+  func testEffectCutAt300() {
+    XCTAssertEqual(Effect.clean(String(repeating: "x", count: 301)).count, 300)
+    XCTAssertTrue(Effect.clean(String(repeating: "x", count: 301)).hasSuffix("…"))
+    XCTAssertEqual(Effect.clean(String(repeating: "x", count: 300)), String(repeating: "x", count: 300))
+  }
+
+  func testBlankEffectReadsAsAbsent() {
+    XCTAssertEqual(Effect.clean(" \n\t "), "")
+    XCTAssertEqual(Effect.clean(nil), "")
+    XCTAssertEqual(Effect.clean("  Pushes.\n"), "Pushes.")
+  }
+
+  func testAskJSONWithoutEffectDecodes() throws {
+    let json =
+      #"{"askId":"a","title":"t","body":"b","variant":"active","window":"w","category":"ASK_DECIDE","#
+      + #""sentAt":"2026-12-01T10:00:00Z"}"#
+    let ask = try JSONLines.decoder().decode(Ask.self, from: Data(json.utf8))
+    XCTAssertEqual(ask.effect, "")
+  }
+
+  func testAskJSONRoundTripKeepsEffect() throws {
+    let ask = effectAsk("Pushes 3 commits.")
+    let data = try JSONLines.encoder().encode(ask)
+    XCTAssertEqual(try JSONLines.decoder().decode(Ask.self, from: data).effect, "Pushes 3 commits.")
+  }
 }
