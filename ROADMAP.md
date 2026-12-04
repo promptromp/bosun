@@ -427,6 +427,55 @@ status: no grey dot, no second Start), and Open at Login as unknown when the app
 
 **Next:** a DMG download of the notarized app, and a Homebrew cask, which carry what part 2 builds.
 
+### The iPhone app
+
+**Why:** bosun waits on you at a prompt or a decision while you are away from the Mac, and the phone (with AirPods,
+through Siri) is where you are. Design note: [docs/design/phone.md](docs/design/phone.md); guide:
+[docs/phone-app.md](docs/phone-app.md).
+
+**Done (2026-12-03):** the proof of concept moved into `phone/` (#108). It has:
+
+- the TestFlight app and its notification service;
+- the Siri phrases;
+- the Lock Screen card;
+- a Macs page;
+- the stand-in Mac (`BosunProbe`), which sends the requests and answers the Macs page's commands;
+- CI's `phone` job.
+
+**Done (2026-12-04): Waiting as a to-do list** (#109, [design](docs/design/phone-waiting.md),
+[plan](docs/plans/phone-waiting.md)). It brings:
+
+- cards that say what answering does, folded past three;
+- snooze, kept on the phone;
+- Working, from each Mac's activity;
+- no false all-clear when iCloud cannot be read, on the screen or from Siri.
+
+The Ask record gained `effect`.
+
+**Next, in order:**
+
+1. **bosun's Mac side.** bosun itself sends what waits on you, with `effect` and each Mac's activity, and acts on
+   the answers: a window at a prompt, or a proposal waiting for approval. Until then the stand-in Mac sends, and
+   nothing runs. Open questions:
+   - which answers bosun trusts, since an approval's quote must be a genuine prompt
+     ([docs/design/approvals.md](docs/design/approvals.md));
+   - what writes to CloudKit, since bosun.app holds no entitlements: a signed helper.
+2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
+   there.
+3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):
+   - History's own source;
+   - the card at large text sizes;
+   - card mode's quiet path on a device;
+   - a lost reply when saving a command;
+   - recent commands on a Mac's page.
+
+   Smaller items are listed there too.
+
+4. **Before anyone else uses it:**
+   - the product iCloud container and App IDs;
+   - CodeQL over `phone/`;
+   - an upload from CI.
+
 ### Other agents and other operating systems
 
 **Done (2026-10-30): repo sessions on Codex.** A window runs Codex with `harness: codex` in

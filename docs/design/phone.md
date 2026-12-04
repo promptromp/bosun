@@ -265,3 +265,30 @@ Smaller items left for later, each to check again since some may be moot:
 - **The stand-in Mac:** a few error paths are reported as the wrong kind of failure (a failed expire save as "stuck
   running", a missing per-record result as success).
 - **The answers read** sorts oldest first, so at its 500 cap it would keep the oldest.
+- **Snooze** (from the to-do Waiting build, [its design note](phone-waiting.md)):
+  - when a snooze ends, the Lock Screen card does not bring the request back by itself;
+  - tapping a "Back:" notice opens the app, not the request;
+  - Siri's "message bosun" path ignores snoozes;
+  - the notification service may wait for a card claim on a snoozed request's re-sent push;
+  - a Wake now in the instant a snooze schedules its "Back:" notice can still leave a stray one;
+  - wake and the "Back:" notice key a snooze by the request's id alone, while a snooze replaces by id and Mac;
+  - a "Back:" notice that fails to schedule is not reported;
+  - the app and the notification service can each read-modify-write `snoozes.json`, so one write can lose the
+    other's.
+- **The Waiting list:**
+  - a full swipe dismisses a request without a second look;
+  - VoiceOver may read a card's who, title and "what happens" twice;
+  - the fold's test is written twice (`count > shown + 1` beside `WaitingFold.hidden`), and an unfolded list never
+    folds again;
+  - "Mac · window" is built in three places;
+  - the actions sit about 14 points under the box (the spec says 15);
+  - the space above Working is 12 or 21 points in two cases instead of 28;
+  - Working rows are keyed by position, not by Mac and window, and are sorted by start time with no tie-break, so
+    equal times can swap;
+  - the durations in the Working pills only change when the list redraws;
+  - the round buttons also grow at the larger sizes below the accessibility ones;
+  - Working does not merge two Mac records whose names clean to the same name;
+  - the palette has no Increase Contrast variant.
+- **Waiting's tests:** no boundary tests for the short ages (60 s, 1 h, 1 d) or an out-of-range recommended choice;
+  no test of a stale Mac's rows at the 15-minute boundary or of shown and snoozed requests in one window; no UI test
+  of the accessibility-size layout, of exactly three cards, or of an empty list with snoozed requests.
