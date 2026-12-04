@@ -103,6 +103,11 @@ enum RelayAnswers {
     return equal.count == 1 ? equal[0] : nil
   }
 
+  /// The outcome of a `bosun phone answer` run: one that never started typed nothing, so a later Answer may try.
+  static func outcome(of result: RunResult) -> AnswerOutcome {
+    result.started ? outcome(exit: result.exit) : .nothingTyped
+  }
+
   /// The outcome for a `bosun phone answer` exit code (nil = unknown, a timeout or a crash).
   static func outcome(exit: Int32?) -> AnswerOutcome {
     switch exit {

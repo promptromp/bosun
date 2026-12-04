@@ -111,7 +111,7 @@ extension RelayEngine {
 
   /// A failed command's result, which the phone shows after "Failed: ".
   static func failure(_ result: RunResult) -> String {
-    guard let code = result.exit else { return "timed out after \(Int(commandTimeout)) s" }
+    guard let code = result.exit else { return result.lastErrorLine }
     return result.lastErrorLine.isEmpty ? "exit \(code)" : result.lastErrorLine
   }
 

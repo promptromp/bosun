@@ -30,7 +30,7 @@ extension RelayEngine {
     }
     let command = Self.answerCommand(job)
     let result = await bosun.run(command.args, input: command.input, timeout: Self.answerTimeout)
-    let outcome = RelayAnswers.outcome(exit: result.exit)
+    let outcome = RelayAnswers.outcome(of: result)
     update {
       $0.answered[job.askId] = outcome
       $0.handledAnswers.insert(job.recordName)

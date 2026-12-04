@@ -28,11 +28,14 @@ protocol RecordStore: Sendable {
   func sweep(olderThan: Date, limit: Int) async throws(StoreError) -> Int
 }
 
-/// How a bosun command ended. `exit` nil: it timed out (or never started).
+/// How a bosun command ended. `exit` nil: it timed out, died of a signal or never started, and `lastErrorLine` is
+/// the runner's own line saying which ("timed out after 60 s", "killed by signal 9", "couldn't start: <reason>").
 struct RunResult: Equatable, Sendable {
   var exit: Int32?
   var stdout: Data
   var lastErrorLine: String
+  /// False when bosun never started, so it did nothing.
+  var started = true
 }
 
 protocol BosunRunner: Sendable {

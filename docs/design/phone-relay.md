@@ -286,9 +286,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     - **Once only.** The relay records in its state file, across restarts, each Answer it handled and each ask it
       answered.
       - After exit 0, 3 or 4, the ask is done, and later Answers to it are ignored.
-      - After exit 1, nothing was typed, so a later Answer may try again.
-      - It never retries an answer whose result is unknown, such as after a timeout. A lost answer can be given
-        again; a double answer can't be undone.
+      - After exit 1, or when bosun never started, nothing was typed, so a later Answer may try again.
+      - It never retries an answer whose result is unknown, such as after a timeout or a signal. A lost answer can
+        be given again; a double answer can't be undone.
+    - **A run without an exit status says why,** in the runner's words rather than bosun's last line: "timed out
+      after 120 s", "killed by signal 9" or "couldn't start: <reason>". A failed command's result and the
+      relay's `lastError` show it.
     - **The result** goes into an `Event` record, which the phone's Diagnostics shows. The ask leaves Waiting when
       the Mac lists it in `closed`.
   - **Commands** are polled every 10 seconds, with the claim, the 60-minute expiry and the closed table from

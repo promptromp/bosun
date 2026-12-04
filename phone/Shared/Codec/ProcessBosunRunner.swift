@@ -289,7 +289,7 @@
     }
 
     func execute() -> RunResult {
-      guard let pipes = ChildPipes() else { return Self.failure("could not make pipes") }
+      guard let pipes = ChildPipes() else { return Self.notStarted("could not make pipes") }
       let pid: pid_t
       do {
         pid = try Spawner.spawn(
@@ -297,7 +297,7 @@
           stdio: .pipes(stdin: pipes.childInput, stdout: pipes.childOutput, stderr: pipes.childErrors))
       } catch {
         pipes.closeAll()
-        return Self.failure("could not start bosun: \(error.text)")
+        return Self.notStarted(error.text)
       }
       pipes.closeChildEnds()
       var exchange = PipeExchange(pipes: pipes, input: Data((input ?? "").utf8))
@@ -306,13 +306,23 @@
       if case .timedOut = ending { Self.stop(group: pid, exchange: &exchange) }
       exchange.drain()
       exchange.closeAll()
+      let exit = Self.exitCode(of: ending)
       return RunResult(
-        exit: Self.exitCode(of: ending), stdout: exchange.output,
-        lastErrorLine: Self.lastLine(of: exchange.errors))
+        exit: exit, stdout: exchange.output,
+        lastErrorLine: exit == nil ? why(ending) : Self.lastLine(of: exchange.errors))
     }
 
-    private static func failure(_ text: String) -> RunResult {
-      RunResult(exit: nil, stdout: Data(), lastErrorLine: text)
+    private static func notStarted(_ reason: String) -> RunResult {
+      RunResult(exit: nil, stdout: Data(), lastErrorLine: "couldn't start: \(reason)", started: false)
+    }
+
+    /// Why a run that started has no exit status, in the runner's words rather than bosun's last line.
+    private func why(_ ending: Ending) -> String {
+      switch ending {
+      case .timedOut: "timed out after \(Int(timeout.rounded(.up))) s"
+      case .exited(let status): "killed by signal \(status & 0x7f)"
+      case .lost, .running: "the relay lost track of bosun's process"
+      }
     }
 
     private static func wait(for pid: pid_t, exchange: inout PipeExchange, deadline: Deadline) -> Ending {

@@ -106,8 +106,17 @@
         bosun: folder.appendingPathComponent("no-such-bosun"), environment: ["PATH": "/usr/bin:/bin"])
       let result = await missing.run(["x"], input: nil, timeout: 10)
       XCTAssertNil(result.exit)
-      XCTAssertFalse(result.lastErrorLine.isEmpty)
+      XCTAssertFalse(result.started)
+      XCTAssertTrue(result.lastErrorLine.hasPrefix("couldn't start: "), result.lastErrorLine)
+      XCTAssertGreaterThan(result.lastErrorLine.count, "couldn't start: ".count)
       XCTAssertFalse(missing.startDetached(["x"]))
+    }
+
+    func testDeathBySignalSaysWhichSignal() async {
+      let result = await runner(["FAKE_BOSUN_SIGNAL": "9"]).run(["x"], input: nil, timeout: 10)
+      XCTAssertNil(result.exit)
+      XCTAssertTrue(result.started)
+      XCTAssertEqual(result.lastErrorLine, "killed by signal 9")
     }
 
     func testTheEnvironmentIsTheOnlyOneTheChildGets() async {
@@ -122,6 +131,8 @@
     func testTimeoutKillsTheGroupAndReturnsNil() async throws {
       let result = await runner(["FAKE_BOSUN_SLEEP": "30"]).run(["x"], input: nil, timeout: 2)
       XCTAssertNil(result.exit)
+      XCTAssertTrue(result.started)
+      XCTAssertEqual(result.lastErrorLine, "timed out after 2 s")
       let line = try XCTUnwrap(
         logText().split(separator: "\n").first { $0.hasPrefix("sleep-pid: ") }, "the fake logged no sleep pid"
       )

@@ -6,6 +6,7 @@
 #   FAKE_BOSUN_WAIT_FOR  wait until this path exists (polling, at most 30 s) before anything else
 #   FAKE_BOSUN_SLEEP     run `sleep` for this long in the background, log its pid, and wait for it
 #   FAKE_BOSUN_REPORT    what `phone report --json` prints (else a small sample)
+#   FAKE_BOSUN_SIGNAL    kill itself with this signal, after logging its arguments
 #   FAKE_BOSUN_STDERR    what it prints on standard error
 #   FAKE_BOSUN_EXIT      its exit status (default 0)
 #
@@ -42,6 +43,10 @@ else
     cat
     printf '\n--\n'
   } >>"$log"
+fi
+
+if [ -n "${FAKE_BOSUN_SIGNAL:-}" ]; then
+  kill -"$FAKE_BOSUN_SIGNAL" "$$"
 fi
 
 if [ -n "${FAKE_BOSUN_STDERR:-}" ]; then

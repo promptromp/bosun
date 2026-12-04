@@ -177,7 +177,7 @@ actor RelayEngine {
     case let code?:
       reportFailed(.reportFailed, "bosun phone report: exit \(code)")
     case nil:
-      reportFailed(.reportFailed, "bosun phone report timed out")
+      reportFailed(.reportFailed, "bosun phone report: \(result.lastErrorLine)")
     }
     return nil
   }
