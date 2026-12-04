@@ -1,0 +1,218 @@
+import XCTest
+
+@testable import BosunCodec
+
+final class RelayEngineTests: XCTestCase {
+  private let permission = "toolu-0001:4242:session-a"
+  private let question = "toolu-0002:4243:session-b"
+  private let held = "notif-0003:4244:session-c"
+
+  private func seen(_ name: String, _ text: String, ask: String, at seconds: TimeInterval) -> SeenAnswer {
+    let answer = Answer(
+      id: name, askId: ask, text: text, via: "card", at: RelayFixture.start, locked: false, source: "phone",
+      deployment: "acme-laptop")
+    return SeenAnswer(
+      recordName: name, answer: answer, createdAt: RelayFixture.start.addingTimeInterval(seconds))
+  }
+
+  /// Two ticks at the start: the first reports (and polls commands, sweeps), the second polls answers.
+  private func reportThenAnswers(_ rig: RelayRig, _ answers: [SeenAnswer]) async {
+    await rig.engine.tick(watchFired: false)
+    await rig.store.setAnswers(answers)
+    await rig.engine.tick(watchFired: false)
+  }
+
+  // MARK: The report and asks
+
+  func testNewAsksAreSavedOnce() async throws {
+    let rig = RelayRig()
+    await rig.engine.tick(watchFired: false)
+    rig.clock.advance(31)
+    await rig.engine.tick(watchFired: false)
+
+    let reports = rig.bosun.calls("phone report")
+    XCTAssertEqual(reports.count, 2)
+    XCTAssertEqual(reports.first?.args, ["phone", "report", "--json"])
+    XCTAssertEqual(reports.first?.timeout, 30)
+    XCTAssertNil(reports.first?.input)
+    let saves = await rig.store.calls.filter { $0 == "saveNewAsk" }
+    XCTAssertEqual(saves.count, 2, "the held ask is never saved, the others once")
+    let asks = await rig.store.asks
+    XCTAssertEqual(Set(asks.keys), [permission, question])
+    XCTAssertEqual(asks[permission]?.deployment, "acme-laptop")
+    XCTAssertEqual(Set(rig.states.current.sent.keys), [permission, question])
+    XCTAssertEqual(rig.states.current.deployment, "acme-laptop")
+    let health = await rig.engine.health
+    XCTAssertEqual(health, .ok)
+  }
+
+  func testExistsCountsAsSent() async throws {
+    let store = FakeStore()
+    await store.preload(try RelayFixture.report().asks[0].record(deployment: "acme-laptop"))
+    let rig = RelayRig(store: store)
+    await reportThenAnswers(rig, [])
+
+    XCTAssertEqual(Set(rig.states.current.sent.keys), [permission, question])
+    let queries = await rig.store.answerQueries
+    XCTAssertEqual(queries.map { Set($0) }, [[permission, question]], "an existing ask is open too")
+    let snapshot = await rig.engine.snapshot
+    XCTAssertEqual(snapshot.health, .ok)
+    XCTAssertEqual(snapshot.openAsks, 2)
+    XCTAssertNil(snapshot.lastError)
+  }
+
+  func testFailedReportClosesNothing() async throws {
+    let rig = RelayRig()
+    await rig.engine.tick(watchFired: false)
+    let before = rig.states.current
+
+    rig.bosun.reply("phone report", RunResult(exit: 1, stdout: Data(), lastErrorLine: "boom"))
+    rig.clock.advance(31)
+    await rig.engine.tick(watchFired: false)
+    var health = await rig.engine.health
+    XCTAssertEqual(health, .reportFailed)
+    XCTAssertEqual(rig.states.current.sent, before.sent)
+    XCTAssertEqual(rig.states.current.closed, [:])
+
+    rig.bosun.reply("phone report", RelayFixture.ok(Data("{\"contract\": 1}".utf8)))
+    rig.clock.advance(31)
+    await rig.engine.tick(watchFired: false)
+    health = await rig.engine.health
+    XCTAssertEqual(health, .reportFailed, "JSON that won't decode")
+    XCTAssertEqual(rig.states.current.sent, before.sent)
+    XCTAssertEqual(rig.states.current.closed, [:])
+    let snapshot = await rig.engine.snapshot
+    XCTAssertEqual(snapshot.openAsks, 2, "the last good report's asks stay open")
+    let macSaves = await rig.store.macSaves
+    XCTAssertEqual(macSaves.count, 1)
+  }
+
+  func testOldBosunKeepsCommandsAndClosesNothing() async throws {
+    let rig = RelayRig()
+    await rig.engine.tick(watchFired: false)
+    rig.bosun.reply("phone report", RunResult(exit: 127, stdout: Data(), lastErrorLine: "no such command"))
+    await rig.store.setCommands([RelayFixture.command(.refresh, age: 0)])
+    rig.clock.advance(31)
+    await rig.engine.tick(watchFired: false)
+
+    let health = await rig.engine.health
+    XCTAssertEqual(health, .bosunTooOld)
+    XCTAssertEqual(Set(rig.states.current.sent.keys), [permission, question])
+    XCTAssertEqual(rig.states.current.closed, [:])
+    XCTAssertEqual(rig.bosun.calls("refresh").count, 1)
+    let finished = await rig.store.finished
+    XCTAssertEqual(finished.map(\.state), [.done])
+
+    // Before any good report, commands are polled for the fallback deployment.
+    let fresh = RelayRig()
+    fresh.bosun.reply("phone report", RunResult(exit: 2, stdout: Data(), lastErrorLine: "usage"))
+    await fresh.engine.tick(watchFired: false)
+    let freshHealth = await fresh.engine.health
+    XCTAssertEqual(freshHealth, .bosunTooOld)
+    let queries = await fresh.store.commandQueries
+    XCTAssertEqual(queries, ["acme-fallback"])
+  }
+
+  func testMacRecordCarriesClosed() async throws {
+    let rig = RelayRig()
+    await rig.engine.tick(watchFired: false)
+    rig.bosun.reply("phone report", RelayFixture.ok(try RelayFixture.reportData(dropping: [permission])))
+    rig.clock.advance(31)
+    await rig.engine.tick(watchFired: false)
+
+    let saves = await rig.store.macSaves
+    XCTAssertEqual(saves.count, 2)
+    let last = try XCTUnwrap(saves.last)
+    XCTAssertEqual(last.deployment, "acme-laptop")
+    XCTAssertEqual(last.at, rig.clock.now())
+    let status = try XCTUnwrap(try JSONSerialization.jsonObject(with: last.status) as? [String: Any])
+    XCTAssertEqual(status["closed"] as? [String], [permission])
+    XCTAssertEqual(status["bosun"] as? String, "2026.12.1", "fields the relay doesn't change are kept")
+    XCTAssertEqual((status["windows"] as? [Any])?.count, 2)
+    XCTAssertEqual(rig.states.current.closed.keys.sorted(), [permission])
+    XCTAssertEqual(rig.states.current.macSavedAt, rig.clock.now())
+    XCTAssertNotNil(rig.states.current.macDigest)
+  }
+
+  // MARK: Answers
+
+  func testStateIsWrittenBeforeAnswering() async throws {
+    let rig = RelayRig()
+    await reportThenAnswers(rig, [seen("ans-1", "approve", ask: permission, at: 10)])
+
+    let call = try XCTUnwrap(rig.bosun.calls("phone answer").first)
+    XCTAssertEqual(call.stateAtRun?.answered[permission], .answering)
+    XCTAssertEqual(rig.states.current.answered[permission], .typed)
+    XCTAssertTrue(rig.states.current.handledAnswers.contains("ans-1"))
+    let events = await rig.store.events
+    XCTAssertEqual(events.map(\.name), ["relay-answer"])
+    XCTAssertEqual(events.first?.detail, "\(permission) typed")
+    XCTAssertEqual(events.first?.source, "relay")
+    XCTAssertEqual(events.first?.locked, false)
+  }
+
+  func testAnswerWaitsWhenAnsweringCannotBeSaved() async throws {
+    let rig = RelayRig()
+    await rig.engine.tick(watchFired: false)
+    rig.states.failing(true)
+    await rig.store.setAnswers([seen("ans-1", "approve", ask: permission, at: 10)])
+    await rig.engine.tick(watchFired: false)
+
+    XCTAssertEqual(rig.bosun.calls("phone answer").count, 0, "bosun never runs unrecorded")
+    let snapshot = await rig.engine.snapshot
+    XCTAssertEqual(snapshot.lastError, "couldn't save the state file")
+    let state = await rig.engine.state
+    XCTAssertNil(state.answered[permission], "so the next poll tries again")
+
+    rig.states.failing(false)
+    rig.clock.advance(6)
+    await rig.engine.tick(watchFired: false)
+    XCTAssertEqual(rig.bosun.calls("phone answer").count, 1)
+  }
+
+  func testAnswerChoiceAndTextArgs() async throws {
+    let rig = RelayRig()
+    await reportThenAnswers(
+      rig,
+      [
+        seen("ans-1", "approve", ask: permission, at: 10),
+        seen("ans-2", "Check with the finance team", ask: question, at: 11),
+      ])
+
+    let calls = rig.bosun.calls("phone answer")
+    XCTAssertEqual(calls.count, 2)
+    let choice = try XCTUnwrap(calls.first { $0.args[2] == permission })
+    XCTAssertEqual(choice.args, ["phone", "answer", permission, "--choice", "Yes"])
+    XCTAssertNil(choice.input)
+    XCTAssertEqual(choice.timeout, 60)
+    let text = try XCTUnwrap(calls.first { $0.args[2] == question })
+    XCTAssertEqual(text.args, ["phone", "answer", question, "--text", "-"])
+    XCTAssertEqual(text.input, "Check with the finance team")
+    XCTAssertEqual(text.timeout, 60)
+    let events = await rig.store.events
+    XCTAssertEqual(Set(events.map(\.detail)), ["\(permission) typed", "\(question) typed"])
+    XCTAssertEqual(Set(events.map(\.id)).count, 2, "event ids are unique")
+  }
+
+  func testUnknownResultIsNeverRetried() async throws {
+    let rig = RelayRig()
+    rig.bosun.reply("phone answer", RunResult(exit: nil, stdout: Data(), lastErrorLine: ""))
+    await reportThenAnswers(rig, [seen("ans-1", "approve", ask: permission, at: 10)])
+    XCTAssertEqual(rig.states.current.answered[permission], .unknown)
+    let events = await rig.store.events
+    XCTAssertEqual(events.map(\.detail), ["\(permission) unknown"])
+
+    await rig.store.setAnswers([
+      seen("ans-1", "approve", ask: permission, at: 10), seen("ans-2", "deny", ask: permission, at: 20),
+    ])
+    rig.clock.advance(6)
+    await rig.engine.tick(watchFired: false)
+    XCTAssertEqual(rig.bosun.calls("phone answer").count, 1)
+    XCTAssertTrue(rig.states.current.handledAnswers.contains("ans-2"))
+
+    let again = rig.restarted()
+    await again.engine.tick(watchFired: false)
+    await again.engine.tick(watchFired: false)
+    XCTAssertEqual(again.bosun.calls("phone answer").count, 0, "a restart doesn't retry it either")
+  }
+}

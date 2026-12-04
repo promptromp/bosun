@@ -1,0 +1,66 @@
+// What the relay's engine works through: its record store (iCloud), bosun, the clock and its state file.
+// Protocols only, so the engine is tested with fakes; the real CloudKit store, process runner and file come
+// with the relay's main loop.
+import Foundation
+
+/// How a store call failed. `throttled`, `network` and `noAccount` end the engine's pass; the rest are
+/// about one record.
+enum StoreError: Error, Equatable, Sendable {
+  case throttled(retryAfter: TimeInterval)
+  case network, noAccount, exists, changed
+  case other(String)
+}
+
+protocol RecordStore: Sendable {
+  /// Create-only: `.exists` when a record with the ask's id is already there.
+  func saveNewAsk(_ ask: Ask) async throws(StoreError)
+  func saveMac(deployment: String, status: Data, at: Date) async throws(StoreError)
+  /// The Answers whose `askId` is one of `askIds`.
+  func answers(askIds: [String]) async throws(StoreError) -> [SeenAnswer]
+  /// The deployment's `requested` commands, each with iCloud's creation date of its record.
+  func requestedCommands(deployment: String) async throws(StoreError) -> [(Command, createdAt: Date)]
+  /// Sets `running` with a save that fails if the record changed; false when another poller took it.
+  func claim(_ command: Command) async throws(StoreError) -> Bool
+  /// Saves the command's state, result and finishedAt.
+  func finish(_ command: Command) async throws(StoreError)
+  func saveEvent(_ event: Event) async throws(StoreError)
+  /// Deletes at most `limit` Answers, Events and finished Commands older than the cutoff; never an Ask.
+  func sweep(olderThan: Date, limit: Int) async throws(StoreError) -> Int
+}
+
+/// How a bosun command ended. `exit` nil: it timed out (or never started).
+struct RunResult: Equatable, Sendable {
+  var exit: Int32?
+  var stdout: Data
+  var lastErrorLine: String
+}
+
+protocol BosunRunner: Sendable {
+  /// Runs `bosun <args>` (args without "bosun"), with `input` on its standard input.
+  func run(_ args: [String], input: String?, timeout: TimeInterval) async -> RunResult
+  /// Starts `bosun <args>` detached, in its own session; false when it didn't start.
+  func startDetached(_ args: [String]) -> Bool
+}
+
+protocol RelayClock: Sendable {
+  func now() -> Date
+}
+
+protocol StateStore: Sendable {
+  func load() -> RelayState
+  func save(_ state: RelayState) throws
+}
+
+enum RelayHealth: String, Codable, Sendable {
+  case ok, noAccount, offline, throttled, bosunTooOld, reportFailed
+}
+
+/// What `status --json` prints, beside "running".
+struct RelayStatus: Codable, Equatable, Sendable {
+  var health: RelayHealth
+  var lastGoodPoll: Date?
+  var lastError: String?
+  var pausedUntil: Date?
+  var openAsks: Int
+  var build: String
+}
