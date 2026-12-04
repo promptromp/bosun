@@ -462,6 +462,15 @@ The Ask record gained `effect`.
 
    It runs bosun's own commands: `bosun phone report|answer|relay` (the `bosun` window's part) and `phone/Relay`
    (the phone side's). On 2026-12-04 the owner's Mac showed a launchd-started Developer ID helper reading iCloud.
+   It needs **a name for each Mac** (the owner's request, 2026-12-04, part of the install feedback).
+
+   - **Today:** the phone tells Macs apart by name, but setup never asks for one and the Settings window can't
+     change it.
+   - **What changes:** setup asks for a display name, defaulting to the macOS computer name. The app's Settings and
+     `bosun settings` change it later. A fixed identifier is set once at setup, so a rename never splits a Mac's
+     records.
+   - **What the phone shows:** "From <name>: …".
+
    Next and later:
 
    - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's "Next"
