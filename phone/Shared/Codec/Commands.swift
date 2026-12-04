@@ -3,7 +3,7 @@
 import Foundation
 
 enum CommandAction: String, Codable, CaseIterable, Sendable {
-  case schedule, refresh, update, start, stop
+  case schedule, refresh, update, start, stop, message
 }
 
 enum CommandState: String, Codable, Sendable {
@@ -64,7 +64,29 @@ enum CommandTable {
     case .update: return fixed(command, ["bosun", "update", "--yes"])
     case .start: return fixed(command, ["bosun", "morning", "--now", "--background"])
     case .stop: return stop(command.args)
+    case .message: return message(command.args)
     }
+  }
+
+  static let messageLimit = 2000
+
+  /// What goes to the command's standard input: a message's text exactly as given, nil for every other action.
+  static func input(_ command: Command) -> String? {
+    command.action == .message ? command.args["text"] : nil
+  }
+
+  private static func message(_ args: [String: String]) -> Result<[String], CommandRefusal> {
+    if let extra = args.keys.sorted().first(where: { $0 != "window" && $0 != "text" }) {
+      return refuse("message takes only window and text, not \(extra)")
+    }
+    guard let window = args["window"], let text = args["text"],
+      !window.isEmpty, WindowName.clean(window) == window, !text.isEmpty
+    else { return refuse("message needs window and text") }
+    if text.count > messageLimit { return refuse("the message is over \(messageLimit) characters") }
+    if text.drop(while: { $0.isWhitespace || $0.isNewline }).first == "/" {
+      return refuse("a message can't start with /")
+    }
+    return .success(["bosun", "send", "--no-item", window, "-"])
   }
 
   private static func refuse(_ reason: String) -> Result<[String], CommandRefusal> {

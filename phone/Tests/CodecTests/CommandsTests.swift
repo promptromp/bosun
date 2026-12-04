@@ -128,4 +128,68 @@ final class CommandsTests: XCTestCase {
     guard case .refuse(let why) = decision else { return XCTFail("expected refuse, got \(decision)") }
     XCTAssertTrue(why.contains("letFinish"))
   }
+
+  // MARK: message
+
+  func message(window: String = "api", text: String = "hello") -> Command {
+    cmd(.message, ["window": window, "text": text])
+  }
+
+  func testMessageArgv() {
+    XCTAssertEqual(argv(message()), ["bosun", "send", "--no-item", "api", "-"])
+    let decision = CommandRules.decide(message(), createdAt: now, now: now)
+    XCTAssertEqual(decision, .run(["bosun", "send", "--no-item", "api", "-"]))
+  }
+
+  func testMessageInputIsTheText() {
+    XCTAssertEqual(CommandTable.input(message(text: "  hi there \n")), "  hi there \n")
+  }
+
+  func testMessageRefusesMissingWindowOrText() {
+    let needs = "message needs window and text"
+    XCTAssertEqual(reason(cmd(.message)), needs)
+    XCTAssertEqual(reason(cmd(.message, ["window": "api"])), needs)
+    XCTAssertEqual(reason(cmd(.message, ["text": "hi"])), needs)
+    XCTAssertEqual(reason(message(window: "")), needs)
+    XCTAssertEqual(reason(message(text: "")), needs)
+    XCTAssertEqual(reason(message(window: "a|b")), needs, "a window the cleaning changes is refused")
+    XCTAssertEqual(reason(message(window: String(repeating: "w", count: 41))), needs)
+    XCTAssertNotNil(argv(message(window: String(repeating: "w", count: 40))))
+  }
+
+  func testMessageRefusesExtraArgs() {
+    XCTAssertEqual(
+      reason(cmd(.message, ["window": "api", "text": "hi", "item": "x"])),
+      "message takes only window and text, not item")
+  }
+
+  func testMessageRefusesOver2000() {
+    XCTAssertNotNil(argv(message(text: String(repeating: "a", count: 2000))))
+    XCTAssertEqual(
+      reason(message(text: String(repeating: "a", count: 2001))), "the message is over 2000 characters")
+    // Counted as Characters: 2000 emoji are far more than 2000 UTF-8 bytes or UTF-16 units.
+    XCTAssertNotNil(argv(message(text: String(repeating: "👍🏽", count: 2000))))
+    XCTAssertNotNil(reason(message(text: String(repeating: "👍🏽", count: 2001))))
+  }
+
+  func testMessageRefusesSlashCommand() {
+    let refusal = "a message can't start with /"
+    for text in ["/model x", "  /effort", "\n/model", "\t \n/x"] {
+      XCTAssertEqual(reason(message(text: text)), refusal, text)
+    }
+    XCTAssertNotNil(argv(message(text: "a/b")))
+    XCTAssertNotNil(argv(message(text: "see /tmp")))
+  }
+
+  func testMessageKeepsNewlinesAndUnicode() {
+    let text = "line one\nline two — café 日本語 👍🏽"
+    XCTAssertNotNil(argv(message(text: text)))
+    XCTAssertEqual(CommandTable.input(message(text: text)), text)
+  }
+
+  func testOtherActionsHaveNoInput() {
+    for action in CommandAction.allCases where action != .message {
+      XCTAssertNil(CommandTable.input(cmd(action, ["text": "hi"])), action.rawValue)
+    }
+  }
 }
