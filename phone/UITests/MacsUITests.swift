@@ -285,4 +285,48 @@ final class MacsUITests: XCTestCase {
     XCTAssertFalse(element(app, "command-state").exists)
     shot("sheet-demo-refused", "default")
   }
+
+  // MARK: Tell a window
+
+  func testTellAWindowSheetRefusesASlashCommand() {
+    let app = launch(["-bosunOpenMac", "Home"])
+    XCTAssertTrue(element(app, "mac-state").waitForExistence(timeout: 10))
+    let open = element(app, "tell-window-button")
+    reveal(app, open)
+    open.tap()
+    let field = element(app, "message-text")
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    XCTAssertTrue(element(app, "message-window").exists)
+    XCTAssertEqual(element(app, "message-count").label, "0 / 2,000")
+    XCTAssertFalse(element(app, "message-refusal").exists)
+    XCTAssertFalse(app.buttons["command-confirm"].isEnabled)
+    field.tap()
+    field.typeText("/model")
+    let refusal = element(app, "message-refusal")
+    XCTAssertTrue(refusal.waitForExistence(timeout: 5))
+    XCTAssertEqual(refusal.label, "a message can't start with /")
+    XCTAssertEqual(element(app, "message-count").label, "6 / 2,000")
+    XCTAssertFalse(app.buttons["command-confirm"].isEnabled)
+    shot("tell-window-refused", "default")
+  }
+
+  func testTellAWindowSendsNothingInDemoMode() {
+    let app = launch(["-bosunOpenMac", "Home"])
+    XCTAssertTrue(element(app, "mac-state").waitForExistence(timeout: 10))
+    let open = element(app, "tell-window-button")
+    reveal(app, open)
+    open.tap()
+    let field = element(app, "message-text")
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    field.tap()
+    field.typeText("run the tests again")
+    XCTAssertFalse(element(app, "message-refusal").exists)
+    let confirm = app.buttons["command-confirm"]
+    XCTAssertTrue(confirm.isEnabled)
+    XCTAssertEqual(confirm.label, "Send with Face ID")
+    app.keyboards.buttons["Return"].tap()
+    confirm.tap()
+    XCTAssertEqual(element(app, "command-error").label, "Demo mode")
+    XCTAssertFalse(element(app, "command-state").exists)
+  }
 }

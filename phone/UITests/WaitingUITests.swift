@@ -284,6 +284,25 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5))
   }
 
+  /// A working row's menu offers "Tell this window\u{2026}", which opens the sheet on that window; a waiting row's
+  /// menu does not.
+  func testWorkingRowMenuTellsItsWindow() {
+    let app = launch()
+    XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
+    let waits = app.buttons["working-Work-web"]
+    scroll(app, to: waits)
+    waits.press(forDuration: 1.0)
+    XCTAssertFalse(app.buttons["Tell this window\u{2026}"].exists, waits.label)
+    let api = app.buttons["working-Work-api"]
+    scroll(app, to: api)
+    api.press(forDuration: 1.0)
+    let tell = app.buttons["Tell this window\u{2026}"]
+    XCTAssertTrue(tell.waitForExistence(timeout: 5))
+    tell.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["message-text"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.descendants(matching: .any)["message-window"].firstMatch.label, "Window, api")
+  }
+
   func testMoreMenuDismisses() {
     let app = launch()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))

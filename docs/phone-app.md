@@ -135,11 +135,18 @@ controls each send one command to that Mac, after a sheet that names the command
 | Update to the new version | `bosun update --yes` |
 | Start bosun | `bosun morning --now --background` |
 | Stop bosun for today | `bosun quit --let-finish` or `--stop-now` |
+| Tell a window | `bosun send --no-item WINDOW -`, the text on its standard input |
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
 while that Mac sleeps. A command the Mac sees more than an hour after you sent it expires and never runs. Today
 only the stand-in Mac answers these commands, and it runs nothing: it marks each one done with "would run: bosun
 ...". A field the Mac has not reported shows as "—", and its control is greyed.
+
+"Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
+and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and
+a count that turns red past 2,000 characters. A message that is over 2,000 characters or starts with `/` (which an
+agent would run as its own command) is refused with the reason under the field, and the button stays off until the
+message is allowed. Send with Face ID, and the sheet follows the command as above.
 
 ### Settings
 

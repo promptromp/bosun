@@ -28,6 +28,8 @@ struct WaitingList: View {
   let onOpenMac: (String) -> Void
   /// The card a Working row asked to scroll to, once the fold is open.
   @State private var scrollTarget: String?
+  /// The window a Working row's menu is telling something.
+  @State private var tell: TellTarget?
 
   var body: some View {
     ScrollViewReader { proxy in
@@ -36,6 +38,11 @@ struct WaitingList: View {
         scrollTarget = nil
         withAnimation { proxy.scrollTo(target, anchor: .top) }
       }
+    }
+    .sheet(item: $tell) { target in
+      NavigationStack { MessageSheet(target: target) }
+        .environmentObject(model)
+        .presentationDetents([.large])
     }
   }
 
@@ -54,7 +61,7 @@ struct WaitingList: View {
       if !model.snoozed.isEmpty { snoozedRow }
       WorkingSection(
         list: model.working, hasAbove: !model.waiting.isEmpty || !model.snoozed.isEmpty,
-        onTap: openWorking)
+        onTap: openWorking, canTell: { tellTarget($0) != nil }, onTell: { tell = tellTarget($0) })
     }
     .listStyle(.plain)
     .scrollContentBackground(.hidden)
@@ -104,6 +111,13 @@ struct WaitingList: View {
       pillText: Palette.accent, identifier: "waiting-heading"
     )
     .plainRow(top: 4, bottom: 6)
+  }
+
+  /// The sheet's target for a working row: its Mac, known by name, and that Mac's report naming the window.
+  private func tellTarget(_ row: WorkingRow) -> TellTarget? {
+    let name = Deployment.clean(row.deployment)
+    return TellTarget(
+      record: model.macs.first { Deployment.clean($0.deployment) == name }, window: row.window)
   }
 
   /// A Working row's tap: to its newest card (unfolding first), to Snoozed, or to its Mac's page.
