@@ -254,6 +254,16 @@ class RecommendTest(unittest.TestCase):
             "kept-id",
         )
 
+    def test_an_existing_deployment_is_kept_whatever_the_answers_say(self) -> None:
+        text = 'BOSUN_DEPLOYMENT="acme-a"\n'
+        the_facts = facts(files={"bosun.env": text}, env=init_plan.parse_env(text))
+        answers = replace(init_plan.recommend(the_facts), deployment="acme-b")
+        keep = init_plan.settings_to_keep(the_facts, answers)
+        merged = init_plan.merge_env(text, answers, keep)
+        self.assertEqual(init_plan.parse_env(merged)["BOSUN_DEPLOYMENT"], "acme-a")
+        plan = init_plan.build_plan(the_facts, answers, DirState(), force=True)
+        self.assertEqual(init_plan.parse_env(plan.files[0].text)["BOSUN_DEPLOYMENT"], "acme-a")
+
     def test_deployment_from_local_host_name_is_checked(self) -> None:
         self.assertEqual(init_plan.deployment_from("Acme-Laptop"), "acme-laptop")
         self.assertEqual(init_plan.deployment_from("acme-laptop"), "acme-laptop")

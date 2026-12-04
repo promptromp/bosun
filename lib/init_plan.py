@@ -809,6 +809,10 @@ def settings_to_keep(facts: Facts, answers: Answers) -> frozenset[str]:
     set apart from it stays yours; changing the answer moves them along."""
     env = facts.env
     kept: set[str] = set()
+    if env.get("BOSUN_DEPLOYMENT"):
+        kept.add(
+            "BOSUN_DEPLOYMENT"
+        )  # fixed once written, whatever the answers say (an --answers dump of another Mac)
     if recommended_permissions(facts) == answers.permissions:
         kept.add("BOSUN_CLAUDE_FLAGS")  # other flags you added to them stay
     if env.get("BOSUN_MODEL", DEFAULT_MODEL) == answers.model:
