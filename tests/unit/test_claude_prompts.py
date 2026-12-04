@@ -19,7 +19,7 @@ import claude_prompts
 import claude_state
 import signals
 from agent_files import Ask, PendingCall
-from claude_prompts import read_ask, unresolved_calls
+from claude_prompts import pending_calls, read_ask, unresolved_calls
 
 
 RECORD = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "claude" / "prompts" / "2.1.332"
@@ -75,8 +75,11 @@ def result_entry(experiment: str) -> dict[str, Any]:
 
 
 def recorded_signals(experiment: str, keep: int | None = None) -> list[dict[str, Any]]:
-    """The experiment's signal lines, oldest first, the first <keep> of them (those before the answer)."""
-    lines: list[dict[str, Any]] = json.loads((PAYLOADS / f"{experiment}--signals.json").read_text())
+    """The experiment's signal lines, oldest first, the first <keep> of them (those before the answer),
+    without the tool calls' lines (a record from 4b's hook on has them; the tests that want them build
+    them)."""
+    recorded: list[dict[str, Any]] = json.loads((PAYLOADS / f"{experiment}--signals.json").read_text())
+    lines = [line for line in recorded if line.get("event") not in signals.TOOL_EVENTS]
     return lines[:keep] if keep is not None else lines
 
 
@@ -378,6 +381,11 @@ class TestQuestion(unittest.TestCase):
                 assert ask is not None
                 self.assertEqual((ask.kind, ask.key), ("dialog", "toolu_q"))
 
+    def test_labels_are_redacted(self) -> None:
+        ask = self.ask(question_input(["Mail ops@example.com", "Skip"]))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.options), ("question", ("Mail <email>", "Skip")))
+
     def test_question_same_label_twice_is_a_dialog(self) -> None:
         ask = self.ask(question_input(["CSV", "CSV (Recommended)"]))
         assert ask is not None
@@ -393,6 +401,32 @@ class TestQuestion(unittest.TestCase):
         self.assertIsNone(ask_of(lagging, lines, since, timedelta(seconds=1)))
         caught_up = unresolved_calls(transcript("q-arrows", "after-down1"))
         ask = ask_of(caught_up, lines, since, timedelta(seconds=2))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("question", "toolu_010000000000000000000029"))
+        # With the PreToolUse hook's line: still left out while fresh, as the hook has no options to show.
+        hooked = [hook_line("q-arrows", "PreToolUse"), *lines]
+        found = signals_of(*hooked)
+        self.assertIsNone(
+            read_ask(
+                WINDOW,
+                pending_calls(lagging_entries := transcript("q-arrows"), found),
+                found,
+                since,
+                since + timedelta(seconds=1),
+            )
+        )
+        ask = read_ask(
+            WINDOW, pending_calls(lagging_entries, found), found, since, since + timedelta(seconds=6)
+        )
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("dialog", "toolu_010000000000000000000029"))
+        ask = read_ask(
+            WINDOW,
+            pending_calls(transcript("q-arrows", "after-down1"), found),
+            found,
+            since,
+            since + timedelta(seconds=7),
+        )
         assert ask is not None
         self.assertEqual((ask.kind, ask.key), ("question", "toolu_010000000000000000000029"))
 
@@ -483,6 +517,115 @@ class TestUnresolvedCalls(unittest.TestCase):
         self.assertEqual(found.at, datetime.fromisoformat(main["timestamp"]))
 
 
+def signal_at_received(path: Path) -> dict[str, Any]:
+    """The signal line for a recorded payload file, at the time it came."""
+    nanoseconds = int(path.name.split("--")[1].split("-")[0])
+    line = signals.signal_from(json.loads(path.read_text()), datetime.fromtimestamp(nanoseconds / 1e9, UTC))
+    assert line is not None
+    return line
+
+
+def hook_line(experiment: str, event: str) -> dict[str, Any]:
+    """The signal line bosun's hook records for the experiment's payload, at the time it came."""
+    line = signals.signal_from(payload(experiment, event), received(experiment, event))
+    assert line is not None
+    return line
+
+
+class TestPreToolUse(unittest.TestCase):
+    """The call a prompt is about, from the async PreToolUse hook's lines while the transcript lags."""
+
+    def test_call_from_pre_tool_use_when_transcript_lags(self) -> None:
+        lagging = transcript("perm-enter")
+        self.assertEqual(unresolved_calls(lagging), [])  # the record: not there as the prompt showed
+        lines = [hook_line("perm-enter", "PreToolUse"), hook_line("perm-enter", "PermissionRequest")]
+        found = signals_of(*lines)
+        calls = pending_calls(lagging, found)
+        self.assertEqual([c.id for c in calls], ["toolu_010000000000000000000013"])
+        since = signal_at(lines[-1])
+        for after in (timedelta(seconds=1), timedelta(seconds=6), timedelta(minutes=2)):
+            with self.subTest(after=after):
+                ask = read_ask(WINDOW, calls, found, since, since + after)
+                assert ask is not None
+                self.assertEqual((ask.kind, ask.key), ("permission", "toolu_010000000000000000000013"))
+                self.assertEqual((ask.title, ask.body), ("Run a command in acme-api", "touch probe-enter"))
+        # Once the transcript has caught up, the same call and key, with its input from the transcript.
+        caught_up = pending_calls([use_entry("perm-enter")], found)
+        self.assertEqual([(c.id, c.detail) for c in caught_up], [("toolu_010000000000000000000013", None)])
+        ask = read_ask(WINDOW, caught_up, found, since, since + timedelta(seconds=20))
+        assert ask is not None
+        self.assertEqual(ask.key, "toolu_010000000000000000000013")
+
+    def test_newest_pre_tool_use_not_an_earlier_equal_one(self) -> None:
+        pre = hook_line("perm-enter", "PreToolUse")
+        later = signal_at(pre) + timedelta(milliseconds=400)
+        newer = {**pre, "tool_use_id": "toolu_newer", "at": later.isoformat(timespec="milliseconds")}
+        request = {**hook_line("perm-enter", "PermissionRequest"), "at": later.isoformat(timespec="seconds")}
+        found = signals_of(pre, newer, request)
+        calls = pending_calls([], found)
+        self.assertEqual([c.id for c in calls], ["toolu_010000000000000000000013", "toolu_newer"])
+        ask = read_ask(WINDOW, calls, found, later, later + timedelta(seconds=20))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("permission", "toolu_newer"))
+
+    def test_newest_unresolved_transcript_call_not_an_earlier_equal_one(self) -> None:
+        older = use_entry("perm-enter")
+        newer = use_entry("perm-enter")
+        newer["message"]["content"][0]["id"] = "toolu_newer"
+        newer["timestamp"] = stamp(datetime.fromisoformat(older["timestamp"]) + timedelta(seconds=1))
+        calls = unresolved_calls([older, newer])
+        at = received("perm-enter", "PermissionRequest") + timedelta(seconds=1)
+        ask = ask_of(calls, [request("Bash", "touch probe-enter", at)], at)
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("permission", "toolu_newer"))
+
+    def test_a_refused_call_ends_in_the_transcript(self) -> None:
+        """perm-esc: Esc refuses the call; no PostToolUse comes, but the transcript has its result."""
+        found = signals_of(hook_line("perm-esc", "PreToolUse"))
+        self.assertEqual([c.id for c in pending_calls([], found)], ["toolu_010000000000000000000011"])
+        self.assertEqual(pending_calls(transcript("perm-esc", "after-escape"), found), [])
+
+    def test_a_post_tool_use_ends_a_call_the_transcript_still_lists(self) -> None:
+        found = signals_of(hook_line("perm-enter", "PreToolUse"), hook_line("perm-enter", "PostToolUse"))
+        self.assertEqual(pending_calls([use_entry("perm-enter")], found), [])
+
+    def test_a_subagents_call_is_never_the_windows(self) -> None:
+        """subagent: the Agent call is the window's own, the subagent's Bash call (agent_id) is not."""
+        hooked = [signal_at_received(path) for path in sorted(PAYLOADS.glob("subagent--*-PreToolUse.json"))]
+        self.assertEqual([bool(line.get("agent")) for line in hooked], [False, True])
+        self.assertEqual([c.tool for c in pending_calls([], signals_of(*hooked))], ["Agent"])
+
+    def test_a_post_tool_use_line_before_its_pre_tool_use(self) -> None:
+        """The hooks are async: a fast call's PostToolUse line can land first."""
+        found = signals_of(hook_line("perm-enter", "PostToolUse"), hook_line("perm-enter", "PreToolUse"))
+        self.assertEqual(pending_calls([], found), [])
+
+    def test_an_earlier_turns_call_is_left_out(self) -> None:
+        stop = {"at": "2026-12-04T18:38:45+00:00", "event": "Stop", "kind": "", "session": SESSION}
+        self.assertEqual(pending_calls([], signals_of(hook_line("perm-enter", "PreToolUse"), stop)), [])
+
+    def test_a_write_only_the_hook_told_of(self) -> None:
+        path = "/Users/me/acme/notes.md"
+        pre = {"at": T0.isoformat(timespec="milliseconds"), "event": "PreToolUse", "kind": "Write"}
+        pre |= {"session": SESSION, "tool_use_id": "toolu_w", "detail": path}
+        found = signals_of(pre, request("Write", path, T0))
+        ask = read_ask(WINDOW, pending_calls([], found), found, T0, T0 + timedelta(seconds=20))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key, ask.body), ("permission", "toolu_w", path))
+        self.assertEqual(ask.effect, f"Changes {path}, once.")
+
+    def test_a_question_only_the_hook_told_of_is_a_dialog_with_its_id(self) -> None:
+        found = signals_of(hook_line("q-arrows", "PreToolUse"), hook_line("q-arrows", "PermissionRequest"))
+        since = received("q-arrows", "PermissionRequest")
+        ask = read_ask(WINDOW, pending_calls([], found), found, since, since + timedelta(seconds=20))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("dialog", "toolu_010000000000000000000029"))
+        caught_up = pending_calls([use_entry("q-arrows")], found)
+        ask = read_ask(WINDOW, caught_up, found, since, since + timedelta(seconds=20))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("question", "toolu_010000000000000000000029"))
+
+
 class TestRecordedFacts(unittest.TestCase):
     def test_permission_labels_and_text_from_the_record(self) -> None:
         markers = FACTS["permission"]["markers"]
@@ -539,6 +682,38 @@ class TestReader(unittest.TestCase):
         assert ask is not None
         self.assertEqual(ask.kind, "dialog")
         self.assertEqual(ask.key, f"wait-{self.agent['statusUpdatedAt']}")
+
+    def test_reads_the_call_from_the_hook_when_the_transcript_lags(self) -> None:
+        """perm-enter: the transcript on disk lacks the call; the PreToolUse line names it."""
+        self.transcript.write_text("".join(json.dumps(e) + "\n" for e in transcript("perm-enter")))
+        self.state = self.tmp / "state-enter"
+        for line in (hook_line("perm-enter", "PreToolUse"), hook_line("perm-enter", "PermissionRequest")):
+            signals.append(self.state, WINDOW, line, 1 << 20)
+        since = received("perm-enter", "PermissionRequest")
+        agent = {**self.agent, "statusUpdatedAt": int(since.timestamp() * 1000)}
+        ask = claude_state.read_ask(agent, self.state, WINDOW, since + timedelta(seconds=1))
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("permission", "toolu_010000000000000000000013"))
+
+    def test_tail_keeps_the_newest_entry_however_large(self) -> None:
+        big = {
+            "type": "assistant",
+            "timestamp": "2026-12-04T18:38:02.903Z",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_big",
+                        "name": "Write",
+                        "input": {"file_path": "a", "content": "x" * 300},
+                    }
+                ]
+            },
+        }
+        self.transcript.write_text(json.dumps({"type": "user"}) + "\n" + json.dumps(big) + "\n")
+        tail = claude_state.transcript_tail(self.transcript, limit=100)
+        self.assertEqual([c.id for c in unresolved_calls(tail)], ["toolu_big"])
+        self.assertEqual(len(tail), 1)
 
     def test_watch(self) -> None:
         reader = claude_state.PROFILE.asks

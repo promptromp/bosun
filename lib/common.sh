@@ -1146,13 +1146,17 @@ worktrees_folder() {
 }
 
 # With BOSUN_HOOK_SIGNALS=1, async hooks that record Claude Code's own signals for <window>
-# (`bosun hook signal`): they never block or change anything, so the session never waits on them.
+# (`bosun hook signal`): they never block or change anything, so the session never waits on them. A tool
+# call's start and end are recorded only for the tools a permission can ask for (SIGNAL_CALL_TOOLS): the
+# call a prompt is about, by its id, while the transcript lags (lib/claude_prompts.py).
+SIGNAL_CALL_TOOLS="Bash|Edit|Write|MultiEdit|NotebookEdit|WebFetch|WebSearch|AskUserQuestion|ExitPlanMode|mcp__.*"
 signal_hook_settings() { # <window>
   [ "$BOSUN_HOOK_SIGNALS" = "1" ] || return 0
-  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" hook signal --window "$1")" '
-    [{hooks: [{type: "command", command: $command, async: true, timeout: 10}]}] as $hook
+  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" hook signal --window "$1")" --arg tools "$SIGNAL_CALL_TOOLS" '
+    {type: "command", command: $command, async: true, timeout: 10} as $run
+    | [{hooks: [$run]}] as $hook | [{matcher: $tools, hooks: [$run]}] as $call
     | {hooks: {Notification: $hook, PermissionRequest: $hook, Stop: $hook, StopFailure: $hook,
-        SessionStart: $hook, SessionEnd: $hook}}'
+        SessionStart: $hook, SessionEnd: $hook, PreToolUse: $call, PostToolUse: $call, PostToolUseFailure: $call}}'
 }
 
 # The SessionStart hook that moves bosun's record of <conversation> to the conversation that follows a /clear

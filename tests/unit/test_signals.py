@@ -74,6 +74,26 @@ class SignalFromTest(unittest.TestCase):
         assert other is not None
         self.assertNotIn("tool_use_id", other)
 
+    def test_pre_tool_use_line_keeps_the_id(self) -> None:
+        pre = payload(
+            "PreToolUse", tool_name="Bash", tool_input={"command": "make test"}, tool_use_id="toolu_7"
+        )
+        at = NOON.replace(microsecond=250_000)
+        line = signals.signal_from(pre, at)
+        assert line is not None
+        self.assertEqual((line["event"], line["kind"], line["detail"]), ("PreToolUse", "Bash", "make test"))
+        self.assertEqual((line["tool_use_id"], line["at"]), ("toolu_7", "2026-01-05T12:00:00.250+00:00"))
+        self.assertNotIn("agent", line)
+        sub = signals.signal_from({**pre, "agent_id": "a01"}, at)
+        assert sub is not None
+        self.assertEqual(sub["agent"], "a01")
+        for event in ("PostToolUse", "PostToolUseFailure"):
+            with self.subTest(event=event):
+                post = signals.signal_from({**pre, "hook_event_name": event}, at)
+                assert post is not None
+                self.assertEqual((post["event"], post["tool_use_id"]), (event, "toolu_7"))
+                self.assertNotIn("detail", post)
+
     def test_a_stop_keeps_only_the_work_still_running(self) -> None:
         line = signals.signal_from(STOP_RUNNING, NOON)
         assert line is not None
@@ -101,7 +121,8 @@ class SignalFromTest(unittest.TestCase):
         self.assertLessEqual(len(line["detail"]), signals.DETAIL_CHARS)
 
     def test_other_events_are_not_kept(self) -> None:
-        self.assertIsNone(signals.signal_from(payload("PreToolUse", tool_name="Bash"), NOON))
+        self.assertIsNone(signals.signal_from(payload("UserPromptSubmit", prompt="hello"), NOON))
+        self.assertIsNone(signals.signal_from(payload("SubagentStop"), NOON))
 
 
 class FileTest(unittest.TestCase):

@@ -207,7 +207,7 @@ compaction: `BOSUN_AUTOCOMPACT_TOKENS`, `autocompact:` and `BOSUN_COMPACT_CONTEX
 A window's status and version come from Claude Code's own `~/.claude/sessions/<pid>.json`, and on Codex from its
 session files; the status is read again just before a restart. With `BOSUN_HOOK_SIGNALS=1` (the default) each
 launch also adds async hooks (`bosun hook signal`) on Notification, PermissionRequest, Stop, StopFailure,
-SessionStart and SessionEnd, which record Claude Code's own signals per window in `signals/<window>.jsonl` in the
+SessionStart and SessionEnd, and on the start and end of the tool calls a permission can ask for, which record Claude Code's own signals per window in `signals/<window>.jsonl` in the
 state folder (at most `BOSUN_SIGNALS_MAX_KB`, 256). With them the watchdog's `waiting` alert and the events'
 waiting line say what the window was asked (`Bash: make deploy`), `long-shell` names what is still running, and
 `spend-limit` also sees a stop only the StopFailure hook reported. They add to the session records and

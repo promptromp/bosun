@@ -1284,6 +1284,7 @@ check "the compaction hook adds the window's items as SessionStart context" bash
 check "the compaction hook adds nothing when it is off" test -z "$(echo '{}' | BOSUN_COMPACT_CONTEXT=0 "$BOSUN" hook compact-context --window alpha)"
 check "the compaction hook never fails the session start" bash -c 'echo "{}" | BOSUN_STATE_DIR=/nonexistent/x "$1" hook compact-context --window alpha' _ "$BOSUN"
 check "repo sessions get the async signal hooks" bash -c 'grep -qE "hook.{0,2} signal.{0,2} --window.{0,2} alpha" <<<"$1" && grep -q "StopFailure" <<<"$1" && grep -q "PermissionRequest" <<<"$1" && grep -qE "async.{0,4}true" <<<"$1"' _ "$alpha_default"
+check "... and on the tool calls a permission can ask for, with a matcher" bash -c 'grep -q "PreToolUse" <<<"$1" && grep -q "PostToolUseFailure" <<<"$1" && grep -q "matcher" <<<"$1" && grep -q "AskUserQuestion" <<<"$1"' _ "$alpha_default"
 check "BOSUN_HOOK_SIGNALS=0 leaves the signal hooks out" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -q "StopFailure" <<<"$1"' _ "$hooks_off"
 # The SessionStart hook that keeps bosun's record on the conversation across /clear: in every Claude launch, sync,
 # short, on no matcher (so on a clear), whatever the signal settings.
@@ -1889,7 +1890,7 @@ rm "$BOSUN_CONFIG_DIR/policy.md"
 check "a site policy.md is appended to the orchestrator policy" contains "$orch_on" "Site rule: be brief."
 check "with the ontology on, the orchestrator's launch ends its policy with the ontology's rules" grep -qE -- '--append-system-prompt .*Look.before.asking' <<<"$orch_on"
 check "... and off, it does not" bash -c 'grep -q -- "--append-system-prompt" <<<"$1" && ! grep -q "Look.before.asking" <<<"$1"' _ "$orch_default"
-check "approvals off: the orchestrator's launch has no approval hooks" bash -c 'grep -q -- "--append-system-prompt" <<<"$1" && ! grep -q -- "--permission-request" <<<"$1" && ! grep -q -- "--post-tool-use" <<<"$1" && ! grep -q PostToolUse <<<"$1"' _ "$orch_default"
+check "approvals off: the orchestrator's launch has no approval hooks" bash -c 'grep -q -- "--append-system-prompt" <<<"$1" && ! grep -q -- "--permission-request" <<<"$1" && ! grep -q -- "--post-tool-use" <<<"$1" && ! grep -q -- "--approvals" <<<"$1"' _ "$orch_default"
 check "the orchestrator may read and write the ontology without asking, but not forget or import" bash -c '
   jq -e "(.permissions.allow | index(\"Bash(bosun kg propose:*)\") and index(\"Bash(bosun kg lookup:*)\") and index(\"Bash(bosun kg add-entity:*)\"))
     and ((.permissions.allow | map(select(test(\"kg (forget|import|identify)\"))) | length) == 0)" "$1"' _ "$ROOT/orchestrator/settings.json"

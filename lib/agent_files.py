@@ -107,8 +107,11 @@ class PendingCall:
 
     id: str
     tool: str
-    input: Mapping[str, Any]
+    input: Mapping[str, Any]  # {} when only a hook has told of the call
     at: datetime
+    # what it asks to run or touch as a hook's line kept it (redacted, short) when only a hook has told of the
+    # call; None when its input is read from the transcript
+    detail: str | None = None
 
 
 @dataclass(frozen=True)

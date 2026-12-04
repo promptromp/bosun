@@ -146,7 +146,7 @@ def transcript_tail(transcript: Path, limit: int = ASK_TAIL_BYTES) -> list[dict[
     try:
         for line in reversed_lines(transcript):
             size += len(line) + 1
-            if size > limit:
+            if size > limit and entries:  # the newest entry is kept whole, however large (a big Write's call)
                 break
             with contextlib.suppress(ValueError):
                 entry = json.loads(line)
@@ -158,8 +158,9 @@ def transcript_tail(transcript: Path, limit: int = ASK_TAIL_BYTES) -> list[dict[
 
 
 def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime | None = None) -> Ask | None:
-    """What a waiting window's Claude asks (<agent>: its `bosun sessions --json` entry), from its transcript's
-    pending calls and the window's signals; None when it does not wait, or waits too briefly to say."""
+    """What a waiting window's Claude asks (<agent>: its `bosun sessions --json` entry), from the calls its
+    transcript and the PreToolUse hook show pending, and the window's signals; None when it does not wait,
+    or waits too briefly to say."""
     if agent.get("status") != "waiting":
         return None
     transcript = agent.get("transcript")
@@ -169,7 +170,7 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime |
     session = agent.get("sessionId")
     found = signals.Signals.load(state, window, session if isinstance(session, str) else None)
     return claude_prompts.read_ask(
-        window, claude_prompts.unresolved_calls(entries), found, since, now or datetime.now(UTC)
+        window, claude_prompts.pending_calls(entries, found), found, since, now or datetime.now(UTC)
     )
 
 

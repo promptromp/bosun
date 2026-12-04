@@ -1845,6 +1845,19 @@ call_facts() {
       | .message.content[]? | select(.type == "tool_use" and .name == $p.tool_name and .input == $p.tool_input)] | length > 0' \
       "$PW_REC/payloads/$1--transcript-shown.json")"
   obs "$1" call_in_transcript_at_hook "$(jq -c '.call_in_transcript' "${pr%.json}.side.json" 2>/dev/null || echo null)"
+  obs "$1" pre_tool_use_is_call "$(pre_tool_use_is_call "$1" "$pr")"
+}
+# <exp> <PermissionRequest payload>: whether the tool_use_id of the newest PreToolUse line bosun's async hook
+# recorded for the prompt's tool (none of a subagent's) is the call's id in the transcript at the end; null when
+# either is missing (lib/claude_prompts.py takes the call from that line while the transcript lags).
+pre_tool_use_is_call() {
+  jq -c --slurpfile pr "$2" --slurpfile sig "$PW_REC/payloads/$1--signals.json" '$pr[0] as $p
+    | ([.[]? | select(.type == "assistant") | .message.content[]?
+        | select(.type == "tool_use" and .name == $p.tool_name and .input == $p.tool_input) | .id] | last) as $call
+    | ([$sig[0][]? | select(.event == "PreToolUse" and .agent == null and .kind == $p.tool_name) | .tool_use_id]
+        | last) as $hooked
+    | if $call == null or $hooked == null then null else $hooked == $call end' \
+    "$PW_REC/payloads/$1--transcript.json" 2>/dev/null || echo null
 }
 pw_settle() { # <exp> [seconds]: the turn over, or the window recovered; then what it left, kept
   wait_for "${2:-180}" settled "$PW" || pw_recover "$1"
@@ -2074,6 +2087,7 @@ facts_jq() {
   {claude: $claude,
    call_in_transcript_when_shown: across("call_in_transcript_at_show"),
    call_in_transcript_at_hook: across("call_in_transcript_at_hook"),
+   pre_tool_use_is_call: across("pre_tool_use_is_call"),
    permission_payload_has_tool_use_id: ($pr | has_key("tool_use_id")),
    subagent_permission_payload_has_tool_use_id: ($spr | has_key("tool_use_id")),
    subagent_permission_payload_has_agent_id: ($spr | has_key("agent_id")),
@@ -2098,7 +2112,8 @@ facts_jq() {
               | . + ": not settled by this run; see observations and the screens"]
     + ["call_in_transcript_when_shown: false when any of the window prompts had no tool_use of its name and input in the transcript as it was first seen (each: observations.<exp>.call_in_transcript_at_show)",
        "call_in_transcript_at_hook: the same as the PermissionRequest hook ran, by the newest call with no result after it, its name and input a check (each: observations.<exp>.call_in_transcript_at_hook)",
-       "permission.keys.text: 4 (No), then the text sent as a new prompt with Enter, not keys inside the dialog"]'
+       "permission.keys.text: 4 (No), then the text sent as a new prompt with Enter, not keys inside the dialog",
+       "pre_tool_use_is_call: for each window prompt, the newest PreToolUse line of its tool in bosun'"'"'s signals names the call the transcript ends with (each: observations.<exp>.pre_tool_use_is_call)"]'
 }
 prompts_facts() {
   local pr spr
@@ -2217,7 +2232,7 @@ other_steps() {
 other_steps "$@"
 part install "the first-run screens, the install by what it says, the world's windows named and its ontology seeded" covers 'get.sh,bin/bosun,install.sh,lib/preflight.sh,lib/harnesses/claude.sh,lib/harnesses/codex.sh,lib/init*.py,lib/claude_state.py,lib/codex_state.py,libexec/bosun-init,libexec/bosun-doctor,tests/sandbox/live/**,tests/fixtures/knowledge/acme-import.jsonl'
 part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line'
-part prompts "Claude Code's prompts recorded: screens, keys, transcript timing" needs install paid covers 'lib/claude_state.py,lib/claude_prompts.py,lib/signals.py,lib/pane_input.py,lib/screen_text.py,tests/fixtures/claude/prompts/**'
+part prompts "Claude Code's prompts recorded: screens, keys, transcript timing" needs install paid covers 'lib/claude_state.py,lib/claude_prompts.py,lib/signals.py,lib/common.sh#signal_hook_settings,lib/pane_input.py,lib/screen_text.py,tests/fixtures/claude/prompts/**'
 part hand-over "a real task, from the orchestrator to the repo window, reported and a pull request opened" needs windows paid covers 'orchestrator/policy.md,orchestrator/plugin/**,orchestrator/tasks/**,lib/delegate.py,libexec/bosun-delegate,lib/hook.py,lib/ledger.py,lib/guard.py,libexec/bosun-guard,lib/common.sh#repo_slug_of_dir'
 part ontology "the ontology end to end: a brief's pack, a retired environment, routing, a rule captured in my words" needs windows paid covers 'orchestrator/knowledge.md,lib/knowledge.py,lib/knowledge_query.py,lib/knowledge_review.py,lib/knowledge_model.py,libexec/bosun-kg,lib/agent_state.py,lib/approvals.py,lib/delegate.py,lib/common.sh#knowledge_rules,lib/common.sh#window_knowledge_prompt,lib/common.sh#orchestrator_policy'
 part plugin-pickup "whether a running Claude picks up a changed command file of its plugin" needs install paid covers 'orchestrator/plugin/**'

@@ -25,7 +25,8 @@
 # launch command names it, and outlives the bosun that wrote it.
 #
 # signal: the async hook `bosun launch` installs with BOSUN_HOOK_SIGNALS=1 on Notification,
-# PermissionRequest, Stop, StopFailure, SessionStart and SessionEnd. It records the event as one
+# PermissionRequest, Stop, StopFailure, SessionStart and SessionEnd, and on PreToolUse, PostToolUse and
+# PostToolUseFailure for the tools a permission can ask for. It records the event as one
 # line in $BOSUN_STATE_DIR/signals/<window>.jsonl (lib/signals.py; design:
 # docs/design/signals.md): what the window waits on, what a finished turn left running, why a turn
 # failed. It never blocks, changes or fails anything; errors go to the hook log.

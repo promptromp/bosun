@@ -18,8 +18,10 @@ Every ask fails closed to a `dialog`, which only the Mac answers:
   one key.
 
 The wait's signals are those from 30 s before the record says it began (the hook can land first), never
-back past the turn's last Stop, StopFailure or SessionStart. Matching a request to its call is one function,
-`pick_call`, over candidates: the transcript's unresolved calls here, a hook's record of them later.
+back past the turn's last Stop, StopFailure or SessionStart. The candidates are the calls still pending
+(`pending_calls`): the transcript's, and those the async PreToolUse hook recorded with no PostToolUse yet,
+since the transcript can lag the prompt (4 of 9 prompts on 2.1.332). Matching a request to its call is one
+function, `pick_call`, over them: the newest, its tool and input a check.
 """
 
 from __future__ import annotations
@@ -108,17 +110,24 @@ def pending(entry: Mapping[str, Any]) -> list[PendingCall]:
     ]
 
 
-def unresolved_calls(entries: Iterable[Mapping[str, Any]]) -> list[PendingCall]:
-    """The main transcript's tool calls with no result after them, oldest first (a subagent's are on its
-    sidechain)."""
+def transcript_calls(entries: Iterable[Mapping[str, Any]]) -> tuple[list[PendingCall], set[str]]:
+    """The main transcript's tool calls with no result after them, oldest first, and the ids of those with one
+    (a subagent's calls are on its sidechain)."""
     calls: dict[str, PendingCall] = {}
+    done: set[str] = set()
     for entry in entries:
         if entry.get("isSidechain"):
             continue
         for result in blocks(entry, "tool_result") if entry.get("type") == "user" else []:
+            done.add(str(result.get("tool_use_id")))
             calls.pop(str(result.get("tool_use_id")), None)
-        calls.update((call.id, call) for call in pending(entry))
-    return list(calls.values())
+        calls.update((call.id, call) for call in pending(entry) if call.id not in done)
+    return list(calls.values()), done
+
+
+def unresolved_calls(entries: Iterable[Mapping[str, Any]]) -> list[PendingCall]:
+    """The main transcript's tool calls with no result after them, oldest first."""
+    return transcript_calls(entries)[0]
 
 
 # ---- the signals ------------------------------------------------------------------------------
@@ -130,6 +139,52 @@ def signal_at(entry: Mapping[str, Any]) -> datetime | None:
     except ValueError:
         return None
     return moment if moment.tzinfo else moment.astimezone()
+
+
+def window_call_lines(found: signals.Signals) -> list[dict[str, Any]]:
+    """The window's own tool-call lines this turn, newest first (a subagent's, with agent_id, are never the
+    window's)."""
+    lines = []
+    for entry in found.entries:  # newest first, back to the turn's start
+        if entry.get("event") in TURN_BOUNDARIES:
+            break
+        if entry.get("event") in signals.TOOL_EVENTS and entry.get("tool_use_id") and not entry.get("agent"):
+            lines.append(entry)
+    return lines
+
+
+def hook_calls(found: signals.Signals) -> tuple[list[PendingCall], set[str]]:
+    """The window's own calls this turn that the PreToolUse hook told of with no PostToolUse yet, oldest
+    first, and the ids of those that ended."""
+    started: list[PendingCall] = []
+    ended: set[str] = set()
+    for entry in window_call_lines(found):
+        call_id, at = str(entry["tool_use_id"]), signal_at(entry)
+        if entry["event"] != signals.PRE_TOOL_USE:
+            ended.add(call_id)
+        elif at is not None:
+            started.append(
+                PendingCall(call_id, str(entry.get("kind") or ""), {}, at, str(entry.get("detail") or ""))
+            )
+    # The async hooks may land out of order: a fast call's PostToolUse line before its PreToolUse.
+    return [call for call in started[::-1] if call.id not in ended], ended
+
+
+def pending_calls(entries: Iterable[Mapping[str, Any]], found: signals.Signals) -> list[PendingCall]:
+    """The window's calls still pending, oldest first: the transcript's, and the ones the PreToolUse hook told
+    of while the transcript lags. A call either side has seen end is left out (a refused call gets a result in
+    the transcript but no PostToolUse); one both have keeps the transcript's input."""
+    transcript, answered = transcript_calls(entries)
+    hooked, ended = hook_calls(found)
+    known = {call.id for call in transcript}
+    merged = [c for c in transcript if c.id not in ended]
+    merged += [c for c in hooked if c.id not in known and c.id not in answered]
+    return sorted(merged, key=lambda call: call.at)
+
+
+def call_detail(call: PendingCall) -> str:
+    """What the call asks to run or touch, as a signal line says it."""
+    return call.detail if call.detail is not None else signals.asked(call.input)
 
 
 def is_asking(entry: Mapping[str, Any]) -> bool:
@@ -176,7 +231,7 @@ def pick_call(candidates: Sequence[PendingCall], request: Mapping[str, Any]) -> 
     )
     if chosen is None or chosen.tool != request.get("kind"):
         return None
-    return chosen if signals.asked(chosen.input) == str(request.get("detail") or "") else None
+    return chosen if call_detail(chosen) == str(request.get("detail") or "") else None
 
 
 def asked_call(unresolved: Sequence[PendingCall], asking: Sequence[dict[str, Any]]) -> PendingCall | None:
@@ -193,29 +248,41 @@ def asked_call(unresolved: Sequence[PendingCall], asking: Sequence[dict[str, Any
 # ---- the kinds --------------------------------------------------------------------------------
 
 
-def permission_texts(tool: str, window: str, tool_input: Mapping[str, Any]) -> tuple[str, str]:
-    parts = tool.split("__", 2)  # mcp__<server>__<tool>
+def call_field(call: PendingCall, name: str) -> str:
+    """A field of the call's input, redacted; for a call only a hook told of, what its line kept (the file of
+    an Edit or Write, a WebFetch's URL: the first of ASK_FIELDS they have)."""
+    return redact(str(call.input.get(name) or "")) if call.detail is None else call.detail
+
+
+def permission_texts(window: str, call: PendingCall) -> tuple[str, str]:
+    parts = call.tool.split("__", 2)  # mcp__<server>__<tool>
     mcp = len(parts) == len(("mcp", "server", "tool")) and parts[0] == "mcp" and all(parts)
-    title, effect = MCP_TEXTS if mcp else PERMISSION_TEXTS.get(tool, OTHER_TEXTS)
+    title, effect = MCP_TEXTS if mcp else PERMISSION_TEXTS.get(call.tool, OTHER_TEXTS)
     fields = {
         "window": window,
-        "tool": parts[2] if mcp else tool,
+        "tool": parts[2] if mcp else call.tool,
         "server": parts[1] if mcp else "",
-        "path": redact(str(tool_input.get("file_path") or "")),
-        "url": redact(str(tool_input.get("url") or "")),
+        "path": call_field(call, "file_path"),
+        "url": call_field(call, "url"),
     }
     return title.format(**fields), cut(effect.format(**fields), EFFECT_CHARS)
 
 
+def asked_text(call: PendingCall) -> str:
+    """What the call asks to run or touch, in full where the transcript has it, redacted."""
+    if call.detail is not None:
+        return call.detail
+    return redact(next((str(call.input[f]) for f in signals.ASK_FIELDS if call.input.get(f)), ""))
+
+
 def permission_ask(window: str, call: PendingCall, started: datetime) -> Ask:
-    title, effect = permission_texts(call.tool, window, call.input)
-    asked = next((str(call.input[f]) for f in signals.ASK_FIELDS if call.input.get(f)), "")
+    title, effect = permission_texts(window, call)
     return Ask(
         key=call.id,
         kind="permission",
         tool=call.tool,
         title=title,
-        body=cut(redact(asked), BODY_CHARS),
+        body=cut(asked_text(call), BODY_CHARS),
         options=(),
         yes=PERMISSION_YES,
         no=PERMISSION_NO,
@@ -244,7 +311,7 @@ def question_labels(options: Sequence[Mapping[str, Any]]) -> tuple[tuple[str, ..
     """A question's labels with " (Recommended)" taken off, and the one it marks (1-based; None for none or
     several); None when a label would be empty on the phone, which drops it and shifts the positions after, or
     two are the same, which an answer by label could not tell apart."""
-    raw = [str(option.get("label") or "") for option in options]
+    raw = [redact(str(option.get("label") or "")) for option in options]
     labels = tuple(RECOMMENDED.sub("", label) for label in raw)
     if not all(choice_clean(label) for label in labels) or len(set(labels)) < len(labels):
         return None
@@ -312,12 +379,19 @@ def read_ask(
     of waiting."""
     asking = wait_signals(found, waiting_since)
     began = waiting_since or (signal_at(asking[-1]) if asking else None)
-    if not unresolved and (began is None or now - began < FRESH_WAIT):
+    if too_fresh(unresolved, began, now):
         return None
     started = began if began is not None else unresolved[-1].at
     ask = call_ask(window, asked_call(unresolved, asking), started)
     key = unresolved[-1].id if unresolved else f"wait-{int(started.timestamp() * 1000)}"
     return ask or dialog_ask(window, key, asking, started)
+
+
+def too_fresh(unresolved: Sequence[PendingCall], began: datetime | None, now: datetime) -> bool:
+    """Whether a wait is left out of this report: under 5 s, with no call yet, or with only a question the
+    hook told of (its options come with the transcript, which can lag the prompt)."""
+    lagging = not unresolved or (unresolved[-1].detail is not None and unresolved[-1].tool == ASK_USER_TOOL)
+    return lagging and (began is None or now - began < FRESH_WAIT)
 
 
 def call_ask(window: str, call: PendingCall | None, started: datetime) -> Ask | None:
