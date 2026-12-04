@@ -39,6 +39,9 @@ None of these are public APIs. If a Claude Code update changes them, this is the
 Usage: claude_state.py resolve <workdir> <name>    the session bosun recorded as <name> in <workdir>
        claude_state.py remember <name> <session-uuid> <workdir> <window>
                                                    record <name> as that session, started by bosun
+       claude_state.py follow --window <window> --conversation <name>
+                                                   the SessionStart hook (payload on stdin): after a
+                                                   /clear, <name>'s entry follows to the new session
        claude_state.py new-id                      a new session id (a UUID)
        claude_state.py list <workdir>              named sessions, newest first
        claude_state.py live <session-uuid>         pid of a running Claude holding the session
@@ -260,6 +263,50 @@ def remember_if_new(name: str, session_id: str, workdir: str, window: str) -> bo
             return False
         write_entry(names, name, session_id, workdir, window)
         return True
+
+
+# ---- following a window's conversation across /clear (design: docs/design/own-conversations.md) -------
+# Claude Code gives the conversation a new session id on /clear; the SessionStart hook bosun installs in its
+# own launches (`bosun hook session`) moves the window's entry to it. Never on a /resume to another one.
+FOLLOWED_SOURCES = ("clear",)
+
+
+def follow(conversation: str, window: str, payload: Mapping[str, Any]) -> str:
+    """Move <conversation>'s entry to the payload's session id, when its source is one bosun follows and its
+    folder is the entry's: "moved", "same", "not followed", "no entry" or "other folder"."""
+    session_id = str(payload.get("session_id") or "")
+    if payload.get("source") not in FOLLOWED_SOURCES or not session_id or Path(session_id).name != session_id:
+        return "not followed"
+    cwd = str(payload.get("cwd") or "")
+    with names_locked():
+        names = known_names()
+        entry = names.get(conversation)
+        if not isinstance(entry, dict):
+            return "no entry"
+        if not cwd or os.path.realpath(cwd) != entry.get("cwd"):
+            return "other folder"
+        if entry.get("id") == session_id:
+            return "same"
+        write_entry(names, conversation, session_id, cwd, window)
+        return "moved"
+
+
+def cmd_follow(args: list[str]) -> int:
+    """The SessionStart hook: the payload on stdin, one line out, and exit 0 whatever came in."""
+    flags = dict(zip(args[::2], args[1::2], strict=True))
+    window, conversation = flags.get("--window", ""), flags.get("--conversation", "")
+    try:
+        payload = json.loads(sys.stdin.read())
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        payload = {}
+    said = f"follow {conversation!r} ({window}), session {payload.get('session_id')}"
+    try:
+        print(f"{said}: {follow(conversation, window, payload)}")
+    except OSError as err:  # the watchdog reports the hook log's ERROR lines
+        print(f"ERROR: {said}: the record was not written: {err}")
+    return 0
 
 
 def titled_here(workdir: str, session_id: str, name: str | None = None) -> bool:
@@ -1837,6 +1884,7 @@ def cmd_api_error(args: list[str]) -> int:
 COMMANDS: dict[str, Command] = {
     "resolve": (2, cmd_resolve),
     "remember": (4, cmd_remember),
+    "follow": (4, cmd_follow),
     "new-id": (0, lambda _args: emit(str(uuid.uuid4()))),
     "list": (1, cmd_list),
     "live": (1, lambda args: emit(live_pid(args[0]))),

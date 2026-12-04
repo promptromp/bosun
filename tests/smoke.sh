@@ -1073,6 +1073,16 @@ launch_settings() {
     if [ "${args[$i]}" = --settings ]; then printf '%s\n' "${args[$((i + 1))]}"; fi
   done
 }
+# runs_session_hook <settings JSON> <window> <conversation>: its SessionStart runs `bosun hook session` for them,
+# sync, with a 10-second timeout, on every source.
+runs_session_hook() {
+  jq -e --arg tail "hook session --window $2 --conversation $3 " '[.hooks.SessionStart[]
+    | select(has("matcher") | not) | .hooks[] | select(.command | endswith($tail))
+    | select(.timeout == 10 and (.async // false) == false)] | length == 1' <<<"$1" >/dev/null || {
+    jq -c .hooks.SessionStart <<<"$1"
+    return 1
+  }
+}
 project_dir() { echo "$HOME/.claude/projects/${1//[^A-Za-z0-9-]/-}"; }
 # make_session <dir> <id> <title> <mtime> [<window>]: a titled transcript; with a window, one bosun started for
 # it, in its record of the conversations it started (a window resumes only those), without one a conversation
@@ -1225,6 +1235,22 @@ check "the compaction hook adds nothing when it is off" test -z "$(echo '{}' | B
 check "the compaction hook never fails the session start" bash -c 'echo "{}" | BOSUN_STATE_DIR=/nonexistent/x "$1" hook compact-context --window alpha' _ "$BOSUN"
 check "repo sessions get the async signal hooks" bash -c 'grep -qE "hook.{0,2} signal.{0,2} --window.{0,2} alpha" <<<"$1" && grep -q "StopFailure" <<<"$1" && grep -q "PermissionRequest" <<<"$1" && grep -qE "async.{0,4}true" <<<"$1"' _ "$alpha_default"
 check "BOSUN_HOOK_SIGNALS=0 leaves the signal hooks out" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -q "StopFailure" <<<"$1"' _ "$hooks_off"
+# The SessionStart hook that keeps bosun's record on the conversation across /clear: in every Claude launch, sync,
+# short, on no matcher (so on a clear), whatever the signal settings.
+check "repo sessions get the session hook, sync and short, for their conversation" \
+  runs_session_hook "$(launch_settings "$alpha_default")" alpha alpha
+check "... also with the signal and compaction hooks off" runs_session_hook "$(launch_settings "$hooks_off")" alpha alpha
+follow_state="$WORK/follow-state"
+BOSUN_STATE_DIR="$follow_state" python3 "$ROOT/lib/claude_state.py" remember alpha before-clear "$REPO_A" alpha
+follow_said="$(printf '{"hook_event_name":"SessionStart","source":"clear","session_id":"after-clear","cwd":"%s"}' "$REPO_A" |
+  BOSUN_STATE_DIR="$follow_state" "$BOSUN" hook session --window alpha --conversation alpha)"
+check "on a /clear the session hook moves the record to the new conversation, saying nothing to Claude" bash -c '
+  [ -z "$1" ] && jq -e ".alpha.id == \"after-clear\"" "$2/claude-sessions.json" >/dev/null' _ "$follow_said" "$follow_state"
+check "... and logs what it did in the hook log" bash -c 'grep -qE "\[hook\] follow .alpha. \(alpha\), session after-clear: moved" "$1"/hook-*.log' _ "$BOSUN_LOG_DIR"
+printf '{"hook_event_name":"SessionStart","source":"resume","session_id":"someone-elses","cwd":"%s"}' "$REPO_A" |
+  BOSUN_STATE_DIR="$follow_state" "$BOSUN" hook session --window alpha --conversation alpha
+check "a /resume to another conversation moves nothing" jq -e '.alpha.id == "after-clear"' "$follow_state/claude-sessions.json"
+check "the session hook never fails the session start" bash -c 'echo "{broken" | BOSUN_STATE_DIR=/nonexistent/x "$1" hook session --window alpha --conversation alpha' _ "$BOSUN"
 printf '{"session_id":"s1","hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"spend limit"}' | "$BOSUN" hook signal --window alpha
 check "the signal hook records the event for the window" bash -c 'jq -e "select(.event == \"StopFailure\" and .kind == \"rate_limit\" and .session == \"s1\")" "$1" >/dev/null' _ "$BOSUN_STATE_DIR/signals/alpha.jsonl"
 # Its own log folder: the line it logs is an ERROR, which `bosun status --json` counts for an hour.
@@ -1771,6 +1797,8 @@ jq '.permissions.allow += ["Bash(acme-tool:*)"] | .permissions.deny += ["Bash(rm
 check "... a site's settings keep their own allow and deny rules, the read rule added once" \
   reads_install_only "$(orchestrator_settings "$WORK/site-settings.json")" "Bash(acme-tool:*)" "Bash(rm -rf:*)"
 check "orchestrator launches with its auto-compact window and the compaction hook" bash -c 'grep -q -- "--autocompact 300000" <<<"$1" && grep -qE "compact-context.{0,2} --orchestrator" <<<"$1"' _ "$out"
+check "orchestrator gets the session hook for its dated conversation" \
+  runs_session_hook "$(launch_settings "$orch_default")" orch "orch-$(date +%F)"
 check "orchestrator gets the async signal hooks next to the guard" bash -c 'grep -qE "hook.{0,2} signal.{0,2} --window.{0,2} orch" <<<"$1" && grep -q "PermissionRequest" <<<"$1"' _ "$out"
 check "orchestrator starts with the morning chores" contains "$out" "/bosun:chores\ morning"
 out="$(cd "$REPO_A" && BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_MORNING_CHORES=0 "$BOSUN" launch orch 2>&1)"

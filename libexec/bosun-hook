@@ -4,6 +4,7 @@
 #        bosun hook codex-turn-end --window <window> --conversation <name> <json>
 #        bosun hook compact-context (--window <window> | --orchestrator)
 #        bosun hook signal --window <window>
+#        bosun hook session --window <window> --conversation <name>
 #        bosun hook agent --harness <agent> --event <event>
 #
 # agent: an agent's own hooks (the plugin bosun installs into Antigravity runs it), with the hook's JSON on
@@ -28,6 +29,14 @@
 # line in $BOSUN_STATE_DIR/signals/<window>.jsonl (lib/signals.py; design:
 # docs/design/signals.md): what the window waits on, what a finished turn left running, why a turn
 # failed. It never blocks, changes or fails anything; errors go to the hook log.
+#
+# session: the SessionStart hook `bosun launch` installs in every Claude Code window it starts, the
+# orchestrator's too, whatever the settings. Claude Code gives a conversation a new session id on /clear: on
+# a SessionStart whose source is clear, in the folder bosun recorded for <name>, bosun's record of the
+# conversation <name> moves to that id (lib/claude_state.py follow), so the window's next start resumes the
+# conversation that followed. A /resume to another conversation in the window moves nothing. It runs in the
+# foreground, but never blocks or fails the session's start: it always exits 0, and what it did, or an
+# ERROR, is a line in the hook log.
 #
 # compact-context: the SessionStart hook (matcher compact) `bosun launch` installs with
 # BOSUN_COMPACT_CONTEXT=1. After Claude Code compacts the conversation it adds back, in at most
@@ -86,6 +95,23 @@ signal() {
 if [ "${1:-}" = "signal" ]; then
   shift
   signal "$@"
+  exit 0
+fi
+
+# The SessionStart hook's own words go to the hook log: what a SessionStart hook prints is added to the
+# conversation.
+session() {
+  local said log_file
+  log_file="$BOSUN_LOG_DIR/hook-$(date +%F).log"
+  said="$(BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/claude_state.py" follow "$@" 2>>"$log_file")" ||
+    said="ERROR: bosun hook session $* exited with status $?"
+  [ -z "$said" ] || BOSUN_COMMAND=hook log "$said" >>"$log_file" 2>/dev/null
+  return 0
+}
+
+if [ "${1:-}" = "session" ]; then
+  shift
+  session "$@"
   exit 0
 fi
 

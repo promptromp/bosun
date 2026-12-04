@@ -19,7 +19,8 @@ worktrees_folder_settings() {
 
 # The orchestrator has its own flags, settings, plugin and policy, and the hooks of
 # orchestrator_extra_settings; a repo session gets the hooks of repo_session_settings (lib/common.sh) and
-# its worktrees folder (worktrees_folder_settings).
+# its worktrees folder (worktrees_folder_settings). Both are given the conversation's name, which the
+# SessionStart hook keeps bosun's record of across /clear (session_hook_settings).
 # Both get the connectors their list names (connector_settings), in place of any the settings file names, and
 # a `false` for each plugin of mine their plugin list leaves out (plugin_settings).
 # shellcheck disable=SC2154  # build_model_effort_args and set_autocompact_flag (lib/common.sh) set their arrays; harness: libexec/bosun-launch's
@@ -31,7 +32,7 @@ build_agent_args() { # <window> <session name> <model> <effort>
   if is_orchestrator "$1"; then
     build_model_effort_args "$3" "$4" "$BOSUN_ORCHESTRATOR_SETTINGS" \
       "$({
-        orchestrator_extra_settings
+        orchestrator_extra_settings "$2"
         connector_settings "$1"
         plugin_settings "$1"
       } | merge_settings)"
@@ -43,7 +44,7 @@ build_agent_args() { # <window> <session name> <model> <effort>
       --append-system-prompt "$(orchestrator_policy)")
   else
     build_model_effort_args "$3" "$4" "" "$({
-      repo_session_settings "$1"
+      repo_session_settings "$1" "$2"
       worktrees_folder_settings
       connector_settings "$1"
       plugin_settings "$1"

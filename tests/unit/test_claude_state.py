@@ -232,6 +232,87 @@ class KeepAdoptTest(ResolveTestCase):
         self.assertEqual(resolve.resolve(WORKDIR, "alpha"), "running")
 
 
+class FollowTest(ResolveTestCase):
+    """The SessionStart hook moves a window's entry to the conversation that follows a /clear, and to nothing
+    else: a /resume to another conversation inside the window is not bosun's."""
+
+    def payload(self, source: str, session: str, cwd: str = WORKDIR) -> dict[str, Any]:
+        return {"hook_event_name": "SessionStart", "source": source, "session_id": session, "cwd": cwd}
+
+    def test_follow_moves_id_on_clear(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "moved")
+        self.assertEqual(
+            resolve.known_names(),
+            {"alpha": {"id": "after", "cwd": os.path.realpath(WORKDIR), "window": "alpha"}},
+        )
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "same")
+
+    def test_follow_ignores_resume_source(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        record = resolve.names_path().read_text()
+        for source in [s for s in ("resume", "startup", "compact", "") if s not in resolve.FOLLOWED_SOURCES]:
+            self.assertEqual(resolve.follow("alpha", "alpha", self.payload(source, "other")), "not followed")
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "")), "not followed")
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "../x")), "not followed")
+        self.assertEqual(resolve.names_path().read_text(), record)
+
+    def test_follow_ignores_other_folder(self) -> None:
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        self.assertEqual(
+            resolve.follow("alpha", "alpha", self.payload("clear", "after", "/work/other")), "other folder"
+        )
+        payload = self.payload("clear", "after")
+        del payload["cwd"]
+        self.assertEqual(resolve.follow("alpha", "alpha", payload), "other folder")
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "before")
+
+    def test_follow_without_entry_records_nothing(self) -> None:
+        self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "no entry")
+        self.assertFalse(resolve.names_path().exists())
+
+    def test_follow_reads_and_writes_under_one_hold_of_the_lock(self) -> None:
+        """/clear arriving while a launch writes: the check and the write are one hold of the lock."""
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        holds: list[str] = []
+        locked = resolve.names_locked
+
+        def counted() -> Any:
+            holds.append("hold")
+            return locked()
+
+        with mock.patch.object(resolve, "names_locked", counted):
+            self.assertEqual(resolve.follow("alpha", "alpha", self.payload("clear", "after")), "moved")
+        self.assertEqual(holds, ["hold"])
+
+    def test_follow_command_line(self) -> None:
+        """The hook's command: payload on stdin, one line out, exit 0 whatever came in."""
+        resolve.remember("alpha", "before", WORKDIR, "alpha")
+        argv = ["follow", "--window", "alpha", "--conversation", "alpha"]
+        for stdin, said in (
+            (json.dumps(self.payload("clear", "after")), "moved"),
+            ("{broken", "not followed"),
+            ("[]", "not followed"),
+        ):
+            with (
+                mock.patch("sys.stdin", io.StringIO(stdin)),
+                mock.patch("sys.stdout", io.StringIO()) as out,
+            ):
+                self.assertEqual(resolve.main(argv), 0)
+            self.assertEqual(out.getvalue().count("\n"), 1)
+            self.assertIn(said, out.getvalue())
+        self.assertEqual(resolve.known_names()["alpha"]["id"], "after")
+        with (
+            mock.patch("sys.stdin", io.StringIO(json.dumps(self.payload("clear", "later")))),
+            mock.patch("sys.stdout", io.StringIO()) as out,
+            mock.patch.object(resolve, "write_atomically", side_effect=OSError("disk full")),
+        ):
+            self.assertEqual(resolve.main(argv), 0)
+        self.assertTrue(out.getvalue().startswith("ERROR: "), out.getvalue())
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(resolve.main(["follow", "--window", "alpha"]), agent_files.USAGE)
+
+
 class LiveTest(ResolveTestCase):
     def test_a_running_holder_is_found(self) -> None:
         self.registry("live", pid=os.getpid(), sessionId="S")
