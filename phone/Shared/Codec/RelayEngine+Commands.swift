@@ -58,10 +58,12 @@ extension RelayEngine {
     return false
   }
 
-  /// `update` starts detached, since it reloads the relay's own job; the rest run with a timeout.
+  /// What can outlast the budget starts detached (`CommandTable.detached`): "update started", "stop started", or
+  /// "... didn't start". The rest run with a timeout.
   private func execute(_ command: Command, args: [String]) async -> (state: CommandState, result: String) {
-    if command.action == .update {
-      return bosun.startDetached(args) ? (.done, "update started") : (.failed, "update didn't start")
+    if CommandTable.detached(command) {
+      let name = command.action.rawValue
+      return bosun.startDetached(args) ? (.done, "\(name) started") : (.failed, "\(name) didn't start")
     }
     let result = await bosun.run(args, input: CommandTable.input(command), timeout: Self.commandTimeout)
     return result.exit == 0 ? (.done, "ok") : (.failed, Self.failure(result))

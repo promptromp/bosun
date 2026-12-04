@@ -138,7 +138,8 @@ controls each send one command to that Mac, after a sheet that names the command
 | Tell a window | `bosun send --no-item WINDOW -`, the text on its standard input |
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
-while that Mac sleeps. A command the Mac sees more than an hour after you sent it expires and never runs. Today
+while that Mac sleeps. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
+starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. Today
 only the relay's test command answers these, and it runs nothing: it marks each one done with "would run: bosun
 ...". Once bosun's side is built the relay runs them for real. A field the Mac has not reported shows as "—", and its control is greyed.
 

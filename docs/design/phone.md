@@ -176,7 +176,8 @@ The rules (`CommandRules`, `CommandTable`):
 
 A `message` takes only `window` and `text`. The text is at most 2,000 characters, not empty, and doesn't start with
 `/` after leading white space, since an agent would run that as its own command. `update` is started detached, in its
-own session, and its result is `update started`.
+own session, and its result is `update started`. So is a `stop` with `letFinish` true, since the quit can wait up to
+10 minutes for windows: its result is `stop started`, and the Mac record's `running` shows bosun stopping.
 
 The relay ([design](phone-relay.md)) applies these rules and runs the command lines. Its test command `serve-commands
 --dry-run` marks each command done with "would run: ...", and starts no process.

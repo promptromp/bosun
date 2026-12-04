@@ -70,6 +70,17 @@ enum CommandTable {
 
   static let messageLimit = 2000
 
+  /// Started detached, in its own session, and never waited for: a command whose bosun run can outlast the relay's
+  /// budget for one. `update` reloads the relay's own job, and a stop that lets windows finish (`bosun quit
+  /// --let-finish`) waits up to 10 minutes. The phone follows each through the Mac record.
+  static func detached(_ command: Command) -> Bool {
+    switch command.action {
+    case .update: true
+    case .stop: command.args["letFinish"] == "true"
+    case .schedule, .refresh, .start, .message: false
+    }
+  }
+
   /// What goes to the command's standard input: a message's text exactly as given, nil for every other action.
   static func input(_ command: Command) -> String? {
     command.action == .message ? command.args["text"] : nil

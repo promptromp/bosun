@@ -296,6 +296,9 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     - **`update` is started detached,** in its own session, as bosun.app does it, since the update reloads the
       relay's job. The relay marks the command done with "update started", and the phone follows the version in
       the Mac record.
+    - **So is a stop that lets windows finish,** since `bosun quit --let-finish` waits up to 10 minutes, past the
+      120 seconds a command gets. Its result is "stop started" (or "stop didn't start"), and the phone sees bosun
+      stop through the Mac record's `running`. `CommandTable.detached` is the one list of such commands.
 - **It never exits on purpose:**
   - No iCloud account, no network, a throttle, a bad record or a bosun too old to have `bosun phone` are each a
     state, with backoff.
