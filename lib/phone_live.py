@@ -6,6 +6,8 @@ BOSUN_UPDATE_CHANNEL).
 
     phone_live.py report [--json]      print the report (always JSON; a person has no use for another form)
     phone_live.py due                  which of the slow cache's parts are due: "update", "wake", or nothing
+    phone_live.py answer <ask id> (--choice <label> | --text -) [--json]
+                                       `bosun phone answer` (lib/phone_answer.py) over the live ports below
     phone_live.py refresh-slow --wake yes|no|skip
                                        refresh the parts that are due. The wake answer is the shell's (sudo is
                                        asked about bosun's own pmset arguments there). Run detached, by `bosun
@@ -27,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -38,17 +41,25 @@ import activity
 import agent_state
 import console_data
 import console_ledger
+import events
 import install_paths
+import pane_input
+import phone_answer
 import phone_report
+import run_locked
 import update_check
 import update_lookup
 import versions
-from agent_files import Ask
+from agent_files import Ask, AskReader
+from phone_ids import ask_id
 from phone_report import PhoneFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SLOW_FILE = "phone-slow.json"
+ANSWER_LOCK = "phone-answer.lock"  # one answer at a time, Mac-wide
+SEND_SECONDS = 120  # `bosun send` waits for the input line itself (BOSUN_SEND_WAIT_SECONDS)
+TAKES_INPUT = ("idle", "busy", "shell")  # agent_takes_input in lib/agents.sh
 UPDATE_EVERY = timedelta(hours=6)
 WAKE_EVERY = timedelta(minutes=10)
 COMMAND_SECONDS = 10
@@ -356,6 +367,145 @@ def facts(
     )
 
 
+# ---- bosun phone answer's ports ------------------------------------------------------------------------
+
+
+class LivePorts:
+    """lib/phone_answer.py's ports on this Mac: `bosun sessions --json`, the agents' readers, tmux, the
+    events' paste list and `bosun send` (without BOSUN_VIA_RELAY: what bosun types is its own paste, never
+    the phone's)."""
+
+    def __init__(self, env: Mapping[str, str], run: Run = run_command) -> None:
+        self.env = env
+        self.run = run
+        self.state_dir = Path(env["BOSUN_STATE_DIR"])
+        self.bosun = str(ROOT / "bin" / "bosun")
+        self.harness: dict[str, str] = {}
+        self.held: int | None = None
+
+    def lock(self, timeout: float) -> bool:
+        self.held = run_locked.acquire(
+            str(self.state_dir / ANSWER_LOCK), timeout
+        )  # held until the process exits
+        return self.held is not None
+
+    def entries(self) -> list[Mapping[str, Any]]:
+        found = [e for e in sessions(self.run, self.bosun) if isinstance(e.get("agent"), Mapping)]
+        for entry in found:
+            self.harness[str(entry.get("name") or "")] = str(
+                entry["agent"].get("harness") or entry.get("harness") or ""
+            )
+        return found
+
+    def asks(self) -> Mapping[str, tuple[str, Ask]]:
+        found: dict[str, tuple[str, Ask]] = {}
+        now = self.now()
+        for entry in self.entries():
+            agent, name = entry["agent"], str(entry.get("name") or "")
+            ask = _ask_of(agent, self.harness[name], self.state_dir, name, now)
+            if ask is not None:
+                found[ask_id(ask.key, int(agent.get("pid") or 0), str(agent.get("sessionId") or ""))] = (
+                    name,
+                    ask,
+                )
+        return found
+
+    def read_ask(self, window: str) -> tuple[str, Ask] | None:
+        return next(((i, ask) for i, (name, ask) in self.asks().items() if name == window), None)
+
+    def reader(self, window: str) -> AskReader | None:
+        module = agent_state.AGENTS.get(self.harness.get(window, ""))
+        return module.PROFILE.asks if module else None
+
+    def tmux(self, *args: str, text: str | None = None) -> str:
+        socket = self.env.get("BOSUN_TMUX_SOCKET")
+        done = subprocess.run(  # tmux on bosun's own server, no shell
+            ["tmux", *(["-L", socket] if socket else []), *args],
+            capture_output=True,
+            text=True,
+            input=text,
+            stdin=None if text is not None else subprocess.DEVNULL,
+            timeout=COMMAND_SECONDS,
+            check=True,
+        )
+        return done.stdout
+
+    def target(self, window: str) -> str:
+        """The window's id (@N): tmux falls back to the current window for a name it does not know."""
+        session = self.env.get("BOSUN_SESSION_NAME") or "bosun"
+        for line in self.tmux(
+            "list-windows", "-t", f"={session}", "-F", "#{window_id}\t#{window_name}"
+        ).splitlines():
+            window_id, _, name = line.partition("\t")
+            if name == window:
+                return window_id
+        raise LookupError(f"no window {window!r} in session {session!r}")
+
+    def screen(self, window: str) -> str:
+        try:
+            return self.tmux("capture-pane", "-p", "-t", self.target(window))
+        except (OSError, subprocess.SubprocessError, LookupError):
+            return ""  # no screen shows no prompt: nothing is pressed
+
+    def press(self, window: str, key: str) -> None:
+        self.tmux("send-keys", "-t", self.target(window), key)
+
+    def type_text(self, window: str, text: str) -> None:
+        buffer = f"bosun-answer-{os.getpid()}"
+        self.tmux("load-buffer", "-b", buffer, "-", text=text)
+        self.tmux("paste-buffer", "-p", "-d", "-b", buffer, "-t", self.target(window))
+
+    def takes_input(self, window: str) -> bool:
+        entry = next((e for e in self.entries() if e.get("name") == window), None)
+        if entry is None or entry["agent"].get("status") not in TAKES_INPUT:
+            return False
+        harness = self.harness.get(window) or None
+        return not pane_input.asking(self.screen(window), harness if harness in agent_state.AGENTS else None)
+
+    def note(self, window: str, text: str) -> None:
+        events.note_pasted(self.state_dir, window, text)
+
+    def paste(self, window: str, text: str) -> bool:
+        env = {k: v for k, v in os.environ.items() if k != "BOSUN_VIA_RELAY"}
+        try:
+            done = subprocess.run(  # bosun's own send, no shell
+                [self.bosun, "send", "--no-item", window, "-"],
+                input=text,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=SEND_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0
+
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
+def answer_command(
+    env: Mapping[str, str], args: argparse.Namespace, ports: phone_answer.Ports | None = None
+) -> int:
+    """`bosun phone answer`: the outcome as JSON with --json, else its error on stderr; its exit code."""
+    text = sys.stdin.read() if args.text == "-" else None
+    try:
+        outcome = phone_answer.answer(args.id, args.choice, text, ports or LivePorts(env))
+    except (OSError, subprocess.SubprocessError, LookupError) as error:  # tmux went away mid-answer
+        outcome = phone_answer.Outcome(
+            phone_answer.GONE, f"the window could not be reached: {error}", partial=True
+        )
+    if args.json:
+        print(json.dumps(outcome.json(args.id)))
+    elif outcome.error:
+        print(f"bosun: {outcome.error}", file=sys.stderr)
+    return outcome.exit
+
+
 # ---- the commands ------------------------------------------------------------
 
 
@@ -376,6 +526,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bosun phone", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("report").add_argument("--json", action="store_true")
+    answering = commands.add_parser("answer")
+    answering.add_argument("id")
+    chosen = answering.add_mutually_exclusive_group(required=True)
+    chosen.add_argument("--choice")
+    chosen.add_argument("--text", choices=("-",))
+    answering.add_argument("--json", action="store_true")
     commands.add_parser("due")
     commands.add_parser("refresh-slow").add_argument("--wake", choices=("yes", "no", "skip"), required=True)
     return parser
@@ -387,6 +543,8 @@ def main(argv: Sequence[str]) -> int:
     if args.command == "report":
         print(json.dumps(phone_report.report(facts(os.environ, now)), indent=2 if args.json else None))
         return 0
+    if args.command == "answer":
+        return answer_command(os.environ, args)
     if args.command == "due":
         update_due, wake_due = due(read_slow(Path(os.environ["BOSUN_STATE_DIR"])), now)
         print(" ".join(name for name, is_due in (("update", update_due), ("wake", wake_due)) if is_due))

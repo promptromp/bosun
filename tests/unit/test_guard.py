@@ -555,6 +555,9 @@ class PhoneTest(unittest.TestCase):
             "/Users/me/.local/bin/bosun phone answer --window exporter --text 'go on'",
             "timeout 30 bosun phone relay on",
             "bosun phone relay off",
+            "bosun phone --json answer 'toolu_1:42:s' --choice Yes",
+            "bosun phone -x answer x --text -",
+            "bosun phone --json relay off",
             "BOSUN_VIA_RELAY=1 bosun send --no-item exporter - <<'EOF'\ngo with b\nEOF",
             "env BOSUN_VIA_RELAY=1 bosun send --no-item exporter - <<'EOF'\ngo with b\nEOF",
             "export BOSUN_VIA_RELAY=1; bosun send --no-item exporter - <<'EOF'\ngo with b\nEOF",
@@ -569,6 +572,8 @@ class PhoneTest(unittest.TestCase):
             "bosun phone report --json",
             "bosun phone relay status",
             "bosun phone --help",
+            "bosun phone --json report",
+            "bosun phone --json relay status",
             "bosun delegate --update x:1 --details - <<'EOF'\nkeep BOSUN_VIA_RELAY for send\nEOF",
             "bosun send --id x:1 w - <<'EOF'\nBOSUN_VIA_RELAY is the relay's mark\nEOF",
         ]:

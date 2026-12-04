@@ -2593,7 +2593,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2616,6 +2616,23 @@ cp "$ROOT/tests/sandbox/macos/ioreg" "$WORK/ioreg-bin/ioreg" # the stand-in: a d
 check "the idle time is the Mac's, from ioreg" test "$(PATH="$WORK/ioreg-bin:$PATH" BOSUN_TEST_IDLE_NS=2500000000 python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import phone_live; print(phone_live.idle_seconds())' "$ROOT")" = 2.5
 check "a refresh in the background learns the wake" wait_for 30 bash -c '[ -f "$1/phone-slow.json" ] && jq -e ".wake.needsPassword | type == \"boolean\"" "$1/phone-slow.json" >/dev/null' _ "$BOSUN_STATE_DIR"
 check "... and the next report says it" phone_check '.mac.status.wakeNeedsPassword | type == "boolean"'
+# bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
+gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '.asks[0].id')"
+gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
+check "answer refuses a dialog with 4, in JSON" bash -c '
+  out="$("$1" phone answer "$2" --choice Yes --json </dev/null)"; [ $? -eq 4 ] &&
+    jq -e ".exit == 4 and .answered == false and .window == \"gamma\" and .partial == false" <<<"$out" >/dev/null' _ "$BOSUN" "$gamma_ask"
+check "... and with text too" bash -c '"$1" phone answer "$2" --text - <<<"go on" 2>/dev/null; [ $? -eq 4 ]' _ "$BOSUN" "$gamma_ask"
+check "... typing nothing into its pane" bash -c '[ "$(tmux -L "$1" capture-pane -p -t =smoke:gamma)" = "$2" ]' _ "$SOCKET" "$gamma_screen"
+check "answer refuses a gone id with 3, in JSON" bash -c '
+  out="$("$1" phone answer "toolu_gone:1:none" --choice Yes --json </dev/null)"; [ $? -eq 3 ] &&
+    jq -e ".exit == 3 and .id == \"toolu_gone:1:none\" and (.error | length > 0)" <<<"$out" >/dev/null' _ "$BOSUN"
+check "answer without --choice or --text is usage (2), in JSON too" bash -c '
+  out="$("$1" phone answer x --json </dev/null 2>/dev/null)"; [ $? -eq 2 ] && jq -e ".exit == 2" <<<"$out" >/dev/null' _ "$BOSUN"
+check "... and with both" fails_with "--choice or --text, not both" "$BOSUN" phone answer x --choice Yes --text -
+check "answer waits for the lock another holds, and exits 1" bash -c '
+  python3 "$1/lib/run_locked.py" "$2/phone-answer.lock" 0 busy -- "$3" phone answer x --choice Yes --json </dev/null >"$4"; [ $? -eq 1 ] &&
+    jq -e ".exit == 1" "$4" >/dev/null' _ "$ROOT" "$BOSUN_STATE_DIR" "$BOSUN" "$WORK/answer-locked.json"
 
 # A real restart in a window: the manifest folder, a split window, and what an update asks of each window (refresh
 # --update-restart, which bosun update runs), on refresh's fake Claude windows. It ends their session.
@@ -3631,7 +3648,7 @@ check "--start dry-run only logs" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" send
 "$BOSUN" stop >/dev/null 2>&1
 
 # What the phone relay's launchd job runs (BOSUN_VIA_RELAY=1): a message that is mine, sent from the phone.
-section phone-send "send from the phone relay (BOSUN_VIA_RELAY): the phone's note, never a /command, at most 2,000" covers 'libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,bin/bosun,lib/events.py,lib/activity.py'
+section phone-send "send from the phone relay (BOSUN_VIA_RELAY): the phone's note, never a /command, at most 2,000" covers 'libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,bin/bosun,lib/events.py,lib/activity.py,lib/phone_live.py'
 no_session
 BOSUN_VIA_RELAY=1 "$BOSUN" start >/dev/null 2>&1
 wait_for 30 has_windows "orch alpha beta gamma checkin "
@@ -3666,15 +3683,29 @@ sys.exit(sys.argv[4] not in events.speaker(sys.argv[2], sys.argv[3], \"\").phone
 check "via relay refuses /model" fails_with "never starts with /, ! or #" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"  /model opus"' _ "$BOSUN"
 check "via relay refuses more than 2,000 characters" fails_with "longer than 2,000 characters (2,001)" bash -c '
   python3 -c "print(\"é\" * 2001)" | BOSUN_VIA_RELAY=1 "$1" send --no-item orch -' _ "$BOSUN"
-check "... and delivered none of them" bash -c '! grep -q "model\|é\|ls\|note" "$1"' _ "$WORK/phone-received.txt"
 check "via relay takes only --no-item <window> -" fails_with "send takes only: --no-item <window> -" env BOSUN_VIA_RELAY=1 "$BOSUN" send orch hello
 check "... and never starts or opens a window" fails_with "send takes only" env BOSUN_VIA_RELAY=1 "$BOSUN" send --start gamma hi
-check "via relay refuses ! (the shell) and # (memory)" fails_with "never starts with /, ! or #" bash -c '
-  BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"!ls" || exit 1; BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<" #note"' _ "$BOSUN"
+check "via relay refuses ! (the shell)" fails_with "never starts with /, ! or #" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"!ls"' _ "$BOSUN"
+check "via relay refuses # (memory)" fails_with "never starts with /, ! or #" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<" #note"' _ "$BOSUN"
+check "... and delivered none of them" bash -c '! grep -q "model\|é\|ls\|note" "$1"' _ "$WORK/phone-received.txt"
 check "any value of the mark is the relay, not only 1" fails_with "never starts with /" bash -c 'BOSUN_VIA_RELAY=true "$1" send --no-item orch - <<<"/clear"' _ "$BOSUN"
 check "a send without it is bosun's paste, as before" bash -c '
   "$1" send --no-item orch - <<<"pasted by bosun" >/dev/null 2>&1 && grep -q "$2" "$3"' _ "$BOSUN" \
   "$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash("pasted by bosun"))' "$ROOT/lib")" "$BOSUN_STATE_DIR/events/pasted.jsonl"
+# bosun phone answer's text, sent as a new prompt by its live port while the relay's mark is set: bosun's paste,
+# noted on the pasted list, never on the phone's.
+answer_hash="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash("answer text from phone"))' "$ROOT/lib")"
+check "an answer's text sent with the relay's mark set lands in the window" bash -c '
+  BOSUN_VIA_RELAY=1 BOSUN_STATE_DIR="$2" BOSUN_SESSION_NAME=smoke BOSUN_TMUX_SOCKET="$3" python3 -c "
+import os, sys
+sys.path.insert(0, sys.argv[1] + \"/lib\")
+import phone_live
+ports = phone_live.LivePorts(os.environ)
+ports.note(\"orch\", \"answer text from phone\")
+sys.exit(0 if ports.paste(\"orch\", \"answer text from phone\") else 1)" "$1"' _ "$ROOT" "$BOSUN_STATE_DIR" "$SOCKET"
+check "... into the window" wait_for 30 grep -qx "answer text from phone" "$WORK/phone-received.txt"
+check "... noted as bosun's paste" grep -q "$answer_hash" "$BOSUN_STATE_DIR/events/pasted.jsonl"
+check "... and never as the phone's" bash -c '! grep -qs "$1" "$2"' _ "$answer_hash" "$BOSUN_STATE_DIR/events/phone.jsonl"
 "$BOSUN" stop >/dev/null 2>&1
 
 section checkin-loop-timing "check-in loop timing" covers 'libexec/bosun-checkin,libexec/bosun-chores'

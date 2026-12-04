@@ -183,14 +183,20 @@ it still waits at that ask: the same agent, session and tool call. Right before 
 | Exit | Meaning |
 |---|---|
 | 0 | it typed the answer |
-| 1 | it typed nothing |
+| 1 | it typed nothing: another answer held the lock for 10 s |
+| 2 | usage: no id, or not exactly one of `--choice` and `--text` |
 | 3 | the ask is gone or changed |
 | 4 | it refuses: a `dialog`, a label not among the options, or text where the prompt takes none |
 
-- **On a `permission` ask, `--text`** takes the prompt's "no, and do this instead" path, then types the text.
-- **No module types answers yet:** today every agent's screen has readers only. Claude Code's comes first, from
-  recorded screens of its prompts. Its keys (Yes, No, the numbers, Esc), its question tabs and whether "Other"
-  takes text are each checked live first.
+- **On a `permission` ask, `--text`** refuses the call and sends the text as a new prompt of its own. Claude Code
+  2.1.332's dialog has no "tell Claude" row: `4` (No) closes it, and once the window takes input again (at most
+  5 s, else exit 3 with `partial`), the text goes as bosun's paste, as `bosun send` sends one
+  (`AnswerKeys.text_as_prompt`).
+- **Claude Code's module types answers,** from recorded screens of its prompts (`lib/claude_prompts.py`): `1` for
+  Yes, Esc for No, a question's digit. Its screen check needs the permission's own command in the dialog. A
+  question's "Type something." row takes no text from the phone yet. Codex and agy have readers only.
+- **Just before the first key** it reads the ask again and compares its id, kind and options; after the last key
+  it waits up to 5 s for the window to stop waiting (`confirmed` in the JSON; exit 0 either way).
 - **Text it types is noted as bosun's before the first key,** like every paste. If the prompt closes before the keys
   land, the text then arrives as an ordinary prompt and still never reads as genuine (see Trust).
 

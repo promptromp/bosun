@@ -1206,7 +1206,11 @@ def phone_only(words: list[str]) -> str | None:
     BOSUN_VIA_RELAY is forbidden_bash's, whole)."""
     if not is_bosun(words, "phone") or len(words) <= MIN_COMMAND_WORDS:
         return None
-    if words[2] == "answer" or (words[2] == "relay" and RELAY_SWITCHES & set(words[3:])):
+    # The subcommand is the first word that is no option: `bosun phone --json answer ...` answers too.
+    at = next((n for n in range(MIN_COMMAND_WORDS, len(words)) if not words[n].startswith("-")), None)
+    if at is None:
+        return None
+    if words[at] == "answer" or (words[at] == "relay" and RELAY_SWITCHES & set(words[at + 1 :])):
         return PHONE_ONLY
     return None
 
