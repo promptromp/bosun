@@ -1,15 +1,15 @@
 #!/bin/bash
 # Usage: phone/build.sh <command>
 #
-# Builds bosun's iPhone companion app and its stand-in Mac (BosunProbe), from anywhere: it works in its own
-# folder. Everything but archive, upload and probe-signed is unsigned and needs no account (the first `test`
-# fetches SwiftLint's plugin through SwiftPM, so it needs the network); those three are the owner's, for a
-# TestFlight upload and the Developer ID build of the stand-in Mac.
+# Builds bosun's iPhone companion app and the relay (the stand-in Mac until bosun's side exists, BosunRelay),
+# from anywhere: it works in its own folder. Everything but archive, upload and probe-signed is unsigned and
+# needs no account (the first `test` fetches SwiftLint's plugin through SwiftPM, so it needs the network); those
+# three are the owner's, for a TestFlight upload and the Developer ID build of the stand-in Mac.
 #
 #   gen      the identity (Config/Publisher.xcconfig, from app/publisher.json by tools/phone_identity.py),
 #            then the Xcode project BosunPhone.xcodeproj from project.yml with xcodegen
 #   sim      gen, then the app for the Simulator (Debug, unsigned)
-#   mac      gen, then BosunProbe for macOS (Debug, unsigned)
+#   mac      gen, then BosunRelay for macOS (Debug, unsigned)
 #   test     the shared codec's tests with swift test (no Xcode project needed)
 #   uitest   gen, then the UI tests in the Simulator, in demo mode, unsigned. DEVICE names the simulator
 #            (default "iPhone 17"), DEVICE_ID picks one by id instead, TEST_ARGS adds xcodebuild arguments,
@@ -21,7 +21,7 @@
 #            (20261203.905 at 09:05, 20261203.5 at 00:05), so that it rises as a number's parts do
 #   archive  gen, then the signed iOS archive of the app into .build/archive/BosunPhone.xcarchive
 #   upload   archive, export it for App Store Connect into .build/export/, then upload the .ipa to TestFlight
-#   probe-signed  gen, then BosunProbe archived and exported Developer ID signed into .build/export-probe/
+#   probe-signed  gen, then BosunRelay archived and exported Developer ID signed into .build/export-probe/
 #            The three signing commands read the App Store Connect API key from APPLE_API_KEY_PATH (the .p8
 #            file), APPLE_API_KEY_ID and APPLE_API_ISSUER_ID, and check them first (exit 2 naming the
 #            variable, never its value). The team comes from Config/Publisher.xcconfig. No value is printed.
@@ -41,7 +41,7 @@ DERIVED=".build/DerivedData"
 UITEST_DERIVED=".build/DerivedUITests"
 ARCHIVE=".build/archive/BosunPhone.xcarchive"
 EXPORT=".build/export"
-PROBE_ARCHIVE=".build/archive/BosunProbe.xcarchive"
+PROBE_ARCHIVE=".build/archive/BosunRelay.xcarchive"
 PROBE_EXPORT=".build/export-probe"
 
 die() {
@@ -87,7 +87,7 @@ build_sim_and_tests() {
 }
 
 build_mac() {
-  build BosunProbe 'generic/platform=macOS' Debug/BosunProbe.app
+  build BosunRelay 'generic/platform=macOS' Debug/BosunRelay.app
 }
 
 unit_tests() {
@@ -195,11 +195,11 @@ probe_signed() {
   local number
   number="$(build_number)"
   rm -rf "$PROBE_EXPORT"
-  archive_signed BosunProbe 'generic/platform=macOS' "$PROBE_ARCHIVE" "$number"
+  archive_signed BosunRelay 'generic/platform=macOS' "$PROBE_ARCHIVE" "$number"
   export_signed "$PROBE_ARCHIVE" "$PROBE_EXPORT" developer-id
-  [ -d "$PROBE_EXPORT/BosunProbe.app" ] || die "no BosunProbe.app was exported"
-  echo "exported $PHONE_DIR/$PROBE_EXPORT/BosunProbe.app (build $number)"
-  echo "run it: $PHONE_DIR/$PROBE_EXPORT/BosunProbe.app/Contents/MacOS/BosunProbe status"
+  [ -d "$PROBE_EXPORT/BosunRelay.app" ] || die "no BosunRelay.app was exported"
+  echo "exported $PHONE_DIR/$PROBE_EXPORT/BosunRelay.app (build $number)"
+  echo "run it: $PHONE_DIR/$PROBE_EXPORT/BosunRelay.app/Contents/MacOS/BosunRelay status"
 }
 
 # signed <command>: the variables first, then gen, then the command.

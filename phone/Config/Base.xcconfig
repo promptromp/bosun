@@ -6,15 +6,15 @@
 PHONE_BUNDLE_ID = $(BUNDLE_PREFIX).phone
 NOTIFY_BUNDLE_ID = $(BUNDLE_PREFIX).phone.notify
 INTENTS_BUNDLE_ID = $(BUNDLE_PREFIX).phone.intents
-PROBE_BUNDLE_ID = $(BUNDLE_PREFIX).probe
+RELAY_BUNDLE_ID = $(BUNDLE_PREFIX).probe
 
 PHONE_DISPLAY_NAME = bosun
-PROBE_DISPLAY_NAME = BosunProbe
+RELAY_DISPLAY_NAME = BosunRelay
 
 CLOUDKIT_CONTAINER = iCloud.$(BUNDLE_PREFIX).poc
 APP_GROUP = group.$(BUNDLE_PREFIX).phone
 
-// TestFlight builds talk to the Production CloudKit environment, so the Mac probe does too.
+// TestFlight builds talk to the Production CloudKit environment, so the relay does too.
 CLOUDKIT_ENV = Production
 
 // At the project level, so the app and its extensions share them (App Store validation requires it).

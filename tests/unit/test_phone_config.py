@@ -58,7 +58,7 @@ class PhoneConfigTest(unittest.TestCase):
             "PHONE_BUNDLE_ID": "com.example.bosun.phone",
             "NOTIFY_BUNDLE_ID": "com.example.bosun.phone.notify",
             "INTENTS_BUNDLE_ID": "com.example.bosun.phone.intents",
-            "PROBE_BUNDLE_ID": "com.example.bosun.probe",
+            "RELAY_BUNDLE_ID": "com.example.bosun.probe",
             "CLOUDKIT_CONTAINER": "iCloud.com.example.bosun.poc",
             "APP_GROUP": "group.com.example.bosun.phone",
             "CLOUDKIT_ENV": "Production",

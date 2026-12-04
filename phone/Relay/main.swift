@@ -1,7 +1,7 @@
-// BosunProbe: the Mac side of the spike. A command line inside an app bundle (CloudKit
+// BosunRelay: the Mac side of the spike. A command line inside an app bundle (CloudKit
 // needs the bundle's entitlements and provisioning profile). Prints JSON lines.
 //
-//   BosunProbe.app/Contents/MacOS/BosunProbe status
+//   BosunRelay.app/Contents/MacOS/BosunRelay status
 //   ... send --variant communication --title T --body B [--window W] [--category ASK_DECIDE_AUTH] [--zone asks]
 //   ... watch [--since <ISO8601>] [--interval 5] [--timeout <sec>] [--all]
 //   ... asks [--limit N]
@@ -10,7 +10,7 @@
 //   ... send ... --option "Retry in the client" --option "Retry in the queue" --option "Wait" [--recommend 2]
 //   ... send ... --effect "Pushes 3 commits. Nothing is merged."   (what answering sets off, at most 300 characters)
 //
-// mac-report, command and serve-commands: the stand-in Mac (Probe/MacStandIn.swift).
+// mac-report, command and serve-commands: the stand-in Mac (Relay/MacStandIn.swift).
 //
 // Every command takes --deployment <name>: which bosun this Mac is (a work laptop, a
 // personal Mac; several can share one iCloud account). Default: $BOSUN_DEPLOYMENT, else
@@ -21,7 +21,7 @@ import Foundation
 setvbuf(stdout, nil, _IOLBF, 0)  // line-buffered: `watch` is read through pipes
 
 let usage = """
-  usage: BosunProbe <command> [options] [--deployment NAME]
+  usage: BosunRelay <command> [options] [--deployment NAME]
     status
     send --variant <active|timeSensitive|communication|passive|unknown> --title T --body B [--window W]
          [--category ASK_DECIDE|ASK_DECIDE_AUTH] [--zone asks|default] [--default-zone]

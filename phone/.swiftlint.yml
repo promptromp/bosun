@@ -7,7 +7,7 @@ included:
   - PhoneActivity
   - PhoneIntents
   - PhoneNotify
-  - Probe
+  - Relay
   - Shared
   - Tests
   - UITests
