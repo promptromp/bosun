@@ -45,6 +45,9 @@
 # lib/common.sh) exits 4, its last line on stderr the reason a launch would record (note_error), for an update
 # to say why; any other failure (a window it cannot find, a crash) exits otherwise.
 set -uo pipefail
+# The phone relay's mark is never a window's: a window's own `bosun send` must stay bosun's paste. bin/bosun unsets
+# it for launch already; this holds also under a tmux server an older bin/bosun started with it (after going back).
+unset BOSUN_VIA_RELAY
 source "$(dirname "$0")/../lib/common.sh"
 load_config
 

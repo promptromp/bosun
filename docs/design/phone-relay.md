@@ -60,8 +60,13 @@ build guidance". The phone app is in [its design note](phone.md).
   phone".
 - **The agent's own dialogs (Claude Code's, Codex's or agy's):** the auto-mode setup, sign-in and folder trust. The phone says the window needs you
   at the Mac, with no buttons. These are consent choices, and bosun never answers them.
-- **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. The other agents' prompts
-  show as "needs you at the Mac" until their modules can read and answer them.
+- **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. agy's prompts show as
+  "needs you at the Mac" until its module can read and answer them. Codex's never reach the phone at all: a Codex
+  turn waiting at a prompt reads busy (`lib/codex_state.py`), so the report sees no ask.
+- **Buttons for a prompt bosun can't check on the screen.** A Claude Code permission for another tool than Bash
+  (Edit, Write, WebFetch, an MCP tool), or whose command was cut, redacted or empty, is reported as a dialog
+  (`AskReader.answerable`, `claude_prompts.ask_verifiable`): `bosun phone answer` could never verify its screen, so
+  the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space.
 - **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.
 - **Other people's Macs.** Release, notarization and an install from a download come after the owner has used the
   relay for a while. The first version is built and installed from a checkout.
@@ -385,6 +390,11 @@ app of the same team that holds the container's entitlement could write one. So:
   delivers it, so the genuine-prompt test in `lib/approvals.py` never counts it. That includes the knowledge base's
   quote check. Docstrings that said "sent from the phone" where they meant Claude Code's Remote Control were
   reworded, so "from the phone" in bosun's code now means this app, through the relay.
+- **The relay's mark is a step up from bosun's paste, not only down from you.** `BOSUN_VIA_RELAY` turns what
+  `bosun send` pastes from bosun's paste into "mine, from the phone": a decision the orchestrator acts on, though
+  never a quote or an approval. The orchestrator's guard denies the mark. A repo session has no guard, so it (or
+  text injected into it) can set the mark on its own `bosun send`; that is the same user and the same boundary as a
+  repo session typing into tmux itself, which it can already do, so nothing in code closes it.
 - **The first version holds no key of its own.** A per-Mac key that signs records is room left in the format, not a
   step now.
 
@@ -414,7 +424,8 @@ What the sections above left open, as bosun's side settled it (accepted by the o
   record says waiting). It never reaches back past the last Stop, StopFailure or SessionStart.
 - **The idle time** is `ioreg`'s `HIDIdleTime`. If it can't be read, the ask is not held.
 - **`updateAvailable` and `wakeNeedsPassword`** come from a cache that a detached refresh fills
-  (`phone-slow.json`), and are left out until it has an answer.
+  (`phone-slow.json`), and are left out until it has an answer. `wakeNeedsPassword` is asked about (`sudo -n -l
+  pmset ...`) only with `BOSUN_WAKE=1`, and always left out otherwise: bosun sets no wake to warn about.
 - **An answer cut short between keys** exits 3, with `partial: true`.
 - **The bundle** is placed at `~/.local/share/bosun-relay/BosunRelay.app`, and the relay's state goes to
   `$BOSUN_STATE_DIR/relay/`. `relay off` keeps both; `bosun uninstall` removes them.
@@ -490,9 +501,10 @@ The reviews' items not fixed in the first build, each to check again since some 
    was throttled, had no account or was refused is still stamped, so it waits a day. Both affect only the status.
 4. **Empty options:** `recommended` and the options' positions count the list as bosun sent it, so bosun's report
    must never send an empty option.
-5. **A phone message queued for the orchestrator over 6 hours** can age out of the phone list before it is
-   delivered: only repo windows have the prompt hook that notes it again at delivery, so the orchestrator then
-   reads it as text bosun did not paste (a known limit).
+5. **A phone message queued over 6 hours** can age out of the phone list before it is delivered, and is then read
+   as text bosun did not paste (a known limit). That holds for the orchestrator always, and for repo windows too
+   while events are off (`BOSUN_EVENTS_ENABLED=0`, the default): only their prompt hook, installed with events on,
+   notes the message again at delivery.
 6. **For the phone side, from bosun's reviews:**
    - the relay must never send `bosun phone answer`'s standard error to the phone as `lastError`: the last line of a
      traceback can hold the screen's text. It should send the JSON's `error`, or the exit code's meaning;
