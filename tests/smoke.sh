@@ -2614,6 +2614,21 @@ tmux -L "$SOCKET" kill-window -t "=smoke:by-hand"
 check "... leaves a window waiting for you running, and exits 3" bash -c '"$1" refresh --update-restart "$2" gamma >/dev/null 2>&1; [ $? -eq 3 ] && kill -0 "$3"' _ "$BOSUN" "$WORK/update-prompt" "$gamma_pid"
 gamma_record busy 3600
 check "... and a busy one" bash -c '"$1" refresh --update-restart "$2" gamma >/dev/null 2>&1; [ $? -eq 3 ] && kill -0 "$3"' _ "$BOSUN" "$WORK/update-prompt" "$gamma_pid"
+# A running window whose conversation bosun has no record of (none kept: its transcript is not in the window's
+# folder) would start blank: it starts as its next conversation, never with the update's prompt, and exits 4.
+gamma_record idle 5
+gamma_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:gamma" '#{pane_pid}')"
+check "... restarts an idle one with no conversation on record as its next conversation, and exits 4" bash -c '
+  out="$("$1" refresh --update-restart "$2" gamma 2>&1)"
+  [ $? -eq 4 ] && grep -qF "gamma: restart for the update (idle), into gamma, as its next conversation starts" <<<"$out"' \
+  _ "$BOSUN" "$WORK/update-prompt"
+check "... (its launch has no update prompt)" wait_for 30 bash -c '
+  [ "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")" != "$2" ] && screen="$(tmux -L "$1" capture-pane -p -J -S -200 -t =smoke:gamma)" &&
+    grep -q "dry-run: would run:" <<<"$screen" && ! grep -q bosun-was-updated <<<"$screen"' _ "$SOCKET" "$gamma_pane"
+# gamma has a conversation of its own from here on, so an update's restart resumes it with the update's prompt.
+make_session "$REPO_B" 22222222-0000-0000-0000-000000000002 gamma 202601020000 gamma
+wait_for 30 bash -c '[ -z "$(pgrep -P "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")")" ]' _ "$SOCKET"
+gamma_pid="$(fake_claude gamma idle 2.0.0 5)"
 gamma_record idle 5
 check "... restarts an idle one at once, however briefly idle" update_restart gamma
 check "... stopping the old process" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$gamma_pid"
@@ -2632,8 +2647,7 @@ launched_with_update_prompt() {
 }
 wait_for 30 launched_with_update_prompt gamma
 gamma_pane="$(pane_of gamma)"
-# gamma has a conversation of its own to resume, so its relaunch is a resume, with the update's prompt.
-make_session "$REPO_B" 22222222-0000-0000-0000-000000000002 gamma 202601020000 gamma
+# gamma's conversation of its own (above) is resumed, so its relaunch is a resume, with the update's prompt.
 check "... relaunches one whose agent is not running, with the update's prompt" update_restart gamma
 check "... (it runs launch again)" wait_for 30 launched_with_update_prompt gamma "$gamma_pane"
 tmux -L "$SOCKET" kill-window -t "=smoke:gamma"
@@ -3320,6 +3334,8 @@ another_claude_in() { # <window> <old pid>: a fake Claude other than that one ru
   local pid
   pid="$(claude_in "$1")" && [ -n "$pid" ] && [ "$pid" != "$2" ]
 }
+# A real Claude leaves its conversation to resume; this fake writes none, so zeta is given one.
+make_session "$REPO_A" 44444444-0000-0000-0000-000000000001 zeta 202601040000 zeta
 check "... and an update's restart of it" env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_AGENT_SETTLE_SECONDS=0.5 "$BOSUN" refresh --update-restart "$WORK/update-prompt" zeta
 check "... starts it again" wait_for 30 another_claude_in zeta "$zeta_pid"
 check "... keeping its --model and --effort, with the update's prompt" bash -c '
@@ -3332,8 +3348,6 @@ check "a send --new window launched on Claude, the default agent now Codex, fing
 zeta_pid="$(claude_in zeta)"
 kill "$zeta_pid"
 wait_for 30 bash -c '! pgrep -P "$(tmux -L "$1" display -p -t =smoke:zeta "#{pane_pid}")" >/dev/null' _ "$SOCKET"
-# A real Claude leaves its conversation to resume; this fake writes none, so zeta is given one.
-make_session "$REPO_A" 44444444-0000-0000-0000-000000000001 zeta 202601040000 zeta
 check "... and once its agent has exited, an update's restart" env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_AGENT_SETTLE_SECONDS=0.5 "$BOSUN" refresh --update-restart "$WORK/update-prompt" zeta
 check "... starts it again" wait_for 30 another_claude_in zeta "$zeta_pid"
 check "... keeping them too, resuming its conversation with the update's prompt" bash -c '
@@ -6640,12 +6654,19 @@ migrations.run(migrations.Context(pathlib.Path(sys.argv[2]), pathlib.Path(sys.ar
 if [ "\$1" = "--version" ]; then echo "2.0.0 (Claude Code)"; exit 0; fi
 window=""
 name=""
+session=""
 previous=""
 for arg in "\$@"; do
   if [ "\$previous" = "--remote-control" ]; then window="\$arg"; fi
   if [ "\$previous" = "--name" ]; then name="\$arg"; fi
+  if [ "\$previous" = "--session-id" ]; then session="\$arg"; fi
   previous="\$arg"
 done
+# As a real Claude, a new conversation leaves its transcript, which the next start resumes.
+if [ -n "\$session" ]; then
+  project="\$HOME/.claude/projects/\$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+  mkdir -p "\$project" && echo '{"type":"user"}' >"\$project/\$session.jsonl"
+fi
 prompt="\${!#}"
 printf '%s' "\$prompt" >"$U/prompt.\$window.\$\$"
 printf '{"pid":%d,"status":"%s","version":"2.0.0","statusUpdatedAt":%d,"name":"%s"}' \$\$ "\$(cat "$U/status.\$window")" "\$(date +%s)000" "\$name" >"\$HOME/.claude/sessions/\$\$.json"

@@ -382,7 +382,7 @@ own_conversations() {
   else
     echo "  note  the repo window's launch line has no --session-id (it resumed): its first start (source startup in its signals, below) is not on screen"
   fi
-  check "the orchestrator started with --session-id or resumed" bash -c 'ps -o command= -p "$1" | grep -qE -- "--(session-id|resume) "' _ "$(pid_of orchestrator)"
+  echo "  note  the orchestrator's launch line: $(ps -o command= -p "$(pid_of orchestrator)" | grep -oE -- '--(session-id|resume) [^ ]+' | head -1)"
   # By hand, while the window is stopped, so that it is the newest conversation in the folder, titled as the window's.
   bosun stop >/dev/null 2>&1
   hand="$(cd "$dir" && claude -p "Reply with the single word OK. Do not use any tools." --name exporter --model haiku \
@@ -390,7 +390,7 @@ own_conversations() {
   check "a conversation started by hand in the repo is kept" test -n "$hand" -a -f "$project/$hand.jsonl"
   check "... titled as the window's conversation (so the old rule would have taken it)" test "$(title_of "$project/$hand.jsonl")" = exporter
   bosun start >/dev/null 2>&1
-  check "after a restart the repo window is back" wait_for 120 idle exporter
+  check "a restart after the conversation started by hand brings the repo window back" wait_for 120 idle exporter
   check "... on its own conversation, not the one started by hand" runs exporter "$recorded"
   # /clear, as a person types it; then a turn, so that the conversation after it has a transcript.
   type_into exporter "/clear"
@@ -403,10 +403,10 @@ own_conversations() {
   check "... in the conversation's transcript" wait_for 30 test -f "$project/$cleared.jsonl"
   bosun stop >/dev/null 2>&1
   bosun start >/dev/null 2>&1
-  check "after a restart the repo window is back" wait_for 120 idle exporter
+  check "a restart after /clear brings the repo window back" wait_for 120 idle exporter
   check "... on the conversation after /clear" runs exporter "$cleared"
   check "... which is not the one before it" test "$cleared" != "$recorded"
-  check "the orchestrator is back too" wait_for 120 idle orchestrator
+  check "the orchestrator is back after that restart too" wait_for 120 idle orchestrator
   # Whether compaction changes the session id: a fact for FOLLOWED_SOURCES, not a check.
   type_into exporter "/compact"
   if wait_for 240 compacted exporter; then

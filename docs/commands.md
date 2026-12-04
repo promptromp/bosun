@@ -208,7 +208,9 @@ shows for a window it leaves running.
 
 - An orchestrator still on yesterday's conversation starts today's with the morning chores instead, as on a new day,
   and a repo window with a fresh conversation pending starts that one. A window started into its next conversation
-  gets that one's own prompt, not the update's, so refresh exits 4.
+  gets that one's own prompt, not the update's, so refresh exits 4. So does a running window whose conversation bosun
+  has no record of (none kept before it stopped, or its transcript gone): it would start blank, so it starts as a new
+  conversation does, and the update's summary says it started its next conversation.
 - A window whose agent is not running is started again (a missing one created) with the update's prompt only when
   its launch resumes a conversation, and otherwise starts as a new conversation does.
 - Every window starts on the agent its last launch ran, even if `harness:` or `BOSUN_HARNESS` now names another

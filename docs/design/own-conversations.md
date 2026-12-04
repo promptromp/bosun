@@ -1,8 +1,8 @@
 # A window resumes only conversations bosun started
 
-Status: built 2026-12-04, and run in the macOS VM with real Claude Code (below). Approved 2026-12-04. Found on the first real install: the `bosun` window resumed a conversation the
-person had started by hand in the same folder and titled `bosun`, then refused to start because it was open in
-another terminal.
+Status: built 2026-12-04, and run in the macOS VM with real Claude Code (below). Approved 2026-12-04. Found on the
+first real install: the `bosun` window resumed a conversation the person had started by hand in the same folder and
+titled `bosun`, then refused to start because it was open in another terminal.
 
 ## Why
 
@@ -75,9 +75,10 @@ answers, and `resolve` itself stays read-only (doctor and dry runs call it):
 
 Each says so in its log: refresh "kept <id> as <name>", launch "adopted <id> from its signals as '<name>'"; a
 window with neither starts a new conversation, as any start with no conversation does. The update's summary says
-per window whether it was restarted on its conversation ("restarted") or started its next one ("started its next
-conversation": the window's next launch takes up another name, or, when it was not running, finds no conversation to
-resume).
+per window whether it resumed its conversation ("restarted", with the update's prompt) or started a new one
+("started its next conversation", with that conversation's own prompt): an update's restart starts a new one when the
+window's next launch takes up another name, or finds no conversation on record to resume (none kept, or its
+transcript gone), so a window never gets "continue what you were doing" in a blank conversation.
 
 **Rollout.** The launch settings of every Claude Code window gained the session hook, so the update that brings this
 restarts every Claude window once (its fingerprint changed); refresh keeps the running conversation first, so each
@@ -102,8 +103,9 @@ of `ROADMAP.md` (the install-feedback list).
 `tests/sandbox.sh mac live claude --only windows` (the `windows` part of `tests/sandbox/live.sh`), real Claude Code
 in the VM, 2026-12-04: 37 checks passed, none failed.
 
-- `--session-id <uuid>` with `--name <name>` and `--remote-control <name>` starts the window: the repo window's first
-  SessionStart (source `startup`) carries the id bosun recorded, and the orchestrator runs the id recorded for it.
+- `--session-id <uuid>` with `--name <name>` and `--remote-control <name>` starts the window. Checked: each window
+  runs the id the record holds for it. Seen in the signals the run prints: the repo window's first SessionStart
+  (source `startup`) carries the id bosun recorded before Claude started.
 - `--resume <id>` keeps the id: each restart's SessionStart (source `resume`) carries the recorded id.
 - `/clear` gives a new id (source `clear`), and the hook moved the record to it; the next restart resumed the
   conversation after the clear.
@@ -119,6 +121,3 @@ in the VM, 2026-12-04: 37 checks passed, none failed.
 - `keep` and `adopt` were checked in the smoke suite and unit tests, not live: the VM installs this version from
   nothing, so it has no window an older bosun launched. A run of an update from a version before this one
   (`tests/sandbox.sh mac work --base <ref>`) would show them through a real update.
-- An update's restart of a running window whose `keep` finds nothing to keep (its transcript not in the window's
-  folder) or whose recorded transcript is gone still gets the update's prompt in the new conversation, and its
-  summary says "restarted": only a window that was not running is told apart (`started its next conversation`).

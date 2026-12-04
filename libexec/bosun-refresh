@@ -44,7 +44,9 @@
 #                    takes up another conversation starts that one as it would have: the
 #                    orchestrator still on yesterday's starts today's as a new day does (the morning
 #                    chores), a repo window with a fresh conversation pending starts it with the
-#                    fresh conversation's prompt. A window whose agent is not running is relaunched,
+#                    fresh conversation's prompt, and one whose conversation bosun has no record of
+#                    (none kept, or its transcript gone) starts a new one as a new one starts. A
+#                    window whose agent is not running is relaunched,
 #                    a missing one created: with the update's prompt when its launch resumes a
 #                    conversation, else as a new conversation starts (the orchestrator's morning
 #                    chores, a fresh conversation's prompt, or none). A window started into its next
@@ -360,11 +362,18 @@ next_conversation_prompt() { # <name>
   fi
 }
 
-# The prompt an update's restart starts window <name> with. When its next launch takes up another
-# conversation than the one running, that one starts as it would have (next_conversation_prompt).
-# Otherwise the update's prompt.
-update_restart_prompt() { # <name> <agent_pid>
-  if on_another_conversation "$1" "$2"; then
+# Whether an update's restart of window <name>, in <dir>, whose agent runs as <agent_pid>, starts a
+# conversation other than the one running: its next launch takes up another name, or finds no conversation
+# bosun recorded under it (none kept, or its transcript gone), so it would start blank.
+restarts_elsewhere() { # <name> <dir> <agent_pid>
+  on_another_conversation "$1" "$3" || starts_new_conversation "$1" "$2"
+}
+
+# The prompt an update's restart starts window <name> with. When it starts another conversation than
+# the one running (restarts_elsewhere), that one starts as it would have (next_conversation_prompt), never
+# with "continue what you were doing" in a blank one. Otherwise the update's prompt.
+update_restart_prompt() { # <name> <dir> <agent_pid>
+  if restarts_elsewhere "$1" "$2" "$3"; then
     next_conversation_prompt "$1"
   else
     printf '%s' "$UPDATE_PROMPT"
@@ -401,11 +410,13 @@ update_restart_agent() { # <name> <dir> <window_id> <agent_pid>
     left_running=1
     return 0
   fi
-  if on_another_conversation "$1" "$4"; then
+  # Kept first (restart_in keeps again, which then finds the entry), so that the decision below sees it.
+  [ "$DRY_RUN" = "1" ] || keep_conversation "$1" "$2" "$4"
+  if restarts_elsewhere "$1" "$2" "$4"; then
     start="into $(expected_session_name "$1"), as its next conversation starts"
     next_conversation=1
   fi
-  act "$1" "restart for the update ($status), $start" restart_in "$3" "$2" "$1" "$4" "$(update_restart_prompt "$1" "$4")"
+  act "$1" "restart for the update ($status), $start" restart_in "$3" "$2" "$1" "$4" "$(update_restart_prompt "$1" "$2" "$4")"
 }
 
 # A window's start gets UPDATE_PROMPT: the update's prompt with --update-restart (unless the start
