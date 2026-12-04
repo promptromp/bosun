@@ -49,13 +49,15 @@ from quit import (
 CONSOLE_POLL_SECONDS = 0.5
 CONSOLE_WAIT_SECONDS = 5
 LAUNCHCTL_TIMEOUT_SECONDS = 20
+RELAY_LOOK_SECONDS = 5  # the phone relay's job looked at, in each look at the windows
 STOP_TIMEOUT_SECONDS = 120
 # The most a quit's steps take besides its two waits (the --let-finish minutes and the windows lock), which
 # the plan says (`steps_seconds`) so that a caller's timeout outlasts them: two looks at the windows (before
 # the lock and under it, each a `bosun sessions --json`), the console job's `launchctl print` and `kill`, the
-# wait for it to go, and `bosun stop`.
+# wait for it to go, and `bosun stop`; and in each look, the phone relay's job (`launchctl print`).
 STEPS_SECONDS = (
     2 * console_live.COMMAND_TIMEOUT_SECONDS
+    + 2 * RELAY_LOOK_SECONDS
     + 2 * LAUNCHCTL_TIMEOUT_SECONDS
     + CONSOLE_WAIT_SECONDS
     + STOP_TIMEOUT_SECONDS
@@ -71,6 +73,7 @@ class World:
     console_label: str
     console_marker: Path
     lock_wait: float  # seconds to wait for a start or refresh that holds the windows lock
+    relay_label: str  # the phone relay's launchd job, which a quit leaves running (its plan says so)
 
 
 def read_windows() -> list[Window]:
@@ -130,7 +133,7 @@ def windows_lock(world: World) -> Iterator[None]:
         os.close(run_locked.LOCK_FD)
 
 
-def launchctl(*args: str) -> bool:
+def launchctl(*args: str, timeout: float = LAUNCHCTL_TIMEOUT_SECONDS) -> bool:
     """Whether `launchctl <args>` succeeded; a missing launchctl or a slow one is a no."""
     try:
         return (
@@ -138,7 +141,7 @@ def launchctl(*args: str) -> bool:
                 ["launchctl", *args],
                 capture_output=True,
                 stdin=subprocess.DEVNULL,
-                timeout=LAUNCHCTL_TIMEOUT_SECONDS,
+                timeout=timeout,
                 check=False,
             ).returncode
             == 0
@@ -209,6 +212,9 @@ def live_ports(world: World) -> Ports:
         stop_bosun=stop_bosun,
         sleep=time.sleep,
         clock=time.monotonic,
+        relay_loaded=lambda: launchctl(
+            "print", f"gui/{os.getuid()}/{world.relay_label}", timeout=RELAY_LOOK_SECONDS
+        ),
     )
 
 
@@ -223,6 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--session")
     parser.add_argument("--console-label")
     parser.add_argument("--console-marker", type=Path)
+    parser.add_argument("--relay-label")
     parser.add_argument("--lock-wait", type=float, default=0.0)
     parser.add_argument("--error", metavar="TEXT", help="only say that the quit failed, and why")
     return parser
@@ -243,9 +250,26 @@ def main(argv: list[str]) -> int:
     )
     if args.error is not None:  # the wrapper's own refusal, in the shape its caller asked for
         return finish(options, failed_object(args.error, options), sys.stdout, sys.stderr)
-    if None in (args.mode, args.state_dir, args.session, args.console_label, args.console_marker):
-        parser.error("--mode, --state-dir, --session, --console-label and --console-marker are required")
-    world = World(args.state_dir, args.session, args.console_label, args.console_marker, args.lock_wait)
+    required = (
+        args.mode,
+        args.state_dir,
+        args.session,
+        args.console_label,
+        args.console_marker,
+        args.relay_label,
+    )
+    if None in required:
+        parser.error(
+            "--mode, --state-dir, --session, --console-label, --console-marker and --relay-label are required"
+        )
+    world = World(
+        args.state_dir,
+        args.session,
+        args.console_label,
+        args.console_marker,
+        args.lock_wait,
+        args.relay_label,
+    )
     return run(options, live_ports(world), sys.stdout, sys.stderr)
 
 

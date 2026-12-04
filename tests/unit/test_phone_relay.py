@@ -13,7 +13,7 @@ import plistlib
 import subprocess
 import tempfile
 import unittest
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from unittest import mock
 
@@ -249,6 +249,82 @@ class StatusTest(World):
         self.assertIn("running", text)
         self.assertIn("health: ok", text)
         self.assertIn("Login Items: unknown", text)
+
+
+class LeftoversTest(World):
+    def test_on_sweeps_leftovers_of_a_cut_short_on_by_exact_name_and_dead_pid(self) -> None:
+        """`.BosunRelay.app.new-<pid>` and `.old-<pid>` of a pid that is gone are removed before the placing;
+        one of a pid that runs (another `on` at work) and any other name stay."""
+        folder = self.placed.parent
+        folder.mkdir(parents=True)
+        dead_new, dead_old = folder / ".BosunRelay.app.new-111", folder / ".BosunRelay.app.old-112"
+        running, other = folder / ".BosunRelay.app.new-222", folder / ".BosunRelay.app.new-333x"
+        for leftover in (dead_new, dead_old, running, other):
+            (leftover / "Contents").mkdir(parents=True)
+        swept = phone_relay.sweep_leftovers(self.placed, alive=lambda pid: pid == 222)
+        self.assertEqual(sorted(swept), sorted([dead_new, dead_old]))
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), sorted([running.name, other.name]))
+
+    def test_place_sweeps_before_it_copies(self) -> None:
+        folder = self.placed.parent
+        (folder / ".BosunRelay.app.old-999999999").mkdir(parents=True)
+        with mock.patch.object(phone_relay, "pid_alive", return_value=False):
+            self.on(self.built)
+        self.assertEqual([p.name for p in folder.iterdir()], ["BosunRelay.app"])
+
+    def test_pid_alive_is_true_for_this_process_and_false_for_none(self) -> None:
+        self.assertTrue(phone_relay.pid_alive(os.getpid()))
+        with mock.patch("phone_relay.os.kill", side_effect=ProcessLookupError):
+            self.assertFalse(phone_relay.pid_alive(4242))
+        with mock.patch("phone_relay.os.kill", side_effect=PermissionError):
+            self.assertTrue(phone_relay.pid_alive(1))
+
+
+class DoctorTest(unittest.TestCase):
+    LABEL = "com.acme.bosun.relay"
+
+    def found(self, job: Mapping[str, object], **more: object) -> dict[str, object]:
+        base: dict[str, object] = {"label": self.LABEL, "job": job, "bundle": None, "relay": None}
+        return {**base, "relayError": "no relay is placed", **more}
+
+    def test_not_installed_and_off(self) -> None:
+        off = {"loaded": False}
+        self.assertEqual(phone_relay.doctor_line(self.found(off)), ("ok", "relay: not installed"))
+        level, line = phone_relay.doctor_line(self.found(off, bundle="/x/BosunRelay.app"))
+        self.assertEqual(level, "ok")
+        self.assertIn("off", line)
+
+    def test_loaded_but_not_running_is_a_warning(self) -> None:
+        job = {"loaded": True, "state": "not running", "lastExitCode": "78"}
+        level, line = phone_relay.doctor_line(self.found(job))
+        self.assertEqual(level, "warn")
+        self.assertIn("loaded but not running (not running, last exit code 78)", line)
+
+    def test_running_names_its_last_good_poll_and_last_error(self) -> None:
+        relay = {"health": "ok", "lastGoodPoll": "2026-12-05T09:00:00Z", "lastError": "iCloud: no account"}
+        level, line = phone_relay.doctor_line(self.found({"loaded": True, "state": "running"}, relay=relay))
+        self.assertEqual(level, "ok")
+        self.assertIn("lastGoodPoll 2026-12-05T09:00:00Z", line)
+        self.assertIn("lastError iCloud: no account", line)
+
+    def test_a_relay_that_says_nothing_is_its_reason_not_an_error(self) -> None:
+        found = self.found(
+            {"loaded": True, "state": "running"}, relayError="the relay's status --json failed: x"
+        )
+        self.assertEqual(
+            phone_relay.doctor_line(found),
+            ("ok", "relay: running; its own status: the relay's status --json failed: x"),
+        )
+
+    def test_a_relay_that_hangs_is_stopped_at_the_time_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            hangs = Path(folder) / "hangs"
+            hangs.write_text("#!/bin/sh\nexec sleep 600\n")
+            hangs.chmod(0o755)
+            done = phone_relay.run_tool([str(hangs), "status", "--json"], seconds=0.2)
+        self.assertEqual(done.returncode, 124)
+        self.assertIn("did not finish", done.stderr)
+        self.assertLessEqual(phone_relay.STATUS_SECONDS, 10)
 
 
 class CommandTest(World):

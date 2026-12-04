@@ -3717,9 +3717,9 @@ check "... noted as bosun's paste" grep -q "$answer_hash" "$BOSUN_STATE_DIR/even
 check "... and never as the phone's" bash -c '! grep -qs "$1" "$2"' _ "$answer_hash" "$BOSUN_STATE_DIR/events/phone.jsonl"
 "$BOSUN" stop >/dev/null 2>&1
 
-section phone-relay "bosun phone relay: on, status, off (the stand-ins for launchctl, codesign and scutil)" covers 'libexec/bosun-phone,lib/phone_relay.py,templates/launchd-relay.plist'
+section phone-relay "bosun phone relay: on, status, off (the stand-ins for launchctl, codesign, scutil and osascript), and what doctor and app remove say" covers 'libexec/bosun-phone,lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-app,libexec/bosun-doctor,libexec/bosun-quit,lib/quit.py,lib/quit_live.py'
 # launchd remembers what it loaded (~/.sandbox/launchd) and logs what it was asked, codesign signs and verifies a
-# stand-in seal, scutil names the Mac: this section's alone, put back to the plain stand-ins at its end. Its own
+# stand-in seal, scutil names the Mac, osascript answers app remove's look for a running app: this section's alone, put back to the plain stand-ins at its end. Its own
 # config (no BOSUN_DEPLOYMENT yet) and launchd label.
 RELAY_LOG="$HOME/.sandbox/system.log"
 RELAY_CFG="$WORK/relay-config"
@@ -3728,7 +3728,7 @@ RELAY_PLIST="$HOME/Library/LaunchAgents/$RELAY_LABEL.relay.plist"
 RELAY_PLACED="$HOME/.local/share/bosun-relay/BosunRelay.app"
 mkdir -p "$HOME/.sandbox" "$RELAY_CFG"
 printf 'BOSUN_START_TIME="09:00"\n' >"$RELAY_CFG/bosun.env"
-for tool in launchctl codesign scutil; do install -m 755 "$ROOT/tests/sandbox/macos/$tool" "$HOME/.local/bin/$tool"; done
+for tool in launchctl codesign scutil osascript; do install -m 755 "$ROOT/tests/sandbox/macos/$tool" "$HOME/.local/bin/$tool"; done
 phone_relay() { BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" phone relay "$@" </dev/null; }
 # make_relay <folder> <bundle id>: a stand-in relay bundle, signed ad hoc; its status --json says it is not running
 make_relay() {
@@ -3760,6 +3760,12 @@ check "status --json says the job is loaded and passes the relay's own status th
 check "... asking the placed relay with its state folder" grep -qx "status --json --state $BOSUN_STATE_DIR/relay" "$WORK/relay-argv"
 check "on again without --bundle uses the placed one and keeps the id" bash -c '
   BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 && [ "$(grep -c "^BOSUN_DEPLOYMENT=" "$1/bosun.env")" = 1 ]' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+relay_doctor() { BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" doctor </dev/null 2>&1; }
+# the sandbox's launchd never runs a job: its print says `not running`, which doctor warns of
+check "doctor names the relay: a job loaded but not running is a warning" contains "$(relay_doctor)" "warn  relay: launchd job $RELAY_LABEL.relay loaded but not running"
+check "quit --plan says the relay keeps running" contains "$(BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" quit --plan </dev/null 2>&1)" "The phone relay keeps running (bosun phone relay off stops it)."
+check "app remove says the relay stays" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" app remove </dev/null 2>&1 | grep -qx "The phone relay keeps running (bosun phone relay off stops it)."' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
 mkdir -p "$BOSUN_STATE_DIR/relay"
 echo '{}' >"$BOSUN_STATE_DIR/relay/status.json"
 check "off unloads the job" bash -c 'BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay off </dev/null >/dev/null &&
@@ -3767,13 +3773,14 @@ check "off unloads the job" bash -c 'BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="
 check "... removes its plist" test ! -e "$RELAY_PLIST"
 check "... and keeps the bundle and the relay's state" test -x "$RELAY_PLACED/Contents/MacOS/BosunRelay" -a -e "$BOSUN_STATE_DIR/relay/status.json"
 check "off again, with the job off already, is no error" phone_relay off
+check "doctor after off says the relay is off, with its bundle placed" contains "$(relay_doctor)" "ok    relay: off ($RELAY_PLACED placed"
 check "status after off says the job is not loaded, and exits 0" bash -c '
   BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay status </dev/null | grep -q "job: not loaded"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
 # launchd refusing the job: a stand-in whose bootstrap fails, the rest as the sandbox's
 mv "$HOME/.local/bin/launchctl" "$WORK/launchctl-sandbox"
 printf '#!/bin/bash\n[ "$1" = bootstrap ] && { echo "launchctl $*" >>"%s"; exit 5; }\nexec "%s" "$@"\n' "$RELAY_LOG" "$WORK/launchctl-sandbox" >"$HOME/.local/bin/launchctl"
 chmod +x "$HOME/.local/bin/launchctl"
-check "on when launchd will not load the job fails, saying the job was removed (exit 1)" fails_with "relay not turned on; the job was removed" phone_relay on
+check "on when launchd will not load the job fails, saying the job was removed (exit 1)" fails_with "relay not turned on; the job was removed — the relay is now off; run \`bosun phone relay on\` again" phone_relay on
 check "... and leaves no plist for the next login or update to load" test ! -e "$RELAY_PLIST"
 check "... nor the job loaded" bash -c '! "$1" print "gui/$(id -u)/$2.relay"' _ "$WORK/launchctl-sandbox" "$RELAY_LABEL"
 mv "$WORK/launchctl-sandbox" "$HOME/.local/bin/launchctl"
@@ -3782,6 +3789,7 @@ rm -rf "$HOME/.local/share/bosun-relay" "$HOME/.sandbox/launchd"
 plain_fake launchctl 113
 plain_fake codesign 0
 plain_fake scutil 0
+plain_fake osascript 0
 
 section checkin-loop-timing "check-in loop timing" covers 'libexec/bosun-checkin,libexec/bosun-chores'
 # loop_ticks <ticks> <out> [VAR=value...]: runs `bosun checkin --loop` with those settings until its dispatcher has
@@ -4316,7 +4324,8 @@ no_session
 QUIT_BIN="$WORK/quit-bin"
 QUIT_LAUNCHCTL_LOG="$WORK/quit-launchctl.log"
 mkdir -p "$QUIT_BIN" "$HOME/.local/bin"
-printf '#!/bin/sh\necho "launchctl $*" >>"%s"\nexit 0\n' "$QUIT_LAUNCHCTL_LOG" >"$HOME/.local/bin/launchctl"
+# the phone relay's job is not loaded here (its print fails); every other call succeeds
+printf '#!/bin/sh\necho "launchctl $*" >>"%s"\ncase "$*" in "print "*.relay) exit 113 ;; esac\nexit 0\n' "$QUIT_LAUNCHCTL_LOG" >"$HOME/.local/bin/launchctl"
 chmod +x "$HOME/.local/bin/launchctl"
 ln -s /bin/sleep "$QUIT_BIN/caffeinate" # not a copy: macOS kills a copied system binary
 : >"$QUIT_LAUNCHCTL_LOG"
@@ -4370,7 +4379,8 @@ check "... and changes nothing" bash -c 'tmux -L "$1" has-session -t =smoke && [
 check "--let-finish=0 with an agent busy exits 3 ..." quit_exits 3 --let-finish=0
 check "... naming the busy window, and not the one that waits for you" bash -c 'grep -q "Still busy after 0 minutes: alpha$" "$1" && ! grep -q beta "$1"' _ "$WORK/quit.out"
 check "... and changed nothing: the session, quit.json, the console's marker and job, the keep-awake" bash -c '
-  tmux -L "$1" has-session -t =smoke && [ ! -e "$2/quit.json" ] && [ -f "$2/console/wanted" ] && [ ! -s "$3" ] &&
+  tmux -L "$1" has-session -t =smoke && [ ! -e "$2/quit.json" ] && [ -f "$2/console/wanted" ] &&
+  ! grep -v "^launchctl print gui/[0-9]*/[^ ]*\.relay\$" "$3" &&
   [ -f "$2/keep-awake-smoke.pid" ] && [ -f "$2/keep-awake-smoke.json" ]' _ "$SOCKET" "$BOSUN_STATE_DIR" "$QUIT_LAUNCHCTL_LOG"
 check "... as JSON it exits 3 too" quit_exits 3 --let-finish=0 --json --pause-morning --sleep
 check "... with an object that says the wait ran out, and who is busy" quit_has 'd["contract"] == 1 and d["result"] == "busy" and d["busy"] == ["alpha"]'

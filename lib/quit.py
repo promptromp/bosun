@@ -55,6 +55,8 @@ RECORD_STAYS = (
     "or `bosun start` to start bosun again"
 )
 CONSOLE_STOPPED, CONSOLE_NONE, CONSOLE_STILL = "stopped", "not running", "still running"
+# The phone relay is not part of bosun's run: it starts bosun from the phone, so a quit leaves it running.
+RELAY_STAYS = "The phone relay keeps running (bosun phone relay off stops it)."
 
 
 class QuitError(Exception):
@@ -91,6 +93,7 @@ class Ports:
     stop_bosun: Callable[[bool], None]  # keep_awake; raises QuitError with the reason
     sleep: Callable[[float], None]
     clock: Callable[[], float]
+    relay_loaded: Callable[[], bool]  # the phone relay's launchd job is loaded
 
 
 # ---- the plan --------------------------------------------------------------------------------------
@@ -114,7 +117,8 @@ def quit_plan(
     menu bar app times it by: <wait_minutes> of --let-finish (BOSUN_QUIT_WAIT_MINUTES unless asked
     otherwise), <lock_wait_seconds> for the windows lock (BOSUN_WINDOWS_LOCK_WAIT_SECONDS) and
     <steps_seconds>, the most its other steps take (its looks at the windows, the console's job, bosun
-    stop)."""
+    stop). Its `relay_loaded` (the phone relay's job is loaded, which a quit leaves running) is `look`'s to
+    set."""
     return {
         "contract": CONTRACT,
         "windows": [w.name for w in windows],
@@ -125,6 +129,7 @@ def quit_plan(
         "wait_minutes": wait_minutes,
         "lock_wait_seconds": lock_wait_seconds,
         "steps_seconds": steps_seconds,
+        "relay_loaded": False,
     }
 
 
@@ -149,6 +154,8 @@ def plan_text(plan: dict[str, Any]) -> str:
         lines.append(f"the Mac is kept awake until {plan['keep_awake_until']}")
     if plan["refused"]:
         lines.append(f"a quit is refused: {plan['refused']}")
+    if plan["relay_loaded"]:
+        lines.append(RELAY_STAYS)
     return "\n".join(lines)
 
 
@@ -173,6 +180,7 @@ def look(ports: Ports, options: Options) -> tuple[list[Window] | None, dict[str,
         options.lock_wait_seconds,
         options.steps_seconds,
     )
+    plan["relay_loaded"] = ports.relay_loaded()
     if windows is None:
         plan["note"] = "the windows could not be read, so none is listed"
     return windows, plan
@@ -263,6 +271,8 @@ def stopped_text(result: dict[str, Any]) -> str:
             f"A console is still running{port}: the job's may still be exiting; if it stays, or it is one "
             "you started by hand, stop it where you started it"
         )
+    if result.get("relay_loaded"):
+        lines.append(RELAY_STAYS)
     if result.get("note"):
         lines.append(result["note"])
     return "\n".join(lines)

@@ -201,6 +201,8 @@ class WhatTheAppReadsTest(unittest.TestCase):
             self.assertEqual(SAMPLES[name]["steps_seconds"], quit_live.STEPS_SECONDS, name)
         self.assertEqual(SAMPLES["quit-plan"]["waiting"], ["acme-web"])
         self.assertIsNone(SAMPLES["quit-plan"]["refused"])
+        self.assertIs(SAMPLES["quit-plan"]["relay_loaded"], False)  # an added field: the contract only grows
+        self.assertIs(SAMPLES["quit-result-stopped-relay"]["relay_loaded"], True)
         self.assertTrue(SAMPLES["quit-plan-refused"]["refused"])
         results = {name: SAMPLES[name]["result"] for name in names("quit-result-")}
         self.assertEqual(
@@ -212,6 +214,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
                 "quit-result-refused": "refused",
                 "quit-result-stopped": "stopped",
                 "quit-result-stopped-console-running": "stopped",
+                "quit-result-stopped-relay": "stopped",
             },
         )
 
@@ -255,6 +258,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
                 "quit-result-refused": 1,
                 "quit-result-stopped": 0,
                 "quit-result-stopped-console-running": 0,
+                "quit-result-stopped-relay": 0,
             },
         )
 

@@ -107,7 +107,8 @@ waiting for you at a question is not waited on; it is stopped with the rest.
 
 After a stop, bosun's background jobs stay loaded and do nothing until you start again: the watchdog and learning
 skip their runs, and so does the morning job if you paused it. Nothing is left running that you did not choose to
-keep.
+keep. The phone relay keeps running, if you turned it on, since the phone starts bosun through it: the stop says
+so, and `bosun phone relay off` stops it.
 
 <details class="note" markdown>
 <summary>More on stopping and starting</summary>
@@ -181,5 +182,5 @@ cancel. Another app's repeating wake is left as it is, and the window says so.
 
 Moving `bosun.app` to the Trash does not uninstall bosun: bosun keeps running, and with `BOSUN_MENU_APP=1` the
 watchdog tells you once that the app is gone (`bosun app install` brings it back). `bosun app remove` quits the
-app, turns Open at Login off and deletes it, and leaves bosun running. To take everything off, use Uninstall
+app, turns Open at Login off and deletes it, and leaves bosun running, and the phone relay too (it says so). To take everything off, use Uninstall
 bosun... in the Help menu, or [`bosun uninstall`](updating.md#uninstall).

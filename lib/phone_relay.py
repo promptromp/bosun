@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,7 +44,9 @@ from app_release import Publisher
 
 ROOT = Path(__file__).resolve().parents[1]
 RELAY_SUFFIX = ".probe"  # the relay's bundle id: the publisher's own and this (phone/Config/Base.xcconfig)
-TOOL_SECONDS = 120  # codesign over the whole bundle; the relay's status answers at once
+TOOL_SECONDS = 120  # codesign over the whole bundle
+# `launchctl print` and the relay's own status, which answer at once: doctor never hangs on either
+STATUS_SECONDS = 10
 JOB_FIELDS = {"\tstate": "state", "\tlast exit code": "lastExitCode"}
 LOGIN_ITEM_UNKNOWN = "unknown"  # until the relay reports `loginItem` (a follow-up proposed to the phone side)
 WRITTEN_BY = "bosun phone relay on"
@@ -60,8 +63,8 @@ class Placed:
     deployment: str | None = None  # the id written to bosun.env now; None when it was set already
 
 
-def run_tool(argv: Sequence[str]) -> Run:
-    """The real runner: <argv> with no shell, no input and a time limit, its output kept."""
+def run_tool(argv: Sequence[str], seconds: float = TOOL_SECONDS) -> Run:
+    """The real runner: <argv> with no shell, no input and a time limit of <seconds>, its output kept."""
     try:
         done = subprocess.run(  # codesign, launchctl or the relay's own status: no shell
             list(argv),
@@ -69,13 +72,13 @@ def run_tool(argv: Sequence[str]) -> Run:
             text=True,
             errors="replace",
             check=False,
-            timeout=TOOL_SECONDS,
+            timeout=seconds,
             stdin=subprocess.DEVNULL,
         )
     except (FileNotFoundError, PermissionError) as error:
         return Run(127, "", f"{argv[0]}: {error.strerror}")
     except subprocess.TimeoutExpired:
-        return Run(124, "", f"{argv[0]} did not finish in {TOOL_SECONDS} s")
+        return Run(124, "", f"{argv[0]} did not finish in {seconds:g} s")
     return Run(done.returncode, done.stdout, done.stderr)
 
 
@@ -144,11 +147,36 @@ def developer_id_warning(bundle: Path, publisher: Publisher, run: Runner) -> str
     )
 
 
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)  # signal 0: only asks whether the process is there
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # there, and another user's
+    return True
+
+
+def sweep_leftovers(placed: Path, alive: Callable[[int], bool] = pid_alive) -> list[Path]:
+    """What a `relay on` cut short left beside <placed>: `.<name>.new-<pid>` and `.<name>.old-<pid>`, by their
+    exact names, whose pid is no longer running (one that runs is another `on` at work), removed; the ones
+    removed."""
+    pattern = re.compile(rf"\.{re.escape(placed.name)}\.(?:new|old)-([0-9]+)")
+    swept = []
+    for entry in placed.parent.iterdir() if placed.parent.is_dir() else ():
+        found = pattern.fullmatch(entry.name)
+        if found and not entry.is_symlink() and not alive(int(found.group(1))):
+            shutil.rmtree(entry, ignore_errors=True)
+            swept.append(entry)
+    return swept
+
+
 def place(source: Path, placed: Path, check: Callable[[Path], str | None]) -> None:
     """<source> copied to <placed>, replacing what is there whole: copied beside it first, then renamed. The
     copy is checked where it lands (<check>: a problem, or None); one with a problem is removed, the bundle
     that was there put back, and RelayError raised."""
     placed.parent.mkdir(parents=True, exist_ok=True)
+    sweep_leftovers(placed)
     fresh = placed.with_name(f".{placed.name}.new-{os.getpid()}")
     aside = placed.with_name(f".{placed.name}.old-{os.getpid()}")
     shutil.rmtree(fresh, ignore_errors=True)
@@ -292,6 +320,39 @@ def status_text(found: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _stopped_line(found: Mapping[str, Any], job: Mapping[str, Any]) -> tuple[str, str]:
+    """A job loaded but not running: a warning, with its state and last exit code."""
+    code = job.get("lastExitCode")
+    exited = f", last exit code {code}" if code else ""
+    state = job.get("state") or "no state"
+    return "warn", (
+        f"relay: launchd job {found.get('label')} loaded but not running ({state}{exited}); "
+        "bosun phone relay status says more"
+    )
+
+
+def _running_line(found: Mapping[str, Any]) -> tuple[str, str]:
+    """A running relay: its health, last good poll and last error, or why its own status says nothing."""
+    relay = found.get("relay")
+    if not isinstance(relay, Mapping):
+        return "ok", f"relay: running; its own status: {found.get('relayError')}"
+    said = [f"{key} {relay[key]}" for key in ("health", "lastGoodPoll", "lastError") if relay.get(key)]
+    return "ok", "relay: running" + (f" ({'; '.join(said)})" if said else "")
+
+
+def doctor_line(found: Mapping[str, Any]) -> tuple[str, str]:
+    """`bosun doctor`'s line from <found> (status): `ok` or `warn`, and the line. A relay that its own status
+    cannot be read from says why, as a fact, not an error; a job loaded but not running is a warning."""
+    job = found.get("job") or {}
+    if not job.get("loaded"):
+        if found.get("bundle"):
+            return "ok", f"relay: off ({found['bundle']} placed; bosun phone relay on turns it on)"
+        return "ok", "relay: not installed"
+    if job.get("state") != "running":
+        return _stopped_line(found, job)
+    return _running_line(found)
+
+
 # ---- the command -------------------------------------------------------------------------------------------
 
 
@@ -306,6 +367,10 @@ def build_parser() -> argparse.ArgumentParser:
     showing.add_argument("--bundle", required=True, type=Path)
     showing.add_argument("--state", required=True, type=Path)
     showing.add_argument("--json", action="store_true")
+    asking = commands.add_parser("doctor")
+    asking.add_argument("--label", required=True)
+    asking.add_argument("--bundle", required=True, type=Path)
+    asking.add_argument("--state", required=True, type=Path)
     return parser
 
 
@@ -328,8 +393,15 @@ def main(argv: Sequence[str]) -> int:
     args = build_parser().parse_args(list(argv))
     if args.command == "place":
         return place_command(args)
-    found = status(args.label, args.bundle, args.state, run_tool)
-    print(json.dumps(found, indent=2, sort_keys=True) if args.json else status_text(found))
+
+    def quick(argv: Sequence[str]) -> Run:
+        return run_tool(argv, seconds=STATUS_SECONDS)
+
+    found = status(args.label, args.bundle, args.state, quick)
+    if args.command == "doctor":
+        print("\t".join(doctor_line(found)))
+    else:
+        print(json.dumps(found, indent=2, sort_keys=True) if args.json else status_text(found))
     return 0
 
 

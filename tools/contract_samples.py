@@ -298,6 +298,7 @@ class World:
         self.console: tuple[str, int | None] = kw.get("console", ("stopped", None))
         self.lock_busy: bool = kw.get("lock_busy", False)
         self.unreadable: str | None = kw.get("unreadable")  # why the windows cannot be read
+        self.relay_loaded: bool = kw.get("relay_loaded", False)  # the phone relay's job is loaded
         self.now = 1000.0
 
     def read_windows(self) -> list[quit_cmd.Window]:
@@ -330,6 +331,7 @@ class World:
             stop_bosun=self.stop_bosun,
             sleep=self.sleep,
             clock=lambda: self.now,
+            relay_loaded=lambda: self.relay_loaded,
         )
 
 
@@ -338,7 +340,7 @@ def quit_window(name: str, status: str = "idle") -> quit_cmd.Window:
 
 
 LOCK_WAIT_SECONDS = 180  # BOSUN_WINDOWS_LOCK_WAIT_SECONDS' default
-STEPS_SECONDS = 225  # lib/quit_live.py's STEPS_SECONDS (a test holds the two together)
+STEPS_SECONDS = 235  # lib/quit_live.py's STEPS_SECONDS (a test holds the two together)
 QUIT_WAIT_MINUTES = 10  # BOSUN_QUIT_WAIT_MINUTES' default
 QUIT_WINDOWS = [
     quit_window("acme-orchestrator"),
@@ -369,6 +371,8 @@ def quit_runs() -> dict[str, tuple[int, Sample]]:
             World(QUIET_WINDOWS, unreadable="the windows could not be listed: tmux did not answer"), "plan"
         ),
         "quit-result-stopped": quit_run(World(QUIET_WINDOWS), "finish"),
+        # a quit with the phone relay's job loaded: it keeps running, and the result says so
+        "quit-result-stopped-relay": quit_run(World(QUIET_WINDOWS, relay_loaded=True), "finish"),
         "quit-result-stopped-console-running": quit_run(
             World(QUIET_WINDOWS, console=("still running", 8765)), "now", pause=False, sleep=False
         ),

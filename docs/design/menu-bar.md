@@ -101,8 +101,8 @@ Calls made from the research and the builder check, to check while reading:
   lists it by name, and Quit stops it.
 - **The app times a quit by the plan.** `quit --plan --json` says how long a `--let-finish` may wait
   (`wait_minutes`), how long its steps wait for the windows lock (`lock_wait_seconds`) and the most its other
-  steps take (`steps_seconds`: its looks at the windows, the console job's stop and `bosun stop`, from
-  `lib/quit_live.py`'s timeouts). The app runs `bosun quit --let-finish=<wait_minutes>` and gives that command the
+  steps take (`steps_seconds`: its looks at the windows and the phone relay's job, the console job's stop and
+  `bosun stop`, from `lib/quit_live.py`'s timeouts). The app runs `bosun quit --let-finish=<wait_minutes>` and gives that command the
   wait, the lock wait, the steps and a margin of a minute, and a `--stop-now` the lock wait, the steps and the margin
   (one place, `QuitWait.timeout(for:)`), so the app never cuts a quit short while bosun waits for a start that holds the lock;
   "Keep Waiting" runs the same quit again with the same minutes. A plan object without `steps_seconds` (part 1's)

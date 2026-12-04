@@ -5,7 +5,7 @@ import Testing
 
 @Suite struct QuitPlanUnavailableTests {
   private let reason = "the windows could not be listed: tmux did not answer"
-  private let wait = QuitWait(minutes: 10, lockSeconds: 180, stepsSeconds: 225)
+  private let wait = QuitWait(minutes: 10, lockSeconds: 180, stepsSeconds: 235)
 
   @Test func aPlanThatCouldNotLookKeepsItsErrorItsWaitAndOffersStopNow() throws {
     let event = quitPlanEvent(from: try Fixtures.reply("quit-plan-failed"))
@@ -30,7 +30,7 @@ import Testing
     )
     #expect(commands.map(\.args) == [["quit", "--stop-now", "--sleep", "--json"]])
     // the lock wait, the steps and the margin: longer than bosun's own lock wait and its stop
-    #expect(commands.map(\.timeout) == [.seconds(465)])  // 180 + 225 + 60
+    #expect(commands.map(\.timeout) == [.seconds(475)])  // 180 + 235 + 60
     #expect(next(running, on: .ended(.stopped(note: nil))).0 == .done(quitsApp: true, note: nil))
   }
 

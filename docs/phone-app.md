@@ -212,7 +212,8 @@ phone/.build/export-relay/BosunRelay.app` checks the build (its bundle id, its s
 the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app`, sets this Mac's
 `BOSUN_DEPLOYMENT` if it is unset, and runs it as a launchd job. `bosun phone relay status` says how it is, and
 `bosun phone relay off` is its only off switch: quitting or stopping bosun leaves it running, since the phone starts
-bosun through it. Design: [design/phone-relay.md](design/phone-relay.md).
+bosun through it (the quit and `bosun app remove` say so). `bosun doctor` has a line for it: not installed, off,
+or running with its last good poll and last error, and a warning for a job that is loaded but not running. Design: [design/phone-relay.md](design/phone-relay.md).
 
 It needs the Developer ID build, signed in to the same iCloud account as the phone. The unsigned `phone/build.sh
 mac` build only shows that it compiles. The Developer ID export is manual: set `BOSUN_RELAY_PROFILE` to the name of

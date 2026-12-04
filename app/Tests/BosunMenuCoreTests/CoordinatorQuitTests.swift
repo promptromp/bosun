@@ -51,8 +51,8 @@ import Testing
       Command(args: letFinishCommand, timeout: .seconds(1)), try quitReply("quit-result-stopped"))
     world.ui.answer("Stop bosun")
     await world.coordinator.perform(.stopBosun)
-    // The plan's ten minutes, its 180 s of lock wait, the 225 s of its other steps and a minute of margin
-    #expect(await timeouts(of: letFinishCommand, in: world) == [.seconds(1065)])  // 600 + 180 + 225 + 60
+    // The plan's ten minutes, its 180 s of lock wait, the 235 s of its other steps and a minute of margin
+    #expect(await timeouts(of: letFinishCommand, in: world) == [.seconds(1075)])  // 600 + 180 + 235 + 60
   }
 
   /// A-I1: stopping them now can wait the plan's whole lock wait for a start that holds it, then the console
@@ -64,7 +64,7 @@ import Testing
     world.ui.answer("Stop bosun")
     world.ui.answer("Stop Them Now")
     await world.coordinator.perform(.stopBosun)
-    #expect(await timeouts(of: stopNowCommand, in: world) == [.seconds(465)])  // 180 + 225 + 60
+    #expect(await timeouts(of: stopNowCommand, in: world) == [.seconds(475)])  // 180 + 235 + 60
   }
 
   /// A-14: while bosun quit runs, the menu says what it waits for.
@@ -172,7 +172,7 @@ import Testing
     #expect(world.ui.presented.dropFirst().first?.buttons == ["Cancel", "Stop Now", "Quit bosun.app"])
     #expect(await world.commands.contains(stopNowCommand))
     // the failure object's own wait: its lock wait and steps, not a fixed two minutes
-    #expect(await world.cli.timeouts.last == .seconds(465))  // 180 + 225 + 60
+    #expect(await world.cli.timeouts.last == .seconds(475))  // 180 + 235 + 60
     #expect(world.ui.terminated == 1)
   }
 

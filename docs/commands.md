@@ -174,7 +174,8 @@ and never restart what is being stopped), takes away the console job's `console/
   still running, else null). The plan's `wait_minutes` (the `--let-finish` minutes of that run, else
   `BOSUN_QUIT_WAIT_MINUTES`), `lock_wait_seconds` (`BOSUN_WINDOWS_LOCK_WAIT_SECONDS`) and `steps_seconds` (the most
   its other steps take) are what a caller times a quit by: a `--let-finish` quit takes at most the minutes plus the
-  lock wait plus the steps, a `--stop-now` one the lock wait plus the steps.
+  lock wait plus the steps, a `--stop-now` one the lock wait plus the steps. `relay_loaded` says the phone relay's
+  job is loaded: a quit leaves it running, and its text says so.
 
 </details>
 
@@ -311,6 +312,9 @@ or an update holds it, and a watchdog job that never ran warns three intervals a
   [Plugins](configuration.md#plugins-which-of-yours-each-window-loads).
 - **What the last `bosun update` left to you**: what to change by hand in your own files (warns), and the config keys
   it added that `bosun.env` does not set, with the value each has now and what it means.
+- **The phone relay**: "not installed", "off" (its bundle placed, its job not loaded), or running with its last
+  good poll and last error. A job that is loaded but not running warns. A relay that cannot give its own status
+  (none, a failure, no answer within 10 seconds) is said with why, not as an error.
 - **Each window's conversation**: the one it resumes (only one bosun started for it, from its record), or the new one
   it starts. A conversation running in its own window is fine; one open somewhere else, such as `claude --resume` in
   another terminal, warns, since bosun starts no second copy of it while that runs.

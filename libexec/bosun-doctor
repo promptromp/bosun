@@ -472,6 +472,15 @@ check_now_job() {
   fi
 }
 
+# The phone relay (lib/phone_relay.py doctor): not installed, off, running with its last good poll and last error,
+# or a warning for a job loaded but not running. Its own status is asked with a short time limit.
+check_relay() {
+  local said
+  said="$(python3 "$BOSUN_ROOT/lib/phone_relay.py" doctor --label "$(relay_label)" --bundle "$(relay_bundle)" \
+    --state "$(relay_state_dir)" </dev/null 2>&1)"
+  say_window_line relay status "$said"
+}
+
 # The console's launchd job, only with BOSUN_CONSOLE_ALWAYS=1: loaded, and serving while bosun is wanted (its
 # console/wanted marker is there: `bosun start` makes it, `bosun quit` takes it away).
 check_console_job() {
@@ -642,6 +651,8 @@ report() {
   part check_models
   heading "Schedule"
   part check_schedule
+  heading "Phone relay"
+  part check_relay
   heading "Power and session"
   part check_power
   part check_after_update

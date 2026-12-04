@@ -110,7 +110,7 @@ answer() { # <args...>
 # out and its plist removed. The placed bundle and BOSUN_DEPLOYMENT stay.
 relay_not_on() { # <why>
   reload_job "$(relay_label)" /dev/null "$(relay_plist)" >/dev/null 2>&1
-  die "relay not turned on; the job was removed: $1"
+  die "relay not turned on; the job was removed — the relay is now off; run \`bosun phone relay on\` again ($1)"
 }
 
 # bosun phone relay on: the bundle checked and placed (lib/phone_relay.py), the config read again for the deployment
