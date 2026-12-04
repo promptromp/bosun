@@ -145,7 +145,7 @@ actor RelayEngine {
     guard let report = readReport(result) else { return }
     reportHealth = .ok
     lastReport = report
-    update { $0.deployment = Deployment.clean(report.mac.name) }
+    update { $0.deployment = report.mac.deployment }
     await sendAsks(report)
     guard pass.stop == nil else { return }
     let now = clock.now()

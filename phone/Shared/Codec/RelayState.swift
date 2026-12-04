@@ -19,7 +19,7 @@ struct RelayState: Codable, Equatable, Sendable {
   var macDigest: String?
   var macSavedAt: Date?
   var sweptAt: Date?
-  /// The last report's `mac.name`, for commands while the report fails.
+  /// The last report's Mac id (`mac.id`, else `mac.name`), for commands while the report fails.
   var deployment: String?
 
   static let closedKept: TimeInterval = 86_400

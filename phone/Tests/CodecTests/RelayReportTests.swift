@@ -106,4 +106,50 @@ final class RelayReportTests: XCTestCase {
     object["mac"] = ["name": "acme-laptop"]
     XCTAssertThrowsError(try decode(object))
   }
+
+  // MARK: The Mac's id
+
+  private func decode(editingMac edit: (inout [String: Any]) -> Void) throws -> RelayReport {
+    var root = try sampleObject()
+    var mac = try XCTUnwrap(root["mac"] as? [String: Any])
+    edit(&mac)
+    root["mac"] = mac
+    return try decode(root)
+  }
+
+  func testMacIdIsTheDeploymentWhateverTheName() throws {
+    let report = try decode(editingMac: {
+      $0["id"] = " acme|laptop "
+      $0["name"] = "Acme laptop"
+    })
+    XCTAssertEqual(report.mac.id, " acme|laptop ")
+    XCTAssertEqual(report.mac.name, "Acme laptop")
+    XCTAssertEqual(report.mac.deployment, "acme/laptop", "the id, cleaned as the phone cleans it")
+  }
+
+  func testMacWithoutIdUsesTheName() throws {
+    let report = try decode(editingMac: {
+      $0["id"] = nil
+      $0["name"] = "Acme  laptop "
+    })
+    XCTAssertNil(report.mac.id)
+    XCTAssertEqual(report.mac.deployment, "Acme  laptop")
+  }
+
+  func testBlankOrUnreadableIdUsesTheName() throws {
+    for id: Any in ["  ", 7, NSNull()] {
+      let report = try decode(editingMac: {
+        $0["id"] = id
+        $0["name"] = "acme-laptop"
+      })
+      XCTAssertEqual(report.mac.deployment, "acme-laptop", "id \(id)")
+    }
+  }
+
+  func testSampleCarriesIdAndStatusName() throws {
+    let report = try decode(sampleObject())
+    XCTAssertEqual(report.mac.id, "acme-laptop")
+    let status = try XCTUnwrap(String(bytes: report.mac.status, encoding: .utf8))
+    XCTAssertEqual(MacStatus.decode(status).name, "Acme laptop")
+  }
 }

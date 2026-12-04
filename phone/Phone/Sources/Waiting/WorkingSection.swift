@@ -154,7 +154,7 @@ enum WorkingText {
   /// "Work · running the tests", "Home · waits on you", "Lab · waits at the Mac · as of 14:02", "Lab · waiting"
   /// (the requests could not be read), "Attic · working · as of yesterday 17:42".
   static func second(_ row: WorkingRow, now: Date = Date()) -> String {
-    var parts = [MacName.text(row.deployment), reading(row.reading)]
+    var parts = [MacTitle.text(deployment: row.deployment, statusName: row.macName), reading(row.reading)]
     if let asOf = row.asOf {
       parts.append(AsOfText.text(asOf, now: now, calendar: .current, locale: .current))
     }

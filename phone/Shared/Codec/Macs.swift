@@ -105,6 +105,8 @@ struct MacStatus: Codable, Equatable, Sendable {
 
   var version: Int = MacStatus.currentVersion
   var bosunVersion: String?
+  /// The name the owner gave this Mac (bosun's display name); nil when it has none. Blank counts as none.
+  var name: String?
   var updateAvailable: String?
   var running: Bool?
   var since: Date?
@@ -143,20 +145,23 @@ struct MacStatus: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case version, bosunVersion, updateAvailable, running, since, schedule, wakeNeedsPassword, windows, agents,
+    case version, bosunVersion, name, updateAvailable, running, since, schedule, wakeNeedsPassword, windows,
+      agents,
       closed, activity
   }
 
   init() {}
 
   init(
-    version: Int = MacStatus.currentVersion, bosunVersion: String? = nil, updateAvailable: String? = nil,
+    version: Int = MacStatus.currentVersion, bosunVersion: String? = nil, name: String? = nil,
+    updateAvailable: String? = nil,
     running: Bool? = nil, since: Date? = nil, schedule: Schedule? = nil, wakeNeedsPassword: Bool? = nil,
     windows: [String] = [], agents: [AgentStatus] = [], closed: [String] = [],
     activity: [WindowActivity] = []
   ) {
     self.version = version
     self.bosunVersion = bosunVersion
+    self.name = name
     self.updateAvailable = updateAvailable
     self.running = running
     self.since = since
@@ -172,6 +177,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     version = container.lenient(Int.self, .version) ?? MacStatus.currentVersion
     bosunVersion = container.lenient(String.self, .bosunVersion)
+    name = MacTitle.named(container.lenient(String.self, .name))
     updateAvailable = container.lenient(String.self, .updateAvailable)
     running = container.lenient(Bool.self, .running)
     since = container.lenient(Date.self, .since)

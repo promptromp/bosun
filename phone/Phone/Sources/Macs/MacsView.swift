@@ -68,7 +68,7 @@ struct MacsView: View {
           .font(.caption)
           .foregroundStyle(row.fresh ? Color.green : Color.gray)
           .accessibilityLabel(row.fresh ? "Reported recently" : "Not reported recently")
-        Text(MacName.text(row.deployment)).font(.headline)
+        Text(MacName.text(row.deployment, macs: model.macs)).font(.headline)
       }
       Text(MacRows.detail(lastRequestAge: row.lastRequest.map { Ages.text($0) }, waiting: row.waiting))
         .font(.subheadline).foregroundStyle(.secondary)

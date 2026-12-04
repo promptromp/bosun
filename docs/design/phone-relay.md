@@ -121,14 +121,28 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
 
 **`bosun phone report --json`** prints one object with `"contract": 1`. Its fields are only ever added to.
 
-- **`mac`:** this Mac's name and `status`, the phone's `MacStatus` JSON:
+- **`mac`:** this Mac's `id`, `name` and `status`, the phone's `MacStatus` JSON:
   - bosun's version, the schedule, the windows and their `activity`;
   - the agents and any update;
-  - whether a wake change needs the password.
+  - whether a wake change needs the password;
+  - the display name again, as `status.name`, so that the phone shows it.
 
-  The name comes from the Mac-name setting the `bosun` window is adding. It is cleaned the way the phone's
-  `Deployment.clean` cleans it, since answers and commands are routed by it, and is `default` until the setting
-  exists.
+  `id` and `name` are two things:
+
+  - **`id`** is the identifier fixed at setup (`BOSUN_DEPLOYMENT`). Every record is keyed by it: the Mac record,
+    its asks, and the answers and commands routed to it. It is cleaned the way the phone's `Deployment.clean`
+    cleans it, and renaming a Mac never changes it, so renaming never splits the Mac's records on the phone.
+  - **`name`** is the display name (`BOSUN_MAC_NAME`). The phone shows it for the Mac, in headers, requests, the
+    Mac page and the sentences about its commands, and guesses a name from the id when there is none.
+
+  The relay keys by `id`, and by the cleaned `name` when `id` is missing or blank (today's bosun sends none, and
+  its name is the identifier). When neither is set the key is `default`. `status.name` is optional and a
+  blank one counts as missing, so an older Mac record still decodes (`MacStatus.currentVersion` stays 1). Both
+  the id and the shown name are cut to 40 characters.
+
+  The one cleaning rule is the test vector `phone/Tests/CodecTests/Fixtures/deployment-clean.json`, a list of
+  `{"in": ..., "out": ...}` pairs. The phone's tests run it against `Deployment.clean`, and bosun's tests run the
+  same file against its own cleaning, so the two sides cannot drift.
 
 - **`asks`:** one per waiting window, longest wait first. Each ask has:
   - **`id`:** one prompt's identity. For a Claude Code window it is the unresolved tool call's id in the

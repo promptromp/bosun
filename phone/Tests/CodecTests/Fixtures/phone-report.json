@@ -1,9 +1,11 @@
 {
   "contract": 1,
   "mac": {
+    "id": "acme-laptop",
     "name": "acme-laptop",
     "status": {
       "version": 1,
+      "name": "Acme laptop",
       "bosun": "2026.12.1",
       "windows": [
         {"name": "orchestrator", "activity": "waiting"},

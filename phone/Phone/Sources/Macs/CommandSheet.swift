@@ -4,13 +4,14 @@ import LocalAuthentication
 import SwiftUI
 
 struct CommandSheet: View {
+  @EnvironmentObject var model: PhoneModel
   @Environment(\.dismiss) private var dismiss
   let command: Command
   let updateVersion: String?
   @State private var sent: Command?
   @State private var busy = false
 
-  private var mac: String { MacName.text(command.deployment) }
+  private var mac: String { MacName.text(command.deployment, macs: model.macs) }
 
   var body: some View {
     Form {

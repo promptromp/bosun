@@ -250,5 +250,5 @@ $R serve-commands --deployment home --dry-run --timeout 600   # answers the phon
 `effect` field deployed first: in the CloudKit Console, "Deploy Schema Changes" to Production, as for any new field.
 The `working` scenario reports two windows working, one waiting and one idle.
 
-`$R help` lists every command and option. `--deployment` is the Mac's name (default `$BOSUN_DEPLOYMENT`, else
-`default`).
+`$R help` lists every command and option. `--deployment` is the Mac's id, the key its records go by (default
+`$BOSUN_DEPLOYMENT`, else `default`).

@@ -10,7 +10,8 @@ struct RequestView: View {
 
   private var header: String {
     let window = SpokenName.words(ask.window)
-    return "\(MacName.text(ask.deployment)) · \(window.isEmpty ? "bosun" : window) · \(Ages.text(ask.sentAt))"
+    let mac = MacName.text(ask.deployment, macs: model.macs)
+    return "\(mac) · \(window.isEmpty ? "bosun" : window) · \(Ages.text(ask.sentAt))"
   }
 
   var body: some View {

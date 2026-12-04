@@ -24,6 +24,15 @@ enum RelayFixture {
     return try JSONSerialization.data(withJSONObject: root)
   }
 
+  /// The sample report with its `mac` object edited: set or remove keys.
+  static func reportData(editingMac edit: (inout [String: Any]) -> Void) throws -> Data {
+    var root = try XCTUnwrap(try JSONSerialization.jsonObject(with: reportData()) as? [String: Any])
+    var mac = try XCTUnwrap(root["mac"] as? [String: Any])
+    edit(&mac)
+    root["mac"] = mac
+    return try JSONSerialization.data(withJSONObject: root)
+  }
+
   static func ok(_ stdout: Data = Data()) -> RunResult {
     RunResult(exit: 0, stdout: stdout, lastErrorLine: "")
   }

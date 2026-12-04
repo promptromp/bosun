@@ -26,7 +26,7 @@ struct MacPageView: View {
   private var record: MacRecord? { model.macs.first { Deployment.clean($0.deployment) == deployment } }
   private var status: MacStatus { record?.status ?? MacStatus() }
   private var controls: MacControls { MacControls(status) }
-  private var mac: String { MacName.text(deployment) }
+  private var mac: String { MacName.text(deployment, macs: model.macs) }
 
   var body: some View {
     List {

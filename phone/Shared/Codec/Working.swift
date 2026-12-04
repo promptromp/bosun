@@ -17,6 +17,8 @@ struct WorkingRow: Equatable, Sendable {
   var since: Date
   /// When the Mac last reported, if that is too long ago for the row to read as current; nil when fresh.
   var asOf: Date?
+  /// The Mac's display name from its status (see `MacTitle`); nil when it reports none.
+  var macName: String?
 }
 
 struct WorkingList: Equatable, Sendable {
@@ -85,7 +87,7 @@ enum WorkingRule {
         func row(_ reading: WorkingRow.Reading) -> WorkingRow {
           WorkingRow(
             deployment: deployment, window: window, reading: reading, since: entry.since,
-            asOf: fresh ? nil : mac.reportedAt)
+            asOf: fresh ? nil : mac.reportedAt, macName: mac.status.name)
         }
         switch entry.state {
         case .idle: idle += 1

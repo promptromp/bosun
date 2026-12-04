@@ -4,9 +4,19 @@
 import Foundation
 
 struct ReportMac: Sendable {
+  /// The identifier fixed at setup (`BOSUN_DEPLOYMENT`); nil from a bosun that sends none.
+  var id: String?
+  /// The display name (`BOSUN_MAC_NAME`); also the id's stand-in when there is no `id`.
   var name: String
   /// The phone's `MacStatus` JSON object, as bytes, so that fields this build does not know survive.
   var status: Data
+
+  /// What every record of this Mac is keyed by: the id, cleaned as the phone cleans it, so that renaming a Mac
+  /// never splits its records; the name when the id is missing, blank or unreadable.
+  var deployment: String {
+    let fixed = (id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return Deployment.clean(fixed.isEmpty ? name : fixed)
+  }
 }
 
 struct ReportAsk: Decodable, Equatable, Sendable {
@@ -70,7 +80,19 @@ struct ReportAsk: Decodable, Equatable, Sendable {
   }
 }
 
-private struct ReportJSONMac: Decodable { var name: String }
+private struct ReportJSONMac: Decodable {
+  var id: String?
+  var name: String
+
+  private enum Keys: String, CodingKey { case id, name }
+
+  /// An `id` that is missing or not a string reads as none: the name then stands in for it.
+  init(from decoder: any Decoder) throws {
+    let fields = try decoder.container(keyedBy: Keys.self)
+    id = fields.lenient(String.self, .id)
+    name = try fields.decode(String.self, forKey: .name)
+  }
+}
 
 /// `decode(_:)` is the entry point; the type is not `Decodable`, because `mac.status` is kept as raw bytes.
 struct RelayReport: Sendable {
@@ -90,7 +112,7 @@ struct RelayReport: Sendable {
     let typed = try JSONDecoder().decode(Typed.self, from: data)
     return RelayReport(
       contract: typed.contract,
-      mac: ReportMac(name: typed.mac.name, status: try statusBytes(in: data)),
+      mac: ReportMac(id: typed.mac.id, name: typed.mac.name, status: try statusBytes(in: data)),
       asks: typed.asks, watch: typed.watch ?? [])
   }
 

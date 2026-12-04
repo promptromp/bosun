@@ -46,6 +46,39 @@ final class RelayEngineTests: XCTestCase {
     XCTAssertEqual(health, .ok)
   }
 
+  func testReportWithIdKeysRecordsById() async throws {
+    let rig = RelayRig()
+    let report = try RelayFixture.reportData(editingMac: {
+      $0["id"] = "acme-laptop"
+      $0["name"] = "Acme laptop (renamed)"
+    })
+    rig.bosun.reply("phone report", RelayFixture.ok(report))
+    await rig.engine.tick(watchFired: false)
+
+    let asks = await rig.store.asks
+    XCTAssertEqual(asks[permission]?.deployment, "acme-laptop", "an ask is keyed by the id, not the name")
+    XCTAssertEqual(rig.states.current.deployment, "acme-laptop")
+    let saves = await rig.store.macSaves
+    XCTAssertEqual(saves.map(\.deployment), ["acme-laptop"], "the Mac record is keyed by the id")
+    let queries = await rig.store.commandQueries
+    XCTAssertEqual(queries, ["acme-laptop"], "commands are polled by the id")
+  }
+
+  func testReportWithoutIdFallsBackToName() async throws {
+    let rig = RelayRig()
+    let report = try RelayFixture.reportData(editingMac: {
+      $0["id"] = nil
+      $0["name"] = "Acme-Laptop"
+    })
+    rig.bosun.reply("phone report", RelayFixture.ok(report))
+    await rig.engine.tick(watchFired: false)
+
+    let asks = await rig.store.asks
+    XCTAssertEqual(asks[permission]?.deployment, "Acme-Laptop", "the cleaned name, with its case kept")
+    let saves = await rig.store.macSaves
+    XCTAssertEqual(saves.map(\.deployment), ["Acme-Laptop"])
+  }
+
   func testExistsCountsAsSent() async throws {
     let store = FakeStore()
     await store.preload(try RelayFixture.report().asks[0].record(deployment: "acme-laptop"))

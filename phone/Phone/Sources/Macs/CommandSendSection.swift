@@ -17,7 +17,7 @@ struct CommandSendSection: View {
   /// Reads of the command's record that failed in a row.
   @State private var failures = 0
 
-  private var mac: String { MacName.text(command.deployment) }
+  private var mac: String { MacName.text(command.deployment, macs: model.macs) }
   private var problem: String? { CommandText.problem(command) }
   private var macFresh: Bool {
     model.macs.first { Deployment.clean($0.deployment) == command.deployment }
