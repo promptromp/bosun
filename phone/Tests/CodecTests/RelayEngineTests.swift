@@ -194,6 +194,27 @@ final class RelayEngineTests: XCTestCase {
     XCTAssertEqual(Set(events.map(\.id)).count, 2, "event ids are unique")
   }
 
+  func testNothingTypedUsesUpOnlyThatAnswer() async throws {
+    let rig = RelayRig()
+    rig.bosun.reply("phone answer", RunResult(exit: 1, stdout: Data(), lastErrorLine: ""))
+    let first = seen("ans-1", "approve", ask: permission, at: 10)
+    await reportThenAnswers(rig, [first])
+    XCTAssertEqual(rig.bosun.calls("phone answer").count, 1)
+    XCTAssertEqual(rig.states.current.answered[permission], .nothingTyped)
+    XCTAssertTrue(rig.states.current.handledAnswers.contains("ans-1"))
+
+    rig.clock.advance(6)
+    await rig.engine.tick(watchFired: false)
+    XCTAssertEqual(rig.bosun.calls("phone answer").count, 1, "the same Answer never runs twice")
+
+    await rig.store.setAnswers([first, seen("ans-2", "deny", ask: permission, at: 20)])
+    rig.clock.advance(6)
+    await rig.engine.tick(watchFired: false)
+    let calls = rig.bosun.calls("phone answer")
+    XCTAssertEqual(calls.count, 2, "a later Answer may try again")
+    XCTAssertEqual(calls.last?.args, ["phone", "answer", permission, "--choice", "No"])
+  }
+
   func testUnknownResultIsNeverRetried() async throws {
     let rig = RelayRig()
     rig.bosun.reply("phone answer", RunResult(exit: nil, stdout: Data(), lastErrorLine: ""))

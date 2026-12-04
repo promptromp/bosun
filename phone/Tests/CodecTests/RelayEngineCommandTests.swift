@@ -67,7 +67,10 @@ final class RelayEngineCommandTests: XCTestCase {
 
   func testExpiredCommandNeverRuns() async throws {
     let rig = RelayRig()
-    await rig.store.setCommands([command(.refresh, age: 7200)])
+    // The phone's clock says it is fresh; iCloud's creation date says two hours old, and that decides.
+    var expired = command(.refresh, age: 0)
+    expired.createdAt = RelayFixture.start.addingTimeInterval(-7200)
+    await rig.store.setCommands([expired])
     await rig.engine.tick(watchFired: false)
 
     XCTAssertEqual(rig.bosun.calls("refresh").count, 0)
@@ -116,18 +119,23 @@ final class RelayEngineCommandTests: XCTestCase {
     let storeCalls = await rig.store.calls
     XCTAssertEqual(storeCalls, ["saveNewAsk"], "a throttle ends the pass")
 
+    // Ticks 9 s apart, under the 10 s gap that would make everything due anyway.
     await rig.store.fail("saveNewAsk", nil)
-    rig.clock.advance(30)
-    await rig.engine.tick(watchFired: true)
+    for _ in 1...6 {
+      rig.clock.advance(9)
+      await rig.engine.tick(watchFired: true)
+      let lastTick = await rig.engine.schedule.lastTick
+      XCTAssertEqual(lastTick, rig.clock.now(), "a paused tick still counts as a tick")
+    }
     let pausedCalls = await rig.store.calls
-    XCTAssertEqual(pausedCalls, storeCalls)
+    XCTAssertEqual(pausedCalls, storeCalls, "nothing until +60 s")
     XCTAssertEqual(rig.bosun.calls.count, 1)
 
-    rig.clock.advance(31)
+    rig.clock.advance(9)
     await rig.engine.tick(watchFired: false)
     XCTAssertEqual(rig.bosun.calls.count, 2)
     let resumed = await rig.store.calls
-    XCTAssertTrue(resumed.contains("requestedCommands"))
+    XCTAssertTrue(resumed.contains("requestedCommands"), "work the throttle skipped runs as soon as it ends")
     XCTAssertTrue(resumed.contains("sweep"))
     let health = await rig.engine.health
     XCTAssertEqual(health, .ok)
