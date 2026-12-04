@@ -42,10 +42,19 @@ enum SnoozeText {
   static func readNothingNew(
     snoozed: Int, nextBack: Date, now: Date, calendar: Calendar, locale: Locale
   ) -> String {
+    "Nothing new. "
+      + snoozedBack(
+        snoozed: snoozed, nextBack: nextBack, now: now, calendar: calendar, locale: locale)
+  }
+
+  /// "2 snoozed, the next back at 17:00." / "1 snoozed, back tomorrow at 09:00." (shared by Siri's replies).
+  static func snoozedBack(
+    snoozed: Int, nextBack: Date, now: Date, calendar: Calendar, locale: Locale
+  ) -> String {
     let time = clock(nextBack, calendar: calendar, locale: locale)
     let when =
       isToday(nextBack, now: now, calendar: calendar) ? "at \(time)" : "tomorrow at \(time)"
-    return "Nothing new. \(snoozed) snoozed, \(snoozed == 1 ? "" : "the next ")back \(when)."
+    return "\(snoozed) snoozed, \(snoozed == 1 ? "" : "the next ")back \(when)."
   }
 
   static func approveNothing(snoozed: Int) -> String {

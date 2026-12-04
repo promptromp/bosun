@@ -178,6 +178,8 @@ the phone stays in your pocket. You can also say:
 | "Securely approve in bosun" | The same, after Face ID or the passcode |
 | "Show bosun card" | Starts the Lock Screen card |
 
+When iCloud can't be reached and the phone has nothing saved to read, "What does bosun need" says "There was a problem getting bosun's latest activity" instead of saying nothing waits.
+
 With "Approve by voice needs Face ID" on (the default) and the phone locked, "Approve in bosun" records nothing and
 tells you to say "Securely approve in bosun", and "Answer in bosun" asks you to unlock first. Turn the setting off
 to answer and approve from a locked phone by voice alone.

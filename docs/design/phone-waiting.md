@@ -133,6 +133,10 @@ is left out, as it may be untrue: "1 snoozed · 2 working", or "Not up to date" 
   view never says "Nothing waiting": that would be a false all-clear. Nor does the list: when the requests could not
   be read and none is on screen, the Needs you line is "Couldn't reach iCloud. Try again." (not "Nothing needs
   you"), and the cloud-down line above the cards appears only when there are cards.
+- **Siri's read** follows the same rule: when CloudKit did not answer in time (an error or a timeout) and the phone has
+  no request of its own to read, Siri says "There was a problem getting bosun's latest activity. Try again in a
+  moment." (with snoozed ones: "There was a problem getting bosun's latest activity. 2 snoozed, the next back at
+  17:00."), never "bosun has nothing for you." or "Nothing new." A cached request is still read.
 
 ### Snooze
 
