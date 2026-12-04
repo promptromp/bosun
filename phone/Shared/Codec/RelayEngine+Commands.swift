@@ -13,6 +13,8 @@ extension RelayEngine {
       noteError(Self.macIdProblem)
       return
     }
+    await finishClaims()
+    guard pass.stop == nil else { return }
     let deployment = deployment
     let read = await reach("reading commands") {
       try await self.store.requestedCommands(deployment: deployment)
@@ -35,7 +37,8 @@ extension RelayEngine {
   }
 
   /// Expired and refused commands are finished without a claim (two pollers would write the same); one to run
-  /// is claimed first, and skipped when another poller took it.
+  /// is claimed first, and skipped when another poller took it. A command this relay claimed before is never run
+  /// again, whatever iCloud lists.
   private func handle(_ command: Command, createdAt: Date) async {
     switch CommandRules.decide(command, createdAt: createdAt, now: clock.now()) {
     case .ignore:
@@ -45,11 +48,48 @@ extension RelayEngine {
     case .refuse(let reason):
       await finish(command, .failed, reason)
     case .run(let argv):
-      guard await claimed(command) else { return }
-      let args = argv.first == "bosun" ? Array(argv.dropFirst()) : argv
-      let outcome = await execute(command, args: args)
-      await finish(command, outcome.state, outcome.result)
+      guard state.claimed[command.commandId] == nil, await claimed(command) else { return }
+      await run(command, args: argv.first == "bosun" ? Array(argv.dropFirst()) : argv)
     }
+  }
+
+  /// Records the claim before bosun runs, then the outcome, then finishes it. A claim that can't be recorded is
+  /// finished as failed without running: never run unrecorded, never left `running`.
+  private func run(_ command: Command, args: [String]) async {
+    let id = command.commandId
+    var running = command
+    running.state = .running
+    running.args = [:]
+    guard update({ $0.claimed[id] = running }) else {
+      state.claimed[id] = nil
+      await finish(command, .failed, "the relay couldn't save its state")
+      return
+    }
+    let outcome = await execute(command, args: args)
+    let now = clock.now()
+    update {
+      $0.claimed[id]?.state = outcome.state
+      $0.claimed[id]?.result = outcome.result
+      $0.claimed[id]?.finishedAt = now
+    }
+    await finishClaim(id)
+  }
+
+  /// Each claim with an outcome whose finish hasn't landed yet: sent again with the same result.
+  private func finishClaims() async {
+    for id in state.claimed.keys.sorted() where pass.stop == nil {
+      await finishClaim(id)
+    }
+  }
+
+  /// The claim leaves the state, and its event is saved, only once the finish landed; otherwise it is tried again
+  /// on the next commands pass.
+  private func finishClaim(_ id: String) async {
+    guard let ended = state.claimed[id], ended.state != .running else { return }
+    let saved = await reach("finishing a command") { try await self.store.finish(ended) }
+    guard case .success = saved else { return }
+    update { $0.claimed[id] = nil }
+    await saveEvent("relay-command", "\(id) \(ended.result)")
   }
 
   private func claimed(_ command: Command) async -> Bool {

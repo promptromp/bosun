@@ -135,12 +135,13 @@ final class CloudStore: RecordStore {
     return claimed != nil
   }
 
+  /// A record that is gone has nothing left to finish, so that counts as finished. The kept record is dropped
+  /// whatever happens, so a retry reads the server's copy rather than saving a stale one again.
   func finish(_ command: Command) async throws(StoreError) {
     let name = Command.recordName(command.commandId)
+    defer { commandRecords.withLock { $0[name] = nil } }
     try await perform(.userInitiated) { database in
-      guard let record = try await self.record(named: name, database) else {
-        throw StoreError.other("the command's record is gone")
-      }
+      guard let record = try await self.record(named: name, database) else { return }
       do {
         try await CloudOps.finish(
           database, record, state: command.state, result: command.result, at: command.finishedAt ?? Date())
@@ -148,7 +149,6 @@ final class CloudStore: RecordStore {
         throw StoreError.changed
       }
     }
-    commandRecords.withLock { $0[name] = nil }
   }
 
   /// The record the last read or claim kept, or the server's; nil when there is none.

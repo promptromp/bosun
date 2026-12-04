@@ -299,6 +299,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     - **So is a stop that lets windows finish,** since `bosun quit --let-finish` waits up to 10 minutes, past the
       120 seconds a command gets. Its result is "stop started" (or "stop didn't start"), and the phone sees bosun
       stop through the Mac record's `running`. `CommandTable.detached` is the one list of such commands.
+    - **A claimed command never stays `running`.** Its id goes into the state file before bosun runs, then its
+      outcome, and it leaves only once the finish lands in iCloud. A failed finish is sent again on the next
+      commands pass with the same result, and the command is never run again. At start, a claim still `running`
+      (the relay died between claim and finish) is finished as failed, "the relay restarted before it finished".
+      A claim that can't be written to the state file is finished as failed without running, and a record that
+      is gone counts as finished.
 - **It never exits on purpose:**
   - No iCloud account, no network, a throttle, a bad record or a bosun too old to have `bosun phone` are each a
     state, with backoff.

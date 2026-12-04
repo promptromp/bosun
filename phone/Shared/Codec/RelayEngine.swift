@@ -62,6 +62,8 @@ actor RelayEngine {
     self.deploymentFallback = deploymentFallback
     self.build = build
     state = states.load()
+    // A claim still running was left by a relay that died before it finished: it ends failed, never run again.
+    state.failInterruptedClaims(at: clock.now())
     // A restart doesn't sweep again before the day is out.
     schedule.last[.sweep] = state.sweptAt
   }

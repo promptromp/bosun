@@ -191,7 +191,9 @@ actor FakeStore: RecordStore {
   func requestedCommands(deployment: String) async throws(StoreError) -> [(Command, createdAt: Date)] {
     try enter("requestedCommands")
     commandQueries.append(deployment)
-    return commands.filter { $0.0.deployment == deployment && $0.0.state == .requested }
+    // Not filtered by state, as iCloud's query is: the engine must ignore what isn't requested itself, and a claimed
+    // command stays listed here until its finish, as a slow index would keep it.
+    return commands.filter { $0.0.deployment == deployment }
   }
 
   func claim(_ command: Command) async throws(StoreError) -> Bool {

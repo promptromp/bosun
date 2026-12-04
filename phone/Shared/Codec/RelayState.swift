@@ -21,12 +21,26 @@ struct RelayState: Codable, Equatable, Sendable {
   var sweptAt: Date?
   /// The last report's Mac id (`mac.id`, else `mac.name`), for commands while the report fails.
   var deployment: String?
+  /// Command id -> the command this relay claimed, without its arguments: `running` while it runs, then its
+  /// outcome until the finish lands in iCloud. It is never run again.
+  var claimed: [String: Command] = [:]
 
   static let closedKept: TimeInterval = 86_400
+  static let restartedResult = "the relay restarted before it finished"
 
   /// A new field goes here too, and is decoded with `decodeIfPresent` below.
   enum CodingKeys: String, CodingKey {
-    case sent, closed, handledAnswers, answered, macDigest, macSavedAt, sweptAt, deployment
+    case sent, closed, handledAnswers, answered, macDigest, macSavedAt, sweptAt, deployment, claimed
+  }
+
+  /// At start: a claim still `running` was left by a relay that died before it finished. It ends as failed and is
+  /// finished on the next commands pass, never run again.
+  mutating func failInterruptedClaims(at now: Date) {
+    for id in claimed.keys where claimed[id]?.state == .running {
+      claimed[id]?.state = .failed
+      claimed[id]?.result = Self.restartedResult
+      claimed[id]?.finishedAt = now
+    }
   }
 }
 
@@ -45,6 +59,8 @@ extension RelayState {
     macSavedAt = try keys.decodeIfPresent(Date.self, forKey: .macSavedAt) ?? macSavedAt
     sweptAt = try keys.decodeIfPresent(Date.self, forKey: .sweptAt) ?? sweptAt
     deployment = try keys.decodeIfPresent(String.self, forKey: .deployment) ?? deployment
+    // Lenient: claims this build can't read are dropped rather than setting the whole file aside.
+    claimed = ((try? keys.decodeIfPresent([String: Command].self, forKey: .claimed)) ?? nil) ?? claimed
   }
 
   /// The state file's bytes: ISO 8601 dates, sorted keys.

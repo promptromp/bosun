@@ -10,7 +10,8 @@ enum CommandState: String, Codable, Sendable {
   case requested, running, done, failed, expired
 }
 
-struct Command: Equatable, Sendable {
+/// Codable for the relay's state file, which keeps a claimed command until its finish lands.
+struct Command: Codable, Equatable, Sendable {
   var commandId: String
   var deployment: String
   var action: CommandAction
