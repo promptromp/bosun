@@ -24,23 +24,39 @@ struct RelayState: Codable, Equatable, Sendable {
   /// Command id -> the command this relay claimed, without its arguments: `running` while it runs, then its
   /// outcome until the finish lands in iCloud. It is never run again.
   var claimed: [String: Command] = [:]
+  /// Command id -> the command, without its arguments, while this relay asks iCloud for the claim. One found here
+  /// later had an unknown claim (its reply lost, or the relay gone): it is finished as failed, never run.
+  var claiming: [String: Command] = [:]
 
   static let closedKept: TimeInterval = 86_400
   static let restartedResult = "the relay restarted before it finished"
+  static let lostResult = "the relay lost track of this command; it didn't run"
 
   /// A new field goes here too, and is decoded with `decodeIfPresent` below.
   enum CodingKeys: String, CodingKey {
-    case sent, closed, handledAnswers, answered, macDigest, macSavedAt, sweptAt, deployment, claimed
+    case sent, closed, handledAnswers, answered, macDigest, macSavedAt, sweptAt, deployment, claimed, claiming
   }
 
-  /// At start: a claim still `running` was left by a relay that died before it finished. It ends as failed and is
-  /// finished on the next commands pass, never run again.
+  /// At start: a claim still `running` was left by a relay that died before it finished, and a `claiming` entry by
+  /// one that died before it knew whether iCloud gave it the claim. Both end as failed and are finished on the next
+  /// commands pass, never run.
   mutating func failInterruptedClaims(at now: Date) {
     for id in claimed.keys where claimed[id]?.state == .running {
       claimed[id]?.state = .failed
       claimed[id]?.result = Self.restartedResult
       claimed[id]?.finishedAt = now
     }
+    for id in claiming.keys.sorted() { failClaiming(id, at: now) }
+  }
+
+  /// A claim whose answer is unknown: it moves to `claimed` as failed, so its finish is sent (and retried) as any
+  /// other claim's, and it is never run.
+  mutating func failClaiming(_ id: String, at now: Date) {
+    guard var lost = claiming.removeValue(forKey: id) else { return }
+    lost.state = .failed
+    lost.result = Self.lostResult
+    lost.finishedAt = now
+    claimed[id] = lost
   }
 }
 
@@ -61,6 +77,7 @@ extension RelayState {
     deployment = try keys.decodeIfPresent(String.self, forKey: .deployment) ?? deployment
     // Lenient: claims this build can't read are dropped rather than setting the whole file aside.
     claimed = ((try? keys.decodeIfPresent([String: Command].self, forKey: .claimed)) ?? nil) ?? claimed
+    claiming = ((try? keys.decodeIfPresent([String: Command].self, forKey: .claiming)) ?? nil) ?? claiming
   }
 
   /// The state file's bytes: ISO 8601 dates, sorted keys.

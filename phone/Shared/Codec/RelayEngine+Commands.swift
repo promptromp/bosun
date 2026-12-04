@@ -48,23 +48,15 @@ extension RelayEngine {
     case .refuse(let reason):
       await finish(command, .failed, reason)
     case .run(let argv):
-      guard state.claimed[command.commandId] == nil, await claimed(command) else { return }
+      let id = command.commandId
+      guard state.claimed[id] == nil, state.claiming[id] == nil, await claimed(command) else { return }
       await run(command, args: argv.first == "bosun" ? Array(argv.dropFirst()) : argv)
     }
   }
 
-  /// Records the claim before bosun runs, then the outcome, then finishes it. A claim that can't be recorded is
-  /// finished as failed without running: never run unrecorded, never left `running`.
+  /// Runs a claimed command, then records its outcome and finishes it.
   private func run(_ command: Command, args: [String]) async {
     let id = command.commandId
-    var running = command
-    running.state = .running
-    running.args = [:]
-    guard update({ $0.claimed[id] = running }) else {
-      state.claimed[id] = nil
-      await finish(command, .failed, "the relay couldn't save its state")
-      return
-    }
     let outcome = await execute(command, args: args)
     let now = clock.now()
     update {
@@ -92,11 +84,44 @@ extension RelayEngine {
     await saveEvent("relay-command", "\(id) \(ended.result)")
   }
 
+  /// A `claiming` entry goes into the state file before iCloud is asked, and becomes the claim (`running`) once
+  /// iCloud says yes, all before bosun runs. Another poller's claim leaves nothing. A claim whose answer is
+  /// unknown (it threw) is finished as failed and never run, since it may have landed. A claim that can't be
+  /// recorded is finished as failed without running: never run unrecorded, never left `running`.
   private func claimed(_ command: Command) async -> Bool {
+    let id = command.commandId
+    var entry = command
+    entry.args = [:]
+    guard update({ $0.claiming[id] = entry }) else {
+      state.claiming[id] = nil
+      await finish(command, .failed, Self.unsavedResult)
+      return false
+    }
     let claim = await reach("claiming a command") { try await self.store.claim(command) }
-    if case .success(true) = claim { return true }
+    switch claim {
+    case .success(true):
+      var running = entry
+      running.state = .running
+      if update({
+        $0.claiming[id] = nil
+        $0.claimed[id] = running
+      }) {
+        return true
+      }
+      state.claiming[id] = nil
+      state.claimed[id] = nil
+      await finish(command, .failed, Self.unsavedResult)
+    case .success(false):
+      update { $0.claiming[id] = nil }
+    case .failure:
+      let now = clock.now()
+      update { $0.failClaiming(id, at: now) }
+      if pass.stop == nil { await finishClaim(id) }
+    }
     return false
   }
+
+  static let unsavedResult = "the relay couldn't save its state"
 
   /// What can outlast the budget starts detached (`CommandTable.detached`): "update started", "stop started", or
   /// "... didn't start". The rest run with a timeout.

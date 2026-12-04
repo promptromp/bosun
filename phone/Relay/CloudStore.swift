@@ -121,15 +121,22 @@ final class CloudStore: RecordStore {
     }
   }
 
-  /// false: another poller took the command, or it is gone.
+  /// false: another poller took the command, or it is gone. A claim that throws may still have landed, so the kept
+  /// record is dropped and the finish that follows reads the server's copy.
   func claim(_ command: Command) async throws(StoreError) -> Bool {
     let name = Command.recordName(command.commandId)
-    let claimed = try await perform(.userInitiated) { database in
-      guard let record = try await self.record(named: name, database),
-        record["state"] as? String == CommandState.requested.rawValue
-      else { return nil as CKRecord? }
-      record["state"] = CommandState.running.rawValue
-      return try await CloudOps.saveIfUnchanged(database, record)
+    let claimed: CKRecord?
+    do {
+      claimed = try await perform(.userInitiated) { database in
+        guard let record = try await self.record(named: name, database),
+          record["state"] as? String == CommandState.requested.rawValue
+        else { return nil as CKRecord? }
+        record["state"] = CommandState.running.rawValue
+        return try await CloudOps.saveIfUnchanged(database, record)
+      }
+    } catch {
+      commandRecords.withLock { $0[name] = nil }
+      throw error
     }
     commandRecords.withLock { $0[name] = claimed }
     return claimed != nil

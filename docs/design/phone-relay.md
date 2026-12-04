@@ -312,6 +312,11 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
       (the relay died between claim and finish) is finished as failed, "the relay restarted before it finished".
       A claim that can't be written to the state file is finished as failed without running, and a record that
       is gone counts as finished.
+    - **Nor does a claim whose answer is lost.** A `claiming` entry goes into the state file before iCloud is asked.
+      A yes makes it the claim; another poller's claim drops it. A claim call that throws (its reply lost to the
+      60-second bound or a dropped connection, though it may have landed), or a `claiming` entry found at start,
+      is finished as failed, "the relay lost track of this command; it didn't run", and never run. The finish reads
+      the server's copy, so it lands whether the claim did or not, and a failed one is retried as above.
 - **It never exits on purpose:**
   - No iCloud account, no network, a throttle, a bad record or a bosun too old to have `bosun phone` are each a
     state, with backoff.

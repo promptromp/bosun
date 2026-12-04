@@ -151,6 +151,8 @@ actor FakeStore: RecordStore {
   var commandQueries: [String] = []
   var commands: [(Command, createdAt: Date)] = []
   var claimWins = true
+  /// The claim lands, then its reply is lost with this error (a timeout, a dropped connection).
+  var claimReplyLost: StoreError?
   var claimed: [String] = []
   var finished: [Command] = []
   var events: [Event] = []
@@ -164,6 +166,7 @@ actor FakeStore: RecordStore {
   func setAnswers(_ seen: [SeenAnswer]) { answersToReturn = seen }
   func setCommands(_ list: [(Command, createdAt: Date)]) { commands = list }
   func setClaimWins(_ wins: Bool) { claimWins = wins }
+  func loseClaimReply(_ error: StoreError?) { claimReplyLost = error }
   func preload(_ ask: Ask) { asks[ask.askId] = ask }
 
   private func enter(_ call: String) throws(StoreError) {
@@ -200,6 +203,7 @@ actor FakeStore: RecordStore {
     try enter("claim")
     guard claimWins else { return false }
     claimed.append(command.commandId)
+    if let claimReplyLost { throw claimReplyLost }
     return true
   }
 
