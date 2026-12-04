@@ -507,8 +507,9 @@ See [Ontology](knowledge.md#ontology).
 `bosun settings` is the one way the menu bar app, and you at a terminal, change bosun's settings without `bosun
 init`. The app never writes `bosun.env`: `set` writes it through `bosun init`'s own writer, with a backup
 (`bosun.env.pre-init-<stamp>` beside it) and every other line and comment kept, and only for the keys it offers:
-`BOSUN_DAYS`, `BOSUN_START_TIME`, `BOSUN_AWAKE_UNTIL`, `BOSUN_START_AT_LOGIN` (`0` or `1`) and
-`BOSUN_UPDATE_CHANNEL` (`releases` or `main`). Anything else (the windows, connectors, agents, models) is `bosun
+`BOSUN_DAYS`, `BOSUN_START_TIME`, `BOSUN_AWAKE_UNTIL`, `BOSUN_START_AT_LOGIN` (`0` or `1`),
+`BOSUN_UPDATE_CHANNEL` (`releases` or `main`) and `BOSUN_MAC_NAME` (this Mac's name on the phone: at most 40
+characters, no `|`, no white space at either end). Anything else (the windows, connectors, agents, models) is `bosun
 init`'s.
 
 ```sh

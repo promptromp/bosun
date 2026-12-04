@@ -184,6 +184,7 @@ set_feature_defaults() {
   set_quit_defaults
   set_app_defaults
   set_login_defaults
+  set_phone_defaults
   set_impact_defaults
   set_knowledge_defaults
   set_approval_defaults
@@ -421,6 +422,15 @@ set_login_defaults() {
   # it with the morning paused or stopped it earlier that day (`bosun morning --at-login`, run by a login
   # job). 0: it starts at the morning time, or from Start, as before.
   BOSUN_START_AT_LOGIN="1"
+}
+
+set_phone_defaults() {
+  # The phone relay: this Mac's name on the phone (`bosun settings set BOSUN_MAC_NAME=...`; at most 40
+  # characters, no "|"; `bosun init` asks), and its fixed id, set once at setup (`bosun init` on a new
+  # install, else `bosun phone relay on`) and never changed after: the phone's records are filed under it.
+  # Empty: unset (the report says "default" until the id is set).
+  BOSUN_MAC_NAME=""
+  BOSUN_DEPLOYMENT=""
 }
 
 set_impact_defaults() {

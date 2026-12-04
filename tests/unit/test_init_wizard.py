@@ -87,7 +87,7 @@ def run(
     ), ui
 
 
-ALL_RECOMMENDED = [ENTER] * 7 + ["y"]
+ALL_RECOMMENDED = [ENTER] * 8 + ["y"]
 
 
 class ColourTest(unittest.TestCase):
@@ -116,12 +116,14 @@ class FlowTest(unittest.TestCase):
 
     def test_each_question_gets_a_screen_and_says_which(self) -> None:
         _, ui = run(ALL_RECOMMENDED)
-        self.assertEqual(len(ui.screens), 8)
-        self.assertIn("step 1 of 7", ui.screens[0])
-        self.assertIn("step 7 of 7", ui.screens[6])
+        self.assertEqual(len(ui.screens), 9)
+        self.assertIn("step 1 of 8", ui.screens[0])
+        self.assertIn("step 7 of 8", ui.screens[6])
+        self.assertIn("step 8 of 8", ui.screens[7])
+        self.assertIn("What should the phone call this Mac?", ui.screens[7])
 
     def test_q_anywhere_changes_nothing(self) -> None:
-        for at in range(8):
+        for at in range(9):
             answers, ui = run([ENTER] * at + ["q"])
             self.assertIsNone(answers)
             self.assertEqual(len(ui.screens), at + 1)
@@ -133,16 +135,16 @@ class FlowTest(unittest.TestCase):
         answers, ui = run(["2", ENTER, "r", *ALL_RECOMMENDED])
         assert answers is not None
         self.assertEqual([r.name for r in answers.repos], ["api"])
-        self.assertEqual(sum("step 1 of 7" in screen for screen in ui.screens), 3)
+        self.assertEqual(sum("step 1 of 8" in screen for screen in ui.screens), 3)
 
     def test_r_on_the_plan_starts_again(self) -> None:
-        _, ui = run([*[ENTER] * 7, "r", "q"])
-        self.assertIn("step 1 of 7", ui.screens[-1])
+        _, ui = run([*[ENTER] * 8, "r", "q"])
+        self.assertIn("step 1 of 8", ui.screens[-1])
 
     def test_keys_that_mean_nothing_are_ignored(self) -> None:
         answers, ui = run(["z", "!", *ALL_RECOMMENDED])
         self.assertIsNotNone(answers)
-        self.assertEqual(len(ui.screens), 8)
+        self.assertEqual(len(ui.screens), 9)
 
     def test_every_screen_offers_a_way_out(self) -> None:
         _, ui = run(ALL_RECOMMENDED)
@@ -165,7 +167,7 @@ class FlowTest(unittest.TestCase):
                     self.assertLessEqual(len(line), 90, line)
 
     def test_a_blocked_plan_cannot_be_accepted(self) -> None:
-        answers, ui = run([*[ENTER] * 7, "y", "y", "q"], missing=("~/gone",))
+        answers, ui = run([*[ENTER] * 8, "y", "y", "q"], missing=("~/gone",))
         self.assertIsNone(answers)
         self.assertIn("No such folder: ~/gone", ui.screens[-1])
         self.assertNotIn("(y) do it", ui.screens[-1])
@@ -264,7 +266,7 @@ class ReposTest(unittest.TestCase):
 
 
 FOUND = ("claude.ai Acme Mail", "plugin:acme-tracker:tracker", "acme-local")
-WITH_CONNECTORS = [ENTER, ENTER, *[ENTER] * 6, "y"]  # repos, connectors, then the six others
+WITH_CONNECTORS = [ENTER, ENTER, *[ENTER] * 7, "y"]  # repos, connectors, then the seven others
 
 
 APP_AND_LOGIN = {"BOSUN_MENU_APP": "1", "BOSUN_START_AT_LOGIN": "1"}  # a re-run keeping both
@@ -285,7 +287,7 @@ class ConnectorsTest(unittest.TestCase):
         answers, ui = run([ENTER, "1", "3", "1", "2", *WITH_CONNECTORS[1:]], facts(connectors=FOUND))
         assert answers is not None
         screen = ui.screens[1]
-        self.assertIn("step 2 of 8", screen)
+        self.assertIn("step 2 of 9", screen)
         self.assertIn("Which connectors may the orchestrator use?", screen)
         for number, name in enumerate(FOUND, 1):
             self.assertIn(f"[ ] ({number})  {name}", screen)  # nothing ticked by its name
@@ -295,7 +297,7 @@ class ConnectorsTest(unittest.TestCase):
         self.assertTrue(all(len(line) <= 90 and line == line.rstrip() for line in screen.splitlines()))
         self.assertIn("[x] (1)  claude.ai Acme Mail", ui.screens[2])
         self.assertEqual(answers.orchestrator_connectors, "plugin:acme-tracker:tracker, acme-local")
-        self.assertIn("step 8 of 8", ui.screens[-2])
+        self.assertIn("step 9 of 9", ui.screens[-2])
 
     def test_return_keeps_none(self) -> None:
         answers, _ = run(WITH_CONNECTORS, facts(connectors=FOUND))
@@ -348,9 +350,9 @@ class ConnectorsTest(unittest.TestCase):
     def test_a_kept_name_is_asked_about_though_nothing_is_found(self) -> None:
         answers, ui = run([ENTER, "1", *WITH_CONNECTORS[1:]], rerun_facts("acme-gone", found=()))
         assert answers is not None
-        self.assertIn("step 2 of 8", ui.screens[1])
+        self.assertIn("step 2 of 9", ui.screens[1])
         self.assertEqual(answers.orchestrator_connectors, "")
-        self.assertIn("step 8 of 8", ui.screens[-2])  # the count stays, though the answer is now none
+        self.assertIn("step 9 of 9", ui.screens[-2])  # the count stays, though the answer is now none
 
     def test_names_past_the_ninth_stay_as_they_are(self) -> None:
         many = tuple(f"acme-{n}" for n in range(12))
@@ -394,25 +396,25 @@ class ScheduleTest(unittest.TestCase):
         self.assertTrue(options[0].recommended)
 
     def test_picking_one(self) -> None:
-        answers, _ = run([ENTER, "1", ENTER, ENTER, ENTER, ENTER, ENTER, "y"])
+        answers, _ = run([ENTER, "1", ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, "y"])
         assert answers is not None
         self.assertEqual((answers.days, answers.start, answers.until), ("MTWRF", "08:00", "20:00"))
 
     def test_typing_your_own(self) -> None:
         answers, _ = run(
-            [ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, "y"], lines=("MWF", "07:15", "16:45")
+            [ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, "y"], lines=("MWF", "07:15", "16:45")
         )
         assert answers is not None
         self.assertEqual((answers.days, answers.start, answers.until), ("MWF", "07:15", "16:45"))
 
     def test_return_keeps_each_part(self) -> None:
-        answers, _ = run([ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, "y"], lines=("", "07:15", ""))
+        answers, _ = run([ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, "y"], lines=("", "07:15", ""))
         assert answers is not None
         self.assertEqual((answers.days, answers.start, answers.until), ("MTWRF", "07:15", "20:00"))
 
     def test_what_makes_no_sense_is_asked_again(self) -> None:
         answers, ui = run(
-            [ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, "y"],
+            [ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, "y"],
             lines=("XX", "25:00", "", "MWF", "07:00", "16:00"),
         )
         assert answers is not None
@@ -433,13 +435,15 @@ class OtherQuestionsTest(unittest.TestCase):
         self.assertIn("Proactive, with the Slack watcher (recommended)", ui.screens[2])
 
     def test_proactive_without_the_watcher_can_be_picked(self) -> None:
-        answers, _ = run([ENTER, ENTER, "2", ENTER, ENTER, ENTER, ENTER, "y"], facts(slack_plugin=True))
+        answers, _ = run(
+            [ENTER, ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, "y"], facts(slack_plugin=True)
+        )
         assert answers is not None
         self.assertTrue(answers.events and answers.learning and answers.knowledge)
         self.assertFalse(answers.slack_watch)
 
     def test_little_else_turns_it_all_off(self) -> None:
-        answers, _ = run([ENTER, ENTER, "2", ENTER, ENTER, ENTER, ENTER, "y"])
+        answers, _ = run([ENTER, ENTER, "2", ENTER, ENTER, ENTER, ENTER, ENTER, "y"])
         assert answers is not None
         self.assertFalse(
             answers.events
@@ -452,7 +456,7 @@ class OtherQuestionsTest(unittest.TestCase):
     def test_the_model_follows_the_plan_and_can_be_changed(self) -> None:
         _, ui = run([ENTER, ENTER, ENTER, "q"], facts(claude_plan="pro"))
         self.assertIn("sonnet (recommended)", ui.screens[3])
-        answers, _ = run([ENTER, ENTER, ENTER, "2", ENTER, ENTER, ENTER, "y"])
+        answers, _ = run([ENTER, ENTER, ENTER, "2", ENTER, ENTER, ENTER, ENTER, "y"])
         assert answers is not None
         self.assertEqual(answers.model, "sonnet")
 
@@ -475,24 +479,25 @@ class OtherQuestionsTest(unittest.TestCase):
 
     def test_choosing_codex_asks_nothing_about_claude_s_permissions(self) -> None:
         answers, ui = run(
-            [ENTER, ENTER, ENTER, "2", ENTER, ENTER, ENTER, "y"], facts(ready_agents=("claude", "codex"))
+            [ENTER, ENTER, ENTER, "2", ENTER, ENTER, ENTER, ENTER, "y"],
+            facts(ready_agents=("claude", "codex")),
         )
         assert answers is not None
         self.assertEqual(answers.harness, "codex")
         self.assertTrue(any("Which agent" in screen for screen in ui.screens))
         self.assertTrue(any("model should the orchestrator" in screen for screen in ui.screens))
         self.assertFalse(any("handle permissions" in screen for screen in ui.screens))
-        self.assertIn("step 7 of 7", ui.screens[6])
+        self.assertIn("step 7 of 8", ui.screens[6])
 
     def test_staying_on_claude_code_asks_as_before(self) -> None:
         answers, ui = run(
-            [ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, "y"],
+            [ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, "y"],
             facts(ready_agents=("claude", "codex")),
         )
         assert answers is not None
         self.assertEqual(answers.harness, "claude")
         self.assertTrue(any("handle permissions" in screen for screen in ui.screens))
-        self.assertIn("step 8 of 8", ui.screens[7])
+        self.assertIn("step 8 of 9", ui.screens[7])
 
     def test_auto_mode_is_recommended_and_says_what_it_does(self) -> None:
         answers, ui = run(ALL_RECOMMENDED)
@@ -503,7 +508,7 @@ class OtherQuestionsTest(unittest.TestCase):
         self.assertIn("slightly more tokens", " ".join(ui.screens[4].split()))
 
     def test_skipping_permission_checks_is_a_choice_that_says_what_it_costs(self) -> None:
-        answers, ui = run([ENTER, ENTER, ENTER, ENTER, "2", ENTER, ENTER, "y"])
+        answers, ui = run([ENTER, ENTER, ENTER, ENTER, "2", ENTER, ENTER, ENTER, "y"])
         assert answers is not None
         self.assertEqual(answers.permissions, "bypass")
         self.assertIn("no protection against prompt injection", " ".join(ui.screens[4].split()))
@@ -519,11 +524,11 @@ class OtherQuestionsTest(unittest.TestCase):
 
     def test_someone_elses_wake_is_kept_unless_you_say_otherwise(self) -> None:
         the_facts = facts(repeating_wake="wake at 6:00AM")
-        answers, ui = run([*[ENTER] * 5, ENTER, ENTER, "y"], the_facts)
+        answers, ui = run([*[ENTER] * 5, ENTER, ENTER, ENTER, "y"], the_facts)
         assert answers is not None
         self.assertFalse(answers.wake)
         self.assertIn("this replaces: wake at 6:00AM", ui.screens[5])
-        answers, _ = run([*[ENTER] * 5, "y", ENTER, "y"], the_facts)
+        answers, _ = run([*[ENTER] * 5, "y", ENTER, ENTER, "y"], the_facts)
         assert answers is not None
         self.assertTrue(answers.wake)
 
@@ -543,24 +548,41 @@ class OtherQuestionsTest(unittest.TestCase):
         assert answers is not None
         self.assertTrue(answers.menu_app)
         screen = ui.screens[6]
-        self.assertIn("step 7 of 7", screen)
+        self.assertIn("step 7 of 8", screen)
         self.assertIn("Add bosun to the menu bar, and start it when you log in?", screen)
         self.assertIn("(recommended)", screen)
         self.assertIn("Show bosun in the menu bar and start it", screen)
         self.assertIn("Open at Login", screen)  # what yes does
         self.assertIn("wake by itself", ui.screens[5])
 
+    def test_the_name_is_kept_changed_or_asked_again(self) -> None:
+        keep = facts(computer_name="Acme laptop")
+        answers, ui = run(ALL_RECOMMENDED, keep)
+        assert answers is not None
+        self.assertEqual(answers.mac_name, "Acme laptop")
+        self.assertIn("Acme laptop", ui.screens[7])
+        self.assertEqual(ui.asked, [])
+        keys = [*[ENTER] * 7, "c", ENTER, "y"]
+        answers, ui = run(keys, keep, lines=("a|b", "  Desk  "))
+        assert answers is not None
+        self.assertEqual(answers.mac_name, "Desk")
+        self.assertEqual(ui.asked, ["Name [Acme laptop]: "] * 2)
+        self.assertTrue(any("must not contain |" in said for said in ui.said))
+        answers, _ = run(keys, keep, lines=("",))
+        assert answers is not None
+        self.assertEqual(answers.mac_name, "Acme laptop")
+
     def test_the_app_is_not_asked_while_there_is_no_signed_build_to_install(self) -> None:
         gone = facts(app_unavailable="app/publisher.json has no team_id yet")
-        answers, ui = run([*[ENTER] * 7, "y"], gone)
+        answers, ui = run([*[ENTER] * 8, "y"], gone)
         assert answers is not None
         self.assertFalse(answers.menu_app)
         self.assertFalse(any("menu bar" in screen.split("Nothing has changed")[0] for screen in ui.screens))
-        self.assertEqual(len(ui.screens), 8)
-        self.assertIn("step 1 of 7", ui.screens[0])
-        self.assertIn("step 6 of 7", ui.screens[5])
+        self.assertEqual(len(ui.screens), 9)
+        self.assertIn("step 1 of 8", ui.screens[0])
+        self.assertIn("step 6 of 8", ui.screens[5])
         self.assertIn("Start bosun when you log in?", ui.screens[6])
-        self.assertIn("step 7 of 7", ui.screens[6])
+        self.assertIn("step 7 of 8", ui.screens[6])
         self.assertTrue(answers.start_at_login)
         self.assertIn("no signed build to install", ui.screens[-1])
 
@@ -572,29 +594,29 @@ class OtherQuestionsTest(unittest.TestCase):
         self.assertNotIn("bosun app remove", ui.screens[6])
 
     def test_no_to_the_menu_bar_app_is_the_answer(self) -> None:
-        answers, _ = run([*[ENTER] * 6, "n", ENTER, "y"])
+        answers, _ = run([*[ENTER] * 6, "n", ENTER, ENTER, "y"])
         assert answers is not None
         self.assertFalse(answers.menu_app)
 
     def test_one_question_has_three_answers_for_the_app_and_the_start(self) -> None:
-        answers, ui = run([*[ENTER] * 6, "m", "y"])
+        answers, ui = run([*[ENTER] * 6, "m", ENTER, "y"])
         assert answers is not None
         self.assertEqual((answers.menu_app, answers.start_at_login), (True, False))
         self.assertIn("It starts at the morning time, or when you click Start.", ui.screens[6])
         self.assertIn("Show bosun in the menu bar and start it during your hours", ui.screens[6])
-        self.assertEqual(len(ui.screens), 8)  # no further question after m
-        self.assertIn("step 7 of 7", ui.screens[6])
+        self.assertEqual(len(ui.screens), 9)  # only the name is asked after m
+        self.assertIn("step 7 of 8", ui.screens[6])
         answers, _ = run(ALL_RECOMMENDED)
         assert answers is not None
         self.assertEqual((answers.menu_app, answers.start_at_login), (True, True))
 
     def test_after_no_the_start_alone_is_asked(self) -> None:
-        answers, ui = run([*[ENTER] * 6, "n", "y", "y"])
+        answers, ui = run([*[ENTER] * 6, "n", "y", ENTER, "y"])
         assert answers is not None
         self.assertEqual((answers.menu_app, answers.start_at_login), (False, True))
-        self.assertIn("step 8 of 8", ui.screens[7])  # the total grows once "No" is the answer
+        self.assertIn("step 8 of 9", ui.screens[7])  # the total grows once "No" is the answer
         self.assertIn("Yes, start it when I log in during my hours", ui.screens[7])
-        answers, _ = run([*[ENTER] * 6, "n", "n", "y"])
+        answers, _ = run([*[ENTER] * 6, "n", "n", ENTER, "y"])
         assert answers is not None
         self.assertFalse(answers.start_at_login)
 
@@ -609,10 +631,10 @@ class OtherQuestionsTest(unittest.TestCase):
     def test_aws_is_only_asked_when_there_are_profiles(self) -> None:
         _, ui = run(ALL_RECOMMENDED)
         self.assertFalse(any("AWS" in screen for screen in ui.screens))
-        answers, ui = run([*[ENTER] * 7, "2", ENTER, "y"], facts(aws_sso_profiles=("dev", "prod")))
+        answers, ui = run([*[ENTER] * 7, "2", ENTER, ENTER, "y"], facts(aws_sso_profiles=("dev", "prod")))
         assert answers is not None
         self.assertEqual(answers.aws_sso_profiles, ("prod",))
-        self.assertIn("step 8 of 8", ui.screens[7])
+        self.assertIn("step 8 of 9", ui.screens[7])
 
 
 class BeforeAndAfterTest(unittest.TestCase):

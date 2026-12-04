@@ -825,7 +825,7 @@ printf '{"pid":%d,"sessionId":"22222222-0000-0000-0000-000000000001"}' $$ >"$HOM
 # stand-in with a behaviour replace the plain one, and put it back when they are done. fakes_first, which every
 # section and every always_run begins with, stops the run if any of these tools would resolve to anything that
 # is not under this run's folder, for bosun's own PATH (it puts $HOME/.local/bin first) or one a section made.
-FAKED_TOOLS="osascript open caffeinate codesign ditto spctl pmset aws launchctl sudo"
+FAKED_TOOLS="osascript open caffeinate codesign ditto spctl pmset scutil aws launchctl sudo"
 plain_fake() { # <tool> [exit status] [home]
   printf '#!/bin/sh\nexit %s\n' "${2:-0}" >"${3:-$HOME}/.local/bin/$1"
   chmod +x "${3:-$HOME}/.local/bin/$1"

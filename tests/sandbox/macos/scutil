@@ -1,0 +1,7 @@
+#!/bin/bash
+# scutil's stand-in: the two names `bosun init` reads (lib/init_detect.py's mac_names).
+case "$*" in
+"--get ComputerName") echo "Acme laptop" ;;
+"--get LocalHostName") echo "acme-laptop" ;;
+*) exit 1 ;;
+esac

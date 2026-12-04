@@ -145,6 +145,13 @@ def aws_sso_profiles(path: Path) -> tuple[str, ...]:
     )
 
 
+def mac_names() -> tuple[str, str]:
+    """The Mac's ComputerName and LocalHostName (`scutil --get`); empty where one cannot be read."""
+    computer = output_of("scutil", "--get", "ComputerName") or ""
+    host = output_of("scutil", "--get", "LocalHostName") or ""
+    return computer.strip(), host.strip()
+
+
 def repeating_events(schedule: str) -> tuple[str, ...]:
     """The repeating events in `pmset -g sched`."""
     events = []
@@ -243,6 +250,7 @@ def detect(config_dir: Path, now: datetime | None = None) -> Facts:
     claude_bin = configured_claude(env)
     auth = claude_state.auth_status(claude_bin)
     listed = sessions_listed(config_dir / init_plan.SESSIONS_FILE)
+    computer_name, local_host_name = mac_names()
     return Facts(
         home=str(home),
         today=moment.date().isoformat(),
@@ -271,4 +279,6 @@ def detect(config_dir: Path, now: datetime | None = None) -> Facts:
         env=env,
         sessions=listed or (),
         sessions_unreadable=listed is None,
+        computer_name=computer_name,
+        local_host_name=local_host_name,
     )

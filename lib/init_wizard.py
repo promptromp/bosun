@@ -429,7 +429,9 @@ def ask_model(ui: Ui, answers: Answers, top: Sequence[str]) -> Answers:
     return replace(answers, **picked.changes)
 
 
-ALWAYS_ASKED = 5  # repos, schedule, features, model, wake; the menu bar question is added in total_steps
+ALWAYS_ASKED = (
+    6  # repos, schedule, features, model, wake, the Mac's name; the menu bar question is added in total_steps
+)
 AUTO_PREVIEW = (
     "A safety check reviews each action and blocks risky ones.",
     "Nothing to accept first, and it uses slightly more tokens.",
@@ -556,6 +558,31 @@ def ask_start_at_login(ui: Ui, answers: Answers, top: Sequence[str]) -> Answers:
     return replace(answers, **choose(ui, top, start_at_login_options(answers)).changes)
 
 
+MAC_NAME_INTRO = (
+    "The iPhone app shows it beside what this Mac reports (BOSUN_MAC_NAME).",
+    "At most 40 characters, no |. `bosun settings set` changes it later.",
+)
+
+
+def typed_mac_name(ui: Ui, answers: Answers) -> Answers:
+    """Ask until the name is one `init_plan.mac_name_problem` accepts; Return keeps the current one."""
+    while True:
+        name = ui.line(f"Name [{answers.mac_name}]: ").strip() or answers.mac_name
+        problem = init_plan.mac_name_problem(name)
+        if not problem:
+            return replace(answers, mac_name=name)
+        ui.say(f"'{name}' {problem}\n")
+
+
+def ask_mac_name(ui: Ui, answers: Answers, top: Sequence[str]) -> Answers:
+    """The name the phone shows for this Mac, the Mac's own name as recommended: Return keeps it."""
+    shown = answers.mac_name or "(none: the phone shows the Mac's id)"
+    ui.show("\n".join([*top, f"  {shown}", "", *footer("(c) change it", "(enter) keep it")]))
+    if pressed(ui, [ENTER, "c"]) == "c":
+        return typed_mac_name(ui, answers)
+    return answers
+
+
 def ask_aws(ui: Ui, facts: Facts, answers: Answers, top: Sequence[str]) -> Answers:
     """Which of the SSO profiles found should each morning log in to."""
     profiles = facts.aws_sso_profiles[:MAX_TOGGLES]
@@ -642,7 +669,7 @@ def ask_all(ui: Ui, facts: Facts, answers: Answers, machine: Machine) -> Answers
         answers = ask_start_at_login(ui, answers, top("Start bosun when you log in?"))
     if facts.aws_sso_profiles:
         answers = ask_aws(ui, facts, answers, top("Which AWS SSO profiles should each morning log in to?"))
-    return answers
+    return ask_mac_name(ui, answers, top("What should the phone call this Mac?", MAC_NAME_INTRO))
 
 
 def accepted(ui: Ui, facts: Facts, answers: Answers, plan: Plan, config_dir: str) -> bool:
