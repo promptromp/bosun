@@ -632,6 +632,18 @@ calls each window made, in all and per scenario (counted in the Bash calls of th
 4 minutes and most of the run's dollars; `tests/sandbox.sh mac live claude --only ontology` runs only the install, the
 windows and this step.
 
+On Claude Code, the `prompts` part (`tests/sandbox.sh mac live claude --only prompts`, the install and this part,
+about 6 minutes and roughly half a dollar on sonnet) records what the real Claude Code does at its prompts, the facts
+the phone's answers rest on ([design](design/phone-relay.md)): a window of its own, `acme-prompts`, in the default
+permission mode, with a hook beside bosun's that keeps each PermissionRequest, Notification and tool payload as it
+came. One short turn per prompt: the Bash permission answered by a digit, Enter, Esc and "No, and tell Claude what
+to do differently" with text; a subagent's permission prompt; AskUserQuestion by a digit, by arrows, by its "Type
+something" row, and with two questions. It keeps each screen, the transcript and bosun's signals, and writes
+`facts.json`, recording rather than asserting: what the run does not settle is null, with a note. The clone is
+deleted when the run ends, so it prints the folder as a hex tarball between `=== prompts-record begin` and `===
+prompts-record end` lines (how to take it back is above `prompts_emit` in `live.sh`); save the run's output with
+`tee`. It goes into `tests/fixtures/claude/prompts/<Claude Code version>/`.
+
 Then an update with the agents at work. First, whether a running Claude picks up a changed command file of
 its plugin: a Claude on the smallest model runs with `--plugin-dir` through a link, as the orchestrator does
 through the install link, and its one command is asked for before and after the link is switched to another
