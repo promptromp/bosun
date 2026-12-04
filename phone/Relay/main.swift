@@ -229,24 +229,6 @@ func send(_ optionValues: [String: String]) async {
   }
 }
 
-/// Every record of `type` matching `predicate` in the default zone, following cursors.
-func query(
-  _ type: String, _ predicate: NSPredicate, sortKey: String, ascending: Bool
-) async throws -> [CKRecord] {
-  let db = database()
-  let ckQuery = CKQuery(recordType: type, predicate: predicate)
-  ckQuery.sortDescriptors = [NSSortDescriptor(key: sortKey, ascending: ascending)]
-  var out: [CKRecord] = []
-  var (results, cursor) = try await db.records(
-    matching: ckQuery, resultsLimit: CKQueryOperation.maximumResults)
-  out += results.compactMap { try? $0.1.get() }
-  while let pageCursor = cursor {
-    (results, cursor) = try await db.records(continuingMatchFrom: pageCursor)
-    out += results.compactMap { try? $0.1.get() }
-  }
-  return out
-}
-
 func row(_ record: CKRecord) -> [String: Any] {
   if let answer = RecordCodec.answer(record) {
     var row: [String: Any] = [
@@ -317,8 +299,8 @@ func watch(_ optionValues: [String: String]) async {
   while true {
     for type in [RecordType.answer, RecordType.event] {
       do {
-        let records = try await query(
-          type, NSPredicate(format: "at > %@", since as NSDate),
+        let records = try await CloudOps.records(
+          database(), type, NSPredicate(format: "at > %@", since as NSDate),
           sortKey: "at", ascending: true)
         for record in records where !seen.contains(record.recordID.recordName) {
           seen.insert(record.recordID.recordName)

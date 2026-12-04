@@ -105,11 +105,16 @@ enum RecordCodec {
   // The Mac and Command records live in the default zone: they cause no push.
 
   static func record(_ mac: MacRecord) -> CKRecord {
+    record(deployment: mac.deployment, reportedAt: mac.reportedAt, statusJSON: mac.status.json)
+  }
+
+  /// The Mac record from status text already encoded (the relay keeps the fields it doesn't know).
+  static func record(deployment: String, reportedAt: Date, statusJSON: String) -> CKRecord {
     let ckRecord = CKRecord(
-      recordType: RecordType.mac, recordID: CKRecord.ID(recordName: MacRecord.recordName(mac.deployment)))
-    ckRecord["deployment"] = mac.deployment
-    ckRecord["reportedAt"] = mac.reportedAt
-    ckRecord["status"] = mac.status.json
+      recordType: RecordType.mac, recordID: CKRecord.ID(recordName: MacRecord.recordName(deployment)))
+    ckRecord["deployment"] = deployment
+    ckRecord["reportedAt"] = reportedAt
+    ckRecord["status"] = statusJSON
     return ckRecord
   }
 

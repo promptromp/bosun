@@ -1,0 +1,164 @@
+// The relay's record store over the private database: the engine's `RecordStore`, in iCloud. Every call runs
+// under a quality of service and a 30 s request timeout (`CloudOps.configuration`), and every CloudKit error
+// leaves as a `StoreError`. The sweep is in CloudStore+Sweep.swift. No test reaches it (nothing may touch
+// iCloud); the mapping it relies on, `StoreError.from(code:retryAfter:)`, is the codec's and tested there.
+import CloudKit
+import Foundation
+import Synchronization
+
+final class CloudStore: RecordStore {
+  /// Answers are asked about this many ask ids at a time.
+  static let answerBatch = 100
+
+  let database: CKDatabase
+  private let asksZoneReady = Mutex(false)
+  /// The records of the commands last read, by record name: a claim saves the record it read, and fails when
+  /// another poller changed it since. Replaced by each read.
+  private let commandRecords = Mutex<[String: CKRecord]>([:])
+
+  init(database: CKDatabase) {
+    self.database = database
+  }
+
+  /// Runs `body` on the database under `quality`. A `StoreError` it throws passes through; any other error is
+  /// mapped.
+  func perform<T: Sendable>(
+    _ quality: QualityOfService, _ body: @Sendable (CKDatabase) async throws -> T
+  ) async throws(StoreError) -> T {
+    do {
+      return try await database.configuredWith(configuration: CloudOps.configuration(quality), body: body)
+    } catch {
+      throw StoreError.from(error)
+    }
+  }
+
+  // MARK: Asks
+
+  func saveNewAsk(_ ask: Ask) async throws(StoreError) {
+    try await ensureAsksZone()
+    let record = RecordCodec.record(ask, zone: AsksZone.id)
+    try await perform(.utility) { database in
+      guard try await CloudOps.saveIfUnchanged(database, record) != nil else { throw StoreError.exists }
+    }
+  }
+
+  private func ensureAsksZone() async throws(StoreError) {
+    if asksZoneReady.withLock({ $0 }) { return }
+    try await perform(.utility) { database in try await AsksZone.ensure(database) }
+    asksZoneReady.withLock { $0 = true }
+  }
+
+  // MARK: The Mac record
+
+  func saveMac(deployment: String, status: Data, at: Date) async throws(StoreError) {
+    guard let json = String(bytes: status, encoding: .utf8) else {
+      throw StoreError.other("the Mac status is not UTF-8 text")
+    }
+    let record = RecordCodec.record(deployment: deployment, reportedAt: at, statusJSON: json)
+    try await perform(.utility) { database in
+      _ = try await CloudOps.save(database, record, policy: .allKeys)
+    }
+  }
+
+  // MARK: Answers
+
+  func answers(askIds: [String]) async throws(StoreError) -> [SeenAnswer] {
+    var seen: [SeenAnswer] = []
+    for batch in askIds.chunked(by: Self.answerBatch) {
+      let records = try await perform(.userInitiated) { database in
+        try await CloudOps.records(database, RecordType.answer, NSPredicate(format: "askId IN %@", batch))
+      }
+      seen += records.compactMap(Self.seenAnswer)
+    }
+    return seen
+  }
+
+  private static func seenAnswer(_ record: CKRecord) -> SeenAnswer? {
+    guard let answer = RecordCodec.answer(record) else { return nil }
+    // iCloud's creation date decides which Answer wins; a fetched record always has one.
+    return SeenAnswer(
+      recordName: record.recordID.recordName, answer: answer, createdAt: record.creationDate ?? answer.at)
+  }
+
+  // MARK: Commands
+
+  func requestedCommands(deployment: String) async throws(StoreError) -> [(Command, createdAt: Date)] {
+    let records = try await perform(.utility) { database in
+      try await CloudOps.requestedCommandRecords(database, deployment: deployment)
+    }
+    var read: [String: CKRecord] = [:]
+    var found: [(Command, createdAt: Date)] = []
+    for record in records {
+      guard let command = RecordCodec.command(record) else { continue }
+      read[record.recordID.recordName] = record
+      // A fetched record always has a creation date; `now` is the safe stand-in (a command is never expired by it).
+      found.append((command, createdAt: record.creationDate ?? Date()))
+    }
+    commandRecords.withLock { $0 = read }
+    return found
+  }
+
+  /// false: another poller took the command, or it is gone.
+  func claim(_ command: Command) async throws(StoreError) -> Bool {
+    let name = Command.recordName(command.commandId)
+    let claimed = try await perform(.userInitiated) { database in
+      guard let record = try await self.record(named: name, database),
+        record["state"] as? String == CommandState.requested.rawValue
+      else { return nil as CKRecord? }
+      record["state"] = CommandState.running.rawValue
+      return try await CloudOps.saveIfUnchanged(database, record)
+    }
+    commandRecords.withLock { $0[name] = claimed }
+    return claimed != nil
+  }
+
+  func finish(_ command: Command) async throws(StoreError) {
+    let name = Command.recordName(command.commandId)
+    try await perform(.utility) { database in
+      guard let record = try await self.record(named: name, database) else {
+        throw StoreError.other("the command's record is gone")
+      }
+      do {
+        try await CloudOps.finish(
+          database, record, state: command.state, result: command.result, at: command.finishedAt ?? Date())
+      } catch let ckError as CKError where ckError.code == .serverRecordChanged {
+        throw StoreError.changed
+      }
+    }
+    commandRecords.withLock { $0[name] = nil }
+  }
+
+  /// The record the last read or claim kept, or the server's; nil when there is none.
+  private func record(named name: String, _ database: CKDatabase) async throws -> CKRecord? {
+    if let kept = commandRecords.withLock({ $0[name] }) { return kept }
+    do {
+      return try await database.record(for: CKRecord.ID(recordName: name))
+    } catch let ckError as CKError where ckError.code == .unknownItem {
+      return nil
+    }
+  }
+
+  // MARK: Events
+
+  func saveEvent(_ event: Event) async throws(StoreError) {
+    let record = RecordCodec.record(event)
+    try await perform(.utility) { database in _ = try await database.save(record) }
+  }
+}
+
+extension StoreError {
+  /// A CloudKit error as the engine reads it; a `StoreError` passes through. A partial failure is its first
+  /// record's error (one that only says the batch failed because of another comes last). The `.other` text
+  /// never holds a record's contents or ids.
+  static func from(_ error: Error) -> StoreError {
+    if let store = error as? StoreError { return store }
+    guard let ckError = error as? CKError else { return .other("not a CloudKit error: \(type(of: error))") }
+    if ckError.code == .partialFailure, let inner = firstRecordError(ckError) { return from(inner) }
+    return from(code: ckError.code.rawValue, retryAfter: ckError.retryAfterSeconds)
+  }
+
+  private static func firstRecordError(_ error: CKError) -> Error? {
+    let errors = (error.partialErrorsByItemID ?? [:]).values.map { $0 as Error }
+    return errors.first { ($0 as? CKError)?.code != .batchRequestFailed } ?? errors.first
+  }
+}
