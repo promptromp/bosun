@@ -35,6 +35,8 @@ actor RelayEngine {
   var reportHealth = RelayHealth.ok
   var lastGoodPoll: Date?
   var lastError: String?
+  /// The last report's Mac id can't name an iCloud record: nothing is saved or polled for this Mac.
+  var reportMacRefused = false
   /// A tick is running: another one returns at once, keeping its watch event and any wake for the next.
   private var busy = false
   private var watchLatched = false
@@ -80,8 +82,11 @@ actor RelayEngine {
     if busy { wokeWhileBusy = true }
   }
 
-  /// A store problem first, then a report problem, else ok.
-  var health: RelayHealth { storeHealth != .ok ? storeHealth : reportHealth }
+  /// A Mac id that can't name a record first, then a store problem, then a report problem, else ok.
+  var health: RelayHealth {
+    if macIdRefused { return .misconfigured }
+    return storeHealth != .ok ? storeHealth : reportHealth
+  }
 
   var snapshot: RelayStatus {
     let paused = schedule.pausedUntil.flatMap { $0 > clock.now() ? $0 : nil }
@@ -142,7 +147,7 @@ actor RelayEngine {
 
   private func runReport() async {
     let result = await bosun.run(["phone", "report", "--json"], input: nil, timeout: Self.reportTimeout)
-    guard let report = readReport(result) else { return }
+    guard let report = readReport(result), acceptMacId(report.mac.deployment) else { return }
     reportHealth = .ok
     lastReport = report
     update { $0.deployment = report.mac.deployment }
@@ -178,6 +183,10 @@ actor RelayEngine {
   private func sendAsks(_ report: RelayReport) async {
     let deployment = deployment
     for ask in RelayAsks.toSend(report, state) where pass.stop == nil {
+      guard RecordName.valid(ask.id) else {
+        noteError(Self.askIdProblem)
+        continue
+      }
       let record = ask.record(deployment: deployment)
       let saved = await reach("saving an ask") { try await self.store.saveNewAsk(record) }
       switch saved {

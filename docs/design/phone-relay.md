@@ -144,6 +144,14 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
   `{"in": ..., "out": ...}` pairs. The phone's tests run it against `Deployment.clean`, and bosun's tests run the
   same file against its own cleaning, so the two sides cannot drift.
 
+  Cleaning keeps any letters, but an iCloud record name doesn't: it must be printable ASCII with no spaces, at
+  most 255 bytes, and not start with `_`. The relay checks the id, and the Mac record's name `mac-<id>`, before
+  it makes any record. An id that fails makes the relay `misconfigured` ("this Mac's id can't name an iCloud
+  record: use letters, digits, - and _"), and nothing is saved or polled for that Mac. An ask whose id fails is
+  dropped with one `lastError` line. The rule is the second vector,
+  `phone/Tests/CodecTests/Fixtures/record-name.json`, a list of `{"in": ..., "valid": ...}` pairs of Mac ids,
+  so bosun's setup can refuse an id the relay would refuse.
+
 - **`asks`:** one per waiting window, longest wait first. Each ask has:
   - **`id`:** one prompt's identity. For a Claude Code window it is the unresolved tool call's id in the
     transcript, with the agent's pid and session. Text that arrives later through a signal is not part of it.

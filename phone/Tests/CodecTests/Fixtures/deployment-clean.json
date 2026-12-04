@@ -10,6 +10,7 @@
   {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   {"in": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  ", "out": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  {"in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbb", "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "},
   {"in": "", "out": "default"},
   {"in": "   ", "out": "default"},
   {"in": " \t\n ", "out": "default"},

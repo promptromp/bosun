@@ -9,6 +9,10 @@ extension RelayEngine {
   static let sweepLimit = 200
 
   func runCommands() async {
+    guard !macIdRefused else {
+      noteError(Self.macIdProblem)
+      return
+    }
     let deployment = deployment
     let read = await reach("reading commands") {
       try await self.store.requestedCommands(deployment: deployment)

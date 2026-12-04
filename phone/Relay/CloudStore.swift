@@ -35,6 +35,7 @@ final class CloudStore: RecordStore {
   // MARK: Asks
 
   func saveNewAsk(_ ask: Ask) async throws(StoreError) {
+    try Self.nameable(ask.askId)
     try await ensureAsksZone()
     let record = RecordCodec.record(ask, zone: AsksZone.id)
     try await perform(.utility) { database in
@@ -51,6 +52,7 @@ final class CloudStore: RecordStore {
   // MARK: The Mac record
 
   func saveMac(deployment: String, status: Data, at: Date) async throws(StoreError) {
+    guard RecordName.validMac(deployment) else { throw StoreError.other("an id that can't name a record") }
     guard let json = String(bytes: status, encoding: .utf8) else {
       throw StoreError.other("the Mac status is not UTF-8 text")
     }
@@ -146,11 +148,18 @@ final class CloudStore: RecordStore {
   /// The record the last read or claim kept, or the server's; nil when there is none.
   private func record(named name: String, _ database: CKDatabase) async throws -> CKRecord? {
     if let kept = commandRecords.withLock({ $0[name] }) { return kept }
+    try Self.nameable(name)
     do {
       return try await database.record(for: CKRecord.ID(recordName: name))
     } catch let ckError as CKError where ckError.code == .unknownItem {
       return nil
     }
+  }
+
+  /// Fails closed before `CKRecord.ID` is made, which raises an uncaught exception for some names (RecordName.swift).
+  /// The engine checks first; this is the store's own guard.
+  private static func nameable(_ name: String) throws(StoreError) {
+    guard RecordName.valid(name) else { throw StoreError.other("an id that can't name a record") }
   }
 
   // MARK: Events
