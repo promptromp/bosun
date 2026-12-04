@@ -223,7 +223,7 @@ tests (`phone/build.sh uitest`, in the Simulator, in demo mode) stay a local run
 ## What is not built
 
 - **bosun's Mac side.** Nothing in bosun sends to the phone or runs its commands yet; the stand-in Mac does both,
-  and runs nothing.
+  and runs nothing. Its design is [the phone relay](phone-relay.md).
 - **The product container.** The app still uses the proof of concept's iCloud container. A permanent container
   (and new App IDs, if they change) comes before the app goes to anyone else; nothing stored needs to carry over.
 - **An upload from CI.** CI builds unsigned; TestFlight uploads are the maintainer's, from a Mac

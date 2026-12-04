@@ -454,12 +454,20 @@ The Ask record gained `effect`.
 
 **Next, in order:**
 
-1. **bosun's Mac side.** bosun itself sends what waits on you, with `effect` and each Mac's activity, and acts on
-   the answers: a window at a prompt, or a proposal waiting for approval. Until then the stand-in Mac sends, and
-   nothing runs. Open questions:
-   - which answers bosun trusts, since an approval's quote must be a genuine prompt
-     ([docs/design/approvals.md](docs/design/approvals.md));
-   - what writes to CloudKit, since bosun.app holds no entitlements: a signed helper.
+1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), proposed 2026-12-04). A signed
+   helper kept running by launchd carries records between iCloud and bosun. With it:
+   - a Claude Code window at a prompt appears on the phone, and your Approve, Deny, choice or reply reaches it;
+   - a window takes a message from the phone;
+   - Start works while bosun is quit.
+
+   It runs bosun's own commands: `bosun phone report|answer|relay` (the `bosun` window's part) and `phone/Relay`
+   (the phone side's). On 2026-12-04 the owner's Mac showed a launchd-started Developer ID helper reading iCloud.
+   Next and later:
+
+   - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's "Next"
+     section);
+   - encrypting a prompt's text in iCloud;
+   - the relay's release and a notarized install for other Macs.
 2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
    there.
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):

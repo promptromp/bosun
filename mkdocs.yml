@@ -119,6 +119,7 @@ nav:
       - The menu bar app: design/menu-bar.md
       - The phone app: design/phone.md
       - The phone's Waiting screen: design/phone-waiting.md
+      - The phone relay: design/phone-relay.md
       - The control panel and starting at login: design/control-panel.md
       - Connectors: design/connectors.md
       - Approvals: design/approvals.md
@@ -144,6 +145,7 @@ nav:
           - The menu bar app itself: plans/menu-bar-app.md
           - The phone app, into bosun: plans/phone-app.md
           - The phone's Waiting screen: plans/phone-waiting.md
+          - The phone relay, the phone's side: plans/phone-relay.md
           - Ontology MVP 3: plans/ontology-mvp3.md
           - The control panel and starting at login: plans/control-panel.md
   - Project:
