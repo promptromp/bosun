@@ -7,12 +7,9 @@ import UIKit
 /// What `IntentSupport.latestWaiting` found: the newest shown request, the running snoozes, and whether CloudKit
 /// answered in time (even with no asks; false on an error or a timeout).
 struct LatestWaiting {
-  var ask: Ask?
-  var snoozed: [SnoozeEntry]
-  var fetched: Bool
-
-  /// For the callers that don't need `fetched`.
-  var pair: (Ask?, [SnoozeEntry]) { (ask, snoozed) }
+  let ask: Ask?
+  let snoozed: [SnoozeEntry]
+  let fetched: Bool
 }
 
 enum IntentSupport {
@@ -75,7 +72,8 @@ struct AnswerBosunIntent: AppIntent {
       return .result(dialog: IntentDialog(stringLiteral: reply))
     }
     let (locked, event) = await IntentSupport.begin("AnswerBosunIntent")
-    let (latest, snoozed) = await IntentSupport.latestWaiting().pair
+    let waiting = await IntentSupport.latestWaiting()
+    let (latest, snoozed) = (waiting.ask, waiting.snoozed)
     if latest == nil, !snoozed.isEmpty {
       await Recorder.upload([event], source: Source.app)
       return .result(dialog: IntentDialog(stringLiteral: SnoozeText.answerNothing(snoozed: snoozed.count)))
@@ -156,7 +154,8 @@ enum ApproveRun {
       return .result(dialog: IntentDialog(stringLiteral: reply))
     }
     let (locked, event) = await IntentSupport.begin(name)
-    let (latest, snoozed) = await IntentSupport.latestWaiting().pair
+    let waiting = await IntentSupport.latestWaiting()
+    let (latest, snoozed) = (waiting.ask, waiting.snoozed)
     if latest == nil, !snoozed.isEmpty {
       await Recorder.upload([event], source: Source.app)
       return .result(dialog: IntentDialog(stringLiteral: SnoozeText.approveNothing(snoozed: snoozed.count)))

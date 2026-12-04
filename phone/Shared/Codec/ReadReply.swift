@@ -5,7 +5,7 @@ import Foundation
 enum ReadReply {
   static let problem = "There was a problem getting bosun's latest activity."
 
-  // The pure rule's inputs, each named at the call (the brief's signature).
+  // `now`, `calendar` and `locale` are passed separately, as every `SnoozeText` function takes them.
   // swiftlint:disable:next function_parameter_count
   static func text(
     latest: Ask?, snoozed: [SnoozeEntry], fetched: Bool, now: Date, calendar: Calendar,
