@@ -20,17 +20,24 @@ struct AnswerJob: Equatable, Sendable {
   var args: AnswerArgs
 }
 
+/// What one poll's Answers come to: the jobs to run, the Answers already settled, and the ones refused.
+struct RelayAnswerPlan: Equatable, Sendable {
+  var jobs: [AnswerJob]
+  var handled: [String]
+  var refused: [SeenAnswer]
+}
+
 enum RelayAnswers {
   /// One job per open ask: its earliest unhandled Answer by createdAt, skipping asks whose outcome is done.
   /// Every other Answer seen for a done or closed ask is returned in `handled`; one that lost to the
-  /// earliest for an ask still waiting is neither run nor handled, so it waits.
-  static func jobs(
-    _ seen: [SeenAnswer], open: [ReportAsk], _ state: RelayState
-  ) -> (jobs: [AnswerJob], handled: [String]) {
+  /// earliest for an ask still waiting is neither run nor handled, so it waits. A locked Answer, or one to an
+  /// ask at the Mac, is `refused`: never run, and it uses up only itself, so a later Answer may still run.
+  static func jobs(_ seen: [SeenAnswer], open: [ReportAsk], _ state: RelayState) -> RelayAnswerPlan {
     let asks = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let ordered = seen.sorted { ($0.createdAt, $0.recordName) < ($1.createdAt, $1.recordName) }
     var jobs: [AnswerJob] = []
     var handled: [String] = []
+    var refused: [SeenAnswer] = []
     var running: Set<String> = []
     for item in ordered where !state.handledAnswers.contains(item.recordName) {
       let askId = item.answer.askId
@@ -38,10 +45,14 @@ enum RelayAnswers {
         handled.append(item.recordName)
         continue
       }
+      if item.answer.locked || ask.atMac {
+        refused.append(item)
+        continue
+      }
       guard running.insert(askId).inserted else { continue }
       jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: args(item.answer, for: ask)))
     }
-    return (jobs, handled)
+    return RelayAnswerPlan(jobs: jobs, handled: handled, refused: refused)
   }
 
   /// In order: the tapped option, when its label is the text; an exact, unique label; "approve" -> ask.yes and

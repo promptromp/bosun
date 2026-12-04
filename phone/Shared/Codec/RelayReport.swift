@@ -57,7 +57,8 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     recommended = try fields.decodeIfPresent(Int.self, forKey: .recommended)
     takesText = try fields.decodeIfPresent(Bool.self, forKey: .takesText) ?? false
     effect = Effect.clean(try fields.decodeIfPresent(String.self, forKey: .effect))
-    category = try fields.decodeIfPresent(String.self, forKey: .category) ?? AskCategory.decide
+    let given = try fields.decodeIfPresent(String.self, forKey: .category)
+    category = Self.category(given, kind: kind, options: options, recommended: recommended)
     variant = Variant(lenient: try fields.decodeIfPresent(String.self, forKey: .variant))
     let text = try fields.decode(String.self, forKey: .since)
     guard let date = ISO.parse(text) else {
@@ -68,14 +69,25 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     held = try fields.decodeIfPresent(Bool.self, forKey: .held) ?? false
   }
 
-  /// The Ask record for iCloud. A dialog has no actions, whatever it carried.
+  /// Only the Mac can answer it: the phone shows no actions, and the relay refuses any answer to it.
+  var atMac: Bool { category == AskCategory.atMac }
+
+  /// Fails closed: a dialog, or a question with fewer than two options kept, is at the Mac whatever it carried.
+  /// A category bosun gave is kept (read leniently); a missing one comes from the kind.
+  static func category(_ given: String?, kind: Kind, options: [String], recommended: Int?) -> String {
+    let kept = Choice.options(options)
+    if kind == .dialog || (kind == .question && kept.isEmpty) { return AskCategory.atMac }
+    if let given { return AskCategory.lenient(given) }
+    if kind == .permission { return AskCategory.decideAuth }
+    return Choice.category(options: kept, recommended: recommended) ?? AskCategory.atMac
+  }
+
+  /// The Ask record for iCloud. An ask at the Mac has no actions, whatever it carried.
   func record(deployment: String) -> Ask {
-    let isDialog = kind == .dialog
-    let kept = isDialog ? [] : Choice.options(options)
+    let kept = atMac ? [] : Choice.options(options)
     return Ask(
       askId: id, title: title, body: body, variant: variant, window: WindowName.clean(window),
-      category: isDialog ? AskCategory.atMac : AskCategory.lenient(category), sentAt: since,
-      deployment: deployment, options: kept,
+      category: category, sentAt: since, deployment: deployment, options: kept,
       recommended: Choice.recommended(recommended, options: kept), effect: effect)
   }
 }

@@ -11,7 +11,10 @@ extension RelayEngine {
     let read = await reach("reading answers") { try await self.store.answers(askIds: ids) }
     guard case .success(let seen) = read else { return }
     let found = RelayAnswers.jobs(seen, open: open, state)
-    update { $0.handledAnswers.formUnion(found.handled) }
+    update { $0.handledAnswers.formUnion(found.handled + found.refused.map(\.recordName)) }
+    for item in found.refused where pass.stop == nil {
+      await saveEvent("relay-answer", "\(item.answer.askId) refused")
+    }
     for job in found.jobs where pass.stop == nil {
       await answer(job)
     }
