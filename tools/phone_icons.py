@@ -4,14 +4,16 @@
 
 Writes, into <out>/Phone/Resources/Assets.xcassets/AppIcon.appiconset:
   icon-1024.png         the knot at 78% width, centered on white, opaque
-  icon-1024-dark.png    the knot on a transparent background, its navy outline lightened so it reads on the
-                        system's dark base (iOS 18 dark)
-  icon-1024-tinted.png  that light-outline knot in grayscale on black (iOS 18 tinted: the system maps
-                        luminance onto the user's tint, so the field must be dark, not white)
+  icon-1024-dark.png    the knot on a transparent background, for the system's dark base (iOS 18 dark)
+  icon-1024-tinted.png  the knot in grayscale on black (iOS 18 tinted: the system maps luminance onto the
+                        user's tint, so the field must be dark, not white)
+Every picture of the knot in colour is knocked out: the logo's navy outline is cut away to transparency, so
+the ground shows between the strands and one picture reads on light and dark alike (the owner's pick,
+2026-12-05; tools/phone_logo_options.py renders the options he chose from).
 and into <out>/Shared/Assets.xcassets/KnotGlyph.imageset (the app and the widget both compile that catalog):
 KnotGlyph.png, @2x, @3x at 16, 32 and 48 px, black on transparent (a template image), made by keeping the
 logo's dark outline (luminance < 80) and dropping the fills; and KnotMark.imageset, the knot in its colours on
-clear at 30 points (1x, 2x, 3x) for the app's header, with a dark-mode copy whose navy outline is light.
+clear at 30 points (1x, 2x, 3x) for the app's header, one picture for both looks.
 And the launch screen's, into <out>/Phone/Resources/Assets.xcassets: LaunchMark.imageset, the knot over
 "bosun" in Fredoka Bold in bosun's ink (light and dark, from phone/Shared/Design/Palette.swift), on clear; and
 LaunchGround.colorset, Palette's ground. Info.plist's UILaunchScreen names both.
@@ -27,7 +29,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +43,6 @@ OUTLINE_LUMINANCE = 80
 GLYPH_POINTS = 16
 MARKSET = "Shared/Assets.xcassets/KnotMark.imageset"
 MARK_POINTS = 30
-OUTLINE_ON_DARK = (224, 228, 232)
 LANCZOS = Image.Resampling.LANCZOS
 LAUNCHSET = "Phone/Resources/Assets.xcassets/LaunchMark.imageset"
 GROUNDSET = "Phone/Resources/Assets.xcassets/LaunchGround.colorset"
@@ -61,12 +62,11 @@ def outline_weight(value: int) -> int:
     return round(255 * min(1.0, max(0.0, (OUTLINE_LUMINANCE + 60 - value) / 60)))
 
 
-def light_outline(logo: Image.Image) -> Image.Image:
-    """The logo with its dark outline pixels (luminance < 80, antialiased edges blended) turned light gray."""
-    weight = logo.convert("L").point(outline_weight)
-    light = Image.new("RGBA", logo.size, (*OUTLINE_ON_DARK, 255))
-    out = Image.composite(light, logo, weight)
-    out.putalpha(logo.getchannel("A"))
+def knock_out(logo: Image.Image) -> Image.Image:
+    """The logo with its dark outline (luminance < 80, antialiased edges blended) cut out to transparency."""
+    outline = ImageChops.multiply(logo.convert("L").point(outline_weight), logo.getchannel("A"))
+    out = logo.copy()
+    out.putalpha(ImageChops.subtract(logo.getchannel("A"), outline))
     return out
 
 
@@ -95,16 +95,15 @@ def icon_contents() -> dict[str, object]:
 
 def make_icons(logo: Image.Image, out: Path) -> None:
     width = round(SIZE * KNOT_WIDTH)
-    knot = logo.resize((width, round(width * logo.height / logo.width)), LANCZOS)
+    knot = knock_out(logo).resize((width, round(width * logo.height / logo.width)), LANCZOS)
     offset = ((SIZE - knot.width) // 2, (SIZE - knot.height) // 2)
 
     light = Image.new("RGB", (SIZE, SIZE), "#FFFFFF")
     light.paste(knot, offset, knot)
-    bright = light_outline(logo).resize(knot.size, LANCZOS)
     dark = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    dark.paste(bright, offset)
+    dark.paste(knot, offset)
     tinted = Image.new("RGB", (SIZE, SIZE), "#000000")
-    tinted.paste(bright, offset, bright)
+    tinted.paste(knot, offset, knot)
     folder = out / ICONSET
     folder.mkdir(parents=True, exist_ok=True)
     light.save(folder / "icon-1024.png")
@@ -159,8 +158,8 @@ def make_glyph(logo: Image.Image, out: Path) -> None:
     (folder / "Contents.json").write_text(json.dumps(glyph_contents(), indent=2) + "\n")
 
 
-def mark_contents(name: str = "KnotMark") -> dict[str, object]:
-    """An image set of <name>, <name>@2x, @3x, and the same with -dark for dark mode."""
+def mark_contents(name: str = "KnotMark", looks: Sequence[str] = ("",)) -> dict[str, object]:
+    """An image set of <name>, <name>@2x, @3x, and the same with -dark for dark mode if looks has it."""
 
     def entry(look: str, scale: int, suffix: str) -> dict[str, object]:
         found: dict[str, object] = {
@@ -174,7 +173,7 @@ def mark_contents(name: str = "KnotMark") -> dict[str, object]:
 
     scales = ((1, ""), (2, "@2x"), (3, "@3x"))
     return {
-        "images": [entry(look, scale, suffix) for look in ("", "-dark") for scale, suffix in scales],
+        "images": [entry(look, scale, suffix) for look in looks for scale, suffix in scales],
         "info": {"author": "xcode", "version": 1},
     }
 
@@ -196,11 +195,10 @@ def square_on_clear(image: Image.Image) -> Image.Image:
 def make_mark(logo: Image.Image, out: Path) -> None:
     folder = out / MARKSET
     folder.mkdir(parents=True, exist_ok=True)
-    for look, source in (("", logo), ("-dark", light_outline(logo))):
-        square = square_on_clear(source)
-        for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
-            px = MARK_POINTS * scale
-            square.resize((px, px), LANCZOS).save(folder / f"KnotMark{look}{suffix}.png")
+    square = square_on_clear(knock_out(logo))
+    for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
+        px = MARK_POINTS * scale
+        square.resize((px, px), LANCZOS).save(folder / f"KnotMark{suffix}.png")
     (folder / "Contents.json").write_text(json.dumps(mark_contents(), indent=2) + "\n")
 
 
@@ -272,12 +270,14 @@ def make_launch(logo: Image.Image, out: Path) -> None:
     folder = out / LAUNCHSET
     folder.mkdir(parents=True, exist_ok=True)
     inks = palette_pair("ink")
-    points = launch_points(cropped(logo))
-    for look, source, ink in (("", logo, inks[0]), ("-dark", light_outline(logo), inks[1])):
-        knot = cropped(source)
+    knot = cropped(knock_out(logo))
+    points = launch_points(knot)
+    for look, ink in (("", inks[0]), ("-dark", inks[1])):
         for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
             launch_mark(knot, ink, scale, points).save(folder / f"LaunchMark{look}{suffix}.png")
-    (folder / "Contents.json").write_text(json.dumps(mark_contents("LaunchMark"), indent=2) + "\n")
+    (folder / "Contents.json").write_text(
+        json.dumps(mark_contents("LaunchMark", ("", "-dark")), indent=2) + "\n"
+    )
     ground = out / GROUNDSET
     ground.mkdir(parents=True, exist_ok=True)
     contents = ground_contents(*palette_pair("ground"))

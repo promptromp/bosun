@@ -14,39 +14,6 @@
       "filename": "KnotMark@3x.png",
       "idiom": "universal",
       "scale": "3x"
-    },
-    {
-      "filename": "KnotMark-dark.png",
-      "idiom": "universal",
-      "scale": "1x",
-      "appearances": [
-        {
-          "appearance": "luminosity",
-          "value": "dark"
-        }
-      ]
-    },
-    {
-      "filename": "KnotMark-dark@2x.png",
-      "idiom": "universal",
-      "scale": "2x",
-      "appearances": [
-        {
-          "appearance": "luminosity",
-          "value": "dark"
-        }
-      ]
-    },
-    {
-      "filename": "KnotMark-dark@3x.png",
-      "idiom": "universal",
-      "scale": "3x",
-      "appearances": [
-        {
-          "appearance": "luminosity",
-          "value": "dark"
-        }
-      ]
     }
   ],
   "info": {

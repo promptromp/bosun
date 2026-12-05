@@ -1,8 +1,8 @@
 """tools/phone_icons.py and the icons it made, which are committed (phone/): the app icon in its three looks
 (light, dark, tinted), the one-colour knot glyph the app and the widget share, and the knot in its colours for
-the app's header (a light-outline copy for dark mode), and the launch screen: the knot over "bosun" in Fredoka
-on bosun's ground, light and dark. What the tool makes from bosun's logo is checked in a scratch folder, and
-against what is committed."""
+the app's header (one picture for both looks: the knot knocked out, its navy outline cut away), and the
+launch screen: the knot over "bosun" in Fredoka on bosun's ground, light and dark. What the tool makes from
+bosun's logo is checked in a scratch folder, and against what is committed."""
 
 from __future__ import annotations
 
@@ -39,8 +39,7 @@ GLYPH_FILES = {
 
 MARK_POINTS = 30
 MARK_FILES = {
-    f"Shared/Assets.xcassets/KnotMark.imageset/KnotMark{look}{suffix}.png": MARK_POINTS * scale
-    for look in ("", "-dark")
+    f"Shared/Assets.xcassets/KnotMark.imageset/KnotMark{suffix}.png": MARK_POINTS * scale
     for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x"))
 }
 
@@ -113,15 +112,30 @@ class PhoneIconsTest(unittest.TestCase):
                 self.assertEqual(image.getchannel("A").getextrema()[0], 0)
                 self.assertGreater(len(image.convert("RGB").getcolors(1 << 16) or ()), 16)
 
-    def test_the_dark_mark_has_no_dark_outline(self) -> None:
-        # The navy outline would vanish on the dark ground: in dark mode it is light.
-        with Image.open(self.out / "Shared/Assets.xcassets/KnotMark.imageset/KnotMark-dark@3x.png") as image:
-            rgba = image.convert("RGBA")
-            alpha = rgba.getchannel("A").point(lambda a: 255 if a == 255 else 0)
-            # The darkest opaque pixel: its luminance, with every other pixel made white.
-            lum = Image.composite(rgba.convert("L"), Image.new("L", rgba.size, 255), alpha)
-            darkest = next(level for level, count in enumerate(lum.histogram()) if count)
-            self.assertGreaterEqual(darkest, 60)
+    def test_the_coloured_knot_has_no_outline(self) -> None:
+        # Knocked out: no navy outline on light and no light rim on dark, in the header mark, the launch
+        # mark's knot (its top half) and the icon that shows on the system's dark base.
+        pictures = {
+            "Shared/Assets.xcassets/KnotMark.imageset/KnotMark@3x.png": None,
+            "Phone/Resources/Assets.xcassets/LaunchMark.imageset/LaunchMark-dark@3x.png": 1 / 2,
+            "Phone/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024-dark.png": None,
+        }
+        for name, top in pictures.items():
+            with self.subTest(name), Image.open(self.out / name) as image:
+                rgba = image.convert("RGBA")
+                if top:
+                    rgba = rgba.crop((0, 0, rgba.width, round(rgba.height * top)))
+                alpha = rgba.getchannel("A").point(lambda a: 255 if a == 255 else 0)
+                lum = Image.composite(rgba.convert("L"), Image.new("L", rgba.size, 128), alpha)
+                histogram = lum.histogram()
+                self.assertEqual(sum(histogram[:80]), 0, "a navy outline pixel")
+                self.assertEqual(sum(histogram[215:]), 0, "a light rim pixel")
+
+    def test_the_mark_is_one_picture_for_both_looks(self) -> None:
+        contents = json.loads(
+            (self.out / "Shared/Assets.xcassets/KnotMark.imageset/Contents.json").read_text()
+        )
+        self.assertFalse([entry for entry in contents["images"] if "appearances" in entry])
 
     def test_the_launch_mark_has_three_scales_of_one_picture_on_clear(self) -> None:
         sizes: dict[str, tuple[int, int]] = {}
