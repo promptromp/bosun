@@ -227,6 +227,20 @@ class RecommendTest(unittest.TestCase):
         kept = facts(computer_name="Acme laptop", env={"BOSUN_MAC_NAME": "Desk"})
         self.assertEqual(init_plan.recommend(kept).mac_name, "Desk")
 
+    def test_a_name_taken_away_is_written_empty_and_stays_away(self) -> None:
+        """The wizard's (n) no name: bosun.env's BOSUN_MAC_NAME=Work becomes empty, and a re-run keeps it so
+        (the Mac's own name is not offered again)."""
+        named = facts(computer_name="Acme laptop", env={"BOSUN_MAC_NAME": "Work"})
+        cleared = replace(init_plan.recommend(named), mac_name="")
+        env = init_plan.parse_env(init_plan.render_env(cleared))
+        self.assertEqual(env["BOSUN_MAC_NAME"], "")
+        self.assertEqual(init_plan.recommend(facts(computer_name="Acme laptop", env=env)).mac_name, "")
+        text = 'BOSUN_MAC_NAME="Work"\nBOSUN_DAYS="MTWRF"\n'
+        on_disk = facts(computer_name="Acme laptop", files={"bosun.env": text}, env=init_plan.parse_env(text))
+        change = init_plan.env_change(on_disk, replace(init_plan.recommend(on_disk), mac_name=""))
+        self.assertEqual(init_plan.parse_env(change.text)["BOSUN_MAC_NAME"], "")
+        self.assertNotIn("Work", change.text)
+
     def test_init_writes_a_deployment_only_when_new(self) -> None:
         new = init_plan.recommend(facts(local_host_name="Acme-Laptop"))
         self.assertEqual(new.deployment, "acme-laptop")

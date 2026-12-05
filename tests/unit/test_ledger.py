@@ -351,6 +351,12 @@ class MintedIdTest(LedgerTestCase):
         self.assertEqual(self.item(task_id)["kind"], "task")
         self.assertNotEqual(self.spawn("Header totals"), task_id)
 
+    def test_a_long_ask_points_at_a_note_not_at_details_spawn_has_none(self) -> None:
+        with self.assertRaisesRegex(ledger.LedgerError, "--ask must be one non-empty line") as raised:
+            run("spawn", "--title", "Totals", "--ask", "a\nb", "--via", "user: totals")
+        self.assertIn("bosun ledger note", str(raised.exception))
+        self.assertNotIn("--details", str(raised.exception))
+
     def test_old_task_ids_still_parse(self) -> None:
         self.assertIn("created", run("upsert", "task:2026-10-15/1", "--kind", "task", "--title", "Old"))
         self.assertIn("created", run("upsert", "task:2026-10-15/7k2m9q", "--kind", "task"))

@@ -67,7 +67,10 @@ build guidance". The phone app is in [its design note](phone.md).
 - **Buttons for a prompt bosun can't check on the screen.** A Claude Code permission for another tool than Bash
   (Edit, Write, WebFetch, an MCP tool), or whose command was cut, redacted or empty, is reported as a dialog
   (`AskReader.answerable`, `claude_prompts.ask_verifiable`): `bosun phone answer` could never verify its screen, so
-  the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space.
+  the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space. So
+  is a command of two lines (`a\nb`, `claude_prompts.joined`): the screen check cannot tell it from `a b` wrapped.
+  That is accepted because the check only confirms that the dialog still shows this ask's command; what ties the
+  answer to the call is the ask's id (the call's own id, pid and session), read again just before the first key.
 - **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.
 - **Other people's Macs.** Release, notarization and an install from a download come after the owner has used the
   relay for a while. The first version is built and installed from a checkout.

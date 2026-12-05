@@ -575,12 +575,15 @@ def typed_mac_name(ui: Ui, answers: Answers) -> Answers:
 
 
 def ask_mac_name(ui: Ui, answers: Answers, top: Sequence[str]) -> Answers:
-    """The name the phone shows for this Mac, the Mac's own name as recommended: Return keeps it."""
+    """The name the phone shows for this Mac, the Mac's own name as recommended: Return keeps it, and with a
+    name set, (n) takes it away, so the phone shows the Mac's id (as `settings set` with an empty name)."""
     shown = answers.mac_name or "(none: the phone shows the Mac's id)"
-    ui.show("\n".join([*top, f"  {shown}", "", *footer("(c) change it", "(enter) keep it")]))
-    if pressed(ui, [ENTER, "c"]) == "c":
+    clear = ("(n) no name",) if answers.mac_name else ()
+    ui.show("\n".join([*top, f"  {shown}", "", *footer("(c) change it", *clear, "(enter) keep it")]))
+    key = pressed(ui, [ENTER, "c", *(["n"] if clear else [])])
+    if key == "c":
         return typed_mac_name(ui, answers)
-    return answers
+    return replace(answers, mac_name="") if key == "n" else answers
 
 
 def ask_aws(ui: Ui, facts: Facts, answers: Answers, top: Sequence[str]) -> Answers:
