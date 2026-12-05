@@ -69,28 +69,19 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
 2. You answer in your own words ("1 and 3 yes"), in the terminal or by Claude Code's Remote Control. A message you
    send from bosun's iPhone app is yours, but it never counts as an approval.
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook
-   (`bosun guard --permission-request`) lets exactly that call through, once, if your words say yes, as far as a list
-   of phrases can tell, in a prompt you typed (or sent by Remote Control) in that session after the proposal (or
-   after a plan that showed exactly that call for that item, when the proposal was recorded right after it, with
-   nothing of yours in between). The prompt holds no negation anywhere (no, not, never, wait, stop, hold, cancel,
-   abort, later, nevermind, scratch that, forget it, no way, not now, or a word ending in n't; without the
-   apostrophe, only the words the rule lists, such as dont, isnt, mustnt) and no question mark, unless it is a
-   request for the action ("can you mark them all ready for me?": can, could, would or will you, then a verb that
-   acts, such as mark, send, post or re-queue; not merge, and not one that asks to be told or sent something);
-   text you put in quotation marks is left out. Your words are all of it holding an approving phrase (yes, yeah,
-   yep, yup, ok, okay, sure, go ahead, do it, send it, send them, ship it, lgtm, approved, confirmed; a typo of one
-   letter in approved, approve or confirmed, such as "aprpoved", reads as the word), a bare choice ("1 and 3",
-   "all", "approve 1 and 3", "1 and 3 please") or "approve" alone, or at least 8 characters of its whole words
-   holding an approving phrase or such a request. A numbered answer ("1. approved 2. no slack for now 3.
-   approved") is read item by item: the orchestrator quotes the item's answer with its number ("1. approved"), a
-   no, wait or question there holds only that item, one before the first number holds them all, and a quote over
-   several items counts only if none of them holds a no or a question. The item's id alone, "approve" inside a sentence, "fine", or "merge
-   1 and 3" is no yes. Tool results, pasted and injected text never count, and `ledger approve` refuses a quote
-   that does not count, and an item with no pending proposal. It cannot tell what your yes answered: a "yes" to
-   another question after the proposal counts for it too, a bare number does not say which plan it picks from, and
-   "ok for all except 2", "yes, but only 1", a request that holds "go ahead" or asks to post something else,
-   someone's words you pass on without quotation marks, `yes "no"` or a yes you take back in a later prompt still
-   count.
+   (`bosun guard --permission-request`) lets exactly that call through, once, if the quote is your words: all of a
+   prompt you typed (or sent by Remote Control) in that session, or at least 8 characters of its whole words, outside
+   text you put in quotation marks, after the proposal (or after a plan that showed exactly that call for that item,
+   when the proposal was recorded right after it, with nothing of yours in between). Tool results, pasted and
+   injected text never count, and `ledger approve` refuses a quote that is not your words, and an item with no
+   pending proposal.
+
+   Whether your words say yes to that item is the orchestrator's judgment, by its instructions (`policy.md`,
+   "Outward calls"), since 2026-12-05: a yes to the listed items counts amid other feedback or questions about other
+   things ("Approved. By the way, I don't see these 2 items in the app, why?"), a dictation slip ("Proved.") reads
+   as the word, and a no, wait, later or question about an item withholds that item; when it is unsure, it asks.
+   Before, a list of phrases and negations decided it, and refused plain yeses for a "don't" or a question mark
+   anywhere in the message. The cases it is measured on are in `evals/approvals/`.
 4. When the call has run, its proposal is settled: done on success; on failure it is open again under *Needs you*,
    and needs a new proposal and approval, since approvals are single-use.
 

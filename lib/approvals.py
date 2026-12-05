@@ -8,11 +8,11 @@ stores proposals and approvals, lib/guard.py runs the checks as hooks.
   a spec only exactly: the same channel, thread and text (whitespace-normalized), the same command
   string, the same tool and arguments.
 - An approval (`ledger approve <id> --quote '<my words>'`) is good for one call, and only while
-  the quote says yes in a prompt I typed (or sent by Remote Control; never a relay message from the
+  the quote is my words in a prompt I typed (or sent by Remote Control; never a relay message from the
   phone app) in the calling session, between
-  the proposal and the approval (approval_quote_in, QUOTE_RULE): in a prompt with no negation and no
-  question anywhere (quoted text left out), all of it holding an approving phrase or a bare choice, or
-  at least MIN_QUOTE_CHARS of its whole words holding an approving phrase. Text bosun pasted, other
+  the proposal and the approval (approval_quote_in, QUOTE_RULE): all of a prompt, or at least
+  MIN_QUOTE_CHARS of its whole words, outside quotation marks. Whether they say yes is the orchestrator's
+  judgment (orchestrator/policy.md). Text bosun pasted, other
   sessions' messages, tool results and context summaries never count.
 - Standing classes (BOSUN_STANDING_CLASSES) allow routine PR traffic without a chat approval,
   under the conditions in STANDING_CLASSES below.
@@ -258,7 +258,7 @@ def yes_since(item: Item, prompts: PromptSource, speaker: Speaker, replies: Repl
 def quote_verified(
     approval: dict[str, Any], proposed_at: str, prompts: PromptSource, speaker: Speaker, checked: bool = False
 ) -> bool:
-    """The approval's quote says yes (approval_quote_in) in a genuine prompt made after the proposal and
+    """The approval's quote is my words (approval_quote_in) in a genuine prompt made after the proposal and
     before the approval, and no earlier than speaker.since, unless <checked>: the approval was verified
     when it was recorded (verified_when), which lifts only that age limit."""
     start = datetime.fromisoformat(proposed_at)

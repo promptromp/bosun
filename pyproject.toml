@@ -58,6 +58,8 @@ impacted_tests_dir = "tests/unit"
 impacted_map = [
     # Any change runs the rules' own check: a new kind of file needs a rule before it is missed.
     "*=tests/unit/test_impacted_rules.py",
+    # The approval eval set: its shape, and that each reply counts as my words.
+    "evals/**=tests/unit/test_approval_evals.py",
     # ... and the smoke selection's: a new file needs a section's `covers` or a rule there, or it is missed.
     "*=tests/unit/test_smoke_selection.py",
     # ... and the Mac VM selection's: the same for a part's `covers` or a rule of tests/vm_selection.txt.

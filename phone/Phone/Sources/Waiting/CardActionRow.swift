@@ -91,7 +91,8 @@ struct CardActionRow: View {
     case .approve:
       mainButton("Approve", id: "approve") { handlers.answer("approve", "in-app") }
     case .recommended(let label, let option):
-      mainButton("★ \(label)", id: "recommended") {
+      let spoken = "\(CardActions.useRecommended): \(label)"
+      mainButton(CardActions.useRecommended, id: "recommended", spoken: spoken) {
         handlers.answer(label, ChoiceVia.inApp(option))
       }
     case .choose:
@@ -119,7 +120,9 @@ struct CardActionRow: View {
 
   /// A long label is cut with "…" on one line, or wraps over the full width when stacked; the full text is
   /// also on the request's page.
-  private func mainButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+  private func mainButton(
+    _ title: String, id: String, spoken: String? = nil, action: @escaping () -> Void
+  ) -> some View {
     Button(action: action) {
       Text(title).font(BosunType.button).lineLimit(stacked ? nil : 1)
         .truncationMode(.tail)
@@ -128,13 +131,18 @@ struct CardActionRow: View {
         .frame(maxWidth: stacked ? .infinity : nil)
         .foregroundStyle(Palette.onTeal)
         .padding(.horizontal, stacked ? 24 : 20).padding(.vertical, stacked ? 16 : 0)
-        .frame(minHeight: 40)
+        // On one line the pill is 40 points tall. Stacked, its height is the wrapped words' own: a minimum frame
+        // there left the background at one line's height while the words ran out of it (seen at AX5).
+        .frame(minHeight: stacked ? nil : 40)
         .background(mainShape.fill(Palette.teal))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(title)
+    // Stacked, the button keeps the wrapped words' height whatever the list proposes: squeezed, a frame centres
+    // its taller content and spills it over the rows above and below.
+    .fixedSize(horizontal: false, vertical: stacked)
+    .accessibilityLabel(spoken ?? title)
     .accessibilityIdentifier("\(id)-\(ask.askId)")
   }
 

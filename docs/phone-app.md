@@ -128,16 +128,19 @@ the count line is the list's first row.)
 
 - the Mac and the window that ask ("Work · invoice-exporter"), and how long ago;
 - the title, in bold;
-- a box that says what answering will do. It is the line the Mac sent with the request. A choice with a
-  recommendation and no such line says "Recommended: By month". Otherwise the box shows the first two lines of the
-  request's text, and a request with no text has no box;
+- for a choice with a recommendation, the recommended answer itself under a small "★ Recommended", cut to two lines.
+  **More** opens the card in place: the whole answer, the request's own text, and the other options. **Less** folds
+  it again;
+- a box that says what answering will do. It is the line the Mac sent with the request. Otherwise the box shows the
+  first two lines of the request's text (not for a choice with a recommendation, whose More shows the text), and a
+  request with no text has no box;
 - the buttons.
 
 The buttons depend on the request:
 
 - **A yes-or-no request:** Approve, Deny, and round buttons to snooze and for more.
-- **A choice with a recommendation:** a starred button with the recommended answer's own words ("★ By month"),
-  Choose…, and the round buttons.
+- **A choice with a recommendation:** Use recommended, Choose…, and the round buttons. The button keeps those
+  short words whatever the answer's length; the answer itself is on the card, above.
 - **A choice without one:** Choose… and the round buttons.
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
@@ -145,7 +148,7 @@ The buttons depend on the request:
 - **A request whose answer didn't reach its window:** the same "Needs you at the Mac", with the line saying why
   ("Didn't reach the window: …") and whether to check or answer it at the Mac.
 
-Approve, the starred answer and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
+Approve, Use recommended and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
 Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen
 card's buttons, Siri's answers and Siri's message reply ask for Face ID or the passcode first. Reading what waits still works while locked.
 The more button (three dots) offers Open, Answer by voice, Snooze and Dismiss. Swiping a card still dismisses it.
