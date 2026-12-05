@@ -629,6 +629,12 @@ refused. Built and tested against a stand-in, in the smoke and Docker suites. **
 on the real `agy` (`tests/sandbox.sh mac live agy`, which needs a person to sign in inside the throwaway VM),
 which has not passed yet; until it does, windows on `agy` stay a preview. Then OpenCode and GitHub Copilot CLI.
 
+**Done (2026-12-05), against the stand-in: each `agy` dialog has its own wait.** A waiting `agy` window said it
+waited since its last model call, so two commands of one model call that `agy` asked about shared a phone ask id
+and the second never reached the phone. bosun's PreToolUse hook now writes when it left a command to `agy`
+(`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
+second command's PreToolUse only after the first dialog is answered, which this relies on.
+
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
 its sessions in the Impact stats and the learning digest (`Harness` in `lib/learn_digest.py`); a real GitHub

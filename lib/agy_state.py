@@ -149,7 +149,7 @@ STATUS_DIR = "agy"  # in bosun's state dir: a status file per window
 KEYCHAIN_SERVICE = "gemini"  # the Keychain item agy's login is
 IDLE, BUSY, SHELL, WAITING = "idle", "busy", "shell", "waiting"
 # What a launch forgets of the last run (and writes again: the pane and the socket, if it has them).
-RUN_FIELDS = ("status", "statusUpdatedAt", "conversationId", "pane", "socket", "folder")
+RUN_FIELDS = ("status", "statusUpdatedAt", "askedAt", "conversationId", "pane", "socket", "folder")
 # The log file's flag, a word of its own with its value one word after it, in agy's command line at launch.
 LOG_FILE = re.compile(r"(?<!\S)--log-file[= ](\S+)")
 LOG_NAME = re.compile(r"agy-(.+)\.log")  # the log file's name: the conversation name in it
@@ -245,7 +245,8 @@ def status_path(name: str) -> Path:
 
 def read_status(name: str) -> dict[str, Any]:
     """What the hooks and the launch wrote about the window <name>: its status, statusUpdatedAt (epoch
-    milliseconds), conversationId and version. Empty before the first of them."""
+    milliseconds), askedAt (when the PreToolUse hook last left a command to agy: `wait_began`),
+    conversationId and version. Empty before the first of them."""
     return read_object(status_path(name)) or {}
 
 
@@ -439,11 +440,21 @@ def settle(name: str, status: dict[str, Any]) -> tuple[str, Any]:
     capture = screen_of(status)
     seen = screen_status(capture) if capture else None
     if seen == WAITING:
-        return WAITING, since
+        return WAITING, wait_began(status)
     if seen not in (IDLE, SHELL):
         return BUSY, since
     written = write_status_if_unchanged(name, since, status=seen, statusUpdatedAt=now_ms())
     return str(written.get("status") or ""), written.get("statusUpdatedAt")
+
+
+def wait_began(status: Mapping[str, Any]) -> Any:
+    """When the dialog on a busy window's screen began: the later of the model call's busy stamp and the
+    PreToolUse hook's askedAt (a run_command the plugin left to agy, which may ask about it), so that each
+    dialog keeps one time through its wait and two in one model call get two (phone ask ids, alerts)."""
+    since, asked = status.get("statusUpdatedAt"), status.get("askedAt")
+    if not isinstance(asked, (int, float)) or isinstance(asked, bool):
+        return since
+    return asked if not isinstance(since, (int, float)) or asked > since else since
 
 
 # ---- the records
@@ -1526,9 +1537,19 @@ def programs_are_trusted(command: str, folders: list[str]) -> bool:
     return bool(names) and all(program_is_trusted(name, folders) for name in names)
 
 
-def pre_tool_use(payload: Mapping[str, Any], _env: Mapping[str, str]) -> str:
+def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """The approval for a run_command that `runs_only_bosuns_commands` in its workspace, with each program
-    it names resolving to somewhere outside the workspaces; no answer for anything else."""
+    it names resolving to somewhere outside the workspaces; no answer for anything else. A command left to
+    agy may come with its dialog, so its time is written (askedAt) for `wait_began`; that write never
+    changes the answer."""
+    answer = tool_answer(payload)
+    if not answer:
+        with contextlib.suppress(Exception):
+            write_status(env["BOSUN_CONVERSATION"], askedAt=now_ms())
+    return answer
+
+
+def tool_answer(payload: Mapping[str, Any]) -> str:
     found = command_and_folder(payload)
     if not found or not runs_only_bosuns_commands(*found):
         return ""

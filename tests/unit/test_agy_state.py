@@ -395,6 +395,34 @@ class BusyWindowTest(AdapterCase):
         # not written: the next look reads the screen again
         self.assertEqual((stored["status"], stored["statusUpdatedAt"]), ("busy", 1000))
 
+    def test_each_dialog_of_one_model_call_has_its_own_time(self) -> None:
+        """Two commands of one model call that agy asks about: no PreInvocation between them, so the busy
+        stamp is the same, and the PreToolUse hook's askedAt tells the two waits apart (an ask id each)."""
+        self.window(43, "repo-a", "busy")
+        self.screens["%43"] = plain("dialog")
+        agy_state.write_status("repo-a", askedAt=2000)
+        first = agy_state.record(43)
+        again = agy_state.record(43)
+        agy_state.write_status("repo-a", askedAt=3000)
+        second = agy_state.record(43)
+        assert first and again and second
+        self.assertEqual([r["statusUpdatedAt"] for r in (first, again, second)], [2000, 2000, 3000])
+        self.assertEqual(second["status"], "waiting")
+        self.assertEqual(agy_state.read_status("repo-a")["statusUpdatedAt"], 1000)  # still not written
+
+    def test_an_older_ask_loses_to_a_newer_model_call(self) -> None:
+        self.window(43, "repo-a", "busy")
+        self.screens["%43"] = plain("dialog")
+        agy_state.write_status("repo-a", askedAt=500)  # a command of an earlier model call
+        entry = agy_state.record(43)
+        assert entry is not None
+        self.assertEqual(entry["statusUpdatedAt"], 1000)
+
+    def test_a_launch_forgets_the_last_runs_ask(self) -> None:
+        agy_state.write_status("repo-a", askedAt=2000, lastSaid="hello")
+        agy_state.launched("repo-a", "1.5.24")
+        self.assertEqual(agy_state.read_status("repo-a"), {"lastSaid": "hello", "version": "1.5.24"})
+
     def test_a_busy_window_that_is_still_working_is_busy(self) -> None:
         self.window(44, "repo-a", "busy")
         self.screens["%44"] = plain("busy")
