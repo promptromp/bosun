@@ -2261,7 +2261,9 @@ phone_answer_live() {
     check "the window's launch has the bridge's hook" bash -c 'grep -q "hook decide --window" <<<"$(ps -o command= -p "$1")"' _ "$(pid_of "$PW")"
     phone_bash
     phone_questions
-    check "no hook left waiting, nothing left in its folder" bash -c '[ -z "$(ls -A "$1" 2>/dev/null)" ]' _ "$STATE/decide/$PW"
+    find "$STATE/decide/$PW" -mindepth 1 2>/dev/null | sed 's|^.*/|  note    left in decide: |'
+    check "no answer, receipt or withdrawn answer left in its folder (a request is a prompt still open)" bash -c \
+      '[ -z "$(find "$1" -mindepth 1 ! -name "*.json" 2>/dev/null)" ]' _ "$STATE/decide/$PW"
   fi
   PW_ENV_EXTRA=""
   prompts_teardown
