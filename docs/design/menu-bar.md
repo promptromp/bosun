@@ -190,6 +190,25 @@ Calls made from the research and the builder check, to check while reading:
   loaded or unloaded by `bosun app login on|off`; the menu item shows its state (since the control panel, the
   Settings window's switch: [the Settings window](control-panel.md#the-settings-window)). A plain plist, as for
   bosun's other jobs: one place that manages launchd, and uninstall already knows how to take them back.
+- **Scheduled as an app.** The plist says `ProcessType` `Interactive`. Without it launchd ran the job as a daemon
+  (`launchctl print` said `spawn type = daemon (3)`): its CPU and I/O throttled, as `man launchd.plist` says of a job
+  that names no type. Under load the menu then opened late, though the app never waits on bosun when its menu opens:
+  the menu shows what the last look drew at once, the look the open asks for runs its `bosun status --json` off the
+  main thread and is drawn in place, opens that come during a look add one look after it, and the update check
+  runs outside the look, at most once a minute. Measured on 2026-12-05 on a 12-core Mac with the load at about 98
+  (36 busy processes): the same probe under a job with no type and one with `Interactive` woke from a 10 ms sleep a
+  median 99 ms late (95th percentile 180, worst 316) against 3 ms (5, 9), and did a fixed piece of work in 9.1 s
+  against 0.18 s. A 35-second sample of the app's main thread under that load found it idle in its event loop, a
+  whole menu drawn in about 13 ms, and the commands started on a utility-QoS worker thread. An app opened by you
+  (Finder, Spotlight) was always an app; a copy that the login job started runs as one from the job's next load (an
+  update reloads a changed plist, and its RunAtLoad starts the app again). That reload stops the app, which may
+  have started the update itself: shown with a throwaway job like the app's (`AbandonProcessGroup`), whose compiled
+  Swift parent started a script through `Process` (as the app starts `bosun update --yes`): the script, in a
+  process group of its own, booted out its parent's job, outlived it, and loaded the job again, whose new copy came
+  up. The load itself came from test runs
+  side by side; the repository's own suites now take machine-wide CPU slots (docs/development.md, "CPU slots"):
+  three `pytest -n auto` runs started together took turns with the ten slots of that Mac (done after 97, 193 and
+  289 s), and its load stayed between 29 and 67, other work included, where it had reached about 200.
 
 ## The CLI side
 

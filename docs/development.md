@@ -72,7 +72,7 @@ Issues and pull requests are welcome: see [CONTRIBUTING.md](../CONTRIBUTING.md) 
 | The sections a change reaches | `tests/smoke.sh --changed <git ref>` | by the pre-push hook, against `origin/main`; in CI's merge queue, against the group's base, in three shards | what those sections take |
 | Which sections a change would run, and why, without running them | `tests/smoke.sh --changed <git ref> --list` | never | under a second |
 | One shard of a run split over N machines | `tests/smoke.sh --shard K/N`, with any of the above but `--pre-push` | CI's `smoke`, as `--shard 1/3`, `2/3` and `3/3` on three runners | about a Nth of the run |
-| A run split into N shards side by side on this machine | `tests/smoke.sh --jobs N`, with any of the above but `--shard` and `--list` | the pre-push hook, as `--jobs 3` | the whole suite as `--jobs 3`: about 5½ minutes |
+| A run split into N shards side by side on this machine | `tests/smoke.sh --jobs N`, with any of the above but `--shard` and `--list` (a shard per free [CPU slot](#cpu-slots), at most N) | the pre-push hook, as `--jobs 3` | the whole suite as `--jobs 3`: about 5½ minutes |
 | Every unit test with a plain `python3`, then the smoke suite | `tests/smoke.sh --with-unit` | never | 8 more minutes |
 | One area of the smoke suite | `tests/smoke.sh --only <id>[,<id>...]` (ids: `tests/smoke.sh --list`) | never | seconds to a few minutes |
 | Only the sections that failed last time | `tests/smoke.sh --last-failed` (`--lf`) | never | what those sections take |
@@ -118,6 +118,23 @@ pre-commit's `SKIP`, which this repository does not use). With several refs in o
 hook only the first one that is not a deletion, and a branch deletion runs nothing. CI never uses the record:
 its merge queue runs `tests/smoke.sh --changed <the group's base> --shard K/3`, and its nightly run
 `tests/smoke.sh --shard K/3`, on three runners.
+
+### CPU slots
+
+Several windows running tests at once each started a worker per core: three windows with `pytest -n auto` and
+smoke shards took the load to about 200 on 12 cores, and the Mac stopped answering. So each worker of `pytest -n
+auto` and each shard of `tests/smoke.sh --jobs N` takes a slot first, from one pool for every checkout and worktree
+on the Mac (`tools/cpu_slots.py`). There are as many slots as cores less two; `BOSUN_TEST_CPUS=<n>` sets another
+number, and `BOSUN_TEST_CPUS=0` switches the cap off. A run takes as many free slots as it wants, at most, and at
+least one; with none free it says `cpu slots: waiting for one of the 10 slots ...` once and waits, and after 15
+minutes goes on with one worker, saying so. `-n auto` gets its number through the unit tests' conftest, so a
+`pytest -n auto` you type takes slots too (`-n 4` takes none: you chose it); a smoke run with `--jobs N` runs as many
+shards as it got (`cpu slots: 1 of the 3 shards asked for`), one being a serial run. The slots are flocks on files
+in `~/.cache/bosun-tests/cpu-slots/`: the kernel drops a run's when it ends, killed or not, so none is ever left
+taken, and nothing a run leaves running (a tmux server) keeps one. CI takes none: each run has its runner to itself. Under the commit hook, which shows a hook's output only once it
+ends, a commit waiting for a slot sits silent. `PYTEST_XDIST_AUTO_NUM_WORKERS` still says how many workers `-n auto`
+wants; the slots may give fewer. A test run that does not take slots itself (serial, or `-n 4`) marks what its tests
+start as inside a holder, so a test's own suite run takes none.
 
 ### Split over machines
 
