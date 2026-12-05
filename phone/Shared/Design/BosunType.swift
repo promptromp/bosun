@@ -12,8 +12,10 @@ enum BosunType {
 
   /// A request's title on Waiting.
   static var rowTitle: Font { font(titleFamily, size: 20, weight: 600, style: .title3) }
-  /// "Needs you", "Working".
-  static var sectionHeading: Font { font(titleFamily, size: 22, weight: 700, style: .title2) }
+  /// "Working", the same size as the screens' large titles ("Waiting"), so the two read as one level.
+  static var sectionHeading: Font { font(titleFamily, size: 28, weight: 700, style: .title2) }
+  /// "Needs you": a caption over the cards, smaller and lighter than the headings.
+  static var captionHeading: Font { font(titleFamily, size: 18, weight: 600, style: .title3) }
   /// The header's "bosun" beside the knot.
   static var wordmark: Font { font(wordmarkFamily, size: 23, weight: 700, style: .title2) }
   /// The answer buttons' labels.
@@ -25,7 +27,7 @@ enum BosunType {
   static func applyToNavigationBars() {
     let bar = UINavigationBar.appearance()
     bar.largeTitleTextAttributes = [
-      .font: uiFont(titleFamily, size: 34, weight: 700, style: .largeTitle),
+      .font: uiFont(titleFamily, size: 28, weight: 700, style: .largeTitle),
       .foregroundColor: UIColor(Palette.ink),
     ]
     bar.titleTextAttributes = [

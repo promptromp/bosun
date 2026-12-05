@@ -25,27 +25,6 @@ enum MacName {
   }
 }
 
-/// Puts the Waiting count under the large title on iOS 26 and later (`.navigationSubtitle`); before that, and at
-/// the accessibility sizes (where the subtitle is cut short), the list shows it as its first row
-/// (`WaitingCountRow`), so the availability and size split lives only here.
-struct WaitingCountSubtitle: ViewModifier {
-  let text: String?
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  static func isNative(accessibilitySize: Bool) -> Bool {
-    if #available(iOS 26, *) { !accessibilitySize } else { false }
-  }
-
-  @ViewBuilder
-  func body(content: Content) -> some View {
-    if #available(iOS 26, *), let text, Self.isNative(accessibilitySize: typeSize.isAccessibilitySize) {
-      content.navigationSubtitle(text)
-    } else {
-      content
-    }
-  }
-}
-
 struct WaitingView: View {
   @EnvironmentObject var model: PhoneModel
   @State private var chooseAsk: Ask?
@@ -64,7 +43,7 @@ struct WaitingView: View {
       Group {
         if showsList {
           WaitingList(
-            unfolded: $unfolded, headline: headline,
+            unfolded: $unfolded,
             onOpen: { path.append($0.askId) }, onChoose: { chooseAsk = $0 }, onVoice: { voiceAsk = $0 },
             onShowSnoozed: { snoozedShown = true },
             onOpenMac: { path.append(MacPageRoute(deployment: $0)) })
@@ -78,7 +57,6 @@ struct WaitingView: View {
       .bosunGround()
       .navigationTitle("Waiting")
       .appHeader()
-      .modifier(WaitingCountSubtitle(text: showsList ? headline : nil))
       // A refused second answer says so briefly in the default UI (the details are in Diagnostics).
       .task(id: model.notice) {
         guard model.notice != nil else { return }
@@ -112,13 +90,6 @@ struct WaitingView: View {
       .sheet(isPresented: $snoozedShown) { SnoozedView().environmentObject(model) }
       .onChange(of: model.waiting) { _, waiting in openFirstIfAsked(waiting) }
     }
-  }
-
-  /// "4 need you · 2 working": the working count only when a Mac reports activity.
-  private var headline: String {
-    WaitingCount.headline(
-      needYou: model.waiting.count, working: model.working.reported ? model.working.working : nil,
-      snoozed: model.snoozed.count, failed: model.asksError != nil)
   }
 
   /// When the earliest snooze ends: the list is worked out again then (no polling).

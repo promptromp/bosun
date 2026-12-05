@@ -96,10 +96,10 @@ the values below are what carries over.
 
 ### The headline
 
-The large title stays "Waiting". Under it, the count: "4 need you · 3 working", "4 need you", "Nothing needs you ·
-3 working", or "Nothing needs you" (from `WaitingCount`, which grows the working part). On iOS before 26, the count
-is the list's first row, as now. When the requests could not be read (`failed`) and none waits, "Nothing needs you"
-is left out, as it may be untrue: "1 snoozed · 2 working", or "Not up to date" when nothing remains.
+The large title stays "Waiting", with no count line under it (dropped in task:2026-12-05/110np1: the sections'
+chips already count, and it read as noise). When no request waits, the list's first line says "Nothing needs you"
+(with "· 1 snoozed", from `WaitingCount`), or the cloud-down sentence when the requests could not be read, as
+"nothing" may be untrue.
 
 ### Needs you
 

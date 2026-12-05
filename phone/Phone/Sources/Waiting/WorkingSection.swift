@@ -3,18 +3,20 @@
 // the group are two list rows of `WaitingList`; the row is `WorkingRowView`, split off to keep each view short.)
 import SwiftUI
 
-/// A section heading: the title in ink, big enough to read as a section, and its count in a chip of the section's
-/// colour (amber for Needs you, teal for Working), read as one ("Needs you, 4").
+/// A section heading: the title (Working's as big as the large title, Needs you's a softer caption), and its count in
+/// a chip of the section's colour (amber for Needs you, teal for Working), read as one ("Needs you, 4").
 struct CountHeading: View {
   let title: String
   let count: Int
   let ground: Color
   let text: Color
   let identifier: String
+  var font: Font = BosunType.sectionHeading
+  var color: Color = Palette.ink
 
   var body: some View {
     HStack(spacing: 10) {
-      Text(title).font(BosunType.sectionHeading).foregroundStyle(Palette.ink)
+      Text(title).font(font).foregroundStyle(color)
       Text(verbatim: "\(count)").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(text)
         .padding(.horizontal, 9).padding(.vertical, 2)
         .background(Capsule().fill(ground))

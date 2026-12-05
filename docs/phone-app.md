@@ -127,10 +127,10 @@ name, and a gear at the right that opens Settings.
 
 ### Waiting
 
-Waiting is a to-do list. Under the title a line counts it: "4 need you · 3 working", or "Nothing needs you" when
-no request does (with "· 2 snoozed" when some are set aside). When there is nothing at all to show, no cards, no
-snoozed requests and no Working rows, the screen says "Nothing waiting" and when you last answered. (Before iOS 26
-the count line is the list's first row.)
+Waiting is a to-do list. "Needs you" heads the requests, with their count in an amber chip, and "Working" the
+windows at work, with theirs in a teal one; when no request waits, the list says "Nothing needs you" (with "· 2
+snoozed" when some are set aside). When there is nothing at all to show, no cards, no snoozed requests and no
+Working rows, the screen says "Nothing waiting" and when you last answered.
 
 **Needs you** has one card per request, newest first, whatever Mac it came from. A card shows, top to bottom:
 

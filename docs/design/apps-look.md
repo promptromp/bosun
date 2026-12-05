@@ -138,8 +138,9 @@ adjusts a value in `DESIGN.md` if one fails.
 
 ### Screens
 
-- **Waiting:** the summary under the title ("3 need you, 2 working"); "Needs you" and "Working" as section headings
-  (22 points, ink) with the count in a chip of the section's colour, amber or teal; each request as an open row with
+- **Waiting:** no summary under the title (the chips count); "Working" as a section heading as big as the large
+  titles (28 points, ink), and "Needs you" as a softer caption over the cards (18 points, semibold, soft ink), each
+  with the count in a chip of the section's colour, amber or teal; each request as an open row with
   a thin amber rail at the screen's edge: its window and Mac with the time on one line, the title, what the action
   does in one or two plain lines, then the primary answer as a navy pill, the other as a fill pill, Snooze and More
   as bare icons; a request only the Mac can answer says "Needs you at the Mac" in amber. A Working row's second line
