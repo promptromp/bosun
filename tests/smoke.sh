@@ -1915,6 +1915,7 @@ section approvals "approvals" covers 'libexec/bosun-guard,libexec/bosun-launch,l
 out="$(cd "$REPO_A" && BOSUN_APPROVALS_ENABLED=1 BOSUN_ORCHESTRATOR=orch "$BOSUN" launch orch 2>&1)"
 check "approvals on: both approval hooks, next to the settings' own guard" bash -c 'grep -q PermissionRequest <<<"$1" && grep -q -- "--permission-request" <<<"$1" && grep -q -- "--approvals" <<<"$1" && [ "$(grep -o "guard" <<<"$1" | wc -l)" -ge 3 ]' _ "$out"
 check "approvals on: the post hook runs on PostToolUse and PostToolUseFailure" bash -c 'grep -qE "PostToolUse[^F]" <<<"$1" && grep -q PostToolUseFailure <<<"$1" && [ "$(grep -o -- "--post-tool-use" <<<"$1" | wc -l)" -eq 2 ]' _ "$out"
+check "approvals on: the plan check runs on Stop" bash -c 'grep -q Stop <<<"$1" && grep -q -- "--stop" <<<"$1"' _ "$out"
 # State of its own, so the rest of the suite sees the ledger it expects.
 ap() { BOSUN_STATE_DIR="$WORK/approvals-state" BOSUN_APPROVALS_GATED_COMMANDS=touch "$BOSUN" "$@"; }
 # ledger approve runs from a terminal here: run from an agent session it checks my words there, and refuses
@@ -1942,6 +1943,12 @@ post="$(jq -c '. + {hook_event_name: "PostToolUse", tool_use_id: "toolu_1", tool
 check "the post hook prints nothing" test -z "$(ap guard --post-tool-use <<<"$post")"
 check "... and its success closed the proposal" test "$(ap ledger show 'mypr:acme/api#7' | jq -r '.proposal')" = null
 check "... as carried out by the approved call" contains "$(ap ledger show 'mypr:acme/api#7' | jq -r '.history[-1].note')" "carried out by the approved call (Bash)"
+stop="$(jq -nc --arg m "**Needs your approval**
+1. mypr:acme/api#7: \`touch $WORK/approved\`" '{hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: $m}')"
+check "a plan that shows an unrecorded outward call is sent back at its stop" test "$(ap guard --stop <<<"$stop" | jq -r .decision)" = block
+check "... but only once" test -z "$(ap guard --stop <<<"$(jq -c '.stop_hook_active = true' <<<"$stop")")"
+ap ledger propose 'mypr:acme/api#7' --run "touch $WORK/approved" >/dev/null
+check "... and once recorded as shown, it stops" test -z "$(ap guard --stop <<<"$stop")"
 unset BOSUN_APPROVALS_ENABLED
 check "with approvals off the post hook does nothing" test -z "$(ap guard --post-tool-use <<<"$post")"
 mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
