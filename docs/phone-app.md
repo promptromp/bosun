@@ -57,7 +57,8 @@ start bosun again.
 
 **What reaches the phone.** A window that waits at a prompt becomes a request about 10 seconds later while you are
 away from the Mac. While you are using the Mac (a key or the mouse in the last minute) it waits up to 2 minutes
-first, since you may answer it at the desk.
+first, since you may answer it at the desk; one the phone can only send you back to the Mac for waits until you
+have left the Mac, however long that takes.
 
 **An answer from the phone** reaches the window only while it still waits at that same prompt: bosun reads the
 prompt again just before the first key, and checks the screen before every key. A late answer, or one for a prompt

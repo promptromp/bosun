@@ -22,7 +22,10 @@ STATUS_VERSION = 1
 DOING_MAX = 120
 ELLIPSIS = "\u2026"
 HOLD_IDLE_SECONDS = 60  # an ask is sent once the Mac has been idle this long...
-HOLD_WAIT_SECONDS = 120  # ...or the ask has waited this long
+HOLD_WAIT_SECONDS = (
+    120  # ...or, for an ask the phone can answer, once it has waited this long; an at-the-Mac ask
+)
+# (AT_MAC_CATEGORY) has no such cap: while the Mac is in use it is answered there (the owner, 2026-12-05)
 
 PROPOSAL_KIND = "proposal"
 PROPOSAL_TEXT_MAX = 600  # as a window ask's body (claude_prompts.BODY_CHARS)
@@ -186,11 +189,15 @@ def _category(ask: Ask) -> str:
     return _CATEGORIES.get(ask.kind, "ASK_AT_MAC")  # an unknown kind fails closed to a dialog
 
 
-def _held(facts: PhoneFacts, since: datetime) -> bool:
-    if facts.idle_seconds is None:
+def _held(facts: PhoneFacts, since: datetime, category: str) -> bool:
+    """Whether the ask waits for me to leave the Mac: no input for HOLD_IDLE_SECONDS sends it, and so does
+    HOLD_WAIT_SECONDS of waiting, but only for an ask the phone can answer (an at-the-Mac one stays while the
+    Mac is in use, since the phone could only say to go to the Mac). An unknown idle time holds nothing."""
+    if facts.idle_seconds is None or facts.idle_seconds >= HOLD_IDLE_SECONDS:
         return False
-    waited = (_aware(facts.now) - _aware(since)).total_seconds()
-    return facts.idle_seconds < HOLD_IDLE_SECONDS and waited < HOLD_WAIT_SECONDS
+    if category == AT_MAC_CATEGORY:
+        return True
+    return (_aware(facts.now) - _aware(since)).total_seconds() < HOLD_WAIT_SECONDS
 
 
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
@@ -214,7 +221,7 @@ def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, di
         category=_category(ask),
         variant="timeSensitive",
         since=_time(since),
-        held=_held(facts, since),
+        held=_held(facts, since, _category(ask)),
     )
     return since, entry
 
@@ -237,7 +244,6 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
         "category": AT_MAC_CATEGORY,
         "variant": "active",
         "since": _time(since),
-        "held": _held(facts, since),
         "item": proposal.item_id,
         "action": action,
         "answerable": proposal.answerable,
@@ -252,6 +258,7 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
             effect=proposal.effect or (CALL_EFFECT if proposal.spec_hash else TASK_EFFECT),
             category=DECIDE_AUTH_CATEGORY,
         )
+    entry["held"] = _held(facts, since, entry["category"])
     if proposal.spec_hash:
         entry["specHash"] = proposal.spec_hash
     return since, entry

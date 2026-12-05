@@ -43,8 +43,9 @@ build guidance". The phone app is in [its design note](phone.md).
    - the Mac's one-time choices.
 
    That includes the orchestrator's outward calls, which wait at a permission prompt: a Slack message, a merge, a
-   push. It arrives about 10 seconds after the window starts waiting when you are away from the Mac, and after up
-   to 2 minutes while you are using it.
+   push. It arrives about 10 seconds after the window starts waiting when you are away from the Mac. While you are
+   using it, one the phone can answer arrives after up to 2 minutes, and one it could only send you back to the Mac
+   for (`ASK_AT_MAC`) waits until you have left it (the owner's choice, 2026-12-05).
 2. **The phone's answer reaches that window** only if it still waits at the same prompt. It never reaches a later
    prompt, and never arrives twice.
 3. **A window takes a message from the phone,** by `bosun send`'s rules: an idle window takes it at once, a busy one
@@ -184,7 +185,10 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
     - `variant`: `timeSensitive`, since a waiting window stops its work;
     - `since`.
   - **`held`:** true while the ask waits for you to leave the Mac. An ask is sent once the Mac has had no keyboard or
-    mouse input for 60 seconds, or once it has waited 2 minutes.
+    mouse input for 60 seconds. One the phone can answer is also sent once it has waited 2 minutes; an at-the-Mac
+    ask (`ASK_AT_MAC`) has no such cap, since while you are at the Mac you answer it there (the owner, 2026-12-05,
+    after 10 of 11 at-the-Mac asks alerted while the owner was at the desk). So a sent at-the-Mac ask can read `held`
+    again once you are back at the Mac; the relay keeps it open (it closes only an ask the report no longer has).
 - **`watch`:** folders whose change means "ask again", so the relay doesn't need to know bosun's paths.
 
 **`bosun phone answer <ask id> (--choice <label> | --text -) [--json]`** reads the window again and answers only if
@@ -483,7 +487,7 @@ four that only grow the contract:
 | `yes`, `no` | only when answerable: `Approve`, `Reject` (the labels `bosun phone answer --choice` takes) |
 | `variant` | `active`, not `timeSensitive`: no window stops while a proposal waits |
 | `since` | `proposed_at` |
-| `held` | the same hold as a window's ask, from `proposed_at` |
+| `held` | the same hold as a window's ask of its category, from `proposed_at`: an answerable proposal's capped at 2 minutes, an at-the-Mac one's not |
 | `item` (new) | the ledger id, unhashed |
 | `action` (new) | the action line, redacted, at most 600 characters (the body today; kept apart so that the body's wording can change) |
 | `specHash` (new) | the spec's hash (`approvals.spec_hash`), which an approval is tied to; left out for a proposal with no spec |
@@ -504,7 +508,9 @@ there (checked), and the relay keeps its own state in `relay/` below it. Measure
 
 - A proposal can wait for hours. The relay reports every 30 s (every 10 s only while an ask is held,
   `reportIntervalWhileHeld`), and at once on each ledger write, since the state folder is watched; while any ask is
-  open it polls answers every 5 s, as it does for a window that waits at a prompt.
+  open it polls answers every 5 s, as it does for a window that waits at a prompt. Since at-the-Mac asks have no
+  cap on their hold, a pending at-the-Mac proposal keeps the relay on its 10 s report for as long as the Mac is in
+  use (never on an idle Mac): a report costs about 1.4 s of wall time and as much CPU (user and system, measured 2026-12-05).
 - The first report after the update sends every proposal that already needs you, each an alert, once.
 - Today's relay writes the `Ask` record from the fields it knows, so `item`, `action`, `specHash` and `answerable`
   stay on the Mac. In step 2 the phone carries `answerable` and `item` (and `action`, should the body's wording drift
