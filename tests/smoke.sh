@@ -6600,6 +6600,7 @@ FAKE
   check "Esc cancels the turn, which fires no hook, and the screen says idle" wait_for 60 al_has agyl idle
   al_window agyl "please ask" Enter
   check "... a window at a dialog reads waiting" wait_for 60 al_has agyl waiting
+  check "... since bosun's PreToolUse hook left the command to agy: its askedAt, the wait's own time" bash -c '[ "$(jq -r ".[] | select(.name == \"agyl\") | .agent.statusUpdatedAt" <<<"$1")" = "$(jq -r .askedAt "$2")" ]' _ "$(al sessions --json)" "$AL_STATE/agy/agyl.json"
   # Refused either way; which of its two refusals says so depends on whether its screen shows the dialog yet.
   check "... and bosun send refuses it, so a pasted Enter never answers it" wait_for 30 fails_with "asking something on its screen" al send --no-item agyl "go on"
   al_window agyl Escape

@@ -579,7 +579,7 @@ nothing new (requested from Apple 2026-12-05).
 **Done (2026-12-05): #114's review minors.** `bosun init` can take a set Mac name away (`n`); a phone answer's reads
 stay within its 50 s budget; a long session's signal file keeps its SessionStart line through a trim, which
 `claude_state.adopt` needs; the design note says how a two-line Bash command reads on the screen check; `ledger spawn`'s
-one-line error no longer names `--details`. Left: two agy dialogs in one turn share a phone ask id (task:2026-12-05/121pff, proposed).
+one-line error no longer names `--details`. Two agy dialogs of one model call sharing a phone ask id: below, under agy.
 
 **In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
 fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
@@ -664,6 +664,12 @@ its `auto` mode, with a small plugin of bosun's installed into `agy` for its hoo
 refused. Built and tested against a stand-in, in the smoke and Docker suites. **Next for `agy`:** the live run
 on the real `agy` (`tests/sandbox.sh mac live agy`, which needs a person to sign in inside the throwaway VM),
 which has not passed yet; until it does, windows on `agy` stay a preview. Then OpenCode and GitHub Copilot CLI.
+
+**Done (2026-12-05), against the stand-in: each `agy` dialog has its own wait.** A waiting `agy` window said it
+waited since its last model call, so two commands of one model call that `agy` asked about shared a phone ask id
+and the second never reached the phone. bosun's PreToolUse hook now writes when it left a command to `agy`
+(`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
+second command's PreToolUse only after the first dialog is answered, which this relies on.
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;

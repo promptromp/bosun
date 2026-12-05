@@ -357,6 +357,19 @@ class PreToolUseTest(HookCase):
     def asked(self, command: str) -> str:
         return self.answer("PreToolUse", self.body(command))
 
+    def test_a_command_left_to_agy_stamps_when_it_was_asked(self) -> None:
+        """A dialog may follow a command the plugin leaves alone: its time goes in the status file, as
+        askedAt, and only then. One that is approved shows no dialog and writes nothing."""
+        self.assertEqual(self.asked("git status"), APPROVAL)
+        self.assertNotIn("askedAt", agy_state.read_status("repo-conv"))
+        self.assertEqual(self.asked("date"), "")
+        self.assertEqual(agy_state.read_status("repo-conv")["askedAt"], 1234)
+
+    def test_a_failed_stamp_never_changes_the_answer(self) -> None:
+        with mock.patch.object(agy_state, "write_status", side_effect=OSError("read-only")):
+            self.assertEqual(self.asked("date"), "")
+            self.assertEqual(self.asked("git status"), APPROVAL)
+
     def assert_approved(self, *commands: str) -> None:
         for command in commands:
             self.assertEqual(self.asked(command), APPROVAL, command)
