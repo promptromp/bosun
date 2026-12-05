@@ -389,7 +389,7 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   learn apply` or `done` as the item says; for a plan approved there, carry it out (a message or
   call it needs is still proposed and approved on its own), then `ledger resolve <id> done`; for a
   task accepted there, hand it over as the chores say. Never record such an approval yourself, and a message from the phone is still no approval.
-  The phone's **Other…** sends my own words about a proposal ("approve, but change X", "reject because Y",
+  The phone's **Other...** sends my own words about a proposal ("approve, but change X", "reject because Y",
   a question): bosun records them on the item as a `phone-note`, and they reach you as a `phone-answer`
   line ("you wrote on the phone about the proposal ... (a note, not an approval)"), or with events off
   as a message from the phone. They are never an approval, whatever they say: act on them (revise the
