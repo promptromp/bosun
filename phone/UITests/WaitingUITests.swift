@@ -28,30 +28,6 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(condition(), what, line: line)
   }
 
-  /// The headline ("5 need you · 2 working"): the navigation subtitle on iOS 26 and later, the list's first
-  /// row before. Matched by its start, since the working part arrives with the Macs' reports.
-  private func headline(_ app: XCUIApplication, _ prefix: String) -> XCUIElement {
-    app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-  }
-
-  /// `.badge` reaches the accessibility value after the view updates: wait for it. iOS 26.x's tab bar
-  /// exposes no badge in the accessibility tree at all (the value stays empty, whatever the wait), so
-  /// there the headline's "<n> need you" is waited for instead: it counts the same requests as the badge,
-  /// which folded cards on screen no longer do.
-  private func waitForBadge(_ app: XCUIApplication, _ count: Int, line: UInt = #line) {
-    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
-      let prefix = count == 1 ? "1 needs you" : "\(count) need you"
-      XCTAssertTrue(
-        headline(app, prefix).waitForExistence(timeout: 10), "expected the headline to start \(prefix)",
-        line: line)
-    } else {
-      let tab = app.tabBars.buttons.element(boundBy: 0)
-      waitUntil("badge is \"\(tab.value ?? "nil")\", expected \(count)", line: line) {
-        ((tab.value as? String) ?? "").hasPrefix("\(count)")
-      }
-    }
-  }
-
   /// A list builds its rows lazily and the cards are tall: swipe until the element is on screen.
   private func scroll(_ app: XCUIApplication, to element: XCUIElement, line: UInt = #line) {
     _ = element.waitForExistence(timeout: 3)
@@ -123,7 +99,8 @@ final class WaitingUITests: XCTestCase {
   func testHeadlineAndFold() {
     let app = launch()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
-    XCTAssertTrue(headline(app, "5 need you \u{00B7} 2 working").waitForExistence(timeout: 10))
+    XCTAssertTrue(heading(app, "Needs you, 5").waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["waiting-count"].exists, "no count line under the title")
     XCTAssertTrue(row(app, "ask-demo-choice-rec").exists)
     // "Show 3 more" says three cards are folded (a row missing from a lazy list proves nothing); after
     // unfolding the third one exists.
@@ -190,6 +167,8 @@ final class WaitingUITests: XCTestCase {
     let wake = app.buttons["wake-ask-demo-approve"]
     XCTAssertTrue(wake.waitForExistence(timeout: 5))
     wake.tap()
+    // The woken card comes back first, above where the list was scrolled to (a lazy list has no row off screen).
+    app.tabBars.buttons.element(boundBy: 0).tap()
     XCTAssertTrue(row(app, "ask-demo-approve").waitForExistence(timeout: 10))
     waitForBadge(app, 5)
   }
@@ -343,5 +322,40 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["approve · notification"].exists)
     XCTAssertFalse(app.buttons["request-approve"].exists)
     XCTAssertFalse(app.textFields["request-text"].exists)
+  }
+}
+
+// The counts, read from the section headings (kept apart from the class, whose body would be over its length).
+extension WaitingUITests {
+  /// A section heading by its spoken label ("Needs you, 5", "Working, 2"), which carries the chip's count.
+  fileprivate func heading(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+  }
+
+  /// `.badge` reaches the accessibility value after the view updates: wait for it. iOS 26.x's tab bar
+  /// exposes no badge in the accessibility tree at all (the value stays empty, whatever the wait), so
+  /// there the Needs you heading's "Needs you, <n>" is waited for instead: its chip counts the same requests as
+  /// the badge, which folded cards on screen no longer do.
+  fileprivate func waitForBadge(_ app: XCUIApplication, _ count: Int, line: UInt = #line) {
+    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
+      // The heading is a row of a lazy list: back at the top, where it is, if the test scrolled away (tapping the
+      // selected tab scrolls its list up; a slow swipe if not, never one that pulls to refresh).
+      let label = "Needs you, \(count)"
+      var tries = 0
+      while !heading(app, label).waitForExistence(timeout: 3), tries < 3 {
+        if tries == 0 {
+          app.tabBars.buttons.element(boundBy: 0).tap()
+        } else {
+          app.collectionViews.firstMatch.swipeDown(velocity: .slow)
+        }
+        tries += 1
+      }
+      XCTAssertTrue(heading(app, label).exists, "expected the heading \(label)", line: line)
+    } else {
+      let tab = app.tabBars.buttons.element(boundBy: 0)
+      waitUntil("badge is \"\(tab.value ?? "nil")\", expected \(count)", line: line) {
+        ((tab.value as? String) ?? "").hasPrefix("\(count)")
+      }
+    }
   }
 }
