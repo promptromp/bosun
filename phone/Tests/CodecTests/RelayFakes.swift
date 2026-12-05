@@ -146,6 +146,7 @@ struct Sweep: Equatable, Sendable {
 actor FakeStore: RecordStore {
   var asks: [String: Ask] = [:]
   var macSaves: [MacSave] = []
+  var closesSaves: [MacCloses] = []
   var answerQueries: [[String]] = []
   var answersToReturn: [SeenAnswer] = []
   var commandQueries: [String] = []
@@ -183,6 +184,11 @@ actor FakeStore: RecordStore {
   func saveMac(deployment: String, status: Data, at: Date) async throws(StoreError) {
     try enter("saveMac")
     macSaves.append(MacSave(deployment: deployment, status: status, at: at))
+  }
+
+  func saveCloses(_ closes: MacCloses) async throws(StoreError) {
+    try enter("saveCloses")
+    closesSaves.append(closes)
   }
 
   func answers(askIds: [String]) async throws(StoreError) -> [SeenAnswer] {

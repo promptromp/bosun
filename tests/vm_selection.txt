@@ -55,6 +55,7 @@ year tests/sandbox/acme_year.py
 # --- none: no VM part needs these --------------------------------------------------------------------------------
 # Prose and the site (a page a part follows is in its covers: docs/updating.md, for work's ways-back).
 none docs/**
+none evals/**
 none *.md
 none mkdocs.yml
 none theme/**

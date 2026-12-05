@@ -20,9 +20,8 @@ final class WaitingCardsTests: XCTestCase {
     XCTAssertEqual(
       WhatHappens.of(ask(effect: "Merges the invoice-exporter PR.")),
       WhatHappens(text: "Merges the invoice-exporter PR.", clamped: false))
-    XCTAssertEqual(
-      WhatHappens.of(ask(options: ["Squash", "Rebase"], recommended: 2)),
-      WhatHappens(text: "Recommended: Rebase", clamped: false))
+    // A recommendation is named on the row itself (Recommendation), so it adds no line here.
+    XCTAssertNil(WhatHappens.of(ask(options: ["Squash", "Rebase"], recommended: 2)))
     XCTAssertEqual(
       WhatHappens.of(ask(body: "  Line one\nLine two\nLine three \n")),
       WhatHappens(text: "Line one\nLine two\nLine three", clamped: true))
@@ -56,9 +55,8 @@ final class WaitingCardsTests: XCTestCase {
   }
 
   func testBlankEffectFallsBack() {
-    XCTAssertEqual(
-      WhatHappens.of(ask(options: ["Squash", "Rebase"], recommended: 2, effect: "  "))?.text,
-      "Recommended: Rebase")
+    XCTAssertNil(WhatHappens.of(ask(options: ["Squash", "Rebase"], recommended: 2, effect: "  ")))
+    XCTAssertEqual(WhatHappens.of(ask(body: "b", effect: "  "))?.text, "b")
   }
 
   func testAChoiceWithNothingElseShowsItsBody() {

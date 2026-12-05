@@ -76,9 +76,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     Recorder.note("apns-failed", String(describing: error), source: Source.app)
   }
 
-  /// Background pushes. Only the silent subscription's (content-available, no alert)
-  /// moves the card; anything else is logged. bosun-db-v1 and the query subscription
-  /// send alerts with mutable content, which go to the NSE, not here.
+  /// Background pushes. Only the silent subscriptions' (content-available, no alert) move the card: a new request's
+  /// shows it, a Mac's Closes record's takes closed requests off it (`CardBackground.closes`); anything else is
+  /// logged. bosun-db-v1 and the query subscription send alerts with mutable content, which go to the NSE, not here.
   func application(
     _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
@@ -86,15 +86,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     let received = Date()
     NotificationCenter.default.post(name: .bosunAsksChanged, object: nil)
     let note = CKNotification(fromRemoteNotificationDictionary: userInfo)
-    guard let queryNotification = note as? CKQueryNotification, let sub = queryNotification.subscriptionID,
-      SubscriptionIDs.silentAll.contains(sub)
-    else {
+    let queryNotification = note as? CKQueryNotification
+    let route = SilentRoute.of(queryNotification?.subscriptionID)
+    guard let queryNotification, let sub = queryNotification.subscriptionID, route != .other else {
       Recorder.note(
         "remote-notification",
         "keys=\(userInfo.keys.map { "\($0)" }.sorted()) subscription=\(note?.subscriptionID ?? "nil") "
           + "state=\(application.applicationState.rawValue)",
         source: Source.app)
       completionHandler(.noData)
+      return
+    }
+    guard route == .asks else {
+      CardBackground.closesPush(
+        queryNotification.recordID, appState: application.applicationState.rawValue, done: completionHandler)
       return
     }
     let pushed = PushCodec.parse(
@@ -147,6 +152,8 @@ enum CardBackground {
       askId: askId, title: title ?? "", body: "", variant: meta.variant, window: meta.window,
       category: meta.category, sentAt: pushed.sentAt ?? received, deployment: meta.deployment,
       donation: meta.donation, options: meta.options, recommended: meta.recommended)
+    // What the Macs closed since, read beside the record, so the card catches up on closes it missed.
+    async let closes = ClosesCatchUp.run(timeout: 4)
     // The body is not among the three desiredKeys: fetch the record, briefly.
     if let recordID, !BosunConfig.containerID.isEmpty {
       let fetched: Ask? = await withTimeout(4) {
@@ -154,6 +161,7 @@ enum CardBackground {
       }
       if let fetched { ask = fetched }
     }
+    let caught = await closes
     LatestAsk.save(ask)
     Conversations.remember(ask)
     let latency = pushed.sentAt.map { "\(PushCodec.latencyMs(sentAt: $0, now: received))" } ?? "unknown"
@@ -161,7 +169,7 @@ enum CardBackground {
     let event = Recorder.event(
       "la-update",
       "\(detail) subscription=\(subscription) latencyMs=\(latency) appState=\(appState) "
-        + "body=\(ask.body.isEmpty ? "missing" : "fetched")",
+        + "body=\(ask.body.isEmpty ? "missing" : "fetched") \(caught.detail)",
       source: Source.app)
     await Recorder.upload([event], source: Source.app)
     // A request that comes while the app is in front starts the card if none is live (a swiped one too).

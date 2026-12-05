@@ -55,7 +55,7 @@ taken from `app/publisher.json`. The relay, the Mac helper that carries requests
 
 ## The records
 
-Everything lives in the private database of one iCloud container. Five record types:
+Everything lives in the private database of one iCloud container. Six record types:
 
 | Record | Zone | Written by | What it holds |
 |---|---|---|---|
@@ -63,16 +63,18 @@ Everything lives in the private database of one iCloud container. Five record ty
 | `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, ...), the Mac's name, whether the phone was locked |
 | `Event` | default | the phone | A line of the phone's log (name, detail, source), which the relay's Diagnostics line and the stand-in's `watch` show |
 | `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, the requests it closed in the last 24 hours, and the phone answers that missed (`missed`, the relay's) |
+| `Closes` | default | the Mac | One per Mac (`closes-<name>`): its name, when it was saved (`savedAt`), and `closed`, a JSON map of the requests it closed in the last 24 hours to when each closed: the same ids as the `Mac` record's list. Saved only when that set changes, so that its silent push means a close ([below](#when-a-request-is-closed-at-the-mac)) |
 | `Command` | default | the phone, then the Mac | One per control (`cmd-<id>`): the action and its arguments, when it was asked; the Mac sets its state (requested, running, done, failed, expired), a one-line result and when it finished |
 
 The record types and their indexes are in `phone/CloudKit/schema.ckdb`. A new type or index is made in the
 Development environment and deployed to Production in the CloudKit Console, by hand: TestFlight builds use
-Production.
+Production. So is a new kind of subscription: Production refuses to create one until a Development build has
+created it once (the relay's `subscribe --kind`, or the app run from Xcode) and the schema is deployed.
 
 **Why only requests are in a custom zone.** The database subscription that alerts fires for any change in any
 custom zone. So only `Ask` records go there, and everything that must not alert (answers, the phone's log, Mac
-status, commands) goes in the default zone. For the same reason a request is never edited after it is sent: a Mac
-closes a request by listing its id in its own `Mac` record.
+status, commands, closes) goes in the default zone. For the same reason a request is never edited after it is sent:
+a Mac closes a request by listing its id in its own `Mac` and `Closes` records.
 
 **Why `meta`.** A CloudKit push carries at most three of the record's fields. The notification needs more (the
 variant, the window, the category, the Mac's name, a choice's options and recommendation), so they travel packed
@@ -87,18 +89,24 @@ as a plain approval). The notification service extension fetches the record when
 | `bosun-zone-asks-v1` | the `Asks` zone | at launch, only if the database one is refused | The same |
 | `bosun-ask-silent-asks-v1` | silent, the `Asks` zone | at every launch | A content-available push with no alert, which wakes the app to update the card |
 | `bosun-ask-silent-v1` | silent, no zone | by hand only (Diagnostics, or the relay's test commands) | The older silent push; whether it covers the `Asks` zone was never established |
+| `bosun-closes-silent-v1` | silent, query on `Closes`, no zone | at every launch | A content-available push with no alert when a Mac's `Closes` record is created or changed, which wakes the app to take what the Mac closed off the card and out of Notification Center |
 | `bosun-ask-created-v1` | query | never (retired) | Its alert used localization keys, and iOS discards every change the extension makes to such an alert. The relay's test commands can still delete it |
 
 Registering a subscription that exists is harmless, so the app does it at every launch, background launches
-included. The relay polls rather than subscribing: pushes to Macs are reported unreliable.
+included. The closes subscription is a query subscription with no zone, which Apple's `CKSubscription.h` says
+covers the whole database; a database subscription would not do, since the default zone takes no part in those.
+What a device has shown is less: the retired `bosun-ask-created-v1`, a query subscription with no zone on records
+then in the default zone, sent its alert on creation. A silent push on an update of a default-zone record is
+unproven, and it is the closes push's usual case, since each Mac has one `Closes` record and every close after the
+first changes it: it is the first check on the device ([the next build](#the-next-build)). The relay polls rather than subscribing: pushes to Macs are reported unreliable.
 
 ## The Lock Screen card and card mode
 
 The card is a Live Activity. Two facts from the proof of concept shape it:
 
 - **Only the app changes the card.** The notification service extension cannot see it. The card changes when the
-  app runs: at launch, after a notification button, on coming to the foreground, or when the silent push wakes it.
-  iOS rations those wake-ups and never wakes an app the user swiped closed.
+  app runs: at launch, after a notification button, on coming to the foreground, or when a silent push wakes it (a
+  new request's, or a Mac's closes). iOS rations those wake-ups and never wakes an app the user swiped closed.
 - **Only the app in the foreground, or an App Intent, starts the card** (the "Show bosun card" phrase, or a Shortcuts
   automation each morning). It lasts 8 hours, and up to 4 more on the Lock Screen. A start from the background, a
   silent push's wake included, is refused (`ActivityAuthorizationError.visibility`). The one way around it is
@@ -121,6 +129,36 @@ The card shows the newest request still waiting. Answered stays answered: every 
 before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
 A button on a card that has moved on (a newer request came, or the request was answered elsewhere) answers nothing.
 After an answer, with more waiting, the card offers Next.
+
+### When a request is closed at the Mac
+
+A request answered at the Mac (or gone from its window some other way) leaves the card and Notification Center
+without the app being opened. The relay keeps its closed list (`state.closed`, 24 hours) and, in the same pass that
+changes it, saves the Mac's `Closes` record before the `Mac` record (`RelayAsks.closesDue`: only when a request
+joined the set or left it before its 24 hours; the 5-minute heartbeat and an id aging out never save it, and a
+failed save waits for the next report). Its silent push (`bosun-closes-silent-v1`) wakes the app in the background,
+which:
+
+- reads the Macs' `Mac` and `Closes` records, and the pushed record by its id (a query can lag behind a save);
+- writes the closed map whole (`ClosedSources.store`: per Mac, the newer of its two records; a `Closes` record
+  newer than the `Mac` record wins, the other way round the `Mac` record does, and an older relay's Mac with no
+  `Closes` record keeps its list), the same rule as the app's own read of the Macs;
+- removes the closed requests' delivered notifications;
+- moves the card off a closed request, to the next one waiting or idle, through the card's own refresh
+  (`la-update path=closes`);
+- tells iOS what it found (new data, no data, failed) within 20 seconds.
+
+Every other background refresh of the card reads the closes too: a launch, a notification response or a card
+button (the card's refresh), the new-request push (`path=bg`, beside the record's fetch) and the notification
+service extension (`nse-closes`: beside its alert's work, never holding the alert, and best effort, since iOS may end
+the extension once the alert is out). So a closes push that never came is made up by the next of these. A request
+that leaves Waiting any other way (dismissed, expired) moves the card on in the same way.
+
+The limits are iOS's: a silent push is low priority and iOS delivers it when it chooses, usually within seconds
+on a charged phone in use, later in Low Power Mode or on a low battery, and several in a burst may arrive as one.
+It never reaches an app the user swiped closed. Otherwise the card catches up when the app next runs. The way
+around them is an APNs push of type `liveactivity` that updates the card itself, which needs a push key on the Mac
+(set aside, as for push-to-start).
 
 **Card mode** ("Quiet notifications while it shows", off by default) gives one alert per request, not two. The
 rule, in `CardMode` (`phone/Shared/Codec/CardMode.swift`):
@@ -229,6 +267,9 @@ The relay deletes records once a day, at most 200 in all per sweep: `Answer` and
 `Ask`: a device check must first show that deleting one in the `Asks` zone doesn't set off the alerting
 subscription.
 
+Nobody deletes a `Closes` record: one per Mac, saved over, with only request ids and times. Forget leaves it, and
+the relay of a Mac still running saves it again at its next close.
+
 The phone deletes one kind: a `Mac` record, when you forget that Mac (`MacForget`, `PhoneModel.forgetMac`). Every
 row offers Forget, green or grey, with a record or known only from its requests. The phone deletes every `Mac`
 record whose cleaned name is the row's, and a record already gone counts as deleted. It keeps when each Mac was
@@ -309,7 +350,12 @@ From the TestFlight builds' reviews, in order:
    normal day before tuning the 3-second wait. **So is the card coming back** (`CardResume`): the UI tests run in
    demo mode, which skips the foreground path. On the phone, from the Mac's `watch`: swipe the card, send a request,
    open the app (`la-update path=foreground ... result=resumed started`); open it again with nothing new
-   (`resume=nothing-new`); and once from a cold launch.
+   (`resume=nothing-new`); and once from a cold launch. **So is the closes push**
+   ([above](#when-a-request-is-closed-at-the-mac)): with the card showing a request and the app in the background,
+   answer it at the Mac; the Mac's `watch` should show `la-update path=closes ... closes=ok ... added=1` and the card
+   go idle or move on within seconds, the request's notification gone. First of all a second answer at the Mac
+   while that Mac's `Closes` record exists: an update, which `.firesOnRecordUpdate` must deliver, and the push's
+   usual case. Then the same in Low Power Mode, and with the app swiped closed (nothing until it opens).
 4. **A lost reply when saving a command** can still lead, on one path, to a second send.
 5. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
 6. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings

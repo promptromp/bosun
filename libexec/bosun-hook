@@ -6,6 +6,15 @@
 #        bosun hook signal --window <window>
 #        bosun hook session --window <window> --conversation <name>
 #        bosun hook agent --harness <agent> --event <event>
+#        bosun hook decide --window <window>
+#
+# decide: the PermissionRequest hook `bosun launch` installs in Claude Code windows with BOSUN_PHONE_BRIDGE
+# (on by default when the phone relay is on), for a question or a Bash command (lib/claude_bridge.py; design:
+# docs/design/prompt-answers.md). While the dialog shows it waits, up to an hour, for the answer `bosun
+# phone answer` hands it, and prints it as Claude Code's decision: no keys, no screen. Answering at the Mac
+# still works and wins. It decides nothing (prints nothing) for anything else: a subagent's prompt, a
+# request it cannot tie to its call, a call that ended, BOSUN_PHONE_BRIDGE=0. It always exits 0, and an
+# error is an ERROR line in the hook log; it reads the config without dying, as agent does.
 #
 # agent: an agent's own hooks (the plugin bosun installs into Antigravity runs it), with the hook's JSON on
 # stdin and the agent's answer on stdout, which the agent waits for, so it runs in the foreground and
@@ -63,7 +72,7 @@ LOG_TO_FILE=0 # it runs on every prompt, and writes its errors to its own day's 
 # agent takes as a refusal of every tool in every window. It reads what it can (read_config falls back to
 # the defaults and the environment) and says so in the hook log. So does the session route, which must never
 # fail a session's start.
-if [ "${1:-}" = "agent" ] || [ "${1:-}" = "session" ]; then
+if [ "${1:-}" = "agent" ] || [ "${1:-}" = "session" ] || [ "${1:-}" = "decide" ]; then
   read_config
   mkdir -p "$BOSUN_STATE_DIR" "$BOSUN_LOG_DIR" 2>/dev/null || true
 else
@@ -97,6 +106,23 @@ signal() {
 if [ "${1:-}" = "signal" ]; then
   shift
   signal "$@"
+  exit 0
+fi
+
+# Its stdout is Claude Code's decision, so nothing else goes there; whatever happens it exits 0, which with
+# nothing printed leaves the dialog to the keyboard.
+decide() {
+  [ "$BOSUN_PHONE_BRIDGE" != "0" ] || {
+    cat >/dev/null
+    return 0
+  }
+  BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_LOG_DIR="$BOSUN_LOG_DIR" \
+    python3 "$BOSUN_ROOT/lib/claude_bridge.py" hook "$@" 2>>"$BOSUN_LOG_DIR/hook-$(date +%F).log" || true
+}
+
+if [ "${1:-}" = "decide" ]; then
+  shift
+  decide "$@"
   exit 0
 fi
 

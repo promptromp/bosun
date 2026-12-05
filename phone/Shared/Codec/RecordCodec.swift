@@ -102,7 +102,7 @@ enum RecordCodec {
     )
   }
 
-  // The Mac and Command records live in the default zone: they cause no push.
+  // The Mac, Closes and Command records live in the default zone: the alerting subscriptions never fire for them.
 
   static func record(_ mac: MacRecord) -> CKRecord {
     record(deployment: mac.deployment, reportedAt: mac.reportedAt, statusJSON: mac.status.json)
@@ -125,6 +125,28 @@ enum RecordCodec {
     return MacRecord(
       deployment: deployment, reportedAt: reportedAt,
       status: MacStatus.decode((record["status"] as? String) ?? ""))
+  }
+
+  /// A Mac's Closes record, in the default zone like its Mac record: a custom zone would set off the alerting
+  /// database subscription.
+  static func record(_ closes: MacCloses) -> CKRecord {
+    let ckRecord = CKRecord(
+      recordType: RecordType.closes,
+      recordID: CKRecord.ID(recordName: MacCloses.recordName(closes.deployment)))
+    ckRecord["deployment"] = closes.deployment
+    ckRecord["savedAt"] = closes.savedAt
+    ckRecord["closed"] = MacCloses.closedJSON(closes.closed)
+    return ckRecord
+  }
+
+  /// nil without the type, the deployment or the time; a missing or unreadable list reads as none.
+  static func closes(_ record: CKRecord) -> MacCloses? {
+    guard record.recordType == RecordType.closes, let deployment = record["deployment"] as? String,
+      let savedAt = record["savedAt"] as? Date
+    else { return nil }
+    return MacCloses(
+      deployment: deployment, savedAt: savedAt,
+      closed: MacCloses.decodeClosed((record["closed"] as? String) ?? ""))
   }
 
   static func record(_ command: Command) -> CKRecord {

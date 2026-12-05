@@ -1915,6 +1915,7 @@ section approvals "approvals" covers 'libexec/bosun-guard,libexec/bosun-launch,l
 out="$(cd "$REPO_A" && BOSUN_APPROVALS_ENABLED=1 BOSUN_ORCHESTRATOR=orch "$BOSUN" launch orch 2>&1)"
 check "approvals on: both approval hooks, next to the settings' own guard" bash -c 'grep -q PermissionRequest <<<"$1" && grep -q -- "--permission-request" <<<"$1" && grep -q -- "--approvals" <<<"$1" && [ "$(grep -o "guard" <<<"$1" | wc -l)" -ge 3 ]' _ "$out"
 check "approvals on: the post hook runs on PostToolUse and PostToolUseFailure" bash -c 'grep -qE "PostToolUse[^F]" <<<"$1" && grep -q PostToolUseFailure <<<"$1" && [ "$(grep -o -- "--post-tool-use" <<<"$1" | wc -l)" -eq 2 ]' _ "$out"
+check "approvals on: the plan check runs on Stop" bash -c 'grep -q Stop <<<"$1" && grep -q -- "--stop" <<<"$1"' _ "$out"
 # State of its own, so the rest of the suite sees the ledger it expects.
 ap() { BOSUN_STATE_DIR="$WORK/approvals-state" BOSUN_APPROVALS_GATED_COMMANDS=touch "$BOSUN" "$@"; }
 # ledger approve runs from a terminal here: run from an agent session it checks my words there, and refuses
@@ -1942,6 +1943,12 @@ post="$(jq -c '. + {hook_event_name: "PostToolUse", tool_use_id: "toolu_1", tool
 check "the post hook prints nothing" test -z "$(ap guard --post-tool-use <<<"$post")"
 check "... and its success closed the proposal" test "$(ap ledger show 'mypr:acme/api#7' | jq -r '.proposal')" = null
 check "... as carried out by the approved call" contains "$(ap ledger show 'mypr:acme/api#7' | jq -r '.history[-1].note')" "carried out by the approved call (Bash)"
+stop="$(jq -nc --arg m "**Needs your approval**
+1. mypr:acme/api#7: \`touch $WORK/approved\`" '{hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: $m}')"
+check "a plan that shows an unrecorded outward call is sent back at its stop" test "$(ap guard --stop <<<"$stop" | jq -r .decision)" = block
+check "... but only once" test -z "$(ap guard --stop <<<"$(jq -c '.stop_hook_active = true' <<<"$stop")")"
+ap ledger propose 'mypr:acme/api#7' --run "touch $WORK/approved" >/dev/null
+check "... and once recorded as shown, it stops" test -z "$(ap guard --stop <<<"$stop")"
 unset BOSUN_APPROVALS_ENABLED
 check "with approvals off the post hook does nothing" test -z "$(ap guard --post-tool-use <<<"$post")"
 mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
@@ -2641,7 +2648,7 @@ check "a proposal that needs me is an ask of kind proposal, at the Mac, in the o
 proposal_ask="$(jq -r '[.asks[] | select(.kind == "proposal")][0].id' "$WORK/phone-proposal.json")"
 check "... answering it from the phone refuses (4): a bare PR number is not the phone's to approve" bash -c '
   out="$(BOSUN_STATE_DIR="$2" "$1" phone answer "$3" --choice Approve --json </dev/null)"; [ $? -eq 4 ] &&
-    jq -e ".answered == false" <<<"$out" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$proposal_ask"
+    jq -e ".answered == false and .reason == \"kind-not-answered\"" <<<"$out" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$proposal_ask"
 check "... and the report watches the state folder, where a ledger write lands" jq -e --arg s "$WORK/phone-proposal-state" \
   '.watch | index($s) != null' "$WORK/phone-proposal.json"
 # Step 2: gh pr ready on my own PR's URL is the phone's to approve, behind Face ID; bosun records it itself.
@@ -2669,7 +2676,8 @@ pp ledger propose 'learn:2026-12-05/cccccc' "[learn: repo-change] Itemized no" >
 pp phone report --json </dev/null >"$WORK/phone-proposal-3.json"
 check "a learning change is answerable, its card naming the kind, the item and the change" jq -e '
   [.asks[] | select(.item == "learn:2026-12-05/cccccc")] | length == 1 and (.[0] | .answerable == true
-    and .proposalKind == "learning" and .title == "Learning: change bosun: Itemized no"
+    and .proposalKind == "learning" and .title == "Change bosun: Itemized no"
+    and .subtitle == "Learning · bosun change · learn:2026-12-05/cccccc"
     and (.body | contains("learn:2026-12-05/cccccc") and contains("Scope an itemized no")))' "$WORK/phone-proposal-3.json"
 learn_ask="$(jq -r '[.asks[] | select(.item == "learn:2026-12-05/cccccc")][0].id' "$WORK/phone-proposal-3.json")"
 check "... Reject from the phone closes it as bosun learn reject does, noted from the phone" bash -c '
@@ -2691,12 +2699,12 @@ print(again[0] if again else \"none\")
 sys.stdout.write(ports.screen(\"gamma\"))" "$1" >"$4" && [ "$(head -n 1 "$4")" = "$3" ] && [ -n "$5" ] && [ "$(tail -n +2 "$4")" = "$5" ]' _ "$ROOT" "$BOSUN_STATE_DIR" "$gamma_ask" "$WORK/answer-ports.txt" "$gamma_screen"
 check "answer refuses a dialog with 4, in JSON" bash -c '
   out="$("$1" phone answer "$2" --choice Yes --json </dev/null)"; [ $? -eq 4 ] &&
-    jq -e ".exit == 4 and .answered == false and .window == \"gamma\" and .partial == false" <<<"$out" >/dev/null' _ "$BOSUN" "$gamma_ask"
+    jq -e ".exit == 4 and .answered == false and .window == \"gamma\" and .partial == false and .reason == \"kind-not-answered\"" <<<"$out" >/dev/null' _ "$BOSUN" "$gamma_ask"
 check "... and with text too" bash -c '"$1" phone answer "$2" --text - <<<"go on" 2>/dev/null; [ $? -eq 4 ]' _ "$BOSUN" "$gamma_ask"
 check "... typing nothing into its pane" bash -c '[ "$(tmux -L "$1" capture-pane -p -t =smoke:gamma)" = "$2" ]' _ "$SOCKET" "$gamma_screen"
 check "answer refuses a gone id with 3, in JSON" bash -c '
   out="$("$1" phone answer "toolu_gone:1:none" --choice Yes --json </dev/null)"; [ $? -eq 3 ] &&
-    jq -e ".exit == 3 and .id == \"toolu_gone:1:none\" and (.error | length > 0)" <<<"$out" >/dev/null' _ "$BOSUN"
+    jq -e ".exit == 3 and .id == \"toolu_gone:1:none\" and (.error | length > 0) and .reason == \"gone\"" <<<"$out" >/dev/null' _ "$BOSUN"
 check "answer without --choice or --text is usage (2), in JSON too" bash -c '
   out="$("$1" phone answer x --json </dev/null 2>/dev/null)"; [ $? -eq 2 ] && jq -e ".exit == 2" <<<"$out" >/dev/null' _ "$BOSUN"
 check "... and with both" fails_with "--choice or --text, not both" "$BOSUN" phone answer x --choice Yes --text -
@@ -3811,6 +3819,71 @@ check "... into the window" wait_for 30 grep -qx "answer text from phone" "$WORK
 check "... noted as bosun's paste" grep -q "$answer_hash" "$BOSUN_STATE_DIR/events/pasted.jsonl"
 check "... and never as the phone's" bash -c '! grep -qs "$1" "$2"' _ "$answer_hash" "$BOSUN_STATE_DIR/events/phone.jsonl"
 "$BOSUN" stop >/dev/null 2>&1
+
+# The decision bridge (docs/design/prompt-answers.md): the PermissionRequest hook bosun launch adds by
+# BOSUN_PHONE_BRIDGE, and `bosun hook decide` end to end on Claude Code 2.1.337's recorded payloads: bound to its call
+# by the signal line, it prints the answer handed to it, and nothing once the session's record no longer waits. The
+# window's Claude is a `sleep` with a session record, as fake_claude's are.
+section phone-bridge "the phone's answers through Claude Code's PermissionRequest hook (bosun hook decide)" covers 'libexec/bosun-hook,lib/claude_bridge.py,lib/prompt_bridge.py,lib/signals.py,lib/common.sh,tests/fixtures/claude/prompts/2.1.337/**'
+BRIDGE_PAYLOADS="$ROOT/tests/fixtures/claude/prompts/2.1.337/payloads"
+bridge_settings() { # <BOSUN_PHONE_BRIDGE> <HOME> [BOSUN_HOOK_SIGNALS]: what a repo window's launch adds for it
+  BOSUN_PHONE_BRIDGE="$1" HOME="$2" BOSUN_HOOK_SIGNALS="${3:-1}" bash -c 'source "$1/lib/common.sh"; load_config; bridge_hook_settings bridgewin' _ "$ROOT"
+}
+mkdir -p "$WORK/bridge-home/Library/LaunchAgents"
+check "BOSUN_PHONE_BRIDGE=1 adds the hook: questions and Bash, an hour's timeout, sync" bash -c '
+  jq -e --arg w bridgewin ".hooks.PermissionRequest == [{matcher: \"Bash|AskUserQuestion\", hooks: [{type: \"command\",
+    command: .hooks.PermissionRequest[0].hooks[0].command, timeout: 3600}]}]
+    and (.hooks.PermissionRequest[0].hooks[0].command | endswith(\"hook decide --window \" + \$w + \" \"))" <<<"$1" >/dev/null' _ "$(bridge_settings 1 "$WORK/bridge-home")"
+check "... auto adds nothing while the relay is off" test -z "$(bridge_settings auto "$WORK/bridge-home")"
+check "... nor does 0, nor 1 without the signal hooks it binds by" test -z "$(bridge_settings 0 "$WORK/bridge-home")$(bridge_settings 1 "$WORK/bridge-home" 0)"
+touch "$(HOME="$WORK/bridge-home" bash -c 'source "$1/lib/common.sh"; load_config; relay_plist' _ "$ROOT")"
+check "... and auto adds it while the relay is on" bash -c 'jq -e ".hooks.PermissionRequest | length == 1" <<<"$1" >/dev/null' _ "$(bridge_settings auto "$WORK/bridge-home")"
+check "repo windows and the orchestrator get it with their other hooks" bash -c '
+  BOSUN_PHONE_BRIDGE=1 bash -c "source \"\$1/lib/common.sh\"; load_config; repo_session_settings bridgewin; orchestrator_extra_settings" _ "$1" |
+    jq -s -e "all(.[]; [.hooks.PermissionRequest[].hooks[].command | select(contains(\"hook decide\"))] | length == 1)" >/dev/null' _ "$ROOT"
+BRIDGE_SESSION="$(jq -r .session_id "$BRIDGE_PAYLOADS/q-2-PermissionRequest.json")"
+BRIDGE_CALL="$(jq -r .tool_use_id "$BRIDGE_PAYLOADS/q-1-PreToolUse.json")"
+sleep 600 &
+bridge_claude=$!
+bridge_record() { # <status>: the window's Claude's session record
+  printf '{"pid":%d,"status":"%s","sessionId":"%s","statusUpdatedAt":%d}' "$bridge_claude" "$1" "$BRIDGE_SESSION" \
+    "$(($(date +%s) * 1000))" >"$HOME/.claude/sessions/$bridge_claude.json"
+}
+bridge_request="$BOSUN_STATE_DIR/decide/bridgewin/$BRIDGE_CALL.json"
+bridge_decide() { # <out file>: the hook in the background, as Claude Code runs it while the dialog shows
+  BOSUN_PHONE_BRIDGE=1 "$BOSUN" hook decide --window bridgewin <"$BRIDGE_PAYLOADS/q-2-PermissionRequest.json" >"$1" 2>&1 &
+  bridge_hook=$!
+}
+bridge_hand() { # <position>: the answer, as bosun phone answer hands it
+  python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1] + "/lib"); import prompt_bridge
+from agent_files import Decision
+prompt_bridge.hand(Path(sys.argv[2]), "bridgewin", sys.argv[3], sys.argv[4], Decision("option", int(sys.argv[5])))' \
+    "$ROOT" "$BOSUN_STATE_DIR" "$BRIDGE_CALL" "$BRIDGE_SESSION" "$1"
+}
+"$BOSUN" hook signal --window bridgewin <"$BRIDGE_PAYLOADS/q-1-PreToolUse.json"
+check "the call's signal line has its input's digest" bash -c 'tail -1 "$1/signals/bridgewin.jsonl" | jq -e ".input_sha | length == 32" >/dev/null' _ "$BOSUN_STATE_DIR"
+bridge_record waiting
+bridge_decide "$WORK/bridge-out-1"
+check "the hook waits at its call, its request there" wait_for 30 test -f "$bridge_request"
+bridge_hand 3
+check "... and prints the answer handed to it, by the question's own label" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null &&
+  jq -e ".hookSpecificOutput.decision.behavior == \"allow\" and .hookSpecificOutput.decision.updatedInput.answers == {\"Which fruit should the probe use?\": \"Cherry\"}" "$2" >/dev/null' _ "$bridge_hook" "$WORK/bridge-out-1"
+check "... leaving only its receipt, for bosun phone answer to read" bash -c '[ "$(ls -A "$1/decide/bridgewin")" = "$2.taken" ]' _ "$BOSUN_STATE_DIR" "$BRIDGE_CALL"
+bridge_decide "$WORK/bridge-out-2"
+check "a second hook waits too" wait_for 30 test -f "$bridge_request"
+bridge_record idle # answered at the Mac: the terminal wins
+check "... and decides nothing once the record no longer waits" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null && [ ! -s "$2" ]' _ "$bridge_hook" "$WORK/bridge-out-2"
+check "a request for another tool, or a subagent's, decides nothing at once" bash -c '
+  for filter in ".tool_name = \"Edit\"" ".agent_id = \"a1\""; do
+    out="$(jq -c "$filter" "$2/q-2-PermissionRequest.json" | BOSUN_PHONE_BRIDGE=1 "$1" hook decide --window bridgewin)" || exit 1
+    [ -z "$out" ] || exit 1
+  done' _ "$BOSUN" "$BRIDGE_PAYLOADS"
+check "... and so does BOSUN_PHONE_BRIDGE=0, or a payload that is no JSON, exiting 0" bash -c '
+  [ -z "$(BOSUN_PHONE_BRIDGE=0 "$1" hook decide --window bridgewin <"$2/q-2-PermissionRequest.json")" ] &&
+    [ -z "$(echo nope | BOSUN_PHONE_BRIDGE=1 "$1" hook decide --window bridgewin)" ]' _ "$BOSUN" "$BRIDGE_PAYLOADS"
+kill "$bridge_claude" 2>/dev/null
+wait "$bridge_claude" 2>/dev/null
+rm -f "$HOME/.claude/sessions/$bridge_claude.json"
 
 section phone-relay "bosun phone relay: on, status, off (the stand-ins for launchctl, codesign, scutil and osascript), and what doctor and app remove say" covers 'libexec/bosun-phone,lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-app,libexec/bosun-doctor,libexec/bosun-quit,lib/quit.py,lib/quit_live.py'
 # launchd remembers what it loaded (~/.sandbox/launchd) and logs what it was asked, codesign signs and verifies a

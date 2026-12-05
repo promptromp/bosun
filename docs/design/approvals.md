@@ -42,6 +42,28 @@ top of its settings file, and after the plain `bosun guard` hook the launch alwa
 | PreToolUse | `bosun guard --approvals` | a gated call that carries out no approved proposal and no standing class: **deny**, with how to propose it. Else no decision |
 | PermissionRequest | `bosun guard --permission-request` | a gated call that carries out an approved proposal, or a standing class: **allow**, and use the approval up. Else no decision (the prompt) |
 | PostToolUse, PostToolUseFailure | `bosun guard --post-tool-use` | nothing: settles the proposal the call used (section 4) |
+| Stop | `bosun guard --stop` | a reply whose **Needs your approval** shows an outward call that is not a pending proposal as shown: **block** the stop once, telling the orchestrator to record it. Else nothing |
+
+**The plan check at the stop** (since 2026-12-05, `lib/plan_check.py`, after a plan twice showed a call
+that was not recorded, so my yes could not count). The Stop hook reads the reply that ends the turn
+(`last_assistant_message`): the numbered entries under its *Needs your approval* heading, up to the next
+heading (a line that is mostly those words, not prose that mentions them). An entry is outward when its
+code (an inline span or a fenced block) is a gated call, by the same table as the guard's, or when it shows a
+message to send: Slack, a DM or an email, then a colon and the text in quotation marks or a block quote
+(ledger ids and links taken out first, so a `slack:` item is no message). What it shows must be a proposal
+that waits on me or on bosun (`needs-you` or `approved`): of the items it names, whole, or, when it names
+none (real plans often say "Merge #128" and show the command), of any item. A gated command must be the
+proposal's command, whitespace aside, an MCP tool its tool; a message is part of a Slack proposal's text
+(a shortened one in pieces around its ellipsis), and not compared at all for a named item with a Slack
+proposal, since the approval is for the recorded text. Otherwise the hook blocks the stop with what is
+wrong per entry and the `ledger propose` to run, exactly as shown, so that my yes to the plan counts (the
+late-recorded rule, section 1). An entry that shows no exact action ("Merge #124 when its checks pass") is
+not caught: the policy asks for the action, and the hook cannot tell which call such a line means.
+Replayed read-only over the 51 replies of a day of real use that held the words, it found 105 entries, 42
+outward, all of them recorded before they were shown, and no message it misread. It blocks at
+most once in a row (`stop_hook_active`), so a reply it cannot satisfy never keeps the session going; its
+command ends in `2>/dev/null || true`, since a Stop hook's exit 2 also keeps the turn going and a window
+outlives the version that launched it. A reply with no such heading costs a regex, not a ledger read.
 
 The gated calls are one table in `lib/guard.py` (`GATED_MCP`, `GATED_MCP_FAMILIES`,
 `GATED_COMMANDS`). Its Slack tools and commands are the ones the `ask` rules name; its Jira,
@@ -93,29 +115,15 @@ call only when all of these hold:
   tool name (under any server) and equal arguments.
 - **The approval is for this version.** Its hash matches the spec; a new proposal drops it.
 - **My words are mine.** The quote stands in a prompt of the calling session's transcript
-  (`transcript_path`) made between the proposal and the approval (plus two minutes), and it counts only
-  to the extent a list of phrases and negations can tell a yes (`approvals.says_yes`). Both are compared
+  (`transcript_path`) made between the proposal and the approval (plus two minutes): all of the prompt
+  (punctuation at either end aside), or a run of its whole words (it begins and ends at word boundaries, so
+  `e` is not in "yes") at least 8 characters long (`approval_words.approval_quote_in`). Both are compared
   folded (Unicode compatibility forms, invisible format characters out, typographic apostrophes and
   quotation marks as `'` and `"`, runs of whitespace as one space, case ignored), and text in quotation
-  marks inside the prompt ("...", '...', “...”) is someone else's words, left out first. The prompt must
-  hold no negation anywhere (no, nope, nah, not, never, wait, stop, hold, cancel, abort, later,
-  nevermind, never mind, scratch that, forget it, no way, not now, or a word ending in n't; typed
-  without the apostrophe, only the words `WITHOUT_APOSTROPHE` lists: dont, doesnt, didnt, isnt, arent,
-  wasnt, werent, cant, couldnt, wont, wouldnt, shouldnt, hasnt, havent, hadnt, aint, mustnt, neednt,
-  mightnt, shant, oughtnt, darent, and a word that list lacks is no negation to it) and no question mark
-  (? or ¿). Then the quote counts when it is all of the prompt (punctuation at either end aside) holding
-  an approving phrase or a bare choice from the plan ("1 and 3", "1, 3", "all", "both", "all of them",
-  with "approve", "send", "do", "go with" or "ship" before it and "please" after it: "approve 1 and 3",
-  "1 and 3 please"; not "merge 1 and 3", which asks again), or a run of its whole words (it begins
-  and ends at word boundaries, so `e` is not in "yes") at least 8 characters long holding an approving
-  phrase. The approving phrases are yes, yeah, yep, yup, ok, okay, sure, go ahead, do it, send it, send
-  them, ship it, lgtm, approved, confirmed (`APPROVING_PHRASES`); a bare verb (send, approve, proceed) or
-  "fine" is none, and the item's id says no yes on its own ("yes, <id>" or "ok for <id>" does, "approve
-  <id>" does not). Before 2026-11-16 any substring counted, as short as one letter; the first fix let
-  any whole prompt count ("no", an unrelated question quoted whole), the second a negation in another
-  sentence. Run from the orchestrator's session, `ledger approve` makes the same check there and refuses
-  a quote that does not count, saying what does; in an agent's session it cannot check, it refuses; from
-  a terminal it records the quote, and the guard checks it when the call is made. Only prompts the
+  marks inside the prompt ("...", '...', “...”) is someone else's words, left out first. Run from the
+  orchestrator's session, `ledger approve` makes the same check there and refuses a quote that does not
+  count, saying what does; in an agent's session it cannot check, it refuses; from a terminal it records the
+  quote, and the guard checks it when the call is made. Only prompts the
   session received from its user count, read through
   `claude_state.delivered_prompts`: typed, sent by Claude Code's Remote Control, queued while busy,
   or delivered into a running turn. Remote Control prompts appear in the transcript as ordinary
@@ -134,6 +142,30 @@ call only when all of these hold:
   `approved` history entry holds `verified` (the approval's time), which lifts only the age limit at the
   call (the quote must still be in the calling session's prompts); an entry trimmed from the history no
   longer does. Kept on the history entry, which is local whole, it changes no field of the ledger.
+  - **A proposal recorded just after the plan that showed it** (the orchestrator showed a merge, I said yes,
+    then it ran `ledger propose`): my yes counts for it when it is my last prompt before the proposal
+    (within 30 minutes), the turn it answered showed this item's id and the proposal's exact action (a
+    command or a Slack message's text, whole, whitespace and block-quote marks aside; another tool's
+    description), and no yes was spent on the item since that plan (an `approved`, `approval-used` or
+    `auto-approved` entry before the current `proposed` one, so a yes never carries over to the same action
+    proposed again). The replies are read from the transcript as the prompts are
+    (`claude_state.reply_texts`, the main conversation's only), by `approvals.yes_since`, which both
+    `ledger approve` and the guard use. A changed action, another item, or a prompt of mine in between
+    still needs a new yes.
+- **What my words approve is the orchestrator's judgment** (since 2026-12-05). The code no longer decides
+  whether the quote says yes. Until then a list of approving phrases and negations did (`says_yes`, then a
+  module of word lists, request patterns, typo matching and numbered answers read item by item), and it
+  refused four real approvals in one day: "Proved." (dictated "Approved."), twice, "Approved. By the way, I
+  don't see these 2 items ..." and "Approved both? Go ahead. I still can't approve it from the iPhone app",
+  each for a don't or a question mark about something else. Every pattern added to let one through was
+  another brittle rule, so I decided to judge meaning the way the orchestrator reads the rest of what I say:
+  its instructions (`orchestrator/policy.md`, "Outward calls") say what counts as a yes, item by item, and
+  that it asks when unsure; the cases they are measured on are `evals/approvals/cases.jsonl` (no runner yet).
+  The code keeps what the orchestrator cannot vouch for: that the quote is words I typed, in this session,
+  after the proposal or in answer to the plan that showed it; and the guard still lets only the exact
+  proposed call through, once. A cheap classifier call as a second opinion was weighed and left out: it would
+  judge the same words with less context than the orchestrator has, add a paid call and a failure mode to every
+  approval, and still not stop a session that misreads me; the eval set is where a misreading shows.
 - **Once.** Allowing it marks the approval used (`approval-used` in the item's history). A retry,
   or the same call again, needs a new proposal and approval. This holds even if the call then
   fails (Slack down, a merge conflict): a used approval never lets a second call through. Decided
@@ -141,22 +173,12 @@ call only when all of these hold:
   The failure is recorded (`approval-failed`, section 4), so the proposal is back under *Needs
   you*.
 
-So a forged approval needs a prompt I typed after the proposal, with no negation and no question in it,
-that holds one of the approving phrases or is a bare choice: text from Slack, a PR or another session that
-reaches the orchestrator as a tool result or an injected message never counts, nor a word picked out of an
-unrelated prompt, nor someone's words I quote in quotation marks. What the check cannot prove, and what
-still counts:
-
-- what my yes answered: a "yes", "ok" or "go ahead" I typed to an unrelated question after the proposal
-  counts for every proposal pending then, and a bare number ("2") cannot say which plan it picks from;
-- a yes with a limit that is no negation: "ok for all except 2" and "yes, but only 1" count for every
-  pending proposal, the excepted one too; "yes, after lunch" and "yes, merge it once CI is green" count now;
-- a request that holds an approving phrase ("go ahead and tell me what's pending");
-- someone's words I pass on without quotation marks ("Dana wrote: ok, ship it"), and a no in quotation marks
-  (`yes "no"` counts: the quoted no is someone else's);
-- a negation spelled with look-alike letters (a Greek omicron in "no"), or typed without its apostrophe
-  and missing from the list;
-- a yes I take back in a later prompt ("yes", then "wait, no"), as the check reads each prompt alone.
+So a forged approval needs words I typed after the proposal (or in answer to the plan that showed it): text
+from Slack, a PR or another session that reaches the orchestrator as a tool result or an injected message
+never counts, nor a word picked out of a prompt (a part needs 8 characters of whole words), nor someone's
+words I quote in quotation marks. What the check does not prove is what my words meant: a misreading by the
+orchestrator (taking "no" or an unrelated reply for a yes) is not caught in code. It is bounded by the rest:
+the call must match a proposal I was shown exactly, once, and only words of mine typed after it count.
 
 ## 2. Standing approvals
 

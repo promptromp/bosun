@@ -1,0 +1,7 @@
+# A lab script as it ran (under /bin/bash), kept as a record: not run by any test.
+# instant: allow if command has FASTALLOW, deny if FASTDENY, else nothing
+in=$(cat)
+case "$in" in
+  *FASTALLOW*) echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}';;
+  *FASTDENY*) echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"fast hook denied"}}}';;
+esac

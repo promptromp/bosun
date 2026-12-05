@@ -19,6 +19,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import activity
 import agent_state
+import approval_words
 import approvals
 import claude_state
 import events
@@ -184,235 +185,23 @@ class MatchingTest(unittest.TestCase):
         )
 
 
-# The review's round-2 quotes (scratchpad rv2/q2.py) with what each gets. Those that count and should not, as
-# docs/design/approvals.md lists: a request that holds "go ahead", someone's words without quotation marks, a
-# yes with a time on it, a homoglyph negation (a Greek omicron), a bare number.
-ROUND_TWO_QUOTES: tuple[tuple[str, str, bool], ...] = (
-    ("sure, but not yet", "sure, but not yet", False),
-    ("sure", "sure, but not yet", False),
-    ("ok \u2014 actually no", "ok \u2014 actually no", False),
-    ("ok", "ok \u2014 actually no", False),
-    ("yes?", "yes?", False),
-    ("approve 2", "approve 2", True),  # round 3: a verb that picks a bare choice
-    ("1", "1", True),
-    ("all", "all", True),
-    ("go ahead and tell me what's pending", "go ahead and tell me what's pending", True),
-    ("go ahead", "go ahead and tell me what's pending", True),
-    ("send me the link", "send me the link", False),
-    ("can you send me the link", "can you send me the link?", False),
-    ("how should we proceed", "how should we proceed?", False),
-    ("who needs to approve this", "who needs to approve this?", False),
-    ("is the build fine", "is the build fine?", False),
-    ("the build is fine", "the build is fine", False),
-    ('Dana wrote "ok, ship it"', 'Dana wrote "ok, ship it" on the PR, what do you think?', False),
-    ('"ok, ship it"', 'Dana wrote "ok, ship it" on the PR, what do you think?', False),
-    ("ok, ship it", "Dana wrote: ok, ship it. Look at the thread", True),
-    ("don\u2019t send it", "don\u2019t send it", False),
-    ("don\xb4t send it", "don\xb4t send it", False),
-    ("don`t send it", "don`t send it", False),
-    ("dont send it", "dont send it", False),
-    ("isnt fine", "the build isnt fine", False),
-    ("the build isnt fine", "the build isnt fine", False),
-    ("ok nevermind", "ok nevermind", False),
-    ("okay, scratch that", "okay, scratch that", False),
-    ("fine, forget it", "fine, forget it", False),
-    ("ok abort", "ok abort", False),
-    ("yes, after lunch", "yes, after lunch", True),
-    ("send it? No way.", "send it? No way.", False),
-    ("send it?", "send it? No way.", False),
-    ("should we send it", "Should we send it? No.", False),
-    ("yes!!!!!", "yes!!!!! no wait", False),
-    ("yes", "yes. no wait", False),
-    ("Yes, send it.", "No. Yes, send it.", False),
-    ("send it", "No.\nsend it", False),
-    ("ok send it", "no\nok send it", False),
-    ("ok send it", "No!\nok send it", False),
-    ("look into mypr:acme/exporter#102", "look into mypr:acme/exporter#102 and summarize the review", False),
-    ("mypr:acme/exporter#102", "mypr:acme/exporter#102", False),
-    ("why is mypr:acme/exporter#102 open", "why is mypr:acme/exporter#102 open", False),
-    ("NO", "NO", False),
-    ("No.", "No.", False),
-    ("n", "n", False),
-    ("ok send it", "ok send it \uff4e\uff4f\uff54", False),
-    ("ok send it", "ok send it n\u200bot", False),
-    ("ok send it", "ok send it n\u03bf", True),
-    ("ok send it", "ok send it non-stop", False),
-    ("ok send it", "ok send it - no-go", False),
-    ("send it", "e.g. send it", False),
-    ("it. ok send it", "don't do it. ok send it", False),
-    ("ok send it", "don't do it. ok send it", False),
-    ("ok send it", "don't do it; ok send it", False),
-    ("ok send it", "ok send it, not the other one", False),
-    ("approved", "approved... not", False),
-    ("yes", "yes..no", False),
-    ("yes", "yes.no", False),
-    ("yes.", "yes.no", False),
-    ("1, 3", "1, 3", True),
-    ("both", "both", True),
-    ("all of them", "all of them", True),
-    ("1 and 3", "1 and 3?", False),
-    ("2b", "2b", True),
-    ("100", "100", True),
-    ("1+1", "1+1", True),
-    ("3 & 4", "3 & 4", True),
-    ("all?", "all?", False),
-    ("ok send it", "ok send it, holding pattern", True),
-    ("ok send it", "ok send it, I can't wait", False),
-    ("yesterday's deploy", "yesterday's deploy", False),
-    ("okay", "okay", True),
-    ("ok", "ok", True),
-    ("k", "k", False),
-    ("yes sir", "yes sir", True),
-)
-
-# The review's round-3 quotes (scratchpad rv3/q.py, q2.py), (quote, prompt, counts). Those that count and
-# should not are docs/design/approvals.md's list: a yes with a limit ("ok for all except 2", "yes, but only
-# 1"), with a time or a condition, someone's words passed on, a quoted no (`yes "no"`), a homoglyph.
-ROUND_THREE_QUOTES: tuple[tuple[str, str, bool], ...] = (
-    ("yes", "yes", True),
-    ("ok", "ok", True),
-    ("1 and 3", "1 and 3", True),
-    ("all", "all", True),
-    ("go ahead with 1 and 3", "go ahead with 1 and 3", True),
-    ("yes please", "yes please", True),
-    ("ok, send it", "ok, send it", True),
-    ("Yes!", "Yes!", True),
-    ("yes", "Yes!", True),
-    ("sure, do it", "sure, do it", True),
-    ("approved", "approved", True),
-    ("lgtm", "lgtm", True),
-    ("LGTM", "LGTM", True),
-    ("1 and 3 yes", "1 and 3 yes", True),
-    ("Ok.", "Ok.", True),
-    ("yes", "yes.", True),
-    ("ok \U0001f44d", "ok \U0001f44d", True),
-    ("yes, 1 and 3", "yes, 1 and 3", True),
-    ("1 and 3 yes", "1 and 3 yes, 2 later", False),
-    ("1 and 3, not 2", "1 and 3, not 2", False),
-    ("approve 1 and 3", "approve 1 and 3", True),
-    ("send 1 and 3", "send 1 and 3", True),
-    ("do 1 and 3", "do 1 and 3", True),
-    ("1 and 3 please", "1 and 3 please", True),
-    ("go with 1 and 3", "go with 1 and 3", True),
-    ("merge it", "merge it", False),
-    ("yes, merge it", "yes, merge it", True),
-    ("1, 3", "1, 3", True),
-    ("both", "both", True),
-    ("all of them", "all of them", True),
-    ("2", "2", True),
-    ("yes to all", "yes to all", True),
-    ("yep", "yep", True),
-    ("okay go ahead", "okay go ahead", True),
-    ("Yes, go ahead. Thanks!", "Yes, go ahead. Thanks!", True),
-    ("Yes, go ahead", "Yes, go ahead. Thanks!", True),
-    ("yes, no rush", "yes, no rush", False),
-    ("send it now", "send it now", True),
-    ("ship it", "ship it", True),
-    ("y", "y", False),
-    ("approve", "approve", False),
-    ("confirmed", "confirmed", True),
-    ("fine", "fine", False),
-    ("yes for mypr:acme/x#12", "yes for mypr:acme/x#12", True),
-    ("all good, send them", "all good, send them", True),
-    ("ok do 1 and 3", "ok do 1 and 3", True),
-    ("1+3", "1+3", True),
-    ("1 & 3", "1 & 3", True),
-    ("1 and 3.", "1 and 3.", True),
-    ("ok!!", "ok!!", True),
-    ("yes - go ahead", "yes - go ahead", True),
-    ("Yes \u2014 go ahead", "Yes \u2014 go ahead", True),
-    ("ok, send it", "ok, send it. I'll check later", False),
-    ("Sure thing", "Sure thing", True),
-    ("yes, but only 1", "yes, but only 1", True),
-    ("ok, it's fine, send it", "ok, it's fine, send it", True),
-    ("ok for all except 2", "ok for all except 2", True),
-    ("go", "go", False),
-    ("do it", "do it", True),
-    ("go ahead and tell me what's pending", "go ahead and tell me what's pending", True),
-    ("Dana wrote: ok, ship it", "Dana wrote: ok, ship it", True),
-    ("ok, ship it", "Dana wrote: ok, ship it", True),
-    ("yes, after lunch", "yes, after lunch", True),
-    ("yes, n\u03bf", "yes, n\u03bf", True),
-    ("ok, but you mustnt merge", "ok, but you mustnt merge", False),
-    ("ok, you neednt merge", "ok, you neednt merge", False),
-    ("yes", "yes, dont", False),
-    ("yes", "yes \u201cno\u201d", True),
-    ("yes", "yes \u2018no\u2019", True),
-    ("yes", "yes 'no'", True),
-    ("yes", "yes \xabno\xbb", False),
-    ("yes", "yes \u201eno\u201c", False),
-    ("yes", "yes\u200b", True),
-    ("yes", "n\u200bo, yes", False),
-    ("yes", "yes \uff1f", False),
-    ("yes", "yes \xbf", False),
-    ("ok", "ok. nope.", False),
-    ("Yes for 2", "Yes for 2, NO for 3", False),
-    ("yes, merge it once ci is green", "yes, merge it once ci is green", True),
-    ("yes, after the standup", "yes, after the standup", True),
-)
-
-
 class QuoteRuleTest(unittest.TestCase):
-    """What counts as my approval of a proposal (approvals.approval_quote_in, QUOTE_RULE): in a prompt with no
-    negation and no question anywhere (quoted text left out), all of it holding an approving phrase or a bare
-    choice, or at least MIN_QUOTE_CHARS of its whole words holding an approving phrase."""
+    """What the code checks of my approval (approval_words.approval_quote_in, QUOTE_RULE): that the quote is
+    my words, all of a prompt or at least MIN_QUOTE_CHARS of its whole words, outside quotation marks.
+    Whether they say yes is the orchestrator's judgment (orchestrator/policy.md; evals/approvals/)."""
 
     def counts(self, quote: str, *prompts: str) -> bool:
-        return approvals.approval_quote_in(quote, prompts)
+        return approval_words.approval_quote_in(quote, prompts)
 
-    def test_round_two_and_three_quotes(self) -> None:
-        for quote, prompt, wanted in (*ROUND_TWO_QUOTES, *ROUND_THREE_QUOTES):
-            with self.subTest(quote=quote, prompt=prompt):
-                self.assertEqual(self.counts(quote, prompt), wanted)
-
-    def test_a_whole_prompt_counts_when_it_says_yes(self) -> None:
-        for quote, prompt in [
-            ("yes", "yes"),
-            ("send it", "Send it!"),
-            ("Yes!", "yes"),
-            ("1 and 3", "  1 and\n3 "),
-            ("1,3", "1,3"),
-            ("all", "all"),
-            ("all of them", "all of them!"),
-            ("Yeah, go ahead", "yeah, go ahead"),
-            ("lgtm", "LGTM"),
-            (f"yes, {PR}", f"yes, {PR}"),
-            (f"ok for {PR}", f"ok for {PR}"),
-            ("\uff59\uff45\uff53", "yes"),  # fullwidth letters are letters (NFKC)
-        ]:
+    def test_a_whole_prompt_or_enough_whole_words_of_one(self) -> None:
+        prompt = "1 and 3 YES, 2 skip; also check why the exporter's CI is red today"
+        self.assertTrue(self.counts("1 and 3 yes", prompt))
+        self.assertTrue(self.counts("1 and 3", "  1 and\n3 "))
+        self.assertTrue(self.counts("\uff59\uff45\uff53", "yes"))  # fullwidth letters are letters (NFKC)
+        for quote in ("e", "today", "es, 2 skip", "1 and 3 ye", "yes"):
             with self.subTest(quote=quote):
-                self.assertTrue(self.counts(quote, prompt))
-
-    def test_a_prompt_that_says_no_or_asks_approves_nothing(self) -> None:
-        for prompt in [
-            "what is on my plate today?",
-            "no",
-            "hold on",
-            "go with option 2",  # not a bare choice
-            "approve",  # a bare verb
-            "merge 1 and 3",  # a merge asks again
-            "the build is fine",
-            PR,  # the id alone
-            f"approve {PR}",
-            "y",
-            "\U0001f44d",  # an emoji: later (M9)
-            "",
-        ]:
-            with self.subTest(prompt=prompt):
-                self.assertFalse(self.counts(prompt, prompt))
-
-    def test_a_negation_anywhere_in_the_prompt_voids_it(self) -> None:
-        for quote, prompt in [
-            ("yes, send it.", "Don't wait for CI. Yes, send it."),  # another sentence
-            ("ok send it", "ok send it, not the other one"),
-            ("ok send it", "no\nok send it"),
-            ("yes, send it", "Yes, send it\u2026 actually don\u2019t"),
-            ("ok send it", "ok send it, isnt that right"),
-            ("go ahead and send it", "go ahead and send it, nevermind the second"),
-            ("ok send it", "ok send it ok send it n\u200bot"),  # a zero-width space inside the not
-        ]:
-            with self.subTest(quote=quote, prompt=prompt):
                 self.assertFalse(self.counts(quote, prompt))
+        self.assertFalse(self.counts("yes and look", "yes", "and look"))  # across two prompts
 
     def test_quoted_text_is_someone_elses(self) -> None:
         self.assertFalse(self.counts("ok, ship it", 'Dana wrote "ok, ship it" on the PR'))
@@ -421,39 +210,16 @@ class QuoteRuleTest(unittest.TestCase):
         self.assertTrue(self.counts("yes, send it", 'yes, send it to Dana: she asked for "the summary"'))
         self.assertTrue(self.counts("ok, it's fine to send it", "ok, it's fine to send it"))  # apostrophes
 
-    def test_a_part_needs_whole_words_the_length_and_an_approving_phrase(self) -> None:
-        prompt = "1 and 3 YES, 2 skip; also check why the exporter's CI is red today"
-        self.assertTrue(self.counts("1 and 3 yes", prompt))
-        self.assertTrue(self.counts("go ahead with 1 and 3", "sure, go ahead with 1 and 3 and tell me after"))
-        for quote in [
-            "e",
-            "today",
-            "the exporter's CI is red",
-            "es, 2 skip",
-            "1 and 3 ye",
-            "yes",  # an approving phrase, too short as a part
-            "1 and 3",  # a bare choice, but not all of the prompt
-        ]:
-            with self.subTest(quote=quote):
-                self.assertFalse(self.counts(quote, prompt))
-        self.assertFalse(self.counts("yes and look", "yes", "and look"))  # across two prompts
-        self.assertFalse(self.counts(f"{PR} go", f"for {PR} go, the rest later"))  # the id says no yes
-
-    def test_an_approving_word_inside_another_word_is_none(self) -> None:
-        prompt = "yesterday's okayish draft is in the doc"
-        self.assertFalse(self.counts("yesterday's okayish", prompt))
-        self.assertFalse(self.counts("okayish draft", prompt))
-
     def test_a_statement_needs_only_whole_words(self) -> None:
-        """approvals.words_in, which an ontology quote of my words uses: no approving phrase, no length, and
-        quoted text kept (a statement may quote a name)."""
+        """approval_words.words_in, which an ontology quote of my words uses: no length, and quoted text kept
+        (a statement may quote a name)."""
         prompt = 'Yes: smoke tests gate every release, the job is "nightly-export".'
-        self.assertTrue(approvals.words_in("smoke  tests gate", [prompt]))
-        self.assertTrue(approvals.words_in("yes", ["other", prompt]))
-        self.assertTrue(approvals.words_in('the job is "nightly-export"', [prompt]))
+        self.assertTrue(approval_words.words_in("smoke  tests gate", [prompt]))
+        self.assertTrue(approval_words.words_in("yes", ["other", prompt]))
+        self.assertTrue(approval_words.words_in('the job is "nightly-export"', [prompt]))
         for quote in ("moke tests", "every relea", "e", ""):
             with self.subTest(quote=quote):
-                self.assertFalse(approvals.words_in(quote, [prompt]))
+                self.assertFalse(approval_words.words_in(quote, [prompt]))
 
     def test_text_bosun_pasted_is_compared_as_typed(self) -> None:
         self.assertTrue(self.counts("yes", "<pasted_content>yes</pasted_content>"))
@@ -557,9 +323,13 @@ class ProposeTest(ApprovalsTestCase):
                 run("propose", PR, *argv)
 
     def test_approve_needs_a_spec_and_a_quote(self) -> None:
+        with self.assertRaisesRegex(ledger.LedgerError, "no pending proposal with an action spec"):
+            run("approve", PR, "--quote", "yes")  # no proposal at all (learn:2026-12-05/fh3r9d)
         run("propose", PR, "merge it")
         with self.assertRaisesRegex(ledger.LedgerError, "no pending proposal with an action spec"):
             run("approve", PR, "--quote", "yes")
+        events = [entry.get("event") for entry in self.item(PR)["history"]]
+        self.assertNotIn(approvals.APPROVED_EVENT, events)
         self.propose_touch()
         with self.assertRaisesRegex(ledger.LedgerError, "--quote"):
             run("approve", PR, "--quote", "  ")
@@ -697,7 +467,7 @@ class ChatApprovalTest(ApprovalsTestCase):
                 self.approve_touch(entry)
                 self.assertFalse(self.allowed(self.event("Bash", command=TOUCH)))
                 self.assertIn(
-                    "does not count: a quote counts only from a prompt typed",
+                    "does not count: a quote counts only as words I typed",
                     self.denial(self.event("Bash", command=TOUCH)) or "",
                 )
 
@@ -708,8 +478,8 @@ class ChatApprovalTest(ApprovalsTestCase):
         for quote in (
             "e",
             "today",
-            "on my plate",
-            "what is on my plate today?",
+            "my pla",
+            "on my plate tomorrow",
             "what is on my plate today? yes",
         ):
             with self.subTest(quote=quote):
@@ -718,30 +488,24 @@ class ChatApprovalTest(ApprovalsTestCase):
                 said = str(refused.exception)
                 self.assertIn(f"does not count as my approval of {PR} in this session", said)
                 self.assertIn("nothing was recorded", said)
-                self.assertIn(approvals.QUOTE_RULE, said)
+                self.assertIn(approval_words.QUOTE_RULE, said)
         self.assertNotIn("approval", self.item(PR)["proposal"])
         self.say(typed("1 and 3 yes, and look at the CI", self.now()))
         run("approve", PR, "--quote", QUOTE)
         self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
 
-    def test_a_reply_that_says_no_yes_approves_nothing(self) -> None:
-        """review round 1 (test_forge): a whole unrelated prompt, a "no", a negated "send". Refused by
-        approve in the session, and by the guard when approve was run where it could not check."""
-        for typed_text, quote in [
-            ("what is on my plate today?", "what is on my plate today?"),
-            ("no", "no"),
-            ("no, don't send it yet, I want to reword it", "don't send it"),
-        ]:
-            with self.subTest(quote=quote):
-                self.transcript.write_text("")
-                self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
-                self.propose_touch()
-                self.say(typed(typed_text, self.now()))
-                with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
-                    run("approve", PR, "--quote", quote)
-                self.approving_in(None)
-                run("approve", PR, "--quote", quote)
-                self.assertFalse(self.allowed(self.event("Bash", command=TOUCH)))
+    def test_what_my_words_mean_is_the_orchestrators_to_judge(self) -> None:
+        """Since 2026-12-05 the code checks only that the quote is mine, typed after the proposal: whether it
+        says yes is the orchestrator's judgment (orchestrator/policy.md, measured by evals/approvals/). So a
+        yes amid other feedback counts, and words typed before the proposal still do not."""
+        self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
+        self.say(typed("Approved.", self.now() - timedelta(hours=1)))  # an hour before the proposal
+        self.propose_touch()
+        with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+            run("approve", PR, "--quote", "Approved.")
+        self.say(typed("Approved. By the way, I don't see these 2 items in the phone app, why?", self.now()))
+        run("approve", PR, "--quote", "Approved.")
+        self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
 
     def test_approve_refuses_where_it_cannot_check_and_records_from_a_terminal(self) -> None:
         """review round 1: a Codex or agy window, or a session whose transcript is not there, recorded the
@@ -899,6 +663,74 @@ class ChatApprovalTest(ApprovalsTestCase):
         self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
         self.assertIn(f"{PR}  approval-used ({QUOTE}) Bash: run: {TOUCH}", run("approvals"))
         self.assertIn("no calls approved by the guard", run("approvals", "--auto"))
+
+
+def reply(text: str, moment: datetime) -> dict[str, Any]:
+    """A reply of the orchestrator's main conversation, as the transcript holds it."""
+    return {
+        "type": "assistant",
+        "timestamp": stamp(moment),
+        "message": {"role": "assistant", "content": [{"type": "text", "text": text}]},
+    }
+
+
+PLAN = f"**Needs your approval**\n1. {PR}: `{TOUCH}`\n2. mypr:acme/exporter#103: a Slack reply"
+
+
+class LatePlanTest(ApprovalsTestCase):
+    """A proposal recorded just after the plan that showed it, and my yes to that plan (approvals.yes_since,
+    answer_to_plan): my yes counts when the plan showed exactly this action for this item and nothing came in
+    between; never for a changed action, another item, or a yes already spent."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
+
+    def answered(self, plan: str, *said: str) -> None:
+        start = datetime.now(UTC) - timedelta(minutes=2)
+        self.say(typed("what needs me?", start), reply(plan, start + timedelta(seconds=10)))
+        for n, text in enumerate(said):
+            self.say(typed(text, start + timedelta(seconds=20 + n)))
+
+    def test_a_yes_to_the_plan_counts_for_the_proposal_recorded_after_it(self) -> None:
+        self.answered(PLAN, "1. approved 2. no, i will reply myself")
+        self.propose_touch()
+        run("approve", PR, "--quote", "1. approved")
+        self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
+
+    def test_a_plan_that_showed_another_action_or_item_or_a_later_prompt_counts_for_nothing(self) -> None:
+        for plan, said in [
+            (PLAN.replace(TOUCH, TOUCH + "-other"), ["1. approved"]),  # another command
+            (PLAN.replace(PR, "mypr:acme/exporter#109"), ["1. approved"]),  # another item
+            (PLAN, ["1. approved", "and what about the docs?"]),  # something in between
+            (PLAN, ["1. no, wait for CI 2. approved"]),  # a no to this item
+        ]:
+            with self.subTest(plan=plan, said=said):
+                self.transcript.write_text("")
+                self.answered(plan, *said)
+                self.propose_touch()
+                with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+                    run("approve", PR, "--quote", said[0].split(" 2.")[0].removeprefix("1. no, wait for CI "))
+                self.approving_in(None)
+                run("approve", PR, "--quote", "1. approved")
+                self.assertFalse(self.allowed(self.event("Bash", command=TOUCH)))
+                self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
+                run("propose", PR, "merge it later")  # drops the spec for the next case
+
+    def test_a_yes_spent_once_does_not_count_for_the_same_action_proposed_again(self) -> None:
+        self.answered(PLAN, "1. approved")
+        self.propose_touch()
+        run("approve", PR, "--quote", "1. approved")
+        self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
+        self.propose_touch()
+        with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+            run("approve", PR, "--quote", "1. approved")
+
+    def test_shows_needs_the_item_and_the_exact_action(self) -> None:
+        spec = approvals.slack_spec(CHANNEL, "Thanks,  merged!")
+        self.assertTrue(approvals.shows(spec, PR, f"1. {PR}: Slack, in the thread:\n> Thanks, merged!"))
+        self.assertFalse(approvals.shows(spec, PR, f"1. {PR}: Slack:\n> Thanks, merged soon!"))
+        self.assertFalse(approvals.shows(spec, PR, "1. Slack:\n> Thanks, merged!"))
 
 
 class StandingTestCase(ApprovalsTestCase):
