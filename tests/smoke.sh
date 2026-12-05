@@ -4606,14 +4606,14 @@ section status-json "status --json (the menu bar app's one source of how bosun i
 said_has() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(not eval(sys.argv[2]))' "$1" "$2"; }
 status_out="$("$BOSUN" status --json </dev/null)"
 status_rc=$?
-check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention clearable logs".split())'
+check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until keep_awake stopped schedule update console problems attention clearable logs".split())'
 check "... exit 0" test "$status_rc" -eq 0
 check "... its console is not running and the address, which carries the token, is never in it" said_has "$status_out" 'd["console"] == {"running": False, "url": None} and "?t=" not in json.dumps(d)'
 away_from_midnight() {
   local now=$((10#$(date +%H%M)))
   [ "$now" -gt 30 ] && [ "$now" -lt 2359 ]
 }
-check "with no window open, outside the awake hours, it does not say bosun is running: it is resting, not stopped, and says the hours" awake_outside status_has 'd["windows"] == 0 and d["sentence"] != "bosun is running" and d["sentence"].startswith("Resting: outside your hours") and d["schedule"]["in_hours"] is False and d["starting"] is False and d["stopped"] is None and d["update"] == {"state": "none", "waiting_for": [], "last": None}'
+check "with no window open, outside the awake hours, it does not say bosun is running: it is resting, not stopped, and says the hours" awake_outside status_has 'd["windows"] == 0 and d["sentence"] != "bosun is running" and d["sentence"].startswith("Resting outside your hours") and d["schedule"]["in_hours"] is False and d["starting"] is False and d["stopped"] is None and d["update"] == {"state": "none", "waiting_for": [], "last": None}'
 if away_from_midnight; then
   check "... and inside them, a stop made today is stopped, the morning not paused, and nothing is wrong" awake_all_day status_has 'd["windows"] == 0 and d["level"] == "stopped" and d["sentence"].startswith("bosun is stopped (bosun stop at ") and d["stopped"]["morning_paused"] is False and d["problems"] == []'
 fi
