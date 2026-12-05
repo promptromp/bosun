@@ -471,6 +471,7 @@ four that only grow the contract:
 | `action` (new) | the action line, redacted, at most 600 characters (the body today; kept apart so that the body's wording can change) |
 | `specHash` (new) | the spec's hash (`approvals.spec_hash`), which an approval is tied to; left out for a proposal with no spec |
 | `proposalKind` (new) | `learning`, `merge`, `ready`, `task` or `other` |
+| `subtitle` (new) | what it is about: `<source> · <action> · <item>`, such as `GitHub PR · merge · acme/web#9` (below) |
 | `change` (new) | the whole proposal, redacted, at most 4,000 characters, for the card's detail |
 | `answerable` (new) | `true` only for what the phone may answer (`approvals.phone_answerable`, step 2 below), else `false` |
 
@@ -551,15 +552,16 @@ report (`answerable`), `bosun phone answer` and the guard.
 **What the card says.** Each proposal ask states what Approve does, from the proposal itself
 (`phone_proposals.describe`):
 
-| Kind (`proposalKind`) | Title | Body |
-|---|---|---|
-| `learning` | `Learning: <what the change is>: <item title>` (`change bosun`, `add to your policy`, `add a rule for every task`, `add a memory note`, `change your setup`, `correct the ledger`) | `On <item>. Approve says yes to this change; <bosun applies it \| the orchestrator makes it, then marks it done>:` and the change's exact text |
-| `merge` | `Merge PR: <item title>` | `On <item>. Approve runs this, once: gh pr merge <url> ...` |
-| `ready` | `Mark PR ready: <item title>` | `On <item>. Approve runs this, once: gh pr ready <url>` |
-| `task` | `Accept task: <item title>` | `On <item>. Approve accepts the task: <the proposal>` |
-| `other` | `Proposal: <item title>` | `On <item>: <the proposal>` (at the Mac) |
+| Kind (`proposalKind`) | Title (leads with the action) | Subtitle | Body |
+|---|---|---|---|
+| `learning` | `Change bosun`, `Add to your policy`, `Add a rule for every task`, `Add a memory note`, `Change your setup` or `Correct the ledger`, then `: <finding title>` | `Learning · bosun change · learn:<day>/<id>` (or `policy rule`, `task rule`, `memory note`, `setup change`, `ledger correction`) | `On <item>. Approve says yes to this change; <bosun applies it \| the orchestrator makes it, then marks it done>:` and the change's exact text |
+| `merge` | `Merge PR: <item title>` | `GitHub PR · merge · <owner>/<repo>#<n>` | `On <item>. Approve runs this, once: gh pr merge <url> ...` |
+| `ready` | `Mark PR ready: <item title>` | `GitHub PR · mark ready · <owner>/<repo>#<n>` | `On <item>. Approve runs this, once: gh pr ready <url>` |
+| `task` | `Accept task: <item title>` | `Task · accept · task:<day>/<id>` | `On <item>. Approve accepts the task: <the proposal>` |
+| `other` (at the Mac) | `Reply in Slack`, `Post in Slack`, `Comment on PR`, `Edit PR`, `Run a command`, `Call <tool>`, `Send a message` or `Proposal`, then `: <item title>` | `Slack · reply · <channel>`, `GitHub PR · comment · <owner>/<repo>#<n>`, `Outreach · send · <item>`, ... | `On <item>. Approve lets bosun make this call, once: <the proposal>` |
 
-The title and body are at most 600 characters. `change` (new) is the whole proposal (for a learning change: the
+`subtitle` (new) names what the proposal is about, from the item's kind and the proposal: the source, the action, the
+item. The title and body are at most 600 characters. `change` (new) is the whole proposal (for a learning change: the
 change, why, the evidence), at most 4,000 characters, redacted, for the card's detail on tap. `effect` says what each
 answer does for that kind. A one-line headline of a learning change ("Change bosun: an itemized 'no' applies only to
 its own item") needs learning to write one with the finding; until then the title carries the finding's title and
@@ -579,7 +581,7 @@ after every swipe would make clearing the list slower than answering.
 
 - Decode the kind `proposal`: when `answerable` is true, show it as a decide-with-Face-ID ask with the report's `yes`
   and `no` (`Approve`, `Reject`) and its `effect`; when false, at the Mac as now. Show `title` and `body` as they come
-  (they say what Approve does), and `change` on tap; `proposalKind` may pick an icon.
+  (they say what Approve does), `subtitle` under the title, and `change` on tap; `proposalKind` may pick an icon.
 - Swipe to dismiss: as proposed above (hide on this phone until the id changes or a day passes; never a Reject). Carry `item` (and `action`, should
   the body's wording drift from it) in the `Ask` record if the phone shows them; never `specHash`.
 - The relay passes the Answer record's name: `bosun phone answer <id> --choice Approve|Reject --answer <record name>`
