@@ -568,7 +568,9 @@ recommended, and the row (and the Lock Screen card) shows the option itself, wit
 place. Then (#146) Waiting's sections with one meaning per colour (navy actions, teal only for working) and bosun's
 ground on every screen in dark mode; and (branch `phone-look-followups`) the empty and error screens on that ground
 too, an Appearance row in Settings (System, Light, Dark; System by default) and a launch screen with the knot and
-the wordmark. Still to come: `DESIGN.md` with its generated tokens, and the Mac app (bosun's window).
+the wordmark; and (branch `phone-logo-knockout`) the knot knocked out on the phone, its outline cut away, so it has
+no bright rim on dark (the owner's pick of four options, 2026-12-05; check on the device with the next TestFlight
+build). Still to come: `DESIGN.md` with its generated tokens, and the Mac app (bosun's window).
 
 **Next, in order:**
 

@@ -121,7 +121,12 @@ adjusts a value in `DESIGN.md` if one fails.
 - **The knot** is bosun's logo without the light-blue fill its loops had (`docs/assets/logo.png`, changed on this
   branch with every picture made from it: bosun.app's icon and menu bar picture, the console's logo, the phone's
   icons and the card's glyph, and the docs site's logo, favicon and home-page copy). The header shows it in its
-  colours; the one-colour `KnotGlyph` stays where a template is needed (the Dynamic Island).
+  colours; the one-colour `KnotGlyph` stays where a template is needed (the Dynamic Island). On the phone the knot in
+  colour is **knocked out** (the owner's pick of four, 2026-12-05): its navy outline is cut away, so the ground shows
+  between the strands and one picture reads on light and dark, where the light-gray outline the dark copies had read
+  as a bright rim. That is the header's mark, the launch screen's knot and the app icon in its three looks
+  (`knock_out` in `tools/phone_icons.py`); `tools/phone_logo_options.py` renders the four options, the knot on a soft
+  tile among them, in case the choice changes after it is seen on the device.
 - **The header** on Waiting, History and Macs, in the navigation bar itself: the knot (30 points) and the wordmark as
   the leading toolbar item, a glass gear button as the trailing one, which opens Settings as a sheet. Below it, each
   screen keeps the system's large title, set in Atkinson through the navigation bar's appearance, so it still
