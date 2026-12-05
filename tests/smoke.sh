@@ -2669,7 +2669,8 @@ pp ledger propose 'learn:2026-12-05/cccccc' "[learn: repo-change] Itemized no" >
 pp phone report --json </dev/null >"$WORK/phone-proposal-3.json"
 check "a learning change is answerable, its card naming the kind, the item and the change" jq -e '
   [.asks[] | select(.item == "learn:2026-12-05/cccccc")] | length == 1 and (.[0] | .answerable == true
-    and .proposalKind == "learning" and .title == "Learning: change bosun: Itemized no"
+    and .proposalKind == "learning" and .title == "Change bosun: Itemized no"
+    and .subtitle == "Learning · bosun change · learn:2026-12-05/cccccc"
     and (.body | contains("learn:2026-12-05/cccccc") and contains("Scope an itemized no")))' "$WORK/phone-proposal-3.json"
 learn_ask="$(jq -r '[.asks[] | select(.item == "learn:2026-12-05/cccccc")][0].id' "$WORK/phone-proposal-3.json")"
 check "... Reject from the phone closes it as bosun learn reject does, noted from the phone" bash -c '
