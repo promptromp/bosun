@@ -6,7 +6,8 @@ Each runs `bosun hook signal --window <window>`, which appends one compact line 
 `$BOSUN_STATE_DIR/signals/<window>.jsonl` (`lib/signals.py`). The hooks are `async`, so they
 never delay the session; the recorder always exits 0 and reports problems to the hook log, as stamped
 `ERROR` lines that the watchdog's `log-errors` check alerts. Each file keeps its newest half once it passes
-`BOSUN_SIGNALS_MAX_KB` (256). The hooks may run at once (a PermissionRequest, then its Notification), so an
+`BOSUN_SIGNALS_MAX_KB` (256), and the newest SessionStart line of the half it lets go when the half kept has
+none, since `claude_state.adopt` finds a window's conversation by it. The hooks may run at once (a PermissionRequest, then its Notification), so an
 append and a trim hold the window's lock (`<window>.lock` beside its file), and neither loses the other's line.
 
 ## What is recorded

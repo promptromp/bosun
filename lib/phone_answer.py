@@ -22,7 +22,8 @@ having been typed. `confirmed` means the window stopped waiting within 5 s, or f
 prompt was sent. Nothing is ever retried.
 
 The whole answer stays within TOTAL_SECONDS (50 s), under the relay's 60 s kill: the lock waits at most 10 s,
-each wait 5 s, and the text's `bosun send` at most 30 s and never past the 50.
+each wait 5 s, each read (`bosun sessions`, tmux) at most 10 s, and the text's `bosun send` at most 30 s, none
+of them past the 50 (`LivePorts.command_seconds`): a read with nothing left ends the answer, exit 3.
 """
 
 from __future__ import annotations
