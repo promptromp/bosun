@@ -65,7 +65,8 @@ struct RelaySchedule: Equatable, Sendable {
   private func isDue(_ work: RelayWork, now: Date, holdEnds: Date?, watchFired: Bool) -> Bool {
     if failures > 0, let failedAt, now.timeIntervalSince(failedAt) < backoff - Self.leeway { return false }
     guard let last = last[work] else { return true }
-    if work == .report, let holdEnds, last < holdEnds, now >= holdEnds.addingTimeInterval(-Self.leeway) {
+    // No leeway here: a report a moment early would still find the ask held, and its stamp would pass the end.
+    if work == .report, let holdEnds, last < holdEnds, now >= holdEnds {
       return true
     }
     let elapsed = now.timeIntervalSince(last)

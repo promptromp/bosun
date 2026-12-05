@@ -2044,6 +2044,7 @@ class SessionPrompts:
     prompts: approvals.PromptSource
     speaker: approvals.Speaker
     replies: approvals.ReplySource | None = None
+    transcript: str = ""
 
 
 def approving_session() -> SessionPrompts | None:
@@ -2067,7 +2068,10 @@ def approving_session() -> SessionPrompts | None:
     speaker = events.speaker(STORE.state_dir, STORE.orchestrator, STORE.drain_prompt)
     transcript = str(session.transcript)
     return SessionPrompts(
-        approvals.transcript_prompts(transcript), speaker, approvals.transcript_replies(transcript)
+        approvals.transcript_prompts(transcript),
+        speaker,
+        approvals.transcript_replies(transcript),
+        transcript,
     )
 
 
@@ -2117,8 +2121,185 @@ def cmd_approve(args: argparse.Namespace) -> str:
     return f"ok: {args.id} approved ('{quote}'); make exactly the proposed call now"
 
 
-APPROVAL_USED = "approval-used"
+APPROVAL_USED = approvals.APPROVAL_USED
 AUTO_APPROVED = approvals.AUTO_APPROVED
+
+
+# ---- pre-approvals: my yes ahead of time (approvals.Grant) -------------------------------------
+
+AHEAD_UNITS = {"h": timedelta(hours=1), "d": timedelta(days=1)}
+AHEAD_SPAN = re.compile(r"^(\d+)([hd])$")
+
+
+def parse_until(value: str | None, moment: datetime) -> datetime:
+    """--until: a span (8h, 2d), an ISO time, or HH:MM (today, local; tomorrow once past); at most
+    approvals.MAX_AHEAD ahead, and in the future."""
+    if not value:
+        return moment + approvals.DEFAULT_AHEAD
+    span = AHEAD_SPAN.match(value.strip())
+    if span:
+        until = moment + int(span[1]) * AHEAD_UNITS[span[2]]
+    else:
+        until = parse_since(value)
+        if CLOCK_TIME.match(value.strip()) and until <= moment:
+            until += timedelta(days=1)
+    if not moment < until <= moment + approvals.MAX_AHEAD:
+        raise LedgerError(
+            f"--until must be in the future and at most {approvals.MAX_AHEAD.days} days ahead, not {value!r}"
+        )
+    return until
+
+
+def ahead_actions(value: str) -> str:
+    """--action: one or more of approvals.AHEAD_ACTIONS, comma-separated (merge,ready), in their order."""
+    names = [a.strip() for a in value.split(",") if a.strip()]
+    if not names or any(a not in approvals.AHEAD_ACTIONS for a in names):
+        raise argparse.ArgumentTypeError(f"takes {' or '.join(approvals.AHEAD_ACTIONS)}, comma-separated")
+    return ",".join(a for a in approvals.AHEAD_ACTIONS if a in names)
+
+
+def ahead_items(ledger: Ledger, ids: list[str], actions: str) -> list[Item]:
+    """The open items a pre-approval names, each one a PR every action may cover
+    (approvals.ahead_scope_problem for the item's own `gh pr <action> <URL>`)."""
+    found = []
+    for item_id in dict.fromkeys(ids):
+        item = get_item(ledger, item_id)
+        if not is_open(item):
+            raise LedgerError(f"{item_id} is {item['state']}; a pre-approval covers only open PRs")
+        url = item.get("url") or (
+            approvals.pr_url(item_id) if item.get("kind") == approvals.MY_PR_KIND else ""
+        )
+        for action in actions.split(","):
+            own = {"type": approvals.RUN, "command": f"gh pr {action} {url}"}
+            problem = approvals.ahead_scope_problem(item, actions, own)
+            if problem:
+                raise LedgerError(f"{item_id}: {problem}")
+        found.append(item)
+    return found
+
+
+def grant_words(
+    ids: list[str], quote: str, session: SessionPrompts | None, moment: datetime
+) -> tuple[str, str, bool]:
+    """(since, transcript, verified) for a pre-approval quoting <quote>: checked in the session that records
+    it, where my words must answer the reply that named every covered PR (approvals.grant_anchor). Refused
+    from a terminal: a grant outlives the session, so its words are checked when it is recorded."""
+    if session is None or session.replies is None:
+        raise LedgerError(
+            "a pre-approval is recorded in the orchestrator's session, where I gave it, so that bosun can "
+            "check my words there; nothing was recorded"
+        )
+    anchor = approvals.grant_anchor(ids, session.prompts, session.speaker, session.replies, moment)
+    words = {"at": moment.isoformat(timespec="seconds"), "quote": quote}
+    if anchor is None or not approvals.quote_verified(
+        words, anchor.isoformat(), session.prompts, session.speaker
+    ):
+        raise LedgerError(
+            f"the quote {quote!r} does not count as my pre-approval of {', '.join(ids)} in this session, so "
+            "nothing was recorded: it must be my words in my last prompt, answering a reply that named every "
+            f"one of these items ({approval_words.QUOTE_RULE})"
+        )
+    return anchor.isoformat(timespec="seconds"), session.transcript, True
+
+
+def cmd_pre_approve(args: argparse.Namespace) -> str:
+    """Record my yes ahead of time (approvals.Grant) on each named PR, or with --revoke end it."""
+    if args.revoke:
+        return revoke_grants(args.ids, args.note)
+    if args.offer:
+        return offer_grant(args)
+    quote = approvals.normalize(args.quote or "")
+    if not quote or len(quote) > MAX_QUOTE_LENGTH:
+        raise LedgerError(
+            f"--quote takes my exact words as I typed them (1 to {MAX_QUOTE_LENGTH} characters)"
+        )
+    if not 1 <= args.runs <= approvals.MAX_AHEAD_RUNS:
+        raise LedgerError(f"--runs takes 1 to {approvals.MAX_AHEAD_RUNS} runs per PR")
+    moment = datetime.now(UTC).replace(microsecond=0)
+    until = parse_until(args.until, moment).astimezone(UTC).isoformat(timespec="seconds")
+    session = approving_session()
+    with locked_ledger(write=True) as ledger:
+        items = ahead_items(ledger, args.ids, args.action)
+        since, transcript, verified = grant_words(args.ids, quote, session, moment)
+        at = moment.isoformat(timespec="seconds")
+        grant = approvals.Grant(at, quote, args.action, until, args.runs, since, transcript, False)
+        for item in items:
+            record(item, approvals.PRE_APPROVED, quote, **approvals.grant_entry(grant))
+            if verified:  # stamped with the entry's own time, which Grant.of compares it with
+                item["history"][-1][approvals.VERIFIED_KEY] = item["history"][-1]["at"]
+    return (
+        f"ok: pre-approved {args.action} on {', '.join(i['id'] for i in items)} until {until}, up to "
+        f"{args.runs} run(s) each. When one is ready (its window reports CI green), propose the exact call "
+        "(bosun ledger propose '<id>' --run '<command>') and make it: no new yes is needed"
+    )
+
+
+def offer_grant(args: argparse.Namespace) -> str:
+    """Offer the pre-approval for my yes on the phone (approvals.Offer): bosun's report sends it as a card
+    that lists the PRs, the calls and until when; Approve there records it. No words of mine yet."""
+    if args.quote:
+        raise LedgerError("--offer records no words of mine: it asks for my yes on the phone; drop --quote")
+    ids = list(dict.fromkeys(args.ids))
+    if len(ids) > approvals.MAX_OFFER_ITEMS:
+        raise LedgerError(
+            f"an offer covers at most {approvals.MAX_OFFER_ITEMS} PRs, so its card lists them all"
+        )
+    if len("\n- ".join(ids)) > approvals.MAX_OFFER_LIST:
+        raise LedgerError(
+            "those PRs' names are too long for one card to list them all; offer fewer at a time"
+        )
+    if not 1 <= args.runs <= approvals.MAX_AHEAD_RUNS:
+        raise LedgerError(f"--runs takes 1 to {approvals.MAX_AHEAD_RUNS} runs per PR")
+    moment = datetime.now(UTC).replace(microsecond=0)
+    until = parse_until(args.until, moment).astimezone(UTC).isoformat(timespec="seconds")
+    offer = approvals.Offer(moment.isoformat(timespec="seconds"), tuple(ids), args.action, until, args.runs)
+    with locked_ledger(write=True) as ledger:
+        for item in ahead_items(ledger, ids, args.action):
+            record(item, approvals.PRE_APPROVAL_OFFERED, "offered for my yes on the phone", **offer.entry())
+    return (
+        f"ok: offered a pre-approval of {args.action} on {', '.join(ids)} until {until}, up to {args.runs} "
+        "run(s) each, for my yes on the phone. Nothing is approved until I answer it there (or say yes in "
+        "chat: then record it with --quote as usual)"
+    )
+
+
+def revoke_grants(ids: list[str], note: str) -> str:
+    with locked_ledger(write=True) as ledger:
+        ended = []
+        for item_id in dict.fromkeys(ids):
+            item = get_item(ledger, item_id)
+            if approvals.live_grant(item, datetime.now(UTC)) is not None:
+                record(item, approvals.PRE_APPROVAL_REVOKED, note or "revoked")
+                ended.append(item_id)
+    return (
+        f"ok: pre-approval revoked on {', '.join(ended)}" if ended else "no pre-approval holds on those items"
+    )
+
+
+def grant_line(item: Item, grant: approvals.Grant) -> str:
+    used = ", ".join(
+        f"{approvals.runs_since(item, grant, action)} of {grant.runs} {action} run(s) used"
+        for action in grant.actions
+    )
+    given = "on the phone" if grant.via == approvals.PHONE_VIA else f"('{grant.quote}')"
+    return f"{item['id']}  {grant.action} until {grant.until}, {used}, given {grant.at} {given}"
+
+
+def cmd_pre_approvals(_args: argparse.Namespace) -> str:
+    """The pre-approvals that hold now, one line per PR."""
+    moment = datetime.now(UTC)
+    with locked_ledger(write=False) as ledger:
+        lines = [
+            grant_line(item, grant)
+            for item in by_creation(ledger["items"].values())
+            if is_open(item) and (grant := approvals.live_grant(item, moment))
+        ]
+        offers = [
+            f"offered on the phone: {offer.action} on {', '.join(offer.items)} until {offer.until}, "
+            f"{offer.runs} run(s) each (since {offer.at})"
+            for _item, offer in approvals.open_offers(ledger["items"], moment)
+        ]
+    return "\n".join(lines + offers) or "no pre-approval holds now"
 
 
 APPROVAL_CARRIED_OUT = "approval-carried-out"
@@ -2792,7 +2973,7 @@ def window_rows(items: dict[str, Item], window: str) -> list[str]:
 
 def pending_approval_rows(items: dict[str, Item]) -> list[str]:
     """One row per proposal waiting for my approval, oldest item first: the item and the action."""
-    pending = by_creation(item for item in items.values() if approvals.needs_you(item.get("proposal")))
+    pending = by_creation(item for item in items.values() if approvals.needs_you_now(item))
     return [shorten(f"{item['id']}: {item['proposal']['action']}") for item in pending]
 
 
@@ -3147,18 +3328,19 @@ def waiting_marker(item: Item, view: View) -> str:
     return marker
 
 
-def pending_marker(proposal: dict[str, Any] | None) -> str:
-    """' | PENDING: <action>' for a proposal awaiting my approval; one I approved, or whose
-    approved call failed, says so: ' | PENDING (carried out, closing): <action>'."""
+def pending_marker(item: Item) -> str:
+    """' | PENDING: <action>' for a proposal awaiting my approval; one I approved, whose approved call
+    failed, or that a pre-approval covers, says so: ' | PENDING (carried out, closing): <action>'."""
+    proposal = item.get("proposal")
     if not proposal:
         return ""
-    plain = approvals.needs_you(proposal) and not (approvals.used_grant(proposal) or {}).get("failed")
-    label = "" if plain else f" ({approvals.proposal_label(proposal)})"
+    plain = approvals.needs_you_now(item) and not (approvals.used_grant(proposal) or {}).get("failed")
+    label = "" if plain else f" ({approvals.label_now(item)})"
     return f" | PENDING{label}: {proposal['action']}"
 
 
 def item_row(item: Item, view: View) -> str:
-    pending = pending_marker(item.get("proposal"))
+    pending = pending_marker(item)
     title = f" - {item['title']}" if item["title"] else ""
     return (
         f"{item['id']}  [{item['kind']}: {item['state']}]{delegation_marker(item, view.items)}{title}"
@@ -3283,12 +3465,12 @@ def render_pending(open_items: list[Item]) -> list[str]:
             else f" ({approvals.proposal_label(i['proposal'])})"
         )
         for i in with_proposal
-        if approvals.needs_you(i["proposal"])
+        if approvals.needs_you_now(i)
     ]
     approved = [
-        f"- **{i['id']}**: {i['proposal']['action']} ({approvals.proposal_label(i['proposal'])})"
+        f"- **{i['id']}**: {i['proposal']['action']} ({approvals.label_now(i)})"
         for i in with_proposal
-        if not approvals.needs_you(i["proposal"])
+        if not approvals.needs_you_now(i)
     ]
     lines = ["## Awaiting your approval", "", *(pending or ["- none"])]
     return [*lines, "", "## Approved", "", *approved] if approved else lines
@@ -4552,6 +4734,20 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
     ),
     "approve": (cmd_approve, [(("id",), {}), (("--quote",), {"required": True})]),
     "approvals": (cmd_approvals, [(("--since",), {}), (("--auto",), {"action": "store_true"})]),
+    "pre-approve": (
+        cmd_pre_approve,
+        [
+            (("ids",), {"nargs": "+", "metavar": "id"}),
+            (("--quote",), {}),
+            (("--action",), {"type": ahead_actions, "default": "merge"}),
+            (("--until",), {}),
+            (("--runs",), {"type": int, "default": approvals.DEFAULT_AHEAD_RUNS}),
+            (("--revoke",), {"action": "store_true"}),
+            (("--offer",), {"action": "store_true"}),
+            (("--note",), {"default": ""}),
+        ],
+    ),
+    "pre-approvals": (cmd_pre_approvals, []),
     "resolve": (
         cmd_resolve,
         [(("id",), {}), (("outcome",), {"choices": PROPOSAL_OUTCOMES}), (("--note",), {"default": ""})],

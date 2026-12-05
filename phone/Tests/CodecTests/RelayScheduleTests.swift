@@ -57,6 +57,9 @@ final class RelayScheduleTests: XCTestCase {
     sched.ticked(at: at(6))
     XCTAssertFalse(
       sched.due(now: at(7), openAsks: true, holdEnds: at(8), watchFired: false).contains(.report))
+    XCTAssertFalse(
+      sched.due(now: at(7.8), openAsks: true, holdEnds: at(8), watchFired: false).contains(.report),
+      "not a moment before the hold ends, when bosun would still hold the ask")
     XCTAssertTrue(sched.due(now: at(8), openAsks: true, holdEnds: at(8), watchFired: false).contains(.report))
     // Once a report ran at or after the end, the 10 s cadence takes over again.
     sched.ran(.report, at: at(8))

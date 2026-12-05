@@ -73,7 +73,8 @@ QUEUE_TAIL = (
     "The merge-queue lines are my PRs whose approved merge was run but that GitHub took out of the merge "
     "queue, so the approval is used up: do the line's next step (the PR's window takes its base branch, "
     "or fixes a real failure, with bosun delegate --update), then propose the merge again and list it "
-    "under Needs your approval, unless the line says auto-merge is still on."
+    "under Needs your approval, unless the line says auto-merge is still on or that a pre-approval covers "
+    "the re-queue: then make the call once the window reports CI green, as the line says."
 )
 # What it does with my answers from the phone (policy: outward calls; chores step 7).
 PHONE_TAIL = (

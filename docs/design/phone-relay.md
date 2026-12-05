@@ -471,7 +471,11 @@ for them. One design, in two steps:
 **Which proposals.** Every open item whose pending proposal needs you (`approvals.needs_you`: no approval, an
 approval for an earlier version, or an approved call that failed), whatever its kind: an outward call with a spec, a
 task to accept, an outreach message, a learning change. One already approved and waiting on the orchestrator to make
-the call does not need you, and is not sent.
+the call does not need you, and is not sent; nor is a merge that a pre-approval covers (`approvals.needs_you_now`: I
+approved it ahead of time in chat, and bosun makes it once the PR is ready; [approvals.md](approvals.md#6-approved-ahead-of-time)).
+A merge it no longer covers (runs used, time past) is sent as before. A pre-approval the orchestrator offers for my
+yes is sent as a proposal of its own, answerable behind Face ID, whose card bosun writes from the offer (every PR,
+the calls, when it ends); Approve records the grant ([approvals.md](approvals.md#6-approved-ahead-of-time)).
 
 **The ask's fields.** The fields every ask has, set so that a build that knows no `proposal` still fails closed, and
 four that only grow the contract:
@@ -566,10 +570,10 @@ report (`answerable`), `bosun phone answer` and the guard.
   by hand) lets nothing through. `ledger list` shows it as `approved on the phone, not yet made`. The guard keeps
   `bosun phone answer` to the relay, and also `libexec/bosun-phone` and `lib/phone_live.py`/`lib/phone_proposals.py`
   run directly (`PHONE_ANSWER_CODE`).
-- **The orchestrator makes the call.** With events on, the answer queues a `phone-answer` event, in the fast lane by
-  default (`BOSUN_EVENTS_FAST_KINDS`): it goes with the orchestrator's next prompt (`BOSUN_EVENTS_IN_PROMPTS`), or
-  reaches an idle orchestrator after the lane's debounce (45 s) and its idle gate (60 s), so about 2 minutes after
-  Approve. With events off, the next check-in
+- **The orchestrator makes the call.** With events on, the answer queues a `phone-answer` event, which reaches the
+  orchestrator like a prompt I typed: with its next prompt (`BOSUN_EVENTS_IN_PROMPTS`), or at the dispatcher's next
+  run (`BOSUN_EVENTS_INTERVAL_SECONDS`, 30) once its turn is over, past the lanes, the idle wait and the daily budget
+  ([events](events.md)), so within about 30 seconds of Approve when it is idle. With events off, the next check-in
   (`BOSUN_CHECKIN_MINUTES`, 60) makes it: chores step 8 makes a call `ledger list` marks approved on the phone. The
   policy says to make exactly that call, once, never to record such an approval itself, and that a message from the
   phone is still no approval. A task's event says only `accepted the task on the phone` (or declined), never the
@@ -729,7 +733,8 @@ Smaller items:
 - **The report:** a `kind` that isn't a string fails the whole report (it should fail closed to a dialog); no test
   that an unknown `mac.status` field survives; a big integer in `mac.status` passes through `Any`.
 - **The engine's tests:** a sent ask that comes back held, a pause beating a wake, a wake or gap skipping the backoff,
-  the re-entrant tick guard, a blank id with a name, an empty `mac.name`.
+  the re-entrant tick guard, a blank id with a name, an empty `mac.name`, a hold with no cap left at the 30 s report
+  and a capped one reported every 10 s and right at its `heldUntil`.
 - **The bosun runner:** invalid UTF-8 on stderr empties the line; a group member that ignores SIGTERM outlives the
   leader, and the SIGKILL path is untested; an infinite or NaN timeout traps; cancellation is ignored; spawn
   attribute and `fcntl` return codes are dropped.

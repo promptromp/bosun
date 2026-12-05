@@ -182,9 +182,11 @@ def waits_on_me(item: Item) -> bool:
     makes the call) or carried out (closing): an outreach message approved or sent no longer
     waits on me."""
     proposal = item.get("proposal")
-    if approvals.needs_you(proposal):
+    if approvals.needs_you_now(item):
         return True
-    handed_off = approvals.proposal_status(proposal) in (approvals.APPROVED_UNUSED, approvals.USED)
+    handed_off = approvals.proposal_status(proposal) in (approvals.APPROVED_UNUSED, approvals.USED) or (
+        approvals.needs_you(proposal)  # covered by a pre-approval: bosun makes the call once ready
+    )
     return item.get("state") in needs_me_states(str(item.get("kind"))) and not handed_off
 
 
@@ -352,8 +354,8 @@ def row_model(item: Item, view: LedgerView) -> dict[str, Any]:
         "updated": item.get("updated_at"),
         "created": item.get("created_at"),
         "url": web_url(item.get("url")),
-        "pending": approvals.needs_you(item.get("proposal")),
-        "proposal_status": approvals.proposal_label(item.get("proposal")),
+        "pending": approvals.needs_you_now(item),
+        "proposal_status": approvals.label_now(item),
         "workstream": row_workstream(item, view),
     }
 
@@ -695,8 +697,8 @@ def proposal_model(item: Item) -> dict[str, Any] | None:
     return {
         "action": proposal.get("action", ""),
         "at": proposal.get("proposed_at"),
-        "status": approvals.proposal_label(proposal),
-        "needs_you": approvals.needs_you(proposal),
+        "status": approvals.label_now(item),
+        "needs_you": approvals.needs_you_now(item),
     }
 
 
@@ -745,7 +747,7 @@ def proposal_entry(item: Item) -> dict[str, Any]:
         **summary_fields(item),
         "action": proposal.get("action", ""),
         "at": proposal.get("proposed_at"),
-        "status": approvals.proposal_label(item.get("proposal")),
+        "status": approvals.label_now(item),
     }
 
 
@@ -788,7 +790,7 @@ def pending_entries(view: LedgerView) -> tuple[list[dict[str, Any]], list[dict[s
     proposals = [
         proposal_entry(i)
         for i in pending
-        if approvals.needs_you(i.get("proposal")) and i.get("kind") != ledger.OUTREACH_KIND
+        if approvals.needs_you_now(i) and i.get("kind") != ledger.OUTREACH_KIND
     ]
     return proposals, [outreach_entry(i) for i in pending if is_proposed_outreach(i)]
 

@@ -232,7 +232,8 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
 
 - Lanes (`lib/event_lanes.py`). The fast lane holds the event types in `BOSUN_EVENTS_FAST_KINDS`
   (`slack waiting phone-answer`: something for me on Slack, a window stuck at a prompt, my answer
-  to a proposal on the phone); the routine lane the rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
+  to a proposal on the phone, which is decided before the lanes, below, so its place there no longer
+  matters); the routine lane the rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
   is its debounce old (a burst is one delivery), or its oldest has waited its longest wait (a
   steady trickle still goes). A delivery takes every pending event, whichever lane made it due, so
   a fast event brings the routine ones along at no extra turn.
@@ -245,6 +246,13 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
   command runs (a long reviewer wait once kept the orchestrator there for hours, and every check-in
   and event waited); the idle time counts from `statusUpdatedAt`, which is when that turn ended.
 - At most `..._MAX_PER_DAY` (30) deliveries; the next check-in covers the rest.
+- My word given away from the window (`YOURS` in `lib/event_model.py`: a `phone-answer`) is a prompt I typed, not
+  news: with one pending, the delivery goes at the dispatcher's next run once the orchestrator's turn is over (idle
+  or shell, on today's conversation; never busy or waiting), taking everything pending, past the lanes, the idle
+  wait, the tmux client and the daily budget, which does not count it (its delivery is marked `yours`). Only someone
+  typing in the orchestrator's own window holds it (the facts' `blocked`, `bosun send`'s `paste_blocker`): the send
+  would wait and then fail, and the prompt being typed brings it through the prompt hook. Twice in one afternoon the
+  budget was spent and two approvals waited for my next typed prompt.
 - The orchestrator's own events are dropped; a check-in covers what is pending.
 - A summary is short (`..._MAX_LINES` lines, then a pointer to `ledger reports --since`), each line
   carries what the orchestrator needs to act (above), and the policy asks for a short answer and no
@@ -269,7 +277,7 @@ loop restarted (close the `checkin` window, then `bosun refresh checkin`).
 | `BOSUN_EVENTS_AWAY_DEBOUNCE_SECONDS` | 1200 | Away debounce |
 | `BOSUN_EVENTS_AWAY_MAX_WAIT_SECONDS` | 3600 | Away longest wait |
 | `BOSUN_EVENTS_MIN_IDLE_SECONDS` | 60 | The orchestrator's turn ended at least this long ago |
-| `BOSUN_EVENTS_MAX_PER_DAY` | 30 | Deliveries a day (pasted ones; those with a prompt are not counted) |
+| `BOSUN_EVENTS_MAX_PER_DAY` | 30 | Deliveries a day (pasted ones; those with a prompt or a phone answer are not counted) |
 | `BOSUN_EVENTS_IN_PROMPTS` | 1 | The orchestrator's prompt hook attaches the pending events to every prompt it takes (at its next start) |
 | `BOSUN_EVENTS_MAX_LINES` | 10 | Event lines in one summary |
 | `BOSUN_EVENTS_INLINE_CHARS` | 600 | What each line shows of the recorded text (at least 80) |
@@ -519,9 +527,10 @@ time of the last merge run (a re-queue starts again):
 | anything else (UNKNOWN, a cancelled group alone, mergeable with no group yet) | none: read again next time |
 
 A drop is recorded once per merge run on the item, a `queue-dropped` history entry with `merge_at`,
-`cause`, the failed run's link, `command` (the merge to propose again, word for word) and `auto_merge`
-(`on` while it still is), with no state change. Those fields are what a scoped approval given ahead of
-time can match a re-queue against, without reading the text. With events on, it becomes a `merge-queue` event
+`cause`, the failed run's link, `command` (the merge to propose again, word for word), `auto_merge`
+(`on` while it still is) and `pre_approved` (until when a pre-approval covers the re-queue, if one does),
+with no state change. A pre-approval's guard check reads that record: a re-queue goes only after the last
+merge run failed or left the queue ([approvals.md](approvals.md#6-approved-ahead-of-time)). With events on, it becomes a `merge-queue` event
 whose detail is the next step:
 
     - 12:40 mypr:acme/exporter#102 (held by exporter) left the merge queue: approved merge run at
@@ -535,8 +544,9 @@ whose detail is the next step:
   first.
 
 With auto-merge still on, a conflict needs no new proposal: once the window took the base branch and the
-checks pass, auto-merge queues the PR again, and the line says so. Once a new merge proposal waits, the
-line says so instead. The watcher only records and raises: it
+checks pass, auto-merge queues the PR again, and the line says so. While a pre-approval covers the
+re-queue, the next step says to propose the same merge once the window reports green and to make the call
+with no new yes. Once a new merge proposal waits, the line says so instead. The watcher only records and raises: it
 never delegates, proposes or re-queues itself. `--quiet` (the loop) prints only new drops, `--dry-run`
 records and queues nothing.
 

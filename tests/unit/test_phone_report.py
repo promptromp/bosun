@@ -136,6 +136,10 @@ def test_held_until_is_when_a_cap_ends_a_hold() -> None:
     assert at_mac["held"] is True and at_mac["heldUntil"] is None
     (sent,) = phone_report.report(replace(_asks(("a", 30)), idle_seconds=60.0))["asks"]
     assert sent["held"] is False and sent["heldUntil"] is None
+    late = NOW + timedelta(microseconds=300)
+    window = _window(status="waiting", ask=_ask(started=late), status_since=late)
+    (rounded,) = phone_report.report(_facts(window, idle_seconds=5.0, now=late))["asks"]
+    assert rounded["heldUntil"] == phone_report._time(NOW + timedelta(seconds=121)), "rounded up, never early"
     proposals = (_proposal("task:a", answerable=True, proposed_at=NOW), _proposal("task:b", proposed_at=NOW))
     by_item = {
         a["item"]: a for a in phone_report.report(_facts(idle_seconds=5.0, proposals=proposals))["asks"]

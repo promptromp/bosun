@@ -206,10 +206,12 @@ def _hold(facts: PhoneFacts, since: datetime, category: str) -> dict[str, Any]:
     when the Mac goes idle, which the relay's 30 s report notices (docs/design/phone-relay.md)."""
     held = _held(facts, since, category)
     capped = held and category != AT_MAC_CATEGORY
-    return {
-        "held": held,
-        "heldUntil": _time(since + timedelta(seconds=HOLD_WAIT_SECONDS)) if capped else None,
-    }
+    if not capped:
+        return {"held": held, "heldUntil": None}
+    end = since + timedelta(seconds=HOLD_WAIT_SECONDS)
+    if end.microsecond:  # whole seconds, rounded up: never before the hold really ends
+        end = end.replace(microsecond=0) + timedelta(seconds=1)
+    return {"held": held, "heldUntil": _time(end)}
 
 
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
