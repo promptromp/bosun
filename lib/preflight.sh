@@ -22,6 +22,8 @@ STUCK_URL="https://github.com/promptromp/bosun/blob/main/docs/setup.md#if-you-ge
 ROADMAP_URL="https://github.com/promptromp/bosun/blob/main/ROADMAP.md"
 PYTHON_FLOOR="3.13"
 TOOLS="git tmux jq ruby curl gh"
+# shellcheck source=lib/look.sh
+. "$ROOT/lib/look.sh"
 QUIET=0
 [ "${1:-}" = "--quiet" ] && QUIET=1
 NEWLINE='
@@ -30,23 +32,19 @@ problems=0
 steps=""
 packages=""
 keychain_step=0
-subject="" # with --quiet, whose check a line is (an agent's name), since its heading is not shown
+subject="" # whose check a line is (an agent's name: ), for the lines of its harness profile
 
-# The word that starts each line, in colour for a person at a terminal (https://no-color.org): ok in
-# green, what is left to do in yellow, what is missing or too old in red.
+# Each line with its mark, as the rest of the installer draws them (lib/look.sh): ✓ there, ! for you to do,
+# - later, and ✗ with the word for what is wrong (missing, outdated).
 status_line() { # <word> <what>
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
-    case "$1" in
-      ok) colour='32' ;;
-      "to do" | later) colour='33' ;;
-      *) colour='31' ;;
-    esac
-    printf '  \033[%sm%-10s\033[0m %s\n' "$colour" "$1" "$2"
-  else
-    printf '  %-10s %s\n' "$1" "$2"
-  fi
+  case "$1" in
+    ok) look_ok "$2" ;;
+    "to do") look_todo "$2" ;;
+    later) look_later "$2" ;;
+    *) look_fail "$1: $2" ;;
+  esac
 }
-check_ok() { [ "$QUIET" = 1 ] || status_line "ok" "$1"; }
+check_ok() { [ "$QUIET" = 1 ] || status_line "ok" "$subject$1"; }
 report() { # <what happened> <what> [the next step]
   status_line "$1" "$subject$2"
   problems=$((problems + 1))
@@ -63,7 +61,7 @@ check_keychain_locked() { # <what>
     report "to do" "$1: the login keychain is locked (typical over ssh)" "$(platform_keychain_unlock_help)"
   fi
 }
-check_later() { [ "$QUIET" = 1 ] || status_line "later" "$1"; } # said, and nothing for you to do now
+check_later() { [ "$QUIET" = 1 ] || status_line "later" "$subject$1"; } # said, and nothing for you to do now
 have() { command -v "$1" >/dev/null 2>&1; }
 want_package() { packages="$packages $(platform_package "$1")"; }
 
@@ -164,8 +162,9 @@ check_harnesses() {
 }
 
 check_harness() {
-  [ "$QUIET" = 1 ] || printf '\n%s\n' "$(harness_name)"
+  subject="$(harness_name): " # its lines say whose they are, as in the check's one list
   if ! have "$(harness_command)"; then
+    subject=""
     report "missing" "$(harness_name)" "$(harness_install_help)"
     return 0
   fi
@@ -176,20 +175,20 @@ check_harness() {
     report "outdated" "version ${version:-unknown}, and bosun needs $(harness_min_version) or newer" "$(harness_upgrade_help)"
   fi
   if python_ready; then
-    [ "$QUIET" != 1 ] || subject="$(harness_name): "
     harness_checks
-    subject=""
   else
     check_later "its login is checked once Python is in place"
   fi
+  subject=""
 }
 
 print_steps() {
-  printf '\nWhat to do next:\n'
+  printf '\n'
+  look_heading "What to do next"
   number=0
   printf '%s' "$steps" | while IFS= read -r step; do
     number=$((number + 1))
-    printf '  %d. %s\n' "$number" "$step"
+    printf '    %d. %s\n' "$number" "$step"
   done
 }
 
@@ -206,7 +205,7 @@ finish() {
 
 main() {
   load_profiles
-  [ "$QUIET" = 1 ] || printf 'What bosun needs, on %s:\n\n' "$(platform_name)"
+  [ "$QUIET" = 1 ] || look_heading "Checking what bosun needs" "on $(platform_name)"
   check_foundation
   check_tools
   check_python

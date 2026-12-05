@@ -1022,9 +1022,9 @@ class PlanTest(unittest.TestCase):
             "/Users/me/.config/bosun",
         )
         for expected in (
-            "Nothing has changed yet",
-            "Windows    api",
-            "Connectors none, for the orchestrator",
+            "nothing has changed yet",
+            "Windows   \x1b[0m api",
+            "Connectors\x1b[0m none, for the orchestrator",
             "Mon-Fri, 09:00 to 21:30",
             "events, approvals, learning, ontology on; Slack watcher off",
             "Files in ~/.config/bosun",

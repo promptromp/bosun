@@ -454,7 +454,11 @@ stops waiting once only such windows are left, and the next one takes them over 
 4. [ ] A name for each Mac.
 5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
    readable, and "Open Orchestrator" and "Attach to Session" items.
-6. [ ] The installer's look.
+6. [x] The installer's look. One look from the install line to the end, as Homebrew and bun print theirs: a
+   `==>` heading per phase (getting bosun, the check, the plan, setting up, `bosun doctor`, starting), a mark per
+   line (✓ there or done, ! for you to do, - later, ✗ missing), the detail dimmed, the questions' header with a
+   progress bar, and a closing line with the commands to know. Colour only on a terminal (`NO_COLOR` turns it
+   off), ASCII marks where the locale is not UTF-8. Design note: [docs/design/init.md](docs/design/init.md#the-look).
 7. [ ] Claude Code's own dialogs read as `waiting`.
 **Done (2026-12-05): a reload waits for launchd to let go.** `bosun phone relay on` over a running relay printed
 "Bootstrap failed: 5: Input/output error" and left the relay off: `reload_job` loaded the job again right after

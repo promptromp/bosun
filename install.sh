@@ -23,6 +23,8 @@
 # usage; 3 every step was made, and `bosun doctor` found problems (its FAIL lines).
 set -uo pipefail
 source "$(dirname "$0")/lib/common.sh"
+# shellcheck source=lib/look.sh
+source "$BOSUN_ROOT/lib/look.sh"
 BOSUN_COMMAND=install
 DOCTOR_FOUND_PROBLEMS=3 # lib/init.py goes on to the app and the start on it, and lists doctor's problems last
 
@@ -49,6 +51,32 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# What this did, as a line of the installer's look (lib/look.sh), and in install's log file as log writes it.
+said() { # <what>
+  look_ok "$1"
+  log "$1" >/dev/null
+}
+
+# The heading over what this does, unless bosun init said it already, over what it did first (the files, the
+# folders it trusts).
+setting_up() { [ "${BOSUN_SETUP_HEADED:-}" = 1 ] || look_heading "Setting up"; }
+
+# What reload_changed_jobs did, a line per job it loaded or removed (<labels>: the ones it reloaded).
+said_jobs() { # <labels>
+  local label setting why
+  for label in $1; do
+    if [ -e "$HOME/Library/LaunchAgents/$label.plist" ]; then
+      said "Loaded the launchd job $label"
+    else
+      setting="$(job_setting "$label")"
+      why="its setting is off"
+      [ -z "$setting" ] || why="$setting is not 1"
+      said "Removed the launchd job $label (no longer wanted: $why)"
+    fi
+  done
+  [ -n "$1" ] || said "The launchd jobs are loaded and up to date"
+}
+
 # The settings, read (creating nothing) for what to check: Claude Code is BOSUN_CLAUDE_BIN, as preflight and
 # doctor check it. A bosun.env that cannot be read is load_config's to refuse, below.
 read_config
@@ -64,12 +92,13 @@ config_dir="${BOSUN_CONFIG_DIR:-$HOME/.config/bosun}"
 example_dir="$BOSUN_ROOT/examples/$EXAMPLE"
 [ -d "$example_dir" ] || die "no example '$EXAMPLE' in $BOSUN_ROOT/examples"
 mkdir -p "$config_dir"
+setting_up
 for file in bosun.env sessions.yml setup.sh; do
   if [ -f "$config_dir/$file" ]; then
-    log "keeping existing $config_dir/$file"
+    said "Kept $config_dir/$file"
   else
     cp "$example_dir/$file" "$config_dir/$file"
-    log "created $config_dir/$file from examples/$EXAMPLE (edit it)"
+    said "Created $config_dir/$file from examples/$EXAMPLE (edit it)"
   fi
 done
 
@@ -79,7 +108,7 @@ load_config
 old_tmuxinator_file="$HOME/.config/tmuxinator/$BOSUN_SESSION_NAME.yml"
 if grep -q "bosun tmuxinator project" "$old_tmuxinator_file" 2>/dev/null; then
   rm -f "$old_tmuxinator_file"
-  log "removed the old tmuxinator project $old_tmuxinator_file"
+  said "Removed the old tmuxinator project $old_tmuxinator_file"
 fi
 
 # The morning job and the watchdog, which runs on its own, outside the tmux session, so it notices when
@@ -87,18 +116,8 @@ fi
 # learning and the console only when their setting is on (an earlier one is removed otherwise). Each is written
 # and reloaded only where its plist changed or it is not loaded.
 reloaded="$(reload_changed_jobs)" || die "could not load the launchd jobs; see above"
-for label in $reloaded; do
-  if [ -e "$HOME/Library/LaunchAgents/$label.plist" ]; then
-    log "loaded launchd job $label"
-  else
-    setting="$(job_setting "$label")"
-    why="its setting is off"
-    [ -z "$setting" ] || why="$setting is not 1"
-    log "removed launchd job $label (no longer wanted: $why)"
-  fi
-done
-[ -n "$reloaded" ] || log "the launchd jobs are loaded and up to date"
-log "the morning run at $BOSUN_START_TIME on $BOSUN_DAYS; bosun watchdog every $((WATCHDOG_INTERVAL_SECONDS / 60)) minutes"
+said_jobs "$reloaded"
+said "The morning run at $BOSUN_START_TIME on $BOSUN_DAYS; bosun watchdog every $((WATCHDOG_INTERVAL_SECONDS / 60)) minutes"
 
 # Wake just after the job time (set_wake, lib/common.sh), when the wake is bosun's to set.
 if [ "$WITH_WAKE" = "1" ]; then
@@ -106,9 +125,9 @@ if [ "$WITH_WAKE" = "1" ]; then
 elif [ -n "$CANCEL_EVENT" ]; then
   cancel_wake "$CANCEL_EVENT" || log "WARN: bosun's repeating wake was not cancelled (see above; bosun doctor says what is set)"
 elif [ "$BOSUN_WAKE" != "1" ]; then
-  log "the Mac's repeating wake is not bosun's to set (BOSUN_WAKE=0): pmset is left as it is"
+  said "The Mac's repeating wake is not bosun's to set (BOSUN_WAKE=0): pmset is left as it is"
 elif [ "$(wake_owner "")" = ours ]; then # "": pmset is asked
-  log "the Mac's repeating wake is bosun's already, for $BOSUN_DAYS at $BOSUN_START_TIME"
+  said "The Mac's repeating wake is bosun's already, for $BOSUN_DAYS at $BOSUN_START_TIME"
 else
   set_wake print
 fi
@@ -117,7 +136,8 @@ fi
 # earlier, an install cut short after it (at the jobs, or at sudo for the wake) would never be finished.
 mkdir -p "$HOME/.local/bin"
 ln -sfn "$BOSUN_CMD" "$HOME/.local/bin/bosun"
-log "linked ~/.local/bin/bosun"
+said "Linked ~/.local/bin/bosun"
 
 echo
+look_heading "Checking it works" "bosun doctor"
 "$BOSUN" doctor || exit "$DOCTOR_FOUND_PROBLEMS"

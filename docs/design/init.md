@@ -87,6 +87,46 @@ installed again, never converted (decided 2026-11-18).
   version there, as before; the same answers change nothing it already did. Only `bosun update` switches
   versions. Two `init` runs at once are refused: the second says one is running, and changes nothing.
 
+## The look
+
+One look from the install line to its last word, as Homebrew and bun print theirs (mockup (a), accepted
+2026-12-04):
+
+```text
+bosun · turn your coding agents into proactive teammates
+==> Getting bosun v2026.12.4, the newest release
+    into ~/.local/share/bosun-versions, with ~/.local/share/bosun a link to the version in use
+==> Checking what bosun needs · on macOS
+    ✓ git
+    ! Claude Code: first-run screens not done
+    ✗ missing: tmux
+==> What to do next
+    1. brew install tmux
+```
+
+Then the questions, each headed `bosun setup · step N of M` with a bar of how far they have come, the plan
+(`==> The plan · nothing has changed yet`, its summary's names dimmed in a column), `==> Setting up` (a ✓ line
+per file written and per step `install.sh` took), `==> Checking it works · bosun doctor` over doctor's own
+lines, which keep their look, `==> Starting bosun` when you said yes, and the last word in bold green: "bosun is
+set up and running." (or "bosun is set up.", with `bosun start` first) over a table of the commands to know.
+
+- **One vocabulary, three copies.** `lib/term_look.py` for `bosun init`, `lib/look.sh` for `lib/preflight.sh`
+  and `install.sh`, and `get.sh`'s own, since it runs before any of bosun is there. `tests/unit/test_term_look.py`
+  holds the three to the same output, in colour and without, UTF-8 or not.
+- **Each line keeps what it says.** The check's marks keep a word for what is wrong (`missing:`, `outdated:`),
+  and a step of yours (!) is told from one that only says (-) by its mark, as "to do" was from "later".
+  `bosun update` reads the check's lines for its blockers (`update_facts.preflight_blockers`), and leaves the
+  mark out as it left the label.
+- **Colour only for a person at a terminal** ([no-color.org](https://no-color.org): `NO_COLOR`, `TERM=dumb`, not
+  a terminal). `bosun init` shows `install.sh` and doctor through a pipe, so it passes `BOSUN_COLOR=1` to them
+  when its own output is a terminal; `NO_COLOR` still wins. The sh copies decide it once, as they are sourced,
+  since inside a `$(...)` their output is a pipe.
+- **ASCII where the locale is not UTF-8:** ✓ becomes `+`, ✗ `x`, · `-`, the bar `=`, and any other character
+  outside ASCII `?`, so a print never fails on it.
+- **What stays as it was:** what the shared functions of `lib/common.sh` say (the wake, the jobs' reload), the
+  log file's lines (`install.sh` writes each of its own lines there too), `bosun doctor`'s own look, and the
+  refusals (`die`'s `ERROR:` line).
+
 ## What it recommends
 
 On a first run your own history beats a generic default. A re-run starts from your config instead: the

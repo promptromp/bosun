@@ -257,7 +257,7 @@ the_wizard_quit() {
   check "q on the first screen" python3 "$DRIVE" "$out" "Which repos" "q" -- "$BOSUN" init
   check "... says so" says "Nothing was changed" "$out"
   check "... and nothing is there" test ! -e "$CONFIG"
-  check "q on the plan" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "Nothing has changed yet" "q" -- "$BOSUN" init
+  check "q on the plan" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$BOSUN" init
   check "... and nothing is there" test ! -e "$CONFIG"
   check "ctrl-c leaves too" python3 "$DRIVE" "$out" "Which repos" "<ctrl-c>" -- "$BOSUN" init
   check "... and says so" says "Nothing was changed" "$out"
@@ -273,10 +273,10 @@ the_wizard_quit() {
     "handle permissions" "<enter>" "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "y" "call this Mac" "<enter>" "bosun app install   adds bosun.app to ~/Applications" "q" -- "$BOSUN" init
   check "... and No leaves it out" bash -c 'python3 "$1" "$2" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" \
-    "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "Nothing has changed yet" "q" -- "$3" init &&
+    "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$3" init &&
     ! grep -q "adds bosun.app to ~/Applications" "$2"' _ "$DRIVE" "$out" "$BOSUN"
   check "r goes back to the start" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "r" "Which repos" "q" -- "$BOSUN" init
-  check "no answers without a terminal: only the plan" bash -c '"$1" init </dev/null | grep -q "Nothing has changed yet"' _ "$BOSUN"
+  check "no answers without a terminal: only the plan" bash -c '"$1" init </dev/null | grep -q "nothing has changed yet"' _ "$BOSUN"
   check "... and nothing is there" test ! -e "$CONFIG"
 }
 
@@ -329,9 +329,9 @@ the_installer() {
     "handle permissions" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
-    "Nothing has changed yet" "y" \
+    "nothing has changed yet" "y" \
     "Start the windows now?" "y" \
-    "The windows are up" "" \
+    "bosun is set up and running" "" \
     -- sh -c "cat '$ROOT/get.sh' | $rerun"
   export BOSUN_BRANCH="$branch" # for the steps after: they install again, with a branch asked for
   check "it put bosun where it said" test -x "$INSTALL/bin/bosun"
@@ -425,9 +425,9 @@ the_first_day_on_codex() {
     "model should the orchestrator" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
-    "Nothing has changed yet" "y" \
+    "nothing has changed yet" "y" \
     "Start the windows now?" "y" \
-    "The windows are up" "" \
+    "bosun is set up and running" "" \
     -- "$BOSUN" init
   check "the config says Codex" says 'BOSUN_HARNESS="codex"' "$CONFIG/bosun.env"
   check "Codex trusts the repos" grep -q "Development/api" "$HOME/.codex/config.toml"
@@ -492,9 +492,9 @@ the_first_day_on_agy() {
     "model should the orchestrator" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
-    "Nothing has changed yet" "y" \
+    "nothing has changed yet" "y" \
     "Start the windows now?" "y" \
-    "The windows are up" "" \
+    "bosun is set up and running" "" \
     -- "$BOSUN" init
   check "the config says agy" says 'BOSUN_HARNESS="agy"' "$CONFIG/bosun.env"
   check "doctor agrees" bash -c '"$1" doctor >"$2" 2>&1 || { tail -12 "$2"; exit 1; }' _ "$bosun" "$out"
