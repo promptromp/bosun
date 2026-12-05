@@ -272,8 +272,8 @@ final class PhoneModel: ObservableObject {
     recompute()
   }
 
-  /// The Macs' reports; what they closed is saved for Waiting (the union of their lists), then Waiting
-  /// is worked out again.
+  /// The Macs' reports; what they closed is saved for Waiting (per Mac, from the newer of its Mac and Closes
+  /// records, `ClosedSources`, as the closes push writes it), then Waiting is worked out again.
   func loadMacs() async {
     if demo {
       let now = Date()
@@ -288,11 +288,13 @@ final class PhoneModel: ObservableObject {
       recompute()
       return
     }
+    // Without the Closes records (none yet, or the type not deployed), the Mac records' lists, as before.
+    async let closes = try? PhoneCloud.fetchCloses()
     do {
       let fetched = try await PhoneCloud.fetchMacs()
       macs = MacForget.visible(fetched, forgotten: forgotten)
       macsError = nil
-      ClosedAsksStore.save(MacRows.closedMap(fetched))
+      ClosedAsksStore.save(ClosedSources.store(macs: fetched, closes: await closes ?? []))
       MissedAsksStore.save(MacRows.missedMap(fetched))
       recompute()
     } catch {

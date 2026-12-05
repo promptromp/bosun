@@ -48,6 +48,19 @@ final class CardNextTests: XCTestCase {
     XCTAssertEqual(next.more, 0, "more is for the answered phase only")
   }
 
+  func testAWaitingCardWhoseRequestLeftWaitingMovesToTheNewestOlderOne() {
+    // The card shows "a" waiting; its Mac closed it, so the waiting set has only older requests. The plan leaves
+    // the card (nothing newer, nothing answered), and the refresh moves it on with nextWaiting rather than idle,
+    // which a later refresh would replace with the newest known request anyway.
+    let card = CardState.waiting(ask("a", 0), by: "app", at: when)
+    let known = [ask("c", -20), ask("b", -10)]
+    XCTAssertNil(CardPlan.next(card, known: known, answered: [:], by: "closes", at: when))
+    let next = CardPlan.nextWaiting(card, known: known, by: "closes", at: when)
+    XCTAssertEqual(next, CardState.waiting(ask("b", -10), by: "closes", at: when))
+    let idle = CardState.idle(by: "closes", at: when)
+    XCTAssertEqual(CardPlan.next(idle, known: known, answered: [:], by: "closes", at: when)?.askId, "b")
+  }
+
   func testNextWaitingWithNoneLeftIsIdleOnTheCardsDeployment() {
     let card = answeredCard("a", 0, more: 1)
     let next = CardPlan.nextWaiting(card, known: [ask("a", 0)], by: "button-next", at: when)

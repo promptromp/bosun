@@ -169,6 +169,8 @@ actor RelayEngine {
     guard pass.stop == nil else { return }
     let now = clock.now()
     update { RelayAsks.closing(report, &$0, now: now) }
+    await saveClosesIfDue(now: now)
+    guard pass.stop == nil else { return }
     await saveMacIfDue(report)
   }
 

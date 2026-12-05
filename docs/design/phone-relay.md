@@ -306,6 +306,15 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     - An ask that is gone goes into the Mac record's `closed` list, which the relay owns (as it owns `missed`,
       below) and keeps for 24 hours in
       its state file. The phone drops a closed ask from Waiting, as it does today.
+  - **The Closes record** (`closes-<id>`, the default zone, never a custom one, where the alerting subscription
+    would fire) holds the same closed asks with when each closed. It is saved in the pass that changes them, right
+    after the closing and before the Mac record, so its silent push reaches the phone at once and takes the ask off
+    the Lock Screen card ([the phone's note](phone.md#when-a-request-is-closed-at-the-mac)). It is saved only when
+    the set changes (`RelayAsks.closesDue`: an ask joined it, or left it before its 24 hours, as a reopened ask
+    does), never on the Mac record's heartbeat, never for an ask aging out, and not before the first close; what
+    was last saved is in the state file (`closesSaved`), so a restart saves nothing new. A failed save is tried
+    again at the next report, not every tick, and it counts as any store error does (`storeFailed`, or a network
+    error that ends the pass). The Mac record keeps its `closed` list for older phone builds.
   - **The Mac record** is saved when `mac` changes, no more than once every 2 seconds, and at least every 5
     minutes. The phone marks a Mac stale after 15.
   - **Answers.** While it has an open ask, it polls every 5 seconds for Answers whose `askId` is one of the open
@@ -649,7 +658,7 @@ The order:
 ## Testing
 
 - **Unit tests for the relay's decisions,** with an injected clock: cadence, the hold, backoff, claims, the closed
-  list, answer mapping and the lock.
+  list and when the Closes record is saved, answer mapping and the lock.
 - **The relay end to end,** against a fake `bosun` on PATH that prints the contract's sample and records the answers
   and messages it gets.
 - **bosun's side:** unit tests and smoke sections, including:

@@ -102,6 +102,11 @@ enum NotificationMatch {
   static func ids(_ delivered: [(id: String, askId: String?)], askId: String) -> [String] {
     delivered.filter { $0.askId == askId }.map(\.id)
   }
+
+  /// The notifications of any of `askIds`, in the order delivered.
+  static func ids(_ delivered: [(id: String, askId: String?)], askIds: Set<String>) -> [String] {
+    delivered.filter { $0.askId.map(askIds.contains) ?? false }.map(\.id)
+  }
 }
 
 /// Whether a Mac's report is recent enough to call it live.

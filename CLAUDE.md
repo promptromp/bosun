@@ -88,7 +88,8 @@ of truth, so don't copy rules into this file.
   `lib/delegate.py`: task rendering. `lib/guard.py`: the orchestrator's PreToolUse permission hook
   (which `guard_hook_settings` in `lib/common.sh` adds to the orchestrator's launch and to `chores
   --dry-run`), and with `BOSUN_APPROVALS_ENABLED` its approval hooks (`--approvals`, `--permission-request`,
-  `--post-tool-use`; the gated outward calls are one table there, `GATED_*`). `lib/approvals.py` (pure): action specs
+  `--post-tool-use`, and `--stop`, the plan check over `lib/plan_check.py` (pure: the outward entries under Needs
+  your approval and what each lacks in the ledger); the gated outward calls are one table there, `GATED_*`). `lib/approvals.py` (pure): action specs
   and exact matching, whose prompts count for an approval's quote and since when (`yes_since`: a proposal recorded
   just after the plan that showed it), the standing classes (`STANDING_CLASSES`), matching a call's result to the
   approval it used and where a proposal stands for me (`proposal_status`); `lib/approval_words.py` (pure): whether a quote is
