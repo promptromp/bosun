@@ -84,7 +84,7 @@ The app has four tabs, shown as icons: Waiting, History, Macs and Settings.
 |---|---|
 | **Waiting** (a tray, with a count badge) | What needs you: every request of the last 24 hours that is still open, newest first, one card each, and below them what your agents are doing now |
 | **History** (a clock) | What left Waiting in the last 30 days (at most 500 entries), grouped by day, with the answer and how it was given |
-| **Macs** (a computer) | One row per Mac that reported or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
+| **Macs** (a computer) | One row per Mac that has reported, or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
 | **Settings** (a gear) | The Lock Screen card, the permissions, Siri, and the version |
 
 ### Waiting
@@ -195,6 +195,11 @@ a count that turns red past 2,000 characters. A message that is over 2,000 chara
 agent would run as its own command) is refused with the reason under the field, and the button stays off until the
 message is allowed. Send with Face ID, and the sheet follows the command as above. While the message is sent, the
 window and the text are locked.
+
+**Forget a Mac you no longer use.** A Mac whose dot is grey and that sent no request in the last day can be
+forgotten: swipe its row left and tap Forget, or tap Forget This Mac at the bottom of its page, then confirm. It
+leaves the list, and its record leaves iCloud. A Mac whose relay still runs comes back with its next report, so only
+a Mac that is gone for good stays away.
 
 ### Settings
 

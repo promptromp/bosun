@@ -468,6 +468,10 @@ through Siri) is where you are. Design note: [docs/design/phone.md](docs/design/
 
 The Ask record gained `effect`.
 
+**Done (2026-12-05): forgetting a Mac.** A grey Mac with no request in the last day can be forgotten from the Macs
+tab: swipe its row, or Forget This Mac on its page. Its record leaves iCloud, and a Mac whose relay still runs comes
+back with its next report. It is how the stand-in's test Macs, still listed at the first live run, go away.
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides
