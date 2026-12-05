@@ -494,6 +494,11 @@ answer from the phone typed nothing (`bosun phone answer` exit 3, Claude Code 2.
 the phone showed it as answered. bosun's own fix, telling which prompt a window shows from structured data rather
 than the screen, is being designed.
 
+**Done (2026-12-05): the Lock Screen card comes back.** Settings' "Show the card" is a setting (off: no card, Siri's
+included), and with it on a card starts by itself when bosun is open and a request is waiting that no card has shown;
+a swipe means "not now". Set aside: push-to-start from the relay, so that a card starts while the app is closed (an
+APNs key on the Mac; CloudKit cannot send that push).
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides

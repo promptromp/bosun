@@ -164,20 +164,45 @@ struct CardSwitches: Codable, Equatable, Sendable {
   var bg = true
   /// Card mode: an ordinary ask is presented quietly while the Live Activity card shows.
   var quietWhileCard = false
+  /// Settings' "Show the card": off, no card starts, on its own or from Siri (`CardResume`).
+  var card = true
 
-  init(nse: Bool = true, bg: Bool = true, quietWhileCard: Bool = false) {
+  init(nse: Bool = true, bg: Bool = true, quietWhileCard: Bool = false, card: Bool = true) {
     self.nse = nse
     self.bg = bg
     self.quietWhileCard = quietWhileCard
+    self.card = card
   }
 
-  private enum CodingKeys: String, CodingKey { case nse, bg, quietWhileCard }
+  private enum CodingKeys: String, CodingKey { case nse, bg, quietWhileCard, card }
 
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     nse = try container.decodeIfPresent(Bool.self, forKey: .nse) ?? true
     bg = try container.decodeIfPresent(Bool.self, forKey: .bg) ?? true
     quietWhileCard = try container.decodeIfPresent(Bool.self, forKey: .quietWhileCard) ?? false
+    card = try container.decodeIfPresent(Bool.self, forKey: .card) ?? true
+  }
+}
+
+/// The card coming back on its own, with the app in the foreground (the only time an app may start one without an
+/// App Intent; a background start would need push-to-start, which CloudKit cannot send). iOS doesn't say whether a
+/// card ended because it was swiped away or expired, so the phone keeps what every card has shown through (the newest
+/// request's time) and a swipe means "not now": a card starts again only for a request sent after that.
+enum CardResume {
+  /// The request a card starts with on its own: the newest waiting one, when it was sent after `shownThrough`, the
+  /// setting is on and no card is live. `known` is the waiting set (`WaitingSet.shown`). nil: no card.
+  static func ask(on: Bool, cardLive: Bool, known: [Ask], shownThrough: Date?) -> Ask? {
+    guard on, !cardLive, let newest = known.max(by: { $0.sentAt < $1.sentAt }) else { return nil }
+    guard let shownThrough else { return newest }
+    return newest.sentAt > shownThrough ? newest : nil
+  }
+
+  /// What cards have shown through once one shows `state`: its request's time, never earlier than before. An idle
+  /// card shows no request.
+  static func through(_ current: Date?, after state: CardState) -> Date? {
+    guard state.state != .idle else { return current }
+    return max(current ?? .distantPast, state.sentAt)
   }
 }
 
