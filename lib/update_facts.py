@@ -48,6 +48,9 @@ WINDOW_KINDS = {"orchestrator": "orchestrator", "checkin": "checkin"}  # any oth
 EXTRA = "extra"  # `bosun sessions`' kind of a window outside the window list
 COMMAND_SECONDS = 600  # the most a bosun command the update runs may take
 PREFLIGHT_NEXT = "\nWhat to do next:"
+TODO_LABEL = "to do"  # preflight's label for a step of yours, which a blocker leaves out
+KEYCHAIN_LOCKED = "the login keychain is locked"  # as preflight's check_keychain_locked says it
+UNLOCK_KEYCHAIN = "security unlock-keychain ~/Library/Keychains/login.keychain-db"
 STORE_ERRORS = (ledger.LedgerError, knowledge_store.StoreError, KnowledgeError, JournalError)
 SHORT = update_gate.SHORT
 
@@ -414,12 +417,26 @@ def missing(root: Path) -> list[str]:
     done = bosun(root, "preflight", "--quiet")
     if done.returncode == 0:
         return []
-    said = done.stdout.split(PREFLIGHT_NEXT, 1)[0]
-    lines = [" ".join(line.split()) for line in said.splitlines() if line.startswith("  ")]
-    if not lines:
+    blockers = preflight_blockers(done.stdout)
+    if not blockers:
         last = (done.stdout + done.stderr).strip().splitlines()[-1:] or ["it failed"]
         return [f"the new version's preflight: {last[0]}"]
-    return [f"the new version needs what this Mac lacks: {line} (bosun preflight says how)" for line in lines]
+    return blockers
+
+
+def preflight_blockers(said: str) -> list[str]:
+    """The blockers in what `bosun preflight --quiet` printed: a line per problem, without its "to do" label
+    (a "missing" or "outdated" one is kept, since it says what is wrong). A check the locked login keychain
+    broke gives the command that unlocks it, which is all it needs."""
+    out = []
+    for line in said.split(PREFLIGHT_NEXT, 1)[0].splitlines():
+        if not line.startswith("  "):
+            continue
+        text = " ".join(line.split())
+        text = text.removeprefix(TODO_LABEL + " ")
+        how = f"unlock it: {UNLOCK_KEYCHAIN}" if KEYCHAIN_LOCKED in text else "bosun preflight says how"
+        out.append(f"the new version needs what this Mac lacks: {text} ({how})")
+    return out
 
 
 def console_running(state_dir: Path) -> bool:

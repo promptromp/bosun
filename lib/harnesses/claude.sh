@@ -17,8 +17,7 @@ harness_checks() {
   if python3 "$ROOT/lib/claude_state.py" logged-in; then
     check_ok "logged in"
   elif platform_keychain_locked; then
-    check_todo "not logged in: the login keychain is locked" \
-      "Unlock the keychain, where Claude Code keeps its login (an ssh session starts with it locked): security unlock-keychain ~/Library/Keychains/login.keychain-db"
+    check_keychain_locked "not logged in"
   else
     check_todo "not logged in" "Log in to Claude Code: run claude, and follow what it asks"
   fi

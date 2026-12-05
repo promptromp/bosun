@@ -141,8 +141,28 @@ esac""",
         self.assertIn("not logged in: the login keychain is locked", result.stdout)
         self.assertIn("security unlock-keychain ~/Library/Keychains/login.keychain-db", result.stdout)
         self.assertNotIn("run claude, and follow what it asks", result.stdout)
+        self.assertNotIn("gh auth login", result.stdout)
         self.tool("security", 'echo "Keychain x no-timeout"')  # unlocked: logged out is logged out
         self.assertIn("Log in to Claude Code: run claude", self.run_it().stdout)
+
+    def test_a_locked_keychain_is_named_for_every_check_it_breaks_with_one_unlock_step(self) -> None:
+        """gh keeps its login in the keychain too: both checks say why, and the unlock step comes once."""
+        self.claude("2.1.308", LOGGED_OUT)
+        self.tool("gh", 'case "$*" in "auth status") exit 1 ;; esac')
+        self.tool("security", 'echo "User interaction is not allowed." >&2; exit 36')
+        result = self.run_it()
+        self.assertIn(
+            "GitHub CLI not logged in: the login keychain is locked (typical over ssh)", result.stdout
+        )
+        self.assertIn("not logged in: the login keychain is locked (typical over ssh)", result.stdout)
+        self.assertEqual(
+            result.stdout.count("security unlock-keychain ~/Library/Keychains/login.keychain-db"), 1
+        )
+        self.assertNotIn("gh auth login", result.stdout)
+        quiet = self.run_it("--quiet").stdout
+        self.assertIn("Claude Code: not logged in: the login keychain is locked", quiet)
+        self.tool("security", 'echo "Keychain x no-timeout"')  # unlocked: logged out is logged out
+        self.assertIn("Log in to GitHub: gh auth login", self.run_it().stdout)
 
     def run_to_a_terminal(self, **env: str) -> str:
         """Its output as a terminal shows it (the lines' colours), with <env> added. Read while it runs:
@@ -365,6 +385,7 @@ esac""",
                 "platform_install_command",
                 "platform_package",
                 "platform_keychain_locked",
+                "platform_keychain_unlock_help",
             ),
             ROOT / "lib" / "harnesses": (
                 "harness_name",

@@ -29,6 +29,8 @@ NEWLINE='
 problems=0
 steps=""
 packages=""
+keychain_step=0
+subject="" # with --quiet, whose check a line is (an agent's name), since its heading is not shown
 
 # The word that starts each line, in colour for a person at a terminal (https://no-color.org): ok in
 # green, what is left to do in yellow, what is missing or too old in red.
@@ -46,11 +48,21 @@ status_line() { # <word> <what>
 }
 check_ok() { [ "$QUIET" = 1 ] || status_line "ok" "$1"; }
 report() { # <what happened> <what> [the next step]
-  status_line "$1" "$2"
+  status_line "$1" "$subject$2"
   problems=$((problems + 1))
   [ -z "${3:-}" ] || steps="$steps$3$NEWLINE"
 }
 check_todo() { report "to do" "$1" "$2"; }
+# A check the locked login keychain broke (<what>: what failed): the keychain named as its cause, and the step to
+# unlock it given once however many checks it broke.
+check_keychain_locked() { # <what>
+  if [ "$keychain_step" = 1 ]; then
+    report "to do" "$1: the login keychain is locked (typical over ssh)"
+  else
+    keychain_step=1
+    report "to do" "$1: the login keychain is locked (typical over ssh)" "$(platform_keychain_unlock_help)"
+  fi
+}
 check_later() { [ "$QUIET" = 1 ] || status_line "later" "$1"; } # said, and nothing for you to do now
 have() { command -v "$1" >/dev/null 2>&1; }
 want_package() { packages="$packages $(platform_package "$1")"; }
@@ -132,7 +144,11 @@ check_logins() {
   if gh auth status >/dev/null 2>&1; then
     check_ok "GitHub CLI logged in"
   else
-    check_todo "GitHub CLI not logged in" "Log in to GitHub: gh auth login"
+    if platform_keychain_locked; then
+      check_keychain_locked "GitHub CLI not logged in"
+    else
+      check_todo "GitHub CLI not logged in" "Log in to GitHub: gh auth login"
+    fi
   fi
 }
 
@@ -160,7 +176,9 @@ check_harness() {
     report "outdated" "version ${version:-unknown}, and bosun needs $(harness_min_version) or newer" "$(harness_upgrade_help)"
   fi
   if python_ready; then
+    [ "$QUIET" != 1 ] || subject="$(harness_name): "
     harness_checks
+    subject=""
   else
     check_later "its login is checked once Python is in place"
   fi

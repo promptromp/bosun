@@ -26,6 +26,11 @@ platform_keychain_locked() {
   return 1
 }
 
+# The step for a locked login keychain, where Claude Code and the GitHub CLI keep their logins.
+platform_keychain_unlock_help() {
+  echo "Unlock the login keychain, where Claude Code and the GitHub CLI keep their logins (an ssh session starts with it locked): security unlock-keychain ~/Library/Keychains/login.keychain-db"
+}
+
 # The package that provides a tool, where the two names differ.
 platform_package() {
   case "$1" in
