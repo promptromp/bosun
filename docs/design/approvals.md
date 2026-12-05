@@ -354,5 +354,8 @@ approved proposal.
   and `approvals.phone_scope_problem` still allows it: `gh pr ready <url>` or `gh pr merge <url>` (only
   `--squash`, `--merge`, `--rebase`, `--delete-branch`, `--auto`) on that `mypr:` item's own PR. A task's
   acceptance from the phone is a transition with `user:` evidence, not an approval. Single use, as any approval.
+  On a learning change (never one that messages someone) the phone approval is tied to the proposal's exact text
+  (`text_hash`), since it has no spec: `proposal_status` counts it approved only while that text is unchanged, and
+  the orchestrator then runs `bosun learn apply|done`; nothing passes the guard on it.
 - **An approval is used even if its call fails** (above, "Once"); the failure puts the proposal
   back under *Needs you* (section 4).

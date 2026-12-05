@@ -63,9 +63,9 @@ final class RelayReportTests: XCTestCase {
     let url = try XCTUnwrap(
       Bundle.module.url(forResource: "Fixtures/phone-report-proposal", withExtension: "json"))
     let report = try RelayReport.decode(Data(contentsOf: url))
-    XCTAssertEqual(report.asks.count, 5)
+    XCTAssertEqual(report.asks.count, 6)
     let proposals = report.asks.filter { $0.id.hasPrefix("proposal:") }
-    XCTAssertEqual(proposals.count, 2)
+    XCTAssertEqual(proposals.count, 3)
     for proposal in proposals {
       XCTAssertEqual(proposal.kind, .dialog)
       XCTAssertTrue(proposal.atMac)

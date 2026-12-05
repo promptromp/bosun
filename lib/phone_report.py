@@ -23,12 +23,17 @@ HOLD_WAIT_SECONDS = 120  # ...or the ask has waited this long
 
 PROPOSAL_KIND = "proposal"
 PROPOSAL_TEXT_MAX = 600  # as a window ask's body (claude_prompts.BODY_CHARS)
+PROPOSAL_CHANGE_MAX = 4000  # the full change, shown on tap (an iCloud record holds far more)
 PROPOSAL_EFFECT = "Approve it at the Mac, in the orchestrator's window."
 PROPOSAL_YES = "Approve"
 PROPOSAL_NO = "Reject"
 DECIDE_AUTH_CATEGORY = "ASK_DECIDE_AUTH"
 TASK_EFFECT = "Approve accepts the task for bosun to hand over; Reject declines it, for good."
 CALL_EFFECT = "Approve lets bosun make exactly this call, once; Reject drops the proposal."
+LEARNING_EFFECT = (
+    "Approve is your yes: the orchestrator applies the change as the item says; "
+    "Reject closes it, rejected from the phone."
+)
 AT_MAC_CATEGORY = "ASK_AT_MAC"
 
 _WORKING = frozenset({"busy", "shell"})
@@ -62,6 +67,13 @@ class ProposalFacts:
     proposed_at: datetime
     failed_at: str | None = None  # when its approved call was made and failed, which puts it back to you
     answerable: bool = False  # the phone may approve or reject it (approvals.phone_answerable)
+    # What the card says (phone_proposals.describe): the kind, its label for the title, the body that says
+    # what Approve does and on which item, the full change shown on tap, and what each answer does.
+    subject: str = "other"  # learning, merge, ready, task or other
+    label: str = ""  # "Merge PR", "Learning: change bosun", ...; empty: "Proposal"
+    body: str = ""  # empty: the action line
+    change: str = ""  # the full change, redacted, at most PROPOSAL_CHANGE_MAX
+    effect: str = ""  # what Approve and Reject do, for an answerable one
 
 
 @dataclass(frozen=True)
@@ -192,8 +204,8 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
         "id": proposal_ask_id(proposal),
         "window": facts.window or "orchestrator",
         "kind": PROPOSAL_KIND,
-        "title": f"Proposal: {proposal.title or proposal.item_id}"[:PROPOSAL_TEXT_MAX],
-        "body": action,
+        "title": f"{proposal.label or 'Proposal'}: {proposal.title or proposal.item_id}"[:PROPOSAL_TEXT_MAX],
+        "body": (proposal.body or action)[:PROPOSAL_TEXT_MAX],
         "options": [],
         "recommended": None,
         "takesText": False,
@@ -205,12 +217,14 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
         "item": proposal.item_id,
         "action": action,
         "answerable": proposal.answerable,
+        "proposalKind": proposal.subject,
+        "change": (proposal.change or proposal.action)[:PROPOSAL_CHANGE_MAX],
     }
     if proposal.answerable:  # step 2: Approve or Reject behind Face ID (bosun phone answer --choice)
         entry.update(
             yes=PROPOSAL_YES,
             no=PROPOSAL_NO,
-            effect=CALL_EFFECT if proposal.spec_hash else TASK_EFFECT,
+            effect=proposal.effect or (CALL_EFFECT if proposal.spec_hash else TASK_EFFECT),
             category=DECIDE_AUTH_CATEGORY,
         )
     if proposal.spec_hash:

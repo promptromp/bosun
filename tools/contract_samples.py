@@ -38,6 +38,7 @@ import app_release
 import awake
 import claude_prompts
 import menu_status
+import phone_proposals
 import phone_report
 import quit as quit_cmd
 import quit_state
@@ -551,9 +552,18 @@ def _phone_facts() -> PhoneFacts:
 
 SAMPLE_FACTS = _phone_facts()
 
+
 # The sample's Mac with a proposal waiting on the orchestrator's window (answerable: false), as its own
 # file: the phone's tests pin phone-report.json's asks and watch list (docs/design/phone-relay.md,
 # "Proposals on the phone").
+def _proposal_facts(item: dict[str, Any]) -> ProposalFacts:
+    facts = phone_proposals.facts_of(item)
+    if facts is None:
+        raise ValueError(f"{item['id']}: no proposal the report would send")
+    # a placeholder hash, as the other samples have: a real one reads as a secret to detect-secrets
+    return replace(facts, spec_hash="0000000000000002") if facts.spec_hash else facts
+
+
 PROPOSAL_FACTS = replace(
     SAMPLE_FACTS,
     window="orchestrator",
@@ -566,15 +576,40 @@ PROPOSAL_FACTS = replace(
             spec_hash="0000000000000001",
             proposed_at=_at("09:25:30"),
         ),
-        # step 2: one the phone may answer (Approve or Reject behind Face ID); a phone that does not know the
-        # kind still shows it at the Mac
-        ProposalFacts(
-            item_id="mypr:acme/exporter#103",
-            title="CSV export, part 2",
-            action="run: gh pr ready https://github.com/acme/exporter/pull/103",
-            spec_hash="0000000000000002",
-            proposed_at=_at("09:26:00"),
-            answerable=True,
+        # step 2: ones the phone may answer (Approve or Reject behind Face ID), made from ledger items as the
+        # report makes them; a phone that does not know the kind still shows them at the Mac
+        *(
+            _proposal_facts(item)
+            for item in (
+                {
+                    "id": "mypr:acme/exporter#103",
+                    "kind": "my-pr",
+                    "state": "approved",
+                    "title": "CSV export, part 2",
+                    "proposal": {
+                        "action": "run: gh pr ready https://github.com/acme/exporter/pull/103",
+                        "proposed_at": "2026-12-04T09:26:00+00:00",
+                        "spec": {
+                            "type": "run",
+                            "command": "gh pr ready https://github.com/acme/exporter/pull/103",
+                        },
+                    },
+                },
+                {
+                    "id": "learn:2026-12-04/b7x2kq",
+                    "kind": "learning",
+                    "state": "proposed",
+                    "title": "An itemized 'no' on item 2 blocked the yes on item 1",
+                    "fields": {"target": "repo-change", "text": "Scope an itemized 'no' to its own item."},
+                    "proposal": {
+                        "action": "[learn: repo-change] "
+                        "An itemized 'no' on item 2 blocked the yes on item 1\n"
+                        "Change: a change to the bosun repo (you make and commit it):\n"
+                        "Scope an itemized 'no' to its own item.",
+                        "proposed_at": "2026-12-04T09:27:00+00:00",
+                    },
+                },
+            )
         ),
     ),
 )

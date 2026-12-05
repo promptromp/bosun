@@ -526,7 +526,8 @@ APNs key on the Mac; CloudKit cannot send that push).
    - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's
      [Proposals on the phone](docs/design/phone-relay.md#proposals-on-the-phone)). Step 1 is built: each proposal
      that needs you is an ask of kind `proposal`, shown "Needs you at the Mac". Step 2 is built on bosun's side:
-     Approve and Reject behind Face ID for `gh pr ready|merge` on my own PRs and task acceptance (`answerable: true`,
+     Approve and Reject behind Face ID for `gh pr ready|merge` on my own PRs, task acceptance and learning changes
+     (`answerable: true`; each card says what Approve does;
      `bosun phone answer --choice Approve|Reject`); the phone and relay still have to learn the kind (the design's
      "What the phone and relay need for step 2"). Later: a signed record of the approval, and a wider scope;
    - encrypting a prompt's text in iCloud;

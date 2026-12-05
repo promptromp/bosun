@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -162,7 +163,8 @@ def test_the_phone_approves_no_message_and_no_other_kind() -> None:
         _item(OUT, {"action": "a", "proposed_at": AT}),
         _item(PR, {"action": "a", "proposed_at": AT, "spec": slack}, state="open"),
         _item(PR, {"action": "a", "proposed_at": AT}, state="open"),
-        _item("learn:2026-12-05/aaaaaa", {"action": "a", "proposed_at": AT}),
+        _item("learn:2026-12-05/aaaaaa", {"action": "a", "proposed_at": AT}, fields={"target": "outreach"}),
+        _item("learn:2026-12-05/aaaaaa", {"action": "a", "proposed_at": AT}, state="applied"),
         _item(TASK, {"action": "a", "proposed_at": AT}, state="accepted"),
         _item(TASK, {"action": "a", "proposed_at": AT, "spec": approvals.run_spec(f"gh pr ready {PR_URL}")}),
     ]:
@@ -359,3 +361,91 @@ def test_a_phone_approval_outside_its_scope_lets_nothing_through(state: Path, tm
     assert "outside what the phone may approve" in (
         approvals.approval_problem(item, lambda _m: [], mock.Mock()) or ""
     )
+
+
+LEARN = "learn:2026-12-05/cccccc"
+REPORT_BASE: dict[str, Any] = {
+    "deployment": None, "mac_name": None, "bosun_version": "v1", "running": True, "since": None,
+    "schedule": None, "wake_locked": None, "update_available": None, "idle_seconds": None,
+    "now": datetime(2026, 12, 5, 10, tzinfo=UTC), "windows": (), "watch": (), "window": "orchestrator",
+}  # fmt: skip
+CHANGE = "Scope an itemized 'no' to its own item in the approval quote check."
+
+
+def test_a_learning_change_is_answerable_unless_it_messages_someone() -> None:
+    for target in ("repo-change", "policy", "memory", "setup"):
+        item = _item(LEARN, {"action": "a", "proposed_at": AT}, fields={"target": target})
+        assert approvals.phone_answerable(item), target
+    outreach = _item(LEARN, {"action": "a", "proposed_at": AT}, fields={"target": "outreach"})
+    assert "messages someone" in (approvals.phone_scope_problem(outreach) or "")
+
+
+def test_each_card_says_its_kind_what_approve_does_and_the_item() -> None:
+    learning = phone_proposals.describe(
+        _item(
+            LEARN,
+            {"action": "the whole proposal", "proposed_at": AT},
+            fields={"target": "repo-change", "text": CHANGE},
+        )
+    )
+    assert (learning.subject, learning.label) == ("learning", "Learning: change bosun")
+    assert LEARN in learning.body and CHANGE in learning.body and "Approve says yes" in learning.body
+    assert learning.change == "the whole proposal"
+    merge = phone_proposals.describe(_pr(MERGE))
+    assert (merge.subject, merge.label) == ("merge", "Merge PR")
+    assert merge.body == f"On {PR}. Approve runs this, once: {MERGE}"
+    ready = phone_proposals.describe(_pr(f"gh pr ready {PR_URL}"))
+    assert (ready.subject, ready.label) == ("ready", "Mark PR ready")
+    task = phone_proposals.describe(_item(TASK, {"action": "hand it to acme-web", "proposed_at": AT}))
+    assert (task.subject, task.label, task.body) == (
+        "task",
+        "Accept task",
+        f"On {TASK}. Approve accepts the task: hand it to acme-web",
+    )
+    other = phone_proposals.describe(_item(OUT, {"action": "send it", "proposed_at": AT}))
+    assert (other.subject, other.label, other.body) == ("other", "", f"On {OUT}: send it")
+
+
+def test_the_report_shows_the_card() -> None:
+    facts = phone_proposals.facts_of(
+        _item(
+            LEARN,
+            {"action": "the whole proposal", "proposed_at": AT},
+            fields={"target": "policy", "text": CHANGE},
+        )
+    )
+    assert facts is not None and facts.answerable
+    report = phone_report.report(phone_report.PhoneFacts(**{**REPORT_BASE, "proposals": (facts,)}))
+    (ask,) = report["asks"]
+    assert ask["title"] == f"Learning: add to your policy: title of {LEARN}"
+    assert CHANGE in ask["body"] and ask["change"] == "the whole proposal"
+    assert (ask["proposalKind"], ask["effect"]) == ("learning", phone_report.LEARNING_EFFECT)
+
+
+def _learning(directory: Path, target: str = "repo-change") -> None:
+    run("upsert", LEARN, "--kind", "learning", "--title", "Itemized no", "--field", f"target={target}",
+        "--field", f"text={CHANGE}")  # fmt: skip
+    run("propose", LEARN, f"[learn: {target}] Itemized no\nChange: {CHANGE}")
+
+
+def test_approve_on_a_learning_change_records_my_yes_for_the_orchestrator(state: Path) -> None:
+    _learning(state)
+    assert answer(state, ask_of(state, LEARN), "Approve", record="answer-record-3").exit == phone_answer.OK
+    proposal = items(state)[LEARN]["proposal"]
+    assert proposal["approval"]["via"] == "phone" and proposal["approval"]["answer"] == "answer-record-3"
+    assert approvals.proposal_status(proposal) == approvals.APPROVED_UNUSED
+    assert approvals.proposal_label(proposal) == approvals.PHONE_APPROVED_TEXT_LABEL
+    assert phone_proposals.facts_of(items(state)[LEARN]) is None  # no longer waits on me
+    assert items(state)[LEARN]["state"] == "proposed"  # the orchestrator applies it (bosun learn)
+    (event,) = events.read_queue(events.events_dir(state))
+    assert (event.summary, event.detail) == ("approved the learning change on the phone", "")
+    changed = dict(proposal, action=proposal["action"] + " and more")
+    assert approvals.needs_you(changed)  # tied to the exact text
+
+
+def test_reject_on_a_learning_change_is_learns_reject(state: Path) -> None:
+    _learning(state)
+    assert answer(state, ask_of(state, LEARN), "Reject").exit == phone_answer.OK
+    item = items(state)[LEARN]
+    assert item["state"] == "rejected" and item["proposal"] is None
+    assert any(phone_proposals.LEARN_REJECT_NOTE in str(h.get("note")) for h in item["history"])

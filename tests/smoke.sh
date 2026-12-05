@@ -2600,7 +2600,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/approvals.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2662,6 +2662,21 @@ check "... which the ledger shows as approved on the phone, tied to the answer" 
 check "... a second answer to it records nothing (3: settled meanwhile)" bash -c '
   BOSUN_STATE_DIR="$2" "$1" phone answer "$3" --choice Reject --json </dev/null >/dev/null; [ $? -eq 3 ]' \
   _ "$BOSUN" "$WORK/phone-proposal-state" "$proposal_ask"
+# A learning change from bosun learn is the phone's too: its card says what Approve does; Reject is learn's reject.
+pp ledger upsert 'learn:2026-12-05/cccccc' --kind learning --title "Itemized no" --field target=repo-change \
+  --field "text=Scope an itemized no to its own item." >/dev/null
+pp ledger propose 'learn:2026-12-05/cccccc' "[learn: repo-change] Itemized no" >/dev/null
+pp phone report --json </dev/null >"$WORK/phone-proposal-3.json"
+check "a learning change is answerable, its card naming the kind, the item and the change" jq -e '
+  [.asks[] | select(.item == "learn:2026-12-05/cccccc")] | length == 1 and (.[0] | .answerable == true
+    and .proposalKind == "learning" and .title == "Learning: change bosun: Itemized no"
+    and (.body | contains("learn:2026-12-05/cccccc") and contains("Scope an itemized no")))' "$WORK/phone-proposal-3.json"
+learn_ask="$(jq -r '[.asks[] | select(.item == "learn:2026-12-05/cccccc")][0].id' "$WORK/phone-proposal-3.json")"
+check "... Reject from the phone closes it as bosun learn reject does, noted from the phone" bash -c '
+  BOSUN_STATE_DIR="$2" "$1" phone answer "$3" --choice Reject --json </dev/null >/dev/null &&
+    jq -e ".items[\"learn:2026-12-05/cccccc\"] | .state == \"rejected\" and .proposal == null
+      and any(.history[]; (.note // \"\") | contains(\"rejected from the phone\"))" "$2/ledger.json" >/dev/null' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$learn_ask"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"

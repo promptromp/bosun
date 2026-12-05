@@ -449,8 +449,8 @@ four that only grow the contract:
 | `id` | `proposal:<item>:<version>` (`phone_ids.proposal_id`): `<item>` is the ledger id, hashed as any part that is not clean (`:` and `/` always are); `<version>` is 16 hex characters of a hash over the item id, `proposed_at`, the spec's hash, the time a failed approved call was made and the action line. So a new proposal on the same item (also one made within the same second, which has the same time and, for a task, no spec), a changed spec, or a failed call that needs you again is a new ask: an `Ask` record is never edited, and a closed id stays closed |
 | `window` | the orchestrator's window (`BOSUN_ORCHESTRATOR`), where it is approved today |
 | `kind` | `proposal` |
-| `title` | `Proposal: <the item's title>`, redacted, at most 600 characters |
-| `body` | the proposal's action line, redacted, at most 600 characters |
+| `title` | `<kind label>: <the item's title>` ([what the card says](#proposals-on-the-phone), below), redacted, at most 600 characters |
+| `body` | what Approve does, on which item, and the exact change or call, redacted, at most 600 characters |
 | `options`, `recommended`, `takesText` | `[]`, `null`, `false` |
 | `effect` | `Approve it at the Mac, in the orchestrator's window.`; when answerable, what each answer does: `Approve lets bosun make exactly this call, once; Reject drops the proposal.` (a call) or `Approve accepts the task for bosun to hand over; Reject declines it, for good.` (a task) |
 | `category` | `ASK_AT_MAC`; `ASK_DECIDE_AUTH` when answerable |
@@ -461,6 +461,8 @@ four that only grow the contract:
 | `item` (new) | the ledger id, unhashed |
 | `action` (new) | the action line, redacted, at most 600 characters (the body today; kept apart so that the body's wording can change) |
 | `specHash` (new) | the spec's hash (`approvals.spec_hash`), which an approval is tied to; left out for a proposal with no spec |
+| `proposalKind` (new) | `learning`, `merge`, `ready`, `task` or `other` |
+| `change` (new) | the whole proposal, redacted, at most 4,000 characters, for the card's detail |
 | `answerable` (new) | `true` only for what the phone may answer (`approvals.phone_answerable`, step 2 below), else `false` |
 
 The asks are sorted together, window asks and proposals, longest wait first.
@@ -487,14 +489,16 @@ there (checked), and the relay keeps its own state in `relay/` below it. Measure
 
 **Step 2: answering from the phone.** The owner's scope (2026-12-05): only a task's acceptance and `gh pr ready` or
 `gh pr merge` on my own PR are answerable; no message to other people (Slack, PR comments, outreach); no signed record
-at first; widen later. `approvals.phone_scope_problem` is that rule, pure over the item, and three places ask it: the
+at first; widen later. Widened the same day, from the phone: learning proposals (`learn:` items) too, but never one
+whose change is a message to someone. `approvals.phone_scope_problem` is that rule, pure over the item, and three places ask it: the
 report (`answerable`), `bosun phone answer` and the guard.
 
 - **What is answerable** (`approvals.phone_answerable`): an open item whose proposal needs you, was never tried (an
   approved call that failed needs a new proposal: approvals are single-use), and is one of: a `task` in `proposed`
   whose proposal has no spec (Approve accepts it, Reject declines it, as chores step 7 does on your yes or no); or a
   `my-pr` item whose spec is one plain command, `gh pr ready <its URL>` (no flags) or `gh pr merge <its URL>` with only
-  `--squash`/`-s`, `--merge`/`-m`, `--rebase`/`-r`, `--delete-branch`/`-d` and `--auto`. The URL must be the item's
+  `--squash`/`-s`, `--merge`/`-m`, `--rebase`/`-r`, `--delete-branch`/`-d` and `--auto`; or a `learning` item in
+  `proposed` with no spec whose target is not `outreach` (`approvals.learning_scope_problem`). The URL must be the item's
   own (`mypr:<owner>/<repo>#<n>`): a bare number, another PR, `--admin`, `--body`, anything chained or expanded is
   approved only at the Mac. So the orchestrator proposes those on the `mypr:` item, with the URL (the policy says so).
 - **The ask.** `answerable: true`, category `ASK_DECIDE_AUTH`, `yes: "Approve"`, `no: "Reject"`, and the effect of
@@ -508,7 +512,12 @@ report (`answerable`), `bosun phone answer` and the guard.
   no quote, the spec's hash as a chat approval has, and the phone's Answer record (`--answer <record name>`, else the
   ask id); the history gets an `approved` entry with `via: phone`. Approve on a task moves it to `accepted` with the
   evidence `user: Approve, on the phone (Face ID)`. Reject drops a call's proposal (`proposal-rejected`, `via: phone`)
-  or moves a task to `declined` (terminal: the effect text says "for good"). `specHash` stays on the Mac: the id
+  or moves a task to `declined` (terminal: the effect text says "for good"). On a learning change, Approve is my
+  recorded yes: an approval of the same kind tied to the hash of the proposal's exact text (`approvals.text_hash`,
+  as a call's is to its spec), shown by `ledger list` as `approved on the phone, not yet applied`, after which the
+  orchestrator runs `bosun learn apply` or `done` as the item says; the guard has nothing to let through. Reject is
+  `bosun learn reject <id> --note 'rejected from the phone'`, run in process under learn's own lock once the
+  ledger's is let go (learn writes the ledger itself), the proposal checked again first. `specHash` stays on the Mac: the id
   already pins the spec, and the answer compares the live one.
 - **The guard.** `approvals.approval_problem` takes a phone approval without a quote, but only while its hash matches
   the spec, it is unused, and the scope rule still holds: a phone approval on anything else (written into the ledger
@@ -530,10 +539,39 @@ report (`answerable`), `bosun phone answer` and the guard.
   nothing is recorded; 4 refused, final: not answerable from the phone, `--text`, or a label other than `Approve` or
   `Reject`.
 
+**What the card says.** Each proposal ask states what Approve does, from the proposal itself
+(`phone_proposals.describe`):
+
+| Kind (`proposalKind`) | Title | Body |
+|---|---|---|
+| `learning` | `Learning: <what the change is>: <item title>` (`change bosun`, `add to your policy`, `add a rule for every task`, `add a memory note`, `change your setup`, `correct the ledger`) | `On <item>. Approve says yes to this change; <bosun applies it \| the orchestrator makes it, then marks it done>:` and the change's exact text |
+| `merge` | `Merge PR: <item title>` | `On <item>. Approve runs this, once: gh pr merge <url> ...` |
+| `ready` | `Mark PR ready: <item title>` | `On <item>. Approve runs this, once: gh pr ready <url>` |
+| `task` | `Accept task: <item title>` | `On <item>. Approve accepts the task: <the proposal>` |
+| `other` | `Proposal: <item title>` | `On <item>: <the proposal>` (at the Mac) |
+
+The title and body are at most 600 characters. `change` (new) is the whole proposal (for a learning change: the
+change, why, the evidence), at most 4,000 characters, redacted, for the card's detail on tap. `effect` says what each
+answer does for that kind. A one-line headline of a learning change ("Change bosun: an itemized 'no' applies only to
+its own item") needs learning to write one with the finding; until then the title carries the finding's title and
+the body the exact change.
+
+**Swipe to dismiss a proposal (proposed for the phone side).** A swipe must not read as a decision while the Mac
+still holds the proposal pending. Proposed: a swipe hides the card on this phone only, and records nothing on the
+Mac. The phone keeps the ask id it hid; the card comes back when the id changes (re-proposed, its text or spec
+changed, a failed call put it back: each is a new id) or after a day, whichever comes first, so a pending proposal is
+never forgotten for good. The list says so where the cards were ("2 proposals hidden, still pending at the Mac"),
+with Show, and the swipe's toast says "Hidden. Still pending" with Undo. Rejecting stays the card's Reject button,
+behind Face ID, with a confirmation for a task (declining is for good) and a learning change. Not "swipe = Reject
+with a confirm": a gesture made to clear a list should not close a task for good or drop a merge, and a confirm
+after every swipe would make clearing the list slower than answering.
+
 **What the phone and relay need for step 2** (for bosun-phone-dev; bosun's side needs nothing more from them):
 
 - Decode the kind `proposal`: when `answerable` is true, show it as a decide-with-Face-ID ask with the report's `yes`
-  and `no` (`Approve`, `Reject`) and its `effect`; when false, at the Mac as now. Carry `item` (and `action`, should
+  and `no` (`Approve`, `Reject`) and its `effect`; when false, at the Mac as now. Show `title` and `body` as they come
+  (they say what Approve does), and `change` on tap; `proposalKind` may pick an icon.
+- Swipe to dismiss: as proposed above (hide on this phone until the id changes or a day passes; never a Reject). Carry `item` (and `action`, should
   the body's wording drift from it) in the `Ask` record if the phone shows them; never `specHash`.
 - The relay passes the Answer record's name: `bosun phone answer <id> --choice Approve|Reject --answer <record name>`
   (optional; without it bosun keeps the ask id and a retry after a recorded answer gets 3), and treats 0, 3 and 4 as
