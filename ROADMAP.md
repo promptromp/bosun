@@ -541,6 +541,11 @@ wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left
 and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
 once they have a decision hook.
 
+**Done (2026-12-05): #114's review minors.** `bosun init` can take a set Mac name away (`n`); a phone answer's reads
+stay within its 50 s budget; a long session's signal file keeps its SessionStart line through a trim, which
+`claude_state.adopt` needs; the design note says how a two-line Bash command reads on the screen check; `ledger spawn`'s
+one-line error no longer names `--details`. Left: two agy dialogs in one turn share a phone ask id (task:2026-12-05/121pff, proposed).
+
 **In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
 fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
 primary action, amber only where something waits on you), Waiting as an open list, the header with the knot and a

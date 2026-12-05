@@ -2566,11 +2566,17 @@ OUTREACH_COMMANDS = {
 }
 
 
-def check_line(option: str, value: str) -> None:
+LONGER_IN_DETAILS = "longer context goes in --details"
+LONGER_IN_A_NOTE = "longer context goes in a note afterwards: bosun ledger note <id> '<text>'"
+
+
+def check_line(option: str, value: str, longer: str = "") -> None:
+    """<value> as one line, or LedgerError that says where longer text goes when the command has a place
+    for it (<longer>: --details for reach-out, a note on the new item for spawn)."""
     if not value.strip() or "\n" in value or len(value) > MAX_LINE_LENGTH:
+        where = f"; {longer}" if longer else ""
         raise LedgerError(
-            f"{option} must be one non-empty line of at most {MAX_LINE_LENGTH} characters; "
-            "longer context goes in --details"
+            f"{option} must be one non-empty line of at most {MAX_LINE_LENGTH} characters{where}"
         )
 
 
@@ -2734,10 +2740,10 @@ def same_outreach(item: Item, args: argparse.Namespace) -> bool:
 
 def check_reach_out(args: argparse.Namespace) -> str:
     """Validate the one-line values and the date; returns the details."""
-    check_line("--to", args.to)
-    check_line("--subject", args.subject)
+    check_line("--to", args.to, LONGER_IN_DETAILS)
+    check_line("--subject", args.subject, LONGER_IN_DETAILS)
     for option in args.option or []:
-        check_line("--option", option)
+        check_line("--option", option, LONGER_IN_DETAILS)
     check_expect_by(args.expect_by)
     return read_details(args.details)
 
@@ -3534,7 +3540,7 @@ TASK_FIELDS = ("ask", "requester", "repo", "area", "done_when")
 
 def check_spawn(args: argparse.Namespace) -> None:
     for option, value in (("--title", args.title), ("--ask", args.ask)):
-        check_line(option, value)
+        check_line(option, value, LONGER_IN_A_NOTE)
     for option, value in (
         ("--via", args.via),
         ("--requester", args.requester),
