@@ -231,8 +231,8 @@ conversation (hundreds of thousands of tokens by the afternoon). So fewer delive
 calls per delivery are what costs less; the shell dispatcher itself is free.
 
 - Lanes (`lib/event_lanes.py`). The fast lane holds the event types in `BOSUN_EVENTS_FAST_KINDS`
-  (`slack waiting`: something for me on Slack, a window stuck at a prompt); the routine lane the
-  rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
+  (`slack waiting phone-answer`: something for me on Slack, a window stuck at a prompt, my answer
+  to a proposal on the phone); the routine lane the rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
   is its debounce old (a burst is one delivery), or its oldest has waited its longest wait (a
   steady trickle still goes). A delivery takes every pending event, whichever lane made it due, so
   a fast event brings the routine ones along at no extra turn.
@@ -262,7 +262,7 @@ loop restarted (close the `checkin` window, then `bosun refresh checkin`).
 | `BOSUN_EVENTS_INTERVAL_SECONDS` | 30 | How often the loop runs the dispatcher (shell only, free) |
 | `BOSUN_EVENTS_DEBOUNCE_SECONDS` | 45 | Routine lane: deliver once its newest event is this old |
 | `BOSUN_EVENTS_MAX_WAIT_SECONDS` | 300 | Routine lane: or once its oldest waited this long |
-| `BOSUN_EVENTS_FAST_KINDS` | `slack waiting` | Event types in the fast lane (empty: none) |
+| `BOSUN_EVENTS_FAST_KINDS` | `slack waiting phone-answer` | Event types in the fast lane (empty: none) |
 | `BOSUN_EVENTS_FAST_DEBOUNCE_SECONDS` | 45 | Fast lane debounce |
 | `BOSUN_EVENTS_FAST_MAX_WAIT_SECONDS` | 300 | Fast lane longest wait |
 | `BOSUN_EVENTS_AWAY_MINUTES` | 0 | Nobody typed in tmux this long: the routine lane uses the away timings (0: never) |

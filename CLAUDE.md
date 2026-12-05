@@ -249,7 +249,10 @@ of truth, so don't copy rules into this file.
   and the signals, and the keys that answer it, recorded in `tests/fixtures/claude/prompts/<version>/`; read through
   `Profile.asks`, an `AskReader` with `AnswerKeys` in `lib/agent_files.py`), `lib/phone_answer.py` (pure over `Ports`:
   the answer typed only while the window still waits at that ask, the screen checked before every key),
-  `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the answer lock) and
+  `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the answer lock),
+  `lib/phone_proposals.py` (the orchestrator's proposals the report sends, and the phone's Approve or Reject of one,
+  written in process under the ledger's lock; what the phone may answer is `approvals.phone_scope_problem`, which the
+  guard asks too) and
   `lib/phone_relay.py` (the relay's bundle checked and placed, the deployment id written once, `status` and
   `doctor`); the launchd job is `templates/launchd-relay.plist` (`relay_label`, `render_relay_plist` in
   `lib/common.sh`). A phone message is `bosun send` under `BOSUN_VIA_RELAY=1` (the relay's plist; `bin/bosun` keeps it

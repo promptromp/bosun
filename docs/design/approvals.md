@@ -400,7 +400,15 @@ approved proposal.
   `bosun ledger approvals --auto` data, before widening anything.
 - **Remote Control approvals need no special case** (Remote Control prompts are ordinary user turns,
   above). A message from bosun's phone app through the relay never approves: approving from the phone
-  takes an approval of its own kind ([phone-relay.md](phone-relay.md#proposals-on-the-phone); today a proposal
-  that needs you is only shown on the phone, to approve at the Mac).
+  takes an approval of its own kind ([phone-relay.md](phone-relay.md#proposals-on-the-phone)).
+- **An approval from the phone** (`{"at", "hash", "via": "phone", "answer"}`, no quote) is recorded only by
+  `bosun phone answer` on my Approve behind Face ID, in process under the ledger's lock; no ledger command
+  writes one. The guard takes it without a quote check, but only while its hash matches the spec, it is unused,
+  and `approvals.phone_scope_problem` still allows it: `gh pr ready <url>` or `gh pr merge <url>` (only
+  `--squash`, `--merge`, `--rebase`, `--delete-branch`, `--auto`) on that `mypr:` item's own PR. A task's
+  acceptance from the phone is a transition with `user:` evidence, not an approval. Single use, as any approval.
+  On a learning change (never one that messages someone) the phone approval is tied to the proposal's exact text
+  (`text_hash`), since it has no spec: `proposal_status` counts it approved only while that text is unchanged, and
+  the orchestrator then runs `bosun learn apply|done`; nothing passes the guard on it.
 - **An approval is used even if its call fails** (above, "Once"); the failure puts the proposal
   back under *Needs you* (section 4).
