@@ -2599,7 +2599,7 @@ phone_check() { # <jq filter> [env assignment]: the report as `bosun phone repor
   local report
   report="$(env ${2:+"$2"} "$BOSUN" phone report --json </dev/null)" && jq -e "$1" <<<"$report" >/dev/null
 }
-check "report while stopped says so, with no asks, and (the first one) leaves out what is learned slowly" phone_check '.contract == 1 and .asks == [] and .mac.status.running == false and .mac.status.windows == [] and
+check "report while stopped says so, with no asks, and (the first one) leaves out what is learned slowly" phone_check '.contract == 1 and [.asks[] | select(.kind != "proposal")] == [] and .mac.status.running == false and .mac.status.windows == [] and
   (.mac.status | has("updateAvailable") == false and has("wakeNeedsPassword") == false)' BOSUN_SESSION_NAME=no-such-session
 check "report with a waiting fake window has its one dialog" phone_check '
   [.asks[] | select(.kind != "proposal")] as $w | ($w | length) == 1 and $w[0].kind == "dialog" and $w[0].window == "gamma"
@@ -2622,7 +2622,10 @@ check "report names the folders to watch for its agents' asks, once each, sorted
 # A proposal that needs me, in a ledger of its own: an ask of kind proposal, shown at the Mac (answerable: false).
 pp() { BOSUN_STATE_DIR="$WORK/phone-proposal-state" BOSUN_ORCHESTRATOR=orch "$BOSUN" "$@"; }
 pp ledger upsert 'mypr:acme/web#9' --kind my-pr >/dev/null
+proposal_dir_before="$(ls -i "$WORK/phone-proposal-state/ledger.json")"
 pp ledger propose 'mypr:acme/web#9' --run "gh pr ready 9" >/dev/null
+check "a ledger write replaces ledger.json, an entry change in the watched state folder" test \
+  "$(ls -i "$WORK/phone-proposal-state/ledger.json")" != "$proposal_dir_before"
 pp phone report --json </dev/null >"$WORK/phone-proposal.json"
 check "a proposal that needs me is an ask of kind proposal, at the Mac, in the orchestrator's window" jq -e '
   [.asks[] | select(.kind == "proposal")] | length == 1 and (.[0] | .item == "mypr:acme/web#9" and .answerable == false

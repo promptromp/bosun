@@ -196,7 +196,7 @@ it still waits at that ask: the same agent, session and tool call. Right before 
 | 1 | it typed nothing: another answer held the lock for 10 s |
 | 2 | usage: no id, or not exactly one of `--choice` and `--text` |
 | 3 | the ask is gone or changed |
-| 4 | it refuses: a `dialog`, a label not among the options, or text where the prompt takes none |
+| 4 | it refuses: a `dialog`, a `proposal` (step 1), a label not among the options, or text where the prompt takes none |
 
 - **On a `permission` ask, `--text`** refuses the call and sends the text as a new prompt of its own. Claude Code
   2.1.332's dialog has no "tell Claude" row: `4` (No) closes it, and once the window takes input again (at most
@@ -458,7 +458,9 @@ The asks are sorted together, window asks and proposals, longest wait first.
 
 **`watch`.** `ledger.json` is replaced (a rename into bosun's state folder) by every ledger write, so the state folder
 is in `watch`: the relay's folder watch fires on a new entry, which an append to the journal is not. The state folder
-changes for other files too; each change costs a report, as a signal does.
+changes for other files too, and each change costs a report, as a signal does. A report itself changes no entry
+there (checked), and the relay keeps its own state in `relay/` below it. Measured on a running install
+(2026-12-05): 14 entry changes in 5 minutes, about one report every 20 s on top of the 30 s cadence.
 
 **What step 1 accepts.**
 
@@ -471,6 +473,8 @@ changes for other files too; each change costs a report, as a signal does.
   from it); `specHash` stays on the Mac, since the id's version already pins the spec and `bosun phone answer`
   checks it against the live proposal.
 - `bosun phone answer <proposal id>` refuses (exit 4): "a proposal is approved at the Mac".
+- While bosun is stopped (overnight, after a quit), the report still sends the proposals that wait for you: they
+  still do, and the phone shows them until each is approved, rejected or resolved.
 
 **Step 2: answering from the phone.** An answerable proposal is sent with `answerable: true`, category
 `ASK_DECIDE_AUTH`, `yes: "Approve"` and `no: "Reject"`: the phone's Face ID card and the relay's approve-to-`yes` and

@@ -10,7 +10,8 @@
 #   report  the object (always JSON; --json is accepted). A newer bosun and the wake's password are learned
 #           slowly, by a detached refresh the report never waits for and caches in
 #           $BOSUN_STATE_DIR/phone-slow.json, so the first report leaves both out. The wake's password is
-#           asked about (sudo -n -l) only with BOSUN_WAKE=1, and left out otherwise.
+#           asked about (sudo -n -l) only with BOSUN_WAKE=1, and left out otherwise. Its asks are each waiting
+#           window's, and each orchestrator proposal that needs you (kind proposal, approved at the Mac).
 #   answer  types the phone's answer into the window that waits at <ask id> (the report's id), only while it
 #           still does: the ask read again just before the first key, the screen checked before every key.
 #           --choice is exactly one of the ask's own labels (a question's option, a permission's Yes or No);
@@ -20,7 +21,8 @@
 #           Exit 0: it typed the answer (with --json, "confirmed" says whether the window stopped waiting
 #           within 5 s); 1: another answer held the lock for 10 s, nothing typed; 2: usage; 3: the ask is gone
 #           or changed ("partial": true once a key was pressed; never retried); 4: refused (a dialog, a label
-#           not among the ask's, text where it takes none, an agent whose prompts are not answered).
+#           not among the ask's, text where it takes none, an agent whose prompts are not answered, a
+#           proposal).
 #           With --json it prints one object on every exit.
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its

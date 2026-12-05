@@ -27,6 +27,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from datetime import UTC, datetime, time as clock_time
 from pathlib import Path
 from typing import Any
@@ -47,7 +48,7 @@ import update_check
 import update_plan
 from agent_files import Ask, PendingCall
 from menu_status import SessionGate, StatusFacts
-from phone_report import PhoneFacts, WindowFacts
+from phone_report import PhoneFacts, ProposalFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -550,10 +551,31 @@ def _phone_facts() -> PhoneFacts:
 
 SAMPLE_FACTS = _phone_facts()
 
+# The sample's Mac with a proposal waiting on the orchestrator's window (answerable: false), as its own
+# file: the phone's tests pin phone-report.json's asks and watch list (docs/design/phone-relay.md,
+# "Proposals on the phone").
+PROPOSAL_FACTS = replace(
+    SAMPLE_FACTS,
+    window="orchestrator",
+    watch=("/Users/me/.local/state/bosun", *SAMPLE_FACTS.watch),
+    proposals=(
+        ProposalFacts(
+            item_id="task:2026-12-04/a3zm64",
+            title="Merge the CSV export PR",
+            action="run: gh pr merge https://github.com/acme/exporter/pull/102 --squash",
+            spec_hash="0000000000000001",
+            proposed_at=_at("09:25:30"),
+        ),
+    ),
+)
+
 
 def phone_samples() -> dict[str, Any]:
-    """What the phone's Swift tests decode (phone/Tests/CodecTests/Fixtures/phone-report.json)."""
-    return {"phone-report.json": phone_report.report(SAMPLE_FACTS)}
+    """What the phone's Swift tests decode (phone/Tests/CodecTests/Fixtures/phone-report*.json)."""
+    return {
+        "phone-report.json": phone_report.report(SAMPLE_FACTS),
+        "phone-report-proposal.json": phone_report.report(PROPOSAL_FACTS),
+    }
 
 
 # ---- the files ---------------------------------------------------------------------------------------------

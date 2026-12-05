@@ -284,7 +284,9 @@ class PhoneReportSampleTest(unittest.TestCase):
             (folder / "deployment-clean.json").write_text("{}")
             cs.write_phone(folder)
             kept = sorted(p.name for p in folder.glob("*.json"))
-            self.assertEqual(kept, ["deployment-clean.json", "phone-report.json"])
+            self.assertEqual(
+                kept, ["deployment-clean.json", "phone-report-proposal.json", "phone-report.json"]
+            )
 
     def test_app_samples_have_no_phone_report(self) -> None:
         self.assertNotIn("phone-report", SAMPLES)

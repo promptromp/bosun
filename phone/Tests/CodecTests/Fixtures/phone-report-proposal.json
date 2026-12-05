@@ -1,0 +1,136 @@
+{
+  "asks": [
+    {
+      "body": "npm test --workspace invoice-exporter",
+      "category": "ASK_DECIDE_AUTH",
+      "effect": "Runs this command in acme-api's folder, once.",
+      "held": false,
+      "id": "toolu-0001:4242:session-a",
+      "kind": "permission",
+      "no": "No",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:15:00Z",
+      "takesText": true,
+      "title": "Run a command in acme-api",
+      "variant": "timeSensitive",
+      "window": "acme-api",
+      "yes": "Yes"
+    },
+    {
+      "body": "One row per invoice line.\nOne object per invoice.\nColumns, for the data team.",
+      "category": "ASK_CHOICE",
+      "effect": "Answers orchestrator's question.",
+      "held": false,
+      "id": "toolu-0002:4243:session-b",
+      "kind": "question",
+      "options": [
+        "CSV",
+        "JSON",
+        "Parquet"
+      ],
+      "recommended": 2,
+      "since": "2026-12-04T09:20:30Z",
+      "takesText": false,
+      "title": "Which export format?",
+      "variant": "timeSensitive",
+      "window": "orchestrator"
+    },
+    {
+      "body": "A screen that only the Mac can answer.",
+      "category": "ASK_AT_MAC",
+      "effect": "",
+      "held": true,
+      "id": "wait-1796376300000:4244:session-c",
+      "kind": "dialog",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:25:00Z",
+      "takesText": false,
+      "title": "acme-docs needs you at the Mac",
+      "variant": "timeSensitive",
+      "window": "acme-docs"
+    },
+    {
+      "action": "run: gh pr merge https://github.com/acme/exporter/pull/102 --squash",
+      "answerable": false,
+      "body": "run: gh pr merge https://github.com/acme/exporter/pull/102 --squash",
+      "category": "ASK_AT_MAC",
+      "effect": "Approve it at the Mac, in the orchestrator's window.",
+      "held": true,
+      "id": "proposal:c842b1249b28025cac024cd61566f1a4:ebdf92b47b73efa3",
+      "item": "task:2026-12-04/a3zm64",
+      "kind": "proposal",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:25:30Z",
+      "specHash": "0000000000000001",
+      "takesText": false,
+      "title": "Proposal: Merge the CSV export PR",
+      "variant": "active",
+      "window": "orchestrator"
+    }
+  ],
+  "contract": 1,
+  "mac": {
+    "id": "acme-laptop",
+    "name": "acme-laptop",
+    "status": {
+      "activity": [
+        {
+          "doing": "Which export format?",
+          "since": "2026-12-04T09:20:30Z",
+          "state": "waiting",
+          "window": "orchestrator"
+        },
+        {
+          "doing": "Run a command in acme-api",
+          "since": "2026-12-04T09:15:00Z",
+          "state": "waiting",
+          "window": "acme-api"
+        },
+        {
+          "doing": "acme-docs needs you at the Mac",
+          "since": "2026-12-04T09:25:00Z",
+          "state": "waiting",
+          "window": "acme-docs"
+        },
+        {
+          "doing": "Running the invoice-exporter tests",
+          "since": "2026-12-04T09:10:00Z",
+          "state": "working",
+          "window": "acme-web"
+        }
+      ],
+      "agents": [
+        {
+          "agent": "claude",
+          "outdated": 0,
+          "version": "2.1.240",
+          "windows": 4
+        }
+      ],
+      "bosunVersion": "2026.12.1",
+      "name": "Acme laptop",
+      "running": true,
+      "schedule": {
+        "awakeUntil": "18:00",
+        "days": "MTWRF",
+        "start": "09:00",
+        "startAtLogin": true
+      },
+      "since": "2026-12-04T08:00:00Z",
+      "version": 1,
+      "windows": [
+        "orchestrator",
+        "acme-api",
+        "acme-docs",
+        "acme-web"
+      ]
+    }
+  },
+  "watch": [
+    "/Users/me/.local/state/bosun",
+    "/Users/me/.local/state/bosun/signals"
+  ]
+}
