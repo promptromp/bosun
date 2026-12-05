@@ -199,6 +199,10 @@ struct ShowCardIntent: LiveActivityIntent {
     if result.hasPrefix("started") || result.hasPrefix("reused") {
       return .result(dialog: "bosun's card is on your Lock Screen.")
     }
+    // Settings' "Show the card" off means never, a morning automation's start too.
+    if result == "off" {
+      return .result(dialog: "bosun's card is off. Turn on Show the card in bosun's Settings.")
+    }
     return .result(dialog: IntentDialog("I couldn't show bosun's card: \(result)."))
   }
 }

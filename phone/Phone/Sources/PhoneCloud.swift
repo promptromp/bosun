@@ -96,6 +96,16 @@ enum PhoneCloud {
     return results.compactMap { try? $0.1.get() }.compactMap(RecordCodec.macRecord)
   }
 
+  /// Deletes Mac records (the default zone) by name, for Forget; a record already gone counts as deleted.
+  static func deleteMacs(_ recordNames: [String]) async throws {
+    guard let db else { throw CloudUnavailable() }
+    let ids = recordNames.map { CKRecord.ID(recordName: $0) }
+    let (_, results) = try await db.modifyRecords(saving: [], deleting: ids)
+    for (_, result) in results {
+      if case .failure(let error) = result, (error as? CKError)?.code != .unknownItem { throw error }
+    }
+  }
+
   /// Writes a command for a Mac to run (the default zone), and returns what was sent. A save whose reply
   /// was lost is not sent again (which could run the command twice): a record already there
   /// (`serverRecordChanged`, as `Outbox.send` takes it) counts as sent, and after any other error one read

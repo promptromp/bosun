@@ -284,6 +284,37 @@ final class RelayEngineTests: XCTestCase {
     XCTAssertEqual(calls.last?.args, ["phone", "answer", permission, "--choice", "No"])
   }
 
+  /// An answer that didn't type reaches the Mac record at the next tick, not at the next 30 s report.
+  func testAMissedAnswerReachesTheMacRecordAtOnce() async throws {
+    let rig = RelayRig()
+    rig.bosun.reply("phone answer", RunResult(exit: 3, stdout: Data(), lastErrorLine: ""))
+    await reportThenAnswers(rig, [seen("ans-1", "approve", ask: permission, at: 10)])
+    XCTAssertEqual(rig.states.current.answered[permission], .gone)
+
+    rig.clock.advance(2)
+    await rig.engine.tick(watchFired: false)
+    XCTAssertEqual(rig.bosun.calls("phone report").count, 2, "the answer made the report due")
+    let saves = await rig.store.macSaves
+    XCTAssertEqual(saves.count, 2)
+    let last = try XCTUnwrap(saves.last)
+    let status = try XCTUnwrap(try JSONSerialization.jsonObject(with: last.status) as? [String: Any])
+    XCTAssertEqual(status["missed"] as? [String: String], [permission: "gone"])
+    XCTAssertEqual(status["closed"] as? [String], [], "the ask is still open on the Mac")
+  }
+
+  func testATypedAnswerIsNoMiss() async throws {
+    let rig = RelayRig()
+    await reportThenAnswers(rig, [seen("ans-1", "approve", ask: permission, at: 10)])
+    rig.bosun.reply("phone report", RelayFixture.ok(try RelayFixture.reportData(dropping: [permission])))
+    rig.clock.advance(2)
+    await rig.engine.tick(watchFired: false)
+    let saves = await rig.store.macSaves
+    let last = try XCTUnwrap(saves.last)
+    let status = try XCTUnwrap(try JSONSerialization.jsonObject(with: last.status) as? [String: Any])
+    XCTAssertEqual(status["missed"] as? [String: String], [String: String]())
+    XCTAssertEqual(status["closed"] as? [String], [permission])
+  }
+
   func testUnknownResultIsNeverRetried() async throws {
     let rig = RelayRig()
     rig.bosun.reply("phone answer", RunResult(exit: nil, stdout: Data(), lastErrorLine: ""))

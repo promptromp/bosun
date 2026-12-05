@@ -32,12 +32,18 @@ On a new install, `bosun init` turns them on when you choose "Proactive". To tur
 1. Set `BOSUN_EVENTS_ENABLED=1` in `bosun.env`.
 2. Restart the check-in loop: close the `checkin` window, then `bosun refresh checkin`.
 3. Restart idle repo windows so they pick up the hook: `bosun refresh --restart-idle <window>...`.
-4. Have the orchestrator re-read its policy: `bosun send --no-item orchestrator "re-read orchestrator/policy.md:
-   events"`.
+4. Restart the orchestrator, so that it gets the prompt hook and re-reads its policy: `bosun refresh
+   --restart-idle orchestrator` (or wait for tomorrow's conversation).
 
 ### Delivery and timing
 
-The check-in loop runs `bosun events` as it starts and every `BOSUN_EVENTS_INTERVAL_SECONDS` (30), and delivers at
+**With your prompts.** Whatever is pending goes with the next prompt the orchestrator takes: yours, a check-in or a
+delivery. Its `UserPromptSubmit` hook (`bosun events --prompt`) adds the summary to that prompt, so a report that
+arrives while you talk to the orchestrator reaches it with your next message, and it answers you first, then says
+what the events bring. That turn happens anyway, so it costs no extra turn, and no lane, wait or daily limit applies.
+`BOSUN_EVENTS_IN_PROMPTS=0` turns it off. The orchestrator gets the hook when it starts (on Claude Code).
+
+**On their own.** While nobody prompts the orchestrator, the check-in loop runs `bosun events` as it starts and every `BOSUN_EVENTS_INTERVAL_SECONDS` (30), and delivers at
 most `BOSUN_EVENTS_MAX_PER_DAY` (30) summaries a day. Slack activity and windows stuck at a prompt take a fast lane,
 the rest a routine lane. By default both use the same timing: a delivery once the newest event is 45 seconds old or
 the oldest 5 minutes.

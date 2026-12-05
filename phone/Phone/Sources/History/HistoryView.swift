@@ -56,11 +56,12 @@ struct HistoryView: View {
   }
 
   private var list: some View {
-    List {
+    let missed = MacRows.missedMap(model.macs)
+    return List {
       ForEach(HistoryRule.byDay(model.history, calendar: .current), id: \.day) { section in
         Section(DayHeader.text(section.day)) {
           ForEach(section.entries, id: \.askId) { entry in
-            NavigationLink(value: entry) { row(entry) }
+            NavigationLink(value: entry) { row(entry, missed: AnswerMiss.historyLine(entry, missed: missed)) }
               .accessibilityIdentifier("history-\(entry.askId)")
           }
         }
@@ -68,13 +69,19 @@ struct HistoryView: View {
     }
   }
 
-  private func row(_ entry: HistoryEntry) -> some View {
+  /// `missed`: why the answer never reached its window, while its Mac says so.
+  private func row(_ entry: HistoryEntry, missed: String?) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       // The time sits under the sender: beside it, it wrapped mid-word at the large text sizes.
       Text(HistoryText.sender(entry, macs: model.macs)).font(.subheadline.weight(.semibold))
       Text(entry.at, style: .time).font(.caption).foregroundStyle(.secondary)
       Text(entry.title).font(.body)
       OutcomePill(outcome: entry.outcome, macs: model.macs).accessibilityIdentifier("pill-\(entry.askId)")
+      if let missed {
+        Label(missed, systemImage: "exclamationmark.triangle")
+          .font(.footnote).foregroundStyle(.orange)
+          .accessibilityIdentifier("missed-\(entry.askId)")
+      }
     }
   }
 }

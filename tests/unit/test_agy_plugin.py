@@ -1576,32 +1576,38 @@ class RunHookTest(unittest.TestCase):
         run.assert_called_once_with(["user-prompt", "--window", "repo", "{}"], env)
 
     def test_the_parent_returns_at_once_and_the_child_records_without_the_agents_pipe(self) -> None:
+        # No clock: the child cannot finish until the test lets it (a file appears), so the parent returning
+        # at all shows that it did not wait for the child; the child writes its record whole (a replace), so
+        # the test never reads it half written. The waits below are failsafes against a hang only.
         script = (
             "import os, sys, time\n"
             f"sys.path.insert(0, {str(ROOT / 'lib')!r})\n"
             "import agy_state, hook\n"
             "def fake(argv, env):\n"
-            "    time.sleep(2)\n"
+            "    for _ in range(600):\n"
+            "        if os.path.exists(sys.argv[2]):\n"
+            "            break\n"
+            "        time.sleep(0.1)\n"
             "    try:\n"
             "        os.fstat(pipe)\n"
             "        still_open = True\n"
             "    except OSError:\n"
             "        still_open = False\n"
-            "    open(sys.argv[1], 'w').write(' '.join(argv) + ' pipe=' + str(still_open))\n"
+            "    with open(sys.argv[1] + '.tmp', 'w') as out:\n"
+            "        out.write(' '.join(argv) + ' pipe=' + str(still_open))\n"
+            "    os.replace(sys.argv[1] + '.tmp', sys.argv[1])\n"
             "    return 0\n"
             "hook.run = fake\n"
             # Stands for the agent's pipe: descriptor 3 in bosun-hook, but whichever is free here (Python
             # 3.14 and later may hold 3 already); the child closes every descriptor from 3 up.
             "pipe = os.open(os.devnull, os.O_RDONLY)\n"
             "assert pipe >= 3\n"
-            "start = time.time()\n"
             "agy_state.run_hook(['x', 'y'], {})\n"
-            "print(round(time.time() - start, 2))\n"
         )
         with tempfile.TemporaryDirectory() as scratch:
-            marker = Path(scratch) / "done"
+            marker, go = Path(scratch) / "done", Path(scratch) / "go"
             result = subprocess.run(
-                [sys.executable, "-c", script, str(marker)],
+                [sys.executable, "-c", script, str(marker), str(go)],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -1609,12 +1615,10 @@ class RunHookTest(unittest.TestCase):
                 pass_fds=(),
                 timeout=30,
             )
-            # At once: before the child's work (2 s) is done, with room for a busy machine's fork, which made
-            # a 0.05 s bound fail under the commit hook's parallel run.
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertLess(float(result.stdout.strip()), 1.5)
-            self.assertFalse(marker.exists())  # the child is still at work
-            for _ in range(100):
+            self.assertFalse(marker.exists())  # the child waits for the go: the parent returned without it
+            go.touch()
+            for _ in range(600):
                 if marker.exists():
                     break
                 time.sleep(0.1)

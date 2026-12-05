@@ -294,7 +294,8 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     held, and every 30 seconds otherwise.
     - A new unheld ask is saved as an `Ask` record named after its id, with a save that only creates. A save that
       fails because the record exists means the ask was already sent, so a restart never sends one twice.
-    - An ask that is gone goes into the Mac record's `closed` list, which the relay owns and keeps for 24 hours in
+    - An ask that is gone goes into the Mac record's `closed` list, which the relay owns (as it owns `missed`,
+      below) and keeps for 24 hours in
       its state file. The phone drops a closed ask from Waiting, as it does today.
   - **The Mac record** is saved when `mac` changes, no more than once every 2 seconds, and at least every 5
     minutes. The phone marks a Mac stale after 15.
@@ -324,6 +325,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
       line (`RelayAnswerStderrTests`).
     - **The result** goes into an `Event` record, which the phone's Diagnostics shows. The ask leaves Waiting when
       the Mac lists it in `closed`.
+    - **An answer that missed** (every outcome but `typed`; an `answering` that a crash or a kill left reads as
+      `unknown`) goes into the Mac record's `missed`, ask id to word, for as long as the ask is open or in `closed`
+      (`RelayAsks.missed`). The tick after any answer reports, as a watch event does, so the ask's closing or its
+      miss reaches iCloud in seconds rather than at the next 30-second report. The phone brings a missed ask back
+      to Waiting as one at the Mac ([the phone's note](phone.md#waiting-and-history)). The relay's own refusals (a
+      locked Answer, or one to an ask at the Mac) are not misses: they leave the ask answerable.
   - **Commands** are polled every 10 seconds, with the claim, the 60-minute expiry and the closed table from
     [the phone app's design note](phone.md#mac-commands), plus the new `message` action.
     - **A failed command's result is its exit status's meaning, never bosun's standard error** (decided by the

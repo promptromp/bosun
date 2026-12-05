@@ -41,8 +41,10 @@ bosun phone relay status
 ```
 
 `on` checks the build, places it at `~/.local/share/bosun-relay/BosunRelay.app` and keeps it running as a launchd
-job. Later `bosun phone relay on`, with no `--bundle`, starts the copy placed already. `bosun phone relay off` is the
-only way to stop it: quitting or stopping bosun leaves it running, so that the phone can start bosun again.
+job. Later `bosun phone relay on`, with no `--bundle`, starts the copy placed already. Over a running relay, `on`
+first waits for launchd to stop it (up to 15 seconds: the relay finishes its pass), then starts the new one. `bosun
+phone relay off` is the only way to stop it: quitting or stopping bosun leaves it running, so that the phone can
+start bosun again.
 
 **The name and the id.** Each Mac has two:
 
@@ -63,6 +65,14 @@ that changed, types nothing. Approve is the Mac's one-time Yes; the choice
 that saves a permission rule stays at the Mac. A typed reply to a permission refuses the call and sends your text to
 the window as a new message.
 
+**If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
+reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the
+window), it refused the answer, it was busy and typed nothing, or it can't tell. There is no answer button for it
+anywhere, since the relay types only one answer per request. It leaves Waiting once its Mac closes it, or after 24
+hours, and History keeps your answer with the reason under it. After an answer in the app, the app checks the Macs
+for about a minute and a half, so the request comes back within seconds; after one from a notification, the Lock
+Screen card or Siri, it comes back the next time you open the app.
+
 **A message from the phone** ("Tell a window…") goes to the window as `bosun send` sends one: an idle window takes
 it at once, a busy one adds it to the running turn, and a window waiting at a prompt refuses it. It counts as your
 words for what bosun tracks (which item a window works on), but it is never taken as your approval of an
@@ -77,7 +87,8 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - the "Type something." row of a question, which takes no text from the phone yet;
 - the orchestrator's proposals that wait for your approval (a message to send, a PR to merge, a task to accept):
   each shows as "Proposal: <item>" with the action it would take, and you approve it at the Mac, in the
-  orchestrator's window. Approving some of them from the phone comes next.
+  orchestrator's window. Approving some of them from the phone comes next;
+- a request whose answer from the phone didn't reach its window (above).
 
 ## The tabs
 
@@ -87,7 +98,7 @@ The app has four tabs, shown as icons: Waiting, History, Macs and Settings.
 |---|---|
 | **Waiting** (a tray, with a count badge) | What needs you: every request of the last 24 hours that is still open, newest first, one card each, and below them what your agents are doing now |
 | **History** (a clock) | What left Waiting in the last 30 days (at most 500 entries), grouped by day, with the answer and how it was given |
-| **Macs** (a computer) | One row per Mac that reported or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
+| **Macs** (a computer) | One row per Mac that has reported, or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
 | **Settings** (a gear) | The Lock Screen card, the permissions, Siri, and the version |
 
 ### Waiting
@@ -115,6 +126,8 @@ The buttons depend on the request:
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
   on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
+- **A request whose answer didn't reach its window:** the same "Needs you at the Mac", with the line saying why
+  ("Didn't reach the window: …") and whether to check or answer it at the Mac.
 
 Approve, the starred answer and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
 Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen
@@ -162,7 +175,8 @@ date" when nothing else is left to say. Pull down to refresh reloads the request
 
 A request leaves Waiting for History when:
 
-- you answer it, in any of the ways, on this phone or on another device signed in to your Apple ID;
+- you answer it, in any of the ways, on this phone or on another device signed in to your Apple ID (it comes back
+  if the answer [doesn't reach the window](#setting-up-the-mac));
 - you swipe it away ("dismissed" in History);
 - its Mac says it is no longer needed, for example because you answered it at the Mac ("closed on Home");
 - it is older than 24 hours ("expired").
@@ -199,9 +213,16 @@ agent would run as its own command) is refused with the reason under the field, 
 message is allowed. Send with Face ID, and the sheet follows the command as above. While the message is sent, the
 window and the text are locked.
 
+**Forget a Mac you no longer use.** Any Mac can be forgotten: swipe its row left and tap Forget, or tap Forget This
+Mac at the bottom of its page, below the stop buttons, then confirm. It leaves the list, and its record leaves
+iCloud. It stays away until it reports or sends a request again, even after the app restarts. A green Mac is
+reporting, so it comes back within 5 minutes, and the confirmation says so: to keep a Mac away for good, turn its
+relay off on that Mac (`bosun phone relay off`).
+
 ### Settings
 
-- **Lock-screen card:** Show the card (starts or ends it); Quiet notifications while it shows (card mode, below);
+- **Lock-screen card:** Show the card (whether there is a card at all; [below](#the-lock-screen-card)); Quiet
+  notifications while it shows (card mode, below);
   Start it each morning, which opens Shortcuts so that you can add an automation that runs "Show bosun card" (an
   app cannot start the card by itself in the background).
 - **Permissions:** Notifications, and Microphone and speech, each with its state and a way to allow it.
@@ -215,9 +236,16 @@ tested with; seven more taps hide it again.
 ## The Lock Screen card
 
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
-still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs. When you answer the
+still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. When you answer the
 request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
-ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
+ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
+
+**Show the card** in Settings decides whether there is a card at all. On (the default), a card starts by itself when
+you open bosun and a request is waiting that no card has shown yet, or when one arrives while bosun is open. Swiping
+the card away means "not now": it comes back with the next new request, not for the ones it already showed. Off, no
+card starts, also not from Siri or Shortcuts. Turning it on starts a card at once, idle when nothing waits; an idle
+card is what lets a new request show on the Lock Screen while bosun is closed, since iOS lets an app start a card
+only while it is open (or from Siri and Shortcuts). If iOS has Live Activities off for bosun, Settings says so.
 
 The card changes only when iOS lets the app run: when you open it, answer a notification, or when a quiet push
 from iCloud wakes it. iOS rations those wake-ups and never wakes an app you swiped closed, so the card can lag
@@ -246,8 +274,8 @@ When iCloud can't be reached and the phone has nothing saved to read, "What does
 
 "Approve in bosun" and "Answer in bosun" need the phone unlocked: iOS asks for Face ID or the passcode before they
 run, and so does a message sent with "Send a message to bosun" or a Reply to an announced request. When the newest
-request is one of the agent's own dialogs, both say it needs you at the Mac and record nothing, a message reply
-fails and records nothing, Siri announces it without offering a Reply, and "What does bosun need" adds "It needs you at the Mac."
+request is one of the agent's own dialogs, or one whose answer didn't reach its window, both say it needs you at
+the Mac and record nothing, a message reply fails and records nothing, Siri announces it without offering a Reply, and "What does bosun need" adds "It needs you at the Mac."
 
 A spoken answer in the app ("Answer by voice" on a notification, or the microphone button) listens at once and
 shows what it heard. On a choice it ticks the option it understood ("option two", "the second one", "the

@@ -139,6 +139,18 @@ enum DemoData {
     ]
   }
 
+  /// The demo Macs with one answer missed (`-bosunDemoMiss <askId>`): the asking Mac lists it as gone, so the
+  /// request comes back once answered. An id no demo request has changes nothing.
+  static func withMiss(_ macs: [MacRecord], askId: String, asks: [Ask]) -> [MacRecord] {
+    guard let ask = asks.first(where: { $0.askId == askId }) else { return macs }
+    return macs.map { mac in
+      guard Deployment.clean(mac.deployment) == Deployment.clean(ask.deployment) else { return mac }
+      var missed = mac
+      missed.status.missed[askId] = "gone"
+      return missed
+    }
+  }
+
   /// What the windows of a demo Mac are doing; Macs not listed report none.
   static func activity(for deployment: String, now: Date) -> [WindowActivity] {
     func entry(

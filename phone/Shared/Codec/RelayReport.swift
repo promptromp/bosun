@@ -139,14 +139,16 @@ struct RelayReport: Sendable {
   }
 }
 
-/// The relay's one change to a Mac status it did not write: its list of closed asks.
+/// The relay's changes to a Mac status it did not write: its list of closed asks, and the phone answers that
+/// missed (`RelayAsks.missed`).
 enum MacStatusPatch {
-  static func withClosed(_ status: Data, closed: [String]) throws -> Data {
+  static func patched(_ status: Data, closed: [String], missed: [String: String]) throws -> Data {
     guard var object = try JSONSerialization.jsonObject(with: status) as? [String: Any] else {
       throw DecodingError.dataCorrupted(
         .init(codingPath: [], debugDescription: "the status is not a JSON object"))
     }
     object["closed"] = closed
+    object["missed"] = missed
     return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
   }
 }

@@ -198,6 +198,9 @@ struct Ask: Codable, Equatable, Sendable {
   var recommended: Int?
   /// What answering sets off, one or two sentences the Mac wrote (a field of its own, never in `meta`); "" if none.
   var effect: String = ""
+  /// Set only by `WaitingRule` on a request back in Waiting because a phone answer to it never reached its window:
+  /// the relay's word for why (`AnswerMiss`). Never stored or sent: it is worked out again from the Macs' reports.
+  var missed: String?
 
   var meta: AskMeta {
     AskMeta(
@@ -207,8 +210,9 @@ struct Ask: Codable, Equatable, Sendable {
 
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
-  /// The agent's own dialog: only the Mac can answer it, so no screen, intent or notification offers an answer.
-  var needsMac: Bool { category == AskCategory.atMac }
+  /// The agent's own dialog, or a request whose phone answer missed (the relay types no other answer to it): only
+  /// the Mac can answer it, so no screen, intent or notification offers an answer.
+  var needsMac: Bool { category == AskCategory.atMac || missed != nil }
 
   static func newId(now: Date = Date()) -> String {
     let stamp = Int(now.timeIntervalSince1970)

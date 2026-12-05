@@ -199,6 +199,13 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "repo windows now start without connectors, a repo's own .mcp.json servers included; give one "
         "back with BOSUN_CONNECTORS or connectors: in sessions.yml",
     ),
+    AddedKey(
+        "BOSUN_EVENTS_IN_PROMPTS",
+        None,
+        "with events on, the orchestrator now gets the pending events with every prompt it takes, yours "
+        "included, instead of only once you stop typing (at its next start); BOSUN_EVENTS_IN_PROMPTS=0 "
+        "keeps the old way",
+    ),
 )
 
 

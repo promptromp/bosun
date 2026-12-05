@@ -135,6 +135,14 @@ a health rating; context packs per workstream once the ontology has them.
 Slack's events API and wakes the orchestrator, which needs a host that is always on (see the cloud
 watchdog), and the claude.ai Slack connector as a second source for the watcher.
 
+**Done (2026-12-05): events with the orchestrator's own prompts.** A report waited while I talked to the
+orchestrator (the paste waits for it to be idle and for me to stop typing): one waited 34 minutes while I
+prompted it a minute apart. Now its `UserPromptSubmit` hook (`bosun events --prompt`, `BOSUN_EVENTS_IN_PROMPTS=1`
+by default) attaches whatever is pending to the next prompt it takes, at no extra turn; the paste stays for when
+nobody prompts it, and a send claims its events so its own paste never brings them twice. Delivering at once and
+batching routine events were compared and not chosen (`docs/design/events.md`, "With the orchestrator's own
+prompts"). Events stay off by default (`BOSUN_EVENTS_ENABLED=0`).
+
 **Next (events, phase 2):** the window's active item in a waiting event; `refresh` restarting idle
 repo sessions whose prompt hook does not match the flag; `user:` evidence taken from a `said`
 entry by reference; events for other PR state changes from GitHub (merged, approved).
@@ -407,6 +415,11 @@ stops waiting once only such windows are left, and the next one takes them over 
    readable, and "Open Orchestrator" and "Attach to Session" items.
 6. [ ] The installer's look.
 7. [ ] Claude Code's own dialogs read as `waiting`.
+**Done (2026-12-05): a reload waits for launchd to let go.** `bosun phone relay on` over a running relay printed
+"Bootstrap failed: 5: Input/output error" and left the relay off: `reload_job` loaded the job again right after
+`launchctl bootout`, which returns while launchd still stops the old process (the relay finishes its pass on
+SIGTERM). It now waits up to 15 seconds for the job to be gone, and tries a bootstrap that fails with 5 once more.
+Every reload goes through it: `bosun update`, `bosun settings set`, `install.sh`, `bosun app login`.
 
 ### Docs site
 
@@ -467,6 +480,24 @@ through Siri) is where you are. Design note: [docs/design/phone.md](docs/design/
 - no false all-clear when iCloud cannot be read, on the screen or from Siri.
 
 The Ask record gained `effect`.
+
+**Done (2026-12-05): forgetting a Mac.** A grey Mac with no request in the last day can be forgotten from the Macs
+tab: swipe its row, or Forget This Mac on its page. Its record leaves iCloud, and a Mac whose relay still runs comes
+back with its next report. It is how the stand-in's test Macs, still listed at the first live run, go away. After
+the first install it was offered on every Mac (a grey Mac with requests of the last day, and a green one, had no
+Forget), and a forget is kept until the Mac reports or asks again.
+
+**Done (2026-12-05): an answer that didn't reach its window.** The relay lists each phone answer it ran that typed
+nothing, or may not have, in its Mac record's `missed`, and reports at the next tick. The phone brings such a request
+back to Waiting as one at the Mac, with why, and History says it under the answer. At the first live run a question's
+answer from the phone typed nothing (`bosun phone answer` exit 3, Claude Code 2.1.337's new question screen) while
+the phone showed it as answered. bosun's own fix, telling which prompt a window shows from structured data rather
+than the screen, is being designed.
+
+**Done (2026-12-05): the Lock Screen card comes back.** Settings' "Show the card" is a setting (off: no card, Siri's
+included), and with it on a card starts by itself when bosun is open and a request is waiting that no card has shown;
+a swipe means "not now". Set aside: push-to-start from the relay, so that a card starts while the app is closed (an
+APNs key on the Mac; CloudKit cannot send that push).
 
 **Next, in order:**
 

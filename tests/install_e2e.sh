@@ -116,6 +116,26 @@ relay_ran_as() { # <words>: the stand-in's last run had these arguments, in this
   case "$(relay_argv | tail -1)" in *"$1"*) return 0 ;; esac
   return 1
 }
+# launchd while a job stops slowly: what bootout, print and bootstrap answer back to back over the running stand-in
+# relay (notes, the facts reload_job rests on), then `bosun phone relay on` over it, which must load it again
+relay_reload_while_stopping() { # <bosun> <job> <plist>
+  local runs
+  check "the stand-in relay runs" wait_for 60 relay_running "$2"
+  launchctl bootout "$DOMAIN/$2"
+  echo "  note  launchd: bootout of a job stopping slowly exits $?"
+  launchctl print "$DOMAIN/$2" >/dev/null 2>&1
+  echo "  note  launchd: print right after it exits $? (0: still there)"
+  launchctl bootstrap "$DOMAIN" "$3" 2>/dev/null
+  echo "  note  launchd: bootstrap right after that exits $? (5: Input/output error)"
+  check "on puts it back (exit 0)" "$1" phone relay on
+  check "... and the stand-in relay runs again" wait_for 60 relay_running "$2"
+  runs="$(grep -c . "$HOME/relay-argv")"
+  check "on over the running relay, which takes 5 seconds to stop, loads it again (exit 0)" "$1" phone relay on
+  check "... $2 is loaded" launchctl print "$DOMAIN/$2"
+  check "... and launchd started the relay again" wait_for 60 bash -c '[ "$(grep -c . "$1")" -gt "$2" ]' _ "$HOME/relay-argv" "$runs"
+}
+relay_running() { launchctl print "$DOMAIN/$1" 2>/dev/null | grep -q "^[[:space:]]state = running"; } # <job>
+
 relay_for_real() {
   local bosun="$HOME/.local/bin/bosun" job="$LABEL.relay" plist="$HOME/Library/LaunchAgents/$LABEL.relay.plist"
   local build="$HOME/relay-build/BosunRelay.app" placed="$HOME/.local/share/bosun-relay/BosunRelay.app" id out
@@ -126,10 +146,13 @@ relay_for_real() {
   plutil -insert CFBundleIdentifier -string "$id" "$build/Contents/Info.plist"
   plutil -insert CFBundleExecutable -string BosunRelay "$build/Contents/Info.plist"
   plutil -insert CFBundlePackageType -string APPL "$build/Contents/Info.plist"
+  # as the real relay, it finishes its pass on SIGTERM, which here takes 5 seconds: what a reload must wait out
   printf '#!/bin/sh
 [ "$1" = run ] || exit 1
 echo "$*" >>"%s"
-exec sleep 86400
+trap "sleep 5; exit 0" TERM
+sleep 86400 &
+wait $!
 ' "$HOME/relay-argv" >"$build/Contents/MacOS/BosunRelay"
   chmod +x "$build/Contents/MacOS/BosunRelay"
   check "the stand-in relay signs ad hoc with the relay's bundle id" codesign --force --sign - --identifier "$id" "$build"
@@ -149,6 +172,7 @@ exec sleep 86400
   check "... and keeps the bundle" test -x "$placed/Contents/MacOS/BosunRelay"
   check "on again without --bundle loads the placed one" "$bosun" phone relay on
   check "... $job is loaded" launchctl print "$DOMAIN/$job"
+  relay_reload_while_stopping "$bosun" "$job" "$plist"
   check "bosun phone report --json is the Mac's report" bash -c '"$1" phone report --json </dev/null | jq -e ".contract == 1"' _ "$bosun"
   check "bosun phone answer to an ask that is not there exits 3, in JSON" bash -c '
     out="$("$1" phone answer no-such-ask --choice Yes --json </dev/null)"; rc=$?; [ "$rc" = 3 ] && jq -e ".exit == 3" <<<"$out"' _ "$bosun"
@@ -442,7 +466,7 @@ part_uninstall() { uninstall; }
 
 part install "a new machine: the piped installer says what is missing, then installs unattended" covers 'get.sh,install.sh,bin/bosun,lib/preflight.sh,lib/platforms/**,lib/harnesses/claude.sh,lib/init*.py,lib/phone_ids.py,lib/claude_state.py,lib/agent_state.py,lib/agent_files.py,lib/run_locked.py,lib/versions.py,lib/install_paths.py,lib/agent_changes.py,libexec/bosun-init,libexec/bosun-preflight,libexec/bosun-doctor,libexec/bosun-trust,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in,lib/common.sh#set_defaults,lib/common.sh#set_*_defaults,lib/common.sh#read_config,lib/common.sh#env_file_stops,lib/common.sh#load_config,lib/common.sh#is_env_override,lib/common.sh#log,lib/common.sh#log_to_file,lib/common.sh#die,lib/common.sh#refuse,lib/common.sh#usage*,lib/common.sh#die_usage,lib/common.sh#lock_here,lib/common.sh#one_at_a_time'
 part console-job "the console's launchd job: started by bosun start's marker, stays stopped without it" needs install covers 'templates/launchd-console.plist,libexec/bosun-console,lib/console_server.py,lib/console_token.py,lib/console_data.py,libexec/bosun-start,libexec/bosun-stop,lib/common.sh#console_*,lib/common.sh#render_console_plist'
-part launchd "launchd and pmset: the jobs loaded, the wake set, the morning job run by launchd" needs install covers 'templates/launchd.plist,templates/launchd-watchdog.plist,templates/launchd-learn.plist,libexec/bosun-morning,libexec/bosun-setup,lib/setup-helpers.sh,lib/log_files.py,lib/login.py,libexec/bosun-launch,lib/launch/claude.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/common.sh#launchd_*,lib/common.sh#*_label,lib/common.sh#watchdog_plist,lib/common.sh#learn_plist,lib/common.sh#settings_lines,lib/common.sh#render_*,lib/common.sh#job_*,lib/common.sh#reload_job,lib/common.sh#stamp_job_loaded,lib/common.sh#shift_time,lib/common.sh#seconds_until*,lib/common.sh#awake_seconds_left,lib/common.sh#morning_log_file,lib/common.sh#run_with_timeout,lib/common.sh#wake_args_for,lib/common.sh#wake_owner,lib/common.sh#repeating_events,lib/common.sh#set_wake,lib/common.sh#tmux_cmd,lib/common.sh#session_exists,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#login_shell,lib/common.sh#window_specs,lib/common.sh#inside_bosun_tmux,lib/common.sh#window_dir_missing,lib/common.sh#find_window,lib/common.sh#attach_hint,lib/common.sh#note_error,lib/common.sh#note_reason,lib/common.sh#launch_refused,lib/common.sh#launch_error_file,lib/common.sh#claude_login'
+part launchd "launchd and pmset: the jobs loaded, the wake set, the morning job run by launchd" needs install covers 'templates/launchd.plist,templates/launchd-watchdog.plist,templates/launchd-learn.plist,libexec/bosun-morning,libexec/bosun-setup,lib/setup-helpers.sh,lib/log_files.py,lib/login.py,libexec/bosun-launch,lib/launch/claude.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/common.sh#launchd_*,lib/common.sh#*_label,lib/common.sh#watchdog_plist,lib/common.sh#learn_plist,lib/common.sh#settings_lines,lib/common.sh#render_*,lib/common.sh#job_*,lib/common.sh#reload_job,lib/common.sh#bootstrap_job,lib/common.sh#stamp_job_loaded,lib/common.sh#shift_time,lib/common.sh#seconds_until*,lib/common.sh#awake_seconds_left,lib/common.sh#morning_log_file,lib/common.sh#run_with_timeout,lib/common.sh#wake_args_for,lib/common.sh#wake_owner,lib/common.sh#repeating_events,lib/common.sh#set_wake,lib/common.sh#tmux_cmd,lib/common.sh#session_exists,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#login_shell,lib/common.sh#window_specs,lib/common.sh#inside_bosun_tmux,lib/common.sh#window_dir_missing,lib/common.sh#find_window,lib/common.sh#attach_hint,lib/common.sh#note_error,lib/common.sh#note_reason,lib/common.sh#launch_refused,lib/common.sh#launch_error_file,lib/common.sh#claude_login'
 part now-job "the job that runs --now: bosun morning --now --background, whose tmux server is launchd's, not the caller's" needs install covers 'templates/launchd-now.plist,libexec/bosun-morning,lib/common.sh#now_label'
 part login-job "the login job: loaded, and it runs morning --at-login" needs install covers 'templates/launchd-login.plist,lib/login_start.py,lib/common.sh#login_label,lib/common.sh#login_reload_marker'
 part quit "bosun quit for real, then what the watchdog and the morning job do, and morning --now ending it" needs console-job covers 'libexec/bosun-quit,lib/quit.py,lib/quit_live.py,lib/quit_state.py,lib/stop_marker.py,lib/wait_knobs.py,libexec/bosun-watchdog,lib/watchdog.py,lib/awake.py,libexec/bosun-status,lib/menu_status.py,lib/menu_status_live.py,lib/console_live.py,lib/console_sessions.py,lib/keep_awake.py,lib/orphans.py,libexec/bosun-sessions,lib/common.sh#*keep_awake*,lib/common.sh#quit_*,lib/common.sh#stop_marker,lib/common.sh#start_marker,lib/common.sh#orphans,lib/common.sh#set_wrapper_args,lib/common.sh#reap_*,lib/common.sh#log_reaped'

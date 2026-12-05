@@ -62,7 +62,7 @@ Everything lives in the private database of one iCloud container. Five record ty
 | `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, `meta` (below) and `effect`, an optional line (at most 300 characters) that says what answering sets off; it is not in `meta` nor in the push, so older builds ignore it |
 | `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, ...), the Mac's name, whether the phone was locked |
 | `Event` | default | the phone | A line of the phone's log (name, detail, source), which the relay's Diagnostics line and the stand-in's `watch` show |
-| `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, and the requests it closed in the last 24 hours |
+| `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, the requests it closed in the last 24 hours, and the phone answers that missed (`missed`, the relay's) |
 | `Command` | default | the phone, then the Mac | One per control (`cmd-<id>`): the action and its arguments, when it was asked; the Mac sets its state (requested, running, done, failed, expired), a one-line result and when it finished |
 
 The record types and their indexes are in `phone/CloudKit/schema.ckdb`. A new type or index is made in the
@@ -100,7 +100,22 @@ The card is a Live Activity. Two facts from the proof of concept shape it:
   app runs: at launch, after a notification button, on coming to the foreground, or when the silent push wakes it.
   iOS rations those wake-ups and never wakes an app the user swiped closed.
 - **Only the app in the foreground, or an App Intent, starts the card** (the "Show bosun card" phrase, or a Shortcuts
-  automation each morning). It lasts 8 hours, and up to 4 more on the Lock Screen.
+  automation each morning). It lasts 8 hours, and up to 4 more on the Lock Screen. A start from the background, a
+  silent push's wake included, is refused (`ActivityAuthorizationError.visibility`). The one way around it is
+  push-to-start, an APNs push of type `liveactivity` from a sender of our own with a `.p8` key: CloudKit's
+  subscriptions cannot send one. Set aside: the relay could send it, which puts a push key on the Mac.
+
+**When a card starts.** Settings' "Show the card" (`CardSwitches.card`, on by default) is a setting, not a mirror of
+the card: off, no card starts, the "Show bosun card" intent included (it says the card is off); on, the switch starts
+a card at once, idle when nothing waits. With the switch on, a card also starts by itself (`CardResume`) whenever the
+app is in the foreground with no live card: on coming to the foreground (a tapped notification included) and when a
+silent push arrives while the app is in front (`la-update path=bg-active`). It starts only for a request sent after
+everything a card has shown (`CardShownStore`, the newest shown request's time, advanced by every process that sets
+the card). iOS does not tell a swipe from an expiry (both read `dismissed`), so the rule is the same for both: a swipe
+means "not now", and the next new request brings the card back. The card is not ended when nothing waits, though
+Apple's guidance is to end a Live Activity when its task ends: an idle card is the only way a request can reach the
+Lock Screen card while the app is closed, since a live card can be updated from the background and a new one cannot
+be started there.
 
 The card shows the newest request still waiting. Answered stays answered: every way of answering records the answer
 before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
@@ -139,6 +154,19 @@ Every reader fetches the requests of the last 25 hours, an hour past the limit, 
 hours is fetched once more and filed in History as expired. History keeps 30 days, at most 500 entries, oldest
 dropped first, each keyed by the request's id so that a later sync from the ledger can replace it. Requests that
 expired before History began (the proof of concept's test requests) are dropped without an entry.
+
+**An answer that missed brings its request back.** The relay lists in its Mac record's `missed` each phone answer it
+ran that typed nothing, or may not have, with its word for why (`gone`, `refused`, `nothingTyped` or `unknown`;
+[the relay's note](phone-relay.md)). While its Mac still waits on such a request (not closed there,
+not past 24 hours) and it was not dismissed or filed otherwise on this phone, `WaitingRule` returns it to Waiting,
+whoever answered it, with `Ask.missed` set. `needsMac` is true for it, so every reader treats it as a request at the
+Mac: no answer button in the app, the notification, the card or Siri, since the relay types only one answer per
+request. The card's line says why and where to go: "Check it at the Mac" where bosun stopped on a changed screen
+(it may have pressed a key) or can't tell, "Answer it at the Mac" where it typed nothing. History keeps the answer,
+the first outcome winning, with the reason under it while the Mac lists it. The Mac record has no push, so after an
+answer in the app the app reads the Macs again at 5, 15, 30, 55 and 90 seconds, until the request is closed or
+missed; an answer from a notification, the card or Siri shows its miss when the app next reads the Macs. The app
+keeps the Macs' `missed` in the App Group (`missed-asks.json`) beside their closed lists, for the card and Siri.
 
 **Snoozes sit over the rule.** A snoozed request is still waiting: `WaitingRule` does not change. A separate pure
 step (`Snoozes`) takes the snoozed ones out of what the Waiting tab shows and counts, the badge, the card and Next,
@@ -190,8 +218,9 @@ The relay ([design](phone-relay.md)) applies these rules and runs the command li
   the app for now.
 - **`ASK_AT_MAC`** is the category of a request that only the Mac can answer, the agent's own dialog: Claude Code's,
   Codex's or agy's, and for now an orchestrator proposal that waits for your approval ([phone
-  relay](phone-relay.md#proposals-on-the-phone)). The phone shows "Needs you at the Mac", with no answer button in the
-  app, the notification, the card or Siri.
+  relay](phone-relay.md#proposals-on-the-phone)). A request whose phone answer missed (`Ask.missed`,
+  [above](#waiting-and-history)) keeps its own category but is treated the same (`needsMac`). The phone shows "Needs
+  you at the Mac", with no answer button in the app, the notification, the card or Siri.
 
 ## The records: who deletes what
 
@@ -199,6 +228,15 @@ The relay deletes records once a day, at most 200 in all per sweep: `Answer` and
 (by `at`) and finished commands (done, failed or expired) older than 7 days (by `requestedAt`). It never deletes an
 `Ask`: a device check must first show that deleting one in the `Asks` zone doesn't set off the alerting
 subscription.
+
+The phone deletes one kind: a `Mac` record, when you forget that Mac (`MacForget`, `PhoneModel.forgetMac`). Every
+row offers Forget, green or grey, with a record or known only from its requests. The phone deletes every `Mac`
+record whose cleaned name is the row's, and a record already gone counts as deleted. It keeps when each Mac was
+forgotten in the App Group (`forgotten-macs.json`, 30 days) and hides the Mac's records and row while its newest
+report and newest request are older than the forget (`MacForget.visibleRows`): a query can still return a record
+just deleted, and a Mac's requests of the last day would otherwise keep its row. A Mac whose relay still runs writes
+its record again with its next report (the relay saves it whole, `allKeys`, at least every 5 minutes), so only a
+dead Mac stays away, and the confirmation for a green Mac says it comes back.
 
 ## Where the identifiers come from
 
@@ -268,7 +306,10 @@ From the TestFlight builds' reviews, in order:
    choice card measures about 188 points; the Lock Screen cuts a card at 160. At the default size the tallest card
    is 154.
 3. **Card mode's quiet path is unproven on a device.** Watch the `card-mode` and `la-update path=bg` timings over a
-   normal day before tuning the 3-second wait.
+   normal day before tuning the 3-second wait. **So is the card coming back** (`CardResume`): the UI tests run in
+   demo mode, which skips the foreground path. On the phone, from the Mac's `watch`: swipe the card, send a request,
+   open the app (`la-update path=foreground ... result=resumed started`); open it again with nothing new
+   (`resume=nothing-new`); and once from a cold launch.
 4. **A lost reply when saving a command** can still lead, on one path, to a second send.
 5. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
 6. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings

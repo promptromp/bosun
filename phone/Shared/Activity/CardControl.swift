@@ -5,7 +5,7 @@
 // Build 11: every change runs one at a time (`CardGate`), reads the card's state as the
 // later of what the system reports and what this phone last set (`CardMemory`), and
 // decides what to show with the pure `CardPlan`, which consults this phone's answers.
-// `CardGate` and `CardMemory` have files of their own beside this one.
+// `CardGate` and `CardMemory` have files of their own beside this one, and starting a card `CardStart.swift`.
 import ActivityKit
 import CloudKit
 import Foundation
@@ -57,6 +57,7 @@ enum CardControl {
   /// titled with the sender's name and the ask's title; card mode's, on the background path only.
   static func set(_ card: Card, _ state: CardState, alert: Bool = false) async {
     CardMemory.save(activityId: card.id, state)
+    CardShownStore.advance(after: state)
     let content = ActivityContent(state: state, staleDate: nil)
     if alert {
       // Dynamic text through an interpolation, never as a localization key.
@@ -88,7 +89,7 @@ enum CardControl {
   }
 
   /// Clears the sighting when this card ends or is dismissed (while the process runs).
-  private static func watchEnd(_ tracked: Card) {
+  static func watchEnd(_ tracked: Card) {
     let id = tracked.id
     guard watched.withLock({ $0.insert(id).inserted }) else { return }
     Task {
@@ -131,36 +132,6 @@ enum CardControl {
     var map: [String: String] = [:]
     for entry in AnsweredAsks.load() { map[entry.askId] = entry.text }
     return map
-  }
-
-  /// Starts a card showing the newest known ask (answered, if this phone answered it), or
-  /// brings the live one up to date. Returns started, reused, disabled or the error.
-  static func start(by: String, fetch: Double = 2) async -> String {
-    let known = await knownAsks(fetch: fetch)
-    return await CardGate.shared.run {
-      if let card = observeLive() {
-        if let next = CardPlan.next(state(card), known: known, answered: answeredMap(), by: by, at: Date()) {
-          await set(card, next)
-          return "reused id=\(card.id.prefix(8)) updated=\(next.askId):\(next.state.rawValue)"
-        }
-        return "reused id=\(card.id.prefix(8))"
-      }
-      guard enabled else { return "disabled" }
-      let first =
-        CardPlan.next(nil, known: known, answered: answeredMap(), by: by, at: Date())
-        ?? .idle(by: by, at: Date())
-      do {
-        let card = try Card.request(
-          attributes: BosunCardAttributes(deployment: first.deployment),
-          content: ActivityContent(state: first, staleDate: nil), pushType: nil)
-        CardMemory.save(activityId: card.id, first)
-        CardSightingStore.saw(activityId: card.id, now: Date())
-        watchEnd(card)
-        return "started id=\(card.id.prefix(8)) askId=\(first.askId) state=\(first.state.rawValue)"
-      } catch {
-        return "error: \(error)"
-      }
-    }
   }
 
   /// Shows `ask` on the live card: ok, same (it already shows this ask), older (it shows a
@@ -297,13 +268,14 @@ enum CardControl {
 
   /// Brings the live card up to date whenever the app gets time (launch, a notification
   /// response, foreground). The CloudKit fetch happens before the gate, so it does not
-  /// hold other changes. Returns the `la-update` detail.
-  static func refresh(path: String, fetch: Double) async -> String {
+  /// hold other changes. `resume`: the app is in the foreground, so with no live card one may start
+  /// (`resume(known:by:)`). Returns the `la-update` detail.
+  static func refresh(path: String, fetch: Double, resume: Bool = false) async -> String {
     let census = census()
     let started = Date()
     let known = await knownAsks(fetch: fetch)
     let result: String = await CardGate.shared.run {
-      guard let card = observeLive() else { return "none" }
+      guard let card = observeLive() else { return resume ? Self.resume(known: known, by: path) : "none" }
       let current = state(card)
       let reported = reported(card)
       guard let next = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())

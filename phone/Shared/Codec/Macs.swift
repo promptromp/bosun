@@ -118,6 +118,9 @@ struct MacStatus: Codable, Equatable, Sendable {
   var closed: [String] = []
   /// What each window is doing, as the Mac last saw it.
   var activity: [WindowActivity] = []
+  /// Phone answers the relay ran that typed nothing, or may not have, by request id: gone, refused, nothingTyped
+  /// or unknown (`RelayAsks.missed`). Written by the relay, never by bosun.
+  var missed: [String: String] = [:]
 
   /// Never throws: unknown keys are ignored, and a missing or malformed field (at any depth) reads as
   /// unreported while the rest is kept; only JSON that is not an object gives an empty status. Dates are
@@ -147,7 +150,7 @@ struct MacStatus: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case version, bosunVersion, name, updateAvailable, running, since, schedule, wakeNeedsPassword, windows,
       agents,
-      closed, activity
+      closed, activity, missed
   }
 
   init() {}
@@ -157,7 +160,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     updateAvailable: String? = nil,
     running: Bool? = nil, since: Date? = nil, schedule: Schedule? = nil, wakeNeedsPassword: Bool? = nil,
     windows: [String] = [], agents: [AgentStatus] = [], closed: [String] = [],
-    activity: [WindowActivity] = []
+    activity: [WindowActivity] = [], missed: [String: String] = [:]
   ) {
     self.version = version
     self.bosunVersion = bosunVersion
@@ -171,6 +174,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     self.agents = agents
     self.closed = closed
     self.activity = activity
+    self.missed = missed
   }
 
   init(from decoder: Decoder) throws {
@@ -187,6 +191,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     agents = container.lenientArray(AgentStatus.self, .agents)
     closed = container.lenientArray(String.self, .closed)
     activity = container.lenientArray(WindowActivity.self, .activity)
+    missed = container.lenient([String: String].self, .missed) ?? [:]
   }
 }
 

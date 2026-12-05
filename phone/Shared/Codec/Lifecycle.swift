@@ -85,11 +85,13 @@ enum WaitingCount {
 }
 
 /// What says a request has left Waiting, besides its age: the phone's History, the ids answered on this
-/// phone (AnsweredAsks, which may predate History) and the Macs' closed lists (ClosedKey -> the Mac).
+/// phone (AnsweredAsks, which may predate History) and the Macs' closed lists (ClosedKey -> the Mac); and what
+/// brings one back: the Macs' missed answers (ClosedKey -> the relay's word, `MacRows.missedMap`).
 struct WaitingRecords: Sendable {
   var history: [HistoryEntry]
   var answered: Set<String>
   var closed: [String: String]
+  var missed: [String: String] = [:]
 }
 
 enum WaitingRule {
@@ -108,7 +110,10 @@ enum WaitingRule {
   static func isGone(
     askId: String, deployment: String, sentAt: Date, records: WaitingRecords, now: Date
   ) -> Bool {
-    records.history.contains { $0.askId == askId } || records.answered.contains(askId)
+    if miss(askId: askId, deployment: deployment, sentAt: sentAt, records: records, now: now) != nil {
+      return false
+    }
+    return records.history.contains { $0.askId == askId } || records.answered.contains(askId)
       || records.closed[ClosedKey.key(deployment: deployment, askId: askId)] != nil
       || now.timeIntervalSince(sentAt) > maxAge
   }
@@ -122,7 +127,16 @@ enum WaitingRule {
     let done = Set(records.history.map(\.askId)).union(records.answered)
     var waiting: [Ask] = []
     var add: [HistoryEntry] = []
-    for ask in asks.sorted(by: { $0.sentAt > $1.sentAt }) where !done.contains(ask.askId) {
+    for ask in asks.sorted(by: { $0.sentAt > $1.sentAt }) {
+      let missed = miss(
+        askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt, records: records, now: now)
+      if let missed {
+        var back = ask
+        back.missed = missed
+        waiting.append(back)
+        continue
+      }
+      guard !done.contains(ask.askId) else { continue }
       if let deployment = records.closed[ClosedKey.key(deployment: ask.deployment, askId: ask.askId)] {
         add.append(entry(ask, at: now, .closedOnMac(deployment: deployment)))
       } else if now.timeIntervalSince(ask.sentAt) > maxAge {
@@ -135,6 +149,21 @@ enum WaitingRule {
       }
     }
     return (waiting, add)
+  }
+
+  /// The relay's word for a request whose phone answer missed, while it still waits at its Mac: listed in its Mac's
+  /// `missed`, not closed there, not past a day, and not dismissed or filed otherwise on this phone (an answer in
+  /// History is what missed). Such a request is waiting again, at the Mac, whoever answered it: the relay types no
+  /// other answer to it.
+  static func miss(
+    askId: String, deployment: String, sentAt: Date, records: WaitingRecords, now: Date
+  ) -> String? {
+    let key = ClosedKey.key(deployment: deployment, askId: askId)
+    guard let missed = records.missed[key], records.closed[key] == nil,
+      now.timeIntervalSince(sentAt) <= maxAge
+    else { return nil }
+    let filed = records.history.first { $0.askId == askId }?.outcome
+    return filed == nil || filed?.isAnswered == true ? missed : nil
   }
 
   private static func entry(_ ask: Ask, at: Date, _ outcome: Outcome) -> HistoryEntry {

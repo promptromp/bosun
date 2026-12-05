@@ -4,10 +4,9 @@ import SwiftUI
 struct MacsView: View {
   @EnvironmentObject var model: PhoneModel
   @State private var path: [String] = []
+  @State private var forgetting: String?
 
-  private var rows: [MacRow] {
-    MacRows.build(macs: model.macs, asks: model.asks, waiting: model.waiting, now: Date())
-  }
+  private var rows: [MacRow] { model.macRows() }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -57,8 +56,14 @@ struct MacsView: View {
       ForEach(rows, id: \.deployment) { row in
         NavigationLink(value: row.deployment) { rowView(row) }
           .accessibilityIdentifier("mac-\(row.deployment)")
+          .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(MacForget.action) { forgetting = row.deployment }
+              .tint(.red)
+              .accessibilityIdentifier("forget-\(row.deployment)")
+          }
       }
     }
+    .forgetConfirmation($forgetting)
   }
 
   private func rowView(_ row: MacRow) -> some View {
