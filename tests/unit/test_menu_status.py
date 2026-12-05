@@ -86,7 +86,7 @@ class LevelsTestCase(unittest.TestCase):
         self.assertEqual((out["level"], out["sentence"]), ("ok", "bosun is running"))
         self.assertEqual(out["problems"], [])
         self.assertEqual(out["windows"], 3)
-        self.assertEqual(out["detail"], ["3 windows open"])
+        self.assertEqual(out["detail"], ["3 windows are open"])
         self.assertEqual(out["logs"], "/Users/me/.local/state/bosun/logs")
 
     def test_the_fields_that_are_not_set_are_present_and_empty(self) -> None:
@@ -251,7 +251,7 @@ class LevelsTestCase(unittest.TestCase):
     def test_a_window_that_is_configured_but_not_open_does_not_count(self) -> None:
         out = snap(windows=[window("orch"), window("exporter", exists=False)])
         self.assertEqual(out["windows"], 1)
-        self.assertEqual(out["detail"], ["1 window open"])
+        self.assertEqual(out["detail"], ["1 window is open"])
 
 
 class StoppedTestCase(unittest.TestCase):
@@ -378,17 +378,41 @@ class StateTestCase(unittest.TestCase):
         windows = [window("orch"), window("exporter", "waiting"), window("docs", "waiting")]
         out = snap(windows=windows)
         self.assertEqual(sorted(out["waiting"]), ["docs", "exporter"])
-        self.assertIn("2 waiting for you", out["detail"][1])
+        self.assertEqual("2 are waiting for you: exporter, docs", out["detail"][1])
         self.assertEqual(out["level"], "ok")
 
     def test_keep_awake_is_shown_as_the_local_time(self) -> None:
         out = snap(keep_awake_until=NOW.replace(hour=20, minute=5))
         self.assertEqual(out["keep_awake_until"], "20:05")
-        self.assertIn("Mac kept awake until 20:05", out["detail"])
+        self.assertIn("Keeping your Mac awake: 10 h 5 min left, until 20:05", out["detail"])
+        until = datetime.fromisoformat(out["keep_awake"]["until"])
+        self.assertEqual(until.astimezone().replace(tzinfo=None), NOW.replace(hour=20, minute=5))
+
+    def test_one_window_waiting_is_said_by_name(self) -> None:
+        out = snap(windows=[window("orch"), window("exporter", "waiting")])
+        self.assertEqual(out["detail"][1], "exporter is waiting for you")
+
+    def test_a_keep_awake_past_midnight_keeps_its_day(self) -> None:
+        tomorrow = (NOW + timedelta(days=1)).replace(hour=1, minute=30)
+        out = snap(keep_awake_until=tomorrow)
+        self.assertEqual(out["keep_awake_until"], "01:30")
+        until = datetime.fromisoformat(out["keep_awake"]["until"])
+        self.assertEqual(until.astimezone().replace(tzinfo=None), tomorrow)
+
+    def test_spans_read_as_hours_and_minutes(self) -> None:
+        self.assertEqual(
+            [menu_status.span(m) for m in (0, 1, 59, 60, 61, 455)],
+            ["1 min", "1 min", "59 min", "1 h", "1 h 1 min", "7 h 35 min"],
+        )
+
+    def test_a_part_of_a_minute_left_counts_as_a_minute(self) -> None:
+        line = menu_status.keep_awake_line(NOW + timedelta(seconds=20), NOW)
+        self.assertTrue(line.startswith("Keeping your Mac awake: 1 min left"), line)
 
     def test_a_keep_awake_that_has_ended_is_not_shown(self) -> None:
         out = snap(keep_awake_until=NOW - timedelta(minutes=1))
         self.assertIsNone(out["keep_awake_until"])
+        self.assertEqual(out["keep_awake"], {"until": None})
 
     def test_the_console_running_and_its_url_never_there(self) -> None:
         self.assertEqual(snap(console_running=True)["console"], {"running": True, "url": None})
@@ -516,6 +540,7 @@ class LogErrorsTestCase(unittest.TestCase):
 
 KEYS = [
     "clearable",
+    "keep_awake",
     "contract",
     "level",
     "sentence",

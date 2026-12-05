@@ -14,6 +14,9 @@
   "detail": [
     "You quit bosun at 09:30, but 3 windows still open"
   ],
+  "keep_awake": {
+    "until": "2026-11-11T20:00+00:00"
+  },
   "keep_awake_until": "20:00",
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",

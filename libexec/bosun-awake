@@ -1,0 +1,74 @@
+#!/bin/bash
+# Usage: bosun awake [--json]
+#        bosun awake longer <minutes> [--json]
+#        bosun awake sleep [--json]
+#
+# The Mac's keep-awake, for today only: your hours (BOSUN_DAYS, BOSUN_START_TIME, BOSUN_AWAKE_UNTIL) and
+# tomorrow's start stay as they are. The menu bar app's Keep awake longer and Let the Mac sleep now run it.
+#   (none)            say until when the Mac is kept awake, or that it may sleep
+#   longer <minutes>  keep it awake <minutes> (1 to 720) past the keep-awake's end, or from now when none is
+#                     held; a Start (bosun morning --now) later today never cuts it short
+#   sleep             end the keep-awake now: the Mac may sleep as it would without bosun (it is not put to
+#                     sleep); windows keep running while it is awake
+#   --json            one object instead of text: {"contract": 1, "until": its end, ISO 8601 to the minute,
+#                     or null}; a refusal is {"contract": 1, "error": "<why>"}, exit 1
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+
+action="" minutes="" json=0
+for arg in "$@"; do
+  case "$arg" in
+    --json) json=1 ;;
+    longer | sleep)
+      [ -z "$action" ] || die_usage "give one of longer and sleep"
+      action="$arg"
+      ;;
+    *)
+      [ "$action" = longer ] && [ -z "$minutes" ] || die_usage "unknown argument: $arg"
+      minutes="$arg"
+      ;;
+  esac
+done
+if [ "$action" = longer ]; then
+  [[ "$minutes" =~ ^[0-9]+$ ]] && [ "$minutes" -ge 1 ] && [ "$minutes" -le 720 ] ||
+    die_usage "longer takes the minutes to add, 1 to 720: '$minutes'"
+fi
+load_config
+BOSUN_COMMAND=awake
+
+# keep_awake <what> [<minutes>]: lib/keep_awake.py's answer about this session's keep-awake.
+keep_awake() { python3 "$BOSUN_ROOT/lib/keep_awake.py" "$1" "$BOSUN_STATE_DIR" "$BOSUN_SESSION_NAME" "${@:2}"; }
+
+# refuse <why>: one line, or the object with --json; exit 1.
+refuse() {
+  if [ "$json" = 1 ]; then
+    jq -cn --arg error "$1" '{contract: 1, error: $error}'
+  else
+    echo "bosun: $1" >&2
+  fi
+  exit 1
+}
+
+# say: until when the Mac is kept awake now.
+say() {
+  local until
+  until="$(keep_awake until)" || refuse "could not read the keep-awake"
+  if [ "$json" = 1 ]; then
+    jq -cn --arg until "$until" '{contract: 1, until: (if $until == "" then null else $until end)}'
+  elif [ -n "$until" ]; then
+    echo "The Mac is kept awake until ${until:11:5}."
+  else
+    echo "The Mac may sleep: no keep-awake is held."
+  fi
+}
+
+# The same lock as `bosun settings set`, which moves a running keep-awake's end too.
+lock_here init 30 || refuse "bosun init or bosun settings set is running; try again when it ends"
+case "$action" in
+  longer)
+    seconds="$(keep_awake longer "$minutes")" || refuse "could not work out the keep-awake's end"
+    hold_keep_awake "$seconds" >&2
+    ;;
+  sleep) release_keep_awake >&2 ;;
+esac
+say
