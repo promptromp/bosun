@@ -564,6 +564,13 @@ wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left
 and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
 once they have a decision hook.
 
+**Done (2026-12-05): a request that comes late arrives quietly** (branch `phone-late-asks`,
+[design](docs/design/phone.md#a-request-that-comes-late)). A request more than 10 minutes past its `sentAt` (the relay
+just started, the Mac slept) gets its own text and buttons, passive with no sound, and the card updates without
+alerting; a backlog never bursts; a push with nothing new arrives quietly; only a failed fetch keeps the loud generic
+alert. Left: the check on the device (the next TestFlight build), and the filtering entitlement that would hide a push with
+nothing new (requested from Apple 2026-12-05).
+
 **Done (2026-12-05): #114's review minors.** `bosun init` can take a set Mac name away (`n`); a phone answer's reads
 stay within its 50 s budget; a long session's signal file keeps its SessionStart line through a trim, which
 `claude_state.adopt` needs; the design note says how a two-line Bash command reads on the screen check; `ledger spawn`'s

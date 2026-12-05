@@ -296,6 +296,12 @@ notification alerts and the card stays silent. When the phone cannot tell which 
 card mode may give you two alerts, but never none. A time-sensitive request always alerts as usual, card or not,
 so that it is read on AirPods and passes a Focus.
 
+**A request that comes late** (more than 10 minutes after it was sent, because the relay just started or the Mac
+slept) arrives quietly: no sound or banner, but in Notification Center and Waiting with its own text and buttons, and
+on the card without an alert. A backlog of old requests never makes a burst of alerts. The plain "bosun needs you"
+alerts only when the phone could not fetch what a notification was about; one with nothing new behind it arrives
+quietly.
+
 ## Siri and AirPods
 
 With Announce Notifications on (iOS Settings, Notifications) and AirPods in, Siri reads a new request aloud while

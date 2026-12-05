@@ -49,18 +49,22 @@ final class CloudSharedTests: XCTestCase {
         askId: id, title: id, body: "", variant: .active, window: "w", category: "ASK_DECIDE",
         sentAt: when.addingTimeInterval(-ago))
     }
+    let kept: (Ask) -> Bool = { _ in false }
     let (shown, left) = PendingPick.take(
-      pending: [ask("old", 30)], new: [ask("new", 1), ask("mid", 10)], now: when)
+      pending: [ask("old", 30)], new: [ask("new", 1), ask("mid", 10)], isGone: kept)
     XCTAssertEqual(shown?.askId, "new")
     XCTAssertEqual(left.map(\.askId), ["mid", "old"])
-    let (next, rest) = PendingPick.take(pending: left, new: [], now: when)
+    let (next, rest) = PendingPick.take(pending: left, new: [], isGone: kept)
     XCTAssertEqual(next?.askId, "mid")
     XCTAssertEqual(rest.map(\.askId), ["old"])
-    let (none, empty) = PendingPick.take(pending: [ask("stale", 3600)], new: [], now: when)
-    XCTAssertNil(none, "older than ten minutes is dropped")
+    let (late, _) = PendingPick.take(pending: [ask("late", 3600)], new: [], isGone: kept)
+    XCTAssertEqual(late?.askId, "late", "a late request is kept: it arrives quietly")
+    let (none, empty) = PendingPick.take(
+      pending: [ask("gone", 30), ask("left", 3600)], new: [], isGone: { $0.askId == "gone" })
+    XCTAssertEqual(none?.askId, "left", "what has left Waiting is dropped")
     XCTAssertEqual(empty, [])
-    XCTAssertEqual(
-      PendingPick.take(pending: [ask("a", 5)], new: [ask("a", 5)], now: when).1, [], "de-duplicated by askId")
+    let deduplicated = PendingPick.take(pending: [ask("a", 5)], new: [ask("a", 5)], isGone: kept).1
+    XCTAssertEqual(deduplicated, [], "de-duplicated by askId")
     XCTAssertEqual(PendingPick.newer(ask("x", 5), ask("y", 50))?.askId, "x")
     XCTAssertEqual(PendingPick.newer(nil, ask("y", 50))?.askId, "y")
   }
@@ -82,7 +86,7 @@ final class CloudSharedTests: XCTestCase {
   func testPendingPickSkipsAsksAnotherPushShowed() {
     let ask = Ask(
       askId: "x", title: "", body: "", variant: .active, window: "w", category: "ASK_DECIDE", sentAt: when)
-    XCTAssertNil(PendingPick.take(pending: [], new: [ask], now: when, shown: ["x"]).0)
+    XCTAssertNil(PendingPick.take(pending: [], new: [ask], shown: ["x"], isGone: { _ in false }).0)
   }
 
   func testSilentSubscriptionIsContentAvailableOnly() {
