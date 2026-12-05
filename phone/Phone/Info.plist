@@ -83,5 +83,10 @@
 	<string>$(CLOUDKIT_CONTAINER)</string>
 	<key>BosunAppGroup</key>
 	<string>$(APP_GROUP)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>AtkinsonHyperlegibleNext.ttf</string>
+		<string>Fredoka.ttf</string>
+	</array>
 </dict>
 </plist>

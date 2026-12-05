@@ -18,6 +18,8 @@ final class AppRouter: ObservableObject {
   @Published var voiceAsk: Ask?
   /// A choice ask's option list (build 10): "Choose…" on a notification or the card.
   @Published var chooseAsk: Ask?
+  /// Settings, opened from the header's gear as a sheet.
+  @Published var settingsShown = false
 
   /// The card's links: "Answer by voice" (the answer screen, listening) and "Choose…"
   /// (the option list), for the ask the card shows (or the cached latest, if the same).

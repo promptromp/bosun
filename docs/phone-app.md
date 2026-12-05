@@ -100,14 +100,15 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 
 ## The tabs
 
-The app has four tabs, shown as icons: Waiting, History, Macs and Settings.
+The app has three tabs, shown as icons: Waiting, History and Macs. Above each, the header shows bosun's knot and
+name, and a gear at the right that opens Settings.
 
 | Tab | What it shows |
 |---|---|
 | **Waiting** (a tray, with a count badge) | What needs you: every request of the last 24 hours that is still open, newest first, one card each, and below them what your agents are doing now |
 | **History** (a clock) | What left Waiting in the last 30 days (at most 500 entries), grouped by day, with the answer and how it was given |
 | **Macs** (a computer) | One row per Mac that has reported, or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
-| **Settings** (a gear) | The Lock Screen card, the permissions, Siri, and the version |
+| **Settings** (the gear in the header, not a tab) | The Lock Screen card, the permissions, Siri, and the version |
 
 ### Waiting
 

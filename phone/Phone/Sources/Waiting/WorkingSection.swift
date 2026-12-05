@@ -1,30 +1,27 @@
-// The Working section at the foot of Waiting: the windows of the owner's Macs that work or wait, in one group
-// of rows, each with how long and a tap that goes where the row's reading says. (The heading and the group are
-// two list rows of `WaitingList`; the row is `WorkingRowView`, split off to keep each view short.)
+// The Working section at the foot of Waiting: the windows of the owner's Macs that work or wait, as open rows
+// parted by thin lines, each with how long and a tap that goes where the row's reading says. (The heading and
+// the group are two list rows of `WaitingList`; the row is `WorkingRowView`, split off to keep each view short.)
 import SwiftUI
 
-/// A section heading: the title in ink with its count in a soft pill, read as one ("Needs you, 4").
+/// A section heading: a dot and the title in the section's colour, read as one with its count ("Needs you, 4").
+/// The counts are in the summary under the screen's title, so the heading does not repeat them.
 struct CountHeading: View {
   let title: String
   let count: Int
-  let pillGround: Color
-  let pillText: Color
+  let dot: Color
+  let text: Color
   let identifier: String
 
   var body: some View {
-    HStack {
-      Text(title).font(.headline).foregroundStyle(Palette.ink)
+    HStack(spacing: 8) {
+      Circle().fill(dot).frame(width: 8, height: 8)
+      Text(title).font(BosunType.sectionHeading).foregroundStyle(text)
       Spacer()
-      Text("\(count)").font(.footnote.weight(.semibold)).monospacedDigit()
-        .foregroundStyle(pillText)
-        .padding(.horizontal, 9).padding(.vertical, 3)
-        .background(Capsule().fill(pillGround))
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(title), \(count)")
     .accessibilityAddTraits(.isHeader)
     .accessibilityIdentifier(identifier)
-    .padding(.horizontal, 4)
   }
 }
 
@@ -46,11 +43,10 @@ struct WorkingSection: View {
   var body: some View {
     if !list.rows.isEmpty {
       CountHeading(
-        title: "Working", count: list.rows.count, pillGround: Palette.surface2, pillText: Palette.muted,
+        title: "Working", count: list.rows.count, dot: Palette.teal, text: Palette.tealText,
         identifier: "working-heading"
       )
-      // The row above ends 7 points under its card: 21 more make the design's 28.
-      .plainRow(top: hasAbove ? 21 : 4, bottom: 6)
+      .plainRow(top: hasAbove ? 18 : 4, bottom: 2)
       group.plainRow(top: 0, bottom: 8)
     }
   }
@@ -66,15 +62,12 @@ struct WorkingSection: View {
       }
       if list.idle > 0 {
         separator
-        Text("\(list.idle) idle").font(.footnote).foregroundStyle(Palette.muted)
-          .padding(.vertical, 13).padding(.horizontal, 16)
+        Text("\(list.idle) idle").font(.subheadline).foregroundStyle(Palette.muted)
+          .padding(.vertical, 12)
           .frame(maxWidth: .infinity, alignment: .leading)
           .accessibilityIdentifier("working-idle")
       }
     }
-    .background(Palette.surface)
-    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    .softShadow()
   }
 
   /// A tap goes where the row's reading says. A working row that can be told something is a `Menu` whose
@@ -106,7 +99,7 @@ struct WorkingSection: View {
     return false
   }
 
-  private var separator: some View { Palette.line.frame(height: 0.5) }
+  private var separator: some View { Palette.line.frame(height: 1) }
 }
 
 /// One window: its name, the Mac and what it is doing under it, and how long in a pill.
@@ -124,15 +117,15 @@ struct WorkingRowView: View {
   var body: some View {
     layout {
       VStack(alignment: .leading, spacing: 2) {
-        Text(WindowLabel.text(row.window)).font(.subheadline.weight(.semibold))
+        Text(WindowLabel.text(row.window)).font(.body.weight(.semibold))
           .foregroundStyle(Palette.ink)
-        Text(WorkingText.second(row, now: now)).font(.footnote).foregroundStyle(Palette.muted)
+        Text(WorkingText.second(row, now: now)).font(.subheadline).foregroundStyle(Palette.muted)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .fixedSize(horizontal: false, vertical: true)
       pill
     }
-    .padding(.vertical, 13).padding(.horizontal, 16)
+    .padding(.vertical, 12)
     .frame(maxWidth: .infinity)
     .opacity(row.asOf == nil ? 1 : 0.5)
     .contentShape(Rectangle())
@@ -178,9 +171,9 @@ enum WorkingText {
 
   static func pillColors(_ reading: WorkingRow.Reading) -> (ground: Color, text: Color) {
     switch reading {
-    case .working: (Palette.accentSoft, Palette.accent)
-    case .waitsOnYou: (Palette.needsBg, Palette.needsFg)
-    case .waitsSnoozed, .waitsAtMac, .waitingUnknown: (Palette.surface2, Palette.muted)
+    case .working: (Palette.tealSoft, Palette.tealText)
+    case .waitsOnYou: (Palette.amberSoft, Palette.amberText)
+    case .waitsSnoozed, .waitsAtMac, .waitingUnknown: (Palette.fill, Palette.muted)
     }
   }
 }

@@ -75,6 +75,7 @@ struct WaitingView: View {
         }
       }
       .navigationTitle("Waiting")
+      .appHeader()
       .modifier(WaitingCountSubtitle(text: showsList ? headline : nil))
       // A refused second answer says so briefly in the default UI (the details are in Diagnostics).
       .task(id: model.notice) {

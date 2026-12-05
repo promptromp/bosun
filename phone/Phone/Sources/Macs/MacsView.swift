@@ -20,6 +20,7 @@ struct MacsView: View {
         }
       }
       .navigationTitle("Macs")
+      .appHeader()
       .navigationDestination(for: String.self) { MacPageView(deployment: $0) }
       .refreshable { await model.loadMacs() }
       .onChange(of: model.macs) { _, _ in openIfAsked() }
