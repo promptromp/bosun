@@ -1,6 +1,6 @@
-// bosun's colours, light and dark (docs/design/apps-look.md): warm neutrals, navy ink, teal for the one
-// primary action and for working, amber only where something waits on you. The app and the Lock Screen card
-// both compile this folder.
+// bosun's colours, light and dark (docs/design/apps-look.md): warm neutrals and navy ink, with one meaning per
+// colour: amber only where something waits on you, teal only for what is working, navy for actions (buttons,
+// links, the selected tab). The app and the Lock Screen card both compile this folder.
 import SwiftUI
 import UIKit
 
@@ -17,15 +17,19 @@ enum Palette {
   static let inkSoft = pair(light: 0x34495C, dark: 0xB9C6D1)
   /// The who line, times, quiet icons.
   static let muted = pair(light: 0x56677A, dark: 0x93A4B3)
-  /// The primary action's ground; working.
+  /// Working: the Working heading's chip, a working pill.
   static let teal = pair(light: 0x0B7A72, dark: 0x3CC2B4)
   /// Text on teal.
   static let onTeal = pair(light: 0xFFFFFF, dark: 0x052220)
-  /// Teal as text: links, "Show more", the Working heading.
+  /// Teal as text: a working pill's words, the Working count.
   static let tealText = pair(light: 0x0B7A72, dark: 0x5FD1C4)
-  /// A soft teal ground: a selected tab, a working pill.
+  /// A soft teal ground: a working pill, the Working count's chip.
   static let tealSoft = pair(light: 0xE1F3F1, dark: 0x0F302E)
-  /// Something waits on you: the heading's dot, a badge.
+  /// An action: a primary button's ground, a link, the selected tab. Navy, so that teal means only working.
+  static let action = ink
+  /// Text on an action's ground.
+  static let onAction = pair(light: 0xFFFFFF, dark: 0x0D1720)
+  /// Something waits on you: the rail along a request, the at-the-Mac note's icon, a badge.
   static let amber = pair(light: 0xE6A020, dark: 0xF0B54A)
   /// Amber as text.
   static let amberText = pair(light: 0x8A5300, dark: 0xF4C35E)

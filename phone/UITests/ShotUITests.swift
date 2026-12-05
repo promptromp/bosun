@@ -77,8 +77,9 @@ final class ShotUITests: XCTestCase {
     let app = launch([])
     XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
     shot("waiting", suffix: suffix)
-    // The Working section, scrolled into view.
-    scroll(app, to: app.buttons["working-Work-api"])
+    // The Working section, scrolled into view: its last line, since its first row counts as hittable under the
+    // tab bar and stopped the scroll before the section showed.
+    scroll(app, to: app.staticTexts["working-idle"])
     shot("waiting-working", suffix: suffix)
     app.terminate()
     let open = launch(["-bosunOpen", "ask-demo-choice-rec"])
@@ -91,7 +92,7 @@ final class ShotUITests: XCTestCase {
     let app = launch([])
     XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
     shot("waiting", suffix: "default-dark")
-    scroll(app, to: app.buttons["working-Work-api"])
+    scroll(app, to: app.staticTexts["working-idle"])
     shot("waiting-working", suffix: "default-dark")
   }
 

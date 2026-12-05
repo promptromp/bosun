@@ -13,7 +13,7 @@ enum BosunType {
   /// A request's title on Waiting.
   static var rowTitle: Font { font(titleFamily, size: 20, weight: 600, style: .title3) }
   /// "Needs you", "Working".
-  static var sectionHeading: Font { font(titleFamily, size: 15, weight: 700, style: .subheadline) }
+  static var sectionHeading: Font { font(titleFamily, size: 22, weight: 700, style: .title2) }
   /// The header's "bosun" beside the knot.
   static var wordmark: Font { font(wordmarkFamily, size: 23, weight: 700, style: .title2) }
   /// The answer buttons' labels.
