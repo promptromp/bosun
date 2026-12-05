@@ -1640,9 +1640,12 @@ def judge(
     """The verdict on a gated call; with <claim>, an allowed call uses up its approval (recorded,
     with the call's hash, session and transcript for the PostToolUse hook)."""
     use_ledger(settings)
-    prompts = approvals.transcript_prompts(str(event.get("transcript_path") or ""))
+    transcript = str(event.get("transcript_path") or "")
+    prompts, replies = approvals.transcript_prompts(transcript), approvals.transcript_replies(transcript)
     with ledger.locked_ledger(write=claim) as book:
-        verdict = approvals.evaluate(book["items"], call, prompts, settings.speaker, settings.standing)
+        verdict = approvals.evaluate(
+            book["items"], call, prompts, settings.speaker, settings.standing, replies
+        )
         if claim and verdict.allowed:
             ledger.use_approval(
                 book["items"][verdict.item_id], verdict, call, approvals.CallContext.of(event)
@@ -1820,14 +1823,15 @@ def command_words(command: str) -> list[str]:
 
 def approved_commands(event: dict[str, Any], settings: ApprovalSettings) -> list[tuple[str, str]]:
     """(item id, command) of each approved, unused run proposal whose approval would count now."""
-    prompts = approvals.transcript_prompts(str(event.get("transcript_path") or ""))
+    transcript = str(event.get("transcript_path") or "")
+    prompts, replies = approvals.transcript_prompts(transcript), approvals.transcript_replies(transcript)
     use_ledger(settings)
     with ledger.locked_ledger(write=False) as book:
         return [
             (item["id"], proposal["spec"]["command"])
             for item, proposal in approvals.pending_specs(book["items"])
             if proposal["spec"].get("type") == approvals.RUN
-            and approvals.approval_problem(item, prompts, settings.speaker) is None
+            and approvals.approval_problem(item, prompts, settings.speaker, replies) is None
         ]
 
 

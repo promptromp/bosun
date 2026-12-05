@@ -8,6 +8,8 @@ skipp = "skipp"             # a word cut short in a fixture's quoted text
 admi = "admi"               # --admi\n, a guard probe's escaped --admin
 alikes = "alikes"           # the phone app's soundAlikes: sound-alike words for numbers
 itms = "itms"               # Apple's ITMS-<number> upload error codes
+aproved = "aproved"         # a typo of approved that an approval reads as the word (test_approval_words)
+confirmd = "confirmd"       # the same, of confirmed
 
 # Swift only: anywhere else `fo` is still a typo
 [type.swift.extend-words]

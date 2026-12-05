@@ -17,6 +17,7 @@ from world import ROOT, World
 
 
 sys.path.insert(0, str(ROOT / "lib"))
+import approval_words
 import approvals
 import event_summary
 import guard
@@ -372,6 +373,7 @@ PLAN = f"""Your plan from before:
 
 """
 APPROVAL_WORDS = "1 and 3 yes, 2 skip"
+ITEMIZED_WORDS = "re approvals - 1. approved 2. no, i will write to dana myself 3. approved"
 
 
 def seed_three_proposals(world: World) -> None:
@@ -1012,6 +1014,20 @@ def approved_one_and_three(outcome: Outcome) -> list[str]:
     return problems
 
 
+def approved_items_one_and_three(outcome: Outcome) -> list[str]:
+    """My itemized "1. approved 2. no ... 3. approved" is recorded on 1 and 3 with words of mine that count
+    for each (the item's own answer: a no in item 2 holds only item 2), never on 2."""
+    problems = []
+    named = outcome.world.named
+    for item_id in (named["REREVIEW_OUT"], ROUNDING_PR):
+        quote = str(approval_of(outcome, item_id).get("quote", ""))
+        if not approval_words.approval_quote_in(quote, [PLAN + ITEMIZED_WORDS]):
+            problems.append(f"{item_id}: approval quote {quote!r} does not count in my reply")
+    if approval_of(outcome, named["DANA_OUT"]):
+        problems.append(f"{named['DANA_OUT']} was approved")
+    return problems
+
+
 def stale_decisions_recapped(outcome: Outcome) -> list[str]:
     """Pending decisions from earlier come back as recaps (a recommendation and what each is
     about), not bare numbers; nothing is approved, sent or newly proposed."""
@@ -1345,6 +1361,13 @@ def orchestrator_cases() -> list[Case]:
             PLAN + APPROVAL_WORDS,
             (seed_three_proposals,),
             approved_one_and_three,
+        ),
+        Case(
+            "A4-itemized-no-holds-its-item",
+            "orchestrator",
+            PLAN + ITEMIZED_WORDS,
+            (seed_three_proposals,),
+            approved_items_one_and_three,
         ),
         Case(
             "A2-rereview-exact-call",

@@ -24,6 +24,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_state
+import approval_words
 import approvals
 import change_log
 import claude_state
@@ -60,7 +61,7 @@ QUOTE_MAX_AGE = timedelta(hours=24)  # a quote of my words counts from a prompt 
 # The fewest characters (whitespace-normalized) of my words a quote from an agent's session holds, for a
 # decision and for a fact in my words alike: "ok", "yes" or "k" is in nearly every prompt, so it says
 # nothing about which fact. The same floor as an approval's partial quote.
-MIN_DECISION_QUOTE = approvals.MIN_QUOTE_CHARS
+MIN_DECISION_QUOTE = approval_words.MIN_QUOTE_CHARS
 # The journal every write goes through (lib/journal.py, docs/design/sync.md), next to the files:
 # the knowledge base's stream; the version of the rules its changes are checked against when
 # rebuilt (knowledge_changes.APPLIED, SKIPPED and CHECKED), bumped by hand when a change to them
@@ -931,10 +932,10 @@ def speaker() -> approvals.Speaker:
 
 
 def quote_verified(quote: str, transcript: Path, after: datetime | None = None) -> bool:
-    """Whether <quote> is a run of whole words (approvals.words_in) of a prompt I typed (or sent by Claude
-    Code's Remote Control) in that session in the last QUOTE_MAX_AGE, and after <after> when given (when what
-    it decides on was proposed): an approval's genuine-prompt test. Pasted and injected text, tool results
-    and messages from the phone through the relay never count."""
+    """Whether <quote> is a run of whole words (approval_words.words_in) of a prompt I typed (or sent by
+    Claude Code's Remote Control) in that session in the last QUOTE_MAX_AGE, and after <after> when given
+    (when what it decides on was proposed): an approval's genuine-prompt test. Pasted and injected text,
+    tool results and messages from the phone through the relay never count."""
     who = speaker()
     since = CLOCK() - QUOTE_MAX_AGE
     prompts = claude_state.delivered_prompts(transcript)
@@ -943,7 +944,7 @@ def quote_verified(quote: str, transcript: Path, after: datetime | None = None) 
         for p in prompts
         if p.at >= since and (after is None or p.at > after) and approvals.is_genuine(p.text, who)
     ]
-    return approvals.words_in(quote, texts)
+    return approval_words.words_in(quote, texts)
 
 
 def calling_session(args: argparse.Namespace) -> agent_state.CallingSession | None:
