@@ -183,8 +183,8 @@ A request leaves Waiting for History when:
 - it is older than 24 hours ("expired").
 
 The badge, the Lock Screen card and Siri's "What does bosun need" all count the same requests. Answering a request
-anywhere also clears its notifications. If iCloud cannot be reached, Waiting says "Couldn't reach iCloud. Try
-again." rather than "Nothing waiting".
+anywhere also clears its notifications, at the Mac too ([the Lock Screen card](#the-lock-screen-card) says when). If
+iCloud cannot be reached, Waiting says "Couldn't reach iCloud. Try again." rather than "Nothing waiting".
 
 ### Macs
 
@@ -249,8 +249,14 @@ card is what lets a new request show on the Lock Screen while bosun is closed, s
 only while it is open (or from Siri and Shortcuts). If iOS has Live Activities off for bosun, Settings says so.
 
 The card changes only when iOS lets the app run: when you open it, answer a notification, or when a quiet push
-from iCloud wakes it. iOS rations those wake-ups and never wakes an app you swiped closed, so the card can lag
-behind a notification.
+from iCloud wakes it. A quiet push comes with each new request, and another whenever one of your Macs closes a
+request, for example because you answered it at the Mac. Then bosun takes that request off the card (which moves to
+the next one waiting, or goes idle) and clears its notification, without you opening the app.
+
+These quiet pushes are iOS's to deliver when it chooses. On a charged phone you are using, it is usually a matter of
+seconds; in Low Power Mode or on a low battery it can be much later, and several close together may come as one.
+iOS never wakes an app you swiped closed. So the card can lag behind the Mac. It catches up the next time bosun runs:
+when you open it or answer a notification, and often sooner, with the next request's quiet push.
 
 **Card mode** ("Quiet notifications while it shows", off by default): while the card shows, an ordinary request
 does not alert twice. Either the card alerts and the notification arrives quietly in Notification Center, or the
@@ -337,7 +343,9 @@ $R serve-commands --deployment home --dry-run --timeout 600   # answers the phon
 
 `--effect TEXT` (at most 300 characters) is a new field on the request record. A request with an effect needs the
 `effect` field deployed first: in the CloudKit Console, "Deploy Schema Changes" to Production, as for any new field.
-The `working` scenario reports two windows working, one waiting and one idle.
+The `working` scenario reports two windows working, one waiting and one idle. `--close <id>,<id>` lists requests as
+closed on that Mac, in its Mac record and in its Closes record, whose quiet push takes them off the card; that needs
+the `Closes` record type deployed first, as above.
 
 `$R help` lists every command and option. `--deployment` is the Mac's id, the key its records go by (default
 `$BOSUN_DEPLOYMENT`, else `default`).
