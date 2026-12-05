@@ -38,12 +38,15 @@ struct ReportAsk: Decodable, Equatable, Sendable {
   var variant: Variant
   var since: Date
   var held: Bool
+  /// When a held ask's hold ends on its cap (bosun's 2 minutes for an ask the phone can answer); nil for an ask
+  /// held with no cap (at the Mac, while the Mac is in use), for one not held, and from a bosun that sends none.
+  var heldUntil: Date?
   /// A proposal's line under the title (`Subtitle`); "" for every other ask.
   var subtitle: String
 
   private enum Keys: String, CodingKey {
     case id, window, kind, title, body, options, yes, no, recommended, takesText, effect, category
-    case variant, since, held, subtitle, answerable
+    case variant, since, held, heldUntil, subtitle, answerable
   }
 
   init(from decoder: any Decoder) throws {
@@ -72,7 +75,20 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     }
     since = date
     held = try fields.decodeIfPresent(Bool.self, forKey: .held) ?? false
+    let holdEnd = (try? fields.decodeIfPresent(String.self, forKey: .heldUntil)) ?? nil
+    heldUntil = Self.holdEnd(keyed: fields.contains(.heldUntil), holdEnd, held: held, since: date)
   }
+
+  /// A report with no `heldUntil` key comes from a bosun that capped every hold at 2 minutes, so its held ask's
+  /// hold ends then; otherwise the time given, nil for a null or a time that doesn't parse (a hold with no cap).
+  static func holdEnd(keyed: Bool, _ text: String?, held: Bool, since: Date) -> Date? {
+    guard held else { return nil }
+    guard keyed else { return since.addingTimeInterval(legacyHoldCap) }
+    return text.flatMap(ISO.parse)
+  }
+
+  /// bosun's hold before `heldUntil`: every held ask was sent after at most this long.
+  static let legacyHoldCap: TimeInterval = 120
 
   /// Only the Mac can answer it: the phone shows no actions, and the relay refuses any answer to it.
   var atMac: Bool { category == AskCategory.atMac }

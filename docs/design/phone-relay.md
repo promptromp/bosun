@@ -189,6 +189,10 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
     ask (`ASK_AT_MAC`) has no such cap, since while you are at the Mac you answer it there (the owner, 2026-12-05,
     after 10 of 11 at-the-Mac asks alerted while the owner was at the desk). So a sent at-the-Mac ask can read `held`
     again once you are back at the Mac; the relay keeps it open (it closes only an ask the report no longer has).
+  - **`heldUntil`:** when a held ask's hold ends on its 2-minute cap (`since` plus 2 minutes), or null: for an ask
+    not held, and for an at-the-Mac ask, whose hold ends only when the Mac goes idle. The relay reports every 10
+    seconds only while some held ask has one, and once more right at the earliest. A report from a bosun before this
+    field (no `heldUntil` key at all) is read as capped at `since` plus 2 minutes, as every hold then was.
 - **`watch`:** folders whose change means "ask again", so the relay doesn't need to know bosun's paths.
 
 **`bosun phone answer <ask id> (--choice <label> | --text -) [--json]`** reads the window again and answers only if
@@ -303,8 +307,10 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   `accountTemporarilyUnavailable` reads as `noAccount`.
 - **The loop.** Its pure decisions are in the codec package and tested with an injected clock. The CloudKit calls
   and processes around them are thin.
-  - **Asks.** It runs `bosun phone report --json` when a `watch` folder changes, every 10 seconds while an ask is
-    held, and every 30 seconds otherwise.
+  - **Asks.** It runs `bosun phone report --json` when a `watch` folder changes, every 10 seconds while a held ask
+    has a `heldUntil` (a hold its cap will end), once more at the earliest `heldUntil`, and every 30 seconds
+    otherwise: an at-the-Mac ask held while you use the Mac waits for the Mac to go idle, which the 30 s report
+    notices (`RelaySchedule.due`'s `holdEnds`).
     - A new unheld ask is saved as an `Ask` record named after its id, with a save that only creates. A save that
       fails because the record exists means the ask was already sent, so a restart never sends one twice.
     - An ask that is gone goes into the Mac record's `closed` list, which the relay owns (as it owns `missed`,
@@ -502,11 +508,12 @@ there (checked), and the relay keeps its own state in `relay/` below it. Measure
 
 **What step 1 accepts.**
 
-- A proposal can wait for hours. The relay reports every 30 s (every 10 s only while an ask is held,
+- A proposal can wait for hours. The relay reports every 30 s (every 10 s only while a held ask has a `heldUntil`,
   `reportIntervalWhileHeld`), and at once on each ledger write, since the state folder is watched; while any ask is
-  open it polls answers every 5 s, as it does for a window that waits at a prompt. Since at-the-Mac asks have no
-  cap on their hold, a pending at-the-Mac proposal keeps the relay on its 10 s report for as long as the Mac is in
-  use (never on an idle Mac): a report costs about 1.4 s of wall time and as much CPU (user and system, measured 2026-12-05).
+  open it polls answers every 5 s, as it does for a window that waits at a prompt. An at-the-Mac proposal is held
+  with no cap while the Mac is in use, so it has no `heldUntil` and leaves the report at every 30 s: a report costs
+  about 1.4 s of wall time and as much CPU (measured 2026-12-05), which every 10 s all day at the desk would not
+  be worth. It reaches the phone up to 30 s after the Mac goes idle (60 s without input), not 10 s.
 - The first report after the update sends every proposal that already needs you, each an alert, once.
 - Today's relay writes the `Ask` record from the fields it knows, so `item`, `action`, `specHash` and `answerable`
   stay on the Mac. In step 2 the phone carries `answerable` and `item` (and `action`, should the body's wording drift

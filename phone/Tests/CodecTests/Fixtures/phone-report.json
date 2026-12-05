@@ -5,6 +5,7 @@
       "category": "ASK_DECIDE_AUTH",
       "effect": "Runs this command in acme-api's folder, once.",
       "held": false,
+      "heldUntil": null,
       "id": "toolu-0001:4242:session-a",
       "kind": "permission",
       "no": "No",
@@ -22,6 +23,7 @@
       "category": "ASK_CHOICE",
       "effect": "Answers orchestrator's question.",
       "held": false,
+      "heldUntil": null,
       "id": "toolu-0002:4243:session-b",
       "kind": "question",
       "options": [
@@ -41,6 +43,7 @@
       "category": "ASK_AT_MAC",
       "effect": "",
       "held": true,
+      "heldUntil": null,
       "id": "wait-1796376300000:4244:session-c",
       "kind": "dialog",
       "options": [],

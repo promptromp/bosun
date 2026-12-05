@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from agent_files import Ask
@@ -200,6 +200,18 @@ def _held(facts: PhoneFacts, since: datetime, category: str) -> bool:
     return (_aware(facts.now) - _aware(since)).total_seconds() < HOLD_WAIT_SECONDS
 
 
+def _hold(facts: PhoneFacts, since: datetime, category: str) -> dict[str, Any]:
+    """`held`, and `heldUntil`: when a held ask's hold ends on its cap, so that the relay reports every 10 s
+    only while a cap can end a hold, and right at its end; null for an at-the-Mac ask, whose hold ends only
+    when the Mac goes idle, which the relay's 30 s report notices (docs/design/phone-relay.md)."""
+    held = _held(facts, since, category)
+    capped = held and category != AT_MAC_CATEGORY
+    return {
+        "held": held,
+        "heldUntil": _time(since + timedelta(seconds=HOLD_WAIT_SECONDS)) if capped else None,
+    }
+
+
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
     since = _aware(window.status_since or ask.started or facts.now)
     entry: dict[str, Any] = {
@@ -221,7 +233,7 @@ def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, di
         category=_category(ask),
         variant="timeSensitive",
         since=_time(since),
-        held=_held(facts, since, _category(ask)),
+        **_hold(facts, since, _category(ask)),
     )
     return since, entry
 
@@ -258,7 +270,7 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
             effect=proposal.effect or (CALL_EFFECT if proposal.spec_hash else TASK_EFFECT),
             category=DECIDE_AUTH_CATEGORY,
         )
-    entry["held"] = _held(facts, since, entry["category"])
+    entry.update(_hold(facts, since, entry["category"]))
     if proposal.spec_hash:
         entry["specHash"] = proposal.spec_hash
     return since, entry

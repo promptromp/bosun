@@ -48,29 +48,35 @@ struct RelaySchedule: Equatable, Sendable {
   /// but the sweep is due after a wake or a gap since the last tick of more than twice the shortest interval
   /// (answers still only while asks are open); that also skips the backoff, since a wake is when the network may
   /// be back. The sweep follows its own day. A watch event makes the report due, but not before the backoff.
-  func due(now: Date, openAsks: Bool, heldAsks: Bool, watchFired: Bool) -> Set<RelayWork> {
+  /// `holdEnds`: when the first held ask's hold ends on its cap (bosun's `heldUntil`), nil when no held ask has
+  /// one. Only then does the report run every 10 s, and once more right at that time; an ask held with no cap (one
+  /// at the Mac while the Mac is in use) can end only when the Mac goes idle, which the 30 s report notices.
+  func due(now: Date, openAsks: Bool, holdEnds: Date?, watchFired: Bool) -> Set<RelayWork> {
     if let pausedUntil, now < pausedUntil { return [] }
     let everything = wakePending || lastTick.map { now.timeIntervalSince($0) > Self.gapLimit } == true
     return Set(
       RelayWork.allCases.filter { work in
         if work == .answers && !openAsks { return false }
         if everything && work != .sweep { return true }
-        return isDue(work, now: now, heldAsks: heldAsks, watchFired: watchFired)
+        return isDue(work, now: now, holdEnds: holdEnds, watchFired: watchFired)
       })
   }
 
-  private func isDue(_ work: RelayWork, now: Date, heldAsks: Bool, watchFired: Bool) -> Bool {
+  private func isDue(_ work: RelayWork, now: Date, holdEnds: Date?, watchFired: Bool) -> Bool {
     if failures > 0, let failedAt, now.timeIntervalSince(failedAt) < backoff - Self.leeway { return false }
     guard let last = last[work] else { return true }
+    if work == .report, let holdEnds, last < holdEnds, now >= holdEnds.addingTimeInterval(-Self.leeway) {
+      return true
+    }
     let elapsed = now.timeIntervalSince(last)
     let watched = work == .report && watchFired
-    let wait = watched ? backoff : max(Self.interval(work, heldAsks: heldAsks), backoff)
+    let wait = watched ? backoff : max(Self.interval(work, capped: holdEnds != nil), backoff)
     return elapsed >= wait - Self.leeway
   }
 
-  private static func interval(_ work: RelayWork, heldAsks: Bool) -> TimeInterval {
+  private static func interval(_ work: RelayWork, capped: Bool) -> TimeInterval {
     switch work {
-    case .report: return heldAsks ? reportIntervalWhileHeld : reportInterval
+    case .report: return capped ? reportIntervalWhileHeld : reportInterval
     case .answers: return answersInterval
     case .commands: return commandsInterval
     case .sweep: return sweepInterval
