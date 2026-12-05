@@ -39,7 +39,7 @@ final class CloudSharedTests: XCTestCase {
       SubscriptionKind.allCases.map { Subscriptions.make($0).subscriptionID },
       [
         "bosun-ask-created-v1", "bosun-db-v1", "bosun-zone-asks-v1", "bosun-ask-silent-v1",
-        "bosun-ask-silent-asks-v1",
+        "bosun-ask-silent-asks-v1", "bosun-closes-silent-v1",
       ])
   }
 
@@ -110,6 +110,28 @@ final class CloudSharedTests: XCTestCase {
     XCTAssertEqual(silentAsks?.notificationInfo?.shouldSendContentAvailable, true)
     XCTAssertNil(silentAsks?.notificationInfo?.alertBody)
     XCTAssertEqual(SubscriptionIDs.silentAll, ["bosun-ask-silent-v1", "bosun-ask-silent-asks-v1"])
+  }
+
+  func testClosesSubscriptionIsSilentOnTheDefaultZonesClosesRecords() throws {
+    let closes = try XCTUnwrap(Subscriptions.make(.closes) as? CKQuerySubscription)
+    XCTAssertEqual(closes.subscriptionID, "bosun-closes-silent-v1")
+    XCTAssertEqual(SubscriptionKind.closes.id, "bosun-closes-silent-v1")
+    XCTAssertEqual(closes.recordType, "Closes")
+    XCTAssertEqual(closes.predicate, NSPredicate(value: true))
+    XCTAssertEqual(
+      closes.querySubscriptionOptions, [.firesOnRecordCreation, .firesOnRecordUpdate],
+      "the record is saved over again with each close")
+    XCTAssertNil(closes.zoneID, "the whole database, so the default zone the record lives in")
+    XCTAssertFalse(SubscriptionKind.closes.needsAsksZone)
+    let info = try XCTUnwrap(closes.notificationInfo)
+    XCTAssertTrue(info.shouldSendContentAvailable)
+    XCTAssertFalse(info.shouldSendMutableContent)
+    XCTAssertNil(info.title)
+    XCTAssertNil(info.alertBody)
+    XCTAssertNil(info.alertLocalizationKey)
+    XCTAssertNil(info.soundName)
+    XCTAssertNil(info.category)
+    XCTAssertNil(info.desiredKeys, "the app reads the records; nothing rides along")
   }
 
   func testEffectIsNeverPushed() {

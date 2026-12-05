@@ -67,6 +67,16 @@ final class CloudStore: RecordStore {
     }
   }
 
+  /// Saved whole over the one there, as the Mac record is. Its name is checked here, since the engine checks only
+  /// `mac-<id>` (an id of at most 40 characters, as bosun's are, always fits).
+  func saveCloses(_ closes: MacCloses) async throws(StoreError) {
+    try Self.nameable(MacCloses.recordName(closes.deployment))
+    let record = RecordCodec.record(closes)
+    try await perform(.userInitiated) { database in
+      _ = try await CloudOps.save(database, record, policy: .allKeys)
+    }
+  }
+
   // MARK: Answers
 
   func answers(askIds: [String]) async throws(StoreError) -> [SeenAnswer] {
