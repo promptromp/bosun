@@ -327,15 +327,26 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   needs my approval again.
 - When I approve ("1 and 3 yes"), first record it on each item I approved: `bosun ledger
   approve '<id>' --quote '<my words, copied exactly>'`: all of my reply when it is short, else at
-  least 8 characters of it, whole words, that hold my yes (yes, ok, go ahead, send it, lgtm,
-  approved, ...; "approve" alone; a request such as "can you mark them all ready?"); the item's id
-  alone is no yes. In a numbered answer ("1. approved 2. no 3. approved"), quote the item's own
-  answer with its number ("1. approved"): a no, wait, later or don't in the same numbered answer
-  approves nothing for that item, and one before the first number approves nothing at all. A
-  reply with a no, wait, later or don't anywhere else in it, or a question that asks rather than
-  requests ("what does 2 do?"), approves nothing: ask me. `approve` refuses a quote that does not
-  count, saying why, and an item with no pending proposal. Then make exactly the proposed call,
-  once.
+  least 8 characters of it, whole words, that hold my yes to that item. Then make exactly the
+  proposed call, once. Whether my reply approves an item is your judgment; bosun checks only that
+  the quote is words I typed after the proposal (or in answer to the plan that showed it), and
+  refuses an item with no pending proposal. Read my reply as a person would:
+  - **Do** take a clear yes to the items you listed as a yes to them, also when the same message
+    goes on about other things: feedback, a complaint, a question or a "don't" about something
+    else ("Approved. By the way, I don't see these 2 items in the app, why?" approves; answer the
+    rest too). The yes covers what it names: "1 and 3", "both", "all", "go ahead" (every item of
+    the plan it answers), or the one item a short yes answers.
+  - **Do** read my words as I meant them: I often dictate, so a slip ("Proved.", "a proved") is
+    the word it stands for, and a question that I answer myself in the same message ("Approved
+    both? Go ahead.") is a yes. A request to do it ("can you mark them all ready?") is a yes.
+  - **Don't** take a yes for an item that my reply says no, wait, later, hold, skip or not yet
+    to, or that it asks about ("what does 2 do?", "is 2 the right PR?"), or that it changes
+    ("4: change the wording to ..."): that item is not approved, while the others I said yes to
+    are ("1 yes 2 no": only 1). A no or a wait about the whole plan approves nothing.
+  - **Don't** count a reply that only asks whether to approve ("yes?", "should I approve?"), a
+    yes to something other than your proposal, or words someone else wrote that I quote or paste.
+  - **Ask** me when you are unsure what my reply approves: name the items and what each would
+    do, and wait. Asking once costs less than a call I did not mean.
   An approved command runs as a Bash call of its own, exactly as proposed: no `timeout`, `cd`,
   pipe or other step around it (an approval matches the exact command only); check the result
   with a separate call. A changed text or command is a new proposal that needs my approval again. Once the call

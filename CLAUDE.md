@@ -91,8 +91,9 @@ of truth, so don't copy rules into this file.
   `--post-tool-use`; the gated outward calls are one table there, `GATED_*`). `lib/approvals.py` (pure): action specs
   and exact matching, whose prompts count for an approval's quote and since when (`yes_since`: a proposal recorded
   just after the plan that showed it), the standing classes (`STANDING_CLASSES`), matching a call's result to the
-  approval it used and where a proposal stands for me (`proposal_status`); `lib/approval_words.py` (pure): whether my
-  words say yes (`approval_quote_in`, `QUOTE_RULE`: requests, typos, numbered answers read item by item), which
+  approval it used and where a proposal stands for me (`proposal_status`); `lib/approval_words.py` (pure): whether a quote is
+  my words (`approval_quote_in`, `QUOTE_RULE`; whether they say yes is the orchestrator's judgment by `policy.md`,
+  measured by the cases in `evals/approvals/`), which
   `ledger approve`, the guard and `kg`'s quotes (`words_in`) use; `ledger propose --send|--run|--tool` and `ledger approve` store
   them and `ledger approvals` lists them; `orchestrator_extra_settings` (`lib/common.sh`) adds the hooks
   at launch. Design:

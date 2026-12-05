@@ -2084,8 +2084,7 @@ def check_approval_quote(item: Item, approval: dict[str, Any], session: SessionP
     raise LedgerError(
         f"the quote {approval['quote']!r} does not count as my approval of {item_id} in this session, so "
         f"nothing was recorded: {approval_words.QUOTE_RULE}. Quote my reply as I typed it: all of it when it "
-        "is short and says yes, else the words of it that say yes to this item (in a numbered answer, that "
-        "item's own, such as '1. approved'); when it says no or only asks something, ask me instead"
+        "is short, else at least 8 characters of whole words of it that hold my yes to this item"
     )
 
 
