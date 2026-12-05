@@ -89,6 +89,11 @@ struct RootView: View {
     // An answer started from a notification or the card comes over Settings: the sheet goes first.
     .onChange(of: router.voiceAsk) { _, ask in if ask != nil { router.settingsShown = false } }
     .onChange(of: router.chooseAsk) { _, ask in if ask != nil { router.settingsShown = false } }
+    .onChange(of: router.reviewAskId) { _, id in
+      guard id != nil else { return }
+      router.settingsShown = false
+      selection = .waiting
+    }
     .onAppear { if AppTab.launchChoice == .settings { router.settingsShown = true } }
     .sheet(
       item: $router.voiceAsk,

@@ -20,7 +20,7 @@ struct ReportMac: Sendable {
 }
 
 struct ReportAsk: Decodable, Equatable, Sendable {
-  enum Kind: String, Decodable, Sendable { case permission, question, dialog, proposal }
+  enum Kind: String, Decodable, Sendable { case permission, question, dialog, proposal, command }
 
   var id: String
   var window: String
@@ -40,10 +40,13 @@ struct ReportAsk: Decodable, Equatable, Sendable {
   var held: Bool
   /// A proposal's line under the title (`Subtitle`); "" for every other ask.
   var subtitle: String
+  /// A `command` ask's whole command (`CommandAsk`); "" for every other ask.
+  var command: String
+  var answerable: Bool
 
   private enum Keys: String, CodingKey {
     case id, window, kind, title, body, options, yes, no, recommended, takesText, effect, category
-    case variant, since, held, subtitle, answerable
+    case variant, since, held, subtitle, answerable, command
   }
 
   init(from decoder: any Decoder) throws {
@@ -60,7 +63,8 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     takesText = try fields.decodeIfPresent(Bool.self, forKey: .takesText) ?? false
     effect = Effect.clean(try fields.decodeIfPresent(String.self, forKey: .effect))
     let given = try fields.decodeIfPresent(String.self, forKey: .category)
-    let answerable = try fields.decodeIfPresent(Bool.self, forKey: .answerable) ?? false
+    answerable = try fields.decodeIfPresent(Bool.self, forKey: .answerable) ?? false
+    command = try fields.decodeIfPresent(String.self, forKey: .command) ?? ""
     category = Self.category(
       given, kind: kind, answerable: answerable, options: options, recommended: recommended)
     subtitle = Subtitle.clean(try fields.decodeIfPresent(String.self, forKey: .subtitle))
@@ -77,6 +81,12 @@ struct ReportAsk: Decodable, Equatable, Sendable {
   /// Only the Mac can answer it: the phone shows no actions, and the relay refuses any answer to it.
   var atMac: Bool { category == AskCategory.atMac }
 
+  /// A long command the phone may show whole and answer from the request's view (`CommandAsk`): bosun marked it
+  /// answerable and sent a command of at most `CommandAsk.limit` characters. Its category stays at the Mac.
+  var answerableCommand: Bool {
+    kind == .command && answerable && !command.isEmpty && command.count <= CommandAsk.limit
+  }
+
   /// Fails closed: a dialog, or a question with fewer than two options kept, is at the Mac whatever it carried; a
   /// proposal is too, unless bosun marked it answerable with the Face ID approval's category (step 2).
   /// A category bosun gave is kept (read leniently); a missing one comes from the kind.
@@ -84,7 +94,7 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     _ given: String?, kind: Kind, answerable: Bool, options: [String], recommended: Int?
   ) -> String {
     let kept = Choice.options(options)
-    if kind == .dialog || (kind == .question && kept.isEmpty) { return AskCategory.atMac }
+    if kind == .dialog || kind == .command || (kind == .question && kept.isEmpty) { return AskCategory.atMac }
     if kind == .proposal {
       return answerable && given == AskCategory.decideAuth ? AskCategory.decideAuth : AskCategory.atMac
     }
@@ -99,7 +109,8 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     return Ask(
       askId: id, title: title, body: body, variant: variant, window: WindowName.clean(window),
       category: category, sentAt: since, deployment: deployment, options: kept,
-      recommended: Choice.recommended(recommended, options: kept), effect: effect, subtitle: subtitle)
+      recommended: Choice.recommended(recommended, options: kept), effect: effect, subtitle: subtitle,
+      command: answerableCommand ? command : "")
   }
 }
 

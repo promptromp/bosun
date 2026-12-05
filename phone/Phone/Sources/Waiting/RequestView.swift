@@ -24,9 +24,19 @@ struct RequestView: View {
           Text(ask.subtitle).font(.subheadline).foregroundStyle(.secondary)
             .accessibilityIdentifier("request-subtitle")
         }
-        if !ask.body.isEmpty { Text(ask.body) }
+        // A long command's body is the command cut short: the whole command is below.
+        if !ask.body.isEmpty, !ask.isCommand { Text(ask.body) }
+        if ask.isCommand, !ask.effect.isEmpty {
+          Text(ask.effect).foregroundStyle(.secondary).accessibilityIdentifier("request-effect")
+        }
       }
-      if ask.needsMac { atMacSection } else { answerSections }
+      if ask.isCommand {
+        CommandReview(ask: ask)
+      } else if ask.needsMac {
+        atMacSection
+      } else {
+        answerSections
+      }
     }
     .navigationTitle("Request")
     .navigationBarTitleDisplayMode(.inline)

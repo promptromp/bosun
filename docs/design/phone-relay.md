@@ -475,7 +475,10 @@ you saw. The ask's `body` is cut at 600 characters, and a longer command used to
   text) hands the answer to the hook, bound to the call. It never presses keys for a long command, even if the screen
   check would pass: with no hook waiting it exits 3, `unverifiable`, and types nothing.
 
-**What the phone and relay need** (for bosun-phone-dev; bosun's side needs nothing more):
+**What the phone and relay need** (for bosun-phone-dev; bosun's side needs nothing more). Built in the phone app and
+relay (`CommandAsk`), all but the one notification for a pair, which is left for later: each record notifies on its
+own, so one prompt can alert twice. Before a relay of this build saves a long command, the `Ask` record type needs the
+`command` field (`phone/CloudKit/schema.ckdb`) in the container's Development schema and deployed to Production:
 
 - Decode the kind `command` and the field `command`. When `answerable` is true, open it in a view that shows the whole
   command, scrollable, in a monospaced font, with Approve and Reject (Face ID first) in that view only, and the

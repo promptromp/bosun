@@ -221,7 +221,9 @@ final class PhoneModel: ObservableObject {
   func loadAsks() async {
     if demo {
       let now = Date()
-      asks = DemoData.asks(now: now) + (Self.demoProposal ? [DemoData.proposal(now: now)] : [])
+      asks =
+        DemoData.asks(now: now) + (Self.demoProposal ? [DemoData.proposal(now: now)] : [])
+        + (Self.demoCommand ? [DemoData.command(now: now)] : [])
       asksError = nil
       recompute()
       return
@@ -359,7 +361,7 @@ final class PhoneModel: ObservableObject {
   /// Reads the Macs again a few times after an answer (`AnswerWatch`), so a request whose answer missed comes back
   /// within seconds: the Mac record has no push. In demo mode once, at once: its Macs change only for
   /// `-bosunDemoMiss`.
-  private func watchAnswer(_ ask: Ask) {
+  func watchAnswer(_ ask: Ask) {
     guard !demo else {
       Task { await loadMacs() }
       return
@@ -375,6 +377,8 @@ final class PhoneModel: ObservableObject {
 
   /// `-bosunDemoProposal`: in demo mode, an orchestrator proposal joins the requests (`DemoData.proposal`).
   private static var demoProposal: Bool { ProcessInfo.processInfo.arguments.contains("-bosunDemoProposal") }
+  /// `-bosunDemoCommand`: in demo mode, a long command joins the requests (`DemoData.command`).
+  private static var demoCommand: Bool { ProcessInfo.processInfo.arguments.contains("-bosunDemoCommand") }
 
   /// `-bosunDemoMiss <askId>`: in demo mode, that request's Mac lists its answer as missed once it is answered
   /// (`DemoData.withMiss`).

@@ -48,6 +48,7 @@ struct WaitingCountSubtitle: ViewModifier {
 
 struct WaitingView: View {
   @EnvironmentObject var model: PhoneModel
+  @ObservedObject private var router = AppRouter.shared
   @State private var chooseAsk: Ask?
   @State private var voiceAsk: Ask?
   @State private var path = NavigationPath()
@@ -109,6 +110,12 @@ struct WaitingView: View {
       }
       .sheet(isPresented: $snoozedShown) { SnoozedView().environmentObject(model) }
       .onChange(of: model.waiting) { _, waiting in openFirstIfAsked(waiting) }
+      // The Lock Screen card's long command: its page, on top of Waiting.
+      .onChange(of: router.reviewAskId, initial: true) { _, id in
+        guard let id else { return }
+        router.reviewAskId = nil
+        path = NavigationPath([id])
+      }
     }
   }
 

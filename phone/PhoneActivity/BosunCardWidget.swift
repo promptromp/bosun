@@ -21,6 +21,8 @@ struct BosunCardWidget: Widget {
         .padding(LockScreenCard.insets)
         .activityBackgroundTint(Palette.Card.ground.opacity(0.86))
         .activitySystemActionForegroundColor(.white)
+        // A long command's page, on a tap: the only way the card leads to answering it.
+        .widgetURL(context.state.state == .waiting && context.state.review ? Self.link(context.state) : nil)
     } dynamicIsland: { context in
       let cardState = context.state
       return DynamicIsland {
@@ -58,12 +60,18 @@ struct BosunCardWidget: Widget {
         KnotGlyph().foregroundStyle(cardState.state == .waiting ? Palette.Card.amber : Color.primary)
       }
       // Only while waiting: an idle or answered card has no ask to answer.
-      .widgetURL(
-        cardState.state == .waiting && !cardState.atMac
-          ? (cardState.isChoice
-            ? CardLink.choose(askId: cardState.askId) : CardLink.voice(askId: cardState.askId)) : nil
-      )
+      .widgetURL(Self.link(cardState))
       .keylineTint(Palette.Card.amber)
     }
+  }
+
+  /// Where a tap goes while a request waits: a long command's page; for another request the card can answer, the
+  /// option list or the voice answer; none for a request only the Mac answers, or when nothing waits.
+  static func link(_ cardState: CardState) -> URL? {
+    guard cardState.state == .waiting else { return nil }
+    if cardState.review { return CardLink.review(askId: cardState.askId) }
+    guard !cardState.atMac else { return nil }
+    return cardState.isChoice
+      ? CardLink.choose(askId: cardState.askId) : CardLink.voice(askId: cardState.askId)
   }
 }
