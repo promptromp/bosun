@@ -8,6 +8,7 @@ from typing import Any
 
 import phone_live
 import pytest
+import update_lookup
 import versions
 
 
@@ -277,3 +278,19 @@ def test_a_permission_the_answer_cannot_verify_is_a_dialog(monkeypatch: pytest.M
         if kind == "dialog":
             assert ask.key == "toolu_1" and ask.yes is None and ask.effect == phone_live.AT_THE_MAC
             assert ask.title  # what it asks, kept
+
+
+def test_refresh_slow_writes_the_wake_before_the_update_look(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def look(channel: str, state_dir: Path) -> Any:
+        seen.append(phone_live.read_slow(state_dir))
+        raise RuntimeError("the network look is cut short")
+
+    monkeypatch.setattr(update_lookup, "answer", look)
+    with pytest.raises(RuntimeError):
+        phone_live.refresh_slow({"BOSUN_STATE_DIR": str(tmp_path)}, "no", NOW)
+    assert seen and seen[0]["wake"]["locked"] is True
+    assert phone_live.read_slow(tmp_path)["wake"]["locked"] is True

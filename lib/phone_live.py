@@ -576,11 +576,13 @@ def refresh_slow(env: Mapping[str, str], wake: str, now: datetime) -> None:
     does not, `skip`: not asked)."""
     state_dir = Path(env["BOSUN_STATE_DIR"])
     update_due, wake_due = due(read_slow(state_dir), now)
+    # The wake first: it is the shell's answer, ready now, while the update look may wait on the network
+    # (up to update_lookup.GIT_SECONDS), and the next report should not go without the wake for it.
+    if wake_due and wake != "skip":
+        write_slow(state_dir, wake=(wake == "no", now))
     if update_due:
         answer = update_lookup.answer(env.get("BOSUN_UPDATE_CHANNEL") or "releases", state_dir)
         write_slow(state_dir, update=(newer_version(answer), now))
-    if wake_due and wake != "skip":
-        write_slow(state_dir, wake=(wake == "no", now))
 
 
 def report_text(report: Mapping[str, Any]) -> str:
