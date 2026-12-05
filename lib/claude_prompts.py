@@ -394,10 +394,53 @@ def option_row(position: int, label: str) -> Callable[[str], bool]:
     return lambda line: line in (row, f"{row} (Recommended)")
 
 
-def title_line(title: str) -> Callable[[str], bool]:
-    if title.endswith(ELLIPSIS):
-        return lambda line: line.startswith(title.removesuffix(ELLIPSIS))
-    return lambda line: line == title
+GUTTERS = ("\u2502", "\u2503", "\u258e")  # a bar some versions draw before a question's lines (2.1.337: │)
+MIN_TITLE_PREFIX = 12  # a cut or redacted title's shown part, below which it could be anyone's
+
+
+def ungutter(line: str) -> str:
+    """A line without the bar drawn before it, if any."""
+    return line[1:].strip() if line.startswith(GUTTERS) else line
+
+
+def words(text: str) -> str:
+    return " ".join(text.split())
+
+
+def title_text(title: str) -> tuple[str, bool] | None:
+    """What of a title the screen must show, and whether that is all of it (False: a prefix, the title being
+    cut or redacted); None when too little of it is left to tell it."""
+    cut_at = [n for n in (title.find(ELLIPSIS), *(m.start() for m in REDACTED.finditer(title))) if n >= 0]
+    if not cut_at:
+        return words(title), True
+    shown = words(title[: min(cut_at)])
+    return (shown, False) if len(shown) >= MIN_TITLE_PREFIX else None
+
+
+def title_at(lines: Sequence[str], title: str) -> int:
+    """The index of the line after the question's title, or -1: its lines one block (no blank line inside),
+    each without its bar, joined as the dialog wraps them (`joined`: a break at a word, the space gone),
+    reading the title whole, or starting with its shown part when it was cut or redacted."""
+    wanted = title_text(title)
+    if wanted is None or not wanted[0]:
+        return -1
+    plain = [ungutter(line) for line in lines]
+    starts = (
+        n for n, line in enumerate(plain) if line and wanted[0].startswith(words(line)[:MIN_TITLE_PREFIX])
+    )
+    return next((end for end in (title_end(plain, n, *wanted) for n in starts) if end >= 0), -1)
+
+
+def title_end(plain: Sequence[str], start: int, text: str, whole: bool) -> int:
+    """The index of the line after a title read from <start>, within its block; -1 when it is not there."""
+    block = start
+    while block < len(plain) and plain[block]:
+        block += 1
+    for end in range(start + 1, block + 1):
+        read = words(joined(plain[start:end]))
+        if read == text or (not whole and read.startswith(text)):
+            return end
+    return -1
 
 
 def last_index(lines: Sequence[str], wanted: str, before: int | None = None) -> int:
@@ -470,7 +513,8 @@ def screen_shows(ask: Ask, screen_text: str) -> bool:
     if ask.kind == "question":
         rows = [option_row(n, label) for n, label in enumerate(ask.options, 1)]
         other = f"{len(ask.options) + 1}. {QUESTION_OTHER_ROW}".__eq__
-        return in_order(lines, [title_line(ask.title), *rows, other])
+        after = title_at(lines, ask.title)
+        return after >= 0 and in_order(lines[after:], [*rows, other])
     return False
 
 

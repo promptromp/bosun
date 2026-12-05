@@ -95,8 +95,8 @@ replace_once(tree / "lib" / "migrations.py", "REGISTRY: tuple[Migration, ...] = 
 
 replace_once(
     tree / "lib" / "common.sh",
-    '    signal_hook_settings "$1"\n  } | merge_settings\n',
-    '    signal_hook_settings "$1" | jq -c \'.hooks.Stop[0].hooks[0].timeout = 11\'\n  } | merge_settings\n',
+    '    signal_hook_settings "$1"\n    bridge_hook_settings "$1"\n',
+    '    signal_hook_settings "$1" | jq -c \'.hooks.Stop[0].hooks[0].timeout = 11\'\n    bridge_hook_settings "$1"\n',
 )
 
 policy = tree / "orchestrator" / "policy.md"

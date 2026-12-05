@@ -1,0 +1,281 @@
+# Design note: knowing which prompt a window shows, and answering it
+
+Ledger item `task:2026-12-05/ztpvbt`. Status: **built** (2026-12-05), as recommended: the bridge (C) with the
+wrap-tolerant check (B) as its fallback; the owner's choices are in "Decisions". The evidence is in `tests/fixtures/claude/prompts/2.1.337/`: the question payloads and three
+screens, and under `lab/` the hook scripts and the logs of the runs behind facts 6 to 9 and 13. Facts 4, 5, 7, 10 and 11
+were read off the pane during the runs, not saved. "How the facts were measured" has the commands.
+
+## The failure, and what is actually broken
+
+`bosun phone answer` exited 3 for the orchestrator's question this morning (the relay's state: `gone`). The
+question's text was 160 characters long. Claude Code 2.1.337 drew it on two lines, each with a `│ ` bar in front:
+
+```
+ ☐ Phone QA
+
+│ Phone QA test from the orchestrator: did this question reach your phone? Answer from the phone if
+│ it is there (any answer is fine; nothing happens either way).
+
+❯ 1. Seen on phone
+```
+
+`title_line` (`lib/claude_prompts.py`) wants one screen line equal to the whole title. Two things defeat it:
+
+- **The wrap.** With the bar stripped, the check still fails (measured: `screen_shows` is false both ways). Any
+  question longer than the pane is wide would have failed on 2.1.332 too (inferred from the code: no 2.1.332
+  capture of a wrapped question exists). The live suite tests only permissions, so nothing
+  caught it.
+- **The bar.** It is new, or newly drawn for wrapped text. A short question (`Which fruit should the probe use?`) has
+  no bar on 2.1.337, and the check passes. So it is not "every question": it is every question that wraps.
+
+So this is not a version change alone. The design reads the screen to decide *whether it may type*, and the screen
+is the least stable thing Claude Code has. Another exact-string fix would hold until the next redraw.
+
+## What bosun already does well
+
+Most of the request is built. The structured side is sound and stays:
+
+- **Which prompt** comes from the transcript and the hook signals, not the screen (`lib/claude_prompts.py`,
+  `lib/signals.py`). The ask id is the pending tool call's id, with pid and session.
+- **What kind** fails closed: a permission only for the window's own PermissionRequest, a question only for one
+  single-choice AskUserQuestion, anything else a dialog.
+- **The adapter layer** exists: each agent's module gives an `AskReader` (`read`, `keys`, `shows`, `verifiable`),
+  and `phone_answer.py` is pure over `Ports`.
+
+The weak part is narrow: before every key, `shows` must find the ask's text on the pane, by exact lines.
+
+## Findings from the lab (Claude Code 2.1.337, 2026-12-05)
+
+Measured in a scratch repo, on a tmux socket of its own, with hooks that recorded their payloads. Every one of
+these is **undocumented behaviour** (the hooks reference says nothing about it), so the design treats each as a
+recorded fact that a live test re-checks.
+
+| # | Fact | How it was shown |
+|---|---|---|
+| 1 | PreToolUse carries `tool_use_id` and the full `tool_input`. PermissionRequest still has **no** `tool_use_id`. | payloads `q-1`, `q-2` |
+| 2 | AskUserQuestion still fires a PermissionRequest, then a `permission_prompt` Notification about 6 s later. | payloads `q-2`, `q-3` |
+| 3 | `prompt_id` is per user prompt (per turn), not per call, so it cannot tell two calls of one turn apart. | payloads |
+| 4 | **While a PermissionRequest hook is still running, the dialog is on screen**, and the session record says `waiting` with a stable `statusUpdatedAt`. | captures at 12 s; the record |
+| 5 | **A waiting PermissionRequest hook can answer an AskUserQuestion with no keys**: `allow` with `updatedInput` = the input plus `answers: {<question>: <label>}`. The transcript says "Allowed by PermissionRequest hook". | lab run |
+| 6 | It can also `allow` or `deny` a Bash permission after a delay (tested at 15 s and 45 s). | lab runs |
+| 7 | **A terminal answer wins.** The hook is not killed: it runs to its end and its late decision is ignored. | lab run |
+| 8 | **A late decision never lands on a later prompt.** A stale `allow` for prompt 1, written while prompt 2 waited, left prompt 2 open for 45 s, its command not run, until prompt 2's own hook decided. | two Bash calls in a row |
+| 9 | **With two PermissionRequest hooks, the first decision wins.** An instant `allow` beside a waiting hook runs the call at once. An instant `deny` beats a later `allow`. A hook that prints nothing does not hold the other. | `fast.sh` beside `bridge.sh` |
+| 10 | **A hook that times out leaves the dialog open**, and the dialog still answers from the keyboard. | `timeout: 5` |
+| 11 | A `deny` message reaches the model as a tool error. The model said "That instruction isn't from you" and did not follow it. So a phone text must still go as a prompt of its own. | lab run |
+| 12 | The permission dialog's rows bosun checks are unchanged in 2.1.337 ("Do you want to proceed?", "1. Yes", "4. No"). A title and a one-line description now sit above the command. Today's `screen_shows` passes on it. | `screens/perm-shown.txt` through `screen_shows` |
+| 13 | **A hook `timeout` above the documented 600 s default is honoured**: with `timeout: 3600`, a decision written 712 s after the prompt opened ran the command and closed the dialog. (The maximum is not documented; 3600 s is what was shown.) | `timeout: 3600`, the decision written at 700 s |
+
+Not measured: how a hook behaves when the session ends while it waits.
+
+From the docs (hooks reference, permissions, changelog, as of 2.1.337): PermissionRequest's output is
+`decision.behavior` allow or deny, with `updatedInput` on allow and `message` on deny. The hooks reference documents
+answering AskUserQuestion through PreToolUse with `updatedInput.answers`, while the permissions page says a hook's
+allow does not skip `requiresUserInteraction` tools. Fact 5 shows the PermissionRequest route works. Remote Control
+and "channels" (a channel server with the permission-relay capability, behind `--channels`) are official ways to
+answer prompts away from the terminal; neither was tried.
+
+## Options
+
+**A. Fix the string check again.** Strip the bar and join wrapped lines in `title_line`. About 30 lines and a
+fixture. It fixes today's question, and it is exactly the kind of fix that was asked not to be the answer: the next
+redraw breaks it again.
+
+**B. A version-tolerant screen check.** Keep keys, but read the pane through one normaliser: escapes, the selection
+mark and any leading gutter (`│`, `┃`, `▎`) dropped, wrapped lines joined into paragraphs. Then match the ask as
+paragraphs: the question's text as a joined paragraph (or, when cut or redacted, its first words), every option
+row, and the row after them. Each agent's module names its gutters and row shapes in its `Screen`, as `send`'s input
+box does today. It still fails closed, and it is more tolerant, but it is still the screen.
+
+**C. A decision bridge through the agent's own hook (recommended).** bosun adds one more PermissionRequest hook to
+Claude Code windows, `bosun hook decide`. It is synchronous and long-lived. When a prompt opens, it records the
+request, then waits for a decision file that `bosun phone answer` writes, and prints that decision as Claude Code's
+answer. No key is typed and no screen is read. The answer can only reach the request whose hook is waiting
+(facts 7 and 8). The prompt stays on screen and answers at the Mac as before (facts 4 and 7). A hook that is gone,
+timed out or never installed leaves the dialog as it is (fact 10), and the phone falls back to B or to "Needs you at
+the Mac".
+
+**D. An LLM reads the screen.** A headless call is given the pane and the ask and says whether they match. It takes
+about 5 to 15 s per call. `phone answer` checks before every key, so two calls would use most of its 50 s budget.
+It is not deterministic, and it costs money on every answer. Worst, its "yes" would be the thing that lets keys
+into a terminal. A misreading there types into the wrong prompt, which is the relay's first anti-goal.
+
+**E. Remote Control or channels.** These are official, and Claude Code keeps forwarded prompts open until answered.
+But they are Claude-only, need claude.ai's side or a research-preview flag, and were not tried. They are worth a
+look as C's successor if Anthropic documents them for this use, not as the first build.
+
+## Recommendation
+
+Build **C as the primary path for Claude Code, with B as its fallback**, behind one adapter port per agent. D is
+never used to authorise keys. If it is built at all, later, it would only write the plain-language line a `dialog`
+shows on the phone.
+
+### The adapter port
+
+`AskReader` grows one optional field. Each agent's module fills what it can, and shared code asks only the reader:
+
+```python
+@dataclass(frozen=True)
+class AskReader:
+    read: ...                       # unchanged: the ask, from structured sources
+    watch: ...
+    keys: AnswerKeys | None = None  # the fallback: keys, with `shows` checking the screen first
+    shows: ... | None = None
+    verifiable: ... | None = None
+    decide: Decider | None = None   # new: the agent's own hook takes the answer; None: this agent has none
+```
+
+`Decider` holds two functions: whether a live hook waits for this ask (`waiting(state_dir, window, ask) -> bool`),
+and how to hand it an answer (`hand(state_dir, window, ask, answer) -> None`). `answerable` becomes "a decider waits,
+or keys and a check can verify", **but within today's scope**: a question, or a Bash permission whose command is
+whole. The bridge could answer an Edit, Write, WebFetch or MCP permission, or a command that was cut or redacted,
+and those include the orchestrator's gated outward calls. Today they are "at the Mac", and they stay so unless the
+owner widens it (decision 2): approving from the phone what the phone cannot show in full is a change of policy,
+not of mechanism. Claude Code gets a decider. Codex and agy get none until a live run shows the same
+facts for them. Codex 0.174 lists a PermissionRequest hook; agy has a blocking PreToolUse that answers before its own
+prompt shows. Their windows stay "Needs you at the Mac", as the ask requires.
+
+### The bridge, for Claude Code
+
+- **The hook.** `bosun hook decide --window <w>` is added to the PermissionRequest hooks at launch, beside the
+  async signal hook and, on the orchestrator, the approvals hook (`guard --permission-request`, which decides
+  within 30 s or not at all). Fact 9 says they do not hold each other up. Its `timeout` is 3600 s (fact 13), so the bridge answers for the first
+  hour of a wait; after that the keys path (B) takes over. It reads the request on stdin.
+- **Binding it to the call.** PermissionRequest has no `tool_use_id` (fact 1). The async PreToolUse signal line
+  already keeps the id, so it also gets a digest of the full input (`input_sha`). The hook takes the newest of its
+  session's PreToolUse lines with the same tool and digest and no PostToolUse, waiting up to 2 s for it to land (the
+  hook is async). None, or two unresolved with the same digest: the hook binds nothing and exits at once with no
+  decision. The ask then falls back to the keys path. A wrong binding cannot answer another call anyway (fact 8),
+  but a missing one must never guess.
+- **What it writes.** `$BOSUN_STATE_DIR/decide/<window>/<call id>.json`: the session, its pid, the call id, the
+  tool, and a heartbeat it touches every few seconds. Written atomically, like every state file. It is a new row in
+  `STATE_FILES`.
+- **What it waits for.** `<call id>.answer`, written atomically by `phone answer`: the ask id it answers and the
+  decision (`allow`, `deny`, or `allow` with `answers`). Before it prints, the hook checks again that the call is
+  still unresolved (no result in the transcript, no PostToolUse) and that the ask id matches. It takes the answer
+  by renaming it to `<call id>.taken`, prints the decision and removes its request, leaving `.taken` as the
+  receipt `phone answer` reads (and removes) after the hook has gone; a receipt nobody read is pruned after an hour.
+  (Built first with the hook removing its receipt too, the live run showed a Yes that ran reported as 3, `gone`:
+  `phone answer` looked only after the hook had left.)
+- **When it gives up, printing nothing.** Its call resolved (a terminal answer, fact 7), its session's Stop,
+  StopFailure or SessionEnd, the session record's pid gone, or its own deadline a little short of its `timeout`.
+  Fact 7 says the hook is never killed, so it must notice these itself; it checks about once a second. One sleeping
+  process per open prompt is cheap.
+- **The answers it gives.** A permission's yes is `allow` with no change to the input. Its no is `deny` with a fixed
+  message, "Declined from the phone." A question's choice is `allow` with `updatedInput` = the original input plus
+  `answers: {<question>: <label>}`, built by the hook from its own stdin payload: the answer file carries the
+  option's position, never the label, because the ask's title and labels are redacted, cut and stripped of
+  " (Recommended)" and may not match what Claude Code holds. `phone answer` still checks the label against the ask's
+  options, as today, and turns it into the position. A payload with `agent_id` (a subagent's prompt, which stays a
+  dialog) gets no decision. A permission's
+  text answer is `deny`, then the text goes as a new prompt through bosun's paste, exactly as today
+  (`text_as_prompt`, fact 11).
+- **What `phone answer` does with it.** The plan is unchanged up to the steps: the lock, the ask found by id, the
+  label or text checked. When `decide.waiting` is true, the step is `Decide(...)`, not `Press(...)`: it writes the
+  answer file and waits up to 5 s for `.taken`. With none it takes the answer back (renamed to `.withdrawn`); if the
+  hook took it first, the receipt says so and it is answered. Taken back, nothing was answered: exit 3 with reason
+  `gone` and `partial` false. The relay never retries.
+  With no live hook, the keys path runs as today, its check now B's.
+
+### The fallback check (B)
+
+Windows started before the update have no bridge until they restart: launch settings are fixed at launch. A hook
+can also be past its timeout. So the keys path stays, with B's normaliser:
+
+- One pure function, `screen_text.paragraphs(text, gutters)`, used by every agent's `Screen`. It drops escapes, the
+  selection mark and leading gutter characters, and joins a line into the one above when the dialog wrapped it.
+- Claude Code's question check matches the joined question text, its option rows in order, and the row after them.
+  A title that was cut or redacted matches by its first 40 characters. Its permission check keeps today's rows and
+  command box, read through the same function.
+- Recorded screens live per version, under `tests/fixtures/claude/prompts/<version>/screens/`. The tests run every
+  version's screens: a change has to pass on all of them, and a new capture is a new folder, never an edited one.
+
+### `phone answer --json`'s reason
+
+Exits keep their meanings; the object gains `reason` on exit 3 and 4. It is a fixed word, never screen text:
+
+| reason | exit | when |
+|---|---|---|
+| `gone` | 3 | no waiting window has that ask id any more |
+| `changed` | 3 | the window's ask, read again before the first step, is another one; or the screen stopped showing it after a key (`partial`) |
+| `unverifiable` | 3 | the ask is still there, but neither a live hook took the answer nor the screen check confirmed it before the first key; nothing typed |
+| `text-not-sent` | 3 | the dialog was declined, then the text could not go as a prompt (the window did not take input in 5 s, or the paste failed); `partial` |
+| `error` | 3 | an unexpected failure (its class only, as today's `error` text) |
+| `kind-not-answered` | 4 | a `dialog`, an agent with neither a decider nor keys, text where the prompt takes none, or an agent whose prompts take no text |
+| `label-unknown` | 4 | `--choice` is not one of the ask's labels, or no keys pick it |
+| `text-refused` | 4 | text that `bosun send` refuses from the relay (empty, over 2,000 characters, starting with /, ! or #) |
+
+Every exit 3 and 4 in `lib/phone_answer.py` maps to exactly one of these. The ask named five; `text-not-sent`,
+`error` and `text-refused` are three more the code needs (decision 5). Exit 1, the lock, gets no reason. The relay's contract grows only by this field. The phone's codec reads it leniently.
+
+## Must not happen, and how the design keeps it
+
+- **An answer on the wrong prompt.** The bridge answers only the request whose hook waits (fact 8), and only after
+  checking that its call is unresolved. The keys path keeps its re-read and its check before every key.
+- **An answer bosun makes up.** The hook prints only an answer file that `phone answer` wrote for that call id. With
+  no file, it prints nothing, and Claude Code shows its own dialog.
+- **A window that hangs on bosun.** A hook that dies, hangs or times out leaves the normal dialog (fact 10). The
+  Mac's keyboard always answers (fact 7).
+- **Undocumented behaviour that changes.** Facts 4 to 10 go into `facts.json` for each recorded version. The live
+  part `phone-answer` gains a question and a bridge case, and fails when a fact no longer holds. `ask_verifiable`
+  and the decider's `waiting` stay fail-closed: an unknown version uses the newest recorded facts, and the live run
+  says whether they still hold.
+
+## Testing
+
+- **Pure units:** the normaliser over every recorded screen (2.1.332 and 2.1.337: short, wrapped, cut, redacted);
+  the binding rule (newest, ambiguous, missing, late PreToolUse); the hook's loop over a fake clock and fake files
+  (decides, gives up on resolve, on Stop, on deadline, never prints a stale answer); `plan` choosing `Decide` or
+  `Press`; each reason.
+- **Smoke:** `bosun hook decide` with the fake Claude: an answer file in, the decision JSON out; nothing out on each
+  way of giving up.
+- **Live (`tests/sandbox.sh mac live claude`, part `phone-answer`):** with the hook off, a wrapped question
+  answered by keys (B); with it on, the hook waiting while the dialog shows (fact 6), a Bash Yes and a No with the
+  phone's text (the deny's `interrupt` stopping the turn, the text arriving as a prompt), a wrapped question answered
+  through the hook (its log line says so), and a terminal answer that wins (the hook lets go, the phone then gets 3,
+  `gone`). Facts 7 to 9 and 13 (a late decision never landing on a later prompt, two hooks, the hour's timeout)
+  rest on the recorded lab runs under `lab/`, not on the live part.
+
+Built as: `tests/unit/test_prompt_bridge.py`, `test_claude_bridge.py` (the binding, the output, and what ends the
+wait on an injected clock), `test_claude_prompts.py` (`TestWrappedQuestions`), `test_phone_answer.py`
+(`TestReasons`, `TestBridge`); the smoke section `phone-bridge`.
+
+## Limits as built
+
+- **A Bash call refused at the Mac and tried again** in the same turn may leave the first PreToolUse with no end
+  line: the request then matches two open calls, binds nothing, and the keys answer it (a unit test pins this).
+- **The answer file is no new power.** Anything that can write `$BOSUN_STATE_DIR/decide/` (my own shell, a window
+  allowed to) could already type into a window with `tmux send-keys`; `bosun phone answer` stays the guard's
+  "never" for the orchestrator.
+- **A window gets the hook when it starts.** Windows running before the relay was turned on use the keys until
+  `bosun refresh` restarts them.
+
+## Decisions
+
+The owner chose, on 2026-12-05, every recommendation:
+
+1. **C with B as the fallback.** `bosun hook decide` (`lib/claude_bridge.py`, files `lib/prompt_bridge.py`) is the
+   first way; the keys, with the title read across wrapped lines and without the bar (`claude_prompts.title_at`),
+   the second.
+2. **Scope:** today's limits: single-choice questions, and Bash permissions whose command is whole.
+3. **Behind `BOSUN_PHONE_BRIDGE`**, `auto` by default: on while the relay is on (its plist is there); `1` always,
+   `0` never. It needs the signal hooks (`BOSUN_HOOK_SIGNALS=1`), which it binds by. A window gets it when it is
+   (re)started.
+4. **The deny message** is "Declined from the phone.", with `interrupt` so the turn stops as Escape stops it, and the
+   phone's text follows as a prompt.
+5. **Reasons:** the five named, plus `text-not-sent`, `error` and `text-refused`.
+6. **No LLM check.**
+
+## How the facts were measured
+
+Claude Code 2.1.337 with `--model haiku`, in a scratch git repo, on `tmux -L lab337`, with `--settings` files that
+added only the hooks under test:
+
+- a recorder for PreToolUse, PermissionRequest, PostToolUse, PostToolUseFailure, Notification and Stop, which wrote
+  each payload to a file (`payloads/`);
+- a PermissionRequest hook that slept, then answered a question with its first option (facts 4, 5, 7);
+- `bridge.sh`, which waited for a per-request decision file, and `fast.sh`, which allowed or denied at once by a
+  word in the command (facts 6, 8, 9);
+- the same deny hook with `timeout: 5` (fact 10), and `bridge.sh` with `timeout: 3600` (fact 13).
+
+The screens are `tmux capture-pane -p`, with private paths replaced by placeholders.

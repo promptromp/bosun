@@ -499,6 +499,14 @@ included), and with it on a card starts by itself when bosun is open and a reque
 a swipe means "not now". Set aside: push-to-start from the relay, so that a card starts while the app is closed (an
 APNs key on the Mac; CloudKit cannot send that push).
 
+**Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
+whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
+started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
+hook (`bosun hook decide`, `BOSUN_PHONE_BRIDGE`), with no keys; the keys stay the fallback, their check reading a
+wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left for later: other tools' permissions
+and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
+once they have a decision hook.
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides

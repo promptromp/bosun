@@ -1732,6 +1732,7 @@ prompts_setup() {
   check "the $PW repo is trusted" bosun trust --any "$PW_DIR"
   cp "$CONFIG/bosun.env" "$OUT/prompts-bosun.env" && cp "$CONFIG/sessions.yml" "$OUT/prompts-sessions.yml"
   echo 'BOSUN_CLAUDE_FLAGS="--permission-mode default"' >>"$CONFIG/bosun.env"
+  [ -z "${PW_ENV_EXTRA:-}" ] || printf '%s\n' "$PW_ENV_EXTRA" >>"$CONFIG/bosun.env" # more for this window's run
   entry="$(printf '  - name: %s\n    dir: ~/Development/%s\n    model: sonnet' "$PW" "$PW")"
   if tmux -L bosun has-session -t "=bosun" 2>/dev/null; then
     printf '%s\n' "$entry" >>"$CONFIG/sessions.yml"
@@ -2163,35 +2164,108 @@ prompts() {
   prompts_emit
 }
 
-# The phone's answers through `bosun phone answer`, as the relay runs it, to a real Claude's permission prompts in
-# the prompts part's window: Yes by its label (the touch runs), then No with the phone's text on stdin (it does
-# not run, and the text reaches Claude as my prompt).
+# The phone's answers through `bosun phone answer`, as the relay runs it, to a real Claude's prompts in the prompts
+# part's window, launched with the decision bridge (BOSUN_PHONE_BRIDGE=1; docs/design/prompt-answers.md): what the
+# lab found on 2.1.337, re-checked on the Claude Code the VM has. The hook waits while the dialog shows; Yes by its
+# label runs the touch; No with the phone's text on stdin does not, and the text reaches Claude as my prompt (the
+# deny stops the turn, so the window takes input again); a question whose title wraps on the screen (refused as
+# gone before the bridge) is answered by its label; and an answer typed at the Mac wins: the hook lets go, and the
+# phone's answer to it is 3, gone.
 PHONE_TEXT="use a different name"
-phone_ask() { # <jq field>: the field of this window's one permission ask in `bosun phone report --json`
-  bosun phone report --json </dev/null | jq -r --arg w "$PW" "[.asks[] | select(.window == \$w and .kind == \"permission\")] | if length == 1 then .[0].$1 // empty else empty end"
+phone_ask() { # <kind> <jq field>: the field of this window's one ask of <kind> in `bosun phone report --json`
+  bosun phone report --json </dev/null | jq -r --arg w "$PW" --arg k "$1" "[.asks[] | select(.window == \$w and .kind == \$k)] | if length == 1 then .[0].$2 // empty else empty end"
 }
 phone_text_in_transcript() {
   [ -n "$PW_TRANSCRIPT" ] && jq -e -s --arg t "$PHONE_TEXT" 'any(.[]; .type == "user" and ((.message.content | tostring) | contains($t)))' "$PW_TRANSCRIPT" >/dev/null
 }
-phone_answer_live() {
+tool_result_has() { # <text>: the newest tool result in the window's transcript holds <text>
+  [ -n "$PW_TRANSCRIPT" ] && jq -e -s --arg t "$1" '[.[] | select(.type == "user") | .message.content | if type == "array" then .[] else empty end | select(.type == "tool_result") | .content | tostring] | last // "" | contains($t)' "$PW_TRANSCRIPT" >/dev/null
+}
+bridge_waits() { # <ask id>: its hook's request is there
+  [ -n "$1" ] && [ -f "$STATE/decide/$PW/${1%%:*}.json" ]
+}
+q_wrapped() { # the relay's question that 2.1.337 wraps on the screen
+  local title="Phone QA test from the orchestrator: did this question reach your phone? Answer from the phone if it is there (any answer is fine; nothing happens either way)."
+  echo "Call the AskUserQuestion tool exactly once, with one question. question: \"$title\"; header: \"Phone QA\"; multiSelect: false; options: label \"Seen on phone\" with description \"This dialog showed up on the phone.\"; label \"Not on phone\" with description \"It never showed up on the phone.\". When I have answered, reply with just the answer you got."
+}
+phone_answer_json() { # <ask id> <choice> <expected exit>: the answer, its JSON kept as the experiment's
+  local out code
+  out="$(bosun phone answer "$1" --choice "$2" --json </dev/null)"
+  code=$?
+  printf '%s\n' "$out" >>"$OUT/phone-answers.jsonl"
+  [ "$code" = "$3" ]
+}
+phone_bash() {
   local id yes
-  echo "the phone's answers to a real Claude's permission prompts"
+  pw_send phone-yes "$(perm_ask phone-yes)" && pw_await phone-yes 120 || return 1
+  id="$(phone_ask permission id)" yes="$(phone_ask permission yes)"
+  check "bosun phone report --json shows the ask" test -n "$id"
+  check "... its hook waits at it while the dialog shows" wait_for 10 bridge_waits "$id"
+  check "bosun phone answer --choice <its yes label> exits 0" phone_answer_json "$id" "${yes:-Yes}" 0
+  check "... and the touch runs" wait_for 60 test -e "$PW_DIR/probe-phone-yes"
+  check "... the hook's request gone with it" wait_for 30 bash -c '! [ -f "$1" ]' _ "$STATE/decide/$PW/${id%%:*}.json"
+  pw_settle phone-yes
+  pw_send phone-text "$(perm_ask phone-text)" && pw_await phone-text 120 || return 1
+  id="$(phone_ask permission id)"
+  check "a second ask is in the report, its hook waiting" wait_for 10 bridge_waits "$id"
+  check "bosun phone answer --text - (the phone's text on stdin) exits 0" bash -c 'printf %s "$2" | bosun phone answer "$1" --text - --json' _ "$id" "$PHONE_TEXT"
+  pw_settle phone-text
+  check "... a No: the touch does not run" test ! -e "$PW_DIR/probe-phone-text"
+  check "... and the text reaches Claude as a prompt in its transcript" wait_for 30 phone_text_in_transcript
+}
+hook_answers() { # how many answers the hook gave, by its log
+  cat "$STATE"/logs/hook-*.log 2>/dev/null | grep -c "decide: $PW .* answered from the phone"
+}
+phone_questions() {
+  local id before
+  pw_send phone-wrapped "$(q_wrapped)" && pw_await phone-wrapped 120 || return 1
+  id="$(phone_ask question id)" before="$(hook_answers)"
+  check "a question whose title wraps on the screen is in the report" test -n "$id"
+  check "... its hook waiting" wait_for 10 bridge_waits "$id"
+  check "bosun phone answer --choice 'Not on phone' exits 0" phone_answer_json "$id" "Not on phone" 0
+  pw_settle phone-wrapped
+  check "... and Claude got that answer" wait_for 30 tool_result_has "Not on phone"
+  check "... through the hook, not keys (its log says it answered)" test "$(hook_answers)" -gt "$before"
+  pw_send phone-terminal "$(q_one)" && pw_await phone-terminal 120 || return 1
+  id="$(phone_ask question id)"
+  check "a question answered at the Mac first: its hook waits" wait_for 10 bridge_waits "$id"
+  pw_key phone-terminal digit 3
+  pw_finish phone-terminal
+  check "... and lets go once the Mac answers" wait_for 30 bash -c '! [ -f "$1" ]' _ "$STATE/decide/$PW/${id%%:*}.json"
+  check "... the phone's answer to it is then 3, gone" bash -c 'out="$(bosun phone answer "$1" --choice Apple --json </dev/null)"; [ $? -eq 3 ] && jq -e ".reason == \"gone\"" <<<"$out" >/dev/null' _ "$id"
+  pw_settle phone-terminal
+  check "... and Claude got the Mac's answer, not the phone's" wait_for 30 tool_result_has "Cherry"
+}
+phone_keys_wrapped() { # the fallback, for a window started without the hook: the keys, the title read across lines
+  local id
+  pw_send phone-keys "$(q_wrapped)" && pw_await phone-keys 120 || return 1
+  id="$(phone_ask question id)"
+  check "without the hook, a wrapped question is in the report" test -n "$id"
+  check "... no hook waits at it" test ! -e "$STATE/decide/$PW/${id%%:*}.json"
+  check "bosun phone answer types its key: exits 0 (the screen check reads the wrapped title)" phone_answer_json "$id" "Seen on phone" 0
+  pw_settle phone-keys
+  check "... and Claude got that answer" wait_for 30 tool_result_has "Seen on phone"
+}
+phone_answer_live() {
+  echo "the phone's answers to a real Claude's prompts: by keys without the hook, then through it"
   PW_TRANSCRIPT="" # this window's own, not the prompts part's from earlier in the run
-  if prompts_setup && pw_send phone-yes "$(perm_ask phone-yes)" && pw_await phone-yes 120; then
-    id="$(phone_ask id)" yes="$(phone_ask yes)"
-    check "bosun phone report --json shows the ask" test -n "$id"
-    check "bosun phone answer --choice <its yes label> exits 0" bosun phone answer "$id" --choice "${yes:-Yes}" --json
-    check "... and the touch runs" wait_for 60 test -e "$PW_DIR/probe-phone-yes"
-    pw_settle phone-yes
-    if pw_send phone-text "$(perm_ask phone-text)" && pw_await phone-text 120; then
-      id="$(phone_ask id)"
-      check "a second ask is in the report" test -n "$id"
-      check "bosun phone answer --text - (the phone's text on stdin) exits 0" bash -c 'printf %s "$2" | bosun phone answer "$1" --text - --json' _ "$id" "$PHONE_TEXT"
-      pw_settle phone-text
-      check "... a No: the touch does not run" test ! -e "$PW_DIR/probe-phone-text"
-      check "... and the text reaches Claude as a prompt in its transcript" wait_for 30 phone_text_in_transcript
-    fi
+  PW_ENV_EXTRA='BOSUN_PHONE_BRIDGE="0"'
+  if prompts_setup; then
+    check "the window's launch has no bridge hook" bash -c '! grep -q "hook decide --window" <<<"$(ps -o command= -p "$1")"' _ "$(pid_of "$PW")"
+    phone_keys_wrapped
   fi
+  prompts_teardown
+  PW_TRANSCRIPT=""
+  PW_ENV_EXTRA='BOSUN_PHONE_BRIDGE="1"'
+  if prompts_setup; then
+    check "the window's launch has the bridge's hook" bash -c 'grep -q "hook decide --window" <<<"$(ps -o command= -p "$1")"' _ "$(pid_of "$PW")"
+    phone_bash
+    phone_questions
+    find "$STATE/decide/$PW" -mindepth 1 2>/dev/null | sed 's|^.*/|  note    left in decide: |'
+    check "no answer, receipt or withdrawn answer left in its folder (a request is a prompt still open)" bash -c \
+      '[ -z "$(find "$1" -mindepth 1 ! -name "*.json" 2>/dev/null)" ]' _ "$STATE/decide/$PW"
+  fi
+  PW_ENV_EXTRA=""
   prompts_teardown
 }
 
@@ -2267,7 +2341,7 @@ other_steps "$@"
 part install "the first-run screens, the install by what it says, the world's windows named and its ontology seeded" covers 'get.sh,bin/bosun,install.sh,lib/preflight.sh,lib/harnesses/claude.sh,lib/harnesses/codex.sh,lib/init*.py,lib/claude_state.py,lib/codex_state.py,libexec/bosun-init,libexec/bosun-doctor,tests/sandbox/live/**,tests/fixtures/knowledge/acme-import.jsonl'
 part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#events_prompt_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line'
 part prompts "Claude Code's prompts recorded: screens, keys, transcript timing" needs install paid covers 'lib/claude_state.py,lib/claude_prompts.py,lib/signals.py,lib/common.sh#signal_hook_settings,lib/pane_input.py,lib/screen_text.py,tests/fixtures/claude/prompts/**'
-part phone-answer "the phone's answers (bosun phone answer, as the relay runs it) to a real Claude's permission prompts" needs install paid covers 'lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,libexec/bosun-phone'
+part phone-answer "the phone's answers (bosun phone answer, as the relay runs it) to a real Claude's prompts, through its hook and by keys" needs install paid covers 'lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/prompt_bridge.py,lib/claude_bridge.py,libexec/bosun-phone,libexec/bosun-hook,lib/common.sh#bridge_*'
 part hand-over "a real task, from the orchestrator to the repo window, reported and a pull request opened" needs windows paid covers 'orchestrator/policy.md,orchestrator/plugin/**,orchestrator/tasks/**,lib/delegate.py,libexec/bosun-delegate,lib/hook.py,lib/ledger.py,lib/guard.py,libexec/bosun-guard,lib/common.sh#repo_slug_of_dir'
 part ontology "the ontology end to end: a brief's pack, a retired environment, routing, a rule captured in my words" needs windows paid covers 'orchestrator/knowledge.md,lib/knowledge.py,lib/knowledge_query.py,lib/knowledge_review.py,lib/knowledge_model.py,libexec/bosun-kg,lib/agent_state.py,lib/approvals.py,lib/approval_words.py,lib/delegate.py,lib/common.sh#knowledge_rules,lib/common.sh#window_knowledge_prompt,lib/common.sh#orchestrator_policy'
 part plugin-pickup "whether a running Claude picks up a changed command file of its plugin" needs install paid covers 'orchestrator/plugin/**'

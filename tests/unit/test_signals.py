@@ -94,6 +94,23 @@ class SignalFromTest(unittest.TestCase):
                 self.assertEqual((post["event"], post["tool_use_id"]), (event, "toolu_7"))
                 self.assertNotIn("detail", post)
 
+    def test_pre_tool_use_line_keeps_its_inputs_digest_alone(self) -> None:
+        """What the decision bridge binds a PermissionRequest by: the same input, the same digest, whatever
+        its keys' order; never on other events, never the input itself."""
+        pre = payload(
+            "PreToolUse", tool_name="Bash", tool_input={"command": "make", "timeout": 5}, tool_use_id="t"
+        )
+        line = signals.signal_from(pre, NOON)
+        assert line is not None
+        self.assertEqual(line["input_sha"], signals.input_digest({"timeout": 5, "command": "make"}))
+        self.assertNotEqual(line["input_sha"], signals.input_digest({"command": "make", "timeout": 6}))
+        self.assertNotIn("make", line["input_sha"])
+        for event in ("PostToolUse", "PermissionRequest"):
+            with self.subTest(event=event):
+                other = signals.signal_from({**pre, "hook_event_name": event}, NOON)
+                assert other is not None
+                self.assertNotIn("input_sha", other)
+
     def test_a_stop_keeps_only_the_work_still_running(self) -> None:
         line = signals.signal_from(STOP_RUNNING, NOON)
         assert line is not None

@@ -38,7 +38,7 @@ from typing import Any, Protocol
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from activity import phone_message_problem
-from agent_files import AnswerKeys, Ask, AskReader
+from agent_files import AnswerKeys, Ask, AskReader, Decision
 
 
 OK = 0
@@ -53,6 +53,29 @@ POLL_SECONDS = 0.2
 TOTAL_SECONDS = 50.0
 
 Found = tuple[str, Ask]  # a waiting window and what it asks
+
+# Why an answer failed, as the phone shows it (`reason` in --json, on exits 3 and 4 only; never screen text).
+# Exit 3, nothing answered or not all of it: the ask is gone, it changed, the screen could not be read as it,
+# the text was not sent, or the answer stopped on an unexpected error. Exit 4, refused: the kind of prompt is
+# not answered from the phone, the label is not the ask's, the text is one `bosun send` refuses.
+GONE_REASON = "gone"
+CHANGED = "changed"
+UNVERIFIABLE = "unverifiable"
+TEXT_NOT_SENT = "text-not-sent"
+ERROR = "error"
+KIND_NOT_ANSWERED = "kind-not-answered"
+LABEL_UNKNOWN = "label-unknown"
+TEXT_REFUSED = "text-refused"
+REASONS = (
+    GONE_REASON,
+    CHANGED,
+    UNVERIFIABLE,
+    TEXT_NOT_SENT,
+    ERROR,
+    KIND_NOT_ANSWERED,
+    LABEL_UNKNOWN,
+    TEXT_REFUSED,
+)
 
 
 @dataclass(frozen=True)
@@ -76,7 +99,14 @@ class Prompt:
     text: str
 
 
-Step = Press | Type | Prompt
+@dataclass(frozen=True)
+class Decide:
+    """The answer handed to the agent's own hook, which waits at the prompt (no keys, no screen)."""
+
+    decision: Decision
+
+
+Step = Press | Type | Prompt | Decide
 
 
 @dataclass(frozen=True)
@@ -84,8 +114,9 @@ class Plan:
     window: str
     ask_id: str
     ask: Ask
-    steps: tuple[Step, ...]
+    steps: tuple[Step, ...]  # by keys
     text: str | None  # noted as bosun's paste before the first key
+    decided: tuple[Step, ...] = ()  # the same answer through the agent's hook, when one waits at the prompt
 
 
 @dataclass(frozen=True)
@@ -95,9 +126,11 @@ class Outcome:
     window: str | None = None
     partial: bool = False
     confirmed: bool | None = None
+    reason: str | None = None  # one of REASONS, on exits 3 and 4
 
     def json(self, ask_id: str) -> dict[str, Any]:
         return {
+            "reason": self.reason,
             "id": ask_id,
             "exit": self.exit,
             "answered": self.exit == OK,
@@ -121,6 +154,12 @@ class Ports(Protocol):
     def paste(self, window: str, text: str) -> bool: ...  # a new prompt, as `bosun send` sends one
     def now(self) -> datetime: ...
     def sleep(self, seconds: float) -> None: ...
+    # the agent's own hook at the window's ask (lib/prompt_bridge.py): whether one waits, the answer handed to
+    # it, whether it took it, and the answer taken back (True) unless it had (False)
+    def bridge_waiting(self, window: str, ask_id: str) -> bool: ...
+    def bridge_hand(self, window: str, ask_id: str, decision: Decision) -> None: ...
+    def bridge_taken(self, window: str, ask_id: str) -> bool: ...
+    def bridge_withdraw(self, window: str, ask_id: str) -> bool: ...
 
 
 def find(wanted_id: str, asks: Mapping[str, Found]) -> tuple[str, Found] | None:
@@ -129,35 +168,62 @@ def find(wanted_id: str, asks: Mapping[str, Found]) -> tuple[str, Found] | None:
     return (wanted_id, found) if found else None
 
 
-def refused(why: str, window: str | None = None) -> Outcome:
-    return Outcome(REFUSED, why, window)
+@dataclass(frozen=True)
+class Refusal:
+    reason: str  # one of REASONS
+    why: str
 
 
-def choice_keys(ask: Ask, choice: str, keys: AnswerKeys) -> tuple[str, ...] | str:
-    """The keys for <choice>, exactly one of the ask's own labels; else why not."""
+Routes = tuple[tuple[Step, ...], tuple[Step, ...]]  # an answer's steps by keys, and through the agent's hook
+
+
+def refused(refusal: Refusal, window: str | None = None) -> Outcome:
+    return Outcome(REFUSED, refusal.why, window, reason=refusal.reason)
+
+
+def choice_decision(ask: Ask, choice: str) -> Decision | Refusal:
+    """<choice>, exactly one of the ask's own labels, as a decision; else why not."""
     if ask.kind == "permission":
-        picked = {ask.yes: keys.yes, ask.no: keys.no}.get(choice) if choice in (ask.yes, ask.no) else None
-        return picked or f"{choice!r} is not this permission's {ask.yes!r} or {ask.no!r}"
+        if choice not in (ask.yes, ask.no):
+            return Refusal(LABEL_UNKNOWN, f"{choice!r} is not this permission's {ask.yes!r} or {ask.no!r}")
+        return Decision("yes" if choice == ask.yes else "no")
     if choice not in ask.options:
-        return f"{choice!r} is not one of the question's options"
-    try:
-        return keys.question(ask.options.index(choice) + 1)
-    except ValueError as error:  # a label that matched always has keys; never a traceback if not
-        return f"no keys pick {choice!r}: {error}"
+        return Refusal(LABEL_UNKNOWN, f"{choice!r} is not one of the question's options")
+    return Decision("option", ask.options.index(choice) + 1)
 
 
-def text_steps(ask: Ask, text: str, keys: AnswerKeys) -> tuple[Step, ...] | str:
-    """The steps that answer with <text>; else why not."""
+def decision_keys(decision: Decision, keys: AnswerKeys) -> tuple[str, ...] | Refusal:
+    """The keys that give <decision>; else why not."""
+    if decision.choice == "option":
+        try:
+            return keys.question(decision.position or 0)
+        except ValueError as error:  # a label that matched always has keys; never a traceback if not
+            return Refusal(LABEL_UNKNOWN, f"no keys pick option {decision.position}: {error}")
+    picked = keys.yes if decision.choice == "yes" else keys.no
+    return picked or Refusal(LABEL_UNKNOWN, f"no keys give {decision.choice!r}")
+
+
+def text_steps(ask: Ask, text: str, keys: AnswerKeys) -> Routes | Refusal:
+    """The steps that answer with <text>, by keys and through the agent's hook; else why not."""
     if not ask.takes_text:
-        return "this prompt takes no text"
+        return Refusal(KIND_NOT_ANSWERED, "this prompt takes no text")
     problem = phone_message_problem(text)  # what `bosun send` refuses from the relay, refused here too
     if problem:
-        return problem
+        return Refusal(TEXT_REFUSED, problem)
+    decided: tuple[Step, ...] = (Decide(Decision("no")), Prompt(text)) if ask.kind == "permission" else ()
     if keys.text_as_prompt:
-        return (Press(keys.text_pick), Prompt(text))
+        return (Press(keys.text_pick), Prompt(text)), decided
     if keys.text_submit:
-        return (Press(keys.text_pick), Type(text), Press(keys.text_submit))
-    return "this agent's prompts take no text from the phone"
+        return (Press(keys.text_pick), Type(text), Press(keys.text_submit)), decided
+    return Refusal(KIND_NOT_ANSWERED, "this agent's prompts take no text from the phone")
+
+
+def choice_steps(ask: Ask, choice: str, keys: AnswerKeys) -> Routes | Refusal:
+    decision = choice_decision(ask, choice)
+    if isinstance(decision, Refusal):
+        return decision
+    picked = decision_keys(decision, keys)
+    return picked if isinstance(picked, Refusal) else ((Press(picked),), (Decide(decision),))
 
 
 def plan(
@@ -165,21 +231,18 @@ def plan(
 ) -> Plan | Outcome:
     """What answering means: the steps, or why there are none (an Outcome)."""
     if found is None:
-        return Outcome(GONE, "no window waits at that ask any more")
+        return Outcome(GONE, "no window waits at that ask any more", reason=GONE_REASON)
     ask_id, (window, ask) = found
     if ask.kind not in ("permission", "question"):
-        return refused("this prompt waits for you at the Mac", window)
+        return refused(Refusal(KIND_NOT_ANSWERED, "this prompt waits for you at the Mac"), window)
     if keys is None:
-        return refused("this agent's prompts are not answered from the phone", window)
-    steps: tuple[Step, ...] | str
-    if text is not None:
-        steps = text_steps(ask, text, keys)
-    else:
-        picked = choice_keys(ask, choice or "", keys)
-        steps = (Press(picked),) if isinstance(picked, tuple) else picked
-    if isinstance(steps, str):
-        return refused(steps, window)
-    return Plan(window, ask_id, ask, steps, text)
+        return refused(
+            Refusal(KIND_NOT_ANSWERED, "this agent's prompts are not answered from the phone"), window
+        )
+    routes = text_steps(ask, text, keys) if text is not None else choice_steps(ask, choice or "", keys)
+    if isinstance(routes, Refusal):
+        return refused(routes, window)
+    return Plan(window, ask_id, ask, routes[0], text, routes[1])
 
 
 def same_ask(plan: Plan, again: tuple[str, Ask] | None) -> bool:
@@ -208,8 +271,8 @@ class Typing:
     shows: Callable[[Ask, str], bool] | None
     pressed: bool = field(default=False)
 
-    def gone(self, why: str) -> Outcome:
-        return Outcome(GONE, why, self.plan.window, partial=self.pressed)
+    def gone(self, why: str, reason: str) -> Outcome:
+        return Outcome(GONE, why, self.plan.window, partial=self.pressed, reason=reason)
 
     def screen_ok(self, ports: Ports) -> bool:
         return self.shows is not None and self.shows(self.plan.ask, ports.screen(self.plan.window))
@@ -220,19 +283,37 @@ def send_prompt(step: Prompt, typing: Typing, ports: Ports) -> Outcome | None:
     window = typing.plan.window
     if not wait_for(ports, lambda: ports.takes_input(window)):
         return typing.gone(
-            "the window did not take input again after the dialog closed; the text was not sent"
+            "the window did not take input again after the dialog closed; the text was not sent",
+            TEXT_NOT_SENT,
         )
-    return None if ports.paste(window, step.text) else typing.gone("the text could not be sent as a prompt")
+    if ports.paste(window, step.text):
+        return None
+    return typing.gone("the text could not be sent as a prompt", TEXT_NOT_SENT)
+
+
+def hand_over(step: Decide, typing: Typing, ports: Ports) -> Outcome | None:
+    """The answer handed to the agent's hook, which takes it within SETTLE; else taken back, unanswered."""
+    window, ask_id = typing.plan.window, typing.plan.ask_id
+    ports.bridge_hand(window, ask_id, step.decision)
+    took = wait_for(ports, lambda: ports.bridge_taken(window, ask_id))
+    if took or not ports.bridge_withdraw(window, ask_id):  # taken back too late: the hook had it
+        typing.pressed = True
+        return None
+    return typing.gone("the prompt no longer waited for the answer; nothing was answered", GONE_REASON)
 
 
 def do_step(step: Step, typing: Typing, ports: Ports) -> Outcome | None:
     """One step, the screen checked before each of its keys; an Outcome when the run stops there."""
     if isinstance(step, Prompt):
         return send_prompt(step, typing, ports)
+    if isinstance(step, Decide):
+        return hand_over(step, typing, ports)
     window = typing.plan.window
     for key in step.keys if isinstance(step, Press) else (step.text,):
         if not typing.screen_ok(ports):
-            return typing.gone("the window's screen no longer shows that prompt")
+            # before the first key the screen could not be read as the ask; after one, it moved on
+            reason = CHANGED if typing.pressed else UNVERIFIABLE
+            return typing.gone("the window's screen no longer shows that prompt", reason)
         if isinstance(step, Type):
             ports.type_text(window, key)
         else:
@@ -245,14 +326,15 @@ def typed(typing: Typing, ports: Ports) -> Outcome:
     """The planned answer typed: the ask read again, the text noted, the steps, the confirmation."""
     plan = typing.plan
     if not same_ask(plan, ports.read_ask(plan.window)):
-        return typing.gone("the window's prompt changed")
+        return typing.gone("the window's prompt changed", CHANGED)
+    steps = plan.decided if plan.decided and ports.bridge_waiting(plan.window, plan.ask_id) else plan.steps
     if plan.text is not None:
         ports.note(plan.window, plan.text)  # before the first key, and only for the ask still there
-    for step in plan.steps:
+    for step in steps:
         stopped = do_step(step, typing, ports)
         if stopped is not None:
             return stopped
-    if isinstance(plan.steps[-1], Prompt):
+    if isinstance(steps[-1], Prompt):
         return Outcome(
             OK, window=plan.window, confirmed=True
         )  # the prompt was sent, the dialog closed before
@@ -275,7 +357,7 @@ def run(plan: Plan, ports: Ports) -> Outcome:
         return typed(typing, ports)
     except Exception as error:  # noqa: BLE001 (broad on purpose: tmux, an agent's reader or a bad record can
         # fail anywhere; the phone must still learn whether a key was pressed, as JSON, never a traceback)
-        return typing.gone(unexpected(error))
+        return typing.gone(unexpected(error), ERROR)
 
 
 def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -> Outcome:
@@ -288,5 +370,5 @@ def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -
         planned = plan(found, choice, text, reader.keys if reader else None)
     except Exception as error:  # noqa: BLE001 (broad on purpose: reading the windows can fail in many ways
         # before any key; the phone gets exit 3 as JSON, never a traceback)
-        return Outcome(GONE, unexpected(error))
+        return Outcome(GONE, unexpected(error), reason=ERROR)
     return planned if isinstance(planned, Outcome) else run(planned, ports)

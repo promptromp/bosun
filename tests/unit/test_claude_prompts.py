@@ -839,6 +839,76 @@ class TestScreenShows(unittest.TestCase):
         self.assertFalse(claude_prompts.screen_shows(dialog, screen("perm-digit-shown")))
 
 
+SCREENS_337 = RECORD.parent / "2.1.337" / "screens"
+PHONE_QA = (
+    "Phone QA test from the orchestrator: did this question reach your phone? Answer from the phone if it is "
+    "there (any answer is fine; nothing happens either way)."
+)
+
+
+def asked_question(title: str, options: Sequence[str]) -> Ask:
+    labels = [{"label": label, "description": ""} for label in options]
+    tool_input = {"questions": [{"question": title, "options": labels}]}
+    ask = claude_prompts.question_ask(WINDOW, call("toolu_q", "AskUserQuestion", tool_input, T0), T0)
+    assert ask is not None
+    return ask
+
+
+class TestWrappedQuestions(unittest.TestCase):
+    """A question's title as the dialog draws it: wrapped at a word, after a bar on 2.1.337 (the relay's
+    question that was refused as gone on 2.1.337, tests/fixtures/claude/prompts/2.1.337/screens/)."""
+
+    WRAPPED = (SCREENS_337 / "q-wrapped-shown.txt").read_text()
+    OPTIONS = ("Seen on phone", "Not on phone")
+
+    def test_a_wrapped_title_after_a_bar_is_shown(self) -> None:
+        self.assertTrue(claude_prompts.screen_shows(asked_question(PHONE_QA, self.OPTIONS), self.WRAPPED))
+
+    def test_the_short_question_of_2_1_337_is_shown(self) -> None:
+        shown = (SCREENS_337 / "q-short-shown.txt").read_text()
+        self.assertTrue(claude_prompts.screen_shows(fruit_question(), shown))
+
+    def test_a_title_wrapped_without_a_bar_is_shown(self) -> None:
+        unbarred = self.WRAPPED.replace("\u2502 ", "  ")
+        self.assertTrue(claude_prompts.screen_shows(asked_question(PHONE_QA, self.OPTIONS), unbarred))
+
+    def test_a_cut_or_redacted_title_is_shown_by_what_it_keeps(self) -> None:
+        for title in (
+            PHONE_QA[:80] + claude_prompts.ELLIPSIS,
+            PHONE_QA.replace("orchestrator", "<redacted>"),
+            PHONE_QA.replace("phone if", "<email> if"),
+        ):
+            with self.subTest(title=title[:40]):
+                ask = replace(asked_question(PHONE_QA, self.OPTIONS), title=title)
+                self.assertTrue(claude_prompts.screen_shows(ask, self.WRAPPED))
+
+    def test_too_little_kept_is_never_shown(self) -> None:
+        for title in ("<token> did this reach you?", "Phone" + claude_prompts.ELLIPSIS, "<redacted>"):
+            with self.subTest(title=title):
+                ask = replace(asked_question(PHONE_QA, self.OPTIONS), title=title)
+                self.assertFalse(claude_prompts.screen_shows(ask, self.WRAPPED))
+
+    def test_another_title_or_options_are_not_shown(self) -> None:
+        for title, options in (
+            (PHONE_QA + " Really?", self.OPTIONS),
+            (PHONE_QA.replace("your phone", "your laptop"), self.OPTIONS),
+            (PHONE_QA, ("Seen on phone", "Not on laptop")),
+            (PHONE_QA, ("Not on phone", "Seen on phone")),
+        ):
+            with self.subTest(title=title[-20:], options=options):
+                self.assertFalse(claude_prompts.screen_shows(asked_question(title, options), self.WRAPPED))
+
+    def test_the_title_lines_are_one_block(self) -> None:
+        """A blank line inside what would be the title breaks it: two paragraphs are not one title."""
+        split = self.WRAPPED.replace("phone if\n", "phone if\n\n", 1)
+        self.assertFalse(claude_prompts.screen_shows(asked_question(PHONE_QA, self.OPTIONS), split))
+
+    def test_every_recorded_question_screen_still_reads_as_before(self) -> None:
+        for name in ("q-digit-shown", "q-arrows-shown", "q-other-shown"):
+            with self.subTest(name=name):
+                self.assertTrue(claude_prompts.screen_shows(fruit_question(), screen(name)))
+
+
 class TestReader(unittest.TestCase):
     """PROFILE.asks: the window's transcript tail and signals, read for a `sessions --json` agent entry."""
 
