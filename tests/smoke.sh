@@ -572,6 +572,22 @@ if [ "$LAST_FAILED" = 1 ]; then
   fi
   echo "--last-failed: rerunning the sections that failed: ${ONLY//,/ }"
 fi
+# --jobs: a CPU slot per shard, machine-wide (tools/cpu_slots.py), so that the runs of several windows never start a
+# shard each on a Mac already busy: this script runs again under the slots' holder, with what it chose (the hook's
+# choice is made: the run is the same as --only), and runs as many shards as it got (one: a serial run). Not in CI
+# (no slots there), not inside another holder (a unit test's run of a scratch suite: it runs the shards it asks for),
+# and not from a copy of the script without the tool.
+if [ "${JOBS:-1}" -gt 1 ] && [ -z "${CPU_SLOTS_HELD:-}" ] && [ -z "${CI:-}" ] && [ -f "$ROOT/tools/cpu_slots.py" ]; then
+  again_x="$([ "$EXITFIRST" = 0 ] || echo -x)"
+  again_unit="$([ "$WITH_UNIT" = 0 ] || echo --with-unit)"
+  SMOKE_SLOTS_RUN=1 exec python3 "$ROOT/tools/cpu_slots.py" run --want "$JOBS" -- "$BASH" "$SCRIPT" --jobs "$JOBS" \
+    ${ONLY:+--only "$ONLY"} ${again_x:+"$again_x"} ${again_unit:+"$again_unit"}
+fi
+if [ -n "${SMOKE_SLOTS_RUN:-}" ] && [ "${JOBS:-1}" -gt "${CPU_SLOTS_HELD:-1}" ]; then
+  echo "cpu slots: ${CPU_SLOTS_HELD:-1} of the $JOBS shards asked for (tools/cpu_slots.py; BOSUN_TEST_CPUS sets how many)"
+  JOBS="${CPU_SLOTS_HELD:-1}"
+fi
+unset SMOKE_SLOTS_RUN
 [ -z "$SHARD" ] || shard_of "$SCRIPT" "$ONLY"
 [ -z "$ONLY" ] || [ "${JOBS:-1}" -gt 1 ] || run_chosen "$SCRIPT" "$ONLY" # (--jobs runs its shards below)
 # What must not change during the run, in this checkout: its HEAD, what it has staged and core.bare (checked
@@ -3448,7 +3464,7 @@ check "--check passes once trusted" "$BOSUN" trust --check "$TRUST_REPO"
 check "--revoke removes it" bash -c '"$1" trust --revoke "$2" && ! "$1" trust --check "$2"' _ "$BOSUN" "$TRUST_REPO"
 check "--any trusts any folder" "$BOSUN" trust --any "$REPO_B"
 
-section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'libexec/bosun-context,lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
+section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'lib/agent_state.py,lib/claude_state.py,libexec/bosun-context,lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
 no_session
 cat >"$WORK/live-claude" <<FAKE
 #!/bin/bash
@@ -3663,6 +3679,34 @@ check "send refuses unsent text in the input line once its wait is over" fails_w
   env BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item halftyped hello
 box_window emptybox ""
 check "send pastes into an empty input line" contains "$("$BOSUN" send --no-item emptybox hello 2>&1)" "delivered to smoke:emptybox"
+# A busy fake Claude that queues what arrives (Claude Code 2.1.337): the message stays shown in its input box
+# until the turn ends, and its transcript has the queue's enqueue entry. With $1=no, it writes no entry.
+cat >"$WORK/queue-claude" <<FAKE
+#!/bin/bash
+id="queue-\$\$"
+printf '{"pid":%d,"status":"busy","sessionId":"%s","cwd":"%s"}' \$\$ "\$id" "\$(pwd -P)" >"\$HOME/.claude/sessions/\$\$.json"
+project="\$HOME/.claude/projects/\$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+mkdir -p "\$project"
+rule="\$(printf '%.0s─' {1..40})"
+printf '%s\n❯ \n%s\n' "\$rule" "\$rule"
+read -r line
+printf '\033[2J\033[H%s\n❯ %s\n%s\n' "\$rule" "\$line" "\$rule"
+[ "\${1:-}" = no ] && exec sleep 600
+stamp="\$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+python3 -c 'import json,sys; print(json.dumps({"type":"queue-operation","operation":"enqueue","timestamp":sys.argv[1],"content":sys.argv[2]}))' "\$stamp" "\$line" >>"\$project/\$id.jsonl"
+exec sleep 600
+FAKE
+chmod +x "$WORK/queue-claude"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n queuing "$WORK/queue-claude; sleep 1"
+wait_for 30 claude_in queuing
+check "send counts a message a busy Claude queued as delivered, though its input line still shows it" contains \
+  "$("$BOSUN" send --no-item queuing "rebase on main" 2>&1)" "delivered to smoke:queuing (queued:"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n stuck "$WORK/queue-claude no; sleep 1"
+wait_for 30 claude_in stuck
+check "... and still fails when the transcript has no such message" fails_with "is still in window 'stuck''s input line" \
+  env BOSUN_SEND_CONFIRM_SECONDS=2 "$BOSUN" send --no-item stuck "rebase on main"
+tmux -L "$SOCKET" kill-window -t "=smoke:queuing"
+tmux -L "$SOCKET" kill-window -t "=smoke:stuck"
 box_window clearing "" reject
 # (send stops looking once the reply is there: the confirm time is only hang protection.)
 check "send fails when the paste ran as an unknown command" fails_with "ran the paste as an unknown command" \
@@ -4545,7 +4589,7 @@ section status-json "status --json (the menu bar app's one source of how bosun i
 said_has() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(not eval(sys.argv[2]))' "$1" "$2"; }
 status_out="$("$BOSUN" status --json </dev/null)"
 status_rc=$?
-check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention logs".split())'
+check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention clearable logs".split())'
 check "... exit 0" test "$status_rc" -eq 0
 check "... its console is not running and the address, which carries the token, is never in it" said_has "$status_out" 'd["console"] == {"running": False, "url": None} and "?t=" not in json.dumps(d)'
 away_from_midnight() {
@@ -4579,6 +4623,11 @@ kill "$beta_waits"
 rm -f "$HOME/.claude/sessions/$beta_waits.json"
 beta_waits="$(fake_claude beta waiting 1.0.0 7200)"
 check "... and once the check names it, its finding is the problem that names the window, with bosun attach beta" status_has '[a["window"] for a in d["attention"]] == ["beta"] and "bosun attach beta" in d["attention"][0]["problem"] and d["attention"][0]["problem"] in d["problems"]'
+check "... a warning Clear can hide" status_has 'd["clearable"] >= 1'
+check "status --clear clears it and says so" contains "$("$BOSUN" status --clear </dev/null 2>&1)" "cleared "
+check "... then the finding is no problem, and the window still needs you" status_has '[a["window"] for a in d["attention"]] == ["beta"] and not any("bosun attach beta" in p for p in d["problems"]) and d["clearable"] == 0'
+check "... and --clear --json prints the object" bash -c '"$1" status --clear --json </dev/null | python3 -I -c "import json, sys; sys.exit(json.load(sys.stdin)[\"contract\"] != 1)"' _ "$BOSUN"
+check "--clear takes only --json" fails_with "--clear takes only --json" "$BOSUN" status --clear --nope
 kill "$beta_waits"
 rm -f "$HOME/.claude/sessions/$beta_waits.json"
 # (An empty watchdog.json is a problem in the one object: test_menu_status.py, through the live reader.)
@@ -6003,7 +6052,7 @@ with zipfile.ZipFile(sys.argv[1], "a") as bundle:
 
     echo "  (Open at Login)"
     check "login on makes the job and loads it" bash -c '"$1" app login on >/dev/null && plutil -lint -s "$2" && grep -q "launchctl bootstrap gui/$(id -u) $2" "$3"' _ "$APP_CHECKOUT/bin/bosun" "$APP_JOB" "$WORK/system.log"
-    check "... which opens the app at login, once, and is not kept alive; its process group is abandoned, so quitting the app never takes what it started (an update) with it" python3 -I -c '
+    check "... which opens the app at login, once, and is not kept alive; its process group is abandoned, so quitting the app never takes what it started (an update) with it; and it is scheduled as an app, not throttled as a daemon" python3 -I -c '
 import plistlib, sys
 job = plistlib.load(open(sys.argv[1], "rb"))
 assert job["Label"] == sys.argv[2] + ".app", job["Label"]
@@ -6011,6 +6060,7 @@ assert job["ProgramArguments"] == [sys.argv[3] + "/Applications/bosun.app/Conten
 assert job["RunAtLoad"] is True, job
 assert "KeepAlive" not in job, job
 assert job.get("AbandonProcessGroup") is True, job.get("AbandonProcessGroup")
+assert job.get("ProcessType") == "Interactive", job.get("ProcessType")
 ' "$APP_JOB" "$BOSUN_LAUNCHD_LABEL" "$HOME"
     check "... and status says Open at Login is on" bash -c 'jq -e ".login == true" <<<"$("$1" app status --json)"' _ "$APP_CHECKOUT/bin/bosun"
     login_log_lines="$(wc -l <"$WORK/system.log")"

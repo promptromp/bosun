@@ -43,8 +43,9 @@ build guidance". The phone app is in [its design note](phone.md).
    - the Mac's one-time choices.
 
    That includes the orchestrator's outward calls, which wait at a permission prompt: a Slack message, a merge, a
-   push. It arrives about 10 seconds after the window starts waiting when you are away from the Mac, and after up
-   to 2 minutes while you are using it.
+   push. It arrives about 10 seconds after the window starts waiting when you are away from the Mac. While you are
+   using it, one the phone can answer arrives after up to 2 minutes, and one it could only send you back to the Mac
+   for (`ASK_AT_MAC`) waits until you have left it (the owner's choice, 2026-12-05).
 2. **The phone's answer reaches that window** only if it still waits at the same prompt. It never reaches a later
    prompt, and never arrives twice.
 3. **A window takes a message from the phone,** by `bosun send`'s rules: an idle window takes it at once, a busy one
@@ -66,8 +67,11 @@ build guidance". The phone app is in [its design note](phone.md).
 - **Buttons for a prompt bosun can't check on the screen.** A Claude Code permission for another tool than Bash
   (Edit, Write, WebFetch, an MCP tool), or whose command was redacted or empty, is reported as a dialog
   (`AskReader.answerable`, `claude_prompts.ask_verifiable`): `bosun phone answer` could never verify its screen, so
-  the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space. A
-  command too long for the body is the one exception, answered through the agent's hook alone, and only while
+  the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space. So
+  is a command of two lines (`a\nb`, `claude_prompts.joined`): the screen check cannot tell it from `a b` wrapped.
+  That is accepted because the check only confirms that the dialog still shows this ask's command; what ties the
+  answer to the call is the ask's id (the call's own id, pid and session), read again just before the first key.
+  A command too long for the body is the one exception, answered through the agent's hook alone, and only while
   that hook waits (`BOSUN_PHONE_BRIDGE` on); one known only from the hook's short line, over 10,000 characters or
   with no hook waiting is still a dialog ([Long commands](#long-commands)).
 - **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.
@@ -187,7 +191,14 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
     - `variant`: `timeSensitive`, since a waiting window stops its work;
     - `since`.
   - **`held`:** true while the ask waits for you to leave the Mac. An ask is sent once the Mac has had no keyboard or
-    mouse input for 60 seconds, or once it has waited 2 minutes.
+    mouse input for 60 seconds. One the phone can answer is also sent once it has waited 2 minutes; an at-the-Mac
+    ask (`ASK_AT_MAC`) has no such cap, since while you are at the Mac you answer it there (the owner, 2026-12-05,
+    after 10 of 11 at-the-Mac asks alerted while the owner was at the desk). So a sent at-the-Mac ask can read `held`
+    again once you are back at the Mac; the relay keeps it open (it closes only an ask the report no longer has).
+  - **`heldUntil`:** when a held ask's hold ends on its 2-minute cap (`since` plus 2 minutes), or null: for an ask
+    not held, and for an at-the-Mac ask, whose hold ends only when the Mac goes idle. The relay reports every 10
+    seconds only while some held ask has one, and once more right at the earliest. A report from a bosun before this
+    field (no `heldUntil` key at all) is read as capped at `since` plus 2 minutes, as every hold then was.
 - **`watch`:** folders whose change means "ask again", so the relay doesn't need to know bosun's paths.
 
 **`bosun phone answer <ask id> (--choice <label> | --text -) [--json]`** reads the window again and answers only if
@@ -302,8 +313,10 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
   `accountTemporarilyUnavailable` reads as `noAccount`.
 - **The loop.** Its pure decisions are in the codec package and tested with an injected clock. The CloudKit calls
   and processes around them are thin.
-  - **Asks.** It runs `bosun phone report --json` when a `watch` folder changes, every 10 seconds while an ask is
-    held, and every 30 seconds otherwise.
+  - **Asks.** It runs `bosun phone report --json` when a `watch` folder changes, every 10 seconds while a held ask
+    has a `heldUntil` (a hold its cap will end), once more at the earliest `heldUntil`, and every 30 seconds
+    otherwise: an at-the-Mac ask held while you use the Mac waits for the Mac to go idle, which the 30 s report
+    notices (`RelaySchedule.due`'s `holdEnds`).
     - A new unheld ask is saved as an `Ask` record named after its id, with a save that only creates. A save that
       fails because the record exists means the ask was already sent, so a restart never sends one twice.
     - An ask that is gone goes into the Mac record's `closed` list, which the relay owns (as it owns `missed`,
@@ -512,7 +525,11 @@ for them. One design, in two steps:
 **Which proposals.** Every open item whose pending proposal needs you (`approvals.needs_you`: no approval, an
 approval for an earlier version, or an approved call that failed), whatever its kind: an outward call with a spec, a
 task to accept, an outreach message, a learning change. One already approved and waiting on the orchestrator to make
-the call does not need you, and is not sent.
+the call does not need you, and is not sent; nor is a merge that a pre-approval covers (`approvals.needs_you_now`: I
+approved it ahead of time in chat, and bosun makes it once the PR is ready; [approvals.md](approvals.md#6-approved-ahead-of-time)).
+A merge it no longer covers (runs used, time past) is sent as before. A pre-approval the orchestrator offers for my
+yes is sent as a proposal of its own, answerable behind Face ID, whose card bosun writes from the offer (every PR,
+the calls, when it ends); Approve records the grant ([approvals.md](approvals.md#6-approved-ahead-of-time)).
 
 **The ask's fields.** The fields every ask has, set so that a build that knows no `proposal` still fails closed, and
 four that only grow the contract:
@@ -530,7 +547,7 @@ four that only grow the contract:
 | `yes`, `no` | only when answerable: `Approve`, `Reject` (the labels `bosun phone answer --choice` takes) |
 | `variant` | `active`, not `timeSensitive`: no window stops while a proposal waits |
 | `since` | `proposed_at` |
-| `held` | the same hold as a window's ask, from `proposed_at` |
+| `held` | the same hold as a window's ask of its category, from `proposed_at`: an answerable proposal's capped at 2 minutes, an at-the-Mac one's not |
 | `item` (new) | the ledger id, unhashed |
 | `action` (new) | the action line, redacted, at most 600 characters (the body today; kept apart so that the body's wording can change) |
 | `specHash` (new) | the spec's hash (`approvals.spec_hash`), which an approval is tied to; left out for a proposal with no spec |
@@ -549,9 +566,12 @@ there (checked), and the relay keeps its own state in `relay/` below it. Measure
 
 **What step 1 accepts.**
 
-- A proposal can wait for hours. The relay reports every 30 s (every 10 s only while an ask is held,
+- A proposal can wait for hours. The relay reports every 30 s (every 10 s only while a held ask has a `heldUntil`,
   `reportIntervalWhileHeld`), and at once on each ledger write, since the state folder is watched; while any ask is
-  open it polls answers every 5 s, as it does for a window that waits at a prompt.
+  open it polls answers every 5 s, as it does for a window that waits at a prompt. An at-the-Mac proposal is held
+  with no cap while the Mac is in use, so it has no `heldUntil` and leaves the report at every 30 s: a report costs
+  about 1.4 s of wall time and as much CPU (measured 2026-12-05), which every 10 s all day at the desk would not
+  be worth. It reaches the phone up to 30 s after the Mac goes idle (60 s without input), not 10 s.
 - The first report after the update sends every proposal that already needs you, each an alert, once.
 - Today's relay writes the `Ask` record from the fields it knows, so `item`, `action`, `specHash` and `answerable`
   stay on the Mac. In step 2 the phone carries `answerable` and `item` (and `action`, should the body's wording drift
@@ -767,7 +787,8 @@ Smaller items:
 - **The report:** a `kind` that isn't a string fails the whole report (it should fail closed to a dialog); no test
   that an unknown `mac.status` field survives; a big integer in `mac.status` passes through `Any`.
 - **The engine's tests:** a sent ask that comes back held, a pause beating a wake, a wake or gap skipping the backoff,
-  the re-entrant tick guard, a blank id with a name, an empty `mac.name`.
+  the re-entrant tick guard, a blank id with a name, an empty `mac.name`, a hold with no cap left at the 30 s report
+  and a capped one reported every 10 s and right at its `heldUntil`.
 - **The bosun runner:** invalid UTF-8 on stderr empties the line; a group member that ignores SIGTERM outlives the
   leader, and the SIGKILL path is untested; an infinite or NaN timeout traps; cancellation is ignored; spawn
   attribute and `fcntl` return codes are dropped.

@@ -75,6 +75,8 @@ struct WaitingView: View {
           empty
         }
       }
+      // Every state on bosun's ground, the empty and error screens too (the system's empty view has none).
+      .bosunGround()
       .navigationTitle("Waiting")
       .appHeader()
       .modifier(WaitingCountSubtitle(text: showsList ? headline : nil))

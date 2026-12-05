@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from agent_files import Ask
@@ -22,7 +22,10 @@ STATUS_VERSION = 1
 DOING_MAX = 120
 ELLIPSIS = "\u2026"
 HOLD_IDLE_SECONDS = 60  # an ask is sent once the Mac has been idle this long...
-HOLD_WAIT_SECONDS = 120  # ...or the ask has waited this long
+HOLD_WAIT_SECONDS = (
+    120  # ...or, for an ask the phone can answer, once it has waited this long; an at-the-Mac ask
+)
+# (AT_MAC_CATEGORY) has no such cap: while the Mac is in use it is answered there (the owner, 2026-12-05)
 
 PROPOSAL_KIND = "proposal"
 # A permission whose command is too long for its body, sent whole in `command`: a kind a phone that cannot
@@ -191,11 +194,29 @@ def _category(ask: Ask) -> str:
     return _CATEGORIES.get(ask.kind, "ASK_AT_MAC")  # an unknown kind fails closed to a dialog
 
 
-def _held(facts: PhoneFacts, since: datetime) -> bool:
-    if facts.idle_seconds is None:
+def _held(facts: PhoneFacts, since: datetime, category: str) -> bool:
+    """Whether the ask waits for me to leave the Mac: no input for HOLD_IDLE_SECONDS sends it, and so does
+    HOLD_WAIT_SECONDS of waiting, but only for an ask the phone can answer (an at-the-Mac one stays while the
+    Mac is in use, since the phone could only say to go to the Mac). An unknown idle time holds nothing."""
+    if facts.idle_seconds is None or facts.idle_seconds >= HOLD_IDLE_SECONDS:
         return False
-    waited = (_aware(facts.now) - _aware(since)).total_seconds()
-    return facts.idle_seconds < HOLD_IDLE_SECONDS and waited < HOLD_WAIT_SECONDS
+    if category == AT_MAC_CATEGORY:
+        return True
+    return (_aware(facts.now) - _aware(since)).total_seconds() < HOLD_WAIT_SECONDS
+
+
+def _hold(facts: PhoneFacts, since: datetime, category: str) -> dict[str, Any]:
+    """`held`, and `heldUntil`: when a held ask's hold ends on its cap, so that the relay reports every 10 s
+    only while a cap can end a hold, and right at its end; null for an at-the-Mac ask, whose hold ends only
+    when the Mac goes idle, which the relay's 30 s report notices (docs/design/phone-relay.md)."""
+    held = _held(facts, since, category)
+    capped = held and category != AT_MAC_CATEGORY
+    if not capped:
+        return {"held": held, "heldUntil": None}
+    end = since + timedelta(seconds=HOLD_WAIT_SECONDS)
+    if end.microsecond:  # whole seconds, rounded up: never before the hold really ends
+        end = end.replace(microsecond=0) + timedelta(seconds=1)
+    return {"held": held, "heldUntil": _time(end)}
 
 
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
@@ -219,7 +240,7 @@ def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, di
         category=_category(ask),
         variant="timeSensitive",
         since=_time(since),
-        held=_held(facts, since),
+        **_hold(facts, since, _category(ask)),
     )
     if ask.command:  # only an answerable one carries it (phone_live._at_the_mac drops it)
         # at the Mac by its category, so that no notification, Lock Screen card or Siri offers Approve on the
@@ -246,7 +267,6 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
         "category": AT_MAC_CATEGORY,
         "variant": "active",
         "since": _time(since),
-        "held": _held(facts, since),
         "item": proposal.item_id,
         "action": action,
         "answerable": proposal.answerable,
@@ -261,6 +281,7 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
             effect=proposal.effect or (CALL_EFFECT if proposal.spec_hash else TASK_EFFECT),
             category=DECIDE_AUTH_CATEGORY,
         )
+    entry.update(_hold(facts, since, entry["category"]))
     if proposal.spec_hash:
         entry["specHash"] = proposal.spec_hash
     return since, entry

@@ -259,6 +259,30 @@ import Testing
     #expect(world.ui.lastSpec?.scroll == problems.joined(separator: "\n"))
   }
 
+  @Test func clearWarningsRunsStatusClearAndLooksAgain() async throws {
+    let world = try await World(status: "status-warning")
+    await world.refresh(.launch)
+    try await world.reply(Bosun.clearProblems, fixture: "status-ok")
+    world.ui.answer("Clear Warnings")
+    await world.coordinator.perform(.showProblems)
+    await world.coordinator.settle()
+    #expect(world.ui.lastSpec?.buttons == ["OK", "Open acme-web", "Clear Warnings"])
+    #expect(await world.cli.calls.contains(Bosun.clearProblems.args))
+    let looks = await world.cli.calls.filter { $0 == Bosun.status.args }
+    #expect(looks.count >= 2)
+  }
+
+  @Test func aClearThatFailsSaysWhy() async throws {
+    let world = try await World(status: "status-warning")
+    await world.refresh(.launch)
+    await world.reply(Bosun.clearProblems, exited(1, "", err: "could not record the clear: read-only\n"))
+    world.ui.answer("Clear Warnings")
+    world.ui.answer("OK")
+    await world.coordinator.perform(.showProblems)
+    await world.coordinator.settle()
+    #expect(world.ui.lastSpec?.title == "Cannot clear the warnings")
+  }
+
   @Test func showWhatsWrongOpensTheWindowThatNeedsYouInTerminal() async throws {
     let world = try await World(status: "status-attention")
     await world.refresh(.launch)

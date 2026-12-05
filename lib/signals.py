@@ -12,9 +12,10 @@ call's tool_use_id, stamped to the millisecond: which call a prompt is about whi
 event becomes one compact line in $BOSUN_STATE_DIR/signals/<window>.jsonl: the time, the event,
 its kind (notification type, tool, error type, start source or end reason), the session id and a
 short redacted detail. The file is trimmed to its newest half once it passes
-BOSUN_SIGNALS_MAX_KB. The async hooks may run at once (a PermissionRequest, then its Notification), so the
-append and the trim hold <window>.lock. A problem is one stamped ERROR line on stderr, which `bosun hook`
-writes to the hook log, where the watchdog's log-errors check finds it.
+BOSUN_SIGNALS_MAX_KB, keeping the session's start (`trim`). The async hooks may run at once (a
+PermissionRequest, then its Notification), so the append and the trim hold <window>.lock. A problem is
+one stamped ERROR line on stderr, which `bosun hook` writes to the hook log, where the watchdog's
+log-errors check finds it.
 
 Readers (the watchdog, events) only add to what Claude's session records and transcripts already
 tell them: what a waiting window was asked, which background work kept a window in shell, and a
@@ -160,13 +161,27 @@ def signals_path(state_dir: Path, window: str) -> Path:
 
 
 def trim(path: Path, max_bytes: int) -> None:
-    """Keep the newest half of <path> once it passes <max_bytes>."""
+    """Keep the newest half of <path> once it passes <max_bytes>, and the newest SessionStart line of the half
+    let go when the half kept has none: `claude_state.adopt` finds a window's conversation by it, and a long
+    session's PreToolUse and PostToolUse lines would otherwise push its own start out."""
     if path.stat().st_size <= max_bytes:
         return
     lines = path.read_text().splitlines(keepends=True)
+    dropped, kept = lines[: len(lines) // 2], lines[len(lines) // 2 :]
+    if not any(_is_session_start(line) for line in kept):
+        start = next((line for line in reversed(dropped) if _is_session_start(line)), None)
+        kept = [start, *kept] if start else kept
     temporary = path.with_suffix(".tmp")
-    temporary.write_text("".join(lines[len(lines) // 2 :]))
+    temporary.write_text("".join(kept))
     temporary.replace(path)
+
+
+def _is_session_start(line: str) -> bool:
+    try:
+        found = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(found, dict) and found.get("event") == SESSION_START
 
 
 @contextlib.contextmanager

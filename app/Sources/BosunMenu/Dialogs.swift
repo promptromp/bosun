@@ -3,7 +3,8 @@ import BosunMenuCore
 
 // `DialogSpec`s as `NSAlert`s: the buttons in the spec's order, Return on the one the spec makes the default
 // (none for a destructive action), Escape on its cancel button, nothing on the rest, an accessory view with a
-// scrolling read-only text view (the notes, the plan, the problems) and the check boxes.
+// scrolling read-only text view (the notes, the plan, the problems) and a Copy button under it that puts its text
+// on the pasteboard and leaves the dialog open (an alert's own buttons close it), and the check boxes.
 // `build` makes the alert without showing it, so it is tested as built; `AlertPresenter` shows it, with the app
 // briefly a regular app so the alert comes to the front.
 
@@ -14,8 +15,27 @@ struct BuiltAlert {
   let alert: NSAlert
   let boxes: [(id: String, button: NSButton)]
   let scroll: NSScrollView?
+  /// The Copy button under the text, and its target, which the button holds only weakly.
+  let copy: (button: NSButton, target: CopyText)?
 
   var scrollText: NSTextView? { scroll?.documentView as? NSTextView }
+}
+
+/// Copy's action: the text, on the pasteboard it was given.
+@MainActor
+final class CopyText: NSObject {
+  let text: String
+  let pasteboard: NSPasteboard
+
+  init(_ text: String, pasteboard: NSPasteboard) {
+    self.text = text
+    self.pasteboard = pasteboard
+  }
+
+  @objc func copyText(_ sender: Any?) {
+    pasteboard.clearContents()
+    pasteboard.setString(text, forType: .string)
+  }
 }
 
 @MainActor
@@ -23,7 +43,7 @@ enum Dialogs {
   private static let accessoryWidth: CGFloat = 440
   private static let scrollHeight: CGFloat = 150
 
-  static func build(_ spec: DialogSpec) -> BuiltAlert {
+  static func build(_ spec: DialogSpec, pasteboard: NSPasteboard = .general) -> BuiltAlert {
     let alert = NSAlert()
     alert.messageText = spec.title
     alert.informativeText = spec.message
@@ -32,12 +52,14 @@ enum Dialogs {
       alert.addButton(withTitle: title).keyEquivalent = keyEquivalent(of: index, in: spec)
     }
     let scroll = spec.scroll.map(scrollView(showing:))
+    let copy = spec.scroll.map { copyButton($0, pasteboard: pasteboard) }
     let boxes = spec.boxes.map { (id: $0.id, button: checkbox($0)) }
     var views: [NSView] = []
     if let scroll { views.append(scroll) }
+    if let copy { views.append(copy.button) }
     views += boxes.map(\.button)
     if !views.isEmpty { alert.accessoryView = stack(views) }
-    return BuiltAlert(spec: spec, alert: alert, boxes: boxes, scroll: scroll)
+    return BuiltAlert(spec: spec, alert: alert, boxes: boxes, scroll: scroll, copy: copy)
   }
 
   /// Return for the spec's default button, Escape for its cancel button, nothing for the rest. Set for every
@@ -74,6 +96,17 @@ enum Dialogs {
   }
 
   // MARK: views
+
+  private static func copyButton(_ text: String, pasteboard: NSPasteboard) -> (
+    button: NSButton, target: CopyText
+  ) {
+    let target = CopyText(text, pasteboard: pasteboard)
+    let button = NSButton(title: "Copy", target: target, action: #selector(CopyText.copyText(_:)))
+    button.controlSize = .small
+    button.bezelStyle = .push
+    button.toolTip = "Copy this text"
+    return (button, target)
+  }
 
   private static func checkbox(_ box: DialogBox) -> NSButton {
     let button = NSButton(checkboxWithTitle: box.title, target: nil, action: nil)

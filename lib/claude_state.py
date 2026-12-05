@@ -1112,6 +1112,43 @@ def mid_turn_prompt(entry: dict[str, Any]) -> str | None:
     return text if text and not text.startswith(TASK_NOTIFICATION) else None
 
 
+RECEIVED_TAIL_BYTES = 1 << 20  # the transcript's tail `received` reads: a send looks seconds after its paste
+
+
+def same_prompt(a: str, b: str) -> bool:
+    """The same message, read as a prompt (pasted text unwrapped) and with its whitespace runs as one."""
+    return " ".join(prompt_text(a).split()) == " ".join(b.split())
+
+
+def took(entry: dict[str, Any], text: str) -> bool:
+    """Whether <entry> says the session took <text>: queued while its turn ran (a `queue-operation`
+    enqueue, which the turn then takes or removes into it), or a prompt of its own."""
+    if entry.get("type") == "queue-operation":
+        return entry.get("operation") in ("enqueue", QUEUE_DELIVERED) and same_prompt(
+            str(entry.get("content") or ""), text
+        )
+    prompt = typed_prompt(entry)
+    return prompt is not None and same_prompt(prompt[0], text)
+
+
+def received(entry: dict[str, Any], text: str, since: datetime) -> bool:
+    """Whether the session of <entry>, a running-session record, took <text> after <since>: what `bosun send`
+    asks when the message still shows in the input line, where Claude Code leaves one sent while its turn
+    runs until the turn takes it. An earlier send of the same text never counts."""
+    transcript = session_transcript(entry)
+    if transcript is None or not text.strip():
+        return False
+    for found in reversed(transcript_tail(transcript, RECEIVED_TAIL_BYTES)):
+        at = entry_time(found)
+        if at is None:
+            continue
+        if at < since:
+            return False
+        if took(found, text):
+            return True
+    return False
+
+
 def delivered_prompts(transcript: Path) -> list[Prompt]:
     """Every prompt the session received from its user, oldest first: user_prompts, plus those
     delivered into a running turn (origin mid-turn). Tool results, meta entries, the summary after

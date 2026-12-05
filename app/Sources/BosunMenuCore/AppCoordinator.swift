@@ -232,13 +232,24 @@ public final class AppCoordinator {
   }
 
   /// What's Wrong: the problems, and the offer to open the first window that needs you, which runs `bosun attach
-  /// <window>` in Terminal (as Run Doctor runs `bosun doctor`).
+  /// <window>` in Terminal (as Run Doctor runs `bosun doctor`), and, with warnings to clear, Clear Warnings, which
+  /// runs `bosun status --clear` and looks again.
   private func showProblems() async {
     guard let snapshot else { return }
-    let answer = await ui.present(problemsSpec(snapshot.problems, attention: snapshot.needsYou))
-    if let window = problemsWindow(snapshot.needsYou, answer: answer) {
+    let spec = problemsSpec(
+      snapshot.problems, attention: snapshot.needsYou, clearable: snapshot.clearableCount)
+    let answer = await ui.present(spec)
+    if problemsClears(spec, answer: answer) {
+      await clearProblems()
+    } else if let window = problemsWindow(snapshot.needsYou, answer: answer) {
       await openTerminal(running: ["attach", window])
     }
+  }
+
+  private func clearProblems() async {
+    let result = await cli.run(Bosun.clearProblems)
+    if result.outcome != .exited(0) { await fail("Cannot clear the warnings", failureText(result)) }
+    await refresh(.afterAction)
   }
 
   private func openConsole() async {

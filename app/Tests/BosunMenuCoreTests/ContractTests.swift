@@ -36,6 +36,12 @@ import Testing
     let status = try Fixtures.status("status-warning")
     #expect(status.sentence == "bosun is running, with a warning")
     #expect(status.problems == ["The acme-web window has waited at a prompt for 45 min."])
+    #expect(status.clearableCount == 1)
+  }
+
+  @Test func aBosunThatDoesNotSayWhatClearWouldHideOffersNoClear() throws {
+    let text = try Fixtures.text("status-warning").replacingOccurrences(of: "\"clearable\": 1,", with: "")
+    #expect(try decodeContract(StatusSnapshot.self, from: text).clearableCount == 0)  // the fixture's is 1
   }
 
   @Test func aQuitLeavesTheStoppedFields() throws {

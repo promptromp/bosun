@@ -1,3 +1,4 @@
+import BosunMenuTestSupport
 import Foundation
 import Testing
 
@@ -15,6 +16,33 @@ import Testing
     await hold.open()
     await look.value
     #expect(world.coordinator.login == true)
+  }
+
+  /// A status that hangs while the menu is opened again and again: the menu keeps what it showed, a choice is
+  /// still carried out, and the opens add one look after the one held, not one each.
+  @Test func aStatusThatHangsHoldsNeitherTheMenuNorItsChoices() async throws {
+    let fake = FakeBosunCLI()
+    let hold = HeldReading(inner: fake, args: Bosun.status.args)
+    let ui = FakeUI()
+    await fake.replaceReply(Bosun.status.args, exited(0, try Fixtures.text("status-ok")))
+    await fake.replaceReply(Bosun.appStatus.args, exited(0, try Fixtures.text("app-status")))
+    let coordinator = AppCoordinator(
+      cli: hold, ui: ui, options: LaunchOptions(atLogin: true, testHooks: nil), clock: ManualClock(),
+      scripts: FakeScripts())
+    await coordinator.refresh(.launch)
+    await coordinator.settle()
+    await hold.arm()
+    let held = Task { await coordinator.menuWillOpen() }
+    #expect(await hold.gate.waitForWaiter())
+    for _ in 0..<20 { await coordinator.menuWillOpen() }  // each returns at once
+    await coordinator.perform(.help(.guide))
+    #expect(ui.opened == [Links.guide])
+    #expect(ui.rendered.last?.model.header.sentence == "bosun is running")
+    await hold.gate.open()
+    await held.value
+    await coordinator.settle()
+    // The launch's look, the held one, and one after it for all twenty opens
+    #expect(await fake.calls.filter { $0 == Bosun.status.args }.count == 3)
   }
 
   @Test func aUpdateCheckThatHangsDoesNotHoldTheLooks() async throws {

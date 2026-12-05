@@ -190,6 +190,25 @@ Calls made from the research and the builder check, to check while reading:
   loaded or unloaded by `bosun app login on|off`; the menu item shows its state (since the control panel, the
   Settings window's switch: [the Settings window](control-panel.md#the-settings-window)). A plain plist, as for
   bosun's other jobs: one place that manages launchd, and uninstall already knows how to take them back.
+- **Scheduled as an app.** The plist says `ProcessType` `Interactive`. Without it launchd ran the job as a daemon
+  (`launchctl print` said `spawn type = daemon (3)`): its CPU and I/O throttled, as `man launchd.plist` says of a job
+  that names no type. Under load the menu then opened late, though the app never waits on bosun when its menu opens:
+  the menu shows what the last look drew at once, the look the open asks for runs its `bosun status --json` off the
+  main thread and is drawn in place, opens that come during a look add one look after it, and the update check
+  runs outside the look, at most once a minute. Measured on 2026-12-05 on a 12-core Mac with the load at about 98
+  (36 busy processes): the same probe under a job with no type and one with `Interactive` woke from a 10 ms sleep a
+  median 99 ms late (95th percentile 180, worst 316) against 3 ms (5, 9), and did a fixed piece of work in 9.1 s
+  against 0.18 s. A 35-second sample of the app's main thread under that load found it idle in its event loop, a
+  whole menu drawn in about 13 ms, and the commands started on a utility-QoS worker thread. An app opened by you
+  (Finder, Spotlight) was always an app; a copy that the login job started runs as one from the job's next load (an
+  update reloads a changed plist, and its RunAtLoad starts the app again). That reload stops the app, which may
+  have started the update itself: shown with a throwaway job like the app's (`AbandonProcessGroup`), whose compiled
+  Swift parent started a script through `Process` (as the app starts `bosun update --yes`): the script, in a
+  process group of its own, booted out its parent's job, outlived it, and loaded the job again, whose new copy came
+  up. The load itself came from test runs
+  side by side; the repository's own suites now take machine-wide CPU slots (docs/development.md, "CPU slots"):
+  three `pytest -n auto` runs started together took turns with the ten slots of that Mac (done after 97, 193 and
+  289 s), and its load stayed between 29 and 67, other work included, where it had reached about 200.
 
 ## The CLI side
 
@@ -203,7 +222,9 @@ Calls made from the research and the builder check, to check while reading:
   about one window, which the finding names itself (`Finding.window`, set by the checks that go over the windows one
   by one: `stalled-start`, `waiting`, `long-shell`, `spend-limit`, `context-size`, `no-credit`; never parsed from its key), in the
   order of `problems`, then each window waiting at a prompt that the `waiting` check has not named yet, which no level
-  counts), so the app can offer to open one (`bosun attach <window>`). Its level comes
+  counts), so the app can offer to open one (`bosun attach <window>`), and `clearable` (added under contract 1 with
+  bosun.app 0.1.5): how many of `problems` `bosun status --clear` would hide now, 0 meaning the app offers no
+  Clear Warnings. Its level comes
   from what the console's health view and the watchdog already compute (`lib/console_sessions.py`,
   `lib/watchdog.py`), in one pure function, so the menu, the console and the watchdog never disagree.
   Built as `lib/menu_status.py` (the pure function, `snapshot`) and `lib/menu_status_live.py` (its facts, read-only,
@@ -454,7 +475,8 @@ Where what is built differs from what this note said before, or says more:
   is up to date"; the six-hourly and menu-open checks (at most once a minute) only show the badge.
   `Show Logs` opens the folder `status --json` names; Run Doctor and Uninstall bosun… open a `.command` file in
   the app's temporary folder, which runs the command and waits for Return. When the status names windows that need
-  you (`attention`), Show What's Wrong… offers "Open <window>" for the first (its second button: OK stays the default, so Return and Escape only close it),
+  you (`attention`), Show What's Wrong… (its list with a Copy button under it, and Clear Warnings last when
+  `clearable` is above 0, running `bosun status --clear --json`, 2026-12-05) offers "Open <window>" for the first (its second button: OK stays the default, so Return and Escape only close it),
   names the others in its text with `bosun attach <window>`, and lists a window's own line (a wait at a prompt, no
   problem of any level) after the problems; Open runs `bosun attach <window>` the same way (2026-11-14, after a
   window sat at Claude Code's once-only Claude in Chrome screen and another at oh-my-zsh's update question, and the

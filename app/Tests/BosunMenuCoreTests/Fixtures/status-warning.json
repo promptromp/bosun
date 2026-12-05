@@ -5,6 +5,7 @@
       "window": "acme-web"
     }
   ],
+  "clearable": 1,
   "console": {
     "running": false,
     "url": null

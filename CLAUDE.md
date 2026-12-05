@@ -49,7 +49,8 @@ of truth, so don't copy rules into this file.
   (`window_specs`: orchestrator, sessions.yml entries, checkin), tmux, the one
   launch path (`build_launch_command`, used by `start`, `refresh` and `send`), and the launchd
   labels and plist rendering (from `templates/launchd.plist`, `launchd-watchdog.plist`,
-  `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist` and `launchd-app.plist`:
+  `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist` and `launchd-app.plist`
+  (the one with `ProcessType` `Interactive`: an app, never throttled as a daemon):
   one label helper each, such as `now_label`, listed once in `job_labels`; the login job (`login_label`, rendered only
   with `BOSUN_START_AT_LOGIN=1`) runs `bosun morning --at-login`, whose decision is `lib/login_start.py`, and a reload
   leaves it `login_reload_marker` so that the run knows it is no login), and `lock_here` (`lib/run_locked.py`: a lock
@@ -92,7 +93,10 @@ of truth, so don't copy rules into this file.
   your approval and what each lacks in the ledger); the gated outward calls are one table there, `GATED_*`). `lib/approvals.py` (pure): action specs
   and exact matching, whose prompts count for an approval's quote and since when (`yes_since`: a proposal recorded
   just after the plan that showed it), the standing classes (`STANDING_CLASSES`), matching a call's result to the
-  approval it used and where a proposal stands for me (`proposal_status`); `lib/approval_words.py` (pure): whether a quote is
+  approval it used and where a proposal stands for me (`proposal_status`), and pre-approvals (`Grant`: my yes
+  ahead of time for merges or ready of named PRs, `ledger pre-approve`, a `pre-approved` history entry; `pre_approved`
+  in the guard, `covered`/`needs_you_now` in the lists; `Offer`, a grant offered on the phone, whose card and answer
+  are `lib/phone_proposals.py`'s); `lib/approval_words.py` (pure): whether a quote is
   my words (`approval_quote_in`, `QUOTE_RULE`; whether they say yes is the orchestrator's judgment by `policy.md`,
   measured by the cases in `evals/approvals/`), which
   `ledger approve`, the guard and `kg`'s quotes (`words_in`) use; `ledger propose --send|--run|--tool` and `ledger approve` store
@@ -319,7 +323,7 @@ of truth, so don't copy rules into this file.
   `export-options` the export plists); a git-ignored `phone/Config/Local.xcconfig` overrides them for a fork;
   `tests/unit/test_publisher_values.py` fails on the publisher's values in any other tracked file. Signing reads the
   App Store Connect key from `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` and prints no value;
-  the build number is the UTC time. `tools/phone_icons.py` makes the icons and the card's knot glyph from
+  the build number is the UTC time. `tools/phone_icons.py` makes the icons, the card's knot glyph and the launch screen from
   `docs/assets/logo.png` (`phone/build.sh icons`). Its hooks and CI job are under Tooling. The iCloud container keeps
   the proof of concept's `.poc` name, so the installed TestFlight app keeps its data.
 - `orchestrator/policy.md` (appended to the orchestrator's system prompt),
@@ -623,6 +627,11 @@ Action, the sandbox's Docker base image, a pre-commit hook revision or a uv deve
 major update, a production dependency or anything not opened by Dependabot waits for a person. Auto-merge
 adds the pull request to the merge queue once its required checks pass (the repository setting "Allow
 auto-merge" must be on). A new ecosystem in `dependabot.yml` goes in that workflow's condition too.
+
+Test runs side by side share a machine-wide cap (`tools/cpu_slots.py`, docs/development.md "CPU slots"): each
+worker of `pytest -n auto` (the unit tests' conftest, `pytest_xdist_auto_num_workers`) and each shard of `tests/smoke.sh
+--jobs N` (which runs itself again under `cpu_slots.py run`) takes a slot, a flock in `~/.cache/bosun-tests/`; cores
+less two by default, `BOSUN_TEST_CPUS` (0: off); none in CI.
 
 When a limit trips, split the function rather than raising the limit. Suppress a finding only
 with an inline comment that says why (as for the jq and GraphQL strings). The formatters rewrite

@@ -82,10 +82,11 @@ def errors_since(path: Path, cutoff: datetime) -> list[str]:
     return found[::-1]
 
 
-def recent_log_errors(log_dir: Path, now: datetime) -> tuple[str, ...]:
-    """The ERROR lines of the logs the watchdog scans (and only those) from the last hour, as "<log>: <line>".
-    A log not written to within the hour has none. Nothing is recorded."""
-    cutoff = now - LOG_WINDOW
+def recent_log_errors(log_dir: Path, now: datetime, cleared: datetime | None = None) -> tuple[str, ...]:
+    """The ERROR lines of the logs the watchdog scans (and only those) from the last hour, as "<log>: <line>",
+    but none from before the last clear (<cleared>). A log not written to within the hour has none. Nothing is
+    recorded."""
+    cutoff = max(now - LOG_WINDOW, cleared or now - LOG_WINDOW)
     found: list[str] = []
     for path in watchdog.scanned_logs(log_dir):
         try:
@@ -94,6 +95,15 @@ def recent_log_errors(log_dir: Path, now: datetime) -> tuple[str, ...]:
         except FileNotFoundError:  # rotated away while we looked
             continue
     return tuple(found)
+
+
+def logs_cleared(checks: Mapping[str, Any] | None) -> datetime | None:
+    """When you last cleared the problems (the watchdog's state, through its checks' data), if ever."""
+    at = (checks or {}).get("logs_acknowledged")
+    try:
+        return datetime.strptime(at, watchdog.STAMP) if isinstance(at, str) else None
+    except ValueError:
+        return None
 
 
 # ---- the rest ------------------------------------------------------------------------------------
@@ -346,6 +356,7 @@ def gather(
     windows = attempt("sessions", lambda: read_list(run, "sessions", "--json"))
     checks, gate, job = watchdog_parts(collector, config, run, now, settings.log_dir, kernel_time)
     updating, waiting_for = update_facts(state_dir)
+    since = logs_cleared(checks)
     return StatusFacts(
         windows=windows,
         checks=checks,
@@ -358,11 +369,32 @@ def gather(
         update_last=last_update(state_dir),
         console_running=console_token.running(state_dir),
         keep_awake_until=keep_awake.keep_awake_until(state_dir, settings.session),
-        log_errors=attempt("logs", lambda: recent_log_errors(settings.log_dir, now)) or (),
+        log_errors=attempt("logs", lambda: recent_log_errors(settings.log_dir, now, since)) or (),
         log_dir=str(settings.log_dir),
         errors=dict(collector.errors),
         watchdog_job=job,
     )
+
+
+def clear(
+    env: Mapping[str, str], now: datetime, run: Run, kernel_time: KernelTime
+) -> tuple[int, dict[str, Any]]:
+    """`bosun status --clear`: clear the warnings shown now (the clearable findings, by key, and the ERROR
+    lines logged so far) in the watchdog's state, under its lock; a finding comes back once it goes away and
+    is found again, and a new ERROR line shows. Errors stay. Returns how many problems it cleared, and the
+    snapshot after it."""
+    facts = gather(env, now, run, kernel_time)
+    count = menu_status.clearable(facts)
+    with watchdog.locked_state(console_live.Settings.from_env(env).state_dir) as state:
+        watchdog.acknowledge(state, menu_status.clearable_keys(facts.checks), now)
+    return count, menu_status.snapshot(gather(env, now, run, kernel_time), now)
+
+
+def cleared_line(count: int, after: Mapping[str, Any]) -> str:
+    """What `bosun status --clear` says without --json."""
+    head = f"cleared {menu_status.plural(count, 'problem')}" if count else "nothing to clear"
+    left = len(after["problems"])
+    return f"{head}; {menu_status.plural(left, 'problem')} left (an error is never cleared)" if left else head
 
 
 def main(
@@ -375,6 +407,8 @@ def main(
     parser = argparse.ArgumentParser(prog="bosun status --json", allow_abbrev=False)
     parser.add_argument("--config-error", metavar="TEXT", help="bosun.env could not be read: say so")
     parser.add_argument("--doctor-watchdog", action="store_true", help="bosun doctor's line on the watchdog")
+    parser.add_argument("--clear", action="store_true", help="clear the warnings shown now")
+    parser.add_argument("--human", action="store_true", help="with --clear: a line, not the object")
     parser.add_argument("--state-dir", type=Path)
     parser.add_argument("--log-dir", type=Path)
     args = parser.parse_args(argv)
@@ -387,6 +421,8 @@ def main(
             parser.error("--doctor-watchdog needs --state-dir and --log-dir")
         print("\t".join(doctor_watchdog(args.state_dir, args.log_dir, moment, kernel_time)))
         return 0
+    if args.clear:
+        return cleared(os.environ if env is None else env, moment, run, kernel_time, args.human)
     try:
         # Whatever anything prints while the facts are gathered (the watchdog's state loading says
         # what it could not read) goes to stderr: stdout is the one object
@@ -396,6 +432,19 @@ def main(
     except Exception as exc:  # noqa: BLE001 - the app reads one object whatever went wrong in here
         out = menu_status.failure(f"bosun status could not be completed: {exc!r}", menu_status.WARNING)
     print(json.dumps(out))
+    return 0
+
+
+def cleared(env: Mapping[str, str], now: datetime, run: Run, kernel_time: KernelTime, human: bool) -> int:
+    """Run the clear and say what came of it: the status object after it (the app's), or a line. A clear that
+    could not be made exits 1, saying why on stderr."""
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            count, after = clear(env, now, run, kernel_time)
+    except OSError as exc:
+        print(f"bosun status --clear: could not record the clear: {exc}", file=sys.stderr)
+        return 1
+    print(cleared_line(count, after) if human else json.dumps(after))
     return 0
 
 

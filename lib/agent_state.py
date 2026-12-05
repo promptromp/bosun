@@ -9,6 +9,8 @@ Usage: agent_state.py registered <pid>...               the first of them that i
        agent_state.py live <session-id>                 the pid of a running agent holding that session
        agent_state.py context <pid>                     how large its conversation is
        agent_state.py launch <pid>                      model<TAB>effort<TAB>bosun it was launched with
+       agent_state.py received <pid> <since> < text     exit 0 if it took the text after <since> (epoch
+                                                        seconds): queued while a turn ran, or a prompt
        agent_state.py resolve <harness> <dir> <name>    the session that agent knows by <name> in <dir>
        agent_state.py keep <harness> <window> <dir> <name> <id>
                                                         record the running session <id> as <name>, for a
@@ -37,7 +39,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -59,6 +61,8 @@ class Agent(Protocol):
     def record(self, pid: int | str) -> dict[str, Any] | None: ...
     def is_stale(self, entry: dict[str, Any]) -> bool: ...  # its pid now belongs to another process
     def session_transcript(self, entry: dict[str, Any]) -> Path | None: ...  # None: bosun reads none of it
+    # whether it took <text> after <since> (queued while a turn ran, or as a prompt); False: not known
+    def received(self, entry: dict[str, Any], text: str, since: datetime) -> bool: ...
     def registered(self, pids: Iterable[str]) -> str | None: ...
     def describe(self, pid: str) -> dict[str, Any] | None: ...
     def live_pid(self, session_id: str) -> int | None: ...
@@ -174,6 +178,24 @@ def describe(pid: str) -> dict[str, Any] | None:
         if described is not None:
             return {**described, "harness": harness}
     return None
+
+
+def received(pid: str, text: str, since: datetime) -> bool:
+    """Whether the agent running as <pid> took <text> after <since>, by its own record of it (`bosun send`,
+    when the message still shows in the input line: Claude Code keeps a message sent while its turn runs
+    there until the turn takes it)."""
+    entry = record(pid)
+    return entry is not None and AGENTS[entry["harness"]].received(entry, text, since)
+
+
+def cmd_received(args: list[str]) -> int:
+    """received <pid> <since, seconds since the epoch> with the message on stdin: exit 0 if taken, else 1."""
+    try:
+        since = datetime.fromtimestamp(float(args[1]), UTC)
+    except ValueError:
+        print(__doc__.strip(), file=sys.stderr)
+        return USAGE
+    return 0 if received(args[0], sys.stdin.read(), since) else NOT_FOUND
 
 
 def conversation_size(pid: str) -> int | None:
@@ -329,6 +351,7 @@ COMMANDS: dict[str, Command] = {
     "live": (1, lambda args: emit(live_pid(args[0]))),
     "context": (1, lambda args: emit(conversation_size(args[0]))),
     "launch": (1, cmd_launch),
+    "received": (2, cmd_received),
     "profiles": (0, cmd_profiles),
     "windows": (0, cmd_windows),
 }

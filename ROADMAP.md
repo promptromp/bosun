@@ -482,6 +482,22 @@ hours · next start …"); bosun starts when you log in during your hours (`BOSU
 bosun.app 0.1.4 shows a morning run that Start bosun now set going outside your hours as starting (`starting` in the
 status: no grey dot, no second Start), and Open at Login as unknown when the app could not tell.
 
+**Done (2026-12-05):** the login job runs the app as an app (`ProcessType` `Interactive`; it ran as a throttled
+daemon, and its menu opened late on a busy Mac), and the repository's test runs share a machine-wide cap on their
+workers (CPU slots, docs/development.md). **Open:** the same for any repository's tests in bosun's windows (a budget
+per window, or every repo window at a lower priority), a product decision; and which class launchd gives the tmux
+server the morning job starts, which every window inherits.
+
+**Done (2026-12-05), clearing warnings:**
+
+- What's Wrong has Copy, which puts the list on the clipboard.
+- It has Clear Warnings while a warning is listed, which runs the new `bosun status --clear`.
+- A watchdog finding at warning level stays hidden until a full run no longer finds it; when it recurs, it shows
+  again. ERROR lines logged before the clear stop counting.
+- An error, and the state bosun is in (the watchdog not running, a part unread), is never cleared.
+- `clearable` in `status --json` says how many problems a clear would hide.
+- In bosun now; the buttons reach bosun.app with its next release.
+
 **Next:** a DMG download of the notarized app, and a Homebrew cask, which carry what part 2 builds.
 
 ### The iPhone app
@@ -551,13 +567,21 @@ wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left
 and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
 once they have a decision hook.
 
+**Done (2026-12-05): #114's review minors.** `bosun init` can take a set Mac name away (`n`); a phone answer's reads
+stay within its 50 s budget; a long session's signal file keeps its SessionStart line through a trim, which
+`claude_state.adopt` needs; the design note says how a two-line Bash command reads on the screen check; `ledger spawn`'s
+one-line error no longer names `--details`. Left: two agy dialogs in one turn share a phone ask id (task:2026-12-05/121pff, proposed).
+
 **In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
 fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
 primary action, amber only where something waits on you), Waiting as an open list, the header with the knot and a
 gear that opens Settings (three tabs), the card's colours, and the fonts (Atkinson Hyperlegible Next for titles, the
 wordmark in Fredoka). Then short answer buttons on a choice with a recommendation: the button says Use
 recommended, and the row (and the Lock Screen card) shows the option itself, with More opening the other options in
-place. Still to come: `DESIGN.md` with its generated tokens, the other screens, and the Mac app (bosun's window).
+place. Then (#146) Waiting's sections with one meaning per colour (navy actions, teal only for working) and bosun's
+ground on every screen in dark mode; and (branch `phone-look-followups`) the empty and error screens on that ground
+too, an Appearance row in Settings (System, Light, Dark; System by default) and a launch screen with the knot and
+the wordmark. Still to come: `DESIGN.md` with its generated tokens, and the Mac app (bosun's window).
 
 **Next, in order:**
 
@@ -703,7 +727,11 @@ that call for that item; and what my words approve is the orchestrator's judgmen
 after the proposal). And a Stop hook (`bosun guard --stop`, `lib/plan_check.py`) sends the orchestrator's turn
 back once while its plan shows an outward call that is not a pending proposal as shown. Next: a runner for the
 eval set `evals/approvals/cases.jsonl`, which today only collects the cases (real replies, the plan they
-answered, what each approves).
+answered, what each approves). Also since 2026-12-05, approving ahead of time: `bosun ledger pre-approve <mypr
+id>... --quote` records a grant for merges (and marking ready) of named PRs of mine, until a time and for a number of runs each;
+the guard then lets a proposed `gh pr merge|ready <its URL>` through without a new yes once the PR is ready, and a
+re-queue after a merge-queue drop (`bosun queue-watch`) the same way; the phone can give one behind Face ID, from a
+card listing the PRs and when it ends (`--offer`) (design: approvals.md, section 6).
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 
@@ -713,6 +741,9 @@ A PR counts as ready only on a report with `--ci green` and nothing open after i
   each numbered line under *Needs your approval* that holds an outward command against the pending
   proposals, and sends it back to record them before the reply ends (2026-12-05: twice shown unrecorded;
   a yes to such a plan now counts when the call is recorded exactly as shown).
+- Pre-approvals: revisit the defaults (24 hours, 3 runs) after a week of use (decided 2026-12-05 to keep them
+  until then); a live grant's own card on the phone (today `ledger pre-approvals` lists it); more calls than
+  merge and ready only by a new decision (messages never).
 - After a week of `ledger approvals --auto` data, revisit the standing classes (kept strict for
   now): re-review bumps after an addendum, "reviewed" notes on other people's PRs.
 - The same hooks for repo sessions that run in a prompting mode (`repo_session_settings`), if a

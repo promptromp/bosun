@@ -7,6 +7,7 @@
       "command": "gh api graphql -f query='query { repository(owner: \"acme\", name: \"exporter\") { pullRequests(states: OPEN, first: 20) { nodes { number title headRefName mergeable reviewDecision author { login } createdAt updatedAt additions deletions changedFiles labels(first: 10) { nodes { name } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes { ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } } } } } }' --jq '.data.repository.pullRequests.nodes[] | select(.mergeable == \"MERGEABLE\") | [.number, .title, .reviewDecision] | @tsv' | while IFS=$'\\t' read -r number title decision; do echo \"#$number $title ($decision)\"; done | sort -n | head -20",
       "effect": "Runs this command in acme-api's folder, once.",
       "held": false,
+      "heldUntil": null,
       "id": "toolu-0003-whole:4242:session-a",
       "kind": "command",
       "no": "No",
