@@ -40,14 +40,23 @@ TAKES_CHOICE = f"a proposal takes --choice {PROPOSAL_YES} or {PROPOSAL_NO}"
 LEARN_REJECT_NOTE = "rejected from the phone"
 # What a learning change does, for the card's title (learn.TARGET_TEXT, in short), and the targets
 # `bosun learn apply` makes itself (learn.APPLIERS); the others the orchestrator makes, then marks done.
+# A learning change by its target (learn.TARGET_TEXT): the card's title, which leads with the change, and
+# the subtitle's word for it.
 LEARNING_LABELS = {
-    "repo-change": "change bosun",
-    "policy": "add to your policy",
-    "task-rule": "add a rule for every task",
-    "memory": "add a memory note",
-    "setup": "change your setup",
-    "ledger": "correct the ledger",
-    "outreach": "message someone",
+    "repo-change": ("Change bosun", "bosun change"),
+    "policy": ("Add to your policy", "policy rule"),
+    "task-rule": ("Add a rule for every task", "task rule"),
+    "memory": ("Add a memory note", "memory note"),
+    "setup": ("Change your setup", "setup change"),
+    "ledger": ("Correct the ledger", "ledger correction"),
+    "outreach": ("Message someone", "message"),
+}
+# gh commands on a PR by their first words: the title's action and the subtitle's
+GH_LABELS: dict[tuple[str, ...], tuple[str, str, str]] = {
+    ("gh", "pr", "merge"): ("merge", "Merge PR", "merge"),
+    ("gh", "pr", "ready"): ("ready", "Mark PR ready", "mark ready"),
+    ("gh", "pr", "comment"): ("other", "Comment on PR", "comment"),
+    ("gh", "pr", "edit"): ("other", "Edit PR", "edit"),
 }
 LEARNING_APPLIED = frozenset({"memory", "policy", "task-rule"})
 
@@ -75,14 +84,22 @@ def _spec_hash(spec: Any) -> str | None:
 
 @dataclass(frozen=True)
 class Card:
-    """What the phone's card says of a proposal: its kind, the label its title starts with, a body that
-    says what Approve does and on which item, the full change shown on tap, and each answer's effect."""
+    """What the phone's card says of a proposal: its kind, the action its title leads with, a subtitle
+    naming what it is about (`GitHub PR · merge · acme/web#9`), a body that says what Approve does and on
+    which item, the full change shown on tap, and each answer's effect."""
 
     subject: str
     label: str
+    subtitle: str
     body: str
     change: str
     effect: str = ""
+
+
+def _ref(item: Mapping[str, Any]) -> str:
+    """The item as the subtitle names it: owner/repo#N for a PR, else its ledger id."""
+    item_id = str(item.get("id") or "")
+    return item_id.removeprefix("mypr:")
 
 
 def _learning_card(item: Mapping[str, Any], action: str) -> Card:
@@ -93,23 +110,29 @@ def _learning_card(item: Mapping[str, Any], action: str) -> Card:
     )
     text = str(fields.get("text") or action)
     body = f"On {item.get('id')}. Approve says yes to this change; {how}:\n{text}"
-    label = f"Learning: {LEARNING_LABELS.get(target, 'a change')}"
-    return Card("learning", label, body, action, LEARNING_EFFECT)
+    title, word = LEARNING_LABELS.get(target, ("Change", "change"))
+    return Card("learning", title, f"Learning · {word} · {_ref(item)}", body, action, LEARNING_EFFECT)
 
 
-def _call_card(item: Mapping[str, Any], spec: Mapping[str, Any]) -> Card | None:
-    command = str(spec.get("command") or "")
+def _run_card(item: Mapping[str, Any], command: str) -> Card:
     words = approvals.plain_words(command) or []
-    subjects = {
-        tuple(approvals.GH_MERGE): ("merge", "Merge PR"),
-        tuple(approvals.GH_READY): ("ready", "Mark PR ready"),
-    }
-    found = subjects.get(tuple(words[:3]))
-    if found is None:
-        return None
-    return Card(
-        found[0], found[1], f"On {item.get('id')}. Approve runs this, once: {command}", command, CALL_EFFECT
+    subject, title, verb = GH_LABELS.get(tuple(words[:3]), ("other", "Run a command", "run"))
+    source = (
+        "GitHub PR" if item.get("kind") == approvals.MY_PR_KIND or words[:2] == ["gh", "pr"] else "Command"
     )
+    body = f"On {item.get('id')}. Approve runs this, once: {command}"
+    return Card(subject, title, f"{source} · {verb} · {_ref(item)}", body, command, CALL_EFFECT)
+
+
+def _spec_card(item: Mapping[str, Any], spec: Mapping[str, Any], action: str) -> Card:
+    if spec.get("type") == approvals.RUN:
+        return _run_card(item, str(spec.get("command") or ""))
+    body = f"On {item.get('id')}. Approve lets bosun make this call, once: {action}"
+    if spec.get("type") == approvals.SLACK:
+        title, verb = ("Reply in Slack", "reply") if spec.get("thread") else ("Post in Slack", "post")
+        return Card("other", title, f"Slack · {verb} · {spec.get('channel')}", body, action)
+    tool = str(spec.get("tool") or "a tool")
+    return Card("other", f"Call {tool}", f"Tool · {tool} · {_ref(item)}", body, action)
 
 
 def describe(item: Mapping[str, Any]) -> Card:
@@ -117,19 +140,24 @@ def describe(item: Mapping[str, Any]) -> Card:
     proposal = item.get("proposal") or {}
     action = str(proposal.get("action") or "")
     spec = proposal.get("spec")
-    kind = item.get("kind")
+    kind = str(item.get("kind") or "")
     if kind == approvals.LEARNING_KIND:
         return _learning_card(item, action)
-    if kind == approvals.TASK_KIND and not spec:
-        return Card(
-            "task",
-            "Accept task",
-            f"On {item.get('id')}. Approve accepts the task: {action}",
-            action,
-            TASK_EFFECT,
-        )
-    card = _call_card(item, spec) if isinstance(spec, dict) and spec.get("type") == approvals.RUN else None
-    return card or Card("other", "", f"On {item.get('id')}: {action}", action)
+    if isinstance(spec, dict) and spec:
+        return _spec_card(item, spec, action)
+    if kind == approvals.TASK_KIND:
+        body = f"On {item.get('id')}. Approve accepts the task: {action}"
+        return Card("task", "Accept task", f"Task · accept · {_ref(item)}", body, action, TASK_EFFECT)
+    if kind == "outreach":
+        body = f"On {item.get('id')}: {action}"
+        return Card("other", "Send a message", f"Outreach · send · {_ref(item)}", body, action)
+    return Card(
+        "other",
+        "Proposal",
+        f"{kind.capitalize() or 'Item'} · proposal · {_ref(item)}",
+        f"On {item.get('id')}: {action}",
+        action,
+    )
 
 
 def facts_of(item: Mapping[str, Any]) -> ProposalFacts | None:
@@ -153,6 +181,7 @@ def facts_of(item: Mapping[str, Any]) -> ProposalFacts | None:
         answerable=_answerable(item),
         subject=card.subject,
         label=card.label,
+        subtitle=redact.redact(card.subtitle),
         body=redact.redact(card.body),
         change=redact.redact(card.change),
         effect=card.effect,
@@ -261,18 +290,23 @@ def _recorded(items: Mapping[str, Any], answer: Answer) -> bool:
     return False
 
 
+def refusal(
+    why: str, window: str | None = None, reason: str = phone_answer.KIND_NOT_ANSWERED
+) -> phone_answer.Outcome:
+    """Exit 4, with its reason (phone_answer.REASONS): by default, a proposal the phone may not answer."""
+    return phone_answer.refused(phone_answer.Refusal(reason, why), window)
+
+
 def _found(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str, Any]:
     """The item whose proposal the phone answers, in the phone's scope; else _Unchanged with the exit."""
     item = find(book["items"], answer.ask_id)
     if item is None and _recorded(book["items"], answer):
         raise _Unchanged(phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True))
     if item is None:
-        raise _Unchanged(phone_answer.Outcome(phone_answer.GONE, CHANGED))
+        raise _Unchanged(phone_answer.Outcome(phone_answer.GONE, CHANGED, reason=phone_answer.CHANGED))
     scope = approvals.phone_scope_problem(item)
     if scope or not approvals.phone_answerable(item):
-        raise _Unchanged(
-            phone_answer.refused(f"{scope or 'not answerable from the phone'}; answer it at the Mac")
-        )
+        raise _Unchanged(refusal(f"{scope or 'not answerable from the phone'}; answer it at the Mac"))
     return item
 
 
@@ -320,7 +354,7 @@ def write(state_dir: Path, answer: Answer, env: Mapping[str, str]) -> phone_answ
     except WriteRefused as refused:
         return phone_answer.Outcome(phone_answer.NOT_LOCKED, f"the ledger takes no writes now ({refused})")
     except ledger.LedgerError as error:  # the write raised, so nothing was saved
-        return phone_answer.refused(f"{error}; answer it at the Mac", window)
+        return refusal(f"{error}; answer it at the Mac", window)
     ledger.emit(EVENT, done["id"], window=window or "", summary=done["summary"], detail=done["detail"])
     return phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True)
 
@@ -336,12 +370,12 @@ def _reject_learning(
     try:
         with learn.state_lock(config.learn_dir):
             if find(ledger.load()["items"], answer.ask_id) is None:
-                return phone_answer.Outcome(phone_answer.GONE, CHANGED)
+                return phone_answer.Outcome(phone_answer.GONE, CHANGED, reason=phone_answer.CHANGED)
             learn.close_item(config, item_id, "rejected", LEARN_REJECT_NOTE)
     except WriteRefused as refused:
         return phone_answer.Outcome(phone_answer.NOT_LOCKED, f"the ledger takes no writes now ({refused})")
     except (learn.LearnError, ledger.LedgerError) as error:
-        return phone_answer.refused(f"{error}; answer it at the Mac", window)
+        return refusal(f"{error}; answer it at the Mac", window)
     summary = "rejected the learning change on the phone"
     ledger.emit(EVENT, item_id, window=window or "", summary=summary, detail="")
     return phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True)
@@ -351,6 +385,8 @@ def answer(
     state_dir: Path, ask_id: str, choice: str | None, text: str | None, record: str, env: Mapping[str, str]
 ) -> phone_answer.Outcome:
     """`bosun phone answer <proposal id>`: --choice Approve or Reject only (exit 4 otherwise)."""
-    if text is not None or choice not in (PROPOSAL_YES, PROPOSAL_NO):
-        return phone_answer.refused(TAKES_CHOICE)
+    if text is not None:
+        return refusal(TAKES_CHOICE, reason=phone_answer.TEXT_REFUSED)
+    if choice not in (PROPOSAL_YES, PROPOSAL_NO):
+        return refusal(TAKES_CHOICE, reason=phone_answer.LABEL_UNKNOWN)
     return write(state_dir, Answer(ask_id, choice, record or ask_id), env)

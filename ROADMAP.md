@@ -508,6 +508,14 @@ of the card reads the closes too. Before it is installed: the `Closes` record ty
 in [the next build](docs/design/phone.md#the-next-build). iOS's limits stay: a silent push comes when iOS chooses
 and never to an app swiped closed.
 
+**Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
+whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
+started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
+hook (`bosun hook decide`, `BOSUN_PHONE_BRIDGE`), with no keys; the keys stay the fallback, their check reading a
+wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left for later: other tools' permissions
+and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
+once they have a decision hook.
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides
@@ -646,11 +654,19 @@ outward calls are denied at once instead of waiting; standing classes `pr-review
 failure records `approval-failed`); a re-review request is checked against the live PR first (no
 thread awaiting me, no newer review; bot reviews never count); the guard judges the command a
 wrapper (`timeout`, `env`, `xargs`, ...) runs, and denies an approved command with more around it.
+Since 2026-12-05 (`lib/approval_words.py`): a request for the action ("can you mark them all ready?"), a
+one-letter typo of approved, approve or confirmed, and "approve" alone say yes; a numbered answer is read
+item by item, so a no in item 2 no longer holds item 1; and my yes to a plan counts for a proposal recorded
+right after it when the plan showed exactly that call for that item.
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 
 **Next:**
 
+- Make it hard to show an outward call that is not recorded: a Stop hook on the orchestrator that checks
+  each numbered line under *Needs your approval* that holds an outward command against the pending
+  proposals, and sends it back to record them before the reply ends (2026-12-05: twice shown unrecorded;
+  a yes to such a plan now counts when the call is recorded exactly as shown).
 - After a week of `ledger approvals --auto` data, revisit the standing classes (kept strict for
   now): re-review bumps after an addendum, "reviewed" notes on other people's PRs.
 - The same hooks for repo sessions that run in a prompting mode (`repo_session_settings`), if a

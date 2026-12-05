@@ -65,6 +65,13 @@ that changed, types nothing. Approve is the Mac's one-time Yes; the choice
 that saves a permission rule stays at the Mac. A typed reply to a permission refuses the call and sends your text to
 the window as a new message.
 
+On Claude Code, while the relay is on, an answer to a question or a Bash command goes through no keys at all: the
+window's own hook waits at the prompt while it shows, and takes the phone's answer as Claude Code's decision
+(`BOSUN_PHONE_BRIDGE`, `auto` by default; `0` keeps the keys alone). A window gets the hook when it starts, so
+windows running before you turned the relay on get it at their next restart (`bosun refresh`). Answering at the Mac
+still works, and wins: the hook then lets go, and a late answer from the phone changes nothing. Design:
+[Answering a window's prompts](design/prompt-answers.md).
+
 **If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
 reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the
 window), it refused the answer, it was busy and typed nothing, or it can't tell. There is no answer button for it

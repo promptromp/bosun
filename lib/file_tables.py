@@ -99,6 +99,7 @@ STATE_FILES = (
     ("login.json.tmp", WORKING),
     ("login.lock", WORKING),
     ("prompts", WORKING),
+    ("decide", WORKING),  # the bridge's requests and answers while a hook waits (lib/prompt_bridge.py)
     ("signals", WORKING),
     ("slack-watch", WORKING),
     ("stopped-*", WORKING),

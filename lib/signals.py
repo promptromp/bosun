@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -89,6 +90,15 @@ def asked(tool_input: object) -> str:
     return next((text(tool_input[f]) for f in ASK_FIELDS if tool_input.get(f)), "")
 
 
+def input_digest(tool_input: object) -> str:
+    """A call's whole input as a short digest: what a PermissionRequest (which names no call) shares with its
+    call's PreToolUse (lib/claude_bridge.py binds them by it). Never the input itself, which may hold
+    secrets."""
+    whole = tool_input if tool_input is not None else {}
+    canonical = json.dumps(whole, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()[:32]
+
+
 def running_tasks(tasks: object) -> list[dict[str, str]]:
     """The background tasks a Stop event lists as still running: type and a short description."""
     if not isinstance(tasks, list):
@@ -132,7 +142,9 @@ def signal_from(payload: Mapping[str, Any], now: datetime) -> dict[str, Any] | N
     if payload.get("agent_id"):
         line["agent"] = str(payload["agent_id"])
     if event in CALL_EVENTS and payload.get("tool_use_id"):
-        line["tool_use_id"] = str(payload["tool_use_id"])  # the call (none on a PermissionRequest on 2.1.332)
+        line["tool_use_id"] = str(payload["tool_use_id"])  # the call (none on a PermissionRequest)
+    if event == PRE_TOOL_USE:
+        line["input_sha"] = input_digest(payload.get("tool_input"))  # binds a PermissionRequest to its call
     if detail:
         line["detail"] = detail
     if event == STOP:
