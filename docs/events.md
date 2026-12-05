@@ -47,14 +47,14 @@ On a new install, `bosun init` turns them on when you choose "Proactive". To tur
 **With your prompts.** Whatever is pending goes with the next prompt the orchestrator takes: yours, a check-in or a
 delivery. Its `UserPromptSubmit` hook (`bosun events --prompt`) adds the summary to that prompt, so a report that
 arrives while you talk to the orchestrator reaches it with your next message, and it answers you first, then says
-what the events bring. That turn happens anyway, so it costs no extra turn, and no lane, wait or daily limit applies.
+what the events bring. That turn happens anyway, so it costs no extra turn, and no lane, wait or hourly limit applies.
 `BOSUN_EVENTS_IN_PROMPTS=0` turns it off. The orchestrator gets the hook when it starts (on Claude Code).
 
 **On their own.** While nobody prompts the orchestrator, the check-in loop runs `bosun events` as it starts and every `BOSUN_EVENTS_INTERVAL_SECONDS` (30), and delivers at
-most `BOSUN_EVENTS_MAX_PER_DAY` (30) summaries a day. Slack activity and windows stuck at a prompt take a fast lane,
+most `BOSUN_EVENTS_MAX_PER_HOUR` (24) summaries in any hour; the rest wait until the oldest of them is an hour old. Slack activity and windows stuck at a prompt take a fast lane,
 the rest a routine lane. Your answer to a proposal on the phone (approve, reject, accept) is your word, as if you typed it: it
 goes at the next run (within 30 seconds) once the orchestrator's turn is over, with whatever else is pending, past every lane,
-the idle wait and the daily limit, which it does not count against. Only typing in the orchestrator's own window holds
+the idle wait and the hourly limit, which it does not count against. Only typing in the orchestrator's own window holds
 it: the prompt you are typing there takes it along. By default both use the same timing: a delivery once the newest event is 45 seconds old or
 the oldest 5 minutes.
 

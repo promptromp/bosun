@@ -77,7 +77,7 @@ def environment(state_dir: Path) -> dict[str, str]:
         "BOSUN_SLACK_WATCH_MINUTES": "15",
         "BOSUN_CLAUDE_BIN": "/nonexistent/claude",
         "BOSUN_TMUX_SOCKET": "bosun",
-        "BOSUN_EVENTS_MAX_PER_DAY": "12",
+        "BOSUN_EVENTS_MAX_PER_HOUR": "12",
         "BOSUN_SLACK_WATCH_MAX_USD_PER_DAY": "2.5",
     }
 
@@ -111,14 +111,14 @@ class SettingsTestCase(unittest.TestCase):
     def test_from_the_environment(self) -> None:
         settings = Settings.from_env(environment(Path("/state")))
         self.assertEqual((settings.session, settings.tmux_socket), ("acme-bosun", "bosun"))
-        self.assertEqual((settings.events_max_per_day, settings.slack_max_usd_per_day), (12, 2.5))
+        self.assertEqual((settings.events_max_per_hour, settings.slack_max_usd_per_day), (12, 2.5))
         self.assertTrue(settings.events_enabled and settings.slack_watch_enabled)
         self.assertFalse(settings.learn_enabled)
 
     def test_defaults_and_bad_numbers(self) -> None:
-        settings = Settings.from_env({"BOSUN_STATE_DIR": "/state", "BOSUN_EVENTS_MAX_PER_DAY": "many"})
+        settings = Settings.from_env({"BOSUN_STATE_DIR": "/state", "BOSUN_EVENTS_MAX_PER_HOUR": "many"})
         self.assertEqual(settings.log_dir, Path("/state/logs"))
-        self.assertEqual(settings.events_max_per_day, console_live.DEFAULT_EVENTS_MAX_PER_DAY)
+        self.assertEqual(settings.events_max_per_hour, console_live.DEFAULT_EVENTS_MAX_PER_HOUR)
         self.assertEqual(settings.slack_max_usd_per_day, console_live.DEFAULT_SLACK_MAX_USD_PER_DAY)
 
 

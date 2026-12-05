@@ -184,7 +184,7 @@ How it works:
   events stay pending), takes the pending events less the orchestrator's own and less those a send is
   delivering, prints them, then marks them delivered `prompt` and records the delivery. Printed first,
   marked after: a crash between the two brings them again, never loses them. No lane, idle gate or
-  daily budget applies (`deliveries_on` counts only sends), since the turn is not ours.
+  hourly budget applies (it counts only sends), since the turn is not ours.
 - The paste fires the same hook. So a send claims its events under the lock before it pastes
   (`in_flight` in `state.json`) and clears the claim after; the hook leaves claimed events to the send,
   and attaches only what arrived meanwhile. A claim older than 15 minutes is a crashed send: its
@@ -245,7 +245,10 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
   `BOSUN_ACTIVE_CLIENT_MINUTES`. `shell` counts as idle: the turn is over and only a background
   command runs (a long reviewer wait once kept the orchestrator there for hours, and every check-in
   and event waited); the idle time counts from `statusUpdatedAt`, which is when that turn ended.
-- At most `..._MAX_PER_DAY` (30) deliveries; the next check-in covers the rest.
+- At most `..._MAX_PER_HOUR` (24) deliveries in any hour, a rolling hour: the next goes once the oldest of them is an
+  hour old, or sooner with a prompt or a check-in. (It was 30 a day until 2026-12-05: once spent, by mid-afternoon,
+  reports reached the orchestrator only with a prompt for the rest of the day; an update drops a set
+  `BOSUN_EVENTS_MAX_PER_DAY`.)
 - My word given away from the window (`YOURS` in `lib/event_model.py`: a `phone-answer`) is a prompt I typed, not
   news: with one pending, the delivery goes at the dispatcher's next run once the orchestrator's turn is over (idle
   or shell, on today's conversation; never busy or waiting), taking everything pending, past the lanes, the idle
@@ -277,7 +280,7 @@ loop restarted (close the `checkin` window, then `bosun refresh checkin`).
 | `BOSUN_EVENTS_AWAY_DEBOUNCE_SECONDS` | 1200 | Away debounce |
 | `BOSUN_EVENTS_AWAY_MAX_WAIT_SECONDS` | 3600 | Away longest wait |
 | `BOSUN_EVENTS_MIN_IDLE_SECONDS` | 60 | The orchestrator's turn ended at least this long ago |
-| `BOSUN_EVENTS_MAX_PER_DAY` | 30 | Deliveries a day (pasted ones; those with a prompt or a phone answer are not counted) |
+| `BOSUN_EVENTS_MAX_PER_HOUR` | 24 | Deliveries in any hour, a rolling hour (pasted ones; those with a prompt or a phone answer are not counted) |
 | `BOSUN_EVENTS_IN_PROMPTS` | 1 | The orchestrator's prompt hook attaches the pending events to every prompt it takes (at its next start) |
 | `BOSUN_EVENTS_MAX_LINES` | 10 | Event lines in one summary |
 | `BOSUN_EVENTS_INLINE_CHARS` | 600 | What each line shows of the recorded text (at least 80) |

@@ -36,7 +36,7 @@ SETTINGS = Settings(
     session="acme-bosun",
     tmux_socket="bosun",
     events_enabled=True,
-    events_max_per_day=30,
+    events_max_per_hour=24,
     slack_watch_enabled=True,
     slack_max_usd_per_day=1.5,
 )
@@ -273,7 +273,8 @@ class HealthTestCase(unittest.TestCase):
             last_tick=today,
         )
         model = health(facts(events=state, events_pending=4))["events"]
-        self.assertEqual((model["deliveries_today"], model["max_per_day"], model["pending"]), (1, 30, 4))
+        counts = ("deliveries_today", "deliveries_last_hour", "max_per_hour", "pending")
+        self.assertEqual(tuple(model[k] for k in counts), (1, 1, 24, 4))
         self.assertEqual(model["last_tick"], today)
         self.assertEqual(health()["events"]["deliveries_today"], 0)
 

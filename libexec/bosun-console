@@ -38,15 +38,15 @@ for arg in "$@"; do
   esac
 done
 # lib/console_server.py gets the settings its health panel reads explicitly (load_config does not
-# export them): the watchdog's, the tmux socket for the attach command, the daily limits of the
-# events dispatcher and the Slack watcher, where the Library looks (the config dir, the sessions
+# export them): the watchdog's, the tmux socket for the attach command, the events dispatcher's
+# hourly limit and the Slack watcher's daily one, where the Library looks (the config dir, the sessions
 # file, the orchestrator settings, memory folders), the knowledge base's git history and batch
 # limits (the knowledge base lives in the config dir), and the ticket projects you own (for "needs
 # you"). No secrets: only these names; the Library masks bosun.env itself.
 settings=()
 # shellcheck disable=SC2086  # one name per word, on purpose
 while IFS= read -r line; do settings+=("$line"); done < <(settings_lines $WATCHDOG_SETTINGS \
-  BOSUN_TMUX_SOCKET BOSUN_EVENTS_MAX_PER_DAY BOSUN_SLACK_WATCH_MAX_USD_PER_DAY \
+  BOSUN_TMUX_SOCKET BOSUN_EVENTS_MAX_PER_HOUR BOSUN_SLACK_WATCH_MAX_USD_PER_DAY \
   BOSUN_CONFIG_DIR BOSUN_SESSIONS_FILE BOSUN_ORCHESTRATOR_SETTINGS BOSUN_CONSOLE_MEMORY_DIRS \
   BOSUN_CONSOLE_PERSIST_TOKEN \
   BOSUN_KNOWLEDGE_GIT BOSUN_KNOWLEDGE_BATCH_CAP BOSUN_KNOWLEDGE_BATCH_FACTS BOSUN_KNOWLEDGE_GROUP_FACTS \

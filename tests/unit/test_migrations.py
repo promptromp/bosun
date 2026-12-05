@@ -357,6 +357,15 @@ class TestConfig(MigrationTest):
             set(migrations.config_names(migrations.CONFIG_RENAMES)), {o for o, _ in migrations.CONFIG_RENAMES}
         )
 
+    def test_the_daily_event_cap_goes_and_the_hourly_one_says_why(self) -> None:
+        given = 'BOSUN_EVENTS_ENABLED="1"\nBOSUN_EVENTS_MAX_PER_DAY="576"\n'
+        self.assertEqual(
+            migrations.migrate_config(given),
+            ('BOSUN_EVENTS_ENABLED="1"\n', ["BOSUN_EVENTS_MAX_PER_DAY removed: bosun no longer reads it"]),
+        )
+        notes = dict(migrations.added_notes({"BOSUN_EVENTS_MAX_PER_HOUR"}, set(), set()))
+        self.assertIn("24 deliveries in any hour", notes["BOSUN_EVENTS_MAX_PER_HOUR"])
+
     def test_a_name_the_file_sets_already_is_not_set_twice(self) -> None:
         for given in ("OLD=1\nNEW=2\n", "NEW=2\nOLD=1\n"):
             with self.subTest(given=given):

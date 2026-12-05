@@ -172,6 +172,11 @@ agent's hook waits at the prompt, and answers it through that hook only, never b
 show it whole, scrollable, with Approve and Reject there only; until then it reads the kind as a dialog
 ([the contract](docs/design/phone-relay.md#long-commands)).
 
+**Done (2026-12-05): events capped per hour, not per day.** After mid-afternoon the orchestrator stopped getting
+repo reports by themselves: 30 deliveries a day were spent, and the rest waited for a prompt or a check-in. The cap
+is now `BOSUN_EVENTS_MAX_PER_HOUR` (24 in any rolling hour); an update drops a set `BOSUN_EVENTS_MAX_PER_DAY` and
+says so.
+
 **Done (2026-12-05): a phone answer reaches the orchestrator like a typed prompt.** Approvals from the phone
 waited for my next typed prompt, because the events' daily budget was spent. A pending `phone-answer` now goes
 at the dispatcher's next run once the orchestrator's turn is over, past the lanes, the idle wait and the budget
