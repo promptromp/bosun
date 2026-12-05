@@ -15,6 +15,8 @@ protocol RecordStore: Sendable {
   /// Create-only: `.exists` when a record with the ask's id is already there.
   func saveNewAsk(_ ask: Ask) async throws(StoreError)
   func saveMac(deployment: String, status: Data, at: Date) async throws(StoreError)
+  /// Saves the Mac's Closes record whole, over the one there.
+  func saveCloses(_ closes: MacCloses) async throws(StoreError)
   /// The Answers whose `askId` is one of `askIds`.
   func answers(askIds: [String]) async throws(StoreError) -> [SeenAnswer]
   /// The deployment's `requested` commands, each with iCloud's creation date of its record.

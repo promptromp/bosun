@@ -10,6 +10,8 @@ enum RecordType {
   static let event = "Event"
   static let mac = "Mac"
   static let command = "Command"
+  /// One per Mac (`closes-<id>`), in the default zone: what it closed (Closes.swift).
+  static let closes = "Closes"
 }
 
 /// How the phone should present an Ask. A string this build does not know, or none, reads as `.unknown`.

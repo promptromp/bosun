@@ -21,6 +21,8 @@ final class NotificationService: UNNotificationServiceExtension {
   private static let fetchTimeout: Double = 8
   /// How long the card's update may hold the alert.
   private static let cardTimeout: Double = 1.5
+  /// How long the read of the Macs' closes may take (beside the alert's work; the alert never waits for it).
+  private static let closesTimeout: Double = 4
 
   override func didReceive(
     _ request: UNNotificationRequest,
@@ -63,6 +65,9 @@ final class NotificationService: UNNotificationServiceExtension {
     }
     // Snoozes that ended, or whose request has left Waiting, are dropped on every push.
     _ = Snoozes.current()
+    // What the Macs closed since (the closed map, their notifications), read beside the alert's work and awaited only
+    // after the alert is out: best effort, since iOS may end the extension once it is delivered.
+    async let closes = ClosesCatchUp.run(timeout: Self.closesTimeout)
     var items: [Outgoing] = []
     // The real push's size (its userInfo as JSON), to check PushBudget's estimate.
     let pushBytes = Self.bytes(request.content.userInfo)
@@ -87,6 +92,7 @@ final class NotificationService: UNNotificationServiceExtension {
     }
     // Show it first; the upload is best effort and the app retries the outbox.
     deliver(styled)
+    items.append(Recorder.event("nse-closes", await closes.detail, source: Source.notify))
     await Recorder.upload(items, source: Source.notify)
   }
 

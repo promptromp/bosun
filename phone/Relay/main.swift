@@ -12,7 +12,7 @@
 //   ... send --variant communication --title T --body B [--window W] [--category ASK_DECIDE_AUTH] [--zone asks]
 //   ... watch [--since <ISO8601>] [--interval 5] [--timeout <sec>] [--all]
 //   ... asks [--limit N]
-//   ... subscribe --kind query|database|zone|silent
+//   ... subscribe --kind query|database|zone|silent|silentAsks|closes
 //   ... send ... --variant communication --donation v1|me|group|email   (Siri Reply variants)
 //   ... send ... --option "Retry in the client" --option "Retry in the queue" --option "Wait" [--recommend 2]
 //   ... send ... --effect "Pushes 3 commits. Nothing is merged."   (what answering sets off, at most 300 characters)
@@ -50,13 +50,16 @@ let usage = """
     watch [--since <ISO8601>] [--interval 5] [--timeout <sec>] [--all]
          (Answers for this deployment, or with none recorded; --all: every deployment's)
     asks [--limit N]                     (both zones, newest first)
-    subscribe --kind database|zone|silent|silentAsks|query (creates that subscription in this build's environment;
+    subscribe --kind database|zone|silent|silentAsks|closes|query (creates that subscription in this build's
+         environment; Production refuses a new kind until a Development build has made it and the schema is deployed;
          silentAsks: the silent one scoped to the Asks zone;
+         closes: a content-available push when a Mac's Closes record changes, to take closed requests off the card;
          query: retired, iOS ignores the NSE's changes to its localization-key alert;
          silent: a content-available push on Ask creation, for the Live Activity card)
-    unsubscribe --kind query|database|zone|silent|silentAsks   (deletes it; a missing one counts as deleted)
+    unsubscribe --kind query|database|zone|silent|silentAsks|closes   (deletes it; a missing one counts as deleted)
     mac-report [--scenario current|outdated|update|stopped|password|working] [--close <askId>,<askId>]
-         (a stand-in Mac: saves this deployment's Mac record, overwriting it)
+         (a stand-in Mac: saves this deployment's Mac record, overwriting it; with --close, its Closes record too,
+          which needs the Closes record type deployed)
     command --action schedule|refresh|update|start|stop [--arg K=V ...]
          (saves a requested Command, to test without the phone)
     serve-commands --dry-run [--interval 5] [--timeout 600]

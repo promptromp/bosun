@@ -27,6 +27,9 @@ struct RelayState: Codable, Equatable, Sendable {
   /// Command id -> the command, without its arguments, while this relay asks iCloud for the claim. One found here
   /// later had an unknown claim (its reply lost, or the relay gone): it is finished as failed, never run.
   var claiming: [String: Command] = [:]
+  /// The `closed` the Closes record last saved holds (nil before the first save), so it is saved again only when the
+  /// set changes (`RelayAsks.closesDue`).
+  var closesSaved: [String: Date]?
 
   static let closedKept: TimeInterval = 86_400
   static let restartedResult = "the relay restarted before it finished"
@@ -35,6 +38,7 @@ struct RelayState: Codable, Equatable, Sendable {
   /// A new field goes here too, and is decoded with `decodeIfPresent` below.
   enum CodingKeys: String, CodingKey {
     case sent, closed, handledAnswers, answered, macDigest, macSavedAt, sweptAt, deployment, claimed, claiming
+    case closesSaved
   }
 
   /// At start: a claim still `running` was left by a relay that died before it finished, and a `claiming` entry by
@@ -78,6 +82,7 @@ extension RelayState {
     // Lenient: claims this build can't read are dropped rather than setting the whole file aside.
     claimed = ((try? keys.decodeIfPresent([String: Command].self, forKey: .claimed)) ?? nil) ?? claimed
     claiming = ((try? keys.decodeIfPresent([String: Command].self, forKey: .claiming)) ?? nil) ?? claiming
+    closesSaved = try keys.decodeIfPresent([String: Date].self, forKey: .closesSaved)
   }
 
   /// The state file's bytes: ISO 8601 dates, sorted keys.
