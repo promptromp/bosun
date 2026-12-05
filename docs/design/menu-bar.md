@@ -203,7 +203,9 @@ Calls made from the research and the builder check, to check while reading:
   about one window, which the finding names itself (`Finding.window`, set by the checks that go over the windows one
   by one: `stalled-start`, `waiting`, `long-shell`, `spend-limit`, `context-size`, `no-credit`; never parsed from its key), in the
   order of `problems`, then each window waiting at a prompt that the `waiting` check has not named yet, which no level
-  counts), so the app can offer to open one (`bosun attach <window>`). Its level comes
+  counts), so the app can offer to open one (`bosun attach <window>`), and `clearable` (added under contract 1 with
+  bosun.app 0.1.5): how many of `problems` `bosun status --clear` would hide now, 0 meaning the app offers no
+  Clear Warnings. Its level comes
   from what the console's health view and the watchdog already compute (`lib/console_sessions.py`,
   `lib/watchdog.py`), in one pure function, so the menu, the console and the watchdog never disagree.
   Built as `lib/menu_status.py` (the pure function, `snapshot`) and `lib/menu_status_live.py` (its facts, read-only,
