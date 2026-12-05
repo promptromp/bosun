@@ -92,11 +92,12 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(cut.record(deployment: "d").effect.count, Effect.maxLength)
   }
 
-  func testWithClosedKeepsUnknownFields() throws {
+  func testPatchedKeepsUnknownFields() throws {
     let status = Data(#"{"version":1,"future":{"x":1}}"#.utf8)
-    let patched = try MacStatusPatch.withClosed(status, closed: ["a"])
+    let patched = try MacStatusPatch.patched(status, closed: ["a"], missed: ["b": "gone"])
     let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: patched) as? [String: Any])
     XCTAssertEqual(object["closed"] as? [String], ["a"])
+    XCTAssertEqual(object["missed"] as? [String: String], ["b": "gone"])
     XCTAssertEqual((object["future"] as? [String: Int])?["x"], 1)
     XCTAssertEqual(object["version"] as? Int, 1)
   }

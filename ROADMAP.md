@@ -472,6 +472,13 @@ The Ask record gained `effect`.
 tab: swipe its row, or Forget This Mac on its page. Its record leaves iCloud, and a Mac whose relay still runs comes
 back with its next report. It is how the stand-in's test Macs, still listed at the first live run, go away.
 
+**Done (2026-12-05): an answer that didn't reach its window.** The relay lists each phone answer it ran that typed
+nothing, or may not have, in its Mac record's `missed`, and reports at the next tick. The phone brings such a request
+back to Waiting as one at the Mac, with why, and History says it under the answer. At the first live run a question's
+answer from the phone typed nothing (`bosun phone answer` exit 3, Claude Code 2.1.337's new question screen) while
+the phone showed it as answered. bosun's own fix, telling which prompt a window shows from structured data rather
+than the screen, is being designed.
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides

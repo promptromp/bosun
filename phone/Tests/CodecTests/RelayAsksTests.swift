@@ -67,6 +67,21 @@ final class RelayAsksTests: XCTestCase {
     XCTAssertEqual(RelayAsks.closedIds(state), [])
   }
 
+  func testMissedListsTheAnswersNotTypedForOpenOrRecentlyClosedAsks() {
+    var state = RelayState()
+    state.answered = [
+      "open-gone": .gone, "open-typed": .typed, "closed-refused": .refused, "forgotten": .unknown,
+      "stuck": .answering, "busy": .nothingTyped,
+    ]
+    state.closed = ["closed-refused": start]
+    let missed = RelayAsks.missed(state, open: ["open-gone", "open-typed", "stuck", "busy"])
+    XCTAssertEqual(
+      missed,
+      ["open-gone": "gone", "closed-refused": "refused", "stuck": "unknown", "busy": "nothingTyped"],
+      "a typed answer is no miss; an ask neither open nor closed in the last day is left out; an answer "
+        + "a report finds still answering was cut short, so whether it typed is unknown")
+  }
+
   func testClosedIdsAreOldestFirstThenById() {
     var state = RelayState()
     state.closed = ["z": start, "b": start.addingTimeInterval(5), "a": start.addingTimeInterval(5)]

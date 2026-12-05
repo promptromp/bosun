@@ -63,6 +63,14 @@ that changed, types nothing. Approve is the Mac's one-time Yes; the choice
 that saves a permission rule stays at the Mac. A typed reply to a permission refuses the call and sends your text to
 the window as a new message.
 
+**If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
+reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the
+window), it refused the answer, it was busy and typed nothing, or it can't tell. There is no answer button for it
+anywhere, since the relay types only one answer per request. It leaves Waiting once its Mac closes it, or after 24
+hours, and History keeps your answer with the reason under it. After an answer in the app, the app checks the Macs
+for about a minute and a half, so the request comes back within seconds; after one from a notification, the Lock
+Screen card or Siri, it comes back the next time you open the app.
+
 **A message from the phone** ("Tell a window…") goes to the window as `bosun send` sends one: an idle window takes
 it at once, a busy one adds it to the running turn, and a window waiting at a prompt refuses it. It counts as your
 words for what bosun tracks (which item a window works on), but it is never taken as your approval of an
@@ -159,7 +167,8 @@ date" when nothing else is left to say. Pull down to refresh reloads the request
 
 A request leaves Waiting for History when:
 
-- you answer it, in any of the ways, on this phone or on another device signed in to your Apple ID;
+- you answer it, in any of the ways, on this phone or on another device signed in to your Apple ID (it comes back
+  if the answer [doesn't reach the window](#setting-up-the-mac));
 - you swipe it away ("dismissed" in History);
 - its Mac says it is no longer needed, for example because you answered it at the Mac ("closed on Home");
 - it is older than 24 hours ("expired").

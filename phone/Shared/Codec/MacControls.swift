@@ -57,6 +57,16 @@ enum MacRows {
     return out
   }
 
+  /// The union of the Macs' `missed` maps, keyed as `closedMap` ("<Mac>|<askId>"), the relay's word as the value.
+  static func missedMap(_ macs: [MacRecord]) -> [String: String] {
+    var out: [String: String] = [:]
+    for mac in macs {
+      let name = Deployment.clean(mac.deployment)
+      for (id, word) in mac.status.missed { out[ClosedKey.key(deployment: name, askId: id)] = word }
+    }
+    return out
+  }
+
   /// "Last request 2m ago · 2 waiting"; `age` is the request's age as the screen writes it.
   static func detail(lastRequestAge age: String?, waiting: Int) -> String {
     "\(age.map { "Last request \($0)" } ?? "No requests yet") · \(waiting) waiting"

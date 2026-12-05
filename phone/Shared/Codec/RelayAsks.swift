@@ -29,6 +29,18 @@ enum RelayAsks {
     state.closed.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map(\.key)
   }
 
+  /// For `MacStatus.missed`: each phone answer the relay ran that typed nothing (or may not have), by ask id, for
+  /// asks still open or closed in the last day (so the list stays as short as `closed`). An answer still
+  /// `answering` when a report runs was cut short (passes never overlap), so whether it typed is unknown.
+  static func missed(_ state: RelayState, open: Set<String>) -> [String: String] {
+    var out: [String: String] = [:]
+    for (id, outcome) in state.answered where outcome != .typed {
+      guard open.contains(id) || state.closed[id] != nil else { continue }
+      out[id] = (outcome == .answering ? AnswerOutcome.unknown : outcome).rawValue
+    }
+    return out
+  }
+
   /// True when the Mac record is due: a new digest and 2 s since the last save, or 300 s since it.
   static func macDue(digest: String, _ state: RelayState, now: Date) -> Bool {
     guard let saved = state.macSavedAt else { return true }
