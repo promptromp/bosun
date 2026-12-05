@@ -41,6 +41,17 @@ enum RelayAsks {
     return out
   }
 
+  /// True when the Closes record is due: since its last save, an id joined `closed` (a close) or left it before its
+  /// 24 hours (a request open again). An id leaving after 24 hours is no change, since the phone has dropped that
+  /// request by then and a save would only cost a silent push; nor is time: the record has no heartbeat. Nothing is
+  /// due before the first close. A save that failed stays due, so the next report tries it again.
+  static func closesDue(_ state: RelayState, now: Date) -> Bool {
+    let current = Set(state.closed.keys)
+    guard let saved = state.closesSaved else { return !current.isEmpty }
+    let unexpired = saved.filter { now.timeIntervalSince($0.value) <= RelayState.closedKept }
+    return current != Set(unexpired.keys)
+  }
+
   /// True when the Mac record is due: a new digest and 2 s since the last save, or 300 s since it.
   static func macDue(digest: String, _ state: RelayState, now: Date) -> Bool {
     guard let saved = state.macSavedAt else { return true }

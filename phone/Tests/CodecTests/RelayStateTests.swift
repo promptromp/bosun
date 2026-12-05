@@ -16,6 +16,7 @@ final class RelayStateTests: XCTestCase {
     state.macSavedAt = at
     state.sweptAt = at
     state.deployment = "acme-laptop"
+    state.closesSaved = ["toolu-0000:4241:session-a": at]
     return state
   }
 
