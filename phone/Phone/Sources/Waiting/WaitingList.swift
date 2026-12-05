@@ -1,26 +1,9 @@
 // The Waiting list: the headline, the "Needs you" cards with their fold, and the snoozed row.
 import SwiftUI
 
-/// The count as the list's first row, for iOS before 26.
-private struct WaitingCountRow: View {
-  let text: String
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    if !WaitingCountSubtitle.isNative(accessibilitySize: typeSize.isAccessibilitySize) {
-      Text(text).font(.footnote).foregroundStyle(Palette.muted)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 8, trailing: 24))
-        .accessibilityIdentifier("waiting-count")
-    }
-  }
-}
-
 struct WaitingList: View {
   @EnvironmentObject var model: PhoneModel
   @Binding var unfolded: Bool
-  let headline: String
   let onOpen: (Ask) -> Void
   let onChoose: (Ask) -> Void
   let onVoice: (Ask) -> Void
@@ -48,7 +31,6 @@ struct WaitingList: View {
 
   private var list: some View {
     List {
-      WaitingCountRow(text: headline)
       lines
       if model.waiting.isEmpty {
         nothing
@@ -109,7 +91,7 @@ struct WaitingList: View {
   private var heading: some View {
     CountHeading(
       title: "Needs you", count: model.waiting.count, ground: Palette.amberSoft, text: Palette.amberText,
-      identifier: "waiting-heading"
+      identifier: "waiting-heading", font: BosunType.captionHeading, color: Palette.inkSoft
     )
     .plainRow(top: 14, bottom: 0)
   }
