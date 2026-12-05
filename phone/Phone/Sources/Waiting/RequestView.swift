@@ -15,7 +15,7 @@ struct RequestView: View {
   }
 
   var body: some View {
-    Form {
+    BosunForm {
       Section {
         Text(header)
           .font(.subheadline).foregroundStyle(.secondary)
@@ -62,7 +62,9 @@ struct RequestView: View {
               send(label, via: ChoiceVia.inApp(index + 1))
             } label: {
               HStack {
-                if ask.recommended == index + 1 { Image(systemName: "star.fill").foregroundStyle(.blue) }
+                if ask.recommended == index + 1 {
+                  Image(systemName: "star.fill").foregroundStyle(Palette.amber)
+                }
                 Text(label)
               }
             }
@@ -72,17 +74,16 @@ struct RequestView: View {
           Button {
             send("approve", via: "in-app")
           } label: {
-            Label("Approve", systemImage: "checkmark")
+            // The tick and the word in one colour, the action's (navy, light in dark mode), as Approve on Waiting.
+            Label("Approve", systemImage: "checkmark").fontWeight(.semibold).foregroundStyle(Palette.action)
           }
           .accessibilityIdentifier("request-approve")
-          .tint(.green)
           Button {
             send("deny", via: "in-app")
           } label: {
-            Label(CardActions.denyLabel(ask), systemImage: "xmark")
+            Label(CardActions.denyLabel(ask), systemImage: "xmark").foregroundStyle(Palette.muted)
           }
           .accessibilityIdentifier("request-deny")
-          .tint(.gray)
         }
       }
       // bosun takes only Approve or Reject for a proposal, never words: no voice or typed answer.
@@ -101,6 +102,9 @@ struct RequestView: View {
             Text("Hold to answer by voice").font(.subheadline)
           }
           .frame(maxWidth: .infinity, minHeight: 88)
+          // Its own colour on the action's ground: the prominent style keeps white words, hidden on dark mode's
+          // near-white navy.
+          .foregroundStyle(Palette.onAction)
         }
         .accessibilityIdentifier("request-voice")
         .buttonStyle(.borderedProminent)

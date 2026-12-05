@@ -4,7 +4,7 @@ struct AsksView: View {
   @EnvironmentObject var model: PhoneModel
 
   var body: some View {
-    List {
+    BosunList {
       if let err = model.asksError { Text(err).font(.caption).foregroundStyle(.red) }
       ForEach(model.asks, id: \.askId) { ask in
         NavigationLink(value: ask.askId) {

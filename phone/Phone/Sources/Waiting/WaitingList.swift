@@ -66,8 +66,7 @@ struct WaitingList: View {
         onTap: openWorking, canTell: { tellTarget($0) != nil }, onTell: { tell = tellTarget($0) })
     }
     .listStyle(.plain)
-    .scrollContentBackground(.hidden)
-    .background(Palette.ground)
+    .bosunGround()
   }
 
   // MARK: Lines and headings
@@ -109,7 +108,7 @@ struct WaitingList: View {
 
   private var heading: some View {
     CountHeading(
-      title: "Needs you", count: model.waiting.count, dot: Palette.amber, text: Palette.amberText,
+      title: "Needs you", count: model.waiting.count, ground: Palette.amberSoft, text: Palette.amberText,
       identifier: "waiting-heading"
     )
     .plainRow(top: 14, bottom: 0)
@@ -147,6 +146,10 @@ struct WaitingList: View {
         dismiss: { model.dismiss(ask) })
     )
     .overlay(alignment: .bottom) { if !last { Palette.line.frame(height: 1) } }
+    // The amber rail at the screen's edge, beside the row's 20-point inset: this request needs you.
+    .background(alignment: .leading) {
+      Palette.amber.frame(width: 3).padding(.vertical, 8).padding(.leading, -20)
+    }
     .plainRow(top: 0, bottom: 0)
     .swipeActions(edge: .trailing) {
       Button("Dismiss", role: .destructive) { model.dismiss(ask) }
@@ -163,7 +166,7 @@ struct WaitingList: View {
         Text(label)
         Image(systemName: unfolded ? "chevron.up" : "chevron.down").accessibilityHidden(true)
       }
-      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.tealText)
+      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.action)
       .frame(maxWidth: .infinity, minHeight: 44)
       .contentShape(Rectangle())
     }

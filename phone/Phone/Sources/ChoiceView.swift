@@ -16,7 +16,7 @@ struct ChoiceView: View {
   }
 
   private var form: some View {
-    Form {
+    BosunForm {
       Section(SpokenName.sender(window: ask.window, deployment: ask.deployment)) {
         Text(ask.title).font(.headline)
         if !ask.body.isEmpty { Text(ask.body) }

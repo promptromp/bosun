@@ -4,7 +4,7 @@ struct StatusView: View {
   @EnvironmentObject var model: PhoneModel
 
   var body: some View {
-    List {
+    BosunList {
       Section {
         Button("Request permissions") { Task { await model.requestPermissions() } }
         Button("Register CloudKit subscription") { Task { await model.registerSubscription() } }

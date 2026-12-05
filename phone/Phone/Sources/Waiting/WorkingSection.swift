@@ -3,19 +3,21 @@
 // the group are two list rows of `WaitingList`; the row is `WorkingRowView`, split off to keep each view short.)
 import SwiftUI
 
-/// A section heading: a dot and the title in the section's colour, read as one with its count ("Needs you, 4").
-/// The counts are in the summary under the screen's title, so the heading does not repeat them.
+/// A section heading: the title in ink, big enough to read as a section, and its count in a chip of the section's
+/// colour (amber for Needs you, teal for Working), read as one ("Needs you, 4").
 struct CountHeading: View {
   let title: String
   let count: Int
-  let dot: Color
+  let ground: Color
   let text: Color
   let identifier: String
 
   var body: some View {
-    HStack(spacing: 8) {
-      Circle().fill(dot).frame(width: 8, height: 8)
-      Text(title).font(BosunType.sectionHeading).foregroundStyle(text)
+    HStack(spacing: 10) {
+      Text(title).font(BosunType.sectionHeading).foregroundStyle(Palette.ink)
+      Text(verbatim: "\(count)").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(text)
+        .padding(.horizontal, 9).padding(.vertical, 2)
+        .background(Capsule().fill(ground))
       Spacer()
     }
     .accessibilityElement(children: .ignore)
@@ -43,7 +45,7 @@ struct WorkingSection: View {
   var body: some View {
     if !list.rows.isEmpty {
       CountHeading(
-        title: "Working", count: list.rows.count, dot: Palette.teal, text: Palette.tealText,
+        title: "Working", count: list.rows.count, ground: Palette.tealSoft, text: Palette.tealText,
         identifier: "working-heading"
       )
       .plainRow(top: hasAbove ? 18 : 4, bottom: 2)
@@ -119,7 +121,9 @@ struct WorkingRowView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(WindowLabel.text(row.window)).font(.body.weight(.semibold))
           .foregroundStyle(Palette.ink)
-        Text(WorkingText.second(row, now: now)).font(.subheadline).foregroundStyle(Palette.muted)
+        // The same style as a request's description; two lines at most, ending in "…" when cut.
+        Text(WorkingText.second(row, now: now)).font(.body).foregroundStyle(Palette.inkSoft)
+          .lineLimit(2).truncationMode(.tail)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .fixedSize(horizontal: false, vertical: true)

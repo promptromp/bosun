@@ -53,7 +53,7 @@ struct RootView: View {
           .tag(AppTab.diagnostics)
       }
     }
-    .tint(Palette.teal)
+    .tint(Palette.action)
     .environmentObject(model)
     // The one load path of the asks: launch, coming to the front, a notification shown or a push
     // arriving while the app runs (`Notification.Name.bosunAsksChanged`), and pull to refresh.
@@ -84,7 +84,7 @@ struct RootView: View {
         }
       }
       .environmentObject(model)
-      .tint(Palette.teal)
+      .tint(Palette.action)
     }
     // An answer started from a notification or the card comes over Settings: the sheet goes first.
     .onChange(of: router.voiceAsk) { _, ask in if ask != nil { router.settingsShown = false } }
