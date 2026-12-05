@@ -159,11 +159,18 @@ def repo_choices(facts: Facts, answers: Answers) -> list[RepoChoice]:
     return choices[:MAX_TOGGLES]
 
 
-def repo_screen(top: Sequence[str], choices: Sequence[RepoChoice], chosen: set[str]) -> str:
+def used_label(prompts: int, days: int) -> str:
+    """A repo's count, said plainly: the prompts you typed there, in any agent, over the history read."""
+    if not prompts:
+        return ""
+    return f"you typed {prompts} {'prompt' if prompts == 1 else 'prompts'} here in the last {days} days"
+
+
+def repo_screen(top: Sequence[str], choices: Sequence[RepoChoice], chosen: set[str], days: int) -> str:
     width = max((len(choice.directory) for choice in choices), default=0)
     lines = [*top]
     for number, choice in enumerate(choices, 1):
-        used = f"{choice.prompts} prompts" if choice.prompts else ""
+        used = used_label(choice.prompts, days)
         mark = toggle(choice.directory in chosen, number)
         lines.append(f"  {mark}  {choice.directory:<{width}}  {dim(used)}".rstrip())
     if not choices:
@@ -198,7 +205,7 @@ def ask_repos(ui: Ui, facts: Facts, answers: Answers, machine: Machine, top: Seq
     choices = repo_choices(facts, answers)
     chosen = {r.dir for r in answers.repos}
     while True:
-        ui.show(repo_screen(top, choices, chosen))
+        ui.show(repo_screen(top, choices, chosen, facts.history_days))
         digits = [str(n) for n in range(1, min(len(choices), MAX_TOGGLES) + 1)]
         key = pressed(ui, [*digits, "a", ENTER])
         if key == ENTER:
