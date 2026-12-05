@@ -45,6 +45,7 @@ Inside the tmux session
   pr-threads  Review threads on a GitHub PR: replies, which await the author, threads per round
   review-watch
               Record new reviews on my PRs after their last hand-over, and queue them as events
+  queue-watch Record my PRs whose approved merge ran but that left the merge queue, as events
   my-prs      My open PRs within the repo mask and a time window (--since 48h|7d|2w)
   resolve     Map a session name to its UUID; check whether a session is live
   trust       Mark repo folders as trusted by each agent in use, so unattended starts do not stall

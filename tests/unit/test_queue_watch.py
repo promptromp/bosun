@@ -1,0 +1,330 @@
+"""Unit tests for `bosun queue-watch` (lib/queue_watch.py): a PR whose approved merge was run but that left
+the merge queue (a conflict with its base, or a failed queue run) is recorded once per merge run on its
+item, without a state change, and queued as a `merge-queue` event with the next step; what is no verdict
+(queued, auto-merge on, UNKNOWN, a group from before the merge run), dry runs, unreadable PRs, and the
+event's line in the orchestrator's summary. GitHub is a fake gh; ledger times are pinned. Fictional data:
+acme's invoice exporter."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import event_model
+import event_summary
+import events
+import ledger
+import queue_watch
+import update_gate
+
+
+RENDER = event_summary.Render(inline_chars=600, max_lines=10)
+
+PR = "mypr:acme/exporter#102"
+PR_URL = "https://github.com/acme/exporter/pull/102"
+OTHER_PR = "mypr:acme/exporter#103"
+OTHER_URL = "https://github.com/acme/exporter/pull/103"
+WINDOW = "exporter"
+MERGE = f"gh pr merge {PR_URL} --squash --auto"
+CREATED = "2026-01-05T08:00:00+00:00"
+MERGE_RUN = "2026-01-05T10:00:00+00:00"
+MERGE_AGAIN = "2026-01-05T12:00:00+00:00"
+QUEUE = "gh-readonly-queue/main/pr-102-"
+RUN_URL = "https://github.com/acme/exporter/actions/runs/1"
+
+
+def run(*argv: str) -> Any:
+    args = ledger.build_parser().parse_args(list(argv))
+    return args.func(args)
+
+
+@contextmanager
+def at(moment: str) -> Iterator[None]:
+    with mock.patch.object(ledger, "now", return_value=moment):
+        yield
+
+
+def pr(
+    mergeable: str = "MERGEABLE",
+    status: str = "CLEAN",
+    state: str = "OPEN",
+    auto: bool = False,
+    number: int = 102,
+) -> dict[str, Any]:
+    return {
+        "state": state,
+        "mergeable": mergeable,
+        "mergeStateStatus": status,
+        "autoMergeRequest": {"mergeMethod": "SQUASH"} if auto else None,
+        "baseRefName": "main",
+        "number": number,
+    }
+
+
+def group_run(
+    created: str, conclusion: str = "success", status: str = "completed", sha: str = "a1", url: str = RUN_URL
+) -> dict[str, str]:
+    return {
+        "headBranch": QUEUE + sha,
+        "status": status,
+        "conclusion": conclusion,
+        "createdAt": created,
+        "url": url,
+    }
+
+
+class FakeGh:
+    """gh pr view answers from <prs> by URL (a string: gh fails with it), gh run list with <runs>."""
+
+    def __init__(
+        self, prs: dict[str, dict[str, Any] | str], runs: list[dict[str, str]] | None = None
+    ) -> None:
+        self.prs = prs
+        self.runs = runs or []
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args: list[str], seconds: float) -> str:
+        self.calls.append(args)
+        if args[:2] == ["pr", "view"]:
+            found = self.prs[args[2]]
+            if isinstance(found, str):
+                raise queue_watch.QueueWatchError(found)
+            return json.dumps(found)
+        if args[:2] == ["run", "list"]:
+            return json.dumps(self.runs)
+        raise AssertionError(f"unexpected gh {args}")
+
+
+class QueueWatchTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name) / "state"
+        ledger.configure(self.state, events_enabled=True, caller_window="checkin")
+        self.addCleanup(ledger.configure, self.state)
+        with at(CREATED):
+            run("upsert", PR, "--kind", "my-pr", "--title", "footer", "--url", PR_URL)
+            run("transition", PR, "approved", "--note", "approved by dana-acme")
+            run("record-delegation", PR, "--window", WINDOW, "--task", "fix-my-pr")
+        self.merge_run(MERGE_RUN)
+
+    def merge_run(self, moment: str, item_id: str = PR, command: str = MERGE) -> None:
+        """What the guard records once an approved merge call succeeded (ledger.settle_call)."""
+        with at(moment), ledger.locked_ledger(write=True) as book:
+            note = "carried out by the approved call (Bash)"
+            ledger.record(book["items"][item_id], queue_watch.MERGE_RUN, note, action=f"run: {command}")
+
+    def item(self, item_id: str = PR) -> dict[str, Any]:
+        found: dict[str, Any] = json.loads(ledger.STORE.ledger_file.read_text())["items"][item_id]
+        return found
+
+    def dropped(self) -> list[dict[str, Any]]:
+        return [h for h in self.item()["history"] if h["event"] == queue_watch.DROPPED]
+
+    def queued(self) -> list[event_model.Event]:
+        return [e for e in events.read_queue(events.events_dir(self.state)) if e.type == queue_watch.EVENT]
+
+    def watch(self, gh: FakeGh, *ids: str, **options: Any) -> list[str]:
+        return queue_watch.watch(list(ids), options.pop("dry_run", False), gh, **options)
+
+    def test_a_conflict_is_recorded_once_and_queued_with_the_next_step(self) -> None:
+        state_before = self.item()["state"]
+        lines = self.watch(FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}))
+        self.assertIn(f"{PR} [approved] (held by {WINDOW}): left the merge queue:", lines[0])
+        self.assertIn("it conflicts with main", lines[0])
+        self.assertIn(f"bosun delegate --update '{PR}' to {WINDOW} to merge main", lines[0])
+        self.assertIn(f"bosun ledger propose '{PR}' --run '{MERGE}'", lines[0])
+        [entry] = self.dropped()
+        self.assertEqual((entry["cause"], entry["merge_at"]), (queue_watch.CONFLICT, MERGE_RUN))
+        self.assertEqual(self.item()["state"], state_before)
+        [event] = self.queued()
+        self.assertEqual((event.item, event.window, event.origin), (PR, WINDOW, "checkin"))
+        self.assertIn("next: bosun delegate --update", event.detail)
+        again = self.watch(FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}))
+        self.assertIn("left the merge queue (recorded before)", again[0])
+        self.assertEqual((len(self.dropped()), len(self.queued())), (1, 1))
+
+    def test_a_failed_queue_run_since_the_merge_run(self) -> None:
+        runs = [group_run("2026-01-05T10:05:00Z", "failure"), group_run("2026-01-05T10:05:01Z", "success")]
+        lines = self.watch(FakeGh({PR_URL: pr()}, runs))
+        self.assertIn(f"its merge-queue run failed ({RUN_URL})", lines[0])
+        self.assertIn("a flaky failure: bosun ledger propose", lines[0])
+        self.assertEqual(self.dropped()[0]["run"], RUN_URL)
+
+    def test_a_group_from_before_the_merge_run_does_not_count(self) -> None:
+        """A failure that an earlier drop already raised says nothing about the merge run after it."""
+        self.merge_run(MERGE_AGAIN)
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        self.assertEqual(self.watch(FakeGh({PR_URL: pr()}, runs), quiet=True), [])
+
+    def test_a_merge_run_again_raises_a_second_drop(self) -> None:
+        gh = FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")})
+        self.watch(gh)
+        self.merge_run(MERGE_AGAIN)
+        self.assertEqual(len(self.watch(gh, quiet=True)), 1)
+        self.assertEqual([h["merge_at"] for h in self.dropped()], [MERGE_RUN, MERGE_AGAIN])
+
+    def test_what_is_no_verdict(self) -> None:
+        running = group_run("2026-01-05T10:05:00Z", status="in_progress", conclusion="")
+        cases = {
+            "queued: its group still runs": FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}, [running]),
+            "auto-merge on: waits for checks": FakeGh({PR_URL: pr("CONFLICTING", "DIRTY", auto=True)}),
+            "GitHub has not computed it": FakeGh({PR_URL: pr("UNKNOWN", "UNKNOWN")}),
+            "mergeable, no group yet": FakeGh({PR_URL: pr("MERGEABLE", "BLOCKED")}),
+            "merged": FakeGh({PR_URL: pr(state="MERGED")}),
+            "a cancelled group alone": FakeGh(
+                {PR_URL: pr()}, [group_run("2026-01-05T10:05:00Z", "cancelled")]
+            ),
+            "the latest group passed": FakeGh(
+                {PR_URL: pr()},
+                [group_run("2026-01-05T10:05:00Z", "failure"), group_run("2026-01-05T10:40:00Z", sha="b2")],
+            ),
+        }
+        for name, gh in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.watch(gh, quiet=True), [])
+        self.assertEqual(self.dropped(), [])
+
+    def test_runs_are_read_once_per_repository_and_only_for_an_open_pr(self) -> None:
+        with at(CREATED):
+            run("upsert", OTHER_PR, "--kind", "my-pr", "--title", "rounding", "--url", OTHER_URL)
+        self.merge_run(MERGE_RUN, OTHER_PR, f"gh pr merge {OTHER_URL} --squash")
+        gh = FakeGh({PR_URL: pr(), OTHER_URL: pr(number=103)})
+        self.watch(gh)
+        self.assertEqual([c[:2] for c in gh.calls].count(["run", "list"]), 1)
+        listing = next(c for c in gh.calls if c[:2] == ["run", "list"])
+        self.assertIn(">=2026-01-05", listing)
+        self.assertIn("merge_group", listing)
+        merged = FakeGh({PR_URL: pr(state="MERGED"), OTHER_URL: pr(state="MERGED", number=103)})
+        self.watch(merged)
+        self.assertNotIn(["run", "list"], [c[:2] for c in merged.calls])
+
+    def test_which_items_are_watched(self) -> None:
+        with at(CREATED):
+            run("upsert", OTHER_PR, "--kind", "my-pr", "--title", "rounding", "--url", OTHER_URL)
+        gh = FakeGh({PR_URL: pr(), OTHER_URL: "gh timed out after 20s"})
+        self.watch(gh)
+        self.assertEqual([c[2] for c in gh.calls if c[:2] == ["pr", "view"]], [PR_URL])  # no merge run
+        self.merge_run(MERGE_RUN, OTHER_PR, f"gh pr merge {OTHER_URL} --squash")
+        self.assertEqual(self.watch(gh, OTHER_PR), [f"warn: {OTHER_PR}: gh timed out after 20s"])
+        with at(MERGE_AGAIN):
+            run("transition", PR, "merged", "--note", "merged via the merge queue")
+        later = FakeGh({PR_URL: pr(), OTHER_URL: pr(number=103)})
+        self.watch(later, quiet=True)
+        self.assertEqual(
+            [c[2] for c in later.calls if c[:2] == ["pr", "view"]], [OTHER_URL]
+        )  # merged: not watched
+
+    def test_a_new_merge_proposal_waiting_is_said(self) -> None:
+        self.watch(FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}))
+        run("propose", PR, "--run", MERGE)
+        lines = self.watch(FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}))
+        self.assertIn(f"next: a new merge proposal on {PR} waits for my approval", lines[0])
+
+    def test_other_carried_out_calls_are_no_merge_run(self) -> None:
+        with at(CREATED):
+            run("upsert", OTHER_PR, "--kind", "my-pr", "--title", "rounding", "--url", OTHER_URL)
+        self.merge_run(MERGE_RUN, OTHER_PR, f"gh pr ready {OTHER_URL}")
+        self.assertIsNone(queue_watch.watched(self.item(OTHER_PR), []))
+
+    def test_dry_run_writes_nothing(self) -> None:
+        before = ledger.STORE.ledger_file.read_text()
+        lines = self.watch(FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}), dry_run=True)
+        self.assertIn("left the merge queue", lines[0])
+        self.assertEqual(ledger.STORE.ledger_file.read_text(), before)
+        self.assertEqual(self.queued(), [])
+
+    def test_nothing_found_says_so_and_leaves_the_ledger_alone(self) -> None:
+        before = ledger.STORE.ledger_file.stat().st_mtime_ns
+        lines = self.watch(FakeGh({PR_URL: pr()}))
+        self.assertEqual(lines, ["no PR left the merge queue (1 with a merge run watched)"])
+        self.assertEqual(ledger.STORE.ledger_file.stat().st_mtime_ns, before)
+
+    def test_a_write_the_update_gate_refuses_is_left_to_the_run_again(self) -> None:
+        data = json.loads(ledger.STORE.ledger_file.read_text())
+        data["version"] = ledger.LEDGER_FORMAT + 1
+        ledger.STORE.ledger_file.write_text(json.dumps(data))
+        with self.assertRaises(update_gate.StoreNewer):
+            self.watch(FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}))
+        self.assertEqual(self.queued(), [])
+        with (
+            mock.patch.object(queue_watch, "watch", side_effect=update_gate.StoreNewer("ledger", 2, 1)),
+            mock.patch.dict("os.environ", {"BOSUN_STATE_DIR": str(self.state)}),
+            self.assertRaises(update_gate.StoreNewer),
+        ):
+            queue_watch.main([])
+
+
+class GhTest(unittest.TestCase):
+    def test_gh_gets_no_terminal_and_its_failure_is_one_line(self) -> None:
+        done = mock.Mock(returncode=1, stdout="", stderr="hint: try this\nHTTP 404: Not Found\n")
+        with (
+            mock.patch("subprocess.run", return_value=done) as call,
+            self.assertRaisesRegex(queue_watch.QueueWatchError, "gh pr view failed: HTTP 404"),
+        ):
+            queue_watch.run_gh(["pr", "view", PR_URL], 20.0)
+        self.assertIs(call.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_only_stdout_is_read(self) -> None:
+        done = mock.Mock(returncode=0, stdout='{"state": "OPEN"}', stderr="hint: use gh event listen\n")
+        with mock.patch("subprocess.run", return_value=done):
+            self.assertEqual(queue_watch.run_gh(["pr", "view", PR_URL], 20.0), '{"state": "OPEN"}')
+
+    def test_a_timeout_and_a_missing_gh(self) -> None:
+        timeout = subprocess.TimeoutExpired("gh", 20)
+        with (
+            mock.patch("subprocess.run", side_effect=timeout),
+            self.assertRaisesRegex(queue_watch.QueueWatchError, "more than 20s"),
+        ):
+            queue_watch.run_gh(["pr", "view", PR_URL], 20.0)
+        with (
+            mock.patch("subprocess.run", side_effect=FileNotFoundError("gh")),
+            self.assertRaisesRegex(queue_watch.QueueWatchError, "cannot run gh"),
+        ):
+            queue_watch.run_gh(["pr", "view", PR_URL], 20.0)
+
+    def test_what_gh_prints_is_checked(self) -> None:
+        cases = {"not json": "printed no JSON", "[]": "printed no object"}
+        for text, error in cases.items():
+            with self.subTest(text), self.assertRaisesRegex(queue_watch.QueueWatchError, error):
+                queue_watch.read_pr(PR_URL, mock.Mock(return_value=text))
+        with self.assertRaisesRegex(queue_watch.QueueWatchError, "printed no list"):
+            queue_watch.read_runs("acme/exporter", MERGE_RUN, lambda args, seconds: "{}")
+        with self.assertRaisesRegex(queue_watch.QueueWatchError, "not a PR URL"):
+            queue_watch.repository("https://github.com/acme/exporter/issues/5")
+
+    def test_main_needs_the_state_folder(self) -> None:
+        with mock.patch.dict("os.environ", {"BOSUN_STATE_DIR": ""}):
+            self.assertEqual(queue_watch.main([]), 2)
+
+
+class QueueEventTest(unittest.TestCase):
+    def test_the_summary_line_and_what_to_do(self) -> None:
+        now = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+        new = event_model.new_event(
+            queue_watch.EVENT, item=PR, window=WINDOW, summary="it conflicts with main", now=now
+        )
+        report = event_model.new_event("report", item=PR, window=WINDOW, summary="pushed", now=now)
+        text = event_summary.compose([new], RENDER)
+        self.assertIn("1 new from GitHub since", text)
+        self.assertIn(f"{PR} (held by {WINDOW}) left the merge queue: it conflicts with main", text)
+        self.assertIn(event_summary.QUEUE_TAIL, text)
+        self.assertNotIn(event_summary.QUEUE_TAIL, event_summary.compose([report], RENDER))
+        review = event_model.new_event("review", item=PR, summary="COMMENTED by dana-acme", now=now)
+        both = event_summary.compose([report, review, new], RENDER)
+        self.assertIn("3 new from the repo sessions and GitHub since", both)  # GitHub named once
+
+
+if __name__ == "__main__":
+    unittest.main()

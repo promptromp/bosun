@@ -24,6 +24,13 @@ With `BOSUN_EVENTS_ENABLED=1`:
   outside `addressing`, its last report), is recorded on the item (`review-arrived`, no state change) and becomes a
   `review` event, so a second review round reaches the pull request's window (`delegate --update`) even while it
   still works on the first.
+- **A pull request that left the merge queue is raised.** Right after `review-watch`, the loop runs `bosun
+  queue-watch`: a `mypr:` item whose approved merge was run (`gh pr merge`) but whose pull request is still open, has
+  auto-merge off and no merge-queue run going, and whose latest queue run since the merge failed or which conflicts
+  with its base, is recorded on the item (`queue-dropped`, once per merge run, no state change) and becomes a
+  `merge-queue` event with the next step: its window takes the base branch or fixes the failure, then a fresh merge
+  proposal for you, since the approval was used. GitHub says nothing when a merge ahead makes a queued pull request
+  conflict, so without it such a pull request just stays open.
 
 ### Turning them on
 
