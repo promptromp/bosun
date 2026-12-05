@@ -3304,7 +3304,7 @@ check "--check passes once trusted" "$BOSUN" trust --check "$TRUST_REPO"
 check "--revoke removes it" bash -c '"$1" trust --revoke "$2" && ! "$1" trust --check "$2"' _ "$BOSUN" "$TRUST_REPO"
 check "--any trusts any folder" "$BOSUN" trust --any "$REPO_B"
 
-section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
+section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'libexec/bosun-context,lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
 no_session
 cat >"$WORK/live-claude" <<FAKE
 #!/bin/bash
@@ -3482,6 +3482,20 @@ chmod +x "$WORK/bg-claude"
 tmux -L "$SOCKET" new-window -d -t "=smoke:" -n bgcmd "$WORK/bg-claude; sleep 1"
 wait_for 30 claude_in bgcmd
 check "send --list shows a Claude with a background command as idle-bg, not as a shell" bash -c 'grep -E "^bgcmd " <<<"$1" | grep -q "claude:idle-bg"' _ "$("$BOSUN" send --list)"
+cat >"$WORK/asking-claude" <<FAKE
+#!/bin/bash
+printf '{"pid":%d,"status":"idle"}' \$\$ >"\$HOME/.claude/sessions/\$\$.json"
+printf '%s\n' "Shall I open the PR as a draft? (yes/no)"
+exec sleep 600
+FAKE
+chmod +x "$WORK/asking-claude"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n asking "$WORK/asking-claude; sleep 1"
+wait_for 30 claude_in asking
+out="$("$BOSUN" context 2>&1)"
+check "context shows the end of an idle window's screen, where its last reply may ask me something" \
+  bash -c 'sed -n "/^## Idle repo windows/,\$p" <<<"$1" | grep -A3 "^### asking$" | grep -q "open the PR as a draft"' _ "$out"
+check "... and of an idle-bg one" bash -c 'sed -n "/^## Idle repo windows/,\$p" <<<"$1" | grep -qx "### bgcmd"' _ "$out"
+tmux -L "$SOCKET" kill-window -t "=smoke:asking"
 tmux -L "$SOCKET" kill-window -t "=smoke:bgcmd"
 # A fake Claude screen: an input box (rule, prompt line, rule) holding $1; with $2=reject, it
 # answers whatever arrives the way Claude answers an unknown slash command.
