@@ -156,6 +156,7 @@ impacted_map = [
     "docs/assets/logo.png=tests/unit/test_phone_icons.py",
     "phone/Phone/Resources/Assets.xcassets/AppIcon.appiconset/*=tests/unit/test_phone_icons.py",
     "phone/Shared/Assets.xcassets/KnotGlyph.imageset/*=tests/unit/test_phone_icons.py",
+    "phone/Shared/Assets.xcassets/KnotMark.imageset/*=tests/unit/test_phone_icons.py",
     # The phone app (phone/): its xcconfig and the project that reads it; its Swift is read by no Python test.
     "phone/Config/*=tests/unit/test_phone_config.py",
     "app/Package.resolved=tests/unit/test_phone_config.py",

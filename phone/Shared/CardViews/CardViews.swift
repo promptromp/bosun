@@ -43,7 +43,7 @@ struct LockScreenCard: View {
         RequestTime(state: state)
         PhaseChip(phase: state.state)
       }
-      Text(state.title).font(.headline).lineLimit(1)
+      Text(state.title).font(BosunType.cardTitle).lineLimit(1)
       if state.state == .answered {
         Text("Answered: \(state.answer)").font(.subheadline).lineLimit(1)
         CardMoreRow(state: state)
@@ -90,8 +90,9 @@ struct CardButtons: View {
         Button(intent: CardRecommendIntent(askId: state.askId, deployment: state.deployment, label: label)) {
           // One line, tail-truncated: the longest label (70 characters) stays inside its button.
           Text("★ \(label)").lineLimit(1).truncationMode(.tail)
+            .foregroundStyle(Palette.Card.onTeal)
         }
-        .tint(.green)
+        .tint(Palette.Card.teal)
         .accessibilityLabel("Use recommended: \(label)")
         .accessibilityIdentifier("card-recommended")
       }
@@ -108,13 +109,13 @@ struct CardButtons: View {
   private var approval: some View {
     HStack(spacing: 8) {
       Button(intent: CardApproveIntent(askId: state.askId, deployment: state.deployment)) {
-        Label("Approve", systemImage: "checkmark")
+        Label("Approve", systemImage: "checkmark").foregroundStyle(Palette.Card.onTeal)
       }
-      .tint(.green)
+      .tint(Palette.Card.teal)
       Button(intent: CardDenyIntent(askId: state.askId, deployment: state.deployment)) {
-        Label("Deny", systemImage: "xmark")
+        Label("Deny", systemImage: "xmark").foregroundStyle(.white)
       }
-      .tint(.red)
+      .tint(Palette.Card.quiet)
       if let url = CardLink.voice(askId: state.askId) {
         Link(destination: url) { Label("Voice", systemImage: "mic") }
           .font(.caption)
@@ -140,7 +141,7 @@ struct CardMoreRow: View {
           Label("Next", systemImage: "arrow.right")
         }
         .buttonStyle(.borderedProminent)
-        .tint(.gray)
+        .tint(Palette.Card.quiet)
         .font(.caption)
         .fixedSize()
         .accessibilityLabel("Next")
@@ -159,14 +160,24 @@ struct PhaseChip: View {
       .lineLimit(1)
       .fixedSize()
       .padding(.horizontal, 6).padding(.vertical, 2)
-      .background(color.opacity(0.3), in: Capsule())
+      .foregroundStyle(text)
+      .background(ground.opacity(0.22), in: Capsule())
   }
 
-  private var color: Color {
+  /// Amber while it waits on you, teal once answered, quiet when idle (the card is navy in both appearances).
+  private var ground: Color {
     switch phase {
-    case .waiting: return .orange
-    case .answered: return .green
-    case .idle: return .gray
+    case .waiting: return Palette.Card.amber
+    case .answered: return Palette.Card.teal
+    case .idle: return .white
+    }
+  }
+
+  private var text: Color {
+    switch phase {
+    case .waiting: return Palette.Card.amberText
+    case .answered: return Palette.Card.teal
+    case .idle: return Palette.Card.secondary
     }
   }
 }

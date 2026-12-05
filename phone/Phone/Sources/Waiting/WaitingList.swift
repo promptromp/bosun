@@ -55,7 +55,9 @@ struct WaitingList: View {
       } else {
         heading
         let visible = WaitingFold.visible(model.waiting.count, unfolded: unfolded)
-        ForEach(model.waiting.prefix(visible), id: \.askId) { ask in card(ask) }
+        ForEach(model.waiting.prefix(visible), id: \.askId) { ask in
+          card(ask, last: ask.askId == model.waiting.prefix(visible).last?.askId)
+        }
         if model.waiting.count > WaitingFold.shown + 1 { foldButton }
       }
       if !model.snoozed.isEmpty { snoozedRow }
@@ -65,7 +67,7 @@ struct WaitingList: View {
     }
     .listStyle(.plain)
     .scrollContentBackground(.hidden)
-    .background(Palette.bg)
+    .background(Palette.ground)
   }
 
   // MARK: Lines and headings
@@ -107,10 +109,10 @@ struct WaitingList: View {
 
   private var heading: some View {
     CountHeading(
-      title: "Needs you", count: model.waiting.count, pillGround: Palette.accentSoft,
-      pillText: Palette.accent, identifier: "waiting-heading"
+      title: "Needs you", count: model.waiting.count, dot: Palette.amber, text: Palette.amberText,
+      identifier: "waiting-heading"
     )
-    .plainRow(top: 4, bottom: 6)
+    .plainRow(top: 14, bottom: 0)
   }
 
   /// The sheet's target for a working row: its Mac, known by name, and that Mac's report naming the window.
@@ -133,7 +135,7 @@ struct WaitingList: View {
 
   // MARK: Cards
 
-  private func card(_ ask: Ask) -> some View {
+  private func card(_ ask: Ask, last: Bool) -> some View {
     WaitingCard(
       ask: ask, macs: model.macs,
       handlers: CardHandlers(
@@ -144,7 +146,8 @@ struct WaitingList: View {
         snooze: { until in Task { await model.snooze(ask, until: until) } },
         dismiss: { model.dismiss(ask) })
     )
-    .plainRow(top: 7, bottom: 7)
+    .overlay(alignment: .bottom) { if !last { Palette.line.frame(height: 1) } }
+    .plainRow(top: 0, bottom: 0)
     .swipeActions(edge: .trailing) {
       Button("Dismiss", role: .destructive) { model.dismiss(ask) }
     }
@@ -160,7 +163,7 @@ struct WaitingList: View {
         Text(label)
         Image(systemName: unfolded ? "chevron.up" : "chevron.down").accessibilityHidden(true)
       }
-      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accent)
+      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.tealText)
       .frame(maxWidth: .infinity, minHeight: 44)
       .contentShape(Rectangle())
     }

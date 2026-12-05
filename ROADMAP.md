@@ -499,6 +499,13 @@ included), and with it on a card starts by itself when bosun is open and a reque
 a swipe means "not now". Set aside: push-to-start from the relay, so that a card starts while the app is closed (an
 APNs key on the Mac; CloudKit cannot send that push).
 
+**In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
+fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
+primary action, amber only where something waits on you), Waiting as an open list, the header with the knot and a
+gear that opens Settings (three tabs), the card's colours, and the fonts (Atkinson Hyperlegible Next for titles, the
+wordmark in Fredoka). Still to come: `DESIGN.md` with its generated tokens, the other screens, and the Mac app
+(bosun's window).
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides
