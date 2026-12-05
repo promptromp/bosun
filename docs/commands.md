@@ -235,8 +235,10 @@ shows for a window it leaves running.
   prompt. It is refused while Claude waits at a permission prompt or a question, also one that opens while `send`
   waits. It waits while someone typed in
   that window within `BOSUN_SEND_TYPING_MINUTES` or its input line holds unsent text, up to
-  `BOSUN_SEND_WAIT_SECONDS`, and fails unless Claude took the prompt, so the caller resends. A message of `-` is read
-  from stdin.
+  `BOSUN_SEND_WAIT_SECONDS`, and fails unless Claude took the prompt, so the caller resends. A busy Claude queues the
+  message and keeps showing it in its input line until its turn ends; when the session's transcript has it, queued
+  since the paste, it counts as delivered (the log says "queued"), so `delegate` records the hand-over. A message of
+  `-` is read from stdin.
 - **`send --new`** opens a new window; **`send --start`** starts Claude in a window that has none, in its folder from
   the window list (the pane's own folder for a window outside the list, or without a `sessions.yml`), resuming its
   named session (with no message, it gets the drain prompt). Both run `bosun launch` as the pane's own command, with

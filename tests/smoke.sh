@@ -3448,7 +3448,7 @@ check "--check passes once trusted" "$BOSUN" trust --check "$TRUST_REPO"
 check "--revoke removes it" bash -c '"$1" trust --revoke "$2" && ! "$1" trust --check "$2"' _ "$BOSUN" "$TRUST_REPO"
 check "--any trusts any folder" "$BOSUN" trust --any "$REPO_B"
 
-section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'libexec/bosun-context,lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
+section send-new-start "send --new and --start (fake Claude that registers itself)" needs folder-trust covers 'lib/agent_state.py,lib/claude_state.py,libexec/bosun-context,lib/plugins_claude.py,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-launch'
 no_session
 cat >"$WORK/live-claude" <<FAKE
 #!/bin/bash
@@ -3663,6 +3663,34 @@ check "send refuses unsent text in the input line once its wait is over" fails_w
   env BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item halftyped hello
 box_window emptybox ""
 check "send pastes into an empty input line" contains "$("$BOSUN" send --no-item emptybox hello 2>&1)" "delivered to smoke:emptybox"
+# A busy fake Claude that queues what arrives (Claude Code 2.1.337): the message stays shown in its input box
+# until the turn ends, and its transcript has the queue's enqueue entry. With $1=no, it writes no entry.
+cat >"$WORK/queue-claude" <<FAKE
+#!/bin/bash
+id="queue-\$\$"
+printf '{"pid":%d,"status":"busy","sessionId":"%s","cwd":"%s"}' \$\$ "\$id" "\$(pwd -P)" >"\$HOME/.claude/sessions/\$\$.json"
+project="\$HOME/.claude/projects/\$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+mkdir -p "\$project"
+rule="\$(printf '%.0s─' {1..40})"
+printf '%s\n❯ \n%s\n' "\$rule" "\$rule"
+read -r line
+printf '\033[2J\033[H%s\n❯ %s\n%s\n' "\$rule" "\$line" "\$rule"
+[ "\${1:-}" = no ] && exec sleep 600
+stamp="\$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+python3 -c 'import json,sys; print(json.dumps({"type":"queue-operation","operation":"enqueue","timestamp":sys.argv[1],"content":sys.argv[2]}))' "\$stamp" "\$line" >>"\$project/\$id.jsonl"
+exec sleep 600
+FAKE
+chmod +x "$WORK/queue-claude"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n queuing "$WORK/queue-claude; sleep 1"
+wait_for 30 claude_in queuing
+check "send counts a message a busy Claude queued as delivered, though its input line still shows it" contains \
+  "$("$BOSUN" send --no-item queuing "rebase on main" 2>&1)" "delivered to smoke:queuing (queued:"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n stuck "$WORK/queue-claude no; sleep 1"
+wait_for 30 claude_in stuck
+check "... and still fails when the transcript has no such message" fails_with "is still in window 'stuck''s input line" \
+  env BOSUN_SEND_CONFIRM_SECONDS=2 "$BOSUN" send --no-item stuck "rebase on main"
+tmux -L "$SOCKET" kill-window -t "=smoke:queuing"
+tmux -L "$SOCKET" kill-window -t "=smoke:stuck"
 box_window clearing "" reject
 # (send stops looking once the reply is there: the confirm time is only hang protection.)
 check "send fails when the paste ran as an unknown command" fails_with "ran the paste as an unknown command" \
