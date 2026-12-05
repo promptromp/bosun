@@ -45,6 +45,9 @@ a fact of its own, not a word for the app to find in the sentence, because outsi
 (Start bosun now) is otherwise all well with no window open, which reads as resting: with it the app shows a
 starting run as it does inside the hours (no grey dot, no second Start).
 
+`orchestrator` (added under contract 1) is the orchestrator's window name while that window is open, null
+otherwise (or when the windows could not be read): the menu's Open Orchestrator runs `bosun attach` with it.
+
 `attention` lists the windows that need you, each as `{"window", "problem"}`, so the app can offer to open one
 (`bosun attach <window>`): first the problems about one window (a watchdog finding that names its window:
 stalled-start, waiting, long-shell, spend-limit, context-size, no-credit), in the order of `problems`, then
@@ -193,6 +196,14 @@ def plural(count: int, noun: str) -> str:
 
 def open_windows(windows: Iterable[Mapping[str, Any]] | None) -> int:
     return sum(1 for w in windows or [] if w.get("window"))
+
+
+def open_orchestrator(windows: Iterable[Mapping[str, Any]] | None) -> str | None:
+    """The orchestrator's window name while that window is open (Open Orchestrator: `bosun attach <it>`), else
+    None, also when the windows could not be read."""
+    return next(
+        (str(w["name"]) for w in windows or [] if w.get("kind") == "orchestrator" and w.get("window")), None
+    )
 
 
 def counted(checks: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
@@ -506,6 +517,7 @@ def snapshot(facts: StatusFacts, now: datetime) -> dict[str, Any]:
         "detail": verdict.detail,
         "windows": open_windows(facts.windows),
         "running": None if facts.windows is None else open_windows(facts.windows) > 0,
+        "orchestrator": open_orchestrator(facts.windows),
         "starting": verdict.starting,
         "waiting": waiting,
         "keep_awake_until": f"{kept:%H:%M}" if kept is not None and kept > now else None,
@@ -554,6 +566,7 @@ def failure(text: str, level: str = ERROR) -> dict[str, Any]:
         "detail": [],
         "windows": 0,
         "running": None,  # not known
+        "orchestrator": None,
         "starting": False,
         "waiting": [],
         "keep_awake_until": None,

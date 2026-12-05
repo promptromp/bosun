@@ -31,7 +31,8 @@ extension HelpTopic {
 extension ItemID {
   /// Every item the menu has.
   private static let all: [ItemID] = [
-    .startBosun, .showProblems, .openConsole, .checkForUpdates, .settings, .updateBosun, .helpMenu,
+    .startBosun, .showProblems, .openConsole, .openOrchestrator, .attachSession, .checkForUpdates, .settings,
+    .updateBosun, .helpMenu,
     .help(.guide), .help(.doctor), .help(.logs), .help(.uninstall), .stopBosun, .quitApp,
   ]
 
@@ -41,6 +42,8 @@ extension ItemID {
     case .startBosun: return "startBosun"
     case .showProblems: return "showProblems"
     case .openConsole: return "openConsole"
+    case .openOrchestrator: return "openOrchestrator"
+    case .attachSession: return "attachSession"
     case .checkForUpdates: return "checkForUpdates"
     case .settings: return "settings"
     case .updateBosun: return "updateBosun"

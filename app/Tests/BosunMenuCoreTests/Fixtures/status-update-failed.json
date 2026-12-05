@@ -19,6 +19,7 @@
   "keep_awake_until": "20:00",
   "level": "ok",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": "acme-orchestrator",
   "problems": [],
   "running": true,
   "schedule": {

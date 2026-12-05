@@ -94,6 +94,12 @@ log_has_no_errors() { # <lines to skip>: nothing the app itself could not do (a 
   ! tail -n +"$(($1 + 1))" "$HOOKS/log.jsonl" 2>/dev/null | jq -e -s 'any(.[]; .error? != null)' >/dev/null
 }
 last_opened() { jq -r 'select(.open? != null) | .open' "$HOOKS/log.jsonl" | tail -1; }
+# Whether the last script the app opened in Terminal runs `bosun <args>`: its command line, unquoted by xargs.
+last_script_runs() { # <bosun's args, as one string>
+  local script
+  script="$(last_opened)"
+  [[ "$script" == *.command ]] && [[ "$(sed -n 2p "$script" | xargs)" == *"/bosun $1" ]]
+}
 
 # The stand-in agent of a window: idle, or busy (a turn that goes on), read again every second.
 agent() { mkdir -p "$STAND_IN" && echo "$2" >"$STAND_IN/$1.mode"; } # <window> idle|busy
@@ -307,6 +313,21 @@ step_3() {
   check "curl with the token gets the console's page" bash -c 'curl -sfL -c "$2" "$1" | grep -qi "<html"' _ "$url" "$jar"
   check "... and with the cookie it set, its API answers" bash -c 'curl -sf -b "$2" "http://127.0.0.1:$1/api/version" >/dev/null' _ "$port" "$jar"
   check "... without the token it does not" bash -c '[ "$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$1/api/version")" != 200 ]' _ "$port"
+  step_3_windows
+}
+
+# Open Orchestrator and Attach to Session: each opens Terminal on a script that runs bosun attach (the hooks log the
+# open and open nothing).
+step_3_windows() {
+  local mark
+  check "Open Orchestrator and Attach to Session are in the menu, enabled while bosun runs" menu_says '[.sections[][] | select(.id == "openOrchestrator" or .id == "attachSession") | .enabled] == [true, true]'
+  check "... bosun status --json names the orchestrator's window" bash -c '"$1" status --json | jq -e ".orchestrator == \"orchestrator\""' _ "$BOSUN"
+  mark="$(log_count)"
+  click openOrchestrator
+  check "Open Orchestrator opens a script that runs bosun attach orchestrator" wait_for 30 last_script_runs "attach orchestrator"
+  click attachSession
+  check "Attach to Session opens one that runs bosun attach" wait_for 30 last_script_runs "attach"
+  check "... with no error of the app's in its log" log_has_no_errors "$mark"
 }
 
 # ---- 4. Check for Updates, the offer, the plan, the update and its wait ----------------------------------------
@@ -814,7 +835,7 @@ case "$PART" in
     ;;
 esac
 part install "bosun installed by its piped installer, the app placed (or, from the release, installed by bosun init)" covers 'get.sh,bin/bosun,install.sh,lib/init.py,lib/init_plan.py,lib/app_install.py,lib/app_release.py,libexec/bosun-app,app/build.sh,app/Resources/**,app/Package.swift,app/publisher.json,app/VERSION,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in'
-part status "the menu: green with the windows, yellow with a problem and back, Open Console" needs install covers 'app/Sources/**,lib/menu_status.py,lib/menu_status_live.py,lib/console_live.py,lib/console_sessions.py,lib/keep_awake.py,libexec/bosun-status,lib/watchdog.py,libexec/bosun-watchdog,libexec/bosun-console,lib/console_server.py,lib/console_token.py,console/index.html,libexec/bosun-morning,templates/launchd-console.plist'
+part status "the menu: green with the windows, yellow with a problem and back, Open Console, Open Orchestrator, Attach to Session" needs install covers 'app/Sources/**,lib/menu_status.py,lib/menu_status_live.py,lib/console_live.py,lib/console_sessions.py,lib/keep_awake.py,libexec/bosun-status,lib/watchdog.py,libexec/bosun-watchdog,libexec/bosun-console,lib/console_server.py,lib/console_token.py,console/index.html,libexec/bosun-morning,templates/launchd-console.plist'
 part update "Check for Updates, Update Now, and the menu while the update waits for a busy window" needs status covers 'app/Sources/**,libexec/bosun-update,lib/update.py,lib/update_check.py,lib/update_lookup.py,lib/update_plan.py,lib/update_agents.py,lib/update_windows.py,lib/update_state.py,lib/update_facts.py,lib/update_summary.py,lib/menu_status.py,tests/sandbox/update_patch.sh,lib/common.sh#reload_changed_jobs,lib/common.sh#unload_jobs'
 part quit "Quit bosun.app with its choices, the app opened again starting bosun, Stop bosun, one copy at a time" needs status covers 'app/Sources/**,libexec/bosun-quit,lib/quit.py,lib/quit_live.py,lib/quit_state.py,lib/stop_marker.py,lib/common.sh#quit_*'
 part login-automation "Open at Login on, and what macOS says to a quit by Apple Event, from a login and from an update the app started" needs status covers 'app/Sources/**,templates/launchd-app.plist,libexec/bosun-app,lib/app_install.py,tests/sandbox/update_quit_probe.sh,lib/common.sh#app_*,lib/common.sh#render_app_plist'

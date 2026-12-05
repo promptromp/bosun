@@ -17,6 +17,7 @@
   "keep_awake_until": "20:00",
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": "acme-orchestrator",
   "problems": [
     "bosun quit did not finish: 3 windows still open, and the watchdog is skipping its runs. Run `bosun quit --stop-now` again to finish, or `bosun start` to start bosun again"
   ],

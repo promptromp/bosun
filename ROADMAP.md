@@ -453,7 +453,8 @@ stops waiting once only such windows are left, and the next one takes them over 
 3. [ ] The repo question's "N prompts" label says what it counts.
 4. [ ] A name for each Mac.
 5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
-   readable, and "Open Orchestrator" and "Attach to Session" items.
+   readable, and "Open Orchestrator" and "Attach to Session" items (these two built 2026-12-06: Terminal on `bosun
+   attach`, `orchestrator` added to `bosun status --json`).
 6. [ ] The installer's look.
 7. [ ] Claude Code's own dialogs read as `waiting`.
 **Done (2026-12-05): a reload waits for launchd to let go.** `bosun phone relay on` over a running relay printed
