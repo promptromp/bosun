@@ -723,6 +723,7 @@ step_7_after() {
   check "bosun's login job started bosun: its windows come up" wait_for 180 has_window orchestrator
   check "... the morning log says why: starting bosun: you logged in during your hours" grep -q "starting bosun: you logged in during your hours" "$log"
   check "... and its run is the login's (trigger=login)" grep -q "=== morning run (trigger=login, " "$log"
+  check "... the login job runs as launchd's Interactive class, so the windows it starts are not throttled as a daemon's" bash -c 'launchctl print "$1/$2.login" | grep -q "spawn type = interactive"' _ "$DOMAIN" "$LABEL"
   check "... bosun status --json says it runs" wait_for 60 status_says '.running == true'
   check "the other jobs came back with the login: the morning, watchdog, console and login jobs are loaded" bash -c 'for job in "$2" "$2.watchdog" "$2.console" "$2.login"; do launchctl print "$1/$job" >/dev/null || exit 1; done' _ "$DOMAIN" "$LABEL"
 }

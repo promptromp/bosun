@@ -169,6 +169,29 @@ keeps, how many it switches off, and what it keeps for its connectors. An instal
 alert keep the Slack plugin their Slack server may come from). More:
 [design/connectors.md](design/connectors.md#plugins).
 
+### Priority: repo windows give way to you
+
+Several repo windows running tests side by side can take every core of the Mac (three, each with a test runner's
+worker per core, took the load to about 200 on 12 cores). So a repo window's agent runs at a lower priority,
+`BOSUN_WINDOW_NICE` (a nice value, 0 to 20; 10 by default), and so does everything it starts: its tests, its
+builds, the servers it runs. When the Mac is busy they give way to your own apps, your terminals and the
+orchestrator, which keep their normal priority; when it is not, they run at full speed, since priority only
+decides who goes first. `BOSUN_WINDOW_NICE=0` keeps repo windows at normal priority. A window takes the setting
+when it starts (`bosun refresh` or a restart; an update says so). It is a priority, not a budget: macOS has no way
+to cap the CPU of a window and what it starts, so windows still share the cores with each other, and a priority
+does nothing for the disk or the kernel's own work. Measured on a 12-core Mac with three test suites running at
+once, each with a worker per core (load about 160): at nice 10 rather than 0, a piece of work at normal priority
+took 16 s instead of 25 (2 s on a quiet Mac), and `bosun status` 14 s instead of 19. Under load that is all
+computation, the same work took 0.23 s instead of 1.55. It helps; it does not make a Mac that busy feel idle. bosun's own test suites also take [CPU slots](development.md#cpu-slots), which limit
+how many workers run at once.
+
+The jobs that start bosun (the morning run, Start from the menu bar app or the phone, the start at login) run as
+launchd's `Interactive` class, so that bosun's tmux server, and with it every window, runs as if you had started
+it from a terminal. Without it launchd throttled them as background daemons, the windows kept that after the
+job ended, and an agent's own replies came slowly whenever the Mac was busy. A tmux server keeps the class it
+started with: one a morning run started before this change keeps its throttling until bosun is stopped and
+started again (an update alone does not restart the server).
+
 ## Running repo sessions on Codex
 
 [Codex](https://developers.openai.com/codex/cli) can run the repo windows. The orchestrator stays on Claude Code,

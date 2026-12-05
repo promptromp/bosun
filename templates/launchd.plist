@@ -18,6 +18,12 @@ __ENV__
   <!-- If the Mac is asleep at the scheduled time, launchd runs the job on the next wake. -->
   <key>StartCalendarInterval</key>
 __CALENDAR__
+  <!-- Interactive: what this job starts (bosun's tmux server, and so every window) runs as if started from a
+       terminal. With no type launchd throttles a job's CPU and I/O as a daemon's, and the server and its windows
+       kept that after the job ended; a repo window's priority is BOSUN_WINDOW_NICE instead
+       (docs/configuration.md, "Priority"). -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <!-- The keep-awake caffeinate outlives this job; without this launchd would kill it on exit. -->
   <key>AbandonProcessGroup</key>
   <true/>

@@ -21,6 +21,12 @@ __ENV__
        the menu bar app. No schedule, no RunAtLoad and no KeepAlive: nothing else starts it. -->
   <key>RunAtLoad</key>
   <false/>
+  <!-- Interactive: what this job starts (bosun's tmux server, and so every window) runs as if started from a
+       terminal. With no type launchd throttles a job's CPU and I/O as a daemon's, and the server and its windows
+       kept that after the job ended; a repo window's priority is BOSUN_WINDOW_NICE instead
+       (docs/configuration.md, "Priority"). -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <!-- The tmux server and the keep-awake caffeinate outlive this job; without this launchd would kill them
        when it exits. -->
   <key>AbandonProcessGroup</key>

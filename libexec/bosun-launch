@@ -237,6 +237,22 @@ make_worktrees_folder() {
     log "warning: '$name': ${why:-could not make $folder, so the window starts without it}"
 }
 
+# A repo window's agent runs at BOSUN_WINDOW_NICE, and so does all it starts (its tests, its builds): under load
+# they give way to your apps and the orchestrator (docs/configuration.md, "Priority"). Set, not added to, so that
+# a window launched again does not sink further; a launch already at that or lower never rises (it cannot, unless
+# root). 0, the orchestrator and a value that is not a number leave the priority the launch was started with (not
+# always 0: a CI runner runs at -10). One that cannot be set is a line, and the window starts anyway.
+lower_window_priority() {
+  local want="$BOSUN_WINDOW_NICE" now
+  is_orchestrator "$name" && return 0
+  case "$want" in '' | *[!0-9]*) log "warning: BOSUN_WINDOW_NICE='$want' is not a number from 0 to 20; normal priority" && return 0 ;; esac
+  [ "$want" = 0 ] && return 0
+  [ "$want" -gt 20 ] && want=20
+  now="$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ')"
+  [ -n "$now" ] && [ "$now" -ge "$want" ] && return 0
+  renice "$want" -p $$ >/dev/null 2>&1 || log "warning: '$name': could not lower its priority to $want; it runs at ${now:-its own}"
+}
+
 run_agent() {
   record_launch
   if [ "$BOSUN_LAUNCH_DRY_RUN" = "1" ]; then
@@ -247,6 +263,7 @@ run_agent() {
   fi
   require_agent_bin "$name"
   make_worktrees_folder
+  lower_window_priority
   # exec: no bash process stays behind reading this script while the agent runs, so editing the
   # script can never make a running launcher execute the wrong lines when the agent exits.
   exec "$AGENT_BIN" "$@"
