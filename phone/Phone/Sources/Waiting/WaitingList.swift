@@ -136,7 +136,7 @@ struct WaitingList: View {
 
   private func card(_ ask: Ask, last: Bool) -> some View {
     WaitingCard(
-      ask: ask, macs: model.macs,
+      ask: ask, macs: model.macs, note: model.proposalNotes[ask.askId],
       handlers: CardHandlers(
         answer: { text, via in Task { await model.answer(ask, text: text, via: via) } },
         choose: { onChoose(ask) },

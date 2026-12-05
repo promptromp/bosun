@@ -101,10 +101,17 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 already accepted ("Approve plan", such as a pre-approval of work to come), a learning change, and `gh pr ready` or `gh pr merge` on your own PR. Each comes as a request whose title leads with the action ("Merge
 PR: CSV export, part 2"), with a line under it saying what it is about ("GitHub PR · merge · acme/exporter#103").
 Its buttons are **Approve** and **Reject**, both behind Face ID, in the app, in the notification and on the Lock
-Screen card. The request's page shows the exact call or change; there is no voice or typed answer, since bosun
-takes only Approve or Reject for a proposal. Approve lets bosun make exactly that call, once (or accepts the task, or
-says yes to the plan or the learning change, which the orchestrator then carries out); Reject drops the proposal (a task is declined for good). A swipe only hides it on
-this phone: it records nothing at the Mac, where the proposal still waits.
+Screen card. The request's page shows the exact call or change. Approve lets bosun make exactly that call, once (or
+accepts the task, or says yes to the plan or the learning change, which the orchestrator then carries out); Reject
+drops the proposal (a task is declined for good). A swipe only hides it on this phone: it records nothing at the Mac,
+where the proposal still waits.
+
+**Other… on a proposal.** To say something about a proposal instead ("approve, but squash it first", "reject
+because it should wait for Monday", a question), tap **Other…** on its page, at the Mac's proposals too, then say
+it or type it and send it, behind Face ID. Your words go to the orchestrator as a note about that proposal, never
+as an approval, even when they say approve: it may revise the proposal, which comes back to the phone as a new
+request for you to approve, answer you in its window, or drop it. The request stays in Waiting, with "You wrote: …"
+under its title, so Approve and Reject still work.
 
 **A pre-approval.** Ask the orchestrator to send you one ("send me a pre-approval for merging #102 and #111 to my
 phone") and it comes as a request of its own: its title leads with "Pre-approve" and names the PRs ("Pre-approve:

@@ -18,6 +18,8 @@ struct AnswerJob: Equatable, Sendable {
   var askId: String
   var recordName: String
   var args: AnswerArgs
+  /// Words about a proposal (ProposalNote): run with the record as `--answer`, and never the ask's outcome.
+  var note: Bool = false
 }
 
 /// What one poll's Answers come to: the jobs to run, the Answers already settled, and the ones refused.
@@ -32,7 +34,9 @@ enum RelayAnswers {
   /// Every other Answer seen for a done or closed ask is returned in `handled`; one that lost to the
   /// earliest for an ask still waiting is neither run nor handled, so it waits. A locked Answer, or one to an
   /// ask at the Mac, is `refused`: never run, and it uses up only itself, so a later Answer may still run. A long
-  /// command (`CommandAsk`) is at the Mac but for the request view's own answer, which is run.
+  /// command (`CommandAsk`) is at the Mac but for the request view's own answer, which is run. Words about a
+  /// proposal (ProposalNote) are their own job, at the Mac too, and leave the ask waiting for its Approve or
+  /// Reject; any other text to a proposal is refused, as bosun would.
   static func jobs(_ seen: [SeenAnswer], open: [ReportAsk], _ state: RelayState) -> RelayAnswerPlan {
     let asks = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let ordered = seen.sorted { ($0.createdAt, $0.recordName) < ($1.createdAt, $1.recordName) }
@@ -46,12 +50,25 @@ enum RelayAnswers {
         handled.append(item.recordName)
         continue
       }
+      if ProposalNote.isNote(item.answer) {
+        if let words = ProposalNote.words(item.answer.text), !item.answer.locked {
+          jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: .text(words), note: true))
+        } else {
+          refused.append(item)
+        }
+        continue
+      }
       if item.answer.locked || (ask.atMac && !fromCommandView(item.answer, ask)) {
         refused.append(item)
         continue
       }
+      let made = args(item.answer, for: ask)
+      if Proposal.isProposal(askId), case .text = made {
+        refused.append(item)
+        continue
+      }
       guard running.insert(askId).inserted else { continue }
-      jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: args(item.answer, for: ask)))
+      jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: made))
     }
     return RelayAnswerPlan(jobs: jobs, handled: handled, refused: refused)
   }

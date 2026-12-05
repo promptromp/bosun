@@ -565,6 +565,12 @@ proposal stays at the Mac. Before it is installed: the `subtitle` field on `Ask`
 `Closes` type ([the design note](docs/design/phone.md#the-records)). Left: `change` on tap, swipe to hide until the
 id changes, and `--answer` with the Answer record's name.
 
+**Done (2026-12-05): Other… on a proposal** (task:2026-12-05/x176jk, branch `phone-proposal-other`,
+[design](docs/design/phone-relay.md#other-your-own-words-about-a-proposal-built-task2026-12-05x176jk)). Besides
+Approve and Reject, my own words about a proposal (typed or dictated, behind Face ID, at the Mac's proposals too)
+reach the orchestrator as a `phone-note` on the item and a `phone-answer` event, or with events off as a phone message
+to its window; never an approval. Left: the orchestrator's reply shown on the phone, and the check on the device.
+
 **Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
 whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
 started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest

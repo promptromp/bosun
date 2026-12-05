@@ -348,6 +348,9 @@ final class PhoneModel: ObservableObject {
     watchAnswer(ask)
   }
 
+  /// What I last wrote about each proposal from the phone (Other…), by ask id (PhoneModel+ProposalNotes.swift).
+  @Published var proposalNotes = UserDefaults.standard.dictionary(forKey: noteKey) as? [String: String] ?? [:]
+
   /// A choice from the app's option list: the label, `via in-app-option-N`.
   func answerOption(_ ask: Ask, index: Int) async {
     // An ask at the Mac takes no answer from the phone, as `answer` refuses it too.

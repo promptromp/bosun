@@ -23,6 +23,9 @@
 #           A proposal's id takes --choice Approve or Reject, which bosun records in the ledger itself (a task
 #           accepted or declined; a call approved for the orchestrator to make once, or dropped), with the
 #           phone's answer record (--answer) when given; the proposal found again under the ledger's lock.
+#           A proposal's id with --text - is Other…: my words about it (at most 1,500 characters), recorded as a
+#           phone note on the item and sent to the orchestrator (an event, or with events off a phone message
+#           to its window), never an approval; the proposal stays as it was.
 #           Exit 0: it typed the answer (with --json, "confirmed" says whether the window stopped waiting
 #           within 5 s); 1: another answer held the lock for 10 s, nothing typed; 2: usage; 3: the ask is gone
 #           or changed ("partial": true once a key was pressed; never retried); 4: refused (a dialog, a label

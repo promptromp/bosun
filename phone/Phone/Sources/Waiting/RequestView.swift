@@ -7,6 +7,9 @@ struct RequestView: View {
   let ask: Ask
   @State private var typed = ""
   @State private var voiceOpen = false
+  @State private var otherOpen = false
+  @State private var noteVoiceOpen = false
+  @State private var noteSent = false
 
   private var header: String {
     let window = SpokenName.words(ask.window)
@@ -37,6 +40,7 @@ struct RequestView: View {
       } else {
         answerSections
       }
+      if ask.isProposal { otherSections }
     }
     .navigationTitle("Request")
     .navigationBarTitleDisplayMode(.inline)
@@ -48,6 +52,53 @@ struct RequestView: View {
       },
       content: { NavigationStack { VoiceAnswerView(ask: ask) } }
     )
+    .sheet(
+      isPresented: $noteVoiceOpen,
+      onDismiss: { if noteSent { dismiss() } },
+      content: {
+        NavigationStack {
+          VoiceAnswerView(ask: ask) { words in
+            noteSent = await model.noteProposal(ask, text: words)  // the page closes once the sheet has
+          }
+        }
+      }
+    )
+  }
+
+  /// Other… (like "chat about this"): my own words about the proposal, typed or dictated, sent to the orchestrator
+  /// through bosun. Never an approval: the request stays in Waiting for Approve or Reject; at the Mac too.
+  @ViewBuilder private var otherSections: some View {
+    if otherOpen {
+      Section {
+        Button {
+          noteVoiceOpen = true
+        } label: {
+          Label("Say it", systemImage: "mic.fill")
+        }
+        .accessibilityIdentifier("request-other-voice")
+        TextField("Approve but…, reject because…, a question", text: $typed, axis: .vertical)
+          .accessibilityIdentifier("request-other-text")
+        Button("Send to the orchestrator") { sendNote() }
+          .disabled(ProposalNote.words(typed) == nil)
+          .accessibilityIdentifier("request-other-send")
+      } header: {
+        Text("Other…")
+      } footer: {
+        Text(WhatHappens.proposalNote)
+      }
+    } else {
+      Section {
+        Button("Other…") { otherOpen = true }
+          .accessibilityIdentifier("request-other")
+      } footer: {
+        if let note = model.proposalNotes[ask.askId] { Text(ProposalNote.wroteLine(note)) }
+      }
+    }
+  }
+
+  private func sendNote() {
+    let words = typed
+    Task { if await model.noteProposal(ask, text: words) { dismiss() } }
   }
 
   /// The agent's own dialog (Claude Code's, Codex's or agy's): no way to answer it here, only where to.

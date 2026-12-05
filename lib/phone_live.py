@@ -46,6 +46,7 @@ import events
 import install_paths
 import pane_input
 import phone_answer
+import phone_notes
 import phone_proposals
 import phone_report
 import run_locked
@@ -607,10 +608,32 @@ class LivePorts:
         time.sleep(seconds)
 
 
+def send_from_phone(window: str, text: str) -> bool:
+    """`bosun send --no-item <window> -` with the relay's mark (BOSUN_VIA_RELAY=1, which bosun-phone unset),
+    so send notes the text as a phone message: mine, from the phone, never a quote and never bosun's paste.
+    Whether send took it within SEND_SECONDS."""
+    try:
+        done = subprocess.run(  # bosun's own send, no shell
+            [str(ROOT / "bin" / "bosun"), "send", "--no-item", window, "-"],
+            input=text,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "BOSUN_VIA_RELAY": "1"},
+            timeout=SEND_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
 def _outcome(
     env: Mapping[str, str], args: argparse.Namespace, ports: phone_answer.Ports | None
 ) -> phone_answer.Outcome:
     text = sys.stdin.read().rstrip("\n") if args.text == "-" else None  # as `bosun send`'s $(cat) reads it
+    if is_proposal_id(args.id) and text is not None:  # Other…: my words about it, never an approval
+        note = phone_notes.Note(args.id, text, args.answer or args.id)
+        return phone_notes.write(Path(env["BOSUN_STATE_DIR"]), note, env, send_from_phone)
     if is_proposal_id(args.id):  # a proposal's Approve or Reject (docs/design/phone-relay.md)
         return phone_proposals.answer(
             Path(env["BOSUN_STATE_DIR"]), args.id, args.choice, text, args.answer or "", env

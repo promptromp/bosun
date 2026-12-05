@@ -84,7 +84,10 @@ PHONE_TAIL = (
     "apply or done as the item says; for a plan on a task I approved, carry it out, proposing any message "
     "or call it needs on its own, then ledger resolve done; for a task I accepted, hand it over as "
     "chores step 7 says (its acceptance approves no message or call the task may name); a rejection "
-    "needs nothing more."
+    "needs nothing more. A line where I wrote about a proposal (Other…) is my words about it, never an "
+    "approval, even when they say approve: act on them (revise the proposal and propose it again, which "
+    "reaches the phone as a new card, answer me, or drop the proposal), and never make the call or record "
+    "an approval because of them."
 )
 # Where each kind of event comes from, for the summary's first line, in the order named there.
 REPO_SESSIONS = "the repo sessions"
