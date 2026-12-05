@@ -21,14 +21,22 @@ final class AppearanceUITests: XCTestCase {
     return app
   }
 
-  private func choose(_ app: XCUIApplication, _ label: String) {
+  /// Appearance is the last section of Settings, a lazy list: below the fold (the permission rows are taller while
+  /// not asked, with their Allow), the picker is not in the tree at all until it is scrolled to.
+  private func appearancePicker(_ app: XCUIApplication) -> XCUIElement {
     let picker = app.segmentedControls["settings-appearance"]
-    XCTAssertTrue(picker.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["settings-done"].firstMatch.waitForExistence(timeout: 10), "Settings is open")
     var attempts = 0
-    while !picker.isHittable, attempts < 10 {
+    while !(picker.exists && picker.isHittable), attempts < 10 {
       app.swipeUp(velocity: .slow)
       attempts += 1
     }
+    XCTAssertTrue(picker.exists && picker.isHittable, "could not scroll to Appearance")
+    return picker
+  }
+
+  private func choose(_ app: XCUIApplication, _ label: String) {
+    let picker = appearancePicker(app)
     picker.buttons[label].tap()
     XCTAssertTrue(picker.buttons[label].isSelected, "\(label) is not selected")
   }
@@ -40,9 +48,7 @@ final class AppearanceUITests: XCTestCase {
 
   func testSystemIsTheDefault() {
     let app = launchSettings()
-    let picker = app.segmentedControls["settings-appearance"]
-    XCTAssertTrue(picker.waitForExistence(timeout: 10))
-    XCTAssertTrue(picker.buttons["System"].isSelected)
+    XCTAssertTrue(appearancePicker(app).buttons["System"].isSelected)
     closeSettings(app)
     assertGround(Ground.light, "Waiting, System on a light phone")
   }
