@@ -108,8 +108,8 @@ where the proposal still waits.
 
 **Other… on a proposal.** To say something about a proposal instead ("approve, but squash it first", "reject
 because it should wait for Monday", a question), tap **Other…** on its card in Waiting, on its Lock Screen card, or
-on its page, at the Mac's proposals too. The card's Other… opens the page with the box already open and the keyboard
-up. Say it or type it and send it, behind Face ID. Your words go to the orchestrator as a note about that proposal, never
+on its page, at the Mac's proposals too. The cards' Other… opens the page with the box already open and the keyboard
+up (on the Lock Screen card it takes Voice's place: a proposal takes no spoken answer). Say it or type it and send it, behind Face ID. Your words go to the orchestrator as a note about that proposal, never
 as an approval, even when they say approve: it may revise the proposal, which comes back to the phone as a new
 request for you to approve, answer you in its window, or drop it. The request stays in Waiting, with "You wrote: …"
 under its title, so Approve and Reject still work.

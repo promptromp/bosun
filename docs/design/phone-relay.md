@@ -701,9 +701,10 @@ shape on 2026-12-05 with the choices below.
    `in-app-other` (`ProposalNote.via`). Nothing marks the ask answered: the row stays in Waiting, its notification
    and Live Activity card stay, and the row says "You wrote: <first 120 characters>" until the proposal is answered,
    re-proposed (a new id) or settled at the Mac. The proposal's Waiting card has an Other… button too, after Approve
-   and Reject, and its Lock Screen card an Other… link beside Voice (task:2026-12-05/584nex): both open the page with
-   the section already open and the field focused (`OtherRoute`, the card link `bosunpoc://other`). The notification
-   offers no Other….
+   and Reject, and its Lock Screen card an Other… link in Voice's place, since a proposal takes no spoken answer and a
+   fourth button wrapped Approve onto two lines (task:2026-12-05/584nex); a tap on that card goes there too. Both open
+   the page with the section already open and the field focused (`OtherRoute`, the card link `bosunpoc://other`). The
+   notification offers no Other….
 2. **Relay** (`RelayAnswers.jobs`, `RelayEngine.note`). An answer with `via in-app-other` to a proposal's id runs
    `bosun phone answer <proposal id> --text - --answer <record name>`, the words on standard input, for an answerable
    proposal and one at the Mac alike: words approve nothing, so the scope rule (`approvals.phone_scope_problem`) has
