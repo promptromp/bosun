@@ -165,6 +165,11 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done (2026-12-05): a phone answer reaches the orchestrator like a typed prompt.** Approvals from the phone
+waited for my next typed prompt, because the events' daily budget was spent. A pending `phone-answer` now goes
+at the dispatcher's next run once the orchestrator's turn is over, past the lanes, the idle wait and the budget
+(which does not count it), unless someone is typing in its window, whose prompt brings it through the hook.
+
 **Done (2026-10-30): compaction keeps the window's items.** Every prompt re-reads the whole
 conversation, so a window left to grow to 300k-900k tokens cost that much a turn. Claude Code windows
 now start with `--autocompact` (`BOSUN_AUTOCOMPACT_TOKENS`, 300000; a `sessions.yml` entry can set its

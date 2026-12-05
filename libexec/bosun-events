@@ -43,18 +43,21 @@ while [ $# -gt 0 ]; do
 done
 
 # What the dispatcher needs from tmux: the orchestrator's Claude (pid, session name, today's name),
-# the repo windows' Claude pids, and minutes since the last keystroke in an attached client.
+# the repo windows' Claude pids, minutes since the last keystroke in an attached client, and why
+# `bosun send` would not paste into the orchestrator's window now (paste_blocker: typing there, unsent text).
 collect_facts() {
-  local pane_pid pid="" name="" idle windows
-  read -r pane_pid _ <<<"$(find_window "$BOSUN_ORCHESTRATOR")"
+  local pane_pid window_id pane_id pid="" name="" blocked="" idle windows
+  read -r pane_pid window_id pane_id <<<"$(find_window --pane "$BOSUN_ORCHESTRATOR")"
   if [ -n "${pane_pid:-}" ] && pid="$(agent_pid_under "$pane_pid")"; then
     name="$(agent_session_field "$pid" name)"
+    blocked="$(paste_blocker "$window_id" "$pane_id")" || blocked=""
   fi
   idle="$(minutes_since_client_input)" || idle=""
   windows="$(window_agent_pids)"
   jq -n --arg pid "$pid" --arg name "$name" --arg expected "$(expected_session_name "$BOSUN_ORCHESTRATOR")" \
-    --arg idle "$idle" --arg windows "$windows" '{
-      orchestrator: {pid: (if $pid == "" then null else ($pid | tonumber) end), name: $name, expected_name: $expected},
+    --arg blocked "$blocked" --arg idle "$idle" --arg windows "$windows" '{
+      orchestrator: {pid: (if $pid == "" then null else ($pid | tonumber) end), name: $name, expected_name: $expected,
+        blocked: $blocked},
       client_idle_minutes: (if $idle == "" then null else ($idle | tonumber) end),
       windows: [$windows | split("\n")[] | select(length > 0) | split("\t")
         | {name: .[0], agent_pid: ((.[1] // "") | if . == "" then null else tonumber end)}]

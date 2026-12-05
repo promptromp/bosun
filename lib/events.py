@@ -28,6 +28,10 @@ batched summary to the orchestrator, through `bosun send --no-item` (the transpo
   nobody typed in tmux within BOSUN_ACTIVE_CLIENT_MINUTES;
 - fewer than BOSUN_EVENTS_MAX_PER_DAY deliveries went out today (the next check-in covers
   the rest).
+With my word among the pending events (event_model.YOURS: a phone answer), only the turn gate applies: the
+orchestrator runs, its turn is over (idle or shell), it is on today's conversation, and nobody is typing in
+its own window (the facts' `blocked`: `bosun send`'s paste_blocker; the prompt typed there brings the events
+through the prompt hook); the delivery is marked `yours` and the budget does not count it.
 The summary (lib/event_summary.py) shows BOSUN_EVENTS_MAX_LINES events, each with up to
 BOSUN_EVENTS_INLINE_CHARS of what was recorded.
 A delivery marks its events delivered (at least once: a crash between the send and the mark sends
@@ -66,7 +70,7 @@ import event_lanes
 import event_summary
 import signals
 from event_lanes import Lanes, Timing
-from event_model import SUMMARY_LENGTH, Event, EventsError, new_event, parse_kinds, short
+from event_model import SUMMARY_LENGTH, YOURS, Event, EventsError, new_event, parse_kinds, short
 from event_summary import Render
 
 
@@ -205,11 +209,15 @@ class State:
             return set()
         return {str(i) for i in self.in_flight.get("events") or []}
 
-    def deliveries_on(self, day: date, via: str = VIA_SEND) -> int:
+    def deliveries_on(self, day: date, via: str = VIA_SEND, yours: bool = False) -> int:
+        """The deliveries of <day> by <via>: those the daily budget counts, or with <yours> those that
+        carried my word (a phone answer), which it never counts."""
         return sum(
             1
             for d in self.deliveries
-            if d["via"] == via and datetime.fromisoformat(d["at"]).astimezone().date() == day
+            if d["via"] == via
+            and bool(d.get("yours")) == yours
+            and datetime.fromisoformat(d["at"]).astimezone().date() == day
         )
 
     def forget(self, old: set[str], cutoff: float) -> None:
@@ -429,6 +437,7 @@ class Orchestrator:
     pid: int | None = None
     name: str = ""  # its Claude session's name
     expected_name: str = ""  # today's conversation
+    blocked: str = ""  # why `bosun send` would not paste into its window now (paste_blocker), or ""
 
 
 @dataclass(frozen=True)
@@ -450,6 +459,7 @@ class Facts:
                 pid if isinstance(pid, int) else None,
                 str(orch.get("name") or ""),
                 str(orch.get("expected_name") or ""),
+                str(orch.get("blocked") or ""),
             ),
             tuple(
                 (str(w["name"]), int(w["agent_pid"]))
@@ -497,8 +507,9 @@ def waiting_windows(config: Config, facts: Facts, state: State, now: datetime, r
     return found
 
 
-def orchestrator_gate(config: Config, facts: Facts, now: datetime, record: Record) -> str | None:
-    """Why the orchestrator cannot take a summary now, or None if it can."""
+def turn_gate(facts: Facts, now: datetime, record: Record) -> str | None:
+    """Why the orchestrator cannot take a prompt now (not running, its turn not over, yesterday's
+    conversation), or None if it can."""
     orch = facts.orchestrator
     entry = record(orch.pid) if orch.pid else None
     if entry is None:
@@ -506,13 +517,31 @@ def orchestrator_gate(config: Config, facts: Facts, now: datetime, record: Recor
     status, idle = str(entry.get("status") or "unknown"), seconds_in_status(entry, now)
     if status not in TURN_OVER:
         return f"the orchestrator is {status} (for {idle:.0f}s)"
-    if idle < config.min_idle:
-        return f"the orchestrator has been {status} for only {idle:.0f}s (waits for {config.min_idle:.0f}s)"
     if orch.expected_name and orch.name != orch.expected_name:
         return (
             "the orchestrator is still on yesterday's conversation (a check-in, or bosun refresh"
             " of its window, starts today's)"
         )
+    return None
+
+
+def typing_gate(facts: Facts) -> str | None:
+    """Why not to paste into the orchestrator's window now: someone is typing there (`bosun send` would wait,
+    and the prompt being typed takes the events through the prompt hook anyway), or None."""
+    blocked = facts.orchestrator.blocked
+    return f"not pasting into the orchestrator's window: {blocked}" if blocked else None
+
+
+def orchestrator_gate(config: Config, facts: Facts, now: datetime, record: Record) -> str | None:
+    """Why the orchestrator cannot take a summary now, or None if it can: its turn over for min_idle, and
+    nobody typed in tmux lately."""
+    reason = turn_gate(facts, now, record)
+    if reason:
+        return reason
+    entry = record(facts.orchestrator.pid) or {} if facts.orchestrator.pid else {}
+    status, idle = str(entry.get("status") or "unknown"), seconds_in_status(entry, now)
+    if idle < config.min_idle:
+        return f"the orchestrator has been {status} for only {idle:.0f}s (waits for {config.min_idle:.0f}s)"
     if facts.client_idle_minutes is not None and facts.client_idle_minutes < config.active_client_minutes:
         return f"you typed in tmux {facts.client_idle_minutes:.0f} minute(s) ago"
     return None
@@ -541,14 +570,21 @@ class Tick:
 
     deliver: list[Event] = field(default_factory=list)
     reason: str = ""
+    yours: bool = False  # it carries my word (YOURS): outside the daily budget
 
 
 def decide(
     config: Config, facts: Facts, state: State, events: list[Event], now: datetime, record: Record
 ) -> Tick:
-    """Whether the pending <events> (the orchestrator's own already removed) go out now."""
+    """Whether the pending <events> (the orchestrator's own already removed) go out now. With my word among
+    them (YOURS: a phone answer) they go as soon as the orchestrator's turn is over, as a prompt I typed
+    would: no budget, lane or idle time holds them, only someone typing in its own window (typing_gate), whose
+    prompt takes them through the prompt hook."""
     if not events:
         return Tick(reason=NOTHING_PENDING)
+    if any(e.type in YOURS for e in events):
+        reason = turn_gate(facts, now, record) or typing_gate(facts)
+        return Tick(reason=reason) if reason else Tick(deliver=events, yours=True)
     if state.deliveries_on(now.astimezone().date()) >= config.max_per_day:
         return Tick(
             reason=(
@@ -603,7 +639,7 @@ def dispatch(inputs: Inputs, dry_run: bool = False) -> str:
     error = inputs.transports[config.transport](config, event_summary.compose(tick.deliver, config.render))
     with locked(config.state_dir) as directory:
         state = State.load(directory)
-        outcome = record_delivery(config, state, tick.deliver, now, error)
+        outcome = record_delivery(config, state, tick, now, error)
         state.in_flight = {}
         prune(directory, state, now)
         state.save(directory)
@@ -647,18 +683,23 @@ def attach_to_prompt(state_dir: Path, orchestrator: str, render: Render, now: da
     return len(events)
 
 
-def record_delivery(
-    config: Config, state: State, events: list[Event], now: datetime, error: str | None
-) -> str:
+def record_delivery(config: Config, state: State, tick: Tick, now: datetime, error: str | None) -> str:
+    events = tick.deliver
     if error:
         state.last_error = {"at": now.isoformat(timespec="seconds"), "error": error}
         return f"delivery failed ({len(events)} event(s) stay pending; the watchdog reports it): {error}"
     state.mark(events, VIA_SEND, now)
-    state.deliveries.append(
-        {"at": now.isoformat(timespec="seconds"), "via": VIA_SEND, "events": [e.id for e in events]}
-    )
+    delivery: dict[str, Any] = {
+        "at": now.isoformat(timespec="seconds"),
+        "via": VIA_SEND,
+        "events": [e.id for e in events],
+    }
+    if tick.yours:
+        delivery["yours"] = True
+    state.deliveries.append(delivery)
     state.last_error = None
-    return f"delivered {len(events)} event(s) to {config.orchestrator}"
+    why = " (your answer on the phone)" if tick.yours else ""
+    return f"delivered {len(events)} event(s) to {config.orchestrator}{why}"
 
 
 def cover(state_dir: Path, now: datetime) -> str:
@@ -688,11 +729,15 @@ def render_status(state_dir: Path, now: datetime) -> str:
     error = f"{state.last_error['at']}: {state.last_error['error']}" if state.last_error else "none"
     today = now.astimezone().date()
     with_prompts = state.deliveries_on(today, VIA_PROMPT)
+    yours = state.deliveries_on(today, yours=True)
     return "\n".join(
         [
             f"pending: {len(waiting)}" + (f" (oldest {waiting[0].at})" if waiting else ""),
             f"last dispatcher run: {state.last_tick or 'never'}",
-            f"deliveries today: {state.deliveries_on(today)} (and {with_prompts} with a prompt)",
+            (
+                f"deliveries today: {state.deliveries_on(today)} (and {with_prompts} with a prompt,"
+                f" {yours} with a phone answer)"
+            ),
             f"last delivery error: {error}",
         ]
     )

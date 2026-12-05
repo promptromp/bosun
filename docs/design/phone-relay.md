@@ -553,10 +553,10 @@ report (`answerable`), `bosun phone answer` and the guard.
   by hand) lets nothing through. `ledger list` shows it as `approved on the phone, not yet made`. The guard keeps
   `bosun phone answer` to the relay, and also `libexec/bosun-phone` and `lib/phone_live.py`/`lib/phone_proposals.py`
   run directly (`PHONE_ANSWER_CODE`).
-- **The orchestrator makes the call.** With events on, the answer queues a `phone-answer` event, in the fast lane by
-  default (`BOSUN_EVENTS_FAST_KINDS`): it goes with the orchestrator's next prompt (`BOSUN_EVENTS_IN_PROMPTS`), or
-  reaches an idle orchestrator after the lane's debounce (45 s) and its idle gate (60 s), so about 2 minutes after
-  Approve. With events off, the next check-in
+- **The orchestrator makes the call.** With events on, the answer queues a `phone-answer` event, which reaches the
+  orchestrator like a prompt I typed: with its next prompt (`BOSUN_EVENTS_IN_PROMPTS`), or at the dispatcher's next
+  run (`BOSUN_EVENTS_INTERVAL_SECONDS`, 30) once its turn is over, past the lanes, the idle wait and the daily budget
+  ([events](events.md)), so within about 30 seconds of Approve when it is idle. With events off, the next check-in
   (`BOSUN_CHECKIN_MINUTES`, 60) makes it: chores step 8 makes a call `ledger list` marks approved on the phone. The
   policy says to make exactly that call, once, never to record such an approval itself, and that a message from the
   phone is still no approval. A task's event says only `accepted the task on the phone` (or declined), never the
