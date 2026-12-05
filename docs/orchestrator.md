@@ -42,7 +42,8 @@ Each day's conversation starts with `/bosun:chores morning`, and the check-ins r
 procedure is `orchestrator/plugin/commands/chores.md`, in the same steps:
 
 - **0. Orient:** record the run (`ledger mark-run`, which also prints where the Slack scan starts), read `bosun
-  context`, and the reports repo windows filed since the scan window began.
+  context`, and the reports repo windows filed since the scan window began; work you asked a repo window for
+  that is on no ledger item becomes a proposed task.
 - **1. Slack:** mentions and DMs in the scan window. Each message is checked against the ledger (`seen`) and
   classified as `pr-review`, `td-review`, `my-pr`, `mention` or `fyi`.
 - **2. Review requests:** it reads their state on GitHub. If you already reviewed, it marks them `reviewed`;
@@ -251,7 +252,10 @@ handed over under its own id.
 
 Tell the orchestrator "go ahead and do it" about an outreach reply or a mention, and it spawns the task with your
 words as `via`, accepts it and hands it over. A colleague's request ends up as a proposed task under *Needs your
-approval*. Repo windows spawn the follow-ups they find, and never start them.
+approval*. Repo windows spawn the follow-ups they find, and never start them. New work you ask a repo window for
+directly, which no item covers, the window records itself before it starts: it spawns the task with your words as
+`via`, accepts it on them and marks itself `working` on it. If one slips past (what you typed is recorded on no
+item), the next chores run spawns a task for it and proposes accepting it as that window's work.
 
 **Links** are stored once, on the item they start from, and read both ways: `spawned_from`, `produces`,
 `blocked_by`, `duplicate_of`, `folded_into`, `tracks`, `part_of` and `relates_to`
