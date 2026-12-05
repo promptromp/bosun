@@ -278,7 +278,8 @@ def _ask_of(
     agent: Mapping[str, Any], harness: str, state_dir: Path, window: str, now: datetime
 ) -> Ask | None:
     """What the window asks, through its agent's profile: no reader there is a dialog, and so is an ask the
-    phone cannot answer (AskReader.answerable), its own words kept."""
+    phone cannot answer (AskReader.answerable: a long command only while the agent's hook waits at it), its
+    own words kept."""
     if agent.get("status") != "waiting":
         return None
     module = agent_state.AGENTS.get(harness)
@@ -286,7 +287,14 @@ def _ask_of(
     if reader is None:
         return _dialog(agent, window, now)
     ask = reader.read(agent, state_dir, window)
-    return ask if ask is None or ask.kind == "dialog" or reader.answerable(ask) else _at_the_mac(ask)
+    if ask is None or ask.kind == "dialog":
+        return ask
+    decide, session = reader.decide, str(agent.get("sessionId") or "")
+
+    def hook_waits() -> bool:
+        return decide is not None and ask is not None and decide.waiting(state_dir, window, ask.key, session)
+
+    return ask if reader.answerable(ask, hook_waits) else _at_the_mac(ask)
 
 
 def _at_the_mac(ask: Ask) -> Ask:
@@ -300,6 +308,7 @@ def _at_the_mac(ask: Ask) -> Ask:
         recommended=None,
         takes_text=False,
         effect=AT_THE_MAC,
+        command="",
     )
 
 
@@ -480,7 +489,7 @@ class LivePorts:
             ask = _ask_of(agent, self.harness[name], self.state_dir, name, now)
             if ask is not None:
                 session = str(agent.get("sessionId") or "")
-                rebuilt = ask_id(ask.key, int(agent.get("pid") or 0), session)
+                rebuilt = ask_id(ask.key, int(agent.get("pid") or 0), session, whole=bool(ask.command))
                 found[rebuilt] = (name, ask)
                 self.calls[rebuilt] = (ask.key, session)
         return found

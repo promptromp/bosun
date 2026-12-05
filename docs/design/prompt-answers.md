@@ -257,7 +257,9 @@ The owner chose, on 2026-12-05, every recommendation:
 1. **C with B as the fallback.** `bosun hook decide` (`lib/claude_bridge.py`, files `lib/prompt_bridge.py`) is the
    first way; the keys, with the title read across wrapped lines and without the bar (`claude_prompts.title_at`),
    the second.
-2. **Scope:** today's limits: single-choice questions, and Bash permissions whose command is whole.
+2. **Scope:** today's limits: single-choice questions, and Bash permissions whose command is whole. A command too
+   long for the body (up to 10,000 characters, nothing redacted) is answered through the hook only, never by keys,
+   and the phone shows it whole ([phone-relay.md, "Long commands"](phone-relay.md#long-commands)).
 3. **Behind `BOSUN_PHONE_BRIDGE`**, `auto` by default: on while the relay is on (its plist is there); `1` always,
    `0` never. It needs the signal hooks (`BOSUN_HOOK_SIGNALS=1`), which it binds by. A window gets it when it is
    (re)started.

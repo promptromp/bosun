@@ -99,6 +99,9 @@ class Ask:
     takes_text: bool  # whether an answer may carry text
     effect: str  # what answering does, at most 300 characters
     started: datetime  # when the wait began
+    # a permission's whole command when its body was cut (the phone shows all of it, scrollable, and only the
+    # agent's own hook may answer it: AskReader.decidable); "" otherwise
+    command: str = ""
 
 
 @dataclass(frozen=True)
@@ -171,16 +174,22 @@ class AskReader:
     verifiable: Callable[[Ask], bool] | None = None
     # the agent's own hook, which takes an answer with no keys; None: this agent has none
     decide: Decider | None = None
+    # (an ask) -> whether the phone may answer it through `decide` alone, never by keys (a long command, shown
+    # whole on the phone); None: no such scope
+    decidable: Callable[[Ask], bool] | None = None
 
-    def answerable(self, ask: Ask) -> bool:
-        """Whether the phone may answer <ask>: keys to type it, and a screen check that can verify it. Any
+    def answerable(self, ask: Ask, hook_waits: Callable[[], bool] = lambda: False) -> bool:
+        """Whether the phone may answer <ask>: keys to type it and a screen check that can verify it, or, in
+        the `decidable` scope, the agent's own hook waiting at it now (<hook_waits>, asked only then). Any
         other waiting ask is a dialog, answered at the Mac (lib/phone_live.py's report and answer alike)."""
-        return (
+        if (
             self.keys is not None
             and self.shows is not None
             and self.verifiable is not None
             and self.verifiable(ask)
-        )
+        ):
+            return True
+        return self.decide is not None and self.decidable is not None and self.decidable(ask) and hook_waits()
 
 
 class SetupError(Exception):

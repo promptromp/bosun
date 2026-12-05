@@ -65,12 +65,15 @@ build guidance". The phone app is in [its design note](phone.md).
   "needs you at the Mac" until its module can read and answer them. Codex's never reach the phone at all: a Codex
   turn waiting at a prompt reads busy (`lib/codex_state.py`), so the report sees no ask.
 - **Buttons for a prompt bosun can't check on the screen.** A Claude Code permission for another tool than Bash
-  (Edit, Write, WebFetch, an MCP tool), or whose command was cut, redacted or empty, is reported as a dialog
+  (Edit, Write, WebFetch, an MCP tool), or whose command was redacted or empty, is reported as a dialog
   (`AskReader.answerable`, `claude_prompts.ask_verifiable`): `bosun phone answer` could never verify its screen, so
   the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space. So
   is a command of two lines (`a\nb`, `claude_prompts.joined`): the screen check cannot tell it from `a b` wrapped.
   That is accepted because the check only confirms that the dialog still shows this ask's command; what ties the
   answer to the call is the ask's id (the call's own id, pid and session), read again just before the first key.
+  A command too long for the body is the one exception, answered through the agent's hook alone, and only while
+  that hook waits (`BOSUN_PHONE_BRIDGE` on); one known only from the hook's short line, over 10,000 characters or
+  with no hook waiting is still a dialog ([Long commands](#long-commands)).
 - **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.
 - **Other people's Macs.** Release, notarization and an install from a download come after the owner has used the
   relay for a while. The first version is built and installed from a checkout.
@@ -453,6 +456,51 @@ app of the same team that holds the container's entitlement could write one. So:
   repo session typing into tmux itself, which it can already do, so nothing in code closes it.
 - **The first version holds no key of its own.** A per-Mac key that signs records is room left in the format, not a
   step now.
+
+## Long commands
+
+A Bash permission is answerable from the phone when the phone shows its whole command, so that you approve only what
+you saw. The ask's `body` is cut at 600 characters, and a longer command used to go as a dialog. Now:
+
+- **What bosun sends.** A Bash permission read from the transcript (never a hook's 200-character line) whose command
+  is longer than the body, at most 10,000 characters and with nothing in it redacted (`claude_prompts.whole_command`),
+  goes with:
+
+  | Field | Value |
+  |---|---|
+  | `kind` | `command` (new): an older phone does not know it and reads it as a dialog, at the Mac |
+  | `command` (new) | the whole command, exactly as the agent will run it |
+  | `answerable` | `true` |
+  | `category` | `ASK_AT_MAC`, so that no notification, Lock Screen card or Siri offers Approve on the cut body |
+  | `body` | the first 599 characters and "…", as before, for the card |
+  | `yes`, `no` | `Yes`, `No`, as for a permission |
+  | `id` | `<key>-whole:<pid>:<session>`: another record than the same prompt at the Mac |
+
+  Longer, redacted, or only known from the hook: a dialog, as before.
+
+- **Only while the agent's hook waits.** It is answerable only while `bosun hook decide` waits at the prompt
+  (`BOSUN_PHONE_BRIDGE`; `AskReader.answerable` with `decidable`, asked only for such an ask); otherwise it goes as
+  a dialog with no `command`. A prompt that moves between the two changes its id, so the relay closes one record and
+  opens the other (it saves an ask once by its id). The hook's request may land just after the prompt's signal, so
+  one prompt can first show as a dialog and a moment later as the `-whole` record; the report's `watch` names the
+  bridge's folders (`decide/` and each window's), so the second report follows at once.
+- **Answered through the hook only.** `bosun phone answer <id> --choice Yes|No` (or `--text`, which is No and then the
+  text) hands the answer to the hook, bound to the call. It never presses keys for a long command, even if the screen
+  check would pass: with no hook waiting it exits 3, `unverifiable`, and types nothing.
+
+**What the phone and relay need** (for bosun-phone-dev; bosun's side needs nothing more):
+
+- Decode the kind `command` and the field `command`. When `answerable` is true, open it in a view that shows the whole
+  command, scrollable, in a monospaced font, with Approve and Reject (Face ID first) in that view only, and the
+  report's `yes` and `no` sent as the choice. The card shows `body`, and tapping it opens that view. No notification
+  action, Lock Screen button, Siri answer or swipe ever answers it. A typed answer may go as `--text`.
+- Carry `command` in the `Ask` record (today `ReportAsk.record` keeps only `body`). It may be up to 10,000 characters.
+- The relay passes the answer for a `command` ask, which it refuses today for anything whose category is at the Mac:
+  `bosun phone answer <id> --choice Yes|No --answer <record name>`, treating 0, 3 and 4 as final.
+- Without `answerable` (never sent today), or with a kind the phone does not know, it stays at the Mac.
+- One prompt can come first as a dialog record and then, moments later, as its `-whole` record, the first closed:
+  notify once for the pair if that is cheap (same window, the `-whole` id's key minus `-whole`).
+- The sample is `phone/Tests/CodecTests/Fixtures/phone-report-command.json` (`tools/contract_samples.py`).
 
 ## Proposals on the phone
 

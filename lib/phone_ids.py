@@ -56,8 +56,15 @@ def _safe(part: str, *, limit: int) -> str:
     return _hashed(part) if odd else part
 
 
-def ask_id(key: str, pid: int, session: str) -> str:
-    """`<key>:<pid>:<session>`, each part made safe for a record name; always passes `valid_record_name`."""
+WHOLE_SUFFIX = "-whole"
+
+
+def ask_id(key: str, pid: int, session: str, *, whole: bool = False) -> str:
+    """`<key>:<pid>:<session>`, each part made safe for a record name; always passes `valid_record_name`. With
+    <whole> (a long command the phone shows whole) the key is `<key>-whole`: another record than the same
+    prompt at the Mac, since the relay saves an ask once by its id, so a prompt that moves between the two
+    (its transcript landing late, its hook gone) closes one record and opens the other."""
+    key = f"{key}{WHOLE_SUFFIX}" if whole else key
     return f"{_safe(key, limit=_PART_MAX_BYTES)}:{pid}:{_safe(session, limit=_PART_MAX_BYTES)}"
 
 
