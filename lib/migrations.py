@@ -122,7 +122,11 @@ REGISTRY: tuple[Migration, ...] = ()
 FORMATS: Mapping[str, int] = {"ledger": ledger.LEDGER_FORMAT, "knowledge": knowledge_store.KNOWLEDGE_FORMAT}
 # Each config key renamed (old, new) or removed (old, ""), in bosun.env; one row per old key, and a
 # key renamed again is a row of its own (config_names follows them).
-CONFIG_RENAMES: tuple[tuple[str, str], ...] = ()
+CONFIG_RENAMES: tuple[tuple[str, str], ...] = (
+    # a cap per day became one per rolling hour (BOSUN_EVENTS_MAX_PER_HOUR, CONFIG_ADDED says so): a day's
+    # number read as an hour's would be wrong either way, so the line goes
+    ("BOSUN_EVENTS_MAX_PER_DAY", ""),
+)
 # What to change in one of my own files (the file, what to change in it): never applied.
 USER_FILE_CHANGES: tuple[tuple[str, str], ...] = ()
 
@@ -212,6 +216,13 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "with events on, the orchestrator now gets the pending events with every prompt it takes, yours "
         "included, instead of only once you stop typing (at its next start); BOSUN_EVENTS_IN_PROMPTS=0 "
         "keeps the old way",
+    ),
+    AddedKey(
+        "BOSUN_EVENTS_MAX_PER_HOUR",
+        None,
+        "with events on, the orchestrator now gets at most 24 deliveries in any hour (a rolling "
+        "hour) instead of 30 a day, so reports keep coming all day; BOSUN_EVENTS_MAX_PER_DAY is "
+        "gone, and BOSUN_EVENTS_MAX_PER_HOUR in bosun.env sets the cap",
     ),
 )
 

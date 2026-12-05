@@ -50,7 +50,7 @@ LOGIN_CHECK_NOTE = (
     "Claude Code's stored login is not asked from the console (claude auth status starts Claude); "
     "see Login for the last login check and the windows' replies"
 )
-DEFAULT_EVENTS_MAX_PER_DAY = 30
+DEFAULT_EVENTS_MAX_PER_HOUR = 24
 DEFAULT_SLACK_MAX_USD_PER_DAY = 1.5
 
 Run = Callable[[list[str]], str]
@@ -76,7 +76,7 @@ class Settings:
     session: str = ""
     tmux_socket: str = ""
     events_enabled: bool = False
-    events_max_per_day: int = DEFAULT_EVENTS_MAX_PER_DAY
+    events_max_per_hour: int = DEFAULT_EVENTS_MAX_PER_HOUR
     slack_watch_enabled: bool = False
     slack_max_usd_per_day: float = DEFAULT_SLACK_MAX_USD_PER_DAY
     learn_enabled: bool = False
@@ -91,7 +91,7 @@ class Settings:
             session=env.get("BOSUN_SESSION_NAME", ""),
             tmux_socket=env.get("BOSUN_TMUX_SOCKET", ""),
             events_enabled=env.get("BOSUN_EVENTS_ENABLED") == "1",
-            events_max_per_day=int(number(env, "BOSUN_EVENTS_MAX_PER_DAY", DEFAULT_EVENTS_MAX_PER_DAY)),
+            events_max_per_hour=int(number(env, "BOSUN_EVENTS_MAX_PER_HOUR", DEFAULT_EVENTS_MAX_PER_HOUR)),
             slack_watch_enabled=env.get("BOSUN_SLACK_WATCH_ENABLED") == "1",
             slack_max_usd_per_day=number(
                 env, "BOSUN_SLACK_WATCH_MAX_USD_PER_DAY", DEFAULT_SLACK_MAX_USD_PER_DAY

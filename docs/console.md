@@ -58,7 +58,7 @@ shell, waiting) and for how long, the items it holds, its active item and whethe
 report, its login verdict, and the `tmux attach` command with a copy button.
 
 Below, **Health**: the watchdog's checks (as `watchdog --status` shows them; nothing is alerted or recorded), today's
-morning run and the last chores runs, the events dispatcher (deliveries today against `BOSUN_EVENTS_MAX_PER_DAY`,
+morning run and the last chores runs, the events dispatcher (deliveries in the last hour against `BOSUN_EVENTS_MAX_PER_HOUR`, and today's,
 events pending), the Slack watcher (last run, spend today against its daily cap, failures), the login (the last login
 check, windows answering only with login errors) and the feature switches (events, Slack watcher, learning: on or
 off). It never starts Claude, so whether the stored login works right now is left to `bosun status`. The view

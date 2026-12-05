@@ -623,7 +623,7 @@ report (`answerable`), `bosun phone answer` and the guard.
   run directly (`PHONE_ANSWER_CODE`).
 - **The orchestrator makes the call.** With events on, the answer queues a `phone-answer` event, which reaches the
   orchestrator like a prompt I typed: with its next prompt (`BOSUN_EVENTS_IN_PROMPTS`), or at the dispatcher's next
-  run (`BOSUN_EVENTS_INTERVAL_SECONDS`, 30) once its turn is over, past the lanes, the idle wait and the daily budget
+  run (`BOSUN_EVENTS_INTERVAL_SECONDS`, 30) once its turn is over, past the lanes, the idle wait and the hourly budget
   ([events](events.md)), so within about 30 seconds of Approve when it is idle. With events off, the next check-in
   (`BOSUN_CHECKIN_MINUTES`, 60) makes it: chores step 8 makes a call `ledger list` marks approved on the phone. The
   policy says to make exactly that call, once, never to record such an approval itself, and that a message from the

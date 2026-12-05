@@ -282,10 +282,11 @@ set_event_defaults() {
   BOSUN_EVENTS_AWAY_DEBOUNCE_SECONDS="1200"
   BOSUN_EVENTS_AWAY_MAX_WAIT_SECONDS="3600"
   # Only to an orchestrator whose turn ended MIN_IDLE seconds ago, while you are not typing, and at
-  # most MAX_PER_DAY deliveries a day (the next check-in covers the rest). A phone answer goes once the turn is
-  # over, past the lanes, the idle wait and that budget.
+  # most MAX_PER_HOUR deliveries in any hour (a rolling hour: the rest go when the oldest is an hour old, or with
+  # the next prompt or check-in). A phone answer goes once the turn is over, past the lanes, the idle wait and that
+  # budget.
   BOSUN_EVENTS_MIN_IDLE_SECONDS="60"
-  BOSUN_EVENTS_MAX_PER_DAY="30"
+  BOSUN_EVENTS_MAX_PER_HOUR="24"
   # 1: the orchestrator's prompt hook (`bosun events --prompt`) attaches the pending events to every prompt
   # it takes (yours, a check-in, a delivery), so they reach it while you talk to it, at no extra turn; the
   # timings above then only matter while nobody prompts it. Its window gets the hook at its next start.

@@ -26,8 +26,8 @@ batched summary to the orchestrator, through `bosun send --no-item` (the transpo
 - the orchestrator is on today's conversation and its turn ended BOSUN_EVENTS_MIN_IDLE_SECONDS
   ago: idle, or shell (only a background command still runs; not busy, never at a prompt), and
   nobody typed in tmux within BOSUN_ACTIVE_CLIENT_MINUTES;
-- fewer than BOSUN_EVENTS_MAX_PER_DAY deliveries went out today (the next check-in covers
-  the rest).
+- fewer than BOSUN_EVENTS_MAX_PER_HOUR deliveries went out in the last hour, a rolling hour (the
+  rest go once the oldest of them is an hour old, or with the next prompt or check-in).
 With my word among the pending events (event_model.YOURS: a phone answer), only the turn gate applies: the
 orchestrator runs, its turn is over (idle or shell), it is on today's conversation, and nobody is typing in
 its own window (the facts' `blocked`: `bosun send`'s paste_blocker; the prompt typed there brings the events
@@ -100,6 +100,7 @@ SECONDS_PER_HOUR = 3600
 DELIVERED_RETENTION_DAYS = 7
 WAITING_SEEN_KEEP = 100  # prompts remembered as already turned into waiting events
 SECONDS_PER_DAY = 86400
+SECONDS_PER_HOUR = 3600
 MS_PER_SECOND = 1000
 VIA_SEND = "send"
 VIA_CHECKIN = "check-in"
@@ -210,8 +211,8 @@ class State:
         return {str(i) for i in self.in_flight.get("events") or []}
 
     def deliveries_on(self, day: date, via: str = VIA_SEND, yours: bool = False) -> int:
-        """The deliveries of <day> by <via>: those the daily budget counts, or with <yours> those that
-        carried my word (a phone answer), which it never counts."""
+        """The deliveries of <day> by <via>: by default those the hourly budget counts, or with <yours> those
+        that carried my word (a phone answer), which it never counts."""
         return sum(
             1
             for d in self.deliveries
@@ -219,6 +220,17 @@ class State:
             and bool(d.get("yours")) == yours
             and datetime.fromisoformat(d["at"]).astimezone().date() == day
         )
+
+    def counted_since(self, now: datetime) -> list[datetime]:
+        """When each delivery the budget counts (a send, without my word) went out in the hour up to <now>,
+        oldest first."""
+        start = now - timedelta(seconds=SECONDS_PER_HOUR)
+        times = (
+            datetime.fromisoformat(d["at"])
+            for d in self.deliveries
+            if d["via"] == VIA_SEND and not d.get("yours")
+        )
+        return sorted(t for t in times if start < t <= now)
 
     def forget(self, old: set[str], cutoff: float) -> None:
         """Drop the marks of pruned events, and deliveries older than <cutoff>."""
@@ -409,7 +421,7 @@ class Config:
     lanes: Lanes
     render: Render
     min_idle: float
-    max_per_day: int
+    max_per_hour: int
     waiting_seconds: float
     active_client_minutes: float
     transport: str = VIA_SEND
@@ -424,7 +436,7 @@ class Config:
             lanes=settings.lanes(),
             render=settings.render(),
             min_idle=settings.number("EVENTS_MIN_IDLE_SECONDS"),
-            max_per_day=int(settings.number("EVENTS_MAX_PER_DAY")),
+            max_per_hour=int(settings.number("EVENTS_MAX_PER_HOUR")),
             waiting_seconds=settings.number("EVENTS_WAITING_SECONDS"),
             active_client_minutes=settings.number("ACTIVE_CLIENT_MINUTES"),
             transport=settings.transport(),
@@ -570,7 +582,22 @@ class Tick:
 
     deliver: list[Event] = field(default_factory=list)
     reason: str = ""
-    yours: bool = False  # it carries my word (YOURS): outside the daily budget
+    yours: bool = False  # it carries my word (YOURS): outside the hourly budget
+
+
+def budget_gate(config: Config, state: State, now: datetime) -> str:
+    """Why nothing goes now because BOSUN_EVENTS_MAX_PER_HOUR deliveries went out in the last hour (a rolling
+    hour: the next may go once the oldest of them is an hour old); "" while the budget has room."""
+    if config.max_per_hour <= 0:
+        return "BOSUN_EVENTS_MAX_PER_HOUR is 0: events go only with a prompt or a check-in"
+    counted = state.counted_since(now)
+    if len(counted) < config.max_per_hour:
+        return ""
+    free = counted[len(counted) - config.max_per_hour] + timedelta(seconds=SECONDS_PER_HOUR)
+    return (
+        f"{len(counted)} deliveries in the last hour already; the next can go at {free.astimezone():%H:%M}"
+        " (a prompt or a check-in takes them sooner)"
+    )
 
 
 def decide(
@@ -585,13 +612,9 @@ def decide(
     if any(e.type in YOURS for e in events):
         reason = turn_gate(facts, now, record) or typing_gate(facts)
         return Tick(reason=reason) if reason else Tick(deliver=events, yours=True)
-    if state.deliveries_on(now.astimezone().date()) >= config.max_per_day:
-        return Tick(
-            reason=(
-                f"{config.max_per_day} deliveries today already; the rest wait for the next check-in"
-                " or tomorrow"
-            )
-        )
+    spent = budget_gate(config, state, now)
+    if spent:
+        return Tick(reason=spent)
     reason = event_lanes.due(config.lanes, events, facts.client_idle_minutes, now) or orchestrator_gate(
         config, facts, now, record
     )
@@ -668,7 +691,7 @@ def attach_to_prompt(state_dir: Path, orchestrator: str, render: Render, now: da
     """The orchestrator's prompt hook: the pending events given to <emit> as one summary, for the prompt it
     is about to take, then marked delivered by it (a crash between the two gives them again, never loses
     them); how many. LockBusy when the lock stays held past PROMPT_LOCK_SECONDS: they stay pending, for
-    the dispatcher or the next prompt. The turn happens anyway, so no lane, gate or daily budget applies, and
+    the dispatcher or the next prompt. The turn happens anyway, so no lane, gate or hourly budget applies, and
     it is not counted in one."""
     with locked(state_dir, PROMPT_LOCK_SECONDS) as directory:
         state = State.load(directory)
@@ -734,6 +757,7 @@ def render_status(state_dir: Path, now: datetime) -> str:
         [
             f"pending: {len(waiting)}" + (f" (oldest {waiting[0].at})" if waiting else ""),
             f"last dispatcher run: {state.last_tick or 'never'}",
+            f"deliveries in the last hour: {len(state.counted_since(now))}",
             (
                 f"deliveries today: {state.deliveries_on(today)} (and {with_prompts} with a prompt,"
                 f" {yours} with a phone answer)"
