@@ -516,8 +516,9 @@ report (`answerable`), `bosun phone answer` and the guard.
   `bosun phone answer` to the relay, and also `libexec/bosun-phone` and `lib/phone_live.py`/`lib/phone_proposals.py`
   run directly (`PHONE_ANSWER_CODE`).
 - **The orchestrator makes the call.** With events on, the answer queues a `phone-answer` event, in the fast lane by
-  default (`BOSUN_EVENTS_FAST_KINDS`): it reaches an idle orchestrator after the lane's debounce (45 s) and the
-  orchestrator's idle gate (60 s), so about 2 minutes after Approve, sooner never. With events off, the next check-in
+  default (`BOSUN_EVENTS_FAST_KINDS`): it goes with the orchestrator's next prompt (`BOSUN_EVENTS_IN_PROMPTS`), or
+  reaches an idle orchestrator after the lane's debounce (45 s) and its idle gate (60 s), so about 2 minutes after
+  Approve. With events off, the next check-in
   (`BOSUN_CHECKIN_MINUTES`, 60) makes it: chores step 8 makes a call `ledger list` marks approved on the phone. The
   policy says to make exactly that call, once, never to record such an approval itself, and that a message from the
   phone is still no approval.
