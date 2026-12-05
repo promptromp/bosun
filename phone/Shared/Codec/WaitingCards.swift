@@ -12,15 +12,14 @@ struct WhatHappens: Equatable, Sendable {
   static let atMac = "Answer it at the Mac. bosun never answers this one for you."
 
   /// Why a phone answer missed, for a request back in Waiting; else the Mac's effect; else, for a request only the
-  /// Mac can answer, where to answer it; else the recommendation; else its body; else nothing.
+  /// Mac can answer, where to answer it; else its body; else nothing. A choice with a recommendation has no body
+  /// line: its row names the option (`Recommendation`), and More shows the body.
   static func of(_ ask: Ask) -> WhatHappens? {
     if let missed = ask.missed { return WhatHappens(text: AnswerMiss.line(missed), clamped: false) }
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { return WhatHappens(text: effect, clamped: false) }
     if ask.needsMac { return WhatHappens(text: atMac, clamped: false) }
-    if let label = ask.recommendedLabel {
-      return WhatHappens(text: "Recommended: \(label)", clamped: false)
-    }
+    if Recommendation.of(ask) != nil { return nil }
     let body = ask.body.trimmingCharacters(in: .whitespacesAndNewlines)
     return body.isEmpty ? nil : WhatHappens(text: body, clamped: true)
   }
@@ -39,6 +38,10 @@ enum CardActions {
   /// What the card says in place of the answer buttons.
   static let atMacLabel = "Needs you at the Mac"
 
+  /// The main button of a choice with a recommendation: the option itself is on the row, never on the button
+  /// (the same words as the notification's action and Siri's phrase).
+  static let useRecommended = "Use recommended"
+
   enum Second: Equatable, Sendable {
     case deny
     case choose
@@ -51,6 +54,32 @@ enum CardActions {
       return (.recommended(label: label, option: option), .choose)
     }
     return (.choose, nil)
+  }
+}
+
+/// A choice request's recommendation as its row shows it (option A, docs/design/apps-look.md): the option in
+/// full, which the row cuts to two lines, and what More opens: the request's own words and the other options.
+struct Recommendation: Equatable, Sendable {
+  var label: String
+  /// The other options, in their order.
+  var others: [String]
+  /// The request's body, without the "Recommended: …" line a notification's body ends with; "" if none.
+  var detail: String
+
+  /// What VoiceOver reads for it, after the title.
+  var spoken: String { "Recommended: \(label)" }
+
+  /// Nil for an approval, a choice without a recommendation, and a request only the Mac can answer.
+  static func of(_ ask: Ask) -> Recommendation? {
+    guard !ask.needsMac, let index = ask.recommended, let label = ask.recommendedLabel else { return nil }
+    let others = ask.options.enumerated().filter { $0.offset != index - 1 }.map(\.element)
+    return Recommendation(label: label, others: others, detail: detail(ask.body, label: label))
+  }
+
+  private static func detail(_ body: String, label: String) -> String {
+    var lines = body.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+    if lines.last?.trimmingCharacters(in: .whitespaces) == "Recommended: \(label)" { lines.removeLast() }
+    return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 }
 

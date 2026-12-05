@@ -106,6 +106,9 @@ final class ShotUITests: XCTestCase {
     scroll(app, to: app.buttons["recommended-ask-demo-choice-rec"])
     center(app, element: app.buttons["recommended-ask-demo-choice-rec"])
     shot("waiting-star", suffix: "xxxl")
+    // The recommendation above the button: its label shrinks to one line, the option is cut to two, More follows.
+    center(app, element: app.staticTexts["recommendation-ask-demo-choice-rec"])
+    shot("waiting-recommendation", suffix: "xxxl")
     app.terminate()
 
     let open = launch(Self.big + ["-bosunOpen", "ask-demo-choice-rec"])
