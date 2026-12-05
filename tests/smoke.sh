@@ -4120,6 +4120,54 @@ check "review-watch records a review once" bash -c '"$1" ledger show "$2" | jq -
 check "review-watch --quiet prints nothing once it is recorded" test -z "$("$BOSUN" review-watch --id "$RW_ID" --quiet 2>&1)"
 rm "$HOME/.local/bin/gh"
 
+section queue-watch "queue-watch (an approved merge carried out, fake gh)" covers 'libexec/bosun-queue-watch,libexec/bosun-guard,libexec/bosun-ledger,libexec/bosun-events'
+# The merge run is what the guard records once an approved `gh pr merge` succeeded, as in the approvals
+# section (its own state folder; ledger approve from a terminal, this run's session record set aside).
+qw() { BOSUN_STATE_DIR="$WORK/queue-state" BOSUN_EVENTS_ENABLED=1 "$BOSUN" "$@"; }
+mv "$HOME/.claude/sessions/$$.json" "$WORK/own-session.json"
+QW_ID='mypr:acme/api#9'
+qw_url=https://github.com/acme/api/pull/9
+qw_transcript="$WORK/queue-transcript.jsonl"
+qw ledger upsert "$QW_ID" --kind my-pr --title "api retry" --url "$qw_url" >/dev/null
+qw ledger record-delegation "$QW_ID" --window api --task fix-my-pr >/dev/null
+qw ledger propose "$QW_ID" --run "gh pr merge $qw_url --squash" >/dev/null
+printf '{"type":"user","timestamp":"%s","origin":{"kind":"human"},"message":{"role":"user","content":"yes merge it"}}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$qw_transcript"
+qw ledger approve "$QW_ID" --quote 'yes merge it' >/dev/null
+qw_event="$(jq -nc --arg t "$qw_transcript" --arg c "gh pr merge $qw_url --squash" '{tool_name: "Bash", tool_input: {command: $c}, transcript_path: $t}')"
+BOSUN_APPROVALS_ENABLED=1 qw guard --approvals <<<"$qw_event" >/dev/null
+BOSUN_APPROVALS_ENABLED=1 qw guard --permission-request <<<"$qw_event" >/dev/null
+qw_post="$(jq -c '. + {hook_event_name: "PostToolUse", tool_use_id: "toolu_9", tool_response: {stdout: "", interrupted: false}}' <<<"$qw_event")"
+BOSUN_APPROVALS_ENABLED=1 qw guard --post-tool-use <<<"$qw_post" >/dev/null
+mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
+check "the approved merge is carried out" contains "$(qw ledger show "$QW_ID" | jq -r '.history[-1] | "\(.event) \(.action)"')" "proposal-done run: gh pr merge $qw_url"
+# gh: the PR from queue-pr.json, the merge-group runs from queue-runs.json, and a hint on stderr as gh prints
+printf '[]' >"$WORK/queue-runs.json"
+jq -n '{state: "OPEN", mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", autoMergeRequest: null, baseRefName: "main", number: 9}' >"$WORK/queue-pr.json"
+cat >"$HOME/.local/bin/gh" <<FAKE
+#!/bin/bash
+echo "hint: a hint gh prints beside its JSON" >&2
+case "\$1 \$2" in
+  "pr view") cat "$WORK/queue-pr.json" ;;
+  "run list") cat "$WORK/queue-runs.json" ;;
+  *) exit 1 ;;
+esac
+FAKE
+chmod +x "$HOME/.local/bin/gh"
+check "queue-watch: a mergeable PR with no merge group yet is no drop" contains "$(qw queue-watch 2>&1)" "no PR left the merge queue (1 with a merge run watched)"
+jq '.mergeable = "CONFLICTING" | .mergeStateStatus = "DIRTY"' "$WORK/queue-pr.json" >"$WORK/queue-pr2.json" && mv "$WORK/queue-pr2.json" "$WORK/queue-pr.json"
+out="$(qw queue-watch --dry-run 2>&1)"
+check "queue-watch --dry-run shows the conflict" contains "$out" "$QW_ID [awaiting-review] (held by api): left the merge queue: approved merge run at"
+check "... and records nothing" bash -c '! BOSUN_STATE_DIR="$3" "$1" ledger show "$2" | grep -q queue-dropped' _ "$BOSUN" "$QW_ID" "$WORK/queue-state"
+out="$(qw queue-watch 2>&1)"
+check "queue-watch names the next step: the window takes main, then a fresh proposal" contains "$out" "bosun delegate --update '$QW_ID' to api to merge main"
+check "... with the merge to propose again" contains "$out" "bosun ledger propose '$QW_ID' --run 'gh pr merge $qw_url --squash'"
+check "queue-watch records it on the item, with no state change" bash -c 'BOSUN_STATE_DIR="$3" "$1" ledger show "$2" | jq -e "(.history | map(select(.event == \"queue-dropped\" and .cause == \"conflict\")) | length) == 1 and .state == \"awaiting-review\"" >/dev/null' _ "$BOSUN" "$QW_ID" "$WORK/queue-state"
+check "queue-watch queues a merge-queue event" contains "$(qw events --list)" "merge-queue"
+check "queue-watch --quiet prints nothing once it is recorded" test -z "$(qw queue-watch --quiet 2>&1)"
+check "... and records it once" bash -c 'BOSUN_STATE_DIR="$3" "$1" ledger show "$2" | jq -e "(.history | map(select(.event == \"queue-dropped\")) | length) == 1" >/dev/null' _ "$BOSUN" "$QW_ID" "$WORK/queue-state"
+rm "$HOME/.local/bin/gh"
+
 section impact "impact (fake gh)" covers 'libexec/bosun-impact'
 cat >"$HOME/.local/bin/gh" <<'FAKE'
 #!/bin/sh

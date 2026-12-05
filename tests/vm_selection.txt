@@ -117,6 +117,7 @@ none lib/console_state.py
 none lib/console_stats.py
 none lib/impact*.py
 none lib/pr_threads.py
+none lib/queue_watch.py
 none lib/review_watch.py
 none lib/workstreams.py
 none lib/ws_summary.py
@@ -133,6 +134,7 @@ none libexec/bosun-my-prs
 none libexec/bosun-orphans
 none libexec/bosun-pr-threads
 none libexec/bosun-resolve
+none libexec/bosun-queue-watch
 none libexec/bosun-review-watch
 # A command that needs real hardware: a VM cannot sleep (bosun wake-test, on a real Mac).
 none libexec/bosun-wake-test

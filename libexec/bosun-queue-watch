@@ -1,0 +1,33 @@
+#!/bin/bash
+# Usage: bosun queue-watch [--dry-run] [--quiet] [--id <mypr id> ...]
+#
+# Raise my PRs whose approved merge was run but that left the merge queue: for each my-pr item whose
+# last approved `gh pr merge` was carried out (not closed or dismissed since; moved to merged: for a
+# day), or the --id ones, read the PR with `gh pr view` and its merge groups with `gh run list
+# --event merge_group` (read-only, never `gh api`). The PR is dropped when it is still open, auto-merge
+# is off, no merge group for it is running, and either its latest group since the merge failed (failed
+# run) or GitHub says it conflicts with its base (conflict); UNKNOWN is read again next time. Each drop
+# is recorded once per merge run on the item as a `queue-dropped` history entry (no state change) and,
+# with BOSUN_EVENTS_ENABLED=1, queued as a `merge-queue` event for the orchestrator. Prints one line
+# per drop still standing, with the next step: the PR's window takes the base branch or fixes the
+# failure (`bosun delegate --update`), then a fresh merge proposal for me, since the approval was
+# used. --dry-run records and queues nothing. With events on, the check-in loop runs it with --quiet
+# (only drops found new in this run, and no line when there are none) every
+# BOSUN_REVIEW_WATCH_MINUTES, after `bosun review-watch`. Exit 1 if the ledger cannot be read; a PR
+# that cannot be read is a `warn:` line.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+load_config
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+esac
+# With events on, the window the command runs in is the origin of the events it queues.
+caller="${BOSUN_CALLER_WINDOW:-}"
+if [ "$BOSUN_EVENTS_ENABLED" = "1" ] && [ -z "$caller" ]; then caller="$(caller_window)"; fi
+BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_REPO_MASK="$BOSUN_REPO_MASK" \
+  BOSUN_EVENTS_ENABLED="$BOSUN_EVENTS_ENABLED" BOSUN_CALLER_WINDOW="$caller" \
+  BOSUN_CONFIG_DIR="$BOSUN_CONFIG_DIR" \
+  exec python3 "$BOSUN_ROOT/lib/queue_watch.py" "$@"

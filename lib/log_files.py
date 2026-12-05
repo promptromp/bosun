@@ -42,6 +42,7 @@ WRITERS = (
         "phone",
         "pr-threads",
         "preflight",
+        "queue-watch",
         "quit",
         "refresh",
         "resolve",

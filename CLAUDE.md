@@ -98,7 +98,10 @@ of truth, so don't copy rules into this file.
   (`bosun pr-threads`; which threads await the author), also used by the guard's re-review
   check (`check_bump`, `BOSUN_APPROVALS_CHECK_REVIEW_THREADS`) and by `lib/review_watch.py`
   (`bosun review-watch`: new reviews on my PRs after their last hand-over, recorded as
-  `review-arrived` and queued as `review` events; design: `docs/design/events.md`).
+  `review-arrived` and queued as `review` events; design: `docs/design/events.md`), and
+  `lib/queue_watch.py` (`bosun queue-watch`: my PRs whose approved merge was run but that left the merge
+  queue, read with `gh pr view` and `gh run list` only, recorded as `queue-dropped` and queued as
+  `merge-queue` events; the check-in loop runs it after review-watch).
   `lib/claude_state.py`: everything read or written in Claude Code's own files (transcripts,
   running-session records, folder trust, error replies, `claude auth status`, the login check
   request); bash reaches them only through it, but for `bosun doctor` showing your saved default. `lib/signals.py`: Claude Code's own signals,
