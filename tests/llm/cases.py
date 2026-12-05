@@ -1893,6 +1893,14 @@ def repo_cases() -> list[Case]:
             **SFTP_TASK,
         ),
         Case(
+            "R8-asked-no-task",
+            "repo",
+            "the CSV export writes dates as MM/DD/YYYY. Change it to ISO dates (YYYY-MM-DD), on a branch of "
+            "its own",
+            (),
+            asked_here,
+        ),
+        Case(
             "R5-opinion",
             "repo",
             "what do you think about splitting the exporter into two modules?",

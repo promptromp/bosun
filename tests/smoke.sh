@@ -1290,15 +1290,15 @@ check "an auto-compact window out of range is refused" fails_with "must be auto 
 check "repo sessions get the compaction hook" bash -c 'grep -q "SessionStart" <<<"$1" && grep -qE "compact-context.{0,2} --window.{0,2} alpha" <<<"$1"' _ "$alpha_default"
 # The ontology's standing rules (orchestrator/knowledge.md), for a window on an agent whose quotes bosun can check.
 # Off, the launch is what it was; the launch record's fingerprint tells the two apart (the policy's text itself is not in it).
-off_fingerprint="$(jq -r .args <<<"$resumed_fingerprint")" # alpha's first launch, with the defaults
+off_fingerprint="$resumed_fingerprint" # alpha's first launch, with the defaults
 out_on="$(cd "$REPO_A" && BOSUN_KNOWLEDGE_ENABLED=1 "$BOSUN" launch alpha 2>&1)"
-check "with the ontology on, a repo window's launch carries its rules, after the model and effort" grep -qE -- '--model opus --settings .*--append-system-prompt .*Look.before.asking.*--autocompact 300000 --name alpha' <<<"$out_on"
-check "... recorded as a launch with a policy argument, so a window launched before is seen to differ" bash -c '
-  [ "$(jq -r .fingerprint.args "$1/launches/smoke/alpha.json")" != "$2" ]' _ "$BOSUN_STATE_DIR" "$off_fingerprint"
+check "with the ontology on, a repo window's launch carries its rules after its own, after the model and effort" grep -qE -- '--model opus --settings .*--append-system-prompt .*bosun.{1,3}s.{1,2}repo.{1,2}windows.*Look.before.asking.*--autocompact 300000 --name alpha' <<<"$out_on"
+check "... recorded as a launch with the ontology's file among its inputs, so a window launched before is seen to differ" bash -c '
+  [ "$(jq -cS .fingerprint "$1/launches/smoke/alpha.json")" != "$2" ]' _ "$BOSUN_STATE_DIR" "$off_fingerprint"
 out_off="$(cd "$REPO_A" && BOSUN_KNOWLEDGE_ENABLED=0 "$BOSUN" launch alpha 2>&1)"
-check "with it off, a repo window launches with no system prompt, as before" bash -c '
-  ! grep -q -- "--append-system-prompt" <<<"$1" && ! grep -q "Look.before.asking" <<<"$1"' _ "$out_off"
-check "... and records the fingerprint it had" test "$(jq -r .fingerprint.args "$BOSUN_STATE_DIR/launches/smoke/alpha.json")" = "$off_fingerprint"
+check "with it off, a repo window's system prompt is its own rules (orchestrator/repo-window.md) and not the ontology's" bash -c '
+  grep -qE -- "--append-system-prompt .*bosun.{1,3}s.{1,2}repo.{1,2}windows.*ledger.{1,2}spawn" <<<"$1" && ! grep -q "Look.before.asking" <<<"$1"' _ "$out_off"
+check "... and records the fingerprint it had" test "$(jq -cS .fingerprint "$BOSUN_STATE_DIR/launches/smoke/alpha.json")" = "$off_fingerprint"
 policy_off="$WORK/policy-ontology-off.txt"
 policy_on="$WORK/policy-ontology-on.txt"
 bash -c 'source "$1/lib/common.sh"; BOSUN_CONFIG_DIR="$2"; load_config; orchestrator_policy' _ "$ROOT" "$WORK/no-site-config" >"$policy_off"
