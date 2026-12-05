@@ -85,6 +85,10 @@ final class ShotUITests: XCTestCase {
     let open = launch(["-bosunOpen", "ask-demo-choice-rec"])
     XCTAssertTrue(open.buttons["request-voice"].waitForExistence(timeout: 10))
     shot("request-rec", suffix: suffix)
+    open.terminate()
+    let approve = launch(["-bosunOpen", "ask-demo-approve"])
+    XCTAssertTrue(approve.buttons["request-approve"].waitForExistence(timeout: 10))
+    shot("request-approve", suffix: suffix)
   }
 
   func testWaitingDark() {
@@ -99,6 +103,10 @@ final class ShotUITests: XCTestCase {
     let open = launch(["-bosunOpen", "ask-demo-choice-rec"])
     XCTAssertTrue(open.buttons["request-voice"].waitForExistence(timeout: 10))
     shot("request-rec", suffix: "default-dark")
+    open.terminate()
+    let approve = launch(["-bosunOpen", "ask-demo-approve"])
+    XCTAssertTrue(approve.buttons["request-approve"].waitForExistence(timeout: 10))
+    shot("request-approve", suffix: "default-dark")
   }
 
   func testAccessibilitySize() {

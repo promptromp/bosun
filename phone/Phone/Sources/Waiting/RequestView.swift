@@ -74,17 +74,16 @@ struct RequestView: View {
           Button {
             send("approve", via: "in-app")
           } label: {
-            Label("Approve", systemImage: "checkmark")
+            // The tick and the word in one colour, the action's (navy, light in dark mode), as Approve on Waiting.
+            Label("Approve", systemImage: "checkmark").fontWeight(.semibold).foregroundStyle(Palette.action)
           }
           .accessibilityIdentifier("request-approve")
-          .tint(Palette.action)
           Button {
             send("deny", via: "in-app")
           } label: {
-            Label(CardActions.denyLabel(ask), systemImage: "xmark")
+            Label(CardActions.denyLabel(ask), systemImage: "xmark").foregroundStyle(Palette.muted)
           }
           .accessibilityIdentifier("request-deny")
-          .tint(.gray)
         }
       }
       // bosun takes only Approve or Reject for a proposal, never words: no voice or typed answer.
