@@ -407,6 +407,11 @@ stops waiting once only such windows are left, and the next one takes them over 
    readable, and "Open Orchestrator" and "Attach to Session" items.
 6. [ ] The installer's look.
 7. [ ] Claude Code's own dialogs read as `waiting`.
+**Done (2026-12-05): a reload waits for launchd to let go.** `bosun phone relay on` over a running relay printed
+"Bootstrap failed: 5: Input/output error" and left the relay off: `reload_job` loaded the job again right after
+`launchctl bootout`, which returns while launchd still stops the old process (the relay finishes its pass on
+SIGTERM). It now waits up to 15 seconds for the job to be gone, and tries a bootstrap that fails with 5 once more.
+Every reload goes through it: `bosun update`, `bosun settings set`, `install.sh`, `bosun app login`.
 
 ### Docs site
 

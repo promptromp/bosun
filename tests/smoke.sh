@@ -3776,6 +3776,49 @@ check "status --json says the job is loaded and passes the relay's own status th
 check "... asking the placed relay with its state folder" grep -qx "status --json --state $BOSUN_STATE_DIR/relay" "$WORK/relay-argv"
 check "on again without --bundle uses the placed one and keeps the id" bash -c '
   BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 && [ "$(grep -c "^BOSUN_DEPLOYMENT=" "$1/bosun.env")" = 1 ]' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+# a relay that takes a while to stop: after a bootout launchd still has the job for the next three looks, and a
+# bootstrap meanwhile fails with 5, as launchd's while the old process finishes its pass (a count, no clock)
+mv "$HOME/.local/bin/launchctl" "$WORK/launchctl-sandbox"
+cat >"$HOME/.local/bin/launchctl" <<EOF
+#!/bin/bash
+left="\$(cat "$WORK/relay-stopping" 2>/dev/null || echo 0)"
+case "\$1" in
+bootout) echo 3 >"$WORK/relay-stopping" ;;
+print) if [ "\$left" -gt 0 ]; then echo \$((left - 1)) >"$WORK/relay-stopping"; echo "launchctl print (stopping)" >>"$RELAY_LOG"; exit 0; fi ;;
+bootstrap) if [ "\$left" -gt 0 ]; then echo "launchctl bootstrap refused: stopping" >>"$RELAY_LOG"; exit 5; fi ;;
+esac
+exec "$WORK/launchctl-sandbox" "\$@"
+EOF
+chmod +x "$HOME/.local/bin/launchctl"
+: >"$RELAY_LOG"
+check "on over a running relay that takes a while to stop waits for launchd to let go, then loads it once" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 &&
+  grep -q "^launchctl print (stopping)" "$4" && ! grep -q "bootstrap refused" "$4" && [ "$(grep -c "^launchctl bootstrap gui/" "$4")" = 1 ] &&
+  "$5" print "gui/$(id -u)/$2.relay" >/dev/null' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN" "$RELAY_LOG" "$WORK/launchctl-sandbox"
+# launchd says the job is gone, yet the first bootstrap still fails with 5: it is tried once more
+cat >"$HOME/.local/bin/launchctl" <<EOF
+#!/bin/bash
+if [ "\$1" = bootstrap ] && [ -e "$WORK/relay-refuse-once" ]; then rm -f "$WORK/relay-refuse-once"; echo "launchctl bootstrap refused once" >>"$RELAY_LOG"; exit 5; fi
+exec "$WORK/launchctl-sandbox" "\$@"
+EOF
+touch "$WORK/relay-refuse-once"
+: >"$RELAY_LOG"
+check "a bootstrap that fails with 5 once is tried once more, and the relay is on" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 &&
+  grep -q "bootstrap refused once" "$4" && [ "$(grep -c "^launchctl bootstrap gui/" "$4")" = 1 ] &&
+  "$5" print "gui/$(id -u)/$2.relay" >/dev/null' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN" "$RELAY_LOG" "$WORK/launchctl-sandbox"
+# launchd never lets go: the wait gives up (a test knob of 1 s, a failsafe; no duration is asserted), says so, and
+# bootstraps anyway, whose 5 then fails the on
+cat >"$HOME/.local/bin/launchctl" <<EOF
+#!/bin/bash
+case "\$1" in print) exit 0 ;; bootstrap) exit 5 ;; esac
+exec "$WORK/launchctl-sandbox" "\$@"
+EOF
+out="$(BOSUN_JOB_GONE_SECONDS=1 phone_relay on 2>&1)"
+check "a job launchd never lets go of: on fails, saying launchd still had it" contains "$out" "launchd still has $RELAY_LABEL.relay 1s after unloading it"
+check "... and the relay is off" bash -c '! "$1" print "gui/$(id -u)/$2.relay"' _ "$WORK/launchctl-sandbox" "$RELAY_LABEL"
+mv "$WORK/launchctl-sandbox" "$HOME/.local/bin/launchctl"
+check "on again turns it back on" phone_relay on
 relay_doctor() { BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" doctor </dev/null 2>&1; }
 # the sandbox's launchd never runs a job: its print says `not running`, which doctor warns of
 check "doctor names the relay: a job loaded but not running is a warning" contains "$(relay_doctor)" "warn  relay: launchd job $RELAY_LABEL.relay loaded but not running"
@@ -4669,8 +4712,11 @@ mkdir -p "$SET_CFG" "$SET_STATE" "$HOME/Library/LaunchAgents"
 cat >"$HOME/.local/bin/launchctl" <<EOF
 #!/bin/bash
 echo "launchctl \$*" >>"$SET_LOG"
-[ "\$1" != print ] || [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] || exit 113
+# loaded while its plist is there and no bootout came since its last bootstrap, as launchd's
+[ "\$1" != bootout ] || touch "$WORK/settings-out.\${2##*/}"
+[ "\$1" != print ] || { [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] && [ ! -e "$WORK/settings-out.\${2##*/}" ]; } || exit 113
 [ "\$1" != bootstrap ] || [ ! -e "$WORK/settings-bootstrap-fails" ] || exit 5
+[ "\$1" != bootstrap ] || rm -f "$WORK/settings-out.\$(basename "\$3" .plist)"
 exit 0
 EOF
 cat >"$HOME/.local/bin/pmset" <<EOF
@@ -5125,9 +5171,12 @@ cat >"$HOME/.local/bin/launchctl" <<EOF
 echo "launchctl \$*" >>"$WORK/system.log"
 [ ! -e "$WORK/launchctl-fails" ] || [ "\$1" != bootstrap ] || exit 5
 case "\$1" in
-print) # loaded where its plist is; running while its label is in the file the suite writes (an inner line says
-  # running for every job, as launchd's lists of processes do: only the top-level one is the job's)
-  [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] || exit 113
+bootout) touch "$WORK/launchd-out.\${2##*/}" ;;
+bootstrap) rm -f "$WORK/launchd-out.\$(basename "\$3" .plist)" ;;
+print) # loaded where its plist is and no bootout came since its last bootstrap; running while its label is in the
+  # file the suite writes (an inner line says running for every job, as launchd's lists of processes do: only the
+  # top-level one is the job's)
+  { [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] && [ ! -e "$WORK/launchd-out.\${2##*/}" ]; } || exit 113
   if grep -qx "\${2##*/}" "$WORK/job-running" 2>/dev/null; then printf '\tstate = running\n'; else printf '\tstate = not running\n'; fi
   printf '\tprocess = {\n\t\tstate = running\n\t}\n'
   ;;

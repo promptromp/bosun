@@ -1823,6 +1823,30 @@ render_job() { # <label>
 
 job_loaded() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1; } # <label>
 
+JOB_GONE_SECONDS="${BOSUN_JOB_GONE_SECONDS:-15}" # the variable is for tests
+
+# Whether launchd let go of job <label> within JOB_GONE_SECONDS. `launchctl bootout` can return while launchd still
+# stops the job's process (SIGTERM, which a job such as the relay answers by finishing its pass), and until it is
+# gone a bootstrap of the label fails with 5 (Input/output error).
+job_gone() { # <label>
+  local deadline=$((SECONDS + JOB_GONE_SECONDS))
+  while job_loaded "$1"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 0.2
+  done
+}
+
+# Load job <label> from <plist>. A bootstrap that fails with 5 is tried once more, after waiting for launchd to let
+# go of the label: it can still be stopping the job's old process after job_gone said it was gone.
+bootstrap_job() { # <label> <plist>
+  local status=0
+  launchctl bootstrap "gui/$(id -u)" "$2" || status=$?
+  [ "$status" = 5 ] || return "$status"
+  log "launchctl bootstrap of $1 failed with 5; trying once more once launchd has let go of it" >&2
+  job_gone "$1"
+  launchctl bootstrap "gui/$(id -u)" "$2"
+}
+
 # Job <label>'s state and last exit code, as `launchctl print` shows them, tab-separated (empty if it is not
 # loaded). Its first, top-level "state" and "last exit code" lines are the job's: the lines under it (a
 # process, a dispatch source) say state too. The watchdog and job_running read the job this way.
@@ -1868,7 +1892,7 @@ job_calendar() { # <plist>
   grep -oE '<dict>(<key>Weekday</key><integer>[0-9]+</integer>)?<key>Hour</key><integer>[0-9]+</integer><key>Minute</key><integer>[0-9]+</integer></dict>' "$1" 2>/dev/null | sort
 }
 
-# Job <label> unloaded, then, from the plist <rendered> (checked already; empty: the job is no longer
+# Job <label> unloaded (and waited for, job_gone), then, from the plist <rendered> (checked already; empty: the job is no longer
 # wanted), written as <installed> and loaded again; or its plist removed. A fresh load, or one that moves the job's
 # calendar (its time or its days), is stamped (stamp_job_loaded): launchd runs no time that passed before it. A
 # job that was loaded on its calendar already and keeps it (the log folder or a template changed) keeps its
@@ -1880,6 +1904,7 @@ reload_job() { # <label> <rendered> <installed>
   # kept only for a calendar both plists say, and alike: one it cannot read counts as moved, and is stamped
   if [ -n "$before" ] && [ "$before" = "$after" ] && job_loaded "$1"; then kept=1; fi
   launchctl bootout "gui/$(id -u)/$1" 2>/dev/null
+  job_gone "$1" || log "WARNING: launchd still has $1 ${JOB_GONE_SECONDS}s after unloading it" >&2
   if [ ! -s "$2" ]; then
     rm -f "$3"
     return 0
@@ -1890,7 +1915,7 @@ reload_job() { # <label> <rendered> <installed>
     mkdir -p "$BOSUN_STATE_DIR"
     date '+%F %T' >"$(login_reload_marker)"
   fi
-  if cp "$2" "$3" && launchctl bootstrap "gui/$(id -u)" "$3"; then
+  if cp "$2" "$3" && bootstrap_job "$1" "$3"; then
     [ "$kept" = 1 ] || stamp_job_loaded "$1"
     return 0
   fi
