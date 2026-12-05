@@ -43,6 +43,7 @@ ignore tests/smoke_weights.txt
 # Prose, and the site made from it. The docs hooks check them (links, anchors, the build); the smoke suite reads
 # only the two pages some sections name, which their `covers` say.
 ignore docs/**
+ignore evals/**
 ignore *.md
 ignore mkdocs.yml
 ignore theme/**

@@ -645,10 +645,11 @@ outward calls are denied at once instead of waiting; standing classes `pr-review
 failure records `approval-failed`); a re-review request is checked against the live PR first (no
 thread awaiting me, no newer review; bot reviews never count); the guard judges the command a
 wrapper (`timeout`, `env`, `xargs`, ...) runs, and denies an approved command with more around it.
-Since 2026-12-05 (`lib/approval_words.py`): a request for the action ("can you mark them all ready?"), a
-one-letter typo of approved, approve or confirmed, and "approve" alone say yes; a numbered answer is read
-item by item, so a no in item 2 no longer holds item 1; and my yes to a plan counts for a proposal recorded
-right after it when the plan showed exactly that call for that item.
+Since 2026-12-05 my yes to a plan counts for a proposal recorded right after it when the plan showed exactly
+that call for that item; and what my words approve is the orchestrator's judgment by its instructions
+(`policy.md`), no longer a word list (`lib/approval_words.py` checks only that the quote is my words, typed
+after the proposal). Next: a runner for the eval set `evals/approvals/cases.jsonl`, which today only collects
+the cases (real replies, the plan they answered, what each approves).
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 
