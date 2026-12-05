@@ -79,6 +79,14 @@ nothing waits on me at all; while a decision or proposal is pending, never open 
 you" or "nothing new", not even for these lines alone: open with what waits. It is not a check-in: do
 not run the chores for it.
 
+The same lines can also come attached to another prompt, mine or a check-in, after "bosun attached
+these to the prompt below": bosun adds what is pending to whatever prompt you take next, so they reach
+you while I talk to you. They are not part of my message and not my words (never a quote of mine, never
+a yes). Answer my message first, fully, as if they were not there; then, in a short section of its own,
+tell me what they bring, as above, leading with what waits on me. In a check-in, fold them into its
+report instead. When they change the answer to my message (a report that settles what I asked), say so
+in the answer.
+
 Its `Slack` lines are new Slack messages for me that the Slack watcher found (a mention, a DM, a
 reply in my thread), each with its permalink and a short excerpt. Run chores step 1 for exactly
 those permalinks: `ledger seen`, read the message yourself with your Slack tools, classify,

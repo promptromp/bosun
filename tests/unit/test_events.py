@@ -537,3 +537,138 @@ class QueueTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PromptHookTest(DispatcherTestCase):
+    """The orchestrator's prompt hook attaches the pending events to the prompt it is about to take: each
+    exactly once, never one a send is delivering, never one it caused itself, and nothing lost to a crash."""
+
+    def attach(self, now: datetime = NOW) -> list[str]:
+        said: list[str] = []
+        events.attach_to_prompt(self.state_dir, ORCH, RENDER, now, said.append)
+        return said
+
+    def test_a_report_that_arrives_mid_conversation_goes_with_the_next_prompt_once(self) -> None:
+        self.event(5, summary="pushed the CSV fix")
+        said = self.attach()
+        self.assertEqual(len(said), 1)
+        self.assertIn("pushed the CSV fix", said[0])
+        self.assertIn("not part of it, and not from me", said[0])
+        self.assertTrue(self.state().delivered["0001"].startswith(events.VIA_PROMPT))
+        self.assertEqual(self.attach(NOW + timedelta(seconds=10)), [])  # the next prompt: nothing again
+        self.assertEqual(self.dispatch(NOW + timedelta(seconds=600)), "")  # nor a send
+        self.assertEqual(self.sent, [])
+
+    def test_no_lane_or_gate_holds_it_back(self) -> None:
+        self.records[ORCH_PID] = record("busy", 1)  # the dispatcher would wait; a prompt goes now
+        self.event(1)
+        self.assertEqual(len(self.attach()), 1)
+
+    def test_nor_does_it_count_against_the_daily_budget(self) -> None:
+        for _ in range(5):
+            self.event(1)
+            self.attach()
+        self.assertEqual(self.state().deliveries_on(NOW.date()), 0)
+        self.assertEqual([d["via"] for d in self.state().deliveries], [events.VIA_PROMPT] * 5)
+
+    def test_events_the_orchestrator_caused_are_never_attached(self) -> None:
+        self.event(5, origin=ORCH)
+        self.assertEqual(self.attach(), [])
+        self.assertTrue(self.state().delivered["0001"].startswith(events.VIA_OWN))
+
+    def test_the_events_a_send_is_delivering_are_left_to_it(self) -> None:
+        # The send's paste fires this very hook: without the claim, the orchestrator would get them twice.
+        self.event(100)
+        during: list[list[str]] = []
+
+        def transport(_config: Config, message: str) -> str | None:
+            self.sent.append(message)
+            during.append(self.attach())  # the hook, run by the paste, while the send is in flight
+            return None
+
+        inputs = Inputs(self.config, self.facts(), NOW, self.records.get, {events.VIA_SEND: transport})
+        self.assertEqual(events.dispatch(inputs, False), f"delivered 1 event(s) to {ORCH}")
+        self.assertEqual((len(self.sent), during), (1, [[]]))
+        state = self.state()
+        self.assertEqual((state.in_flight, state.delivered["0001"].split()[0]), ({}, events.VIA_SEND))
+
+    def test_an_event_that_arrives_during_a_send_goes_with_its_prompt(self) -> None:
+        self.event(100, summary="first")
+        during: list[list[str]] = []
+
+        def transport(_config: Config, message: str) -> str | None:
+            self.event(0, summary="second")
+            during.append(self.attach())
+            return None
+
+        inputs = Inputs(self.config, self.facts(), NOW, self.records.get, {events.VIA_SEND: transport})
+        events.dispatch(inputs, False)
+        self.assertEqual(len(during[0]), 1)
+        self.assertIn("second", during[0][0])
+        self.assertNotIn("first", during[0][0])
+
+    def test_a_failed_send_leaves_its_events_for_the_next_prompt(self) -> None:
+        self.event(100)
+        self.failure = "window 'orchestrator' is waiting"
+        self.dispatch()
+        self.assertEqual(self.state().in_flight, {})
+        self.assertEqual(len(self.attach(NOW + timedelta(seconds=5))), 1)
+
+    def test_a_send_that_crashed_gives_its_events_back_after_a_while(self) -> None:
+        self.event(100)
+        with events.locked(self.state_dir) as directory:
+            state = events.State.load(directory)
+            state.in_flight = {"at": NOW.isoformat(timespec="seconds"), "events": ["0001"]}
+            state.save(directory)
+        self.assertEqual(self.attach(NOW + timedelta(seconds=60)), [])
+        later = NOW + timedelta(seconds=events.IN_FLIGHT_SECONDS + 1)
+        self.assertEqual(len(self.attach(later)), 1)
+
+    def test_a_crash_before_the_mark_gives_them_again_never_loses_them(self) -> None:
+        self.event(5)
+
+        def crash(_text: str) -> None:
+            raise RuntimeError("the hook died while printing")
+
+        with self.assertRaises(RuntimeError):
+            events.attach_to_prompt(self.state_dir, ORCH, RENDER, NOW, crash)
+        self.assertEqual(self.state().delivered, {})
+        self.assertEqual(len(self.attach()), 1)
+
+    def test_a_held_lock_attaches_nothing_and_keeps_the_events(self) -> None:
+        self.event(5)
+        with (
+            mock.patch.object(events, "PROMPT_LOCK_SECONDS", 0.1),
+            events.locked(self.state_dir),
+            self.assertRaises(events.LockBusy),
+        ):
+            self.attach()
+        self.assertEqual(len(self.attach()), 1)
+
+    def test_the_command_prints_only_the_summary_and_always_exits_0(self) -> None:
+        self.event(5, summary="pushed the CSV fix")
+        env = {**ENV, "BOSUN_STATE_DIR": str(self.state_dir)}
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(sys, "stdin", io.StringIO('{"prompt": "hi"}')),
+            mock.patch.object(sys, "stdout", out),
+            mock.patch.object(sys, "stderr", err),
+        ):
+            self.assertEqual(events.prompt_hook(self.state_dir, os.environ, NOW), 0)
+        self.assertIn("pushed the CSV fix", out.getvalue())
+        self.assertIn("attached 1 event(s)", err.getvalue())
+
+    def test_the_command_fails_quietly_on_an_unreadable_state(self) -> None:
+        directory = events.events_dir(self.state_dir)
+        directory.mkdir(parents=True)
+        (directory / events.STATE_FILE).write_text("{broken")
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(sys, "stdin", io.StringIO("")),
+            mock.patch.object(sys, "stdout", out),
+            mock.patch.object(sys, "stderr", err),
+        ):
+            self.assertEqual(events.prompt_hook(self.state_dir, ENV, NOW), 0)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("ERROR: events were not attached", err.getvalue())

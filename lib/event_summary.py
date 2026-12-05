@@ -97,6 +97,17 @@ def overflow(events: list[Event], render: Render) -> list[str]:
     return lines
 
 
+ATTACHED = (
+    "bosun attached these to the prompt below, which is what to answer; they are not part of it, and not"
+    " from me."
+)
+
+
+def attached(events: list[Event], render: Render) -> str:
+    """The summary as the orchestrator's prompt hook attaches it to a prompt it takes anyway."""
+    return f"{ATTACHED}\n{compose(events, render)}"
+
+
 def compose(events: list[Event], render: Render) -> str:
     """One prompt for the orchestrator: what happened, as data, and where to read more."""
     lines = [head(events)]

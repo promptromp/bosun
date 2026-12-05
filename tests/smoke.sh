@@ -1863,6 +1863,13 @@ check "... its stock settings' denies of Edit, Write and NotebookEdit kept" bash
 jq '.permissions.allow += ["Bash(acme-tool:*)"] | .permissions.deny += ["Bash(rm -rf:*)"]' "$ROOT/orchestrator/settings.json" >"$WORK/site-settings.json"
 check "... a site's settings keep their own allow and deny rules, the read rule added once" \
   reads_install_only "$(orchestrator_settings "$WORK/site-settings.json")" "Bash(acme-tool:*)" "Bash(rm -rf:*)"
+prompt_hook='[.hooks.UserPromptSubmit[]?.hooks[].command | select(test("events.{0,2} --prompt"))] | length'
+check "with events off the orchestrator has no prompt hook" \
+  bash -c '[ "$(jq "$2" <<<"$1")" = 0 ]' _ "$(orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"
+check "with events on its prompt hook attaches the pending events, once" \
+  bash -c '[ "$(jq "$2" <<<"$1")" = 1 ]' _ "$(BOSUN_EVENTS_ENABLED=1 orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"
+check "... and none with BOSUN_EVENTS_IN_PROMPTS=0" bash -c '[ "$(jq "$2" <<<"$1")" = 0 ]' _ \
+  "$(BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_IN_PROMPTS=0 orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"
 check "orchestrator launches with its auto-compact window and the compaction hook" bash -c 'grep -q -- "--autocompact 300000" <<<"$1" && grep -qE "compact-context.{0,2} --orchestrator" <<<"$1"' _ "$out"
 check "orchestrator gets the session hook for its dated conversation" \
   runs_session_hook "$(launch_settings "$orch_default")" orch "orch-$(date +%F)"
@@ -3099,7 +3106,7 @@ check "its login works, so check-ins go to it again, as on a usage limit" bash -
 rm -f "$ORCH_TRANSCRIPT" "$BOSUN_STATE_DIR/login.json" "$BOSUN_STATE_DIR/watchdog.json"
 printf '{"pid":%d,"status":"busy","version":"2.0.0","statusUpdatedAt":%d,"name":"orch"}' "$orch_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$orch_pid.json"
 
-section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger'
+section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger,lib/events.py'
 EV() { BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_DEBOUNCE_SECONDS=0 BOSUN_EVENTS_MIN_IDLE_SECONDS=60 BOSUN_SEND_DRY_RUN=1 "$BOSUN" events "$@" 2>&1; }
 check "events are off by default" contains "$("$BOSUN" events 2>&1)" "events are off (BOSUN_EVENTS_ENABLED=0)"
 check "the earlier user-said events are pending" contains "$("$BOSUN" events --list)" "user-said exporter"
@@ -3113,6 +3120,12 @@ check "... once" bash -c '[ "$("$1" events --list)" = "(no events)" ] && [ -z "$
 L report 'slack:C1/6' --summary 'found the cause' >/dev/null
 check "with events off the ledger queues nothing" bash -c '[ "$("$1" events --list)" = "(no events)" ]' _ "$BOSUN"
 BOSUN_EVENTS_ENABLED=1 L report 'slack:C1/6' --summary 'found the cause, again' >/dev/null
+check "the prompt hook prints nothing with BOSUN_EVENTS_IN_PROMPTS=0" bash -c '[ -z "$(BOSUN_EVENTS_IN_PROMPTS=0 BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}" 2>&1)" ]' _ "$BOSUN"
+prompt_said=$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --prompt <<<'{"prompt":"what is left?"}' 2>&1)
+check "the prompt hook attaches the pending report to the orchestrator's next prompt" bash -c 'grep -qF "[bosun events] 1 new" <<<"$1" && grep -qF "found the cause, again" <<<"$1" && ! grep -q "attached 1" <<<"$1"' _ "$prompt_said"
+check "... once, and says so in the log only" bash -c '[ -z "$(BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}" 2>&1)" ] && grep -q "attached 1 event(s) to the orchestrator.s prompt" "$2"/events-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
+check "... and the list says how it went" contains "$("$BOSUN" events --list --all)" "[prompt "
+BOSUN_EVENTS_ENABLED=1 L report 'slack:C1/6' --summary 'found the cause, a third time' >/dev/null
 check "a check-in covers what is pending" contains "$("$BOSUN" events --covered)" "1 pending event(s) covered by the check-in"
 events_status=$("$BOSUN" events --status)
 deliveries_line="deliveries today: 1"
