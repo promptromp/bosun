@@ -85,7 +85,7 @@ actor RelayEngine {
     watchLatched = false
     pass = RelayPass()
     let due = schedule.due(
-      now: clock.now(), openAsks: !openAsks.isEmpty, heldAsks: heldAsks, watchFired: watched)
+      now: clock.now(), openAsks: !openAsks.isEmpty, holdEnds: holdEnds, watchFired: watched)
     for work in RelayWork.allCases where due.contains(work) && pass.stop == nil {
       await run(work)
       // A sweep a network error cut short isn't stamped, so the day's sweep doesn't slip a day.
@@ -116,7 +116,8 @@ actor RelayEngine {
   /// The asks of the last good report that were saved to iCloud.
   var openAsks: [ReportAsk] { lastReport?.asks.filter { state.sent[$0.id] != nil } ?? [] }
 
-  var heldAsks: Bool { lastReport?.asks.contains(where: \.held) ?? false }
+  /// When the first held ask's capped hold ends (`heldUntil`); nil when no held ask has a cap.
+  var holdEnds: Date? { lastReport?.asks.filter(\.held).compactMap(\.heldUntil).min() }
 
   /// The folders the last good report said to watch; the relay re-arms its watches when they change.
   var watchFolders: [String] { lastReport?.watch ?? [] }

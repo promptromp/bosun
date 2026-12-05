@@ -125,6 +125,29 @@ def test_an_at_the_mac_ask_is_held_while_the_mac_is_in_use_with_no_cap(
     assert ask["category"] == phone_report.AT_MAC_CATEGORY and ask["held"] is held
 
 
+def test_held_until_is_when_a_cap_ends_a_hold() -> None:
+    """The relay reports every 10 s only while a held ask has a heldUntil: an answerable ask held 30 s ends
+    its hold 90 s on; an at-the-Mac one, held with no cap, and an ask not held have none."""
+    (capped,) = phone_report.report(replace(_asks(("a", 30)), idle_seconds=5.0))["asks"]
+    assert capped["held"] is True
+    assert capped["heldUntil"] == phone_report._time(NOW + timedelta(seconds=90))
+    dialog = _window(status="waiting", ask=_ask(key="notif-1", kind="dialog", started=NOW))
+    (at_mac,) = phone_report.report(_facts(dialog, idle_seconds=5.0))["asks"]
+    assert at_mac["held"] is True and at_mac["heldUntil"] is None
+    (sent,) = phone_report.report(replace(_asks(("a", 30)), idle_seconds=60.0))["asks"]
+    assert sent["held"] is False and sent["heldUntil"] is None
+    late = NOW + timedelta(microseconds=300)
+    window = _window(status="waiting", ask=_ask(started=late), status_since=late)
+    (rounded,) = phone_report.report(_facts(window, idle_seconds=5.0, now=late))["asks"]
+    assert rounded["heldUntil"] == phone_report._time(NOW + timedelta(seconds=121)), "rounded up, never early"
+    proposals = (_proposal("task:a", answerable=True, proposed_at=NOW), _proposal("task:b", proposed_at=NOW))
+    by_item = {
+        a["item"]: a for a in phone_report.report(_facts(idle_seconds=5.0, proposals=proposals))["asks"]
+    }
+    assert by_item["task:a"]["heldUntil"] == phone_report._time(NOW + timedelta(seconds=120))
+    assert by_item["task:b"]["held"] is True and by_item["task:b"]["heldUntil"] is None
+
+
 def test_unknown_idle_is_not_held() -> None:
     assert phone_report.report(_asks(("a", 0)))["asks"][0]["held"] is False
 
