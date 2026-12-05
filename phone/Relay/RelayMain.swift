@@ -5,6 +5,7 @@
 import AppKit
 import Darwin
 import Foundation
+import ServiceManagement
 
 struct SystemClock: RelayClock {
   func now() -> Date { Date() }
@@ -59,9 +60,24 @@ enum RelayMain {
     let paths = RelayPaths(options)
     let running = LockFile.heldByAnother(paths.flock)
     let snapshot = try? Data(contentsOf: paths.status)
-    let printed = RelayStatusOutput.json(snapshot: snapshot, running: running)
+    let printed = RelayStatusOutput.json(
+      snapshot: snapshot, running: running, loginItem: loginItem(RelayStatusOutput.label(in: snapshot)))
     line(String(bytes: printed, encoding: .utf8) ?? RelayStatusOutput.minimal(running: running))
     exit(0)
+  }
+
+  /// The Login Items switch of the job `label` names, read now, so that it is right while the relay is stopped
+  /// too; nil without a label (a relay run by hand) or for an answer this build doesn't know.
+  static func loginItem(_ label: String?) -> LoginItem.State? {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    guard let label, let plist = LoginItem.plist(label: label, home: home) else { return nil }
+    switch SMAppService.statusForLegacyPlist(at: plist) {
+    case .enabled: return .enabled
+    case .requiresApproval: return .requiresApproval
+    case .notRegistered: return .notRegistered
+    case .notFound: return .notFound
+    @unknown default: return nil
+    }
   }
 
   // MARK: run
@@ -93,12 +109,14 @@ enum RelayMain {
       environment: ProcessInfo.processInfo.environment, label: options["label"])
     lockDescriptor = takeLock(paths, launchd: launchd)
     recordHolder(paths, LockInfo(pid: getpid(), startedAt: started, build: build), terminator: terminator)
+    let label = options["label"].flatMap { LoginItem.isLabel($0) ? $0 : nil }
     // The container is checked before `database()`, which would exit at once.
-    retrying({ setupProblem(arguments) }, failing: { reason in writeMisconfigured(reason, paths) })
+    retrying(
+      { setupProblem(arguments) }, failing: { reason in writeMisconfigured(reason, paths, label: label) })
     // Present and executable: setupProblem checked it.
     let bosun = options["bosun"] ?? ""
     let loop = RelayLoop(
-      engine: engine(options, bosun: bosun, paths: paths), paths: paths, terminator: terminator)
+      engine: engine(options, bosun: bosun, paths: paths), paths: paths, terminator: terminator, label: label)
     current = loop
     loop.start()
     NSApplication.shared.setActivationPolicy(.prohibited)
@@ -196,8 +214,8 @@ enum RelayMain {
   }
 
   /// What `status --json` shows while the loop can't start; written only while this copy holds the lock.
-  private static func writeMisconfigured(_ reason: String, _ paths: RelayPaths) {
-    let snapshot = RelayStatusOutput.misconfigured(reason, build: build)
+  private static func writeMisconfigured(_ reason: String, _ paths: RelayPaths, label: String?) {
+    let snapshot = RelayStatusOutput.misconfigured(reason, build: build, label: label)
     try? PrivateFile.write(RelayStatusOutput.encode(snapshot), to: paths.status)
   }
 }
