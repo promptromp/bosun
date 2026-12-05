@@ -123,8 +123,9 @@ call only when all of these hold:
   entry with the text as a string), so they count like typed ones; no special case. Never tool results, meta entries, the summary after `/compact`
   or task notifications; and of those prompts, never what `activity.is_mine` rejects (bosun's
   own prompts: `[bosun ...]`, `Ledger item ...`, check-in and drain prompts, slash commands,
-  text `bosun send` pasted) nor anything that opens like a tag (`<cross-session-message>`,
-  `<agent-message>`, ...).
+  text `bosun send` pasted) nor anything Claude Code injected (`activity.is_injected`: an opening
+  `<`, as `<cross-session-message>` and `<agent-message>`, or a notice such as `[Cross-session ...]`
+  or `[SYSTEM NOTIFICATION ...]`).
 - **Once.** Allowing it marks the approval used (`approval-used` in the item's history). A retry,
   or the same call again, needs a new proposal and approval. This holds even if the call then
   fails (Slack down, a merge conflict): a used approval never lets a second call through. Decided
