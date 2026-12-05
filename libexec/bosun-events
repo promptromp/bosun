@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: bosun events [--once | --dry-run | --status | --list [--all] | --covered]
+# Usage: bosun events [--once | --dry-run | --status | --list [--all] | --covered | --prompt]
 #
 # Push events from the repo sessions to the orchestrator (design: docs/design/events.md). With
 # BOSUN_EVENTS_ENABLED=1 the ledger queues an event when a repo session reports, records
@@ -20,6 +20,9 @@
 #   --status   pending events, the last run, deliveries today, the last delivery error
 #   --list     pending events (--all: also delivered ones, and how)
 #   --covered  mark the pending events delivered: a check-in went out, which reads them anyway
+#   --prompt   the orchestrator's UserPromptSubmit hook (BOSUN_EVENTS_IN_PROMPTS=1): print the pending
+#              events, which go with the prompt it is about to take, and mark them delivered. It
+#              always exits 0 and prints nothing but them; what it did goes to the events log
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 load_config
@@ -28,7 +31,7 @@ mode="--once"
 all=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --once | --dry-run | --status | --list | --covered) mode="$1" ;;
+    --once | --dry-run | --status | --list | --covered | --prompt) mode="$1" ;;
     --all) all=(--all) ;;
     -h | --help)
       usage
@@ -69,7 +72,24 @@ for name in BOSUN_STATE_DIR BOSUN_ORCHESTRATOR BOSUN_ACTIVE_CLIENT_MINUTES \
 done
 events_py() { env "${settings[@]}" python3 "$BOSUN_ROOT/lib/events.py" "$@"; }
 
+# The prompt hook: the summary on stdout, which Claude Code adds to the prompt; what events.py says on
+# stderr goes to the log, never to the prompt.
+attach_to_prompt() {
+  local said payload
+  payload="$(cat)" # the hook's JSON: events.py skips the prompts that must carry none
+  [ "$BOSUN_EVENTS_ENABLED" = "1" ] && [ "$BOSUN_EVENTS_IN_PROMPTS" = "1" ] && [ -n "$BOSUN_ORCHESTRATOR" ] || return 0
+  exec 3>&1
+  said="$(events_py prompt 2>&1 1>&3 <<<"$payload")"
+  exec 3>&-
+  [ -z "$said" ] || log "$said" >/dev/null 2>&1 # log prints the line too: never into the prompt
+  return 0
+}
+
 case "$mode" in
+  --prompt)
+    attach_to_prompt
+    exit 0
+    ;;
   --status) events_py status ;;
   --list) events_py list ${all[@]+"${all[@]}"} ;;
   --covered) events_py covered ;;

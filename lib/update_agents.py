@@ -90,6 +90,15 @@ UPDATE_PROMPT = (
     "missed just before: {catch_up}. {stock}Then continue what you were doing, and send a one-line "
     "status with `bosun update note --window {window} --status` (on stdin)."
 )
+# How each of bosun's update prompts starts: the orchestrator's events hook attaches nothing to them, as
+# their turn does only what they ask (lib/events.py).
+UPDATE_PROMPT_STARTS = tuple(template.split("{", 1)[0] for template in (TAKE_STOCK_PROMPT, UPDATE_PROMPT))
+
+
+def is_update_prompt(text: str) -> bool:
+    return text.lstrip().startswith(UPDATE_PROMPT_STARTS)
+
+
 HOW_RESTARTED = "restarted on the new version"
 HOW_KEPT = "kept running"
 HOW_RELAUNCHED = "started again on the new version, as its agent had exited"

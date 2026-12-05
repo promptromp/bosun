@@ -151,6 +151,65 @@ stays as the switch (only `send` today); peer is worth another look if Claude Co
 allow list. Meanwhile both prompts tell sessions not to message each other: a repo session that
 messaged the orchestrator on its own would stop it at that dialog.
 
+## With the orchestrator's own prompts (`BOSUN_EVENTS_IN_PROMPTS`)
+
+The paste waits for an idle orchestrator and for me to stop typing, so while I talk to it, which is
+when a report matters most, reports waited: on one day of real use (16 events from repo windows in 13
+deliveries), one waited 34 minutes while the orchestrator took prompts from me a minute apart, and
+when I asked whether a window's fix was done, its report was already 2.5 minutes old and came 4
+minutes after my question, so the orchestrator answered from what it had and I thought it out of
+date. Three ways to get them to it sooner, compared on that day:
+
+| | Deliver at once | Material now, routine batched | With the next prompt (chosen) |
+|---|---|---|---|
+| Latency while I talk | none, but a paste lands in what I am typing, and a busy turn still holds it | as today for routine events | the next prompt, any prompt: 1 to 3 minutes for the three that waited 6 to 34 |
+| Extra turns | one per event (16 instead of 13) | fewer as the routine wait grows: 14, 12, 6, 4 deliveries for waits of 45 s/5 min, 10/20 min, 20/60 min, 60/60 min | none: the turn happens anyway; 2 of the 13 deliveries would not have been needed |
+| Tokens | about 0.9M cache read per extra turn (5.8 calls at 160-200k of context each) | about 0.9M saved per delivery batched away | about 1 to 2 calls more in a turn that carries them, against 0.9M for a turn of their own |
+| New risk | pastes into my typing | a material event is a judgement call | the attached text must never count as my words |
+
+So the prompt carries what is pending, and the paste stays for when nobody prompts the orchestrator
+(away, at night, a window without the hook). Batching the paste further remains a cost setting
+(`BOSUN_EVENTS_DEBOUNCE_SECONDS`, `..._MAX_WAIT_SECONDS`, `..._AWAY_MINUTES`), not a default change:
+the turns it saves are the ones where nobody waits on the answer, and the away timings already cover
+those.
+
+How it works:
+
+- The orchestrator's launch settings carry a `UserPromptSubmit` hook, `bosun events --prompt`
+  (`events_prompt_hook_settings` in `lib/common.sh`), with events and `BOSUN_EVENTS_IN_PROMPTS` on
+  (default 1). It runs synchronously, prints the summary on stdout (plain stdout from that hook is
+  added to the model's context, checked on Claude Code 2.1.336), and always exits 0 with nothing else
+  on stdout: what it did goes to the events log.
+- `events.attach_to_prompt` takes the lock (waiting at most 2 seconds; then it attaches nothing and the
+  events stay pending), takes the pending events less the orchestrator's own and less those a send is
+  delivering, prints them, then marks them delivered `prompt` and records the delivery. Printed first,
+  marked after: a crash between the two brings them again, never loses them. No lane, idle gate or
+  daily budget applies (`deliveries_on` counts only sends), since the turn is not ours.
+- The paste fires the same hook. So a send claims its events under the lock before it pastes
+  (`in_flight` in `state.json`) and clears the claim after; the hook leaves claimed events to the send,
+  and attaches only what arrived meanwhile. A claim older than 15 minutes is a crashed send: its
+  events are pending again.
+- Claude Code stores the hook's output as an `attachment` (`hook_success`, or
+  `hook_additional_context` for JSON output), never as a user entry, so `delivered_prompts` never
+  returns it and neither an approval quote nor a `kg --quote` can be checked against it. The summary
+  opens by saying it is not part of the prompt and not from me, and the policy says to answer my
+  message first, then what the events bring.
+- Checked on a real interactive Claude Code session (2.1.337, scratch tmux server and state): the
+  hook's output reached the model for a prompt typed at an idle session, one typed while it was busy
+  (queued: the hook runs when I submit it, so what arrives after goes with the next prompt), a
+  plugin's slash command, and a background task's notification turn; each event was attached once,
+  and the transcript holds each as a `hook_success` attachment, never a user entry. `!` shell input,
+  `/cost`, `/compact` and `/clear` do not run the hook, so they claim nothing: what is pending goes
+  with the next prompt. The hook takes about 0.15 s.
+- An update's prompts (`update_agents.is_update_prompt`, read from the hook's payload with a long
+  paste's `<pasted_content>` wrapper taken off) get nothing: their turn does only what they
+  ask, then the window restarts.
+- The hook command ends in `2>/dev/null || true`: an exit 2 from it would erase the prompt, and a
+  running window keeps the hook its launch wrote, which an older bosun (after `update --back`)
+  answers with a usage error.
+- A window started before the change has no hook; its events go by paste as before, until its next
+  start.
+
 ## Trust model
 
 - **Events are information.** A summary comes from bosun and names ledger items; the orchestrator
@@ -210,7 +269,8 @@ loop restarted (close the `checkin` window, then `bosun refresh checkin`).
 | `BOSUN_EVENTS_AWAY_DEBOUNCE_SECONDS` | 1200 | Away debounce |
 | `BOSUN_EVENTS_AWAY_MAX_WAIT_SECONDS` | 3600 | Away longest wait |
 | `BOSUN_EVENTS_MIN_IDLE_SECONDS` | 60 | The orchestrator's turn ended at least this long ago |
-| `BOSUN_EVENTS_MAX_PER_DAY` | 30 | Deliveries a day |
+| `BOSUN_EVENTS_MAX_PER_DAY` | 30 | Deliveries a day (pasted ones; those with a prompt are not counted) |
+| `BOSUN_EVENTS_IN_PROMPTS` | 1 | The orchestrator's prompt hook attaches the pending events to every prompt it takes (at its next start) |
 | `BOSUN_EVENTS_MAX_LINES` | 10 | Event lines in one summary |
 | `BOSUN_EVENTS_INLINE_CHARS` | 600 | What each line shows of the recorded text (at least 80) |
 | `BOSUN_EVENTS_WAITING_SECONDS` | 120 | A repo window waiting this long at a prompt is an event |
@@ -229,6 +289,9 @@ toward real time (say "every 5 minutes"), lower the routine debounce and longest
 | The hook fails or the ledger lock is slow | the prompt is not delayed (the work runs detached) | an `ERROR` line in `hook-<date>.log`, which the watchdog reports |
 | `send` fails (window waiting, gone) | events stay pending, retried each run | `last_error`, cleared once nothing is pending (delivered, or covered by a check-in); the watchdog's `events` check alerts once a day, with the error's date when it is not today's |
 | Crash between delivery and marking | a summary may come twice | at least once; summaries name ledger ids, so a repeat is harmless |
+| The prompt hook finds the lock held (a send, a ledger write) | nothing attached to this prompt | the events stay pending for the next prompt or the paste; it waits at most 2 seconds |
+| The prompt hook fails | nothing attached, the prompt goes as typed | always exit 0, the error in `events-<date>.log` |
+| A send crashes after claiming its events | the prompt hook leaves them for 15 minutes | then they are pending again |
 | The dispatcher stops (old check-in loop, killed) | events wait for the hourly check-in | the watchdog's `events` check (stalled) |
 | I type into a window while bosun pastes | the combined prompt is recorded as mine | rare; the text shows it |
 | Misattribution in a window holding several items | a decision recorded on the wrong item | also-held listing; `said <id>` finds it from any held item; the policy asks when unclear |

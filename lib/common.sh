@@ -285,6 +285,10 @@ set_event_defaults() {
   # most MAX_PER_DAY deliveries a day (the next check-in covers the rest).
   BOSUN_EVENTS_MIN_IDLE_SECONDS="60"
   BOSUN_EVENTS_MAX_PER_DAY="30"
+  # 1: the orchestrator's prompt hook (`bosun events --prompt`) attaches the pending events to every prompt
+  # it takes (yours, a check-in, a delivery), so they reach it while you talk to it, at no extra turn; the
+  # timings above then only matter while nobody prompts it. Its window gets the hook at its next start.
+  BOSUN_EVENTS_IN_PROMPTS="1"
   # The summary (lib/event_summary.py): at most MAX_LINES events, then a pointer to the ledger; each
   # line shows up to INLINE_CHARS (at least 80) of what was recorded (a report's summary, open
   # points, results and CI; what you typed; the outreach or task asked for), so the orchestrator
@@ -1057,8 +1061,9 @@ build_model_effort_args() { # <model> <effort> [settings-file] [extra settings J
 # and, after the call, `--post-tool-use` for both PostToolUse and PostToolUseFailure; lib/guard.py); with
 # BOSUN_COMPACT_CONTEXT=1 the compaction hook (compact_hook_settings); with BOSUN_HOOK_SIGNALS=1
 # the signal hooks (signal_hook_settings), the last two on by default; given its conversation's name, the
-# hook that follows it across /clear (session_hook_settings), always; and rules that let it read the
-# install's folders (install_read_settings).
+# hook that follows it across /clear (session_hook_settings), always; with events and
+# BOSUN_EVENTS_IN_PROMPTS on, the hook that attaches pending events to its prompts
+# (events_prompt_hook_settings); and rules that let it read the install's folders (install_read_settings).
 orchestrator_extra_settings() { # [<conversation>]
   {
     guard_hook_settings
@@ -1066,8 +1071,19 @@ orchestrator_extra_settings() { # [<conversation>]
     compact_hook_settings --orchestrator
     session_hook_settings "$BOSUN_ORCHESTRATOR" "${1:-}"
     signal_hook_settings "$BOSUN_ORCHESTRATOR"
+    events_prompt_hook_settings
     install_read_settings
   } | merge_settings
+}
+
+# With BOSUN_EVENTS_ENABLED=1 and BOSUN_EVENTS_IN_PROMPTS=1, the orchestrator's UserPromptSubmit hook that
+# attaches the pending events to the prompt it is about to take (`bosun events --prompt`, lib/events.py).
+# `|| true` and stderr dropped: an exit 2 from that hook erases the prompt, and a window outlives the
+# version that wrote its hook (`bosun update --back` to one without --prompt answers with a usage error).
+events_prompt_hook_settings() {
+  [ "$BOSUN_EVENTS_ENABLED" = "1" ] && [ "$BOSUN_EVENTS_IN_PROMPTS" = "1" ] || return 0
+  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" events --prompt)2>/dev/null || true" \
+    '{hooks: {UserPromptSubmit: [{hooks: [{type: "command", command: $command, timeout: 10}]}]}}'
 }
 
 # The orchestrator may read the install, and the versions folder beside it where there is one (a read

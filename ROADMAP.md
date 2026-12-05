@@ -135,6 +135,14 @@ a health rating; context packs per workstream once the ontology has them.
 Slack's events API and wakes the orchestrator, which needs a host that is always on (see the cloud
 watchdog), and the claude.ai Slack connector as a second source for the watcher.
 
+**Done (2026-12-05): events with the orchestrator's own prompts.** A report waited while I talked to the
+orchestrator (the paste waits for it to be idle and for me to stop typing): one waited 34 minutes while I
+prompted it a minute apart. Now its `UserPromptSubmit` hook (`bosun events --prompt`, `BOSUN_EVENTS_IN_PROMPTS=1`
+by default) attaches whatever is pending to the next prompt it takes, at no extra turn; the paste stays for when
+nobody prompts it, and a send claims its events so its own paste never brings them twice. Delivering at once and
+batching routine events were compared and not chosen (`docs/design/events.md`, "With the orchestrator's own
+prompts"). Events stay off by default (`BOSUN_EVENTS_ENABLED=0`).
+
 **Next (events, phase 2):** the window's active item in a waiting event; `refresh` restarting idle
 repo sessions whose prompt hook does not match the flag; `user:` evidence taken from a `said`
 entry by reference; events for other PR state changes from GitHub (merged, approved).
