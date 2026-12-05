@@ -9,10 +9,10 @@ struct SnoozedView: View {
     NavigationStack {
       List(model.snoozed, id: \.askId) { ask in
         row(ask)
-          .listRowBackground(Palette.surface)
+          .listRowBackground(Palette.ground)
       }
       .scrollContentBackground(.hidden)
-      .background(Palette.bg)
+      .background(Palette.ground)
       .navigationTitle("Snoozed")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -42,7 +42,7 @@ struct SnoozedView: View {
         }
         Spacer()
         Button("Wake now") { Task { await model.wake(ask.askId) } }
-          .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accent)
+          .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.tealText)
           .buttonStyle(.plain)
           .frame(minHeight: 44)
           .accessibilityIdentifier("wake-\(ask.askId)")

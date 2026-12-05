@@ -507,6 +507,13 @@ wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left
 and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
 once they have a decision hook.
 
+**In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
+fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
+primary action, amber only where something waits on you), Waiting as an open list, the header with the knot and a
+gear that opens Settings (three tabs), the card's colours, and the fonts (Atkinson Hyperlegible Next for titles, the
+wordmark in Fredoka). Still to come: `DESIGN.md` with its generated tokens, the other screens, and the Mac app
+(bosun's window).
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides

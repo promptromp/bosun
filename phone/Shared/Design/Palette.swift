@@ -1,0 +1,68 @@
+// bosun's colours, light and dark (docs/design/apps-look.md): warm neutrals, navy ink, teal for the one
+// primary action and for working, amber only where something waits on you. The app and the Lock Screen card
+// both compile this folder.
+import SwiftUI
+import UIKit
+
+enum Palette {
+  /// The screen.
+  static let ground = pair(light: 0xF6F5F1, dark: 0x0D1720)
+  /// Filled controls (Deny, a text field) and grouped form sections.
+  static let fill = pair(light: 0xECE9E2, dark: 0x23313D)
+  /// Thin dividers between rows.
+  static let line = pair(light: 0xE4E0D6, dark: 0x1F2D39)
+  /// Titles and headings.
+  static let ink = pair(light: 0x132A3E, dark: 0xE6EDF2)
+  /// Body text under a title.
+  static let inkSoft = pair(light: 0x34495C, dark: 0xB9C6D1)
+  /// The who line, times, quiet icons.
+  static let muted = pair(light: 0x56677A, dark: 0x93A4B3)
+  /// The primary action's ground; working.
+  static let teal = pair(light: 0x0B7A72, dark: 0x3CC2B4)
+  /// Text on teal.
+  static let onTeal = pair(light: 0xFFFFFF, dark: 0x052220)
+  /// Teal as text: links, "Show more", the Working heading.
+  static let tealText = pair(light: 0x0B7A72, dark: 0x5FD1C4)
+  /// A soft teal ground: a selected tab, a working pill.
+  static let tealSoft = pair(light: 0xE1F3F1, dark: 0x0F302E)
+  /// Something waits on you: the heading's dot, a badge.
+  static let amber = pair(light: 0xE6A020, dark: 0xF0B54A)
+  /// Amber as text.
+  static let amberText = pair(light: 0x8A5300, dark: 0xF4C35E)
+  /// A soft amber ground: the "waits on you" pill.
+  static let amberSoft = pair(light: 0xFDF1D8, dark: 0x3A2A0E)
+  /// What failed, or what deletes, forgets or stops.
+  static let problem = pair(light: 0xB42318, dark: 0xF97066)
+
+  /// The Lock Screen card is navy in light and dark alike, so its colours are fixed, never pairs.
+  enum Card {
+    static let ground = fixed(0x0E1B26)
+    static let teal = fixed(0x3CC2B4)
+    static let onTeal = fixed(0x052220)
+    static let amber = fixed(0xF0B54A)
+    static let amberText = fixed(0xF6C867)
+    /// Text on amber (a badge).
+    static let onAmber = fixed(0x3D2600)
+    static let secondary = fixed(0xA9B8C4)
+    /// Deny and Next: a translucent white pill.
+    static let quiet = Color.white.opacity(0.16)
+  }
+
+  /// A colour that follows the appearance: `light` or `dark` as 0xRRGGBB.
+  private static func pair(light: UInt32, dark: UInt32) -> Color {
+    Color(
+      UIColor { traits in
+        UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+      })
+  }
+
+  fileprivate static func fixed(_ hex: UInt32) -> Color { Color(UIColor(hex: hex)) }
+}
+
+extension UIColor {
+  fileprivate convenience init(hex: UInt32) {
+    self.init(
+      red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+      blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+  }
+}
