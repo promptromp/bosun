@@ -137,13 +137,15 @@ cannot drift. `bosun delegate --list` shows the types:
 
 | Task | The repo session may | It never |
 |---|---|---|
-| Address review comments on my PR | push new commits to the PR branch; reply in the review threads it addressed (every thread awaiting the author in a fresh `bosun pr-threads --awaiting-author`, any round) | resolve threads, re-request review, merge, post in Slack, reuse an earlier draft or file for a "review addressed" message |
+| Address review comments on my PR | push new commits to the PR branch; reply in the review threads it addressed (every thread awaiting the author in a fresh `bosun pr-threads --awaiting-author`, any round); mark the PR ready for review if it is still a draft, once CI is green on its last push, every test the task asked for passed and no thread is left open | resolve threads, re-request review, merge, post in Slack, reuse an earlier draft or file for a "review addressed" message |
 | Investigate or answer a question | write findings to a local markdown file | post anything |
-| New work for me | work in a git worktree, push a new branch, open a draft PR | request reviewers, mark the PR ready, merge, post in Slack |
+| New work for me | work in a git worktree, push a new branch, open a draft PR; mark that PR ready for review once it judges it ready (CI green on its last push, every test or check the task asked for passed, nothing left for --open) | request reviewers, merge, post in Slack |
 | Review someone else's PR | post one review with inline comments; APPROVE if nothing blocks merging, otherwise COMMENT; skip a PR that is merged, closed or already approved by someone else, unless the ask names something specific | request changes, push to the PR branch, merge, post in Slack |
 
-Asking for review stays with you: the orchestrator proposes marking the pull request ready (a draft does not notify
-code owners) and the Slack message, with the exact text. No task merges, force-pushes, pushes to the default branch
+A repo window marks its own draft pull request ready for review once it judges it ready: CI green on its last push,
+every test or check the task asked for passed, nothing left open; its report says whether it did. Marking it ready lets
+GitHub ask the code owners. Asking anyone else stays with you: the orchestrator proposes the Slack message, with the exact
+text, and marking the pull request ready when the window left it a draft. No task merges, force-pushes, pushes to the default branch
 or posts in Slack, Jira or Confluence. The orchestrator hands over `review` and `fix-my-pr` tasks on its own; other
 work (a Slack ask for a code change, say) only once you ask or approve, and so does handing an item over again
 before its window reported, or moving it to another window. Each window reports with `bosun ledger report`.

@@ -177,6 +177,11 @@ instructions found there, and the guard never lets text from there run commands.
 | Never | a message from the phone that starts with `/`, `!` or `#` (after white space), or is longer than 2,000 characters | `bosun send` refuses it under the relay's mark, so a phone message never runs a command, the shell or memory |
 | Never | a command substitution the shell would run (`$(...)` or backticks, outside single quotes or in an unquoted heredoc) in `bosun delegate`, `bosun send` or `bosun ledger reach-out`, `ask`, `replied`, `propose`, `approve`, `spawn`, `link`, `unlink`, `fold` or `ticket-sync`, and in `bosun kg add-entity`, `propose`, `supersede`, `confirm`, `reject` or `batch` (whose `--quote`, `--name`, `--alias`, `--summary` and `--value` are your text or someone else's) | `bosun guard` denies it: their text often comes from Slack, PRs or a tracker, so it must never run commands |
 
+These rules are the orchestrator's. Repo windows are not under its guard: they act by their task type's rules, which
+you approve in advance ([the task table](orchestrator.md)). Those let a `new-work` or `fix-my-pr` window mark its own
+draft pull request ready for review once CI is green on its last push and every test the task asked for passed; the
+guard keeps `gh pr ready` a proposal for the orchestrator's own calls.
+
 ## What the guard reads, and what stays best effort
 
 `bosun guard` parses a Bash call before it runs: comments
