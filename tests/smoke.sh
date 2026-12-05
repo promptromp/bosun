@@ -3781,7 +3781,7 @@ check "the hook waits at its call, its request there" wait_for 30 test -f "$brid
 bridge_hand 3
 check "... and prints the answer handed to it, by the question's own label" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null &&
   jq -e ".hookSpecificOutput.decision.behavior == \"allow\" and .hookSpecificOutput.decision.updatedInput.answers == {\"Which fruit should the probe use?\": \"Cherry\"}" "$2" >/dev/null' _ "$bridge_hook" "$WORK/bridge-out-1"
-check "... leaving no file behind" bash -c '[ -z "$(ls -A "$1/decide/bridgewin")" ]' _ "$BOSUN_STATE_DIR"
+check "... leaving only its receipt, for bosun phone answer to read" bash -c '[ "$(ls -A "$1/decide/bridgewin")" = "$2.taken" ]' _ "$BOSUN_STATE_DIR" "$BRIDGE_CALL"
 bridge_decide "$WORK/bridge-out-2"
 check "a second hook waits too" wait_for 30 test -f "$bridge_request"
 bridge_record idle # answered at the Mac: the terminal wins

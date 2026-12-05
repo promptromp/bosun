@@ -32,6 +32,7 @@ from agent_files import Decider, Decision
 
 
 BRIDGE_DIR = "decide"
+RECEIPT_SECONDS = 3600  # a receipt no phone answer read is pruned after this
 FRESH_SECONDS = 15.0  # a request touched longer ago than this is no live hook's
 HEARTBEAT_SECONDS = 5.0  # how often a waiting hook touches its request
 POLL_SECONDS = 1.0  # how often a waiting hook looks for an answer, or for its call to have ended
@@ -81,8 +82,10 @@ def read_json(file: Path) -> dict[str, Any] | None:
 
 
 def request(state: Path, window: str, key: str, session: str, tool: str) -> None:
-    """The hook's request: it waits at <key> of <session> (any answer left from before is dropped)."""
+    """The hook's request: it waits at <key> of <session> (any answer left from before is dropped, and
+    receipts no phone answer read within RECEIPT_SECONDS)."""
     clear(state, window, key)
+    prune(state, window)
     write_new(path(state, window, key, "json"), {"key": key, "session": session, "tool": tool}, replace=True)
 
 
@@ -92,10 +95,21 @@ def touch(state: Path, window: str, key: str) -> None:
 
 
 def clear(state: Path, window: str, key: str) -> None:
-    """The hook's files, gone: it no longer waits."""
-    for suffix in ("json", "answer", "taken"):
+    """The hook's files, gone: it no longer waits. A taken answer's receipt (`.taken`) stays, for `bosun phone
+    answer` to read (`taken`, `withdraw`) after the hook printed and left: without it, an answer the hook took
+    would read as withdrawn."""
+    for suffix in ("json", "answer"):
         with contextlib.suppress(OSError):
             path(state, window, key, suffix).unlink()
+
+
+def prune(state: Path, window: str, clock: Callable[[], float] = time.time) -> None:
+    """Receipts older than RECEIPT_SECONDS: a phone answer that stopped before it read its own."""
+    with contextlib.suppress(OSError):
+        for receipt in window_dir(state, window).glob("*.taken"):
+            with contextlib.suppress(OSError):
+                if clock() - receipt.stat().st_mtime > RECEIPT_SECONDS:
+                    receipt.unlink()
 
 
 def decision_of(data: dict[str, Any] | None, key: str, session: str) -> Decision | None:
@@ -168,7 +182,13 @@ def hand(state: Path, window: str, key: str, session: str, decision: Decision) -
 
 
 def taken(state: Path, window: str, key: str, session: str) -> bool:
-    return decision_of(read_json(path(state, window, key, "taken")), key, session) is not None
+    """Whether the hook took the answer for <key> of <session>; its receipt is read once, and removed."""
+    receipt = path(state, window, key, "taken")
+    if decision_of(read_json(receipt), key, session) is None:
+        return False
+    with contextlib.suppress(OSError):
+        receipt.unlink()
+    return True
 
 
 def withdraw(state: Path, window: str, key: str, session: str) -> bool:

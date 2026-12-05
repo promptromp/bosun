@@ -167,7 +167,9 @@ class Hook(unittest.TestCase):
             mock.patch.object(claude_bridge, "DEADLINE_SECONDS", 0),
         ):
             said = claude_bridge.hook(WINDOW, QUESTION_REQUEST, self.state)
-        self.assertEqual(list(prompt_bridge.window_dir(self.state, WINDOW).iterdir()), [])  # cleared
+        left = sorted(p.name for p in prompt_bridge.window_dir(self.state, WINDOW).iterdir())
+        receipt = [f"{CALL_ID}.taken"] if answer is not None and not ended else []
+        self.assertEqual(left, receipt)
         return said
 
     def test_prints_the_handed_answer(self) -> None:

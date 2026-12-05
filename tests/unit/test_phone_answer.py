@@ -649,8 +649,8 @@ class TestLivePorts(unittest.TestCase):
         ports.bridge_hand(WINDOW, ID, Decision("yes"))
         self.assertFalse(ports.bridge_taken(WINDOW, ID))
         self.assertEqual(prompt_bridge.claim(state, WINDOW, "toolu_1", "session-1"), Decision("yes"))
-        self.assertTrue(ports.bridge_taken(WINDOW, ID))
-        self.assertFalse(ports.bridge_withdraw(WINDOW, ID))
+        prompt_bridge.clear(state, WINDOW, "toolu_1")  # the hook printed and left: its receipt stays
+        self.assertFalse(ports.bridge_withdraw(WINDOW, ID))  # read: it had it
         ports.harness[WINDOW] = "codex"  # an agent with no hook of its own
         self.assertFalse(ports.bridge_waiting(WINDOW, ID))
         with self.assertRaises(LookupError):

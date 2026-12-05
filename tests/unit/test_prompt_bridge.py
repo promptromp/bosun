@@ -42,9 +42,35 @@ class Files(unittest.TestCase):
         prompt_bridge.hand(self.state, WINDOW, KEY, SESSION, Decision("option", 2))
         self.assertFalse(prompt_bridge.taken(self.state, WINDOW, KEY, SESSION))
         self.assertEqual(prompt_bridge.claim(self.state, WINDOW, KEY, SESSION), Decision("option", 2))
-        self.assertTrue(prompt_bridge.taken(self.state, WINDOW, KEY, SESSION))
         self.assertIsNone(prompt_bridge.claim(self.state, WINDOW, KEY, SESSION))
-        self.assertFalse(prompt_bridge.withdraw(self.state, WINDOW, KEY, SESSION))  # it had it
+        self.assertTrue(prompt_bridge.taken(self.state, WINDOW, KEY, SESSION))
+
+    def test_the_receipt_outlives_the_hook(self) -> None:
+        # The hook prints its decision and clears its files at once; bosun phone answer, polling, may look
+        # only after that: the answer still reads as taken, never as withdrawn (the live run's exit 3 on a
+        # Yes that ran).
+        prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "Bash")
+        prompt_bridge.hand(self.state, WINDOW, KEY, SESSION, Decision("yes"))
+        prompt_bridge.claim(self.state, WINDOW, KEY, SESSION)
+        prompt_bridge.clear(self.state, WINDOW, KEY)
+        self.assertFalse(prompt_bridge.withdraw(self.state, WINDOW, KEY, SESSION))
+        self.assertEqual(list(prompt_bridge.window_dir(self.state, WINDOW).iterdir()), [])  # the receipt read
+
+    def test_taken_reads_the_receipt_once(self) -> None:
+        prompt_bridge.hand(self.state, WINDOW, KEY, SESSION, Decision("yes"))
+        prompt_bridge.claim(self.state, WINDOW, KEY, SESSION)
+        prompt_bridge.clear(self.state, WINDOW, KEY)
+        self.assertTrue(prompt_bridge.taken(self.state, WINDOW, KEY, SESSION))
+        self.assertEqual(list(prompt_bridge.window_dir(self.state, WINDOW).iterdir()), [])
+
+    def test_a_new_request_prunes_old_receipts(self) -> None:
+        prompt_bridge.hand(self.state, WINDOW, "toolu_old", SESSION, Decision("yes"))
+        prompt_bridge.claim(self.state, WINDOW, "toolu_old", SESSION)
+        old = prompt_bridge.path(self.state, WINDOW, "toolu_old", "taken")
+        stamp = old.stat().st_mtime - prompt_bridge.RECEIPT_SECONDS - 1
+        os.utime(old, (stamp, stamp))
+        prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "Bash")
+        self.assertFalse(old.exists())
 
     def test_a_withdrawn_answer_is_never_taken(self) -> None:
         prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "Bash")
@@ -81,7 +107,6 @@ class Files(unittest.TestCase):
     def test_clear_leaves_nothing(self) -> None:
         prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "Bash")
         prompt_bridge.hand(self.state, WINDOW, KEY, SESSION, Decision("yes"))
-        prompt_bridge.claim(self.state, WINDOW, KEY, SESSION)
         prompt_bridge.clear(self.state, WINDOW, KEY)
         self.assertEqual(list(prompt_bridge.window_dir(self.state, WINDOW).iterdir()), [])
 
