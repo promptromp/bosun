@@ -177,8 +177,9 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime |
 
 
 def ask_watch(state: Path) -> tuple[Path, ...]:
-    """What changes when a window's ask may have: its signals, and the running sessions' records."""
-    return (state / signals.SIGNALS_DIR, LIVE_SESSIONS_DIR)
+    """What changes when a window's ask may have: its signals, the running sessions' records, and the bridge's
+    requests (a long command is answerable only once its hook waits, which may be after the signal lands)."""
+    return (state / signals.SIGNALS_DIR, LIVE_SESSIONS_DIR, *prompt_bridge.watched(state))
 
 
 HARNESS = "claude"
@@ -214,6 +215,7 @@ PROFILE = Profile(
         ),
         shows=claude_prompts.screen_shows,
         verifiable=claude_prompts.ask_verifiable,
+        decidable=claude_prompts.ask_decidable,
         decide=prompt_bridge.DECIDER,  # the PermissionRequest hook `bosun hook decide` (lib/claude_bridge.py)
     ),
 )

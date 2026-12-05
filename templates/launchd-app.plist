@@ -20,6 +20,10 @@ __ENV__
        at its time. -->
   <key>RunAtLoad</key>
   <true/>
+  <!-- An app, scheduled as one: without it launchd runs the job as a daemon, throttling its CPU and I/O, and
+       under load its menu opened late (docs/design/menu-bar.md, "Scheduled as an app"). -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <!-- What the app starts (`bosun update`, which it runs) must outlive it: without this launchd kills the
        job's process group when the app quits, an update in the middle of its work with it. -->
   <key>AbandonProcessGroup</key>

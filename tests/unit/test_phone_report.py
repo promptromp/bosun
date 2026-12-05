@@ -431,3 +431,20 @@ def test_doing_line_cuts_at_a_word_and_ends_with_an_ellipsis() -> None:
     for limit in range(2, 40):
         cut = line("merge-queue waits on the smoke shards to pass", limit=limit)
         assert len(cut) <= limit and cut.endswith("\u2026")
+
+
+# ---- long commands (docs/design/phone-relay.md, "Long commands") -----------------------------------------
+
+
+def test_a_long_command_goes_whole_as_its_own_kind_and_record() -> None:
+    whole = "echo " + "x" * 900
+    (ask,) = phone_report.report(_facts(_window(ask=_ask(body=whole[:599] + "…", command=whole))))["asks"]
+    assert ask["kind"] == "command"  # a phone that cannot show it reads it as a dialog, at the Mac
+    assert (ask["command"], ask["answerable"], ask["category"]) == (whole, True, "ASK_AT_MAC")
+    assert ask["body"].endswith("…") and len(ask["body"]) == 600  # the card's cut text, as before
+    assert ask["id"].startswith("toolu-1-whole:") and valid_record_name(
+        ask["id"]
+    )  # another record than at the Mac
+    (short,) = phone_report.report(_facts(_window(ask=_ask())))["asks"]
+    assert short["kind"] == "permission" and "command" not in short and "answerable" not in short
+    assert short["id"].startswith("toolu-1:")

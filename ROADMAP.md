@@ -165,6 +165,13 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done on bosun's side (2026-12-05): long commands answerable from the phone.** A Bash permission whose
+command is longer than an ask's 600-character body went to the phone as answer-at-the-Mac. bosun now sends the
+whole command (up to 10,000 characters, nothing in it redacted) as the kind `command`, its own record, while the
+agent's hook waits at the prompt, and answers it through that hook only, never by keys. The phone still has to
+show it whole, scrollable, with Approve and Reject there only; until then it reads the kind as a dialog
+([the contract](docs/design/phone-relay.md#long-commands)).
+
 **Done (2026-12-05): a phone answer reaches the orchestrator like a typed prompt.** Approvals from the phone
 waited for my next typed prompt, because the events' daily budget was spent. A pending `phone-answer` now goes
 at the dispatcher's next run once the orchestrator's turn is over, past the lanes, the idle wait and the budget
@@ -472,6 +479,12 @@ hours · next start …"); bosun starts when you log in during your hours (`BOSU
 bosun.app 0.1.4 shows a morning run that Start bosun now set going outside your hours as starting (`starting` in the
 status: no grey dot, no second Start), and Open at Login as unknown when the app could not tell.
 
+**Done (2026-12-05):** the login job runs the app as an app (`ProcessType` `Interactive`; it ran as a throttled
+daemon, and its menu opened late on a busy Mac), and the repository's test runs share a machine-wide cap on their
+workers (CPU slots, docs/development.md). **Open:** the same for any repository's tests in bosun's windows (a budget
+per window, or every repo window at a lower priority), a product decision; and which class launchd gives the tmux
+server the morning job starts, which every window inherits.
+
 **Next:** a DMG download of the notarized app, and a Homebrew cask, which carry what part 2 builds.
 
 ### The iPhone app
@@ -547,6 +560,11 @@ just started, the Mac slept) gets its own text and buttons, passive with no soun
 alerting; a backlog never bursts; a push with nothing new arrives quietly; only a failed fetch keeps the loud generic
 alert. Left: the check on the device (the next TestFlight build), and the filtering entitlement that would hide a push with
 nothing new (requested from Apple 2026-12-05).
+
+**Done (2026-12-05): #114's review minors.** `bosun init` can take a set Mac name away (`n`); a phone answer's reads
+stay within its 50 s budget; a long session's signal file keeps its SessionStart line through a trim, which
+`claude_state.adopt` needs; the design note says how a two-line Bash command reads on the screen check; `ledger spawn`'s
+one-line error no longer names `--details`. Left: two agy dialogs in one turn share a phone ask id (task:2026-12-05/121pff, proposed).
 
 **In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
 fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one

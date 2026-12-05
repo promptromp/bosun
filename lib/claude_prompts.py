@@ -46,6 +46,9 @@ from screen_text import NBSP, OTHER_ESCAPES, SGR, is_rule
 ASK_USER_TOOL = "AskUserQuestion"
 FRESH_WAIT = timedelta(seconds=5)  # with no call yet, a shorter wait is left out: its signal may still come
 BODY_CHARS = 600
+COMMAND_CHARS = (
+    10_000  # a longer command than a body, shown whole on the phone up to this; longer: at the Mac
+)
 EFFECT_CHARS = 300
 MIN_OPTIONS, MAX_OPTIONS = 2, 6  # the phone's Choice
 RECOMMENDED = re.compile(r"\s*\(Recommended\)$")
@@ -296,6 +299,15 @@ def asked_text(call: PendingCall) -> str:
     return redact(next((str(call.input[f]) for f in signals.ASK_FIELDS if call.input.get(f)), ""))
 
 
+def whole_command(call: PendingCall) -> str:
+    """A Bash call's command when its body is cut and the phone may still show all of it: read from the
+    transcript (never a hook's short line), nothing in it redacted, at most COMMAND_CHARS; "" otherwise."""
+    raw = call.input.get("command") if call.tool in VERIFIED_TOOLS and call.detail is None else None
+    if not isinstance(raw, str) or not BODY_CHARS < len(raw) <= COMMAND_CHARS or redact(raw) != raw:
+        return ""
+    return raw
+
+
 def permission_ask(window: str, call: PendingCall, started: datetime) -> Ask:
     title, effect = permission_texts(window, call)
     return Ask(
@@ -304,6 +316,7 @@ def permission_ask(window: str, call: PendingCall, started: datetime) -> Ask:
         tool=call.tool,
         title=title,
         body=cut(asked_text(call), BODY_CHARS),
+        command=whole_command(call),
         options=(),
         yes=PERMISSION_YES_LABEL,
         no=PERMISSION_NO_LABEL,
@@ -500,6 +513,13 @@ def ask_verifiable(ask: Ask) -> bool:
     if ask.kind == "question":
         return True
     return ask.kind == "permission" and ask.tool in VERIFIED_TOOLS and shown_command(ask.body) is not None
+
+
+def ask_decidable(ask: Ask) -> bool:
+    """Whether the phone may answer <ask> through the bridge alone (`bosun hook decide`): a permission of a
+    recorded tool whose whole command it carries (whole_command), too long for its body. Never by keys: the
+    screen check cannot tell a command that long, and phone_answer refuses keys for it."""
+    return ask.kind == "permission" and ask.tool in VERIFIED_TOOLS and bool(ask.command)
 
 
 def screen_shows(ask: Ask, screen_text: str) -> bool:

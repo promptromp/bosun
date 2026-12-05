@@ -572,6 +572,15 @@ class OtherQuestionsTest(unittest.TestCase):
         assert answers is not None
         self.assertEqual(answers.mac_name, "Acme laptop")
 
+    def test_a_set_name_can_be_taken_away(self) -> None:
+        answers, ui = run([*[ENTER] * 7, "n", "y"], facts(computer_name="Acme laptop"))
+        assert answers is not None
+        self.assertEqual(answers.mac_name, "")
+        self.assertIn("(n) no name", ui.screens[7])
+        unnamed, ui = run(ALL_RECOMMENDED, facts(computer_name=""))
+        assert unnamed is not None
+        self.assertNotIn("(n) no name", ui.screens[7])
+
     def test_the_app_is_not_asked_while_there_is_no_signed_build_to_install(self) -> None:
         gone = facts(app_unavailable="app/publisher.json has no team_id yet")
         answers, ui = run([*[ENTER] * 8, "y"], gone)
