@@ -913,10 +913,10 @@ def needs_you(proposal: dict[str, Any] | None) -> bool:
 
 # ---- approvals from the phone -------------------------------------------------------------------
 # What I may approve or reject on the phone, behind Face ID (docs/design/phone-relay.md, "Proposals on
-# the phone", step 2): a task's acceptance, a learning change, and `gh pr ready|merge <URL>` on my own
-# PR. Never a message to other people. The approval is its own kind, recorded only by `bosun phone
-# answer` (in process: no ledger command writes one), with no quote, tied to the spec's hash as a chat
-# approval is (a learning change, which has no spec, to its exact text).
+# the phone", step 2): a task's acceptance, a plan on a task already accepted, a learning change, and
+# `gh pr ready|merge <URL>` on my own PR. Never a message to other people. The approval is its own kind,
+# recorded only by `bosun phone answer` (in process: no ledger command writes one), with no quote, tied to
+# the spec's hash as a chat approval is (a learning change or a plan, which have no spec, to its exact text).
 
 PHONE_VIA = "phone"
 TASK_KIND = "task"

@@ -30,8 +30,9 @@ PROPOSAL_NO = "Reject"
 DECIDE_AUTH_CATEGORY = "ASK_DECIDE_AUTH"
 TASK_EFFECT = "Approve accepts the task for bosun to hand over; Reject declines it, for good."
 PLAN_EFFECT = (
-    "Approve is your yes to this plan: the orchestrator carries it out, and any message or call it needs "
-    "still comes to you; Reject drops the proposal, and the task stays as it is."
+    "Approve is your yes to this plan, which the orchestrator carries out (a message to other people or a "
+    "gated outward call in it is still proposed to you on its own); Reject drops the proposal, and the task "
+    "stays as it is."
 )
 CALL_EFFECT = "Approve lets bosun make exactly this call, once; Reject drops the proposal."
 LEARNING_EFFECT = (

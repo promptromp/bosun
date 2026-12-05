@@ -2,7 +2,8 @@
 which pending proposals the report sends as asks, and the phone's Approve or Reject of one.
 
 Step 1 sends every proposal that needs me; step 2 lets the phone answer those `approvals.phone_answerable`
-says it may (a task's acceptance, a learning change, `gh pr ready|merge` on my own PR), behind Face ID on
+says it may (a task's acceptance, a plan on a task already accepted, a learning change, `gh pr ready|merge`
+on my own PR), behind Face ID on
 the phone; each card says what Approve does (describe). The
 answer is written here, in process, under the ledger's write lock: no ledger command records an approval
 from the phone, and the guard keeps `bosun phone answer` to the relay."""
@@ -267,10 +268,12 @@ def _plan(item: dict[str, Any], answer: Answer) -> dict[str, Any]:
     if answer.approves:
         proposal["approval"] = approvals.phone_text_approval(ledger.now(), action, answer.record)
         ledger.record(item, approvals.APPROVED_EVENT, ledger.PHONE_APPROVAL_NOTE, action=action, **answer.via)
-        return {"id": item["id"], "summary": "approved the plan on the phone", "detail": action}
+        # As for a task or a learning change, never the proposal's text in the event: the orchestrator reads
+        # the plan from the item, where the approval is tied to it.
+        return {"id": item["id"], "summary": "approved the plan on the phone", "detail": ""}
     item["proposal"] = None
     ledger.record(item, "proposal-rejected", REJECT_NOTE, action=action, **answer.via)
-    return {"id": item["id"], "summary": "rejected the plan on the phone", "detail": action}
+    return {"id": item["id"], "summary": "rejected the plan on the phone", "detail": ""}
 
 
 def _task(book: ledger.Ledger, item: dict[str, Any], answer: Answer) -> str:

@@ -601,7 +601,8 @@ after every swipe would make clearing the list slower than answering.
 
 - Decode the kind `proposal`: when `answerable` is true, show it as a decide-with-Face-ID ask with the report's `yes`
   and `no` (`Approve`, `Reject`) and its `effect`; when false, at the Mac as now. Show `title` and `body` as they come
-  (they say what Approve does), `subtitle` under the title, and `change` on tap; `proposalKind` may pick an icon.
+  (they say what Approve does), `subtitle` under the title, and `change` on tap; `proposalKind` may pick an icon
+  (`plan` is new: a plan on a task already accepted, answered as a task is).
 - Swipe to dismiss: as proposed above (hide on this phone until the id changes or a day passes; never a Reject). Carry `item` (and `action`, should
   the body's wording drift from it) in the `Ask` record if the phone shows them; never `specHash`.
 - The relay passes the Answer record's name: `bosun phone answer <id> --choice Approve|Reject --answer <record name>`

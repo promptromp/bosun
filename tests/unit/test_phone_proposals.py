@@ -526,7 +526,7 @@ def test_approve_on_a_plan_records_my_yes_and_leaves_the_task_as_it_is(state: Pa
     assert approvals.proposal_label(proposal) == approvals.PHONE_APPROVED_TEXT_LABEL
     assert phone_proposals.facts_of(item) is None  # no longer waits on me
     (event,) = events.read_queue(events.events_dir(state))
-    assert (event.summary, event.detail) == ("approved the plan on the phone", PLAN)
+    assert (event.summary, event.detail) == ("approved the plan on the phone", "")
     assert approvals.needs_you(dict(proposal, action=PLAN + " and more"))  # tied to the exact text
     assert not guard_allows(state, tmp_path, "bosun phone relay on")  # no call rides on a plan's yes
 
