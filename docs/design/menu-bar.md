@@ -37,7 +37,8 @@ ship a CLI and an app keep them in step).
    has `keep_awake` (`{"until": <ISO time>}`, the end as a full time, which `keep_awake_until`'s `HH:MM` cannot say
    past midnight), the field that came with `bosun awake`, and not while bosun is stopped. What the keep-awake is now
    stays bosun's own line ("Keeping your Mac awake: 7 h 35 min left, until 18:00"), never the app's. A choice
-   of a time ("Until…") would need a dialog with a text field, which `DialogSpec` does not have: left for later.
+   of a time ("Until…") would need a dialog with a text field, which `DialogSpec` does not have: left for later
+   (bosun.app 0.1.6).
 2. **Updates the way Mac apps do them.** "Check for Updates…" runs bosun's own update check. Its states:
    "Checking for Updates…" (greyed), "Update Available: <version>…" with a badge, "Updating… waiting for N
    windows" (greyed, while `bosun update` waits for a quiet moment), back to "Check for Updates…". An available
