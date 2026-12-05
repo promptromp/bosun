@@ -114,6 +114,7 @@ impacted_map = [
     "bin/bosun=tests/unit/test_update.py",
     "bin/bosun=tests/unit/test_update_back.py",
     "bin/bosun=tests/unit/test_update_facts.py",
+    "bin/bosun=tests/unit/test_phone_relay.py",
     "bin/bosun=tests/unit/test_update_gate.py",
     # What a test reads of bosun's programs to hold a constant to it (the watchdog job's interval), or a
     # command's usage to its table (the watchdog's checks).
@@ -160,6 +161,11 @@ impacted_map = [
     "app/Package.resolved=tests/unit/test_phone_config.py",
     "phone/Package.resolved=tests/unit/test_phone_config.py",
     "phone/project.yml=tests/unit/test_phone_config.py",
+    # The phone's codec vectors, which bosun's own ids are held to.
+    "phone/Tests/CodecTests/Fixtures/*=tests/unit/test_phone_ids.py",
+    "phone/Tests/CodecTests/Fixtures/phone-report.json=tests/unit/test_phone_report.py",
+    # Claude Code's recorded prompts, which the ask's rules are tested over (the fixtures run every test already).
+    "tests/fixtures/claude/**=tests/unit/test_claude_prompts.py",
     "phone/**=tests/unit/test_impacted_rules.py",
     # It reads every tracked file: any change can add the publisher's ids to one.
     "*=tests/unit/test_publisher_values.py",
@@ -171,6 +177,7 @@ impacted_map = [
     "app/Tests/BosunMenuCoreTests/Fixtures/*=tests/unit/test_mkdocs_hooks.py",
     "app/Resources/*/*=tests/unit/test_app_icons.py",
     "app/Tests/BosunMenuCoreTests/Fixtures/*=tests/unit/test_contract_samples.py",
+    "phone/Tests/CodecTests/Fixtures/phone-report.json=tests/unit/test_contract_samples.py",
     "app/*=tests/unit/test_impacted_rules.py",
     "app/*/*=tests/unit/test_impacted_rules.py",
     "app/*/*/*=tests/unit/test_impacted_rules.py",

@@ -13,12 +13,20 @@ append and a trim hold the window's lock (`<window>.lock` beside its file), and 
 
 | Event | kind | detail | extra |
 |---|---|---|---|
-| PermissionRequest | tool name | what it runs or touches (`command`, `file_path`, `url`, ...) | |
+| PermissionRequest | tool name | what it runs or touches (`command`, `file_path`, `url`, ...) | `tool_use_id` when the payload has one (none on 2.1.332) |
+| PreToolUse | tool name | as for PermissionRequest | `tool_use_id`; `at` to the millisecond |
+| PostToolUse, PostToolUseFailure | tool name | | `tool_use_id`; `at` to the millisecond |
 | Notification | `notification_type` | the message | |
 | Stop | | | `running`: the background tasks still running (type, command or description) |
 | StopFailure | the error type (`rate_limit`, `billing_error`, `authentication_failed`, ...) | the error text | |
 | SessionStart | `source` (`startup`, `resume`, `compact`, ...) | | |
 | SessionEnd | `reason` | | |
+
+The tool events are recorded only for the tools a permission can ask for (`SIGNAL_CALL_TOOLS` in
+`lib/common.sh`: Bash, the file edits, Read, Glob and Grep, WebFetch, WebSearch, AskUserQuestion, ExitPlanMode, MCP tools). They say
+which call a waiting window's prompt is about while its transcript still lags the prompt (it did for 4 of 9
+prompts on Claude Code 2.1.332): `lib/claude_prompts.py` takes the newest call with a PreToolUse and no
+PostToolUse, nor a result in the transcript, as the candidate, with its tool and input a check.
 
 Every line has `at` (UTC), `event` and `session` (Claude's session id); subagent events carry
 `agent`. Details are redacted (`lib/redact.py`) and cut to 200 characters. Readers only use lines

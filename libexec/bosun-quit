@@ -94,7 +94,7 @@ if [ "$mode" = finish ] && inside_bosun_tmux; then
 fi
 
 args=(--mode "$mode" --wait-minutes "$wait_minutes" --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME"
-  --console-label "$(console_label)" --console-marker "$(console_wanted_marker)"
+  --console-label "$(console_label)" --console-marker "$(console_wanted_marker)" --relay-label "$(relay_label)"
   --lock-wait "${BOSUN_WINDOWS_LOCK_WAIT_SECONDS:-180}")
 [ "$pause" = 1 ] && args+=(--pause-morning)
 [ "$sleep_now" = 1 ] && args+=(--sleep)

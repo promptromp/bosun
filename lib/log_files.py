@@ -39,6 +39,7 @@ WRITERS = (
     *("alert", "app", "attach", "checkin", "chores", "console", "context", "delegate", "doctor", "events"),
     *("guard", "hook", "impact", "init", "kg", "launch", "learn", "ledger", "morning", "my-prs", "orphans"),
     *(
+        "phone",
         "pr-threads",
         "preflight",
         "quit",

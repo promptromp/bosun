@@ -81,6 +81,28 @@ def stays(plan: up.Plan) -> set[str]:
     return {stay.path for stay in plan.stays}
 
 
+class ThePhoneRelay(unittest.TestCase):
+    RELAY = f"{HOME}/.local/share/bosun-relay"
+    JOB = Job("com.bosun.morning.relay", f"{HOME}/Library/LaunchAgents/com.bosun.morning.relay.plist", True)
+
+    def test_uninstall_removes_relay(self) -> None:
+        """Its job (a label of job_labels, as every job's), then its bundle's folder, and its state with the
+        state folder's (`relay`, the relay's --state)."""
+        changed = facts(jobs=(self.JOB,), relay=self.RELAY, state_entries=("ledger.json", "relay"))
+        plan = up.build_plan(changed, up.Choices(keep_ledger=False))
+        kinds = [step.kind for step in plan.steps]
+        self.assertLess(kinds.index(up.JOB), kinds.index(up.RELAY))
+        self.assertLess(kinds.index(up.RELAY), kinds.index(up.STOP))
+        (step,) = [step for step in plan.steps if step.kind == up.RELAY]
+        self.assertEqual((step.target, step.by_hand), (self.RELAY, f"rm -rf {self.RELAY}"))
+        self.assertIn(f"{STATE}/relay", targets(plan))
+        self.assertIn("the phone relay, ~/.local/share/bosun-relay", up.render_plan(plan, changed))
+
+    def test_no_relay_no_step(self) -> None:
+        plan = up.build_plan(facts(), up.Choices())
+        self.assertEqual([step for step in plan.steps if step.kind == up.RELAY], [])
+
+
 class TheMenuBarApp(unittest.TestCase):
     APP = f"{HOME}/Applications/bosun.app"
 

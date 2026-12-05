@@ -546,6 +546,41 @@ class SendTest(unittest.TestCase):
                 self.assertIsNone(decision("Bash", command=command))
 
 
+class PhoneTest(unittest.TestCase):
+    def test_guard_denies_phone_answer_and_via_relay(self) -> None:
+        """The orchestrator never answers a window's prompt for the phone, never turns the relay on or off,
+        and never sends as the relay: a message so sent would count as mine, from the phone."""
+        for command in [
+            "bosun phone answer --window exporter --id x --choice Yes",
+            "/Users/me/.local/bin/bosun phone answer --window exporter --text 'go on'",
+            "timeout 30 bosun phone relay on",
+            "bosun phone relay off",
+            "bosun phone --json answer 'toolu_1:42:s' --choice Yes",
+            "bosun phone -x answer x --text -",
+            "bosun phone --json relay off",
+            "BOSUN_VIA_RELAY=1 bosun send --no-item exporter - <<'EOF'\ngo with b\nEOF",
+            "env BOSUN_VIA_RELAY=1 bosun send --no-item exporter - <<'EOF'\ngo with b\nEOF",
+            "export BOSUN_VIA_RELAY=1; bosun send --no-item exporter - <<'EOF'\ngo with b\nEOF",
+            "bash -c 'BOSUN_VIA_RELAY=1 bosun context'",
+            "BOSUN_VIA_RELAY=1 true",
+            "grep -rn BOSUN_VIA_RELAY lib/",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision("Bash", command=command), "deny")
+                self.assertIn("phone", guard.forbidden_bash(command) or "")
+        for command in [
+            "bosun phone report --json",
+            "bosun phone relay status",
+            "bosun phone --help",
+            "bosun phone --json report",
+            "bosun phone --json relay status",
+            "bosun delegate --update x:1 --details - <<'EOF'\nkeep BOSUN_VIA_RELAY for send\nEOF",
+            "bosun send --id x:1 w - <<'EOF'\nBOSUN_VIA_RELAY is the relay's mark\nEOF",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.forbidden_bash(command))
+
+
 class PolicyReadsTest(unittest.TestCase):
     def test_the_auto_merge_read_the_policy_names_is_not_gated(self) -> None:
         """policy.md reads whether a repository allows auto-merge from pr-threads: no prompt."""

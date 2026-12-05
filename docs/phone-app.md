@@ -5,9 +5,9 @@ request reaches the Lock Screen in about a second, Siri can read it to you on Ai
 button, from the Lock Screen card, by voice or by typing. The app also lists what is still waiting, what you
 answered, and each Mac that runs bosun, with a few controls for it.
 
-It is an early version. bosun's own side of the relay is not built, so bosun does not send requests to the phone yet: today the requests come from
-the relay's test commands, which are part of the app's code ([The relay](#the-relay)). The app is
-not in the App Store either; only its maintainer has it, through TestFlight.
+It is an early version. bosun sends the phone its requests through the relay, a small helper you turn on with
+`bosun phone relay on` ([Setting up the Mac](#setting-up-the-mac)). The relay is built from a checkout, and the app
+is not in the App Store: only its maintainer has it, through TestFlight.
 
 Design: [design/phone.md](design/phone.md). Building it: [The phone app](development.md#the-phone-app) in the
 development guide.
@@ -29,6 +29,52 @@ iCloud delivers the notifications itself. Nobody else, the app's publisher inclu
 
 Several Macs can share one iCloud account (a work laptop and a Mac at home). Each one has a name, which the app
 puts on every request, answer and control, so you always know which Mac is asking.
+
+## Setting up the Mac
+
+The phone hears from a Mac only while the relay runs there. Build it (`phone/build.sh relay`, [The
+relay](#the-relay)), then:
+
+```sh
+bosun phone relay on --bundle phone/.build/export-relay/BosunRelay.app
+bosun phone relay status
+```
+
+`on` checks the build, places it at `~/.local/share/bosun-relay/BosunRelay.app` and keeps it running as a launchd
+job. Later `bosun phone relay on`, with no `--bundle`, starts the copy placed already. `bosun phone relay off` is the
+only way to stop it: quitting or stopping bosun leaves it running, so that the phone can start bosun again.
+
+**The name and the id.** Each Mac has two:
+
+- **its name** (`BOSUN_MAC_NAME`), what the phone shows ("Work", "Home"). `bosun init` asks for it last, offering the
+  Mac's own name, and `bosun settings set BOSUN_MAC_NAME=Home` changes it: at most 40 characters, no `|`. Renaming
+  a Mac changes only what the phone shows;
+- **its id** (`BOSUN_DEPLOYMENT`), the key its records are filed under in iCloud. It is never asked: `bosun init`
+  makes it once from the Mac's network name, and on an install from before that, `bosun phone relay on` writes it
+  the first time. Don't change it: the phone would take the Mac for a new one.
+
+**What reaches the phone.** A window that waits at a prompt becomes a request about 10 seconds later while you are
+away from the Mac. While you are using the Mac (a key or the mouse in the last minute) it waits up to 2 minutes
+first, since you may answer it at the desk.
+
+**An answer from the phone** reaches the window only while it still waits at that same prompt: bosun reads the
+prompt again just before the first key, and checks the screen before every key. A late answer, or one for a prompt
+that changed, types nothing. Approve is the Mac's one-time Yes; the choice
+that saves a permission rule stays at the Mac. A typed reply to a permission refuses the call and sends your text to
+the window as a new message.
+
+**A message from the phone** ("Tell a window…") goes to the window as `bosun send` sends one: an idle window takes
+it at once, a busy one adds it to the running turn, and a window waiting at a prompt refuses it. It counts as your
+words for what bosun tracks (which item a window works on), but it is never taken as your approval of an
+orchestrator's proposal, which needs your words at the Mac or in Remote Control. It can't start with `/`, `!` or
+`#` (a slash command, the shell or memory), and is at most 2,000 characters.
+
+**What can't be answered from the phone** shows as "Needs you at the Mac", with no buttons:
+
+- the agent's own dialogs: signing in, trusting a folder, Claude Code's auto-mode setup;
+- a prompt from a subagent, and anything bosun can't read exactly (a prompt it doesn't know fails closed);
+- prompts in Codex and agy windows: bosun reads that they wait, but answers only Claude Code's;
+- the "Type something." row of a question, which takes no text from the phone yet.
 
 ## The tabs
 
@@ -139,9 +185,9 @@ controls each send one command to that Mac, after a sheet that names the command
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
 while that Mac sleeps. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
-starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. Today
-only the relay's test command answers these, and it runs nothing: it marks each one done with "would run: bosun
-...". Once bosun's side is built the relay runs them for real. A field the Mac has not reported shows as "—", and its control is greyed.
+starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
+relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
+bosun ...". A field the Mac has not reported shows as "—", and its control is greyed.
 
 "Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
 and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and
@@ -207,10 +253,14 @@ recommended one"); "Send what I said" sends your words instead.
 ## The relay
 
 The relay is `BosunRelay`, a small signed Mac helper in `phone/Relay/`. It carries requests, answers and commands
-between iCloud and bosun, and runs only bosun's own commands. Its phone side is built. bosun's side of it
-(`bosun phone report|answer|relay`) is not, so for now no bosun window reaches the phone, and
-`bosun phone relay on` (which will install the relay as a launchd job once bosun's side exists) does not exist yet.
-Design: [design/phone-relay.md](design/phone-relay.md).
+between iCloud and bosun, and runs only bosun's own commands. `bosun phone relay on --bundle
+phone/.build/export-relay/BosunRelay.app` checks the build (its bundle id, its signature; a warning when it is not
+the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app`, sets this Mac's
+`BOSUN_DEPLOYMENT` if it is unset ([Setting up the Mac](#setting-up-the-mac)), and runs it as a launchd job. `bosun
+phone relay status` says how it is, and
+`bosun phone relay off` is its only off switch: quitting or stopping bosun leaves it running, since the phone starts
+bosun through it (the quit and `bosun app remove` say so). `bosun doctor` has a line for it: not installed, off,
+or running with its last good poll and last error, and a warning for a job that is loaded but not running. Design: [design/phone-relay.md](design/phone-relay.md).
 
 It needs the Developer ID build, signed in to the same iCloud account as the phone. The unsigned `phone/build.sh
 mac` build only shows that it compiles. The Developer ID export is manual: set `BOSUN_RELAY_PROFILE` to the name of

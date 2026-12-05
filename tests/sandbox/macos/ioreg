@@ -1,3 +1,6 @@
 #!/bin/bash
-# A desk with no lid to close.
-echo '"AppleClamshellState" = No'
+# A desk with no lid to close, and a person at it for BOSUN_TEST_IDLE_NS nanoseconds (0: just now).
+case " $* " in
+*" IOHIDSystem "*) printf '    | {\n    |   "HIDIdleTime" = %s\n    | }\n' "${BOSUN_TEST_IDLE_NS:-0}" ;;
+*) echo '"AppleClamshellState" = No' ;;
+esac

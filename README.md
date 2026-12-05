@@ -32,7 +32,7 @@ start from what the organization already knows, instead of finding it out again.
   went wrong (a stalled task, a duplicate message, a rule that was missing) and proposes the fix,
   quoting its evidence. You approve what it learns.
 - **You stay in command.** Nothing goes out under your name, whether a Slack reply, a merge or a
-  ticket change, until you have approved that exact action. Approve in one line, from your phone.
+  ticket change, until you have approved that exact action. Approve in one line, from your phone through Claude Code's Remote Control.
   Each session reaches only the connectors you name for it: none for a repo session, unless you say.
 - **Built to be shared.** The waste that costs most sits between people: context explained again,
   hand-offs dropped, a lesson one team learned that another has to learn again. Bosun's ledger and

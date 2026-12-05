@@ -169,5 +169,9 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
    starts with its own auto-update off declares `Profile.update_args`, the arguments of its command that update
    it, which `bosun morning` runs once, before the windows start (`update_agents`); a failure is a problem in
    the notification and stops nothing.
+   Its prompts answered from the phone take `Profile.asks` with `keys` (`AnswerKeys`) and `shows`. `bosun phone
+   answer` checks the screen with `shows` before every key, so an agent whose answer is several keys and whose
+   screen changes after the first one needs a rule of its own in its module first (how its screen should read
+   between keys), or its second key is refused as "changed" ([the phone relay](phone-relay.md)).
 6. The docs: this note, [Configuration](../configuration.md#running-repo-sessions-on-codex), the README's Status section,
    [Known limits](../limits.md) and `ROADMAP.md`.

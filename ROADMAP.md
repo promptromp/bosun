@@ -470,25 +470,25 @@ The Ask record gained `effect`.
 
 **Next, in order:**
 
-1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **The relay's
-   phone side is built** (pull request #111): `phone/Relay`, unlock-first answers, the "Needs you at
-   the Mac" card and "Tell a window…". **bosun's side is next**, in the `bosun` window:
-   `bosun phone report|answer|relay`. The relay, a signed
-   helper kept running by launchd, carries records between iCloud and bosun. With it:
+1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides
+   are built:** the relay's phone side (pull request #111: `phone/Relay`, unlock-first answers, the "Needs you at the
+   Mac" card and "Tell a window…") and bosun's (branch `phone-relay-mac`: `bosun phone report|answer|relay`, phone
+   messages, the launchd job, and quit, `app remove` and `bosun doctor` naming the relay). The relay, a signed helper
+   kept running by launchd, carries records between iCloud and bosun. With it:
    - a Claude Code window at a prompt appears on the phone, and your Approve, Deny, choice or reply reaches it;
    - a window takes a message from the phone;
    - Start works while bosun is quit.
 
-   It runs bosun's own commands: `bosun phone report|answer|relay` (the `bosun` window's part) and `phone/Relay`
-   (the phone side's). On 2026-12-04 the owner's Mac showed a launchd-started Developer ID helper reading iCloud.
-   It needs **a name for each Mac** (the owner's request, 2026-12-04, part of the install feedback).
+   Its live runs passed on 2026-12-05: the Mac VM's relay part, and a phone answer typed into a real Claude Code
+   prompt. Setup: [Setting up the Mac](docs/phone-app.md#setting-up-the-mac).
 
-   - **Today:** the phone tells Macs apart by name, but setup never asks for one and the Settings window can't
-     change it.
-   - **What changes:** setup asks for a display name, defaulting to the macOS computer name. The app's Settings and
-     `bosun settings` change it later. A fixed identifier is set once at setup, so a rename never splits a Mac's
-     records.
-   - **What the phone shows:** "From <name>: …".
+   It needs **a name for each Mac** (the owner's request, 2026-12-04, part of the install feedback). This item stays
+   open for one part of it:
+
+   - **Built:** `bosun init` asks for a display name (`BOSUN_MAC_NAME`), defaulting to the macOS computer name, and
+     `bosun settings set` changes it. A fixed identifier (`BOSUN_DEPLOYMENT`) is set once, by `init` or by the first
+     `bosun phone relay on`, so a rename never splits a Mac's records. The phone shows "From <name>: …".
+   - **Open:** the name's field in bosun.app's Settings window, which waits for install-feedback item 4.
 
    Next and later:
 

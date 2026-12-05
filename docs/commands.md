@@ -14,6 +14,9 @@ commands print JSON for it, as described there.
 | `bosun trust [--check\|--revoke] [--any] <dir>...` | Mark repo folders inside the repo mask as trusted by each agent in use, so an unattended start does not stop at its trust prompt (Antigravity has nothing to record: each launch passes its folder as trusted for that session) |
 | `bosun app install [--build]` / `app update` / `app remove` / `app login on\|off` / `app status [--json]` | The menu bar app, `bosun.app` in `~/Applications`: install the publisher's notarized build, keep it current, remove it, turn Open at Login on or off, say what is installed. See [The menu bar app](menu-bar-app.md) and [details](#bosun-app) |
 | `bosun settings get [--json]` / `settings set KEY=VALUE... [--replace-wake] [--json]` | Show or change the settings the menu bar app's Settings window shows: the days, start time, "awake until", starting at login and the update channel. See [Changing settings](#changing-settings) |
+| `bosun phone report [--json]` | The report the phone relay sends the phone, as one JSON object: this Mac's status (running or stopped, the schedule, each window's activity and agent version, whether a newer bosun exists, whether the wake needs a password) and what each waiting window asks (a permission, a question or a dialog). It only reads, also while bosun is stopped. Whether a newer bosun exists and whether the wake needs a password take a moment to learn, so a detached refresh finds them out (cached in `phone-slow.json`) and the first report leaves them out; the wake's password only with `BOSUN_WAKE=1`. Without `--json` it prints the same object, indented. Design: [the phone relay](design/phone-relay.md) |
+| `bosun phone relay on [--bundle <path>] \| off \| status [--json]` | The phone relay as a launchd job. `on` checks the relay's bundle (its bundle id is the publisher's plus `.probe`, its signature whole; a warning, not a refusal, when it is not the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app` (without `--bundle`, the one placed already), writes `BOSUN_DEPLOYMENT` to `bosun.env` if it is unset, then loads the job and checks it is loaded; exit 1 refused. `off` unloads the job and removes its plist, keeping the bundle and the relay's state; quit and stop leave the relay running. `status` shows the job, the Login Items switch (`unknown` until the relay reports it) and the relay's own status, or `relay: null` with why; always exit 0. `bosun uninstall` removes the job, the bundle and the state |
+| `bosun phone answer <ask id> (--choice <label> \| --text -) [--json]` | Types the phone's answer into the window that waits at that ask (the report's id), only while it still does: it reads the ask again just before the first key and checks the screen before every key. `--choice` is exactly one of the ask's own labels; `--text -` (stdin) is for a prompt that takes text, on Claude Code's permission No and then the text as a new prompt of its own. Text is noted as bosun's paste, never as the phone's. Exit 0 typed, 1 another answer held the lock, 2 usage, 3 gone or changed (`partial` once a key was pressed; never retried), 4 refused (a dialog, a label not among the ask's, text where none is taken). With `--json`, one object on every exit; its `confirmed` means the window stopped waiting within 5 s, or for a text answer that the prompt was sent |
 | `bosun doctor` | Check everything bosun depends on, from the tools and the login to the ledger and the ontology against their journals, and what each window may reach. See [details](#bosun-doctor) |
 | `bosun wake-test [N] [--full]` / `--report` / `--cleanup` | Test a real sleep and wake on this Mac: schedule a wake N minutes ahead (3 by default), put the Mac to sleep, and say afterwards what happened |
 
@@ -171,7 +174,8 @@ and never restart what is being stopped), takes away the console job's `console/
   still running, else null). The plan's `wait_minutes` (the `--let-finish` minutes of that run, else
   `BOSUN_QUIT_WAIT_MINUTES`), `lock_wait_seconds` (`BOSUN_WINDOWS_LOCK_WAIT_SECONDS`) and `steps_seconds` (the most
   its other steps take) are what a caller times a quit by: a `--let-finish` quit takes at most the minutes plus the
-  lock wait plus the steps, a `--stop-now` one the lock wait plus the steps.
+  lock wait plus the steps, a `--stop-now` one the lock wait plus the steps. `relay_loaded` says the phone relay's
+  job is loaded: a quit leaves it running, and its text says so.
 
 </details>
 
@@ -239,6 +243,9 @@ shows for a window it leaves running.
   replacing nothing.
 - **`--id <ledger id>`** names the work item (checked, prefixed, noted in its history); the orchestrator must give
   `--id` or `--no-item`.
+- **From the phone relay** (`BOSUN_VIA_RELAY=1`, set only in the relay's launchd job): the message is noted as
+  mine, from the phone (it counts for the window's activity, never as an approval's quote), and refused when it is
+  empty, over 2,000 characters, or starts with `/`, `!` or `#`. See [the phone app](phone-app.md#setting-up-the-mac).
 
 ### `bosun status`
 
@@ -308,6 +315,9 @@ or an update holds it, and a watchdog job that never ran warns three intervals a
   [Plugins](configuration.md#plugins-which-of-yours-each-window-loads).
 - **What the last `bosun update` left to you**: what to change by hand in your own files (warns), and the config keys
   it added that `bosun.env` does not set, with the value each has now and what it means.
+- **The phone relay**: "not installed", "off" (its bundle placed, its job not loaded), or running with its last
+  good poll and last error. A job that is loaded but not running warns. A relay that cannot give its own status
+  (none, a failure, no answer within 10 seconds) is said with why, not as an error.
 - **Each window's conversation**: the one it resumes (only one bosun started for it, from its record), or the new one
   it starts. A conversation running in its own window is fine; one open somewhere else, such as `claude --resume` in
   another terminal, warns, since bosun starts no second copy of it while that runs.
@@ -507,8 +517,9 @@ See [Ontology](knowledge.md#ontology).
 `bosun settings` is the one way the menu bar app, and you at a terminal, change bosun's settings without `bosun
 init`. The app never writes `bosun.env`: `set` writes it through `bosun init`'s own writer, with a backup
 (`bosun.env.pre-init-<stamp>` beside it) and every other line and comment kept, and only for the keys it offers:
-`BOSUN_DAYS`, `BOSUN_START_TIME`, `BOSUN_AWAKE_UNTIL`, `BOSUN_START_AT_LOGIN` (`0` or `1`) and
-`BOSUN_UPDATE_CHANNEL` (`releases` or `main`). Anything else (the windows, connectors, agents, models) is `bosun
+`BOSUN_DAYS`, `BOSUN_START_TIME`, `BOSUN_AWAKE_UNTIL`, `BOSUN_START_AT_LOGIN` (`0` or `1`),
+`BOSUN_UPDATE_CHANNEL` (`releases` or `main`) and `BOSUN_MAC_NAME` (this Mac's name on the phone: at most 40
+characters, no `|`, no white space at either end). Anything else (the windows, connectors, agents, models) is `bosun
 init`'s.
 
 ```sh

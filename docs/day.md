@@ -63,7 +63,8 @@ pmset wake 08:01 ─> launchd runs the 08:00 job it missed during sleep ──> 
 
 The orchestrator hands review tasks and fixes on your pull requests to the repo windows on its own, each with the
 rules for what that kind of task may do (post a review, push to your branch). Anything else other people would
-see waits for your approval, which you can give from your phone. The ledger's stable ids and state machines make
+see waits for your approval, which you can give from your phone through Claude Code's Remote Control (a message
+from bosun's iPhone app never approves). The ledger's stable ids and state machines make
 this safe to run again across runs and days. Repo windows may run on Claude Code, Codex or Antigravity (a
 preview); see [Configuration](configuration.md#running-repo-sessions-on-codex).
 
@@ -207,7 +208,7 @@ compaction: `BOSUN_AUTOCOMPACT_TOKENS`, `autocompact:` and `BOSUN_COMPACT_CONTEX
 A window's status and version come from Claude Code's own `~/.claude/sessions/<pid>.json`, and on Codex from its
 session files; the status is read again just before a restart. With `BOSUN_HOOK_SIGNALS=1` (the default) each
 launch also adds async hooks (`bosun hook signal`) on Notification, PermissionRequest, Stop, StopFailure,
-SessionStart and SessionEnd, which record Claude Code's own signals per window in `signals/<window>.jsonl` in the
+SessionStart and SessionEnd, and on the start and end of the tool calls a permission can ask for, which record Claude Code's own signals per window in `signals/<window>.jsonl` in the
 state folder (at most `BOSUN_SIGNALS_MAX_KB`, 256). With them the watchdog's `waiting` alert and the events'
 waiting line say what the window was asked (`Bash: make deploy`), `long-shell` names what is still running, and
 `spend-limit` also sees a stop only the StopFailure hook reported. They add to the session records and

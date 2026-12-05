@@ -655,7 +655,8 @@ def dropped_jobs(old_root: Path, new_root: Path) -> list[str]:
     lack, so the release unloads it (this code's unload_jobs, asked with --dry-run here). None when either
     version cannot say what it lists: a version that cannot be asked must never have every job taken for
     dropped. The menu bar app's Open at Login job is never one: it runs the app, and no reload makes it
-    again."""
+    again; nor is the phone relay's, which runs its own binary (an older bosun leaves it loaded, and the relay
+    says that bosun is too old)."""
     old, new = job_kinds(old_root), job_kinds(new_root)
     if old is None or new is None:
         return []

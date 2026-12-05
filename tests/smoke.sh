@@ -825,7 +825,7 @@ printf '{"pid":%d,"sessionId":"22222222-0000-0000-0000-000000000001"}' $$ >"$HOM
 # stand-in with a behaviour replace the plain one, and put it back when they are done. fakes_first, which every
 # section and every always_run begins with, stops the run if any of these tools would resolve to anything that
 # is not under this run's folder, for bosun's own PATH (it puts $HOME/.local/bin first) or one a section made.
-FAKED_TOOLS="osascript open caffeinate codesign ditto spctl pmset aws launchctl sudo"
+FAKED_TOOLS="osascript open caffeinate codesign ditto spctl pmset scutil aws launchctl sudo"
 plain_fake() { # <tool> [exit status] [home]
   printf '#!/bin/sh\nexit %s\n' "${2:-0}" >"${3:-$HOME}/.local/bin/$1"
   chmod +x "${3:-$HOME}/.local/bin/$1"
@@ -1284,6 +1284,7 @@ check "the compaction hook adds the window's items as SessionStart context" bash
 check "the compaction hook adds nothing when it is off" test -z "$(echo '{}' | BOSUN_COMPACT_CONTEXT=0 "$BOSUN" hook compact-context --window alpha)"
 check "the compaction hook never fails the session start" bash -c 'echo "{}" | BOSUN_STATE_DIR=/nonexistent/x "$1" hook compact-context --window alpha' _ "$BOSUN"
 check "repo sessions get the async signal hooks" bash -c 'grep -qE "hook.{0,2} signal.{0,2} --window.{0,2} alpha" <<<"$1" && grep -q "StopFailure" <<<"$1" && grep -q "PermissionRequest" <<<"$1" && grep -qE "async.{0,4}true" <<<"$1"' _ "$alpha_default"
+check "... and on the tool calls a permission can ask for, with a matcher" bash -c 'grep -q "PreToolUse" <<<"$1" && grep -q "PostToolUseFailure" <<<"$1" && grep -q "matcher" <<<"$1" && grep -q "AskUserQuestion" <<<"$1"' _ "$alpha_default"
 check "BOSUN_HOOK_SIGNALS=0 leaves the signal hooks out" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -q "StopFailure" <<<"$1"' _ "$hooks_off"
 # The SessionStart hook that keeps bosun's record on the conversation across /clear: in every Claude launch, sync,
 # short, on no matcher (so on a clear), whatever the signal settings.
@@ -1889,7 +1890,7 @@ rm "$BOSUN_CONFIG_DIR/policy.md"
 check "a site policy.md is appended to the orchestrator policy" contains "$orch_on" "Site rule: be brief."
 check "with the ontology on, the orchestrator's launch ends its policy with the ontology's rules" grep -qE -- '--append-system-prompt .*Look.before.asking' <<<"$orch_on"
 check "... and off, it does not" bash -c 'grep -q -- "--append-system-prompt" <<<"$1" && ! grep -q "Look.before.asking" <<<"$1"' _ "$orch_default"
-check "approvals off: the orchestrator's launch has no approval hooks" bash -c 'grep -q -- "--append-system-prompt" <<<"$1" && ! grep -q -- "--permission-request" <<<"$1" && ! grep -q -- "--post-tool-use" <<<"$1" && ! grep -q PostToolUse <<<"$1"' _ "$orch_default"
+check "approvals off: the orchestrator's launch has no approval hooks" bash -c 'grep -q -- "--append-system-prompt" <<<"$1" && ! grep -q -- "--permission-request" <<<"$1" && ! grep -q -- "--post-tool-use" <<<"$1" && ! grep -q -- "--approvals" <<<"$1"' _ "$orch_default"
 check "the orchestrator may read and write the ontology without asking, but not forget or import" bash -c '
   jq -e "(.permissions.allow | index(\"Bash(bosun kg propose:*)\") and index(\"Bash(bosun kg lookup:*)\") and index(\"Bash(bosun kg add-entity:*)\"))
     and ((.permissions.allow | map(select(test(\"kg (forget|import|identify)\"))) | length) == 0)" "$1"' _ "$ROOT/orchestrator/settings.json"
@@ -2591,6 +2592,58 @@ check "... and reading them started no Claude, wrote no state and left the panes
 kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
+
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+# refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
+phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
+  local report
+  report="$(env ${2:+"$2"} "$BOSUN" phone report --json </dev/null)" && jq -e "$1" <<<"$report" >/dev/null
+}
+check "report while stopped says so, with no asks, and (the first one) leaves out what is learned slowly" phone_check '.contract == 1 and .asks == [] and .mac.status.running == false and .mac.status.windows == [] and
+  (.mac.status | has("updateAvailable") == false and has("wakeNeedsPassword") == false)' BOSUN_SESSION_NAME=no-such-session
+check "report with a waiting fake window has its one dialog" phone_check '
+  (.asks | length) == 1 and .asks[0].kind == "dialog" and .asks[0].window == "gamma" and .asks[0].category == "ASK_AT_MAC"
+  and .mac.status.running == true and ([.mac.status.activity[] | select(.state == "waiting") | .window] == ["gamma"])'
+check "report ids are record names" bash -c '
+  "$2" phone report --json </dev/null | jq -r ".mac.id, .asks[].id" | python3 -c "
+import sys
+sys.path.insert(0, sys.argv[1] + \"/lib\")
+import phone_ids
+lines = sys.stdin.read().split()
+sys.exit(0 if lines and phone_ids.valid_deployment(lines[0]) and all(map(phone_ids.valid_record_name, lines)) else 1)" "$1"' _ "$ROOT" "$BOSUN"
+mkdir -p "$WORK/ioreg-bin"
+cp "$ROOT/tests/sandbox/macos/ioreg" "$WORK/ioreg-bin/ioreg" # the stand-in: a desk idle for BOSUN_TEST_IDLE_NS
+check "the idle time is the Mac's, from ioreg" test "$(PATH="$WORK/ioreg-bin:$PATH" BOSUN_TEST_IDLE_NS=2500000000 python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import phone_live; print(phone_live.idle_seconds())' "$ROOT")" = 2.5
+check "a refresh in the background learns the wake" wait_for 30 bash -c '[ -f "$1/phone-slow.json" ] && jq -e ".wake.locked | type == \"boolean\"" "$1/phone-slow.json" >/dev/null' _ "$BOSUN_STATE_DIR"
+check "... and the next report says it" phone_check '.mac.status.wakeNeedsPassword | type == "boolean"'
+check "... but never while bosun sets no wake (BOSUN_WAKE=0)" phone_check '.mac.status | has("wakeNeedsPassword") == false' BOSUN_WAKE=0
+check "report names the folders to watch for its agents' asks, once each, sorted" phone_check '(.watch | length) > 0 and .watch == (.watch | unique)'
+# bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
+gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '.asks[0].id')"
+gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
+check "answer's live ports read gamma's screen and its ask by the report's id" bash -c '
+  BOSUN_STATE_DIR="$2" python3 -c "
+import os, sys
+sys.path.insert(0, sys.argv[1] + \"/lib\")
+import phone_live
+ports = phone_live.LivePorts(os.environ)
+again = ports.read_ask(\"gamma\")
+print(again[0] if again else \"none\")
+sys.stdout.write(ports.screen(\"gamma\"))" "$1" >"$4" && [ "$(head -n 1 "$4")" = "$3" ] && [ -n "$5" ] && [ "$(tail -n +2 "$4")" = "$5" ]' _ "$ROOT" "$BOSUN_STATE_DIR" "$gamma_ask" "$WORK/answer-ports.txt" "$gamma_screen"
+check "answer refuses a dialog with 4, in JSON" bash -c '
+  out="$("$1" phone answer "$2" --choice Yes --json </dev/null)"; [ $? -eq 4 ] &&
+    jq -e ".exit == 4 and .answered == false and .window == \"gamma\" and .partial == false" <<<"$out" >/dev/null' _ "$BOSUN" "$gamma_ask"
+check "... and with text too" bash -c '"$1" phone answer "$2" --text - <<<"go on" 2>/dev/null; [ $? -eq 4 ]' _ "$BOSUN" "$gamma_ask"
+check "... typing nothing into its pane" bash -c '[ "$(tmux -L "$1" capture-pane -p -t =smoke:gamma)" = "$2" ]' _ "$SOCKET" "$gamma_screen"
+check "answer refuses a gone id with 3, in JSON" bash -c '
+  out="$("$1" phone answer "toolu_gone:1:none" --choice Yes --json </dev/null)"; [ $? -eq 3 ] &&
+    jq -e ".exit == 3 and .id == \"toolu_gone:1:none\" and (.error | length > 0)" <<<"$out" >/dev/null' _ "$BOSUN"
+check "answer without --choice or --text is usage (2), in JSON too" bash -c '
+  out="$("$1" phone answer x --json </dev/null 2>/dev/null)"; [ $? -eq 2 ] && jq -e ".exit == 2" <<<"$out" >/dev/null' _ "$BOSUN"
+check "... and with both" fails_with "--choice or --text, not both" "$BOSUN" phone answer x --choice Yes --text -
+check "answer waits for the lock another holds, and exits 1" bash -c '
+  python3 "$1/lib/run_locked.py" "$2/phone-answer.lock" 0 busy -- "$3" phone answer x --choice Yes --json </dev/null >"$4"; [ $? -eq 1 ] &&
+    jq -e ".exit == 1" "$4" >/dev/null' _ "$ROOT" "$BOSUN_STATE_DIR" "$BOSUN" "$WORK/answer-locked.json"
 
 # A real restart in a window: the manifest folder, a split window, and what an update asks of each window (refresh
 # --update-restart, which bosun update runs), on refresh's fake Claude windows. It ends their session.
@@ -3619,6 +3672,141 @@ check "... and the ledger has the new window and the move" bash -c '
 check "--start dry-run only logs" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" send --start gamma hi 2>&1)" "dry-run: would start Claude in smoke:gamma"
 "$BOSUN" stop >/dev/null 2>&1
 
+# What the phone relay's launchd job runs (BOSUN_VIA_RELAY=1): a message that is mine, sent from the phone.
+section phone-send "send from the phone relay (BOSUN_VIA_RELAY): the phone's note, never a /command, at most 2,000" covers 'libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,bin/bosun,lib/events.py,lib/activity.py,lib/phone_live.py'
+no_session
+BOSUN_VIA_RELAY=1 "$BOSUN" start >/dev/null 2>&1
+wait_for 30 has_windows "orch alpha beta gamma checkin "
+check "via relay is not inherited by start: the tmux server, and so every window, runs without it" bash -c '
+  tmux -L "$1" show-environment -g | grep -q "^BOSUN_STATE_DIR=" && ! tmux -L "$1" show-environment -g | grep -q "^BOSUN_VIA_RELAY="' _ "$SOCKET"
+cat >"$WORK/phone-echo-claude" <<FAKE
+#!/bin/bash
+printf '{"pid":%d,"status":"idle"}' \$\$ >"\$HOME/.claude/sessions/\$\$.json"
+exec cat >"$WORK/phone-received.txt"
+FAKE
+chmod +x "$WORK/phone-echo-claude"
+tmux -L "$SOCKET" respawn-pane -k -t "=smoke:orch" "$WORK/phone-echo-claude; sleep 1"
+phone_echo_in_orch() { # the orchestrator's pane runs the echo fake, recorded as a Claude session
+  local pane_pid
+  pane_pid="$(tmux -L "$SOCKET" list-panes -t "=smoke:orch" -F '#{pane_pid}' 2>/dev/null)" || return 1
+  bash -c 'source "$1/lib/common.sh"
+    for pid in $(descendants "$2") "$2"; do [ -f "$HOME/.claude/sessions/$pid.json" ] && exit 0; done
+    exit 1' _ "$ROOT" "$pane_pid"
+}
+check "the orchestrator's window runs the echo fake" wait_for 30 phone_echo_in_orch
+phone_hash="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash(sys.argv[2]))' "$ROOT/lib" "go with option b")"
+check "via relay delivers my message" bash -c '
+  BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"go with option b" >/dev/null 2>&1' _ "$BOSUN"
+check "... into the window" wait_for 30 grep -qx "go with option b" "$WORK/phone-received.txt"
+check "via relay notes the phone" grep -q "\"window\": \"orch\".*\"hash\": \"$phone_hash\"" "$BOSUN_STATE_DIR/events/phone.jsonl"
+check "... and not as bosun's paste" bash -c '! grep -qs "$1" "$2"' _ "$phone_hash" "$BOSUN_STATE_DIR/events/pasted.jsonl"
+check "... under the name the guard looks the orchestrator up by (BOSUN_ORCHESTRATOR), and kg by (the window's name)" bash -c '
+  source "$1/lib/common.sh"; load_config
+  [ "$(tmux_cmd display-message -p -t =smoke:orch "#{window_name}")" = "$BOSUN_ORCHESTRATOR" ] &&
+  python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import events
+sys.exit(sys.argv[4] not in events.speaker(sys.argv[2], sys.argv[3], \"\").phone)" "$1/lib" "$BOSUN_STATE_DIR" "$BOSUN_ORCHESTRATOR" "$2"' _ "$ROOT" "$phone_hash"
+check "via relay refuses /model" fails_with "never starts with /, ! or #" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"  /model opus"' _ "$BOSUN"
+check "via relay refuses more than 2,000 characters" fails_with "longer than 2,000 characters (2,001)" bash -c '
+  python3 -c "print(\"é\" * 2001)" | BOSUN_VIA_RELAY=1 "$1" send --no-item orch -' _ "$BOSUN"
+check "via relay takes only --no-item <window> -" fails_with "send takes only: --no-item <window> -" env BOSUN_VIA_RELAY=1 "$BOSUN" send orch hello
+check "... and never starts or opens a window" fails_with "send takes only" env BOSUN_VIA_RELAY=1 "$BOSUN" send --start gamma hi
+check "via relay refuses ! (the shell)" fails_with "never starts with /, ! or #" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"!ls"' _ "$BOSUN"
+check "via relay refuses # (memory)" fails_with "never starts with /, ! or #" bash -c 'BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<" #note"' _ "$BOSUN"
+check "... and delivered none of them" bash -c '! grep -q "model\|é\|ls\|note" "$1"' _ "$WORK/phone-received.txt"
+check "any value of the mark is the relay, not only 1" fails_with "never starts with /" bash -c 'BOSUN_VIA_RELAY=true "$1" send --no-item orch - <<<"/clear"' _ "$BOSUN"
+check "a send without it is bosun's paste, as before" bash -c '
+  "$1" send --no-item orch - <<<"pasted by bosun" >/dev/null 2>&1 && grep -q "$2" "$3"' _ "$BOSUN" \
+  "$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash("pasted by bosun"))' "$ROOT/lib")" "$BOSUN_STATE_DIR/events/pasted.jsonl"
+# bosun phone answer's text, sent as a new prompt by its live port while the relay's mark is set: bosun's paste,
+# noted on the pasted list, never on the phone's.
+answer_hash="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash("answer text from phone"))' "$ROOT/lib")"
+check "an answer's text sent with the relay's mark set lands in the window" bash -c '
+  BOSUN_VIA_RELAY=1 BOSUN_STATE_DIR="$2" BOSUN_SESSION_NAME=smoke BOSUN_TMUX_SOCKET="$3" python3 -c "
+import os, sys
+sys.path.insert(0, sys.argv[1] + \"/lib\")
+import phone_live
+ports = phone_live.LivePorts(os.environ)
+ports.note(\"orch\", \"answer text from phone\")
+sys.exit(0 if ports.paste(\"orch\", \"answer text from phone\") else 1)" "$1"' _ "$ROOT" "$BOSUN_STATE_DIR" "$SOCKET"
+check "... into the window" wait_for 30 grep -qx "answer text from phone" "$WORK/phone-received.txt"
+check "... noted as bosun's paste" grep -q "$answer_hash" "$BOSUN_STATE_DIR/events/pasted.jsonl"
+check "... and never as the phone's" bash -c '! grep -qs "$1" "$2"' _ "$answer_hash" "$BOSUN_STATE_DIR/events/phone.jsonl"
+"$BOSUN" stop >/dev/null 2>&1
+
+section phone-relay "bosun phone relay: on, status, off (the stand-ins for launchctl, codesign, scutil and osascript), and what doctor and app remove say" covers 'libexec/bosun-phone,lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-app,libexec/bosun-doctor,libexec/bosun-quit,lib/quit.py,lib/quit_live.py'
+# launchd remembers what it loaded (~/.sandbox/launchd) and logs what it was asked, codesign signs and verifies a
+# stand-in seal, scutil names the Mac, osascript answers app remove's look for a running app: this section's alone, put back to the plain stand-ins at its end. Its own
+# config (no BOSUN_DEPLOYMENT yet) and launchd label.
+RELAY_LOG="$HOME/.sandbox/system.log"
+RELAY_CFG="$WORK/relay-config"
+RELAY_LABEL="com.bosun.smoke-relay"
+RELAY_PLIST="$HOME/Library/LaunchAgents/$RELAY_LABEL.relay.plist"
+RELAY_PLACED="$HOME/.local/share/bosun-relay/BosunRelay.app"
+mkdir -p "$HOME/.sandbox" "$RELAY_CFG"
+printf 'BOSUN_START_TIME="09:00"\n' >"$RELAY_CFG/bosun.env"
+for tool in launchctl codesign scutil osascript; do install -m 755 "$ROOT/tests/sandbox/macos/$tool" "$HOME/.local/bin/$tool"; done
+phone_relay() { BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" phone relay "$@" </dev/null; }
+# make_relay <folder> <bundle id>: a stand-in relay bundle, signed ad hoc; its status --json says it is not running
+make_relay() {
+  mkdir -p "$1/Contents/MacOS"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string><key>CFBundleExecutable</key><string>BosunRelay</string></dict></plist>\n' "$2" >"$1/Contents/Info.plist"
+  printf '#!/bin/sh\necho "$*" >>"%s"\n[ "$1" = status ] && echo %s\nexit 0\n' "$WORK/relay-argv" "'{\"contract\":1,\"running\":false}'" >"$1/Contents/MacOS/BosunRelay"
+  chmod +x "$1/Contents/MacOS/BosunRelay"
+  codesign --force --sign - --identifier "$2" "$1" >/dev/null
+}
+relay_id="$(jq -r .bundle_id "$ROOT/app/publisher.json").probe"
+make_relay "$WORK/relay-build/BosunRelay.app" "$relay_id"
+make_relay "$WORK/relay-other/BosunRelay.app" "$relay_id.other"
+check "on with nothing placed and no --bundle says to give --bundle (exit 1)" fails_with "--bundle <path>" phone_relay on
+check "on refuses a bundle whose id is not the relay's" fails_with "not the relay's $relay_id" phone_relay on --bundle "$WORK/relay-other/BosunRelay.app"
+check "... and places nothing" test ! -e "$RELAY_PLACED"
+make_relay "$WORK/relay-broken/BosunRelay.app" "$relay_id"
+touch "$WORK/relay-broken/BosunRelay.app/Contents/_CodeSignature/broken"
+check "on refuses a bundle whose signature does not verify (exit 1)" fails_with "does not verify" phone_relay on --bundle "$WORK/relay-broken/BosunRelay.app"
+check "... and places nothing" test ! -e "$RELAY_PLACED"
+out="$(phone_relay on --bundle "$WORK/relay-build/BosunRelay.app" 2>&1)"
+check "on with an ad hoc bundle warns that it is not the publisher's Developer ID, and turns the relay on" contains "$out" "warning: it is not signed with the publisher's Developer ID"
+check "... places the bundle" test -x "$RELAY_PLACED/Contents/MacOS/BosunRelay"
+check "... writes this Mac's deployment id once" grep -qx 'BOSUN_DEPLOYMENT="acme-laptop"' "$RELAY_CFG/bosun.env"
+check "... and bootstraps its job from the plist it rendered with that id and the relay's mark" bash -c '
+  grep -q "^launchctl bootstrap gui/$(id -u) $2\$" "$1" && grep -q "<string>acme-laptop</string>" "$2" && grep -q "<key>BOSUN_VIA_RELAY</key><string>1</string>" "$2"' _ "$RELAY_LOG" "$RELAY_PLIST"
+check "status --json says the job is loaded and passes the relay's own status through" bash -c '
+  relay_json="$(BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay status --json </dev/null)" &&
+  jq -e ".job.loaded == true and .relay.contract == 1 and .relay.running == false and .loginItem == \"unknown\"" <<<"$relay_json"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+check "... asking the placed relay with its state folder" grep -qx "status --json --state $BOSUN_STATE_DIR/relay" "$WORK/relay-argv"
+check "on again without --bundle uses the placed one and keeps the id" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 && [ "$(grep -c "^BOSUN_DEPLOYMENT=" "$1/bosun.env")" = 1 ]' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+relay_doctor() { BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" doctor </dev/null 2>&1; }
+# the sandbox's launchd never runs a job: its print says `not running`, which doctor warns of
+check "doctor names the relay: a job loaded but not running is a warning" contains "$(relay_doctor)" "warn  relay: launchd job $RELAY_LABEL.relay loaded but not running"
+check "quit --plan says the relay keeps running" contains "$(BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" quit --plan </dev/null 2>&1)" "The phone relay keeps running (bosun phone relay off stops it)."
+check "app remove says the relay stays" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" app remove </dev/null 2>&1 | grep -qx "The phone relay keeps running (bosun phone relay off stops it)."' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+mkdir -p "$BOSUN_STATE_DIR/relay"
+echo '{}' >"$BOSUN_STATE_DIR/relay/status.json"
+check "off unloads the job" bash -c 'BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay off </dev/null >/dev/null &&
+  grep -q "^launchctl bootout gui/$(id -u)/$2.relay\$" "$4"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN" "$RELAY_LOG"
+check "... removes its plist" test ! -e "$RELAY_PLIST"
+check "... and keeps the bundle and the relay's state" test -x "$RELAY_PLACED/Contents/MacOS/BosunRelay" -a -e "$BOSUN_STATE_DIR/relay/status.json"
+check "off again, with the job off already, is no error" phone_relay off
+check "doctor after off says the relay is off, with its bundle placed" contains "$(relay_doctor)" "ok    relay: off ($RELAY_PLACED placed"
+check "status after off says the job is not loaded, and exits 0" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay status </dev/null | grep -q "job: not loaded"' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+# launchd refusing the job: a stand-in whose bootstrap fails, the rest as the sandbox's
+mv "$HOME/.local/bin/launchctl" "$WORK/launchctl-sandbox"
+printf '#!/bin/bash\n[ "$1" = bootstrap ] && { echo "launchctl $*" >>"%s"; exit 5; }\nexec "%s" "$@"\n' "$RELAY_LOG" "$WORK/launchctl-sandbox" >"$HOME/.local/bin/launchctl"
+chmod +x "$HOME/.local/bin/launchctl"
+check "on when launchd will not load the job fails, saying the job was removed (exit 1)" fails_with "relay not turned on; the job was removed — the relay is now off; run \`bosun phone relay on\` again" phone_relay on
+check "... and leaves no plist for the next login or update to load" test ! -e "$RELAY_PLIST"
+check "... nor the job loaded" bash -c '! "$1" print "gui/$(id -u)/$2.relay"' _ "$WORK/launchctl-sandbox" "$RELAY_LABEL"
+mv "$WORK/launchctl-sandbox" "$HOME/.local/bin/launchctl"
+check "relay with no subcommand is a usage error" fails_with_status 2 "relay takes on, off or status" phone_relay
+rm -rf "$HOME/.local/share/bosun-relay" "$HOME/.sandbox/launchd"
+plain_fake launchctl 113
+plain_fake codesign 0
+plain_fake scutil 0
+plain_fake osascript 0
+
 section checkin-loop-timing "check-in loop timing" covers 'libexec/bosun-checkin,libexec/bosun-chores'
 # loop_ticks <ticks> <out> [VAR=value...]: runs `bosun checkin --loop` with those settings until its dispatcher has
 # ticked <ticks> times, then stops it, and prints `<ticks seen> <1 if it was still running>`. A tick is a new
@@ -4152,7 +4340,8 @@ no_session
 QUIT_BIN="$WORK/quit-bin"
 QUIT_LAUNCHCTL_LOG="$WORK/quit-launchctl.log"
 mkdir -p "$QUIT_BIN" "$HOME/.local/bin"
-printf '#!/bin/sh\necho "launchctl $*" >>"%s"\nexit 0\n' "$QUIT_LAUNCHCTL_LOG" >"$HOME/.local/bin/launchctl"
+# the phone relay's job is not loaded here (its print fails); every other call succeeds
+printf '#!/bin/sh\necho "launchctl $*" >>"%s"\ncase "$*" in "print "*.relay) exit 113 ;; esac\nexit 0\n' "$QUIT_LAUNCHCTL_LOG" >"$HOME/.local/bin/launchctl"
 chmod +x "$HOME/.local/bin/launchctl"
 ln -s /bin/sleep "$QUIT_BIN/caffeinate" # not a copy: macOS kills a copied system binary
 : >"$QUIT_LAUNCHCTL_LOG"
@@ -4206,7 +4395,8 @@ check "... and changes nothing" bash -c 'tmux -L "$1" has-session -t =smoke && [
 check "--let-finish=0 with an agent busy exits 3 ..." quit_exits 3 --let-finish=0
 check "... naming the busy window, and not the one that waits for you" bash -c 'grep -q "Still busy after 0 minutes: alpha$" "$1" && ! grep -q beta "$1"' _ "$WORK/quit.out"
 check "... and changed nothing: the session, quit.json, the console's marker and job, the keep-awake" bash -c '
-  tmux -L "$1" has-session -t =smoke && [ ! -e "$2/quit.json" ] && [ -f "$2/console/wanted" ] && [ ! -s "$3" ] &&
+  tmux -L "$1" has-session -t =smoke && [ ! -e "$2/quit.json" ] && [ -f "$2/console/wanted" ] &&
+  ! grep -v "^launchctl print gui/[0-9]*/[^ ]*\.relay\$" "$3" &&
   [ -f "$2/keep-awake-smoke.pid" ] && [ -f "$2/keep-awake-smoke.json" ]' _ "$SOCKET" "$BOSUN_STATE_DIR" "$QUIT_LAUNCHCTL_LOG"
 check "... as JSON it exits 3 too" quit_exits 3 --let-finish=0 --json --pause-morning --sleep
 check "... with an object that says the wait ran out, and who is busy" quit_has 'd["contract"] == 1 and d["result"] == "busy" and d["busy"] == ["alpha"]'

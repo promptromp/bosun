@@ -219,7 +219,7 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
     #expect(object["wake"] as? String == "ours")
     let values = try #require(object["values"] as? [String: Any])
     #expect(values["BOSUN_START_TIME"] as? String == "08:30")
-    #expect(values.count == 5)
+    #expect(values.count == 6)  // the five the window shows and BOSUN_MAC_NAME, which bosun lists too
   }
 
   @Test func whatCouldNotBeReadIsNull() throws {

@@ -1,0 +1,189 @@
+#!/bin/bash
+# Usage: bosun phone report [--json]
+#        bosun phone answer <ask id> (--choice <label> | --text -) [--json]
+#        bosun phone relay on [--bundle <path>] | off | status [--json]
+#
+# What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
+# (running, since when, the schedule, each window's activity and agent version, bosun's version, whether a newer
+# bosun exists, whether the wake needs a password) and what each waiting window asks (a permission, a question or
+# a dialog). It only reads, also while bosun is stopped, and starts no agent.
+#   report  the object (always JSON; --json is accepted). A newer bosun and the wake's password are learned
+#           slowly, by a detached refresh the report never waits for and caches in
+#           $BOSUN_STATE_DIR/phone-slow.json, so the first report leaves both out. The wake's password is
+#           asked about (sudo -n -l) only with BOSUN_WAKE=1, and left out otherwise.
+#   answer  types the phone's answer into the window that waits at <ask id> (the report's id), only while it
+#           still does: the ask read again just before the first key, the screen checked before every key.
+#           --choice is exactly one of the ask's own labels (a question's option, a permission's Yes or No);
+#           --text - reads the text on stdin, for a prompt that takes text (on Claude Code's permission: No,
+#           then the text as a new prompt of its own). The text is noted as bosun's paste before the first
+#           key, never as the phone's. One answer at a time ($BOSUN_STATE_DIR/phone-answer.lock).
+#           Exit 0: it typed the answer (with --json, "confirmed" says whether the window stopped waiting
+#           within 5 s); 1: another answer held the lock for 10 s, nothing typed; 2: usage; 3: the ask is gone
+#           or changed ("partial": true once a key was pressed; never retried); 4: refused (a dialog, a label
+#           not among the ask's, text where it takes none, an agent whose prompts are not answered).
+#           With --json it prints one object on every exit.
+#   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
+#           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
+#           signature whole) and placed at ~/.local/share/bosun-relay/BosunRelay.app, a warning when it is not
+#           the publisher's Developer ID; without --bundle, the one placed already. BOSUN_DEPLOYMENT is written to
+#           bosun.env if it is unset. Then the job is rendered and loaded, and checked loaded. Exit 1: refused.
+#           off: the job unloaded and its plist removed; the bundle and the relay's state ($BOSUN_STATE_DIR/relay)
+#           stay. It is the relay's only off switch: quit and stop leave it running, since the phone starts
+#           bosun through it.
+#           status: the job, the Login Items switch (unknown until the relay reports it) and the relay's own
+#           status (its health, last good poll, last error, paused until, build); a relay that cannot say is
+#           `relay: null` with why. Always exit 0.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+load_config
+
+# The slow cache's refresh (internal: a report starts it, detached): one at a time, and only for the parts that are
+# due. The wake is asked of sudo here, by the same check `bosun settings set` makes; the rest is lib/phone_live.py's.
+refresh_slow() {
+  lock_here phone-slow 0 || exit 0 # another refresh runs: nothing to do
+  local wake=skip due
+  due="$(phone_live due)" || exit 1
+  case " $due " in
+    *" wake "*) # due only with BOSUN_WAKE=1 (phone_live.py's due): never asked when bosun sets no wake
+      if wake_sudo_allowed "$BOSUN_DAYS" "$BOSUN_START_TIME"; then wake=yes; else wake=no; fi
+      ;;
+  esac
+  phone_live refresh-slow --wake "$wake"
+}
+
+# lib/phone_live.py with the config it reads, passed as it was loaded (load_config does not export it).
+phone_live() { # <args...>
+  BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_SESSION_NAME="$BOSUN_SESSION_NAME" BOSUN_TMUX_SOCKET="$BOSUN_TMUX_SOCKET" \
+    BOSUN_DAYS="$BOSUN_DAYS" BOSUN_START_TIME="$BOSUN_START_TIME" BOSUN_AWAKE_UNTIL="$BOSUN_AWAKE_UNTIL" \
+    BOSUN_START_AT_LOGIN="$BOSUN_START_AT_LOGIN" BOSUN_MAC_NAME="$BOSUN_MAC_NAME" BOSUN_DEPLOYMENT="$BOSUN_DEPLOYMENT" \
+    BOSUN_UPDATE_CHANNEL="$BOSUN_UPDATE_CHANNEL" BOSUN_WAKE="$BOSUN_WAKE" python3 "$BOSUN_ROOT/lib/phone_live.py" "$@"
+}
+
+# Usage errors exit 2, with --json as an object too (the relay reads one on every exit).
+answer_usage() { # <message> <json: 0|1>
+  [ "$2" = 1 ] && jq -cn --arg error "$1" '{id: null, exit: 2, answered: false, window: null, partial: false, confirmed: null, error: $error}'
+  die_usage "$1"
+}
+
+# bosun phone answer's arguments, into ANSWER_ID, ANSWER_CHOICE and ANSWER_TEXT (- or empty); ANSWER_JSON is set first,
+# so that a usage error is an object too.
+answer_args() { # <args...>
+  ANSWER_ID="" ANSWER_CHOICE="" ANSWER_TEXT=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --json) ;;
+      --choice)
+        [ "$#" -ge 2 ] || answer_usage "--choice needs a label" "$ANSWER_JSON"
+        ANSWER_CHOICE="$2" && shift
+        ;;
+      --text)
+        [ "${2:-}" = - ] || answer_usage "--text takes - (the text on stdin)" "$ANSWER_JSON"
+        ANSWER_TEXT=- && shift
+        ;;
+      -*) answer_usage "unknown option $1" "$ANSWER_JSON" ;;
+      *)
+        [ -z "$ANSWER_ID" ] || answer_usage "one ask id only" "$ANSWER_JSON"
+        ANSWER_ID="$1"
+        ;;
+    esac
+    shift
+  done
+}
+
+# bosun phone answer: its arguments checked, then lib/phone_live.py's answer. What it types or sends is bosun's
+# own, so the relay's mark goes before anything runs (bin/bosun keeps BOSUN_VIA_RELAY for phone).
+answer() { # <args...>
+  local arg args
+  ANSWER_JSON=0
+  for arg in "$@"; do [ "$arg" = --json ] && ANSWER_JSON=1; done
+  answer_args "$@"
+  [ -n "$ANSWER_ID" ] || answer_usage "which ask? give its id" "$ANSWER_JSON"
+  if [ -n "$ANSWER_CHOICE" ] && [ -n "$ANSWER_TEXT" ]; then answer_usage "--choice or --text, not both" "$ANSWER_JSON"; fi
+  [ -n "$ANSWER_CHOICE$ANSWER_TEXT" ] || answer_usage "--choice <label> or --text -" "$ANSWER_JSON"
+  unset BOSUN_VIA_RELAY
+  args=(answer "$ANSWER_ID")
+  if [ -n "$ANSWER_CHOICE" ]; then args+=(--choice "$ANSWER_CHOICE"); else args+=(--text -); fi
+  [ "$ANSWER_JSON" = 1 ] && args+=(--json)
+  phone_live "${args[@]}"
+}
+
+# A failed load leaves no plist that launchd would load at the next login, or an update's reload: the job booted
+# out and its plist removed. The placed bundle and BOSUN_DEPLOYMENT stay.
+relay_not_on() { # <why>
+  reload_job "$(relay_label)" /dev/null "$(relay_plist)" >/dev/null 2>&1
+  die "relay not turned on; the job was removed — the relay is now off; run \`bosun phone relay on\` again ($1)"
+}
+
+# bosun phone relay on: the bundle checked and placed (lib/phone_relay.py), the config read again for the deployment
+# id it may have written, then the job rendered, loaded (reload_job) and checked loaded.
+relay_on() { # [--bundle <path>]
+  local place rendered
+  place=(place --to "$(relay_bundle)")
+  case "$#:${1:-}" in
+    0:) ;;
+    2:--bundle) place+=(--bundle "$2") ;;
+    *) die_usage "relay on takes only --bundle <path>" ;;
+  esac
+  BOSUN_CONFIG_DIR="$BOSUN_CONFIG_DIR" BOSUN_DEPLOYMENT="$BOSUN_DEPLOYMENT" \
+    python3 "$BOSUN_ROOT/lib/phone_relay.py" "${place[@]}" || exit 1
+  load_config
+  rendered="$(mktemp)" || die "could not make a temporary file"
+  if ! render_relay_plist >"$rendered" || ! plutil -lint -s "$rendered" >&2; then
+    rm -f "$rendered"
+    die "could not render the relay's launchd job"
+  fi
+  if ! reload_job "$(relay_label)" "$rendered" "$(relay_plist)"; then
+    rm -f "$rendered"
+    relay_not_on "launchctl could not load it"
+  fi
+  rm -f "$rendered"
+  job_loaded "$(relay_label)" || relay_not_on "launchd does not show $(relay_label) after loading it"
+  echo "the relay is on: launchd runs $(relay_bundle) as $(relay_label) (bosun phone relay status says how it is)"
+}
+
+relay_off() {
+  reload_job "$(relay_label)" /dev/null "$(relay_plist)" || die "could not turn the relay off"
+  echo "the relay is off; its bundle ($(relay_bundle)) and state ($(relay_state_dir)) stay for bosun phone relay on"
+}
+
+relay() { # <on|off|status> [args...]
+  local sub="${1:-}"
+  [ $# -eq 0 ] || shift
+  case "$sub" in
+    on) relay_on "$@" ;;
+    off)
+      [ $# -eq 0 ] || die_usage "relay off takes no arguments"
+      relay_off
+      ;;
+    status)
+      case "$#:${1:-}" in 0: | 1:--json) ;; *) die_usage "relay status takes only --json" ;; esac
+      python3 "$BOSUN_ROOT/lib/phone_relay.py" status --label "$(relay_label)" --bundle "$(relay_bundle)" \
+        --state "$(relay_state_dir)" "$@"
+      ;;
+    *) die_usage "relay takes on, off or status" ;;
+  esac
+}
+
+case "${1:-}" in
+  "" | -h | --help)
+    usage
+    [ -n "${1:-}" ]
+    ;;
+  report)
+    shift
+    for arg in "$@"; do
+      [ "$arg" = --json ] || die_usage "unknown argument $arg"
+    done
+    phone_live report "$@"
+    ;;
+  answer)
+    shift
+    answer "$@"
+    ;;
+  relay)
+    shift
+    relay "$@"
+    ;;
+  refresh-slow) refresh_slow ;;
+  *) die_usage "unknown command $1" ;;
+esac

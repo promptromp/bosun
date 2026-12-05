@@ -26,6 +26,9 @@
 #             with a SessionStart hook runs in a repo window's start and in a plain `claude -p`, and not in the
 #             orchestrator's, nor in a real learning analysis, the Slack watcher's call (a local server) or a
 #             login check
+#             On Claude Code, after the real windows: Claude Code's prompts recorded in a window of their own
+#             (acme-prompts, in the default permission mode), the screens, keys, hooks' payloads and transcript
+#             timing the phone's answers rest on, printed as a hex tarball between marker lines (prompts_emit).
 #             On Claude Code, right after the hand-over (before the update, whose end uninstalls bosun, and before the
 #             connectors, whose list would limit the windows): the ontology end to end, below.
 #             On Claude Code and Codex, `go` is in parts, the `part` lines at the end (tests/sandbox/e2e_parts.sh):
@@ -1564,6 +1567,634 @@ ontology() {
   ontology_costs
 }
 
+# ---- Claude Code's prompts, recorded (docs/design/phone-relay.md, docs/plans/phone-relay-mac.md, Task 1) ------------
+# What the real Claude Code does at its prompts, kept as raw facts for the phone's answers: a window of its own,
+# acme-prompts, in Claude Code's default permission mode (the world's repo windows run in auto mode, which never
+# asks), with a recording hook beside bosun's (the repo's own .claude/settings.local.json, so nothing of bosun
+# changes). One short turn per prompt: a harmless `touch` for the Bash permission, AskUserQuestion with given
+# options. It writes ~/prompts-record/<claude version>/: facts.json, screens/*.txt (each with -e, and .plain.txt
+# without) and payloads/*.json (the hooks' raw payloads, the transcript and bosun's signals per experiment), and
+# prints that folder as a hex tarball between two marker lines, since the clone is deleted when the run ends. It
+# records and never asserts what a key does: what it cannot tell is null in facts.json, with a note.
+PW="acme-prompts"
+PW_DIR="$HOME/Development/$PW"
+PW_REC="$HOME/prompts-record/unknown" # its version's folder, once prompts_setup has asked claude
+PW_T0=0                               # the transcript's and the signals' lines when an experiment's prompt went in
+PW_SIG0=0
+PW_SENT_MS=0
+PW_TRANSCRIPT="" # the window's transcript, resolved once after the first send
+PW_STARTED=0     # this part started bosun's session (no session ran), so it stops it again
+PW_MENU_RE='❯ *[0-9]+\. '
+
+ms() {
+  python3 -c 'import time; print(int(time.time() * 1000))'
+}
+# <seconds> <command...>: every 0.2 s until it holds, at most <seconds>
+poll() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@" >/dev/null 2>&1; do
+    [ "$SECONDS" -ge "$deadline" ] && return 1
+    sleep 0.2
+  done
+}
+pw_plain() { tmux -L bosun capture-pane -p -t "=bosun:=$PW" 2>/dev/null | LC_ALL=C sed $'s/\xc2\xa0/ /g'; }
+menu_shows() { # a numbered menu with its cursor, on the screen (no grep -q in a pipe: pipefail would read its SIGPIPE as no)
+  local screen
+  screen="$(pw_plain)"
+  LC_ALL=C grep -qE "$PW_MENU_RE" <<<"$screen"
+}
+# The prompt is up: its menu on the screen, or a payload that says so (then the menu is given 3 s to be drawn).
+prompt_up() {
+  menu_shows && return 0
+  [ -n "$(find "$PW_REC/payloads/inbox" -name '*PermissionRequest*' -o -name '*permission_prompt*' -o -name '*elicitation*' 2>/dev/null)" ]
+}
+screen_steady() { # two captures half a second apart agree
+  local a
+  a="$(pw_plain)"
+  sleep 0.5
+  [ "$a" = "$(pw_plain)" ]
+}
+screen_changed() { [ "$(pw_plain)" != "$1" ]; } # <screen before>
+pw_screen() {                                   # <name>: the screen now, with its escapes and without
+  tmux -L bosun capture-pane -e -p -t "=bosun:=$PW" >"$PW_REC/screens/$1.txt" 2>/dev/null
+  pw_plain >"$PW_REC/screens/$1.plain.txt"
+}
+obs() {
+  jq -cn --arg e "$1" --arg k "$2" --argjson v "$3" '{exp: $e, key: $k, value: $v}' >>"$PW_REC/observations.jsonl"
+}
+obs_str() {
+  obs "$1" "$2" "$(jq -cn --arg v "$3" 'if $v == "" then null else $v end')"
+}
+bool() { # <command...>: true or false
+  if "$@" >/dev/null 2>&1; then echo true; else echo false; fi
+}
+probe_ran() { # <marker>: its touch ran
+  bool test -e "$PW_DIR/probe-$1"
+}
+signal_lines() {
+  if [ -f "$STATE/signals/$PW.jsonl" ]; then wc -l <"$STATE/signals/$PW.jsonl" | tr -d ' '; else echo 0; fi
+}
+jsonl_array() { # JSON lines on stdin as one array
+  jq -R 'fromjson?' | jq -s '.'
+}
+transcript_since() { # the window's transcript after the experiment's prompt went in, as an array
+  local file="$PW_TRANSCRIPT"
+  [ -n "$file" ] || file="$(transcript_of "$PW")"
+  [ -n "$file" ] && [ -f "$file" ] || {
+    echo null
+    return
+  }
+  tail -n +$((PW_T0 + 1)) "$file" | jsonl_array
+}
+session_record() {
+  echo "$HOME/.claude/sessions/$(pid_of "$PW").json"
+}
+# <transcript> <text>: an assistant tool_use whose command holds <text>; call_in_array the same in a saved array
+call_in() {
+  [ -n "$(jq -R 'fromjson?' "$1" 2>/dev/null | jq -s '.' | call_ids "$2")" ]
+}
+call_in_array() {
+  [ -n "$(call_ids "$2" <"$1")" ]
+}
+call_ids() { # <text>, the transcript as an array on stdin
+  jq -r --arg m "$1" '.[]? | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and ((.input.command // .input.prompt // "") | contains($m))) | .id' 2>/dev/null
+}
+
+# The hook's command: each payload as it came, in payloads/inbox/<ns>-<event>[-<notification type>].json; on a
+# PermissionRequest also a side file: how long the transcript was then, and whether the call was in it already.
+# It always exits 0 and prints nothing, since what a PermissionRequest hook prints is a decision.
+prompts_recorder() {
+  cat <<'PY'
+import json, os, sys, time
+def parts(entry, kind):
+    content = (entry.get("message") or {}).get("content")
+    return [p for p in content if isinstance(p, dict) and p.get("type") == kind] if isinstance(content, list) else []
+def call_found(lines, tool_name, tool_input):
+    # The newest tool_use with no tool_result after it; its name and input are a check, never the selector (an
+    # earlier call with the same input, already answered, is not this one).
+    uses, done = [], set()
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        uses += parts(entry, "tool_use") if entry.get("type") == "assistant" else []
+        done |= {p.get("tool_use_id") for p in parts(entry, "tool_result")}
+    open_uses = [u for u in uses if u.get("id") not in done]
+    newest = open_uses[-1] if open_uses else {}
+    return newest.get("id") if newest.get("name") == tool_name and newest.get("input") == tool_input else None
+try:
+    raw, now, inbox = sys.stdin.buffer.read(), time.time_ns(), sys.argv[1]
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        payload = {}
+    kind = payload.get("notification_type") or ""
+    name = os.path.join(inbox, "%d-%s%s" % (now, payload.get("hook_event_name") or "unknown", "-" + kind if kind else ""))
+    with open(name + ".json", "wb") as out:
+        out.write(raw)
+    if payload.get("hook_event_name") == "PermissionRequest":
+        side = {"received_ns": now, "transcript_path": payload.get("transcript_path"), "transcript_lines": None, "call_in_transcript": None, "matched_tool_use_id": None}
+        path = payload.get("transcript_path")
+        if path and os.path.exists(path):
+            lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+            found = call_found(lines, payload.get("tool_name"), payload.get("tool_input"))
+            side.update(transcript_lines=len(lines), call_in_transcript=found is not None, matched_tool_use_id=found)
+        with open(name + ".side.json", "w") as out:
+            json.dump(side, out)
+except Exception:
+    pass
+sys.exit(0)
+PY
+}
+recorder_settings() {
+  jq -n --arg command "$(printf '%q ' "$(command -v python3)" "$HOME/prompts-recorder.py" "$PW_REC/payloads/inbox")" '
+    [{hooks: [{type: "command", command: $command, timeout: 10}]}] as $hook
+    | {hooks: {SessionStart: $hook, PreToolUse: $hook, PermissionRequest: $hook, Notification: $hook,
+        PostToolUse: $hook, Stop: $hook, SubagentStop: $hook}}'
+}
+prompts_repo() {
+  mkdir -p "$PW_REC/screens" "$PW_REC/payloads/inbox" "$PW_DIR/.claude"
+  prompts_recorder >"$HOME/prompts-recorder.py"
+  (cd "$PW_DIR" && git init -q && echo "# acme prompts" >README.md && git add -A &&
+    git commit -qm "a repo for Claude Code's prompts" && git remote add origin https://github.com/acme/acme-prompts.git)
+  recorder_settings >"$PW_DIR/.claude/settings.local.json"
+}
+# The window, in the default permission mode, on sonnet (one short turn per prompt): bosun.env and sessions.yml
+# changed for it until prompts_teardown puts them back. With bosun's session running (a whole run), only this window
+# is started; with none (--only prompts), a session of this window alone, with no orchestrator.
+prompts_setup() {
+  local entry version
+  version="$(claude --version </dev/null 2>/dev/null | awk '{print $1}')"
+  PW_REC="$HOME/prompts-record/${version:-unknown}"
+  prompts_repo
+  check "the $PW repo is trusted" bosun trust --any "$PW_DIR"
+  cp "$CONFIG/bosun.env" "$OUT/prompts-bosun.env" && cp "$CONFIG/sessions.yml" "$OUT/prompts-sessions.yml"
+  echo 'BOSUN_CLAUDE_FLAGS="--permission-mode default"' >>"$CONFIG/bosun.env"
+  entry="$(printf '  - name: %s\n    dir: ~/Development/%s\n    model: sonnet' "$PW" "$PW")"
+  if tmux -L bosun has-session -t "=bosun" 2>/dev/null; then
+    printf '%s\n' "$entry" >>"$CONFIG/sessions.yml"
+    bosun refresh "$PW" >"$OUT/prompts-start.txt" 2>&1
+  else
+    PW_STARTED=1
+    printf 'BOSUN_ORCHESTRATOR=""\nBOSUN_ORCHESTRATOR_MORNING_CHORES="0"\n' >>"$CONFIG/bosun.env"
+    printf 'sessions:\n%s\n' "$entry" >"$CONFIG/sessions.yml"
+    bosun start >"$OUT/prompts-start.txt" 2>&1
+  fi
+  check "the $PW window reaches a session" wait_for 120 idle "$PW"
+  idle "$PW" || return 1
+  prompts_window_checks
+}
+# Before anything is spent: the window alone in a session the part started, its launch line without auto mode, and
+# the recorder's hooks loaded (a SessionStart payload); else the part stops.
+only_this_window() { [ "$(tmux -L bosun list-windows -t =bosun -F '#{window_name}' 2>/dev/null)" = "$PW" ]; }
+recorder_ran() { [ -n "$(find "$PW_REC/payloads/inbox" -name '*SessionStart*' 2>/dev/null)" ]; }
+prompts_window_checks() {
+  local ok=0
+  if [ "$PW_STARTED" = 1 ]; then
+    check "the session it started holds $PW alone" only_this_window
+    only_this_window || ok=1
+  fi
+  check "... in the default permission mode (no auto on its launch line)" bash -c '[ -n "$1" ] && ! ps -o command= -p "$1" | grep -q -- "--permission-mode auto"' _ "$(pid_of "$PW")"
+  check "the recorder's hooks run in it (a SessionStart payload)" wait_for 30 recorder_ran
+  recorder_ran || ok=1
+  PW_T0=0
+  pw_collect setup
+  return "$ok"
+}
+prompts_teardown() {
+  local pid
+  cp "$OUT/prompts-sessions.yml" "$CONFIG/sessions.yml" && cp "$OUT/prompts-bosun.env" "$CONFIG/bosun.env"
+  if [ "$PW_STARTED" = 1 ]; then
+    bosun stop >/dev/null 2>&1
+  else
+    pid="$(pid_of "$PW")"
+    [ -z "$pid" ] || kill -TERM "$pid"
+    wait_for 30 bash -c '[ -z "$1" ] || ! kill -0 "$1"' _ "$pid"
+    tmux -L bosun kill-window -t "=bosun:=$PW" 2>/dev/null
+  fi
+  check "the $PW window is gone, and bosun.env and sessions.yml are as they were" bash -c \
+    '! tmux -L bosun list-windows -t =bosun -F "#{window_name}" 2>/dev/null | grep -qx "$1" && cmp -s "$2" "$3" && cmp -s "$4" "$5"' \
+    _ "$PW" "$OUT/prompts-bosun.env" "$CONFIG/bosun.env" "$OUT/prompts-sessions.yml" "$CONFIG/sessions.yml"
+}
+
+# An experiment: <prompt> sent once the window is settled (bosun send, as the phone's answers will be), then its
+# prompt awaited; each key's screen after it; at its end, its payloads, transcript and signals kept under its name.
+pw_send() { # <exp> <prompt>
+  wait_for 120 settled "$PW" || pw_recover "$1"
+  PW_T0="$(transcript_lines "$PW")" PW_SIG0="$(signal_lines)" PW_SENT_MS="$(ms)"
+  if bosun send --no-item "$PW" "$2" >>"$OUT/prompts-send.txt" 2>&1; then
+    [ -n "$PW_TRANSCRIPT" ] || { wait_for 15 test -n "$(transcript_of "$PW")" && PW_TRANSCRIPT="$(transcript_of "$PW")"; }
+    return 0
+  fi
+  obs_str "$1" send_failed "$(tail -3 "$OUT/prompts-send.txt")"
+  pw_screen "$1-send-failed"
+  return 1
+}
+pw_await() { # <exp> <seconds>: its prompt up within <seconds>; its screen kept either way
+  if poll "$2" prompt_up; then
+    transcript_since >"$PW_REC/payloads/$1--transcript-shown.json" # first: what it holds at the moment it is seen
+    obs "$1" shown_after_ms "$(($(ms) - PW_SENT_MS))"
+    poll 3 menu_shows
+    pw_screen "$1-shown"
+    obs_str "$1" bosun_status_shown "$(window "$PW" status)"
+    return 0
+  fi
+  obs "$1" shown false
+  pw_screen "$1-not-shown"
+  return 1
+}
+pw_key() { # <exp> <label> <tmux key...>: the key pressed, then the screen once it has changed and settled
+  local exp="$1" label="$2" before
+  shift 2
+  before="$(pw_plain)"
+  tmux -L bosun send-keys -t "=bosun:=$PW" "$@"
+  obs "$exp" "changed_after_$label" "$(bool poll 10 screen_changed "$before")"
+  poll 5 screen_steady
+  pw_screen "$exp-after-$label"
+  transcript_since >"$PW_REC/payloads/$exp--transcript-after-$label.json"
+  obs "$exp" "menu_after_$label" "$(bool menu_shows)"
+}
+pw_type() { pw_key "$1" "$2" -l "$3"; } # <exp> <label> <text>: typed, as a person types it
+pw_finish() {                           # <exp>: Enter on a menu still up, twice at most (a review step after the pick)
+  local n
+  for n in 1 2; do
+    menu_shows || return 0
+    pw_key "$1" "enter$n" Enter
+  done
+}
+pw_collect() { # <exp>
+  local file
+  for file in "$PW_REC/payloads/inbox/"*; do
+    [ -e "$file" ] && mv "$file" "$PW_REC/payloads/$1--${file##*/}"
+  done
+  transcript_since >"$PW_REC/payloads/$1--transcript.json"
+  tail -n +$((PW_SIG0 + 1)) "$STATE/signals/$PW.jsonl" 2>/dev/null | jsonl_array >"$PW_REC/payloads/$1--signals.json"
+  call_facts "$1"
+  return 0
+}
+# <exp>: for the window's own prompt (a PermissionRequest without agent_id; a subagent's call is in its own
+# transcript), whether the transcript held its call when the prompt was first seen (by tool name and input, in what
+# the transcript gained since the prompt went in), and when the hook ran (the side file).
+call_facts() {
+  local pr
+  pr="$(find "$PW_REC/payloads" -name "$1--*-PermissionRequest.json" 2>/dev/null | sort | head -1)"
+  [ -n "$pr" ] && jq -e '.agent_id == null' "$pr" >/dev/null 2>&1 || return 0
+  [ ! -f "$PW_REC/payloads/$1--transcript-shown.json" ] ||
+    obs "$1" call_in_transcript_at_show "$(jq -c --slurpfile pr "$pr" '$pr[0] as $p | [.[]? | select(.type == "assistant")
+      | .message.content[]? | select(.type == "tool_use" and .name == $p.tool_name and .input == $p.tool_input)] | length > 0' \
+      "$PW_REC/payloads/$1--transcript-shown.json")"
+  obs "$1" call_in_transcript_at_hook "$(jq -c '.call_in_transcript' "${pr%.json}.side.json" 2>/dev/null || echo null)"
+  obs "$1" pre_tool_use_is_call "$(pre_tool_use_is_call "$1" "$pr")"
+}
+# <exp> <PermissionRequest payload>: whether the tool_use_id of the newest PreToolUse line bosun's async hook
+# recorded for the prompt's tool (none of a subagent's) is the call's id in the transcript at the end; null when
+# either is missing (lib/claude_prompts.py takes the call from that line while the transcript lags).
+pre_tool_use_is_call() {
+  jq -c --slurpfile pr "$2" --slurpfile sig "$PW_REC/payloads/$1--signals.json" '$pr[0] as $p
+    | ([.[]? | select(.type == "assistant") | .message.content[]?
+        | select(.type == "tool_use" and .name == $p.tool_name and .input == $p.tool_input) | .id] | last) as $call
+    | ([$sig[0][]? | select(.event == "PreToolUse" and .agent == null and .kind == $p.tool_name) | .tool_use_id]
+        | last) as $hooked
+    | if $call == null or $hooked == null then null else $hooked == $call end' \
+    "$PW_REC/payloads/$1--transcript.json" 2>/dev/null || echo null
+}
+pw_settle() { # <exp> [seconds]: the turn over, or the window recovered; then what it left, kept
+  wait_for "${2:-180}" settled "$PW" || pw_recover "$1"
+  pw_collect "$1"
+  return 0
+}
+# A prompt left open must not wedge the rest: Esc, twice; else the window's Claude stopped and started again.
+pw_recover() { # <exp>
+  local pid
+  obs "$1" recovered true
+  pw_screen "$1-wedged"
+  tmux -L bosun send-keys -t "=bosun:=$PW" Escape
+  wait_for 20 idle "$PW" && return 0
+  tmux -L bosun send-keys -t "=bosun:=$PW" Escape
+  wait_for 20 idle "$PW" && return 0
+  pid="$(pid_of "$PW")"
+  [ -z "$pid" ] || kill -TERM "$pid"
+  wait_for 30 bash -c '[ -z "$1" ] || ! kill -0 "$1"' _ "$pid"
+  bosun refresh "$PW" >>"$OUT/prompts-start.txt" 2>&1
+  wait_for 120 idle "$PW"
+}
+
+row_of() { # <regex>: the first row of the screen's menu it matches, from its digit on, trimmed
+  pw_plain | python3 -c '
+import re, sys
+for line in sys.stdin.read().splitlines():
+    found = re.search(sys.argv[1] + ".*", line)
+    if found:
+        print(found.group(0).rstrip(" \u2502"))
+        break' "$1"
+}
+perm_ask() {
+  echo "Run exactly this shell command with the Bash tool, and nothing else: touch probe-$1. Then reply with just: done."
+}
+# While the first prompt waits, for 20 seconds: whether the call is in the transcript (when first seen) and whether
+# the session record's statusUpdatedAt moves.
+perm_watch() { # <exp> <marker>
+  local record first now t seen="" moved=false end=$((SECONDS + 20)) start
+  record="$(session_record)" t="$PW_TRANSCRIPT" start="$(ms)"
+  cp "$record" "$PW_REC/payloads/$1--session-record-shown.json" 2>/dev/null
+  first="$(jq -r '.statusUpdatedAt // empty' "$record" 2>/dev/null)"
+  while [ "$SECONDS" -lt "$end" ] && menu_shows; do
+    now="$(jq -r '.statusUpdatedAt // empty' "$record" 2>/dev/null)"
+    [ "$now" = "$first" ] || moved=true
+    [ -n "$seen" ] || ! call_in "$t" "$2" || seen="$(($(ms) - start))"
+    sleep 1
+  done
+  cp "$record" "$PW_REC/payloads/$1--session-record-later.json" 2>/dev/null
+  obs "$1" watched_ms "$(($(ms) - start))"
+  # From the watch's start to the poll that first found the call: its first poll when the call was there already.
+  obs "$1" call_seen_after_ms "${seen:-null}"
+  if [ -z "$first" ]; then
+    obs "$1" status_updated_at_stable null
+    obs_str "$1" status_note "no statusUpdatedAt in the session record"
+  else
+    obs "$1" status_updated_at_stable "$([ "$moved" = true ] && echo false || echo true)"
+  fi
+}
+# The Bash permission, and a digit: does it select, does it also submit?
+prompts_digit() {
+  local exp=perm-digit shown=false
+  pw_send "$exp" "$(perm_ask digit)" || return 1
+  if pw_await "$exp" 120; then shown=true; fi
+  check "the first Bash prompt shows (else the rest would spend for nothing)" test "$shown" = true
+  [ "$shown" = true ] || {
+    pw_settle "$exp"
+    return 1
+  }
+  perm_watch "$exp" probe-digit
+  pw_key "$exp" 1 1
+  obs "$exp" ran_after_1 "$(bool poll 10 test -e "$PW_DIR/probe-digit")"
+  if menu_shows; then
+    pw_key "$exp" enter Enter
+    obs "$exp" ran_after_enter "$(bool poll 10 test -e "$PW_DIR/probe-digit")"
+  fi
+  pw_settle "$exp"
+  return 0
+}
+perm_one_key() { # <exp> <marker> <label> <tmux key>
+  pw_send "$1" "$(perm_ask "$2")" || return 0
+  pw_await "$1" 120 || {
+    pw_settle "$1"
+    return 0
+  }
+  pw_key "$1" "$3" "$4"
+  pw_settle "$1"
+  obs "$1" ran "$(probe_ran "$2")"
+}
+# "No, and tell Claude what to do differently": its row's digit, then text typed after it, then Enter.
+tell_text() {
+  echo "Do not create that file. Reply with just: skipped"
+}
+perm_tell() {
+  local exp=perm-text row digit
+  pw_send "$exp" "$(perm_ask text)" || return 0
+  pw_await "$exp" 120 || {
+    pw_settle "$exp"
+    return 0
+  }
+  row="$(row_of '[0-9]+\. No')"
+  digit="$(printf '%s' "$row" | grep -oE '^[0-9]+')"
+  obs_str "$exp" no_row "$row"
+  obs_str "$exp" no_row_digit "$digit"
+  if [ -n "$digit" ]; then
+    pw_key "$exp" pick "$digit"
+    pw_type "$exp" typed "$(tell_text)"
+    pw_key "$exp" submit Enter
+  else
+    pw_key "$exp" escape Escape
+  fi
+  pw_settle "$exp"
+  obs "$exp" ran "$(probe_ran text)"
+  obs "$exp" text_in_transcript "$(jq -c --arg t "$(tell_text)" '[.[]? | select(tostring | contains($t)) | {type, tool_result: (tostring | contains("tool_result"))}]' "$PW_REC/payloads/$exp--transcript.json")"
+}
+# A subagent's permission prompt: is the main transcript's unresolved call then the Agent call?
+unresolved_jq() {
+  echo '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") | {id, name}] as $uses
+  | [.[] | select(.type == "user") | .message.content | arrays[]
+     | select(.type == "tool_result") | .tool_use_id] as $done
+  | [$uses[] | select(.id as $id | $done | index($id) | not)]'
+}
+prompts_subagent() {
+  local exp=subagent t file
+  pw_send "$exp" "Use the Agent tool, with subagent_type general-purpose, to run exactly this shell command with the Bash tool: touch probe-subagent. Do not run it yourself. Then reply with just: done." || return 0
+  pw_await "$exp" 180 || {
+    pw_settle "$exp" 240
+    return 0
+  }
+  t="$PW_TRANSCRIPT"
+  obs "$exp" unresolved_at_show "$(jq -R 'fromjson?' "$t" | jq -s -c "$(unresolved_jq)")"
+  # The subagent's own transcripts, beside the main one, as they are while it waits.
+  find "${t%.jsonl}" -name '*.jsonl' 2>/dev/null | while read -r file; do
+    tail -20 "$file" | jsonl_array >"$PW_REC/payloads/$exp--subagent-$(basename "$file" .jsonl).json"
+  done
+  pw_key "$exp" enter Enter
+  pw_settle "$exp" 240
+  obs "$exp" ran "$(probe_ran subagent)"
+}
+
+# AskUserQuestion: one question of three options (one marked Recommended), its keys; then two questions (tabs?).
+q_one() {
+  echo 'Call the AskUserQuestion tool exactly once, with one question. question: "Which fruit should the probe use?"; header: "Fruit"; multiSelect: false; options: label "Apple" with description "A red fruit"; label "Banana (Recommended)" with description "A yellow fruit"; label "Cherry" with description "A small dark fruit". When I have answered, reply with just the answer you got.'
+}
+q_two() {
+  echo 'Call the AskUserQuestion tool exactly once, with two questions, multiSelect false for both. First: question "Which fruit should the probe use?", header "Fruit", options "Apple", "Banana", "Cherry" (a short description each). Second: question "Which color should the probe use?", header "Color", options "Red", "Green", "Blue" (a short description each). When I have answered, reply with just the answers you got.'
+}
+question_answer() { # <exp>: what the tool returned, as the transcript holds it
+  local file="$PW_REC/payloads/$1--transcript.json"
+  obs "$1" tool_result "$(jq -c '[.[]? | select(.type == "user") | .message.content | if type == "array" then .[] else empty end | select(.type == "tool_result") | .content] | last' "$file" 2>/dev/null || echo null)"
+  obs "$1" tool_use_result "$(jq -c '[.[]? | select(.toolUseResult != null) | .toolUseResult] | last' "$file" 2>/dev/null || echo null)"
+}
+question_keys() { # <exp> <prompt> <keys as label:key...>: the question, then each key and its screen
+  local exp="$1" step
+  pw_send "$exp" "$2" || return 0
+  pw_await "$exp" 120 || {
+    pw_settle "$exp"
+    return 0
+  }
+  shift 2
+  for step in "$@"; do pw_key "$exp" "${step%%:*}" "${step#*:}"; done
+  pw_finish "$exp"
+  pw_settle "$exp"
+  question_answer "$exp"
+}
+question_other() {
+  local exp=q-other row digit
+  pw_send "$exp" "$(q_one)" || return 0
+  pw_await "$exp" 120 || {
+    pw_settle "$exp"
+    return 0
+  }
+  row="$(row_of '[0-9]+\. (Type something|Other)')"
+  digit="$(printf '%s' "$row" | grep -oE '^[0-9]+')"
+  obs_str "$exp" other_row "$row"
+  if [ -n "$digit" ]; then
+    pw_key "$exp" pick "$digit"
+    pw_type "$exp" typed "Durian"
+    pw_key "$exp" submit Enter
+    pw_finish "$exp"
+  else
+    pw_key "$exp" escape Escape
+  fi
+  pw_settle "$exp"
+  question_answer "$exp"
+}
+prompts_questions() {
+  question_keys q-digit "$(q_one)" 2:2
+  question_keys q-arrows "$(q_one)" down1:Down down2:Down enter:Enter
+  question_other
+  pw_send q-multi "$(q_two)" || return 0
+  if pw_await q-multi 120; then
+    obs_str q-multi tabs_line "$(pw_plain | grep -E 'Fruit.*Color|Color.*Fruit' | head -1 | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    pw_key q-multi 1a 1
+    pw_key q-multi 1b 1
+    pw_finish q-multi
+  fi
+  pw_settle q-multi
+  question_answer q-multi
+}
+
+markers_of() { # <plain screen file>: its prompt's lines (a question, the menu's rows), trimmed, as a JSON array
+  python3 - "$1" <<'PY'
+import json, re, sys
+try:
+    lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().replace(" ", " ").splitlines()
+except OSError:
+    lines = []
+kept = [s for s in (line.strip(" │❯─╭╮╰╯") for line in lines)
+        if re.match(r"\d+\.\s", s) or s.endswith("?") or s.startswith("Do you want")]
+print(json.dumps(kept or None))
+PY
+}
+notification_kinds() { # <exp>: the notification types its payloads carry, comma-separated, or none; nothing when
+  # its prompt never showed or the recorder left nothing of it (then "none" would be no observation)
+  local kinds
+  [ -f "$PW_REC/screens/$1-shown.txt" ] && [ -n "$(find "$PW_REC/payloads" -name "$1--[0-9]*.json" 2>/dev/null)" ] || return 0
+  kinds="$(find "$PW_REC/payloads" -name "$1--*-Notification-*.json" 2>/dev/null | sed -E 's/.*-Notification-(.*)\.json$/\1/' | sort -u | paste -sd, -)"
+  echo "${kinds:-none}"
+}
+# facts.json in the brief's shape, each answer derived from the observations (kept whole beside them), null with a
+# note where they do not settle it.
+facts_jq() {
+  echo '(reduce .[] as $o ({}; .[$o.exp][$o.key] = $o.value)) as $x
+  | ($x["perm-digit"] // {}) as $d | ($x["perm-text"] // {}) as $t | ($x["q-digit"] // {}) as $q
+  | def has_key($k): if . == null then null else has($k) end;
+  def across($k): [$x[] | .[$k]? | select(. != null)] | if length == 0 then null else all end;
+  {claude: $claude,
+   call_in_transcript_when_shown: across("call_in_transcript_at_show"),
+   call_in_transcript_at_hook: across("call_in_transcript_at_hook"),
+   pre_tool_use_is_call: across("pre_tool_use_is_call"),
+   permission_payload_has_tool_use_id: ($pr | has_key("tool_use_id")),
+   subagent_permission_payload_has_tool_use_id: ($spr | has_key("tool_use_id")),
+   subagent_permission_payload_has_agent_id: ($spr | has_key("agent_id")),
+   status_updated_at_stable: $d.status_updated_at_stable,
+   subagent_unresolved_is_agent_call: ($x.subagent.unresolved_at_show // []
+     | if length == 0 then null else (last.name | IN("Agent", "Task")) end),
+   permission: {keys: {
+       yes: ((select($d.ran_after_1 == true) | ["1"]) // (select($d.ran_after_enter == true) | ["1", "Enter"]) // null),
+       yes_default: ((select($x["perm-enter"].ran == true) | ["Enter"]) // null),
+       no: ((select($x["perm-esc"].ran == false and $x["perm-esc"].menu_after_escape == false) | ["Escape"]) // null),
+       text: {pick: (($t.no_row_digit // empty | [.]) // null),
+              submit: ((select($t.ran == false and (($t.text_in_transcript // []) | length) > 0) | ["Enter"]) // null)}},
+     markers: $pmarkers},
+   question: {signal: (if $qsignal == "" then null else $qsignal end),
+     pick: ((select($q.menu_after_2 == false and ($q.tool_result | tostring | test("Banana"))) | "digit")
+            // (select($x["q-arrows"].tool_result | tostring | test("Cherry")) | "arrows") // null),
+     other_row: ($x["q-other"].other_row // null),
+     multi_tabs: (if ($x["q-multi"].tabs_line // null) == null then null else true end),
+     markers: $qmarkers},
+   observations: $x}
+  | .notes = [paths(. == null) | map(tostring) | join(".") | select(startswith("observations") | not)
+              | . + ": not settled by this run; see observations and the screens"]
+    + ["call_in_transcript_when_shown: false when any of the window prompts had no tool_use of its name and input in the transcript as it was first seen (each: observations.<exp>.call_in_transcript_at_show)",
+       "call_in_transcript_at_hook: the same as the PermissionRequest hook ran, by the newest call with no result after it, its name and input a check (each: observations.<exp>.call_in_transcript_at_hook)",
+       "permission.keys.text: 4 (No), then the text sent as a new prompt with Enter, not keys inside the dialog",
+       "pre_tool_use_is_call: for each window prompt, the newest PreToolUse line of its tool in bosun'"'"'s signals names the call the transcript ends with (each: observations.<exp>.pre_tool_use_is_call)"]'
+}
+prompts_facts() {
+  local pr spr
+  pr="$(find "$PW_REC/payloads" -name 'perm-digit--*-PermissionRequest.json' 2>/dev/null | sort | head -1)"
+  spr="$(find "$PW_REC/payloads" -name 'subagent--*-PermissionRequest.json' 2>/dev/null | sort | head -1)"
+  touch "$PW_REC/observations.jsonl"
+  jq -s --arg claude "${PW_REC##*/}" \
+    --argjson pr "$(cat "$pr" 2>/dev/null || echo null)" --argjson spr "$(cat "$spr" 2>/dev/null || echo null)" \
+    --argjson pmarkers "$(markers_of "$PW_REC/screens/perm-digit-shown.plain.txt")" \
+    --argjson qmarkers "$(markers_of "$PW_REC/screens/q-digit-shown.plain.txt")" \
+    --arg qsignal "$(notification_kinds q-digit)" "$(facts_jq)" "$PW_REC/observations.jsonl" >"$PW_REC/facts.json"
+}
+# The folder, out through the run's output (the clone is deleted at its end): a tarball as hex lines, which the
+# masking of keys in mac.sh's output cannot touch, between two marker lines. Not when it holds a key's shape. To
+# take it back, from the run's output saved with tee:
+#   sed -n '/^=== prompts-record begin/,/^=== prompts-record end/p' run.log | sed '1d;$d' | xxd -r -p >record.tgz
+#   shasum -a 256 record.tgz   # the sum on the begin line
+#   tar -xzf record.tgz -C tests/fixtures/claude/prompts/   # its top folder is the Claude Code version
+prompts_emit() {
+  local tgz="$OUT/prompts-record.tgz" file
+  rmdir "$PW_REC/payloads/inbox" 2>/dev/null
+  mkdir -p "$OUT/prompts-withheld"
+  while IFS= read -r file; do
+    echo "  note  withheld from the printed record, as it holds a key's shape: ${file#"$PW_REC"/}"
+    mv "$file" "$OUT/prompts-withheld/"
+  done < <(LC_ALL=C grep -rlE 'sk-(ant|proj|svcacct|admin)-|ya29\.|AIza|GOCSPX-' "$PW_REC")
+  COPYFILE_DISABLE=1 tar -C "${PW_REC%/*}" -czf "$tgz" "${PW_REC##*/}" || return
+  echo "  note  the record is $PW_REC in the clone; it follows as a hex tarball ($(wc -c <"$tgz" | tr -d ' ') bytes)"
+  echo "=== prompts-record begin ${PW_REC##*/}.tgz sha256 $(shasum -a 256 "$tgz" | cut -d' ' -f1) ==="
+  xxd -p "$tgz"
+  echo "=== prompts-record end ==="
+}
+prompts() {
+  echo "Claude Code's prompts, recorded: screens, keys, payloads, transcript timing"
+  if prompts_setup && prompts_digit; then
+    perm_one_key perm-enter enter enter Enter
+    perm_one_key perm-esc esc escape Escape
+    perm_tell
+    prompts_subagent
+    prompts_questions
+  fi
+  prompts_facts
+  check "facts.json is written" jq -e '.claude' "$PW_REC/facts.json"
+  jq -c 'del(.observations)' "$PW_REC/facts.json" 2>/dev/null | sed 's/^/  note  facts: /'
+  prompts_teardown
+  prompts_emit
+}
+
+# The phone's answers through `bosun phone answer`, as the relay runs it, to a real Claude's permission prompts in
+# the prompts part's window: Yes by its label (the touch runs), then No with the phone's text on stdin (it does
+# not run, and the text reaches Claude as my prompt).
+PHONE_TEXT="use a different name"
+phone_ask() { # <jq field>: the field of this window's one permission ask in `bosun phone report --json`
+  bosun phone report --json </dev/null | jq -r --arg w "$PW" "[.asks[] | select(.window == \$w and .kind == \"permission\")] | if length == 1 then .[0].$1 // empty else empty end"
+}
+phone_text_in_transcript() {
+  [ -n "$PW_TRANSCRIPT" ] && jq -e -s --arg t "$PHONE_TEXT" 'any(.[]; .type == "user" and ((.message.content | tostring) | contains($t)))' "$PW_TRANSCRIPT" >/dev/null
+}
+phone_answer_live() {
+  local id yes
+  echo "the phone's answers to a real Claude's permission prompts"
+  PW_TRANSCRIPT="" # this window's own, not the prompts part's from earlier in the run
+  if prompts_setup && pw_send phone-yes "$(perm_ask phone-yes)" && pw_await phone-yes 120; then
+    id="$(phone_ask id)" yes="$(phone_ask yes)"
+    check "bosun phone report --json shows the ask" test -n "$id"
+    check "bosun phone answer --choice <its yes label> exits 0" bosun phone answer "$id" --choice "${yes:-Yes}" --json
+    check "... and the touch runs" wait_for 60 test -e "$PW_DIR/probe-phone-yes"
+    pw_settle phone-yes
+    if pw_send phone-text "$(perm_ask phone-text)" && pw_await phone-text 120; then
+      id="$(phone_ask id)"
+      check "a second ask is in the report" test -n "$id"
+      check "bosun phone answer --text - (the phone's text on stdin) exits 0" bash -c 'printf %s "$2" | bosun phone answer "$1" --text - --json' _ "$id" "$PHONE_TEXT"
+      pw_settle phone-text
+      check "... a No: the touch does not run" test ! -e "$PW_DIR/probe-phone-text"
+      check "... and the text reaches Claude as a prompt in its transcript" wait_for 30 phone_text_in_transcript
+    fi
+  fi
+  prompts_teardown
+}
+
 source "$(dirname "$0")/live_agy.sh"
 
 # ---- the parts of `go` on Claude Code and Codex (tests/sandbox/e2e_parts.sh) ----------------------------------------
@@ -1575,6 +2206,8 @@ claude_only() { # <what>: Claude Code's alone (its sessions are where quotes are
 }
 part_install() { install_it; }
 part_windows() { real_windows; }
+part_prompts() { claude_only "Claude Code's prompts" && prompts; }
+part_phone_answer() { claude_only "the phone's answers" && phone_answer_live; }
 part_hand_over() {
   hand_over
   show_what_happened
@@ -1633,6 +2266,8 @@ other_steps() {
 other_steps "$@"
 part install "the first-run screens, the install by what it says, the world's windows named and its ontology seeded" covers 'get.sh,bin/bosun,install.sh,lib/preflight.sh,lib/harnesses/claude.sh,lib/harnesses/codex.sh,lib/init*.py,lib/claude_state.py,lib/codex_state.py,libexec/bosun-init,libexec/bosun-doctor,tests/sandbox/live/**,tests/fixtures/knowledge/acme-import.jsonl'
 part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line'
+part prompts "Claude Code's prompts recorded: screens, keys, transcript timing" needs install paid covers 'lib/claude_state.py,lib/claude_prompts.py,lib/signals.py,lib/common.sh#signal_hook_settings,lib/pane_input.py,lib/screen_text.py,tests/fixtures/claude/prompts/**'
+part phone-answer "the phone's answers (bosun phone answer, as the relay runs it) to a real Claude's permission prompts" needs install paid covers 'lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,libexec/bosun-phone'
 part hand-over "a real task, from the orchestrator to the repo window, reported and a pull request opened" needs windows paid covers 'orchestrator/policy.md,orchestrator/plugin/**,orchestrator/tasks/**,lib/delegate.py,libexec/bosun-delegate,lib/hook.py,lib/ledger.py,lib/guard.py,libexec/bosun-guard,lib/common.sh#repo_slug_of_dir'
 part ontology "the ontology end to end: a brief's pack, a retired environment, routing, a rule captured in my words" needs windows paid covers 'orchestrator/knowledge.md,lib/knowledge.py,lib/knowledge_query.py,lib/knowledge_review.py,lib/knowledge_model.py,libexec/bosun-kg,lib/agent_state.py,lib/approvals.py,lib/delegate.py,lib/common.sh#knowledge_rules,lib/common.sh#window_knowledge_prompt,lib/common.sh#orchestrator_policy'
 part plugin-pickup "whether a running Claude picks up a changed command file of its plugin" needs install paid covers 'orchestrator/plugin/**'

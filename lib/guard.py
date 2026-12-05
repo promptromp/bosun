@@ -192,6 +192,16 @@ SEND_OPENS_SESSION = (
     "--new|--start (after my approval), not bosun send"
 )
 SUBSTITUTIONS = ("$(", "`")
+# What only the phone relay's job does (docs/design/phone-relay.md): answer a window's prompt, turn the
+# relay on or off, and send as the relay (BOSUN_VIA_RELAY=1 marks a message as mine, from the phone).
+# Never the orchestrator.
+VIA_RELAY = "BOSUN_VIA_RELAY"
+RELAY_SWITCHES = frozenset({"on", "off"})
+PHONE_ONLY = (
+    "only the phone relay answers a window's prompt for the phone (bosun phone answer), turns the relay "
+    "on or off (bosun phone relay on|off; I do that at the Mac) or sends as the relay (BOSUN_VIA_RELAY): "
+    "a message so sent would count as mine, from the phone. Ask me instead"
+)
 MIN_COMMAND_WORDS = 2
 MCP_NAME_PARTS = 3  # mcp__<server>__<tool>
 # Where a tool's name breaks into words: "_", "-", and before an upper-case letter that follows a lower-case
@@ -1178,6 +1188,33 @@ def send_without_item(words: list[str]) -> str | None:
     return SEND_WITHOUT_ITEM
 
 
+def names_via_relay(parsed: Parsed) -> bool:
+    """Whether a part of the command names BOSUN_VIA_RELAY outside the quoted heredoc bodies of its data
+    commands (a task's or a message's text may mention it): any assignment, export or env, but also a mere
+    mention, since the guard does not read every way a shell sets a variable."""
+    for part in parsed.parts:
+        text = part.text
+        for body in parsed.data:
+            text = text.replace(body, "")
+        if VIA_RELAY in text:
+            return True
+    return False
+
+
+def phone_only(words: list[str]) -> str | None:
+    """What only the phone relay may run: bosun phone answer, bosun phone relay on|off (a command naming
+    BOSUN_VIA_RELAY is forbidden_bash's, whole)."""
+    if not is_bosun(words, "phone") or len(words) <= MIN_COMMAND_WORDS:
+        return None
+    # The subcommand is the first word that is no option: `bosun phone --json answer ...` answers too.
+    at = next((n for n in range(MIN_COMMAND_WORDS, len(words)) if not words[n].startswith("-")), None)
+    if at is None:
+        return None
+    if words[at] == "answer" or (words[at] == "relay" and RELAY_SWITCHES & set(words[at + 1 :])):
+        return PHONE_ONLY
+    return None
+
+
 def carries_text(words: list[str]) -> bool:
     """A bosun command whose arguments hold text from a person (mine, or someone's I pass on)."""
     if any(is_bosun(words, name) for name in TEXT_COMMANDS):
@@ -1226,13 +1263,17 @@ def admin_merge(words: list[str]) -> str | None:
 
 def forbidden(parsed: Parsed) -> str | None:
     """Why what <parsed> runs is never allowed, or None (each command judged with the text it was
-    written in, so a substitution inside `bash -c '...'` counts as the inner shell would run it)."""
+    written in, so a substitution inside `bash -c '...'` counts as the inner shell would run it). One that
+    names BOSUN_VIA_RELAY (see names_via_relay) is the relay's own."""
+    if names_via_relay(parsed):
+        return PHONE_ONLY
     for part in parsed.parts:
         for words in part.commands:
             if len(words) < MIN_COMMAND_WORDS:
                 continue
             reason = (
                 text_command_risk(words, part.text)
+                or phone_only(words)
                 or send_without_item(words)
                 or force_push(words)
                 or admin_merge(words)
@@ -1786,7 +1827,7 @@ def approved_commands(event: dict[str, Any], settings: ApprovalSettings) -> list
             (item["id"], proposal["spec"]["command"])
             for item, proposal in approvals.pending_specs(book["items"])
             if proposal["spec"].get("type") == approvals.RUN
-            and approvals.approval_problem(proposal, prompts, settings.speaker) is None
+            and approvals.approval_problem(item, prompts, settings.speaker) is None
         ]
 
 

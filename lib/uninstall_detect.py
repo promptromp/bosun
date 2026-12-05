@@ -263,6 +263,12 @@ def app_leftovers() -> tuple[str, ...]:
     return tuple(sorted(str(path) for path in found if path.is_dir() and not path.is_symlink()))
 
 
+def relay_folder() -> str:
+    """~/.local/share/bosun-relay, where `bosun phone relay on` places the relay's bundle, if it is there."""
+    folder = Path.home() / ".local" / "share" / "bosun-relay"
+    return str(folder) if folder.is_dir() and not folder.is_symlink() else ""
+
+
 def detect(env: Mapping[str, str], root: Path) -> Facts:
     config_dir = Path(env.get("BOSUN_CONFIG_DIR") or Path.home() / ".config" / "bosun")
     state_dir = Path(env.get("BOSUN_STATE_DIR") or Path.home() / ".local" / "state" / "bosun")
@@ -285,6 +291,7 @@ def detect(env: Mapping[str, str], root: Path) -> Facts:
         app=app,
         app_other=app_other,
         app_leftovers=app_leftovers(),
+        relay=relay_folder(),
         repeating=uninstall_macos.repeating_events(),
         wake_at=wake_at(env),
         days=env.get("BOSUN_DAYS", ""),

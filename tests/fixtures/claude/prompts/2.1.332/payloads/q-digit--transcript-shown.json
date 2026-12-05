@@ -1,0 +1,48 @@
+[
+  {
+    "type": "file-history-snapshot",
+    "messageId": "a2e50935-c52d-4343-938e-e1f43dc79373",
+    "snapshot": {
+      "messageId": "a2e50935-c52d-4343-938e-e1f43dc79373",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:39:50.169Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "1a78fb7f-13e9-4a09-87b6-1b8b67c3d27a",
+    "isSidechain": false,
+    "promptId": "dab78cb4-bc73-4930-9e49-63aa0f8a4d4c",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Call the AskUserQuestion tool exactly once, with one question. question: \"Which fruit should the probe use?\"; header: \"Fruit\"; multiSelect: false; options: label \"Apple\" with description \"A red fruit\"; label \"Banana (Recommended)\" with description \"A yellow fruit\"; label \"Cherry\" with description \"A small dark fruit\". When I have answered, reply with just the answer you got."
+    },
+    "uuid": "a2e50935-c52d-4343-938e-e1f43dc79373",
+    "timestamp": "2026-12-04T18:39:50.023Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "dab78cb4-bc73-4930-9e49-63aa0f8a4d4c",
+    "turnPosition": {
+      "promptIndex": 7,
+      "turnIndex": 8
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:50.179Z",
+    "trimmed": "1631 characters left out of the fixture"
+  }
+]

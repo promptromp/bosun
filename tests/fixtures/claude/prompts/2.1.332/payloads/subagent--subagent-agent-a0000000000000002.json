@@ -1,0 +1,198 @@
+[
+  {
+    "parentUuid": null,
+    "isSidechain": true,
+    "promptId": "124de990-00d9-4bed-9e17-50581abd5fd2",
+    "agentId": "a0000000000000002",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Run exactly this shell command with the Bash tool, and nothing else: touch probe-subagent. Then reply with just: done."
+    },
+    "rowSource": "recorded",
+    "uuid": "a893e0bf-0cc4-4311-8cec-e4664f956f0d",
+    "timestamp": "2026-12-04T18:39:30.526Z",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "attachment",
+    "uuid": "8caeda51-bf6e-454c-90e9-fae51010ab0a",
+    "parentUuid": "a893e0bf-0cc4-4311-8cec-e4664f956f0d",
+    "timestamp": "2026-12-04T18:39:30.533Z",
+    "trimmed": "1261 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "42c29b3a-30e6-4833-afe4-4286be1fe25e",
+    "parentUuid": "8caeda51-bf6e-454c-90e9-fae51010ab0a",
+    "timestamp": "2026-12-04T18:39:30.534Z",
+    "trimmed": "1631 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "4e3bd1c8-15ac-40f7-8514-021c10b6e871",
+    "parentUuid": "42c29b3a-30e6-4833-afe4-4286be1fe25e",
+    "timestamp": "2026-12-04T18:39:30.534Z",
+    "trimmed": "873 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "d6c34167-1cc4-4a0a-8047-12aefa53d3d6",
+    "parentUuid": "4e3bd1c8-15ac-40f7-8514-021c10b6e871",
+    "timestamp": "2026-12-04T18:39:30.536Z",
+    "trimmed": "17269 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "3f914d67-f28d-4055-9463-370daec52981",
+    "parentUuid": "d6c34167-1cc4-4a0a-8047-12aefa53d3d6",
+    "timestamp": "2026-12-04T18:39:30.588Z",
+    "trimmed": "1510 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "9218e357-c579-4087-8edf-ddcdcfa484a7",
+    "parentUuid": "3f914d67-f28d-4055-9463-370daec52981",
+    "timestamp": "2026-12-04T18:39:30.588Z",
+    "trimmed": "551 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "565ffb93-3f92-4334-b1b7-04d0f9f1f280",
+    "parentUuid": "9218e357-c579-4087-8edf-ddcdcfa484a7",
+    "timestamp": "2026-12-04T18:39:30.589Z",
+    "trimmed": "1314 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "01d7d7d9-e00c-4550-a813-d3d3556b60b3",
+    "parentUuid": "565ffb93-3f92-4334-b1b7-04d0f9f1f280",
+    "timestamp": "2026-12-04T18:39:30.590Z",
+    "trimmed": "3644 characters left out of the fixture"
+  },
+  {
+    "type": "api-request-shape",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:30.595Z",
+    "trimmed": "43797 characters left out of the fixture"
+  },
+  {
+    "type": "api-request-blob",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": null,
+    "trimmed": "1660 characters left out of the fixture"
+  },
+  {
+    "type": "api-request-blob",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": null,
+    "trimmed": "9771 characters left out of the fixture"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:30.595Z",
+    "trimmed": "1554 characters left out of the fixture"
+  },
+  {
+    "parentUuid": "01d7d7d9-e00c-4550-a813-d3d3556b60b3",
+    "isSidechain": true,
+    "agentId": "a0000000000000002",
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000050",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_010000000000000000000034",
+          "name": "Bash",
+          "input": {
+            "command": "touch probe-subagent",
+            "description": "Create probe-subagent file"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 18507,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 83,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 18507
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 83,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 18507,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 18507,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "toolInputStreamMs": 456,
+    "wireToolInputs": {
+      "toolu_010000000000000000000034": {
+        "command": "touch probe-subagent",
+        "description": "Create probe-subagent file"
+      }
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000051",
+    "requestRef": "34899862-1bbf-455f-86f8-8256b7eeba44",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "attributionAgent": "general-purpose",
+    "type": "assistant",
+    "uuid": "6e907f6d-86dc-4f8a-854c-9ce7a6fa05be",
+    "timestamp": "2026-12-04T18:39:32.398Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  }
+]

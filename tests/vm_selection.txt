@@ -123,6 +123,7 @@ none lib/ws_summary.py
 none lib/lineage.py
 none lib/tickets.py
 none lib/similar.py
+# Pure and read by no command yet: the task that adds the command removes this line and covers the module.
 none lib/repo_mask.py
 none libexec/bosun-attach
 none libexec/bosun-chores
@@ -197,6 +198,7 @@ minutes run/releases 0.4
 minutes run/branch 0.3
 minutes run/rerun 0.2
 minutes run/app-tools 0.6
+minutes run/relay 0.3
 minutes run/uninstall 0.5
 minutes work 1.0
 minutes work/install 1.0
@@ -226,6 +228,8 @@ minutes app/reboot 2.1
 minutes live 2.0
 minutes live/install 0.5
 minutes live/windows 3.0
+minutes live/prompts 6.0
+minutes live/phone-answer 2.5
 minutes live/hand-over 1.5
 minutes live/ontology 4.0
 minutes live/plugin-pickup 1.0
