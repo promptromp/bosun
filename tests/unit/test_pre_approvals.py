@@ -257,7 +257,9 @@ class QueueWatchStepTest(PreApprovalTestCase):
         failed = queue_watch.Drop(
             w, queue_watch.FAILED_RUN, "https://example.com/run/1", "main", auto_merge=False
         )
-        self.assertIn("a flaky failure:", queue_watch.next_step(failed))
+        self.assertIn(
+            "re-check a flaky one and report; once it reports CI green", queue_watch.next_step(failed)
+        )
 
     def test_without_one_it_asks_for_my_approval(self) -> None:
         w = self.watched()

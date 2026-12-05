@@ -304,8 +304,8 @@ def ahead_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
     )
     if drop.cause == FAILED_RUN:
         return (
-            f"read the failed run; a flaky failure: {then}; a real one: bosun delegate --update "
-            f"'{w.item_id}' to {holder} to fix it, and once it reports CI green, the same"
+            f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder}: to fix a real "
+            f"failure, or to re-check a flaky one and report; once it reports CI green, {then}"
         )
     return f"{take_base}; once it reports CI green on the new head, {then}"
 
