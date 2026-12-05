@@ -2150,9 +2150,17 @@ def parse_until(value: str | None, moment: datetime) -> datetime:
     return until
 
 
-def ahead_items(ledger: Ledger, ids: list[str], action: str) -> list[Item]:
-    """The open items a pre-approval names, each one a PR the action may cover (approvals.ahead_scope_problem
-    for the item's own `gh pr <action> <URL>`)."""
+def ahead_actions(value: str) -> str:
+    """--action: one or more of approvals.AHEAD_ACTIONS, comma-separated (merge,ready), in their order."""
+    names = [a.strip() for a in value.split(",") if a.strip()]
+    if not names or any(a not in approvals.AHEAD_ACTIONS for a in names):
+        raise argparse.ArgumentTypeError(f"takes {' or '.join(approvals.AHEAD_ACTIONS)}, comma-separated")
+    return ",".join(a for a in approvals.AHEAD_ACTIONS if a in names)
+
+
+def ahead_items(ledger: Ledger, ids: list[str], actions: str) -> list[Item]:
+    """The open items a pre-approval names, each one a PR every action may cover
+    (approvals.ahead_scope_problem for the item's own `gh pr <action> <URL>`)."""
     found = []
     for item_id in dict.fromkeys(ids):
         item = get_item(ledger, item_id)
@@ -2161,10 +2169,11 @@ def ahead_items(ledger: Ledger, ids: list[str], action: str) -> list[Item]:
         url = item.get("url") or (
             approvals.pr_url(item_id) if item.get("kind") == approvals.MY_PR_KIND else ""
         )
-        own = {"type": approvals.RUN, "command": f"gh pr {action} {url}"}
-        problem = approvals.ahead_scope_problem(item, action, own)
-        if problem:
-            raise LedgerError(f"{item_id}: {problem}")
+        for action in actions.split(","):
+            own = {"type": approvals.RUN, "command": f"gh pr {action} {url}"}
+            problem = approvals.ahead_scope_problem(item, actions, own)
+            if problem:
+                raise LedgerError(f"{item_id}: {problem}")
         found.append(item)
     return found
 
@@ -2197,6 +2206,8 @@ def cmd_pre_approve(args: argparse.Namespace) -> str:
     """Record my yes ahead of time (approvals.Grant) on each named PR, or with --revoke end it."""
     if args.revoke:
         return revoke_grants(args.ids, args.note)
+    if args.offer:
+        return offer_grant(args)
     quote = approvals.normalize(args.quote or "")
     if not quote or len(quote) > MAX_QUOTE_LENGTH:
         raise LedgerError(
@@ -2221,6 +2232,31 @@ def cmd_pre_approve(args: argparse.Namespace) -> str:
     )
 
 
+def offer_grant(args: argparse.Namespace) -> str:
+    """Offer the pre-approval for my yes on the phone (approvals.Offer): bosun's report sends it as a card
+    that lists the PRs, the calls and until when; Approve there records it. No words of mine yet."""
+    if args.quote:
+        raise LedgerError("--offer records no words of mine: it asks for my yes on the phone; drop --quote")
+    ids = list(dict.fromkeys(args.ids))
+    if len(ids) > approvals.MAX_OFFER_ITEMS:
+        raise LedgerError(
+            f"an offer covers at most {approvals.MAX_OFFER_ITEMS} PRs, so its card lists them all"
+        )
+    if not 1 <= args.runs <= approvals.MAX_AHEAD_RUNS:
+        raise LedgerError(f"--runs takes 1 to {approvals.MAX_AHEAD_RUNS} runs per PR")
+    moment = datetime.now(UTC).replace(microsecond=0)
+    until = parse_until(args.until, moment).astimezone(UTC).isoformat(timespec="seconds")
+    offer = approvals.Offer(moment.isoformat(timespec="seconds"), tuple(ids), args.action, until, args.runs)
+    with locked_ledger(write=True) as ledger:
+        for item in ahead_items(ledger, ids, args.action):
+            record(item, approvals.PRE_APPROVAL_OFFERED, "offered for my yes on the phone", **offer.entry())
+    return (
+        f"ok: offered a pre-approval of {args.action} on {', '.join(ids)} until {until}, up to {args.runs} "
+        "run(s) each, for my yes on the phone. Nothing is approved until I answer it there (or say yes in "
+        "chat: then record it with --quote as usual)"
+    )
+
+
 def revoke_grants(ids: list[str], note: str) -> str:
     with locked_ledger(write=True) as ledger:
         ended = []
@@ -2235,11 +2271,12 @@ def revoke_grants(ids: list[str], note: str) -> str:
 
 
 def grant_line(item: Item, grant: approvals.Grant) -> str:
-    used = approvals.runs_since(item, grant)
-    return (
-        f"{item['id']}  {grant.action} until {grant.until}, {used} of {grant.runs} run(s) used, "
-        f"given {grant.at} ('{grant.quote}')"
+    used = ", ".join(
+        f"{approvals.runs_since(item, grant, action)} of {grant.runs} {action} run(s) used"
+        for action in grant.actions
     )
+    given = "on the phone" if grant.via == approvals.PHONE_VIA else f"('{grant.quote}')"
+    return f"{item['id']}  {grant.action} until {grant.until}, {used}, given {grant.at} {given}"
 
 
 def cmd_pre_approvals(_args: argparse.Namespace) -> str:
@@ -2251,7 +2288,12 @@ def cmd_pre_approvals(_args: argparse.Namespace) -> str:
             for item in by_creation(ledger["items"].values())
             if is_open(item) and (grant := approvals.live_grant(item, moment))
         ]
-    return "\n".join(lines) or "no pre-approval holds now"
+        offers = [
+            f"offered on the phone: {offer.action} on {', '.join(offer.items)} until {offer.until}, "
+            f"{offer.runs} run(s) each (since {offer.at})"
+            for _item, offer in approvals.open_offers(ledger["items"], moment)
+        ]
+    return "\n".join(lines + offers) or "no pre-approval holds now"
 
 
 APPROVAL_CARRIED_OUT = "approval-carried-out"
@@ -4691,10 +4733,11 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
         [
             (("ids",), {"nargs": "+", "metavar": "id"}),
             (("--quote",), {}),
-            (("--action",), {"choices": tuple(approvals.AHEAD_ACTIONS), "default": "merge"}),
+            (("--action",), {"type": ahead_actions, "default": "merge"}),
             (("--until",), {}),
             (("--runs",), {"type": int, "default": approvals.DEFAULT_AHEAD_RUNS}),
             (("--revoke",), {"action": "store_true"}),
+            (("--offer",), {"action": "store_true"}),
             (("--note",), {"default": ""}),
         ],
     ),

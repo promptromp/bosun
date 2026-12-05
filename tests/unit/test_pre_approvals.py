@@ -19,6 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_state
 import approvals
 import ledger
+import phone_answer
+import phone_proposals
+import phone_report
 import queue_watch
 from test_approvals import OTHER_PR, PR, PR_URL, StandingTestCase, reply, run, typed
 from test_post_tool_use import BASH_OK, SESSION
@@ -95,7 +98,7 @@ class RecordTest(PreApprovalTestCase):
             self.assertEqual(entry[approvals.VERIFIED_KEY], entry["at"])
         listing = run("pre-approvals")
         self.assertIn(f"{PR}  merge until", listing)
-        self.assertIn("0 of 2 run(s) used", listing)
+        self.assertIn("0 of 2 merge run(s) used", listing)
 
     def test_refused_from_a_terminal_and_for_words_that_did_not_answer_the_prs(self) -> None:
         self.approving_in(None)
@@ -194,7 +197,7 @@ class GuardTest(PreApprovalTestCase):
         self.assertIn("not reported CI green since its last merge run", self.denial(self.merge_call()) or "")
         self.fixed()
         self.assertTrue(self.allowed(self.merge_call()))
-        self.assertIn("2 of 3 run(s) used", run("pre-approvals"))
+        self.assertIn("2 of 3 merge run(s) used", run("pre-approvals"))
 
     def test_its_runs_time_and_revocation_end_it(self) -> None:
         self.grant("--runs", "1")
@@ -206,7 +209,7 @@ class GuardTest(PreApprovalTestCase):
         self.drop()
         self.fixed()
         run("propose", PR, "--run", MERGE)
-        self.assertIn("used all 1 runs", self.denial(self.merge_call()) or "")
+        self.assertIn("used all 1 merge runs", self.denial(self.merge_call()) or "")
         self.ready(OTHER_PR)
         other = f"gh pr merge {OTHER_URL} --squash"
         run("propose", OTHER_PR, "--run", other)
@@ -266,6 +269,119 @@ class QueueWatchStepTest(PreApprovalTestCase):
         self.assertEqual(w.pre_approved, "")
         step = queue_watch.next_step(queue_watch.Drop(w, queue_watch.CONFLICT, "", "main", auto_merge=False))
         self.assertIn("for my approval", step)
+
+
+READY = f"gh pr ready {PR_URL}"
+
+
+class ReadyTest(PreApprovalTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.env.pop("BOSUN_STANDING_CLASSES")  # pr-housekeeping would let gh pr ready through by itself
+
+    def test_ready_ahead_of_time_counts_its_runs_apart_from_the_merge(self) -> None:
+        self.grant("--action", "ready,merge", "--runs", "1")
+        self.assertIn(f"{PR}  merge,ready until", run("pre-approvals"))
+        self.ready()
+        run("propose", PR, "--run", READY)
+        call = self.merge_call(READY)
+        self.assertTrue(self.allowed(call))
+        self.settle(call)
+        run("propose", PR, "--run", MERGE)  # the ready run used no merge run
+        self.assertTrue(self.allowed(self.merge_call()))
+        self.assertIn("1 of 1 merge run(s) used, 1 of 1 ready run(s) used", run("pre-approvals"))
+
+    def test_only_what_was_named(self) -> None:
+        self.grant("--action", "ready")
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        self.assertFalse(self.allowed(self.merge_call()))  # a merge was not named
+        run("propose", PR, "--run", f"gh pr ready {PR_URL} --undo")
+        self.assertFalse(self.allowed(self.merge_call(f"gh pr ready {PR_URL} --undo")))
+        run("propose", PR, "--run", READY)
+        self.assertTrue(self.allowed(self.merge_call(READY)))
+        with self.assertRaises(SystemExit):
+            run("pre-approve", PR, "--quote", YES, "--action", "comment")
+
+
+class PhoneOfferTest(PreApprovalTestCase):
+    """A pre-approval offered for my yes on the phone: bosun writes its card; Approve records the grant."""
+
+    def state_dir(self) -> Path:
+        return ledger.STORE.ledger_file.parent
+
+    def offered(self, until: str = "8h") -> str:
+        out = str(run("pre-approve", PR, OTHER_PR, "--offer", "--action", "merge,ready", "--until", until))
+        self.assertIn("for my yes on the phone", out)
+        offers = [f for f in phone_proposals.proposal_facts(list(self.items().values())) if f.effect]
+        found = [f for f in offers if f.label.startswith("Pre-approve")]
+        self.assertEqual(len(found), 1)
+        return phone_report.proposal_ask_id(found[0])
+
+    def answer(self, ask_id: str, choice: str, record: str = "record-1") -> phone_answer.Outcome:
+        outcome = phone_proposals.answer(self.state_dir(), ask_id, choice, None, record, {})
+        ledger.configure(self.state_dir())
+        return outcome
+
+    def test_its_card_lists_every_pr_and_when_it_ends(self) -> None:
+        self.offered()
+        facts = next(
+            f
+            for f in phone_proposals.proposal_facts(list(self.items().values()))
+            if f.label.startswith("Pre")
+        )
+        self.assertTrue(facts.answerable)
+        self.assertEqual(facts.label, "Pre-approve: merge and mark ready")
+        self.assertIn("acme/exporter#102", facts.body)
+        self.assertIn("acme/exporter#103", facts.body)
+        self.assertIn("until 20", facts.subtitle)
+        self.assertIn("offered on the phone: merge,ready", run("pre-approvals"))
+        self.assertNotIn(f"{PR}  merge", run("pre-approvals"))  # nothing granted yet
+
+    def test_approve_records_the_grant_and_the_guard_takes_it_without_words(self) -> None:
+        ask = self.offered()
+        self.assertEqual(self.answer(ask, "Approve").exit, phone_answer.OK)
+        for item_id in (PR, OTHER_PR):
+            entry = self.item(item_id)["history"][-1]
+            self.assertEqual(
+                (entry["event"], entry["via"], entry["answer"]), (approvals.PRE_APPROVED, "phone", "record-1")
+            )
+        self.assertIn("on the phone", run("pre-approvals"))
+        self.assertEqual(
+            self.answer(ask, "Approve").exit, phone_answer.OK
+        )  # the relay's retry: recorded once
+        self.assertEqual(sum(e["event"] == approvals.PRE_APPROVED for e in self.item(PR)["history"]), 1)
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        self.transcript.write_text("")  # no words of mine anywhere: the phone's Face ID stands for them
+        self.assertTrue(self.allowed(self.merge_call()))
+
+    def test_reject_declines_it_and_a_changed_offer_is_another_ask(self) -> None:
+        ask = self.offered()
+        newer = self.offered("9h")
+        self.assertNotEqual(ask, newer)
+        self.assertEqual(self.answer(ask, "Approve").exit, phone_answer.GONE)
+        self.assertEqual(self.answer(newer, "Reject").exit, phone_answer.OK)
+        self.assertEqual(self.item(PR)["history"][-1]["event"], approvals.PRE_APPROVAL_DECLINED)
+        self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
+
+    def test_an_offer_is_bounded_and_records_no_words(self) -> None:
+        with self.assertRaisesRegex(ledger.LedgerError, "records no words"):
+            run("pre-approve", PR, "--offer", "--quote", YES)
+        many = [f"mypr:acme/exporter#{n}" for n in range(200, 200 + approvals.MAX_OFFER_ITEMS + 1)]
+        with self.assertRaisesRegex(ledger.LedgerError, "at most"):
+            run("pre-approve", *many, "--offer")
+
+    def test_a_grant_with_no_words_and_no_phone_is_refused(self) -> None:
+        with ledger.locked_ledger(write=True) as book:
+            moment = datetime.now(UTC).replace(microsecond=0)
+            grant = approvals.Grant(
+                moment.isoformat(), "x", "merge", (moment + timedelta(hours=8)).isoformat(), 3, "", "", False
+            )
+            ledger.record(book["items"][PR], approvals.PRE_APPROVED, "x", **approvals.grant_entry(grant))
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        self.assertIn("does not count", self.denial(self.merge_call()) or "")
 
 
 class PureTest(unittest.TestCase):

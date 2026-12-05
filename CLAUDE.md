@@ -93,8 +93,9 @@ of truth, so don't copy rules into this file.
   and exact matching, whose prompts count for an approval's quote and since when (`yes_since`: a proposal recorded
   just after the plan that showed it), the standing classes (`STANDING_CLASSES`), matching a call's result to the
   approval it used and where a proposal stands for me (`proposal_status`), and pre-approvals (`Grant`: my yes
-  ahead of time for merges of named PRs, `ledger pre-approve`, a `pre-approved` history entry; `pre_approved` in
-  the guard, `covered`/`needs_you_now` in the lists); `lib/approval_words.py` (pure): whether a quote is
+  ahead of time for merges or ready of named PRs, `ledger pre-approve`, a `pre-approved` history entry; `pre_approved`
+  in the guard, `covered`/`needs_you_now` in the lists; `Offer`, a grant offered on the phone, whose card and answer
+  are `lib/phone_proposals.py`'s); `lib/approval_words.py` (pure): whether a quote is
   my words (`approval_quote_in`, `QUOTE_RULE`; whether they say yes is the orchestrator's judgment by `policy.md`,
   measured by the cases in `evals/approvals/`), which
   `ledger approve`, the guard and `kg`'s quotes (`words_in`) use; `ledger propose --send|--run|--tool` and `ledger approve` store

@@ -463,8 +463,9 @@ approval for an earlier version, or an approved call that failed), whatever its 
 task to accept, an outreach message, a learning change. One already approved and waiting on the orchestrator to make
 the call does not need you, and is not sent; nor is a merge that a pre-approval covers (`approvals.needs_you_now`: I
 approved it ahead of time in chat, and bosun makes it once the PR is ready; [approvals.md](approvals.md#6-approved-ahead-of-time)).
-A merge it no longer covers (runs used, time past) is sent as before. The phone cannot record a pre-approval, and
-shows none yet: both are open decisions ([ROADMAP.md](../../ROADMAP.md#approvals-for-outward-calls)).
+A merge it no longer covers (runs used, time past) is sent as before. A pre-approval the orchestrator offers for my
+yes is sent as a proposal of its own, answerable behind Face ID, whose card bosun writes from the offer (every PR,
+the calls, when it ends); Approve records the grant ([approvals.md](approvals.md#6-approved-ahead-of-time)).
 
 **The ask's fields.** The fields every ask has, set so that a build that knows no `proposal` still fails closed, and
 four that only grow the contract:
