@@ -18,6 +18,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import agent_files
 import app_release
 import awake
 import claude_state
@@ -431,6 +432,17 @@ class WaitingTest(WatchdogCase):
         add_signal(self.state_dir, "alpha", at(MONDAY, "09:00"), PERMISSION)
         sent = self.watch(at(MONDAY, "10:00"))
         self.assertIn("at a permission prompt or question (Bash: make deploy)", sent[0])
+
+    def test_an_agents_own_dialog_is_named_as_one_with_no_question(self) -> None:
+        self.waiting(REPO_PID, at(MONDAY, "09:00"))
+        self.records[REPO_PID].update(sessionId="alpha-session", waitingFor=agent_files.OWN_DIALOG)
+        add_signal(self.state_dir, "alpha", at(MONDAY, "09:00"), PERMISSION)
+        sent = self.watch(at(MONDAY, "10:00"))
+        self.assertIn(
+            f"has waited 60 min at {agent_files.OWN_SCREENS[agent_files.OWN_DIALOG]} (bosun attach alpha",
+            sent[0],
+        )
+        self.assertNotIn("make deploy", sent[0])
 
     def test_without_hook_signals_the_alert_has_no_question(self) -> None:
         self.config = replace(self.config, hook_signals=False)

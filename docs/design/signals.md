@@ -41,7 +41,10 @@ the transcript's structured error fields. The signals add what those cannot say:
 
 - `waiting` (watchdog) and the events' waiting line: what the window was asked. The
   PermissionRequest (tool and command) is preferred over the `permission_prompt` notification that
-  follows it about 6 s later, whose text is only "Claude needs your permission".
+  follows it about 6 s later, whose text is only "Claude needs your permission". The record's own
+  `waitingFor` comes first: `dialog open` is a dialog of Claude Code's own (auto mode's setup, `/config`,
+  the usage-credits pause), which no hook tells of, so the line names it as such and carries no signal's
+  question (`agent_files.at_own_dialog`).
 - `long-shell`: which background work keeps the window in `shell` (the last Stop's `running`).
 - `spend-limit`: a StopFailure whose error type is `rate_limit` or `billing_error` and whose text
   names a spend or usage limit counts as a stop when the transcript shows none, until a later Stop
@@ -59,6 +62,11 @@ the transcript's structured error fields. The signals add what those cannot say:
 - A permission prompt sets the record's `status` to `waiting` at the moment the PermissionRequest
   hook fires; the Notification (`permission_prompt`) follows about 6 s later. Answering it sets
   `idle` again.
+- Claude Code's own dialogs (2.1.337, a throwaway session on its own tmux socket, 2026-12-06): `/config`
+  set the record to `waiting` with `waitingFor` `dialog open`, and closing it set `idle` with no
+  `waitingFor`. Its dialog table gives `dialog open` to its setup, consent and settings screens (auto
+  mode's setup is a local command, as `/config` is) and `permission prompt` to a tool's prompt by
+  default. Its folder trust screen came before any record: no `<pid>.json` until it is accepted.
 - A turn that ends with a background subagent and a shell still running: the record says `shell`,
   `claude agents --json` says `busy`, and the Stop hook lists both tasks (`background_tasks`). Each
   wake from the subagent is one more Stop with a new `prompt_id`; `idle_prompt` arrives about a

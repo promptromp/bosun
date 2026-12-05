@@ -609,11 +609,15 @@ def waiting_finding(ctx: Context, window: WindowFact, record: dict[str, Any]) ->
     orchestrator = window.name == ctx.config.orchestrator
     paused = "; check-ins are paused until you answer it" if orchestrator else ""
     since = datetime.fromtimestamp(updated / 1000) - signals.WAITING_SLACK
-    asked = window_signals(ctx, window.name, record).asking(since)
+    # what the window was asked; never for its agent's own dialog, which no hook tells of (an earlier
+    # signal would name another prompt)
+    asked = (
+        None if agent_files.at_own_dialog(record) else window_signals(ctx, window.name, record).asking(since)
+    )
     question = f" ({asked})" if asked else ""
     message = (
-        f"The {window.name} session has waited {int(waited // SECONDS_PER_MINUTE)} min at a permission "
-        f"prompt or question{question}{paused} ({attach_hint(window.name)}, or Remote Control)."
+        f"The {window.name} session has waited {int(waited // SECONDS_PER_MINUTE)} min at "
+        f"{agent_files.waits_at(record)}{question}{paused} ({attach_hint(window.name)}, or Remote Control)."
     )
     return Finding(
         f"waiting:{window.name}:{window.agent_pid}:{updated}",
