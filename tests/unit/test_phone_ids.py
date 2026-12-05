@@ -61,6 +61,13 @@ def test_valid_deployment_accepts_a_clean_id() -> None:
     assert not phone_ids.valid_deployment("")
 
 
+def test_a_whole_command_s_id_is_another_record_name() -> None:
+    for key in ("toolu_1", "x" * 200, "odd key/with:colons"):
+        plain, whole = phone_ids.ask_id(key, 7, "s-1"), phone_ids.ask_id(key, 7, "s-1", whole=True)
+        assert phone_ids.valid_record_name(whole) and whole != plain, key
+    assert phone_ids.ask_id("toolu_1", 7, "s-1", whole=True) == "toolu_1-whole:7:s-1"
+
+
 def test_a_proposal_id_is_a_record_name_and_never_an_ask_id() -> None:
     from phone_ids import ask_id, is_proposal_id, proposal_id
 

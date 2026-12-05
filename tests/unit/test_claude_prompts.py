@@ -1052,7 +1052,15 @@ class TestReader(unittest.TestCase):
         reader = claude_state.PROFILE.asks
         assert reader is not None
         with mock.patch.object(claude_state, "LIVE_SESSIONS_DIR", self.tmp / "sessions"):
-            self.assertEqual(reader.watch(self.state), (self.state / "signals", self.tmp / "sessions"))
+            self.assertEqual(
+                reader.watch(self.state),
+                (self.state / "signals", self.tmp / "sessions", self.state / "decide"),
+            )
+            (self.state / "decide" / "acme-api").mkdir(parents=True)
+            (self.state / "decide" / "acme-api.taken").touch()  # a file there is no folder to watch
+            self.assertEqual(
+                reader.watch(self.state)[2:], (self.state / "decide", self.state / "decide" / "acme-api")
+            )
 
 
 if __name__ == "__main__":

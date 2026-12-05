@@ -67,8 +67,9 @@ build guidance". The phone app is in [its design note](phone.md).
   (Edit, Write, WebFetch, an MCP tool), or whose command was redacted or empty, is reported as a dialog
   (`AskReader.answerable`, `claude_prompts.ask_verifiable`): `bosun phone answer` could never verify its screen, so
   the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space. A
-  command too long for the body is the one exception, answered through the agent's hook alone
-  ([Long commands](#long-commands)).
+  command too long for the body is the one exception, answered through the agent's hook alone, and only while
+  that hook waits (`BOSUN_PHONE_BRIDGE` on); one known only from the hook's short line, over 10,000 characters or
+  with no hook waiting is still a dialog ([Long commands](#long-commands)).
 - **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.
 - **Other people's Macs.** Release, notarization and an install from a download come after the owner has used the
   relay for a while. The first version is built and installed from a checkout.
@@ -465,9 +466,11 @@ you saw. The ask's `body` is cut at 600 characters, and a longer command used to
   Longer, redacted, or only known from the hook: a dialog, as before.
 
 - **Only while the agent's hook waits.** It is answerable only while `bosun hook decide` waits at the prompt
-  (`AskReader.answerable` with `decidable`, asked only for such an ask); otherwise it goes as a dialog with no
-  `command`. A prompt that moves between the two changes its id, so the relay closes one record and opens the other
-  (it saves an ask once by its id).
+  (`BOSUN_PHONE_BRIDGE`; `AskReader.answerable` with `decidable`, asked only for such an ask); otherwise it goes as
+  a dialog with no `command`. A prompt that moves between the two changes its id, so the relay closes one record and
+  opens the other (it saves an ask once by its id). The hook's request may land just after the prompt's signal, so
+  one prompt can first show as a dialog and a moment later as the `-whole` record; the report's `watch` names the
+  bridge's folders (`decide/` and each window's), so the second report follows at once.
 - **Answered through the hook only.** `bosun phone answer <id> --choice Yes|No` (or `--text`, which is No and then the
   text) hands the answer to the hook, bound to the call. It never presses keys for a long command, even if the screen
   check would pass: with no hook waiting it exits 3, `unverifiable`, and types nothing.
@@ -482,6 +485,8 @@ you saw. The ask's `body` is cut at 600 characters, and a longer command used to
 - The relay passes the answer for a `command` ask, which it refuses today for anything whose category is at the Mac:
   `bosun phone answer <id> --choice Yes|No --answer <record name>`, treating 0, 3 and 4 as final.
 - Without `answerable` (never sent today), or with a kind the phone does not know, it stays at the Mac.
+- One prompt can come first as a dialog record and then, moments later, as its `-whole` record, the first closed:
+  notify once for the pair if that is cheap (same window, the `-whole` id's key minus `-whole`).
 - The sample is `phone/Tests/CodecTests/Fixtures/phone-report-command.json` (`tools/contract_samples.py`).
 
 ## Proposals on the phone

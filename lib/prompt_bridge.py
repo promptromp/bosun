@@ -45,6 +45,17 @@ def window_dir(state: Path, window: str) -> Path:
     return state / BRIDGE_DIR / (re.sub(r"[^A-Za-z0-9._-]", "_", window) or "_")
 
 
+def watched(state: Path) -> tuple[Path, ...]:
+    """The folders a hook's request lands in: the bridge's own (a window's first) and each window's, those
+    there now (the relay watches a folder's own entries and arms the list again each time), sorted."""
+    root = state / BRIDGE_DIR
+    try:
+        windows = sorted(entry for entry in root.iterdir() if entry.is_dir())
+    except OSError:
+        windows = []
+    return (root, *windows)
+
+
 def path(state: Path, window: str, key: str, suffix: str) -> Path:
     if not KEY.match(key):
         raise ValueError(f"not a call id: {key!r}")
