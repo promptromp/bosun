@@ -23,6 +23,8 @@ harness_version() { "$(harness_command)" --version </dev/null 2>/dev/null | awk 
 harness_checks() {
   if python3 "$ROOT/lib/agy_state.py" logged-in; then
     check_ok "logged in, first-run screens done"
+  elif platform_keychain_locked; then
+    check_keychain_locked "login not seen"
   elif [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}" ]; then
     check_todo "login not seen over ssh" \
       "agy's login is only seen in a desktop session (its Keychain is locked over ssh): run this check in Terminal on the Mac, where agy signs in and shows its first-run screens: run agy, then /exit"

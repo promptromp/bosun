@@ -7,6 +7,7 @@ import dataclasses
 import os
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -619,7 +620,36 @@ class WindowFactsTest(World):
             self.assertTrue(update_facts.loop_runs(self.new))
 
 
-if __name__ == "__main__":
-    import unittest
+class PreflightBlockersTest(unittest.TestCase):
+    """What `bosun preflight --quiet` printed, as the update's Blocked: lines."""
 
+    SAID = (
+        "  to do      GitHub CLI not logged in: the login keychain is locked (typical over ssh)\n"
+        "  to do      Claude Code: not logged in: the login keychain is locked (typical over ssh)\n"
+        "  missing    tmux\n"
+        "  to do      Claude Code: first-run screens not done\n"
+        "\nWhat to do next:\n  1. Unlock the login keychain ...\n"
+    )
+
+    def test_the_locked_keychain_is_named_with_its_command_and_to_do_dropped(self) -> None:
+        blockers = update_facts.preflight_blockers(self.SAID)
+        lacks = "the new version needs what this Mac lacks:"
+        locked = "the login keychain is locked (typical over ssh)"
+        unlock = "(unlock it: security unlock-keychain ~/Library/Keychains/login.keychain-db)"
+        self.assertEqual(
+            blockers,
+            [
+                f"{lacks} GitHub CLI not logged in: {locked} {unlock}",
+                f"{lacks} Claude Code: not logged in: {locked} {unlock}",
+                f"{lacks} missing tmux (bosun preflight says how)",
+                f"{lacks} Claude Code: first-run screens not done (bosun preflight says how)",
+            ],
+        )
+        self.assertFalse([b for b in blockers if "to do" in b])
+
+    def test_nothing_printed_is_no_blocker(self) -> None:
+        self.assertEqual(update_facts.preflight_blockers("\nWhat to do next:\n  1. x\n"), [])
+
+
+if __name__ == "__main__":
     unittest.main()
