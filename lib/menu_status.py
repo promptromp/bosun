@@ -363,8 +363,8 @@ def not_running_sentence(facts: StatusFacts, level: str, now: datetime) -> str:
         return "bosun is not running"
     start = next_start(facts.awake, now)
     if start is None:
-        return with_level("Resting: outside your hours", level)
-    return with_level(f"Resting: outside your hours · next start {start:%a %H:%M}", level)
+        return with_level("Resting outside your hours", level)
+    return with_level(f"Resting outside your hours until {start:%a %H:%M}", level)
 
 
 def running_sentence(facts: StatusFacts, level: str, count: int | None, now: datetime) -> str:
@@ -372,7 +372,7 @@ def running_sentence(facts: StatusFacts, level: str, count: int | None, now: dat
     if count is None:
         return "bosun's windows could not be read"
     if count > 0:
-        outside = " · outside your hours" if in_hours(facts.awake, now) is False else ""
+        outside = " outside your hours" if in_hours(facts.awake, now) is False else ""
         return with_level(f"bosun is running{outside}", level)
     return not_running_sentence(facts, level, now)
 

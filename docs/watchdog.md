@@ -134,7 +134,7 @@ See [what windows do not have yet](design/harnesses.md#what-windows-do-not-have-
   `BOSUN_AWAKE_UNTIL`; an end at or before the start runs past midnight (08:00 to 01:00 ends at 1 am the next day),
   and until then the day is still the one it began on, for the morning run, the session and their alerts. Anything
   found outside them is held, and log lines are not consumed until then. A session that is missing outside
-  your hours is no finding: `bosun status` and the menu bar app show "Resting: outside your hours", with a grey dot.
+  your hours is no finding: `bosun status` and the menu bar app show "Resting outside your hours", with a grey dot.
 - **Confirmed first.** A missing morning run, session or check-in loop, or an unfinished morning run, must be seen by
   two runs in a row (5 minutes apart): after a wake the morning job may start a few seconds after the watchdog, and a
   window may be recreated just as it looks. A long gap between runs (the Mac slept) starts the observation over.
@@ -153,8 +153,8 @@ See [what windows do not have yet](design/harnesses.md#what-windows-do-not-have-
 `--dry-run`, `--status`, `--list` and `--facts` still answer while bosun is quit, and they too know of the quit:
 `session-missing` and the check-in check say "you quit bosun at HH:MM (bosun quit)" instead of a missing session, as
 `bosun status` and the console's health do (the gate the checks share, `session_gate_kind`). Outside your hours the
-gate says "outside the awake window", which `bosun status` and the menu bar app show as "Resting: outside your hours ·
-next start <day> <time>".
+gate says "outside the awake window", which `bosun status` and the menu bar app show as "Resting outside your hours
+until <day> <time>".
 
 </details>
 

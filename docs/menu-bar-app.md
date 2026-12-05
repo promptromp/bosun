@@ -39,7 +39,7 @@ Working on bosun itself? `bosun app install --build` builds the app on your Mac 
 The first line is a coloured dot and one sentence, with grey lines of detail under it:
 
 - **Green** while bosun runs, with how many windows wait for you and until when the Mac is kept awake.
-- **Grey** while bosun rests outside your hours ("Resting: outside your hours · next start Mon 08:00"), or after
+- **Grey** while bosun rests outside your hours ("Resting outside your hours until Mon 08:00"), or after
   you stopped it.
 - **Yellow** with a warning, and **red** with an error. "Show What's Wrong..." lists what is wrong.
 
@@ -73,8 +73,8 @@ What's Wrong... (yellow and red only), Open Console, Check for Updates..., Setti
 | Dot and sentence | Meaning | What the menu offers |
 |---|---|---|
 | Green, "bosun is running" | Windows are open, with how many wait for you and until when the Mac is kept awake | Everything but Start, with "Stop bosun..." |
-| Green, "bosun is running · outside your hours" | Windows are open outside your hours: you started it then, or a morning session runs on past `BOSUN_AWAKE_UNTIL`. Its check-ins and events run while it runs, whatever the hour; only the keep-awake ends at its time | As green |
-| Grey, "Resting: outside your hours · next start Mon 08:00" | Not running, all well, outside your hours (not one of `BOSUN_DAYS`, or outside `BOSUN_START_TIME` to `BOSUN_AWAKE_UNTIL`), with the next automatic start (no "next start" when none is scheduled) | "Start bosun now" first |
+| Green, "bosun is running outside your hours" | Windows are open outside your hours: you started it then, or a morning session runs on past `BOSUN_AWAKE_UNTIL`. Its check-ins and events run while it runs, whatever the hour; only the keep-awake ends at its time | As green |
+| Grey, "Resting outside your hours until Mon 08:00" | Not running, all well, outside your hours (not one of `BOSUN_DAYS`, or outside `BOSUN_START_TIME` to `BOSUN_AWAKE_UNTIL`), with the next automatic start (no "next start" when none is scheduled) | "Start bosun now" first |
 | Green, "bosun is starting (the morning run)" | The morning run is setting bosun up and no window is open yet: at your start time, or after Start bosun now outside your hours (yellow, "..., with a warning", if something warns meanwhile) | Everything but Start and "Stop bosun...": the run is the start (opening `bosun.app` starts no second one) |
 | Yellow, "bosun is running, with a warning" | The watchdog is not running, a check warns, there were errors in the last hour, or a window could not start | "Show What's Wrong..." lists them; everything else as green |
 | Red, "bosun is not running" | It should be (inside your hours, and you did not stop it), or the morning run failed; a quit that did not finish shows as an error too | "Start bosun" first, then "Show What's Wrong..." |

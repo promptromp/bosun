@@ -1,7 +1,7 @@
 import AppKit
 import BosunMenuCore
 
-// A `MenuModel` as an `NSMenu`: the status line with its coloured dot, the grey detail lines, a separator
+// A `MenuModel` as an `NSMenu`: the status line with its coloured dot, the lines under it, a separator
 // before each section, the items with their enabled state, key equivalent, check mark and badge, and
 // submenus. The menu is updated in place: when the shape is the same as the last render (the same items in
 // the same order) its items are kept and only their state changes, so a menu that is open keeps its
@@ -29,6 +29,37 @@ final class ItemBox: NSObject {
 private final class LineTag: NSObject {
   let kind: String
   init(_ kind: String) { self.kind = kind }
+}
+
+/// A line of text in the menu that is read, not chosen: drawn in its own view, so it is in the label colour at the
+/// menu's size (a disabled item is greyed, and an enabled one would highlight under the pointer).
+@MainActor
+private final class LineView: NSView {
+  private let label = NSTextField(labelWithString: "")
+  /// The menu's own inset for an item's title.
+  private static let inset: CGFloat = 14
+
+  init() {
+    super.init(frame: .zero)
+    autoresizingMask = [.width]
+    label.translatesAutoresizingMaskIntoConstraints = false
+    label.lineBreakMode = .byTruncatingTail
+    addSubview(label)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.inset),
+      label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.inset),
+      label.topAnchor.constraint(equalTo: topAnchor, constant: 3),
+      label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  func show(_ text: NSAttributedString) {
+    label.attributedStringValue = text
+    setFrameSize(fittingSize)
+  }
 }
 
 private enum Row {
@@ -132,7 +163,8 @@ struct MenuRenderer {
   private func textRow(_ kind: String) -> NSMenuItem {
     let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     item.representedObject = LineTag(kind)
-    item.isEnabled = false
+    item.isEnabled = false  // never chosen, nor reached with the arrow keys
+    item.view = LineView()
     return item
   }
 
@@ -141,14 +173,9 @@ struct MenuRenderer {
     case .separator:
       break
     case .header(let header):
-      item.attributedTitle = Self.statusLine(header)
+      show(Self.statusLine(header), in: item)
     case .detail(let text):
-      item.attributedTitle = NSAttributedString(
-        string: text,
-        attributes: [
-          .foregroundColor: NSColor.secondaryLabelColor,
-          .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
-        ])
+      show(NSAttributedString(string: text, attributes: Self.lineAttributes), in: item)
     case .item(let model):
       apply(model, to: item)
     }
@@ -166,12 +193,21 @@ struct MenuRenderer {
     }
   }
 
+  private func show(_ text: NSAttributedString, in item: NSMenuItem) {
+    item.attributedTitle = text  // what VoiceOver reads; the view draws it
+    (item.view as? LineView)?.show(text)
+  }
+
+  /// A line under the status: as dark as an item's title, at the menu's size.
+  private static let lineAttributes: [NSAttributedString.Key: Any] = [
+    .foregroundColor: NSColor.labelColor, .font: NSFont.menuFont(ofSize: 0),
+  ]
+
   /// The dot in its colour, then the sentence.
   private static func statusLine(_ header: StatusHeader) -> NSAttributedString {
     let line = NSMutableAttributedString(
-      string: "● ", attributes: [.foregroundColor: colour(of: header.dot)])
-    line.append(
-      NSAttributedString(string: header.sentence, attributes: [.foregroundColor: NSColor.labelColor]))
+      string: "● ", attributes: [.foregroundColor: colour(of: header.dot), .font: NSFont.menuFont(ofSize: 0)])
+    line.append(NSAttributedString(string: header.sentence, attributes: lineAttributes))
     return line
   }
 }
