@@ -38,7 +38,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import signals
-from agent_files import Ask, PendingCall
+from agent_files import OWN_DIALOG, START_SCREEN, Ask, PendingCall
 from redact import redact
 from screen_text import NBSP, OTHER_ESCAPES, SGR, is_rule
 
@@ -547,11 +547,18 @@ def dialog_body(asking: Sequence[dict[str, Any]]) -> str:
     return f"{newest.get('kind', '')}: {newest.get('detail', '')}".strip(": ")
 
 
-# What the phone says of Claude Code's own dialog (agent_files.OWN_DIALOG): never its text, which the
-# auto-mode setup's draft fills with names from local config files.
-OWN_DIALOG_BODY = (
-    "Claude Code shows a dialog of its own (a setup or consent screen). Only you can answer it, at the Mac."
-)
+# What the phone says of Claude Code's own screens (agent_files.OWN_SCREENS, by the record's waitingFor):
+# never their text, which the auto-mode setup's draft fills with names from local config files.
+OWN_SCREEN_BODIES = {
+    OWN_DIALOG: (
+        "Claude Code shows a dialog of its own (a setup or consent screen). Only you can answer it,"
+        " at the Mac."
+    ),
+    START_SCREEN: (
+        "Claude Code has not started its session: it shows its start screen (folder trust, sign-in or first"
+        " run). Only you can answer it, at the Mac."
+    ),
+}
 
 
 def dialog_ask(window: str, key: str, body: str, started: datetime) -> Ask:
@@ -577,19 +584,20 @@ def read_ask(
     found: signals.Signals,
     waiting_since: datetime | None,
     now: datetime,
-    own_dialog: bool = False,
+    own_screen: str | None = None,
 ) -> Ask | None:
     """What <window> asks while it waits (<unresolved>: its pending calls, oldest first; <waiting_since>:
-    when its record says the wait began; <own_dialog>: its record says it waits at a dialog of Claude Code's
-    own, which is a dialog whatever calls are pending), or None to leave it out of this report: no call yet
-    and under 5 s of waiting."""
+    when its record says the wait began; <own_screen>: the record's waitingFor when it waits at one of
+    Claude Code's own screens, which is a dialog whatever calls are pending), or None to leave it out of
+    this report: no call yet and under 5 s of waiting."""
     asking = wait_signals(found, waiting_since)
     began = waiting_since or (signal_at(asking[-1]) if asking else None)
-    if too_fresh([] if own_dialog else unresolved, began, now):
+    if too_fresh([] if own_screen else unresolved, began, now):
         return None
-    if own_dialog:
+    if own_screen:
         started = began or now
-        return dialog_ask(window, f"wait-{int(started.timestamp() * 1000)}", OWN_DIALOG_BODY, started)
+        body = OWN_SCREEN_BODIES[own_screen]
+        return dialog_ask(window, f"wait-{int(started.timestamp() * 1000)}", body, started)
     started = began if began is not None else unresolved[-1].at
     ask = call_ask(window, asked_call(unresolved, asking), started)
     key = unresolved[-1].id if unresolved else f"wait-{int(started.timestamp() * 1000)}"

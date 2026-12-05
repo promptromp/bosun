@@ -65,8 +65,10 @@ the transcript's structured error fields. The signals add what those cannot say:
 - Claude Code's own dialogs (2.1.337, a throwaway session on its own tmux socket, 2026-12-06): `/config`
   set the record to `waiting` with `waitingFor` `dialog open`, and closing it set `idle` with no
   `waitingFor`. Its dialog table gives `dialog open` to its setup, consent and settings screens (auto
-  mode's setup is a local command, as `/config` is) and `permission prompt` to a tool's prompt by
-  default. Its folder trust screen came before any record: no `<pid>.json` until it is accepted.
+  mode's other notices among them) and `permission prompt` to a tool's prompt by default. Auto mode's
+  setup ("Teach auto mode about your environment?") reads in the binary as a local command, as
+  `/config` is, which writes `dialog open`; it is behind a server flag, so that one was not seen live.
+  `input needed` (a dialog a plugin opened, an elicitation) stays a prompt to bosun. Its folder trust screen came before any record: no `<pid>.json` until it is accepted.
 - A turn that ends with a background subagent and a shell still running: the record says `shell`,
   `claude agents --json` says `busy`, and the Stop hook lists both tasks (`background_tasks`). Each
   wake from the subagent is one more Stop with a new `prompt_id`; `idle_prompt` arrives about a

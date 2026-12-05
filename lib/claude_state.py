@@ -178,7 +178,7 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime |
         found,
         since,
         now or datetime.now(UTC),
-        own_dialog=at_own_dialog(agent),
+        own_screen=str(agent["waitingFor"]) if at_own_dialog(agent) else None,
     )
 
 
