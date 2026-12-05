@@ -5,13 +5,16 @@ prompt, check-ins covering events). Fictional data: acme's invoice exporter."""
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
@@ -382,6 +385,43 @@ class QueueTest(unittest.TestCase):
             self.assertEqual(events.pasted_hashes(state_dir, "exporter-tax", datetime.now(UTC)), set())
             later = datetime.now(UTC) + timedelta(hours=events.PASTED_HOURS + 1)
             self.assertEqual(events.pasted_hashes(state_dir, "exporter", later), set())
+
+    def test_phone_list_keeps_as_long_as_pasted(self) -> None:
+        """phone.jsonl, beside pasted.jsonl, keeps a message for the same PASTED_HOURS and at most
+        PASTED_KEEP lines, by window; and the speaker every quote check builds holds it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp)
+            now = datetime.now(UTC)
+            events.note_phone(state_dir, "exporter", "go with option b", now)
+            log = events.events_dir(state_dir) / events.PHONE_FILE
+            self.assertEqual(log.parent, (events.events_dir(state_dir) / events.PASTED_FILE).parent)
+            wanted = {activity.prompt_hash("go with option b")}
+            self.assertEqual(events.phone_hashes(state_dir, "exporter", now), wanted)
+            self.assertEqual(events.phone_hashes(state_dir, "exporter-tax", now), set())
+            self.assertEqual(events.pasted_hashes(state_dir, "exporter", now), set())
+            almost = now + timedelta(hours=events.PASTED_HOURS - 1)
+            self.assertEqual(events.phone_hashes(state_dir, "exporter", almost), wanted)
+            later = now + timedelta(hours=events.PASTED_HOURS + 1)
+            self.assertEqual(events.phone_hashes(state_dir, "exporter", later), set())
+            speaker = events.speaker(state_dir, "exporter", "", now)
+            self.assertEqual((speaker.phone, speaker.pasted), (frozenset(wanted), frozenset()))
+            for n in range(events.PASTED_KEEP + 5):
+                events.note_phone(state_dir, "exporter", f"message {n}", now)
+            self.assertEqual(len(log.read_text().splitlines()), events.PASTED_KEEP + 1)
+            events.note_phone(state_dir, "exporter", "next", later)
+            latest = events.phone_hashes(state_dir, "exporter", later)
+            self.assertEqual(latest, {activity.prompt_hash("next")})
+
+    def test_the_phone_subcommand_notes_stdin_on_the_real_clock(self) -> None:
+        """`events.py phone <window>` notes the message; BOSUN_EVENTS_NOW, a test knob of the dispatcher,
+        never back-dates it (an entry that expired early would read as typed)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"BOSUN_STATE_DIR": tmp, "BOSUN_EVENTS_NOW": "1000"}
+            stdin = io.StringIO("go with b\n")
+            with mock.patch.dict(os.environ, env), mock.patch.object(sys, "stdin", stdin):
+                self.assertEqual(events.main(["phone", "exporter"]), 0)
+            hashes = events.phone_hashes(Path(tmp), "exporter", datetime.now(UTC))
+            self.assertEqual(hashes, {activity.prompt_hash("go with b")})
 
     def test_the_pasted_log_keeps_only_the_hours_a_paste_counts(self) -> None:
         """Pruned by age on the next paste (and at most PASTED_KEEP lines); a broken line goes too. A

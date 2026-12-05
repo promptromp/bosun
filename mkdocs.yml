@@ -148,6 +148,7 @@ nav:
           - The phone app, into bosun: plans/phone-app.md
           - The phone's Waiting screen: plans/phone-waiting.md
           - The phone relay, the phone's side: plans/phone-relay.md
+          - The phone relay, bosun's side: plans/phone-relay-mac.md
           - Ontology MVP 3: plans/ontology-mvp3.md
           - The control panel and starting at login: plans/control-panel.md
   - Project:

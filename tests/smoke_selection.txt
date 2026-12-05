@@ -61,6 +61,7 @@ ignore tests/unit/**
 ignore tests/llm/**
 ignore tests/fixtures/corpus/**
 ignore tests/fixtures/migrations/**
+ignore tests/fixtures/claude/**
 ignore tests/sandbox.sh
 ignore tests/vm_selection.txt
 ignore tests/install_e2e.sh

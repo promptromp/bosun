@@ -18,6 +18,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import codex_state
 import init_plan
+import phone_ids
 from init_plan import Answers, AnswersError, DayUse, DirState, Facts, Repo, RepoUse
 
 
@@ -210,6 +211,85 @@ class RecommendTest(unittest.TestCase):
     def test_one_aws_profile_is_used_but_with_more_the_choice_is_yours(self) -> None:
         self.assertEqual(init_plan.recommend(facts(aws_sso_profiles=("dev",))).aws_sso_profiles, ("dev",))
         self.assertEqual(init_plan.recommend(facts(aws_sso_profiles=("dev", "prod"))).aws_sso_profiles, ())
+
+    def test_init_recommends_the_computer_name(self) -> None:
+        self.assertEqual(init_plan.recommend(facts(computer_name="Acme laptop")).mac_name, "Acme laptop")
+        self.assertEqual(init_plan.recommend(facts()).mac_name, "")
+        long = "  " + "x" * 38 + "   yy"  # cut at 40 code points, then stripped
+        self.assertEqual(init_plan.recommend(facts(computer_name=long)).mac_name, "x" * 38)
+        self.assertEqual(init_plan.recommend(facts(computer_name="a|b")).mac_name, "a-b")
+        self.assertEqual(init_plan.recommend(facts(computer_name="a\tb")).mac_name, "")
+        self.assertEqual(init_plan.recommend(facts(computer_name="  ")).mac_name, "")
+        for name in ("Acme laptop", long, "a|b", "a\tb"):
+            self.assertIsNone(
+                init_plan.mac_name_problem(init_plan.recommend(facts(computer_name=name)).mac_name)
+            )
+        kept = facts(computer_name="Acme laptop", env={"BOSUN_MAC_NAME": "Desk"})
+        self.assertEqual(init_plan.recommend(kept).mac_name, "Desk")
+
+    def test_init_writes_a_deployment_only_when_new(self) -> None:
+        new = init_plan.recommend(facts(local_host_name="Acme-Laptop"))
+        self.assertEqual(new.deployment, "acme-laptop")
+        env = init_plan.parse_env(init_plan.render_env(new))
+        self.assertEqual(env["BOSUN_DEPLOYMENT"], "acme-laptop")
+        # an install from before it: bosun.env has none, and a re-run leaves it unset
+        old_text = 'BOSUN_DAYS="MTWRF"\n'
+        old = facts(
+            local_host_name="acme-laptop", files={"bosun.env": old_text}, env=init_plan.parse_env(old_text)
+        )
+        answers = init_plan.recommend(old)
+        self.assertEqual(answers.deployment, "")
+        merged = init_plan.merge_env(old_text, answers)
+        self.assertNotIn("BOSUN_DEPLOYMENT", merged)
+        # one that is set stays
+        set_text = 'BOSUN_DEPLOYMENT="kept-id"\n'
+        again = facts(
+            local_host_name="other", files={"bosun.env": set_text}, env=init_plan.parse_env(set_text)
+        )
+        self.assertEqual(init_plan.recommend(again).deployment, "kept-id")
+        self.assertEqual(
+            init_plan.parse_env(init_plan.merge_env(set_text, init_plan.recommend(again)))[
+                "BOSUN_DEPLOYMENT"
+            ],
+            "kept-id",
+        )
+
+    def test_an_existing_deployment_is_kept_whatever_the_answers_say(self) -> None:
+        text = 'BOSUN_DEPLOYMENT="acme-a"\n'
+        the_facts = facts(files={"bosun.env": text}, env=init_plan.parse_env(text))
+        answers = replace(init_plan.recommend(the_facts), deployment="acme-b")
+        keep = init_plan.settings_to_keep(the_facts, answers)
+        merged = init_plan.merge_env(text, answers, keep)
+        self.assertEqual(init_plan.parse_env(merged)["BOSUN_DEPLOYMENT"], "acme-a")
+        plan = init_plan.build_plan(the_facts, answers, DirState(), force=True)
+        self.assertEqual(init_plan.parse_env(plan.files[0].text)["BOSUN_DEPLOYMENT"], "acme-a")
+
+    def test_an_empty_deployment_line_is_unset_and_replaceable(self) -> None:
+        text = 'BOSUN_DEPLOYMENT=""\n'
+        env = init_plan.parse_env(text)
+        the_facts = facts(local_host_name="Acme-Laptop", files={"bosun.env": text}, env=env)
+        self.assertEqual(init_plan.recommend(the_facts).deployment, "")
+        answers = replace(init_plan.recommend(the_facts), deployment="acme-b")
+        keep = init_plan.settings_to_keep(the_facts, answers)
+        self.assertNotIn("BOSUN_DEPLOYMENT", keep)
+        merged = init_plan.merge_env(text, answers, keep)
+        self.assertEqual(init_plan.parse_env(merged)["BOSUN_DEPLOYMENT"], "acme-b")
+        self.assertEqual(merged.count("BOSUN_DEPLOYMENT="), 1)
+
+    def test_deployment_from_local_host_name_is_checked(self) -> None:
+        self.assertEqual(init_plan.deployment_from("Acme-Laptop"), "acme-laptop")
+        self.assertEqual(init_plan.deployment_from("acme-laptop"), "acme-laptop")
+        for odd in ("Acme's MacBook", "", "   ", "x" * 60, "é"):
+            with self.subTest(odd):
+                got = init_plan.deployment_from(odd)
+                self.assertTrue(phone_ids.valid_deployment(got))
+        self.assertEqual(init_plan.deployment_from("Acme's MacBook"), "default")
+
+    def test_a_long_host_name_is_cut_not_shared(self) -> None:
+        long_name = "Acme-Build-Runner-" + "0123456789" * 4
+        got = init_plan.deployment_from(long_name)
+        self.assertEqual(got, long_name.lower()[: phone_ids.DEPLOYMENT_MAX])
+        self.assertTrue(phone_ids.valid_deployment(got))
 
     def test_the_menu_bar_app_is_recommended_on_a_first_run(self) -> None:
         self.assertTrue(init_plan.recommend(facts()).menu_app)

@@ -46,6 +46,7 @@ WAKE = "wake"
 JOB = "job"
 APP = "app"
 LEFTOVER = "leftover"  # what an install of the app that was killed left in ~/Applications
+RELAY = "relay"  # the phone relay's bundle folder, ~/.local/share/bosun-relay (its job is a JOB step before)
 STOP = "stop"
 TRUST = "trust"
 SETUP = "setup"
@@ -91,6 +92,7 @@ class Facts:
     app: str = ""  # ~/Applications/bosun.app, if it is there and is the publisher's (the menu bar app)
     app_other: tuple[str, str] | None = None  # (path, why) of a bosun.app that cannot be said to be bosun's
     app_leftovers: tuple[str, ...] = ()  # the `.bosun-app-*` folders an install of it left
+    relay: str = ""  # ~/.local/share/bosun-relay, the phone relay's bundle folder, if it is there
     repeating: tuple[str, ...] = ()  # the repeating power events
     wake_at: str = ""  # the time bosun's wake runs, as pmset prints it
     days: str = ""  # BOSUN_DAYS
@@ -277,6 +279,10 @@ def app_steps(facts: Facts) -> list[Step]:
     return [*app, *(Step(LEFTOVER, path, by_hand=f"rm -rf {quoted(path)}") for path in facts.app_leftovers)]
 
 
+def relay_steps(facts: Facts) -> list[Step]:
+    return [Step(RELAY, facts.relay, by_hand=f"rm -rf {quoted(facts.relay)}")] if facts.relay else []
+
+
 def app_stays(facts: Facts) -> list[Stay]:
     """A ~/Applications/bosun.app that is not the publisher's stays, as what it cannot say is bosun's."""
     if facts.app_other is None:
@@ -456,6 +462,7 @@ def build_plan(facts: Facts, choices: Choices) -> Plan:
             *wake_steps(facts),
             *job_steps(facts),
             *app_steps(facts),
+            *relay_steps(facts),
             *stop_steps(facts),
             *agent_steps(facts),
             *worktrees_steps(facts),
@@ -510,6 +517,7 @@ def describe(step: Step, home: str) -> str:
         JOB: f"launchd job {step.target}",
         APP: f"the menu bar app, {target}",
         LEFTOVER: f"what an install of the menu bar app left, {target}",
+        RELAY: f"the phone relay, {target}",
         STOP: f"the running windows: {step.target or 'none, only the keep-awake'}",
         TRUST: f"the trust bosun gave {target} ({step.harness})",
         SETUP: f"{step.target} ({step.harness})",

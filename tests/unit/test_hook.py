@@ -18,6 +18,7 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import activity
 import agent_state
 import claude_state
 import codex_state
@@ -156,6 +157,39 @@ class HookTest(unittest.TestCase):
         self.assertIn(f"user-said in {WINDOW} recorded on {PR}", self.log())
         [event] = events.read_queue(events.events_dir(self.state_dir))
         self.assertEqual((event.type, event.origin, event.item), ("user-said", WINDOW, PR))
+
+    def test_hook_tags_phone_said(self) -> None:
+        """A message from the phone (on phone.jsonl) is mine, recorded with via "phone"; one typed at
+        the desk has no via; one on both lists is bosun's paste and skipped."""
+        events.note_phone(self.state_dir, WINDOW, "go with option b", datetime.now(UTC))
+        self.assertEqual(self.run_hook(self.payload("go with option b")), 0)
+        self.assertEqual(self.run_hook(self.payload("and keep the tests")), 0)
+        events.note_phone(self.state_dir, WINDOW, "Please look at the footer", datetime.now(UTC))
+        events.note_pasted(self.state_dir, WINDOW, "Please look at the footer")
+        self.assertEqual(self.run_hook(self.payload("Please look at the footer")), 0)
+        phone, typed = self.said()
+        self.assertEqual((phone["text"], phone["via"], phone["items"]), ("go with option b", "phone", [PR]))
+        self.assertEqual(typed["text"], "and keep the tests")
+        self.assertNotIn("via", typed)
+        self.assertIn(f" in {WINDOW} from the phone on {PR}", ledger.said_lines(phone)[0])
+        self.assertNotIn("from the phone", ledger.said_lines(typed)[0])
+        self.assertIn(f"user-said in {WINDOW} (from the phone) recorded on {PR}", self.log())
+        self.assertIn("skipped in exporter: not typed by me", self.log())
+
+    def test_a_phone_message_is_noted_again_when_it_is_delivered(self) -> None:
+        """A phone message queued for hours is noted again on the phone list when the hook records it, so
+        its entry outlives the age a quote may have (events.CLASSIFIED_HOURS) counted from delivery."""
+        sent = datetime.now(UTC) - timedelta(hours=events.QUEUED_HOURS + 2)
+        events.note_phone(self.state_dir, WINDOW, "go with option b", sent)
+        self.assertEqual(self.run_hook(self.payload("go with option b")), 0)
+        [entry] = self.said()
+        self.assertEqual(entry["via"], "phone")
+        later = datetime.now(UTC) + timedelta(hours=events.CLASSIFIED_HOURS)
+        self.assertEqual(
+            events.phone_hashes(self.state_dir, WINDOW, later), {activity.prompt_hash("go with option b")}
+        )
+        self.run_hook(self.payload("and keep the tests"))
+        self.assertEqual(len(events.phone_hashes(self.state_dir, WINDOW, datetime.now(UTC))), 1)
 
     def test_bosuns_own_prompts_are_skipped(self) -> None:
         events.note_pasted(self.state_dir, WINDOW, "Please look at the footer")

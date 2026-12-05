@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import quit as quit_cmd
 
 
-STEPS = 225  # what lib/quit_live.py's STEPS_SECONDS is
+STEPS = 235  # what lib/quit_live.py's STEPS_SECONDS is
 
 
 def window(name: str, status: str | None = "idle") -> quit_cmd.Window:
@@ -53,6 +53,7 @@ class PlanTest(unittest.TestCase):
                 "wait_minutes": 10,
                 "lock_wait_seconds": 180,
                 "steps_seconds": STEPS,
+                "relay_loaded": False,
             },
         )
 
@@ -102,6 +103,7 @@ class Fake:
         self.locked = False
         self.outside: list[str] = []  # steps that ran without the windows lock
         self.read_locked: list[bool] = []  # whether each reading of the windows held the lock
+        self.relay_loaded = False  # the phone relay's launchd job
 
     def read_windows(self) -> list[quit_cmd.Window]:
         state = self.states[min(self.reads, len(self.states) - 1)]
@@ -151,6 +153,7 @@ class Fake:
             stop_bosun=self.stop_bosun,
             sleep=self.sleep,
             clock=lambda: self.now,
+            relay_loaded=lambda: self.relay_loaded,
         )
 
 
@@ -170,6 +173,27 @@ def run(  # noqa: PLR0913, PLR0917 - a test helper: each option of a run is a ke
 
 
 class RunTest(unittest.TestCase):
+    def test_quit_says_relay_stays(self) -> None:
+        """A quit stops bosun, never the phone relay (the phone starts bosun through it): its plan and its
+        result say so while the relay's job is loaded, and say nothing of it while it is not."""
+        fake = Fake([window("alpha")])
+        fake.relay_loaded = True
+        _status, plan, _err = run(fake, "plan")
+        self.assertIn(quit_cmd.RELAY_STAYS, plan)
+        status, out, _err = run(fake, "now")
+        self.assertEqual(status, 0)
+        self.assertIn("The phone relay keeps running (bosun phone relay off stops it).", out)
+        fake = Fake([window("alpha")])
+        for mode in ("plan", "now"):
+            self.assertNotIn("relay", run(fake, mode)[1])
+
+    def test_quit_json_has_relay_loaded(self) -> None:
+        fake = Fake([window("alpha")])
+        fake.relay_loaded = True
+        self.assertIs(json.loads(run(fake, "plan", as_json=True)[1])["relay_loaded"], True)
+        self.assertIs(json.loads(run(fake, "now", as_json=True)[1])["relay_loaded"], True)
+        self.assertIs(json.loads(run(Fake([window("alpha")]), "now", as_json=True)[1])["relay_loaded"], False)
+
     def test_quit_refuses_while_an_update_runs(self) -> None:
         fake = Fake([window("alpha")], updating=True)
         status, out, _err = run(fake, "now", as_json=True)
@@ -303,6 +327,7 @@ class RunTest(unittest.TestCase):
                 "keep_awake_until",
                 "lock_wait_seconds",
                 "refused",
+                "relay_loaded",
                 "steps_seconds",
                 "wait_minutes",
                 "waiting",

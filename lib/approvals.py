@@ -8,7 +8,8 @@ stores proposals and approvals, lib/guard.py runs the checks as hooks.
   a spec only exactly: the same channel, thread and text (whitespace-normalized), the same command
   string, the same tool and arguments.
 - An approval (`ledger approve <id> --quote '<my words>'`) is good for one call, and only while
-  the quote says yes in a prompt I typed (or sent from my phone) in the calling session, between
+  the quote says yes in a prompt I typed (or sent by Remote Control; never a relay message from the
+  phone app) in the calling session, between
   the proposal and the approval (approval_quote_in, QUOTE_RULE): in a prompt with no negation and no
   question anywhere (quoted text left out), all of it holding an approving phrase or a bare choice, or
   at least MIN_QUOTE_CHARS of its whole words holding an approving phrase. Text bosun pasted, other
@@ -132,16 +133,26 @@ def call_matches(spec: dict[str, Any], tool_name: str, tool_input: dict[str, Any
 @dataclass(frozen=True)
 class Speaker:
     """How to tell my prompts in the orchestrator's transcript from everything else: what
-    bosun pasted there (hashes, `bosun send`) and its drain prompt."""
+    bosun pasted there (hashes, `bosun send`), its drain prompt, and what I sent from the phone through
+    the relay (hashes, events' phone list: mine, but never a quote); and <since>, how far back a prompt
+    can be told apart from those lists at all (events.CLASSIFIED_HOURS: an older one may have lost its
+    entry, so it is never a quote unless the approval was checked when recorded; None: no limit)."""
 
     pasted: frozenset[str] = frozenset()
     drain_prompt: str = ""
+    phone: frozenset[str] = frozenset()
+    since: datetime | None = None
 
 
 def is_genuine(text: str, speaker: Speaker) -> bool:
-    """A prompt I typed or sent from my phone: not pasted by bosun ([bosun ...], "Ledger
-    item", check-in and drain prompts, slash commands), not injected (`activity.is_injected`)."""
-    return activity.is_mine(text, speaker.pasted, speaker.drain_prompt)
+    """A prompt I typed (also by Claude Code's Remote Control, whose prompts are ordinary user turns):
+    not pasted by bosun ([bosun ...], "Ledger item", check-in and drain prompts, slash commands), not
+    injected (`activity.is_injected`), and not a message from the phone through the relay, which is mine
+    but never genuine (activity.who_said must say "you")."""
+    who = activity.who_said(
+        text, pasted=speaker.pasted, phone=speaker.phone, drain_prompt=speaker.drain_prompt
+    )
+    return who == "you"
 
 
 # A quote that is not a whole prompt counts for an approval only at this length, and only holding an
@@ -212,7 +223,7 @@ SELECTION = re.compile(rf"(?:(?:approve|send|do|go with|ship)\s+)?{CHOICE}(?:,?\
 QUOTED = re.compile(r'"[^"]*"|(?<!\w)\'[^\']*\'(?!\w)')
 LEFT_OUT = " ... "
 QUOTE_RULE = (
-    "a quote counts only from a prompt typed (or sent from the phone) in this session after the proposal "
+    "a quote counts only from a prompt typed (or sent by Remote Control) in this session after the proposal "
     "that holds no negation and no question: no, not, never, wait, stop, hold, cancel, abort, later, "
     "nevermind, never mind, scratch that, forget it, no way, not now or a word ending in n't (typed without "
     "the apostrophe, only those it lists, such as dont, isnt, mustnt), anywhere in it, nor a question mark; "
@@ -313,14 +324,36 @@ def transcript_prompts(transcript: str) -> PromptSource:
 
 
 def quote_verified(
-    approval: dict[str, Any], proposed_at: str, prompts: PromptSource, speaker: Speaker
+    approval: dict[str, Any], proposed_at: str, prompts: PromptSource, speaker: Speaker, checked: bool = False
 ) -> bool:
     """The approval's quote says yes (approval_quote_in) in a genuine prompt made after the proposal and
-    before the approval."""
+    before the approval, and no earlier than speaker.since, unless <checked>: the approval was verified
+    when it was recorded (verified_when), which lifts only that age limit."""
     start = datetime.fromisoformat(proposed_at)
+    if speaker.since is not None and not checked:
+        start = max(start, speaker.since)
     end = datetime.fromisoformat(approval["at"]) + APPROVAL_GRACE
     texts = [p.text for p in prompts(start) if p.at <= end and is_genuine(p.text, speaker)]
     return approval_quote_in(str(approval.get("quote", "")), texts)
+
+
+# The history event `ledger approve` records, and its key that says the quote was verified in the session
+# that recorded it (the approval's own "at"): kept on the history entry, which is local whole, so the
+# ledger's field table and format do not change.
+APPROVED_EVENT = "approved"
+VERIFIED_KEY = "verified"
+
+
+def verified_when(item: Item, approval: dict[str, Any]) -> bool:
+    """Whether `ledger approve` verified <approval>'s quote when it recorded it: the item's history holds
+    its approved entry with the approval's time and quote (its note). One trimmed from the history no
+    longer says so."""
+    return any(
+        entry.get("event") == APPROVED_EVENT
+        and entry.get(VERIFIED_KEY) == approval.get("at")
+        and entry.get("note") == approval.get("quote")
+        for entry in item.get("history") or []
+    )
 
 
 # ---- verdicts ---------------------------------------------------------------------------------
@@ -351,8 +384,9 @@ def pending_specs(items: dict[str, Item]) -> Iterable[tuple[Item, dict[str, Any]
             yield item, proposal
 
 
-def approval_problem(proposal: dict[str, Any], prompts: PromptSource, speaker: Speaker) -> str | None:
-    """Why a matching proposal's approval does not let the call through, or None."""
+def approval_problem(item: Item, prompts: PromptSource, speaker: Speaker) -> str | None:
+    """Why the approval of <item>'s matching proposal does not let the call through, or None."""
+    proposal = item["proposal"]
     approval = proposal.get("approval")
     if not approval:
         return "is proposed but not approved yet"
@@ -360,7 +394,7 @@ def approval_problem(proposal: dict[str, Any], prompts: PromptSource, speaker: S
         return "was approved in an earlier version; the proposal changed since"
     if approval.get("used_at"):
         return f"had its one approval used at {approval['used_at']}; propose and approve it again"
-    if not quote_verified(approval, proposal["proposed_at"], prompts, speaker):
+    if not quote_verified(approval, proposal["proposed_at"], prompts, speaker, verified_when(item, approval)):
         return f"has an approval whose quote ({approval.get('quote', '')!r}) does not count: {QUOTE_RULE}"
     return None
 
@@ -371,7 +405,7 @@ def approved(items: dict[str, Item], call: Call, prompts: PromptSource, speaker:
     for item, proposal in pending_specs(items):
         if not call_matches(proposal["spec"], call.tool, call.tool_input):
             continue
-        problem = approval_problem(proposal, prompts, speaker)
+        problem = approval_problem(item, prompts, speaker)
         if problem is None:
             return Verdict(APPROVED, item["id"])
         problems.append(f"{item['id']} {problem}")

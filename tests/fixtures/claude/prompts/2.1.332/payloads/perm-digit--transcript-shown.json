@@ -1,0 +1,286 @@
+[
+  {
+    "type": "custom-title",
+    "customTitle": "acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "agent-name",
+    "agentName": "acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "mode",
+    "mode": "normal",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "permission-mode",
+    "permissionMode": "default",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "atis-latch",
+    "atis": "",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "file-history-snapshot",
+    "messageId": "eba634a0-56d0-4d6b-8950-41911751af8e",
+    "snapshot": {
+      "messageId": "eba634a0-56d0-4d6b-8950-41911751af8e",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:38:01.824Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": null,
+    "isSidechain": false,
+    "promptId": "31ab366d-9cc0-4361-9d92-47e517df8dcd",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Run exactly this shell command with the Bash tool, and nothing else: touch probe-digit. Then reply with just: done."
+    },
+    "uuid": "eba634a0-56d0-4d6b-8950-41911751af8e",
+    "timestamp": "2026-12-04T18:38:01.495Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "31ab366d-9cc0-4361-9d92-47e517df8dcd",
+    "turnPosition": {
+      "promptIndex": 1,
+      "turnIndex": 1
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "attachment",
+    "uuid": "a8e5bdbc-7635-4bf8-b7a6-3c423fe68548",
+    "parentUuid": "eba634a0-56d0-4d6b-8950-41911751af8e",
+    "timestamp": "2026-12-04T18:38:01.495Z",
+    "trimmed": "1602 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "540906a7-1b29-4ecd-bfec-91435b420abe",
+    "parentUuid": "a8e5bdbc-7635-4bf8-b7a6-3c423fe68548",
+    "timestamp": "2026-12-04T18:38:01.495Z",
+    "trimmed": "844 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "a865e343-d42b-46b3-874f-84ce04e0c1af",
+    "parentUuid": "540906a7-1b29-4ecd-bfec-91435b420abe",
+    "timestamp": "2026-12-04T18:38:01.495Z",
+    "trimmed": "1623 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "8d9ac50f-fce8-4887-a520-7147b3e087e7",
+    "parentUuid": "a865e343-d42b-46b3-874f-84ce04e0c1af",
+    "timestamp": "2026-12-04T18:38:01.495Z",
+    "trimmed": "6059 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "da89e6b3-a23d-4228-8d1e-83b367847b03",
+    "parentUuid": "8d9ac50f-fce8-4887-a520-7147b3e087e7",
+    "timestamp": "2026-12-04T18:38:01.495Z",
+    "trimmed": "17240 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "ce4d27db-dbc3-407e-8394-8196795d184b",
+    "parentUuid": "da89e6b3-a23d-4228-8d1e-83b367847b03",
+    "timestamp": "2026-12-04T18:38:01.845Z",
+    "trimmed": "1495 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "28177206-bfe5-4356-9a36-af6c411223ad",
+    "parentUuid": "ce4d27db-dbc3-407e-8394-8196795d184b",
+    "timestamp": "2026-12-04T18:38:01.845Z",
+    "trimmed": "574 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "379b937d-dfe1-4ca2-8065-bec1bb181d93",
+    "parentUuid": "28177206-bfe5-4356-9a36-af6c411223ad",
+    "timestamp": "2026-12-04T18:38:01.847Z",
+    "trimmed": "1337 characters left out of the fixture"
+  },
+  {
+    "type": "attachment",
+    "uuid": "70b2b2f4-dbaf-4fa2-9012-a7d2fff16daa",
+    "parentUuid": "379b937d-dfe1-4ca2-8065-bec1bb181d93",
+    "timestamp": "2026-12-04T18:38:01.858Z",
+    "trimmed": "10295 characters left out of the fixture"
+  },
+  {
+    "type": "api-request-shape",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:38:01.894Z",
+    "trimmed": "76191 characters left out of the fixture"
+  },
+  {
+    "type": "api-request-blob",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": null,
+    "trimmed": "1608 characters left out of the fixture"
+  },
+  {
+    "type": "api-request-blob",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": null,
+    "trimmed": "12576 characters left out of the fixture"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:38:01.894Z",
+    "trimmed": "1528 characters left out of the fixture"
+  },
+  {
+    "type": "last-prompt",
+    "lastPrompt": "Run exactly this shell command with the Bash tool, and nothing else: touch probe-digit. Then reply with just: done.",
+    "leafUuid": "70b2b2f4-dbaf-4fa2-9012-a7d2fff16daa",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "custom-title",
+    "customTitle": "acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "agent-name",
+    "agentName": "acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "mode",
+    "mode": "normal",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "permission-mode",
+    "permissionMode": "default",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "atis-latch",
+    "atis": "",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "type": "tools-used",
+    "tools": [
+      "Bash"
+    ],
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "parentUuid": "70b2b2f4-dbaf-4fa2-9012-a7d2fff16daa",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000023",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_010000000000000000000024",
+          "name": "Bash",
+          "input": {
+            "command": "touch probe-digit",
+            "description": "Create empty file probe-digit"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 30924,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 83,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 30924
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 83,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 30924,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 30924,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "toolInputStreamMs": 338,
+    "wireToolInputs": {
+      "toolu_010000000000000000000024": {
+        "command": "touch probe-digit",
+        "description": "Create empty file probe-digit"
+      }
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000025",
+    "requestRef": "5dd3abb8-b84c-426a-af9a-a18cf5c920b9",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "dab8492c-1228-4d4f-854f-13e6d904a68b",
+    "timestamp": "2026-12-04T18:38:02.903Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  }
+]

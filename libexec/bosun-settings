@@ -127,8 +127,7 @@ ask_for_sudo() {
     wake_sudo=""
     return 0
   fi
-  wake_args_for "$(value_after BOSUN_DAYS)" "$(value_after BOSUN_START_TIME)"
-  sudo -n -l pmset "${wake_args[@]}" >/dev/null 2>&1 ||
+  wake_sudo_allowed "$(value_after BOSUN_DAYS)" "$(value_after BOSUN_START_TIME)" ||
     fail refuse "moving the Mac's wake needs your password: run this in Terminal"
   wake_sudo=no-prompt
 }

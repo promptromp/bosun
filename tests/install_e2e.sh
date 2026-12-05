@@ -25,6 +25,17 @@ nothing_chosen() {
   check "... and it says how to add them" grep -q "No repo windows or connectors were set up" "$OUT/install.txt"
 }
 
+# The real scutil, which bosun init asks for the Mac's names (lib/init_detect.py): it answers, and the first
+# install's bosun.env holds the host name as the fixed id, by init_plan.deployment_from's rule: lower-cased and
+# cut to 40 (a runner's host name can be longer; a LocalHostName holds only letters, digits and -, so it is always
+# a usable id), and it says both when they differ.
+mac_names_are_read() {
+  check "scutil answers for the Mac's two names" bash -c 'scutil --get ComputerName >/dev/null && scutil --get LocalHostName >/dev/null'
+  check "the first install's fixed id is the host name, lower-cased" bash -c '
+    want="$(scutil --get LocalHostName | tr "[:upper:]" "[:lower:]" | cut -c1-40)"
+    grep -qx "BOSUN_DEPLOYMENT=\"$want\"" "$1" || { echo "want $want, bosun.env has: $(grep BOSUN_DEPLOYMENT "$1")" >&2; exit 1; }' _ "$CONFIG/bosun.env"
+}
+
 run_again() {
   echo "a re-run"
   local before after kept
@@ -93,6 +104,55 @@ app_build_for_real() {
       ! unzip -l "$2"/rezip/bosun-app-*.zip | grep -qF "._" &&
       mkdir "$2/from-rezip" && ditto -x -k "$2"/rezip/bosun-app-*.zip "$2/from-rezip" &&
       codesign --verify --deep --strict "$2/from-rezip/bosun.app"' _ "$DIR" "$work"
+}
+
+# `bosun phone relay` for real (docs/design/phone-relay.md): a stand-in relay bundle, a shell script as its
+# executable that writes the arguments launchd ran it with and stays up, signed ad hoc with the relay's bundle id.
+# launchd runs it as the plist says; off unloads it and keeps the bundle; on without --bundle loads it again.
+# Uninstall takes the job (jobs_are_gone), the bundle's folder and the state (named_bosun). Also the phone's two
+# commands the relay runs, on this Mac's real windows: the report, and an answer to an ask that is not there.
+relay_argv() { cat "$HOME/relay-argv" 2>/dev/null; }
+relay_ran_as() { # <words>: the stand-in's last run had these arguments, in this order
+  case "$(relay_argv | tail -1)" in *"$1"*) return 0 ;; esac
+  return 1
+}
+relay_for_real() {
+  local bosun="$HOME/.local/bin/bosun" job="$LABEL.relay" plist="$HOME/Library/LaunchAgents/$LABEL.relay.plist"
+  local build="$HOME/relay-build/BosunRelay.app" placed="$HOME/.local/share/bosun-relay/BosunRelay.app" id out
+  echo "the phone relay's launchd job"
+  id="$(jq -r .bundle_id "$HOME/.local/share/bosun/app/publisher.json").probe"
+  mkdir -p "$build/Contents/MacOS"
+  plutil -create xml1 "$build/Contents/Info.plist"
+  plutil -insert CFBundleIdentifier -string "$id" "$build/Contents/Info.plist"
+  plutil -insert CFBundleExecutable -string BosunRelay "$build/Contents/Info.plist"
+  plutil -insert CFBundlePackageType -string APPL "$build/Contents/Info.plist"
+  printf '#!/bin/sh
+[ "$1" = run ] || exit 1
+echo "$*" >>"%s"
+exec sleep 86400
+' "$HOME/relay-argv" >"$build/Contents/MacOS/BosunRelay"
+  chmod +x "$build/Contents/MacOS/BosunRelay"
+  check "the stand-in relay signs ad hoc with the relay's bundle id" codesign --force --sign - --identifier "$id" "$build"
+  out="$("$bosun" phone relay on --bundle "$build" 2>&1 </dev/null)"
+  check "bosun phone relay on loads it (exit 0)" test $? -eq 0
+  printf '%s\n' "$out" | sed 's/^/  note  /'
+  check "... warning that it is not the publisher's Developer ID" bash -c 'grep -q "not signed with the publisher" <<<"$1"' _ "$out"
+  check "... placed it" test -x "$placed/Contents/MacOS/BosunRelay"
+  check "$job is loaded" launchctl print "$DOMAIN/$job"
+  check "... its plist is valid" plutil -lint -s "$plist"
+  check "... and launchd runs the placed relay as the plist says" wait_for 60 relay_ran_as "run --bosun $HOME/.local/share/bosun/bin/bosun --state $HOME/.local/state/bosun/relay --label $job --deployment "
+  check "status --json: the job loaded, and the relay that cannot say is null with why, exit 0" bash -c '
+    "$1" phone relay status --json </dev/null | jq -e ".job.loaded == true and .relay == null and (.relayError | length) > 0"' _ "$bosun"
+  check "off (exit 0)" "$bosun" phone relay off
+  check "... unloads $job" bash -c '! launchctl print "$1"' _ "$DOMAIN/$job"
+  check "... removes its plist" test ! -e "$plist"
+  check "... and keeps the bundle" test -x "$placed/Contents/MacOS/BosunRelay"
+  check "on again without --bundle loads the placed one" "$bosun" phone relay on
+  check "... $job is loaded" launchctl print "$DOMAIN/$job"
+  check "bosun phone report --json is the Mac's report" bash -c '"$1" phone report --json </dev/null | jq -e ".contract == 1"' _ "$bosun"
+  check "bosun phone answer to an ask that is not there exits 3, in JSON" bash -c '
+    out="$("$1" phone answer no-such-ask --choice Yes --json </dev/null)"; rc=$?; [ "$rc" = 3 ] && jq -e ".exit == 3" <<<"$out"' _ "$bosun"
+  rm -rf "$HOME/relay-build" # its name holds "bosun": uninstall's last check finds anything left that does
 }
 
 # The tools `bosun app` runs (docs/design/menu-bar.md), for real, on a bundle made here. No Developer ID is on
@@ -350,6 +410,7 @@ part_install() {
   install
   check "... versions side by side, the install path a link to the version in use" side_by_side
   nothing_chosen
+  mac_names_are_read
   WINDOWS_ANSWERS_EXTRA='{"menu_app": false}' windows_by_answers acme-api
 }
 part_console_job() { console_job_for_real; }
@@ -376,9 +437,10 @@ part_branch() {
 }
 part_rerun() { run_again; }
 part_app_tools() { app_tools; }
+part_relay() { relay_for_real; }
 part_uninstall() { uninstall; }
 
-part install "a new machine: the piped installer says what is missing, then installs unattended" covers 'get.sh,install.sh,bin/bosun,lib/preflight.sh,lib/platforms/**,lib/harnesses/claude.sh,lib/init*.py,lib/claude_state.py,lib/agent_state.py,lib/agent_files.py,lib/run_locked.py,lib/versions.py,lib/install_paths.py,lib/agent_changes.py,libexec/bosun-init,libexec/bosun-preflight,libexec/bosun-doctor,libexec/bosun-trust,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in,lib/common.sh#set_defaults,lib/common.sh#set_*_defaults,lib/common.sh#read_config,lib/common.sh#env_file_stops,lib/common.sh#load_config,lib/common.sh#is_env_override,lib/common.sh#log,lib/common.sh#log_to_file,lib/common.sh#die,lib/common.sh#refuse,lib/common.sh#usage*,lib/common.sh#die_usage,lib/common.sh#lock_here,lib/common.sh#one_at_a_time'
+part install "a new machine: the piped installer says what is missing, then installs unattended" covers 'get.sh,install.sh,bin/bosun,lib/preflight.sh,lib/platforms/**,lib/harnesses/claude.sh,lib/init*.py,lib/phone_ids.py,lib/claude_state.py,lib/agent_state.py,lib/agent_files.py,lib/run_locked.py,lib/versions.py,lib/install_paths.py,lib/agent_changes.py,libexec/bosun-init,libexec/bosun-preflight,libexec/bosun-doctor,libexec/bosun-trust,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in,lib/common.sh#set_defaults,lib/common.sh#set_*_defaults,lib/common.sh#read_config,lib/common.sh#env_file_stops,lib/common.sh#load_config,lib/common.sh#is_env_override,lib/common.sh#log,lib/common.sh#log_to_file,lib/common.sh#die,lib/common.sh#refuse,lib/common.sh#usage*,lib/common.sh#die_usage,lib/common.sh#lock_here,lib/common.sh#one_at_a_time'
 part console-job "the console's launchd job: started by bosun start's marker, stays stopped without it" needs install covers 'templates/launchd-console.plist,libexec/bosun-console,lib/console_server.py,lib/console_token.py,lib/console_data.py,libexec/bosun-start,libexec/bosun-stop,lib/common.sh#console_*,lib/common.sh#render_console_plist'
 part launchd "launchd and pmset: the jobs loaded, the wake set, the morning job run by launchd" needs install covers 'templates/launchd.plist,templates/launchd-watchdog.plist,templates/launchd-learn.plist,libexec/bosun-morning,libexec/bosun-setup,lib/setup-helpers.sh,lib/log_files.py,lib/login.py,libexec/bosun-launch,lib/launch/claude.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/common.sh#launchd_*,lib/common.sh#*_label,lib/common.sh#watchdog_plist,lib/common.sh#learn_plist,lib/common.sh#settings_lines,lib/common.sh#render_*,lib/common.sh#job_*,lib/common.sh#reload_job,lib/common.sh#stamp_job_loaded,lib/common.sh#shift_time,lib/common.sh#seconds_until*,lib/common.sh#awake_seconds_left,lib/common.sh#morning_log_file,lib/common.sh#run_with_timeout,lib/common.sh#wake_args_for,lib/common.sh#wake_owner,lib/common.sh#repeating_events,lib/common.sh#set_wake,lib/common.sh#tmux_cmd,lib/common.sh#session_exists,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#login_shell,lib/common.sh#window_specs,lib/common.sh#inside_bosun_tmux,lib/common.sh#window_dir_missing,lib/common.sh#find_window,lib/common.sh#attach_hint,lib/common.sh#note_error,lib/common.sh#note_reason,lib/common.sh#launch_refused,lib/common.sh#launch_error_file,lib/common.sh#claude_login'
 part now-job "the job that runs --now: bosun morning --now --background, whose tmux server is launchd's, not the caller's" needs install covers 'templates/launchd-now.plist,libexec/bosun-morning,lib/common.sh#now_label'
@@ -388,5 +450,6 @@ part releases "the releases: bosun update --check, --skip, and an update to the 
 part branch "--branch: a branch of the origin followed, main again, then the releases" needs releases covers 'lib/update_lookup.py,lib/update_check.py,lib/update_back.py,libexec/bosun-settings,lib/settings.py'
 part rerun "get.sh again: the same answers change nothing" needs install covers 'get.sh,lib/init.py,lib/init_plan.py'
 part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac" needs install covers 'app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
+part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
 part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
 parts_end

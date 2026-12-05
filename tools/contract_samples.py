@@ -35,18 +35,24 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import app_release
 import awake
+import claude_prompts
 import menu_status
+import phone_report
 import quit as quit_cmd
 import quit_state
 import settings
+import signals
 import update
 import update_check
 import update_plan
+from agent_files import Ask, PendingCall
 from menu_status import SessionGate, StatusFacts
+from phone_report import PhoneFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "app" / "Tests" / "BosunMenuCoreTests" / "Fixtures"
+PHONE_FIXTURES = ROOT / "phone" / "Tests" / "CodecTests" / "Fixtures"
 NOW = datetime(2026, 11, 11, 10, 0, 0)  # a Wednesday, local time, inside the awake window
 WORKDAYS = awake.AwakeWindow("MTWRF", clock_time(8, 0), clock_time(20, 0))
 LOGS = "/Users/me/.local/state/bosun/logs"
@@ -292,6 +298,7 @@ class World:
         self.console: tuple[str, int | None] = kw.get("console", ("stopped", None))
         self.lock_busy: bool = kw.get("lock_busy", False)
         self.unreadable: str | None = kw.get("unreadable")  # why the windows cannot be read
+        self.relay_loaded: bool = kw.get("relay_loaded", False)  # the phone relay's job is loaded
         self.now = 1000.0
 
     def read_windows(self) -> list[quit_cmd.Window]:
@@ -324,6 +331,7 @@ class World:
             stop_bosun=self.stop_bosun,
             sleep=self.sleep,
             clock=lambda: self.now,
+            relay_loaded=lambda: self.relay_loaded,
         )
 
 
@@ -332,7 +340,7 @@ def quit_window(name: str, status: str = "idle") -> quit_cmd.Window:
 
 
 LOCK_WAIT_SECONDS = 180  # BOSUN_WINDOWS_LOCK_WAIT_SECONDS' default
-STEPS_SECONDS = 225  # lib/quit_live.py's STEPS_SECONDS (a test holds the two together)
+STEPS_SECONDS = 235  # lib/quit_live.py's STEPS_SECONDS (a test holds the two together)
 QUIT_WAIT_MINUTES = 10  # BOSUN_QUIT_WAIT_MINUTES' default
 QUIT_WINDOWS = [
     quit_window("acme-orchestrator"),
@@ -363,6 +371,8 @@ def quit_runs() -> dict[str, tuple[int, Sample]]:
             World(QUIET_WINDOWS, unreadable="the windows could not be listed: tmux did not answer"), "plan"
         ),
         "quit-result-stopped": quit_run(World(QUIET_WINDOWS), "finish"),
+        # a quit with the phone relay's job loaded: it keeps running, and the result says so
+        "quit-result-stopped-relay": quit_run(World(QUIET_WINDOWS, relay_loaded=True), "finish"),
         "quit-result-stopped-console-running": quit_run(
             World(QUIET_WINDOWS, console=("still running", 8765)), "now", pause=False, sleep=False
         ),
@@ -438,6 +448,114 @@ def settings_samples() -> dict[str, Sample]:
     }
 
 
+# ---- bosun phone report --json -----------------------------------------------------------------------------
+
+
+def _at(clock: str) -> datetime:
+    return datetime.fromisoformat(f"2026-12-04T{clock}+00:00")
+
+
+def _phone_window(name: str, pid: int, session: str, status: str, since: str, **more: Any) -> WindowFacts:
+    return WindowFacts(
+        name=name,
+        agent="claude",
+        version="2.1.240",
+        pid=pid,
+        session=session,
+        status=status,
+        status_since=_at(since),
+        item_title=more.get("item_title"),
+        ask=more.get("ask"),
+    )
+
+
+def _phone_asks() -> tuple[Ask, Ask, Ask]:
+    """A permission, a question and a dialog, each as the window's own builder makes it (`claude_prompts`)."""
+    run = PendingCall(
+        "toolu-0001", "Bash", {"command": "npm test --workspace invoice-exporter"}, _at("09:15:00")
+    )
+    options = [
+        {"label": "CSV", "description": "One row per invoice line."},
+        {"label": "JSON (Recommended)", "description": "One object per invoice."},
+        {"label": "Parquet", "description": "Columns, for the data team."},
+    ]
+    choose = PendingCall(
+        "toolu-0002",
+        "AskUserQuestion",
+        {"questions": [{"question": "Which export format?", "options": options}]},
+        _at("09:20:30"),
+    )
+    notice = [{"event": signals.NOTIFICATION, "detail": "A screen that only the Mac can answer."}]
+    question = claude_prompts.question_ask("orchestrator", choose, _at("09:20:30"))
+    if question is None:
+        raise SystemExit("the sample's question is not one claude_prompts reads")
+    return (
+        claude_prompts.permission_ask("acme-api", run, _at("09:15:00")),
+        question,
+        claude_prompts.dialog_ask("acme-docs", "wait-1796376300000", notice, _at("09:25:00")),
+    )
+
+
+def _phone_facts() -> PhoneFacts:
+    """Four windows of the acme laptop: a permission, a question, a dialog held back, and one at work."""
+    permission, question, dialog = _phone_asks()
+    return PhoneFacts(
+        deployment="acme-laptop",
+        mac_name="Acme laptop",
+        bosun_version="2026.12.1",
+        running=True,
+        since=_at("08:00:00"),
+        schedule={"days": "MTWRF", "start": "09:00", "awakeUntil": "18:00", "startAtLogin": True},
+        wake_locked=None,
+        update_available=None,
+        idle_seconds=10.0,
+        now=_at("09:26:00"),
+        windows=(
+            _phone_window(
+                "orchestrator",
+                4243,
+                "session-b",
+                "waiting",
+                "09:20:30",
+                ask=question,
+            ),
+            _phone_window(
+                "acme-api",
+                4242,
+                "session-a",
+                "waiting",
+                "09:15:00",
+                ask=permission,
+            ),
+            _phone_window(
+                "acme-docs",
+                4244,
+                "session-c",
+                "waiting",
+                "09:25:00",
+                ask=dialog,
+            ),
+            _phone_window(
+                "acme-web",
+                4245,
+                "session-d",
+                "busy",
+                "09:10:00",
+                item_title="Running the invoice-exporter tests",
+            ),
+        ),
+        watch=("/Users/me/.local/state/bosun/signals",),
+    )
+
+
+SAMPLE_FACTS = _phone_facts()
+
+
+def phone_samples() -> dict[str, Any]:
+    """What the phone's Swift tests decode (phone/Tests/CodecTests/Fixtures/phone-report.json)."""
+    return {"phone-report.json": phone_report.report(SAMPLE_FACTS)}
+
+
 # ---- the files ---------------------------------------------------------------------------------------------
 
 
@@ -469,9 +587,18 @@ def write(folder: Path) -> None:
         (folder / f"{name}.json").write_text(render(value))
 
 
+def write_phone(folder: Path = PHONE_FIXTURES) -> None:
+    """The phone's sample in <folder>, deleting nothing (the folder holds hand-written vectors)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, value in phone_samples().items():
+        (folder / name).write_text(render(value))
+
+
 def main() -> int:
     write(FIXTURES)
+    write_phone()
     print(f"wrote {len(list(FIXTURES.glob('*.json')))} fixtures to {FIXTURES.relative_to(ROOT)}")
+    print(f"wrote {', '.join(phone_samples())} to {PHONE_FIXTURES.relative_to(ROOT)}")
     return 0
 
 

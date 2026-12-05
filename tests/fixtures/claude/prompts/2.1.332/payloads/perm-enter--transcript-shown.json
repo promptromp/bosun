@@ -1,0 +1,48 @@
+[
+  {
+    "type": "file-history-snapshot",
+    "messageId": "fc20afda-3116-49d0-94e1-800f5e0699fa",
+    "snapshot": {
+      "messageId": "fc20afda-3116-49d0-94e1-800f5e0699fa",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:38:39.627Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "4c04ae75-226b-4c10-a5ab-c292fde403de",
+    "isSidechain": false,
+    "promptId": "16358180-80dd-4382-bf42-90cfbba1f19e",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Run exactly this shell command with the Bash tool, and nothing else: touch probe-enter. Then reply with just: done."
+    },
+    "uuid": "fc20afda-3116-49d0-94e1-800f5e0699fa",
+    "timestamp": "2026-12-04T18:38:39.388Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "16358180-80dd-4382-bf42-90cfbba1f19e",
+    "turnPosition": {
+      "promptIndex": 2,
+      "turnIndex": 2
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:38:39.643Z",
+    "trimmed": "1629 characters left out of the fixture"
+  }
+]

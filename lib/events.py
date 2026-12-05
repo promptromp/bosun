@@ -4,6 +4,8 @@
 Usage: events.py dispatch [--dry-run]    (facts JSON on stdin; run it as `bosun events`)
        events.py covered                 mark every pending event delivered (a check-in went out)
        events.py pasted <window>         `bosun send` pastes the text on stdin into <window>
+       events.py phone <window>          `bosun send` from the relay pastes my message on stdin into <window>
+       events.py phone-check             whether the phone may send the message on stdin (exit 3: no, and why)
        events.py status | list [--all]
 
 With BOSUN_EVENTS_ENABLED=1, the ledger appends an event when a repo session reports, records
@@ -43,7 +45,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +74,16 @@ LOCK_FILE = "lock"
 PASTED_FILE = "pasted.jsonl"
 PASTED_HOURS = 30
 PASTED_KEEP = 500
+# Messages I sent a window from the phone through the relay (`bosun send` under BOSUN_VIA_RELAY), by hash,
+# kept as the paste list is (PASTED_HOURS, PASTED_KEEP): mine, marked as the phone's, never a quote of my
+# words (activity.who_said; a hash on the paste list wins).
+PHONE_FILE = "phone.jsonl"
+# How far back a prompt can still be told apart from those lists: a paste or a phone message may reach the
+# transcript up to QUEUED_HOURS after it was noted, so one delivered earlier than PASTED_HOURS - QUEUED_HOURS
+# ago may have lost its entry, and would read as typed. An older prompt is never a quote of my words
+# (approvals.Speaker.since; an approval checked when it was recorded keeps counting, approvals.verified_when).
+QUEUED_HOURS = 6
+CLASSIFIED_HOURS = PASTED_HOURS - QUEUED_HOURS
 SECONDS_PER_HOUR = 3600
 DELIVERED_RETENTION_DAYS = 7
 WAITING_SEEN_KEEP = 100  # prompts remembered as already turned into waiting events
@@ -206,12 +218,23 @@ def before(at: str, cutoff: float) -> bool:
 
 def note_pasted(state_dir: Path, window: str, text: str) -> None:
     """`bosun send` is about to paste <text> into <window>."""
-    now = datetime.now(UTC)
+    _note(state_dir, PASTED_FILE, window, text, datetime.now(UTC))
+
+
+def note_phone(state_dir: Path, window: str, text: str, now: datetime) -> None:
+    """`bosun send` from the relay is about to paste <text>, a message I sent from the phone, into
+    <window> (at <now>)."""
+    _note(state_dir, PHONE_FILE, window, text, now)
+
+
+def _note(state_dir: Path, name: str, window: str, text: str, now: datetime) -> None:
+    """Add <text>'s hash for <window> to the list <name>, dropping what is older than PASTED_HOURS and
+    keeping at most PASTED_KEEP earlier lines."""
     line = json.dumps(
         {"at": now.isoformat(timespec="seconds"), "window": window, "hash": activity.prompt_hash(text)}
     )
     with locked(state_dir) as directory:
-        path = directory / PASTED_FILE
+        path = directory / name
         lines = path.read_text().splitlines() if path.exists() else []
         recent = [old for old in lines if _pasted_since(old, now) is not None]
         replace_text(path, "\n".join([*recent[-PASTED_KEEP:], line]) + "\n")
@@ -232,18 +255,40 @@ def speaker(
     state_dir: str | os.PathLike[str] | None, window: str, drain_prompt: str, now: datetime | None = None
 ) -> approvals.Speaker:
     """How to tell my prompts in <window> from what bosun put there: the hashes of what it pasted
-    (pasted_hashes; none without a state folder or a window) and its drain prompt. What the guard, `ledger
-    approve` and kg check a quote of my words with."""
-    known = (
-        pasted_hashes(Path(state_dir), window, now or datetime.now(UTC)) if state_dir and window else set()
+    (pasted_hashes) and of what I sent from the phone (phone_hashes; none of either without a state
+    folder or a window), its drain prompt, and since when a prompt can be told apart at all
+    (CLASSIFIED_HOURS before <now>). What the guard, `ledger approve` and kg check a quote of my words
+    with."""
+    when = now or clock()
+    since = when - timedelta(hours=CLASSIFIED_HOURS)
+    if not (state_dir and window):
+        return approvals.Speaker(drain_prompt=drain_prompt, since=since)
+    return approvals.Speaker(
+        pasted=frozenset(pasted_hashes(Path(state_dir), window, when)),
+        drain_prompt=drain_prompt,
+        phone=frozenset(phone_hashes(Path(state_dir), window, when)),
+        since=since,
     )
-    return approvals.Speaker(frozenset(known), drain_prompt)
+
+
+def clock() -> datetime:
+    """Now (UTC), for speaker: what the tests move to check a quote hours later."""
+    return datetime.now(UTC)
 
 
 def pasted_hashes(state_dir: Path, window: str, now: datetime) -> set[str]:
     """Hashes of what bosun pasted into <window> in the last PASTED_HOURS."""
+    return _hashes(state_dir, PASTED_FILE, window, now)
+
+
+def phone_hashes(state_dir: Path, window: str, now: datetime) -> set[str]:
+    """Hashes of what I sent <window> from the phone in the last PASTED_HOURS."""
+    return _hashes(state_dir, PHONE_FILE, window, now)
+
+
+def _hashes(state_dir: Path, name: str, window: str, now: datetime) -> set[str]:
     try:
-        lines = (events_dir(state_dir) / PASTED_FILE).read_text().splitlines()
+        lines = (events_dir(state_dir) / name).read_text().splitlines()
     except FileNotFoundError:
         return set()
     entries = (_pasted_since(line, now) for line in lines)
@@ -593,6 +638,19 @@ def render_list(state_dir: Path, show_all: bool) -> str:
     return "\n".join(rows) or "(no events)"
 
 
+PHONE_REFUSED = 3  # events.py phone-check: the message is not one the phone may send
+
+
+def phone_check(text: str) -> int:
+    """`events.py phone-check`: 0 for a message the phone may send (activity.phone_message_problem), else
+    PHONE_REFUSED with why on stderr."""
+    problem = activity.phone_message_problem(text)
+    if problem:
+        print(problem, file=sys.stderr)
+        return PHONE_REFUSED
+    return 0
+
+
 def current_time(env: Mapping[str, str]) -> datetime:
     """Now (UTC); BOSUN_EVENTS_NOW (epoch seconds) for tests."""
     override = env.get("BOSUN_EVENTS_NOW")
@@ -607,6 +665,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("covered")
     pasted_parser = sub.add_parser("pasted")
     pasted_parser.add_argument("window")
+    phone_parser = sub.add_parser("phone")
+    phone_parser.add_argument("window")
+    sub.add_parser("phone-check")
     sub.add_parser("status")
     list_parser = sub.add_parser("list")
     list_parser.add_argument("--all", action="store_true")
@@ -615,6 +676,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "phone-check":
+        return phone_check(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     now = current_time(os.environ)
     try:
         state_dir = Path(os.environ["BOSUN_STATE_DIR"])
@@ -622,6 +685,9 @@ def main(argv: list[str]) -> int:
             print(cover(state_dir, now))
         elif args.command == "pasted":
             note_pasted(state_dir, args.window, sys.stdin.read())
+        elif args.command == "phone":
+            # the real clock: BOSUN_EVENTS_NOW is the dispatcher's, and a back-dated entry would expire early
+            note_phone(state_dir, args.window, sys.stdin.read(), datetime.now(UTC))
         elif args.command == "status":
             print(render_status(state_dir, now))
         elif args.command == "list":

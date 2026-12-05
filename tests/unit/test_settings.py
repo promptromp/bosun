@@ -30,6 +30,7 @@ DEFAULTS = {
     "BOSUN_UPDATE_CHANNEL": "releases",
     "BOSUN_LEARN_AT": "18:30",
     "BOSUN_WAKE_DELAY_MINUTES": "1",
+    "BOSUN_MAC_NAME": "",
 }
 COMMENTED = """\
 # acme's bosun: the schedule first
@@ -93,6 +94,27 @@ class TestView(unittest.TestCase):
 
     def test_get_says_whose_wake(self) -> None:
         self.assertEqual(get(wake="other")["wake"], "other")
+
+
+class TestMacName(unittest.TestCase):
+    def test_mac_name_is_offered_and_checked(self) -> None:
+        self.assertIn("BOSUN_MAC_NAME", settings.BY_KEY)
+        problem = settings.BY_KEY["BOSUN_MAC_NAME"].problem
+        self.assertIsNone(problem("Acme laptop"))
+        self.assertIsNone(problem(""))
+        self.assertIsNone(problem("x" * 40))
+        for refused in ("a|b", " x", "x ", "x" * 41, "a\tb", "a\x7fb"):
+            with self.subTest(refused):
+                self.assertIsNotNone(problem(refused))
+        done = settings.change("", ["BOSUN_MAC_NAME=Acme laptop"], DEFAULTS)
+        self.assertEqual(init_plan.parse_env(done.text)["BOSUN_MAC_NAME"], "Acme laptop")
+        self.assertEqual(done.effects, frozenset())
+
+    def test_deployment_is_not_a_setting(self) -> None:
+        self.assertNotIn("BOSUN_DEPLOYMENT", settings.BY_KEY)
+        with self.assertRaises(settings.SettingsError) as caught:
+            settings.change("", ["BOSUN_DEPLOYMENT=other"], DEFAULTS)
+        self.assertIn("BOSUN_DEPLOYMENT", str(caught.exception))
 
 
 class TestChange(unittest.TestCase):

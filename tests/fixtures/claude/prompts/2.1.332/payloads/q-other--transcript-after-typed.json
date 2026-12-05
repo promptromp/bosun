@@ -1,0 +1,177 @@
+[
+  {
+    "type": "file-history-snapshot",
+    "messageId": "00c2828c-2c67-48bb-802c-06b62649bc6c",
+    "snapshot": {
+      "messageId": "00c2828c-2c67-48bb-802c-06b62649bc6c",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:40:26.203Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "3616df20-1ad6-4bde-be41-a581dceb2f0c",
+    "isSidechain": false,
+    "promptId": "d59e10ef-51a1-4c00-85a5-fad8012ec4c0",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Call the AskUserQuestion tool exactly once, with one question. question: \"Which fruit should the probe use?\"; header: \"Fruit\"; multiSelect: false; options: label \"Apple\" with description \"A red fruit\"; label \"Banana (Recommended)\" with description \"A yellow fruit\"; label \"Cherry\" with description \"A small dark fruit\". When I have answered, reply with just the answer you got."
+    },
+    "uuid": "00c2828c-2c67-48bb-802c-06b62649bc6c",
+    "timestamp": "2026-12-04T18:40:25.973Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "d59e10ef-51a1-4c00-85a5-fad8012ec4c0",
+    "turnPosition": {
+      "promptIndex": 9,
+      "turnIndex": 10
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:40:26.220Z",
+    "trimmed": "1631 characters left out of the fixture"
+  },
+  {
+    "parentUuid": "00c2828c-2c67-48bb-802c-06b62649bc6c",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000035",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_010000000000000000000036",
+          "name": "AskUserQuestion",
+          "input": {
+            "questions": [
+              {
+                "question": "Which fruit should the probe use?",
+                "header": "Fruit",
+                "multiSelect": false,
+                "options": [
+                  {
+                    "label": "Apple",
+                    "description": "A red fruit"
+                  },
+                  {
+                    "label": "Banana (Recommended)",
+                    "description": "A yellow fruit"
+                  },
+                  {
+                    "label": "Cherry",
+                    "description": "A small dark fruit"
+                  }
+                ]
+              }
+            ]
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 133,
+        "cache_read_input_tokens": 33459,
+        "output_tokens": 168,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 133
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 4,
+            "output_tokens": 168,
+            "cache_read_input_tokens": 33459,
+            "cache_creation_input_tokens": 133,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 133,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "toolInputStreamMs": 639,
+    "wireToolInputs": {
+      "toolu_010000000000000000000036": {
+        "questions": [
+          {
+            "question": "Which fruit should the probe use?",
+            "header": "Fruit",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Apple",
+                "description": "A red fruit"
+              },
+              {
+                "label": "Banana (Recommended)",
+                "description": "A yellow fruit"
+              },
+              {
+                "label": "Cherry",
+                "description": "A small dark fruit"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000037",
+    "requestRef": "dadfacda-674a-4307-8b31-8971f4260bb7",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "a2a6ebbd-a9b3-4f2e-b4b5-05264d8359f6",
+    "timestamp": "2026-12-04T18:40:27.394Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  }
+]

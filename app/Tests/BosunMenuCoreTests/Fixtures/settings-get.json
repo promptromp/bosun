@@ -18,6 +18,13 @@
       "valid": true,
       "value": "MTWRF"
     },
+    "BOSUN_MAC_NAME": {
+      "default": "",
+      "meaning": "This Mac's name on the phone",
+      "set": false,
+      "valid": true,
+      "value": ""
+    },
     "BOSUN_START_AT_LOGIN": {
       "default": "1",
       "meaning": "Start bosun when you log in, during your hours (1), or only at the start time and from Start (0)",

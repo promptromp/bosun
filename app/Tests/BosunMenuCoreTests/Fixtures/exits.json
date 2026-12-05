@@ -7,5 +7,6 @@
   "quit-result-failed-early": 1,
   "quit-result-refused": 1,
   "quit-result-stopped": 0,
-  "quit-result-stopped-console-running": 0
+  "quit-result-stopped-console-running": 0,
+  "quit-result-stopped-relay": 0
 }

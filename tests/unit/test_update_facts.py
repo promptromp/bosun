@@ -345,6 +345,21 @@ class EveryUpdateFactsTest(World):
         self.assertNotIn("com.bosun.morning.app", dropped)
         self.assertNotIn("com.bosun.morning.app", asked[0])
 
+    def test_relay_job_is_never_dropped(self) -> None:
+        """The phone relay runs its own binary, and no reload makes its job again: a version without it (an
+        update --back to one from before) leaves it loaded, and the relay then says bosun is too old."""
+        with_relay = self.OLD + "com.bosun.morning.relay\trelay\n"
+        patch, asked = self.kinds({self.old: with_relay, self.new: self.NEW})
+        with patch:
+            dropped = update_facts.dropped_jobs(self.old, self.new)
+        self.assertNotIn("com.bosun.morning.relay", dropped)
+        self.assertNotIn("com.bosun.morning.relay", asked[0])
+        repo = Path(update_facts.__file__).resolve().parents[1]
+        with mock.patch.dict(os.environ, {"BOSUN_LAUNCHD_LABEL": "com.bosun.kinds-test"}):
+            kinds = update_facts.job_kinds(repo)
+        assert kinds is not None
+        self.assertEqual(kinds["com.bosun.kinds-test.relay"], "relay")
+
     def test_job_kinds_read_from_each_version_s_own_shell(self) -> None:
         """This code's job_kinds, and an older version's job_labels, each a job that runs bosun."""
         repo = Path(update_facts.__file__).resolve().parents[1]

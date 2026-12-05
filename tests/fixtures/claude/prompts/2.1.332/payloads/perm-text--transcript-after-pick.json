@@ -1,0 +1,201 @@
+[
+  {
+    "type": "file-history-snapshot",
+    "messageId": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+    "snapshot": {
+      "messageId": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:39:12.094Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "eca5b221-1d91-45bc-972f-ed82d6884ca0",
+    "isSidechain": false,
+    "promptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Run exactly this shell command with the Bash tool, and nothing else: touch probe-text. Then reply with just: done."
+    },
+    "uuid": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+    "timestamp": "2026-12-04T18:39:11.960Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "turnPosition": {
+      "promptIndex": 4,
+      "turnIndex": 4
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request-blob",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": null,
+    "trimmed": "724 characters left out of the fixture"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:12.106Z",
+    "trimmed": "1631 characters left out of the fixture"
+  },
+  {
+    "parentUuid": "19ffb6cd-a5b9-4d64-a4f9-09a22be38366",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000014",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_010000000000000000000015",
+          "name": "Bash",
+          "input": {
+            "command": "touch probe-text",
+            "description": "Create empty file probe-text"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 226,
+        "cache_read_input_tokens": 31212,
+        "output_tokens": 81,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 226
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 4,
+            "output_tokens": 81,
+            "cache_read_input_tokens": 31212,
+            "cache_creation_input_tokens": 226,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 226,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "toolInputStreamMs": 305,
+    "wireToolInputs": {
+      "toolu_010000000000000000000015": {
+        "command": "touch probe-text",
+        "description": "Create empty file probe-text"
+      }
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000016",
+    "requestRef": "e12143a7-d6b2-4735-8858-5ba30357fc84",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "40feacb7-5f33-4c80-a724-ca9239d3a6f6",
+    "timestamp": "2026-12-04T18:39:12.936Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "40feacb7-5f33-4c80-a724-ca9239d3a6f6",
+    "isSidechain": false,
+    "promptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+          "is_error": true,
+          "tool_use_id": "toolu_010000000000000000000015"
+        }
+      ]
+    },
+    "uuid": "4f19039c-d7a3-438e-b681-a32a5e7ac878",
+    "timestamp": "2026-12-04T18:39:13.571Z",
+    "toolUseResult": "User rejected tool use",
+    "toolDenialKind": "user-rejected",
+    "toolDenialBeforeRun": true,
+    "sourceToolAssistantUUID": "40feacb7-5f33-4c80-a724-ca9239d3a6f6",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "4f19039c-d7a3-438e-b681-a32a5e7ac878",
+    "isSidechain": false,
+    "promptId": "0d19b709-cd06-46b7-8a69-76348252662d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Request interrupted by user for tool use]"
+        }
+      ]
+    },
+    "rowSource": "harness",
+    "uuid": "fdf6d492-292a-46c6-85f9-af22d4ea1bd6",
+    "timestamp": "2026-12-04T18:39:13.571Z",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  }
+]

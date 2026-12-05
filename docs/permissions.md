@@ -14,7 +14,8 @@ anything you care about.
 
 By default "after your approval" means a Claude Code permission prompt, which waits until you look. With
 [approvals in chat](#approvals-approve-once-in-chat) on, the orchestrator proposes the exact action and you
-approve it in one line, from your phone if you like.
+approve it in one line, in the terminal or from your phone through Claude Code's Remote Control. A message you
+send from bosun's iPhone app never approves anything.
 
 The full rules, tool by tool, are at the [end of this page](#the-rules-in-full).
 
@@ -65,10 +66,11 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
 1. The orchestrator proposes the outward call exactly: the message and where it goes, the command, or the tool and
    its arguments (`bosun ledger propose <id> --send slack --channel C --text -`, `--run '<command>'`, `--tool <tool>
    --args-json -`), and lists it under *Needs your approval*.
-2. You answer in your own words ("1 and 3 yes"), in the terminal or from your phone.
+2. You answer in your own words ("1 and 3 yes"), in the terminal or by Claude Code's Remote Control. A message you
+   send from bosun's iPhone app is yours, but it never counts as an approval.
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook
    (`bosun guard --permission-request`) lets exactly that call through, once, if your words say yes, as far as a list
-   of phrases can tell, in a prompt you typed (or sent from your phone) in that session after the proposal. The
+   of phrases can tell, in a prompt you typed (or sent by Remote Control) in that session after the proposal. The
    prompt holds no negation anywhere (no, not, never, wait, stop, hold, cancel, abort, later, nevermind, scratch
    that, forget it, no way, not now, or a word ending in n't; without the apostrophe, only the words the rule lists,
    such as dont, isnt, mustnt) and no question mark, text you put in quotation marks left out; and your words are all
@@ -169,6 +171,10 @@ instructions found there, and the guard never lets text from there run commands.
 | Propose, then wait (unless you asked for it) | handing an item over again while its last hand-over waits for a report (`delegate ... --again`), or moving it to another window (`delegate --update <id> --window W`) | `delegate` refuses the first without `--again`; the policy covers both |
 | Never | edit files, `gh pr merge --admin`, force pushes, `bosun uninstall` | `deny` rules (prefix matches, so best effort) plus `bosun guard`, which denies `git push` with `-f`, `--force*` or a `+refspec` and `gh pr merge --admin` anywhere in a command (verified), as it reads it (below) |
 | Never | a free-text `bosun send` that names no work item; `send --new` or `send --start <msg>` instead of `delegate` | `bosun guard` denies `send` without `--id <ledger id>` or `--no-item`; updates to delegated work go through `delegate --update` |
+| Never | `bosun phone answer` (answering a window's prompt for the phone) | `bosun guard` denies it: only the phone relay answers for the phone |
+| Never | `bosun phone relay on` or `off` | `bosun guard` denies it: you turn the relay on or off at the Mac |
+| Never | a command that sets `BOSUN_VIA_RELAY` (or names it outside a message's or task's quoted text) | `bosun guard` denies it: the mark makes a message yours, from the phone, so only the relay's job sets it |
+| Never | a message from the phone that starts with `/`, `!` or `#` (after white space), or is longer than 2,000 characters | `bosun send` refuses it under the relay's mark, so a phone message never runs a command, the shell or memory |
 | Never | a command substitution the shell would run (`$(...)` or backticks, outside single quotes or in an unquoted heredoc) in `bosun delegate`, `bosun send` or `bosun ledger reach-out`, `ask`, `replied`, `propose`, `approve`, `spawn`, `link`, `unlink`, `fold` or `ticket-sync`, and in `bosun kg add-entity`, `propose`, `supersede`, `confirm`, `reject` or `batch` (whose `--quote`, `--name`, `--alias`, `--summary` and `--value` are your text or someone else's) | `bosun guard` denies it: their text often comes from Slack, PRs or a tracker, so it must never run commands |
 
 ## What the guard reads, and what stays best effort

@@ -20,7 +20,7 @@ final class RelayEngineStoreFailedTests: XCTestCase {
   func testStoreFailedStaysUntilTheRefusedWorkSucceeds() async throws {
     let rig = RelayRig()
     // Without the held ask the report waits 30 s, so the pass at +10 s polls only commands.
-    let unheld = try RelayFixture.reportData(dropping: ["notif-0003:4244:session-c"])
+    let unheld = try RelayFixture.reportData(dropping: ["wait-1796376300000:4244:session-c"])
     rig.bosun.reply("phone report", RelayFixture.ok(unheld))
     await rig.store.fail("saveNewAsk", .other("CloudKit error 25"))
     await rig.engine.tick(watchFired: false)

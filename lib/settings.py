@@ -97,6 +97,10 @@ def _time(value: str) -> str | None:
     return None if init_plan.TIME.match(value) else "must be HH:MM, 24-hour"
 
 
+def _mac_name(value: str) -> str | None:
+    return init_plan.mac_name_problem(value)
+
+
 @dataclass(frozen=True)
 class Setting:
     key: str
@@ -136,6 +140,7 @@ SETTINGS: tuple[Setting, ...] = (
         _time,
         frozenset({JOBS, KEEP_AWAKE}),
     ),
+    Setting("BOSUN_MAC_NAME", "This Mac's name on the phone", _mac_name, frozenset()),
 )
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 

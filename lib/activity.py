@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, Literal
 
 from similar import words
 
@@ -38,6 +38,8 @@ MID_TURN = ("busy", "shell", "waiting")
 # What I said, as kept: verbatim up to this many characters; history notes and listings show less.
 MAX_SAID_LENGTH = 2000
 EXCERPT_LENGTH = 200
+# The longest message the phone sends a window through the relay, in code points (docs/design/phone-relay.md).
+PHONE_MESSAGE_MAX = 2000
 # Prompts bosun itself types into a window (delegate, send, check-in, refresh), and messages
 # Claude Code injects that are not mine (peer sessions, background tasks). Never "user-said".
 BOSUN_PREFIXES = (
@@ -63,6 +65,9 @@ NOT_TYPED_PREFIXES = (
     "Another Claude session sent a message",
 )
 SLASH = "/"
+# What a message from the phone never starts with, after white space: / (a slash command), ! (Claude Code's
+# shell mode) and # (its memory). Refused for every agent, whatever its own prefixes do.
+PHONE_REFUSED_STARTS = ("/", "!", "#")
 PASTED = re.compile(r"</?pasted_content[^>]*>")
 
 
@@ -88,15 +93,47 @@ def is_injected(text: str) -> bool:
     return stripped.startswith((INJECTED_OPENING, *NOT_TYPED_PREFIXES))
 
 
-def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "") -> bool:
-    """Whether a prompt is something I typed (or sent from my phone): not a prompt bosun
-    pasted (by hash, or by its known openings), not a slash command, not injected by Claude Code."""
+# Who said a prompt that is mine: "you", typed in the window (also by Claude Code's Remote Control, whose
+# prompts are ordinary user turns), or "phone", a message the relay delivered (`bosun send` noted it on
+# events' phone list). Only "you" is ever a quote of my words (approvals.is_genuine).
+Who = Literal["you", "phone"]
+
+
+def who_said(
+    text: str, pasted: Iterable[str] = (), phone: Iterable[str] = (), drain_prompt: str = ""
+) -> Who | None:
+    """Who said a prompt: None when it is not mine (a prompt bosun pasted, by hash or by its known
+    openings, a slash command, something Claude Code injected); "phone" when its hash is on the phone
+    list; else "you". The paste list wins over the phone list: what bosun types (an answer from the
+    phone included) is never mine."""
     stripped = unwrap(text)
     if not stripped or is_injected(stripped) or stripped.startswith((SLASH, *BOSUN_PREFIXES)):
-        return False
+        return None
     if drain_prompt and " ".join(stripped.split()) == " ".join(drain_prompt.split()):
-        return False
-    return prompt_hash(stripped) not in set(pasted)
+        return None
+    digest = prompt_hash(stripped)
+    if digest in set(pasted):
+        return None
+    return "phone" if digest in set(phone) else "you"
+
+
+def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "", phone: Iterable[str] = ()) -> bool:
+    """Whether a prompt is mine (who_said): typed in the window, by Remote Control or from the phone
+    through the relay; not pasted by bosun, not a slash command, not injected by Claude Code."""
+    return who_said(text, pasted=pasted, phone=phone, drain_prompt=drain_prompt) is not None
+
+
+def phone_message_problem(text: str) -> str | None:
+    """Why `bosun send` refuses <text> from the phone through the relay, or None: an empty message, one
+    over PHONE_MESSAGE_MAX code points, or one that starts with one of PHONE_REFUSED_STARTS after white
+    space (a slash command can change settings for every session; ! runs a shell, # writes memory)."""
+    if not text.strip():
+        return "the message from the phone is empty"
+    if len(text) > PHONE_MESSAGE_MAX:
+        return f"the message from the phone is longer than {PHONE_MESSAGE_MAX:,} characters ({len(text):,})"
+    if text.lstrip().startswith(PHONE_REFUSED_STARTS):
+        return "a message from the phone never starts with /, ! or # (a command, the shell or memory)"
+    return None
 
 
 def held(items: Iterable[Item], window: str, is_open: Callable[[Item], bool]) -> list[Item]:

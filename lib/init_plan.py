@@ -21,6 +21,7 @@ from typing import Any
 
 import agent_state
 import connectors
+import phone_ids
 import update_check
 from agent_files import Profile
 from awake import DAY_LETTERS
@@ -125,6 +126,10 @@ class Facts:
     env: Mapping[str, str] = field(default_factory=dict)  # what bosun.env sets now
     sessions: tuple[Mapping[str, Any], ...] = ()  # what sessions.yml lists now
     sessions_unreadable: bool = False  # sessions.yml is there, but what it lists could not be read
+    computer_name: str = (
+        ""  # `scutil --get ComputerName`: what the Mac is called in Settings; empty if unknown
+    )
+    local_host_name: str = ""  # `scutil --get LocalHostName`: its name on the network; empty if unknown
 
 
 # ---- answers -------------------------------------------------------------------------------------
@@ -160,6 +165,8 @@ class Answers:
     menu_app: bool = True  # BOSUN_MENU_APP: bosun.app in Applications, opened at login (bosun app)
     start_at_login: bool = True  # BOSUN_START_AT_LOGIN: bosun starts when you log in, during your hours
     trust: bool = True
+    mac_name: str = ""  # BOSUN_MAC_NAME: this Mac's name on the phone; empty: unset
+    deployment: str = ""  # BOSUN_DEPLOYMENT: this Mac's fixed id, set once on a new install; empty: unset
 
 
 class AnswersError(Exception):
@@ -170,6 +177,7 @@ TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 WINDOW_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]*$")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+MAC_NAME_MAX = 40  # code points; the phone cuts nothing it was given, so neither side cuts an accepted name
 BOOL_ANSWERS = (
     *(
         "events",
@@ -194,6 +202,8 @@ TEXT_ANSWERS = (
     "orchestrator_connectors",
     "repo_mask",
     "repos_dir",
+    "mac_name",
+    "deployment",
 )
 
 
@@ -252,6 +262,26 @@ def checked_answer(key: str, value: object) -> object:
     return value
 
 
+def mac_name_problem(name: str) -> str | None:
+    """Why <name> cannot be this Mac's name on the phone, or None: empty is unset, else at most 40 code
+    points, no `|` (the phone's field separator), no control character, no white space at either end."""
+    if len(name) > MAC_NAME_MAX:
+        return f"must be at most {MAC_NAME_MAX} characters"
+    if "|" in name or CONTROL.search(name):
+        return "must not contain | or a control character"
+    if name != name.strip():
+        return "must not start or end with white space"
+    return None
+
+
+def deployment_from(local_host_name: str) -> str:
+    """The fixed id of a Mac, from its LocalHostName: lower-cased and cut to `phone_ids.DEPLOYMENT_MAX` (a
+    long host name keeps its own id rather than the shared `default`), and `default` if that is not a usable
+    id (`phone_ids.valid_deployment`)."""
+    cut = local_host_name.lower()[: phone_ids.DEPLOYMENT_MAX].strip()
+    return cut if phone_ids.valid_deployment(cut) else phone_ids.DEPLOYMENT_FALLBACK
+
+
 def required_tools(claude_bin: str = "") -> tuple[str, ...]:
     """What bosun needs on the PATH: Claude Code as <claude_bin> names it (BOSUN_CLAUDE_BIN), as preflight and
     `bosun doctor` check it."""
@@ -293,6 +323,16 @@ def connector_problems(answers: Answers) -> list[str]:
     return []
 
 
+def phone_problems(answers: Answers) -> list[str]:
+    problems = []
+    name_problem = mac_name_problem(answers.mac_name)
+    if name_problem:
+        problems.append(f"mac_name: '{answers.mac_name}' {name_problem}")
+    if answers.deployment and not phone_ids.valid_deployment(answers.deployment):
+        problems.append(f"deployment: '{answers.deployment}' is not a usable id")
+    return problems
+
+
 def validate(answers: Answers) -> list[str]:
     """Why these answers cannot be used, if they cannot."""
     problems = schedule_problems(answers) + repo_problems(answers.repos) + connector_problems(answers)
@@ -318,7 +358,7 @@ def validate(answers: Answers) -> list[str]:
     ]
     if any(CONTROL.search(text) for text in texts):
         problems.append("a repo, folder, connector or profile contains a control character")
-    return problems
+    return problems + phone_problems(answers)
 
 
 # ---- recommendations -----------------------------------------------------------------------------
@@ -515,6 +555,23 @@ def recommended_connectors(facts: Facts) -> str:
     return facts.env.get(ORCHESTRATOR_CONNECTORS, "")
 
 
+def recommended_mac_name(facts: Facts) -> str:
+    """The Mac's ComputerName, cut to 40 code points, stripped, `|` as `-`; empty if that is still no name.
+    On a re-run what bosun.env says."""
+    if "BOSUN_MAC_NAME" in facts.env:
+        return facts.env["BOSUN_MAC_NAME"]
+    name = facts.computer_name[:MAC_NAME_MAX].strip().replace("|", "-")
+    return "" if mac_name_problem(name) else name
+
+
+def recommended_deployment(facts: Facts) -> str:
+    """The id is fixed once, on a new install: a re-run keeps the one bosun.env has, and an install that has
+    none stays without (`bosun phone relay on` sets it then)."""
+    if facts.env:
+        return facts.env.get("BOSUN_DEPLOYMENT", "")
+    return deployment_from(facts.local_host_name)
+
+
 def recommend(facts: Facts) -> Answers:
     """The recommended setup: a first run from what the Mac shows, a re-run from the config it has."""
     repos = recommended_repos(facts)
@@ -548,6 +605,8 @@ def recommend(facts: Facts) -> Answers:
         wake=recommended_wake(facts),
         menu_app=not facts.app_unavailable and on("BOSUN_MENU_APP", True),
         start_at_login=on("BOSUN_START_AT_LOGIN", True),
+        mac_name=recommended_mac_name(facts),
+        deployment=recommended_deployment(facts),
     )
 
 
@@ -627,6 +686,13 @@ def learn_at(answers: Answers) -> str:
     return clock(max(end - LEARN_BEFORE_END, start))
 
 
+def phone_group(answers: Answers) -> tuple[str, list[tuple[str, str]]]:
+    """The phone's settings: the name always, the fixed id only while there is one (unset stays unset)."""
+    title = "The phone: this Mac's name there, and its fixed id (set once, on a new install)"
+    deployment = [("BOSUN_DEPLOYMENT", answers.deployment)] if answers.deployment else []
+    return title, [("BOSUN_MAC_NAME", answers.mac_name), *deployment]
+
+
 def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
     flag = {True: "1", False: "0"}
     return [
@@ -672,6 +738,7 @@ def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
                 ("BOSUN_START_AT_LOGIN", flag[answers.start_at_login]),
             ],
         ),
+        phone_group(answers),
         (
             "Features",
             [
@@ -688,7 +755,8 @@ def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
 
 def answer_keys() -> frozenset[str]:
     """The settings the answers write into bosun.env (env_groups' keys)."""
-    return frozenset(key for _, settings in env_groups(Answers()) for key, _ in settings)
+    keys = {key for _, settings in env_groups(Answers()) for key, _ in settings}
+    return frozenset(keys | {"BOSUN_DEPLOYMENT"})  # env_groups leaves it out while it is unset
 
 
 ENV_HEADER = """\
@@ -742,6 +810,10 @@ def settings_to_keep(facts: Facts, answers: Answers) -> frozenset[str]:
     set apart from it stays yours; changing the answer moves them along."""
     env = facts.env
     kept: set[str] = set()
+    if env.get("BOSUN_DEPLOYMENT"):
+        kept.add(
+            "BOSUN_DEPLOYMENT"
+        )  # fixed once written, whatever the answers say (an --answers dump of another Mac)
     if recommended_permissions(facts) == answers.permissions:
         kept.add("BOSUN_CLAUDE_FLAGS")  # other flags you added to them stay
     if env.get("BOSUN_MODEL", DEFAULT_MODEL) == answers.model:

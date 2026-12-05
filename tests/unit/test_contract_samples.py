@@ -201,6 +201,8 @@ class WhatTheAppReadsTest(unittest.TestCase):
             self.assertEqual(SAMPLES[name]["steps_seconds"], quit_live.STEPS_SECONDS, name)
         self.assertEqual(SAMPLES["quit-plan"]["waiting"], ["acme-web"])
         self.assertIsNone(SAMPLES["quit-plan"]["refused"])
+        self.assertIs(SAMPLES["quit-plan"]["relay_loaded"], False)  # an added field: the contract only grows
+        self.assertIs(SAMPLES["quit-result-stopped-relay"]["relay_loaded"], True)
         self.assertTrue(SAMPLES["quit-plan-refused"]["refused"])
         results = {name: SAMPLES[name]["result"] for name in names("quit-result-")}
         self.assertEqual(
@@ -212,6 +214,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
                 "quit-result-refused": "refused",
                 "quit-result-stopped": "stopped",
                 "quit-result-stopped-console-running": "stopped",
+                "quit-result-stopped-relay": "stopped",
             },
         )
 
@@ -255,6 +258,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
                 "quit-result-refused": 1,
                 "quit-result-stopped": 0,
                 "quit-result-stopped-console-running": 0,
+                "quit-result-stopped-relay": 0,
             },
         )
 
@@ -265,3 +269,55 @@ class WhatTheAppReadsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhoneReportSampleTest(unittest.TestCase):
+    def test_phone_report_sample_is_current(self) -> None:
+        for name, value in cs.phone_samples().items():
+            with self.subTest(name=name):
+                on_disk = (cs.PHONE_FIXTURES / name).read_text()
+                self.assertEqual(on_disk, cs.render(value), f"{name} is stale: write the fixtures again")
+
+    def test_write_phone_keeps_the_vectors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "deployment-clean.json").write_text("{}")
+            cs.write_phone(folder)
+            kept = sorted(p.name for p in folder.glob("*.json"))
+            self.assertEqual(kept, ["deployment-clean.json", "phone-report.json"])
+
+    def test_app_samples_have_no_phone_report(self) -> None:
+        self.assertNotIn("phone-report", SAMPLES)
+        with tempfile.TemporaryDirectory() as tmp:
+            cs.write(Path(tmp))
+            self.assertFalse((Path(tmp) / "phone-report.json").exists())
+
+    def test_the_sample_keeps_the_values_the_phone_pins(self) -> None:
+        report = cs.phone_samples()["phone-report.json"]
+        asks = report["asks"]
+        self.assertEqual(
+            [a["id"] for a in asks],
+            ["toolu-0001:4242:session-a", "toolu-0002:4243:session-b", "wait-1796376300000:4244:session-c"],
+        )
+        self.assertEqual([a["window"] for a in asks], ["acme-api", "orchestrator", "acme-docs"])
+        self.assertEqual([a["held"] for a in asks], [False, False, True])
+        self.assertEqual(asks[0]["since"], "2026-12-04T09:15:00Z")
+        self.assertEqual((asks[1]["options"], asks[1]["recommended"]), (["CSV", "JSON", "Parquet"], 2))
+        self.assertEqual((asks[0]["yes"], asks[0]["no"], asks[0]["takesText"]), ("Yes", "No", True))
+        self.assertEqual(report["mac"]["status"]["name"], "Acme laptop")
+        self.assertEqual(report["watch"], ["/Users/me/.local/state/bosun/signals"])
+        # the phone's relay tests name the dialog by its id (RelayEngine*Tests), and its report test the
+        # windows, the activity's states and the working acme-web row's words (RelayReportTests)
+        dialog = asks[2]
+        self.assertEqual(
+            (dialog["id"], dialog["window"], dialog["kind"]),
+            ("wait-1796376300000:4244:session-c", "acme-docs", "dialog"),
+        )
+        status = report["mac"]["status"]
+        self.assertEqual(status["bosunVersion"], "2026.12.1")
+        self.assertEqual(status["windows"], ["orchestrator", "acme-api", "acme-docs", "acme-web"])
+        activity = status["activity"]
+        self.assertEqual([e["state"] for e in activity], ["waiting", "waiting", "waiting", "working"])
+        working = activity[-1]
+        self.assertEqual(working["window"], "acme-web")
+        self.assertEqual(working["doing"], "Running the invoice-exporter tests")

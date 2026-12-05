@@ -6,7 +6,9 @@ Usage: signals.py record --window <window>    (a hook's JSON on stdin; never fai
        signals.py show --window <window> [--last N]
 
 With BOSUN_HOOK_SIGNALS=1, `bosun launch` installs `bosun hook signal --window <w>` as an
-async hook on Notification, PermissionRequest, Stop, StopFailure, SessionStart and SessionEnd. Each
+async hook on Notification, PermissionRequest, Stop, StopFailure, SessionStart and SessionEnd, and on
+PreToolUse, PostToolUse and PostToolUseFailure for the tools a permission can ask for (their lines keep the
+call's tool_use_id, stamped to the millisecond: which call a prompt is about while the transcript lags). Each
 event becomes one compact line in $BOSUN_STATE_DIR/signals/<window>.jsonl: the time, the event,
 its kind (notification type, tool, error type, start source or end reason), the session id and a
 short redacted detail. The file is trimmed to its newest half once it passes
@@ -55,7 +57,12 @@ STOP = "Stop"
 STOP_FAILURE = "StopFailure"
 SESSION_START = "SessionStart"
 SESSION_END = "SessionEnd"
-EVENTS = (NOTIFICATION, PERMISSION_REQUEST, STOP, STOP_FAILURE, SESSION_START, SESSION_END)
+PRE_TOOL_USE = "PreToolUse"
+POST_TOOL_USE = "PostToolUse"
+POST_TOOL_USE_FAILURE = "PostToolUseFailure"
+TOOL_EVENTS = (PRE_TOOL_USE, POST_TOOL_USE, POST_TOOL_USE_FAILURE)  # a call's start and end, by its id
+EVENTS = (NOTIFICATION, PERMISSION_REQUEST, STOP, STOP_FAILURE, SESSION_START, SESSION_END, *TOOL_EVENTS)
+CALL_EVENTS = (PERMISSION_REQUEST, *TOOL_EVENTS)  # the events whose line keeps the call's tool_use_id
 
 # The notifications that mean the window waits for an answer (not idle_prompt: that is a finished
 # turn nobody has looked at, which is not waiting on anything).
@@ -98,6 +105,9 @@ def task_what(task: Mapping[str, Any]) -> str:
 KIND_AND_DETAIL: dict[str, Callable[[Mapping[str, Any]], tuple[str, str]]] = {
     NOTIFICATION: lambda p: (str(p.get("notification_type") or ""), text(p.get("message"))),
     PERMISSION_REQUEST: lambda p: (str(p.get("tool_name") or ""), asked(p.get("tool_input"))),
+    PRE_TOOL_USE: lambda p: (str(p.get("tool_name") or ""), asked(p.get("tool_input"))),
+    POST_TOOL_USE: lambda p: (str(p.get("tool_name") or ""), ""),
+    POST_TOOL_USE_FAILURE: lambda p: (str(p.get("tool_name") or ""), ""),
     STOP_FAILURE: lambda p: (str(p.get("error") or "unknown"), text(p.get("last_assistant_message"))),
     SESSION_START: lambda p: (str(p.get("source") or ""), ""),
     SESSION_END: lambda p: (str(p.get("reason") or ""), ""),
@@ -115,10 +125,14 @@ def signal_from(payload: Mapping[str, Any], now: datetime) -> dict[str, Any] | N
     if event not in EVENTS:
         return None
     kind, detail = kind_and_detail(payload)
-    line: dict[str, Any] = {"at": now.isoformat(timespec="seconds"), "event": event, "kind": kind}
+    # A call's own events are a few milliseconds apart, and ordered against the transcript's entries.
+    stamp = "milliseconds" if event in TOOL_EVENTS else "seconds"
+    line: dict[str, Any] = {"at": now.isoformat(timespec=stamp), "event": event, "kind": kind}
     line["session"] = str(payload.get("session_id") or "")
     if payload.get("agent_id"):
         line["agent"] = str(payload["agent_id"])
+    if event in CALL_EVENTS and payload.get("tool_use_id"):
+        line["tool_use_id"] = str(payload["tool_use_id"])  # the call (none on a PermissionRequest on 2.1.332)
     if detail:
         line["detail"] = detail
     if event == STOP:

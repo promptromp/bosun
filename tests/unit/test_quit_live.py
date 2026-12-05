@@ -39,10 +39,12 @@ class CommandTest(unittest.TestCase):
 
 class StepsBoundTest(unittest.TestCase):
     def test_the_steps_bound_covers_each_timeout_of_the_steps(self) -> None:
-        # two looks at the windows, launchctl print and kill, the console's wait, bosun stop
+        # two looks at the windows (each with the relay's job), launchctl print and kill, the console's wait,
+        # bosun stop
         self.assertEqual(
             quit_live.STEPS_SECONDS,
             2 * console_live.COMMAND_TIMEOUT_SECONDS
+            + 2 * quit_live.RELAY_LOOK_SECONDS
             + 2 * quit_live.LAUNCHCTL_TIMEOUT_SECONDS
             + quit_live.CONSOLE_WAIT_SECONDS
             + quit_live.STOP_TIMEOUT_SECONDS,
@@ -73,7 +75,8 @@ class PollSecondsTest(unittest.TestCase):
                 mock.patch.object(quit_live, "run", run),
                 mock.patch.object(quit_live, "live_ports", lambda _world: None),
             ):
-                quit_live.main([*argv, "--console-marker", str(Path(folder) / "wanted")])
+                marker = str(Path(folder) / "wanted")
+                quit_live.main([*argv, "--console-marker", marker, "--relay-label", "r"])
         return seen[0]
 
     def test_the_default_is_quits_own(self) -> None:
@@ -101,7 +104,9 @@ class LiveTest(unittest.TestCase):
         self.marker = self.state / "console" / "wanted"
         self.marker.parent.mkdir()
         self.marker.touch()
-        self.world = quit_live.World(self.state, "acme", "com.acme.console", self.marker, 0.2)
+        self.world = quit_live.World(
+            self.state, "acme", "com.acme.console", self.marker, 0.2, "com.acme.console.relay"
+        )
 
     def stop(self, running: list[bool], launchctl: Any) -> tuple[str, int | None]:
         with (
@@ -225,7 +230,7 @@ class LiveTest(unittest.TestCase):
             "from pathlib import Path\n"
             "import console_live\n"
             f"console_live.BOSUN = Path({str(check)!r})\n"
-            f"world = q.World(Path({str(self.state)!r}), 's', 'l', Path('m'), 1)\n"
+            f"world = q.World(Path({str(self.state)!r}), 's', 'l', Path('m'), 1, 'r')\n"
             "with q.windows_lock(world):\n"
             "    q.stop_bosun(True)\n"  # raises QuitError (exit 1) unless the child saw the lock held
             "print('ok')\n"
@@ -252,7 +257,7 @@ class LiveTest(unittest.TestCase):
     def test_a_lock_that_cannot_be_opened_is_a_quit_error_not_a_traceback(self) -> None:
         blocked = self.state / "afile"
         blocked.write_text("not a folder")
-        world = quit_live.World(blocked / "state", "acme", "com.acme.console", self.marker, 0.2)
+        world = quit_live.World(blocked / "state", "acme", "com.acme.console", self.marker, 0.2, "r")
         with (
             self.assertRaisesRegex(
                 quit_core.QuitError, "could not take the windows lock .*nothing was changed"

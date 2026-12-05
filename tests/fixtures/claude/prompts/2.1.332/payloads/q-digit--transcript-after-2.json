@@ -1,0 +1,378 @@
+[
+  {
+    "type": "file-history-snapshot",
+    "messageId": "a2e50935-c52d-4343-938e-e1f43dc79373",
+    "snapshot": {
+      "messageId": "a2e50935-c52d-4343-938e-e1f43dc79373",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:39:50.169Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "1a78fb7f-13e9-4a09-87b6-1b8b67c3d27a",
+    "isSidechain": false,
+    "promptId": "dab78cb4-bc73-4930-9e49-63aa0f8a4d4c",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Call the AskUserQuestion tool exactly once, with one question. question: \"Which fruit should the probe use?\"; header: \"Fruit\"; multiSelect: false; options: label \"Apple\" with description \"A red fruit\"; label \"Banana (Recommended)\" with description \"A yellow fruit\"; label \"Cherry\" with description \"A small dark fruit\". When I have answered, reply with just the answer you got."
+    },
+    "uuid": "a2e50935-c52d-4343-938e-e1f43dc79373",
+    "timestamp": "2026-12-04T18:39:50.023Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "dab78cb4-bc73-4930-9e49-63aa0f8a4d4c",
+    "turnPosition": {
+      "promptIndex": 7,
+      "turnIndex": 8
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:50.179Z",
+    "trimmed": "1631 characters left out of the fixture"
+  },
+  {
+    "type": "tools-used",
+    "tools": [
+      "Bash",
+      "Agent",
+      "AskUserQuestion"
+    ],
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5"
+  },
+  {
+    "parentUuid": "a2e50935-c52d-4343-938e-e1f43dc79373",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000017",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_010000000000000000000018",
+          "name": "AskUserQuestion",
+          "input": {
+            "questions": [
+              {
+                "question": "Which fruit should the probe use?",
+                "header": "Fruit",
+                "multiSelect": false,
+                "options": [
+                  {
+                    "label": "Apple",
+                    "description": "A red fruit"
+                  },
+                  {
+                    "label": "Banana (Recommended)",
+                    "description": "A yellow fruit"
+                  },
+                  {
+                    "label": "Cherry",
+                    "description": "A small dark fruit"
+                  }
+                ]
+              }
+            ]
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 133,
+        "cache_read_input_tokens": 32739,
+        "output_tokens": 161,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 133
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 4,
+            "output_tokens": 161,
+            "cache_read_input_tokens": 32739,
+            "cache_creation_input_tokens": 133,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 133,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "toolInputStreamMs": 639,
+    "wireToolInputs": {
+      "toolu_010000000000000000000018": {
+        "questions": [
+          {
+            "question": "Which fruit should the probe use?",
+            "header": "Fruit",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Apple",
+                "description": "A red fruit"
+              },
+              {
+                "label": "Banana (Recommended)",
+                "description": "A yellow fruit"
+              },
+              {
+                "label": "Cherry",
+                "description": "A small dark fruit"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000019",
+    "requestRef": "cb8e68f9-e704-4fc4-9be0-5867b9b08ba0",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "51a5c6a7-d74f-471f-b837-301af40ab61b",
+    "timestamp": "2026-12-04T18:39:51.364Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "51a5c6a7-d74f-471f-b837-301af40ab61b",
+    "isSidechain": false,
+    "promptId": "dab78cb4-bc73-4930-9e49-63aa0f8a4d4c",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "content": "Your questions have been answered: \"Which fruit should the probe use?\"=\"Banana (Recommended)\". You can now continue with these answers in mind.",
+          "tool_use_id": "toolu_010000000000000000000018"
+        }
+      ]
+    },
+    "uuid": "b5041cb4-59ec-43a1-8b91-11772de64445",
+    "timestamp": "2026-12-04T18:39:51.908Z",
+    "toolUseResult": {
+      "questions": [
+        {
+          "question": "Which fruit should the probe use?",
+          "header": "Fruit",
+          "options": [
+            {
+              "label": "Apple",
+              "description": "A red fruit"
+            },
+            {
+              "label": "Banana (Recommended)",
+              "description": "A yellow fruit"
+            },
+            {
+              "label": "Cherry",
+              "description": "A small dark fruit"
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "answers": {
+        "Which fruit should the probe use?": "Banana (Recommended)"
+      },
+      "annotations": {}
+    },
+    "sourceToolAssistantUUID": "51a5c6a7-d74f-471f-b837-301af40ab61b",
+    "permissionDecision": {
+      "decision": "accept",
+      "source": "user_temporary",
+      "grantScope": "once",
+      "reasonCode": "unknown"
+    },
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:39:51.922Z",
+    "trimmed": "1631 characters left out of the fixture"
+  },
+  {
+    "parentUuid": "b5041cb4-59ec-43a1-8b91-11772de64445",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000020",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Banana (Recommended)"
+        }
+      ],
+      "container": null,
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 221,
+        "cache_read_input_tokens": 32872,
+        "output_tokens": 11,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 221
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 2,
+            "output_tokens": 11,
+            "cache_read_input_tokens": 32872,
+            "cache_creation_input_tokens": 221,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 221,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000021",
+    "requestRef": "837e17a7-980a-4b1c-84b6-dd7efbd612a9",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "5296d0b2-73fb-4b28-8b40-eb3a87e8bae9",
+    "timestamp": "2026-12-04T18:39:52.550Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "5296d0b2-73fb-4b28-8b40-eb3a87e8bae9",
+    "isSidechain": false,
+    "type": "system",
+    "subtype": "stop_hook_summary",
+    "hookCount": 2,
+    "hookInfos": [
+      {
+        "command": "/opt/homebrew/bin/python3 /Users/admin/prompts-recorder.py /Users/admin/prompts-record/2.1.332/payloads/inbox ",
+        "durationMs": 31
+      },
+      {
+        "command": "/Users/admin/.local/share/bosun/bin/bosun hook signal --window acme-prompts "
+      }
+    ],
+    "hookErrors": [],
+    "failedHookErrorIndexes": [],
+    "hookAdditionalContext": [],
+    "preventedContinuation": false,
+    "stopReason": "",
+    "hasOutput": false,
+    "level": "suggestion",
+    "timestamp": "2026-12-04T18:39:52.596Z",
+    "uuid": "5b92343c-d974-467a-a18e-1f04ff3d89d4",
+    "toolUseID": "45ecfed4-3018-413f-8651-1535141af71f",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "parentUuid": "5b92343c-d974-467a-a18e-1f04ff3d89d4",
+    "isSidechain": false,
+    "type": "system",
+    "subtype": "turn_duration",
+    "durationMs": 2110,
+    "messageCount": 49,
+    "timestamp": "2026-12-04T18:39:52.598Z",
+    "uuid": "2e9c4f2d-380e-46a5-8f25-40ca0598e1f2",
+    "isMeta": false,
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  }
+]

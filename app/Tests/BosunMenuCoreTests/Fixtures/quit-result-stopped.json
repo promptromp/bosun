@@ -9,8 +9,9 @@
   "lock_wait_seconds": 180,
   "morning_paused": true,
   "refused": null,
+  "relay_loaded": false,
   "result": "stopped",
-  "steps_seconds": 225,
+  "steps_seconds": 235,
   "wait_minutes": 10,
   "waiting": [
     "acme-web"

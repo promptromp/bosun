@@ -21,6 +21,7 @@ import activity
 import agent_state
 import approvals
 import claude_state
+import events
 import guard
 import ledger
 import minted
@@ -769,6 +770,75 @@ class ChatApprovalTest(ApprovalsTestCase):
         (events_dir / "pasted.jsonl").write_text(json.dumps(line) + "\n")
         self.approve_touch(typed(QUOTE, self.now()))
         self.assertFalse(self.allowed(self.event("Bash", command=TOUCH)))
+
+    def later(self, hours: float) -> Any:
+        """Check quotes <hours> from now: the lists' entries and the age limit as they will be then."""
+        return mock.patch.object(events, "clock", return_value=self.now() + timedelta(hours=hours))
+
+    def in_session(self) -> None:
+        """`ledger approve` from the orchestrator's session, configured as bosun-ledger does it."""
+        self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
+        ledger.configure_approvals("orchestrator", "")
+
+    def test_a_phone_message_quoted_31_hours_later_is_refused(self) -> None:
+        """A message from the phone is never genuine; 31 h later its entry is gone, but the prompt is then
+        older than a prompt can be told apart (events.CLASSIFIED_HOURS), so it is still refused."""
+        self.in_session()
+        self.propose_touch()
+        self.say(typed(QUOTE, self.now()))
+        events.note_phone(self.state, "orchestrator", QUOTE, self.now())
+        with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+            run("approve", PR, "--quote", QUOTE)
+        with self.later(31):
+            self.assertEqual(events.phone_hashes(self.state, "orchestrator", events.clock()), set())
+            with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+                run("approve", PR, "--quote", QUOTE)
+        self.assertNotIn("approval", self.item(PR)["proposal"])
+
+    def test_a_phone_message_delivered_late_is_refused_after_its_entry_expires(self) -> None:
+        """Noted at T, delivered 3 h later (queued behind a turn), checked at T+31 h: the entry is gone and
+        the prompt is 28 h old, older than CLASSIFIED_HOURS."""
+        self.in_session()
+        self.propose_touch()
+        events.note_phone(self.state, "orchestrator", QUOTE, self.now() - timedelta(hours=3))
+        self.say(typed(QUOTE, self.now()))
+        with self.later(28), self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+            run("approve", PR, "--quote", QUOTE)
+
+    def test_an_approval_verified_when_recorded_still_works_3_days_later(self) -> None:
+        self.in_session()
+        self.approve_touch(typed(QUOTE, self.now()))
+        approval = self.item(PR)["proposal"]["approval"]
+        [entry] = [e for e in self.item(PR)["history"] if e["event"] == approvals.APPROVED_EVENT]
+        self.assertEqual(entry[approvals.VERIFIED_KEY], approval["at"])
+        with self.later(72):
+            self.assertIsNone(self.denial(self.event("Bash", command=TOUCH)))
+            self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
+
+    def test_an_unchecked_approval_whose_quote_is_older_than_the_limit_is_refused_at_use(self) -> None:
+        """Recorded from a terminal (unchecked, no stamp): the guard checks the quote at the call, and a
+        prompt older than CLASSIFIED_HOURS then cannot count."""
+        self.approve_touch(typed(QUOTE, self.now()))
+        entry = [e for e in self.item(PR)["history"] if e["event"] == approvals.APPROVED_EVENT][-1]
+        self.assertNotIn(approvals.VERIFIED_KEY, entry)
+        self.assertIsNone(self.denial(self.event("Bash", command=TOUCH)))
+        with self.later(31):
+            self.assertIn("does not count", self.denial(self.event("Bash", command=TOUCH)) or "")
+            self.assertFalse(self.allowed(self.event("Bash", command=TOUCH)))
+
+    def test_a_verified_approval_whose_entry_was_trimmed_is_refused_after_the_limit(self) -> None:
+        """The stamp lives on the approved history entry: trimmed away, the approval is unchecked again.
+        The stamp lifts only the age limit: the quote must still be in the calling session's prompts."""
+        self.in_session()
+        self.approve_touch(typed(QUOTE, self.now()))
+        item = self.item(PR)
+        prompts = approvals.transcript_prompts(str(self.transcript))
+        then = events.speaker(self.state, "orchestrator", "", self.now() + timedelta(hours=72))
+        self.assertIsNone(approvals.approval_problem(item, prompts, then))
+        elsewhere = approvals.transcript_prompts(str(self.transcript) + ".other")
+        self.assertIn("does not count", approvals.approval_problem(item, elsewhere, then) or "")
+        trimmed = {**item, "history": [e for e in item["history"] if e["event"] != approvals.APPROVED_EVENT]}
+        self.assertIn("does not count", approvals.approval_problem(trimmed, prompts, then) or "")
 
     def test_the_quote_must_come_after_the_proposal(self) -> None:
         self.say(typed(QUOTE, self.now() - timedelta(minutes=5)))

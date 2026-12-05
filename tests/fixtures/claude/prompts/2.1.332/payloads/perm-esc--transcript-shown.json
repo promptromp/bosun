@@ -1,0 +1,139 @@
+[
+  {
+    "type": "file-history-snapshot",
+    "messageId": "a2455ff8-505f-4d01-a18f-1d349514bc9f",
+    "snapshot": {
+      "messageId": "a2455ff8-505f-4d01-a18f-1d349514bc9f",
+      "trackedFileBackups": {},
+      "timestamp": "2026-12-04T18:38:56.963Z"
+    },
+    "isSnapshotUpdate": false
+  },
+  {
+    "parentUuid": "5037d085-e833-4ac9-a8d9-7d08b83ffb5e",
+    "isSidechain": false,
+    "promptId": "bfa3fa7d-5695-4ba0-9aa4-89bc44f2ffc8",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": "Run exactly this shell command with the Bash tool, and nothing else: touch probe-esc. Then reply with just: done."
+    },
+    "uuid": "a2455ff8-505f-4d01-a18f-1d349514bc9f",
+    "timestamp": "2026-12-04T18:38:56.780Z",
+    "permissionMode": "default",
+    "origin": {
+      "kind": "human"
+    },
+    "promptSource": "typed",
+    "turnOrigin": "human",
+    "turnPromptId": "bfa3fa7d-5695-4ba0-9aa4-89bc44f2ffc8",
+    "turnPosition": {
+      "promptIndex": 3,
+      "turnIndex": 3
+    },
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  },
+  {
+    "type": "api-request",
+    "uuid": null,
+    "parentUuid": null,
+    "timestamp": "2026-12-04T18:38:56.998Z",
+    "trimmed": "1629 characters left out of the fixture"
+  },
+  {
+    "parentUuid": "a2455ff8-505f-4d01-a18f-1d349514bc9f",
+    "isSidechain": false,
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_010000000000000000000010",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_010000000000000000000011",
+          "name": "Bash",
+          "input": {
+            "command": "touch probe-esc",
+            "description": "Create empty file probe-esc"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 42,
+        "cache_read_input_tokens": 31170,
+        "output_tokens": 83,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 42
+        },
+        "inference_geo": "global",
+        "iterations": [
+          {
+            "input_tokens": 4,
+            "output_tokens": 83,
+            "cache_read_input_tokens": 31170,
+            "cache_creation_input_tokens": 42,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 42,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "type": "message"
+          }
+        ],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "toolInputStreamMs": 313,
+    "wireToolInputs": {
+      "toolu_010000000000000000000011": {
+        "command": "touch probe-esc",
+        "description": "Create empty file probe-esc"
+      }
+    },
+    "apiBlockIndex": 0,
+    "requestId": "req_010000000000000000000012",
+    "requestRef": "6be2437e-f8cd-4cb8-af9f-1ba42b364438",
+    "requestedModel": "claude-sonnet-5-5",
+    "promptCacheRequested": "5m",
+    "type": "assistant",
+    "uuid": "74a2a61b-9cf7-43ac-b825-2e717e94c05b",
+    "timestamp": "2026-12-04T18:38:57.823Z",
+    "advisorModel": "claude-opus-5-5",
+    "effort": "medium",
+    "perTurnEffort": "medium",
+    "madeBy": "model",
+    "session_id": "668220d0-123c-4a19-8e08-556108583ab5",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/admin/Development/acme-prompts",
+    "sessionId": "668220d0-123c-4a19-8e08-556108583ab5",
+    "version": "2.1.332",
+    "gitBranch": "main"
+  }
+]

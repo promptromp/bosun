@@ -195,6 +195,7 @@ class Carrying:
             up.JOB: self.remove_job,
             up.APP: self.remove_app,
             up.LEFTOVER: lambda step: remove_path(Path(step.target)),
+            up.RELAY: lambda step: remove_path(Path(step.target)),
             up.STOP: self.stop,
             up.TRUST: self.revoke_trust,
             up.SETUP: self.undo_setup,

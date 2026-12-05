@@ -91,7 +91,7 @@ class WorldTest(unittest.TestCase):
         def output_of(*command: str) -> str | None:
             if command[:3] == ("pmset", "-g", "sched"):
                 return self.pmset_schedule
-            return None if command[0] in ("gh", "pmset", "sudo") else real_output(*command)
+            return None if command[0] in ("gh", "pmset", "scutil", "sudo") else real_output(*command)
 
         for tool in (
             mock.patch.object(init_detect, "output_of", output_of),
@@ -731,7 +731,7 @@ class CommandTest(WorldTest):
         self.assertFalse(self.config.exists())
 
     def test_the_wizard_carries_out_what_you_accepted_then_offers_to_start(self) -> None:
-        status, _ = self.wizard([*[init_wizard.ENTER] * 7, "y", "y"])
+        status, _ = self.wizard([*[init_wizard.ENTER] * 8, "y", "y"])
         self.assertEqual(status, 0)
         self.assertIn("name: api", (self.config / "sessions.yml").read_text())
         self.assertEqual(self.calls[-1], ["bosun", "start"])
@@ -749,7 +749,7 @@ class CommandTest(WorldTest):
             "BOSUN_SKIP_PREFLIGHT": "1",
         }
         with mock.patch.dict(os.environ, handed):
-            self.wizard([*[init_wizard.ENTER] * 7, "y", "y"])
+            self.wizard([*[init_wizard.ENTER] * 8, "y", "y"])
         self.assertEqual(self.calls[-1], ["bosun", "start"])
         started = self.environments[-1]
         assert started is not None
@@ -762,7 +762,7 @@ class CommandTest(WorldTest):
         self.install_status, self.install_lines = init.EXIT_DOCTOR, list(self.DOCTOR_SAID)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            status, _ = self.wizard([*[init_wizard.ENTER] * 7, "y", "y"])
+            status, _ = self.wizard([*[init_wizard.ENTER] * 8, "y", "y"])
         self.assertEqual(status, init.EXIT_DOCTOR)
         self.assertEqual(self.calls[-1], ["bosun", "start"])
         self.assertIn("gh is not logged in", err.getvalue())
@@ -771,7 +771,7 @@ class CommandTest(WorldTest):
         self.install_status = 1
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            status, _ = self.wizard([*[init_wizard.ENTER] * 7, "y"])
+            status, _ = self.wizard([*[init_wizard.ENTER] * 8, "y"])
         self.assertEqual(status, init.EXIT_BLOCKED)
         self.assertNotIn(["bosun", "start"], self.calls)
 
@@ -779,14 +779,14 @@ class CommandTest(WorldTest):
         self.bosun_init("--recommended")
         self.repo("Development/web")
         self.prompts(self.home / "Development" / "web", 30, session="s9")
-        status, _ = self.wizard(["1", "2", *[init_wizard.ENTER] * 7, "y", "n"])
+        status, _ = self.wizard(["1", "2", *[init_wizard.ENTER] * 8, "y", "n"])
         self.assertEqual(status, 0)
         self.assertIn("name: web", (self.config / "sessions.yml").read_text())
         self.assertTrue(any(name.startswith("sessions.yml.pre-init-") for name in self.backups()))
 
     def test_the_wizard_asks_for_the_orchestrators_connectors(self) -> None:
         self.servers = {"claude.ai Acme Mail": "https://mail.example.com/mcp", "acme-local": "acme-mcp"}
-        status, _ = self.wizard([init_wizard.ENTER, "2", *[init_wizard.ENTER] * 7, "y", "n"])
+        status, _ = self.wizard([init_wizard.ENTER, "2", *[init_wizard.ENTER] * 8, "y", "n"])
         self.assertEqual(status, 0)
         self.assertIn('BOSUN_ORCHESTRATOR_CONNECTORS="acme-local"', (self.config / "bosun.env").read_text())
 
