@@ -1,0 +1,9 @@
+# A lab script as it ran (under /bin/bash), kept as a record: not run by any test.
+# waits for <dir>/<n>.decide, prints it; logs
+D=$LAB/b
+n=$(date +%s%N); cat > "$D/$n.json"; echo "$(date +%s) start $n $(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["tool_input"].get("command",""))' "$D/$n.json")" >> "$D/log"
+for i in $(seq 1 3000); do
+  if [ -f "$D/$n.decide" ]; then echo "$(date +%s) decide $n" >> "$D/log"; cat "$D/$n.decide"; exit 0; fi
+  sleep 0.5
+done
+echo "$(date +%s) gaveup $n" >> "$D/log"

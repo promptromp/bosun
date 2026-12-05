@@ -435,6 +435,10 @@ set_phone_defaults() {
   # Empty: unset (the report says "default" until the id is set).
   BOSUN_MAC_NAME=""
   BOSUN_DEPLOYMENT=""
+  # The phone's answers through Claude Code's own PermissionRequest hook (`bosun hook decide`,
+  # docs/design/prompt-answers.md): a question or a Bash command answered with no keys and no screen.
+  # auto: on in windows launched while the phone relay is on; 1: always; 0: never (keys only). Read at launch.
+  BOSUN_PHONE_BRIDGE="auto"
 }
 
 set_impact_defaults() {
@@ -1073,6 +1077,7 @@ orchestrator_extra_settings() { # [<conversation>]
     compact_hook_settings --orchestrator
     session_hook_settings "$BOSUN_ORCHESTRATOR" "${1:-}"
     signal_hook_settings "$BOSUN_ORCHESTRATOR"
+    bridge_hook_settings "$BOSUN_ORCHESTRATOR"
     events_prompt_hook_settings
     install_read_settings
   } | merge_settings
@@ -1139,6 +1144,7 @@ repo_session_settings() { # <window> [<conversation>]
     compact_hook_settings --window "$1"
     session_hook_settings "$1" "${2:-}"
     signal_hook_settings "$1"
+    bridge_hook_settings "$1"
   } | merge_settings
 }
 
@@ -1176,6 +1182,28 @@ signal_hook_settings() { # <window>
     | [{hooks: [$run]}] as $hook | [{matcher: $tools, hooks: [$run]}] as $call
     | {hooks: {Notification: $hook, PermissionRequest: $hook, Stop: $hook, StopFailure: $hook,
         SessionStart: $hook, SessionEnd: $hook, PreToolUse: $call, PostToolUse: $call, PostToolUseFailure: $call}}'
+}
+
+# The PermissionRequest hook that takes the phone's answer to a question or a Bash command in <window> (`bosun
+# hook decide`, lib/claude_bridge.py; design: docs/design/prompt-answers.md): with BOSUN_PHONE_BRIDGE=1, or auto
+# while the phone relay is on (its plist there), and only with the signal hooks, which it binds a request to its
+# call by. Sync, as it must be to answer, with an hour's timeout: it waits while the dialog shows, and a hook
+# that prints nothing or times out leaves the dialog to the keyboard, which answers it as before.
+BRIDGE_TOOLS="Bash|AskUserQuestion"
+BRIDGE_TIMEOUT_SECONDS=3600 # lib/claude_bridge.py's HOOK_TIMEOUT_SECONDS
+bridge_wanted() {
+  [ "$BOSUN_HOOK_SIGNALS" = "1" ] || return 1
+  case "$BOSUN_PHONE_BRIDGE" in
+    1) return 0 ;;
+    auto) [ -e "$(relay_plist)" ] ;;
+    *) return 1 ;;
+  esac
+}
+bridge_hook_settings() { # <window>
+  bridge_wanted || return 0
+  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" hook decide --window "$1")" --arg tools "$BRIDGE_TOOLS" \
+    --argjson timeout "$BRIDGE_TIMEOUT_SECONDS" \
+    '{hooks: {PermissionRequest: [{matcher: $tools, hooks: [{type: "command", command: $command, timeout: $timeout}]}]}}'
 }
 
 # The SessionStart hook that moves bosun's record of <conversation> to the conversation that follows a /clear

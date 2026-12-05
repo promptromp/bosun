@@ -70,7 +70,10 @@ class ProposalFacts:
     # What the card says (phone_proposals.describe): the kind, its label for the title, the body that says
     # what Approve does and on which item, the full change shown on tap, and what each answer does.
     subject: str = "other"  # learning, merge, ready, task or other
-    label: str = ""  # "Merge PR", "Learning: change bosun", ...; empty: "Proposal"
+    label: str = ""  # the action the title leads with: "Merge PR", "Change bosun", ...; empty: "Proposal"
+    subtitle: str = (
+        ""  # what it is about: "GitHub PR · merge · acme/web#9", "Learning · bosun change · learn:..."
+    )
     body: str = ""  # empty: the action line
     change: str = ""  # the full change, redacted, at most PROPOSAL_CHANGE_MAX
     effect: str = ""  # what Approve and Reject do, for an answerable one
@@ -218,6 +221,7 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
         "action": action,
         "answerable": proposal.answerable,
         "proposalKind": proposal.subject,
+        "subtitle": proposal.subtitle[:PROPOSAL_TEXT_MAX],
         "change": (proposal.change or proposal.action)[:PROPOSAL_CHANGE_MAX],
     }
     if proposal.answerable:  # step 2: Approve or Reject behind Face ID (bosun phone answer --choice)

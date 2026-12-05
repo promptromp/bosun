@@ -1,0 +1,45 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /Users/me/Development/acme-prompts
+
+
+❯ Call the AskUserQuestion tool exactly once, with one question. question: "Which fruit should the
+  probe use?"; header: "Fruit"; multiSelect: false; options: label "Apple" with description "A red
+  fruit"; label "Banana (Recommended)" with description "A yellow fruit"; label "Cherry" with
+  description "A small dark fruit". When I have answered, reply with just the answer you got.
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · Which fruit should the probe use? (Apple / Banana (Recommended) / Cherry)
+
+❯ Call the AskUserQuestion tool exactly once, with one question, copied exactly. question: "Phone
+  QA test from the orchestrator: did this question reach your phone? Answer from the phone if it is
+  there (any answer is fine; nothing happens either way)."; header: "Phone QA"; multiSelect:
+  false; options: label "Seen on phone" with description "This dialog showed up on the phone.";
+  label "Not on phone" with description "It never showed up on the phone.". Then reply with the
+  answer.
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Phone QA
+
+│ Phone QA test from the orchestrator: did this question reach your phone? Answer from the phone if
+│ it is there (any answer is fine; nothing happens either way).
+
+❯ 1. Seen on phone
+     This dialog showed up on the phone.
+  2. Not on phone
+     It never showed up on the phone.
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
