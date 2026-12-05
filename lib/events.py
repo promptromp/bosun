@@ -29,8 +29,9 @@ batched summary to the orchestrator, through `bosun send --no-item` (the transpo
 - fewer than BOSUN_EVENTS_MAX_PER_DAY deliveries went out today (the next check-in covers
   the rest).
 With my word among the pending events (event_model.YOURS: a phone answer), only the turn gate applies: the
-orchestrator runs, its turn is over (idle or shell) and it is on today's conversation; the delivery is
-marked `yours` and the budget does not count it.
+orchestrator runs, its turn is over (idle or shell), it is on today's conversation, and nobody is typing in
+its own window (the facts' `blocked`: `bosun send`'s paste_blocker; the prompt typed there brings the events
+through the prompt hook); the delivery is marked `yours` and the budget does not count it.
 The summary (lib/event_summary.py) shows BOSUN_EVENTS_MAX_LINES events, each with up to
 BOSUN_EVENTS_INLINE_CHARS of what was recorded.
 A delivery marks its events delivered (at least once: a crash between the send and the mark sends
@@ -436,6 +437,7 @@ class Orchestrator:
     pid: int | None = None
     name: str = ""  # its Claude session's name
     expected_name: str = ""  # today's conversation
+    blocked: str = ""  # why `bosun send` would not paste into its window now (paste_blocker), or ""
 
 
 @dataclass(frozen=True)
@@ -457,6 +459,7 @@ class Facts:
                 pid if isinstance(pid, int) else None,
                 str(orch.get("name") or ""),
                 str(orch.get("expected_name") or ""),
+                str(orch.get("blocked") or ""),
             ),
             tuple(
                 (str(w["name"]), int(w["agent_pid"]))
@@ -522,6 +525,13 @@ def turn_gate(facts: Facts, now: datetime, record: Record) -> str | None:
     return None
 
 
+def typing_gate(facts: Facts) -> str | None:
+    """Why not to paste into the orchestrator's window now: someone is typing there (`bosun send` would wait,
+    and the prompt being typed takes the events through the prompt hook anyway), or None."""
+    blocked = facts.orchestrator.blocked
+    return f"not pasting into the orchestrator's window: {blocked}" if blocked else None
+
+
 def orchestrator_gate(config: Config, facts: Facts, now: datetime, record: Record) -> str | None:
     """Why the orchestrator cannot take a summary now, or None if it can: its turn over for min_idle, and
     nobody typed in tmux lately."""
@@ -568,12 +578,12 @@ def decide(
 ) -> Tick:
     """Whether the pending <events> (the orchestrator's own already removed) go out now. With my word among
     them (YOURS: a phone answer) they go as soon as the orchestrator's turn is over, as a prompt I typed
-    would: no budget, lane, idle time or tmux client holds them (`bosun send` still waits for text typed in
-    its input line)."""
+    would: no budget, lane or idle time holds them, only someone typing in its own window (typing_gate), whose
+    prompt takes them through the prompt hook."""
     if not events:
         return Tick(reason=NOTHING_PENDING)
     if any(e.type in YOURS for e in events):
-        reason = turn_gate(facts, now, record)
+        reason = turn_gate(facts, now, record) or typing_gate(facts)
         return Tick(reason=reason) if reason else Tick(deliver=events, yours=True)
     if state.deliveries_on(now.astimezone().date()) >= config.max_per_day:
         return Tick(

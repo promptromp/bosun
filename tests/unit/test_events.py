@@ -96,7 +96,7 @@ class DispatcherTestCase(unittest.TestCase):
         self.counter = 0
 
     def facts(self, **extra: Any) -> Facts:
-        orchestrator = Orchestrator(ORCH_PID, extra.pop("name", TODAY), TODAY)
+        orchestrator = Orchestrator(ORCH_PID, extra.pop("name", TODAY), TODAY, extra.pop("blocked", ""))
         return Facts(orchestrator, ((ORCH, ORCH_PID), ("exporter", REPO_PID)), extra.pop("client", None))
 
     def transport(self, _config: Config, message: str) -> str | None:
@@ -298,6 +298,16 @@ class PhoneAnswerTest(DispatcherTestCase):
         self.assertEqual(self.dispatch(), "skip: the orchestrator is busy (for 5s)")
         self.records[ORCH_PID] = record("idle", 1)
         self.assertIn("delivered 1 event(s)", self.dispatch(client=1))
+
+    def test_not_while_someone_types_in_the_orchestrators_window(self) -> None:
+        """`bosun send` would wait and then fail; the prompt being typed takes the answer through the hook."""
+        self.answer()
+        self.assertEqual(
+            self.dispatch(blocked="someone typed in it 0 minute(s) ago"),
+            "skip: not pasting into the orchestrator's window: someone typed in it 0 minute(s) ago",
+        )
+        self.assertEqual((self.sent, self.state().last_error), ([], None))
+        self.assertIn("delivered 1 event(s)", self.dispatch())
 
     def test_never_into_a_prompt_or_yesterdays_conversation(self) -> None:
         self.answer()
@@ -567,7 +577,7 @@ class QueueTest(unittest.TestCase):
 
     def test_facts_from_json(self) -> None:
         data = {
-            "orchestrator": {"pid": 7, "name": "o-1", "expected_name": "o-2"},
+            "orchestrator": {"pid": 7, "name": "o-1", "expected_name": "o-2", "blocked": "typing"},
             "client_idle_minutes": None,
             "windows": [{"name": "exporter", "agent_pid": 8}, {"name": "shell", "agent_pid": None}],
         }
@@ -575,6 +585,7 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(
             (facts.orchestrator.pid, facts.windows, facts.client_idle_minutes), (7, (("exporter", 8),), None)
         )
+        self.assertEqual(facts.orchestrator.blocked, "typing")
 
 
 if __name__ == "__main__":

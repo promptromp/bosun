@@ -232,7 +232,8 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
 
 - Lanes (`lib/event_lanes.py`). The fast lane holds the event types in `BOSUN_EVENTS_FAST_KINDS`
   (`slack waiting phone-answer`: something for me on Slack, a window stuck at a prompt, my answer
-  to a proposal on the phone); the routine lane the rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
+  to a proposal on the phone, which is decided before the lanes, below, so its place there no longer
+  matters); the routine lane the rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
   is its debounce old (a burst is one delivery), or its oldest has waited its longest wait (a
   steady trickle still goes). A delivery takes every pending event, whichever lane made it due, so
   a fast event brings the routine ones along at no extra turn.
@@ -248,8 +249,10 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
 - My word given away from the window (`YOURS` in `lib/event_model.py`: a `phone-answer`) is a prompt I typed, not
   news: with one pending, the delivery goes at the dispatcher's next run once the orchestrator's turn is over (idle
   or shell, on today's conversation; never busy or waiting), taking everything pending, past the lanes, the idle
-  wait, the tmux client and the daily budget, which does not count it (its delivery is marked `yours`). Twice in one
-  afternoon the budget was spent and two approvals waited for my next typed prompt.
+  wait, the tmux client and the daily budget, which does not count it (its delivery is marked `yours`). Only someone
+  typing in the orchestrator's own window holds it (the facts' `blocked`, `bosun send`'s `paste_blocker`): the send
+  would wait and then fail, and the prompt being typed brings it through the prompt hook. Twice in one afternoon the
+  budget was spent and two approvals waited for my next typed prompt.
 - The orchestrator's own events are dropped; a check-in covers what is pending.
 - A summary is short (`..._MAX_LINES` lines, then a pointer to `ledger reports --since`), each line
   carries what the orchestrator needs to act (above), and the policy asks for a short answer and no
