@@ -52,7 +52,7 @@ import run_locked
 import update_check
 import update_lookup
 import versions
-from agent_files import Ask, AskReader
+from agent_files import Ask, AskReader, Decider, Decision
 from phone_ids import ask_id, is_proposal_id
 from phone_report import PhoneFacts, WindowFacts
 
@@ -442,6 +442,7 @@ class LivePorts:
         self.state_dir = Path(env["BOSUN_STATE_DIR"])
         self.bosun = str(ROOT / "bin" / "bosun")
         self.harness: dict[str, str] = {}
+        self.calls: dict[str, tuple[str, str]] = {}  # ask id -> (the ask's key, the agent's session id)
         self.held: int | None = None
         self.deadline = time.monotonic() + phone_answer.TOTAL_SECONDS
 
@@ -466,10 +467,10 @@ class LivePorts:
             agent, name = entry["agent"], str(entry.get("name") or "")
             ask = _ask_of(agent, self.harness[name], self.state_dir, name, now)
             if ask is not None:
-                found[ask_id(ask.key, int(agent.get("pid") or 0), str(agent.get("sessionId") or ""))] = (
-                    name,
-                    ask,
-                )
+                session = str(agent.get("sessionId") or "")
+                rebuilt = ask_id(ask.key, int(agent.get("pid") or 0), session)
+                found[rebuilt] = (name, ask)
+                self.calls[rebuilt] = (ask.key, session)
         return found
 
     def read_ask(self, window: str) -> tuple[str, Ask] | None:
@@ -478,6 +479,30 @@ class LivePorts:
     def reader(self, window: str) -> AskReader | None:
         module = agent_state.AGENTS.get(self.harness.get(window, ""))
         return module.PROFILE.asks if module else None
+
+    def bridge(self, window: str, wanted: str) -> tuple[Decider, str, str] | None:
+        """The window's agent's Decider, and the ask's key and session, when it has one."""
+        reader = self.reader(window)
+        call = self.calls.get(wanted)
+        return (reader.decide, *call) if reader and reader.decide and call else None
+
+    def bridge_waiting(self, window: str, wanted: str) -> bool:
+        found = self.bridge(window, wanted)
+        return found is not None and found[0].waiting(self.state_dir, window, found[1], found[2])
+
+    def bridge_hand(self, window: str, wanted: str, decision: Decision) -> None:
+        found = self.bridge(window, wanted)
+        if found is None:
+            raise LookupError(f"no hook takes answers in {window!r}")
+        found[0].hand(self.state_dir, window, found[1], found[2], decision)
+
+    def bridge_taken(self, window: str, wanted: str) -> bool:
+        found = self.bridge(window, wanted)
+        return found is not None and found[0].taken(self.state_dir, window, found[1], found[2])
+
+    def bridge_withdraw(self, window: str, wanted: str) -> bool:
+        found = self.bridge(window, wanted)
+        return found is None or found[0].withdraw(self.state_dir, window, found[1], found[2])
 
     def tmux(self, *args: str, text: str | None = None) -> str:
         socket = self.env.get("BOSUN_TMUX_SOCKET")
@@ -572,7 +597,9 @@ def _outcome(
         return phone_answer.answer(args.id, args.choice, text, ports or LivePorts(env))
     except Exception as error:  # noqa: BLE001 (broad on purpose, a backstop: answer catches its own, and
         # whatever still escapes must print JSON, never a traceback; nothing is known pressed)
-        return phone_answer.Outcome(phone_answer.GONE, phone_answer.unexpected(error))
+        return phone_answer.Outcome(
+            phone_answer.GONE, phone_answer.unexpected(error), reason=phone_answer.ERROR
+        )
 
 
 def answer_command(

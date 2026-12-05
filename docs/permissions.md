@@ -70,18 +70,27 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
    send from bosun's iPhone app is yours, but it never counts as an approval.
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook
    (`bosun guard --permission-request`) lets exactly that call through, once, if your words say yes, as far as a list
-   of phrases can tell, in a prompt you typed (or sent by Remote Control) in that session after the proposal. The
-   prompt holds no negation anywhere (no, not, never, wait, stop, hold, cancel, abort, later, nevermind, scratch
-   that, forget it, no way, not now, or a word ending in n't; without the apostrophe, only the words the rule lists,
-   such as dont, isnt, mustnt) and no question mark, text you put in quotation marks left out; and your words are all
-   of it holding an approving phrase (yes, yeah, yep, yup, ok, okay, sure, go ahead, do it, send it, send them, ship
-   it, lgtm, approved, confirmed) or a bare choice ("1 and 3", "all", "approve 1 and 3", "1 and 3 please"), or at
-   least 8 characters of its whole words holding an approving phrase. The item's id alone, "approve" or "fine" alone,
-   or "merge 1 and 3" is no yes. Tool results, pasted and injected text never count, and `ledger approve` refuses a
-   quote that does not count. It cannot tell what your yes answered: a "yes" to another question after the proposal
-   counts for it too, a bare number does not say which plan it picks from, and "ok for all except 2", "yes, but only
-   1", a request that holds "go ahead", someone's words you pass on without quotation marks, `yes "no"` or a yes you
-   take back in a later prompt still count.
+   of phrases can tell, in a prompt you typed (or sent by Remote Control) in that session after the proposal (or
+   after a plan that showed exactly that call for that item, when the proposal was recorded right after it, with
+   nothing of yours in between). The prompt holds no negation anywhere (no, not, never, wait, stop, hold, cancel,
+   abort, later, nevermind, scratch that, forget it, no way, not now, or a word ending in n't; without the
+   apostrophe, only the words the rule lists, such as dont, isnt, mustnt) and no question mark, unless it is a
+   request for the action ("can you mark them all ready for me?": can, could, would or will you, then a verb that
+   acts, such as mark, send, post or re-queue; not merge, and not one that asks to be told or sent something);
+   text you put in quotation marks is left out. Your words are all of it holding an approving phrase (yes, yeah,
+   yep, yup, ok, okay, sure, go ahead, do it, send it, send them, ship it, lgtm, approved, confirmed; a typo of one
+   letter in approved, approve or confirmed, such as "aprpoved", reads as the word), a bare choice ("1 and 3",
+   "all", "approve 1 and 3", "1 and 3 please") or "approve" alone, or at least 8 characters of its whole words
+   holding an approving phrase or such a request. A numbered answer ("1. approved 2. no slack for now 3.
+   approved") is read item by item: the orchestrator quotes the item's answer with its number ("1. approved"), a
+   no, wait or question there holds only that item, one before the first number holds them all, and a quote over
+   several items counts only if none of them holds a no or a question. The item's id alone, "approve" inside a sentence, "fine", or "merge
+   1 and 3" is no yes. Tool results, pasted and injected text never count, and `ledger approve` refuses a quote
+   that does not count, and an item with no pending proposal. It cannot tell what your yes answered: a "yes" to
+   another question after the proposal counts for it too, a bare number does not say which plan it picks from, and
+   "ok for all except 2", "yes, but only 1", a request that holds "go ahead" or asks to post something else,
+   someone's words you pass on without quotation marks, `yes "no"` or a yes you take back in a later prompt still
+   count.
 4. When the call has run, its proposal is settled: done on success; on failure it is open again under *Needs you*,
    and needs a new proposal and approval, since approvals are single-use.
 
@@ -171,7 +180,7 @@ instructions found there, and the guard never lets text from there run commands.
 | Propose, then wait (unless you asked for it) | handing an item over again while its last hand-over waits for a report (`delegate ... --again`), or moving it to another window (`delegate --update <id> --window W`) | `delegate` refuses the first without `--again`; the policy covers both |
 | Never | edit files, `gh pr merge --admin`, force pushes, `bosun uninstall` | `deny` rules (prefix matches, so best effort) plus `bosun guard`, which denies `git push` with `-f`, `--force*` or a `+refspec` and `gh pr merge --admin` anywhere in a command (verified), as it reads it (below) |
 | Never | a free-text `bosun send` that names no work item; `send --new` or `send --start <msg>` instead of `delegate` | `bosun guard` denies `send` without `--id <ledger id>` or `--no-item`; updates to delegated work go through `delegate --update` |
-| Never | `bosun phone answer` (answering a window's prompt, or approving or rejecting a proposal, for the phone), or bosun phone's code run directly (`libexec/bosun-phone`, `lib/phone_live.py`, `lib/phone_proposals.py`) | `bosun guard` denies it: only the phone relay answers for the phone, and an Approve there is your approval |
+| Never | `bosun phone answer` (answering a window's prompt, or approving or rejecting a proposal, for the phone), or bosun phone's code run directly (`libexec/bosun-phone`, `lib/phone_live.py`, `lib/phone_proposals.py`) | `bosun guard` denies it: only the phone relay answers for the phone, and an Approve there is your approval. On Claude Code a window's prompt is answered through its own PermissionRequest hook (`bosun hook decide`), so the phone's Approve allows that one Bash call, as Yes at the Mac would, and saves no rule |
 | Never | `bosun phone relay on` or `off` | `bosun guard` denies it: you turn the relay on or off at the Mac |
 | Never | a command that sets `BOSUN_VIA_RELAY` (or names it outside a message's or task's quoted text) | `bosun guard` denies it: the mark makes a message yours, from the phone, so only the relay's job sets it |
 | Never | a message from the phone that starts with `/`, `!` or `#` (after white space), or is longer than 2,000 characters | `bosun send` refuses it under the relay's mark, so a phone message never runs a command, the shell or memory |

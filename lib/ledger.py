@@ -26,6 +26,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity
 import agent_state
+import approval_words
 import approvals
 import change_log
 import claude_state
@@ -2042,6 +2043,7 @@ class SessionPrompts:
 
     prompts: approvals.PromptSource
     speaker: approvals.Speaker
+    replies: approvals.ReplySource | None = None
 
 
 def approving_session() -> SessionPrompts | None:
@@ -2063,24 +2065,27 @@ def approving_session() -> SessionPrompts | None:
             "this session's transcript is not there to check the quote in, so nothing was recorded"
         )
     speaker = events.speaker(STORE.state_dir, STORE.orchestrator, STORE.drain_prompt)
-    return SessionPrompts(approvals.transcript_prompts(str(session.transcript)), speaker)
+    transcript = str(session.transcript)
+    return SessionPrompts(
+        approvals.transcript_prompts(transcript), speaker, approvals.transcript_replies(transcript)
+    )
 
 
-def check_approval_quote(
-    item_id: str, proposal: dict[str, Any], approval: dict[str, Any], session: SessionPrompts | None
-) -> bool:
-    """Refuse an approval whose quote the guard would not take (approvals.quote_verified), checked in
-    the session that records it; True when it was checked there, False from no session, where there is
-    nothing to check it in yet."""
+def check_approval_quote(item: Item, approval: dict[str, Any], session: SessionPrompts | None) -> bool:
+    """Refuse an approval whose quote the guard would not take (approvals.quote_verified, from where my yes
+    may start: approvals.yes_since), checked in the session that records it; True when it was checked there,
+    False from no session, where there is nothing to check it in yet."""
     if session is None:
         return False
-    if approvals.quote_verified(approval, proposal["proposed_at"], session.prompts, session.speaker):
+    since = approvals.yes_since(item, session.prompts, session.speaker, session.replies)
+    if approvals.quote_verified(approval, since, session.prompts, session.speaker):
         return True
+    item_id = item["id"]
     raise LedgerError(
         f"the quote {approval['quote']!r} does not count as my approval of {item_id} in this session, so "
-        f"nothing was recorded: {approvals.QUOTE_RULE}. Quote my reply as I typed it: all of it when it is "
-        "short and says yes, else the words of it that say yes to this item; when it says no or only asks "
-        "something, ask me instead"
+        f"nothing was recorded: {approval_words.QUOTE_RULE}. Quote my reply as I typed it: all of it when it "
+        "is short and says yes, else the words of it that say yes to this item (in a numbered answer, that "
+        "item's own, such as '1. approved'); when it says no or only asks something, ask me instead"
     )
 
 
@@ -2106,7 +2111,7 @@ def cmd_approve(args: argparse.Namespace) -> str:
         if (proposal.get("approval") or {}).get("used_at"):
             raise LedgerError(f"{args.id}'s approval was already used; propose it again for another call")
         approval = {"at": now(), "quote": quote, "hash": approvals.spec_hash(proposal["spec"])}
-        checked = check_approval_quote(args.id, proposal, approval, session)
+        checked = check_approval_quote(item, approval, session)
         proposal["approval"] = approval
         verified = {approvals.VERIFIED_KEY: approval["at"]} if checked else {}
         record(item, approvals.APPROVED_EVENT, quote, action=proposal["action"], **verified)
@@ -2126,7 +2131,7 @@ KEEPS_PROPOSAL_OPEN = {OUTREACH_KIND: "ledger sent", LEARNING_KIND: "bosun learn
 FAILED_NOTE = "{reason}; approvals are single-use: propose it again and get a new approval"
 
 
-def approval_words(approval: dict[str, Any]) -> str:
+def approval_note(approval: dict[str, Any]) -> str:
     """What an approval's history notes: my words, or that I approved it on the phone (no quote)."""
     if approvals.is_phone_approval(approval):
         return PHONE_APPROVAL_NOTE
@@ -2153,7 +2158,7 @@ def use_approval(
         record(
             item,
             APPROVAL_USED,
-            approval_words(proposal["approval"]),
+            approval_note(proposal["approval"]),
             action=proposal["action"],
             tool=call.tool,
         )

@@ -89,9 +89,11 @@ of truth, so don't copy rules into this file.
   (which `guard_hook_settings` in `lib/common.sh` adds to the orchestrator's launch and to `chores
   --dry-run`), and with `BOSUN_APPROVALS_ENABLED` its approval hooks (`--approvals`, `--permission-request`,
   `--post-tool-use`; the gated outward calls are one table there, `GATED_*`). `lib/approvals.py` (pure): action specs
-  and exact matching, whose prompts count for an approval's quote, the standing classes
-  (`STANDING_CLASSES`), matching a call's result to the approval it used and where a proposal
-  stands for me (`proposal_status`); `ledger propose --send|--run|--tool` and `ledger approve` store
+  and exact matching, whose prompts count for an approval's quote and since when (`yes_since`: a proposal recorded
+  just after the plan that showed it), the standing classes (`STANDING_CLASSES`), matching a call's result to the
+  approval it used and where a proposal stands for me (`proposal_status`); `lib/approval_words.py` (pure): whether my
+  words say yes (`approval_quote_in`, `QUOTE_RULE`: requests, typos, numbered answers read item by item), which
+  `ledger approve`, the guard and `kg`'s quotes (`words_in`) use; `ledger propose --send|--run|--tool` and `ledger approve` store
   them and `ledger approvals` lists them; `orchestrator_extra_settings` (`lib/common.sh`) adds the hooks
   at launch. Design:
   `docs/design/approvals.md`. `lib/pr_threads.py`: a PR's review threads and rounds, read-only
@@ -99,6 +101,10 @@ of truth, so don't copy rules into this file.
   check (`check_bump`, `BOSUN_APPROVALS_CHECK_REVIEW_THREADS`) and by `lib/review_watch.py`
   (`bosun review-watch`: new reviews on my PRs after their last hand-over, recorded as
   `review-arrived` and queued as `review` events; design: `docs/design/events.md`).
+  `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
+  or Bash command with no keys; `bridge_hook_settings` in `lib/common.sh` adds it with `BOSUN_PHONE_BRIDGE`) over
+  `lib/prompt_bridge.py` (pure files: the hook's request, the answer handed once, withdrawn or taken; the agent-neutral
+  `Decider` an agent's `AskReader.decide` names); design: `docs/design/prompt-answers.md`.
   `lib/claude_state.py`: everything read or written in Claude Code's own files (transcripts,
   running-session records, folder trust, error replies, `claude auth status`, the login check
   request); bash reaches them only through it, but for `bosun doctor` showing your saved default. `lib/signals.py`: Claude Code's own signals,

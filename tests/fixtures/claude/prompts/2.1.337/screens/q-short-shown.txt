@@ -1,0 +1,45 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /Users/me/Development/acme-prompts
+
+
+❯ Call the AskUserQuestion tool exactly once, with one question. question: "Which fruit should the
+  probe use?"; header: "Fruit"; multiSelect: false; options: label "Apple" with description "A red
+  fruit"; label "Banana (Recommended)" with description "A yellow fruit"; label "Cherry" with
+  description "A small dark fruit". When I have answered, reply with just the answer you got.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Fruit
+
+Which fruit should the probe use?
+
+❯ 1. Apple
+     A red fruit
+  2. Banana (Recommended)
+     A yellow fruit
+  3. Cherry
+     A small dark fruit
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

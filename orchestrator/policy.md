@@ -321,14 +321,21 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   JSON) for another tool. Show the text or command in the plan.
 - Record the proposal before you show it to me. Every outward call you put in front of me for
   approval (in a plan, a draft, "say post it and I'll send") must already be a pending proposal
-  with its exact call: my approval only counts for proposals recorded before I answer, so a draft
-  kept only in chat or a scratch file cannot be approved and costs me a second answer.
+  with its exact call. If you showed one before recording it, record it exactly as shown, with no
+  prompt of mine in between: my yes to that plan then counts for it (the plan must name the item
+  and hold the exact text or command). A changed call, or a draft kept only in a scratch file,
+  needs my approval again.
 - When I approve ("1 and 3 yes"), first record it on each item I approved: `bosun ledger
   approve '<id>' --quote '<my words, copied exactly>'`: all of my reply when it is short, else at
-  least 8 characters of it, whole words, that hold my yes (yes, ok, go ahead, send it, lgtm, ...);
-  the item's id alone is no yes. A reply with a no, wait, later or don't anywhere in it, or a
-  question, approves nothing: ask me. `approve` refuses a quote that does not count, saying why.
-  Then make exactly the proposed call, once.
+  least 8 characters of it, whole words, that hold my yes (yes, ok, go ahead, send it, lgtm,
+  approved, ...; "approve" alone; a request such as "can you mark them all ready?"); the item's id
+  alone is no yes. In a numbered answer ("1. approved 2. no 3. approved"), quote the item's own
+  answer with its number ("1. approved"): a no, wait, later or don't in the same numbered answer
+  approves nothing for that item, and one before the first number approves nothing at all. A
+  reply with a no, wait, later or don't anywhere else in it, or a question that asks rather than
+  requests ("what does 2 do?"), approves nothing: ask me. `approve` refuses a quote that does not
+  count, saying why, and an item with no pending proposal. Then make exactly the proposed call,
+  once.
   An approved command runs as a Bash call of its own, exactly as proposed: no `timeout`, `cd`,
   pipe or other step around it (an approval matches the exact command only); check the result
   with a separate call. A changed text or command is a new proposal that needs my approval again. Once the call
