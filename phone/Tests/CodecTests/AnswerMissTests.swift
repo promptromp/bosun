@@ -155,6 +155,27 @@ final class AnswerMissTests: XCTestCase {
     XCTAssertNil(AnswerMiss.historyLine(entry("b", answered), missed: missed))
   }
 
+  // MARK: The Lock Screen card
+
+  /// This phone's answer stays recorded, but the request is back at the Mac: a new card shows it waiting there, and a
+  /// card that said it was answered goes back to waiting there.
+  func testTheCardShowsAMissedRequestAtTheMacNotAnswered() throws {
+    let request = try XCTUnwrap(
+      split([ask("a")], records(answered: ["a"], missed: ["home|a": "gone"])).waiting.first)
+    let answered = ["a": "Yes"]
+    let started = try XCTUnwrap(CardPlan.next(nil, known: [request], answered: answered, by: "app", at: now))
+    XCTAssertEqual(started.state, .waiting)
+    XCTAssertTrue(started.atMac)
+    let earlier = now.addingTimeInterval(-30)
+    let card = CardState.waiting(ask("a"), by: "button", at: earlier).answered(
+      "Yes", by: "button", at: earlier)
+    let moved = try XCTUnwrap(CardPlan.next(card, known: [request], answered: answered, by: "app", at: now))
+    XCTAssertEqual(moved.state, .waiting)
+    XCTAssertTrue(moved.atMac)
+    XCTAssertNil(
+      CardPlan.next(moved, known: [request], answered: answered, by: "app", at: now), "and stays there")
+  }
+
   // MARK: After an answer
 
   func testTheWatchStopsOnceTheMacClosedTheRequestOrMissedIt() {

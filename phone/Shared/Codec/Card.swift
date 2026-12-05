@@ -249,9 +249,14 @@ enum CardPlan {
   /// `known` is the waiting set (`WaitingSet.of`): an answered card's `more` is counted from it, and an answered
   /// card whose count no longer matches (a request dismissed, closed by its Mac, expired, or an older one
   /// fetched) comes back with the count corrected; a newer request still replaces the card.
+  ///
+  /// A request whose answer missed (`Ask.missed`) is back at the Mac: this phone's answer no longer counts for it, and
+  /// a card that said it was answered shows it waiting there.
   static func next(
-    _ card: CardState?, known: [Ask], answered: [String: String], by: String, at: Date
+    _ card: CardState?, known: [Ask], answered allAnswered: [String: String], by: String, at: Date
   ) -> CardState? {
+    let missed = Set(known.filter { $0.missed != nil }.map(\.askId))
+    let answered = allAnswered.filter { !missed.contains($0.key) }
     func show(_ ask: Ask) -> CardState {
       let waiting = CardState.waiting(ask, by: by, at: at)
       return answered[ask.askId].map {
@@ -269,8 +274,15 @@ enum CardPlan {
       guard let text = answered[card.askId] else { return nil }
       return card.answered(text, by: by, at: at, more: more(for: card, known: known))
     case .answered, .fresh:
+      if let back = backAtMac(card, known: known, missed: missed) { return show(back) }
       return recounted(card, known: known, by: by, at: at)
     }
+  }
+
+  /// The card's own request when its answer missed and the card doesn't yet show it waiting at the Mac; else nil.
+  private static func backAtMac(_ card: CardState, known: [Ask], missed: Set<String>) -> Ask? {
+    guard missed.contains(card.askId), card.state != .waiting || !card.atMac else { return nil }
+    return known.first { $0.askId == card.askId }
   }
 
   /// The waiting requests other than the card's own: the answered card's "N more waiting".
