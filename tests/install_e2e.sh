@@ -116,6 +116,26 @@ relay_ran_as() { # <words>: the stand-in's last run had these arguments, in this
   case "$(relay_argv | tail -1)" in *"$1"*) return 0 ;; esac
   return 1
 }
+# launchd while a job stops slowly: what bootout, print and bootstrap answer back to back over the running stand-in
+# relay (notes, the facts reload_job rests on), then `bosun phone relay on` over it, which must load it again
+relay_reload_while_stopping() { # <bosun> <job> <plist>
+  local runs
+  check "the stand-in relay runs" wait_for 60 relay_running "$2"
+  launchctl bootout "$DOMAIN/$2"
+  echo "  note  launchd: bootout of a job stopping slowly exits $?"
+  launchctl print "$DOMAIN/$2" >/dev/null 2>&1
+  echo "  note  launchd: print right after it exits $? (0: still there)"
+  launchctl bootstrap "$DOMAIN" "$3" 2>/dev/null
+  echo "  note  launchd: bootstrap right after that exits $? (5: Input/output error)"
+  check "on puts it back (exit 0)" "$1" phone relay on
+  check "... and the stand-in relay runs again" wait_for 60 relay_running "$2"
+  runs="$(grep -c . "$HOME/relay-argv")"
+  check "on over the running relay, which takes 5 seconds to stop, loads it again (exit 0)" "$1" phone relay on
+  check "... $2 is loaded" launchctl print "$DOMAIN/$2"
+  check "... and launchd started the relay again" wait_for 60 bash -c '[ "$(grep -c . "$1")" -gt "$2" ]' _ "$HOME/relay-argv" "$runs"
+}
+relay_running() { launchctl print "$DOMAIN/$1" 2>/dev/null | grep -q "^[[:space:]]state = running"; } # <job>
+
 relay_for_real() {
   local bosun="$HOME/.local/bin/bosun" job="$LABEL.relay" plist="$HOME/Library/LaunchAgents/$LABEL.relay.plist"
   local build="$HOME/relay-build/BosunRelay.app" placed="$HOME/.local/share/bosun-relay/BosunRelay.app" id out
@@ -126,10 +146,13 @@ relay_for_real() {
   plutil -insert CFBundleIdentifier -string "$id" "$build/Contents/Info.plist"
   plutil -insert CFBundleExecutable -string BosunRelay "$build/Contents/Info.plist"
   plutil -insert CFBundlePackageType -string APPL "$build/Contents/Info.plist"
+  # as the real relay, it finishes its pass on SIGTERM, which here takes 5 seconds: what a reload must wait out
   printf '#!/bin/sh
 [ "$1" = run ] || exit 1
 echo "$*" >>"%s"
-exec sleep 86400
+trap "sleep 5; exit 0" TERM
+sleep 86400 &
+wait $!
 ' "$HOME/relay-argv" >"$build/Contents/MacOS/BosunRelay"
   chmod +x "$build/Contents/MacOS/BosunRelay"
   check "the stand-in relay signs ad hoc with the relay's bundle id" codesign --force --sign - --identifier "$id" "$build"
@@ -149,6 +172,7 @@ exec sleep 86400
   check "... and keeps the bundle" test -x "$placed/Contents/MacOS/BosunRelay"
   check "on again without --bundle loads the placed one" "$bosun" phone relay on
   check "... $job is loaded" launchctl print "$DOMAIN/$job"
+  relay_reload_while_stopping "$bosun" "$job" "$plist"
   check "bosun phone report --json is the Mac's report" bash -c '"$1" phone report --json </dev/null | jq -e ".contract == 1"' _ "$bosun"
   check "bosun phone answer to an ask that is not there exits 3, in JSON" bash -c '
     out="$("$1" phone answer no-such-ask --choice Yes --json </dev/null)"; rc=$?; [ "$rc" = 3 ] && jq -e ".exit == 3" <<<"$out"' _ "$bosun"
