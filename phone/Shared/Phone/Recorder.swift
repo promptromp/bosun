@@ -125,6 +125,20 @@ enum Recorder {
     return outgoing
   }
 
+  /// Other… on a proposal: my words queued as an Answer (`via in-app-other`), which bosun records as a note and
+  /// sends to the orchestrator. Never recorded as answered: the request stays in Waiting, its notification and
+  /// card stay, and Approve or Reject still follow.
+  static func proposalNote(askId: String, text: String, deployment: String) -> Outgoing {
+    let answer = Answer(
+      id: UUID().uuidString, askId: askId, text: text, via: ProposalNote.via, at: Date(),
+      locked: !LockProbe.protectedDataAvailable(), source: Source.app,
+      deployment: Deployment.clean(deployment))
+    let outgoing = Outgoing.answer(answer)
+    Outbox.enqueue(outgoing)
+    EventLog.append(LogLine(answer: answer))
+    return outgoing
+  }
+
   /// Best effort: logs a failure as an Event (which stays local; the app retries
   /// both from the outbox when it next runs).
   static func upload(_ items: [Outgoing], source: String) async {

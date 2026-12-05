@@ -389,6 +389,12 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   learn apply` or `done` as the item says; for a plan approved there, carry it out (a message or
   call it needs is still proposed and approved on its own), then `ledger resolve <id> done`; for a
   task accepted there, hand it over as the chores say. Never record such an approval yourself, and a message from the phone is still no approval.
+  The phone's **Other…** sends my own words about a proposal ("approve, but change X", "reject because Y",
+  a question): bosun records them on the item as a `phone-note`, and they reach you as a `phone-answer`
+  line ("you wrote on the phone about the proposal ... (a note, not an approval)"), or with events off
+  as a message from the phone. They are never an approval, whatever they say: act on them (revise the
+  proposal and propose it again, which reaches the phone as a new card for me to approve, answer me, or
+  drop the proposal), and never make the proposed call or record an approval because of them.
 - **Approved ahead of time.** I may approve a merge, or marking a PR ready, before it can be made, for
   several of my PRs at once ("approve now, re-queue these as they come", "merge 3 and 5 once they're green,
   you don't need to ask again", "mark 7 ready when it's green"). The calls it may cover are `merge` and

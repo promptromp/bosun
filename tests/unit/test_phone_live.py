@@ -336,6 +336,26 @@ def test_answering_a_proposal_goes_to_the_ledger(tmp_path: Path, capsys: pytest.
     assert json.loads(capsys.readouterr().out)["reason"] == "label-unknown"
 
 
+def test_text_to_a_proposal_is_a_note_from_the_phone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--text - on a proposal's id is Other… (lib/phone_notes.py): checked, then the proposal found again;
+    none of it typed into a window."""
+    import argparse
+    import io
+
+    env = {"BOSUN_STATE_DIR": str(tmp_path)}
+    args = argparse.Namespace(
+        id="proposal:abc:0000000000000001", choice=None, text="-", json=True, answer="r-1"
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO("/model opus\n"))
+    assert phone_live.answer_command(env, args) == 4
+    assert json.loads(capsys.readouterr().out)["reason"] == "text-refused"
+    monkeypatch.setattr("sys.stdin", io.StringIO("reject: not before Monday\n"))
+    assert phone_live.answer_command(env, args) == 3
+    assert json.loads(capsys.readouterr().out)["reason"] == "changed"
+
+
 def test_a_long_command_is_answerable_only_while_the_agent_s_hook_waits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -24,7 +24,10 @@ TYPES = {
     "slack": "new Slack activity for me: a mention, a DM or a reply in my thread (`bosun slack-watch`)",
     "review": "a new review on my PR after its last hand-over or report (`bosun review-watch`)",
     "merge-queue": "my PR whose approved merge was run left the merge queue (`bosun queue-watch`)",
-    "phone-answer": "I approved or rejected a proposal on the phone, behind Face ID (`bosun phone answer`)",
+    "phone-answer": (
+        "I approved or rejected a proposal on the phone, behind Face ID, or wrote about it there "
+        "(Other…, never an approval) (`bosun phone answer`)"
+    ),
 }
 SLACK = "slack"
 REVIEW = "review"

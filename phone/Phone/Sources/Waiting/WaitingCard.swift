@@ -7,6 +7,8 @@ struct WaitingCard: View {
   let ask: Ask
   /// The Mac records the model holds, for the Mac's display name.
   let macs: [MacRecord]
+  /// What I last wrote about this proposal (Other…), if anything.
+  var note: String?
   let handlers: CardHandlers
   /// More, on a choice with a recommendation: the row open to the rest.
   @State private var expanded = false
@@ -35,6 +37,12 @@ struct WaitingCard: View {
         Text(ask.subtitle).font(.subheadline).foregroundStyle(Palette.muted).padding(.top, 2)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("subtitle-\(ask.askId)")
+      }
+      if let note {
+        Text(ProposalNote.wroteLine(note)).font(.subheadline).italic().foregroundStyle(Palette.inkSoft)
+          .padding(.top, 4)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("note-\(ask.askId)")
       }
       if let recommendation {
         RecommendationBlock(recommendation: recommendation, askId: ask.askId, expanded: $expanded)
@@ -66,7 +74,9 @@ struct WaitingCard: View {
     let head = "\(mac), \(WindowLabel.text(ask.window)), \(age)."
     let subtitle = ask.subtitle.isEmpty ? nil : "\(ask.subtitle)."
     let recommended = recommendation.map { "\($0.spoken)." }
-    return [head, ask.title, subtitle, recommended, happens?.text].compactMap { $0 }.joined(separator: " ")
+    let wrote = note.map { "\(ProposalNote.wroteLine($0))." }
+    return [head, ask.title, subtitle, wrote, recommended, happens?.text].compactMap { $0 }.joined(
+      separator: " ")
   }
 }
 

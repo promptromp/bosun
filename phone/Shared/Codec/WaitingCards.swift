@@ -8,6 +8,11 @@ struct WhatHappens: Equatable, Sendable {
   /// The view shows this text on two lines at most (a request's own words, not the Mac's).
   var clamped: Bool
 
+  /// What Other… on a proposal does, under its words.
+  static let proposalNote =
+    "Your words go to the orchestrator as a note about this proposal, never as an approval. It may revise the "
+    + "proposal, which comes back here to approve."
+
   /// The line of a request only the Mac can answer.
   static let atMac = "Answer it at the Mac. bosun never answers this one for you."
 

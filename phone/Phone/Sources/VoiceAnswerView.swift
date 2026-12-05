@@ -5,9 +5,12 @@ struct VoiceAnswerView: View {
   @StateObject private var voice: VoiceModel
   @Environment(\.dismiss) private var dismiss
   @FocusState private var typing: Bool
+  /// Other… on a proposal: Send hands the words to this instead of answering (never an answer to the request).
+  private let onNote: ((String) async -> Void)?
 
-  init(ask: Ask) {
+  init(ask: Ask, onNote: ((String) async -> Void)? = nil) {
     _voice = StateObject(wrappedValue: VoiceModel(ask: ask))
+    self.onNote = onNote
   }
 
   var body: some View {
@@ -61,7 +64,12 @@ struct VoiceAnswerView: View {
       Section {
         Button("Send") {
           Task {
-            await voice.send()
+            if let onNote {
+              await voice.stop()
+              await onNote(voice.transcript)
+            } else {
+              await voice.send()
+            }
             dismiss()
           }
         }
@@ -85,7 +93,7 @@ struct VoiceAnswerView: View {
         }
       }
     }
-    .navigationTitle("Answer by voice")
+    .navigationTitle(onNote == nil ? "Answer by voice" : "Other… by voice")
     // Not scenePhase: inside a sheet it is reported not to track reliably.
     .task { await voice.startWhenActive() }
     .onDisappear { Task { await voice.stop() } }

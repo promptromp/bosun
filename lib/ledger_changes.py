@@ -142,7 +142,7 @@ DELEGATION = ("window", "task", "at", "updates", "last_update_at", "moved_from")
 # History events whose note quotes my words (a prompt's excerpt, an approval's quote): local whole,
 # as is an entry that keeps a call's context. The property test in tests/unit/test_ledger_changes.py
 # fails if a renamed event lets them out.
-LOCAL_HISTORY_EVENTS = ("approved", "approval-used", "user-said")
+LOCAL_HISTORY_EVENTS = ("approved", "approval-used", "user-said", "phone-note")
 # My words where a command records what something came from or why it moved: a link's or a task's
 # `via`, a transition's `evidence`, as 'user: <what I said>' (ledger.USER_EVIDENCE). Local wherever
 # they are: a history entry or a link that holds one is local whole, a field that holds one a local

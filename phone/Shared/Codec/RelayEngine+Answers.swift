@@ -23,6 +23,7 @@ extension RelayEngine {
   /// `answering` is saved before bosun runs, so a crash or a timeout leaves the ask done, never retried. When
   /// that save fails the job is skipped, and tried again on the next poll.
   private func answer(_ job: AnswerJob) async {
+    guard !job.note else { return await note(job) }
     let before = state.answered[job.askId]
     guard update({ $0.answered[job.askId] = .answering }) else {
       state.answered[job.askId] = before
@@ -39,11 +40,22 @@ extension RelayEngine {
     reportAtNextTick()
   }
 
-  /// `phone answer <id> --choice <label>`, or `--text -` with the text on standard input.
+  /// Words about a proposal: run once, the ask's outcome left as it was, so that its Approve or Reject still runs.
+  /// bosun records the note once per Answer record (`--answer`), so a run cut short and tried again is no second note.
+  private func note(_ job: AnswerJob) async {
+    let command = Self.answerCommand(job)
+    let result = await bosun.run(command.args, input: command.input, timeout: Self.answerTimeout)
+    let outcome = RelayAnswers.outcome(of: result)
+    if outcome != .nothingTyped { update { $0.handledAnswers.insert(job.recordName) } }
+    await saveEvent("relay-answer", "\(job.askId) note \(outcome.rawValue)")
+  }
+
+  /// `phone answer <id> --choice <label>`, or `--text -` with the text on standard input; a note with its record.
   static func answerCommand(_ job: AnswerJob) -> (args: [String], input: String?) {
+    let record = job.note ? ["--answer", job.recordName] : []
     switch job.args {
-    case .choice(let label): (["phone", "answer", job.askId, "--choice", label], nil)
-    case .text(let text): (["phone", "answer", job.askId, "--text", "-"], text)
+    case .choice(let label): return (["phone", "answer", job.askId, "--choice", label] + record, nil)
+    case .text(let text): return (["phone", "answer", job.askId, "--text", "-"] + record, text)
     }
   }
 }
