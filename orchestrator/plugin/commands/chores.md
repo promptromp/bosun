@@ -99,7 +99,8 @@ re-check every open `mypr:` item already in the ledger, whatever its age (it may
 gone quiet and need a nudge). Then run `bosun review-watch`: it lists each review on an item in
 `addressing`, `awaiting-review` or `approved` that came after the item's last hand-over (or
 report) and still needs acting on, with its next step (for `addressing`: the threads go to the
-window with `bosun delegate --update`). For each:
+window with `bosun delegate --update`). Then run `bosun queue-watch`: it lists each PR whose approved
+merge was run but that left the merge queue, with its next step (policy: `merge-queue` lines). For each:
 
 - `gh pr view <url> --json state,reviewDecision,latestReviews,reviewRequests,mergeable,mergeStateStatus,statusCheckRollup,commits,updatedAt`
 - `bosun pr-threads <url>` lists unresolved review threads, which of them await me (my reply
@@ -264,7 +265,8 @@ clear, a proposal when it is not). In `morning` mode, run `bosun ledger lint` an
 
 Present the plan as the policy describes. A proposal `ledger list` marks `approved on the phone,
 not yet made`: make exactly that call now, once (the policy's outward calls), and list it under
-**Handled automatically**; a learning proposal marked `approved on the phone, not yet carried out` is
+**Handled automatically** (after a merge, wait for it with `bosun pr-wait` in the background, as
+the policy says, never a loop of your own); a learning proposal marked `approved on the phone, not yet carried out` is
 my yes to it: `bosun learn apply` or `done` as the item says, listed there too; so is a plan on a
 task marked so: carry it out (any message or call it needs is proposed on its own), then `ledger
 resolve <id> done`. Pending proposals from earlier runs that I have not

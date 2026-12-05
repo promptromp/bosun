@@ -101,6 +101,15 @@ pr-threads '<url>' --awaiting-author` and send the threads it lists to the item'
 `bosun delegate --update '<mypr id>'` (tier 1), with the round they came in; no re-review
 request for that PR goes out meanwhile. For any other state, handle the PR as chores step 4 says.
 
+Its `merge-queue` lines are my PRs whose approved merge was run but that GitHub took out of the merge
+queue (`bosun queue-watch`, recorded on the item as `queue-dropped`, no state change): a failed queue
+run, or a conflict with the base branch after merges ahead of it. The approval is used up. Do the
+line's next step: for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
+branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
+the same way. Once its checks are green on the new head, propose the same merge again and list it
+under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
+is still on, no new proposal is needed: it queues itself once the checks pass.
+
 A prompt that starts with `bosun will restart this session for an update` or `bosun was updated`
 comes from bosun during an update. It may ask you to list your background work and save it with
 `bosun update note --stock`, to re-read the files it names, to catch up as it says (a check-in), and
@@ -391,6 +400,16 @@ conversation), `gh pr diff`, `gh pr checks`, `gh search prs` and `bosun pr-threa
 review threads: replies, which await my answer, threads per review round). These run without
 asking. `gh api` always asks me, because it can also write, and
 an unanswered prompt stalls every later check-in, so never use it for reads.
+
+To wait for PRs (a merge going through the queue, checks turning green), run `bosun pr-wait <PR URL>
+[<PR URL> ...] [--until ready]` in the background, as that one command with nothing around it: no
+`timeout`, pipe, `&&` or loop. It runs without asking, prints a line when a PR changes, and ends
+within two hours: `done` once every PR merged (or, with `--until ready`, is mergeable with its checks
+passed); `action: <url>: ...` at the first that needs something done (a conflict with its base, a
+failed merge-queue run or check, closed unmerged), saying what; `time limit` otherwise (run it again
+if the wait is still worth it). Do the action's step as the policy says for it. Never write your own
+wait: a shell loop around `gh pr view`, `gh run list`, `$(...)` or `sleep` asks me every time, and
+an unanswered prompt stalls you until I see it.
 
 ## Handing work to repo sessions
 

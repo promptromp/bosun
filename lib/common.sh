@@ -301,6 +301,8 @@ set_event_defaults() {
   # With events on, the check-in loop also runs `bosun review-watch` every MINUTES (0: never):
   # a new review on one of your PRs after its last hand-over (or report) is recorded on the item and
   # becomes an event, so it reaches the orchestrator while the PR's window may still be working.
+  # `bosun queue-watch` runs right after it (a PR whose approved merge ran but that left the merge
+  # queue becomes an event); 0 turns both off.
   BOSUN_REVIEW_WATCH_MINUTES="15"
 }
 

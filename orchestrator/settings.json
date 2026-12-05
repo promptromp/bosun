@@ -17,6 +17,8 @@
       "Bash(bosun send:*)",
       "Bash(bosun pr-threads:*)",
       "Bash(bosun review-watch:*)",
+      "Bash(bosun queue-watch:*)",
+      "Bash(bosun pr-wait:*)",
       "Bash(bosun my-prs:*)",
       "Bash(bosun update note:*)",
       "Bash(gh pr list:*)",

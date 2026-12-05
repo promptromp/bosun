@@ -1,0 +1,26 @@
+#!/bin/bash
+# Usage: bosun pr-wait <PR URL>... [--until merged|ready] [--every <seconds>] [--for <seconds>] [--since <time>]
+#
+# Wait for pull requests to merge (--until merged, the default) or to turn ready (--until ready: open,
+# mergeable and every check passed), and stop at the first that needs action. One read of each PR every
+# --every seconds (60; 30 to 600), a line whenever what it sees changes, and one last line:
+#   done: ...        exit 0, every PR reached --until (a merged PR counts as ready too)
+#   action: <url>: ...  exit 3, a PR needs something done, and what: closed unmerged, a conflict with its
+#                    base (out of the merge queue), a failed merge-queue run with auto-merge off, a failed
+#                    check (--until ready)
+#   time limit: ...  exit 4, after --for seconds (7200, the most)
+# Whether a PR left the merge queue is `bosun queue-watch`'s verdict over the same reads; a queue run
+# counts from --since on (an ISO time; default: the start of the wait, so a failed run from before a
+# re-queue does not end it). Read-only: `gh pr view` and `gh run list`, never `gh api`; nothing is
+# recorded. A PR that cannot be read is a `warn:` line, read again next round. The orchestrator runs it in
+# the background instead of writing its own loops (allowed in its settings as `Bash(bosun pr-wait:*)`).
+# Exit 2 for a usage error.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+esac
+exec python3 "$BOSUN_ROOT/lib/pr_wait.py" "$@"
