@@ -65,6 +65,13 @@ that changed, types nothing. Approve is the Mac's one-time Yes; the choice
 that saves a permission rule stays at the Mac. A typed reply to a permission refuses the call and sends your text to
 the window as a new message.
 
+On Claude Code, while the relay is on, an answer to a question or a Bash command goes through no keys at all: the
+window's own hook waits at the prompt while it shows, and takes the phone's answer as Claude Code's decision
+(`BOSUN_PHONE_BRIDGE`, `auto` by default; `0` keeps the keys alone). A window gets the hook when it starts, so
+windows running before you turned the relay on get it at their next restart (`bosun refresh`). Answering at the Mac
+still works, and wins: the hook then lets go, and a late answer from the phone changes nothing. Design:
+[Answering a window's prompts](design/prompt-answers.md).
+
 **If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
 reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the
 window), it refused the answer, it was busy and typed nothing, or it can't tell. There is no answer button for it
@@ -93,14 +100,15 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 
 ## The tabs
 
-The app has four tabs, shown as icons: Waiting, History, Macs and Settings.
+The app has three tabs, shown as icons: Waiting, History and Macs. Above each, the header shows bosun's knot and
+name, and a gear at the right that opens Settings.
 
 | Tab | What it shows |
 |---|---|
 | **Waiting** (a tray, with a count badge) | What needs you: every request of the last 24 hours that is still open, newest first, one card each, and below them what your agents are doing now |
 | **History** (a clock) | What left Waiting in the last 30 days (at most 500 entries), grouped by day, with the answer and how it was given |
 | **Macs** (a computer) | One row per Mac that has reported, or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
-| **Settings** (a gear) | The Lock Screen card, the permissions, Siri, and the version |
+| **Settings** (the gear in the header, not a tab) | The Lock Screen card, the permissions, Siri, and the version |
 
 ### Waiting
 
@@ -113,16 +121,19 @@ the count line is the list's first row.)
 
 - the Mac and the window that ask ("Work · invoice-exporter"), and how long ago;
 - the title, in bold;
-- a box that says what answering will do. It is the line the Mac sent with the request. A choice with a
-  recommendation and no such line says "Recommended: By month". Otherwise the box shows the first two lines of the
-  request's text, and a request with no text has no box;
+- for a choice with a recommendation, the recommended answer itself under a small "★ Recommended", cut to two lines.
+  **More** opens the card in place: the whole answer, the request's own text, and the other options. **Less** folds
+  it again;
+- a box that says what answering will do. It is the line the Mac sent with the request. Otherwise the box shows the
+  first two lines of the request's text (not for a choice with a recommendation, whose More shows the text), and a
+  request with no text has no box;
 - the buttons.
 
 The buttons depend on the request:
 
 - **A yes-or-no request:** Approve, Deny, and round buttons to snooze and for more.
-- **A choice with a recommendation:** a starred button with the recommended answer's own words ("★ By month"),
-  Choose…, and the round buttons.
+- **A choice with a recommendation:** Use recommended, Choose…, and the round buttons. The button keeps those
+  short words whatever the answer's length; the answer itself is on the card, above.
 - **A choice without one:** Choose… and the round buttons.
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
@@ -130,7 +141,7 @@ The buttons depend on the request:
 - **A request whose answer didn't reach its window:** the same "Needs you at the Mac", with the line saying why
   ("Didn't reach the window: …") and whether to check or answer it at the Mac.
 
-Approve, the starred answer and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
+Approve, Use recommended and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
 Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen
 card's buttons, Siri's answers and Siri's message reply ask for Face ID or the passcode first. Reading what waits still works while locked.
 The more button (three dots) offers Open, Answer by voice, Snooze and Dismiss. Swiping a card still dismisses it.
@@ -183,8 +194,8 @@ A request leaves Waiting for History when:
 - it is older than 24 hours ("expired").
 
 The badge, the Lock Screen card and Siri's "What does bosun need" all count the same requests. Answering a request
-anywhere also clears its notifications. If iCloud cannot be reached, Waiting says "Couldn't reach iCloud. Try
-again." rather than "Nothing waiting".
+anywhere also clears its notifications, at the Mac too ([the Lock Screen card](#the-lock-screen-card) says when). If
+iCloud cannot be reached, Waiting says "Couldn't reach iCloud. Try again." rather than "Nothing waiting".
 
 ### Macs
 
@@ -249,8 +260,14 @@ card is what lets a new request show on the Lock Screen while bosun is closed, s
 only while it is open (or from Siri and Shortcuts). If iOS has Live Activities off for bosun, Settings says so.
 
 The card changes only when iOS lets the app run: when you open it, answer a notification, or when a quiet push
-from iCloud wakes it. iOS rations those wake-ups and never wakes an app you swiped closed, so the card can lag
-behind a notification.
+from iCloud wakes it. A quiet push comes with each new request, and another whenever one of your Macs closes a
+request, for example because you answered it at the Mac. Then bosun takes that request off the card (which moves to
+the next one waiting, or goes idle) and clears its notification, without you opening the app.
+
+These quiet pushes are iOS's to deliver when it chooses. On a charged phone you are using, it is usually a matter of
+seconds; in Low Power Mode or on a low battery it can be much later, and several close together may come as one.
+iOS never wakes an app you swiped closed. So the card can lag behind the Mac. It catches up the next time bosun runs:
+when you open it or answer a notification, and often sooner, with the next request's quiet push.
 
 **Card mode** ("Quiet notifications while it shows", off by default): while the card shows, an ordinary request
 does not alert twice. Either the card alerts and the notification arrives quietly in Notification Center, or the
@@ -337,7 +354,9 @@ $R serve-commands --deployment home --dry-run --timeout 600   # answers the phon
 
 `--effect TEXT` (at most 300 characters) is a new field on the request record. A request with an effect needs the
 `effect` field deployed first: in the CloudKit Console, "Deploy Schema Changes" to Production, as for any new field.
-The `working` scenario reports two windows working, one waiting and one idle.
+The `working` scenario reports two windows working, one waiting and one idle. `--close <id>,<id>` lists requests as
+closed on that Mac, in its Mac record and in its Closes record, whose quiet push takes them off the card; that needs
+the `Closes` record type deployed first, as above.
 
 `$R help` lists every command and option. `--deployment` is the Mac's id, the key its records go by (default
 `$BOSUN_DEPLOYMENT`, else `default`).

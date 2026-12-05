@@ -1,0 +1,3 @@
+# A lab script as it ran (under /bin/bash), kept as a record: not run by any test.
+f=$(mktemp "$LAB/payloads/$(date +%s%N)-XXXX")
+cat > "$f"

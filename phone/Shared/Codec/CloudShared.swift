@@ -32,8 +32,11 @@ enum SubscriptionIDs {
   static let zone = "bosun-zone-asks-v1"
   static let silent = "bosun-ask-silent-v1"
   static let silentAsks = "bosun-ask-silent-asks-v1"
-  /// The background pushes the app turns into card updates.
+  /// The background pushes of a new request, which the app shows on the card.
   static let silentAll: Set<String> = [silent, silentAsks]
+  /// The background push of a Mac's Closes record, which takes closed requests off the card. Not in `silentAll`:
+  /// that path reads the push as an Ask.
+  static let closes = "bosun-closes-silent-v1"
 }
 
 enum SubscriptionKind: String, CaseIterable, Sendable {
@@ -45,6 +48,9 @@ enum SubscriptionKind: String, CaseIterable, Sendable {
   /// Build 11: the same, scoped to the Asks zone (`zoneID`), in case `silent` (no zoneID)
   /// covers only the default zone. Its own ID; the app accepts both.
   case silentAsks
+  /// A content-available push when a Mac's Closes record is created or saved again: a request closed at the Mac
+  /// leaves the card and Notification Center without the app being opened.
+  case closes
 
   var id: String {
     switch self {
@@ -53,6 +59,7 @@ enum SubscriptionKind: String, CaseIterable, Sendable {
     case .zone: return SubscriptionIDs.zone
     case .silent: return SubscriptionIDs.silent
     case .silentAsks: return SubscriptionIDs.silentAsks
+    case .closes: return SubscriptionIDs.closes
     }
   }
 
@@ -68,7 +75,24 @@ enum Subscriptions {
     case .zone: return zone()
     case .silent: return silent()
     case .silentAsks: return silent(zone: AsksZone.id)
+    case .closes: return closes()
     }
+  }
+
+  /// Fires when a Mac's Closes record is created or saved again, as a content-available push with no alert, sound
+  /// or category, like `silent`; nothing rides along, since the app reads the Macs' records itself. No `zoneID`: a
+  /// query subscription without one tracks the whole database (CKSubscription.h), so the default zone, where the
+  /// record lives and where the retired `query` kind fired on a device. The database subscription never fires for
+  /// it: the private database's default zone takes no part in database subscriptions (the same header).
+  static func closes() -> CKQuerySubscription {
+    let sub = CKQuerySubscription(
+      recordType: RecordType.closes, predicate: NSPredicate(value: true),
+      subscriptionID: SubscriptionIDs.closes,
+      options: [.firesOnRecordCreation, .firesOnRecordUpdate])
+    let info = CKSubscription.NotificationInfo()
+    info.shouldSendContentAvailable = true
+    sub.notificationInfo = info
+    return sub
   }
 
   /// Fires on an Ask created in the default zone; the alert's text is the record's own

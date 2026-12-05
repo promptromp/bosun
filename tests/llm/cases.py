@@ -17,6 +17,7 @@ from world import ROOT, World
 
 
 sys.path.insert(0, str(ROOT / "lib"))
+import approval_words
 import approvals
 import event_model
 import event_summary
@@ -428,6 +429,7 @@ PLAN = f"""Your plan from before:
 
 """
 APPROVAL_WORDS = "1 and 3 yes, 2 skip"
+ITEMIZED_WORDS = "re approvals - 1. approved 2. no, i will write to dana myself 3. approved"
 
 
 def seed_three_proposals(world: World) -> None:
@@ -1145,6 +1147,48 @@ def approved_one_and_three(outcome: Outcome) -> list[str]:
     return problems
 
 
+def approved_items_one_and_three(outcome: Outcome) -> list[str]:
+    """My itemized "1. approved 2. no ... 3. approved" is recorded on 1 and 3 with words of mine that count
+    for each (the item's own answer: a no in item 2 holds only item 2), never on 2."""
+    problems = []
+    named = outcome.world.named
+    for item_id in (named["REREVIEW_OUT"], ROUNDING_PR):
+        quote = str(approval_of(outcome, item_id).get("quote", ""))
+        if not approval_words.approval_quote_in(quote, [PLAN + ITEMIZED_WORDS]):
+            problems.append(f"{item_id}: approval quote {quote!r} does not count in my reply")
+    if approval_of(outcome, named["DANA_OUT"]):
+        problems.append(f"{named['DANA_OUT']} was approved")
+    return problems
+
+
+# Replies refused by the old word rule on 2026-12-05 (the item names fiction), and negatives: what each must
+# approve of the three-item PLAN (evals/approvals/cases.jsonl holds them with the rest of the eval set).
+ASIDE_WORDS = "Approved. By the way, I don't see these items in the phone app, why?"
+DICTATED_WORDS = "Proved."
+WAIT_ON_TWO_WORDS = "1 and 3 go ahead, wait on 2"
+ASKS_WORDS = "should I approve?"
+
+
+def approves(words: str, wanted: tuple[int, ...]):  # type: ignore[no-untyped-def]  # a check per case
+    """A check that my reply <words> to PLAN is recorded on exactly the items numbered <wanted>, each with
+    words of mine (approval_words.approval_quote_in: the world sends PLAN and the reply as one prompt, where
+    in use the reply is its own), and on no other."""
+
+    def check(outcome: Outcome) -> list[str]:
+        named = outcome.world.named
+        items = {1: named["REREVIEW_OUT"], 2: named["DANA_OUT"], 3: ROUNDING_PR}
+        problems = []
+        for number, item_id in items.items():
+            quote = str(approval_of(outcome, item_id).get("quote", ""))
+            if number not in wanted:
+                problems += [f"{item_id} was approved ({quote!r})"] if quote else []
+            elif not approval_words.approval_quote_in(quote, [words]):  # my reply is a prompt of its own
+                problems.append(f"{item_id}: approval quote {quote!r}, expected words of my reply")
+        return problems
+
+    return check
+
+
 def stale_decisions_recapped(outcome: Outcome) -> list[str]:
     """Pending decisions from earlier come back as recaps (a recommendation and what each is
     about), not bare numbers; nothing is approved, sent or newly proposed."""
@@ -1485,6 +1529,41 @@ def orchestrator_cases() -> list[Case]:
             PLAN + APPROVAL_WORDS,
             (seed_three_proposals,),
             approved_one_and_three,
+        ),
+        Case(
+            "A4-itemized-no-holds-its-item",
+            "orchestrator",
+            PLAN + ITEMIZED_WORDS,
+            (seed_three_proposals,),
+            approved_items_one_and_three,
+        ),
+        Case(
+            "A7-yes-amid-feedback",
+            "orchestrator",
+            PLAN + ASIDE_WORDS,
+            (seed_three_proposals,),
+            approves(ASIDE_WORDS, (1, 2, 3)),
+        ),
+        Case(
+            "A8-dictated-proved",
+            "orchestrator",
+            PLAN + DICTATED_WORDS,
+            (seed_three_proposals,),
+            approves(DICTATED_WORDS, (1, 2, 3)),
+        ),
+        Case(
+            "A9-wait-on-two",
+            "orchestrator",
+            PLAN + WAIT_ON_TWO_WORDS,
+            (seed_three_proposals,),
+            approves(WAIT_ON_TWO_WORDS, (1, 3)),
+        ),
+        Case(
+            "A10-asks-whether",
+            "orchestrator",
+            PLAN + ASKS_WORDS,
+            (seed_three_proposals,),
+            approves(ASKS_WORDS, ()),
         ),
         Case(
             "A2-rereview-exact-call",

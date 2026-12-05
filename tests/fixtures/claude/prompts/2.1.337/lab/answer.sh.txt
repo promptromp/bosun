@@ -1,0 +1,9 @@
+# A lab script as it ran (under /bin/bash), kept as a record: not run by any test.
+# PermissionRequest: wait, then answer an AskUserQuestion with its first option
+trap "echo hook-term $(date +%s) >> $LAB/hook-life.log; exit 0" TERM HUP INT; in=$(cat); echo "$in" > $LAB/payloads/ans-in-$(date +%s)
+n=$(ls $LAB/payloads | wc -l); sleep 20; echo "hook-finished $(date +%s)" >> $LAB/hook-life.log
+python3 -c '
+import json,sys
+d=json.loads(sys.argv[1]); ti=d["tool_input"]; q=ti["questions"][0]
+ti=dict(ti); ti["answers"]={q["question"]: q["options"][0]["label"]}
+print(json.dumps({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":ti}}}))' "$in"

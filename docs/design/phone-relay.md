@@ -207,6 +207,15 @@ it still waits at that ask: the same agent, session and tool call. Right before 
   question's "Type something." row takes no text from the phone yet. Codex and agy have readers only.
 - **Just before the first key** it reads the ask again and compares its id, kind and options; after the last key
   it waits up to 5 s for the window to stop waiting (`confirmed` in the JSON; exit 0 either way).
+- **On Claude Code, the window's own hook answers first** (`BOSUN_PHONE_BRIDGE`, on while the relay is on;
+  [prompt-answers.md](prompt-answers.md)). `bosun hook decide`, a PermissionRequest hook, waits while a question's or
+  a Bash command's dialog shows; `bosun phone answer` hands it the answer through `$BOSUN_STATE_DIR/decide/` and
+  types nothing. No with text is the hook's deny ("Declined from the phone.", the turn stopped), then the text as a
+  prompt. The keys are the fallback, for a window started without the hook; their check reads a question's title
+  across wrapped lines.
+- **`--json` has a `reason` on exits 3 and 4,** from a fixed list (`phone_answer.REASONS`): `gone`, `changed`,
+  `unverifiable`, `text-not-sent`, `error` (3) and `kind-not-answered`, `label-unknown`, `text-refused` (4). It never
+  holds screen text, and the relay may show it.
 - **Text it types is noted as bosun's before the first key,** like every paste. If the prompt closes before the keys
   land, the text then arrives as an ordinary prompt and still never reads as genuine (see Trust).
 
@@ -297,6 +306,15 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     - An ask that is gone goes into the Mac record's `closed` list, which the relay owns (as it owns `missed`,
       below) and keeps for 24 hours in
       its state file. The phone drops a closed ask from Waiting, as it does today.
+  - **The Closes record** (`closes-<id>`, the default zone, never a custom one, where the alerting subscription
+    would fire) holds the same closed asks with when each closed. It is saved in the pass that changes them, right
+    after the closing and before the Mac record, so its silent push reaches the phone at once and takes the ask off
+    the Lock Screen card ([the phone's note](phone.md#when-a-request-is-closed-at-the-mac)). It is saved only when
+    the set changes (`RelayAsks.closesDue`: an ask joined it, or left it before its 24 hours, as a reopened ask
+    does), never on the Mac record's heartbeat, never for an ask aging out, and not before the first close; what
+    was last saved is in the state file (`closesSaved`), so a restart saves nothing new. A failed save is tried
+    again at the next report, not every tick, and it counts as any store error does (`storeFailed`, or a network
+    error that ends the pass). The Mac record keeps its `closed` list for older phone builds.
   - **The Mac record** is saved when `mac` changes, no more than once every 2 seconds, and at least every 5
     minutes. The phone marks a Mac stale after 15.
   - **Answers.** While it has an open ask, it polls every 5 seconds for Answers whose `askId` is one of the open
@@ -462,6 +480,7 @@ four that only grow the contract:
 | `action` (new) | the action line, redacted, at most 600 characters (the body today; kept apart so that the body's wording can change) |
 | `specHash` (new) | the spec's hash (`approvals.spec_hash`), which an approval is tied to; left out for a proposal with no spec |
 | `proposalKind` (new) | `learning`, `merge`, `ready`, `task` or `other` |
+| `subtitle` (new) | what it is about: `<source> · <action> · <item>`, such as `GitHub PR · merge · acme/web#9` (below) |
 | `change` (new) | the whole proposal, redacted, at most 4,000 characters, for the card's detail |
 | `answerable` (new) | `true` only for what the phone may answer (`approvals.phone_answerable`, step 2 below), else `false` |
 
@@ -542,15 +561,16 @@ report (`answerable`), `bosun phone answer` and the guard.
 **What the card says.** Each proposal ask states what Approve does, from the proposal itself
 (`phone_proposals.describe`):
 
-| Kind (`proposalKind`) | Title | Body |
-|---|---|---|
-| `learning` | `Learning: <what the change is>: <item title>` (`change bosun`, `add to your policy`, `add a rule for every task`, `add a memory note`, `change your setup`, `correct the ledger`) | `On <item>. Approve says yes to this change; <bosun applies it \| the orchestrator makes it, then marks it done>:` and the change's exact text |
-| `merge` | `Merge PR: <item title>` | `On <item>. Approve runs this, once: gh pr merge <url> ...` |
-| `ready` | `Mark PR ready: <item title>` | `On <item>. Approve runs this, once: gh pr ready <url>` |
-| `task` | `Accept task: <item title>` | `On <item>. Approve accepts the task: <the proposal>` |
-| `other` | `Proposal: <item title>` | `On <item>: <the proposal>` (at the Mac) |
+| Kind (`proposalKind`) | Title (leads with the action) | Subtitle | Body |
+|---|---|---|---|
+| `learning` | `Change bosun`, `Add to your policy`, `Add a rule for every task`, `Add a memory note`, `Change your setup` or `Correct the ledger`, then `: <finding title>` | `Learning · bosun change · learn:<day>/<id>` (or `policy rule`, `task rule`, `memory note`, `setup change`, `ledger correction`) | `On <item>. Approve says yes to this change; <bosun applies it \| the orchestrator makes it, then marks it done>:` and the change's exact text |
+| `merge` | `Merge PR: <item title>` | `GitHub PR · merge · <owner>/<repo>#<n>` | `On <item>. Approve runs this, once: gh pr merge <url> ...` |
+| `ready` | `Mark PR ready: <item title>` | `GitHub PR · mark ready · <owner>/<repo>#<n>` | `On <item>. Approve runs this, once: gh pr ready <url>` |
+| `task` | `Accept task: <item title>` | `Task · accept · task:<day>/<id>` | `On <item>. Approve accepts the task: <the proposal>` |
+| `other` (at the Mac) | `Reply in Slack`, `Post in Slack`, `Comment on PR`, `Edit PR`, `Run a command`, `Call <tool>`, `Send a message` or `Proposal`, then `: <item title>` | `Slack · reply · <channel>`, `GitHub PR · comment · <owner>/<repo>#<n>`, `Outreach · send · <item>`, ... | `On <item>. Approve lets bosun make this call, once: <the proposal>` |
 
-The title and body are at most 600 characters. `change` (new) is the whole proposal (for a learning change: the
+`subtitle` (new) names what the proposal is about, from the item's kind and the proposal: the source, the action, the
+item. The title and body are at most 600 characters. `change` (new) is the whole proposal (for a learning change: the
 change, why, the evidence), at most 4,000 characters, redacted, for the card's detail on tap. `effect` says what each
 answer does for that kind. A one-line headline of a learning change ("Change bosun: an itemized 'no' applies only to
 its own item") needs learning to write one with the finding; until then the title carries the finding's title and
@@ -570,7 +590,7 @@ after every swipe would make clearing the list slower than answering.
 
 - Decode the kind `proposal`: when `answerable` is true, show it as a decide-with-Face-ID ask with the report's `yes`
   and `no` (`Approve`, `Reject`) and its `effect`; when false, at the Mac as now. Show `title` and `body` as they come
-  (they say what Approve does), and `change` on tap; `proposalKind` may pick an icon.
+  (they say what Approve does), `subtitle` under the title, and `change` on tap; `proposalKind` may pick an icon.
 - Swipe to dismiss: as proposed above (hide on this phone until the id changes or a day passes; never a Reject). Carry `item` (and `action`, should
   the body's wording drift from it) in the `Ask` record if the phone shows them; never `specHash`.
 - The relay passes the Answer record's name: `bosun phone answer <id> --choice Approve|Reject --answer <record name>`
@@ -638,7 +658,7 @@ The order:
 ## Testing
 
 - **Unit tests for the relay's decisions,** with an injected clock: cadence, the hold, backoff, claims, the closed
-  list, answer mapping and the lock.
+  list and when the Closes record is saved, answer mapping and the lock.
 - **The relay end to end,** against a fake `bosun` on PATH that prints the contract's sample and records the answers
   and messages it gets.
 - **bosun's side:** unit tests and smoke sections, including:

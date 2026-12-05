@@ -388,22 +388,60 @@ def test_each_card_says_its_kind_what_approve_does_and_the_item() -> None:
             fields={"target": "repo-change", "text": CHANGE},
         )
     )
-    assert (learning.subject, learning.label) == ("learning", "Learning: change bosun")
+    assert (learning.subject, learning.label) == ("learning", "Change bosun")
+    assert learning.subtitle == f"Learning · bosun change · {LEARN}"
     assert LEARN in learning.body and CHANGE in learning.body and "Approve says yes" in learning.body
     assert learning.change == "the whole proposal"
     merge = phone_proposals.describe(_pr(MERGE))
-    assert (merge.subject, merge.label) == ("merge", "Merge PR")
+    assert (merge.subject, merge.label, merge.subtitle) == (
+        "merge",
+        "Merge PR",
+        "GitHub PR · merge · acme/web#9",
+    )
     assert merge.body == f"On {PR}. Approve runs this, once: {MERGE}"
     ready = phone_proposals.describe(_pr(f"gh pr ready {PR_URL}"))
-    assert (ready.subject, ready.label) == ("ready", "Mark PR ready")
+    assert (ready.subject, ready.label, ready.subtitle) == (
+        "ready",
+        "Mark PR ready",
+        "GitHub PR · mark ready · acme/web#9",
+    )
     task = phone_proposals.describe(_item(TASK, {"action": "hand it to acme-web", "proposed_at": AT}))
+    assert task.subtitle == f"Task · accept · {TASK}"
     assert (task.subject, task.label, task.body) == (
         "task",
         "Accept task",
         f"On {TASK}. Approve accepts the task: hand it to acme-web",
     )
     other = phone_proposals.describe(_item(OUT, {"action": "send it", "proposed_at": AT}))
-    assert (other.subject, other.label, other.body) == ("other", "", f"On {OUT}: send it")
+    assert (other.subject, other.label, other.subtitle) == (
+        "other",
+        "Send a message",
+        f"Outreach · send · {OUT}",
+    )
+
+
+@pytest.mark.parametrize(
+    ("spec", "title", "subtitle"),
+    [
+        (
+            approvals.slack_spec("C0000000001", "hi", "1700000000.000100"),
+            "Reply in Slack",
+            "Slack · reply · C0000000001",
+        ),
+        (approvals.slack_spec("C0000000001", "hi"), "Post in Slack", "Slack · post · C0000000001"),
+        (
+            approvals.run_spec(f"gh pr comment {PR_URL} --body x"),
+            "Comment on PR",
+            "GitHub PR · comment · acme/web#9",
+        ),
+        (approvals.run_spec("make deploy"), "Run a command", "GitHub PR · run · acme/web#9"),
+    ],
+)
+def test_every_kind_has_an_action_title_and_a_subtitle(
+    spec: dict[str, Any], title: str, subtitle: str
+) -> None:
+    card = phone_proposals.describe(_item(PR, {"action": "a", "proposed_at": AT, "spec": spec}, state="open"))
+    assert (card.label, card.subtitle) == (title, subtitle)
 
 
 def test_the_report_shows_the_card() -> None:
@@ -417,7 +455,8 @@ def test_the_report_shows_the_card() -> None:
     assert facts is not None and facts.answerable
     report = phone_report.report(phone_report.PhoneFacts(**{**REPORT_BASE, "proposals": (facts,)}))
     (ask,) = report["asks"]
-    assert ask["title"] == f"Learning: add to your policy: title of {LEARN}"
+    assert ask["title"] == f"Add to your policy: title of {LEARN}"
+    assert ask["subtitle"] == f"Learning · policy rule · {LEARN}"
     assert CHANGE in ask["body"] and ask["change"] == "the whole proposal"
     assert (ask["proposalKind"], ask["effect"]) == ("learning", phone_report.LEARNING_EFFECT)
 

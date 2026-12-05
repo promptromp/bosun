@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 
 enum AppTab: String {
   case waiting, history, macs, settings, diagnostics
 
-  /// DEBUG builds only: `-bosunTab <name>` picks the first tab (for screenshots).
+  /// DEBUG builds only: `-bosunTab <name>` picks the first tab (for screenshots); `settings` opens Waiting with
+  /// the Settings sheet up, Settings being a sheet from the header's gear, not a tab.
   static var launchChoice: AppTab? {
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
@@ -20,7 +22,15 @@ struct RootView: View {
   @ObservedObject private var router = AppRouter.shared
   @AppStorage("diagnosticsShown") private var storedDiagnosticsShown = false
   @Environment(\.scenePhase) private var scenePhase
-  @State private var selection = AppTab.launchChoice ?? .waiting
+  @State private var selection = AppTab.launchChoice.flatMap { $0 == .settings ? nil : $0 } ?? .waiting
+
+  init() {
+    // Waiting's count is something that waits on you: amber, never the system's red (which means a failure).
+    let badge = UITabBarItem.appearance()
+    badge.badgeColor = UIColor(Palette.amber)
+    badge.setBadgeTextAttributes([.foregroundColor: UIColor(Palette.Card.onAmber)], for: .normal)
+    BosunType.applyToNavigationBars()
+  }
 
   /// `-bosunTab diagnostics` shows the tab for that launch without changing the setting.
   private var diagnosticsShown: Bool { storedDiagnosticsShown || AppTab.launchChoice == .diagnostics }
@@ -37,15 +47,13 @@ struct RootView: View {
       MacsView()
         .tabItem { Label("Macs", systemImage: "desktopcomputer").labelStyle(.iconOnly) }
         .tag(AppTab.macs)
-      NavigationStack { SettingsView() }
-        .tabItem { Label("Settings", systemImage: "gearshape").labelStyle(.iconOnly) }
-        .tag(AppTab.settings)
       if diagnosticsShown {
         NavigationStack { DiagnosticsView() }
           .tabItem { Label("Diagnostics", systemImage: "stethoscope").labelStyle(.iconOnly) }
           .tag(AppTab.diagnostics)
       }
     }
+    .tint(Palette.teal)
     .environmentObject(model)
     // The one load path of the asks: launch, coming to the front, a notification shown or a push
     // arriving while the app runs (`Notification.Name.bosunAsksChanged`), and pull to refresh.
@@ -67,6 +75,21 @@ struct RootView: View {
         await model.loadMacs()
       }
     }
+    .sheet(isPresented: $router.settingsShown) {
+      NavigationStack {
+        SettingsView().toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { router.settingsShown = false }.accessibilityIdentifier("settings-done")
+          }
+        }
+      }
+      .environmentObject(model)
+      .tint(Palette.teal)
+    }
+    // An answer started from a notification or the card comes over Settings: the sheet goes first.
+    .onChange(of: router.voiceAsk) { _, ask in if ask != nil { router.settingsShown = false } }
+    .onChange(of: router.chooseAsk) { _, ask in if ask != nil { router.settingsShown = false } }
+    .onAppear { if AppTab.launchChoice == .settings { router.settingsShown = true } }
     .sheet(
       item: $router.voiceAsk,
       onDismiss: { Task { await model.loadAsks() } },

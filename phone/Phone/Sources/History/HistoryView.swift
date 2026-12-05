@@ -48,6 +48,7 @@ struct HistoryView: View {
         }
       }
       .navigationTitle("History")
+      .appHeader()
       .navigationDestination(for: HistoryEntry.self) { entry in
         ReadOnlyRequestView(
           entry: entry, ask: model.asks.first { $0.askId == entry.askId }, macs: model.macs)

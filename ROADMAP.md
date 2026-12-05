@@ -512,6 +512,31 @@ included), and with it on a card starts by itself when bosun is open and a reque
 a swipe means "not now". Set aside: push-to-start from the relay, so that a card starts while the app is closed (an
 APNs key on the Mac; CloudKit cannot send that push).
 
+**Done (2026-12-05): a request closed at the Mac leaves the card** (branch `phone-closes`). The relay saves a
+`Closes` record per Mac whenever its closed list changes, and its silent push wakes the app to take the request off
+the Lock Screen card and out of Notification Center without the app being opened; every other background refresh
+of the card reads the closes too. Before it is installed: the `Closes` record type and the
+`bosun-closes-silent-v1` subscription made in Development and deployed to Production
+([the design note](docs/design/phone.md#when-a-request-is-closed-at-the-mac)), and a check on the device, listed
+in [the next build](docs/design/phone.md#the-next-build). iOS's limits stay: a silent push comes when iOS chooses
+and never to an app swiped closed.
+
+**Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
+whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
+started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
+hook (`bosun hook decide`, `BOSUN_PHONE_BRIDGE`), with no keys; the keys stay the fallback, their check reading a
+wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left for later: other tools' permissions
+and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
+once they have a decision hook.
+
+**In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
+fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
+primary action, amber only where something waits on you), Waiting as an open list, the header with the knot and a
+gear that opens Settings (three tabs), the card's colours, and the fonts (Atkinson Hyperlegible Next for titles, the
+wordmark in Fredoka). Then short answer buttons on a choice with a recommendation: the button says Use
+recommended, and the row (and the Lock Screen card) shows the option itself, with More opening the other options in
+place. Still to come: `DESIGN.md` with its generated tokens, the other screens, and the Mac app (bosun's window).
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides
@@ -552,7 +577,7 @@ APNs key on the Mac; CloudKit cannot send that push).
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):
    - History's own source;
    - the card at large text sizes;
-   - card mode's quiet path on a device;
+   - card mode's quiet path on a device, the card coming back, and the closes push;
    - a lost reply when saving a command;
    - recent commands on a Mac's page.
 
@@ -650,11 +675,22 @@ outward calls are denied at once instead of waiting; standing classes `pr-review
 failure records `approval-failed`); a re-review request is checked against the live PR first (no
 thread awaiting me, no newer review; bot reviews never count); the guard judges the command a
 wrapper (`timeout`, `env`, `xargs`, ...) runs, and denies an approved command with more around it.
+Since 2026-12-05 my yes to a plan counts for a proposal recorded right after it when the plan showed exactly
+that call for that item; and what my words approve is the orchestrator's judgment by its instructions
+(`policy.md`), no longer a word list (`lib/approval_words.py` checks only that the quote is my words, typed
+after the proposal). And a Stop hook (`bosun guard --stop`, `lib/plan_check.py`) sends the orchestrator's turn
+back once while its plan shows an outward call that is not a pending proposal as shown. Next: a runner for the
+eval set `evals/approvals/cases.jsonl`, which today only collects the cases (real replies, the plan they
+answered, what each approves).
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 
 **Next:**
 
+- Make it hard to show an outward call that is not recorded: a Stop hook on the orchestrator that checks
+  each numbered line under *Needs your approval* that holds an outward command against the pending
+  proposals, and sends it back to record them before the reply ends (2026-12-05: twice shown unrecorded;
+  a yes to such a plan now counts when the call is recorded exactly as shown).
 - After a week of `ledger approvals --auto` data, revisit the standing classes (kept strict for
   now): re-review bumps after an addendum, "reviewed" notes on other people's PRs.
 - The same hooks for repo sessions that run in a prompting mode (`repo_session_settings`), if a
