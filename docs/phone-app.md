@@ -105,6 +105,13 @@ takes only Approve or Reject for a proposal. Approve lets bosun make exactly tha
 says yes to the learning change); Reject drops the proposal (a task is declined for good). A swipe only hides it on
 this phone: it records nothing at the Mac, where the proposal still waits.
 
+**A pre-approval.** Ask the orchestrator to send you one ("send me a pre-approval for merging #102 and #111 to my
+phone") and it comes as a request of its own: its title leads with "Pre-approve" and names the PRs ("Pre-approve:
+merge: acme/exporter#102, acme/exporter#111"), its line says when it ends, and its page lists every PR and what bosun
+may do. Approve, behind Face ID, gives it: bosun then merges (or marks ready) each PR once it is ready, with no new
+question, until then. Reject declines it. A merge a pre-approval covers sends you no request of its own
+([Permissions](permissions.md#approving-ahead-of-time)).
+
 ## The tabs
 
 The app has three tabs, shown as icons: Waiting, History and Macs. Above each, the header shows bosun's knot and

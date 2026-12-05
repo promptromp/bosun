@@ -208,9 +208,8 @@ def offer_card(offer: approvals.Offer) -> Card:
     count = f"{len(offer.items)} PR{'s' if len(offer.items) > 1 else ''}"
     prs = "\n".join(f"- {item_id.removeprefix('mypr:')}" for item_id in offer.items)
     body = (
-        f"Pre-approve: bosun may {verbs} each of these PRs of mine once it is ready (its window reported CI "
-        f"green with nothing open), with no new yes, until {offer.until}, up to {offer.runs} time(s) "
-        f"each:\n{prs}"
+        f"Until {offer.until}, bosun may {verbs} each PR, up to {offer.runs} time(s), once it is ready "
+        f"(CI green, nothing open), with no new yes:\n{prs}"
     )
     subtitle = f"GitHub PRs · pre-approve {verbs} · {count} · until {offer.until}"
     return Card("other", f"Pre-approve: {verbs}", subtitle, body, prs, GRANT_EFFECT)
@@ -221,7 +220,7 @@ def offer_facts(item: Mapping[str, Any], offer: approvals.Offer) -> ProposalFact
     card = offer_card(offer)
     return ProposalFacts(
         item_id=str(item.get("id") or ""),
-        title=redact.redact(card.label),
+        title=redact.redact(", ".join(item_id.removeprefix("mypr:") for item_id in offer.items)),
         action=redact.redact(card.subtitle),
         spec_hash=offer.digest(),
         proposed_at=_moment(offer.at) or datetime.now(UTC),

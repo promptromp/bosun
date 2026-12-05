@@ -1058,6 +1058,7 @@ AHEAD_ACTIONS: dict[str, list[str]] = {"merge": GH_MERGE, "ready": GH_READY}
 PRE_APPROVAL_OFFERED = "pre-approval-offered"  # a grant offered for my yes on the phone (phone_proposals)
 PRE_APPROVAL_DECLINED = "pre-approval-declined"  # my Reject of that offer
 MAX_OFFER_ITEMS = 8  # an offer's card lists every PR it covers, whole
+MAX_OFFER_LIST = 440  # the PRs' names together, so the card's body (600 characters) holds them all
 MAX_AHEAD = timedelta(days=7)
 DEFAULT_AHEAD = timedelta(hours=24)
 DEFAULT_AHEAD_RUNS = 3
@@ -1344,7 +1345,7 @@ class Offer:
     @classmethod
     def of(cls, entry: dict[str, Any]) -> Offer:
         return cls(
-            at=str(entry.get("at") or ""),
+            at=str(entry.get("offered") or entry.get("at") or ""),  # shared by every PR's entry
             items=tuple(i for i in str(entry.get("items") or "").split(",") if i),
             action=str(entry.get("action") or ""),
             until=str(entry.get("until") or ""),
@@ -1353,11 +1354,17 @@ class Offer:
 
     def entry(self) -> dict[str, Any]:
         """The history entry's fields beside its event and time."""
-        return {"items": ",".join(self.items), "action": self.action, "until": self.until, "runs": self.runs}
+        return {
+            "offered": self.at,
+            "items": ",".join(self.items),
+            "action": self.action,
+            "until": self.until,
+            "runs": self.runs,
+        }
 
     def digest(self) -> str:
         """What a phone answer is tied to: another offer is another ask."""
-        return text_hash(json.dumps({"at": self.at, **self.entry()}, sort_keys=True))
+        return text_hash(json.dumps(self.entry(), sort_keys=True))
 
 
 GRANT_EVENTS = frozenset({PRE_APPROVED, PRE_APPROVAL_REVOKED, PRE_APPROVAL_OFFERED, PRE_APPROVAL_DECLINED})

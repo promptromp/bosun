@@ -20,6 +20,7 @@ import agent_state
 import approvals
 import ledger
 import phone_answer
+import phone_live
 import phone_proposals
 import phone_report
 import queue_watch
@@ -116,6 +117,15 @@ class RecordTest(PreApprovalTestCase):
                 with self.assertRaisesRegex(ledger.LedgerError, "does not count as my pre-approval"):
                     run("pre-approve", PR, OTHER_PR, "--quote", quote)
         self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
+
+    def test_verified_when_recording_takes_into_the_next_second(self) -> None:
+        later = (datetime.now(UTC) + timedelta(seconds=1)).isoformat(timespec="seconds")
+        self.answered()
+        with mock.patch.object(ledger, "now", return_value=later):
+            run("pre-approve", PR, "--quote", YES)
+        entry = self.item(PR)["history"][-1]
+        self.assertEqual(entry[approvals.VERIFIED_KEY], entry["at"])
+        self.assertTrue(approvals.Grant.of(entry).verified)
 
     def test_its_scope_is_bounded(self) -> None:
         run("upsert", "task:2026-12-05/abc123", "--kind", "task", "--title", "a task")
@@ -364,6 +374,52 @@ class PhoneOfferTest(PreApprovalTestCase):
         self.assertEqual(self.answer(newer, "Reject").exit, phone_answer.OK)
         self.assertEqual(self.item(PR)["history"][-1]["event"], approvals.PRE_APPROVAL_DECLINED)
         self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
+
+    def test_the_report_sends_every_pr_and_the_relay_answer_records_it(self) -> None:
+        names = [
+            f"mypr:acme/invoice-exporter-service-{n}#{100 + n}" for n in range(approvals.MAX_OFFER_ITEMS)
+        ]
+        for item_id in names:
+            run("upsert", item_id, "--kind", "my-pr", "--title", "t", "--url", approvals.pr_url(item_id))
+        ticks = iter(range(100))
+        start = datetime.now(UTC).replace(microsecond=0)
+
+        def tick() -> str:  # every write a second later: the PRs' entries never share a time
+            return (start + timedelta(seconds=next(ticks))).isoformat(timespec="seconds")
+
+        with mock.patch.object(ledger, "now", side_effect=tick):
+            run("pre-approve", *names, "--offer")
+        base: dict[str, Any] = {
+            "deployment": None,
+            "mac_name": None,
+            "bosun_version": "v1",
+            "running": True,
+            "since": None,
+            "schedule": None,
+            "wake_locked": None,
+            "update_available": None,
+            "idle_seconds": None,
+            "now": datetime.now(UTC),
+            "windows": (),
+            "watch": (),
+            "window": "orchestrator",
+        }
+        facts = phone_proposals.proposal_facts(list(self.items().values()))
+        asks = phone_report.report(phone_report.PhoneFacts(**base, proposals=facts))["asks"]
+        offer = next(a for a in asks if a["subtitle"].startswith("GitHub PRs"))
+        self.assertTrue(offer["answerable"])
+        self.assertEqual(offer["category"], phone_report.DECIDE_AUTH_CATEGORY)
+        self.assertTrue(offer["title"].startswith("Pre-approve: merge: acme/invoice-exporter-service-0#100"))
+        for item_id in names:
+            self.assertIn(item_id.removeprefix("mypr:"), offer["body"])
+        args = phone_live.build_parser().parse_args(
+            ["answer", offer["id"], "--choice", "Approve", "--answer", "r9"]
+        )
+        with mock.patch("sys.stdout"):
+            code = phone_live.answer_command({"BOSUN_STATE_DIR": str(self.state_dir())}, args)
+        ledger.configure(self.state_dir())
+        self.assertEqual(code, phone_answer.OK)
+        self.assertEqual(self.item(names[-1])["history"][-1]["via"], "phone")
 
     def test_an_offer_is_bounded_and_records_no_words(self) -> None:
         with self.assertRaisesRegex(ledger.LedgerError, "records no words"):

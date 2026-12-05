@@ -2222,9 +2222,11 @@ def cmd_pre_approve(args: argparse.Namespace) -> str:
         items = ahead_items(ledger, args.ids, args.action)
         since, transcript, verified = grant_words(args.ids, quote, session, moment)
         at = moment.isoformat(timespec="seconds")
-        grant = approvals.Grant(at, quote, args.action, until, args.runs, since, transcript, verified)
+        grant = approvals.Grant(at, quote, args.action, until, args.runs, since, transcript, False)
         for item in items:
             record(item, approvals.PRE_APPROVED, quote, **approvals.grant_entry(grant))
+            if verified:  # stamped with the entry's own time, which Grant.of compares it with
+                item["history"][-1][approvals.VERIFIED_KEY] = item["history"][-1]["at"]
     return (
         f"ok: pre-approved {args.action} on {', '.join(i['id'] for i in items)} until {until}, up to "
         f"{args.runs} run(s) each. When one is ready (its window reports CI green), propose the exact call "
@@ -2241,6 +2243,10 @@ def offer_grant(args: argparse.Namespace) -> str:
     if len(ids) > approvals.MAX_OFFER_ITEMS:
         raise LedgerError(
             f"an offer covers at most {approvals.MAX_OFFER_ITEMS} PRs, so its card lists them all"
+        )
+    if len("\n- ".join(ids)) > approvals.MAX_OFFER_LIST:
+        raise LedgerError(
+            "those PRs' names are too long for one card to list them all; offer fewer at a time"
         )
     if not 1 <= args.runs <= approvals.MAX_AHEAD_RUNS:
         raise LedgerError(f"--runs takes 1 to {approvals.MAX_AHEAD_RUNS} runs per PR")
