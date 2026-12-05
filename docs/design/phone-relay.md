@@ -483,7 +483,10 @@ deny-to-`no` mapping then give `bosun phone answer <id> --choice Approve|Reject`
 at the Mac (an unknown kind is a dialog), so no version handshake is needed. (Agreed with the phone side,
 2026-12-05.) `bosun phone answer` reads the ledger again and answers only while the proposal is the same one: its id
 rebuilt from the live proposal, and the spec's hash equal to the ask's `specHash` (a proposal with no spec has no hash
-to tie to, so it is approved only at the Mac). Approve records an approval of its own kind, never a quote: the Answer's
+to tie to, so it is approved only at the Mac). Its exits are the table's: 0 recorded; 1 another answer held the
+lock; 2 usage (no id, or a choice that is not `Approve` or `Reject`); 3 the proposal changed or was settled
+meanwhile (approved, rejected or resolved at the Mac, the item closed, or a new proposal on it: the id no longer
+rebuilds), and nothing is recorded; 4 refused (a proposal that is not answerable, or one with no spec). Approve records an approval of its own kind, never a quote: the Answer's
 id, `via: phone`, the spec hash; the guard then lets exactly that call through, once, as with any approval. Reject
 resolves the proposal as rejected. The owner's scope for step 2 (2026-12-05): only `gh` calls on my own PRs (ready,
 merge) and accepting a task are `answerable`; no message to other people; no signed record at first. The change to
