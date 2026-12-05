@@ -61,6 +61,11 @@ GH_LABELS: dict[tuple[str, ...], tuple[str, str, str]] = {
     ("gh", "pr", "edit"): ("other", "Edit PR", "edit"),
 }
 LEARNING_APPLIED = frozenset({"memory", "policy", "task-rule"})
+GRANT_EFFECT = (
+    "Approve gives this pre-approval: bosun makes each call once its PR is ready, with no new yes, until it "
+    "ends; Reject declines it."
+)
+GRANT_VERBS = {"merge": "merge", "ready": "mark ready"}
 
 
 # ---- the proposals the report sends -----------------------------------------------------------
@@ -173,13 +178,14 @@ def describe(item: Mapping[str, Any]) -> Card:
 
 
 def facts_of(item: Mapping[str, Any]) -> ProposalFacts | None:
-    """<item>'s pending proposal as the report sends it, when it needs me (approvals.needs_you) on an open
-    item; its texts redacted."""
+    """<item>'s pending proposal as the report sends it, when it needs me on an open item
+    (approvals.needs_you_now: not one a pre-approval covers, which bosun makes once the PR is ready);
+    its texts redacted."""
     proposal = item.get("proposal")
     if not isinstance(proposal, dict) or not console_ledger.item_open(dict(item)):
         return None
     proposed = _moment(proposal.get("proposed_at"))
-    if proposed is None or not approvals.needs_you(proposal):
+    if proposed is None or not approvals.needs_you_now(dict(item)):
         return None
     grant = approvals.used_grant(proposal) or {}
     card = describe(item)
@@ -207,10 +213,46 @@ def _answerable(item: Mapping[str, Any]) -> bool:
         return False
 
 
+def offer_card(offer: approvals.Offer) -> Card:
+    """The card of a pre-approval offered on the phone, written by bosun from the offer's fields alone: every
+    PR it covers, the calls, until when and the runs (approvals.MAX_OFFER_ITEMS keeps the list whole)."""
+    verbs = " and ".join(GRANT_VERBS.get(a, a) for a in offer.action.split(","))
+    count = f"{len(offer.items)} PR{'s' if len(offer.items) > 1 else ''}"
+    prs = "\n".join(f"- {item_id.removeprefix('mypr:')}" for item_id in offer.items)
+    body = (
+        f"Until {offer.until}, bosun may {verbs} each PR, up to {offer.runs} time(s), once it is ready "
+        f"(CI green, nothing open), with no new yes:\n{prs}"
+    )
+    subtitle = f"GitHub PRs · pre-approve {verbs} · {count} · until {offer.until}"
+    return Card("other", f"Pre-approve: {verbs}", subtitle, body, prs, GRANT_EFFECT)
+
+
+def offer_facts(item: Mapping[str, Any], offer: approvals.Offer) -> ProposalFacts:
+    """An open offer as the report sends it: a proposal ask on its first PR, answerable behind Face ID."""
+    card = offer_card(offer)
+    return ProposalFacts(
+        item_id=str(item.get("id") or ""),
+        title=redact.redact(", ".join(item_id.removeprefix("mypr:") for item_id in offer.items)),
+        action=redact.redact(card.subtitle),
+        spec_hash=offer.digest(),
+        proposed_at=_moment(offer.at) or datetime.now(UTC),
+        answerable=True,
+        subject=card.subject,
+        label=card.label,
+        subtitle=redact.redact(card.subtitle),
+        body=redact.redact(card.body),
+        change=redact.redact(card.change),
+        effect=card.effect,
+    )
+
+
 def proposal_facts(items: Sequence[Mapping[str, Any]]) -> tuple[ProposalFacts, ...]:
-    """Each open item's pending proposal that needs me (facts_of)."""
+    """Each open item's pending proposal that needs me (facts_of), and each pre-approval offered for my
+    yes."""
     found = (facts_of(item) for item in items if item.get("id"))
-    return tuple(proposal for proposal in found if proposal is not None)
+    book = {str(item["id"]): dict(item) for item in items if item.get("id")}
+    offers = (offer_facts(item, offer) for item, offer in approvals.open_offers(book, approvals.clock()))
+    return tuple(proposal for proposal in found if proposal is not None) + tuple(offers)
 
 
 def find(items: Mapping[str, Any], ask_id: str) -> dict[str, Any] | None:
@@ -223,6 +265,14 @@ def find(items: Mapping[str, Any], ask_id: str) -> dict[str, Any] | None:
         facts = facts_of(found)
         if facts is not None and proposal_ask_id(facts) == ask_id:
             return found
+    return None
+
+
+def find_offer(items: dict[str, Any], ask_id: str) -> approvals.Offer | None:
+    """The open offer the report would send as <ask_id> now (approvals.open_offers), else None."""
+    for item, offer in approvals.open_offers(items, approvals.clock()):
+        if proposal_ask_id(offer_facts(item, offer)) == ask_id:
+            return offer
     return None
 
 
@@ -312,7 +362,7 @@ def _recorded(items: Mapping[str, Any], answer: Answer) -> bool:
         if not isinstance(item, dict):
             continue
         approval = (item.get("proposal") or {}).get("approval") or {}
-        history = item.get("history") or []
+        history = item.get("history") or []  # a grant from an offer carries the record too
         if approval.get("answer") == answer.record or any(h.get("answer") == answer.record for h in history):
             return True
     return False
@@ -349,7 +399,38 @@ def _learning(item: dict[str, Any], answer: Answer) -> dict[str, Any]:
     return {"id": item["id"], "summary": "approved the learning change on the phone", "detail": ""}
 
 
+def _grant(book: ledger.Ledger, offer: approvals.Offer, answer: Answer) -> dict[str, Any]:
+    """My answer to a pre-approval offered on the phone: Approve records the grant on each PR it covers
+    (`via: phone`, the Answer record beside it), Reject declines it on each. The offer was found open under
+    this lock (find_offer: every PR open, its time ahead, nothing granted or offered since)."""
+    covered = [book["items"][item_id] for item_id in offer.items]
+    if not answer.approves:
+        for item in covered:
+            ledger.record(item, approvals.PRE_APPROVAL_DECLINED, REJECT_NOTE, **answer.via)
+        return {"id": offer.items[0], "summary": "declined the pre-approval on the phone", "detail": ""}
+    at = ledger.now()
+    grant = approvals.Grant(
+        at,
+        ledger.PHONE_APPROVAL_NOTE,
+        offer.action,
+        offer.until,
+        offer.runs,
+        at,
+        "",
+        False,
+        approvals.PHONE_VIA,
+        answer.record,
+    )
+    for item in covered:
+        ledger.record(item, approvals.PRE_APPROVED, grant.quote, **approvals.grant_entry(grant))
+    detail = f"{offer.action} on {', '.join(offer.items)} until {offer.until}, {offer.runs} run(s) each"
+    return {"id": offer.items[0], "summary": "gave the pre-approval on the phone", "detail": detail}
+
+
 def _apply(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str, Any]:
+    offer = find_offer(book["items"], answer.ask_id)
+    if offer is not None:
+        return _grant(book, offer, answer)
     item = _found(book, answer, window)
     if item.get("kind") == approvals.LEARNING_KIND:
         return _learning(item, answer)

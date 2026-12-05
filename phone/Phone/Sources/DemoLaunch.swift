@@ -1,0 +1,25 @@
+// The demo's launch arguments (with `-bosunDemo`, a DEBUG build's: `BosunConfig.demo`), which the screenshots and the
+// UI tests start from. PhoneModel reads them only in demo mode.
+import Foundation
+
+enum DemoLaunch {
+  /// `-bosunDemoProposal`: an orchestrator proposal joins the requests (`DemoData.proposal`).
+  static var proposal: Bool { arguments.contains("-bosunDemoProposal") }
+
+  /// `-bosunDemoEmpty`: nothing at all: no requests, no Macs, no History (the empty screens).
+  static var empty: Bool { arguments.contains("-bosunDemoEmpty") }
+
+  /// `-bosunDemoMiss <askId>`: that request's Mac lists its answer as missed once it is answered
+  /// (`DemoData.withMiss`).
+  static var miss: String? { value(after: "-bosunDemoMiss") }
+
+  /// `-bosunAppearance <system|light|dark>`: that Appearance chosen before the launch.
+  static var appearance: Appearance? { value(after: "-bosunAppearance").map { Appearance(stored: $0) } }
+
+  private static var arguments: [String] { ProcessInfo.processInfo.arguments }
+
+  private static func value(after flag: String) -> String? {
+    guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+    return arguments[index + 1]
+  }
+}

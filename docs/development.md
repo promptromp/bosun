@@ -925,7 +925,7 @@ not update), and `uv` for the icons.
 | `mac` | `gen`, then the relay for macOS (Debug, unsigned) |
 | `test` | The shared code's tests (`swift test`; no Xcode project needed) |
 | `uitest` | `gen`, then the UI tests in the Simulator, in demo mode, unsigned |
-| `icons` | The app icons and the card's knot glyph again, from `docs/assets/logo.png` (`tools/phone_icons.py`, through `uv`) |
+| `icons` | The app icons, the card's knot glyph and the launch screen's picture and colour again, from `docs/assets/logo.png` and `Palette.swift` (`tools/phone_icons.py`, through `uv`) |
 | `ci` | `gen`, `sim` and `mac`: what CI builds |
 | `build-number` | Prints the build number the signed commands would use |
 | `archive` | `gen`, then the signed iOS archive, in `phone/.build/archive/` |

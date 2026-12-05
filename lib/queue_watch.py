@@ -54,7 +54,7 @@ import update_gate
 
 MERGE_RUN = "proposal-done"
 MERGE_ACTION = "run: gh pr merge "
-DROPPED = "queue-dropped"
+DROPPED = approvals.QUEUE_DROPPED
 EVENT = "merge-queue"
 SECONDS_PER_CALL = 20.0
 RUN_LIMIT = "200"
@@ -82,6 +82,7 @@ class Watched:
     merge_at: str  # when its last merge run was made
     command: str  # that merge's command, to propose again
     reproposed: bool  # a new merge proposal waits for me
+    pre_approved: str = ""  # until when a pre-approval covers its re-queue (approvals.requeue_grant)
 
 
 @dataclass(frozen=True)
@@ -152,7 +153,9 @@ def watched(item: dict[str, Any], ids: list[str]) -> Watched | None:
         return None
     window = str((item.get("delegation") or {}).get("window") or "")
     url = str(item.get("url") or approvals.pr_url(str(item["id"])))
-    return Watched(item["id"], url, state, window, merge[0], merge[1], reproposed(item))
+    grant = approvals.requeue_grant(item, approvals.clock())
+    ahead = grant.until if grant else ""
+    return Watched(item["id"], url, state, window, merge[0], merge[1], reproposed(item), ahead)
 
 
 def recorded(item: dict[str, Any], merge_at: str) -> bool:
@@ -264,6 +267,11 @@ def next_step(drop: Drop) -> str:
     w = drop.watched
     propose = f"bosun ledger propose '{w.item_id}' --run '{w.command}'"
     if w.reproposed:
+        if w.pre_approved:
+            return (
+                f"a new merge proposal on {w.item_id} is pre-approved (until {w.pre_approved}): make the "
+                "call once its window reports CI green on the new head"
+            )
         return f"a new merge proposal on {w.item_id} waits for my approval"
     holder = w.window or "its repo window"
     take_base = (
@@ -274,6 +282,8 @@ def next_step(drop: Drop) -> str:
         return (
             f"{take_base}; auto-merge is still on, so it queues itself once its checks pass (no new proposal)"
         )
+    if w.pre_approved:
+        return ahead_step(drop, propose, take_base, holder)
     if drop.cause == FAILED_RUN:
         return (
             f"read the failed run; a flaky failure: {propose} again for my approval; a real one: bosun "
@@ -283,6 +293,21 @@ def next_step(drop: Drop) -> str:
         f"{take_base}; once its checks are green on the new head, {propose} for my approval (the approval "
         "was used)"
     )
+
+
+def ahead_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
+    """The next step when a pre-approval covers the re-queue: no new yes, once the PR is ready again."""
+    w = drop.watched
+    then = (
+        f"{propose} and make the call: a pre-approval covers the re-queue until {w.pre_approved} "
+        "(no new yes; list it under Handled automatically)"
+    )
+    if drop.cause == FAILED_RUN:
+        return (
+            f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder}: to fix a real "
+            f"failure, or to re-check a flaky one and report; once it reports CI green, {then}"
+        )
+    return f"{take_base}; once it reports CI green on the new head, {then}"
 
 
 def line(drop: Drop) -> str:
@@ -359,6 +384,7 @@ def raise_new(new: list[Drop]) -> None:
                     "run": drop.run_url,
                     "command": drop.watched.command,  # the merge to propose again, word for word
                     "auto_merge": "on" if drop.auto_merge else "",
+                    "pre_approved": drop.watched.pre_approved,  # until when a re-queue needs no new yes
                 }
                 ledger.record(item, DROPPED, drop.summary, **fields)
                 now_recorded.append(drop)

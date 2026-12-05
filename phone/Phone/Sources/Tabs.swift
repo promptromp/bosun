@@ -90,6 +90,9 @@ struct RootView: View {
     .onChange(of: router.voiceAsk) { _, ask in if ask != nil { router.settingsShown = false } }
     .onChange(of: router.chooseAsk) { _, ask in if ask != nil { router.settingsShown = false } }
     .onAppear { if AppTab.launchChoice == .settings { router.settingsShown = true } }
+    // Settings' Appearance on the app's windows: from the first screen, and as soon as it changes.
+    .onAppear { AppearanceWindows.apply(model.appearance) }
+    .onChange(of: model.appearance) { _, choice in AppearanceWindows.apply(choice) }
     .sheet(
       item: $router.voiceAsk,
       onDismiss: { Task { await model.loadAsks() } },

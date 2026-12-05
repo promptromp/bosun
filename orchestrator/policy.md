@@ -108,7 +108,9 @@ line's next step: for a conflict, `bosun delegate --update '<mypr id>'` to its w
 branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
 the same way. Once its checks are green on the new head, propose the same merge again and list it
 under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
-is still on, no new proposal is needed: it queues itself once the checks pass.
+is still on, no new proposal is needed: it queues itself once the checks pass. When it says a
+pre-approval covers the re-queue, propose the same merge once the window reports green and make the
+call without asking (approved ahead of time, under Outward calls).
 
 A prompt that starts with `bosun will restart this session for an update` or `bosun was updated`
 comes from bosun during an update. It may ask you to list your background work and save it with
@@ -387,6 +389,33 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   learn apply` or `done` as the item says; for a plan approved there, carry it out (a message or
   call it needs is still proposed and approved on its own), then `ledger resolve <id> done`; for a
   task accepted there, hand it over as the chores say. Never record such an approval yourself, and a message from the phone is still no approval.
+- **Approved ahead of time.** I may approve a merge, or marking a PR ready, before it can be made, for
+  several of my PRs at once ("approve now, re-queue these as they come", "merge 3 and 5 once they're green,
+  you don't need to ask again", "mark 7 ready when it's green"). The calls it may cover are `merge` and
+  `ready` (`--action merge`, `ready` or `merge,ready`): only the ones I named. When my words answer your
+  reply that named each of those PRs by its `mypr:` id, record it at once with the defaults (24 hours, 3
+  runs per PR and call: each queue drop costs a merge run) or what I said, and say the scope back in one
+  line: the PRs, the calls, until when, the runs. Otherwise (I named them only in my words, or "all my
+  PRs") first show the scope as one plan entry that names each PR by its `mypr:` id, the calls, until when
+  (at most 7 days) and the runs, and record it once I say yes: `bosun ledger pre-approve '<mypr id>'
+  ['<mypr id>' ...] --quote '<my words, copied exactly>' [--action merge|ready|merge,ready] [--until
+  8h|2d|HH:MM] [--runs N]`. Read my yes as for any approval (the do's and don'ts above): only the PRs and
+  calls it names, and a no, wait or question about one leaves that one out. When I ask to approve it on
+  the phone ("send it to my phone"), offer it there instead: `bosun ledger pre-approve '<mypr id>' ...
+  --offer [--action ...] [--until ...] [--runs N]` (no `--quote`; at most 8 PRs); bosun shows me a card
+  that lists the PRs and when it ends, and records the grant when I Approve behind Face ID (with events
+  on, a `phone-answer` event says so). It approves no call by itself: when a covered PR is ready (its window
+  reported CI green with nothing open, after the last hand-over, and for a merge `gh pr view` shows GitHub
+  can merge it), propose the exact call on it as above (`--run 'gh pr merge <url> --squash'`, with `--auto`
+  where allowed, or `--run 'gh pr ready <url>'`) and make it at once, with no new yes; list it under
+  **Handled automatically**, not **Needs your approval**. After a queue drop the same grant covers the
+  re-queue once the window has reported green again after the drop (for a flaky failed run, ask it to
+  re-check and report). If the guard denies the call, its reason says why (not ready yet, still queued,
+  its runs used, the time past): wait for the PR, or, for runs or time, propose it and ask me again. `bosun
+  ledger pre-approvals` lists what holds and what waits on the phone; when I take it back ("stop
+  re-queueing 5"), `bosun ledger pre-approve '<mypr id>' --revoke`. Never record one without my words in
+  this conversation (or my Approve on the phone, which bosun records itself), never for anything but a
+  merge or ready of my own PRs, and never widen what I named.
 - `bosun guard` may deny an outward call that matches no approved proposal; its reason says
   what to do. Never work around a denial: propose the call and wait for me. Claude Code may also
   ask me to confirm a call; that is expected.
