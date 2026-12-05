@@ -702,6 +702,7 @@ step_7_after() {
   check "launchd's login job started the app: it runs" wait_for 180 app_running
   check "... as the login job runs it, with --at-login and no hooks" bash -c 'args="$(ps -o args= -p "$(pgrep -f "^$1( |\$)" | head -1)")"; echo "$args"; [[ "$args" == *--at-login* && "$args" != *--test-hooks* ]]' _ "$APP_EXEC"
   check "... one app process" test "$(app_count)" = 1
+  check "... scheduled as an app by launchd (spawn type interactive), not as a throttled daemon" bash -c 'launchctl print "$1/$2" | grep -q "spawn type = interactive"' _ "$DOMAIN" "$APP_JOB"
   check "... and the login job is loaded, its plist still in LaunchAgents" bash -c 'test -f "$1" && launchctl print "$2/$3" >/dev/null' _ "$APP_PLIST" "$DOMAIN" "$APP_JOB"
   check "bosun's login job started bosun: its windows come up" wait_for 180 has_window orchestrator
   check "... the morning log says why: starting bosun: you logged in during your hours" grep -q "starting bosun: you logged in during your hours" "$log"

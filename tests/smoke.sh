@@ -574,17 +574,20 @@ if [ "$LAST_FAILED" = 1 ]; then
 fi
 # --jobs: a CPU slot per shard, machine-wide (tools/cpu_slots.py), so that the runs of several windows never start a
 # shard each on a Mac already busy: this script runs again under the slots' holder, with what it chose (the hook's
-# choice is made: the run is the same as --only), and runs as many shards as it got (one: a serial run).
-if [ "${JOBS:-1}" -gt 1 ] && [ -z "${CPU_SLOTS_HELD:-}" ]; then
+# choice is made: the run is the same as --only), and runs as many shards as it got (one: a serial run). Not in CI
+# (no slots there), not inside another holder (a unit test's run of a scratch suite: it runs the shards it asks for),
+# and not from a copy of the script without the tool.
+if [ "${JOBS:-1}" -gt 1 ] && [ -z "${CPU_SLOTS_HELD:-}" ] && [ -z "${CI:-}" ] && [ -f "$ROOT/tools/cpu_slots.py" ]; then
   again_x="$([ "$EXITFIRST" = 0 ] || echo -x)"
   again_unit="$([ "$WITH_UNIT" = 0 ] || echo --with-unit)"
-  exec python3 "$ROOT/tools/cpu_slots.py" run --want "$JOBS" -- "$BASH" "$SCRIPT" --jobs "$JOBS" \
+  SMOKE_SLOTS_RUN=1 exec python3 "$ROOT/tools/cpu_slots.py" run --want "$JOBS" -- "$BASH" "$SCRIPT" --jobs "$JOBS" \
     ${ONLY:+--only "$ONLY"} ${again_x:+"$again_x"} ${again_unit:+"$again_unit"}
 fi
-if [ -n "${CPU_SLOTS_HELD:-}" ] && [ "${JOBS:-1}" -gt "$CPU_SLOTS_HELD" ]; then
-  echo "cpu slots: $CPU_SLOTS_HELD of the $JOBS shards asked for (tools/cpu_slots.py; BOSUN_TEST_CPUS sets how many)"
-  JOBS="$CPU_SLOTS_HELD"
+if [ -n "${SMOKE_SLOTS_RUN:-}" ] && [ "${JOBS:-1}" -gt "${CPU_SLOTS_HELD:-1}" ]; then
+  echo "cpu slots: ${CPU_SLOTS_HELD:-1} of the $JOBS shards asked for (tools/cpu_slots.py; BOSUN_TEST_CPUS sets how many)"
+  JOBS="${CPU_SLOTS_HELD:-1}"
 fi
+unset SMOKE_SLOTS_RUN
 [ -z "$SHARD" ] || shard_of "$SCRIPT" "$ONLY"
 [ -z "$ONLY" ] || [ "${JOBS:-1}" -gt 1 ] || run_chosen "$SCRIPT" "$ONLY" # (--jobs runs its shards below)
 # What must not change during the run, in this checkout: its HEAD, what it has staged and core.bare (checked

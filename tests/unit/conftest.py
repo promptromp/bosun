@@ -44,6 +44,9 @@ def pytest_configure(config: pytest.Config) -> None:
 
     journal.FULL_FSYNC = None
     config.pluginmanager.register(impacted_guard, "impacted_guard")
+    # A run without -n auto (serial, -n 4) asked for no slot: what its tests start (a smoke --jobs, a
+    # pytest -n auto of a scratch suite) takes none either, nor waits for one. (-n auto's hook ran before.)
+    os.environ.setdefault(cpu_slots.HELD_ENV, str(os.cpu_count() or 1))
 
 
 HELD: list[cpu_slots.Held] = []
@@ -52,10 +55,12 @@ HELD: list[cpu_slots.Held] = []
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     """`-n auto`: a worker per CPU slot this run takes, machine-wide, so that several windows' runs side by
     side never start a worker per core each (tools/cpu_slots.py). The slots are held until the run ends."""
-    held, count = cpu_slots.workers(os.environ, os.cpu_count() or 1, Path.home())
+    asked = os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "")  # xdist's own knob: how many -n auto wants
+    want = int(asked) if asked.isdigit() and int(asked) > 0 else os.cpu_count() or 1
+    held, count = cpu_slots.workers(os.environ, want, Path.home())
     if held is not None:
         HELD.append(held)
-        os.environ[cpu_slots.HELD_ENV] = str(count)  # the workers' own runs take none (a test's pytest)
+    os.environ[cpu_slots.HELD_ENV] = str(count)  # what the workers start (a test's suite) takes no slot
     return count
 
 

@@ -201,8 +201,14 @@ Calls made from the research and the builder check, to check while reading:
   against 0.18 s. A 35-second sample of the app's main thread under that load found it idle in its event loop, a
   whole menu drawn in about 13 ms, and the commands started on a utility-QoS worker thread. An app opened by you
   (Finder, Spotlight) was always an app; a copy that the login job started runs as one from the job's next load (an
-  update reloads a changed plist, and its RunAtLoad starts the app again). The load itself came from test runs
-  side by side; the repository's own suites now take machine-wide CPU slots (docs/development.md, "CPU slots").
+  update reloads a changed plist, and its RunAtLoad starts the app again). That reload stops the app, which may
+  have started the update itself: shown with a throwaway job like the app's (`AbandonProcessGroup`), whose compiled
+  Swift parent started a script through `Process` (as the app starts `bosun update --yes`): the script, in a
+  process group of its own, booted out its parent's job, outlived it, and loaded the job again, whose new copy came
+  up. The load itself came from test runs
+  side by side; the repository's own suites now take machine-wide CPU slots (docs/development.md, "CPU slots"):
+  three `pytest -n auto` runs started together took turns with the ten slots of that Mac (done after 97, 193 and
+  289 s), and its load stayed between 29 and 67, other work included, where it had reached about 200.
 
 ## The CLI side
 

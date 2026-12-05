@@ -131,7 +131,10 @@ minutes goes on with one worker, saying so. `-n auto` gets its number through th
 `pytest -n auto` you type takes slots too (`-n 4` takes none: you chose it); a smoke run with `--jobs N` runs as many
 shards as it got (`cpu slots: 1 of the 3 shards asked for`), one being a serial run. The slots are flocks on files
 in `~/.cache/bosun-tests/cpu-slots/`: the kernel drops a run's when it ends, killed or not, so none is ever left
-taken, and nothing a run leaves running (a tmux server) keeps one. CI takes none: each run has its runner to itself.
+taken, and nothing a run leaves running (a tmux server) keeps one. CI takes none: each run has its runner to itself. Under the commit hook, which shows a hook's output only once it
+ends, a commit waiting for a slot sits silent. `PYTEST_XDIST_AUTO_NUM_WORKERS` still says how many workers `-n auto`
+wants; the slots may give fewer. A test run that does not take slots itself (serial, or `-n 4`) marks what its tests
+start as inside a holder, so a test's own suite run takes none.
 
 ### Split over machines
 

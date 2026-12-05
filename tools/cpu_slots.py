@@ -146,7 +146,12 @@ def workers(
         return None, min(want, int(held))
     if not capped(env):
         return None, want
-    got = acquire(folder(env, home), total(env, os.cpu_count()), want, say, waiting)
+    where = folder(env, home)
+    try:
+        got = acquire(where, total(env, os.cpu_count()), want, say, waiting)
+    except OSError as error:  # a folder that cannot be made or opened: the run goes on, uncapped
+        say(f"cannot use {where} ({error.strerror or error}); no cap for this run")
+        return None, want
     return got, got.count
 
 

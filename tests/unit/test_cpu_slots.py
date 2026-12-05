@@ -112,6 +112,15 @@ class WorkersTest(SlotsTestCase):
         self.assertEqual(count, 4)
         self.assertEqual(sorted(os.listdir(self.folder)), [f"slot-{n}" for n in range(4)])
 
+    def test_a_folder_it_cannot_use_means_no_cap_said_once(self) -> None:
+        blocker = self.folder / "file"
+        blocker.write_text("")
+        env = {cpu_slots.FOLDER_ENV: str(blocker / "slots"), cpu_slots.TOTAL_ENV: "4"}
+        got = cpu_slots.workers(env, 6, Path.home(), self.said.append, Clock().waiting())
+        self.assertEqual(got, (None, 6))
+        self.assertEqual(len(self.said), 1)
+        self.assertIn("no cap for this run", self.said[0])
+
 
 class SettingsTest(unittest.TestCase):
     def test_the_total_is_the_cores_less_two_unless_set(self) -> None:
