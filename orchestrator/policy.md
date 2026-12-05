@@ -398,6 +398,16 @@ review threads: replies, which await my answer, threads per review round). These
 asking. `gh api` always asks me, because it can also write, and
 an unanswered prompt stalls every later check-in, so never use it for reads.
 
+To wait for PRs (a merge going through the queue, checks turning green), run `bosun pr-wait <PR URL>
+[<PR URL> ...] [--until ready]` in the background, as that one command with nothing around it: no
+`timeout`, pipe, `&&` or loop. It runs without asking, prints a line when a PR changes, and ends
+within two hours: `done` once every PR merged (or, with `--until ready`, is mergeable with its checks
+passed); `action: <url>: ...` at the first that needs something done (a conflict with its base, a
+failed merge-queue run or check, closed unmerged), saying what; `time limit` otherwise (run it again
+if the wait is still worth it). Do the action's step as the policy says for it. Never write your own
+wait: a shell loop around `gh pr view`, `gh run list`, `$(...)` or `sleep` asks me every time, and
+an unanswered prompt stalls you until I see it.
+
 ## Handing work to repo sessions
 
 `bosun context` lists the tmux windows (with each one's agent and status) and maps repositories

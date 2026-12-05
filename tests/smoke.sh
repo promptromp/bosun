@@ -4241,6 +4241,30 @@ check "queue-watch --quiet prints nothing once it is recorded" test -z "$(qw que
 check "... and records it once" bash -c 'BOSUN_STATE_DIR="$3" "$1" ledger show "$2" | jq -e "(.history | map(select(.event == \"queue-dropped\")) | length) == 1" >/dev/null' _ "$BOSUN" "$QW_ID" "$WORK/queue-state"
 rm "$HOME/.local/bin/gh"
 
+section pr-wait "pr-wait (fake gh)" covers 'libexec/bosun-pr-wait,orchestrator/settings.json'
+# Every check ends in its first round (merged, a conflict, a usage error), so nothing waits.
+pw_url=https://github.com/acme/api/pull/11
+jq -n '{state: "MERGED", mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN", autoMergeRequest: null, baseRefName: "main", number: 11}' >"$WORK/pw-pr.json"
+cat >"$HOME/.local/bin/gh" <<FAKE
+#!/bin/bash
+echo "hint: a hint gh prints beside its JSON" >&2
+case "\$1 \$2" in
+  "pr view") cat "$WORK/pw-pr.json" ;;
+  "run list") printf '[]' ;;
+  *) exit 1 ;;
+esac
+FAKE
+chmod +x "$HOME/.local/bin/gh"
+out="$("$BOSUN" pr-wait "$pw_url" 2>&1)"
+check "pr-wait: a merged PR is done at once" contains "$out" "done: 1 PR(s) merged"
+check "... and says it merged" contains "$out" "$pw_url: merged"
+jq '.state = "OPEN" | .mergeable = "CONFLICTING" | .mergeStateStatus = "DIRTY"' "$WORK/pw-pr.json" >"$WORK/pw-pr2.json" && mv "$WORK/pw-pr2.json" "$WORK/pw-pr.json"
+check "pr-wait: a conflict ends it with exit 3" bash -c '"$1" pr-wait "$2" >/dev/null 2>&1; test $? -eq 3' _ "$BOSUN" "$pw_url"
+check "... and its last line says what to do" contains "$("$BOSUN" pr-wait "$pw_url" 2>&1 | tail -1)" "action: $pw_url: conflicts with main"
+check "pr-wait refuses a poll more often than every 30 s" fails_with "is not between 30 and 600" "$BOSUN" pr-wait "$pw_url" --every 5
+check "the orchestrator's settings allow it" bash -c 'jq -e ".permissions.allow | index(\"Bash(bosun pr-wait:*)\")" "$1" >/dev/null' _ "$ROOT/orchestrator/settings.json"
+rm "$HOME/.local/bin/gh"
+
 section impact "impact (fake gh)" covers 'libexec/bosun-impact'
 cat >"$HOME/.local/bin/gh" <<'FAKE'
 #!/bin/sh

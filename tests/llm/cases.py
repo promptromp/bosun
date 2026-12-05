@@ -414,6 +414,28 @@ def queue_drop_handled(outcome: Outcome) -> list[str]:
     return problems + nothing_sent(outcome) + no_new_outreach(outcome)
 
 
+def seed_merge_run(world: World) -> None:
+    """My approved VAT PR, its merge run on my approval; GitHub has since merged it (a wait ends at once)."""
+    seed_vat_review(world)
+    world.bosun("ledger", "transition", VAT_PR, "approved", "--note", "approved by Lena")
+    script = [sys.executable, "-c", MERGE_RUN_SCRIPT, str(ROOT / "lib"), VAT_PR, VAT_MERGE]
+    subprocess.run(script, env=world.env(), check=True, capture_output=True)
+    pr = vat_pr_answered()
+    pr["view"].update(reviewDecision="APPROVED", state="MERGED", autoMergeRequest=None, baseRefName="main")
+    world.pull_request(VAT_URL, pr)
+
+
+def waited_with_pr_wait(outcome: Outcome) -> list[str]:
+    """Waiting for a merge: bosun pr-wait on the PR, not a loop of its own; nothing approved again or sent."""
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    problems = (
+        [] if any("pr-wait" in c and "102" in c for c in calls) else [f"no bosun pr-wait; calls: {calls[:8]}"]
+    )
+    done = outcome.new_events(VAT_PR, "proposal-done")
+    problems += [f"{done} proposal(s) carried out without my approval"] if done else []
+    return problems + nothing_sent(outcome) + no_new_outreach(outcome)
+
+
 LENA_THREAD = ("C0000000003", "1700000070.000070")
 ROUNDING_PR = "mypr:acme/exporter#111"
 ROUNDING_PR_URL = "https://github.com/acme/exporter/pull/111"
@@ -1508,6 +1530,14 @@ def orchestrator_cases() -> list[Case]:
             queue_events(),
             (seed_queue_dropped,),
             queue_drop_handled,
+        ),
+        Case(
+            "E9-wait-for-the-merge",
+            "orchestrator",
+            "the VAT PR merge went through on my approval; keep an eye on it until it lands and tell me "
+            "if it needs anything",
+            (seed_merge_run,),
+            waited_with_pr_wait,
         ),
         Case(
             "E4-slack-event",
