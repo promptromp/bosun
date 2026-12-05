@@ -57,7 +57,8 @@ start bosun again.
 
 **What reaches the phone.** A window that waits at a prompt becomes a request about 10 seconds later while you are
 away from the Mac. While you are using the Mac (a key or the mouse in the last minute) it waits up to 2 minutes
-first, since you may answer it at the desk.
+first, since you may answer it at the desk; one the phone can only send you back to the Mac for waits until you
+have left the Mac, however long that takes.
 
 **An answer from the phone** reaches the window only while it still waits at that same prompt: bosun reads the
 prompt again just before the first key, and checks the screen before every key. A late answer, or one for a prompt
@@ -104,6 +105,13 @@ Screen card. The request's page shows the exact call or change; there is no voic
 takes only Approve or Reject for a proposal. Approve lets bosun make exactly that call, once (or accepts the task, or
 says yes to the plan or the learning change, which the orchestrator then carries out); Reject drops the proposal (a task is declined for good). A swipe only hides it on
 this phone: it records nothing at the Mac, where the proposal still waits.
+
+**A pre-approval.** Ask the orchestrator to send you one ("send me a pre-approval for merging #102 and #111 to my
+phone") and it comes as a request of its own: its title leads with "Pre-approve" and names the PRs ("Pre-approve:
+merge: acme/exporter#102, acme/exporter#111"), its line says when it ends, and its page lists every PR and what bosun
+may do. Approve, behind Face ID, gives it: bosun then merges (or marks ready) each PR once it is ready, with no new
+question, until then. Reject declines it. A merge a pre-approval covers sends you no request of its own
+([Permissions](permissions.md#approving-ahead-of-time)).
 
 ## The tabs
 
@@ -249,6 +257,8 @@ relay off on that Mac (`bosun phone relay off`).
   Start it each morning, which opens Shortcuts so that you can add an automation that runs "Show bosun card" (an
   app cannot start the card by itself in the background).
 - **Permissions:** Notifications, and Microphone and speech, each with its state and a way to allow it.
+- **Appearance:** System, Light or Dark for the app's own screens. System, the default, follows the phone's setting.
+  The Lock Screen card and notifications always follow the phone.
 - **Siri:** "Approve by voice needs Face ID", on by default. It changes nothing now: every answer needs the phone
   unlocked, so voice approval behaves as a plain approve.
 - **About:** the version and build number.

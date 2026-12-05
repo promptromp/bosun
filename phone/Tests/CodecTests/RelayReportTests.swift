@@ -51,6 +51,23 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(report.asks.count, 3)
   }
 
+  func testHeldUntil() throws {
+    let since = try XCTUnwrap(ISO.parse("2026-12-04T09:15:00Z"))
+    let given = try ask(["held": true, "heldUntil": "2026-12-04T09:17:00Z"])
+    XCTAssertEqual(given.heldUntil, ISO.parse("2026-12-04T09:17:00Z"))
+    XCTAssertNil(try ask(["held": true, "heldUntil": NSNull()]).heldUntil, "null: a hold with no cap")
+    XCTAssertNil(try ask(["held": true, "heldUntil": "soon"]).heldUntil)
+    XCTAssertNil(try ask(["held": false, "heldUntil": "2026-12-04T09:17:00Z"]).heldUntil)
+    var old = try sampleObject()
+    var asks = try XCTUnwrap(old["asks"] as? [[String: Any]])
+    asks[0]["held"] = true
+    asks[0].removeValue(forKey: "heldUntil")
+    old["asks"] = asks
+    let legacy = try XCTUnwrap(decode(old).asks.first)
+    XCTAssertEqual(
+      legacy.heldUntil, since.addingTimeInterval(120), "a bosun from before heldUntil capped at 2 min")
+  }
+
   func testUnknownKindIsADialog() throws {
     XCTAssertEqual(try ask(["kind": "telepathy"]).kind, .dialog)
   }
