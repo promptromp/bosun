@@ -155,8 +155,10 @@ messaged the orchestrator on its own would stop it at that dialog.
 
 The paste waits for an idle orchestrator and for me to stop typing, so while I talk to it, which is
 when a report matters most, reports waited: on one day of real use (16 events from repo windows in 13
-deliveries), one waited 34 minutes while the orchestrator took prompts from me a minute apart. Three
-ways to get them to it sooner, compared on that day:
+deliveries), one waited 34 minutes while the orchestrator took prompts from me a minute apart, and
+when I asked whether a window's fix was done, its report was already 2.5 minutes old and came 4
+minutes after my question, so the orchestrator answered from what it had and I thought it out of
+date. Three ways to get them to it sooner, compared on that day:
 
 | | Deliver at once | Material now, routine batched | With the next prompt (chosen) |
 |---|---|---|---|
@@ -192,6 +194,16 @@ How it works:
   returns it and neither an approval quote nor a `kg --quote` can be checked against it. The summary
   opens by saying it is not part of the prompt and not from me, and the policy says to answer my
   message first, then what the events bring.
+- Checked on a real interactive Claude Code session (2.1.337, scratch tmux server and state): the
+  hook's output reached the model for a prompt typed at an idle session, one typed while it was busy
+  (queued: the hook runs when I submit it, so what arrives after goes with the next prompt), a
+  plugin's slash command, and a background task's notification turn; each event was attached once,
+  and the transcript holds each as a `hook_success` attachment, never a user entry.
+- An update's prompts (`update_agents.is_update_prompt`) get nothing: their turn does only what they
+  ask, then the window restarts.
+- The hook command ends in `2>/dev/null || true`: an exit 2 from it would erase the prompt, and a
+  running window keeps the hook its launch wrote, which an older bosun (after `update --back`)
+  answers with a usage error.
 - A window started before the change has no hook; its events go by paste as before, until its next
   start.
 

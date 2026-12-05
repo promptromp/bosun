@@ -1078,9 +1078,11 @@ orchestrator_extra_settings() { # [<conversation>]
 
 # With BOSUN_EVENTS_ENABLED=1 and BOSUN_EVENTS_IN_PROMPTS=1, the orchestrator's UserPromptSubmit hook that
 # attaches the pending events to the prompt it is about to take (`bosun events --prompt`, lib/events.py).
+# `|| true` and stderr dropped: an exit 2 from that hook erases the prompt, and a window outlives the
+# version that wrote its hook (`bosun update --back` to one without --prompt answers with a usage error).
 events_prompt_hook_settings() {
   [ "$BOSUN_EVENTS_ENABLED" = "1" ] && [ "$BOSUN_EVENTS_IN_PROMPTS" = "1" ] || return 0
-  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" events --prompt)" \
+  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" events --prompt)2>/dev/null || true" \
     '{hooks: {UserPromptSubmit: [{hooks: [{type: "command", command: $command, timeout: 10}]}]}}'
 }
 

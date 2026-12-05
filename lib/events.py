@@ -724,12 +724,15 @@ def phone_check(text: str) -> int:
 
 
 def prompt_hook(state_dir: Path, env: Mapping[str, str], now: datetime) -> int:
-    """`events.py prompt`: the pending events on stdout, for the orchestrator's prompt hook (its payload on
-    stdin is not read: the events go with whatever the prompt is). Always 0, and nothing on stdout but the
-    summary: a hook that fails or prints an error would stand in the orchestrator's prompt."""
-    with contextlib.suppress(Exception):
-        sys.stdin.read()
+    """`events.py prompt`: the pending events on stdout, for the orchestrator's prompt hook, whose payload is
+    on stdin: they go with whatever the prompt is, but for bosun's update prompts, whose turn does only what
+    they ask. Always 0, and nothing on stdout but the summary: a hook that fails or prints an error would
+    stand in the orchestrator's prompt."""
     try:
+        import update_agents  # noqa: PLC0415  (here: at the top it closes a loop, ledger -> events -> update_agents -> ledger)
+
+        if update_agents.is_update_prompt(prompt_of(sys.stdin.read())):
+            return 0
         settings = Settings(env)
 
         def emit(text: str) -> None:
@@ -742,6 +745,15 @@ def prompt_hook(state_dir: Path, env: Mapping[str, str], now: datetime) -> int:
     except Exception as exc:  # noqa: BLE001  (never fails the prompt: the events stay pending, the log has why)
         print(f"ERROR: events were not attached to the orchestrator's prompt: {exc}", file=sys.stderr)
     return 0
+
+
+def prompt_of(payload: str) -> str:
+    """The prompt in a UserPromptSubmit hook's JSON payload ("" when there is none)."""
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError:
+        return ""
+    return str(data.get("prompt") or "") if isinstance(data, dict) else ""
 
 
 def current_time(env: Mapping[str, str]) -> datetime:

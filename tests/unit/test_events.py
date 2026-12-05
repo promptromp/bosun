@@ -22,6 +22,7 @@ import activity
 import event_model
 import events
 import signals
+import update_agents
 from event_lanes import Lanes, Timing
 from event_model import Event
 from event_summary import Render
@@ -606,6 +607,12 @@ class PromptHookTest(DispatcherTestCase):
         self.assertEqual(len(during[0]), 1)
         self.assertIn("second", during[0][0])
         self.assertNotIn("first", during[0][0])
+        # The send's own record after the paste keeps the hook's mark: neither goes again.
+        delivered = self.state().delivered
+        self.assertEqual((delivered["0001"].split()[0], delivered["0002"].split()[0]), ("send", "prompt"))
+        self.sent.clear()
+        self.assertEqual(self.dispatch(NOW + timedelta(seconds=600)), "")
+        self.assertEqual((self.sent, self.attach(NOW + timedelta(seconds=600))), ([], []))
 
     def test_a_failed_send_leaves_its_events_for_the_next_prompt(self) -> None:
         self.event(100)
@@ -658,6 +665,20 @@ class PromptHookTest(DispatcherTestCase):
             self.assertEqual(events.prompt_hook(self.state_dir, os.environ, NOW), 0)
         self.assertIn("pushed the CSV fix", out.getvalue())
         self.assertIn("attached 1 event(s)", err.getvalue())
+
+    def test_nothing_goes_with_bosuns_update_prompts(self) -> None:
+        # Their turn does only what they ask, then the window restarts: the events wait for the next prompt.
+        self.event(5)
+        for template in (update_agents.TAKE_STOCK_PROMPT, update_agents.UPDATE_PROMPT):
+            prompt = template.split("{", 1)[0] + "a1 -> b2 ..."
+            out = io.StringIO()
+            with (
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"prompt": prompt}))),
+                mock.patch.object(sys, "stdout", out),
+            ):
+                self.assertEqual(events.prompt_hook(self.state_dir, ENV, NOW), 0)
+            self.assertEqual(out.getvalue(), "")
+        self.assertEqual(len(self.attach()), 1)
 
     def test_the_command_fails_quietly_on_an_unreadable_state(self) -> None:
         directory = events.events_dir(self.state_dir)
