@@ -55,6 +55,21 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(try ask(["kind": "telepathy"]).kind, .dialog)
   }
 
+  /// bosun's proposal ask (docs/design/phone-relay.md, "Proposals on the phone", step 1), as bosun prints it
+  /// (Fixtures/phone-report-proposal.json, from tools/contract_samples.py), lands at the Mac on this build: an
+  /// unknown kind, the at-the-Mac category, no buttons, and its new fields ignored.
+  func testAProposalAskIsAtTheMac() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(forResource: "Fixtures/phone-report-proposal", withExtension: "json"))
+    let report = try RelayReport.decode(Data(contentsOf: url))
+    XCTAssertEqual(report.asks.count, 4)
+    let proposal = try XCTUnwrap(report.asks.last)
+    XCTAssertTrue(proposal.id.hasPrefix("proposal:"))
+    XCTAssertEqual(proposal.kind, .dialog)
+    XCTAssertTrue(proposal.atMac)
+    XCTAssertEqual(proposal.record(deployment: "acme-laptop").options, [])
+  }
+
   func testDialogRecordHasNoButtons() throws {
     let dialog = try ask(
       ["kind": "dialog", "options": ["A", "B"], "category": "ASK_CHOICE", "recommended": 1])

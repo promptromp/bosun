@@ -59,3 +59,15 @@ def test_valid_deployment_refuses_what_clean_changes(bad: str) -> None:
 def test_valid_deployment_accepts_a_clean_id() -> None:
     assert phone_ids.valid_deployment("acme-laptop")
     assert not phone_ids.valid_deployment("")
+
+
+def test_a_proposal_id_is_a_record_name_and_never_an_ask_id() -> None:
+    from phone_ids import ask_id, is_proposal_id, proposal_id
+
+    long_id = "task:2026-12-05/" + "x" * 300
+    for item in ("task:2026-12-05/abc123", "out:mypr:acme/exporter#102/3rgjxw", long_id, "plain"):
+        ident = proposal_id(item, ("2026-12-04T09:25:00Z", "", ""))
+        assert phone_ids.valid_record_name(ident) and is_proposal_id(ident)
+        assert len(ident.split(":")) == 3
+    assert proposal_id("a", ("1",)) != proposal_id("a", ("2",))
+    assert not is_proposal_id(ask_id("toolu-1", 7, "s"))
