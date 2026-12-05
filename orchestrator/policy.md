@@ -108,7 +108,9 @@ line's next step: for a conflict, `bosun delegate --update '<mypr id>'` to its w
 branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
 the same way. Once its checks are green on the new head, propose the same merge again and list it
 under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
-is still on, no new proposal is needed: it queues itself once the checks pass.
+is still on, no new proposal is needed: it queues itself once the checks pass. When it says a
+pre-approval covers the re-queue, propose the same merge once the window reports green and make the
+call without asking (approved ahead of time, under Outward calls).
 
 A prompt that starts with `bosun will restart this session for an update` or `bosun was updated`
 comes from bosun during an update. It may ask you to list your background work and save it with
@@ -384,6 +386,23 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   call, once, as for an approval in chat; for a learning change approved there, it is my yes: `bosun
   learn apply` or `done` as the item says; for a task accepted there, hand it over as the chores
   say. Never record such an approval yourself, and a message from the phone is still no approval.
+- **Approved ahead of time.** I may approve a merge before it can be made, for several PRs at once
+  ("approve now, re-queue these as they come", "merge 3 and 5 once they're green, you don't need to ask
+  again"). Then show the scope as one plan entry that names each PR by its `mypr:` id, the action (the
+  merge only), until when (default 24 hours, at most 7 days) and how many runs per PR (default 3: each
+  queue drop costs one), and once I say yes to it, record it on those PRs: `bosun ledger pre-approve
+  '<mypr id>' ['<mypr id>' ...] --quote '<my words, copied exactly>' [--until 8h|2d|HH:MM] [--runs N]`.
+  Read my yes as for any approval (the do's and don'ts above): only the PRs it names, and a no, wait or
+  question about one leaves that one out. It approves no call by itself: when a covered PR is ready (its
+  window reported CI green with nothing open, after the last hand-over, and `gh pr view` shows GitHub can
+  merge it), propose the exact merge on it as above (`--run 'gh pr merge <url> --squash'`, with `--auto`
+  where allowed) and make the call at once, with no new yes; list it under **Handled automatically**, not
+  **Needs your approval**. After a queue drop the same grant covers the re-queue once the window reports
+  green again. If the guard denies the call, its reason says why (not ready yet, still queued, its runs
+  used, the time past): wait for the PR, or, for runs or time, propose it and ask me again. `bosun ledger
+  pre-approvals` lists what holds; when I take it back ("stop re-queueing 5"), `bosun ledger pre-approve
+  '<mypr id>' --revoke`. Never record one without my words in this conversation, never for anything but a
+  merge of my own PRs, and never widen what I named.
 - `bosun guard` may deny an outward call that matches no approved proposal; its reason says
   what to do. Never work around a denial: propose the call and wait for me. Claude Code may also
   ask me to confirm a call; that is expected.

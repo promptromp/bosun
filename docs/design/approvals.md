@@ -335,6 +335,59 @@ given paths, else the orchestrator's transcripts written since, and settles it b
 result's `is_error`. Without such evidence it lists the item for resolving by hand and changes
 nothing.
 
+## 6. Approved ahead of time
+
+Built 2026-12-05. "Approve now, and do all of these as they come": until then the closest I had was a proposal
+recorded before its call was possible (a re-queue of a PR not yet green), approved and kept valid for the day; and a
+merge that ran and then dropped out of the merge queue (a conflict after earlier merges, a failed queue run) had
+used its approval up, so every re-queue asked again.
+
+**A grant, not an early approval.** `bosun ledger pre-approve <id>... --quote '<my words>' [--action merge] [--until
+8h|2d|HH:MM|ISO] [--runs N]` records, on each named item, a `pre-approved` history entry: my words, the action, until
+when, the runs per item, where my words may start and the session's transcript they stand in (which keeps the entry
+local, `CALL_CONTEXT`). It approves no call. When a covered PR becomes ready, the orchestrator proposes the exact
+merge as for any call, and the guard (after `approved`, before the standing classes: `approvals.pre_approved`) lets
+that proposal's call through, once, in place of a fresh yes, recorded as `auto-approved (pre-approval)` on the item
+and the proposal (the standing path of `ledger.use_approval`), so `settle_call`, `ledger approvals --auto` and the
+check-in's *Handled automatically* treat it like a standing class. Keeping the proposal as the trigger keeps exact
+matching, single use per proposal and the post-call settling as they are; the grant only stands in for the yes.
+
+**What the code bounds** (since #139 the code no longer judges what my words mean, so a misread yes would unlock
+several calls instead of one; the scope is what limits that):
+
+| Bound | Rule (`lib/approvals.py`) |
+|---|---|
+| Which items | the ids named when it is recorded, each an open `mypr:` item; never "all PRs" |
+| Which call | `AHEAD_ACTIONS` (only `merge`): a plain `gh pr merge <the item's own URL>` with only the phone's merge flags (`phone_gh_problem`), never `--admin` |
+| Until when | `--until`, 24 hours by default, at most `MAX_AHEAD` (7 days) |
+| How often | `--runs` per item, 3 by default, at most 10 (`auto-approved (pre-approval)` entries since the grant) |
+| When | `pr_ready`: the latest report on its work after the last hand-over says CI green with nothing open |
+| No double queueing | after a merge run (approved in chat, standing or ahead), another only once that run failed (`approval-failed`) or the PR left the merge queue (`queue-dropped`, from `bosun queue-watch`) |
+| Ended | `ledger pre-approve <id> --revoke`, the item closing, or the history trim dropping the entry |
+
+The ledger decides "mergeable again", not GitHub (as decided on 2026-10-21 for CI): the window's green report after
+the hand-over that took the base branch in, plus queue-watch's drop record. The orchestrator still reads `gh pr view`
+before it proposes and runs a merge, as for any approved one (policy, "Outward calls").
+
+**Provenance.** The rules of section 1 hold, anchored differently: a grant has no proposal for my words to follow.
+`ledger pre-approve` is refused outside the orchestrator's session (a grant outlives the session, so it is checked
+where it is recorded). In the session, my words must be in my last prompt (within `LATE_RECORD`), answering a reply
+that named every covered item (`approvals.grant_anchor`), with the same quote rule (`approval_quote_in`). The entry
+records that transcript, and at each run the guard checks the quote there again, with the age limit lifted (it was
+verified when recorded), not in the calling session's: the orchestrator starts a new conversation each morning and
+after an update, and a grant meant for "as they come" has to outlive that. A forged grant still needs my words in a
+session's transcript, after a reply naming those PRs.
+
+**Where it shows.** A proposal a live grant covers (`approvals.covered`: in scope, runs left) waits on bosun, not on
+me: `needs_you_now` and `label_now` ("pre-approved until <time>: bosun makes the call once the PR is ready") are what
+`ledger list`, `ledger.md`, the console's *Needs you* and the phone's proposals use. On the phone such a proposal
+gets no card, since there is nothing for me to answer; a merge it does not cover (its runs used, its time past, a
+flag outside the scope) shows as before, and Approve there approves that one call. The phone cannot record a grant:
+whether it should, and how a grant would show there (its own card, or a line under Working), is for me to decide
+(`ROADMAP.md`). `bosun queue-watch` records the grant's end time on a drop (`pre_approved`) and its next step says the
+re-queue needs no new yes; `QUEUE_TAIL` and the policy tell the orchestrator to make the call once the window reports
+green.
+
 ## Repo sessions
 
 Repo sessions on Claude Code run with `BOSUN_CLAUDE_FLAGS` (by default `--permission-mode auto

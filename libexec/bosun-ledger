@@ -54,7 +54,20 @@
 #                                                session)
 #                                                (BOSUN_APPROVALS_ENABLED; docs/design/approvals.md)
 #   approvals [--since T] [--auto]               calls the guard let through: approved in chat, or
-#                                                (--auto: only) under a standing class
+#                                                (--auto: only) under a standing class or a
+#                                                pre-approval
+#   pre-approve <id>... --quote '<my words>' [--action merge] [--until 8h|2d|HH:MM|ISO] [--runs N]
+#                                                I approved a merge of these PRs of mine ahead of
+#                                                time: when one is ready (CI green reported, nothing
+#                                                open) the guard lets its proposed `gh pr merge
+#                                                <its URL>` through without a new yes, up to N runs
+#                                                (default 3, at most 10) until the time (default
+#                                                24h, at most 7 days); a re-queue only after the
+#                                                last run failed or left the merge queue. Recorded
+#                                                only in the orchestrator's session, from my words
+#                                                answering a reply that named every one of them
+#   pre-approve <id>... --revoke [--note N]      end it
+#   pre-approvals                                the pre-approvals that hold now
 #   resolve <id> done|rejected|withdrawn [--note N]
 #                                                close the pending proposal (learn: items close
 #                                                with bosun learn apply|done|reject instead).

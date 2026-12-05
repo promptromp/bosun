@@ -461,7 +461,10 @@ for them. One design, in two steps:
 **Which proposals.** Every open item whose pending proposal needs you (`approvals.needs_you`: no approval, an
 approval for an earlier version, or an approved call that failed), whatever its kind: an outward call with a spec, a
 task to accept, an outreach message, a learning change. One already approved and waiting on the orchestrator to make
-the call does not need you, and is not sent.
+the call does not need you, and is not sent; nor is a merge that a pre-approval covers (`approvals.needs_you_now`: I
+approved it ahead of time in chat, and bosun makes it once the PR is ready; [approvals.md](approvals.md#6-approved-ahead-of-time)).
+A merge it no longer covers (runs used, time past) is sent as before. The phone cannot record a pre-approval, and
+shows none yet: both are open decisions ([ROADMAP.md](../../ROADMAP.md#approvals-for-outward-calls)).
 
 **The ask's fields.** The fields every ask has, set so that a build that knows no `proposal` still fails closed, and
 four that only grow the contract:

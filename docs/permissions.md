@@ -131,6 +131,34 @@ Some routine traffic can be approved once, for good. None is, unless you configu
 Never DMs, merges, `gh api` or tracker writes. Each standing action is listed in the next check-in (`bosun ledger
 approvals --auto`).
 
+### Approving ahead of time
+
+You can approve merges before they can be made: "approve now, re-queue these as they come". The orchestrator
+shows the scope as one plan entry: the pull requests by their `mypr:` ids, the action (a merge), until when and how
+many runs each. On your yes it records it with your words (`bosun ledger pre-approve <id>... --quote '<your words>'
+[--until 8h|2d|HH:MM] [--runs N]`). Then, whenever one of them is ready (its window reported `--ci green` with nothing
+open), the orchestrator proposes the exact merge and makes it with no new question, and lists it under *Handled
+automatically*. After a merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the window has
+fixed the conflict or failure and reported green again.
+
+What bounds it, in code:
+
+- **Which pull requests.** Only the ones you named, only your own (`mypr:` items), and only while they are open.
+- **Which action.** `gh pr merge <its own URL>`, with only the flags the phone may approve (`--squash`, `--merge`,
+  `--rebase`, `--delete-branch`, `--auto`); never `--admin`, never a message, comment or anything else.
+- **Until when.** 24 hours by default, at most 7 days; and at most N runs per pull request (3 by default, at most
+  10), since each queue drop costs one.
+- **When.** Only on a ready pull request, and a second run only after the last one failed or left the merge queue,
+  so nothing is queued twice for one drop.
+- **Your words.** Recorded only in the orchestrator's session, from your last prompt, answering a reply that named
+  every one of those pull requests; refused from a terminal. They are checked against that session's transcript at
+  each run, so a pre-approval outlives the morning restart.
+- **Each call.** The guard still lets only a recorded proposal's exact call through, once.
+
+`bosun ledger pre-approvals` lists what holds now; "stop re-queueing 5" ends one (`bosun ledger pre-approve <id>
+--revoke`). A proposal a pre-approval covers waits on bosun, not on you, so it is not under *Needs you* in the
+ledger, the console or the phone. Design: [design/approvals.md](design/approvals.md#6-approved-ahead-of-time).
+
 ### Re-review requests and automated reviewers
 
 A re-review request on your pull request (outreach with purpose `review`, `gh pr edit --add-reviewer`, or a standing
