@@ -213,12 +213,14 @@ The relay deletes records once a day, at most 200 in all per sweep: `Answer` and
 `Ask`: a device check must first show that deleting one in the `Asks` zone doesn't set off the alerting
 subscription.
 
-The phone deletes one kind: a `Mac` record, when you forget that Mac (`MacForget`, `PhoneModel.forgetMac`). Only a
-Mac with a report older than 15 minutes and no request in the last day offers Forget, since a recent request would
-keep its row listed. The phone deletes every `Mac` record whose cleaned name is the row's, and a record already gone
-counts as deleted. A Mac whose relay still runs writes its record again with its next report (the relay saves it
-whole, `allKeys`), so only a dead Mac stays away. Until a newer report, the phone also hides the forgotten Mac's
-records for the rest of its run, since a query can still return a record just deleted.
+The phone deletes one kind: a `Mac` record, when you forget that Mac (`MacForget`, `PhoneModel.forgetMac`). Every
+row offers Forget, green or grey, with a record or known only from its requests. The phone deletes every `Mac`
+record whose cleaned name is the row's, and a record already gone counts as deleted. It keeps when each Mac was
+forgotten in the App Group (`forgotten-macs.json`, 30 days) and hides the Mac's records and row while its newest
+report and newest request are older than the forget (`MacForget.visibleRows`): a query can still return a record
+just deleted, and a Mac's requests of the last day would otherwise keep its row. A Mac whose relay still runs writes
+its record again with its next report (the relay saves it whole, `allKeys`, at least every 5 minutes), so only a
+dead Mac stays away, and the confirmation for a green Mac says it comes back.
 
 ## Where the identifiers come from
 

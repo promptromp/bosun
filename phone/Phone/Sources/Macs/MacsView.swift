@@ -6,9 +6,7 @@ struct MacsView: View {
   @State private var path: [String] = []
   @State private var forgetting: String?
 
-  private var rows: [MacRow] {
-    MacRows.build(macs: model.macs, asks: model.asks, waiting: model.waiting, now: Date())
-  }
+  private var rows: [MacRow] { model.macRows() }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -59,11 +57,9 @@ struct MacsView: View {
         NavigationLink(value: row.deployment) { rowView(row) }
           .accessibilityIdentifier("mac-\(row.deployment)")
           .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if MacForget.allowed(row) {
-              Button(MacForget.action) { forgetting = row.deployment }
-                .tint(.red)
-                .accessibilityIdentifier("forget-\(row.deployment)")
-            }
+            Button(MacForget.action) { forgetting = row.deployment }
+              .tint(.red)
+              .accessibilityIdentifier("forget-\(row.deployment)")
           }
       }
     }

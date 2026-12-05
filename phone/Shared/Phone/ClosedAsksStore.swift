@@ -32,6 +32,15 @@ enum ClosedAsksStore {
   static func save(_ closed: [String: String]) { file.save(closed) }
 }
 
+/// When each Mac was forgotten (cleaned name -> ISO 8601, `MacForget.stored`), so it stays away across launches.
+enum ForgottenMacsStore {
+  private static let file = GroupMapFile(
+    url: { GroupFiles.forgottenMacs }, queue: DispatchQueue(label: "bosun.forgotten"))
+
+  static func load() -> [String: String] { file.load() }
+  static func save(_ forgotten: [String: String]) { file.save(forgotten) }
+}
+
 enum MissedAsksStore {
   private static let file = GroupMapFile(
     url: { GroupFiles.missedAsks }, queue: DispatchQueue(label: "bosun.missed"))

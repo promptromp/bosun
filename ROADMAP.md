@@ -470,7 +470,9 @@ The Ask record gained `effect`.
 
 **Done (2026-12-05): forgetting a Mac.** A grey Mac with no request in the last day can be forgotten from the Macs
 tab: swipe its row, or Forget This Mac on its page. Its record leaves iCloud, and a Mac whose relay still runs comes
-back with its next report. It is how the stand-in's test Macs, still listed at the first live run, go away.
+back with its next report. It is how the stand-in's test Macs, still listed at the first live run, go away. After
+the first install it was offered on every Mac (a grey Mac with requests of the last day, and a green one, had no
+Forget), and a forget is kept until the Mac reports or asks again.
 
 **Done (2026-12-05): an answer that didn't reach its window.** The relay lists each phone answer it ran that typed
 nothing, or may not have, in its Mac record's `missed`, and reports at the next tick. The phone brings such a request

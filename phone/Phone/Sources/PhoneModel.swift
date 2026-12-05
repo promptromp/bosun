@@ -23,8 +23,8 @@ final class PhoneModel: ObservableObject {
   @Published var history: [HistoryEntry] = []
   @Published var macs: [MacRecord] = []
   @Published var macsError: String?
-  /// When each Mac was forgotten, for this run of the app (`MacForget.visible`, `forgetMac`).
-  var forgotten: [String: Date] = [:]
+  /// When each Mac was forgotten (`MacForget`, `forgetMac`), kept in the App Group across launches.
+  var forgotten = MacForget.loaded(ForgottenMacsStore.load(), now: Date())
   /// A DEBUG build launched with `-bosunDemo`: asks, History and Macs come from `DemoData`, and
   /// nothing is written to iCloud.
   let demo = BosunConfig.demo
