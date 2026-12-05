@@ -133,6 +133,14 @@ adjusts a value in `DESIGN.md` if one fails.
   A proposal's row is laid out like any request: bosun's title as the title, its body below. bosun-phone-asks
   (PR #132) makes that title the action and the body the item, so the row reads action first; the phone parses
   nothing and has no code of its own for proposals, whichever pull request lands first.
+- **A choice with a recommendation** (the owner's pick, 2026-12-05, option A of the canvas's "Long answers" row): the
+  answer button never carries the option's words, which a long option cut to "★ Roll back the invoice-exp…". It says
+  **Use recommended**, the same words as the notification's action and Siri's phrase, beside Choose…. The row shows
+  the recommended option under a small teal "★ Recommended", two lines at most, and **More** opens the row in place:
+  the whole option, the request's own text, and the other options under "Or" (`Recommendation` in
+  `phone/Shared/Codec/WaitingCards.swift`, drawn by `RecommendationBlock`). The Lock Screen card does the same in one
+  line: the option after a teal star under the title, and Use recommended on the button. Each option is a short
+  label today; a line of why for each, in More, would need bosun to send each option's description.
 - **A request:** glass back, Snooze and More buttons; a "Needs you" chip with the window and Mac; the question as the
   title; the context; the answers as an open list of choices with the recommended one marked; a filled field for
   your own answer; one wide teal "Send answer" at the bottom.

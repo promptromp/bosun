@@ -520,8 +520,9 @@ once they have a decision hook.
 fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
 primary action, amber only where something waits on you), Waiting as an open list, the header with the knot and a
 gear that opens Settings (three tabs), the card's colours, and the fonts (Atkinson Hyperlegible Next for titles, the
-wordmark in Fredoka). Still to come: `DESIGN.md` with its generated tokens, the other screens, and the Mac app
-(bosun's window).
+wordmark in Fredoka). Then short answer buttons on a choice with a recommendation: the button says Use
+recommended, and the row (and the Lock Screen card) shows the option itself, with More opening the other options in
+place. Still to come: `DESIGN.md` with its generated tokens, the other screens, and the Mac app (bosun's window).
 
 **Next, in order:**
 

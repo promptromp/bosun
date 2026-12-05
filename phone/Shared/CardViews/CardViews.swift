@@ -48,7 +48,15 @@ struct LockScreenCard: View {
         Text("Answered: \(state.answer)").font(.subheadline).lineLimit(1)
         CardMoreRow(state: state)
       } else if let label = state.recommendedLabel, state.state == .waiting {
-        Text("Recommended: \(label)").font(.subheadline).lineLimit(1)
+        // The option itself (option A): the button below says only "Use recommended".
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+          Image(systemName: "star.fill").imageScale(.small).foregroundStyle(Palette.Card.teal)
+          Text(label).lineLimit(1).truncationMode(.tail)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Recommended: \(label)")
+        .accessibilityIdentifier("card-recommendation")
         if !state.body.isEmpty { Text(state.body).font(.caption).lineLimit(1) }
       } else if !state.body.isEmpty {
         Text(state.body).font(.caption).lineLimit(2)
@@ -88,12 +96,12 @@ struct CardButtons: View {
     HStack(spacing: 8) {
       if let label = state.recommendedLabel {
         Button(intent: CardRecommendIntent(askId: state.askId, deployment: state.deployment, label: label)) {
-          // One line, tail-truncated: the longest label (70 characters) stays inside its button.
-          Text("★ \(label)").lineLimit(1).truncationMode(.tail)
+          // The option is on the line above; the button keeps to the same short words, whatever its length.
+          Text(CardActions.useRecommended).lineLimit(1)
             .foregroundStyle(Palette.Card.onTeal)
         }
         .tint(Palette.Card.teal)
-        .accessibilityLabel("Use recommended: \(label)")
+        .accessibilityLabel("\(CardActions.useRecommended): \(label)")
         .accessibilityIdentifier("card-recommended")
       }
       if let url = CardLink.choose(askId: state.askId) {

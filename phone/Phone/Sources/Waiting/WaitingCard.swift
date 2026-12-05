@@ -8,6 +8,8 @@ struct WaitingCard: View {
   /// The Mac records the model holds, for the Mac's display name.
   let macs: [MacRecord]
   let handlers: CardHandlers
+  /// More, on a choice with a recommendation: the row open to the rest.
+  @State private var expanded = false
 
   private var who: String {
     "\(MacName.text(ask.deployment, macs: macs)) \u{00B7} \(WindowLabel.text(ask.window))"
@@ -16,6 +18,7 @@ struct WaitingCard: View {
   var body: some View {
     let now = Date()
     let happens = WhatHappens.of(ask)
+    let recommendation = Recommendation.of(ask)
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         Text(who)
@@ -27,15 +30,19 @@ struct WaitingCard: View {
         .padding(.top, 6)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("title-\(ask.askId)")
+      if let recommendation {
+        RecommendationBlock(recommendation: recommendation, askId: ask.askId, expanded: $expanded)
+          .padding(.top, 6)
+      }
       if let happens { explanation(happens).padding(.top, 6) }
-      CardActionRow(ask: ask, handlers: handlers).padding(.top, 8)
+      CardActionRow(ask: ask, handlers: handlers).padding(.top, recommendation == nil ? 8 : 0)
     }
     .padding(.top, 14).padding(.bottom, 6)
     .frame(maxWidth: .infinity, alignment: .leading)
     .contentShape(Rectangle())
     .onTapGesture(perform: handlers.open)
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(spoken(happens, now: now))
+    .accessibilityLabel(spoken(happens, recommendation, now: now))
     .accessibilityIdentifier("row-\(ask.askId)")
   }
 
@@ -47,11 +54,12 @@ struct WaitingCard: View {
   }
 
   /// "work, invoice-exporter, 4 minutes ago. Push the fix? Pushes 3 commits…": the card read as one element.
-  private func spoken(_ happens: WhatHappens?, now: Date) -> String {
+  private func spoken(_ happens: WhatHappens?, _ recommendation: Recommendation?, now: Date) -> String {
     let mac = MacName.text(ask.deployment, macs: macs)
     let age = Ages.spoken(ask.sentAt, now: now)
     let head = "\(mac), \(WindowLabel.text(ask.window)), \(age)."
-    return [head, ask.title, happens?.text].compactMap { $0 }.joined(separator: " ")
+    return [head, ask.title, recommendation.map { "\($0.spoken)." }, happens?.text].compactMap { $0 }
+      .joined(separator: " ")
   }
 }
 
