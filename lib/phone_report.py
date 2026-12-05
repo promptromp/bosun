@@ -23,7 +23,17 @@ HOLD_WAIT_SECONDS = 120  # ...or the ask has waited this long
 
 PROPOSAL_KIND = "proposal"
 PROPOSAL_TEXT_MAX = 600  # as a window ask's body (claude_prompts.BODY_CHARS)
+PROPOSAL_CHANGE_MAX = 4000  # the full change, shown on tap (an iCloud record holds far more)
 PROPOSAL_EFFECT = "Approve it at the Mac, in the orchestrator's window."
+PROPOSAL_YES = "Approve"
+PROPOSAL_NO = "Reject"
+DECIDE_AUTH_CATEGORY = "ASK_DECIDE_AUTH"
+TASK_EFFECT = "Approve accepts the task for bosun to hand over; Reject declines it, for good."
+CALL_EFFECT = "Approve lets bosun make exactly this call, once; Reject drops the proposal."
+LEARNING_EFFECT = (
+    "Approve is your yes: the orchestrator applies the change as the item says; "
+    "Reject closes it, rejected from the phone."
+)
 AT_MAC_CATEGORY = "ASK_AT_MAC"
 
 _WORKING = frozenset({"busy", "shell"})
@@ -56,6 +66,14 @@ class ProposalFacts:
     spec_hash: str | None  # approvals.spec_hash of its spec; None: it has no spec
     proposed_at: datetime
     failed_at: str | None = None  # when its approved call was made and failed, which puts it back to you
+    answerable: bool = False  # the phone may approve or reject it (approvals.phone_answerable)
+    # What the card says (phone_proposals.describe): the kind, its label for the title, the body that says
+    # what Approve does and on which item, the full change shown on tap, and what each answer does.
+    subject: str = "other"  # learning, merge, ready, task or other
+    label: str = ""  # "Merge PR", "Learning: change bosun", ...; empty: "Proposal"
+    body: str = ""  # empty: the action line
+    change: str = ""  # the full change, redacted, at most PROPOSAL_CHANGE_MAX
+    effect: str = ""  # what Approve and Reject do, for an answerable one
 
 
 @dataclass(frozen=True)
@@ -181,14 +199,13 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
     """A proposal as an ask the phone shows at the Mac whatever its build: a kind it may not know, which it
     reads as a dialog, and the dialog's category (docs/design/phone-relay.md, "Proposals on the phone")."""
     since = _aware(proposal.proposed_at)
-    version = (_time(since), proposal.spec_hash or "", proposal.failed_at or "")
     action = proposal.action[:PROPOSAL_TEXT_MAX]
     entry: dict[str, Any] = {
-        "id": proposal_id(proposal.item_id, version),
+        "id": proposal_ask_id(proposal),
         "window": facts.window or "orchestrator",
         "kind": PROPOSAL_KIND,
-        "title": f"Proposal: {proposal.title or proposal.item_id}"[:PROPOSAL_TEXT_MAX],
-        "body": action,
+        "title": f"{proposal.label or 'Proposal'}: {proposal.title or proposal.item_id}"[:PROPOSAL_TEXT_MAX],
+        "body": (proposal.body or action)[:PROPOSAL_TEXT_MAX],
         "options": [],
         "recommended": None,
         "takesText": False,
@@ -199,11 +216,34 @@ def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dic
         "held": _held(facts, since),
         "item": proposal.item_id,
         "action": action,
-        "answerable": False,
+        "answerable": proposal.answerable,
+        "proposalKind": proposal.subject,
+        "change": (proposal.change or proposal.action)[:PROPOSAL_CHANGE_MAX],
     }
+    if proposal.answerable:  # step 2: Approve or Reject behind Face ID (bosun phone answer --choice)
+        entry.update(
+            yes=PROPOSAL_YES,
+            no=PROPOSAL_NO,
+            effect=proposal.effect or (CALL_EFFECT if proposal.spec_hash else TASK_EFFECT),
+            category=DECIDE_AUTH_CATEGORY,
+        )
     if proposal.spec_hash:
         entry["specHash"] = proposal.spec_hash
     return since, entry
+
+
+def proposal_ask_id(proposal: ProposalFacts) -> str:
+    """The ask's id: another one whenever the proposal comes back to me (re-proposed, its text or spec
+    changed, its approved call failed), since the phone keeps a closed id closed for a day; and another
+    one for another text, since a task's acceptance has no spec and Approve on the phone answers the
+    text it showed."""
+    version = (
+        _time(_aware(proposal.proposed_at)),
+        proposal.spec_hash or "",
+        proposal.failed_at or "",
+        proposal.action,
+    )
+    return proposal_id(proposal.item_id, version)
 
 
 def _asks(facts: PhoneFacts) -> list[dict[str, Any]]:

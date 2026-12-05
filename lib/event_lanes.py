@@ -1,8 +1,8 @@
 """When pending events are due for delivery: lanes and their timing (design: docs/design/events.md).
 
-Pure. Two lanes: the fast one (BOSUN_EVENTS_FAST_KINDS: by default Slack activity for me and
-windows waiting at a prompt) and the routine one (reports, what I said, outreach drafts, tasks,
-reviews). Each has a debounce (its newest event this old: a burst becomes one delivery) and a
+Pure. Two lanes: the fast one (BOSUN_EVENTS_FAST_KINDS: by default Slack activity for me, my answers
+from the phone and windows waiting at a prompt) and the routine one (reports, what I said, outreach
+drafts, tasks, reviews). Each has a debounce (its newest event this old: a burst becomes one delivery) and a
 longest wait (its oldest event this old: a steady trickle still goes). While I am away (nobody
 typed in tmux for BOSUN_EVENTS_AWAY_MINUTES, or no client is attached), the routine lane uses
 the longer away timing. A delivery takes every pending event, whichever lane made it due.
