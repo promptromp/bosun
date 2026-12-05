@@ -132,6 +132,31 @@ class AnswerKeys:
 
 
 @dataclass(frozen=True)
+class Decision:
+    """An answer handed to an agent's own hook (design: docs/design/prompt-answers.md): a permission's yes or
+    no, or a question's option by its position (1-based), never its label, which the hook reads from the
+    agent's own request."""
+
+    choice: str  # yes | no | option
+    position: int | None = None  # the option's, for `option`
+
+
+@dataclass(frozen=True)
+class Decider:
+    """How an agent's own hook takes an answer while its prompt waits, with no keys and no screen. Each
+    function takes bosun's state folder, the window, the ask's key and the agent's session id."""
+
+    # whether a live hook waits at that ask now
+    waiting: Callable[[Path, str, str, str], bool]
+    # the answer handed to it (written once, atomically)
+    hand: Callable[[Path, str, str, str, Decision], None]
+    # whether the hook has taken it
+    taken: Callable[[Path, str, str, str], bool]
+    # the answer taken back before the hook took it: True when it was, False when the hook had taken it
+    withdraw: Callable[[Path, str, str, str], bool]
+
+
+@dataclass(frozen=True)
 class AskReader:
     """How bosun reads what an agent's waiting window asks, and answers it."""
 
@@ -142,8 +167,10 @@ class AskReader:
     keys: AnswerKeys | None = None  # None: its prompts are not answered from the phone
     # (an ask, a capture of its pane) -> whether the screen still shows that ask; None: never checked
     shows: Callable[[Ask, str], bool] | None = None
-    # (an ask) -> whether `shows` can ever tell it on the pane; None: no ask can be
+    # (an ask) -> whether the phone may answer it at all (the scope, and that `shows` can tell it on the pane)
     verifiable: Callable[[Ask], bool] | None = None
+    # the agent's own hook, which takes an answer with no keys; None: this agent has none
+    decide: Decider | None = None
 
     def answerable(self, ask: Ask) -> bool:
         """Whether the phone may answer <ask>: keys to type it, and a screen check that can verify it. Any

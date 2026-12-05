@@ -261,18 +261,23 @@ def _recorded(items: Mapping[str, Any], answer: Answer) -> bool:
     return False
 
 
+def refusal(
+    why: str, window: str | None = None, reason: str = phone_answer.KIND_NOT_ANSWERED
+) -> phone_answer.Outcome:
+    """Exit 4, with its reason (phone_answer.REASONS): by default, a proposal the phone may not answer."""
+    return phone_answer.refused(phone_answer.Refusal(reason, why), window)
+
+
 def _found(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str, Any]:
     """The item whose proposal the phone answers, in the phone's scope; else _Unchanged with the exit."""
     item = find(book["items"], answer.ask_id)
     if item is None and _recorded(book["items"], answer):
         raise _Unchanged(phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True))
     if item is None:
-        raise _Unchanged(phone_answer.Outcome(phone_answer.GONE, CHANGED))
+        raise _Unchanged(phone_answer.Outcome(phone_answer.GONE, CHANGED, reason=phone_answer.CHANGED))
     scope = approvals.phone_scope_problem(item)
     if scope or not approvals.phone_answerable(item):
-        raise _Unchanged(
-            phone_answer.refused(f"{scope or 'not answerable from the phone'}; answer it at the Mac")
-        )
+        raise _Unchanged(refusal(f"{scope or 'not answerable from the phone'}; answer it at the Mac"))
     return item
 
 
@@ -320,7 +325,7 @@ def write(state_dir: Path, answer: Answer, env: Mapping[str, str]) -> phone_answ
     except WriteRefused as refused:
         return phone_answer.Outcome(phone_answer.NOT_LOCKED, f"the ledger takes no writes now ({refused})")
     except ledger.LedgerError as error:  # the write raised, so nothing was saved
-        return phone_answer.refused(f"{error}; answer it at the Mac", window)
+        return refusal(f"{error}; answer it at the Mac", window)
     ledger.emit(EVENT, done["id"], window=window or "", summary=done["summary"], detail=done["detail"])
     return phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True)
 
@@ -336,12 +341,12 @@ def _reject_learning(
     try:
         with learn.state_lock(config.learn_dir):
             if find(ledger.load()["items"], answer.ask_id) is None:
-                return phone_answer.Outcome(phone_answer.GONE, CHANGED)
+                return phone_answer.Outcome(phone_answer.GONE, CHANGED, reason=phone_answer.CHANGED)
             learn.close_item(config, item_id, "rejected", LEARN_REJECT_NOTE)
     except WriteRefused as refused:
         return phone_answer.Outcome(phone_answer.NOT_LOCKED, f"the ledger takes no writes now ({refused})")
     except (learn.LearnError, ledger.LedgerError) as error:
-        return phone_answer.refused(f"{error}; answer it at the Mac", window)
+        return refusal(f"{error}; answer it at the Mac", window)
     summary = "rejected the learning change on the phone"
     ledger.emit(EVENT, item_id, window=window or "", summary=summary, detail="")
     return phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True)
@@ -351,6 +356,8 @@ def answer(
     state_dir: Path, ask_id: str, choice: str | None, text: str | None, record: str, env: Mapping[str, str]
 ) -> phone_answer.Outcome:
     """`bosun phone answer <proposal id>`: --choice Approve or Reject only (exit 4 otherwise)."""
-    if text is not None or choice not in (PROPOSAL_YES, PROPOSAL_NO):
-        return phone_answer.refused(TAKES_CHOICE)
+    if text is not None:
+        return refusal(TAKES_CHOICE, reason=phone_answer.TEXT_REFUSED)
+    if choice not in (PROPOSAL_YES, PROPOSAL_NO):
+        return refusal(TAKES_CHOICE, reason=phone_answer.LABEL_UNKNOWN)
     return write(state_dir, Answer(ask_id, choice, record or ask_id), env)

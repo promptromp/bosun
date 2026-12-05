@@ -328,7 +328,9 @@ def test_answering_a_proposal_goes_to_the_ledger(tmp_path: Path, capsys: pytest.
     assert phone_live.answer_command(env, args) == 3
     out = json.loads(capsys.readouterr().out)
     assert out["answered"] is False and "changed or was settled" in out["error"]
+    assert out["reason"] == "changed"
     args = argparse.Namespace(
         id="proposal:abc:0000000000000001", choice="Yes", text=None, json=True, answer=""
     )
     assert phone_live.answer_command(env, args) == 4
+    assert json.loads(capsys.readouterr().out)["reason"] == "label-unknown"

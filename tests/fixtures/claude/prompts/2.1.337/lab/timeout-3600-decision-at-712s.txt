@@ -1,0 +1,4 @@
+1796460692 start 1796460692901239000 echo late > late.txt
+1796461404 dialog-before=1
+1796461405 decide 1796460692901239000
+1796461412 after: late.txt=$LAB/repo/late.txt dialog=0

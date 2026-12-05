@@ -14,7 +14,7 @@ append and a trim hold the window's lock (`<window>.lock` beside its file), and 
 | Event | kind | detail | extra |
 |---|---|---|---|
 | PermissionRequest | tool name | what it runs or touches (`command`, `file_path`, `url`, ...) | `tool_use_id` when the payload has one (none on 2.1.332) |
-| PreToolUse | tool name | as for PermissionRequest | `tool_use_id`; `at` to the millisecond |
+| PreToolUse | tool name | as for PermissionRequest | `tool_use_id`; `at` to the millisecond; `input_sha`, a digest of the whole input (never the input), by which the phone's decision bridge ties a PermissionRequest to its call ([prompt-answers.md](prompt-answers.md)) |
 | PostToolUse, PostToolUseFailure | tool name | | `tool_use_id`; `at` to the millisecond |
 | Notification | `notification_type` | the message | |
 | Stop | | | `running`: the background tasks still running (type, command or description) |
