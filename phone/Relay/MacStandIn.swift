@@ -12,21 +12,25 @@ func macReport(_ optionValues: [String: String]) async {
   status.closed = StandIn.parseClosed(optionValues["close"] ?? "")
   let who = deployment(optionValues)
   do {
-    // `--close` saves the Closes record too, as the relay does, so the phone's silent push for a close can be tried.
-    if !status.closed.isEmpty {
-      let closed = Dictionary(status.closed.map { ($0, now) }, uniquingKeysWith: { first, _ in first })
-      let closes = RecordCodec.record(MacCloses(deployment: who, savedAt: now, closed: closed))
-      _ = try await CloudOps.save(database(), closes, policy: .allKeys)
-    }
     let record = RecordCodec.record(MacRecord(deployment: who, reportedAt: now, status: status))
     _ = try await CloudOps.save(database(), record, policy: .allKeys)
-    emit([
-      "command": "mac-report", "deployment": who, "scenario": scenario, "reportedAt": ISO.format(now),
-      "closed": status.closed,
-    ])
   } catch {
     fail("save Mac: \(error)")
   }
+  // `--close` saves the Closes record too, as the relay does, so the phone's silent push for a close can be tried.
+  if !status.closed.isEmpty {
+    let closed = Dictionary(status.closed.map { ($0, now) }, uniquingKeysWith: { first, _ in first })
+    do {
+      let closes = RecordCodec.record(MacCloses(deployment: who, savedAt: now, closed: closed))
+      _ = try await CloudOps.save(database(), closes, policy: .allKeys)
+    } catch {
+      fail("save Closes (the Mac record was saved; is the Closes record type deployed?): \(error)")
+    }
+  }
+  emit([
+    "command": "mac-report", "deployment": who, "scenario": scenario, "reportedAt": ISO.format(now),
+    "closed": status.closed,
+  ])
 }
 
 func requestCommand(_ optionValues: [String: String]) async {

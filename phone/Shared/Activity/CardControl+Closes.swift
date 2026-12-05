@@ -62,13 +62,16 @@ extension CardControl {
         await set(card, CardPlan.nextWaiting(current, known: known, by: path, at: Date()))
         return "moved askId=\(current.askId) reason=snoozed"
       }
-      // The card shows a request that has left Waiting: it goes idle.
+      // The card shows a request that has left Waiting (closed at its Mac, dismissed, expired): it moves to the next
+      // one waiting, or goes idle.
       let hasLeftWaiting =
         current.state == .waiting
         && WaitingSet.isGone(askId: current.askId, deployment: current.deployment, sentAt: current.sentAt)
       if hasLeftWaiting {
-        await set(card, .idle(by: path, at: Date(), deployment: current.deployment))
-        return "idled askId=\(current.askId) reason=not-waiting"
+        let next = CardPlan.nextWaiting(current, known: known, by: path, at: Date())
+        await set(card, next)
+        let moved = next.state == .idle ? "idled" : "moved to=\(next.askId)"
+        return "\(moved) askId=\(current.askId) reason=not-waiting"
       }
       // iOS still reports something other than what this phone set: set it again.
       if card.content.state != current {

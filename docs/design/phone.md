@@ -93,10 +93,12 @@ as a plain approval). The notification service extension fetches the record when
 | `bosun-ask-created-v1` | query | never (retired) | Its alert used localization keys, and iOS discards every change the extension makes to such an alert. The relay's test commands can still delete it |
 
 Registering a subscription that exists is harmless, so the app does it at every launch, background launches
-included. The closes subscription is a query subscription with no zone, so it covers the whole private database,
-the default zone included; a database subscription would not do, since the default zone takes no part in those
-(Apple's `CKSubscription.h`). The retired `bosun-ask-created-v1`, a query subscription with no zone on records
-that were then in the default zone, fired on the device. The relay polls rather than subscribing: pushes to Macs are reported unreliable.
+included. The closes subscription is a query subscription with no zone, which Apple's `CKSubscription.h` says
+covers the whole database; a database subscription would not do, since the default zone takes no part in those.
+What a device has shown is less: the retired `bosun-ask-created-v1`, a query subscription with no zone on records
+then in the default zone, sent its alert on creation. A silent push on an update of a default-zone record is
+unproven, and it is the closes push's usual case, since each Mac has one `Closes` record and every close after the
+first changes it: it is the first check on the device ([the next build](#the-next-build)). The relay polls rather than subscribing: pushes to Macs are reported unreliable.
 
 ## The Lock Screen card and card mode
 
@@ -148,8 +150,9 @@ which:
 
 Every other background refresh of the card reads the closes too: a launch, a notification response or a card
 button (the card's refresh), the new-request push (`path=bg`, beside the record's fetch) and the notification
-service extension, after its alert is out (`nse-closes`). So a closes push that never came is made up by the next
-of these.
+service extension (`nse-closes`: beside its alert's work, never holding the alert, and best effort, since iOS may end
+the extension once the alert is out). So a closes push that never came is made up by the next of these. A request
+that leaves Waiting any other way (dismissed, expired) moves the card on in the same way.
 
 The limits are iOS's: a silent push is low priority and iOS delivers it when it chooses, usually within seconds
 on a charged phone in use, later in Low Power Mode or on a low battery, and several in a burst may arrive as one.
@@ -350,9 +353,9 @@ From the TestFlight builds' reviews, in order:
    (`resume=nothing-new`); and once from a cold launch. **So is the closes push**
    ([above](#when-a-request-is-closed-at-the-mac)): with the card showing a request and the app in the background,
    answer it at the Mac; the Mac's `watch` should show `la-update path=closes ... closes=ok ... added=1` and the card
-   go idle or move on within seconds, the request's notification gone. Then the same in Low Power Mode, with the
-   app swiped closed (nothing until it opens), and a second answer at the Mac while the first `Closes` record
-   exists (an update, which `.firesOnRecordUpdate` must deliver).
+   go idle or move on within seconds, the request's notification gone. First of all a second answer at the Mac
+   while that Mac's `Closes` record exists: an update, which `.firesOnRecordUpdate` must deliver, and the push's
+   usual case. Then the same in Low Power Mode, and with the app swiped closed (nothing until it opens).
 4. **A lost reply when saving a command** can still lead, on one path, to a second send.
 5. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
 6. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
