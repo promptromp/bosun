@@ -353,7 +353,13 @@ def raise_new(new: list[Drop]) -> None:
         for drop in new:
             item = book["items"].get(drop.watched.item_id)
             if item is not None and not recorded(item, drop.watched.merge_at):
-                fields = {"merge_at": drop.watched.merge_at, "cause": drop.cause, "run": drop.run_url}
+                fields = {
+                    "merge_at": drop.watched.merge_at,
+                    "cause": drop.cause,
+                    "run": drop.run_url,
+                    "command": drop.watched.command,  # the merge to propose again, word for word
+                    "auto_merge": "on" if drop.auto_merge else "",
+                }
                 ledger.record(item, DROPPED, drop.summary, **fields)
                 now_recorded.append(drop)
     for drop in now_recorded:

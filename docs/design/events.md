@@ -519,7 +519,9 @@ time of the last merge run (a re-queue starts again):
 | anything else (UNKNOWN, a cancelled group alone, mergeable with no group yet) | none: read again next time |
 
 A drop is recorded once per merge run on the item, a `queue-dropped` history entry with `merge_at`,
-`cause` and the failed run's link, with no state change. With events on, it becomes a `merge-queue` event
+`cause`, the failed run's link, `command` (the merge to propose again, word for word) and `auto_merge`
+(`on` while it still is), with no state change. Those fields are what a scoped approval given ahead of
+time can match a re-queue against, without reading the text. With events on, it becomes a `merge-queue` event
 whose detail is the next step:
 
     - 12:40 mypr:acme/exporter#102 (held by exporter) left the merge queue: approved merge run at

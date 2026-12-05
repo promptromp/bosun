@@ -147,6 +147,8 @@ class QueueWatchTest(unittest.TestCase):
         self.assertIn(f"bosun ledger propose '{PR}' --run '{MERGE}'", lines[0])
         [entry] = self.dropped()
         self.assertEqual((entry["cause"], entry["merge_at"]), (queue_watch.CONFLICT, MERGE_RUN))
+        self.assertEqual(entry["command"], MERGE)  # what a re-queue proposes, word for word
+        self.assertNotIn("auto_merge", entry)
         self.assertEqual(self.item()["state"], state_before)
         [event] = self.queued()
         self.assertEqual((event.item, event.window, event.origin), (PR, WINDOW, "checkin"))
@@ -164,6 +166,7 @@ class QueueWatchTest(unittest.TestCase):
             "auto-merge is still on, so it queues itself once its checks pass (no new proposal)", lines[0]
         )
         self.assertNotIn("bosun ledger propose", lines[0])
+        self.assertEqual(self.dropped()[0]["auto_merge"], "on")
 
     def test_a_failed_queue_run_since_the_merge_run(self) -> None:
         runs = [group_run("2026-01-05T10:05:00Z", "failure"), group_run("2026-01-05T10:05:01Z", "success")]
