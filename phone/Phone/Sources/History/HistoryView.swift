@@ -47,6 +47,8 @@ struct HistoryView: View {
           list
         }
       }
+      // Every state on bosun's ground, the empty and error screens too (the system's empty view has none).
+      .bosunGround()
       .navigationTitle("History")
       .appHeader()
       .navigationDestination(for: HistoryEntry.self) { entry in

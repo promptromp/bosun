@@ -31,7 +31,7 @@ final class PhoneModel: ObservableObject {
 
   init() {
     // The demo folder is fresh at each launch: seed its History once.
-    if demo { HistoryStore.seedIfAbsent(DemoData.history(now: Date())) }
+    if demo, !Self.demoEmpty { HistoryStore.seedIfAbsent(DemoData.history(now: Date())) }
   }
   @Published var asksError: String?
   /// One short line for the default UI after a refused answer ("Already answered"); WaitingView clears it.
@@ -221,7 +221,9 @@ final class PhoneModel: ObservableObject {
   func loadAsks() async {
     if demo {
       let now = Date()
-      asks = DemoData.asks(now: now) + (Self.demoProposal ? [DemoData.proposal(now: now)] : [])
+      asks =
+        Self.demoEmpty
+        ? [] : DemoData.asks(now: now) + (Self.demoProposal ? [DemoData.proposal(now: now)] : [])
       asksError = nil
       recompute()
       return
@@ -278,7 +280,7 @@ final class PhoneModel: ObservableObject {
   func loadMacs() async {
     if demo {
       let now = Date()
-      var demoMacs = DemoData.macs(now: now)
+      var demoMacs = Self.demoEmpty ? [] : DemoData.macs(now: now)
       // As for real: the Mac lists the miss once the phone has answered.
       if let askId = Self.demoMiss, AnsweredAsks.ids().contains(askId) {
         demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
@@ -375,6 +377,9 @@ final class PhoneModel: ObservableObject {
 
   /// `-bosunDemoProposal`: in demo mode, an orchestrator proposal joins the requests (`DemoData.proposal`).
   private static var demoProposal: Bool { ProcessInfo.processInfo.arguments.contains("-bosunDemoProposal") }
+
+  /// `-bosunDemoEmpty`: in demo mode, nothing at all: no requests, no Macs, no History (the empty screens).
+  private static var demoEmpty: Bool { ProcessInfo.processInfo.arguments.contains("-bosunDemoEmpty") }
 
   /// `-bosunDemoMiss <askId>`: in demo mode, that request's Mac lists its answer as missed once it is answered
   /// (`DemoData.withMiss`).
