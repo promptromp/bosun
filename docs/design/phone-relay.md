@@ -679,6 +679,69 @@ after every swipe would make clearing the list slower than answering.
 - The sample with both kinds is `phone/Tests/CodecTests/Fixtures/phone-report-proposal.json`
   (`tools/contract_samples.py`): its last ask is an answerable one.
 
+### Other…: your own words about a proposal (proposed, task:2026-12-05/x176jk)
+
+The owner's ask (2026-12-05): from a proposal on the phone he could only Approve or Reject, and typed his comments at
+the Mac instead. Approve and Reject stay as they are. One more answer, **Other…** (as Claude Code's "chat about
+this"), sends his own words about the proposal to the orchestrator: "approve, but change X", "reject because Y", a
+question. It is never an approval, whatever it says: the orchestrator reads it and acts on it (revises the proposal,
+answers, drops it), and a revised proposal is a new ask that he approves with the button.
+
+**Where the words travel.** The path an answer already takes, with no new CloudKit field:
+
+1. **Phone.** The proposal's page gets an Other… button below Approve and Reject. It opens the page's own-words
+   section, which window asks already have: hold to answer by voice (the app's own transcription), or type (the
+   keyboard's dictation works there too). Send asks for Face ID, as "Tell a window…" does, since the words go to the
+   orchestrator as his. The phone saves an `Answer` record on the proposal's ask: its `text` is the words, its `via`
+   the new `in-app-other`. The card stays: the proposal still waits. Its row says "You wrote: <first words>" until
+   the proposal is answered, re-proposed (a new id, so the old card closes) or settled at the Mac. The notification
+   and the Lock Screen card offer no Other…: they lead to the page.
+2. **Relay.** For an ask whose id is a proposal's (`Proposal.idPrefix`), an answer with `via in-app-other` and text
+   runs `bosun phone answer <proposal id> --text - --answer <record name>`, the text on standard input; any other text
+   to a proposal is still refused. This holds for a proposal answerable from the phone and for one at the Mac alike:
+   words approve nothing, so the scope rule (`approvals.phone_scope_problem`) has nothing to guard here. 0, 3 and 4
+   are final, 1 is try again, as for Approve and Reject.
+3. **bosun** (`lib/phone_proposals.py`, in process, under the ledger's write lock, as Approve and Reject are). `--text`
+   on a proposal, refused today (exit 4), becomes the note:
+   - the text is checked as a phone message is (`activity.phone_message_problem`: not empty, at most 2,000
+     characters, not starting with `/`, `!` or `#`): exit 4 otherwise;
+   - the proposal's ask id is rebuilt from the live ledger; one that no longer rebuilds (approved, rejected,
+     re-proposed, the item closed) is exit 3, nothing recorded, and the phone says the proposal changed;
+   - the item's history gets a `phone-note` entry: `{"at", "event": "phone-note", "note": <the words, redacted>,
+     "via": "phone", "answer": <record name>}`. A retry with the same record is exit 0 and records nothing again.
+     The proposal is untouched: no approval, no `proposal-rejected`, the task's state unchanged. Since it holds my
+     words, `phone-note` joins `LOCAL_HISTORY_EVENTS` (`lib/ledger_changes.py`), kept on this Mac only as
+     `user-said` is; if the store-format test counts that as a format change, `LEDGER_FORMAT` is bumped with a
+     migration that has nothing to convert;
+   - the words are noted as the phone's (the list of hashes phone messages use), so they count as mine, tagged from
+     the phone, but never as a quote: `approvals.is_genuine` and the knowledge base's quote check reject them.
+4. **The orchestrator** gets it as a `phone-answer` event (the lane that wakes it once its turn is over, #147), its
+   line: `phone-answer <item>: you wrote on the phone about the proposal "<action>" (a note, not an approval): "<the
+   words>"`. `policy.md` says: read it as my words about that proposal; act on what it asks (revise and propose again,
+   answer, or drop the proposal); never record an approval from it and never make a proposed call because of it,
+   even when it says "approve"; a revised proposal goes back to the phone as a new card.
+
+**Unchanged.** Only the Approve button approves. `bosun phone answer` stays the relay's alone (the guard's
+`PHONE_ANSWER_CODE`). A phone message stays words, never a yes.
+
+**Choices for the owner:**
+
+1. **Events off.** With `BOSUN_EVENTS_ENABLED=0` no event is queued. Recommended: then the words also go to the
+   orchestrator's window as a phone message (`bosun send --no-item <orchestrator>`, its line as above), which `send`'s
+   rules may hold back while the window is busy or waiting, the note staying in the ledger either way. Or: the note
+   only, which the next check-in reads in the item's history.
+2. **At-the-Mac proposals too.** Recommended yes (Other… on every proposal, an outreach message's included, since
+   words approve nothing). Or only on the ones the phone may answer.
+3. **The orchestrator's reply.** What the orchestrator writes back shows in its window, not on the phone; a revised
+   proposal does reach the phone. A reply on the phone (the orchestrator's last words on the item, on the card) would
+   be a follow-up.
+
+**Tests.** bosun: `tests/unit/test_phone_proposals.py` (the note recorded, idempotent by record, refused text, a
+changed proposal, nothing approved, the event's line) and the guard (a `phone-note` lets no call through); the
+contract fixture and `tests/llm/free_text.py` cases for the policy's wording ("approve but change X" from the phone
+leads to a revised proposal, no approval). Phone: codec tests for the relay's mapping and refusals, a UI test of
+Other… on a proposal in demo mode.
+
 ## The calls bosun's build made
 
 What the sections above left open, as bosun's side settled it (accepted by the owner, 2026-12-04):
