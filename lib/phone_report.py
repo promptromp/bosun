@@ -29,6 +29,10 @@ PROPOSAL_YES = "Approve"
 PROPOSAL_NO = "Reject"
 DECIDE_AUTH_CATEGORY = "ASK_DECIDE_AUTH"
 TASK_EFFECT = "Approve accepts the task for bosun to hand over; Reject declines it, for good."
+PLAN_EFFECT = (
+    "Approve is your yes to this plan: the orchestrator carries it out, and any message or call it needs "
+    "still comes to you; Reject drops the proposal, and the task stays as it is."
+)
 CALL_EFFECT = "Approve lets bosun make exactly this call, once; Reject drops the proposal."
 LEARNING_EFFECT = (
     "Approve is your yes: the orchestrator applies the change as the item says; "
@@ -69,7 +73,7 @@ class ProposalFacts:
     answerable: bool = False  # the phone may approve or reject it (approvals.phone_answerable)
     # What the card says (phone_proposals.describe): the kind, its label for the title, the body that says
     # what Approve does and on which item, the full change shown on tap, and what each answer does.
-    subject: str = "other"  # learning, merge, ready, task or other
+    subject: str = "other"  # learning, merge, ready, task, plan or other
     label: str = ""  # the action the title leads with: "Merge PR", "Change bosun", ...; empty: "Proposal"
     subtitle: str = (
         ""  # what it is about: "GitHub PR · merge · acme/web#9", "Learning · bosun change · learn:..."

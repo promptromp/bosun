@@ -165,7 +165,6 @@ def test_the_phone_approves_no_message_and_no_other_kind() -> None:
         _item(PR, {"action": "a", "proposed_at": AT}, state="open"),
         _item("learn:2026-12-05/aaaaaa", {"action": "a", "proposed_at": AT}, fields={"target": "outreach"}),
         _item("learn:2026-12-05/aaaaaa", {"action": "a", "proposed_at": AT}, state="applied"),
-        _item(TASK, {"action": "a", "proposed_at": AT}, state="accepted"),
         _item(TASK, {"action": "a", "proposed_at": AT, "spec": approvals.run_spec(f"gh pr ready {PR_URL}")}),
     ]:
         assert approvals.phone_scope_problem(item), item
@@ -488,3 +487,53 @@ def test_reject_on_a_learning_change_is_learns_reject(state: Path) -> None:
     item = items(state)[LEARN]
     assert item["state"] == "rejected" and item["proposal"] is None
     assert any(phone_proposals.LEARN_REJECT_NOTE in str(h.get("note")) for h in item["history"])
+
+
+# ---- a plan on a task already accepted (a pre-approval of work to come) ----------------------------------
+
+PLAN_TASK = "task:2026-12-05/dddddd"
+PLAN = "Pre-approval: once #140 merges, build the relay from main and install it on this Mac"
+
+
+def _plan(directory: Path) -> None:
+    run("upsert", PLAN_TASK, "--kind", "task", "--title", "Relay on the Mac")
+    run("propose", PLAN_TASK, "hand it over")
+    run("transition", PLAN_TASK, "accepted", "--evidence", "user: yes", "--note", "accepted")
+    run("propose", PLAN_TASK, PLAN)
+
+
+def test_a_plan_on_an_accepted_task_is_labelled_a_plan_and_answerable() -> None:
+    accepted = _item(TASK, {"action": PLAN, "proposed_at": AT}, state="accepted")
+    assert approvals.is_task_plan(accepted) and approvals.phone_answerable(accepted)
+    card = phone_proposals.describe(accepted)
+    assert (card.subject, card.label, card.subtitle) == ("plan", "Approve plan", f"Task · plan · {TASK}")
+    assert card.body == f"On {TASK}. Approve says yes to this plan; the orchestrator carries it out: {PLAN}"
+    assert card.effect == phone_report.PLAN_EFFECT
+    proposed = _item(TASK, {"action": "hand it over", "proposed_at": AT})
+    assert not approvals.is_task_plan(proposed)
+    assert phone_proposals.describe(proposed).label == "Accept task"
+
+
+def test_approve_on_a_plan_records_my_yes_and_leaves_the_task_as_it_is(state: Path, tmp_path: Path) -> None:
+    _plan(state)
+    assert (
+        answer(state, ask_of(state, PLAN_TASK), "Approve", record="answer-record-4").exit == phone_answer.OK
+    )
+    item = items(state)[PLAN_TASK]
+    assert item["state"] == "accepted"
+    proposal = item["proposal"]
+    assert proposal["approval"]["via"] == "phone" and proposal["approval"]["answer"] == "answer-record-4"
+    assert approvals.proposal_label(proposal) == approvals.PHONE_APPROVED_TEXT_LABEL
+    assert phone_proposals.facts_of(item) is None  # no longer waits on me
+    (event,) = events.read_queue(events.events_dir(state))
+    assert (event.summary, event.detail) == ("approved the plan on the phone", PLAN)
+    assert approvals.needs_you(dict(proposal, action=PLAN + " and more"))  # tied to the exact text
+    assert not guard_allows(state, tmp_path, "bosun phone relay on")  # no call rides on a plan's yes
+
+
+def test_reject_on_a_plan_drops_the_proposal_only(state: Path) -> None:
+    _plan(state)
+    assert answer(state, ask_of(state, PLAN_TASK), "Reject").exit == phone_answer.OK
+    item = items(state)[PLAN_TASK]
+    assert item["state"] == "accepted" and item["proposal"] is None
+    assert any(h["event"] == "proposal-rejected" and h.get("via") == "phone" for h in item["history"])

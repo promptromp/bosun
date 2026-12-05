@@ -23,6 +23,7 @@ import redact
 from phone_report import (
     CALL_EFFECT,
     LEARNING_EFFECT,
+    PLAN_EFFECT,
     PROPOSAL_NO,
     PROPOSAL_YES,
     TASK_EFFECT,
@@ -135,6 +136,17 @@ def _spec_card(item: Mapping[str, Any], spec: Mapping[str, Any], action: str) ->
     return Card("other", f"Call {tool}", f"Tool · {tool} · {_ref(item)}", body, action)
 
 
+def _task_card(item: Mapping[str, Any], action: str) -> Card:
+    """A proposed task's acceptance, or a plan on a task already accepted (approvals.is_task_plan)."""
+    if approvals.is_task_plan(item):
+        body = (
+            f"On {item.get('id')}. Approve says yes to this plan; the orchestrator carries it out: {action}"
+        )
+        return Card("plan", "Approve plan", f"Task · plan · {_ref(item)}", body, action, PLAN_EFFECT)
+    body = f"On {item.get('id')}. Approve accepts the task: {action}"
+    return Card("task", "Accept task", f"Task · accept · {_ref(item)}", body, action, TASK_EFFECT)
+
+
 def describe(item: Mapping[str, Any]) -> Card:
     """The card for <item>'s pending proposal (unredacted: facts_of redacts it)."""
     proposal = item.get("proposal") or {}
@@ -146,8 +158,7 @@ def describe(item: Mapping[str, Any]) -> Card:
     if isinstance(spec, dict) and spec:
         return _spec_card(item, spec, action)
     if kind == approvals.TASK_KIND:
-        body = f"On {item.get('id')}. Approve accepts the task: {action}"
-        return Card("task", "Accept task", f"Task · accept · {_ref(item)}", body, action, TASK_EFFECT)
+        return _task_card(item, action)
     if kind == "outreach":
         body = f"On {item.get('id')}: {action}"
         return Card("other", "Send a message", f"Outreach · send · {_ref(item)}", body, action)
@@ -248,6 +259,20 @@ class _Unchanged(Exception):
         self.outcome = outcome
 
 
+def _plan(item: dict[str, Any], answer: Answer) -> dict[str, Any]:
+    """My yes to a plan on a task (approvals.is_task_plan), tied to its exact text, which the orchestrator
+    carries out and then resolves; or the proposal dropped. The task's own state never changes."""
+    proposal = item["proposal"]
+    action = str(proposal.get("action") or "")
+    if answer.approves:
+        proposal["approval"] = approvals.phone_text_approval(ledger.now(), action, answer.record)
+        ledger.record(item, approvals.APPROVED_EVENT, ledger.PHONE_APPROVAL_NOTE, action=action, **answer.via)
+        return {"id": item["id"], "summary": "approved the plan on the phone", "detail": action}
+    item["proposal"] = None
+    ledger.record(item, "proposal-rejected", REJECT_NOTE, action=action, **answer.via)
+    return {"id": item["id"], "summary": "rejected the plan on the phone", "detail": action}
+
+
 def _task(book: ledger.Ledger, item: dict[str, Any], answer: Answer) -> str:
     """Accept or decline the proposed task, as I would in chat (chores step 7)."""
     if answer.approves:
@@ -325,6 +350,8 @@ def _apply(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str,
     item = _found(book, answer, window)
     if item.get("kind") == approvals.LEARNING_KIND:
         return _learning(item, answer)
+    if approvals.is_task_plan(item):
+        return _plan(item, answer)
     if item.get("kind") == approvals.TASK_KIND:
         _task(book, item, answer)
         # Never the proposal's own text: a task's acceptance approves no call or message it may name.

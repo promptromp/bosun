@@ -264,8 +264,10 @@ clear, a proposal when it is not). In `morning` mode, run `bosun ledger lint` an
 
 Present the plan as the policy describes. A proposal `ledger list` marks `approved on the phone,
 not yet made`: make exactly that call now, once (the policy's outward calls), and list it under
-**Handled automatically**; a learning proposal marked `approved on the phone, not yet applied` is
-my yes to it: `bosun learn apply` or `done` as the item says, listed there too. Pending proposals from earlier runs that I have not
+**Handled automatically**; a learning proposal marked `approved on the phone, not yet carried out` is
+my yes to it: `bosun learn apply` or `done` as the item says, listed there too; so is a plan on a
+task marked so: carry it out (any message or call it needs is proposed on its own), then `ledger
+resolve <id> done`. Pending proposals from earlier runs that I have not
 answered are listed again under **Needs your approval** (not those `ledger list` marks approved
 or carried out; one marked as failed needs a new proposal), each as a short recap I can act on
 without scrolling back (see the policy's "Presenting a plan"). Before you list a

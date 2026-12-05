@@ -366,15 +366,18 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   propose `gh pr merge <url> --squash --auto` instead, which merges once the PR is up to
   date and green.
 - I may also answer a pending proposal on bosun's phone app, behind Face ID: a task's acceptance,
-  a learning change (not one that messages someone), or `gh pr ready <url>` / `gh pr merge <url>`
+  a plan on a task already accepted (a proposal with no spec, such as a pre-approval of work to
+  come), a learning change (not one that messages someone), or `gh pr ready <url>` / `gh pr merge <url>`
   on my own PR (propose those on its `mypr:` item, with the PR's URL, so the phone can offer them).
   bosun records the answer itself: an Approve shows in `ledger list` as `approved on the phone, not
-  yet made` (a learning change as `approved on the phone, not yet applied`, a task as `accepted`),
+  yet made` (a learning change or a plan as `approved on the phone, not yet carried out`, a task as
+  `accepted`),
   a Reject as the proposal rejected (a task `declined`, a learning change `rejected`), and with
   events on a `phone-answer` event says so. For a call approved there, make exactly the proposed
   call, once, as for an approval in chat; for a learning change approved there, it is my yes: `bosun
-  learn apply` or `done` as the item says; for a task accepted there, hand it over as the chores
-  say. Never record such an approval yourself, and a message from the phone is still no approval.
+  learn apply` or `done` as the item says; for a plan approved there, carry it out (a message or
+  call it needs is still proposed and approved on its own), then `ledger resolve <id> done`; for a
+  task accepted there, hand it over as the chores say. Never record such an approval yourself, and a message from the phone is still no approval.
 - `bosun guard` may deny an outward call that matches no approved proposal; its reason says
   what to do. Never work around a denial: propose the call and wait for me. Claude Code may also
   ask me to confirm a call; that is expected.

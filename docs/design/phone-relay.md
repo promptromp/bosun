@@ -483,7 +483,7 @@ four that only grow the contract:
 | `item` (new) | the ledger id, unhashed |
 | `action` (new) | the action line, redacted, at most 600 characters (the body today; kept apart so that the body's wording can change) |
 | `specHash` (new) | the spec's hash (`approvals.spec_hash`), which an approval is tied to; left out for a proposal with no spec |
-| `proposalKind` (new) | `learning`, `merge`, `ready`, `task` or `other` |
+| `proposalKind` (new) | `learning`, `merge`, `ready`, `task`, `plan` or `other` |
 | `subtitle` (new) | what it is about: `<source> · <action> · <item>`, such as `GitHub PR · merge · acme/web#9` (below) |
 | `change` (new) | the whole proposal, redacted, at most 4,000 characters, for the card's detail |
 | `answerable` (new) | `true` only for what the phone may answer (`approvals.phone_answerable`, step 2 below), else `false` |
@@ -513,12 +513,15 @@ there (checked), and the relay keeps its own state in `relay/` below it. Measure
 **Step 2: answering from the phone.** The owner's scope (2026-12-05): only a task's acceptance and `gh pr ready` or
 `gh pr merge` on my own PR are answerable; no message to other people (Slack, PR comments, outreach); no signed record
 at first; widen later. Widened the same day, from the phone: learning proposals (`learn:` items) too, but never one
-whose change is a message to someone. `approvals.phone_scope_problem` is that rule, pure over the item, and three places ask it: the
+whose change is a message to someone. Widened again (task:2026-12-05/zrn1ry): a plan on a task already accepted, a
+proposal with no spec such as a pre-approval of work to come, which had read "Accept task" and stayed at the Mac.
+`approvals.phone_scope_problem` is that rule, pure over the item, and three places ask it: the
 report (`answerable`), `bosun phone answer` and the guard.
 
 - **What is answerable** (`approvals.phone_answerable`): an open item whose proposal needs you, was never tried (an
   approved call that failed needs a new proposal: approvals are single-use), and is one of: a `task` in `proposed`
   whose proposal has no spec (Approve accepts it, Reject declines it, as chores step 7 does on your yes or no); or a
+  `task` past `proposed` whose proposal has no spec, a plan (`approvals.is_task_plan`); or a
   `my-pr` item whose spec is one plain command, `gh pr ready <its URL>` (no flags) or `gh pr merge <its URL>` with only
   `--squash`/`-s`, `--merge`/`-m`, `--rebase`/`-r`, `--delete-branch`/`-d` and `--auto`; or a `learning` item in
   `proposed` with no spec whose target is not `outreach` (`approvals.learning_scope_problem`). The URL must be the item's
@@ -537,10 +540,13 @@ report (`answerable`), `bosun phone answer` and the guard.
   evidence `user: Approve, on the phone (Face ID)`. Reject drops a call's proposal (`proposal-rejected`, `via: phone`)
   or moves a task to `declined` (terminal: the effect text says "for good"). On a learning change, Approve is my
   recorded yes: an approval of the same kind tied to the hash of the proposal's exact text (`approvals.text_hash`,
-  as a call's is to its spec), shown by `ledger list` as `approved on the phone, not yet applied`, after which the
+  as a call's is to its spec), shown by `ledger list` as `approved on the phone, not yet carried out`, after which the
   orchestrator runs `bosun learn apply` or `done` as the item says; the guard has nothing to let through. Reject is
   `bosun learn reject <id> --note 'rejected from the phone'`, run in process under learn's own lock once the
-  ledger's is let go (learn writes the ledger itself), the proposal checked again first. `specHash` stays on the Mac: the id
+  ledger's is let go (learn writes the ledger itself), the proposal checked again first. On a plan, Approve is the
+  same text-tied yes (`approved on the phone, not yet carried out`, the label a learning change's shows too): the
+  orchestrator carries the plan out, proposing any message or call it needs on its own, then `ledger resolve <id>
+  done`; Reject drops the proposal (`proposal-rejected`, `via: phone`). The task's state never changes. `specHash` stays on the Mac: the id
   already pins the spec, and the answer compares the live one.
 - **The guard.** `approvals.approval_problem` takes a phone approval without a quote, but only while its hash matches
   the spec, it is unused, and the scope rule still holds: a phone approval on anything else (written into the ledger
@@ -571,6 +577,7 @@ report (`answerable`), `bosun phone answer` and the guard.
 | `merge` | `Merge PR: <item title>` | `GitHub PR · merge · <owner>/<repo>#<n>` | `On <item>. Approve runs this, once: gh pr merge <url> ...` |
 | `ready` | `Mark PR ready: <item title>` | `GitHub PR · mark ready · <owner>/<repo>#<n>` | `On <item>. Approve runs this, once: gh pr ready <url>` |
 | `task` | `Accept task: <item title>` | `Task · accept · task:<day>/<id>` | `On <item>. Approve accepts the task: <the proposal>` |
+| `plan` (a task already accepted) | `Approve plan: <item title>` | `Task · plan · task:<day>/<id>` | `On <item>. Approve says yes to this plan; the orchestrator carries it out: <the proposal>` |
 | `other` (at the Mac) | `Reply in Slack`, `Post in Slack`, `Comment on PR`, `Edit PR`, `Run a command`, `Call <tool>`, `Send a message` or `Proposal`, then `: <item title>` | `Slack · reply · <channel>`, `GitHub PR · comment · <owner>/<repo>#<n>`, `Outreach · send · <item>`, ... | `On <item>. Approve lets bosun make this call, once: <the proposal>` |
 
 `subtitle` (new) names what the proposal is about, from the item's kind and the proposal: the source, the action, the
