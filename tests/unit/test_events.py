@@ -267,6 +267,47 @@ class GatesTest(DispatcherTestCase):
         self.assertEqual((self.sent, self.state().delivered), ([], {}))
 
 
+class PhoneAnswerTest(DispatcherTestCase):
+    """A phone answer is my word, given on the phone: it goes to the orchestrator like a prompt I typed, at
+    once when its turn is over, whatever the budget, the lanes or a tmux client say."""
+
+    def answer(self, seconds_ago: float = 1) -> Event:
+        return self.event(seconds_ago, kind="phone-answer", origin="", summary="approved on the phone")
+
+    def test_it_goes_at_once_with_everything_pending(self) -> None:
+        self.event(5)  # a routine event still debouncing goes with it
+        self.answer()
+        self.assertEqual(self.dispatch(), "delivered 2 event(s) to orchestrator (your answer on the phone)")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_past_the_daily_budget_and_not_counted_in_it(self) -> None:
+        for minute in range(3):
+            self.event(100)
+            self.dispatch(NOW + timedelta(minutes=minute))
+        self.answer()
+        self.assertIn("delivered 1 event(s)", self.dispatch(NOW + timedelta(minutes=5)))
+        self.assertEqual(self.state().deliveries_on(NOW.astimezone().date()), 3)
+        status = events.render_status(self.state_dir, NOW + timedelta(minutes=5))
+        self.assertIn("deliveries today: 3 (and 0 with a prompt, 1 with a phone answer)", status)
+        self.event(100)
+        self.assertIn("3 deliveries today already", self.dispatch(NOW + timedelta(minutes=6)))
+
+    def test_as_soon_as_the_turn_ends_and_while_a_client_is_attached(self) -> None:
+        self.answer()
+        self.records[ORCH_PID] = record("busy", 5)
+        self.assertEqual(self.dispatch(), "skip: the orchestrator is busy (for 5s)")
+        self.records[ORCH_PID] = record("idle", 1)
+        self.assertIn("delivered 1 event(s)", self.dispatch(client=1))
+
+    def test_never_into_a_prompt_or_yesterdays_conversation(self) -> None:
+        self.answer()
+        self.records[ORCH_PID] = record("waiting", 900)
+        self.assertEqual(self.dispatch(), "skip: the orchestrator is waiting (for 900s)")
+        self.records[ORCH_PID] = record("idle", 600)
+        self.assertIn("yesterday's conversation", self.dispatch(name="orchestrator-2026-01-04"))
+        self.assertEqual(self.sent, [])
+
+
 class FailureTest(DispatcherTestCase):
     def test_a_failed_delivery_keeps_the_events_and_records_the_error(self) -> None:
         self.event(100)

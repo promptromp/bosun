@@ -30,6 +30,9 @@ SLACK = "slack"
 REVIEW = "review"
 MERGE_QUEUE = "merge-queue"
 PHONE_ANSWER = "phone-answer"
+# What is my word given away from the orchestrator's window (an answer on the phone): it reaches the
+# orchestrator like a prompt I typed, as soon as its turn is over, outside the lanes and the daily budget.
+YOURS = frozenset({PHONE_ANSWER})
 # The short form of a text (status lines, a Slack excerpt's room).
 SUMMARY_LENGTH = 160
 # What the queue keeps of an event's summary and detail; the summary shows at most
