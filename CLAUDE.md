@@ -49,7 +49,8 @@ of truth, so don't copy rules into this file.
   (`window_specs`: orchestrator, sessions.yml entries, checkin), tmux, the one
   launch path (`build_launch_command`, used by `start`, `refresh` and `send`), and the launchd
   labels and plist rendering (from `templates/launchd.plist`, `launchd-watchdog.plist`,
-  `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist` and `launchd-app.plist`:
+  `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist` and `launchd-app.plist`
+  (the one with `ProcessType` `Interactive`: an app, never throttled as a daemon):
   one label helper each, such as `now_label`, listed once in `job_labels`; the login job (`login_label`, rendered only
   with `BOSUN_START_AT_LOGIN=1`) runs `bosun morning --at-login`, whose decision is `lib/login_start.py`, and a reload
   leaves it `login_reload_marker` so that the run knows it is no login), and `lock_here` (`lib/run_locked.py`: a lock
@@ -623,6 +624,11 @@ Action, the sandbox's Docker base image, a pre-commit hook revision or a uv deve
 major update, a production dependency or anything not opened by Dependabot waits for a person. Auto-merge
 adds the pull request to the merge queue once its required checks pass (the repository setting "Allow
 auto-merge" must be on). A new ecosystem in `dependabot.yml` goes in that workflow's condition too.
+
+Test runs side by side share a machine-wide cap (`tools/cpu_slots.py`, docs/development.md "CPU slots"): each
+worker of `pytest -n auto` (the unit tests' conftest, `pytest_xdist_auto_num_workers`) and each shard of `tests/smoke.sh
+--jobs N` (which runs itself again under `cpu_slots.py run`) takes a slot, a flock in `~/.cache/bosun-tests/`; cores
+less two by default, `BOSUN_TEST_CPUS` (0: off); none in CI.
 
 When a limit trips, split the function rather than raising the limit. Suppress a finding only
 with an inline comment that says why (as for the jq and GraphQL strings). The formatters rewrite

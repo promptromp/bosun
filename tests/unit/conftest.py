@@ -1,6 +1,7 @@
 """pytest setup for the unit tests (the commit hook runs them with pytest): no inherited GIT_*
-variables, the journal's flushes without F_FULLFSYNC (pytest_configure), and a loud failure if
-this checkout's HEAD, staged files or core.bare change during the run (repo_guard.py).
+variables, the journal's flushes without F_FULLFSYNC (pytest_configure), a loud failure if
+this checkout's HEAD, staged files or core.bare change during the run (repo_guard.py), and as many
+workers for `-n auto` as the machine-wide CPU slots give (tools/cpu_slots.py).
 
 A commit hook exports GIT_DIR and GIT_INDEX_FILE for the repository being committed; a test that
 runs git in a scratch folder would otherwise commit to, or re-initialise, that repository.
@@ -9,6 +10,7 @@ runs git in a scratch folder would otherwise commit to, or re-initialise, that r
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,10 @@ from repo_guard import repo_state
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import cpu_slots  # noqa: E402 (tools/ is not on pytest's pythonpath)
+
 
 for _name in [name for name in os.environ if name.startswith("GIT_")]:
     del os.environ[_name]
@@ -38,6 +44,24 @@ def pytest_configure(config: pytest.Config) -> None:
 
     journal.FULL_FSYNC = None
     config.pluginmanager.register(impacted_guard, "impacted_guard")
+
+
+HELD: list[cpu_slots.Held] = []
+
+
+def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
+    """`-n auto`: a worker per CPU slot this run takes, machine-wide, so that several windows' runs side by
+    side never start a worker per core each (tools/cpu_slots.py). The slots are held until the run ends."""
+    held, count = cpu_slots.workers(os.environ, os.cpu_count() or 1, Path.home())
+    if held is not None:
+        HELD.append(held)
+        os.environ[cpu_slots.HELD_ENV] = str(count)  # the workers' own runs take none (a test's pytest)
+    return count
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    while HELD:
+        HELD.pop().release()
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:

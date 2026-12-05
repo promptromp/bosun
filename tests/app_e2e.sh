@@ -491,6 +491,7 @@ step_7_login() {
   check "the Settings window's Open at Login switch, turned on: the app ran bosun app login on" wait_for 60 log_has "$mark" '.command == ["app", "login", "on"] and .outcome == "exited 0"'
   check "... the window shows it on" wait_for 30 menu_says '.settings.open_at_login == true'
   check "... the login job's plist is in LaunchAgents and loaded" bash -c 'test -f "$1" && launchctl print "$2/$3" >/dev/null' _ "$APP_PLIST" "$DOMAIN" "$APP_JOB"
+  check "... and launchd schedules it as an app (ProcessType Interactive), never as a throttled daemon" bash -c 'launchctl print "$1/$2" | grep -q "spawn type = interactive"' _ "$DOMAIN" "$APP_JOB"
   check "... bosun app status --json says login true" bash -c '"$1" app status --json | jq -e ".login == true"' _ "$BOSUN"
   check "loading the job ran the app at once (RunAtLoad): launchd ran it, and that second copy has exited" wait_for 60 login_job_ran_and_exited
   check "... so there is still one app process" test "$(app_count)" = 1

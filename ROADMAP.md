@@ -472,6 +472,12 @@ hours · next start …"); bosun starts when you log in during your hours (`BOSU
 bosun.app 0.1.4 shows a morning run that Start bosun now set going outside your hours as starting (`starting` in the
 status: no grey dot, no second Start), and Open at Login as unknown when the app could not tell.
 
+**Done (2026-12-05):** the login job runs the app as an app (`ProcessType` `Interactive`; it ran as a throttled
+daemon, and its menu opened late on a busy Mac), and the repository's test runs share a machine-wide cap on their
+workers (CPU slots, docs/development.md). **Open:** the same for any repository's tests in bosun's windows (a budget
+per window, or every repo window at a lower priority), a product decision; and which class launchd gives the tmux
+server the morning job starts, which every window inherits.
+
 **Next:** a DMG download of the notarized app, and a Homebrew cask, which carry what part 2 builds.
 
 ### The iPhone app
