@@ -175,6 +175,11 @@ ID; the card offers Review command and nothing answers it elsewhere
 record type's new `command` field has to be deployed to the container's Production schema. Left for later: one
 notification for a prompt that comes first as a dialog and then as its `-whole` record.
 
+**Done (2026-12-05): events capped per hour, not per day.** After mid-afternoon the orchestrator stopped getting
+repo reports by themselves: 30 deliveries a day were spent, and the rest waited for a prompt or a check-in. The cap
+is now `BOSUN_EVENTS_MAX_PER_HOUR` (24 in any rolling hour); an update drops a set `BOSUN_EVENTS_MAX_PER_DAY` and
+says so.
+
 **Done (2026-12-05): a phone answer reaches the orchestrator like a typed prompt.** Approvals from the phone
 waited for my next typed prompt, because the events' daily budget was spent. A pending `phone-answer` now goes
 at the dispatcher's next run once the orchestrator's turn is over, past the lanes, the idle wait and the budget
@@ -583,7 +588,7 @@ nothing new (requested from Apple 2026-12-05).
 **Done (2026-12-05): #114's review minors.** `bosun init` can take a set Mac name away (`n`); a phone answer's reads
 stay within its 50 s budget; a long session's signal file keeps its SessionStart line through a trim, which
 `claude_state.adopt` needs; the design note says how a two-line Bash command reads on the screen check; `ledger spawn`'s
-one-line error no longer names `--details`. Left: two agy dialogs in one turn share a phone ask id (task:2026-12-05/121pff, proposed).
+one-line error no longer names `--details`. Two agy dialogs of one model call sharing a phone ask id: below, under agy.
 
 **In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
 fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
@@ -594,7 +599,9 @@ recommended, and the row (and the Lock Screen card) shows the option itself, wit
 place. Then (#146) Waiting's sections with one meaning per colour (navy actions, teal only for working) and bosun's
 ground on every screen in dark mode; and (branch `phone-look-followups`) the empty and error screens on that ground
 too, an Appearance row in Settings (System, Light, Dark; System by default) and a launch screen with the knot and
-the wordmark. Still to come: `DESIGN.md` with its generated tokens, and the Mac app (bosun's window).
+the wordmark; and (branch `phone-logo-knockout`) the knot knocked out on the phone, its outline cut away, so it has
+no bright rim on dark (the owner's pick of four options, 2026-12-05; check on the device with the next TestFlight
+build). Still to come: `DESIGN.md` with its generated tokens, and the Mac app (bosun's window).
 
 **Next, in order:**
 
@@ -666,6 +673,12 @@ its `auto` mode, with a small plugin of bosun's installed into `agy` for its hoo
 refused. Built and tested against a stand-in, in the smoke and Docker suites. **Next for `agy`:** the live run
 on the real `agy` (`tests/sandbox.sh mac live agy`, which needs a person to sign in inside the throwaway VM),
 which has not passed yet; until it does, windows on `agy` stay a preview. Then OpenCode and GitHub Copilot CLI.
+
+**Done (2026-12-05), against the stand-in: each `agy` dialog has its own wait.** A waiting `agy` window said it
+waited since its last model call, so two commands of one model call that `agy` asked about shared a phone ask id
+and the second never reached the phone. bosun's PreToolUse hook now writes when it left a command to `agy`
+(`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
+second command's PreToolUse only after the first dialog is answered, which this relies on.
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;

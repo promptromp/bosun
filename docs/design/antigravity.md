@@ -150,7 +150,9 @@ sandbox.
   all, so a busy status alone could stay busy for good. So while the hooks say busy, the adapter reads the
   window's screen (the launch recorded its tmux pane in the status file): `agy`'s idle footer over an empty box means
   the turn ended, and the window is idle from then; a dialog ("↑/↓ Navigate") means it waits for a person, and
-  the window is `waiting`. (1.5.5's reviewer asked for a push to `main`; 1.5.13's asks nothing once bosun's plugin
+  the window is `waiting`, since the later of the model call's busy stamp and `askedAt`, which bosun's PreToolUse
+  hook writes when it leaves a `run_command` to `agy` (so each dialog keeps one time through its wait, and two
+  commands of one model call that both ask get two: a phone ask id and an alert each). (1.5.5's reviewer asked for a push to `main`; 1.5.13's asks nothing once bosun's plugin
   approved a command, and did not ask for one it left alone in a session either.) `agy` 1.5.13 draws the idle
   hint in a grey that bosun's reader of typed text drops as a placeholder, so the footer is read with its escapes
   taken off (a session showed every Esc'd window reading busy for good before that). Both are what the screen shows,
@@ -362,8 +364,13 @@ window on `agy`.
     the command past it.
   Still for the VM run: windows started by bosun's launchd job and the Keychain login there, `--remote-control`,
   the morning `agy update`, the plugin installed by bosun's launch and uninstalled after sessions ran, the
-  launch's connector refusal with a server set up, a push to a remote outside `/tmp` left to `agy`'s reviewer, and
-  bosun's own windows end to end (its `send`, `refresh` and `sessions`).
+  launch's connector refusal with a server set up, a push to a remote outside `/tmp` left to `agy`'s reviewer,
+  bosun's own windows end to end (its `send`, `refresh` and `sessions`), and two commands of one model call that
+  both ask: that `agy` fires the second's PreToolUse only once the first dialog is answered, which the `askedAt`
+  stamp relies on (fired up front, both dialogs would read as the second's wait); and that no PreToolUse fires
+  while a dialog is on the screen (a concurrent call's, a subagent's), which would move `askedAt` and give the
+  dialog on the screen a second ask id, a second phone notice and alert. The stand-in makes one tool call per model
+  call, so neither has been run.
 
 ## What stops the second pull request
 

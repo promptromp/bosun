@@ -1,10 +1,11 @@
 """Unit tests for lib/events.py: the event queue, and the dispatcher that pushes events from the
-repo sessions to the orchestrator (debounce and batching, the idle gates, the daily budget,
+repo sessions to the orchestrator (debounce and batching, the idle gates, the hourly budget,
 idempotent delivery, failures, events the orchestrator caused itself, windows waiting at a
 prompt, check-ins covering events). Fictional data: acme's invoice exporter."""
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -66,7 +67,7 @@ ENV = {
     "BOSUN_EVENTS_AWAY_DEBOUNCE_SECONDS": "1200",
     "BOSUN_EVENTS_AWAY_MAX_WAIT_SECONDS": "3600",
     "BOSUN_EVENTS_MIN_IDLE_SECONDS": "60",
-    "BOSUN_EVENTS_MAX_PER_DAY": "30",
+    "BOSUN_EVENTS_MAX_PER_HOUR": "24",
     "BOSUN_EVENTS_WAITING_SECONDS": "120",
     "BOSUN_EVENTS_MAX_LINES": "10",
     "BOSUN_EVENTS_INLINE_CHARS": "600",
@@ -86,7 +87,7 @@ class DispatcherTestCase(unittest.TestCase):
             lanes=LANES,
             render=RENDER,
             min_idle=60,
-            max_per_day=3,
+            max_per_hour=3,
             waiting_seconds=120,
             active_client_minutes=10,
         )
@@ -247,13 +248,26 @@ class GatesTest(DispatcherTestCase):
         self.records[ORCH_PID] = record("busy", 35)
         self.assertEqual(self.dispatch(NOW + timedelta(seconds=30)), "")
 
-    def test_the_daily_budget(self) -> None:
+    def test_the_hourly_budget_is_a_rolling_hour(self) -> None:
         for minute in range(3):
             self.event(100)
             self.dispatch(NOW + timedelta(minutes=minute))
         self.event(100)
-        self.assertIn("3 deliveries today already", self.dispatch(NOW + timedelta(minutes=5)))
+        free = (NOW + timedelta(minutes=60)).astimezone()
+        self.assertIn(
+            f"3 deliveries in the last hour already; the next can go at {free:%H:%M}",
+            self.dispatch(NOW + timedelta(minutes=5)),
+        )
+        self.assertEqual(self.dispatch(NOW + timedelta(minutes=59, seconds=59)), "")  # still the same hour
         self.assertEqual(len(self.sent), 3)
+        self.assertIn("delivered", self.dispatch(NOW + timedelta(minutes=60, seconds=1)))  # the first left it
+        self.assertEqual(len(self.sent), 4)
+
+    def test_a_budget_of_none_leaves_events_to_prompts_and_check_ins(self) -> None:
+        self.config = dataclasses.replace(self.config, max_per_hour=0)
+        self.event(100)
+        self.assertIn("BOSUN_EVENTS_MAX_PER_HOUR is 0", self.dispatch())
+        self.assertEqual(self.sent, [])
 
     def test_the_orchestrators_own_events_are_never_sent_back(self) -> None:
         self.event(100, origin=ORCH)
@@ -280,7 +294,7 @@ class PhoneAnswerTest(DispatcherTestCase):
         self.assertEqual(self.dispatch(), "delivered 2 event(s) to orchestrator (your answer on the phone)")
         self.assertEqual(len(self.sent), 1)
 
-    def test_past_the_daily_budget_and_not_counted_in_it(self) -> None:
+    def test_past_the_hourly_budget_and_not_counted_in_it(self) -> None:
         for minute in range(3):
             self.event(100)
             self.dispatch(NOW + timedelta(minutes=minute))
@@ -288,9 +302,10 @@ class PhoneAnswerTest(DispatcherTestCase):
         self.assertIn("delivered 1 event(s)", self.dispatch(NOW + timedelta(minutes=5)))
         self.assertEqual(self.state().deliveries_on(NOW.astimezone().date()), 3)
         status = events.render_status(self.state_dir, NOW + timedelta(minutes=5))
+        self.assertIn("deliveries in the last hour: 3\n", status)
         self.assertIn("deliveries today: 3 (and 0 with a prompt, 1 with a phone answer)", status)
         self.event(100)
-        self.assertIn("3 deliveries today already", self.dispatch(NOW + timedelta(minutes=6)))
+        self.assertIn("3 deliveries in the last hour already", self.dispatch(NOW + timedelta(minutes=6)))
 
     def test_as_soon_as_the_turn_ends_and_while_a_client_is_attached(self) -> None:
         self.answer()
@@ -522,7 +537,7 @@ class QueueTest(unittest.TestCase):
 
     def test_config_from_the_environment(self) -> None:
         config = Config.from_env(ENV)
-        self.assertEqual(config.max_per_day, 30)
+        self.assertEqual(config.max_per_hour, 24)
         self.assertEqual(config.lanes, LANES)
         self.assertEqual(config.render, RENDER)
         with self.assertRaisesRegex(event_model.EventsError, "must be one of send"):
@@ -617,7 +632,7 @@ class PromptHookTest(DispatcherTestCase):
         self.event(1)
         self.assertEqual(len(self.attach()), 1)
 
-    def test_nor_does_it_count_against_the_daily_budget(self) -> None:
+    def test_nor_does_it_count_against_the_hourly_budget(self) -> None:
         for _ in range(5):
             self.event(1)
             self.attach()

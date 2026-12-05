@@ -232,7 +232,7 @@ into `/api/sessions` and `/api/health`.
   state, `login.json`, today's morning log, the ledger's `runs` (`mark-run`: the last morning and
   check-in chores) and each window's transcript for its login verdict. `bosun console` passes
   the settings these need explicitly (the watchdog's list in `WATCHDOG_SETTINGS`, the tmux socket,
-  the two daily limits); flags reach the page as booleans only, never other config values.
+  the events dispatcher's hourly limit and the Slack watcher's daily one); flags reach the page as booleans only, never other config values.
 - One collection serves both endpoints and "needs you", kept for 10 s; requests that arrive during
   a collection wait for it. A failing reader leaves its part empty with the reason (`error`), the
   rest still shows.

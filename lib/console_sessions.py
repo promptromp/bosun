@@ -6,9 +6,10 @@ Pure over the facts lib/console_live.py collects and a loaded ledger; the time i
   Claude's status and for how long), the items it holds, its active item and whether it works on
   it now (lib/activity.py), its last report, its login verdict, and the tmux attach command.
 - Health: the watchdog's checks (lib/watchdog.py's status_data), the morning run and the chores
-  runs the ledger records, the events dispatcher (deliveries today against its daily limit, events
-  pending), the Slack watcher (last run, spend today against its cap, failures), the login (the
-  last login check, the windows that need one) and the feature flags, as booleans only.
+  runs the ledger records, the events dispatcher (deliveries in the last hour against its hourly
+  limit, and today's; events pending), the Slack watcher (last run, spend today against its cap,
+  failures), the login (the last login check, the windows that need one) and the feature flags, as
+  booleans only.
 """
 
 from __future__ import annotations
@@ -223,13 +224,14 @@ def chores_model(data: Mapping[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def events_model(facts: Facts, today: date) -> dict[str, Any]:
+def events_model(facts: Facts, now: datetime) -> dict[str, Any]:
     settings, state = facts.settings, facts.events
     return {
         "enabled": settings.events_enabled,
         "error": facts.errors.get("events"),
-        "deliveries_today": state.deliveries_on(today) if state else 0,
-        "max_per_day": settings.events_max_per_day,
+        "deliveries_today": state.deliveries_on(now.astimezone().date()) if state else 0,
+        "deliveries_last_hour": len(state.counted_since(now)) if state else 0,
+        "max_per_hour": settings.events_max_per_hour,
         "pending": facts.events_pending,
         "last_tick": state.last_tick if state else None,
         "last_error": state.last_error if state else None,
@@ -306,7 +308,7 @@ def health_model(facts: Facts, data: Mapping[str, Any], now: datetime) -> dict[s
         "watchdog": watchdog_model(facts),
         "morning": morning_model(facts),
         "chores": chores_model(data),
-        "events": events_model(facts, today),
+        "events": events_model(facts, now),
         "slack_watch": slack_model(facts, today),
         "login": login_health(facts),
         "left_out": list(LEFT_OUT),

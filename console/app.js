@@ -971,7 +971,8 @@ function eventsCard(e) {
     "Events dispatcher",
     pairs([
       ["enabled", enabledBadge(e.enabled)],
-      ["today", el("div", {}, `${e.deliveries_today} of ${e.max_per_day} deliveries`, meter(e.deliveries_today, e.max_per_day))],
+      ["last hour", el("div", {}, `${e.deliveries_last_hour} of ${e.max_per_hour} deliveries`, meter(e.deliveries_last_hour, e.max_per_hour))],
+      ["today", `${e.deliveries_today} deliveries`],
       ["pending", String(e.pending)],
       ["last run", e.last_tick ? `${when(e.last_tick)} (${ago(e.last_tick)})` : "never"],
       ["last error", e.last_error ? el("span", { className: "problem" }, `${when(e.last_error.at)}: ${e.last_error.error}`) : ""],

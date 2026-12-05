@@ -2605,7 +2605,7 @@ check "/api/health has every watchdog check, and the flags as booleans" bash -c 
   names="$("$3" watchdog --list | cut -d" " -f1 | jq -R . | jq -sc .)" &&
     curl -sf -H "Cookie: $2" "$1/api/health" | jq -e --argjson names "$names" "
       ([.watchdog.checks[].name] == \$names) and ([.flags[] | type] | unique == [\"boolean\"]) and
-      (.events | has(\"deliveries_today\") and has(\"max_per_day\") and has(\"pending\")) and
+      (.events | has(\"deliveries_today\") and has(\"deliveries_last_hour\") and has(\"max_per_hour\") and has(\"pending\")) and
       (.slack_watch | has(\"spend_today\") and has(\"cap\")) and (.login.state | type == \"string\")"' \
   _ "$LIVE_BASE" "$LIVE_COOKIE" "$BOSUN"
 check "/api/needs-you lists the window waiting at a prompt" bash -c '
@@ -3193,10 +3193,10 @@ check "a dry run shows the one batched summary" contains "$(EV --dry-run)" "dry-
 delivery_day=$(date +%F) # a delivery just before midnight is yesterday's by the time its status is read
 check "an idle orchestrator gets the summary" contains "$(EV)" "delivered "
 check "... once" bash -c '[ "$("$1" events --list)" = "(no events)" ] && [ -z "$(BOSUN_EVENTS_ENABLED=1 "$1" events 2>&1)" ]' _ "$BOSUN"
-# A phone answer is my word: it goes at once to the idle orchestrator, past a spent daily budget, which it does not count.
+# A phone answer is my word: it goes at once to the idle orchestrator, past a spent hourly budget, which it does not count.
 python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import events, event_model; from pathlib import Path
 events.append(Path(sys.argv[2]), event_model.new_event("phone-answer", item="mypr:acme/exporter#7", summary="approved on the phone"))' "$ROOT" "$BOSUN_STATE_DIR"
-check "a phone answer goes past a spent daily budget" contains "$(BOSUN_EVENTS_MAX_PER_DAY=1 EV)" "event(s) to orch (your answer on the phone)"
+check "a phone answer goes past a spent hourly budget" contains "$(BOSUN_EVENTS_MAX_PER_HOUR=1 EV)" "event(s) to orch (your answer on the phone)"
 L report 'slack:C1/6' --summary 'found the cause' >/dev/null
 check "with events off the ledger queues nothing" bash -c '[ "$("$1" events --list)" = "(no events)" ]' _ "$BOSUN"
 BOSUN_EVENTS_ENABLED=1 L report 'slack:C1/6' --summary 'found the cause, again' >/dev/null
@@ -6600,6 +6600,7 @@ FAKE
   check "Esc cancels the turn, which fires no hook, and the screen says idle" wait_for 60 al_has agyl idle
   al_window agyl "please ask" Enter
   check "... a window at a dialog reads waiting" wait_for 60 al_has agyl waiting
+  check "... since bosun's PreToolUse hook left the command to agy: its askedAt, the wait's own time" bash -c '[ "$(jq -r ".[] | select(.name == \"agyl\") | .agent.statusUpdatedAt" <<<"$1")" = "$(jq -r .askedAt "$2")" ]' _ "$(al sessions --json)" "$AL_STATE/agy/agyl.json"
   # Refused either way; which of its two refusals says so depends on whether its screen shows the dialog yet.
   check "... and bosun send refuses it, so a pasted Enter never answers it" wait_for 30 fails_with "asking something on its screen" al send --no-item agyl "go on"
   al_window agyl Escape
