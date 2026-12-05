@@ -41,8 +41,10 @@ bosun phone relay status
 ```
 
 `on` checks the build, places it at `~/.local/share/bosun-relay/BosunRelay.app` and keeps it running as a launchd
-job. Later `bosun phone relay on`, with no `--bundle`, starts the copy placed already. `bosun phone relay off` is the
-only way to stop it: quitting or stopping bosun leaves it running, so that the phone can start bosun again.
+job. Later `bosun phone relay on`, with no `--bundle`, starts the copy placed already. Over a running relay, `on`
+first waits for launchd to stop it (up to 15 seconds: the relay finishes its pass), then starts the new one. `bosun
+phone relay off` is the only way to stop it: quitting or stopping bosun leaves it running, so that the phone can
+start bosun again.
 
 **The name and the id.** Each Mac has two:
 
