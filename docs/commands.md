@@ -282,6 +282,8 @@ watchdog's state, under the watchdog's lock.
 - **`starting`**: `true` exactly when the sentence says "bosun is starting (the morning run)": no window open yet,
   the morning run going or about to, inside your hours or after Start bosun now outside them, and no error (which
   names the run as failed instead). The app then shows no Start and, outside your hours, no grey resting dot.
+- **`keep_awake`**: `{"until": ...}`, the keep-awake's end as a full ISO 8601 time (past midnight too), or `null` when
+  the Mac may sleep. It is always there, so an app that finds it knows [`bosun awake`](#every-day) can change it.
 - **`keep_awake_until`**, and the **`schedule`**: `in_hours` (whether now is inside your hours, `null` when the
   settings did not load) and `next_start` (the next automatic start, ISO 8601 to the minute, or `null`).
 - **`update`**: `state` (`none` or `running`), the windows it is `waiting_for`, and `last` (the record the last

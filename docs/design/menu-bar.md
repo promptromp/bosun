@@ -19,7 +19,8 @@ ship a CLI and an app keep them in step).
 ## Goals
 
 1. **A menu bar icon** with bosun's knot as a template image, and a menu whose first line is bosun's state: a
-   coloured dot and one sentence, with a grey detail line.
+   coloured dot and one sentence, with lines under it, each a sentence too, drawn in views of their own at an item's
+   colour and size (a disabled item's grey was too faint to read, and an enabled one highlights under the pointer).
    - green "bosun is running" (windows open, how many wait for you, keep-awake until when);
    - yellow "bosun is running, with a warning" (the watchdog is not running: its job is booted out, or its last run is older than three of
      its intervals awake; errors in the last hour, a window that could not start), with a "Show What's Wrong…" item;
@@ -27,7 +28,16 @@ ship a CLI and an app keep them in step).
      red "bosun is running, with an error" (windows open, an error-level finding), with "Show What's Wrong…" and no
      Start;
    - grey "bosun is stopped" (you quit it), with "Start bosun" first.
-   The icon shows a small dot for a warning, an error or an update ready.
+   The icon shows a small dot for a warning, an error or an update ready. Under the actions, the keep-awake for
+   today: "Keep Awake Longer" (1, 2 or 4 more hours) or, with none held, "Keep Mac Awake" (for 1, 2 or 4 hours);
+   "Let the Mac Sleep Now" while one holds; and "Change Your Hours…", which opens Settings. They run `bosun awake
+   longer <minutes>` and `bosun awake sleep`, which never touch the schedule: `longer` holds the keep-awake for what
+   is left of it plus the minutes (lib/keep_awake.py), and `bosun morning` leaves a keep-awake that already runs
+   longer than its own would, so a Start later that day never cuts it short. The app shows them only when the status
+   has `keep_awake` (`{"until": <ISO time>}`, the end as a full time, which `keep_awake_until`'s `HH:MM` cannot say
+   past midnight), the field that came with `bosun awake`, and not while bosun is stopped. What the keep-awake is now
+   stays bosun's own line ("Keeping your Mac awake: 7 h 35 min left, until 18:00"), never the app's. A choice
+   of a time ("Until…") would need a dialog with a text field, which `DialogSpec` does not have: left for later.
 2. **Updates the way Mac apps do them.** "Check for Updates…" runs bosun's own update check. Its states:
    "Checking for Updates…" (greyed), "Update Available: <version>…" with a badge, "Updating… waiting for N
    windows" (greyed, while `bosun update` waits for a quiet moment), back to "Check for Updates…". An available

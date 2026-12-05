@@ -453,7 +453,9 @@ stops waiting once only such windows are left, and the next one takes them over 
 3. [ ] The repo question's "N prompts" label says what it counts.
 4. [ ] A name for each Mac.
 5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
-   readable, and "Open Orchestrator" and "Attach to Session" items.
+   readable, and "Open Orchestrator" and "Attach to Session" items. The keep-awake controls and the readable lines
+   are done (`bosun awake`: Keep Awake Longer, Let the Mac Sleep Now, Change Your Hours…; the lines as sentences in
+   their own views); left: "Until…" (a chosen time, which needs a dialog with a text field) and the two items.
 6. [ ] The installer's look.
 7. [ ] Claude Code's own dialogs read as `waiting`.
 **Done (2026-12-05): a reload waits for launchd to let go.** `bosun phone relay on` over a running relay printed

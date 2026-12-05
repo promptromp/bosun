@@ -36,7 +36,8 @@ LAUNCHD_KEEP_BYTES = 256 * 1024
 # and the other writers (the morning run, the check-in loop, the hook, learning, delegate, impact, launch) are
 # commands too. tests/unit/test_uninstall_plan.py holds it to libexec/.
 WRITERS = (
-    *("alert", "app", "attach", "awake", "checkin", "chores", "console", "context", "delegate", "doctor", "events"),
+    *("alert", "app", "attach", "awake", "checkin", "chores", "console", "context", "delegate", "doctor"),
+    *("events",),
     *("guard", "hook", "impact", "init", "kg", "launch", "learn", "ledger", "morning", "my-prs", "orphans"),
     *(
         "phone",
