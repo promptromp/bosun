@@ -16,7 +16,7 @@
 #            (default "iPhone 17"), DEVICE_ID picks one by id instead, TEST_ARGS adds xcodebuild arguments,
 #            BOSUN_SHOTS_DIR (an absolute folder) has the screenshot tests write their images there, with
 #            BOSUN_SHOT_SUFFIX in their names
-#   icons    the app icons and the knot glyph again from docs/assets/logo.png (tools/phone_icons.py, through uv)
+#   icons    the app icons, the knot glyph and the launch screen again from docs/assets/logo.png (tools/phone_icons.py)
 #   ci       gen, then the app and its UI tests compiled for the Simulator (build-for-testing, not run), then mac
 #   build-number  prints the build number: the UTC date and time, <YYYYMMDD>.<HHMM without leading zeros>
 #            (20261203.905 at 09:05, 20261203.5 at 00:05), so that it rises as a number's parts do

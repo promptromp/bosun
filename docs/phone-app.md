@@ -253,6 +253,8 @@ relay off on that Mac (`bosun phone relay off`).
   Start it each morning, which opens Shortcuts so that you can add an automation that runs "Show bosun card" (an
   app cannot start the card by itself in the background).
 - **Permissions:** Notifications, and Microphone and speech, each with its state and a way to allow it.
+- **Appearance:** System, Light or Dark for the app's own screens. System, the default, follows the phone's setting.
+  The Lock Screen card and notifications always follow the phone.
 - **Siri:** "Approve by voice needs Face ID", on by default. It changes nothing now: every answer needs the phone
   unlocked, so voice approval behaves as a plain approve.
 - **About:** the version and build number.

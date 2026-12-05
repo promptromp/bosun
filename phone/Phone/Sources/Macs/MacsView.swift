@@ -19,6 +19,8 @@ struct MacsView: View {
           empty
         }
       }
+      // Every state on bosun's ground, the empty and error screens too (the system's empty view has none).
+      .bosunGround()
       .navigationTitle("Macs")
       .appHeader()
       .navigationDestination(for: String.self) { MacPageView(deployment: $0) }

@@ -1,11 +1,15 @@
 """tools/phone_icons.py and the icons it made, which are committed (phone/): the app icon in its three looks
 (light, dark, tinted), the one-colour knot glyph the app and the widget share, and the knot in its colours for
-the app's header (a light-outline copy for dark mode). What the tool makes from
-bosun's logo is checked in a scratch folder, and against what is committed."""
+the app's header (a light-outline copy for dark mode), and the launch screen: the knot over "bosun" in Fredoka
+on bosun's ground, light and dark. What the tool makes from bosun's logo is checked in a scratch folder, and
+against what is committed."""
 
 from __future__ import annotations
 
 import importlib.util
+import json
+import plistlib
+import re
 import sys
 import tempfile
 import unittest
@@ -39,6 +43,35 @@ MARK_FILES = {
     for look in ("", "-dark")
     for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x"))
 }
+
+LAUNCH_FILES = {
+    f"Phone/Resources/Assets.xcassets/LaunchMark.imageset/LaunchMark{look}{suffix}.png": scale
+    for look in ("", "-dark")
+    for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x"))
+}
+LAUNCH_GROUND = "Phone/Resources/Assets.xcassets/LaunchGround.colorset/Contents.json"
+
+
+def palette(name: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """A colour of phone/Shared/Design/Palette.swift: its light and dark values."""
+    text = (PHONE / "Shared/Design/Palette.swift").read_text()
+    found = re.search(rf"static let {name} = pair\(light: 0x(\w{{6}}), dark: 0x(\w{{6}})\)", text)
+    assert found, name
+    light, dark = (bytes.fromhex(value) for value in found.groups())
+    return (light[0], light[1], light[2]), (dark[0], dark[1], dark[2])
+
+
+def opaque_mean(image: Image.Image, box: tuple[int, int, int, int]) -> tuple[float, float, float]:
+    """The mean colour of the fully opaque pixels inside a box."""
+    region = image.convert("RGBA").crop(box)
+    flat = region.get_flattened_data()
+    pixels = [pixel[:3] for pixel in flat if isinstance(pixel, tuple) and pixel[3] == 255]
+    assert pixels, "no opaque pixel"
+    return (
+        sum(p[0] for p in pixels) / len(pixels),
+        sum(p[1] for p in pixels) / len(pixels),
+        sum(p[2] for p in pixels) / len(pixels),
+    )
 
 
 @unittest.skipUnless(HAVE_PIL, NO_PIL)
@@ -90,6 +123,45 @@ class PhoneIconsTest(unittest.TestCase):
             darkest = next(level for level, count in enumerate(lum.histogram()) if count)
             self.assertGreaterEqual(darkest, 60)
 
+    def test_the_launch_mark_has_three_scales_of_one_picture_on_clear(self) -> None:
+        sizes: dict[str, tuple[int, int]] = {}
+        for name, scale in LAUNCH_FILES.items():
+            with self.subTest(name), Image.open(self.out / name) as image:
+                self.assertEqual(image.mode, "RGBA")
+                corner = image.getpixel((0, 0))
+                self.assertIsInstance(corner, tuple)
+                assert isinstance(corner, tuple)  # for mypy
+                self.assertEqual(corner[3], 0, "a clear corner")
+                sizes[name] = (image.width // scale, image.height // scale)
+        # Every scale and look is the same picture in points.
+        self.assertEqual(len(set(sizes.values())), 1, sizes)
+
+    def test_the_wordmark_is_bosuns_ink_in_each_look(self) -> None:
+        for look, ink in zip(("", "-dark"), palette("ink"), strict=True):
+            name = f"Phone/Resources/Assets.xcassets/LaunchMark.imageset/LaunchMark{look}@3x.png"
+            with self.subTest(name), Image.open(self.out / name) as image:
+                # The word is the picture's bottom fifth.
+                mean = opaque_mean(image, (0, image.height * 4 // 5, image.width, image.height))
+                for got, want in zip(mean, ink, strict=True):
+                    self.assertAlmostEqual(got, want, delta=4)
+
+    def test_the_launch_ground_is_palettes_ground(self) -> None:
+        contents = json.loads((self.out / LAUNCH_GROUND).read_text())
+        looks = {}
+        for entry in contents["colors"]:
+            dark = entry.get("appearances") == [{"appearance": "luminosity", "value": "dark"}]
+            components = entry["color"]["components"]
+            self.assertEqual(entry["color"]["color-space"], "srgb")
+            rgb = tuple(int(components[key], 16) for key in ("red", "green", "blue"))
+            looks["dark" if dark else "light"] = rgb
+        light, dark = palette("ground")
+        self.assertEqual(looks, {"light": light, "dark": dark})
+
+    def test_the_launch_screen_shows_them(self) -> None:
+        with (PHONE / "Phone/Info.plist").open("rb") as handle:
+            info = plistlib.load(handle)
+        self.assertEqual(info["UILaunchScreen"], {"UIColorName": "LaunchGround", "UIImageName": "LaunchMark"})
+
     def test_what_it_makes_is_what_is_committed(self) -> None:
         for name in [*ICON_FILES, *GLYPH_FILES, *MARK_FILES]:
             with (
@@ -101,11 +173,23 @@ class PhoneIconsTest(unittest.TestCase):
                 self.assertEqual(
                     made.tobytes(), committed.tobytes(), f"{name} is not what tools/phone_icons.py makes"
                 )
+        # The launch mark's word is drawn by FreeType, whose antialiasing may differ a level between builds.
+        for name in LAUNCH_FILES:
+            with (
+                self.subTest(name),
+                Image.open(self.out / name) as made,
+                Image.open(PHONE / name) as committed,
+            ):
+                self.assertEqual((made.mode, made.size), (committed.mode, committed.size))
+                diff = [abs(a - b) for a, b in zip(made.tobytes(), committed.tobytes(), strict=True)]
+                mean = sum(diff) / len(diff)
+                self.assertLessEqual(mean, 1, f"{name} is not what tools/phone_icons.py makes")
+        self.assertEqual((self.out / LAUNCH_GROUND).read_text(), (PHONE / LAUNCH_GROUND).read_text())
 
     def test_it_runs_as_a_command(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(phone_icons.main(["--out", folder]), 0)
-            for name in [*ICON_FILES, *GLYPH_FILES, *MARK_FILES]:
+            for name in [*ICON_FILES, *GLYPH_FILES, *MARK_FILES, *LAUNCH_FILES, LAUNCH_GROUND]:
                 self.assertTrue((Path(folder) / name).is_file(), name)
 
 

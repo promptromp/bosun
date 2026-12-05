@@ -28,10 +28,14 @@ final class PhoneModel: ObservableObject {
   /// A DEBUG build launched with `-bosunDemo`: asks, History and Macs come from `DemoData`, and
   /// nothing is written to iCloud.
   let demo = BosunConfig.demo
+  /// Settings' Appearance: System (the phone's), Light or Dark; RootView sets it on the app's windows.
+  @Published private(set) var appearance = Appearance.system
 
   init() {
     // The demo folder is fresh at each launch: seed its History once.
-    if demo { HistoryStore.seedIfAbsent(DemoData.history(now: Date())) }
+    if demo, !DemoLaunch.empty { HistoryStore.seedIfAbsent(DemoData.history(now: Date())) }
+    if demo, let seeded = DemoLaunch.appearance { AppearanceStore.save(seeded) }
+    appearance = AppearanceStore.load()
   }
   @Published var asksError: String?
   /// One short line for the default UI after a refused answer ("Already answered"); WaitingView clears it.
@@ -221,7 +225,9 @@ final class PhoneModel: ObservableObject {
   func loadAsks() async {
     if demo {
       let now = Date()
-      asks = DemoData.asks(now: now) + (Self.demoProposal ? [DemoData.proposal(now: now)] : [])
+      asks =
+        DemoLaunch.empty
+        ? [] : DemoData.asks(now: now) + (DemoLaunch.proposal ? [DemoData.proposal(now: now)] : [])
       asksError = nil
       recompute()
       return
@@ -278,9 +284,9 @@ final class PhoneModel: ObservableObject {
   func loadMacs() async {
     if demo {
       let now = Date()
-      var demoMacs = DemoData.macs(now: now)
+      var demoMacs = DemoLaunch.empty ? [] : DemoData.macs(now: now)
       // As for real: the Mac lists the miss once the phone has answered.
-      if let askId = Self.demoMiss, AnsweredAsks.ids().contains(askId) {
+      if let askId = DemoLaunch.miss, AnsweredAsks.ids().contains(askId) {
         demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
       }
       macs = MacForget.visible(demoMacs, forgotten: forgotten)
@@ -373,15 +379,10 @@ final class PhoneModel: ObservableObject {
     }
   }
 
-  /// `-bosunDemoProposal`: in demo mode, an orchestrator proposal joins the requests (`DemoData.proposal`).
-  private static var demoProposal: Bool { ProcessInfo.processInfo.arguments.contains("-bosunDemoProposal") }
-
-  /// `-bosunDemoMiss <askId>`: in demo mode, that request's Mac lists its answer as missed once it is answered
-  /// (`DemoData.withMiss`).
-  private static var demoMiss: String? {
-    let args = ProcessInfo.processInfo.arguments
-    guard let index = args.firstIndex(of: "-bosunDemoMiss"), index + 1 < args.count else { return nil }
-    return args[index + 1]
+  /// A new Appearance from Settings: kept for the next launch, and shown at once (RootView applies it).
+  func setAppearance(_ choice: Appearance) {
+    AppearanceStore.save(choice)
+    appearance = choice
   }
 
   func loadLog() {

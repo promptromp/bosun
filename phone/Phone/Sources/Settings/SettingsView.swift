@@ -36,6 +36,7 @@ struct SettingsView: View {
           .accessibilityIdentifier("settings-siri-faceid")
           .onChange(of: approveNeedsFaceID) { _, on in SiriSettings.approveNeedsFaceID = on }
       }
+      appearanceSection
       Section("About") {
         HStack {
           Text("Version")
@@ -52,6 +53,24 @@ struct SettingsView: View {
     .task { await refreshState() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await refreshState() } }
+    }
+  }
+
+  // MARK: Appearance
+
+  private var appearanceSection: some View {
+    Section {
+      Picker(
+        "Appearance", selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) })
+      ) {
+        ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
+      }
+      .pickerStyle(.segmented)
+      .accessibilityIdentifier("settings-appearance")
+    } header: {
+      Text("Appearance")
+    } footer: {
+      Text("System follows the phone. The Lock Screen card and notifications always follow the phone.")
     }
   }
 
