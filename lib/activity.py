@@ -47,14 +47,20 @@ BOSUN_PREFIXES = (
     "Run this task in a subagent",
     "[bosun",
 )
-# Verified on Claude Code 2.1.303: peer messages and delivery notices also fire UserPromptSubmit.
+# What Claude Code injects as a prompt rather than me typing it (UserPromptSubmit fires for these
+# too): every injected message opens with a tag (<agent-message> for a subagent's hand-back,
+# <cross-session-message>, <task-notification>, <system-reminder>, <local-command-stdout>,
+# <command-name>, <bash-input> ...), so any opening "<" counts (as approvals always took it), not a
+# list of tag names that each Claude Code release grows. A prompt of mine that opens with "<" (pasted
+# HTML) is not recorded as said: the safe side, since said words carry my authority. The bracketed notices are
+# listed by name (verified on Claude Code 2.1.336's transcripts); "[Image #1]" stays mine.
+INJECTED_OPENING = "<"
 NOT_TYPED_PREFIXES = (
-    "<cross-session-message",
     "[Cross-session",
+    "[SYSTEM NOTIFICATION",
+    "[Request interrupted",
+    "[Subagent hand-back]",
     "Another Claude session sent a message",
-    "<task-notification",
-    "<local-command",
-    "<command-",
 )
 SLASH = "/"
 PASTED = re.compile(r"</?pasted_content[^>]*>")
@@ -75,11 +81,18 @@ def prompt_hash(text: str) -> str:
     return hashlib.sha256(" ".join(unwrap(text).split()).encode()).hexdigest()[:16]
 
 
+def is_injected(text: str) -> bool:
+    """Whether a prompt is a message Claude Code injected (a subagent's hand-back, a peer session's
+    message, a task notification, a notice), not words I typed."""
+    stripped = unwrap(text)
+    return stripped.startswith((INJECTED_OPENING, *NOT_TYPED_PREFIXES))
+
+
 def is_mine(text: str, pasted: Iterable[str] = (), drain_prompt: str = "") -> bool:
     """Whether a prompt is something I typed (or sent from my phone): not a prompt bosun
     pasted (by hash, or by its known openings), not a slash command, not injected by Claude Code."""
     stripped = unwrap(text)
-    if not stripped or stripped.startswith((SLASH, *NOT_TYPED_PREFIXES, *BOSUN_PREFIXES)):
+    if not stripped or is_injected(stripped) or stripped.startswith((SLASH, *BOSUN_PREFIXES)):
         return False
     if drain_prompt and " ".join(stripped.split()) == " ".join(drain_prompt.split()):
         return False

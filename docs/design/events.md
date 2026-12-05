@@ -247,7 +247,10 @@ toward real time (say "every 5 minutes"), lower the routine debounce and longest
 - Peer messaging: as under Transport.
 - Surprises: Claude Code wraps a long paste in `<pasted_content>` tags in the hook's `prompt` (now
   unwrapped before hashing); background-task notifications and cross-session notices fire the
-  hook too; the orchestrator, given a report's open question and my earlier answer in the window,
+  hook too, and so (seen on Claude Code 2.1.336) do a subagent's hand-back (`<agent-message
+  from="..."> [Subagent hand-back] ...`) and `[SYSTEM NOTIFICATION ...]` notices, which before the
+  fix were recorded as said and used up the day's deliveries: since then any prompt that opens with
+  `<` or a known bracketed notice (`activity.is_injected`) is never mine; the orchestrator, given a report's open question and my earlier answer in the window,
   forwarded the answer back to that window. The policy now says not to, unless a report filed after
   my answer still lists the point as open (then one reminder): in a second run, where the report
   came three seconds after my answer, that is what it did, and it did not ask me again.
