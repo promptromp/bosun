@@ -82,7 +82,8 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - the agent's own dialogs: signing in, trusting a folder, Claude Code's auto-mode setup;
 - a prompt from a subagent, and anything bosun can't read exactly (a prompt it doesn't know fails closed);
 - prompts in Codex and agy windows: bosun reads that they wait, but answers only Claude Code's;
-- the "Type something." row of a question, which takes no text from the phone yet.
+- the "Type something." row of a question, which takes no text from the phone yet;
+- a request whose answer from the phone didn't reach its window (above).
 
 ## The tabs
 
@@ -120,6 +121,8 @@ The buttons depend on the request:
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
   on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
+- **A request whose answer didn't reach its window:** the same "Needs you at the Mac", with the line saying why
+  ("Didn't reach the window: …") and whether to check or answer it at the Mac.
 
 Approve, the starred answer and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
 Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen
@@ -226,7 +229,7 @@ tested with; seven more taps hide it again.
 ## The Lock Screen card
 
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
-still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs. When you answer the
+still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. When you answer the
 request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
 ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
 
@@ -257,8 +260,8 @@ When iCloud can't be reached and the phone has nothing saved to read, "What does
 
 "Approve in bosun" and "Answer in bosun" need the phone unlocked: iOS asks for Face ID or the passcode before they
 run, and so does a message sent with "Send a message to bosun" or a Reply to an announced request. When the newest
-request is one of the agent's own dialogs, both say it needs you at the Mac and record nothing, a message reply
-fails and records nothing, Siri announces it without offering a Reply, and "What does bosun need" adds "It needs you at the Mac."
+request is one of the agent's own dialogs, or one whose answer didn't reach its window, both say it needs you at
+the Mac and record nothing, a message reply fails and records nothing, Siri announces it without offering a Reply, and "What does bosun need" adds "It needs you at the Mac."
 
 A spoken answer in the app ("Answer by voice" on a notification, or the microphone button) listens at once and
 shows what it heard. On a choice it ticks the option it understood ("option two", "the second one", "the

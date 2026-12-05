@@ -293,7 +293,8 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     held, and every 30 seconds otherwise.
     - A new unheld ask is saved as an `Ask` record named after its id, with a save that only creates. A save that
       fails because the record exists means the ask was already sent, so a restart never sends one twice.
-    - An ask that is gone goes into the Mac record's `closed` list, which the relay owns and keeps for 24 hours in
+    - An ask that is gone goes into the Mac record's `closed` list, which the relay owns (as it owns `missed`,
+      below) and keeps for 24 hours in
       its state file. The phone drops a closed ask from Waiting, as it does today.
   - **The Mac record** is saved when `mac` changes, no more than once every 2 seconds, and at least every 5
     minutes. The phone marks a Mac stale after 15.

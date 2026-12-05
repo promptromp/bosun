@@ -202,7 +202,8 @@ The relay ([design](phone-relay.md)) applies these rules and runs the command li
   "Approve by voice needs Face ID" therefore behaves like a plain approve, since iOS unlocks first; it is kept in
   the app for now.
 - **`ASK_AT_MAC`** is the category of a request that only the Mac can answer, the agent's own dialog: Claude Code's,
-  Codex's or agy's. The phone shows "Needs you at the Mac", with no answer button in the app, the notification, the
+  Codex's or agy's. A request whose phone answer missed (`Ask.missed`, [above](#waiting-and-history)) keeps its own
+  category but is treated the same (`needsMac`). The phone shows "Needs you at the Mac", with no answer button in the app, the notification, the
   card or Siri.
 
 ## The records: who deletes what
