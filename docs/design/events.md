@@ -511,10 +511,11 @@ time of the last merge run (a re-queue starts again):
 
 | What GitHub shows | Verdict |
 |---|---|
-| merged or closed, or auto-merge on (it waits for its checks) | none |
+| merged or closed | none |
 | its latest merge group since the merge run (runs on `gh-readonly-queue/<base>/pr-<N>-*`) still running | none: queued |
+| `mergeable` CONFLICTING or `mergeStateStatus` DIRTY | **conflict**, also with auto-merge on (such a PR gets no checks, so it would wait for ever) |
+| auto-merge on (it waits for its checks) | none |
 | that group finished with a failure, a timeout or a startup failure | **failed run**, with the run's link |
-| `mergeable` CONFLICTING or `mergeStateStatus` DIRTY | **conflict** |
 | anything else (UNKNOWN, a cancelled group alone, mergeable with no group yet) | none: read again next time |
 
 A drop is recorded once per merge run on the item, a `queue-dropped` history entry with `merge_at`,
@@ -531,7 +532,9 @@ whose detail is the next step:
 - a failed run: read it; a flaky failure, propose the same merge again; a real one, the window fixes it
   first.
 
-Once a new merge proposal waits, the line says so instead. The watcher only records and raises: it
+With auto-merge still on, a conflict needs no new proposal: once the window took the base branch and the
+checks pass, auto-merge queues the PR again, and the line says so. Once a new merge proposal waits, the
+line says so instead. The watcher only records and raises: it
 never delegates, proposes or re-queues itself. `--quiet` (the loop) prints only new drops, `--dry-run`
 records and queues nothing.
 

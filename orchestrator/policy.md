@@ -107,7 +107,8 @@ run, or a conflict with the base branch after merges ahead of it. The approval i
 line's next step: for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
 branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
 the same way. Once its checks are green on the new head, propose the same merge again and list it
-under **Needs your approval**; never run it again on the used approval.
+under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
+is still on, no new proposal is needed: it queues itself once the checks pass.
 
 A prompt that starts with `bosun will restart this session for an update` or `bosun was updated`
 comes from bosun during an update. It may ask you to list your background work and save it with

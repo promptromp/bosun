@@ -10,12 +10,13 @@ queue run takes it out and turns auto-merge off. Either way the approval is used
 the orchestrator. GitHub shows no "in the queue" field (`autoMergeRequest` is empty while a PR is
 queued, as once it was dropped), so a drop is read from what it leaves:
 
-- the PR is open, and auto-merge is not on (on: it waits for its checks, and is not dropped);
-- the latest merge group for it since the merge run (its runs on `gh-readonly-queue/<base>/pr-<N>-*`)
-  is not still running: one that is means the PR is queued;
-- that group failed (a run's conclusion is a failure, a timeout or a startup failure): **failed run**;
-  or else GitHub says the PR conflicts with its base (`mergeable` CONFLICTING or `mergeStateStatus`
-  DIRTY): **conflict**.
+- the PR is open, and the latest merge group for it since the merge run (its runs on
+  `gh-readonly-queue/<base>/pr-<N>-*`) is not still running: one that is means the PR is queued;
+- GitHub says the PR conflicts with its base (`mergeable` CONFLICTING or `mergeStateStatus` DIRTY):
+  **conflict**, also with auto-merge on, since such a PR gets no checks and would wait for ever (then
+  it needs no new proposal: auto-merge queues it once the window took the base branch);
+- or else, with auto-merge off (on: it waits for its checks), that group failed (a run's conclusion is
+  a failure, a timeout or a startup failure): **failed run**.
 
 Anything else is no verdict: UNKNOWN (GitHub has not computed it yet) is read again next time, a
 cancelled group alone says nothing. Watched: every open my-pr item with a merge run (the orchestrator
@@ -39,7 +40,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -108,7 +109,8 @@ class Drop:
     cause: str  # CONFLICT or FAILED_RUN
     run_url: str  # the failed run's, for FAILED_RUN
     base: str
-    new: bool  # not recorded for this merge run yet
+    auto_merge: bool  # still on: it queues itself once its checks pass again
+    new: bool = False  # not recorded for this merge run yet
 
     @property
     def summary(self) -> str:
@@ -117,6 +119,8 @@ class Drop:
             why = f"its merge-queue run failed ({self.run_url}), which took it out and turned auto-merge off"
         else:
             why = f"it conflicts with {self.base}, which took it out of the merge queue"
+            if self.auto_merge:
+                why = f"it conflicts with {self.base}; auto-merge is on but cannot queue it until then"
         return f"approved merge run at {w.merge_at}, but the PR is still open: {why}."
 
 
@@ -239,17 +243,20 @@ def latest_group(runs: list[Run], pr: PullRequest, since: str) -> list[Run]:
     return [r for r in ours if r.branch == branch]
 
 
+def conflicts(pr: PullRequest) -> bool:
+    return pr.mergeable == "CONFLICTING" or pr.merge_state == "DIRTY"
+
+
 def verdict(pr: PullRequest, group: list[Run]) -> tuple[str, str] | None:
-    """(cause, failed run's URL) when the PR left the queue; None when it did not, or cannot tell."""
-    if pr.state != "OPEN" or pr.auto_merge:
+    """(cause, failed run's URL) when the PR left the queue; None when it did not, or cannot tell. A
+    conflict counts with auto-merge on too: such a PR gets no checks and would wait for ever."""
+    if pr.state != "OPEN" or any(r.status != "completed" for r in group):
         return None
-    if any(r.status != "completed" for r in group):
-        return None
-    failed = [r for r in group if r.conclusion in FAILED_CONCLUSIONS]
-    if failed:
-        return FAILED_RUN, failed[0].url
-    if pr.mergeable == "CONFLICTING" or pr.merge_state == "DIRTY":
+    if conflicts(pr):
         return CONFLICT, ""
+    failed = [r for r in group if r.conclusion in FAILED_CONCLUSIONS]
+    if failed and not pr.auto_merge:
+        return FAILED_RUN, failed[0].url
     return None
 
 
@@ -259,15 +266,22 @@ def next_step(drop: Drop) -> str:
     if w.reproposed:
         return f"a new merge proposal on {w.item_id} waits for my approval"
     holder = w.window or "its repo window"
+    take_base = (
+        f"bosun delegate --update '{w.item_id}' to {holder} to merge {drop.base} into its branch (no "
+        "force-push), resolve and re-test"
+    )
+    if drop.auto_merge:
+        return (
+            f"{take_base}; auto-merge is still on, so it queues itself once its checks pass (no new proposal)"
+        )
     if drop.cause == FAILED_RUN:
         return (
             f"read the failed run; a flaky failure: {propose} again for my approval; a real one: bosun "
             f"delegate --update '{w.item_id}' to {holder} to fix it, then propose the merge again"
         )
     return (
-        f"bosun delegate --update '{w.item_id}' to {holder} to merge {drop.base} into its branch (no "
-        f"force-push), resolve and re-test; once its checks are green on the new head, {propose} for my "
-        "approval (the approval was used)"
+        f"{take_base}; once its checks are green on the new head, {propose} for my approval (the approval "
+        "was used)"
     )
 
 
@@ -299,20 +313,17 @@ class Reader:
             self.runs[repo] = read_runs(repo, since, self.runner)
         return self.runs[repo]
 
-    def drop(self, w: Watched, since: str) -> tuple[tuple[str, str], str] | None:
-        """(verdict, base) for <w>, or None; reads the repository's runs only for an open PR."""
+    def drop(self, w: Watched, since: str) -> Drop | None:
+        """<w>'s drop, or None; reads the repository's runs only for an open PR that may have one."""
         pr = read_pr(w.url, self.runner)
-        if pr.state != "OPEN" or pr.auto_merge:
+        if pr.state != "OPEN" or (pr.auto_merge and not conflicts(pr)):
             return None
-        group = latest_group(self.repo_runs(repository(w.url), since), pr, w.merge_at)
-        found = verdict(pr, group)
-        return (found, pr.base) if found else None
+        found = verdict(pr, latest_group(self.repo_runs(repository(w.url), since), pr, w.merge_at))
+        return Drop(w, found[0], found[1], pr.base, pr.auto_merge) if found else None
 
 
-def find_drops(
-    wanted: list[Watched], runner: Runner
-) -> tuple[list[tuple[Watched, str, str, str]], list[str]]:
-    """(watched, cause, run URL, base) for each drop; the warnings for what could not be read."""
+def find_drops(wanted: list[Watched], runner: Runner) -> tuple[list[Drop], list[str]]:
+    """The drops (not yet marked new); the warnings for what could not be read."""
     reader, drops, warnings = Reader(runner), [], []
     since = min((w.merge_at for w in wanted), key=parse_time, default="")
     for w in wanted:
@@ -322,20 +333,16 @@ def find_drops(
             warnings.append(f"warn: {w.item_id}: {exc}")
             continue
         if found:
-            (cause, run_url), base = found
-            drops.append((w, cause, run_url, base))
+            drops.append(found)
     return drops, warnings
 
 
-def marked(drops: list[tuple[Watched, str, str, str]]) -> list[Drop]:
+def marked(drops: list[Drop]) -> list[Drop]:
     """The drops, each marked new when its item has no record of it for its merge run."""
     with ledger.locked_ledger(write=False) as book:
         items = book["items"]
-        return [
-            Drop(w, cause, url, base, not recorded(items[w.item_id], w.merge_at))
-            for w, cause, url, base in drops
-            if w.item_id in items
-        ]
+        found = [d for d in drops if d.watched.item_id in items]
+        return [replace(d, new=not recorded(items[d.watched.item_id], d.watched.merge_at)) for d in found]
 
 
 def raise_new(new: list[Drop]) -> None:

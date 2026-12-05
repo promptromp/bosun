@@ -155,6 +155,16 @@ class QueueWatchTest(unittest.TestCase):
         self.assertIn("left the merge queue (recorded before)", again[0])
         self.assertEqual((len(self.dropped()), len(self.queued())), (1, 1))
 
+    def test_a_conflict_with_auto_merge_on_needs_no_new_proposal(self) -> None:
+        """A PR with auto-merge on that conflicts gets no checks, so it waits for ever: raised, and once
+        its window took the base branch auto-merge queues it again."""
+        lines = self.watch(FakeGh({PR_URL: pr("CONFLICTING", "DIRTY", auto=True)}))
+        self.assertIn("auto-merge is on but cannot queue it until then", lines[0])
+        self.assertIn(
+            "auto-merge is still on, so it queues itself once its checks pass (no new proposal)", lines[0]
+        )
+        self.assertNotIn("bosun ledger propose", lines[0])
+
     def test_a_failed_queue_run_since_the_merge_run(self) -> None:
         runs = [group_run("2026-01-05T10:05:00Z", "failure"), group_run("2026-01-05T10:05:01Z", "success")]
         lines = self.watch(FakeGh({PR_URL: pr()}, runs))
@@ -179,7 +189,10 @@ class QueueWatchTest(unittest.TestCase):
         running = group_run("2026-01-05T10:05:00Z", status="in_progress", conclusion="")
         cases = {
             "queued: its group still runs": FakeGh({PR_URL: pr("CONFLICTING", "DIRTY")}, [running]),
-            "auto-merge on: waits for checks": FakeGh({PR_URL: pr("CONFLICTING", "DIRTY", auto=True)}),
+            "auto-merge on: waits for checks": FakeGh({PR_URL: pr("MERGEABLE", "BLOCKED", auto=True)}),
+            "auto-merge on again after a failed run": FakeGh(
+                {PR_URL: pr(auto=True)}, [group_run("2026-01-05T10:05:00Z", "failure")]
+            ),
             "GitHub has not computed it": FakeGh({PR_URL: pr("UNKNOWN", "UNKNOWN")}),
             "mergeable, no group yet": FakeGh({PR_URL: pr("MERGEABLE", "BLOCKED")}),
             "merged": FakeGh({PR_URL: pr(state="MERGED")}),

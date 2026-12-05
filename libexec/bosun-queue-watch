@@ -4,14 +4,15 @@
 # Raise my PRs whose approved merge was run but that left the merge queue: for each my-pr item whose
 # last approved `gh pr merge` was carried out (not closed or dismissed since; moved to merged: for a
 # day), or the --id ones, read the PR with `gh pr view` and its merge groups with `gh run list
-# --event merge_group` (read-only, never `gh api`). The PR is dropped when it is still open, auto-merge
-# is off, no merge group for it is running, and either its latest group since the merge failed (failed
-# run) or GitHub says it conflicts with its base (conflict); UNKNOWN is read again next time. Each drop
+# --event merge_group` (read-only, never `gh api`). The PR is dropped when it is still open, no merge
+# group for it is running, and either GitHub says it conflicts with its base (conflict, also with
+# auto-merge on) or, with auto-merge off, its latest group since the merge failed (failed run); UNKNOWN
+# is read again next time. Each drop
 # is recorded once per merge run on the item as a `queue-dropped` history entry (no state change) and,
 # with BOSUN_EVENTS_ENABLED=1, queued as a `merge-queue` event for the orchestrator. Prints one line
 # per drop still standing, with the next step: the PR's window takes the base branch or fixes the
 # failure (`bosun delegate --update`), then a fresh merge proposal for me, since the approval was
-# used. --dry-run records and queues nothing. With events on, the check-in loop runs it with --quiet
+# used (none while auto-merge is still on). --dry-run records and queues nothing. With events on, the check-in loop runs it with --quiet
 # (only drops found new in this run, and no line when there are none) every
 # BOSUN_REVIEW_WATCH_MINUTES, after `bosun review-watch`. Exit 1 if the ledger cannot be read; a PR
 # that cannot be read is a `warn:` line.
