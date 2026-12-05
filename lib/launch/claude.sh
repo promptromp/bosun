@@ -53,15 +53,18 @@ build_agent_args() { # <window> <session name> <model> <effort>
     require_plugin_limit "$1" "$plugin_settings_json"
     # shellcheck disable=SC2206  # the flags are words, on purpose
     agent_args=($BOSUN_CLAUDE_FLAGS ${model_effort_args[@]+"${model_effort_args[@]}"})
-    # With BOSUN_KNOWLEDGE_ENABLED=1, the ontology's rules, after the model and effort (launch_settings reads
-    # those back from ps); nothing is added with it off. Their file is a launch input (launch_texts): an update
-    # that changes it restarts the window, which cannot be asked to re-read what its system prompt holds.
+    # The window's own rules (repo_window_rules), then with BOSUN_KNOWLEDGE_ENABLED=1 the ontology's, after the model
+    # and effort (launch_settings reads those back from ps). Their files are launch inputs (launch_texts): an update
+    # that changes one restarts the window, which cannot be asked to re-read what its system prompt holds.
+    window_prompt="$(repo_window_rules)"
+    # shellcheck disable=SC2034  # for the launch record and --fingerprint, in libexec/bosun-launch
+    launch_texts=("$BOSUN_INSTALL/orchestrator/repo-window.md")
     knowledge_prompt="$(window_knowledge_prompt "$harness")"
     if [ -n "$knowledge_prompt" ]; then
-      agent_args+=(--append-system-prompt "$knowledge_prompt")
-      # shellcheck disable=SC2034  # for the launch record and --fingerprint, in libexec/bosun-launch
-      launch_texts=("$BOSUN_INSTALL/orchestrator/knowledge.md")
+      window_prompt+=$'\n\n'"$knowledge_prompt"
+      launch_texts+=("$BOSUN_INSTALL/orchestrator/knowledge.md")
     fi
+    agent_args+=(--append-system-prompt "$window_prompt")
   fi
   # BOSUN_AUTOCOMPACT_TOKENS: Claude Code compacts the conversation past that size by itself.
   set_autocompact_flag "$1"
