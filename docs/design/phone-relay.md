@@ -67,8 +67,11 @@ build guidance". The phone app is in [its design note](phone.md).
 - **Buttons for a prompt bosun can't check on the screen.** A Claude Code permission for another tool than Bash
   (Edit, Write, WebFetch, an MCP tool), or whose command was redacted or empty, is reported as a dialog
   (`AskReader.answerable`, `claude_prompts.ask_verifiable`): `bosun phone answer` could never verify its screen, so
-  the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space. A
-  command too long for the body is the one exception, answered through the agent's hook alone, and only while
+  the phone offers no buttons. A long command the dialog wraps is matched with its rows joined by one space. So
+  is a command of two lines (`a\nb`, `claude_prompts.joined`): the screen check cannot tell it from `a b` wrapped.
+  That is accepted because the check only confirms that the dialog still shows this ask's command; what ties the
+  answer to the call is the ask's id (the call's own id, pid and session), read again just before the first key.
+  A command too long for the body is the one exception, answered through the agent's hook alone, and only while
   that hook waits (`BOSUN_PHONE_BRIDGE` on); one known only from the hook's short line, over 10,000 characters or
   with no hook waiting is still a dialog ([Long commands](#long-commands)).
 - **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.

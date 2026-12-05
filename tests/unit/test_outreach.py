@@ -142,7 +142,7 @@ class ReachOutTest(OutreachTestCase):
 
     def test_rejects_bad_values(self) -> None:
         for extra, subject, message in [
-            ([], "two\nlines", "--subject must be one non-empty line"),
+            ([], "two\nlines", "--subject must be one non-empty line.*--details"),
             (["--option", ""], "ok", "--option must be one non-empty line"),
             (["--expect-by", "Friday"], "ok", "--expect-by takes a date"),
         ]:

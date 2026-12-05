@@ -73,14 +73,14 @@ IDLE = re.compile(r'"HIDIdleTime"\s*=\s*(\d+)')
 Run = Callable[[list[str]], str]
 
 
-def run_command(argv: list[str]) -> str:
+def run_command(argv: list[str], timeout: float = COMMAND_SECONDS) -> str:
     """<argv>'s output, no terminal for its input; OSError or TimeoutExpired when it cannot be had."""
     done = subprocess.run(  # our own read-only commands, no shell
         argv,
         capture_output=True,
         text=True,
         errors="replace",
-        timeout=COMMAND_SECONDS,
+        timeout=timeout,
         stdin=subprocess.DEVNULL,
         check=False,
     )
@@ -445,15 +445,27 @@ class LivePorts:
     events' paste list and `bosun send` (without BOSUN_VIA_RELAY: what bosun types is its own paste, never
     the phone's)."""
 
-    def __init__(self, env: Mapping[str, str], run: Run = run_command) -> None:
+    def __init__(self, env: Mapping[str, str], run: Run | None = None) -> None:
         self.env = env
-        self.run = run
+        self.run = run or self.bounded
         self.state_dir = Path(env["BOSUN_STATE_DIR"])
         self.bosun = str(ROOT / "bin" / "bosun")
         self.harness: dict[str, str] = {}
         self.calls: dict[str, tuple[str, str]] = {}  # ask id -> (the ask's key, the agent's session id)
         self.held: int | None = None
         self.deadline = time.monotonic() + phone_answer.TOTAL_SECONDS
+
+    def command_seconds(self, argv: list[str]) -> float:
+        """How long a read may take: COMMAND_SECONDS, never past the answer's whole budget (TOTAL_SECONDS);
+        TimeoutExpired once nothing is left, which ends the answer (exit 3) before the relay's kill would."""
+        left = min(float(COMMAND_SECONDS), self.deadline - time.monotonic())
+        if left <= 0:
+            raise subprocess.TimeoutExpired(argv, 0)
+        return left
+
+    def bounded(self, argv: list[str]) -> str:
+        """<argv>'s output, within what is left of the answer's budget."""
+        return run_command(argv, self.command_seconds(argv))
 
     def lock(self, timeout: float) -> bool:
         self.held = run_locked.acquire(
@@ -515,13 +527,14 @@ class LivePorts:
 
     def tmux(self, *args: str, text: str | None = None) -> str:
         socket = self.env.get("BOSUN_TMUX_SOCKET")
+        argv = ["tmux", *(["-L", socket] if socket else []), *args]
         done = subprocess.run(  # tmux on bosun's own server, no shell
-            ["tmux", *(["-L", socket] if socket else []), *args],
+            argv,
             capture_output=True,
             text=True,
             input=text,
             stdin=None if text is not None else subprocess.DEVNULL,
-            timeout=COMMAND_SECONDS,
+            timeout=self.command_seconds(argv),
             check=True,
         )
         return done.stdout
