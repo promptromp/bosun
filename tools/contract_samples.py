@@ -566,6 +566,16 @@ PROPOSAL_FACTS = replace(
             spec_hash="0000000000000001",
             proposed_at=_at("09:25:30"),
         ),
+        # step 2: one the phone may answer (Approve or Reject behind Face ID); a phone that does not know the
+        # kind still shows it at the Mac
+        ProposalFacts(
+            item_id="mypr:acme/exporter#103",
+            title="CSV export, part 2",
+            action="run: gh pr ready https://github.com/acme/exporter/pull/103",
+            spec_hash="0000000000000002",
+            proposed_at=_at("09:26:00"),
+            answerable=True,
+        ),
     ),
 )
 

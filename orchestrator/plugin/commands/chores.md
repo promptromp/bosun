@@ -262,7 +262,9 @@ clear, a proposal when it is not). In `morning` mode, run `bosun ledger lint` an
 
 ## 8. Report
 
-Present the plan as the policy describes. Pending proposals from earlier runs that I have not
+Present the plan as the policy describes. A proposal `ledger list` marks `approved on the phone,
+not yet made`: make exactly that call now, once (the policy's outward calls), and list it under
+**Handled automatically**. Pending proposals from earlier runs that I have not
 answered are listed again under **Needs your approval** (not those `ledger list` marks approved
 or carried out; one marked as failed needs a new proposal), each as a short recap I can act on
 without scrolling back (see the policy's "Presenting a plan"). Before you list a

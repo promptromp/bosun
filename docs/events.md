@@ -14,7 +14,7 @@ With `BOSUN_EVENTS_ENABLED=1`:
   again what you answered there. Prompts bosun pasted, slash commands and messages from other sessions are skipped,
   and secrets are redacted. `bosun ledger said [<id>]` shows them, as do `ledger show` and `ledger reports --since`.
 - **Events reach the orchestrator.** Reports, what you said in a window, outreach drafts, follow-up tasks and repo
-  windows waiting at a prompt go to an event queue, and the check-in loop delivers them as one summary, only to an
+  windows waiting at a prompt, and your Approve or Reject of a proposal on the phone, go to an event queue, and the check-in loop delivers them as one summary, only to an
   orchestrator that is idle on today's conversation while you are not typing. Each line carries what was recorded (a
   report's open points, results and CI, what you typed, the ask), so the orchestrator acts on the summary without
   reading every item first, and tells you what changed and what it proposes. Events are information, never
@@ -44,7 +44,7 @@ what the events bring. That turn happens anyway, so it costs no extra turn, and 
 `BOSUN_EVENTS_IN_PROMPTS=0` turns it off. The orchestrator gets the hook when it starts (on Claude Code).
 
 **On their own.** While nobody prompts the orchestrator, the check-in loop runs `bosun events` as it starts and every `BOSUN_EVENTS_INTERVAL_SECONDS` (30), and delivers at
-most `BOSUN_EVENTS_MAX_PER_DAY` (30) summaries a day. Slack activity and windows stuck at a prompt take a fast lane,
+most `BOSUN_EVENTS_MAX_PER_DAY` (30) summaries a day. Slack activity, windows stuck at a prompt and your answers to proposals on the phone take a fast lane,
 the rest a routine lane. By default both use the same timing: a delivery once the newest event is 45 seconds old or
 the oldest 5 minutes.
 

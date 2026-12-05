@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -394,6 +395,11 @@ def approval_problem(item: Item, prompts: PromptSource, speaker: Speaker) -> str
         return "was approved in an earlier version; the proposal changed since"
     if approval.get("used_at"):
         return f"had its one approval used at {approval['used_at']}; propose and approve it again"
+    if is_phone_approval(approval):
+        scope = phone_scope_problem(item)
+        return (
+            f"has an approval from the phone outside what the phone may approve: {scope}" if scope else None
+        )
     if not quote_verified(approval, proposal["proposed_at"], prompts, speaker, verified_when(item, approval)):
         return f"has an approval whose quote ({approval.get('quote', '')!r}) does not count: {QUOTE_RULE}"
     return None
@@ -929,13 +935,105 @@ def proposal_status(proposal: dict[str, Any] | None) -> str | None:
     return NEEDS_YOU
 
 
+PHONE_APPROVED_LABEL = "approved on the phone, not yet made"
+
+
 def proposal_label(proposal: dict[str, Any] | None) -> str:
     status = proposal_status(proposal)
     if status is None:
         return ""
     grant = used_grant(proposal) or {}
-    return FAILED_LABEL if grant.get("failed") else PROPOSAL_STATUSES[status]
+    if grant.get("failed"):
+        return FAILED_LABEL
+    if status == APPROVED_UNUSED and is_phone_approval((proposal or {}).get("approval")):
+        return PHONE_APPROVED_LABEL
+    return PROPOSAL_STATUSES[status]
 
 
 def needs_you(proposal: dict[str, Any] | None) -> bool:
     return proposal_status(proposal) == NEEDS_YOU
+
+
+# ---- approvals from the phone -------------------------------------------------------------------
+# What I may approve or reject on the phone, behind Face ID (docs/design/phone-relay.md, "Proposals on
+# the phone", step 2): a task's acceptance, and `gh pr ready|merge <URL>` on my own PR. Never a message
+# to other people. The approval is its own kind, recorded only by `bosun phone answer` (in process: no
+# ledger command writes one), with no quote, tied to the spec's hash as a chat approval is.
+
+PHONE_VIA = "phone"
+TASK_KIND = "task"
+GH_MERGE = ["gh", "pr", "merge"]
+# gh pr merge's flags the phone may approve: how it merges, whether the branch goes, and --auto (merge once
+# the branch's rules allow, as the policy proposes where the repository allows it). Never --admin (past the
+# branch's rules), --body, --subject or anything else.
+PHONE_MERGE_FLAGS = frozenset(
+    {"--squash", "-s", "--merge", "-m", "--rebase", "-r", "--delete-branch", "-d", "--auto"}
+)
+
+
+def is_phone_approval(approval: dict[str, Any] | None) -> bool:
+    return bool(approval) and (approval or {}).get("via") == PHONE_VIA
+
+
+def phone_approval(at: str, spec: dict[str, Any], answer: str) -> dict[str, Any]:
+    """The approval `bosun phone answer` records: when, the spec's hash, how and which answer."""
+    return {"at": at, "hash": spec_hash(spec), "via": PHONE_VIA, "answer": answer}
+
+
+def plain_words(command: str) -> list[str] | None:
+    """The words of <command> when it is one plain command (nothing the shell would expand or chain)."""
+    if any(ch in command for ch in SHELL_SPECIALS):
+        return None
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return None
+
+
+def phone_flags_problem(words: list[str]) -> str | None:
+    flags = set(words[4:])
+    if words[:3] == GH_READY:
+        return "gh pr ready takes no flags from the phone" if flags else None
+    if not flags <= PHONE_MERGE_FLAGS:
+        return f"gh pr merge takes only {', '.join(sorted(PHONE_MERGE_FLAGS))} from the phone"
+    return None
+
+
+def phone_gh_problem(item: Item, command: str) -> str | None:
+    """Why <command> is not `gh pr ready|merge <URL of item>` (with only PHONE_MERGE_FLAGS), or None."""
+    words = plain_words(command)
+    if words is None:
+        return "the phone approves only one plain gh command"
+    if words[:3] not in (GH_READY, GH_MERGE) or len(words) < len(GH_READY) + 1:
+        return "the phone approves only gh pr ready or gh pr merge"
+    match = PR_URL.match(words[3])
+    if not match or f"mypr:{match['repo']}#{match['number']}" != item.get("id"):
+        return f"the phone approves gh pr ready|merge only with {item.get('id')}'s own URL"
+    return phone_flags_problem(words)
+
+
+def phone_scope_problem(item: Item) -> str | None:
+    """Why the phone may not approve <item>'s pending proposal, or None: a proposed task's acceptance (a
+    proposal with no spec), or a gh pr ready|merge on my own PR (phone_gh_problem). Pure over the item."""
+    proposal = item.get("proposal") or {}
+    spec = proposal.get("spec")
+    if item.get("kind") == TASK_KIND:
+        if item.get("state") == "proposed" and not spec:
+            return None
+        return "the phone accepts only a proposed task"
+    if item.get("kind") != MY_PR_KIND:
+        return "the phone approves only a task's acceptance, or gh pr ready|merge on my own PR"
+    if not isinstance(spec, dict) or spec.get("type") != RUN:
+        return "the phone approves only a gh command on my PR"
+    return phone_gh_problem(item, str(spec.get("command", "")))
+
+
+def phone_answerable(item: Item) -> bool:
+    """Whether the phone may approve or reject <item>'s pending proposal now: open, waiting on me, never
+    tried (an approved call that failed needs a new proposal: approvals are single-use), and in scope."""
+    proposal = item.get("proposal")
+    if not proposal or item.get("state") in TERMINAL_STATES.get(item.get("kind", ""), ()):
+        return False
+    if not needs_you(proposal) or used_grant(proposal):
+        return False
+    return phone_scope_problem(item) is None

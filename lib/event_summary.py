@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from event_model import CUT, REVIEW, SLACK, Event
+from event_model import CUT, PHONE_ANSWER, REVIEW, SLACK, Event
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,7 @@ EVENT_LINES: dict[str, Callable[[Event, str], str]] = {
     "waiting": lambda e, t: f"{e.window} is {t}",
     SLACK: lambda e, t: f"Slack {t}: {e.ref}",
     REVIEW: lambda e, t: f"new review on {e.item}{f' (held by {e.window})' if e.window else ''}: {t}",
+    PHONE_ANSWER: lambda e, t: f"you {t} (proposal on {e.item})",
 }
 # What the orchestrator does with Slack events (policy: events from Slack).
 SLACK_TAIL = (
@@ -64,9 +65,16 @@ REVIEW_TAIL = (
     "<url> --awaiting-author and send what it lists to the item's window with bosun delegate "
     "--update; for any other, handle the PR as chores step 4 says."
 )
+# What it does with my answers from the phone (policy: outward calls; chores step 7).
+PHONE_TAIL = (
+    "The phone lines are my own answers, given behind Face ID and recorded in the ledger by bosun itself: "
+    "for a call I approved there, make exactly the proposed call now, once, as for an approval in chat "
+    "(never record an approval yourself); for a task I accepted, hand it over as chores step 7 says; a "
+    "rejection needs nothing more."
+)
 # Where each kind of event comes from, for the summary's first line, in the order named there.
 REPO_SESSIONS = "the repo sessions"
-SOURCES = {REVIEW: "GitHub", SLACK: "Slack"}
+SOURCES = {REVIEW: "GitHub", SLACK: "Slack", PHONE_ANSWER: "the phone"}
 SOURCE_ORDER = (REPO_SESSIONS, *SOURCES.values())
 
 
@@ -120,4 +128,6 @@ def compose(events: list[Event], render: Render) -> str:
         lines.append(SLACK_TAIL)
     if any(e.type == REVIEW for e in events):
         lines.append(REVIEW_TAIL)
+    if any(e.type == PHONE_ANSWER for e in events):
+        lines.append(PHONE_TAIL)
     return "\n".join(lines)

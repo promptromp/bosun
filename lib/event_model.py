@@ -23,9 +23,11 @@ TYPES = {
     "waiting": "a repo window waits at a permission prompt or a question",
     "slack": "new Slack activity for me: a mention, a DM or a reply in my thread (`bosun slack-watch`)",
     "review": "a new review on my PR after its last hand-over or report (`bosun review-watch`)",
+    "phone-answer": "I approved or rejected a proposal on the phone, behind Face ID (`bosun phone answer`)",
 }
 SLACK = "slack"
 REVIEW = "review"
+PHONE_ANSWER = "phone-answer"
 # The short form of a text (status lines, a Slack excerpt's room).
 SUMMARY_LENGTH = 160
 # What the queue keeps of an event's summary and detail; the summary shows at most

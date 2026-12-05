@@ -2600,7 +2600,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/approvals.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2639,11 +2639,29 @@ check "a proposal that needs me is an ask of kind proposal, at the Mac, in the o
     and .category == "ASK_AT_MAC" and .window == "orch" and (.specHash | length) == 16
     and (.action | contains("gh pr ready 9")) and (.id | startswith("proposal:")))' "$WORK/phone-proposal.json"
 proposal_ask="$(jq -r '[.asks[] | select(.kind == "proposal")][0].id' "$WORK/phone-proposal.json")"
-check "... answering it from the phone refuses (4): it is approved at the Mac" bash -c '
+check "... answering it from the phone refuses (4): a bare PR number is not the phone's to approve" bash -c '
   out="$(BOSUN_STATE_DIR="$2" "$1" phone answer "$3" --choice Approve --json </dev/null)"; [ $? -eq 4 ] &&
     jq -e ".answered == false" <<<"$out" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$proposal_ask"
 check "... and the report watches the state folder, where a ledger write lands" jq -e --arg s "$WORK/phone-proposal-state" \
   '.watch | index($s) != null' "$WORK/phone-proposal.json"
+# Step 2: gh pr ready on my own PR's URL is the phone's to approve, behind Face ID; bosun records it itself.
+pp ledger propose 'mypr:acme/web#9' --run "gh pr ready https://github.com/acme/web/pull/9" >/dev/null
+pp phone report --json </dev/null >"$WORK/phone-proposal-2.json"
+check "a proposal the phone may answer is ASK_DECIDE_AUTH, yes Approve, no Reject" jq -e '
+  [.asks[] | select(.kind == "proposal")] | length == 1 and (.[0] | .answerable == true
+    and .category == "ASK_DECIDE_AUTH" and .yes == "Approve" and .no == "Reject" and .id != $old)' \
+  --arg old "$proposal_ask" "$WORK/phone-proposal-2.json"
+proposal_ask="$(jq -r '[.asks[] | select(.kind == "proposal")][0].id' "$WORK/phone-proposal-2.json")"
+pp phone answer "$proposal_ask" --choice Approve --answer answer-rec-1 --json </dev/null >"$WORK/phone-approve.json"
+check "... Approve records the approval from the phone (0), for the orchestrator to make the call" jq -e \
+  '.exit == 0 and .answered == true and .window == "orch"' "$WORK/phone-approve.json"
+check "... which the ledger shows as approved on the phone, tied to the answer" bash -c '
+  BOSUN_STATE_DIR="$2" "$1" ledger list --open | grep -q "approved on the phone, not yet made" &&
+    jq -e ".items[\"mypr:acme/web#9\"].proposal.approval | .via == \"phone\" and .answer == \"answer-rec-1\"" "$2/ledger.json" >/dev/null' \
+  _ "$BOSUN" "$WORK/phone-proposal-state"
+check "... a second answer to it records nothing (3: settled meanwhile)" bash -c '
+  BOSUN_STATE_DIR="$2" "$1" phone answer "$3" --choice Reject --json </dev/null >/dev/null; [ $? -eq 3 ]' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$proposal_ask"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
