@@ -17,7 +17,10 @@ from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment, proposal_id
 
 CONTRACT = 1
 STATUS_VERSION = 1
-DOING_MAX = 60
+# A window's activity line: the phone clamps a Working row to two lines itself, so this only bounds it; a
+# longer line is cut at a word boundary and ends with an ellipsis (doing_line), never inside a word.
+DOING_MAX = 120
+ELLIPSIS = "\u2026"
 HOLD_IDLE_SECONDS = 60  # an ask is sent once the Mac has been idle this long...
 HOLD_WAIT_SECONDS = 120  # ...or the ask has waited this long
 
@@ -127,12 +130,25 @@ def _agents(windows: tuple[WindowFacts, ...]) -> list[dict[str, Any]]:
     return out
 
 
+def doing_line(text: str, limit: int = DOING_MAX) -> str:
+    """<text> on one line (runs of whitespace as one space), at most <limit> characters: a longer one cut at
+    the last word boundary that leaves room for the ellipsis, trailing punctuation dropped, then "…"; a
+    single word longer than that is cut inside it, as nothing else would fit."""
+    line = " ".join(text.split())
+    if len(line) <= limit:
+        return line
+    head = line[: limit - len(ELLIPSIS) + 1]
+    cut = head.rfind(" ")
+    head = head[:cut] if cut > 0 else head[:-1]
+    return head.rstrip(" ,;:.-\u2013\u2014") + ELLIPSIS
+
+
 def _activity(window: WindowFacts, now: datetime) -> dict[str, Any]:
     state = "working" if window.status in _WORKING else "waiting" if window.status == "waiting" else "idle"
     doing = window.ask.title if state == "waiting" and window.ask else window.item_title
     entry: dict[str, Any] = {"window": window.name, "state": state}
     if doing:
-        entry["doing"] = doing[:DOING_MAX]
+        entry["doing"] = doing_line(doing)
     entry["since"] = _time(window.status_since or now)
     return entry
 

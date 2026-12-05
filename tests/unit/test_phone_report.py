@@ -196,6 +196,7 @@ def test_activity_states_and_doing() -> None:
     out = phone_report.report(
         _facts(
             _window("b", status="busy", item_title="x" * 90),
+            _window("m", status="busy", item_title="Wait for the merge-queue " * 6),
             _window("s", status="shell"),
             _window("i", status="idle"),
             _window("w", status="waiting", ask=_ask(title="Which?"), item_title="ignored"),
@@ -203,7 +204,8 @@ def test_activity_states_and_doing() -> None:
     )
     act = {e["window"]: e for e in out["mac"]["status"]["activity"]}
     assert [act[n]["state"] for n in "bsiw"] == ["working", "working", "idle", "waiting"]
-    assert act["b"]["doing"] == "x" * 60
+    assert act["b"]["doing"] == "x" * 90  # within DOING_MAX: whole
+    assert act["m"]["doing"].endswith(" the\u2026") and len(act["m"]["doing"]) <= phone_report.DOING_MAX
     assert "doing" not in act["i"]
     assert act["w"]["doing"] == "Which?"
 
@@ -374,3 +376,16 @@ def test_a_proposal_is_held_as_a_window_ask_is() -> None:
 def test_long_proposal_texts_are_cut() -> None:
     (ask,) = phone_report.report(_facts(proposals=(_proposal(title="t" * 900, action="a" * 900),)))["asks"]
     assert len(ask["title"]) == len(ask["body"]) == len(ask["action"]) == phone_report.PROPOSAL_TEXT_MAX
+
+
+def test_doing_line_cuts_at_a_word_and_ends_with_an_ellipsis() -> None:
+    line = phone_report.doing_line
+    assert line("  running   the\ntests ") == "running the tests"
+    assert line("x" * 120) == "x" * 120
+    assert line("x" * 121) == "x" * 119 + "\u2026"  # one long word: nothing else fits
+    assert line("Wait for the merge-queue run", limit=24) == "Wait for the\u2026"
+    assert line("Wait for the merge-queue run", limit=25) == "Wait for the merge-queue\u2026"
+    assert line("one two, three four", limit=10) == "one two\u2026"  # trailing comma dropped
+    for limit in range(2, 40):
+        cut = line("merge-queue waits on the smoke shards to pass", limit=limit)
+        assert len(cut) <= limit and cut.endswith("\u2026")
