@@ -46,9 +46,6 @@ SLACK_SEND_TOOL = "slack_send_message"
 HASH_LENGTH = 16
 # A prompt counts for an approval recorded up to this long after it (clock skew, a slow turn).
 APPROVAL_GRACE = timedelta(minutes=2)
-# Injected text looks like a tag (<cross-session-message>, <agent-message>, <task-notification>,
-# <local-command-stdout>): never my words, whatever activity.is_mine knows of.
-INJECTED_OPENING = "<"
 
 # ---- action specs ----------------------------------------------------------------------------
 
@@ -150,11 +147,8 @@ class Speaker:
 def is_genuine(text: str, speaker: Speaker) -> bool:
     """A prompt I typed (also by Claude Code's Remote Control, whose prompts are ordinary user turns):
     not pasted by bosun ([bosun ...], "Ledger item", check-in and drain prompts, slash commands), not
-    injected (a tag-like opening), and not a message from the phone through the relay, which is mine
+    injected (`activity.is_injected`), and not a message from the phone through the relay, which is mine
     but never genuine (activity.who_said must say "you")."""
-    stripped = activity.unwrap(text)
-    if stripped.startswith(INJECTED_OPENING):
-        return False
     who = activity.who_said(
         text, pasted=speaker.pasted, phone=speaker.phone, drain_prompt=speaker.drain_prompt
     )

@@ -198,10 +198,13 @@ class HookTest(unittest.TestCase):
             "<pasted_content id='1'>Please look at the footer</pasted_content id='1'>",
             "Bosun resumed this session.",
             "[Cross-session delivery notice] Your message was held",
+            '<agent-message from="a0000000000000001"> [Subagent hand-back] The final report.</agent-message>',
+            "[SYSTEM NOTIFICATION - NOT USER INPUT] A background task finished.",
         ):
             self.run_hook(self.payload(prompt))
         self.assertEqual(self.said(), [])
-        self.assertEqual(self.log().count("skipped in exporter: not typed by me"), 4)
+        self.assertEqual(events.read_queue(events.events_dir(self.state_dir)), [])
+        self.assertEqual(self.log().count("skipped in exporter: not typed by me"), 6)
 
     def newer_ledger(self) -> None:
         data = json.loads(ledger.STORE.ledger_file.read_text())

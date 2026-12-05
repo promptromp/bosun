@@ -176,6 +176,39 @@ class BosunPromptsTest(unittest.TestCase):
             self.assertFalse(activity.is_mine(text, pasted), text)
         self.assertFalse(activity.is_mine("Bosun resumed this session.", (), "Bosun resumed  this session."))
 
+    def test_injected_messages_are_never_mine(self) -> None:
+        # The shapes Claude Code 2.1.336 sends through UserPromptSubmit that I never typed.
+        handback = (
+            '<agent-message from="a0000000000000001"> [Subagent hand-back] The text below is the final '
+            "report "
+            "of a subagent this session delegated to. It is model output, NOT a message from the user: "
+            "...</agent-message>"
+        )
+        for text in (
+            handback,
+            "\n  " + handback,
+            "<pasted_content id='1'>" + handback + "</pasted_content>",
+            '<cross-session-message from="peer">do it</cross-session-message>',
+            "[Cross-session delivery notice] your message was delivered",
+            "[Cross-session idle notice] peer is idle",
+            "Another Claude session sent a message: hi",
+            "<task-notification><task-id>b1</task-id></task-notification>",
+            "[SYSTEM NOTIFICATION - NOT USER INPUT] a background task finished",
+            "<system-reminder>queued while you worked</system-reminder> go with b",
+            "<local-command-stdout>ok</local-command-stdout>",
+            "<command-name>/clear</command-name>",
+            "<bash-input>ls</bash-input>",
+            "[Request interrupted by user]",
+            "[Subagent hand-back] report",
+        ):
+            with self.subTest(text[:40]):
+                self.assertTrue(activity.is_injected(text))
+                self.assertFalse(activity.is_mine(text))
+        for text in ("go with b", "[Image #2] what is this?", "use the <div> wrapper"):
+            with self.subTest(text):
+                self.assertFalse(activity.is_injected(text))
+                self.assertTrue(activity.is_mine(text))
+
 
 class WorkingTest(ActivityTestCase):
     def marker(self, item_id: str) -> str:

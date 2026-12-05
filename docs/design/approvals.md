@@ -125,8 +125,9 @@ call only when all of these hold:
   what it rejects (bosun's own prompts: `[bosun ...]`, `Ledger item ...`, check-in and drain prompts,
   slash commands, text `bosun send` pasted), never a message from bosun's phone app through the relay
   (`bosun send` notes it on the phone list, `events/phone.jsonl`: mine, marked as the phone's, never
-  genuine; a hash on both lists is bosun's paste), nor anything that opens like a tag
-  (`<cross-session-message>`, `<agent-message>`, ...). Those lists keep 30 hours, and a prompt may reach
+  genuine; a hash on both lists is bosun's paste), nor anything Claude Code injected
+  (`activity.is_injected`: an opening `<`, as `<cross-session-message>` and `<agent-message>`, or a
+  notice such as `[Cross-session ...]` or `[SYSTEM NOTIFICATION ...]`). Those lists keep 30 hours, and a prompt may reach
   the transcript up to 6 hours after it was noted, so a prompt delivered more than 24 hours before the
   check (`events.CLASSIFIED_HOURS`, carried on `Speaker.since`) cannot be told apart and never counts.
   An approval `ledger approve` verified in the session that recorded it keeps counting past that: its

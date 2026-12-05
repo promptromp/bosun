@@ -863,8 +863,9 @@ codex_servers() {
 }
 
 # Its own /mcp, as a person looks: Claude Code's lists the servers it has (`✔ probe-allowed ... 1 tool`),
-# Codex's every server it is configured with, `connected (1 tool)` or `disabled (0 tools)`.
-mcp_title() { if [ "$AGENT" = "claude" ]; then echo "Manage MCP servers"; else echo "MCP Tools"; fi; }
+# Codex's every server it is configured with, `connected (1 tool)` or `disabled (0 tools)`. Claude Code's title
+# was "Manage MCP servers" until 2.1.336 shortened it to "MCP servers"; the shorter one matches both.
+mcp_title() { if [ "$AGENT" = "claude" ]; then echo "MCP servers"; else echo "MCP Tools"; fi; }
 titles() { probe_pane | grep -cF "$(mcp_title)"; }
 mcp_shown() { # <how many titles the pane showed before>: one more now, and the pane stays as it is for a second
   local now
@@ -886,7 +887,7 @@ mcp_screen() { # <file>: what its last /mcp shows, from its title down
 }
 mcp_shows_only_allowed() { # <file>
   if [ "$AGENT" = "claude" ]; then
-    grep -q "Manage MCP servers" "$1" && grep -q "probe-allowed" "$1" && ! grep -qE "probe-(blocked|project)" "$1"
+    grep -qF "$(mcp_title)" "$1" && grep -q "probe-allowed" "$1" && ! grep -qE "probe-(blocked|project)" "$1"
   else
     grep -q "probe-allowed: connected" "$1" && ! grep -qE "probe[-.](blocked|dotted|project|plugin): connected" "$1"
   fi

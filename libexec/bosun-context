@@ -3,10 +3,29 @@
 #
 # Print what the orchestrator needs at the start of a chores run: the time, chores config, my
 # GitHub login, tmux windows with each one's agent and status, the owner/repo -> directory map (limited to
-# BOSUN_REPO_MASK), and the open ledger items with pending proposals.
+# BOSUN_REPO_MASK), the open ledger items with pending proposals, and the end of the screen of each repo window
+# that is idle (or idle-bg) and holds no working item: its last reply may ask me to decide something that no
+# report or prompt carries.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 load_config
+
+# The last <lines> lines with text of the screen of each repo window (a sessions.yml entry or another window of
+# the session) whose agent is idle or idle-bg (the agent's own status `shell`, agent_status_label) and that holds
+# no item `ledger list --open` marks working (its "@<window> (..., working)").
+idle_window_screens() { # <lines>
+  local open name id
+  open="$("$BOSUN" ledger list --open 2>/dev/null)"
+  "$BOSUN" sessions --json 2>/dev/null |
+    jq -r '.[] | select((.kind == "session" or .kind == "extra") and ((.agent.status // "") | test("^(idle|shell)$")))
+      | .name' |
+    while IFS= read -r name; do
+      grep -F "@$name (" <<<"$open" | grep -q "working)" && continue
+      id="$(find_window "$name" | awk '{ print $2 }')" && [ -n "$id" ] || continue
+      echo "### $name"
+      tmux_cmd capture-pane -p -t "$id" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n "$1" | sed 's/^/    /'
+    done
+}
 
 case "${1:-}" in -h | --help)
   usage
@@ -39,3 +58,8 @@ done | repo_mask_filter "" | awk -F'\t' '{ print "- " $1 " -> " $2 }'
 echo
 echo "## Open ledger items"
 "$BOSUN" ledger list --open
+echo
+echo "## Idle repo windows: the end of each one's screen (a window that is idle or idle-bg and holds no working item)"
+echo "(If a last reply asks me to decide or approve something, it is a decision waiting on me.)"
+screens="$(session_exists && idle_window_screens 20)"
+echo "${screens:-(none)}"
