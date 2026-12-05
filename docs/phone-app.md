@@ -142,6 +142,10 @@ The buttons depend on the request:
 - **A choice with a recommendation:** Use recommended, Choose…, and the round buttons. The button keeps those
   short words whatever the answer's length; the answer itself is on the card, above.
 - **A choice without one:** Choose… and the round buttons.
+- **A command too long for the card** (a Bash permission over 600 characters): bosun sends all of it, up to
+  10,000 characters, while Claude Code waits at the prompt. A phone app that shows long commands opens it whole and
+  scrollable, and offers Approve and Deny only there, never in the notification. Until your app does, it reads
+  "Needs you at the Mac". A command with a secret in it, or longer than that, always does.
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
   on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.

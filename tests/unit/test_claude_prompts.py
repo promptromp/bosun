@@ -8,7 +8,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -720,6 +720,68 @@ class TestVerifiable(unittest.TestCase):
         ):
             with self.subTest(tool=ask.tool, body=ask.body, kind=ask.kind):
                 self.assertFalse(claude_prompts.ask_verifiable(ask))
+
+
+class TestWholeCommand(unittest.TestCase):
+    """A Bash command too long for its body, kept whole for the phone (whole_command), and the scope that only
+    the agent's hook answers (ask_decidable)."""
+
+    LONG = "npm run export -- " + "--customer acme-" * 60
+
+    def whole(self, tool: str = "Bash", command: str = LONG, detail: str | None = None) -> str:
+        return claude_prompts.whole_command(PendingCall("toolu_x", tool, {"command": command}, T0, detail))
+
+    def test_a_long_command_from_the_transcript_is_kept_whole(self) -> None:
+        self.assertGreater(len(self.LONG), claude_prompts.BODY_CHARS)
+        self.assertEqual(self.whole(), self.LONG)
+        ask = claude_prompts.permission_ask(
+            WINDOW, PendingCall("toolu_x", "Bash", {"command": self.LONG}, T0), T0
+        )
+        self.assertEqual((ask.command, len(ask.body)), (self.LONG, claude_prompts.BODY_CHARS))
+        self.assertTrue(claude_prompts.ask_decidable(ask))
+        self.assertFalse(claude_prompts.ask_verifiable(ask))  # never by keys
+
+    def test_nothing_kept_when_it_is_not_whole_or_not_needed(self) -> None:
+        secret = "curl -H 'Authorization: Bearer " + "acme" * 8 + "' " + "x" * 900
+        for why, kept in (
+            ("short: the body holds it", self.whole(command="touch probe-digit")),
+            ("only a hook's short line", self.whole(detail=self.LONG[:200])),
+            ("something in it redacted", self.whole(command=secret)),
+            ("longer than the phone shows", self.whole(command="x" * (claude_prompts.COMMAND_CHARS + 1))),
+            ("another tool", self.whole(tool="Edit")),
+        ):
+            with self.subTest(why=why):
+                self.assertEqual(kept, "")
+        self.assertEqual(
+            len(self.whole(command="x" * claude_prompts.COMMAND_CHARS)), claude_prompts.COMMAND_CHARS
+        )
+
+    def test_decidable_needs_a_bash_permission_with_its_command(self) -> None:
+        ask = replace(permission("touch probe-digit"), command=self.LONG)
+        self.assertTrue(claude_prompts.ask_decidable(ask))
+        for other in (replace(ask, command=""), replace(ask, tool="Edit"), replace(ask, kind="dialog")):
+            with self.subTest(tool=other.tool, kind=other.kind, command=bool(other.command)):
+                self.assertFalse(claude_prompts.ask_decidable(other))
+
+    def test_the_reader_asks_the_hook_only_for_a_decidable_ask(self) -> None:
+        reader = claude_state.PROFILE.asks
+        assert reader is not None
+        looked: list[bool] = []
+
+        def waits(answer: bool) -> Callable[[], bool]:
+            def hook_waits() -> bool:
+                looked.append(answer)
+                return answer
+
+            return hook_waits
+
+        long_ask = replace(permission("touch probe-digit"), command=self.LONG, body=self.LONG[:599] + "…")
+        self.assertTrue(reader.answerable(permission("touch probe-digit"), waits(False)))
+        self.assertEqual(looked, [])  # verifiable by keys: the hook is never asked
+        self.assertTrue(reader.answerable(long_ask, waits(True)))
+        self.assertFalse(reader.answerable(long_ask, waits(False)))
+        self.assertFalse(reader.answerable(long_ask))  # by default no hook waits
+        self.assertFalse(replace(reader, decide=None).answerable(long_ask, waits(True)))
 
 
 class TestScreenShows(unittest.TestCase):

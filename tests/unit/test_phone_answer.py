@@ -462,6 +462,38 @@ class TestBridge(unittest.TestCase):
         self.assertEqual(ports.handed, [])
 
 
+def long_permission() -> Ask:
+    call = PendingCall("toolu_1", "Bash", {"command": "echo " + "x" * 900}, T0)
+    ask = claude_prompts.permission_ask(WINDOW, call, T0)
+    assert ask.command
+    return ask
+
+
+class TestLongCommand(unittest.TestCase):
+    """A command too long for its body is answered through the agent's hook only: never by keys, even when a
+    screen check would pass."""
+
+    def test_handed_to_the_waiting_hook(self) -> None:
+        for choice, handed in (("Yes", "yes:None"), ("No", "no:None")):
+            with self.subTest(choice=choice):
+                ports = FakePorts(long_permission(), ["any"], hook="takes")
+                self.assertEqual(answer(ports, choice=choice).exit, 0)
+                self.assertEqual((ports.pressed(), ports.done[-1]), ([], ("hand", handed)))
+
+    def test_no_waiting_hook_is_3_unverifiable_and_no_key(self) -> None:
+        reader = replace(
+            CLAUDE, shows=lambda _ask, _screen: True
+        )  # a screen check that would let keys through
+        for text in (None, "Use a shorter one."):
+            with self.subTest(text=text):
+                ports = FakePorts(long_permission(), ["any"], reader_=reader)
+                outcome = answer(ports, choice=None if text else "Yes", text=text)
+                self.assertEqual((outcome.exit, outcome.partial, outcome.reason), (3, False, "unverifiable"))
+                self.assertEqual(
+                    [kind for kind, _ in ports.done if kind != "lock"], []
+                )  # no key, no note, no hand
+
+
 class TestRefusedTextAndFailures(unittest.TestCase):
     def test_text_send_refuses_from_the_relay_is_4(self) -> None:
         for text in ("/model opus", "!rm -rf x", " #remember", "x" * 2001, "  "):

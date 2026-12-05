@@ -615,11 +615,36 @@ PROPOSAL_FACTS = replace(
 )
 
 
+# The sample's Mac with a long command waiting in acme-api, its hook waiting at it: the `command` kind, whole
+# (docs/design/phone-relay.md, "Long commands"). A phone that does not know the kind shows it at the Mac.
+def _command_facts() -> PhoneFacts:
+    command = (
+        'gh api graphql -f query=\'query { repository(owner: "acme", name: "exporter") { pullRequests('
+        "states: OPEN, first: 20) { nodes { number title headRefName mergeable reviewDecision "
+        "author { login } createdAt updatedAt additions deletions changedFiles "
+        "labels(first: 10) { nodes { name } } commits(last: 1) {"
+        " nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes { ... on CheckRun { name "
+        "conclusion } ... on StatusContext { context state } } } } } } } } } } }' --jq '.data.repository."
+        'pullRequests.nodes[] | select(.mergeable == "MERGEABLE") | [.number, .title, .reviewDecision] | '
+        "@tsv' | while IFS=$'\\t' read -r number title decision; do echo \"#$number $title ($decision)\"; "
+        "done | sort -n | head -20"
+    )
+    run = PendingCall("toolu-0003", "Bash", {"command": command}, _at("09:15:00"))
+    ask = claude_prompts.permission_ask("acme-api", run, _at("09:15:00"))
+    if not ask.command:
+        raise SystemExit("the sample's long command is not one claude_prompts keeps whole")
+    return replace(
+        SAMPLE_FACTS,
+        windows=(_phone_window("acme-api", 4242, "session-a", "waiting", "09:15:00", ask=ask),),
+    )
+
+
 def phone_samples() -> dict[str, Any]:
     """What the phone's Swift tests decode (phone/Tests/CodecTests/Fixtures/phone-report*.json)."""
     return {
         "phone-report.json": phone_report.report(SAMPLE_FACTS),
         "phone-report-proposal.json": phone_report.report(PROPOSAL_FACTS),
+        "phone-report-command.json": phone_report.report(_command_facts()),
     }
 
 

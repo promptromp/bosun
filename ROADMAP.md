@@ -165,6 +165,13 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done on bosun's side (2026-12-05): long commands answerable from the phone.** A Bash permission whose
+command is longer than an ask's 600-character body went to the phone as answer-at-the-Mac. bosun now sends the
+whole command (up to 10,000 characters, nothing in it redacted) as the kind `command`, its own record, while the
+agent's hook waits at the prompt, and answers it through that hook only, never by keys. The phone still has to
+show it whole, scrollable, with Approve and Reject there only; until then it reads the kind as a dialog
+([the contract](docs/design/phone-relay.md#long-commands)).
+
 **Done (2026-12-05): a phone answer reaches the orchestrator like a typed prompt.** Approvals from the phone
 waited for my next typed prompt, because the events' daily budget was spent. A pending `phone-answer` now goes
 at the dispatcher's next run once the orchestrator's turn is over, past the lanes, the idle wait and the budget

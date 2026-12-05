@@ -214,6 +214,7 @@ PROFILE = Profile(
         ),
         shows=claude_prompts.screen_shows,
         verifiable=claude_prompts.ask_verifiable,
+        decidable=claude_prompts.ask_decidable,
         decide=prompt_bridge.DECIDER,  # the PermissionRequest hook `bosun hook decide` (lib/claude_bridge.py)
     ),
 )

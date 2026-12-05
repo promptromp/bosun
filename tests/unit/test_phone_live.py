@@ -334,3 +334,49 @@ def test_answering_a_proposal_goes_to_the_ledger(tmp_path: Path, capsys: pytest.
     )
     assert phone_live.answer_command(env, args) == 4
     assert json.loads(capsys.readouterr().out)["reason"] == "label-unknown"
+
+
+def test_a_long_command_is_answerable_only_while_the_agent_s_hook_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Shown whole on the phone, answered through `bosun hook decide` alone: without a waiting hook it is at
+    the Mac, its whole command dropped; the hook is asked only for such an ask."""
+    import types
+    from dataclasses import replace
+
+    import agent_state
+    import claude_prompts
+    import claude_state
+    from agent_files import PendingCall
+
+    reader = claude_state.PROFILE.asks
+    assert reader is not None and reader.decide is not None
+    command = "echo " + "x" * 2000
+    asked: dict[str, Any] = {"command": command, "waits": False, "looked": 0}
+
+    def read(_agent: Any, _state: Path, window: str) -> Any:
+        return claude_prompts.permission_ask(
+            window, PendingCall("toolu_1", "Bash", {"command": asked["command"]}, NOW), NOW
+        )
+
+    def waiting(_state: Path, window: str, key: str, session: str) -> bool:
+        asked["looked"] += 1
+        assert (window, key, session) == ("w", "toolu_1", "s"), (window, key, session)
+        return bool(asked["waits"])
+
+    decide = replace(reader.decide, waiting=waiting)
+    profile = replace(claude_state.PROFILE, asks=replace(reader, read=read, decide=decide))
+    monkeypatch.setitem(agent_state.AGENTS, "claude", types.SimpleNamespace(PROFILE=profile))
+    entries = [_claude_window(status="waiting")]
+
+    def ask_now() -> Any:
+        return phone_live.window_facts(entries, Path("."), lambda _w: None, NOW)[0].ask
+
+    asked["waits"] = True
+    ask = ask_now()
+    assert (ask.kind, ask.command, ask.yes) == ("permission", command, "Yes")
+    asked["waits"] = False
+    ask = ask_now()
+    assert (ask.kind, ask.command, ask.effect) == ("dialog", "", phone_live.AT_THE_MAC)
+    looked, asked["command"], asked["waits"] = asked["looked"], "touch probe-digit", True
+    assert ask_now().kind == "permission" and asked["looked"] == looked  # a short one never asks the hook

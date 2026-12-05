@@ -327,7 +327,12 @@ def typed(typing: Typing, ports: Ports) -> Outcome:
     plan = typing.plan
     if not same_ask(plan, ports.read_ask(plan.window)):
         return typing.gone("the window's prompt changed", CHANGED)
-    steps = plan.decided if plan.decided and ports.bridge_waiting(plan.window, plan.ask_id) else plan.steps
+    waits = bool(plan.decided) and ports.bridge_waiting(plan.window, plan.ask_id)
+    if plan.ask.command and not waits:  # a long command is answered through the agent's hook only, never keys
+        return typing.gone(
+            "the prompt's hook no longer waits, and a long command takes no keys", UNVERIFIABLE
+        )
+    steps = plan.decided if waits else plan.steps
     if plan.text is not None:
         ports.note(plan.window, plan.text)  # before the first key, and only for the ask still there
     for step in steps:

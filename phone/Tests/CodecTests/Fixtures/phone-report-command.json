@@ -1,0 +1,63 @@
+{
+  "asks": [
+    {
+      "answerable": true,
+      "body": "gh api graphql -f query='query { repository(owner: \"acme\", name: \"exporter\") { pullRequests(states: OPEN, first: 20) { nodes { number title headRefName mergeable reviewDecision author { login } createdAt updatedAt additions deletions changedFiles labels(first: 10) { nodes { name } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes { ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } } } } } }' --jq '.data.repository.pullRequests.nodes[] | select(.mergeable == \"MERGEABLE\") | [.number, .title, .reviewDecision] | @tsv' | \u2026",
+      "category": "ASK_AT_MAC",
+      "command": "gh api graphql -f query='query { repository(owner: \"acme\", name: \"exporter\") { pullRequests(states: OPEN, first: 20) { nodes { number title headRefName mergeable reviewDecision author { login } createdAt updatedAt additions deletions changedFiles labels(first: 10) { nodes { name } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes { ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } } } } } }' --jq '.data.repository.pullRequests.nodes[] | select(.mergeable == \"MERGEABLE\") | [.number, .title, .reviewDecision] | @tsv' | while IFS=$'\\t' read -r number title decision; do echo \"#$number $title ($decision)\"; done | sort -n | head -20",
+      "effect": "Runs this command in acme-api's folder, once.",
+      "held": false,
+      "id": "toolu-0003-whole:4242:session-a",
+      "kind": "command",
+      "no": "No",
+      "options": [],
+      "recommended": null,
+      "since": "2026-12-04T09:15:00Z",
+      "takesText": true,
+      "title": "Run a command in acme-api",
+      "variant": "timeSensitive",
+      "window": "acme-api",
+      "yes": "Yes"
+    }
+  ],
+  "contract": 1,
+  "mac": {
+    "id": "acme-laptop",
+    "name": "acme-laptop",
+    "status": {
+      "activity": [
+        {
+          "doing": "Run a command in acme-api",
+          "since": "2026-12-04T09:15:00Z",
+          "state": "waiting",
+          "window": "acme-api"
+        }
+      ],
+      "agents": [
+        {
+          "agent": "claude",
+          "outdated": 0,
+          "version": "2.1.240",
+          "windows": 1
+        }
+      ],
+      "bosunVersion": "2026.12.1",
+      "name": "Acme laptop",
+      "running": true,
+      "schedule": {
+        "awakeUntil": "18:00",
+        "days": "MTWRF",
+        "start": "09:00",
+        "startAtLogin": true
+      },
+      "since": "2026-12-04T08:00:00Z",
+      "version": 1,
+      "windows": [
+        "acme-api"
+      ]
+    }
+  },
+  "watch": [
+    "/Users/me/.local/state/bosun/signals"
+  ]
+}

@@ -25,6 +25,11 @@ HOLD_IDLE_SECONDS = 60  # an ask is sent once the Mac has been idle this long...
 HOLD_WAIT_SECONDS = 120  # ...or the ask has waited this long
 
 PROPOSAL_KIND = "proposal"
+# A permission whose command is too long for its body, sent whole in `command`: a kind a phone that cannot
+# show it does not know, so it reads as a dialog (at the Mac); one that knows it shows all of it, scrollable,
+# with Approve and Reject behind Face ID there only. Its category is ASK_AT_MAC, so no other surface offers
+# them (docs/design/phone-relay.md, "Long commands").
+COMMAND_KIND = "command"
 PROPOSAL_TEXT_MAX = 600  # as a window ask's body (claude_prompts.BODY_CHARS)
 PROPOSAL_CHANGE_MAX = 4000  # the full change, shown on tap (an iCloud record holds far more)
 PROPOSAL_EFFECT = "Approve it at the Mac, in the orchestrator's window."
@@ -196,9 +201,9 @@ def _held(facts: PhoneFacts, since: datetime) -> bool:
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
     since = _aware(window.status_since or ask.started or facts.now)
     entry: dict[str, Any] = {
-        "id": ask_id(ask.key, window.pid, window.session),
+        "id": ask_id(ask.key, window.pid, window.session, whole=bool(ask.command)),
         "window": window.name,
-        "kind": str(ask.kind),
+        "kind": COMMAND_KIND if ask.command else str(ask.kind),
         "title": ask.title,
         "body": ask.body,
         "options": list(ask.options),
@@ -216,6 +221,10 @@ def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, di
         since=_time(since),
         held=_held(facts, since),
     )
+    if ask.command:  # only an answerable one carries it (phone_live._at_the_mac drops it)
+        # at the Mac by its category, so that no notification, Lock Screen card or Siri offers Approve on the
+        # cut body; a phone that knows the kind answers it from the whole command's view only
+        entry.update(command=ask.command, answerable=True, category=AT_MAC_CATEGORY)
     return since, entry
 
 

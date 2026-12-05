@@ -285,8 +285,21 @@ class PhoneReportSampleTest(unittest.TestCase):
             cs.write_phone(folder)
             kept = sorted(p.name for p in folder.glob("*.json"))
             self.assertEqual(
-                kept, ["deployment-clean.json", "phone-report-proposal.json", "phone-report.json"]
+                kept,
+                [
+                    "deployment-clean.json",
+                    "phone-report-command.json",
+                    "phone-report-proposal.json",
+                    "phone-report.json",
+                ],
             )
+
+    def test_the_command_sample_is_whole_and_its_own_record(self) -> None:
+        (ask,) = cs.phone_samples()["phone-report-command.json"]["asks"]
+        self.assertEqual((ask["kind"], ask["answerable"], ask["category"]), ("command", True, "ASK_AT_MAC"))
+        self.assertEqual(ask["id"], "toolu-0003-whole:4242:session-a")
+        self.assertGreater(len(ask["command"]), 600)
+        self.assertTrue(ask["body"].endswith("\u2026") and ask["command"].startswith(ask["body"][:-1]))
 
     def test_app_samples_have_no_phone_report(self) -> None:
         self.assertNotIn("phone-report", SAMPLES)
