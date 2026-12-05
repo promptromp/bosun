@@ -300,77 +300,9 @@ def test_refresh_slow_writes_the_wake_before_the_update_look(
 # ---- proposals ------------------------------------------------------------------------------------------
 
 
-def _item(
-    item_id: str, proposal: dict[str, Any] | None, state: str = "proposed", **more: Any
-) -> dict[str, Any]:
-    kind = item_id.split(":", 1)[0]
-    kind = {"out": "outreach", "learn": "learning"}.get(kind, kind)
-    return {
-        "id": item_id,
-        "kind": kind,
-        "state": state,
-        "title": f"title of {item_id}",
-        "proposal": proposal,
-        **more,
-    }
-
-
-SPEC = {"type": "run", "command": "gh pr merge 7 --squash"}
-
-
-def test_proposal_facts_are_the_proposals_that_need_you() -> None:
-    import approvals
-
-    at = "2026-12-04T09:00:00+00:00"
-    approved = {
-        "action": "a",
-        "proposed_at": at,
-        "spec": SPEC,
-        "approval": {"hash": approvals.spec_hash(SPEC)},
-    }
-    stale = dict(approved, approval={"hash": "an-earlier-spec"})
-    failed = dict(approved, approval={"hash": approvals.spec_hash(SPEC), "used_at": at, "failed": True})
-    items = [
-        _item("task:2026-12-04/aaaaaa", {"action": "accept it", "proposed_at": at}),
-        _item("task:2026-12-04/bbbbbb", {"action": "run: x", "proposed_at": at, "spec": SPEC}),
-        _item("task:2026-12-04/cccccc", approved),  # approved, waiting on the orchestrator: not you
-        _item("task:2026-12-04/dddddd", stale),  # approved an earlier version: you again
-        _item("task:2026-12-04/eeeeee", failed),  # its approved call failed: you again
-        _item("task:2026-12-04/ffffff", {"action": "b", "proposed_at": at}, state="done"),  # closed
-        _item("task:2026-12-04/gggggg", None),  # no proposal
-        _item("task:2026-12-04/hhhhhh", {"action": "c", "proposed_at": "not a time"}),
-    ]
-    found = {p.item_id: p for p in phone_live.proposal_facts(items)}
-    assert sorted(found) == [
-        "task:2026-12-04/aaaaaa",
-        "task:2026-12-04/bbbbbb",
-        "task:2026-12-04/dddddd",
-        "task:2026-12-04/eeeeee",
-    ]
-    assert found["task:2026-12-04/aaaaaa"].spec_hash is None
-    assert found["task:2026-12-04/bbbbbb"].spec_hash == approvals.spec_hash(SPEC)
-    assert found["task:2026-12-04/eeeeee"].failed_at == at
-    assert found["task:2026-12-04/dddddd"].failed_at is None
-
-
-def test_proposal_texts_are_redacted() -> None:
-    action = "Slack DM to marco@example.com: the token is ghp_" + "a" * 36
-    (found,) = phone_live.proposal_facts(
-        [_item("out:x/1", {"action": action, "proposed_at": "2026-12-04T09:00"})]
-    )
-    assert "marco@example.com" not in found.action and "ghp_" not in found.action
-    assert found.proposed_at.tzinfo is not None
-
-
-def test_a_malformed_spec_has_no_hash() -> None:
-    proposal = {"action": "a", "proposed_at": "2026-12-04T09:00:00+00:00", "spec": {"type": "slack"}}
-    (found,) = phone_live.proposal_facts([_item("task:2026-12-04/aaaaaa", proposal)])
-    assert found.spec_hash is None
-
-
 def test_the_report_reads_proposals_from_the_ledger(tmp_path: Path) -> None:
     proposal = {"action": "accept it", "proposed_at": "2026-12-04T09:00:00+00:00"}
-    item = _item("task:2026-12-04/aaaaaa", proposal)
+    item = {"id": "task:2026-12-04/aaaaaa", "kind": "task", "state": "proposed", "proposal": proposal}
     (tmp_path / "ledger.json").write_text(json.dumps({"items": {item["id"]: item}}))
     env = {"BOSUN_STATE_DIR": str(tmp_path), "BOSUN_ORCHESTRATOR": "boss"}
     found = phone_live.facts(env, NOW, run=lambda _a: "[]", spawn=lambda: None)
@@ -384,10 +316,19 @@ def test_no_ledger_is_no_proposals(tmp_path: Path) -> None:
     assert phone_live.ledger_items(tmp_path) == []
 
 
-def test_answering_a_proposal_refuses(capsys: pytest.CaptureFixture[str]) -> None:
+def test_answering_a_proposal_goes_to_the_ledger(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A proposal's id is answered in the ledger (lib/phone_proposals.py), never typed into a window: one no
+    longer there is exit 3, and text is refused."""
     import argparse
 
-    args = argparse.Namespace(id="proposal:abc:0000000000000001", choice="Approve", text=None, json=True)
-    assert phone_live.answer_command({}, args) == 4
+    env = {"BOSUN_STATE_DIR": str(tmp_path)}
+    args = argparse.Namespace(
+        id="proposal:abc:0000000000000001", choice="Approve", text=None, json=True, answer=""
+    )
+    assert phone_live.answer_command(env, args) == 3
     out = json.loads(capsys.readouterr().out)
-    assert out["answered"] is False and "at the Mac" in out["error"]
+    assert out["answered"] is False and "changed or was settled" in out["error"]
+    args = argparse.Namespace(
+        id="proposal:abc:0000000000000001", choice="Yes", text=None, json=True, answer=""
+    )
+    assert phone_live.answer_command(env, args) == 4

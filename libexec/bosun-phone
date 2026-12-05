@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: bosun phone report [--json]
-#        bosun phone answer <ask id> (--choice <label> | --text -) [--json]
+#        bosun phone answer <ask id> (--choice <label> | --text -) [--answer <record>] [--json]
 #        bosun phone relay on [--bundle <path>] | off | status [--json]
 #
 # What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
@@ -11,18 +11,24 @@
 #           slowly, by a detached refresh the report never waits for and caches in
 #           $BOSUN_STATE_DIR/phone-slow.json, so the first report leaves both out. The wake's password is
 #           asked about (sudo -n -l) only with BOSUN_WAKE=1, and left out otherwise. Its asks are each waiting
-#           window's, and each orchestrator proposal that needs you (kind proposal, approved at the Mac).
+#           window's, and each orchestrator proposal that needs you (kind proposal): at the Mac, or with
+#           "answerable": true, Approve or Reject on the phone behind Face ID (a task's acceptance, gh pr
+#           ready|merge on your own PR).
 #   answer  types the phone's answer into the window that waits at <ask id> (the report's id), only while it
 #           still does: the ask read again just before the first key, the screen checked before every key.
 #           --choice is exactly one of the ask's own labels (a question's option, a permission's Yes or No);
 #           --text - reads the text on stdin, for a prompt that takes text (on Claude Code's permission: No,
 #           then the text as a new prompt of its own). The text is noted as bosun's paste before the first
 #           key, never as the phone's. One answer at a time ($BOSUN_STATE_DIR/phone-answer.lock).
+#           A proposal's id takes --choice Approve or Reject, which bosun records in the ledger itself (a task
+#           accepted or declined; a call approved for the orchestrator to make once, or dropped), with the
+#           phone's answer record (--answer) when given; the proposal found again under the ledger's lock.
 #           Exit 0: it typed the answer (with --json, "confirmed" says whether the window stopped waiting
 #           within 5 s); 1: another answer held the lock for 10 s, nothing typed; 2: usage; 3: the ask is gone
 #           or changed ("partial": true once a key was pressed; never retried); 4: refused (a dialog, a label
 #           not among the ask's, text where it takes none, an agent whose prompts are not answered, a
-#           proposal).
+#           proposal the phone may not answer). For a proposal, 3 is "changed or settled meanwhile", 1 the
+#           ledger refusing writes during an update.
 #           With --json it prints one object on every exit.
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
@@ -59,7 +65,7 @@ phone_live() { # <args...>
     BOSUN_DAYS="$BOSUN_DAYS" BOSUN_START_TIME="$BOSUN_START_TIME" BOSUN_AWAKE_UNTIL="$BOSUN_AWAKE_UNTIL" \
     BOSUN_START_AT_LOGIN="$BOSUN_START_AT_LOGIN" BOSUN_MAC_NAME="$BOSUN_MAC_NAME" BOSUN_DEPLOYMENT="$BOSUN_DEPLOYMENT" \
     BOSUN_UPDATE_CHANNEL="$BOSUN_UPDATE_CHANNEL" BOSUN_WAKE="$BOSUN_WAKE" BOSUN_ORCHESTRATOR="$BOSUN_ORCHESTRATOR" \
-    python3 "$BOSUN_ROOT/lib/phone_live.py" "$@"
+    BOSUN_EVENTS_ENABLED="$BOSUN_EVENTS_ENABLED" python3 "$BOSUN_ROOT/lib/phone_live.py" "$@"
 }
 
 # Usage errors exit 2, with --json as an object too (the relay reads one on every exit).
@@ -68,10 +74,11 @@ answer_usage() { # <message> <json: 0|1>
   die_usage "$1"
 }
 
-# bosun phone answer's arguments, into ANSWER_ID, ANSWER_CHOICE and ANSWER_TEXT (- or empty); ANSWER_JSON is set first,
+# bosun phone answer's arguments, into ANSWER_ID, ANSWER_CHOICE, ANSWER_TEXT (- or empty) and ANSWER_RECORD; ANSWER_JSON
+# is set first,
 # so that a usage error is an object too.
 answer_args() { # <args...>
-  ANSWER_ID="" ANSWER_CHOICE="" ANSWER_TEXT=""
+  ANSWER_ID="" ANSWER_CHOICE="" ANSWER_TEXT="" ANSWER_RECORD=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --json) ;;
@@ -82,6 +89,10 @@ answer_args() { # <args...>
       --text)
         [ "${2:-}" = - ] || answer_usage "--text takes - (the text on stdin)" "$ANSWER_JSON"
         ANSWER_TEXT=- && shift
+        ;;
+      --answer)
+        [ "$#" -ge 2 ] || answer_usage "--answer needs the phone's answer record" "$ANSWER_JSON"
+        ANSWER_RECORD="$2" && shift
         ;;
       -*) answer_usage "unknown option $1" "$ANSWER_JSON" ;;
       *)
@@ -106,6 +117,7 @@ answer() { # <args...>
   unset BOSUN_VIA_RELAY
   args=(answer "$ANSWER_ID")
   if [ -n "$ANSWER_CHOICE" ]; then args+=(--choice "$ANSWER_CHOICE"); else args+=(--text -); fi
+  [ -n "$ANSWER_RECORD" ] && args+=(--answer "$ANSWER_RECORD")
   [ "$ANSWER_JSON" = 1 ] && args+=(--json)
   phone_live "${args[@]}"
 }

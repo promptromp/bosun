@@ -564,6 +564,11 @@ class PhoneTest(unittest.TestCase):
             "bash -c 'BOSUN_VIA_RELAY=1 bosun context'",
             "BOSUN_VIA_RELAY=1 true",
             "grep -rn BOSUN_VIA_RELAY lib/",
+            "bosun phone answer 'proposal:x:0000000000000001' --choice Approve",
+            "~/.local/share/bosun/current/libexec/bosun-phone answer 'proposal:x:1' --choice Approve",
+            "python3 lib/phone_live.py answer 'proposal:x:1' --choice Approve",
+            "BOSUN_STATE_DIR=/tmp/s python3 -I /Users/me/bosun/lib/phone_live.py answer p --choice Approve",
+            "uv run python lib/phone_proposals.py",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")
