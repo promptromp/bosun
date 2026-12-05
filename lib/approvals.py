@@ -27,7 +27,7 @@ import hashlib
 import json
 import re
 import shlex
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -890,7 +890,9 @@ def approval_holds(proposal: dict[str, Any]) -> bool:
 
 
 PHONE_APPROVED_LABEL = "approved on the phone, not yet made"
-PHONE_APPROVED_TEXT_LABEL = "approved on the phone, not yet applied (bosun learn apply|done)"
+# A yes on the phone to a proposal with no spec (a learning change, a plan on a task), tied to its text: the
+# item's kind says what carrying it out is (bosun learn apply|done; the plan, then ledger resolve done).
+PHONE_APPROVED_TEXT_LABEL = "approved on the phone, not yet carried out"
 
 
 def proposal_label(proposal: dict[str, Any] | None) -> str:
@@ -911,10 +913,10 @@ def needs_you(proposal: dict[str, Any] | None) -> bool:
 
 # ---- approvals from the phone -------------------------------------------------------------------
 # What I may approve or reject on the phone, behind Face ID (docs/design/phone-relay.md, "Proposals on
-# the phone", step 2): a task's acceptance, a learning change, and `gh pr ready|merge <URL>` on my own
-# PR. Never a message to other people. The approval is its own kind, recorded only by `bosun phone
-# answer` (in process: no ledger command writes one), with no quote, tied to the spec's hash as a chat
-# approval is (a learning change, which has no spec, to its exact text).
+# the phone", step 2): a task's acceptance, a plan on a task already accepted, a learning change, and
+# `gh pr ready|merge <URL>` on my own PR. Never a message to other people. The approval is its own kind,
+# recorded only by `bosun phone answer` (in process: no ledger command writes one), with no quote, tied to
+# the spec's hash as a chat approval is (a learning change or a plan, which have no spec, to its exact text).
 
 PHONE_VIA = "phone"
 TASK_KIND = "task"
@@ -983,14 +985,13 @@ def phone_gh_problem(item: Item, command: str) -> str | None:
 
 
 def phone_scope_problem(item: Item) -> str | None:
-    """Why the phone may not approve <item>'s pending proposal, or None: a proposed task's acceptance (a
-    proposal with no spec), or a gh pr ready|merge on my own PR (phone_gh_problem). Pure over the item."""
+    """Why the phone may not approve <item>'s pending proposal, or None: a task's proposal with no spec (a
+    proposed task's acceptance, or a plan on a task already accepted: is_task_plan), a learning change, or a
+    gh pr ready|merge on my own PR (phone_gh_problem). Pure over the item."""
     proposal = item.get("proposal") or {}
     spec = proposal.get("spec")
     if item.get("kind") == TASK_KIND:
-        if item.get("state") == "proposed" and not spec:
-            return None
-        return "the phone accepts only a proposed task"
+        return None if not spec else "a call on a task is approved at the Mac"
     if item.get("kind") == LEARNING_KIND:
         return learning_scope_problem(item)
     if item.get("kind") != MY_PR_KIND:
@@ -998,6 +999,14 @@ def phone_scope_problem(item: Item) -> str | None:
     if not isinstance(spec, dict) or spec.get("type") != RUN:
         return "the phone approves only a gh command on my PR"
     return phone_gh_problem(item, str(spec.get("command", "")))
+
+
+def is_task_plan(item: Mapping[str, Any]) -> bool:
+    """Whether <item>'s pending proposal is a plan on a task past its acceptance: free text with no spec on a
+    task no longer proposed (a pre-approval of work to come). Approving it is my yes to its text, which the
+    orchestrator carries out; a message or call it needs is proposed and approved on its own."""
+    proposal = item.get("proposal") or {}
+    return item.get("kind") == TASK_KIND and item.get("state") != "proposed" and not proposal.get("spec")
 
 
 def learning_scope_problem(item: Item) -> str | None:

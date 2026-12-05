@@ -522,7 +522,7 @@ in [the next build](docs/design/phone.md#the-next-build). iOS's limits stay: a s
 and never to an app swiped closed.
 
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
-`proposal`: an answerable one (a task to accept, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
+`proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
 and Reject behind Face ID, in the app, the notification and the card, with its subtitle under the title; every other
 proposal stays at the Mac. Before it is installed: the `subtitle` field on `Ask`, in the same Console pass as the
 `Closes` type ([the design note](docs/design/phone.md#the-records)). Left: `change` on tap, swipe to hide until the
@@ -571,8 +571,8 @@ place. Still to come: `DESIGN.md` with its generated tokens, the other screens, 
    - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's
      [Proposals on the phone](docs/design/phone-relay.md#proposals-on-the-phone)). Step 1 is built: each proposal
      that needs you is an ask of kind `proposal`, shown "Needs you at the Mac". Step 2 is built on bosun's side:
-     Approve and Reject behind Face ID for `gh pr ready|merge` on my own PRs, task acceptance and learning changes
-     (`answerable: true`; each card says what Approve does;
+     Approve and Reject behind Face ID for `gh pr ready|merge` on my own PRs, task acceptance, plans on accepted tasks
+     and learning changes (`answerable: true`; each card says what Approve does;
      `bosun phone answer --choice Approve|Reject`); the phone and relay still have to learn the kind (the design's
      "What the phone and relay need for step 2"). Later: a signed record of the approval, and a wider scope;
    - encrypting a prompt's text in iCloud;
