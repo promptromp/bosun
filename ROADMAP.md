@@ -492,8 +492,10 @@ The Ask record gained `effect`.
 
    Next and later:
 
-   - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's "Next"
-     section);
+   - the orchestrator's proposals approved from the phone, an approval of its own kind (the design's
+     [Proposals on the phone](docs/design/phone-relay.md#proposals-on-the-phone)). Step 1 is built: each proposal
+     that needs you is an ask of kind `proposal`, `answerable: false`, shown "Needs you at the Mac". Step 2 is open:
+     Approve and Reject behind Face ID for `gh` calls on my own PRs and task acceptance;
    - encrypting a prompt's text in iCloud;
    - the relay's release and a notarized install for other Macs;
    - the reviews' items left for later, listed in the design note's

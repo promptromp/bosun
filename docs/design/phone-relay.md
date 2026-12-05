@@ -462,15 +462,22 @@ changes for other files too; each change costs a report, as a signal does.
 
 **What step 1 accepts.**
 
-- A proposal can wait for hours. While any ask is open the relay reports every 10 s and polls answers every 5 s, as it
-  does for a window that waits at a prompt.
+- A proposal can wait for hours. The relay reports every 30 s (every 10 s only while an ask is held,
+  `reportIntervalWhileHeld`), and at once on each ledger write, since the state folder is watched; while any ask is
+  open it polls answers every 5 s, as it does for a window that waits at a prompt.
 - The first report after the update sends every proposal that already needs you, each an alert, once.
 - Today's relay writes the `Ask` record from the fields it knows, so `item`, `action`, `specHash` and `answerable`
-  stay on the Mac. Carrying them to the phone (record fields or `meta`) is the phone side's part of step 2.
+  stay on the Mac. In step 2 the phone carries `answerable` and `item` (and `action`, should the body's wording drift
+  from it); `specHash` stays on the Mac, since the id's version already pins the spec and `bosun phone answer`
+  checks it against the live proposal.
 - `bosun phone answer <proposal id>` refuses (exit 4): "a proposal is approved at the Mac".
 
-**Step 2: answering from the phone.** The phone's Approve or Reject, behind Face ID, becomes `bosun phone answer <id>
---choice Approve|Reject`. It reads the ledger again and answers only while the proposal is the same one: its id
+**Step 2: answering from the phone.** An answerable proposal is sent with `answerable: true`, category
+`ASK_DECIDE_AUTH`, `yes: "Approve"` and `no: "Reject"`: the phone's Face ID card and the relay's approve-to-`yes` and
+deny-to-`no` mapping then give `bosun phone answer <id> --choice Approve|Reject`. The relay learns the kind
+`proposal`, and keeps that category only when `answerable` is true; a relay that does not know it still lands the ask
+at the Mac (an unknown kind is a dialog), so no version handshake is needed. (Agreed with the phone side,
+2026-12-05.) `bosun phone answer` reads the ledger again and answers only while the proposal is the same one: its id
 rebuilt from the live proposal, and the spec's hash equal to the ask's `specHash` (a proposal with no spec has no hash
 to tie to, so it is approved only at the Mac). Approve records an approval of its own kind, never a quote: the Answer's
 id, `via: phone`, the spec hash; the guard then lets exactly that call through, once, as with any approval. Reject

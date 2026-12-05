@@ -2593,7 +2593,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2602,7 +2602,8 @@ phone_check() { # <jq filter> [env assignment]: the report as `bosun phone repor
 check "report while stopped says so, with no asks, and (the first one) leaves out what is learned slowly" phone_check '.contract == 1 and .asks == [] and .mac.status.running == false and .mac.status.windows == [] and
   (.mac.status | has("updateAvailable") == false and has("wakeNeedsPassword") == false)' BOSUN_SESSION_NAME=no-such-session
 check "report with a waiting fake window has its one dialog" phone_check '
-  (.asks | length) == 1 and .asks[0].kind == "dialog" and .asks[0].window == "gamma" and .asks[0].category == "ASK_AT_MAC"
+  [.asks[] | select(.kind != "proposal")] as $w | ($w | length) == 1 and $w[0].kind == "dialog" and $w[0].window == "gamma"
+  and $w[0].category == "ASK_AT_MAC"
   and .mac.status.running == true and ([.mac.status.activity[] | select(.state == "waiting") | .window] == ["gamma"])'
 check "report ids are record names" bash -c '
   "$2" phone report --json </dev/null | jq -r ".mac.id, .asks[].id" | python3 -c "
@@ -2618,8 +2619,23 @@ check "a refresh in the background learns the wake" wait_for 30 bash -c '[ -f "$
 check "... and the next report says it" phone_check '.mac.status.wakeNeedsPassword | type == "boolean"'
 check "... but never while bosun sets no wake (BOSUN_WAKE=0)" phone_check '.mac.status | has("wakeNeedsPassword") == false' BOSUN_WAKE=0
 check "report names the folders to watch for its agents' asks, once each, sorted" phone_check '(.watch | length) > 0 and .watch == (.watch | unique)'
+# A proposal that needs me, in a ledger of its own: an ask of kind proposal, shown at the Mac (answerable: false).
+pp() { BOSUN_STATE_DIR="$WORK/phone-proposal-state" BOSUN_ORCHESTRATOR=orch "$BOSUN" "$@"; }
+pp ledger upsert 'mypr:acme/web#9' --kind my-pr >/dev/null
+pp ledger propose 'mypr:acme/web#9' --run "gh pr ready 9" >/dev/null
+pp phone report --json </dev/null >"$WORK/phone-proposal.json"
+check "a proposal that needs me is an ask of kind proposal, at the Mac, in the orchestrator's window" jq -e '
+  [.asks[] | select(.kind == "proposal")] | length == 1 and (.[0] | .item == "mypr:acme/web#9" and .answerable == false
+    and .category == "ASK_AT_MAC" and .window == "orch" and (.specHash | length) == 16
+    and (.action | contains("gh pr ready 9")) and (.id | startswith("proposal:")))' "$WORK/phone-proposal.json"
+proposal_ask="$(jq -r '[.asks[] | select(.kind == "proposal")][0].id' "$WORK/phone-proposal.json")"
+check "... answering it from the phone refuses (4): it is approved at the Mac" bash -c '
+  out="$(BOSUN_STATE_DIR="$2" "$1" phone answer "$3" --choice Approve --json </dev/null)"; [ $? -eq 4 ] &&
+    jq -e ".answered == false" <<<"$out" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$proposal_ask"
+check "... and the report watches the state folder, where a ledger write lands" jq -e --arg s "$WORK/phone-proposal-state" \
+  '.watch | index($s) != null' "$WORK/phone-proposal.json"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
-gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '.asks[0].id')"
+gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
 check "answer's live ports read gamma's screen and its ask by the report's id" bash -c '
   BOSUN_STATE_DIR="$2" python3 -c "

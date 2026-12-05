@@ -74,7 +74,10 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - the agent's own dialogs: signing in, trusting a folder, Claude Code's auto-mode setup;
 - a prompt from a subagent, and anything bosun can't read exactly (a prompt it doesn't know fails closed);
 - prompts in Codex and agy windows: bosun reads that they wait, but answers only Claude Code's;
-- the "Type something." row of a question, which takes no text from the phone yet.
+- the "Type something." row of a question, which takes no text from the phone yet;
+- the orchestrator's proposals that wait for your approval (a message to send, a PR to merge, a task to accept):
+  each shows as "Proposal: <item>" with the action it would take, and you approve it at the Mac, in the
+  orchestrator's window. Approving some of them from the phone comes next.
 
 ## The tabs
 

@@ -59,3 +59,20 @@ def _safe(part: str, *, limit: int) -> str:
 def ask_id(key: str, pid: int, session: str) -> str:
     """`<key>:<pid>:<session>`, each part made safe for a record name; always passes `valid_record_name`."""
     return f"{_safe(key, limit=_PART_MAX_BYTES)}:{pid}:{_safe(session, limit=_PART_MAX_BYTES)}"
+
+
+PROPOSAL_PREFIX = "proposal"
+_VERSION_LENGTH = 16
+
+
+def proposal_id(item_id: str, version: tuple[str, ...]) -> str:
+    """`proposal:<item>:<version>`: the ledger id made safe (its `:` and `/` always hash it), and 16 hex
+    characters over the item id and <version> (what makes the proposal another ask: when it was proposed, its
+    spec's hash, a failed call's time). Never `<key>:<pid>:<session>`'s shape, whose middle part is a number,
+    and always passes `valid_record_name`."""
+    digest = hashlib.sha256("\x00".join((item_id, *version)).encode()).hexdigest()[:_VERSION_LENGTH]
+    return f"{PROPOSAL_PREFIX}:{_safe(item_id, limit=_PART_MAX_BYTES)}:{digest}"
+
+
+def is_proposal_id(text: str) -> bool:
+    return text.startswith(f"{PROPOSAL_PREFIX}:")
