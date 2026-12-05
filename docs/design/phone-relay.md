@@ -56,8 +56,8 @@ build guidance". The phone app is in [its design note](phone.md).
 
 ## Non-goals
 
-- **Orchestrator proposals in the first version.** They come next, in the section "Next: proposals from the
-  phone".
+- **Orchestrator proposals in the first version.** They came after it, in the section "Proposals on the phone":
+  shown at the Mac first, answered from the phone next.
 - **The agent's own dialogs (Claude Code's, Codex's or agy's):** the auto-mode setup, sign-in and folder trust. The phone says the window needs you
   at the Mac, with no buttons. These are consent choices, and bosun never answers them.
 - **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. agy's prompts show as
@@ -161,7 +161,8 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
   `phone/Tests/CodecTests/Fixtures/record-name.json`, a list of `{"in": ..., "valid": ...}` pairs of Mac ids,
   so bosun's setup can refuse an id the relay would refuse.
 
-- **`asks`:** one per waiting window, longest wait first. Each ask has:
+- **`asks`:** one per waiting window, and one per proposal that needs you ([below](#proposals-on-the-phone)),
+  longest wait first. Each window's ask has:
   - **`id`:** one prompt's identity. For a Claude Code window it is the unresolved tool call's id in the
     transcript, with the agent's pid and session. Text that arrives later through a signal is not part of it.
   - **`window`.**
@@ -415,21 +416,67 @@ app of the same team that holds the container's entitlement could write one. So:
 - **The first version holds no key of its own.** A per-Mac key that signs records is room left in the format, not a
   step now.
 
-## Next: proposals from the phone
+## Proposals on the phone
 
-With approvals on, the orchestrator proposes an outward call and you approve it in its session with your words.
-Approving it from the phone takes an approval of its own kind, not a quote:
+With approvals on, the orchestrator proposes an outward call and you approve it in its session with your words. Those
+proposals end the orchestrator's turn as text, so no window waits at a prompt and, until step 1, the report had no ask
+for them. One design, in two steps:
 
-- **The relay sends each proposal that needs you** as an ask of kind `proposal`, with the action's text and its
-  spec's hash.
-- **The phone's Approve or Reject,** behind Face ID, becomes `bosun phone answer`. That records an approval from the
-  phone (the Answer's id, its `via`, the spec hash) or a rejection, and only while the proposal's spec is unchanged.
-- **The guard** then lets exactly that call through, as with any approval.
-- **To settle in its own design note:**
-  - how far an approval from the phone may reach (every proposal, or only some kinds of call), given what a record
-    proves (see Trust);
-  - whether a signed record is needed first;
-  - the change to [the approvals design](approvals.md).
+- **Step 1 (built):** the report sends each proposal that needs you as an ask of kind `proposal`, with
+  `answerable: false`. Every relay and phone build already reads an unknown kind as a dialog, so the phone shows it on
+  the "Needs you at the Mac" card, with no answer button, and the relay refuses any answer to it.
+- **Step 2 (next):** Approve and Reject behind Face ID for some proposals, `answerable: true`, through `bosun phone
+  answer` (below).
+
+**Which proposals.** Every open item whose pending proposal needs you (`approvals.needs_you`: no approval, an
+approval for an earlier version, or an approved call that failed), whatever its kind: an outward call with a spec, a
+task to accept, an outreach message, a learning change. One already approved and waiting on the orchestrator to make
+the call does not need you, and is not sent.
+
+**The ask's fields.** The fields every ask has, set so that a build that knows no `proposal` still fails closed, and
+four that only grow the contract:
+
+| Field | Value |
+|---|---|
+| `id` | `proposal:<item>:<version>` (`phone_ids.proposal_id`): `<item>` is the ledger id, hashed as any part that is not clean (`:` and `/` always are); `<version>` is 16 hex characters of a hash over the item id, `proposed_at`, the spec's hash and the time a failed approved call was made. So a new proposal on the same item, a changed spec, or a failed call that needs you again is a new ask: an `Ask` record is never edited, and a closed id stays closed |
+| `window` | the orchestrator's window (`BOSUN_ORCHESTRATOR`), where it is approved today |
+| `kind` | `proposal` |
+| `title` | `Proposal: <the item's title>`, redacted, at most 600 characters |
+| `body` | the proposal's action line, redacted, at most 600 characters |
+| `options`, `recommended`, `takesText` | `[]`, `null`, `false` |
+| `effect` | `Approve it at the Mac, in the orchestrator's window.` |
+| `category` | `ASK_AT_MAC` |
+| `variant` | `active`, not `timeSensitive`: no window stops while a proposal waits |
+| `since` | `proposed_at` |
+| `held` | the same hold as a window's ask, from `proposed_at` |
+| `item` (new) | the ledger id, unhashed |
+| `action` (new) | the action line, redacted, at most 600 characters (the body today; kept apart so that the body's wording can change) |
+| `specHash` (new) | the spec's hash (`approvals.spec_hash`), which an approval is tied to; left out for a proposal with no spec |
+| `answerable` (new) | `false` in step 1, for every proposal |
+
+The asks are sorted together, window asks and proposals, longest wait first.
+
+**`watch`.** `ledger.json` is replaced (a rename into bosun's state folder) by every ledger write, so the state folder
+is in `watch`: the relay's folder watch fires on a new entry, which an append to the journal is not. The state folder
+changes for other files too; each change costs a report, as a signal does.
+
+**What step 1 accepts.**
+
+- A proposal can wait for hours. While any ask is open the relay reports every 10 s and polls answers every 5 s, as it
+  does for a window that waits at a prompt.
+- The first report after the update sends every proposal that already needs you, each an alert, once.
+- Today's relay writes the `Ask` record from the fields it knows, so `item`, `action`, `specHash` and `answerable`
+  stay on the Mac. Carrying them to the phone (record fields or `meta`) is the phone side's part of step 2.
+- `bosun phone answer <proposal id>` refuses (exit 4): "a proposal is approved at the Mac".
+
+**Step 2: answering from the phone.** The phone's Approve or Reject, behind Face ID, becomes `bosun phone answer <id>
+--choice Approve|Reject`. It reads the ledger again and answers only while the proposal is the same one: its id
+rebuilt from the live proposal, and the spec's hash equal to the ask's `specHash` (a proposal with no spec has no hash
+to tie to, so it is approved only at the Mac). Approve records an approval of its own kind, never a quote: the Answer's
+id, `via: phone`, the spec hash; the guard then lets exactly that call through, once, as with any approval. Reject
+resolves the proposal as rejected. The owner's scope for step 2 (2026-12-05): only `gh` calls on my own PRs (ready,
+merge) and accepting a task are `answerable`; no message to other people; no signed record at first. The change to
+[the approvals design](approvals.md) is made with step 2.
 
 ## The calls bosun's build made
 
