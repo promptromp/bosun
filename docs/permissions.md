@@ -131,6 +131,44 @@ Some routine traffic can be approved once, for good. None is, unless you configu
 Never DMs, merges, `gh api` or tracker writes. Each standing action is listed in the next check-in (`bosun ledger
 approvals --auto`).
 
+### Approving ahead of time
+
+You can approve merges, and marking a pull request ready, before they can be made: "approve now, re-queue these as
+they come", in answer to a plan that named those pull requests. The orchestrator records it with your words and says
+the scope back: the pull requests by their `mypr:` ids, the calls (merge, ready or both: only what you named), until
+when and how many runs each. If they were not just named, it shows that scope first and records it on your yes (`bosun
+ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until 8h|2d|HH:MM] [--runs
+N]`). Then, whenever one of them is ready (its window reported `--ci green` with nothing open), the orchestrator
+proposes the exact call and makes it with no new question, and lists it under *Handled automatically*. After a
+merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the window has fixed the conflict or
+failure and reported green again.
+
+**On the phone.** Ask for it there ("send it to my phone") and the orchestrator offers it (`bosun ledger pre-approve
+<id>... --offer`): bosun's iPhone app shows a card that lists every pull request it covers, the calls and when it
+ends, written by bosun from the offer itself; Approve behind Face ID records it, Reject declines it. A newer offer
+replaces an older one, and an offer whose time passed or whose pull request closed is gone from the phone.
+
+What bounds it, in code:
+
+- **Which pull requests.** Only the ones you named, only your own (`mypr:` items), and only while they are open; an
+  offer on the phone covers at most 8, so its card lists them all.
+- **Which calls.** `gh pr merge <its own URL>`, with only the flags the phone may approve (`--squash`, `--merge`,
+  `--rebase`, `--delete-branch`, `--auto`), and `gh pr ready <its own URL>` with no flag; never `--admin` or
+  `--undo`, never a message, comment or anything else.
+- **Until when.** 24 hours by default, at most 7 days; and at most N runs per pull request and call (3 by default, at
+  most 10), since each queue drop costs a merge run.
+- **When.** Only on a ready pull request, and a second merge only after the last one failed or left the merge queue
+  and the window reported green again since, so nothing is queued twice and nothing goes back unfixed.
+- **Your yes.** In chat: recorded only in the orchestrator's session, from your last prompt, answering a reply that
+  named every one of those pull requests; refused from a terminal. Your words are checked against that session's
+  transcript at each run, so a pre-approval outlives the morning restart. On the phone: your Approve behind Face ID,
+  which only `bosun phone answer` records (the guard keeps that command to the phone relay).
+- **Each call.** The guard still lets only a recorded proposal's exact call through, once.
+
+`bosun ledger pre-approvals` lists what holds now and what waits on the phone; "stop re-queueing 5" ends one (`bosun
+ledger pre-approve <id> --revoke`). A proposal a pre-approval covers waits on bosun, not on you, so it is not under
+*Needs you* in the ledger, the console or the phone. Design: [design/approvals.md](design/approvals.md#6-approved-ahead-of-time).
+
 ### Re-review requests and automated reviewers
 
 A re-review request on your pull request (outreach with purpose `review`, `gh pr edit --add-reviewer`, or a standing

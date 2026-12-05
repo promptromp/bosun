@@ -693,7 +693,11 @@ that call for that item; and what my words approve is the orchestrator's judgmen
 after the proposal). And a Stop hook (`bosun guard --stop`, `lib/plan_check.py`) sends the orchestrator's turn
 back once while its plan shows an outward call that is not a pending proposal as shown. Next: a runner for the
 eval set `evals/approvals/cases.jsonl`, which today only collects the cases (real replies, the plan they
-answered, what each approves).
+answered, what each approves). Also since 2026-12-05, approving ahead of time: `bosun ledger pre-approve <mypr
+id>... --quote` records a grant for merges (and marking ready) of named PRs of mine, until a time and for a number of runs each;
+the guard then lets a proposed `gh pr merge|ready <its URL>` through without a new yes once the PR is ready, and a
+re-queue after a merge-queue drop (`bosun queue-watch`) the same way; the phone can give one behind Face ID, from a
+card listing the PRs and when it ends (`--offer`) (design: approvals.md, section 6).
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 
@@ -703,6 +707,9 @@ A PR counts as ready only on a report with `--ci green` and nothing open after i
   each numbered line under *Needs your approval* that holds an outward command against the pending
   proposals, and sends it back to record them before the reply ends (2026-12-05: twice shown unrecorded;
   a yes to such a plan now counts when the call is recorded exactly as shown).
+- Pre-approvals: revisit the defaults (24 hours, 3 runs) after a week of use (decided 2026-12-05 to keep them
+  until then); a live grant's own card on the phone (today `ledger pre-approvals` lists it); more calls than
+  merge and ready only by a new decision (messages never).
 - After a week of `ledger approvals --auto` data, revisit the standing classes (kept strict for
   now): re-review bumps after an addendum, "reviewed" notes on other people's PRs.
 - The same hooks for repo sessions that run in a prompting mode (`repo_session_settings`), if a

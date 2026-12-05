@@ -29,7 +29,7 @@ import re
 import shlex
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -305,7 +305,7 @@ class Verdict:
 
     @property
     def allowed(self) -> bool:
-        return self.outcome in (APPROVED, STANDING)
+        return self.outcome in (APPROVED, STANDING, AHEAD)
 
 
 def pending_specs(items: dict[str, Item]) -> Iterable[tuple[Item, dict[str, Any]]]:
@@ -695,6 +695,11 @@ def standing_verdict(items: dict[str, Item], call: Call, standing: Standing) -> 
     return standing_slack(items, call, standing)
 
 
+def clock() -> datetime:
+    """Now, for the pre-approvals' times (tests replace it)."""
+    return datetime.now(UTC)
+
+
 def evaluate(
     items: dict[str, Item],
     call: Call,
@@ -703,10 +708,15 @@ def evaluate(
     standing: Standing,
     replies: ReplySource | None = None,
 ) -> Verdict:
-    """Approved in chat first, then a standing class; else refused, with both reasons."""
+    """Approved in chat first, then a pre-approval, then a standing class; else refused, with the reasons."""
     verdict = approved(items, call, prompts, speaker, replies)
     if verdict.allowed:
         return verdict
+    ahead = pre_approved(items, call, clock(), speaker)
+    if ahead.allowed:
+        return ahead
+    if ahead.reason:
+        verdict = Verdict(REFUSED, reason=f"{verdict.reason}; {ahead.reason}")
     covered = standing_verdict(items, call, standing)
     if covered.allowed:
         return covered
@@ -1027,3 +1037,378 @@ def phone_answerable(item: Item) -> bool:
     if not needs_you(proposal) or used_grant(proposal):
         return False
     return phone_scope_problem(item) is None
+
+
+# ---- pre-approvals: a yes given ahead of time --------------------------------------------------
+# "Approve now, and do these as they come": a grant I give in chat on named PRs, for one kind of call
+# (AHEAD_ACTIONS), until a time and for at most a number of runs per PR. It approves no call by itself:
+# the orchestrator still proposes the exact call (`ledger propose --run`) once it is possible, and the
+# guard lets that proposal's call through, once, in place of a fresh yes, while the grant holds and the
+# PR is ready (pr_ready: its window reported CI green with nothing open, after the last hand-over). A
+# re-queue after an earlier run needs that run to have failed or the PR to have left the merge queue
+# (bosun queue-watch's queue-dropped record), so a grant never queues a PR twice for one drop.
+#
+# A grant is a history entry (`ledger pre-approve`), so the ledger's field table does not change: my words,
+# the session's transcript they stand in (which keeps the entry local), and where they may start (my
+# answer to the reply that named every covered PR). It ends at its time, after its runs, when revoked
+# (`ledger pre-approve --revoke`), when the item closes, or if the history trim drops it.
+
+PRE_APPROVED = "pre-approved"
+PRE_APPROVAL_REVOKED = "pre-approval-revoked"
+PRE_APPROVAL = "pre-approval"  # the class a call it let through is recorded under (auto-approved)
+AHEAD = "ahead"  # the verdict's outcome
+QUEUE_DROPPED = "queue-dropped"  # bosun queue-watch's record (lib/queue_watch.py)
+APPROVAL_FAILED = "approval-failed"
+APPROVAL_USED = "approval-used"
+MERGE_ACTION = "run: gh pr merge "
+# The calls a grant may cover, by name: their first words. Each is held to the phone's scope too
+# (phone_gh_problem): a plain command on the item's own PR, with only PHONE_MERGE_FLAGS.
+AHEAD_ACTIONS: dict[str, list[str]] = {"merge": GH_MERGE, "ready": GH_READY}
+PRE_APPROVAL_OFFERED = "pre-approval-offered"  # a grant offered for my yes on the phone (phone_proposals)
+PRE_APPROVAL_DECLINED = "pre-approval-declined"  # my Reject of that offer
+MAX_OFFER_ITEMS = 8  # an offer's card lists every PR it covers, whole
+MAX_OFFER_LIST = 440  # the PRs' names together, so the card's body (600 characters) holds them all
+MAX_AHEAD = timedelta(days=7)
+DEFAULT_AHEAD = timedelta(hours=24)
+DEFAULT_AHEAD_RUNS = 3
+MAX_AHEAD_RUNS = 10
+
+
+@dataclass(frozen=True)
+class Grant:
+    """A pre-approval as its history entry records it."""
+
+    at: str
+    quote: str
+    action: str
+    until: str
+    runs: int
+    since: str  # where my words may start: my answer to the reply that named the covered PRs
+    transcript: str  # the session they stand in
+    verified: bool  # checked in that session when recorded
+    via: str = ""  # PHONE_VIA: given on the phone, behind Face ID (phone_proposals), with no words to check
+    answer: str = ""  # the phone's Answer record, which a relay's retry is known by
+
+    @property
+    def actions(self) -> tuple[str, ...]:
+        """The calls it covers by name (AHEAD_ACTIONS): its action field holds them comma-separated."""
+        return tuple(a for a in self.action.split(",") if a)
+
+    @classmethod
+    def of(cls, entry: dict[str, Any]) -> Grant:
+        def text(key: str) -> str:
+            return str(entry.get(key) or "")
+
+        return cls(
+            at=text("at"),
+            quote=text("note"),
+            action=text("action"),
+            until=text("until"),
+            runs=int(entry.get("runs") or 0),
+            since=text("since") or text("at"),
+            transcript=text("transcript"),
+            verified=entry.get(VERIFIED_KEY) == entry.get("at"),
+            via=text("via"),
+            answer=text("answer"),
+        )
+
+
+def grant_entry(grant: Grant) -> dict[str, Any]:
+    """The history entry's fields beside its event and time (ledger.record adds those)."""
+    return {
+        "action": grant.action,
+        "until": grant.until,
+        "runs": grant.runs,
+        "since": grant.since,
+        "transcript": grant.transcript,
+        **({VERIFIED_KEY: grant.at} if grant.verified else {}),
+        **({"via": grant.via, "answer": grant.answer} if grant.via else {}),
+    }
+
+
+def live_grant(item: Item, moment: datetime) -> Grant | None:
+    """<item>'s latest pre-approval while it holds at <moment>: not revoked since, not past its time."""
+    for entry in reversed(item.get("history") or []):
+        event = entry.get("event")
+        if event == PRE_APPROVAL_REVOKED:
+            return None
+        if event == PRE_APPROVED:
+            grant = Grant.of(entry)
+            try:
+                return grant if datetime.fromisoformat(grant.until) > moment else None
+            except ValueError:
+                return None
+    return None
+
+
+def runs_since(item: Item, grant: Grant, action: str) -> int:
+    """The <action> calls <grant> let through on <item>: auto-approved under PRE_APPROVAL since it was
+    given. Counted per action, so that marking a PR ready never uses up a re-queue of its merge."""
+    prefix = f"run: {' '.join(AHEAD_ACTIONS.get(action, []))} "
+    return sum(
+        1
+        for entry in item.get("history") or []
+        if entry.get("event") == AUTO_APPROVED
+        and entry.get("note") == PRE_APPROVAL
+        and str(entry.get("at") or "") >= grant.at
+        and str(entry.get("action") or "").startswith(prefix)
+    )
+
+
+def spec_action(spec: dict[str, Any] | None) -> str:
+    """The AHEAD_ACTIONS name of <spec>'s call (a gh command whose first words are one's), else ""."""
+    if not isinstance(spec, dict) or spec.get("type") != RUN:
+        return ""
+    words = (plain_words(str(spec.get("command") or "")) or [])[:3]
+    return next((name for name, first in AHEAD_ACTIONS.items() if first == words), "")
+
+
+def last_merge_run(history: list[dict[str, Any]]) -> int | None:
+    """The index of the last merge run in <history> (approved in chat, standing or ahead), or None."""
+    runs = [
+        i
+        for i, entry in enumerate(history)
+        if entry.get("event") in (APPROVAL_USED, AUTO_APPROVED)
+        and str(entry.get("action") or "").startswith(MERGE_ACTION)
+    ]
+    return runs[-1] if runs else None
+
+
+def requeue_problem(item: Item, reported_at: str = "") -> str | None:
+    """Why another merge run on <item> would go too soon: its last merge run (by any approval) neither
+    failed nor left the merge queue since (queue-watch's record), so it may still be queued; or the green
+    report (<reported_at>) is from before that run, so nothing says the PR was fixed since (a conflict
+    taken in, a real failure fixed, a flaky one re-checked). None: no run yet, or it may go again."""
+    history = item.get("history") or []
+    last = last_merge_run(history)
+    if last is None:
+        return None
+    ran = str(history[last].get("at") or "")
+    if not any(entry.get("event") in (APPROVAL_FAILED, QUEUE_DROPPED) for entry in history[last + 1 :]):
+        return (
+            f"its last merge run ({ran}) has neither failed nor left the merge queue (bosun queue-watch "
+            "records a drop), so it may still be queued"
+        )
+    if reported_at <= ran:
+        return (
+            f"its window has not reported CI green since its last merge run ({ran}): hand it the fix (or a "
+            "re-check of a flaky run) and wait for its report"
+        )
+    return None
+
+
+def ahead_names(actions: str) -> list[str]:
+    """<actions>' names (comma-separated), when each is one of AHEAD_ACTIONS; else []."""
+    names = [a for a in actions.split(",") if a]
+    return names if all(a in AHEAD_ACTIONS for a in names) else []
+
+
+def ahead_scope_problem(item: Item, actions: str, spec: dict[str, Any] | None) -> str | None:
+    """Why a grant for <actions> (comma-separated AHEAD_ACTIONS names) does not cover <spec> on <item>, or
+    None: a plain `gh pr <action>` on the item's own PR, for one of them (phone_gh_problem's scope)."""
+    if item.get("kind") != MY_PR_KIND:
+        return "a pre-approval covers only my own PRs"
+    names = ahead_names(actions)
+    if not names:
+        return f"a pre-approval covers only {', '.join(sorted(AHEAD_ACTIONS))}"
+    if spec_action(spec) not in names:
+        shown = " or ".join(" ".join(AHEAD_ACTIONS[a]) for a in names)
+        return f"a pre-approval for {actions} covers only {shown} <its URL>"
+    return phone_gh_problem(item, str((spec or {}).get("command") or ""))
+
+
+def covered(item: Item, moment: datetime) -> Grant | None:
+    """The live grant that covers <item>'s pending proposal, with runs left; None if none does. What the
+    lists say of a covered proposal: it waits on bosun, not on me (needs_you_now)."""
+    grant = live_grant(item, moment)
+    proposal = item.get("proposal") or {}
+    if grant is None or used_grant(proposal) or proposal.get("approval"):
+        return None
+    spec = proposal.get("spec")
+    if (
+        ahead_scope_problem(item, grant.action, spec)
+        or runs_since(item, grant, spec_action(spec)) >= grant.runs
+    ):
+        return None
+    return grant
+
+
+def requeue_grant(item: Item, moment: datetime) -> Grant | None:
+    """<item>'s live pre-approval of a merge with runs left: what lets a re-queue after a drop go without a
+    new yes (bosun queue-watch's next step says so)."""
+    grant = live_grant(item, moment)
+    if grant is None or "merge" not in grant.actions or runs_since(item, grant, "merge") >= grant.runs:
+        return None
+    return grant
+
+
+def needs_you_now(item: Item, moment: datetime | None = None) -> bool:
+    """needs_you, unless a pre-approval covers the proposal (covered)."""
+    return needs_you(item.get("proposal")) and covered(item, moment or clock()) is None
+
+
+def ahead_label(grant: Grant) -> str:
+    return f"pre-approved until {grant.until}: bosun makes the call once the PR is ready"
+
+
+def label_now(item: Item, moment: datetime | None = None) -> str:
+    """proposal_label, or what a covering pre-approval makes of it (ahead_label)."""
+    grant = covered(item, moment or clock())
+    return ahead_label(grant) if grant else proposal_label(item.get("proposal"))
+
+
+def grant_covers_problem(item: Item, grant: Grant) -> str | None:
+    """Why <grant> does not cover <item>'s pending proposal (its scope, its runs), or None."""
+    spec = item["proposal"].get("spec")
+    scope = ahead_scope_problem(item, grant.action, spec)
+    if scope:
+        return f"has a pre-approval that does not cover this call: {scope}"
+    action = spec_action(spec)
+    if runs_since(item, grant, action) >= grant.runs:
+        return f"has used all {grant.runs} {action} runs of its pre-approval; propose it and get a new yes"
+    return None
+
+
+def grant_words_problem(grant: Grant, speaker: Speaker) -> str | None:
+    """Why <grant>'s yes does not count now, or None: given on the phone (only `bosun phone answer` writes
+    PHONE_VIA, which the guard keeps to the relay), or my quote still in the session it was recorded in."""
+    if grant.via == PHONE_VIA:
+        return None
+    prompts = transcript_prompts(grant.transcript)
+    if quote_verified({"at": grant.at, "quote": grant.quote}, grant.since, prompts, speaker, grant.verified):
+        return None
+    return f"has a pre-approval whose quote ({grant.quote!r}) does not count: {QUOTE_RULE}"
+
+
+def pre_approval_problem(
+    item: Item, items: dict[str, Item], moment: datetime, speaker: Speaker
+) -> str | None:
+    """Why no pre-approval lets <item>'s matching proposal through now, or None."""
+    grant = live_grant(item, moment)
+    if grant is None:
+        return "has no pre-approval that holds now"
+    covers = grant_covers_problem(item, grant)
+    if covers:
+        return covers
+    if not pr_ready(item, items):
+        return (
+            "has a pre-approval, but the PR is not ready: its window's latest report after the last "
+            "hand-over must say CI green with nothing open"
+        )
+    if spec_action(item["proposal"].get("spec")) == "merge":
+        requeue = requeue_problem(item, str((pr_report(item, items) or {}).get("at") or ""))
+        if requeue:
+            return f"has a pre-approval, but {requeue}"
+    return grant_words_problem(grant, speaker)
+
+
+def pre_approved(items: dict[str, Item], call: Call, moment: datetime, speaker: Speaker) -> Verdict:
+    """The pending proposal a pre-approval lets this call carry out, or why there is none."""
+    problems = []
+    for item, proposal in pending_specs(items):
+        if not call_matches(proposal["spec"], call.tool, call.tool_input):
+            continue
+        if proposal.get("approval") or used_grant(proposal):
+            continue  # approved in chat (approved() judged it), or already made
+        problem = pre_approval_problem(item, items, moment, speaker)
+        if problem is None:
+            return Verdict(AHEAD, item["id"], cls=PRE_APPROVAL)
+        problems.append(f"{item['id']} {problem}")
+    return Verdict(REFUSED, reason="; ".join(problems))
+
+
+def grant_anchor(
+    ids: list[str], prompts: PromptSource, speaker: Speaker, replies: ReplySource, moment: datetime
+) -> datetime | None:
+    """Where my words of a pre-approval may start: my last prompt before <moment> (within LATE_RECORD),
+    when the turn it answered named every one of <ids>; else None. A grant answers what I was shown."""
+    mine = mine_before(prompts, speaker, moment)
+    if not mine:
+        return None
+    before = mine_before(prompts, speaker, mine[-1])
+    turn_start = before[-1] if before else mine[-1] - LATE_RECORD
+    shown = [r for r in replies() if turn_start < r.at < mine[-1]]
+    named = all(any(item_id in normalize(r.text) for r in shown) for item_id in ids)
+    return mine[-1] if shown and named else None
+
+
+# ---- a grant offered on the phone -----------------------------------------------------------------------
+#
+# The orchestrator may offer a pre-approval for my yes on the phone (`ledger pre-approve <id>... --offer`): a
+# `pre-approval-offered` entry on each covered PR, sharing the offer's fields. bosun's report sends it as a
+# proposal ask whose card bosun writes from those fields (the PRs, the calls, until when, the runs), never
+# from the orchestrator's text; Approve behind Face ID records the grant (`via: phone`) on each, Reject a
+# `pre-approval-declined`. It is open while every PR is open and still has it as its latest grant entry.
+
+
+@dataclass(frozen=True)
+class Offer:
+    """A pre-approval offered for my yes on the phone, as each covered PR's history entry records it."""
+
+    at: str
+    items: tuple[str, ...]
+    action: str
+    until: str
+    runs: int
+
+    @classmethod
+    def of(cls, entry: dict[str, Any]) -> Offer:
+        return cls(
+            at=str(entry.get("offered") or entry.get("at") or ""),  # shared by every PR's entry
+            items=tuple(i for i in str(entry.get("items") or "").split(",") if i),
+            action=str(entry.get("action") or ""),
+            until=str(entry.get("until") or ""),
+            runs=int(entry.get("runs") or 0),
+        )
+
+    def entry(self) -> dict[str, Any]:
+        """The history entry's fields beside its event and time."""
+        return {
+            "offered": self.at,
+            "items": ",".join(self.items),
+            "action": self.action,
+            "until": self.until,
+            "runs": self.runs,
+        }
+
+    def digest(self) -> str:
+        """What a phone answer is tied to: another offer is another ask."""
+        return text_hash(json.dumps(self.entry(), sort_keys=True))
+
+
+GRANT_EVENTS = frozenset({PRE_APPROVED, PRE_APPROVAL_REVOKED, PRE_APPROVAL_OFFERED, PRE_APPROVAL_DECLINED})
+
+
+def latest_offer(item: Item) -> Offer | None:
+    """<item>'s offer, when its latest grant entry is one (no grant, revoke or Reject since)."""
+    for entry in reversed(item.get("history") or []):
+        if entry.get("event") in GRANT_EVENTS:
+            return Offer.of(entry) if entry.get("event") == PRE_APPROVAL_OFFERED else None
+    return None
+
+
+def offer_problem(offer: Offer, items: dict[str, Item], moment: datetime) -> str | None:
+    """Why <offer> can no longer be answered, or None: its time past, or a PR closed or offered again."""
+    try:
+        if datetime.fromisoformat(offer.until) <= moment:
+            return "its time has passed"
+    except ValueError:
+        return "its time is unreadable"
+    for item_id in offer.items:
+        item = items.get(item_id)
+        if not item or item.get("kind") != MY_PR_KIND or item.get("state") in TERMINAL_STATES[MY_PR_KIND]:
+            return f"{item_id} is no longer an open PR of mine"
+        if latest_offer(item) != offer:
+            return f"{item_id} was offered again, granted or declined since"
+    return None
+
+
+def open_offers(items: dict[str, Item], moment: datetime) -> list[tuple[Item, Offer]]:
+    """Each open offer once, on its first PR (its anchor), oldest PR first as the ledger lists them."""
+    found = []
+    for item in items.values():
+        offer = latest_offer(item) if isinstance(item, dict) else None
+        anchored = offer is not None and offer.items[:1] == (item.get("id"),)
+        if offer and anchored and not offer_problem(offer, items, moment):
+            found.append((item, offer))
+    return found
