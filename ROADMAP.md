@@ -521,6 +521,13 @@ of the card reads the closes too. Before it is installed: the `Closes` record ty
 in [the next build](docs/design/phone.md#the-next-build). iOS's limits stay: a silent push comes when iOS chooses
 and never to an app swiped closed.
 
+**Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
+`proposal`: an answerable one (a task to accept, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
+and Reject behind Face ID, in the app, the notification and the card, with its subtitle under the title; every other
+proposal stays at the Mac. Before it is installed: the `subtitle` field on `Ask`, in the same Console pass as the
+`Closes` type ([the design note](docs/design/phone.md#the-records)). Left: `change` on tap, swipe to hide until the
+id changes, and `--answer` with the Answer record's name.
+
 **Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
 whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
 started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest

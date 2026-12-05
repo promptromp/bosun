@@ -20,6 +20,10 @@ struct RequestView: View {
         Text(header)
           .font(.subheadline).foregroundStyle(.secondary)
         Text(ask.title).font(.headline)
+        if !ask.subtitle.isEmpty {
+          Text(ask.subtitle).font(.subheadline).foregroundStyle(.secondary)
+            .accessibilityIdentifier("request-subtitle")
+        }
         if !ask.body.isEmpty { Text(ask.body) }
       }
       if ask.needsMac { atMacSection } else { answerSections }
@@ -75,12 +79,19 @@ struct RequestView: View {
           Button {
             send("deny", via: "in-app")
           } label: {
-            Label("Deny", systemImage: "xmark")
+            Label(CardActions.denyLabel(ask), systemImage: "xmark")
           }
           .accessibilityIdentifier("request-deny")
           .tint(.gray)
         }
       }
+      // bosun takes only Approve or Reject for a proposal, never words: no voice or typed answer.
+      if !ask.isProposal { ownWords }
+    }
+  }
+
+  @ViewBuilder private var ownWords: some View {
+    Group {
       Section {
         Button {
           voiceOpen = true

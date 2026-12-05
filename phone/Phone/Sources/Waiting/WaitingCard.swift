@@ -30,6 +30,12 @@ struct WaitingCard: View {
         .padding(.top, 6)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("title-\(ask.askId)")
+      if !ask.subtitle.isEmpty {
+        // A proposal's "what it is about" ("GitHub PR · merge · acme/web#9"), under its title.
+        Text(ask.subtitle).font(.subheadline).foregroundStyle(Palette.muted).padding(.top, 2)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("subtitle-\(ask.askId)")
+      }
       if let recommendation {
         RecommendationBlock(recommendation: recommendation, askId: ask.askId, expanded: $expanded)
           .padding(.top, 6)
@@ -58,8 +64,9 @@ struct WaitingCard: View {
     let mac = MacName.text(ask.deployment, macs: macs)
     let age = Ages.spoken(ask.sentAt, now: now)
     let head = "\(mac), \(WindowLabel.text(ask.window)), \(age)."
-    return [head, ask.title, recommendation.map { "\($0.spoken)." }, happens?.text].compactMap { $0 }
-      .joined(separator: " ")
+    let subtitle = ask.subtitle.isEmpty ? nil : "\(ask.subtitle)."
+    let recommended = recommendation.map { "\($0.spoken)." }
+    return [head, ask.title, subtitle, recommended, happens?.text].compactMap { $0 }.joined(separator: " ")
   }
 }
 

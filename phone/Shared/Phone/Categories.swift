@@ -15,7 +15,7 @@ enum ActionID {
 enum Categories {
   static func all() -> Set<UNNotificationCategory> {
     [
-      approval(AskCategory.decide), approval(AskCategory.decideAuth),
+      approval(AskCategory.decide), approval(AskCategory.decideAuth), proposal(),
       choice(AskCategory.choice, recommended: true),
       choice(AskCategory.choiceNoRecommendation, recommended: false), atMac(),
     ]
@@ -38,6 +38,19 @@ enum Categories {
     return UNNotificationCategory(
       identifier: id, actions: recommended ? [use, choose, voice] : [choose, voice],
       intentIdentifiers: [], options: [.customDismissAction])
+  }
+
+  /// An orchestrator proposal the phone may answer: Approve and Reject, both behind Face ID, and no Reply or voice,
+  /// since bosun takes no words for a proposal. The actions' ids are the approval's, so they are handled alike.
+  private static func proposal() -> UNNotificationCategory {
+    let approve = UNNotificationAction(
+      identifier: ActionID.approve, title: "Approve", options: [.authenticationRequired])
+    let reject = UNNotificationAction(
+      identifier: ActionID.deny, title: Proposal.rejectLabel,
+      options: [.destructive, .authenticationRequired])
+    return UNNotificationCategory(
+      identifier: NotificationCategory.proposal, actions: [approve, reject], intentIdentifiers: [],
+      options: [.customDismissAction])
   }
 
   private static func approval(_ id: String) -> UNNotificationCategory {
