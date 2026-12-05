@@ -28,7 +28,7 @@ struct SettingsView: View {
   @State private var approveNeedsFaceID = SiriSettings.approveNeedsFaceID
 
   var body: some View {
-    List {
+    BosunList {
       cardSection
       permissionsSection
       Section("Siri") {

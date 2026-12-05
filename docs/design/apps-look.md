@@ -61,7 +61,8 @@ colours and text" row): teal never marks an action, amber never marks anything b
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | ground | `#F6F5F1` | `#0D1720` | every screen's background |
-| fill | `#ECE9E2` | `#23313D` | secondary buttons, text fields, a form's sections |
+| fill | `#ECE9E2` | `#23313D` | secondary buttons, text fields |
+| section | `#FFFFFF` | `#162330` | a form's grouped rows and a list's sections, a step above the ground |
 | ink | `#132A3E` | `#E6EDF2` | text; as `action`, a primary button's ground, a link, the selected tab |
 | on-action | `#FFFFFF` | `#0D1720` | text on a primary button |
 | muted | `#56677A` | `#93A4B3` | secondary text, icons |
@@ -83,6 +84,7 @@ on fill. Each state the apps show has one colour (calls, where the mockups did n
 | waits on you; a warning that needs your look (an answer that did not reach its window, windows on an older version, already answered) | amber, as text amber-text with a warning symbol | orange |
 | working; a Mac that reported lately; a card's answered chip | teal | green, blue |
 | an action: the primary answer, a link (More, Show N more, Wake now), the selected tab | navy (`action`) | teal |
+| a switch that is on (`switchOn`: navy's dark value is near white and would hide the knob) | teal | green |
 | failed (a refused message, a command's error) or destroys (forget, stop, delete) | problem, as text with an error symbol | red |
 | resting, idle, not heard from lately | muted | grey |
 
@@ -161,7 +163,10 @@ adjusts a value in `DESIGN.md` if one fails.
   choice card would not fit. Siri, the buttons' intents and what the card does are unchanged. The card's Approve stays teal
   for now, though teal otherwise means only working: a navy pill would not show on the navy card, and a light one,
   as Waiting's in dark mode, is left for the owner to decide.
-- **Dark mode:** the same layout with the dark values above.
+- **Dark mode:** the same layout with the dark values above. Every screen has bosun's ground, never the system's black:
+  History, Macs, a Mac's page, Settings, a request's page and the sheets are `BosunForm` or `BosunList`
+  (`phone/Phone/Sources/BosunForm.swift`: the ground behind, rows on `section`, switches on `switchOn`), and a
+  prominent button's words are `on-action`, as the style's white would vanish on dark mode's near-white navy.
 
 ### The Mac app (part 2)
 

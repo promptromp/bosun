@@ -9,6 +9,8 @@ enum Palette {
   static let ground = pair(light: 0xF6F5F1, dark: 0x0D1720)
   /// Filled controls (Deny, a text field) and grouped form sections.
   static let fill = pair(light: 0xECE9E2, dark: 0x23313D)
+  /// A form's grouped rows and a list's sections: white on the warm ground, a step above it in dark mode.
+  static let section = pair(light: 0xFFFFFF, dark: 0x162330)
   /// Thin dividers between rows.
   static let line = pair(light: 0xE4E0D6, dark: 0x1F2D39)
   /// Titles and headings.
@@ -25,6 +27,9 @@ enum Palette {
   static let tealText = pair(light: 0x0B7A72, dark: 0x5FD1C4)
   /// A soft teal ground: a working pill, the Working count's chip.
   static let tealSoft = pair(light: 0xE1F3F1, dark: 0x0F302E)
+  /// A switch that is on: teal, as something running. The navy action's dark-mode value is near white, which
+  /// would hide the switch's white knob.
+  static let switchOn = teal
   /// An action: a primary button's ground, a link, the selected tab. Navy, so that teal means only working.
   static let action = ink
   /// Text on an action's ground.

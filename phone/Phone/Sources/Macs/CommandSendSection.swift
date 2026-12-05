@@ -43,6 +43,7 @@ struct CommandSendSection: View {
           Task { await confirmAndSend() }
         } label: {
           Text(CommandText.buttonTitle(command.action)).frame(maxWidth: .infinity)
+            .foregroundStyle(Palette.onAction)
         }
         .buttonStyle(.borderedProminent)
         .disabled(busy || problem != nil)

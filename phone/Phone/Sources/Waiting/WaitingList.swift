@@ -66,8 +66,7 @@ struct WaitingList: View {
         onTap: openWorking, canTell: { tellTarget($0) != nil }, onTell: { tell = tellTarget($0) })
     }
     .listStyle(.plain)
-    .scrollContentBackground(.hidden)
-    .background(Palette.ground)
+    .bosunGround()
   }
 
   // MARK: Lines and headings

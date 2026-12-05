@@ -51,7 +51,7 @@ struct MessageSheet: View {
   private var over: Bool { shownText.count > CommandTable.messageLimit }
 
   var body: some View {
-    Form {
+    BosunForm {
       Section {
         Picker("Window", selection: Binding(get: { shownWindow }, set: { window = $0 })) {
           ForEach(target.windows, id: \.self) { Text(WindowLabel.text($0)).tag($0) }

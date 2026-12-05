@@ -94,6 +94,11 @@ final class ShotUITests: XCTestCase {
     shot("waiting", suffix: "default-dark")
     scroll(app, to: app.staticTexts["working-idle"])
     shot("waiting-working", suffix: "default-dark")
+    app.terminate()
+    // A request's page, a Form: on bosun's ground as Waiting is, not the system's black.
+    let open = launch(["-bosunOpen", "ask-demo-choice-rec"])
+    XCTAssertTrue(open.buttons["request-voice"].waitForExistence(timeout: 10))
+    shot("request-rec", suffix: "default-dark")
   }
 
   func testAccessibilitySize() {

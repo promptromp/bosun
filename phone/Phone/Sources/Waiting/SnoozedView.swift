@@ -11,8 +11,7 @@ struct SnoozedView: View {
         row(ask)
           .listRowBackground(Palette.ground)
       }
-      .scrollContentBackground(.hidden)
-      .background(Palette.ground)
+      .bosunGround()
       .navigationTitle("Snoozed")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

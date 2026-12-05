@@ -15,7 +15,7 @@ struct RequestView: View {
   }
 
   var body: some View {
-    Form {
+    BosunForm {
       Section {
         Text(header)
           .font(.subheadline).foregroundStyle(.secondary)
@@ -62,7 +62,9 @@ struct RequestView: View {
               send(label, via: ChoiceVia.inApp(index + 1))
             } label: {
               HStack {
-                if ask.recommended == index + 1 { Image(systemName: "star.fill").foregroundStyle(.blue) }
+                if ask.recommended == index + 1 {
+                  Image(systemName: "star.fill").foregroundStyle(Palette.amber)
+                }
                 Text(label)
               }
             }
@@ -75,7 +77,7 @@ struct RequestView: View {
             Label("Approve", systemImage: "checkmark")
           }
           .accessibilityIdentifier("request-approve")
-          .tint(.green)
+          .tint(Palette.action)
           Button {
             send("deny", via: "in-app")
           } label: {
@@ -101,6 +103,9 @@ struct RequestView: View {
             Text("Hold to answer by voice").font(.subheadline)
           }
           .frame(maxWidth: .infinity, minHeight: 88)
+          // Its own colour on the action's ground: the prominent style keeps white words, hidden on dark mode's
+          // near-white navy.
+          .foregroundStyle(Palette.onAction)
         }
         .accessibilityIdentifier("request-voice")
         .buttonStyle(.borderedProminent)

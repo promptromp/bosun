@@ -58,7 +58,7 @@ struct HistoryView: View {
 
   private var list: some View {
     let missed = MacRows.missedMap(model.macs)
-    return List {
+    return BosunList {
       ForEach(HistoryRule.byDay(model.history, calendar: .current), id: \.day) { section in
         Section(DayHeader.text(section.day)) {
           ForEach(section.entries, id: \.askId) { entry in
@@ -98,7 +98,7 @@ struct ReadOnlyRequestView: View {
   let macs: [MacRecord]
 
   var body: some View {
-    Form {
+    BosunForm {
       Section {
         Text("\(HistoryText.sender(entry, macs: macs)) · \(Ages.text(ask?.sentAt ?? entry.at))")
           .font(.subheadline).foregroundStyle(.secondary)
