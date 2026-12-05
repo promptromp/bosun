@@ -450,9 +450,13 @@ for them. One design, in two steps:
 - **Step 1 (built):** the report sends each proposal that needs you as an ask of kind `proposal`, with
   `answerable: false`. Every relay and phone build already reads an unknown kind as a dialog, so the phone shows it on
   the "Needs you at the Mac" card, with no answer button, and the relay refuses any answer to it.
-- **Step 2 (built on bosun's side):** Approve and Reject behind Face ID for some proposals, `answerable: true`,
-  through `bosun phone answer` (below). Until the phone and relay learn the kind `proposal`, they still show these at
-  the Mac.
+- **Step 2 (built):** Approve and Reject behind Face ID for some proposals, `answerable: true`, through `bosun phone
+  answer` (below). The relay knows the kind `proposal` (`ReportAsk.Kind`): an answerable one with `ASK_DECIDE_AUTH`
+  becomes an approval behind Face ID, any other proposal stays at the Mac. The phone knows a proposal by its id
+  (`Proposal.idPrefix`, also in the notification, which carries only the id and `meta`): its no says Reject, its
+  notification offers Approve and Reject only (`NotificationCategory.proposal`), its page has no voice or typed
+  answer, and its `subtitle` shows under the title (a field of the `Ask` record). Not yet: `change` on tap, swipe
+  to hide until the id changes, and the Answer record's name passed as `--answer`.
 
 **Which proposals.** Every open item whose pending proposal needs you (`approvals.needs_you`: no approval, an
 approval for an earlier version, or an approved call that failed), whatever its kind: an outward call with a spec, a

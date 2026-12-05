@@ -20,7 +20,7 @@ struct ReportMac: Sendable {
 }
 
 struct ReportAsk: Decodable, Equatable, Sendable {
-  enum Kind: String, Decodable, Sendable { case permission, question, dialog }
+  enum Kind: String, Decodable, Sendable { case permission, question, dialog, proposal }
 
   var id: String
   var window: String
@@ -38,10 +38,12 @@ struct ReportAsk: Decodable, Equatable, Sendable {
   var variant: Variant
   var since: Date
   var held: Bool
+  /// A proposal's line under the title (`Subtitle`); "" for every other ask.
+  var subtitle: String
 
   private enum Keys: String, CodingKey {
     case id, window, kind, title, body, options, yes, no, recommended, takesText, effect, category
-    case variant, since, held
+    case variant, since, held, subtitle, answerable
   }
 
   init(from decoder: any Decoder) throws {
@@ -58,7 +60,10 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     takesText = try fields.decodeIfPresent(Bool.self, forKey: .takesText) ?? false
     effect = Effect.clean(try fields.decodeIfPresent(String.self, forKey: .effect))
     let given = try fields.decodeIfPresent(String.self, forKey: .category)
-    category = Self.category(given, kind: kind, options: options, recommended: recommended)
+    let answerable = try fields.decodeIfPresent(Bool.self, forKey: .answerable) ?? false
+    category = Self.category(
+      given, kind: kind, answerable: answerable, options: options, recommended: recommended)
+    subtitle = Subtitle.clean(try fields.decodeIfPresent(String.self, forKey: .subtitle))
     variant = Variant(lenient: try fields.decodeIfPresent(String.self, forKey: .variant))
     let text = try fields.decode(String.self, forKey: .since)
     guard let date = ISO.parse(text) else {
@@ -72,11 +77,17 @@ struct ReportAsk: Decodable, Equatable, Sendable {
   /// Only the Mac can answer it: the phone shows no actions, and the relay refuses any answer to it.
   var atMac: Bool { category == AskCategory.atMac }
 
-  /// Fails closed: a dialog, or a question with fewer than two options kept, is at the Mac whatever it carried.
+  /// Fails closed: a dialog, or a question with fewer than two options kept, is at the Mac whatever it carried; a
+  /// proposal is too, unless bosun marked it answerable with the Face ID approval's category (step 2).
   /// A category bosun gave is kept (read leniently); a missing one comes from the kind.
-  static func category(_ given: String?, kind: Kind, options: [String], recommended: Int?) -> String {
+  static func category(
+    _ given: String?, kind: Kind, answerable: Bool, options: [String], recommended: Int?
+  ) -> String {
     let kept = Choice.options(options)
     if kind == .dialog || (kind == .question && kept.isEmpty) { return AskCategory.atMac }
+    if kind == .proposal {
+      return answerable && given == AskCategory.decideAuth ? AskCategory.decideAuth : AskCategory.atMac
+    }
     if let given { return AskCategory.lenient(given) }
     if kind == .permission { return AskCategory.decideAuth }
     return Choice.category(options: kept, recommended: recommended) ?? AskCategory.atMac
@@ -88,7 +99,7 @@ struct ReportAsk: Decodable, Equatable, Sendable {
     return Ask(
       askId: id, title: title, body: body, variant: variant, window: WindowName.clean(window),
       category: category, sentAt: since, deployment: deployment, options: kept,
-      recommended: Choice.recommended(recommended, options: kept), effect: effect)
+      recommended: Choice.recommended(recommended, options: kept), effect: effect, subtitle: subtitle)
   }
 }
 

@@ -139,6 +139,19 @@ enum DemoData {
     ]
   }
 
+  /// An orchestrator proposal the phone may answer (`-bosunDemoProposal`), as bosun's report sends it: Approve and
+  /// Reject behind Face ID, its subtitle under the title. The newest request, so it is the first row.
+  static func proposal(now: Date) -> Ask {
+    Ask(
+      askId: "proposal:demo:0123456789abcdef", title: "Merge PR: CSV export, part 2",
+      body: "On mypr:acme/exporter#103. Approve runs this, once: "
+        + "gh pr merge https://github.com/acme/exporter/pull/103 --squash",
+      variant: .active, window: "orchestrator", category: AskCategory.decideAuth,
+      sentAt: now.addingTimeInterval(-30), deployment: "Home",
+      effect: "Approve lets bosun make exactly this call, once; Reject drops the proposal.",
+      subtitle: "GitHub PR \u{00B7} merge \u{00B7} acme/exporter#103")
+  }
+
   /// The demo Macs with one answer missed (`-bosunDemoMiss <askId>`): the asking Mac lists it as gone, so the
   /// request comes back once answered. An id no demo request has changes nothing.
   static func withMiss(_ macs: [MacRecord], askId: String, asks: [Ask]) -> [MacRecord] {

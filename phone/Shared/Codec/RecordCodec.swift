@@ -17,6 +17,8 @@ enum RecordCodec {
     ckRecord["sentAt"] = ask.sentAt
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { ckRecord["effect"] = effect }
+    let subtitle = Subtitle.clean(ask.subtitle)
+    if !subtitle.isEmpty { ckRecord["subtitle"] = subtitle }
     return ckRecord
   }
 
@@ -72,7 +74,8 @@ enum RecordCodec {
       donation: meta?.donation ?? .v1,
       options: meta?.options ?? [],
       recommended: meta?.recommended,
-      effect: Effect.clean(record["effect"] as? String)
+      effect: Effect.clean(record["effect"] as? String),
+      subtitle: Subtitle.clean(record["subtitle"] as? String)
     )
   }
 
