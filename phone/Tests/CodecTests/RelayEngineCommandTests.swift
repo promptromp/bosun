@@ -32,16 +32,19 @@ final class RelayEngineCommandTests: XCTestCase {
     XCTAssertEqual(events.first?.detail, "\(message.0.commandId) ok")
   }
 
-  func testFailedCommandKeepsTheLastErrorLine() async throws {
+  func testAFailedCommandSendsTheExitsMeaningNeverStandardError() async throws {
     let rig = RelayRig()
-    rig.bosun.reply("refresh", RunResult(exit: 1, stdout: Data(), lastErrorLine: "refresh: no windows"))
+    let screen = "SCREEN-TEXT: the acme invoices draft"
+    rig.bosun.reply("refresh", RunResult(exit: 3, stdout: Data(), lastErrorLine: "Traceback: \(screen)"))
     await rig.store.setCommands([command(.refresh)])
     await rig.engine.tick(watchFired: false)
 
     let finishedList = await rig.store.finished
     let finished = try XCTUnwrap(finishedList.first)
     XCTAssertEqual(finished.state, .failed)
-    XCTAssertEqual(finished.result, "refresh: no windows")
+    XCTAssertEqual(finished.result, "a window is waiting for you or being typed in; try again later (exit 3)")
+    let events = await rig.store.events
+    XCTAssertFalse(events.contains { $0.detail.contains(screen) })
   }
 
   func testUpdateStartsDetached() async throws {

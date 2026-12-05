@@ -227,7 +227,8 @@ it still waits at that ask: the same agent, session and tool call. Right before 
   - a waiting window refuses it;
   - a window you typed in a moment ago is waited for, up to `BOSUN_SEND_WAIT_SECONDS`;
   - text starting with `/` is refused, since a slash command can change settings for every session.
-- **The result:** `send`'s exit status and last error line become the command's result.
+- **The result:** what `send`'s exit status means ("not delivered: the window is busy, waiting for you, or gone
+  (exit 1)") becomes the command's result; its standard error never leaves the Mac (see the commands below).
 - **It counts as yours:** bosun records it as something you said in that window, tagged "from the phone". It feeds
   the window's activity and its current item, as your typing does. It is never a quote for an approval.
   - **How:** the phone's send path writes its own list of hashes, beside the list of bosun's pastes.
@@ -324,6 +325,13 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
       the Mac lists it in `closed`.
   - **Commands** are polled every 10 seconds, with the claim, the 60-minute expiry and the closed table from
     [the phone app's design note](phone.md#mac-commands), plus the new `message` action.
+    - **A failed command's result is its exit status's meaning, never bosun's standard error** (decided by the
+      owner, 2026-12-05): the last line of a traceback, or of `send`'s refusal, can hold a window's screen or the
+      message. `CommandResult.meaning` words each command's codes from its `# Usage:` header (`send` 1: not
+      delivered; `refresh` 3, 4 and 5; `quit` 3: the wait ran out; `morning --now --background` 1: the job is not
+      loaded; `settings set` 1: refused; 2: bosun refused the arguments; else "bosun's <action> failed"), with
+      "(exit N)" after it. The phone shows it after "Failed: ", and the `relay-command` event carries it. A run
+      without an exit status keeps the runner's own words.
     - **`update` is started detached,** in its own session, as bosun.app does it, since the update reloads the
       relay's job. The relay marks the command done with "update started", and the phone follows the version in
       the Mac record.

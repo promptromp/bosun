@@ -131,13 +131,7 @@ extension RelayEngine {
       return bosun.startDetached(args) ? (.done, "\(name) started") : (.failed, "\(name) didn't start")
     }
     let result = await bosun.run(args, input: CommandTable.input(command), timeout: Self.commandTimeout)
-    return result.exit == 0 ? (.done, "ok") : (.failed, Self.failure(result))
-  }
-
-  /// A failed command's result, which the phone shows after "Failed: ".
-  static func failure(_ result: RunResult) -> String {
-    guard let code = result.exit else { return result.lastErrorLine }
-    return result.lastErrorLine.isEmpty ? "exit \(code)" : result.lastErrorLine
+    return result.exit == 0 ? (.done, "ok") : (.failed, CommandResult.failure(command.action, result))
   }
 
   private func finish(_ command: Command, _ outcome: CommandState, _ result: String) async {
