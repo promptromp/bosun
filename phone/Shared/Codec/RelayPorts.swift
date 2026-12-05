@@ -71,4 +71,7 @@ struct RelayStatus: Codable, Equatable, Sendable {
   var pausedUntil: Date?
   var openAsks: Int
   var build: String
+  /// The launchd job's label the relay was run with (`run --label`), so that `status --json` can read the job's
+  /// Login Items switch also while the relay is stopped; nil when it was run without one.
+  var label: String?
 }

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Usage: phone/build.sh <command>
 #
-# Builds bosun's iPhone companion app and the relay (the stand-in Mac until bosun's side exists, BosunRelay),
+# Builds bosun's iPhone companion app and the relay (BosunRelay, which carries the Mac's report and the phone's
+# answers and commands through iCloud, and keeps the old stand-in's test commands),
 # from anywhere: it works in its own folder. Everything but archive, upload and relay is unsigned and
 # needs no account (the first `test` fetches SwiftLint's plugin through SwiftPM, so it needs the network); those
 # three are the owner's, for a TestFlight upload and the Developer ID build of the relay.

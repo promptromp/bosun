@@ -552,7 +552,7 @@ from its own list: `phone/`, `tools/phone_identity.py`, `tools/swift_hook.sh`, `
 a check of Xcode 26 or newer, xcodegen installed from its release zip at a version and SHA-256 the workflow pins,
 which Dependabot does not bump (change both together), `swift test` with warnings as errors in `phone/`, SwiftLint,
 `swift format lint` and `phone/build.sh ci`, the unsigned builds of the app (compiled together with its UI tests) and the
-stand-in Mac; running the UI tests and TestFlight uploads stay local), and
+relay; running the UI tests and TestFlight uploads stay local), and
 gitleaks over the pull request's or merge group's commits (`gitleaks`; a made-up value in a test carries a
 `gitleaks:allow` comment). `.github/workflows/install.yml` runs the install for real on a clean macOS
 runner (`tests/install_e2e.sh`, the VM's `run` suite, from an origin with a release in it,

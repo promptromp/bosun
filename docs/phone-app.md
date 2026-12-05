@@ -230,7 +230,10 @@ $R status --json [--state DIR]                                # whether it runs,
 - **`status --json`** always exits 0 and prints `contract` and `running`, plus `health` (`ok`, `noAccount`,
   `offline`, `throttled`, `bosunTooOld`, `reportFailed`, `storeFailed` (iCloud refused a write) or
   `misconfigured`), `lastGoodPoll` (the last pass with no store error), `lastError`,
-  `pausedUntil`, `openAsks` and `build` once the relay has written them.
+  `pausedUntil`, `openAsks` and `build` once the relay has written them. A relay run with `--label` (the launchd
+  job's) records the label too, and `status --json` then adds `loginItem`, the job's switch in System Settings >
+  General > Login Items, read when you ask, so it is right while the relay is stopped: `on`, `off`, `not
+  registered` or `not found`. Without a label it leaves `loginItem` out.
 - **The state folder** is `~/Library/Application Support/BosunRelay`, private to you.
 
 ### The old stand-in commands

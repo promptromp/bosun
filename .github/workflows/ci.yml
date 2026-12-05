@@ -360,7 +360,7 @@ jobs:
           codesign --verify --deep --strict "$OUT/bosun.app"
 
   # The iPhone companion app (phone/, its own Swift package and Xcode project): its tests with warnings as errors,
-  # SwiftLint, swift-format, and the unsigned builds of the app (Simulator, with its UI tests compiled) and its stand-in Mac (`phone/build.sh ci`).
+  # SwiftLint, swift-format, and the unsigned builds of the app (Simulator, with its UI tests compiled) and the relay (`phone/build.sh ci`).
   # Skipped, which a required check counts as passing, when `changes` finds nothing it depends on. macos-26, not
   # macos-latest: the app needs the iOS 26 SDK, which that image's default Xcode has.
   phone:
@@ -402,7 +402,7 @@ jobs:
         run: tools/swift_hook.sh lint phone
       - name: swift format lint
         run: tools/swift_hook.sh format phone
-      - name: Build the app and the stand-in Mac, unsigned
+      - name: Build the app and the relay, unsigned
         run: phone/build.sh ci
 
   # Secrets in any commit of the pull request or merge group (all history when run by hand), not only in the final

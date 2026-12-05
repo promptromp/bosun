@@ -253,7 +253,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     may pass one), and a missing or unusable `--bosun`, or a known flag without a value, is `misconfigured`;
   - `status --json [--state <dir>]`: one shot, taking only those flags (any other exits 2) and always exiting 0. It
     prints `contract` (1) and `running`, from a probe of the lock. When the relay has written `status.json` it adds
-    `health`, `lastGoodPoll`, `lastError`, `pausedUntil`, `openAsks` and `build`. Its fields only grow;
+    `health`, `lastGoodPoll`, `lastError`, `pausedUntil`, `openAsks` and `build`, and `label`, the job's label
+    from `run --label`. With a label it adds `loginItem`, the job's Login Items switch
+    (`SMAppService.statusForLegacyPlist` on `~/Library/LaunchAgents/<label>.plist`, read at each call and never
+    kept, so it is right while the relay is stopped): `on`, `off` (it needs your approval), `not registered` or
+    `not found`; without one, or for an answer the build does not know, it leaves `loginItem` out. Its fields only
+    grow;
   - the stand-in's old test commands, listed apart.
 - **The state folder** is 0700 and its files 0600:
   - `relay.flock`, the lock;
@@ -296,6 +301,10 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     - **A run without an exit status says why,** in the runner's words rather than bosun's last line: "timed out
       after 120 s", "killed by signal 9" or "couldn't start: <reason>". A failed command's result and the
       relay's `lastError` show it.
+    - **Only the exit status leaves the Mac.** `bosun phone answer` writes a traceback to its standard error when
+      it crashes, and its last line can hold the screen's text, so the relay reads nothing of it: the outcome
+      comes from the exit status alone (`RelayAnswers.outcome`), and no record, event or `lastError` holds the
+      line (`RelayAnswerStderrTests`).
     - **The result** goes into an `Event` record, which the phone's Diagnostics shows. The ask leaves Waiting when
       the Mac lists it in `closed`.
   - **Commands** are polled every 10 seconds, with the claim, the 60-minute expiry and the closed table from

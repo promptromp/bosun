@@ -49,6 +49,8 @@ final class RelayLoop: @unchecked Sendable {
   let engine: RelayEngine
   let paths: RelayPaths
   let terminator: Terminator
+  /// `run --label`, recorded in `status.json` for `status --json`'s Login Items switch.
+  let label: String?
   var queue: DispatchQueue { terminator.queue }
   private var timer: DispatchSourceTimer?
   private var watch: FolderWatch?
@@ -61,10 +63,11 @@ final class RelayLoop: @unchecked Sendable {
   private var observers: [NSObjectProtocol] = []
   private var activity: NSObjectProtocol?
 
-  init(engine: RelayEngine, paths: RelayPaths, terminator: Terminator) {
+  init(engine: RelayEngine, paths: RelayPaths, terminator: Terminator, label: String?) {
     self.engine = engine
     self.paths = paths
     self.terminator = terminator
+    self.label = label
   }
 
   func start() {
@@ -106,7 +109,9 @@ final class RelayLoop: @unchecked Sendable {
     if stopping { finish() }
   }
 
-  private func writeStatus(_ snapshot: RelayStatus) {
+  private func writeStatus(_ engineSnapshot: RelayStatus) {
+    var snapshot = engineSnapshot
+    snapshot.label = label
     guard snapshot != lastWritten else { return }
     do {
       try PrivateFile.write(RelayStatusOutput.encode(snapshot), to: paths.status)

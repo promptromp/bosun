@@ -158,6 +158,7 @@ targets:
       - path: Shared/Codec
     dependencies:
       - sdk: CloudKit.framework
+      - sdk: ServiceManagement.framework
     settings:
       base:
         PRODUCT_NAME: BosunRelay
