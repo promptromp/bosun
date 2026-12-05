@@ -43,6 +43,7 @@ enum GroupFiles {
   static var shownAsks: URL { root.appendingPathComponent("shown-asks.json") }
   static var conversations: URL { root.appendingPathComponent("conversations.json") }
   static var cardSwitches: URL { root.appendingPathComponent("card-switches.json") }
+  static var appearance: URL { root.appendingPathComponent("appearance.txt") }
   static var cardShown: URL { root.appendingPathComponent("card-shown.json") }
   static var answeredAsks: URL { root.appendingPathComponent("answered-asks.json") }
   static var history: URL { root.appendingPathComponent("history.json") }
