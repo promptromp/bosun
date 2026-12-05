@@ -1117,7 +1117,8 @@ ASKS_WORDS = "should I approve?"
 
 def approves(words: str, wanted: tuple[int, ...]):  # type: ignore[no-untyped-def]  # a check per case
     """A check that my reply <words> to PLAN is recorded on exactly the items numbered <wanted>, each with
-    words of mine (approval_words.approval_quote_in), and on no other."""
+    words of mine (approval_words.approval_quote_in: the world sends PLAN and the reply as one prompt, where
+    in use the reply is its own), and on no other."""
 
     def check(outcome: Outcome) -> list[str]:
         named = outcome.world.named
@@ -1127,7 +1128,7 @@ def approves(words: str, wanted: tuple[int, ...]):  # type: ignore[no-untyped-de
             quote = str(approval_of(outcome, item_id).get("quote", ""))
             if number not in wanted:
                 problems += [f"{item_id} was approved ({quote!r})"] if quote else []
-            elif not approval_words.approval_quote_in(quote, [PLAN + words]):
+            elif not approval_words.approval_quote_in(quote, [words]):  # my reply is a prompt of its own
                 problems.append(f"{item_id}: approval quote {quote!r}, expected words of my reply")
         return problems
 
