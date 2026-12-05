@@ -50,9 +50,11 @@ extension RelayEngine {
     await saveEvent("relay-answer", "\(job.askId) note \(outcome.rawValue)")
   }
 
-  /// `phone answer <id> --choice <label>`, or `--text -` with the text on standard input; a note with its record.
+  /// `phone answer <id> --choice <label>`, or `--text -` with the text on standard input; both with the Answer
+  /// record's name (`--answer`), which bosun keeps with a proposal's or a long command's answer, so that a retry of
+  /// one it already took is told apart.
   static func answerCommand(_ job: AnswerJob) -> (args: [String], input: String?) {
-    let record = job.note ? ["--answer", job.recordName] : []
+    let record = ["--answer", job.recordName]
     switch job.args {
     case .choice(let label): return (["phone", "answer", job.askId, "--choice", label] + record, nil)
     case .text(let text): return (["phone", "answer", job.askId, "--text", "-"] + record, text)

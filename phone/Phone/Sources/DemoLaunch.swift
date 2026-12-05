@@ -6,6 +6,9 @@ enum DemoLaunch {
   /// `-bosunDemoProposal`: an orchestrator proposal joins the requests (`DemoData.proposal`).
   static var proposal: Bool { arguments.contains("-bosunDemoProposal") }
 
+  /// `-bosunDemoCommand`: a long command joins the requests (`DemoData.command`).
+  static var command: Bool { arguments.contains("-bosunDemoCommand") }
+
   /// `-bosunDemoEmpty`: nothing at all: no requests, no Macs, no History (the empty screens).
   static var empty: Bool { arguments.contains("-bosunDemoEmpty") }
 

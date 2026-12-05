@@ -39,6 +39,8 @@ struct CardState: Codable, Hashable, Sendable {
   var more: Int = 0
   /// The agent's own dialog (`ASK_AT_MAC`): the card says it needs the Mac and offers no answer.
   var atMac: Bool = false
+  /// A long command (`CommandAsk`): still `atMac` (the card answers nothing), but tapping it opens its page.
+  var review: Bool = false
 
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
@@ -55,7 +57,7 @@ struct CardState: Codable, Hashable, Sendable {
       body: truncate(ask.body, bodyLimit), sentAt: ask.sentAt, state: .waiting, answer: "",
       updatedBy: by, updatedAt: at, options: Choice.options(ask.options),
       recommended: Choice.recommended(ask.recommended, options: Choice.options(ask.options)),
-      atMac: ask.needsMac)
+      atMac: ask.needsMac, review: ask.isCommand)
   }
 
   static func idle(by: String, at: Date, deployment: String = Deployment.fallback) -> CardState {
@@ -129,6 +131,8 @@ enum CardLink {
   enum Target: String, Sendable {
     case voice
     case choose
+    /// A long command's page (`CommandAsk`), where it is read whole and answered.
+    case review
   }
 
   static func url(_ target: Target, askId: String) -> URL? {
@@ -141,6 +145,7 @@ enum CardLink {
 
   static func voice(askId: String) -> URL? { url(.voice, askId: askId) }
   static func choose(askId: String) -> URL? { url(.choose, askId: askId) }
+  static func review(askId: String) -> URL? { url(.review, askId: askId) }
 
   /// Where a card link goes and for which ask, or nil for any other URL.
   static func parse(_ url: URL) -> (target: Target, askId: String)? {
@@ -212,7 +217,7 @@ extension CardState {
   private enum CodingKeys: String, CodingKey {
     case askId, window, deployment, title, body, sentAt, state, answer, updatedBy, updatedAt, options,
       recommended,
-      more, atMac
+      more, atMac, review
   }
 
   init(from decoder: Decoder) throws {
@@ -231,6 +236,7 @@ extension CardState {
     recommended = try container.decodeIfPresent(Int.self, forKey: .recommended)
     more = try container.decodeIfPresent(Int.self, forKey: .more) ?? 0
     atMac = try container.decodeIfPresent(Bool.self, forKey: .atMac) ?? false
+    review = try container.decodeIfPresent(Bool.self, forKey: .review) ?? false
   }
 }
 

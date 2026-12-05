@@ -202,6 +202,8 @@ struct Ask: Codable, Equatable, Sendable {
   var effect: String = ""
   /// A proposal's line under the title, what it is about (`Subtitle`); "" for every other request.
   var subtitle: String = ""
+  /// A long Bash command bosun sent whole (`CommandAsk`), up to 10,000 characters; "" for every other request.
+  var command: String = ""
   /// Set only by `WaitingRule` on a request back in Waiting because a phone answer to it never reached its window:
   /// the relay's word for why (`AnswerMiss`). Never stored or sent: it is worked out again from the Macs' reports.
   var missed: String?
@@ -219,6 +221,9 @@ struct Ask: Codable, Equatable, Sendable {
   /// The agent's own dialog, or a request whose phone answer missed (the relay types no other answer to it): only
   /// the Mac can answer it, so no screen, intent or notification offers an answer.
   var needsMac: Bool { category == AskCategory.atMac || missed != nil }
+  /// A long command the request's own view shows whole and answers behind Face ID (`CommandAsk`); everywhere else
+  /// it needs the Mac, like any request at the Mac.
+  var isCommand: Bool { category == AskCategory.atMac && missed == nil && !command.isEmpty }
 
   static func newId(now: Date = Date()) -> String {
     let stamp = Int(now.timeIntervalSince1970)
@@ -278,7 +283,7 @@ enum Outgoing: Codable, Equatable, Sendable {
 extension Ask {
   private enum CodingKeys: String, CodingKey {
     case askId, title, body, variant, window, category, sentAt, deployment, donation, options, recommended
-    case effect
+    case effect, command
   }
 
   init(from decoder: Decoder) throws {
@@ -295,6 +300,7 @@ extension Ask {
     options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
     recommended = try container.decodeIfPresent(Int.self, forKey: .recommended)
     effect = Effect.clean(try container.decodeIfPresent(String.self, forKey: .effect))
+    command = try container.decodeIfPresent(String.self, forKey: .command) ?? ""
   }
 }
 

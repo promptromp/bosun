@@ -251,11 +251,11 @@ final class RelayEngineTests: XCTestCase {
     let calls = rig.bosun.calls("phone answer")
     XCTAssertEqual(calls.count, 2)
     let choice = try XCTUnwrap(calls.first { $0.args[2] == permission })
-    XCTAssertEqual(choice.args, ["phone", "answer", permission, "--choice", "Yes"])
+    XCTAssertEqual(choice.args, ["phone", "answer", permission, "--choice", "Yes", "--answer", "ans-1"])
     XCTAssertNil(choice.input)
     XCTAssertEqual(choice.timeout, 60)
     let text = try XCTUnwrap(calls.first { $0.args[2] == question })
-    XCTAssertEqual(text.args, ["phone", "answer", question, "--text", "-"])
+    XCTAssertEqual(text.args, ["phone", "answer", question, "--text", "-", "--answer", "ans-2"])
     XCTAssertEqual(text.input, "Check with the finance team")
     XCTAssertEqual(text.timeout, 60)
     let events = await rig.store.events
@@ -281,7 +281,7 @@ final class RelayEngineTests: XCTestCase {
     await rig.engine.tick(watchFired: false)
     let calls = rig.bosun.calls("phone answer")
     XCTAssertEqual(calls.count, 2, "a later Answer may try again")
-    XCTAssertEqual(calls.last?.args, ["phone", "answer", permission, "--choice", "No"])
+    XCTAssertEqual(calls.last?.args, ["phone", "answer", permission, "--choice", "No", "--answer", "ans-2"])
   }
 
   /// An answer that didn't type reaches the Mac record at the next tick, not at the next 30 s report.

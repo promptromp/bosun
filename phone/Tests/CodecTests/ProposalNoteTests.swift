@@ -95,7 +95,8 @@ final class ProposalNoteTests: XCTestCase {
     XCTAssertEqual(command.input, "words")
     let plain = AnswerJob(askId: "proposal:a:b", recordName: "rec-2", args: .choice("Approve"))
     XCTAssertEqual(
-      RelayEngine.answerCommand(plain).args, ["phone", "answer", "proposal:a:b", "--choice", "Approve"])
+      RelayEngine.answerCommand(plain).args,
+      ["phone", "answer", "proposal:a:b", "--choice", "Approve", "--answer", "rec-2"])
   }
 }
 
@@ -133,6 +134,8 @@ final class ProposalNoteEngineTests: XCTestCase {
     ])
     rig.clock.advance(6)
     await rig.engine.tick(watchFired: false)
-    XCTAssertEqual(rig.bosun.calls("phone answer").map(\.args.last), ["n1", "Approve"])
+    let calls = rig.bosun.calls("phone answer").map(\.args)
+    XCTAssertEqual(calls.map { $0.prefix(5).last }, ["-", "Approve"], "the note, then the Approve")
+    XCTAssertEqual(calls.map(\.last), ["n1", "a1"])
   }
 }

@@ -227,7 +227,9 @@ final class PhoneModel: ObservableObject {
       let now = Date()
       asks =
         DemoLaunch.empty
-        ? [] : DemoData.asks(now: now) + (DemoLaunch.proposal ? [DemoData.proposal(now: now)] : [])
+        ? []
+        : DemoData.asks(now: now) + (DemoLaunch.proposal ? [DemoData.proposal(now: now)] : [])
+          + (DemoLaunch.command ? [DemoData.command(now: now)] : [])
       asksError = nil
       recompute()
       return
@@ -368,7 +370,7 @@ final class PhoneModel: ObservableObject {
   /// Reads the Macs again a few times after an answer (`AnswerWatch`), so a request whose answer missed comes back
   /// within seconds: the Mac record has no push. In demo mode once, at once: its Macs change only for
   /// `-bosunDemoMiss`.
-  private func watchAnswer(_ ask: Ask) {
+  func watchAnswer(_ ask: Ask) {
     guard !demo else {
       Task { await loadMacs() }
       return

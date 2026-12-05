@@ -80,7 +80,11 @@ struct CardButtons: View {
   let state: CardState
 
   var body: some View {
-    if state.atMac {
+    if state.review {
+      // A long command: no answer here; tapping the card opens its page (the widget's link).
+      Text(CardActions.reviewLabel).font(.caption.weight(.semibold)).lineLimit(1)
+        .accessibilityIdentifier("card-review")
+    } else if state.atMac {
       Text(CardActions.atMacLabel).font(.caption.weight(.semibold)).lineLimit(1)
         .accessibilityIdentifier("card-at-mac")
     } else if state.isChoice {

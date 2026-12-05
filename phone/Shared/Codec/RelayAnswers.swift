@@ -33,9 +33,10 @@ enum RelayAnswers {
   /// One job per open ask: its earliest unhandled Answer by createdAt, skipping asks whose outcome is done.
   /// Every other Answer seen for a done or closed ask is returned in `handled`; one that lost to the
   /// earliest for an ask still waiting is neither run nor handled, so it waits. A locked Answer, or one to an
-  /// ask at the Mac, is `refused`: never run, and it uses up only itself, so a later Answer may still run.
-  /// Words about a proposal (ProposalNote) are their own job, at the Mac too, and leave the ask waiting for its
-  /// Approve or Reject; any other text to a proposal is refused, as bosun would.
+  /// ask at the Mac, is `refused`: never run, and it uses up only itself, so a later Answer may still run. A long
+  /// command (`CommandAsk`) is at the Mac but for the request view's own answer, which is run. Words about a
+  /// proposal (ProposalNote) are their own job, at the Mac too, and leave the ask waiting for its Approve or
+  /// Reject; any other text to a proposal is refused, as bosun would.
   static func jobs(_ seen: [SeenAnswer], open: [ReportAsk], _ state: RelayState) -> RelayAnswerPlan {
     let asks = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let ordered = seen.sorted { ($0.createdAt, $0.recordName) < ($1.createdAt, $1.recordName) }
@@ -57,7 +58,7 @@ enum RelayAnswers {
         }
         continue
       }
-      if item.answer.locked || ask.atMac {
+      if item.answer.locked || (ask.atMac && !fromCommandView(item.answer, ask)) {
         refused.append(item)
         continue
       }
@@ -70,6 +71,11 @@ enum RelayAnswers {
       jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: made))
     }
     return RelayAnswerPlan(jobs: jobs, handled: handled, refused: refused)
+  }
+
+  /// The answer the request's view gives a long command (`CommandAsk.via`), for an ask bosun sent as one.
+  private static func fromCommandView(_ answer: Answer, _ ask: ReportAsk) -> Bool {
+    ask.answerableCommand && answer.via == CommandAsk.via
   }
 
   /// In order: the tapped option, when its label is the text; an exact, unique label; "approve" -> ask.yes and
