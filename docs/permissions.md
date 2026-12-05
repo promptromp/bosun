@@ -133,9 +133,10 @@ approvals --auto`).
 
 ### Approving ahead of time
 
-You can approve merges before they can be made: "approve now, re-queue these as they come". The orchestrator
-shows the scope as one plan entry: the pull requests by their `mypr:` ids, the action (a merge), until when and how
-many runs each. On your yes it records it with your words (`bosun ledger pre-approve <id>... --quote '<your words>'
+You can approve merges before they can be made: "approve now, re-queue these as they come", in answer to a plan
+that named those pull requests. The orchestrator records it with your words and says the scope back: the pull
+requests by their `mypr:` ids, the action (a merge), until when and how many runs each. If they were not just
+named, it shows that scope first and records it on your yes (`bosun ledger pre-approve <id>... --quote '<your words>'
 [--until 8h|2d|HH:MM] [--runs N]`). Then, whenever one of them is ready (its window reported `--ci green` with nothing
 open), the orchestrator proposes the exact merge and makes it with no new question, and lists it under *Handled
 automatically*. After a merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the window has
@@ -148,8 +149,8 @@ What bounds it, in code:
   `--rebase`, `--delete-branch`, `--auto`); never `--admin`, never a message, comment or anything else.
 - **Until when.** 24 hours by default, at most 7 days; and at most N runs per pull request (3 by default, at most
   10), since each queue drop costs one.
-- **When.** Only on a ready pull request, and a second run only after the last one failed or left the merge queue,
-  so nothing is queued twice for one drop.
+- **When.** Only on a ready pull request, and a second run only after the last one failed or left the merge queue
+  and the window reported green again since, so nothing is queued twice and nothing goes back unfixed.
 - **Your words.** Recorded only in the orchestrator's session, from your last prompt, answering a reply that named
   every one of those pull requests; refused from a terminal. They are checked against that session's transcript at
   each run, so a pre-approval outlives the morning restart.

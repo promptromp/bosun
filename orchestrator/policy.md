@@ -388,17 +388,19 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   say. Never record such an approval yourself, and a message from the phone is still no approval.
 - **Approved ahead of time.** I may approve a merge before it can be made, for several PRs at once
   ("approve now, re-queue these as they come", "merge 3 and 5 once they're green, you don't need to ask
-  again"). Then show the scope as one plan entry that names each PR by its `mypr:` id, the action (the
-  merge only), until when (default 24 hours, at most 7 days) and how many runs per PR (default 3: each
-  queue drop costs one), and once I say yes to it, record it on those PRs: `bosun ledger pre-approve
+  again"). When my words answer your reply that named each of those PRs by its `mypr:` id, record it at
+  once with the defaults (24 hours, 3 runs per PR: each queue drop costs one) or what I said, and say the
+  scope back in one line: the PRs, the merge, until when, the runs. Otherwise (I named them only in my
+  words, or "all my PRs") first show the scope as one plan entry that names each PR by its `mypr:` id, the
+  action (the merge only), until when (at most 7 days) and the runs, and record it once I say yes: `bosun ledger pre-approve
   '<mypr id>' ['<mypr id>' ...] --quote '<my words, copied exactly>' [--until 8h|2d|HH:MM] [--runs N]`.
   Read my yes as for any approval (the do's and don'ts above): only the PRs it names, and a no, wait or
   question about one leaves that one out. It approves no call by itself: when a covered PR is ready (its
   window reported CI green with nothing open, after the last hand-over, and `gh pr view` shows GitHub can
   merge it), propose the exact merge on it as above (`--run 'gh pr merge <url> --squash'`, with `--auto`
   where allowed) and make the call at once, with no new yes; list it under **Handled automatically**, not
-  **Needs your approval**. After a queue drop the same grant covers the re-queue once the window reports
-  green again. If the guard denies the call, its reason says why (not ready yet, still queued, its runs
+  **Needs your approval**. After a queue drop the same grant covers the re-queue once the window has
+  reported green again after the drop (for a flaky failed run, ask it to re-check and report). If the guard denies the call, its reason says why (not ready yet, still queued, its runs
   used, the time past): wait for the PR, or, for runs or time, propose it and ask me again. `bosun ledger
   pre-approvals` lists what holds; when I take it back ("stop re-queueing 5"), `bosun ledger pre-approve
   '<mypr id>' --revoke`. Never record one without my words in this conversation, never for anything but a

@@ -362,7 +362,7 @@ several calls instead of one; the scope is what limits that):
 | Until when | `--until`, 24 hours by default, at most `MAX_AHEAD` (7 days) |
 | How often | `--runs` per item, 3 by default, at most 10 (`auto-approved (pre-approval)` entries since the grant) |
 | When | `pr_ready`: the latest report on its work after the last hand-over says CI green with nothing open |
-| No double queueing | after a merge run (approved in chat, standing or ahead), another only once that run failed (`approval-failed`) or the PR left the merge queue (`queue-dropped`, from `bosun queue-watch`) |
+| No double queueing | after a merge run (approved in chat, standing or ahead), another only once that run failed (`approval-failed`) or the PR left the merge queue (`queue-dropped`, from `bosun queue-watch`), and its window reported CI green after that run (`requeue_problem`): the conflict taken in, the failure fixed, or a flaky run re-checked |
 | Ended | `ledger pre-approve <id> --revoke`, the item closing, or the history trim dropping the entry |
 
 The ledger decides "mergeable again", not GitHub (as decided on 2026-10-21 for CI): the window's green report after

@@ -55,6 +55,13 @@ class PreApprovalTestCase(StandingTestCase):
         self.hand_over(item_id)
         self.report(item_id=item_id)
 
+    def fixed(self, item_id: str = PR) -> None:
+        """Its window took the fix and reported green again, a minute after the merge run (the ledger's
+        times are whole seconds)."""
+        later = (datetime.now(UTC) + timedelta(minutes=1)).isoformat(timespec="seconds")
+        with mock.patch.object(ledger, "now", return_value=later):
+            self.ready(item_id)
+
     def settle(self, call: dict[str, Any]) -> None:
         event = {
             **call,
@@ -151,6 +158,15 @@ class GuardTest(PreApprovalTestCase):
         fresh.write_text("")
         self.assertTrue(self.allowed({**self.merge_call(), "transcript_path": str(fresh)}))
 
+    def test_never_without_my_words_in_the_recorded_transcript(self) -> None:
+        self.grant()
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        self.transcript.write_text("")
+        self.assertIn("does not count", self.denial(self.merge_call()) or "")
+        self.transcript.unlink()
+        self.assertFalse(self.allowed(self.merge_call()))
+
     def test_never_a_call_it_does_not_cover(self) -> None:
         self.grant()
         self.ready()
@@ -175,7 +191,8 @@ class GuardTest(PreApprovalTestCase):
         run("propose", PR, "--run", MERGE)
         self.assertIn("may still be queued", self.denial(self.merge_call()) or "")
         self.drop()
-        self.ready()
+        self.assertIn("not reported CI green since its last merge run", self.denial(self.merge_call()) or "")
+        self.fixed()
         self.assertTrue(self.allowed(self.merge_call()))
         self.assertIn("2 of 3 run(s) used", run("pre-approvals"))
 
@@ -187,7 +204,7 @@ class GuardTest(PreApprovalTestCase):
         self.assertTrue(self.allowed(call))
         self.settle(call)
         self.drop()
-        self.ready()
+        self.fixed()
         run("propose", PR, "--run", MERGE)
         self.assertIn("used all 1 runs", self.denial(self.merge_call()) or "")
         self.ready(OTHER_PR)
@@ -262,11 +279,12 @@ class PureTest(unittest.TestCase):
         item["history"].append({"at": grant.at, "event": approvals.PRE_APPROVAL_REVOKED})
         self.assertIsNone(approvals.live_grant(item, at + timedelta(hours=1)))
         merge = {"at": grant.at, "event": approvals.AUTO_APPROVED, "action": f"run: {MERGE}"}
-        self.assertIsNotNone(approvals.requeue_problem({"history": [merge]}))
-        self.assertIsNone(
-            approvals.requeue_problem({"history": [merge, {"event": approvals.APPROVAL_FAILED}]})
-        )
-        self.assertIsNone(approvals.requeue_problem({"history": [merge, {"event": approvals.QUEUE_DROPPED}]}))
+        after = (at + timedelta(minutes=5)).isoformat()
+        self.assertIsNotNone(approvals.requeue_problem({"history": [merge]}, after))
+        for ended in (approvals.APPROVAL_FAILED, approvals.QUEUE_DROPPED):
+            history = {"history": [merge, {"event": ended}]}
+            self.assertIsNone(approvals.requeue_problem(history, after))
+            self.assertIsNotNone(approvals.requeue_problem(history, grant.at))  # the report from before
         self.assertIsNone(approvals.requeue_problem({"history": []}))
 
 

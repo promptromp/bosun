@@ -1126,25 +1126,38 @@ def runs_since(item: Item, grant: Grant) -> int:
     )
 
 
-def requeue_problem(item: Item) -> str | None:
-    """Why another merge run on <item> would queue it twice: its last merge run (by any approval) neither
-    failed nor left the merge queue since (queue-watch's record). None: no run yet, or it may go again."""
-    history = item.get("history") or []
+def last_merge_run(history: list[dict[str, Any]]) -> int | None:
+    """The index of the last merge run in <history> (approved in chat, standing or ahead), or None."""
     runs = [
         i
         for i, entry in enumerate(history)
         if entry.get("event") in (APPROVAL_USED, AUTO_APPROVED)
         and str(entry.get("action") or "").startswith(MERGE_ACTION)
     ]
-    if not runs:
+    return runs[-1] if runs else None
+
+
+def requeue_problem(item: Item, reported_at: str = "") -> str | None:
+    """Why another merge run on <item> would go too soon: its last merge run (by any approval) neither
+    failed nor left the merge queue since (queue-watch's record), so it may still be queued; or the green
+    report (<reported_at>) is from before that run, so nothing says the PR was fixed since (a conflict
+    taken in, a real failure fixed, a flaky one re-checked). None: no run yet, or it may go again."""
+    history = item.get("history") or []
+    last = last_merge_run(history)
+    if last is None:
         return None
-    later = history[runs[-1] + 1 :]
-    if any(entry.get("event") in (APPROVAL_FAILED, QUEUE_DROPPED) for entry in later):
-        return None
-    return (
-        f"its last merge run ({history[runs[-1]].get('at')}) has neither failed nor left the merge queue "
-        "(bosun queue-watch records a drop), so it may still be queued"
-    )
+    ran = str(history[last].get("at") or "")
+    if not any(entry.get("event") in (APPROVAL_FAILED, QUEUE_DROPPED) for entry in history[last + 1 :]):
+        return (
+            f"its last merge run ({ran}) has neither failed nor left the merge queue (bosun queue-watch "
+            "records a drop), so it may still be queued"
+        )
+    if reported_at <= ran:
+        return (
+            f"its window has not reported CI green since its last merge run ({ran}): hand it the fix (or a "
+            "re-check of a flaky run) and wait for its report"
+        )
+    return None
 
 
 def ahead_scope_problem(item: Item, action: str, spec: dict[str, Any] | None) -> str | None:
@@ -1224,7 +1237,7 @@ def pre_approval_problem(
             "has a pre-approval, but the PR is not ready: its window's latest report after the last "
             "hand-over must say CI green with nothing open"
         )
-    requeue = requeue_problem(item)
+    requeue = requeue_problem(item, str((pr_report(item, items) or {}).get("at") or ""))
     if requeue:
         return f"has a pre-approval, but {requeue}"
     prompts = transcript_prompts(grant.transcript)
