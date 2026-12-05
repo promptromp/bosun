@@ -148,6 +148,17 @@ class MergedTest(unittest.TestCase):
         code, _, _ = wait([before], URL, "--since", (START - timedelta(hours=1)).isoformat())
         self.assertEqual(code, pr_wait.ACTION)
 
+    def test_a_group_running_when_the_wait_starts_counts(self) -> None:
+        """The merge was run a turn before the wait: its group started a minute earlier and is still running,
+        so its failure ends the wait."""
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "runs": [group_run(102, -1, status="in_progress")]},
+            {"prs": {102: pr()}, "runs": [group_run(102, -1, conclusion="failure")]},
+        ]
+        code, lines, _ = wait(rounds, URL, "--for", "300")
+        self.assertEqual(code, pr_wait.ACTION, lines)
+        self.assertEqual(lines[0], f"{URL}: in the merge queue ({RUN_URL})")
+
     def test_closed_unmerged_needs_action(self) -> None:
         code, lines, _ = wait([{"prs": {102: pr(state="CLOSED")}}], URL)
         self.assertEqual(

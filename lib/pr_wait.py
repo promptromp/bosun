@@ -21,9 +21,12 @@ changes. It ends with one last line, as soon as one of these happens:
 
 Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. GitHub shows no
 "queued" field: `autoMergeRequest` is empty both while a PR waits in the queue and once it was dropped. So
-a queue run counts only from <since> on, which defaults to the start of the wait: a failed run from before
-a re-queue must not end it. Pass the time the merge was queued as --since to count a run that already
-failed. GitHub is only read, through `gh pr view` and `gh run list`; nothing is recorded (`bosun
+without --since, a merge group that started before the wait (up to LOOKBACK earlier: the merge was run a
+turn before) counts only if it was still running when the wait saw it, and one that started after always
+does: a run that had already failed before a re-queue must not end it. Pass the time the merge was queued
+as --since to count every group from then on, a run that already failed too.
+
+GitHub is only read, through `gh pr view` and `gh run list`; nothing is recorded (`bosun
 queue-watch` records drops on the ledger). A PR that cannot be read is a `warn:` line, and it is read
 again on the next round.
 """
@@ -35,7 +38,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +51,7 @@ MERGED, READY = "merged", "ready"
 GOALS = (MERGED, READY)
 EVERY, EVERY_MIN, EVERY_MAX = 60, 30, 600
 LIMIT, LIMIT_MAX = 7200, 7200
+LOOKBACK = timedelta(hours=2)  # how far before the wait a merge group still running counts
 DONE, USAGE, ACTION, TIME_LIMIT = 0, 2, 3, 4
 CHECK_FIELDS = "statusCheckRollup"
 PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -150,8 +154,21 @@ class Reader:
     """GitHub read through queue_watch's reads: a PR's state each round, its repository's merge-group runs
     only for an open PR waited on to merge, and its checks only for one waited on to turn ready."""
 
-    def __init__(self, runner: queue_watch.Runner, goal: str, since: str) -> None:
-        self.runner, self.goal, self.since = runner, goal, since
+    def __init__(self, runner: queue_watch.Runner, goal: str, start: datetime, since: str = "") -> None:
+        self.runner, self.goal, self.start, self.explicit = runner, goal, start, bool(since)
+        self.since = since or (start - LOOKBACK).isoformat()
+        self.running: set[str] = set()  # merge groups from before the start that the wait saw running
+
+    def group(self, runs: list[queue_watch.Run], pr: queue_watch.PullRequest) -> list[queue_watch.Run]:
+        """The PR's latest merge group, if it counts: any with --since; without it, one that started after
+        the wait did, or before it but seen still running."""
+        group = queue_watch.latest_group(runs, pr, self.since)
+        if not group or self.explicit:
+            return group
+        if any(r.status != "completed" for r in group):
+            self.running.add(group[0].branch)
+        started = min(queue_watch.parse_time(r.created_at) for r in group)
+        return group if started > self.start or group[0].branch in self.running else []
 
     def checks(self, url: str) -> Checks:
         args = ["pr", "view", url, "--json", CHECK_FIELDS]
@@ -165,7 +182,7 @@ class Reader:
         if self.goal == READY:
             return ready_seen(pr, self.checks(url))
         runs = queue_watch.read_runs(queue_watch.repository(url), self.since, self.runner)
-        return merge_seen(pr, queue_watch.latest_group(runs, pr, self.since))
+        return merge_seen(pr, self.group(runs, pr))
 
 
 # ---- the wait ----------------------------------------------------------------------------------
@@ -243,11 +260,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def since_of(text: str, clock: Clock) -> str:
-    """--since as an ISO time (queue_watch compares them), or the start of the wait."""
-    return queue_watch.parse_time(text).isoformat() if text else clock.now().isoformat()
-
-
 def main(
     argv: Sequence[str] | None = None,
     runner: queue_watch.Runner = queue_watch.run_gh,
@@ -257,7 +269,7 @@ def main(
     try:
         args = build_parser().parse_args(argv)
         urls = list(dict.fromkeys(pr_url(url) for url in args.urls))
-        since = since_of(args.since, clock)
+        since = queue_watch.parse_time(args.since).isoformat() if args.since else ""
     except (queue_watch.QueueWatchError, ValueError) as exc:
         print(f"pr-wait: {exc}", file=sys.stderr)
         return USAGE
@@ -265,7 +277,7 @@ def main(
     def emit(text: str) -> None:
         print(text, flush=True)
 
-    wait = Wait(urls, Reader(runner, args.until, since), clock, args.every, args.limit, emit)
+    wait = Wait(urls, Reader(runner, args.until, clock.now(), since), clock, args.every, args.limit, emit)
     return wait.run()
 
 
