@@ -21,6 +21,7 @@ all tools/smoke_select.py
 all tools/shell_library.py
 all tools/selection.py
 all tools/smoke_shard.py
+all tools/cpu_slots.py
 all tests/sandbox/macos/**
 # What every window's launch loads: the agents' shell sides (some are named in a variable, which no reader of the
 # files could follow), the orchestrator's policy, settings, plugin and task files (every section that starts or

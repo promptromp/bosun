@@ -127,6 +127,12 @@ adjusts a value in `DESIGN.md` if one fails.
   screen keeps the system's large title, set in Atkinson through the navigation bar's appearance, so it still
   collapses into the inline title on scroll while the header's items stay. The knot is small on purpose: Apple's
   guidance is to keep a logo from taking content's space. (A call: the header on every tab, and Settings as a sheet.)
+- **The launch screen** (the owner's ask, 2026-12-05): bosun's ground with the knot (112 points wide) over "bosun" in
+  Fredoka Bold, in ink, light and dark (`LaunchMark` and `LaunchGround` in the app's asset catalog, named by
+  Info.plist's `UILaunchScreen`). `tools/phone_icons.py` makes both, the colours read from `Palette.swift`, so the
+  launch screen cannot drift from the app's ground and ink. It shows only while iOS starts the app; the app adds no
+  wait of its own. Apple's guidance is a launch screen that looks like the first screen and avoids branding: a call to
+  show the mark anyway, on the first screen's ground, since the owner asked for it and it costs no time.
 - **The tab bar** keeps Apple's glass and has three tabs: Waiting, History, Macs. The hidden Diagnostics tab stays as
   it is. (A call: Settings leaves the tab bar, since the gear opens it.)
 
@@ -154,7 +160,12 @@ adjusts a value in `DESIGN.md` if one fails.
   title; the context; the answers as an open list of choices with the recommended one marked; a filled field for
   your own answer; one wide navy "Send answer" at the bottom.
 - **History, Macs:** the same open rows. A Mac's page: the grouped form above, with "Forget This Mac" in problem red.
-- **Settings:** the grouped form, opened from the gear.
+- **Settings:** the grouped form, opened from the gear. **Appearance** (the owner's ask, 2026-12-05): System, Light or
+  Dark as a segmented row, System by default (`Appearance` in `phone/Shared/Codec/Appearance.swift`, kept in the app's
+  folder, set on the app's windows by `AppearanceWindows`, so sheets and alerts follow it). Apple's guidance is to avoid
+  an app-specific appearance setting, so people need not change two settings for one look; the owner chose to offer it
+  with System as the default, which keeps the guidance's behaviour until someone picks otherwise. It reaches only the
+  app's own screens: the Lock Screen card and notifications follow the phone, which the row's footer says.
 - **The Lock Screen card and Dynamic Island:** a dark navy card; the knot and the wordmark, an amber "Needs you"
   chip (no count: the waiting card does not know one, and counting would change what the card does); the first
   request's title and its window; Approve as a teal pill and Deny as a translucent one, in place of system green and
@@ -165,7 +176,9 @@ adjusts a value in `DESIGN.md` if one fails.
   as Waiting's in dark mode, is left for the owner to decide.
 - **Dark mode:** the same layout with the dark values above. Every screen has bosun's ground, never the system's black:
   History, Macs, a Mac's page, Settings, a request's page and the sheets are `BosunForm` or `BosunList`
-  (`phone/Phone/Sources/BosunForm.swift`: the ground behind, rows on `section`, switches on `switchOn`), and a
+  (`phone/Phone/Sources/BosunForm.swift`: the ground behind, rows on `section`, switches on `switchOn`); each tab's
+  root has the ground under every state, so its empty and error screens ("Nothing waiting", "No answers yet", no Mac
+  yet) do too, in light as in dark (`phone/UITests/GroundUITests.swift` samples the screen behind each); and a
   prominent button's words are `on-action`, as the style's white would vanish on dark mode's near-white navy.
 
 ### The Mac app (part 2)

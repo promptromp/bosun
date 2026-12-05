@@ -28,7 +28,7 @@ final class RelayScheduleTests: XCTestCase {
   func dueAfterGap(
     _ sched: RelaySchedule, _ secs: TimeInterval, open: Bool = true, held: Bool = false, watch: Bool = false
   ) -> Set<RelayWork> {
-    sched.due(now: at(secs), openAsks: open, heldAsks: held, watchFired: watch)
+    sched.due(now: at(secs), openAsks: open, holdEnds: held ? at(1_000) : nil, watchFired: watch)
   }
 
   func testNeverRunWorkIsDueAtOnce() {
@@ -42,6 +42,29 @@ final class RelayScheduleTests: XCTestCase {
     XCTAssertTrue(due(sched, 29.5).contains(.report))
     XCTAssertFalse(due(sched, 9, held: true).contains(.report))
     XCTAssertTrue(due(sched, 9.5, held: true).contains(.report))
+  }
+
+  func testAHoldWithNoCapKeepsThe30SecondReport() {
+    // No held ask with a heldUntil (an at-the-Mac ask held while the Mac is in use): no 10 s reports.
+    let sched = fresh()
+    XCTAssertFalse(
+      sched.due(now: at(9.5), openAsks: true, holdEnds: nil, watchFired: false).contains(.report))
+  }
+
+  func testReportRightWhenACappedHoldEnds() {
+    var sched = fresh()
+    sched.ran(.report, at: at(3))
+    sched.ticked(at: at(6))
+    XCTAssertFalse(
+      sched.due(now: at(7), openAsks: true, holdEnds: at(8), watchFired: false).contains(.report))
+    XCTAssertFalse(
+      sched.due(now: at(7.8), openAsks: true, holdEnds: at(8), watchFired: false).contains(.report),
+      "not a moment before the hold ends, when bosun would still hold the ask")
+    XCTAssertTrue(sched.due(now: at(8), openAsks: true, holdEnds: at(8), watchFired: false).contains(.report))
+    // Once a report ran at or after the end, the 10 s cadence takes over again.
+    sched.ran(.report, at: at(8))
+    XCTAssertFalse(
+      sched.due(now: at(9), openAsks: true, holdEnds: at(8), watchFired: false).contains(.report))
   }
 
   func testReportOnWatch() {

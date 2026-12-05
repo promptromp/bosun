@@ -507,6 +507,7 @@ step_7_login() {
   check "the Settings window's Open at Login switch, turned on: the app ran bosun app login on" wait_for 60 log_has "$mark" '.command == ["app", "login", "on"] and .outcome == "exited 0"'
   check "... the window shows it on" wait_for 30 menu_says '.settings.open_at_login == true'
   check "... the login job's plist is in LaunchAgents and loaded" bash -c 'test -f "$1" && launchctl print "$2/$3" >/dev/null' _ "$APP_PLIST" "$DOMAIN" "$APP_JOB"
+  check "... and launchd schedules it as an app (ProcessType Interactive), never as a throttled daemon" bash -c 'launchctl print "$1/$2" | grep -q "spawn type = interactive"' _ "$DOMAIN" "$APP_JOB"
   check "... bosun app status --json says login true" bash -c '"$1" app status --json | jq -e ".login == true"' _ "$BOSUN"
   check "loading the job ran the app at once (RunAtLoad): launchd ran it, and that second copy has exited" wait_for 60 login_job_ran_and_exited
   check "... so there is still one app process" test "$(app_count)" = 1
@@ -717,6 +718,7 @@ step_7_after() {
   check "launchd's login job started the app: it runs" wait_for 180 app_running
   check "... as the login job runs it, with --at-login and no hooks" bash -c 'args="$(ps -o args= -p "$(pgrep -f "^$1( |\$)" | head -1)")"; echo "$args"; [[ "$args" == *--at-login* && "$args" != *--test-hooks* ]]' _ "$APP_EXEC"
   check "... one app process" test "$(app_count)" = 1
+  check "... scheduled as an app by launchd (spawn type interactive), not as a throttled daemon" bash -c 'launchctl print "$1/$2" | grep -q "spawn type = interactive"' _ "$DOMAIN" "$APP_JOB"
   check "... and the login job is loaded, its plist still in LaunchAgents" bash -c 'test -f "$1" && launchctl print "$2/$3" >/dev/null' _ "$APP_PLIST" "$DOMAIN" "$APP_JOB"
   check "bosun's login job started bosun: its windows come up" wait_for 180 has_window orchestrator
   check "... the morning log says why: starting bosun: you logged in during your hours" grep -q "starting bosun: you logged in during your hours" "$log"

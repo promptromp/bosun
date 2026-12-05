@@ -148,7 +148,9 @@ With `BOSUN_START_AT_LOGIN=1` (the default for a new setup), bosun starts when y
 - and it is not running already.
 
 The day's morning log then says "starting bosun: you logged in during your hours", or why it did not start. This
-is bosun's own login job, so it works without the app; the app's Open at Login only shows the icon. A reload of
+is bosun's own login job, so it works without the app; the app's Open at Login only shows the icon (and runs it as
+an app, so its menu opens at once on a busy Mac; a copy started at login before bosun had this runs as one after its
+next `bosun update`). A reload of
 bosun's jobs (an update, `install.sh`) never starts it. With `BOSUN_START_AT_LOGIN=0`, bosun starts at your start
 time, or when you start it. An install from before the setting keeps it at `0`.
 

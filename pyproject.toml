@@ -159,6 +159,11 @@ impacted_map = [
     "phone/Phone/Resources/Assets.xcassets/AppIcon.appiconset/*=tests/unit/test_phone_icons.py",
     "phone/Shared/Assets.xcassets/KnotGlyph.imageset/*=tests/unit/test_phone_icons.py",
     "phone/Shared/Assets.xcassets/KnotMark.imageset/*=tests/unit/test_phone_icons.py",
+    "phone/Phone/Resources/Assets.xcassets/LaunchMark.imageset/*=tests/unit/test_phone_icons.py",
+    "phone/Phone/Resources/Assets.xcassets/LaunchGround.colorset/*=tests/unit/test_phone_icons.py",
+    "phone/Phone/Info.plist=tests/unit/test_phone_icons.py",
+    "phone/Shared/Design/Palette.swift=tests/unit/test_phone_icons.py",
+    "phone/Shared/Fonts/Fredoka.ttf=tests/unit/test_phone_icons.py",
     # The phone app (phone/): its xcconfig and the project that reads it; its Swift is read by no Python test.
     "phone/Config/*=tests/unit/test_phone_config.py",
     "app/Package.resolved=tests/unit/test_phone_config.py",
@@ -243,9 +248,9 @@ impacted_map = [
     "tests/sandbox/live/**=tests/unit/test_live_world.py",
 ]
 # The fixtures, the app's version and publisher (which bosun reads as it runs, and the app's tests and
-# tools too), and the tests' conftest with repo_guard.py, which every test loads (and which imports
-# lib/ modules, a dependency the plugin leaves out of its analysis): any test may depend on them, so a
-# change to one runs every test. (The rest of what bosun reads as it runs counts as a change to
+# tools too), and the tests' conftest with repo_guard.py and tools/cpu_slots.py, which every test loads
+# (and which imports lib/ modules, a dependency the plugin leaves out of its analysis): any test may
+# depend on them, so a change to one runs every test. (The rest of what bosun reads as it runs counts as a change to
 # bin/bosun, above.)
 impacted_invalidate_all = [
     "app/VERSION",
@@ -253,6 +258,7 @@ impacted_invalidate_all = [
     "tests/fixtures/**",
     "tests/unit/conftest.py",
     "tests/unit/repo_guard.py",
+    "tools/cpu_slots.py",
 ]
 
 [tool.ruff]
