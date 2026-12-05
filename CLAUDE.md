@@ -319,7 +319,7 @@ of truth, so don't copy rules into this file.
   `export-options` the export plists); a git-ignored `phone/Config/Local.xcconfig` overrides them for a fork;
   `tests/unit/test_publisher_values.py` fails on the publisher's values in any other tracked file. Signing reads the
   App Store Connect key from `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` and prints no value;
-  the build number is the UTC time. `tools/phone_icons.py` makes the icons and the card's knot glyph from
+  the build number is the UTC time. `tools/phone_icons.py` makes the icons, the card's knot glyph and the launch screen from
   `docs/assets/logo.png` (`phone/build.sh icons`). Its hooks and CI job are under Tooling. The iCloud container keeps
   the proof of concept's `.poc` name, so the installed TestFlight app keeps its data.
 - `orchestrator/policy.md` (appended to the orchestrator's system prompt),

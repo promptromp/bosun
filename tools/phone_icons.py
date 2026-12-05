@@ -12,6 +12,9 @@ and into <out>/Shared/Assets.xcassets/KnotGlyph.imageset (the app and the widget
 KnotGlyph.png, @2x, @3x at 16, 32 and 48 px, black on transparent (a template image), made by keeping the
 logo's dark outline (luminance < 80) and dropping the fills; and KnotMark.imageset, the knot in its colours on
 clear at 30 points (1x, 2x, 3x) for the app's header, with a dark-mode copy whose navy outline is light.
+And the launch screen's, into <out>/Phone/Resources/Assets.xcassets: LaunchMark.imageset, the knot over
+"bosun" in Fredoka Bold in bosun's ink (light and dark, from phone/Shared/Design/Palette.swift), on clear; and
+LaunchGround.colorset, Palette's ground. Info.plist's UILaunchScreen names both.
 
 Pillow is in the dev group (uv sync). Exit status: 0 done.
 """
@@ -20,10 +23,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,6 +43,17 @@ MARKSET = "Shared/Assets.xcassets/KnotMark.imageset"
 MARK_POINTS = 30
 OUTLINE_ON_DARK = (224, 228, 232)
 LANCZOS = Image.Resampling.LANCZOS
+LAUNCHSET = "Phone/Resources/Assets.xcassets/LaunchMark.imageset"
+GROUNDSET = "Phone/Resources/Assets.xcassets/LaunchGround.colorset"
+PALETTE = ROOT / "phone" / "Shared" / "Design" / "Palette.swift"
+FONT = ROOT / "phone" / "Shared" / "Fonts" / "Fredoka.ttf"
+# The launch screen's picture, in points: the knot's width, the space under it, the word's size (Fredoka).
+LAUNCH_KNOT = 112
+LAUNCH_GAP = 18
+LAUNCH_WORD = 44
+WORD = "bosun"
+DARK_LOOK = [{"appearance": "luminosity", "value": "dark"}]
+RGB = tuple[int, int, int]
 
 
 def outline_weight(value: int) -> int:
@@ -144,15 +159,17 @@ def make_glyph(logo: Image.Image, out: Path) -> None:
     (folder / "Contents.json").write_text(json.dumps(glyph_contents(), indent=2) + "\n")
 
 
-def mark_contents() -> dict[str, object]:
+def mark_contents(name: str = "KnotMark") -> dict[str, object]:
+    """An image set of <name>, <name>@2x, @3x, and the same with -dark for dark mode."""
+
     def entry(look: str, scale: int, suffix: str) -> dict[str, object]:
         found: dict[str, object] = {
-            "filename": f"KnotMark{look}{suffix}.png",
+            "filename": f"{name}{look}{suffix}.png",
             "idiom": "universal",
             "scale": f"{scale}x",
         }
         if look:
-            found["appearances"] = [{"appearance": "luminosity", "value": "dark"}]
+            found["appearances"] = DARK_LOOK
         return found
 
     scales = ((1, ""), (2, "@2x"), (3, "@3x"))
@@ -162,9 +179,14 @@ def mark_contents() -> dict[str, object]:
     }
 
 
+def cropped(image: Image.Image) -> Image.Image:
+    """The image cropped to what it draws."""
+    return image.crop(image.getchannel("A").getbbox() or (0, 0, *image.size))
+
+
 def square_on_clear(image: Image.Image) -> Image.Image:
     """The image cropped to what it draws, centred on a clear square."""
-    image = image.crop(image.getchannel("A").getbbox() or (0, 0, *image.size))
+    image = cropped(image)
     side = max(image.size)
     square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     square.paste(image, ((side - image.width) // 2, (side - image.height) // 2))
@@ -182,12 +204,91 @@ def make_mark(logo: Image.Image, out: Path) -> None:
     (folder / "Contents.json").write_text(json.dumps(mark_contents(), indent=2) + "\n")
 
 
+def palette_pair(name: str, palette: Path = PALETTE) -> tuple[RGB, RGB]:
+    """A colour of Palette.swift (`static let <name> = pair(light: 0x..., dark: 0x...)`): light, then dark."""
+    pattern = rf"static let {name} = pair\(light: 0x(\w{{6}}), dark: 0x(\w{{6}})\)"
+    found = re.search(pattern, palette.read_text())
+    if found is None:
+        raise ValueError(f"{name} is not in {palette}")
+    light, dark = (bytes.fromhex(value) for value in found.groups())
+    return (light[0], light[1], light[2]), (dark[0], dark[1], dark[2])
+
+
+def word_font(scale: int) -> ImageFont.FreeTypeFont:
+    font = ImageFont.truetype(str(FONT), LAUNCH_WORD * scale)
+    font.set_variation_by_axes([700, 100])  # weight Bold, width normal: the app's wordmark
+    return font
+
+
+def word_image(ink: RGB, scale: int) -> Image.Image:
+    """The word in the ink, cropped to what it draws."""
+    font = word_font(scale)
+    left, top, right, bottom = (int(edge) for edge in font.getbbox(WORD, anchor="ls"))
+    image = Image.new("RGBA", (right - left, bottom - top), (0, 0, 0, 0))
+    ImageDraw.Draw(image).text((-left, -top), WORD, font=font, fill=(*ink, 255), anchor="ls")
+    return image
+
+
+def knot_points(knot: Image.Image) -> int:
+    """The knot's height in points at LAUNCH_KNOT wide (knot: cropped to what it draws)."""
+    return round(LAUNCH_KNOT * knot.height / knot.width)
+
+
+def launch_points(knot: Image.Image) -> tuple[int, int]:
+    """The picture's size in points, the same at every scale and in both looks (the 3x word's, rounded up)."""
+    word = word_image((0, 0, 0), 3)
+    return max(LAUNCH_KNOT, -(-word.width // 3)), knot_points(knot) + LAUNCH_GAP + -(-word.height // 3)
+
+
+def launch_mark(knot: Image.Image, ink: RGB, scale: int, points: tuple[int, int]) -> Image.Image:
+    """The knot centred at the top, the word centred under it, on clear."""
+    canvas = Image.new("RGBA", (points[0] * scale, points[1] * scale), (0, 0, 0, 0))
+    width, height = LAUNCH_KNOT * scale, knot_points(knot) * scale
+    canvas.alpha_composite(knot.resize((width, height), LANCZOS), ((canvas.width - width) // 2, 0))
+    word = word_image(ink, scale)
+    top = (knot_points(knot) + LAUNCH_GAP) * scale
+    canvas.alpha_composite(word, ((canvas.width - word.width) // 2, top))
+    return canvas
+
+
+def ground_contents(light: RGB, dark: RGB) -> dict[str, object]:
+    def entry(rgb: RGB, dark_look: bool) -> dict[str, object]:
+        red, green, blue = (f"0x{value:02X}" for value in rgb)
+        components = {"alpha": "1.000", "blue": blue, "green": green, "red": red}
+        found: dict[str, object] = {
+            "color": {"color-space": "srgb", "components": components},
+            "idiom": "universal",
+        }
+        if dark_look:
+            found["appearances"] = DARK_LOOK
+        return found
+
+    return {"colors": [entry(light, False), entry(dark, True)], "info": {"author": "xcode", "version": 1}}
+
+
+def make_launch(logo: Image.Image, out: Path) -> None:
+    folder = out / LAUNCHSET
+    folder.mkdir(parents=True, exist_ok=True)
+    inks = palette_pair("ink")
+    points = launch_points(cropped(logo))
+    for look, source, ink in (("", logo, inks[0]), ("-dark", light_outline(logo), inks[1])):
+        knot = cropped(source)
+        for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
+            launch_mark(knot, ink, scale, points).save(folder / f"LaunchMark{look}{suffix}.png")
+    (folder / "Contents.json").write_text(json.dumps(mark_contents("LaunchMark"), indent=2) + "\n")
+    ground = out / GROUNDSET
+    ground.mkdir(parents=True, exist_ok=True)
+    contents = ground_contents(*palette_pair("ground"))
+    (ground / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n")
+
+
 def make_all(logo_path: Path, out: Path) -> None:
     with Image.open(logo_path) as opened:
         logo = opened.convert("RGBA")
     make_icons(logo, out)
     make_glyph(logo, out)
     make_mark(logo, out)
+    make_launch(logo, out)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

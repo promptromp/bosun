@@ -547,7 +547,10 @@ primary action, amber only where something waits on you), Waiting as an open lis
 gear that opens Settings (three tabs), the card's colours, and the fonts (Atkinson Hyperlegible Next for titles, the
 wordmark in Fredoka). Then short answer buttons on a choice with a recommendation: the button says Use
 recommended, and the row (and the Lock Screen card) shows the option itself, with More opening the other options in
-place. Still to come: `DESIGN.md` with its generated tokens, the other screens, and the Mac app (bosun's window).
+place. Then (#146) Waiting's sections with one meaning per colour (navy actions, teal only for working) and bosun's
+ground on every screen in dark mode; and (branch `phone-look-followups`) the empty and error screens on that ground
+too, an Appearance row in Settings (System, Light, Dark; System by default) and a launch screen with the knot and
+the wordmark. Still to come: `DESIGN.md` with its generated tokens, and the Mac app (bosun's window).
 
 **Next, in order:**
 
