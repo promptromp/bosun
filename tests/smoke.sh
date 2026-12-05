@@ -1204,11 +1204,13 @@ nice_launch() { # <window> [VAR=value...]: the agent's nice value
   (cd "$WT_REPO" && env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_CLAUDE_BIN="$WORK/nice-claude" BOSUN_STATE_DIR="$WT_STATE" BOSUN_LOG_DIR="$WT_STATE/logs" "$@" "$BOSUN" launch "$window" >"$WORK/nice-out" 2>&1)
   cat "$WORK/nice-seen" 2>/dev/null
 }
+# What the suite itself runs at, which a launch that changes nothing leaves: 0 here, -10 on CI's macOS runners.
+nice_base="$(ps -o nice= -p $$ | tr -d ' ')"
 check "a repo window's agent runs at a lower priority: BOSUN_WINDOW_NICE, 10 by default" test "$(nice_launch alpha)" = 10
-check "... set, not added to: a window launched again from a window at 10 stays at 10" test "$(nice -n 10 bash -c "$(declare -f nice_launch); WORK='$WORK' WT_REPO='$WT_REPO' BOSUN='$BOSUN' WT_STATE='$WT_STATE' nice_launch alpha")" = 10
-check "... the setting's value, and 0 keeps normal priority" bash -c '[ "$1" = 15 ] && [ "$2" = 0 ]' _ "$(nice_launch alpha BOSUN_WINDOW_NICE=15)" "$(nice_launch alpha BOSUN_WINDOW_NICE=0)"
-check "... one that is not a number is a warning, at normal priority" bash -c '[ "$1" = 0 ] && grep -q "BOSUN_WINDOW_NICE=.lots. is not a number" "$2"' _ "$(nice_launch alpha BOSUN_WINDOW_NICE=lots)" "$WORK/nice-out"
-check "the orchestrator keeps normal priority" bash -c '[ "$1" = 0 ] || { echo "nice: ${1:-none}"; cat "$2"; false; }' _ "$(nice_launch orch BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_DIR="$WT_REPO")" "$WORK/nice-out"
+check "... set, not added to: a window launched again from a window at 10 stays at 10" test "$(nice -n $((10 - nice_base)) bash -c "$(declare -f nice_launch); WORK='$WORK' WT_REPO='$WT_REPO' BOSUN='$BOSUN' WT_STATE='$WT_STATE' nice_launch alpha")" = 10
+check "... the setting's value, and 0 leaves the priority it was started with" bash -c '[ "$1" = 15 ] && [ "$2" = "$3" ] || { echo "15: $1, 0: $2, started with $3"; false; }' _ "$(nice_launch alpha BOSUN_WINDOW_NICE=15)" "$(nice_launch alpha BOSUN_WINDOW_NICE=0)" "$nice_base"
+check "... one that is not a number is a warning, and leaves it too" bash -c '[ "$1" = "$3" ] && grep -q "BOSUN_WINDOW_NICE=.lots. is not a number" "$2" || { echo "nice: ${1:-none}, started with $3"; cat "$2"; false; }' _ "$(nice_launch alpha BOSUN_WINDOW_NICE=lots)" "$WORK/nice-out" "$nice_base"
+check "the orchestrator keeps the priority it was started with" bash -c '[ "$1" = "$3" ] || { echo "nice: ${1:-none}, started with $3"; cat "$2"; false; }' _ "$(nice_launch orch BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_DIR="$WT_REPO")" "$WORK/nice-out" "$nice_base"
 # A window an older bosun launched has no entry in the record of the conversations bosun started (the real
 # launches above made one: gone, as an older bosun left it): a real launch adopts the newest one its own
 # SessionStart signals name (in its folder, still titled its name); a dry run never.

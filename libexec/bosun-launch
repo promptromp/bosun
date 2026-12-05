@@ -240,11 +240,13 @@ make_worktrees_folder() {
 # A repo window's agent runs at BOSUN_WINDOW_NICE, and so does all it starts (its tests, its builds): under load
 # they give way to your apps and the orchestrator (docs/configuration.md, "Priority"). Set, not added to, so that
 # a window launched again does not sink further; a launch already at that or lower never rises (it cannot, unless
-# root). The orchestrator keeps its priority. One that cannot be set is a line, and the window starts anyway.
+# root). 0, the orchestrator and a value that is not a number leave the priority the launch was started with (not
+# always 0: a CI runner runs at -10). One that cannot be set is a line, and the window starts anyway.
 lower_window_priority() {
   local want="$BOSUN_WINDOW_NICE" now
   is_orchestrator "$name" && return 0
   case "$want" in '' | *[!0-9]*) log "warning: BOSUN_WINDOW_NICE='$want' is not a number from 0 to 20; normal priority" && return 0 ;; esac
+  [ "$want" = 0 ] && return 0
   [ "$want" -gt 20 ] && want=20
   now="$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ')"
   [ -n "$now" ] && [ "$now" -ge "$want" ] && return 0
