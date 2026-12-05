@@ -202,8 +202,12 @@ background path alerted the card for both. The owner's decision: a late request 
   takes one more, quietly.
 - **In front**, the app shows a passive notification only in Notification Center, with no banner or sound.
 
-Left as it is: a notification with nothing new is still shown, quietly. Hiding it needs the
-`com.apple.developer.usernotifications.filtering` entitlement, which Apple grants on request.
+A late time-sensitive request is quiet too, and in front every passive notification (snoozed and passive-variant
+ones included) goes only to Notification Center: the owner's choices (2026-12-05).
+
+Left as it is: a notification with nothing new is still shown, quietly, with the generic text. Hiding it needs the
+`com.apple.developer.usernotifications.filtering` entitlement, which Apple grants on request; the owner asked for it
+on 2026-12-05. Once granted, the extension delivers an empty content for nothing new and it is not shown.
 
 ## Waiting and History
 

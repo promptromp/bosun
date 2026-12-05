@@ -545,8 +545,8 @@ once they have a decision hook.
 [design](docs/design/phone.md#a-request-that-comes-late)). A request more than 10 minutes past its `sentAt` (the relay
 just started, the Mac slept) gets its own text and buttons, passive with no sound, and the card updates without
 alerting; a backlog never bursts; a push with nothing new arrives quietly; only a failed fetch keeps the loud generic
-alert. Left: the check on the device (the next TestFlight build), and whether to ask Apple for the filtering
-entitlement that would hide a push with nothing new.
+alert. Left: the check on the device (the next TestFlight build), and the filtering entitlement that would hide a push with
+nothing new (requested from Apple 2026-12-05).
 
 **In progress (2026-12-05): bosun's own look** ([design](docs/design/apps-look.md)). The knot without its light-blue
 fill is in, on every picture made from it. On the phone so far: the colours (warm neutrals, navy ink, teal for the one
