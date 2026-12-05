@@ -152,17 +152,31 @@ final class MacsTests: XCTestCase {
     XCTAssertEqual(status.windows, ["api"])
   }
 
-  func testDoingCutAt60AndBlankIsNil() {
-    func doing(_ text: String) -> String? {
-      let json =
-        #"{"activity": [{"window": "api", "state": "working", "doing": ""# + text
-        + #"", "since": ""# + activityDate + #""}]}"#
-      return MacStatus.decode(json).activity.first?.doing
-    }
-    let long = String(repeating: "a", count: 61)
-    XCTAssertEqual(doing(long), String(repeating: "a", count: 59) + "…")
-    XCTAssertEqual(doing(String(repeating: "a", count: 60)), String(repeating: "a", count: 60))
+  private func doing(_ text: String) -> String? {
+    let json =
+      #"{"activity": [{"window": "api", "state": "working", "doing": ""# + text
+      + #"", "since": ""# + activityDate + #""}]}"#
+    return MacStatus.decode(json).activity.first?.doing
+  }
+
+  /// The same rule as bosun's `phone_report.doing_line`: at most 120 characters, a longer line cut at a word.
+  func testDoingUpTo120IsKeptAndBlankIsNil() {
+    XCTAssertEqual(doing(String(repeating: "a", count: 120)), String(repeating: "a", count: 120))
     XCTAssertNil(doing("  "))
+  }
+
+  func testALongerDoingIsCutAtAWordWithAnEllipsis() {
+    let words = Array(repeating: "tests", count: 30).joined(separator: " ")
+    XCTAssertEqual(doing(words), Array(repeating: "tests", count: 20).joined(separator: " ") + "…")
+  }
+
+  func testTheCutDropsTrailingPunctuation() {
+    let line = String(repeating: "a", count: 110) + " tests, then more words follow here"
+    XCTAssertEqual(doing(line), String(repeating: "a", count: 110) + " tests…")
+  }
+
+  func testOneWordLongerThanTheLimitIsCutInsideIt() {
+    XCTAssertEqual(doing(String(repeating: "a", count: 121)), String(repeating: "a", count: 119) + "…")
   }
 
   func testOlderStatusHasNoActivity() {

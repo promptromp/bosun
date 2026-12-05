@@ -54,31 +54,37 @@ What would make this a failure even if it shipped:
 
 ### Colour
 
-From the knot: teal leads, amber means something needs you, navy is the ink, on warm neutrals.
+From the knot: navy is the ink and the actions, amber means something needs you, teal means something is working, on
+warm neutrals. One colour, one meaning (the owner's pick, 2026-12-05, option C of the canvas's "Waiting: sections,
+colours and text" row): teal never marks an action, amber never marks anything but what needs you.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | ground | `#F6F5F1` | `#0D1720` | every screen's background |
-| fill | `#ECE9E2` | `#23313D` | secondary buttons, text fields, a form's sections |
-| ink | `#132A3E` | `#E6EDF2` | text |
+| fill | `#ECE9E2` | `#23313D` | secondary buttons, text fields |
+| section | `#FFFFFF` | `#162330` | a form's grouped rows and a list's sections, a step above the ground |
+| ink | `#132A3E` | `#E6EDF2` | text; as `action`, a primary button's ground, a link, the selected tab |
+| on-action | `#FFFFFF` | `#0D1720` | text on a primary button |
 | muted | `#56677A` | `#93A4B3` | secondary text, icons |
 | line | `#E4E0D6` | `#1F2D39` | the thin line between rows |
-| teal | `#0B7A72` | `#3CC2B4` | the primary action, what is working, the selected tab |
-| on-teal | `#FFFFFF` | `#052220` | text on a teal button |
-| teal-text | `#0B7A72` | `#5FD1C4` | teal used as text or an icon |
-| teal-soft | `#E1F3F1` | `#0F302E` | the selected tab's ground |
-| amber | `#E6A020` | `#F0B54A` | "needs you": its dot and badge |
+| teal | `#0B7A72` | `#3CC2B4` | what is working (the Lock Screen card's buttons until it follows, below) |
+| on-teal | `#FFFFFF` | `#052220` | text on teal |
+| teal-text | `#0B7A72` | `#5FD1C4` | teal as text: a working pill's words, the Working count |
+| teal-soft | `#E1F3F1` | `#0F302E` | a working pill's ground, the Working count's chip |
+| amber | `#E6A020` | `#F0B54A` | "needs you": the rail along a request, the at-the-Mac icon, the badge |
 | amber-text | `#8A5300` | `#F4C35E` | "needs you" as text |
 | amber-soft | `#FDF1D8` | `#3A2A0E` | an amber chip's ground |
 | problem | `#B42318` | `#F97066` | what failed, or what deletes, forgets or stops |
 
-The rules: one primary action per row is teal; everything else is navy on the ground or on fill. Each state the
-apps show has one colour (calls, where the mockups did not show the state):
+The rules: one primary action per row is a navy pill (light in dark mode); everything else is navy on the ground or
+on fill. Each state the apps show has one colour (calls, where the mockups did not show the state):
 
 | State | Colour | Today |
 |---|---|---|
 | waits on you; a warning that needs your look (an answer that did not reach its window, windows on an older version, already answered) | amber, as text amber-text with a warning symbol | orange |
-| working; a Mac that reported lately; a card's answered chip; the primary action | teal | green, blue |
+| working; a Mac that reported lately; a card's answered chip | teal | green, blue |
+| an action: the primary answer, a link (More, Show N more, Wake now), the selected tab | navy (`action`) | teal |
+| a switch that is on (`switchOn`: navy's dark value is near white and would hide the knob) | teal | green |
 | failed (a refused message, a command's error) or destroys (forget, stop, delete) | problem, as text with an error symbol | red |
 | resting, idle, not heard from lately | muted | grey |
 
@@ -126,24 +132,27 @@ adjusts a value in `DESIGN.md` if one fails.
 
 ### Screens
 
-- **Waiting:** the summary under the title ("3 need you, 2 working", the count in amber-text); a "Needs you" section
-  label in amber with its dot, a "Working" label in teal; each request as an open row: its window and Mac with the
-  time on one line, the title, what the action does in one or two plain lines, then the primary answer as a teal
-  pill, the other as a fill pill, Snooze and More as bare icons. "Show N more" and the Snoozed row as today.
+- **Waiting:** the summary under the title ("3 need you, 2 working"); "Needs you" and "Working" as section headings
+  (22 points, ink) with the count in a chip of the section's colour, amber or teal; each request as an open row with
+  a thin amber rail at the screen's edge: its window and Mac with the time on one line, the title, what the action
+  does in one or two plain lines, then the primary answer as a navy pill, the other as a fill pill, Snooze and More
+  as bare icons; a request only the Mac can answer says "Needs you at the Mac" in amber. A Working row's second line
+  has a request's description style (body size, ink-soft), two lines at most, ending in "…" when cut. "Show N more"
+  and the Snoozed row as today, their links navy.
   A proposal's row is laid out like any request: bosun's title as the title, its body below. bosun-phone-asks
   (PR #132) makes that title the action and the body the item, so the row reads action first; the phone parses
   nothing and has no code of its own for proposals, whichever pull request lands first.
 - **A choice with a recommendation** (the owner's pick, 2026-12-05, option A of the canvas's "Long answers" row): the
   answer button never carries the option's words, which a long option cut to "★ Roll back the invoice-exp…". It says
   **Use recommended**, the same words as the notification's action and Siri's phrase, beside Choose…. The row shows
-  the recommended option under a small teal "★ Recommended", two lines at most, and **More** opens the row in place:
+  the recommended option under a small amber "★ Recommended", two lines at most, and **More** opens the row in place:
   the whole option, the request's own text, and the other options under "Or" (`Recommendation` in
   `phone/Shared/Codec/WaitingCards.swift`, drawn by `RecommendationBlock`). The Lock Screen card does the same in one
   line: the option after a teal star under the title, and Use recommended on the button. Each option is a short
   label today; a line of why for each, in More, would need bosun to send each option's description.
 - **A request:** glass back, Snooze and More buttons; a "Needs you" chip with the window and Mac; the question as the
   title; the context; the answers as an open list of choices with the recommended one marked; a filled field for
-  your own answer; one wide teal "Send answer" at the bottom.
+  your own answer; one wide navy "Send answer" at the bottom.
 - **History, Macs:** the same open rows. A Mac's page: the grouped form above, with "Forget This Mac" in problem red.
 - **Settings:** the grouped form, opened from the gear.
 - **The Lock Screen card and Dynamic Island:** a dark navy card; the knot and the wordmark, an amber "Needs you"
@@ -151,8 +160,13 @@ adjusts a value in `DESIGN.md` if one fails.
   request's title and its window; Approve as a teal pill and Deny as a translucent one, in place of system green and
   red; the answered chip teal, the idle one muted. The Lock Screen cuts a card off at 160 points
   (`phone/Shared/CardViews/CardViews.swift`), so the pills may be 36 points tall there and the wordmark may go if the
-  choice card would not fit. Siri, the buttons' intents and what the card does are unchanged.
-- **Dark mode:** the same layout with the dark values above.
+  choice card would not fit. Siri, the buttons' intents and what the card does are unchanged. The card's Approve stays teal
+  for now, though teal otherwise means only working: a navy pill would not show on the navy card, and a light one,
+  as Waiting's in dark mode, is left for the owner to decide.
+- **Dark mode:** the same layout with the dark values above. Every screen has bosun's ground, never the system's black:
+  History, Macs, a Mac's page, Settings, a request's page and the sheets are `BosunForm` or `BosunList`
+  (`phone/Phone/Sources/BosunForm.swift`: the ground behind, rows on `section`, switches on `switchOn`), and a
+  prominent button's words are `on-action`, as the style's white would vanish on dark mode's near-white navy.
 
 ### The Mac app (part 2)
 

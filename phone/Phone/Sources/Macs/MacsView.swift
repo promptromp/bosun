@@ -50,7 +50,7 @@ struct MacsView: View {
   }
 
   private var list: some View {
-    List {
+    BosunList {
       if let error = model.macsError {
         Text(error).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("macs-error")
       }

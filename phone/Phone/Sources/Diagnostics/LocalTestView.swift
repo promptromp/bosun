@@ -5,7 +5,7 @@ struct LocalTestView: View {
   @AppStorage(VoiceEngineChoice.defaultsKey) private var voiceEngine = VoiceEngineChoice.auto.rawValue
 
   var body: some View {
-    Form {
+    BosunForm {
       Section("Timing") {
         Stepper("Delay: \(Int(model.delay)) s", value: $model.delay, in: 1...120, step: 5)
         Toggle("Approve needs auth (ASK_DECIDE_AUTH)", isOn: $model.authApprove)

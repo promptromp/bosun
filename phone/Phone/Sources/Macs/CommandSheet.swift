@@ -14,7 +14,7 @@ struct CommandSheet: View {
   private var mac: String { MacName.text(command.deployment, macs: model.macs) }
 
   var body: some View {
-    Form {
+    BosunForm {
       Section {
         Text(CommandText.sentence(command, mac: mac, updateVersion: updateVersion))
           .accessibilityIdentifier("command-sentence")

@@ -11,7 +11,7 @@ struct VoiceAnswerView: View {
   }
 
   var body: some View {
-    Form {
+    BosunForm {
       Section(
         voice.ask.deployment == Deployment.fallback
           ? (voice.ask.title.isEmpty ? "bosun" : voice.ask.title)

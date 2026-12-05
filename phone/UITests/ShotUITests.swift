@@ -77,13 +77,18 @@ final class ShotUITests: XCTestCase {
     let app = launch([])
     XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
     shot("waiting", suffix: suffix)
-    // The Working section, scrolled into view.
-    scroll(app, to: app.buttons["working-Work-api"])
+    // The Working section, scrolled into view: its last line, since its first row counts as hittable under the
+    // tab bar and stopped the scroll before the section showed.
+    scroll(app, to: app.staticTexts["working-idle"])
     shot("waiting-working", suffix: suffix)
     app.terminate()
     let open = launch(["-bosunOpen", "ask-demo-choice-rec"])
     XCTAssertTrue(open.buttons["request-voice"].waitForExistence(timeout: 10))
     shot("request-rec", suffix: suffix)
+    open.terminate()
+    let approve = launch(["-bosunOpen", "ask-demo-approve"])
+    XCTAssertTrue(approve.buttons["request-approve"].waitForExistence(timeout: 10))
+    shot("request-approve", suffix: suffix)
   }
 
   func testWaitingDark() {
@@ -91,8 +96,17 @@ final class ShotUITests: XCTestCase {
     let app = launch([])
     XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
     shot("waiting", suffix: "default-dark")
-    scroll(app, to: app.buttons["working-Work-api"])
+    scroll(app, to: app.staticTexts["working-idle"])
     shot("waiting-working", suffix: "default-dark")
+    app.terminate()
+    // A request's page, a Form: on bosun's ground as Waiting is, not the system's black.
+    let open = launch(["-bosunOpen", "ask-demo-choice-rec"])
+    XCTAssertTrue(open.buttons["request-voice"].waitForExistence(timeout: 10))
+    shot("request-rec", suffix: "default-dark")
+    open.terminate()
+    let approve = launch(["-bosunOpen", "ask-demo-approve"])
+    XCTAssertTrue(approve.buttons["request-approve"].waitForExistence(timeout: 10))
+    shot("request-approve", suffix: "default-dark")
   }
 
   func testAccessibilitySize() {

@@ -19,7 +19,7 @@ struct RecommendationBlock: View {
       // A marker, one word that cannot wrap: past the second accessibility size it would be cut ("RECOMMEN…"), and a
       // Label's title does not shrink to fit. VoiceOver reads "Recommended: <option>"; the option scales in full.
       .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-      .foregroundStyle(Palette.tealText)
+      .foregroundStyle(Palette.amberText)
       .accessibilityHidden(true)
       Text(recommendation.label).font(.body).foregroundStyle(Palette.ink)
         .lineLimit(expanded ? nil : 2)
@@ -39,7 +39,7 @@ struct RecommendationBlock: View {
         Text(expanded ? "Less" : "More")
         Image(systemName: expanded ? "chevron.up" : "chevron.down").imageScale(.small)
       }
-      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.tealText)
+      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.action)
       .frame(minHeight: 44, alignment: .leading)
       .contentShape(Rectangle())
     }

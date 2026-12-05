@@ -56,7 +56,8 @@ struct AgentStatus: Codable, Equatable, Sendable {
 }
 
 struct WindowActivity: Codable, Equatable, Sendable {
-  static let maxDoingLength = 60
+  /// bosun's `phone_report.DOING_MAX`: the Working row clamps it to two lines; this only bounds it.
+  static let maxDoingLength = 120
 
   /// What a window is doing. An unknown string reads `.idle`.
   enum State: String, Codable, Sendable {
@@ -91,12 +92,19 @@ struct WindowActivity: Codable, Equatable, Sendable {
     doing = WindowActivity.cleanDoing(container.lenient(String.self, .doing))
   }
 
-  /// Trimmed; blank is nil; over 60 characters, the first 59 and "…".
+  /// Trimmed; blank is nil; over `maxDoingLength`, bosun's own cut (`phone_report.doing_line`): at the last word
+  /// boundary that leaves room for "…", trailing punctuation dropped, then "…"; inside a word only when one word
+  /// is longer than that.
   static func cleanDoing(_ raw: String?) -> String? {
     let text = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return nil }
     guard text.count > maxDoingLength else { return text }
-    return String(text.prefix(maxDoingLength - 1)) + "…"
+    let head = text.prefix(maxDoingLength)
+    let words = head.lastIndex(of: " ").map { head[..<$0] } ?? head.dropLast()
+    let punctuation: Set<Character> = [" ", ",", ";", ":", ".", "-", "\u{2013}", "\u{2014}"]
+    var kept = Substring(words)
+    while let last = kept.last, punctuation.contains(last) { kept = kept.dropLast() }
+    return kept + "…"
   }
 }
 

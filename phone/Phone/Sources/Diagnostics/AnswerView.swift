@@ -14,7 +14,7 @@ struct AnswerView: View {
   }
 
   private var approval: some View {
-    Form {
+    BosunForm {
       Section("\(ask.deployment) · \(ask.title)") { Text(ask.body) }
       Section {
         Button("Approve") { Task { await model.answer(ask, text: "approve") } }

@@ -109,13 +109,17 @@ struct CardActionRow: View {
 
   /// In place of the answers on a request only the Mac can answer: a note, never a button.
   private var atMacNote: some View {
-    Label(CardActions.atMacLabel, systemImage: "desktopcomputer")
-      .font(.subheadline.weight(.semibold))
-      .foregroundStyle(Palette.tealText)
-      .frame(minHeight: 44, alignment: .leading)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(CardActions.atMacLabel)
-      .accessibilityIdentifier("at-mac-\(ask.askId)")
+    // Amber, as everything that needs you: the request waits on you, only at the Mac.
+    Label {
+      Text(CardActions.atMacLabel).foregroundStyle(Palette.amberText)
+    } icon: {
+      Image(systemName: "desktopcomputer").foregroundStyle(Palette.amber)
+    }
+    .font(.subheadline.weight(.semibold))
+    .frame(minHeight: 44, alignment: .leading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(CardActions.atMacLabel)
+    .accessibilityIdentifier("at-mac-\(ask.askId)")
   }
 
   /// A long label is cut with "…" on one line, or wraps over the full width when stacked; the full text is
@@ -129,12 +133,12 @@ struct CardActionRow: View {
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: stacked)
         .frame(maxWidth: stacked ? .infinity : nil)
-        .foregroundStyle(Palette.onTeal)
+        .foregroundStyle(Palette.onAction)
         .padding(.horizontal, stacked ? 24 : 20).padding(.vertical, stacked ? 16 : 0)
         // On one line the pill is 40 points tall. Stacked, its height is the wrapped words' own: a minimum frame
         // there left the background at one line's height while the words ran out of it (seen at AX5).
         .frame(minHeight: stacked ? nil : 40)
-        .background(mainShape.fill(Palette.teal))
+        .background(mainShape.fill(Palette.action))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }

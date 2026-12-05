@@ -11,8 +11,7 @@ struct SnoozedView: View {
         row(ask)
           .listRowBackground(Palette.ground)
       }
-      .scrollContentBackground(.hidden)
-      .background(Palette.ground)
+      .bosunGround()
       .navigationTitle("Snoozed")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -42,7 +41,7 @@ struct SnoozedView: View {
         }
         Spacer()
         Button("Wake now") { Task { await model.wake(ask.askId) } }
-          .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.tealText)
+          .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.action)
           .buttonStyle(.plain)
           .frame(minHeight: 44)
           .accessibilityIdentifier("wake-\(ask.askId)")

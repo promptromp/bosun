@@ -29,7 +29,7 @@ struct MacPageView: View {
   private var mac: String { MacName.text(deployment, macs: model.macs) }
 
   var body: some View {
-    List {
+    BosunList {
       stateSection
       scheduleSection
       agentsSection
@@ -139,9 +139,13 @@ struct MacPageView: View {
         }
       }
       if let draft = daysDraft, draft != status.schedule?.days {
-        Button("Change days") { send(.schedule, ["BOSUN_DAYS": draft]) }
-          .buttonStyle(.borderedProminent)
-          .accessibilityIdentifier("days-review")
+        Button {
+          send(.schedule, ["BOSUN_DAYS": draft])
+        } label: {
+          Text("Change days").foregroundStyle(Palette.onAction)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("days-review")
       }
     }
   }
@@ -151,7 +155,7 @@ struct MacPageView: View {
   }
 
   private func dayFill(_ on: Bool) -> some View {
-    RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor : Color.secondary.opacity(0.15))
+    RoundedRectangle(cornerRadius: 8).fill(on ? Palette.action : Color.secondary.opacity(0.15))
   }
 
   private func dayButton(_ letter: Character, shown: String) -> some View {
@@ -163,7 +167,7 @@ struct MacPageView: View {
         .font(.body.weight(.semibold))
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(dayFill(on))
-        .foregroundStyle(on ? Color.white : Color.primary)
+        .foregroundStyle(on ? Palette.onAction : Color.primary)
     }
     .buttonStyle(.plain)
     .modifier(DayAccess(letter: letter, on: on, enabled: controls.days))
@@ -184,7 +188,7 @@ struct MacPageView: View {
       .padding(.horizontal, 14)
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .background(dayFill(on))
-      .foregroundStyle(on ? Color.white : Color.primary)
+      .foregroundStyle(on ? Palette.onAction : Color.primary)
     }
     .buttonStyle(.plain)
     .modifier(DayAccess(letter: letter, on: on, enabled: controls.days))
@@ -324,7 +328,7 @@ struct TimePickerSheet: View {
   private var unchanged: Bool { ClockTime.parse(value).map { $0 == (picker.hour, picker.minute) } ?? true }
 
   var body: some View {
-    Form {
+    BosunForm {
       DatePicker(picker.title, selection: $time, displayedComponents: .hourAndMinute)
         .datePickerStyle(.wheel)
         .accessibilityIdentifier("time-picker")
