@@ -194,6 +194,13 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "none: set BOSUN_ORCHESTRATOR_PLUGINS in bosun.env to the ones it needs, or to all",
     ),
     AddedKey(
+        "BOSUN_WINDOW_NICE",
+        None,
+        "repo windows now run at a lower priority (nice 10), with the tests and builds they start, so that "
+        "their parallel runs never starve the Mac; each takes it at its next start, and BOSUN_WINDOW_NICE=0 "
+        "keeps them at normal priority",
+    ),
+    AddedKey(
         "BOSUN_CONNECTORS",
         None,
         "repo windows now start without connectors, a repo's own .mcp.json servers included; give one "

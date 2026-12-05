@@ -50,7 +50,9 @@ of truth, so don't copy rules into this file.
   launch path (`build_launch_command`, used by `start`, `refresh` and `send`), and the launchd
   labels and plist rendering (from `templates/launchd.plist`, `launchd-watchdog.plist`,
   `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist` and `launchd-app.plist`
-  (the one with `ProcessType` `Interactive`: an app, never throttled as a daemon):
+  (`ProcessType` `Interactive` on the app's and on the three that start bosun, the morning, `.now` and `.login` jobs,
+  so the tmux server and its windows are never throttled as a daemon's; a repo window's own priority is
+  `BOSUN_WINDOW_NICE`, set by `lower_window_priority` in `libexec/bosun-launch`):
   one label helper each, such as `now_label`, listed once in `job_labels`; the login job (`login_label`, rendered only
   with `BOSUN_START_AT_LOGIN=1`) runs `bosun morning --at-login`, whose decision is `lib/login_start.py`, and a reload
   leaves it `login_reload_marker` so that the run knows it is no login), and `lock_here` (`lib/run_locked.py`: a lock

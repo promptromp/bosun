@@ -1194,6 +1194,21 @@ printf 'mine\n' >"$WT_THERE.worktrees"
 out="$(wt_launch "$WT_THERE" alpha)"
 check "one that cannot be made is a line, and the window starts anyway" bash -c '
   grep -q "warning: .alpha.: $2.worktrees is there, but is not a folder, so the window starts without it" <<<"$1" && [ -e "$3" ]' _ "$out" "$WT_THERE" "$WORK/worktrees-agent-ran"
+# The priority a window's agent runs at (BOSUN_WINDOW_NICE): a real launch, of an agent that writes down its own.
+printf '#!/bin/sh\nps -o nice= -p $$ | tr -d " " >"%s"\nexit 0\n' "$WORK/nice-seen" >"$WORK/nice-claude"
+chmod +x "$WORK/nice-claude"
+nice_launch() { # <window> [VAR=value...]: the agent's nice value
+  local window="$1"
+  shift
+  rm -f "$WORK/nice-seen"
+  (cd "$WT_REPO" && env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_CLAUDE_BIN="$WORK/nice-claude" BOSUN_STATE_DIR="$WT_STATE" BOSUN_LOG_DIR="$WT_STATE/logs" "$@" "$BOSUN" launch "$window" >"$WORK/nice-out" 2>&1)
+  cat "$WORK/nice-seen" 2>/dev/null
+}
+check "a repo window's agent runs at a lower priority: BOSUN_WINDOW_NICE, 10 by default" test "$(nice_launch alpha)" = 10
+check "... set, not added to: a window launched again from a window at 10 stays at 10" test "$(nice -n 10 bash -c "$(declare -f nice_launch); WORK='$WORK' WT_REPO='$WT_REPO' BOSUN='$BOSUN' WT_STATE='$WT_STATE' nice_launch alpha")" = 10
+check "... the setting's value, and 0 keeps normal priority" bash -c '[ "$1" = 15 ] && [ "$2" = 0 ]' _ "$(nice_launch alpha BOSUN_WINDOW_NICE=15)" "$(nice_launch alpha BOSUN_WINDOW_NICE=0)"
+check "... one that is not a number is a warning, at normal priority" bash -c '[ "$1" = 0 ] && grep -q "BOSUN_WINDOW_NICE=.lots. is not a number" "$2"' _ "$(nice_launch alpha BOSUN_WINDOW_NICE=lots)" "$WORK/nice-out"
+check "the orchestrator keeps normal priority" bash -c '[ "$1" = 0 ] || { echo "nice: ${1:-none}"; cat "$2"; false; }' _ "$(nice_launch orch BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_DIR="$WT_REPO")" "$WORK/nice-out"
 # A window an older bosun launched has no entry in the record of the conversations bosun started (the real
 # launches above made one: gone, as an older bosun left it): a real launch adopts the newest one its own
 # SessionStart signals name (in its folder, still titled its name); a dry run never.
@@ -5668,6 +5683,12 @@ assert job.get("AbandonProcessGroup") is True, job.get("AbandonProcessGroup")
   check "... its plist is valid for plutil" bash -c 'printf "%s\n" "$1" >"$2" && plutil -lint -s "$2"' _ "$login_plist" "$WORK/login.plist"
   check "install has loaded it (the default is on), named by the morning label plus .login" bash -c 'grep -q "launchctl bootstrap gui/$(id -u) .*\.login\.plist" "$1" && plutil -lint -s "$2"' _ "$WORK/system.log" "$HOME/Library/LaunchAgents/$LOGIN_LABEL.plist"
   check "... and the job list for uninstall names it" contains "$(login_job job_labels)" "$LOGIN_LABEL"
+  check "the jobs that start bosun (the morning job, .now, .login) run as launchd's Interactive class, so the tmux server and its windows are never throttled as a daemon's" python3 -I -c '
+import plistlib, sys
+for path in sys.argv[1:]:
+    job = plistlib.load(open(path, "rb"))
+    assert job.get("ProcessType") == "Interactive", (path, job.get("ProcessType"))
+' "$PLIST" "$NOW_PLIST" "$WORK/login.plist"
   rm -f "$BOSUN_STATE_DIR/login-reload" "$HOME/Library/LaunchAgents/$LOGIN_LABEL.plist"
   check "reload_changed_jobs with the setting on loads it again and leaves the reload marker" test -n "$(BOSUN_START_AT_LOGIN=1 login_job reload_changed_jobs | grep "\.login$")" -a -s "$BOSUN_STATE_DIR/login-reload"
 

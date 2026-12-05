@@ -33,6 +33,10 @@ set_harness_defaults() {
   BOSUN_AGY_BIN="agy"
   BOSUN_AGY_FLAGS=""
   BOSUN_AGY_MODEL=""
+  # The priority (nice, 0 to 20) a repo window's agent runs at, and with it all it starts (tests, builds), so that
+  # their parallel runs never starve the Mac: under load, your apps and the orchestrator come first. 0: normal
+  # priority, as before. Read at launch (restart a window).
+  BOSUN_WINDOW_NICE="10"
 }
 
 # What each window may reach (docs/configuration.md, "Connectors"): a comma-separated list of MCP servers and
