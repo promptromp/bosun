@@ -65,11 +65,12 @@ enum PhoneCloud {
   }
 
   /// Every launch, background ones too (a notification action, a quiet-wake push): the
-  /// database subscription (else the zone's) and the silent Asks one. Saving a
+  /// database subscription (else the zone's), the silent Asks one and the silent closes one. Saving a
   /// subscription with the same ID is idempotent. Each attempt is one Event.
   static func registerAtLaunch() async {
     if await registerLogged(.database) != nil { _ = await registerLogged(.zone) }
     _ = await registerLogged(.silentAsks)
+    _ = await registerLogged(.closes)
   }
 
   private static func registerLogged(_ kind: SubscriptionKind) async -> String? {
@@ -91,9 +92,13 @@ enum PhoneCloud {
   /// The Macs' reports (the default zone: no push), one record per Mac name.
   static func fetchMacs() async throws -> [MacRecord] {
     guard let db else { throw CloudUnavailable() }
-    let ckQuery = CKQuery(recordType: RecordType.mac, predicate: NSPredicate(value: true))
-    let (results, _) = try await db.records(matching: ckQuery, resultsLimit: 100)
-    return results.compactMap { try? $0.1.get() }.compactMap(RecordCodec.macRecord)
+    return try await MacReads.macs(db)
+  }
+
+  /// The Macs' Closes records (the default zone, with a silent push of their own).
+  static func fetchCloses() async throws -> [MacCloses] {
+    guard let db else { throw CloudUnavailable() }
+    return try await MacReads.closes(db)
   }
 
   /// Deletes Mac records (the default zone) by name, for Forget; a record already gone counts as deleted.

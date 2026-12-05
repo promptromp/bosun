@@ -21,6 +21,8 @@ final class NotificationService: UNNotificationServiceExtension {
   private static let fetchTimeout: Double = 8
   /// How long the card's update may hold the alert.
   private static let cardTimeout: Double = 1.5
+  /// How long the read of the Macs' closes may take, after the alert is delivered.
+  private static let closesTimeout: Double = 4
 
   override func didReceive(
     _ request: UNNotificationRequest,
@@ -87,6 +89,9 @@ final class NotificationService: UNNotificationServiceExtension {
     }
     // Show it first; the upload is best effort and the app retries the outbox.
     deliver(styled)
+    // Only then, so it never holds the alert: what the Macs closed since (the closed map, their notifications).
+    let closes = await ClosesCatchUp.run(timeout: Self.closesTimeout)
+    items.append(Recorder.event("nse-closes", closes.detail, source: Source.notify))
     await Recorder.upload(items, source: Source.notify)
   }
 
