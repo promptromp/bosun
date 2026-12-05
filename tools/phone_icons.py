@@ -215,7 +215,9 @@ def palette_pair(name: str, palette: Path = PALETTE) -> tuple[RGB, RGB]:
 
 
 def word_font(scale: int) -> ImageFont.FreeTypeFont:
-    font = ImageFont.truetype(str(FONT), LAUNCH_WORD * scale)
+    # Basic layout, never Raqm: Linux wheels of Pillow carry Raqm and macOS ones may not, and its shaping
+    # moved the word enough that CI made other pictures than a Mac.
+    font = ImageFont.truetype(str(FONT), LAUNCH_WORD * scale, layout_engine=ImageFont.Layout.BASIC)
     font.set_variation_by_axes([700, 100])  # weight Bold, width normal: the app's wordmark
     return font
 
