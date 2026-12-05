@@ -151,7 +151,7 @@ def slow_facts(
     if any(due(cache, now, wake=wake)):
         start_refresh()
     available = (cache.get("update") or {}).get("available")
-    needs = (cache.get("wake") or {}).get("needsPassword")
+    needs = (cache.get("wake") or {}).get("locked")
     return (
         available if isinstance(available, str) and available else None,
         needs if wake and isinstance(needs, bool) else None,
@@ -170,7 +170,7 @@ def write_slow(
     if update is not None:
         cache["update"] = {"at": update[1].isoformat(timespec="seconds"), "available": update[0]}
     if wake is not None:
-        cache["wake"] = {"at": wake[1].isoformat(timespec="seconds"), "needsPassword": wake[0]}
+        cache["wake"] = {"at": wake[1].isoformat(timespec="seconds"), "locked": wake[0]}
     state_dir.mkdir(parents=True, exist_ok=True)
     temporary = state_dir / f".{SLOW_FILE}.{os.getpid()}"
     try:
@@ -398,7 +398,7 @@ def facts(
     state_dir = Path(env["BOSUN_STATE_DIR"])
     bosun = str(ROOT / "bin" / "bosun")
     entries = sessions(run, bosun)
-    update_available, wake_needs_password = slow_facts(
+    update_available, wake_locked = slow_facts(
         state_dir, now, spawn or (lambda: start_refresh(bosun)), wake=wake_set(env)
     )
     since = session_created(env, run)
@@ -409,7 +409,7 @@ def facts(
         running=since is not None,
         since=since,
         schedule=schedule(env),
-        wake_needs_password=wake_needs_password,
+        wake_locked=wake_locked,
         update_available=update_available,
         idle_seconds=idle_seconds(run),
         now=now,

@@ -43,7 +43,7 @@ def _cache(state: Path, update_at: datetime | None, wake_at: datetime | None, **
     if update_at:
         body["update"] = {"at": update_at.isoformat(), "available": over.get("available")}
     if wake_at:
-        body["wake"] = {"at": wake_at.isoformat(), "needsPassword": over.get("needs")}
+        body["wake"] = {"at": wake_at.isoformat(), "locked": over.get("needs")}
     (state / phone_live.SLOW_FILE).write_text(json.dumps(body))
 
 
@@ -86,7 +86,7 @@ def test_write_slow_keeps_the_other_part_and_leaves_no_temporary(tmp_path: Path)
     phone_live.write_slow(tmp_path, wake=(True, NOW))
     cache = phone_live.read_slow(tmp_path)
     assert cache["update"]["available"] == "v2026.12.02"
-    assert cache["wake"]["needsPassword"] is True
+    assert cache["wake"]["locked"] is True
     assert [p.name for p in tmp_path.iterdir()] == [phone_live.SLOW_FILE]
 
 
@@ -216,9 +216,9 @@ def test_wake_password_only_with_bosun_wake(tmp_path: Path) -> None:
     assert phone_live.wake_set({"BOSUN_WAKE": "1"}) and not phone_live.wake_set({"BOSUN_WAKE": "0"})
     assert not phone_live.wake_set({})
     env = {"BOSUN_STATE_DIR": str(tmp_path), "BOSUN_WAKE": "0"}
-    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_needs_password is None
+    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_locked is None
     env["BOSUN_WAKE"] = "1"
-    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_needs_password is True
+    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_locked is True
 
 
 def _claude_window(name: str = "w", status: str = "idle") -> dict[str, Any]:

@@ -506,7 +506,7 @@ def _phone_facts() -> PhoneFacts:
         running=True,
         since=_at("08:00:00"),
         schedule={"days": "MTWRF", "start": "09:00", "awakeUntil": "18:00", "startAtLogin": True},
-        wake_needs_password=None,
+        wake_locked=None,
         update_available=None,
         idle_seconds=10.0,
         now=_at("09:26:00"),

@@ -61,7 +61,7 @@ def _facts(*windows: WindowFacts, **over: Any) -> PhoneFacts:
         "running": True,
         "since": NOW,
         "schedule": None,
-        "wake_needs_password": None,
+        "wake_locked": None,
         "update_available": None,
         "idle_seconds": None,
         "now": NOW,
@@ -176,7 +176,7 @@ def test_unknowns_are_left_out_not_false() -> None:
     status = phone_report.report(_facts())["mac"]["status"]
     for key in ("updateAvailable", "wakeNeedsPassword", "closed", "schedule"):
         assert key not in status
-    known = phone_report.report(_facts(wake_needs_password=False))["mac"]["status"]
+    known = phone_report.report(_facts(wake_locked=False))["mac"]["status"]
     assert known["wakeNeedsPassword"] is False
 
 
@@ -262,7 +262,7 @@ def test_report_matches_the_phones_sample_shape() -> None:
             ask=_ask(key="toolu-0001", yes="Yes", no="No", takes_text=True, effect="e"),
         ),
         schedule={"days": "MTWRF", "start": "09:00", "awakeUntil": "18:00", "startAtLogin": True},
-        wake_needs_password=None,
+        wake_locked=None,
         watch=("/Users/me/.local/state/bosun/signals",),
     )
     out = json.loads(json.dumps(phone_report.report(facts)))

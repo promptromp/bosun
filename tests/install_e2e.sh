@@ -26,12 +26,14 @@ nothing_chosen() {
 }
 
 # The real scutil, which bosun init asks for the Mac's names (lib/init_detect.py): it answers, and the first
-# install's bosun.env holds the host name as the fixed id.
+# install's bosun.env holds the host name as the fixed id, by init_plan.deployment_from's rule: lower-cased and
+# cut to 40 (a runner's host name can be longer; a LocalHostName holds only letters, digits and -, so it is always
+# a usable id), and it says both when they differ.
 mac_names_are_read() {
   check "scutil answers for the Mac's two names" bash -c 'scutil --get ComputerName >/dev/null && scutil --get LocalHostName >/dev/null'
   check "the first install's fixed id is the host name, lower-cased" bash -c '
-    host="$(scutil --get LocalHostName | tr "[:upper:]" "[:lower:]")"
-    grep -qx "BOSUN_DEPLOYMENT=\"$host\"" "$1"' _ "$CONFIG/bosun.env"
+    want="$(scutil --get LocalHostName | tr "[:upper:]" "[:lower:]" | cut -c1-40)"
+    grep -qx "BOSUN_DEPLOYMENT=\"$want\"" "$1" || { echo "want $want, bosun.env has: $(grep BOSUN_DEPLOYMENT "$1")" >&2; exit 1; }' _ "$CONFIG/bosun.env"
 }
 
 run_again() {

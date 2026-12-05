@@ -285,6 +285,12 @@ class RecommendTest(unittest.TestCase):
                 self.assertTrue(phone_ids.valid_deployment(got))
         self.assertEqual(init_plan.deployment_from("Acme's MacBook"), "default")
 
+    def test_a_long_host_name_is_cut_not_shared(self) -> None:
+        long_name = "Acme-Build-Runner-" + "0123456789" * 4
+        got = init_plan.deployment_from(long_name)
+        self.assertEqual(got, long_name.lower()[: phone_ids.DEPLOYMENT_MAX])
+        self.assertTrue(phone_ids.valid_deployment(got))
+
     def test_the_menu_bar_app_is_recommended_on_a_first_run(self) -> None:
         self.assertTrue(init_plan.recommend(facts()).menu_app)
 

@@ -50,7 +50,7 @@ class PhoneFacts:
     running: bool
     since: datetime | None
     schedule: Mapping[str, Any] | None  # days, start, awakeUntil, startAtLogin, as the phone names them
-    wake_needs_password: bool | None
+    wake_locked: bool | None
     update_available: str | None  # the newer version when one is known to be available; None: none or unknown
     idle_seconds: float | None  # the Mac's input idle time, None when unknown
     now: datetime
@@ -113,8 +113,8 @@ def _status(facts: PhoneFacts) -> dict[str, Any]:
     status["activity"] = [_activity(w, facts.now) for w in facts.windows]
     if facts.update_available:  # the phone decodes a String (phone/Shared/Codec/Macs.swift)
         status["updateAvailable"] = facts.update_available
-    if facts.wake_needs_password is not None:
-        status["wakeNeedsPassword"] = facts.wake_needs_password
+    if facts.wake_locked is not None:
+        status["wakeNeedsPassword"] = facts.wake_locked
     return status
 
 

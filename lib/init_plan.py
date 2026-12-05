@@ -275,10 +275,11 @@ def mac_name_problem(name: str) -> str | None:
 
 
 def deployment_from(local_host_name: str) -> str:
-    """The fixed id of a Mac, from its LocalHostName: lower-cased, and `default` if that is not a usable id
-    (`phone_ids.valid_deployment`)."""
-    lowered = local_host_name.lower()
-    return lowered if phone_ids.valid_deployment(lowered) else phone_ids.DEPLOYMENT_FALLBACK
+    """The fixed id of a Mac, from its LocalHostName: lower-cased and cut to `phone_ids.DEPLOYMENT_MAX` (a
+    long host name keeps its own id rather than the shared `default`), and `default` if that is not a usable
+    id (`phone_ids.valid_deployment`)."""
+    cut = local_host_name.lower()[: phone_ids.DEPLOYMENT_MAX].strip()
+    return cut if phone_ids.valid_deployment(cut) else phone_ids.DEPLOYMENT_FALLBACK
 
 
 def required_tools(claude_bin: str = "") -> tuple[str, ...]:
