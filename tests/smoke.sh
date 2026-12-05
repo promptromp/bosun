@@ -4854,7 +4854,7 @@ rm -f "$BOSUN_STATE_DIR/quit.json" "$BOSUN_STATE_DIR/console/wanted" "$BOSUN_STA
 # current time, so these hold whatever time the suite runs at: a window ending in 20 minutes that began 2 minutes
 # ago is inside (an end earlier than the start runs past midnight, which the window rule handles), one that is 10
 # to 20 minutes ahead is outside, and with every day but today's and yesterday's scheduled, no window holds now.
-section awake "awake (the keep-awake for today: longer, sleep, and a Start that leaves a longer one alone)" covers 'libexec/bosun-awake,lib/keep_awake.py,libexec/bosun-morning,libexec/bosun-status,lib/menu_status.py'
+section awake "awake (the keep-awake for today: longer, sleep, and a Start that leaves a longer one alone)" covers 'libexec/bosun-awake,lib/keep_awake.py,libexec/bosun-morning,libexec/bosun-status,libexec/bosun-stop,lib/menu_status.py'
 # A caffeinate that writes down what it was asked and, for a keep-awake, lives as long as the real one: a sleep run
 # through a link named caffeinate (bosun ends only a process of that name; a link, as a copied system binary dies).
 AWAKE_BIN="$WORK/awake-bin"
