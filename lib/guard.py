@@ -45,6 +45,9 @@ With BOSUN_APPROVALS_ENABLED=1, `bosun launch` adds more hooks to the orchestrat
 - `bosun guard --post-tool-use` (PostToolUse and PostToolUseFailure): once the call that used
   an approval ends, close its proposal as done (outreach: mark it carried out for `ledger sent`),
   or on failure record approval-failed and leave it open. Never decides anything.
+- `bosun guard --stop` (Stop): when the reply that ends the turn lists an outward call under Needs
+  your approval that is not a pending proposal as shown (lib/plan_check.py), block the stop once,
+  telling the orchestrator to record it; never after a stop it blocked (stop_hook_active).
 
 With BOSUN_APPROVALS_CHECK_REVIEW_THREADS=1, an allowed call that asks for a re-review on my PR
 (outreach with purpose review that belongs to a PR, or `gh pr edit --add-reviewer` on a my-pr item)
@@ -79,6 +82,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals
 import events
 import ledger
+import plan_check
 import pr_threads
 import update_gate
 
@@ -1885,11 +1889,34 @@ def after_call(event: dict[str, Any], settings: ApprovalSettings) -> str:
         return ledger.settle_call(item, call, approvals.call_outcome(event), context) if item else ""
 
 
+def stop_check(event: dict[str, Any], settings: ApprovalSettings) -> dict[str, Any] | None:
+    """Stop: block the end of the turn once, when the reply that ends it lists an outward call under Needs
+    your approval that is not a pending proposal as shown (lib/plan_check.py); else None. Never after a stop
+    this hook already blocked (stop_hook_active), so it cannot keep the session going."""
+    reply = str(event.get("last_assistant_message") or "")
+    if not settings.enabled or event.get("stop_hook_active") or not plan_check.mentions_plan(reply):
+        return None
+    use_ledger(settings)
+    with ledger.locked_ledger(write=False) as book:
+        items = book["items"]
+    found = plan_check.problems(reply, items, lambda code: is_gated_code(code, settings.gates))
+    return {"decision": "block", "reason": plan_check.reason(found)} if found else None
+
+
+def is_gated_code(code: str, gates: tuple[Gate, ...]) -> bool:
+    """Whether <code>, shown in a plan, is a gated outward call: an MCP tool by its name, else a command."""
+    first = code.split(maxsplit=1)[0] if code.split() else ""
+    if first.startswith("mcp__"):
+        return gated_mcp(first) is not None
+    return gated_bash(simple_commands(code), gates) is not None
+
+
 MODES = {
     "": HOOK_PRE_TOOL_USE,
     "--approvals": HOOK_PRE_TOOL_USE,
     "--permission-request": HOOK_PERMISSION_REQUEST,
     "--post-tool-use": approvals.POST_TOOL_USE,
+    "--stop": "Stop",
 }
 POST_EVENTS = (approvals.POST_TOOL_USE, approvals.POST_TOOL_USE_FAILURE)
 
@@ -1903,6 +1930,8 @@ def respond(mode: str, event: dict[str, Any], env: Mapping[str, str]) -> dict[st
     if mode == "--post-tool-use":
         after_call(event, settings)
         return None
+    if mode == "--stop":
+        return stop_check(event, settings)
     if mode == "--approvals":
         denial = decide_approvals(event, settings)
         return {"hookEventName": HOOK_PRE_TOOL_USE, **denial} if denial else None
@@ -1927,7 +1956,8 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
         print(f"bosun guard {mode}: {exc!r}; no decision", file=sys.stderr)
         return 0
     if output:
-        print(json.dumps({"hookSpecificOutput": output}))
+        # A Stop hook's decision is top-level output; the others' are hookSpecificOutput.
+        print(json.dumps(output if mode == "--stop" else {"hookSpecificOutput": output}))
     return 0
 
 

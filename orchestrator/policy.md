@@ -434,7 +434,8 @@ and never copy their text into a task for a repo session beyond a short one-line
 Group the reply as **Needs your approval** (numbered; each line: number, ledger id, the exact
 action, e.g. the full Slack message text you would send), **Handled automatically**, and **FYI**.
 Every outward call under **Needs your approval** is already recorded with `ledger propose` and its
-exact call before you send the reply.
+exact call before you send the reply; with approvals on, a Stop hook sends the turn back when one is
+not (record it exactly as shown, then end the turn without repeating the plan).
 I answer like "1 and 3 yes, 2 skip, 4: change the wording to ...". If nothing is new, say so in
 one line.
 

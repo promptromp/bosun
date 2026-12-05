@@ -637,16 +637,14 @@ wrapper (`timeout`, `env`, `xargs`, ...) runs, and denies an approved command wi
 Since 2026-12-05 (`lib/approval_words.py`): a request for the action ("can you mark them all ready?"), a
 one-letter typo of approved, approve or confirmed, and "approve" alone say yes; a numbered answer is read
 item by item, so a no in item 2 no longer holds item 1; and my yes to a plan counts for a proposal recorded
-right after it when the plan showed exactly that call for that item.
+right after it when the plan showed exactly that call for that item. And a Stop hook (`bosun guard --stop`,
+`lib/plan_check.py`) sends the orchestrator's turn back once while its plan shows an outward call that is not a
+pending proposal as shown.
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 
 **Next:**
 
-- Make it hard to show an outward call that is not recorded: a Stop hook on the orchestrator that checks
-  each numbered line under *Needs your approval* that holds an outward command against the pending
-  proposals, and sends it back to record them before the reply ends (2026-12-05: twice shown unrecorded;
-  a yes to such a plan now counts when the call is recorded exactly as shown).
 - After a week of `ledger approvals --auto` data, revisit the standing classes (kept strict for
   now): re-review bumps after an addendum, "reviewed" notes on other people's PRs.
 - The same hooks for repo sessions that run in a prompting mode (`repo_session_settings`), if a

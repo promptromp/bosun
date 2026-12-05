@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: bosun guard [--approvals | --permission-request | --post-tool-use]   (reads a Claude Code hook event on stdin)
+# Usage: bosun guard [--approvals | --permission-request | --post-tool-use | --stop]   (reads a Claude Code hook event on stdin)
 #
 # Permission guard for the orchestrator, run as a PreToolUse hook (added at launch, and to
 # `bosun chores --dry-run`): asks before any MCP tool with a write verb in its name and before
@@ -14,7 +14,9 @@
 # With BOSUN_APPROVALS_ENABLED=1, `bosun launch` also runs it as `--approvals` (PreToolUse:
 # deny unapproved outward calls), `--permission-request` (PermissionRequest: allow approved
 # ones) and `--post-tool-use` (PostToolUse, PostToolUseFailure: close the proposal an approved
-# call carried out, or record that it failed). See docs/design/approvals.md. A re-review request on
+# call carried out, or record that it failed) and `--stop` (Stop: send the turn back once while its
+# reply lists an outward call under Needs your approval that is not a pending proposal as shown, so it
+# records it). See docs/design/approvals.md. A re-review request on
 # your PR is also checked against the live PR first (BOSUN_APPROVALS_CHECK_REVIEW_THREADS).
 set -uo pipefail
 case "${1:-}" in
@@ -24,7 +26,7 @@ case "${1:-}" in
     exit 0
     ;;
   "") exec python3 "$(dirname "$0")/../lib/guard.py" ;;
-  --approvals | --permission-request | --post-tool-use) ;;
+  --approvals | --permission-request | --post-tool-use | --stop) ;;
   *)
     echo "bosun guard: unknown argument '$1'" >&2
     exit 2

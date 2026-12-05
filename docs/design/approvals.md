@@ -42,6 +42,21 @@ top of its settings file, and after the plain `bosun guard` hook the launch alwa
 | PreToolUse | `bosun guard --approvals` | a gated call that carries out no approved proposal and no standing class: **deny**, with how to propose it. Else no decision |
 | PermissionRequest | `bosun guard --permission-request` | a gated call that carries out an approved proposal, or a standing class: **allow**, and use the approval up. Else no decision (the prompt) |
 | PostToolUse, PostToolUseFailure | `bosun guard --post-tool-use` | nothing: settles the proposal the call used (section 4) |
+| Stop | `bosun guard --stop` | a reply whose **Needs your approval** shows an outward call that is not a pending proposal as shown: **block** the stop once, telling the orchestrator to record it. Else nothing |
+
+**The plan check at the stop** (since 2026-12-05, `lib/plan_check.py`, after a plan twice showed a call
+that was not recorded, so my yes could not count). The Stop hook reads the reply that ends the turn
+(`last_assistant_message`): the numbered entries under its *Needs your approval* heading, up to the next
+heading. An entry is outward when its code (an inline span or a fenced block) is a gated call, by the same
+table as the guard's, or when it shows a Slack, DM or email message in quotation marks or a block quote.
+Each outward entry must name a ledger item, whole, whose proposal waits on me or on bosun (`needs-you` or
+`approved`) with an action spec, and a gated command it shows must be that proposal's command, whitespace
+aside; a message text is not compared, since a plan may shorten a long one and the approval is for the
+recorded text. Otherwise the hook blocks the stop with what is wrong per entry and the `ledger propose` to
+run, exactly as shown, so that my yes to the plan counts (the late-recorded rule, section 1). It blocks at
+most once in a row (`stop_hook_active`), so a reply it cannot satisfy never keeps the session going; its
+command ends in `2>/dev/null || true`, since a Stop hook's exit 2 also keeps the turn going and a window
+outlives the version that launched it. A reply with no such heading costs a regex, not a ledger read.
 
 The gated calls are one table in `lib/guard.py` (`GATED_MCP`, `GATED_MCP_FAMILIES`,
 `GATED_COMMANDS`). Its Slack tools and commands are the ones the `ask` rules name; its Jira,

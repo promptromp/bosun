@@ -103,7 +103,10 @@ nothing, you get Claude Code's prompt as before. Design: [design/approvals.md](d
 
 - **The hooks.** `bosun guard --permission-request` (a PermissionRequest hook) lets the approved call through;
   `bosun guard --approvals` refuses an unapproved one; `bosun guard --post-tool-use` (PostToolUse and
-  PostToolUseFailure) settles the proposal. Outreach that was approved is marked carried out and closes with `ledger
+  PostToolUseFailure) settles the proposal; `bosun guard --stop` (Stop) sends the orchestrator's turn back once
+  when its reply lists an outward call under *Needs your approval* that is not recorded as shown (the entry's ledger
+  id with a pending proposal, and a command it shows being the proposal's), so that it records it before you
+  answer. Outreach that was approved is marked carried out and closes with `ledger
   sent` as before; a failure leaves the proposal open with `approval-failed`. An approved call not made yet, or made
   and closing, does not count as needing you.
 - **Exactly as proposed.** An approved command runs as a Bash call of its own, exactly as proposed: a call that wraps
