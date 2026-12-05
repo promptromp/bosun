@@ -139,8 +139,9 @@ watchdog), and the claude.ai Slack connector as a second source for the watcher.
 away ran on no item for hours (the hook kept recording what I said on no item) and was recorded by hand later.
 Now the task rules (`orchestrator/tasks/_common.md`) have the window spawn and accept a task for new work no item
 covers, with my words as evidence, and mark itself working on it; chores step 0 spawns and proposes a task for a
-prompt `ledger said` still shows on no item. **Next:** the rule reaches a window with its first delegated task;
-a window that never got one has only chores step 0, until repo windows get bosun's rules at launch.
+prompt `ledger said` still shows on no item. Every Claude Code repo window has the rule from its launch
+(`orchestrator/repo-window.md`, its system prompt). **Next:** Codex and agy windows get it only with their first
+task, as bosun gives them no system prompt.
 
 **Done (2026-12-05): events with the orchestrator's own prompts.** A report waited while I talked to the
 orchestrator (the paste waits for it to be idle and for me to stop typing): one waited 34 minutes while I

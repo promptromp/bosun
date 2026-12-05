@@ -254,7 +254,9 @@ Tell the orchestrator "go ahead and do it" about an outreach reply or a mention,
 words as `via`, accepts it and hands it over. A colleague's request ends up as a proposed task under *Needs your
 approval*. Repo windows spawn the follow-ups they find, and never start them. New work you ask a repo window for
 directly, which no item covers, the window records itself before it starts: it spawns the task with your words as
-`via`, accepts it on them and marks itself `working` on it. If one slips past (what you typed is recorded on no
+`via`, accepts it on them and marks itself `working` on it. A Claude Code window has that rule from its launch
+(`orchestrator/repo-window.md`, its system prompt); a Codex or agy window, with its first task (`_common.md`). If one
+slips past (what you typed is recorded on no
 item), the next chores run spawns a task for it and proposes accepting it as that window's work.
 
 **Links** are stored once, on the item they start from, and read both ways: `spawned_from`, `produces`,

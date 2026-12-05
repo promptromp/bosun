@@ -328,7 +328,8 @@ of truth, so don't copy rules into this file.
   the build number is the UTC time. `tools/phone_icons.py` makes the icons, the card's knot glyph and the launch screen from
   `docs/assets/logo.png` (`phone/build.sh icons`). Its hooks and CI job are under Tooling. The iCloud container keeps
   the proof of concept's `.poc` name, so the installed TestFlight app keeps its data.
-- `orchestrator/policy.md` (appended to the orchestrator's system prompt),
+- `orchestrator/repo-window.md` (a Claude Code repo window's own rules, its system prompt from launch: `repo_window_rules`
+  in `lib/common.sh`), `orchestrator/policy.md` (appended to the orchestrator's system prompt),
   `orchestrator/plugin/commands/chores.md` (the chores procedure), `orchestrator/settings.json`
   (the orchestrator's own permissions, generic; a site replaces it with
   `BOSUN_ORCHESTRATOR_SETTINGS`; repo sessions use `BOSUN_CLAUDE_FLAGS` or `BOSUN_CODEX_FLAGS`).
