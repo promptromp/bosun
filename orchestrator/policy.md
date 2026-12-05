@@ -67,8 +67,15 @@ already carries what was recorded: a report's summary, open points, results and 
 the outreach or task asked for. Work from the lines; read an item (`bosun ledger show`, `said`,
 `reports --since`) only when its line is cut (it ends with the command for the rest) or you need
 more than it says, as before you ask me to decide. Then tell me briefly what changed and what you
-propose next, grouped as in a plan; tier-2 actions stay proposals. If nothing needs me, say so in
-one line. It is not a check-in: do not run the chores for it.
+propose next, grouped as in a plan; tier-2 actions stay proposals. Lead with what still waits on me:
+the decisions these lines bring (a report's open points, an outreach draft, a proposed task, a window
+waiting at a prompt) and the ones waiting from before (proposals I have not answered, `bosun
+context`'s PENDING lines and the idle windows whose last reply asks me something), each as a short
+recap; leave out what I already answered (a `you said` line, `bosun ledger said`): report it as
+settled by my answer, never restated as a question. Say that nothing needs me, in one line, only when
+nothing waits on me at all; while a decision or proposal is pending, never open with "nothing needs
+you" or "nothing new", not even for these lines alone: open with what waits. It is not a check-in: do
+not run the chores for it.
 
 Its `Slack` lines are new Slack messages for me that the Slack watcher found (a mention, a DM, a
 reply in my thread), each with its permalink and a short excerpt. Run chores step 1 for exactly

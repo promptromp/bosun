@@ -9,7 +9,11 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
 1. `bosun ledger mark-run $ARGUMENTS`. It prints when this kind of run last happened and the
    `scan from` time.
 2. `bosun context`. It shows config (scan lookback, nudge rules, my GitHub login), tmux windows
-   with Claude status, the `owner/repo` -> directory map, open ledger items and pending proposals.
+   with Claude status, the `owner/repo` -> directory map, open ledger items and pending proposals,
+   and the end of the screen of each repo window that is idle (or idle-bg) and holds no working
+   item. When such a window's last reply asks me to decide or approve something, list it under
+   **Needs your approval** with a short recap (the window, what it asks, the options it gives),
+   unless `bosun ledger said` shows I already answered it there.
 3. Scan window: from the `scan from` time that `mark-run` printed, until now, in both modes. In
    `morning` mode it reaches back to the last scan when that was more than `slack_lookback_hours`
    ago (a failed morning, days away), up to a maximum. It includes some overlap; the `ledger seen`
@@ -276,4 +280,5 @@ Monday `morning`, also offer a stand-up draft for each active workstream (`bosun
 list`), from `bosun ledger summary --ws '<ws>' --since <the previous Monday> --markdown`: show
 it as a draft under **Needs your approval** (record a proposal with the exact Slack call if I
 should post it). In `check-in` mode,
-if nothing changed and nothing is pending, reply only: "Check-in: nothing new."
+if nothing changed and nothing is pending (no proposal I have not answered, no idle window whose last
+reply waits on me), reply only: "Check-in: nothing new."
