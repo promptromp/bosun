@@ -132,6 +132,13 @@ struct CardButtons: View {
         Link(destination: url) { Label("Voice", systemImage: "mic") }
           .font(.caption)
       }
+      // A proposal's own words: its page in the app, with the Other… box open.
+      if CardActions.offersOther(askId: state.askId), let url = CardLink.other(askId: state.askId) {
+        Link(destination: url) { Text(CardActions.otherLabel).lineLimit(1) }
+          .font(.caption)
+          .fixedSize()
+          .accessibilityIdentifier("card-other")
+      }
     }
     .buttonStyle(.borderedProminent)
     .font(.caption)

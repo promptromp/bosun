@@ -133,6 +133,8 @@ enum CardLink {
     case choose
     /// A long command's page (`CommandAsk`), where it is read whole and answered.
     case review
+    /// A proposal's page with the Other… box open (`CardActions.otherLabel`).
+    case other
   }
 
   static func url(_ target: Target, askId: String) -> URL? {
@@ -146,6 +148,7 @@ enum CardLink {
   static func voice(askId: String) -> URL? { url(.voice, askId: askId) }
   static func choose(askId: String) -> URL? { url(.choose, askId: askId) }
   static func review(askId: String) -> URL? { url(.review, askId: askId) }
+  static func other(askId: String) -> URL? { url(.other, askId: askId) }
 
   /// Where a card link goes and for which ask, or nil for any other URL.
   static func parse(_ url: URL) -> (target: Target, askId: String)? {

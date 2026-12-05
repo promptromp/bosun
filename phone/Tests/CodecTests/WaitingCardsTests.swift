@@ -83,6 +83,20 @@ final class WaitingCardsTests: XCTestCase {
     XCTAssertNil(open.second)
   }
 
+  func testOtherIsOfferedOnAProposalOnly() throws {
+    XCTAssertFalse(CardActions.offersOther(ask()), "an ordinary approval takes no note")
+    let proposal = DemoData.proposal(now: when)
+    XCTAssertTrue(CardActions.offersOther(proposal))
+    XCTAssertTrue(CardActions.offersOther(askId: proposal.askId))
+    XCTAssertFalse(CardActions.offersOther(askId: "ask-1"))
+    XCTAssertEqual(CardActions.otherLabel, "Other…")
+    // The Lock Screen card's link opens the proposal's page with the box open.
+    let link = try XCTUnwrap(CardLink.other(askId: proposal.askId))
+    XCTAssertEqual(CardLink.parse(link)?.target, .other)
+    XCTAssertEqual(CardLink.parse(link)?.askId, proposal.askId)
+    XCTAssertNil(CardLink.voiceAskId(link))
+  }
+
   func testFold() {
     XCTAssertEqual(WaitingFold.visible(2, unfolded: false), 2)
     XCTAssertEqual(WaitingFold.visible(3, unfolded: false), 3)
