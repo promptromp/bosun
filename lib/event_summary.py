@@ -98,8 +98,8 @@ def overflow(events: list[Event], render: Render) -> list[str]:
 
 
 ATTACHED = (
-    "bosun attached these to the prompt below, which is what to answer; they are not part of it, and not"
-    " from me."
+    "bosun attached these to the prompt they came with, which is what to answer; they are not part of it,"
+    " and not from me."
 )
 
 

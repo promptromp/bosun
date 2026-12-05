@@ -731,7 +731,7 @@ def prompt_hook(state_dir: Path, env: Mapping[str, str], now: datetime) -> int:
     try:
         import update_agents  # noqa: PLC0415  (here: at the top it closes a loop, ledger -> events -> update_agents -> ledger)
 
-        if update_agents.is_update_prompt(prompt_of(sys.stdin.read())):
+        if update_agents.is_update_prompt(activity.unwrap(prompt_of(sys.stdin.read()))):
             return 0
         settings = Settings(env)
 

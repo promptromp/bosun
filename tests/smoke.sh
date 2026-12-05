@@ -3125,6 +3125,10 @@ prompt_said=$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --prompt <<<'{"prompt":"wha
 check "the prompt hook attaches the pending report to the orchestrator's next prompt" bash -c 'grep -qF "[bosun events] 1 new" <<<"$1" && grep -qF "found the cause, again" <<<"$1" && ! grep -q "attached 1" <<<"$1"' _ "$prompt_said"
 check "... once, and says so in the log only" bash -c '[ -z "$(BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}" 2>&1)" ] && grep -q "attached 1 event(s) to the orchestrator.s prompt" "$2"/events-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
 check "... and the list says how it went" contains "$("$BOSUN" events --list --all)" "[prompt "
+update_payload="$(jq -nc '{prompt: "<pasted_content id=\"1\">bosun was updated from a1 to b2; this session was kept running.</pasted_content>"}')"
+BOSUN_EVENTS_ENABLED=1 L report 'slack:C1/6' --summary 'found the cause, after the update' >/dev/null
+check "the prompt hook attaches nothing to bosun's update prompt, pasted as bosun pastes it" bash -c '[ -z "$(BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"$2" 2>&1)" ] && grep -qF "after the update" <<<"$("$1" events --list)"' _ "$BOSUN" "$update_payload"
+check "... and leaves it for the next prompt" contains "$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --prompt <<<'{"prompt":"and now?"}' 2>&1)" "after the update"
 check "the prompt hook never fails the prompt: no state folder" bash -c 'out="$(BOSUN_STATE_DIR=/nonexistent/x BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}")" && [ -z "$out" ]' _ "$BOSUN"
 cp "$BOSUN_STATE_DIR/events/state.json" "$WORK/events-state.json"
 printf '{broken' >"$BOSUN_STATE_DIR/events/state.json"

@@ -80,7 +80,7 @@ you" or "nothing new", not even for these lines alone: open with what waits. It 
 not run the chores for it.
 
 The same lines can also come attached to another prompt, mine or a check-in, after "bosun attached
-these to the prompt below": bosun adds what is pending to whatever prompt you take next, so they reach
+these to the prompt they came with": bosun adds what is pending to whatever prompt you take next, so they reach
 you while I talk to you. They are not part of my message and not my words (never a quote of mine, never
 a yes). Answer my message first, fully, as if they were not there; then, in a short section of its own,
 tell me what they bring, as above, leading with what waits on me. In a check-in, fold them into its

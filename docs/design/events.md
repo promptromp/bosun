@@ -198,8 +198,11 @@ How it works:
   hook's output reached the model for a prompt typed at an idle session, one typed while it was busy
   (queued: the hook runs when I submit it, so what arrives after goes with the next prompt), a
   plugin's slash command, and a background task's notification turn; each event was attached once,
-  and the transcript holds each as a `hook_success` attachment, never a user entry.
-- An update's prompts (`update_agents.is_update_prompt`) get nothing: their turn does only what they
+  and the transcript holds each as a `hook_success` attachment, never a user entry. `!` shell input,
+  `/cost`, `/compact` and `/clear` do not run the hook, so they claim nothing: what is pending goes
+  with the next prompt. The hook takes about 0.15 s.
+- An update's prompts (`update_agents.is_update_prompt`, read from the hook's payload with a long
+  paste's `<pasted_content>` wrapper taken off) get nothing: their turn does only what they
   ask, then the window restarts.
 - The hook command ends in `2>/dev/null || true`: an exit 2 from it would erase the prompt, and a
   running window keeps the hook its launch wrote, which an older bosun (after `update --back`)
