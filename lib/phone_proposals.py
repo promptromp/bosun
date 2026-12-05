@@ -161,13 +161,14 @@ def describe(item: Mapping[str, Any]) -> Card:
 
 
 def facts_of(item: Mapping[str, Any]) -> ProposalFacts | None:
-    """<item>'s pending proposal as the report sends it, when it needs me (approvals.needs_you) on an open
-    item; its texts redacted."""
+    """<item>'s pending proposal as the report sends it, when it needs me on an open item
+    (approvals.needs_you_now: not one a pre-approval covers, which bosun makes once the PR is ready);
+    its texts redacted."""
     proposal = item.get("proposal")
     if not isinstance(proposal, dict) or not console_ledger.item_open(dict(item)):
         return None
     proposed = _moment(proposal.get("proposed_at"))
-    if proposed is None or not approvals.needs_you(proposal):
+    if proposed is None or not approvals.needs_you_now(dict(item)):
         return None
     grant = approvals.used_grant(proposal) or {}
     card = describe(item)

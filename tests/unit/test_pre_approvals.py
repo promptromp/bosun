@@ -1,0 +1,274 @@
+"""Unit tests for pre-approvals (lib/approvals.py's grants, `ledger pre-approve`, the guard letting a
+proposal's call through under one): recorded only from my words in the session that named the PRs; the
+call still the exact proposal, once, on a ready PR, within the grant's scope, time and runs; a re-queue
+only after the last run failed or left the merge queue; and the lists saying who a covered proposal waits
+on."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import agent_state
+import approvals
+import ledger
+import queue_watch
+from test_approvals import OTHER_PR, PR, PR_URL, StandingTestCase, reply, run, typed
+from test_post_tool_use import BASH_OK, SESSION
+
+
+MERGE = f"gh pr merge {PR_URL} --squash"
+OTHER_URL = "https://github.com/acme/exporter/pull/103"
+SHOWN = f"Both are open: {PR} (VAT breakdown) and {OTHER_PR} (CSV export). Re-queue them once green?"
+YES = "approve now, re-queue both as they come"
+
+
+class PreApprovalTestCase(StandingTestCase):
+    """My PR and another, a plan that named both, and my yes to it in the orchestrator's session."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        run("upsert", OTHER_PR, "--kind", "my-pr", "--title", "CSV export", "--url", OTHER_URL)
+        self.session = agent_state.CallingSession("claude", 4242, self.transcript, True)
+        self.approving_in(self.session)
+
+    def answered(self, shown: str = SHOWN, said: str = YES) -> None:
+        start = datetime.now(UTC) - timedelta(minutes=2)
+        self.say(typed("what is left?", start), reply(shown, start + timedelta(seconds=10)))
+        self.say(typed(said, start + timedelta(seconds=20)))
+
+    def grant(self, *extra: str, ids: tuple[str, ...] = (PR, OTHER_PR)) -> str:
+        self.answered()
+        return str(run("pre-approve", *ids, "--quote", YES, *extra))
+
+    def merge_call(self, command: str = MERGE) -> dict[str, Any]:
+        return {**self.event("Bash", command=command), "session_id": SESSION}
+
+    def ready(self, item_id: str = PR) -> None:
+        self.hand_over(item_id)
+        self.report(item_id=item_id)
+
+    def settle(self, call: dict[str, Any]) -> None:
+        event = {
+            **call,
+            "hook_event_name": approvals.POST_TOOL_USE,
+            "tool_use_id": "t1",
+            "tool_response": BASH_OK,
+        }
+        self.assertIsNone(self.respond("--post-tool-use", event))
+
+    def drop(self, item_id: str = PR) -> None:
+        """What bosun queue-watch records when the PR left the merge queue."""
+        with ledger.locked_ledger(write=True) as book:
+            ledger.record(
+                book["items"][item_id], approvals.QUEUE_DROPPED, "conflicts with main", cause="conflict"
+            )
+
+    def items(self) -> dict[str, Any]:
+        items: dict[str, Any] = json.loads(ledger.STORE.ledger_file.read_text())["items"]
+        return items
+
+
+class RecordTest(PreApprovalTestCase):
+    def test_recorded_on_each_named_pr_from_my_answer_to_what_named_them(self) -> None:
+        out = self.grant("--until", "8h", "--runs", "2")
+        self.assertIn(f"pre-approved merge on {PR}, {OTHER_PR}", out)
+        for item_id in (PR, OTHER_PR):
+            entry = self.item(item_id)["history"][-1]
+            self.assertEqual(entry["event"], approvals.PRE_APPROVED)
+            self.assertEqual((entry["note"], entry["action"], entry["runs"]), (YES, "merge", 2))
+            self.assertEqual(entry["transcript"], str(self.transcript))
+            self.assertEqual(entry[approvals.VERIFIED_KEY], entry["at"])
+        listing = run("pre-approvals")
+        self.assertIn(f"{PR}  merge until", listing)
+        self.assertIn("0 of 2 run(s) used", listing)
+
+    def test_refused_from_a_terminal_and_for_words_that_did_not_answer_the_prs(self) -> None:
+        self.approving_in(None)
+        self.answered()
+        with self.assertRaisesRegex(ledger.LedgerError, "orchestrator's session"):
+            run("pre-approve", PR, "--quote", YES)
+        self.approving_in(self.session)
+        for shown, said, quote in [
+            (SHOWN.replace(OTHER_PR, "the other one"), YES, YES),  # did not name every PR
+            (SHOWN, YES, "re-queue all of them"),  # not my words
+        ]:
+            with self.subTest(shown=shown, quote=quote):
+                self.transcript.write_text("")
+                self.answered(shown, said)
+                with self.assertRaisesRegex(ledger.LedgerError, "does not count as my pre-approval"):
+                    run("pre-approve", PR, OTHER_PR, "--quote", quote)
+        self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
+
+    def test_its_scope_is_bounded(self) -> None:
+        run("upsert", "task:2026-12-05/abc123", "--kind", "task", "--title", "a task")
+        for args, error in [
+            (("task:2026-12-05/abc123",), "only my own PRs"),
+            ((PR, "--until", "8d"), "at most 7 days"),
+            ((PR, "--until", "2020-01-01T00:00:00+00:00"), "in the future"),
+            ((PR, "--runs", "0"), "1 to 10 runs"),
+            ((PR, "--runs", "11"), "1 to 10 runs"),
+        ]:
+            with self.subTest(args=args):
+                self.answered()
+                with self.assertRaisesRegex(ledger.LedgerError, error):
+                    run("pre-approve", *args, "--quote", YES)
+
+    def test_revoke_ends_it(self) -> None:
+        self.grant()
+        self.assertIn(f"revoked on {PR}", run("pre-approve", PR, "--revoke", "--note", "hold it"))
+        self.assertNotIn(PR + " ", run("pre-approvals"))
+        self.assertIn(OTHER_PR, run("pre-approvals"))
+        self.assertEqual(run("pre-approve", PR, "--revoke"), "no pre-approval holds on those items")
+
+
+class GuardTest(PreApprovalTestCase):
+    def test_lets_the_proposed_merge_through_once_the_pr_is_ready(self) -> None:
+        self.grant()
+        run("propose", PR, "--run", MERGE)
+        self.assertIn("the PR is not ready", self.denial(self.merge_call()) or "")
+        self.ready()
+        self.assertIsNone(self.denial(self.merge_call()))
+        self.assertTrue(self.allowed(self.merge_call()))
+        entry = self.item(PR)["history"][-1]
+        self.assertEqual((entry["event"], entry["note"]), (approvals.AUTO_APPROVED, approvals.PRE_APPROVAL))
+        self.assertIn(
+            f"auto-approved ({approvals.PRE_APPROVAL}) Bash: run: {MERGE}", run("approvals", "--auto")
+        )
+
+    def test_my_words_count_from_the_session_that_recorded_it_after_a_restart(self) -> None:
+        self.grant()
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        fresh = Path(self.tmp.name) / "next-morning.jsonl"
+        fresh.write_text("")
+        self.assertTrue(self.allowed({**self.merge_call(), "transcript_path": str(fresh)}))
+
+    def test_never_a_call_it_does_not_cover(self) -> None:
+        self.grant()
+        self.ready()
+        for command in [
+            f"gh pr merge {PR_URL} --admin",  # past the branch's rules
+            f"gh pr merge {OTHER_URL} --squash",  # another PR's URL on this item
+            f"gh pr comment {PR_URL} --body 'merging'",  # another action
+        ]:
+            with self.subTest(command=command):
+                run("propose", PR, "--run", command)
+                self.assertFalse(self.allowed(self.merge_call(command)))
+        self.assertFalse(self.allowed(self.merge_call()))  # proposed nothing: the exact proposal is the gate
+
+    def test_a_requeue_waits_for_a_drop_and_a_new_green_report(self) -> None:
+        self.grant()
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        call = self.merge_call()
+        self.assertTrue(self.allowed(call))
+        self.settle(call)
+        self.assertIsNone(self.item(PR)["proposal"])
+        run("propose", PR, "--run", MERGE)
+        self.assertIn("may still be queued", self.denial(self.merge_call()) or "")
+        self.drop()
+        self.ready()
+        self.assertTrue(self.allowed(self.merge_call()))
+        self.assertIn("2 of 3 run(s) used", run("pre-approvals"))
+
+    def test_its_runs_time_and_revocation_end_it(self) -> None:
+        self.grant("--runs", "1")
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        call = self.merge_call()
+        self.assertTrue(self.allowed(call))
+        self.settle(call)
+        self.drop()
+        self.ready()
+        run("propose", PR, "--run", MERGE)
+        self.assertIn("used all 1 runs", self.denial(self.merge_call()) or "")
+        self.ready(OTHER_PR)
+        other = f"gh pr merge {OTHER_URL} --squash"
+        run("propose", OTHER_PR, "--run", other)
+        later = datetime.now(UTC) + timedelta(hours=25)
+        with mock.patch.object(approvals, "clock", return_value=later):
+            self.assertFalse(self.allowed(self.merge_call(other)))
+        run("pre-approve", OTHER_PR, "--revoke")
+        self.assertFalse(self.allowed(self.merge_call(other)))
+
+
+class ListsTest(PreApprovalTestCase):
+    def test_a_covered_proposal_waits_on_bosun_not_on_me(self) -> None:
+        run("propose", PR, "--run", MERGE)
+        self.assertTrue(approvals.needs_you_now(self.items()[PR]))
+        self.grant()
+        item = self.items()[PR]
+        self.assertFalse(approvals.needs_you_now(item))
+        self.assertIn("pre-approved until", approvals.label_now(item))
+        self.assertEqual(ledger.pending_approval_rows(self.items()), [])
+        self.assertIn("pre-approved until", ledger.pending_marker(item))
+
+    def test_one_it_does_not_cover_still_needs_me(self) -> None:
+        self.grant("--runs", "1")
+        run("propose", PR, "--run", f"gh pr merge {PR_URL} --admin")
+        self.assertTrue(approvals.needs_you_now(self.items()[PR]))
+
+
+class QueueWatchStepTest(PreApprovalTestCase):
+    def watched(self) -> queue_watch.Watched:
+        run("propose", PR, "--run", MERGE)
+        with ledger.locked_ledger(write=True) as book:
+            item = book["items"][PR]
+            item["proposal"] = None
+            ledger.record(item, queue_watch.MERGE_RUN, "carried out", action=f"run: {MERGE}")
+        found = queue_watch.watched(self.items()[PR], [])
+        assert found is not None
+        return found
+
+    def test_the_next_step_needs_no_new_yes_while_a_pre_approval_holds(self) -> None:
+        self.grant()
+        w = self.watched()
+        self.assertTrue(w.pre_approved)
+        conflict = queue_watch.Drop(w, queue_watch.CONFLICT, "", "main", auto_merge=False)
+        step = queue_watch.next_step(conflict)
+        self.assertIn("a pre-approval covers the re-queue until", step)
+        self.assertIn(f"bosun ledger propose '{PR}' --run '{MERGE}'", step)
+        self.assertNotIn("for my approval", step)
+        failed = queue_watch.Drop(
+            w, queue_watch.FAILED_RUN, "https://example.com/run/1", "main", auto_merge=False
+        )
+        self.assertIn("a flaky failure:", queue_watch.next_step(failed))
+
+    def test_without_one_it_asks_for_my_approval(self) -> None:
+        w = self.watched()
+        self.assertEqual(w.pre_approved, "")
+        step = queue_watch.next_step(queue_watch.Drop(w, queue_watch.CONFLICT, "", "main", auto_merge=False))
+        self.assertIn("for my approval", step)
+
+
+class PureTest(unittest.TestCase):
+    def test_live_grant_and_requeue(self) -> None:
+        at = datetime(2026, 12, 5, 12, tzinfo=UTC)
+        grant = approvals.Grant(
+            at.isoformat(), YES, "merge", (at + timedelta(hours=8)).isoformat(), 2, at.isoformat(), "", True
+        )
+        entry = {"at": grant.at, "event": approvals.PRE_APPROVED, "note": YES, **approvals.grant_entry(grant)}
+        item: dict[str, Any] = {"id": PR, "kind": "my-pr", "history": [entry]}
+        self.assertEqual(approvals.live_grant(item, at + timedelta(hours=1)), grant)
+        self.assertIsNone(approvals.live_grant(item, at + timedelta(hours=9)))
+        item["history"].append({"at": grant.at, "event": approvals.PRE_APPROVAL_REVOKED})
+        self.assertIsNone(approvals.live_grant(item, at + timedelta(hours=1)))
+        merge = {"at": grant.at, "event": approvals.AUTO_APPROVED, "action": f"run: {MERGE}"}
+        self.assertIsNotNone(approvals.requeue_problem({"history": [merge]}))
+        self.assertIsNone(
+            approvals.requeue_problem({"history": [merge, {"event": approvals.APPROVAL_FAILED}]})
+        )
+        self.assertIsNone(approvals.requeue_problem({"history": [merge, {"event": approvals.QUEUE_DROPPED}]}))
+        self.assertIsNone(approvals.requeue_problem({"history": []}))
+
+
+if __name__ == "__main__":
+    unittest.main()
