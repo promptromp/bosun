@@ -172,19 +172,18 @@ enum Subscriptions {
 
 /// Asks a zone fetch found that no notification has shown yet.
 enum PendingPick {
-  /// Adds `new` to `pending` (by askId), drops what is older than `maxAge`, and takes the
-  /// newest by sentAt. Returns the Ask to show (if any) and what stays pending.
+  /// Adds `new` to `pending` (by askId), drops what `isGone` says has left Waiting (answered, closed, older than
+  /// a day), and takes the newest by sentAt. Returns the Ask to show (if any) and what stays pending. An ask of
+  /// any age is kept: a late one arrives quietly (`Lateness`), and a fresh one is still taken first.
   /// `shown`: asks another push (the query path) already showed; they are dropped.
   static func take(
-    pending: [Ask], new: [Ask], now: Date, shown: Set<String> = [],
-    maxAge: TimeInterval = 600
+    pending: [Ask], new: [Ask], shown: Set<String> = [], isGone: (Ask) -> Bool
   ) -> (Ask?, [Ask]) {
     var byId: [String: Ask] = [:]
     for ask in pending + new where !shown.contains(ask.askId) { byId[ask.askId] = ask }
-    let fresh = byId.values.filter { now.timeIntervalSince($0.sentAt) <= maxAge }
-      .sorted { $0.sentAt > $1.sentAt }
-    guard let newest = fresh.first else { return (nil, []) }
-    return (newest, Array(fresh.dropFirst()))
+    let waiting = byId.values.filter { !isGone($0) }.sorted { $0.sentAt > $1.sentAt }
+    guard let newest = waiting.first else { return (nil, []) }
+    return (newest, Array(waiting.dropFirst()))
   }
 
   /// The fresher of two cached latest asks (a lagging CKQuery must not replace what the

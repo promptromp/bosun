@@ -113,13 +113,13 @@ final class CardModeTests: XCTestCase {
 
   func claim(
     _ variant: Variant = .active, _ sw: CardSwitches? = nil, live: Bool = true, willShow: Bool = true,
-    waiting: Bool = true, askAnswered: Bool = false, sameAnswered: Bool = false
+    waiting: Bool = true, askAnswered: Bool = false, sameAnswered: Bool = false, late: Bool = false
   ) -> Bool {
     CardMode.cardShouldClaim(
       variant: variant, switches: sw ?? on,
       card: CardClaimFacts(
         cardLive: live, willShow: willShow, stillWaiting: waiting, askAnswered: askAnswered,
-        sameAsAnsweredCard: sameAnswered))
+        sameAsAnsweredCard: sameAnswered, late: late))
   }
 
   func testCardClaimsOnlyForALiveCardShowingAWaitingOrdinaryRequest() {
@@ -130,6 +130,10 @@ final class CardModeTests: XCTestCase {
     XCTAssertFalse(claim(live: false))
     XCTAssertFalse(claim(willShow: false))
     XCTAssertFalse(claim(waiting: false))
+  }
+
+  func testALateRequestNeverAlertsTheCard() {
+    XCTAssertFalse(claim(late: true), "it updates the card without alerting")
   }
 
   func testAnsweredCards() {

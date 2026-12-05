@@ -155,7 +155,8 @@ enum CardControl {
           card: CardClaimFacts(
             cardLive: true, willShow: decision != .older, stillWaiting: waiting,
             askAnswered: answeredMap()[ask.askId] != nil,
-            sameAsAnsweredCard: decision == .same && current.state == .answered))
+            sameAsAnsweredCard: decision == .same && current.state == .answered,
+            late: Lateness.isLate(sentAt: ask.sentAt, now: Date())))
       // Two steps: `cardPending` before the update, `cardAlerted` once it is known to have alerted (the NSE
       // stays quiet only for the second). Won, or a claim that could not be judged: alert (when in doubt).
       let claim = claims ? CardClaims.claim(askId: ask.askId, by: .cardPending) : nil

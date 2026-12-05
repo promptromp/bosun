@@ -190,7 +190,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
     NotificationCenter.default.post(name: .bosunAsksChanged, object: nil)
-    completionHandler([.banner, .list, .sound])
+    // A quiet one (late, snoozed, nothing new) stays quiet in front too: only in Notification Center.
+    let quiet = notification.request.content.interruptionLevel == .passive
+    completionHandler(quiet ? [.list] : [.banner, .list, .sound])
   }
 
   func userNotificationCenter(
