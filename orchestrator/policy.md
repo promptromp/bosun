@@ -101,6 +101,15 @@ pr-threads '<url>' --awaiting-author` and send the threads it lists to the item'
 `bosun delegate --update '<mypr id>'` (tier 1), with the round they came in; no re-review
 request for that PR goes out meanwhile. For any other state, handle the PR as chores step 4 says.
 
+Its `merge-queue` lines are my PRs whose approved merge was run but that GitHub took out of the merge
+queue (`bosun queue-watch`, recorded on the item as `queue-dropped`, no state change): a failed queue
+run, or a conflict with the base branch after merges ahead of it. The approval is used up. Do the
+line's next step: for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
+branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
+the same way. Once its checks are green on the new head, propose the same merge again and list it
+under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
+is still on, no new proposal is needed: it queues itself once the checks pass.
+
 A prompt that starts with `bosun will restart this session for an update` or `bosun was updated`
 comes from bosun during an update. It may ask you to list your background work and save it with
 `bosun update note --stock`, to re-read the files it names, to catch up as it says (a check-in), and

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from event_model import CUT, PHONE_ANSWER, REVIEW, SLACK, Event
+from event_model import CUT, MERGE_QUEUE, PHONE_ANSWER, REVIEW, SLACK, Event
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,9 @@ EVENT_LINES: dict[str, Callable[[Event, str], str]] = {
     "waiting": lambda e, t: f"{e.window} is {t}",
     SLACK: lambda e, t: f"Slack {t}: {e.ref}",
     REVIEW: lambda e, t: f"new review on {e.item}{f' (held by {e.window})' if e.window else ''}: {t}",
+    MERGE_QUEUE: lambda e, t: (
+        f"{e.item}{f' (held by {e.window})' if e.window else ''} left the merge queue: {t}"
+    ),
     PHONE_ANSWER: lambda e, t: f"you {t} (proposal on {e.item})",
 }
 # What the orchestrator does with Slack events (policy: events from Slack).
@@ -65,6 +68,13 @@ REVIEW_TAIL = (
     "<url> --awaiting-author and send what it lists to the item's window with bosun delegate "
     "--update; for any other, handle the PR as chores step 4 says."
 )
+# What it does with a PR that left the merge queue (policy: merges).
+QUEUE_TAIL = (
+    "The merge-queue lines are my PRs whose approved merge was run but that GitHub took out of the merge "
+    "queue, so the approval is used up: do the line's next step (the PR's window takes its base branch, "
+    "or fixes a real failure, with bosun delegate --update), then propose the merge again and list it "
+    "under Needs your approval, unless the line says auto-merge is still on."
+)
 # What it does with my answers from the phone (policy: outward calls; chores step 7).
 PHONE_TAIL = (
     "The phone lines are my own answers, given behind Face ID and recorded in the ledger by bosun itself: "
@@ -75,8 +85,8 @@ PHONE_TAIL = (
 )
 # Where each kind of event comes from, for the summary's first line, in the order named there.
 REPO_SESSIONS = "the repo sessions"
-SOURCES = {REVIEW: "GitHub", SLACK: "Slack", PHONE_ANSWER: "the phone"}
-SOURCE_ORDER = (REPO_SESSIONS, *SOURCES.values())
+SOURCES = {REVIEW: "GitHub", MERGE_QUEUE: "GitHub", SLACK: "Slack", PHONE_ANSWER: "the phone"}
+SOURCE_ORDER = (REPO_SESSIONS, *dict.fromkeys(SOURCES.values()))
 
 
 def sources(events: list[Event]) -> str:
@@ -129,6 +139,8 @@ def compose(events: list[Event], render: Render) -> str:
         lines.append(SLACK_TAIL)
     if any(e.type == REVIEW for e in events):
         lines.append(REVIEW_TAIL)
+    if any(e.type == MERGE_QUEUE for e in events):
+        lines.append(QUEUE_TAIL)
     if any(e.type == PHONE_ANSWER for e in events):
         lines.append(PHONE_TAIL)
     return "\n".join(lines)

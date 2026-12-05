@@ -28,7 +28,8 @@
 # Slack activity every BOSUN_SLACK_WATCH_MINUTES (outside your hours every
 # BOSUN_SLACK_WATCH_MINUTES_OUTSIDE_HOURS) once BOSUN_SLACK_WATCH_ENABLED=1, and
 # every BOSUN_REVIEW_WATCH_MINUTES `bosun review-watch` in the background (new reviews on my
-# PRs after their last hand-over become events). With check-ins off (BOSUN_CHECKIN_MINUTES=0)
+# PRs after their last hand-over become events), followed by `bosun queue-watch` (my PRs whose approved
+# merge ran but that left the merge queue become events). With check-ins off (BOSUN_CHECKIN_MINUTES=0)
 # and BOSUN_EVENTS_WITHOUT_CHECKINS=1, --loop still does all of that and the waiting alerts, and
 # never sends a check-in.
 #
@@ -288,14 +289,19 @@ slack_watch_once() {
 }
 
 # Raise new reviews on my PRs as events (with events on): in the background, writing straight to the
-# log, so a slow GitHub never delays the loop. review-watch is quiet unless it finds something.
+# log, so a slow GitHub never delays the loop; then the PRs that left the merge queue, the same way. Both
+# are quiet unless they find something.
 review_watch_once() {
   [ "$BOSUN_EVENTS_ENABLED" = "1" ] && [ "$BOSUN_REVIEW_WATCH_MINUTES" -gt 0 ] || return 0
   if [ "$DRY_RUN" = "1" ]; then
     "$BOSUN" review-watch --dry-run 2>&1 | tee -a "$(checkin_log)"
+    "$BOSUN" queue-watch --dry-run 2>&1 | tee -a "$(checkin_log)"
     return 0
   fi
-  "$BOSUN" review-watch --quiet 2>&1 | while IFS= read -r line; do log "review-watch: $line"; done >>"$(checkin_log)" &
+  {
+    "$BOSUN" review-watch --quiet 2>&1 | while IFS= read -r line; do log "review-watch: $line"; done
+    "$BOSUN" queue-watch --quiet 2>&1 | while IFS= read -r line; do log "queue-watch: $line"; done
+  } >>"$(checkin_log)" &
 }
 
 # Alert once per prompt when a Claude window waits for you. This is the watchdog's `waiting` check,

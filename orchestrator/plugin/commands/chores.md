@@ -99,7 +99,8 @@ re-check every open `mypr:` item already in the ledger, whatever its age (it may
 gone quiet and need a nudge). Then run `bosun review-watch`: it lists each review on an item in
 `addressing`, `awaiting-review` or `approved` that came after the item's last hand-over (or
 report) and still needs acting on, with its next step (for `addressing`: the threads go to the
-window with `bosun delegate --update`). For each:
+window with `bosun delegate --update`). Then run `bosun queue-watch`: it lists each PR whose approved
+merge was run but that left the merge queue, with its next step (policy: `merge-queue` lines). For each:
 
 - `gh pr view <url> --json state,reviewDecision,latestReviews,reviewRequests,mergeable,mergeStateStatus,statusCheckRollup,commits,updatedAt`
 - `bosun pr-threads <url>` lists unresolved review threads, which of them await me (my reply
