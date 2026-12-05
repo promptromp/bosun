@@ -1,0 +1,356 @@
+"""The orchestrator's proposals on the phone (design: docs/design/phone-relay.md, "Proposals on the phone"):
+which pending proposals the report sends as asks, and the phone's Approve or Reject of one.
+
+Step 1 sends every proposal that needs me; step 2 lets the phone answer those `approvals.phone_answerable`
+says it may (a task's acceptance, a learning change, `gh pr ready|merge` on my own PR), behind Face ID on
+the phone; each card says what Approve does (describe). The
+answer is written here, in process, under the ledger's write lock: no ledger command records an approval
+from the phone, and the guard keeps `bosun phone answer` to the relay."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import approvals
+import console_ledger
+import ledger
+import phone_answer
+import redact
+from phone_report import (
+    CALL_EFFECT,
+    LEARNING_EFFECT,
+    PROPOSAL_NO,
+    PROPOSAL_YES,
+    TASK_EFFECT,
+    ProposalFacts,
+    proposal_ask_id,
+)
+from update_gate import WriteRefused
+
+
+EVENT = "phone-answer"
+ACCEPTED, DECLINED = "accepted", "declined"
+REJECT_NOTE = "Reject, on the phone (Face ID)"
+CHANGED = "the proposal changed or was settled meanwhile; nothing was recorded"
+TAKES_CHOICE = f"a proposal takes --choice {PROPOSAL_YES} or {PROPOSAL_NO}"
+LEARN_REJECT_NOTE = "rejected from the phone"
+# What a learning change does, for the card's title (learn.TARGET_TEXT, in short), and the targets
+# `bosun learn apply` makes itself (learn.APPLIERS); the others the orchestrator makes, then marks done.
+LEARNING_LABELS = {
+    "repo-change": "change bosun",
+    "policy": "add to your policy",
+    "task-rule": "add a rule for every task",
+    "memory": "add a memory note",
+    "setup": "change your setup",
+    "ledger": "correct the ledger",
+    "outreach": "message someone",
+}
+LEARNING_APPLIED = frozenset({"memory", "policy", "task-rule"})
+
+
+# ---- the proposals the report sends -----------------------------------------------------------
+
+
+def _moment(text: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _spec_hash(spec: Any) -> str | None:
+    """The spec's hash, which an approval is tied to; None for no spec, or one too malformed to hash."""
+    if not isinstance(spec, dict):
+        return None
+    try:
+        return approvals.spec_hash(spec)
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
+@dataclass(frozen=True)
+class Card:
+    """What the phone's card says of a proposal: its kind, the label its title starts with, a body that
+    says what Approve does and on which item, the full change shown on tap, and each answer's effect."""
+
+    subject: str
+    label: str
+    body: str
+    change: str
+    effect: str = ""
+
+
+def _learning_card(item: Mapping[str, Any], action: str) -> Card:
+    fields = item.get("fields") or {}
+    target = str(fields.get("target") or "")
+    how = (
+        "bosun applies it" if target in LEARNING_APPLIED else "the orchestrator makes it, then marks it done"
+    )
+    text = str(fields.get("text") or action)
+    body = f"On {item.get('id')}. Approve says yes to this change; {how}:\n{text}"
+    label = f"Learning: {LEARNING_LABELS.get(target, 'a change')}"
+    return Card("learning", label, body, action, LEARNING_EFFECT)
+
+
+def _call_card(item: Mapping[str, Any], spec: Mapping[str, Any]) -> Card | None:
+    command = str(spec.get("command") or "")
+    words = approvals.plain_words(command) or []
+    subjects = {
+        tuple(approvals.GH_MERGE): ("merge", "Merge PR"),
+        tuple(approvals.GH_READY): ("ready", "Mark PR ready"),
+    }
+    found = subjects.get(tuple(words[:3]))
+    if found is None:
+        return None
+    return Card(
+        found[0], found[1], f"On {item.get('id')}. Approve runs this, once: {command}", command, CALL_EFFECT
+    )
+
+
+def describe(item: Mapping[str, Any]) -> Card:
+    """The card for <item>'s pending proposal (unredacted: facts_of redacts it)."""
+    proposal = item.get("proposal") or {}
+    action = str(proposal.get("action") or "")
+    spec = proposal.get("spec")
+    kind = item.get("kind")
+    if kind == approvals.LEARNING_KIND:
+        return _learning_card(item, action)
+    if kind == approvals.TASK_KIND and not spec:
+        return Card(
+            "task",
+            "Accept task",
+            f"On {item.get('id')}. Approve accepts the task: {action}",
+            action,
+            TASK_EFFECT,
+        )
+    card = _call_card(item, spec) if isinstance(spec, dict) and spec.get("type") == approvals.RUN else None
+    return card or Card("other", "", f"On {item.get('id')}: {action}", action)
+
+
+def facts_of(item: Mapping[str, Any]) -> ProposalFacts | None:
+    """<item>'s pending proposal as the report sends it, when it needs me (approvals.needs_you) on an open
+    item; its texts redacted."""
+    proposal = item.get("proposal")
+    if not isinstance(proposal, dict) or not console_ledger.item_open(dict(item)):
+        return None
+    proposed = _moment(proposal.get("proposed_at"))
+    if proposed is None or not approvals.needs_you(proposal):
+        return None
+    grant = approvals.used_grant(proposal) or {}
+    card = describe(item)
+    return ProposalFacts(
+        item_id=str(item.get("id") or ""),
+        title=redact.redact(str(item.get("title") or "")),
+        action=redact.redact(str(proposal.get("action") or "")),
+        spec_hash=_spec_hash(proposal.get("spec")),
+        proposed_at=proposed,
+        failed_at=approvals.grant_time(grant) if grant.get("failed") else None,
+        answerable=_answerable(item),
+        subject=card.subject,
+        label=card.label,
+        body=redact.redact(card.body),
+        change=redact.redact(card.change),
+        effect=card.effect,
+    )
+
+
+def _answerable(item: Mapping[str, Any]) -> bool:
+    try:
+        return approvals.phone_answerable(dict(item))
+    except (KeyError, TypeError, AttributeError):  # a malformed spec is never answerable
+        return False
+
+
+def proposal_facts(items: Sequence[Mapping[str, Any]]) -> tuple[ProposalFacts, ...]:
+    """Each open item's pending proposal that needs me (facts_of)."""
+    found = (facts_of(item) for item in items if item.get("id"))
+    return tuple(proposal for proposal in found if proposal is not None)
+
+
+def find(items: Mapping[str, Any], ask_id: str) -> dict[str, Any] | None:
+    """The item whose pending proposal the report would send as <ask_id> now, rebuilt from the live ledger:
+    none when it changed, was answered or was settled since the phone saw it."""
+    for item in items.values():
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        found: dict[str, Any] = item
+        facts = facts_of(found)
+        if facts is not None and proposal_ask_id(facts) == ask_id:
+            return found
+    return None
+
+
+# ---- the phone's answer -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The phone's answer to a proposal ask: Approve or Reject, and the phone's record of it."""
+
+    ask_id: str
+    choice: str
+    record: str  # the phone's Answer record (--answer), else the ask's id
+
+    @property
+    def approves(self) -> bool:
+        return self.choice == PROPOSAL_YES
+
+    @property
+    def via(self) -> dict[str, str]:
+        return {"via": approvals.PHONE_VIA, "answer": self.record}
+
+
+class _LearnReject(Exception):
+    """Reject on a learning change: learn closes it itself (its own locks), after the ledger's is let go."""
+
+    def __init__(self, item_id: str) -> None:
+        super().__init__(item_id)
+        self.item_id = item_id
+
+
+class _Unchanged(Exception):
+    def __init__(self, outcome: phone_answer.Outcome) -> None:
+        super().__init__(outcome.error)
+        self.outcome = outcome
+
+
+def _task(book: ledger.Ledger, item: dict[str, Any], answer: Answer) -> str:
+    """Accept or decline the proposed task, as I would in chat (chores step 7)."""
+    if answer.approves:
+        evidence = f"{ledger.USER_EVIDENCE} {ledger.PHONE_APPROVAL_NOTE}"
+        return ledger.transition_item(item, ACCEPTED, ledger.PHONE_APPROVAL_NOTE, evidence, {}, **answer.via)
+    note = ledger.check_open_outreach(book, item, DECLINED, REJECT_NOTE, False)
+    return ledger.transition_item(item, DECLINED, note, None, {}, **answer.via)
+
+
+def _call(item: dict[str, Any], answer: Answer) -> str:
+    """Approve the exact call (the guard lets it through once, while its spec is unchanged), or drop it."""
+    proposal = item["proposal"]
+    if answer.approves:
+        proposal["approval"] = approvals.phone_approval(ledger.now(), proposal["spec"], answer.record)
+        ledger.record(
+            item,
+            approvals.APPROVED_EVENT,
+            ledger.PHONE_APPROVAL_NOTE,
+            action=proposal["action"],
+            **answer.via,
+        )
+        return f"ok: {item['id']} approved on the phone; the orchestrator makes exactly the proposed call"
+    item["proposal"] = None
+    ledger.record(item, "proposal-rejected", REJECT_NOTE, action=proposal["action"], **answer.via)
+    return f"ok: proposal on {item['id']} rejected on the phone"
+
+
+def _recorded(items: Mapping[str, Any], answer: Answer) -> bool:
+    """Whether this very Answer record (--answer) is already in the ledger: the relay retrying an answer
+    bosun recorded before the relay saw exit 0. Without --answer there is nothing to tell it by."""
+    if answer.record == answer.ask_id:
+        return False
+    for item in items.values():
+        if not isinstance(item, dict):
+            continue
+        approval = (item.get("proposal") or {}).get("approval") or {}
+        history = item.get("history") or []
+        if approval.get("answer") == answer.record or any(h.get("answer") == answer.record for h in history):
+            return True
+    return False
+
+
+def _found(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str, Any]:
+    """The item whose proposal the phone answers, in the phone's scope; else _Unchanged with the exit."""
+    item = find(book["items"], answer.ask_id)
+    if item is None and _recorded(book["items"], answer):
+        raise _Unchanged(phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True))
+    if item is None:
+        raise _Unchanged(phone_answer.Outcome(phone_answer.GONE, CHANGED))
+    scope = approvals.phone_scope_problem(item)
+    if scope or not approvals.phone_answerable(item):
+        raise _Unchanged(
+            phone_answer.refused(f"{scope or 'not answerable from the phone'}; answer it at the Mac")
+        )
+    return item
+
+
+def _learning(item: dict[str, Any], answer: Answer) -> dict[str, Any]:
+    """My yes to a learning change, tied to its exact text; the orchestrator then runs bosun learn as the
+    item says. A no is learn's to close (_LearnReject)."""
+    if not answer.approves:
+        raise _LearnReject(str(item["id"]))
+    proposal = item["proposal"]
+    proposal["approval"] = approvals.phone_text_approval(ledger.now(), str(proposal["action"]), answer.record)
+    ledger.record(item, approvals.APPROVED_EVENT, ledger.PHONE_APPROVAL_NOTE, **answer.via)
+    return {"id": item["id"], "summary": "approved the learning change on the phone", "detail": ""}
+
+
+def _apply(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str, Any]:
+    item = _found(book, answer, window)
+    if item.get("kind") == approvals.LEARNING_KIND:
+        return _learning(item, answer)
+    if item.get("kind") == approvals.TASK_KIND:
+        _task(book, item, answer)
+        # Never the proposal's own text: a task's acceptance approves no call or message it may name.
+        verb = ACCEPTED if answer.approves else DECLINED
+        return {"id": item["id"], "summary": f"{verb} the task on the phone", "detail": ""}
+    action = str(item["proposal"].get("action") or "")
+    _call(item, answer)
+    verb = "approved" if answer.approves else "rejected"
+    return {"id": item["id"], "summary": f"{verb} on the phone", "detail": action}
+
+
+def write(state_dir: Path, answer: Answer, env: Mapping[str, str]) -> phone_answer.Outcome:
+    """The answer recorded in the ledger at <state_dir>, the proposal found again under its write lock;
+    then an event for the orchestrator (with events on). Exit 0: recorded (also when this --answer record
+    already was: the relay's retry); 1: the update's gate refused the
+    write, try again; 3: changed or settled meanwhile; 4: not answerable from the phone."""
+    ledger.configure(state_dir, events_enabled=env.get("BOSUN_EVENTS_ENABLED") == "1")
+    ledger.configure_command("phone answer")
+    window = env.get("BOSUN_ORCHESTRATOR") or None
+    try:
+        with ledger.locked_ledger(write=True) as book:
+            done = _apply(book, answer, window)
+    except _Unchanged as unchanged:
+        return unchanged.outcome
+    except _LearnReject as reject:
+        return _reject_learning(state_dir, reject.item_id, answer, env, window)
+    except WriteRefused as refused:
+        return phone_answer.Outcome(phone_answer.NOT_LOCKED, f"the ledger takes no writes now ({refused})")
+    except ledger.LedgerError as error:  # the write raised, so nothing was saved
+        return phone_answer.refused(f"{error}; answer it at the Mac", window)
+    ledger.emit(EVENT, done["id"], window=window or "", summary=done["summary"], detail=done["detail"])
+    return phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True)
+
+
+def _reject_learning(
+    state_dir: Path, item_id: str, answer: Answer, env: Mapping[str, str], window: str | None
+) -> phone_answer.Outcome:
+    """`bosun learn reject <id> --note 'rejected from the phone'`, in process, under learn's lock; the
+    proposal checked again first, since the ledger's lock was let go for learn's own writes."""
+    import learn  # noqa: PLC0415  (only for this answer: learn imports much the report never needs)
+
+    config = learn.Config.from_env({**env, "BOSUN_STATE_DIR": str(state_dir)})
+    try:
+        with learn.state_lock(config.learn_dir):
+            if find(ledger.load()["items"], answer.ask_id) is None:
+                return phone_answer.Outcome(phone_answer.GONE, CHANGED)
+            learn.close_item(config, item_id, "rejected", LEARN_REJECT_NOTE)
+    except WriteRefused as refused:
+        return phone_answer.Outcome(phone_answer.NOT_LOCKED, f"the ledger takes no writes now ({refused})")
+    except (learn.LearnError, ledger.LedgerError) as error:
+        return phone_answer.refused(f"{error}; answer it at the Mac", window)
+    summary = "rejected the learning change on the phone"
+    ledger.emit(EVENT, item_id, window=window or "", summary=summary, detail="")
+    return phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True)
+
+
+def answer(
+    state_dir: Path, ask_id: str, choice: str | None, text: str | None, record: str, env: Mapping[str, str]
+) -> phone_answer.Outcome:
+    """`bosun phone answer <proposal id>`: --choice Approve or Reject only (exit 4 otherwise)."""
+    if text is not None or choice not in (PROPOSAL_YES, PROPOSAL_NO):
+        return phone_answer.refused(TAKES_CHOICE)
+    return write(state_dir, Answer(ask_id, choice, record or ask_id), env)

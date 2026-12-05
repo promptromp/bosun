@@ -344,7 +344,9 @@ def test_a_proposal_s_id_changes_with_what_makes_it_another_ask() -> None:
 
     same = ident()
     assert ident() == same
-    assert ident(title="Another title", action="run: something else") == same  # the text is not the id
+    assert ident(title="Another title") == same  # the item's title is not the id
+    # its action is: a task re-proposed within the same second has the same time and no spec
+    assert ident(action="run: something else") != same
     assert ident(spec_hash="0000000000000002") != same
     assert ident(proposed_at=NOW) != same
     assert ident(failed_at="2026-12-04T09:28:00+00:00") != same

@@ -2126,6 +2126,16 @@ KEEPS_PROPOSAL_OPEN = {OUTREACH_KIND: "ledger sent", LEARNING_KIND: "bosun learn
 FAILED_NOTE = "{reason}; approvals are single-use: propose it again and get a new approval"
 
 
+def approval_words(approval: dict[str, Any]) -> str:
+    """What an approval's history notes: my words, or that I approved it on the phone (no quote)."""
+    if approvals.is_phone_approval(approval):
+        return PHONE_APPROVAL_NOTE
+    return str(approval.get("quote") or "")
+
+
+PHONE_APPROVAL_NOTE = "Approve, on the phone (Face ID)"
+
+
 def use_approval(
     item: Item,
     verdict: approvals.Verdict,
@@ -2140,7 +2150,13 @@ def use_approval(
     used = {"call": approvals.call_hash(call), **(context or approvals.CallContext()).record()}
     if verdict.outcome == approvals.APPROVED and proposal:
         proposal["approval"].update(used_at=now(), **used)
-        record(item, APPROVAL_USED, proposal["approval"]["quote"], action=proposal["action"], tool=call.tool)
+        record(
+            item,
+            APPROVAL_USED,
+            approval_words(proposal["approval"]),
+            action=proposal["action"],
+            tool=call.tool,
+        )
         return
     carried_out = bool(
         proposal and approvals.call_matches(proposal.get("spec") or {}, call.tool, call.tool_input)

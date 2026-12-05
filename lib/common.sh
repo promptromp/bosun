@@ -275,7 +275,7 @@ set_event_defaults() {
   # the AWAY_ timings. A delivery takes every pending event, whichever lane made it due.
   BOSUN_EVENTS_DEBOUNCE_SECONDS="45"
   BOSUN_EVENTS_MAX_WAIT_SECONDS="300"
-  BOSUN_EVENTS_FAST_KINDS="slack waiting"
+  BOSUN_EVENTS_FAST_KINDS="slack waiting phone-answer"
   BOSUN_EVENTS_FAST_DEBOUNCE_SECONDS="45"
   BOSUN_EVENTS_FAST_MAX_WAIT_SECONDS="300"
   BOSUN_EVENTS_AWAY_MINUTES="0"
