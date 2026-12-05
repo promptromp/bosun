@@ -59,8 +59,8 @@ Everything lives in the private database of one iCloud container. Six record typ
 
 | Record | Zone | Written by | What it holds |
 |---|---|---|---|
-| `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, `meta` (below) and `effect`, an optional line (at most 300 characters) that says what answering sets off; it is not in `meta` nor in the push, so older builds ignore it; and `subtitle`, a proposal's one line under its title, what it is about (at most 200 characters, written only when there is one) |
-| `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, ...), the Mac's name, whether the phone was locked |
+| `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, `meta` (below) and `effect`, an optional line (at most 300 characters) that says what answering sets off; it is not in `meta` nor in the push, so older builds ignore it; and `subtitle`, a proposal's one line under its title, what it is about (at most 200 characters, written only when there is one); and `command`, a long Bash command bosun sent whole (at most 10,000 characters, written only for one; [Long commands](phone-relay.md#long-commands)) |
+| `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, `in-app-command` (a long command's page, the only answer the relay runs for one), ...), the Mac's name, whether the phone was locked |
 | `Event` | default | the phone | A line of the phone's log (name, detail, source), which the relay's Diagnostics line and the stand-in's `watch` show |
 | `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, the requests it closed in the last 24 hours, and the phone answers that missed (`missed`, the relay's) |
 | `Closes` | default | the Mac | One per Mac (`closes-<name>`): its name, when it was saved (`savedAt`), and `closed`, a JSON map of the requests it closed in the last 24 hours to when each closed: the same ids as the `Mac` record's list. Saved only when that set changes, so that its silent push means a close ([below](#when-a-request-is-closed-at-the-mac)) |
@@ -76,6 +76,10 @@ record type `Closes` with `deployment` (String), `savedAt` (Date/Time) and `clos
 `recordName`; the field `subtitle` (String) on `Ask`; then `bosun-closes-silent-v1` created once from a Development
 build; then Deploy Schema Changes to Production (deploy even if it shows no changes, which still carries the
 subscription). A relay that saves a `Closes` record or an `Ask` with a `subtitle` before that fails those saves.
+
+**Before a relay with long commands is installed:** the field `command` (String) on `Ask` in Development, then Deploy
+Schema Changes to Production. A relay that saves a long command before that fails that save, and the request never
+reaches the phone, which is worse than the "Needs you at the Mac" card an older relay gives it.
 
 **Why only requests are in a custom zone.** The database subscription that alerts fires for any change in any
 custom zone. So only `Ask` records go there, and everything that must not alert (answers, the phone's log, Mac

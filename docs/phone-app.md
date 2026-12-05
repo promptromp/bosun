@@ -151,9 +151,11 @@ The buttons depend on the request:
   short words whatever the answer's length; the answer itself is on the card, above.
 - **A choice without one:** Choose… and the round buttons.
 - **A command too long for the card** (a Bash permission over 600 characters): bosun sends all of it, up to
-  10,000 characters, while Claude Code waits at the prompt. A phone app that shows long commands opens it whole and
-  scrollable, and offers Approve and Deny only there, never in the notification. Until your app does, it reads
-  "Needs you at the Mac". A command with a secret in it, or longer than that, always does.
+  10,000 characters, while Claude Code waits at the prompt. The card offers only Review command, which opens the
+  request's page with the whole command, scrollable and in a monospaced font, and Approve and Reject below it, each
+  after Face ID. That page is the only place that answers it: never the notification, the Lock Screen card, Siri or
+  a swipe. Tapping its Lock Screen card opens the page. A command with a secret in it, or longer than 10,000
+  characters, reads "Needs you at the Mac", as before.
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
   on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
@@ -269,7 +271,7 @@ tested with; seven more taps hide it again.
 ## The Lock Screen card
 
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
-still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. When you answer the
+still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. For a long command it says "Review command" and has no buttons: tapping it opens the command's page in bosun. When you answer the
 request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
 ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
 

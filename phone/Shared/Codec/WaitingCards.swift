@@ -10,6 +10,8 @@ struct WhatHappens: Equatable, Sendable {
 
   /// The line of a request only the Mac can answer.
   static let atMac = "Answer it at the Mac. bosun never answers this one for you."
+  /// The line of a long command (`CommandAsk`), answered only from its own page.
+  static let command = "Open it to read the whole command, then approve or reject it with Face ID."
 
   /// Why a phone answer missed, for a request back in Waiting; else the Mac's effect; else, for a request only the
   /// Mac can answer, where to answer it; else its body; else nothing. A choice with a recommendation has no body
@@ -18,6 +20,7 @@ struct WhatHappens: Equatable, Sendable {
     if let missed = ask.missed { return WhatHappens(text: AnswerMiss.line(missed), clamped: false) }
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { return WhatHappens(text: effect, clamped: false) }
+    if ask.isCommand { return WhatHappens(text: command, clamped: false) }
     if ask.needsMac { return WhatHappens(text: atMac, clamped: false) }
     if Recommendation.of(ask) != nil { return nil }
     let body = ask.body.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -33,10 +36,14 @@ enum CardActions {
     case choose
     /// No answer button: the request is the agent's own dialog, and the card says it needs the Mac.
     case atMac
+    /// A long command (`CommandAsk`): one button that opens its page, where it is read whole and answered.
+    case review
   }
 
   /// What the card says in place of the answer buttons.
   static let atMacLabel = "Needs you at the Mac"
+  /// The button a long command has in place of the answer buttons, and what the Lock Screen card says.
+  static let reviewLabel = "Review command"
 
   /// The main button of a choice with a recommendation: the option itself is on the row, never on the button
   /// (the same words as the notification's action and Siri's phrase).
@@ -54,6 +61,7 @@ enum CardActions {
   }
 
   static func of(_ ask: Ask) -> (main: Main, second: Second?) {
+    if ask.isCommand { return (.review, nil) }
     if ask.needsMac { return (.atMac, nil) }
     guard ask.isChoice else { return (.approve, .deny) }
     if let label = ask.recommendedLabel, let option = ask.recommended {

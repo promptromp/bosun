@@ -168,9 +168,12 @@ policy says to use it, never a loop of its own.
 **Done on bosun's side (2026-12-05): long commands answerable from the phone.** A Bash permission whose
 command is longer than an ask's 600-character body went to the phone as answer-at-the-Mac. bosun now sends the
 whole command (up to 10,000 characters, nothing in it redacted) as the kind `command`, its own record, while the
-agent's hook waits at the prompt, and answers it through that hook only, never by keys. The phone still has to
-show it whole, scrollable, with Approve and Reject there only; until then it reads the kind as a dialog
-([the contract](docs/design/phone-relay.md#long-commands)).
+agent's hook waits at the prompt, and answers it through that hook only, never by keys. The phone app and relay
+now show it whole on the request's page, scrollable and monospaced, with Approve and Reject there only, behind Face
+ID; the card offers Review command and nothing answers it elsewhere
+([the contract](docs/design/phone-relay.md#long-commands)). Before a relay of that build saves one, the `Ask`
+record type's new `command` field has to be deployed to the container's Production schema. Left for later: one
+notification for a prompt that comes first as a dialog and then as its `-whole` record.
 
 **Done (2026-12-05): events capped per hour, not per day.** After mid-afternoon the orchestrator stopped getting
 repo reports by themselves: 30 deliveries a day were spent, and the rest waited for a prompt or a check-in. The cap

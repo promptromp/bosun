@@ -19,6 +19,7 @@ enum RecordCodec {
     if !effect.isEmpty { ckRecord["effect"] = effect }
     let subtitle = Subtitle.clean(ask.subtitle)
     if !subtitle.isEmpty { ckRecord["subtitle"] = subtitle }
+    if !ask.command.isEmpty { ckRecord["command"] = ask.command }
     return ckRecord
   }
 
@@ -75,7 +76,8 @@ enum RecordCodec {
       options: meta?.options ?? [],
       recommended: meta?.recommended,
       effect: Effect.clean(record["effect"] as? String),
-      subtitle: Subtitle.clean(record["subtitle"] as? String)
+      subtitle: Subtitle.clean(record["subtitle"] as? String),
+      command: (record["command"] as? String).flatMap { $0.count <= CommandAsk.limit ? $0 : nil } ?? ""
     )
   }
 

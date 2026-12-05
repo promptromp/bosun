@@ -39,11 +39,14 @@ extension RelayEngine {
     reportAtNextTick()
   }
 
-  /// `phone answer <id> --choice <label>`, or `--text -` with the text on standard input.
+  /// `phone answer <id> --choice <label>`, or `--text -` with the text on standard input; both with the Answer
+  /// record's name (`--answer`), which bosun keeps with a proposal's or a long command's answer, so that a retry of
+  /// one it already took is told apart.
   static func answerCommand(_ job: AnswerJob) -> (args: [String], input: String?) {
+    let record = ["--answer", job.recordName]
     switch job.args {
-    case .choice(let label): (["phone", "answer", job.askId, "--choice", label], nil)
-    case .text(let text): (["phone", "answer", job.askId, "--text", "-"], text)
+    case .choice(let label): return (["phone", "answer", job.askId, "--choice", label] + record, nil)
+    case .text(let text): return (["phone", "answer", job.askId, "--text", "-"] + record, text)
     }
   }
 }

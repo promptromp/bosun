@@ -18,6 +18,8 @@ final class AppRouter: ObservableObject {
   @Published var voiceAsk: Ask?
   /// A choice ask's option list (build 10): "Choose…" on a notification or the card.
   @Published var chooseAsk: Ask?
+  /// A long command's page (`CommandAsk`), opened from the Lock Screen card: Waiting opens it by this id.
+  @Published var reviewAskId: String?
   /// Settings, opened from the header's gear as a sheet.
   @Published var settingsShown = false
 
@@ -35,10 +37,16 @@ final class AppRouter: ObservableObject {
       "la-\(target.rawValue)-open",
       "askId=\(ask.askId) found=\(fromCard?.askId == askId) "
         + "options=\(ask.options.count)", source: Source.app)
+    // A long command opens its page, from Waiting's own copy (the card carries no command).
+    if target == .review {
+      reviewAskId = askId
+      return
+    }
     guard !ask.needsMac else { return }
     switch target {
     case .voice: voiceAsk = ask
     case .choose: chooseAsk = ask
+    case .review: break
     }
   }
 }

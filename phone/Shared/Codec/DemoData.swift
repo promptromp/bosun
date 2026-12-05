@@ -152,6 +152,20 @@ enum DemoData {
       subtitle: "GitHub PR \u{00B7} merge \u{00B7} acme/exporter#103")
   }
 
+  /// A long command the phone may answer only from its page (`-bosunDemoCommand`), as bosun's report sends it: at the
+  /// Mac everywhere else, the whole command beside its cut body.
+  static func command(now: Date) -> Ask {
+    let command =
+      "gh api graphql -f query='query { repository(owner: \"acme\", name: \"exporter\") { pullRequests(states: OPEN, "
+      + "first: 20) { nodes { number title mergeable reviewDecision } } } }' --jq '.data.repository.pullRequests"
+      + ".nodes[] | select(.mergeable == \"MERGEABLE\") | [.number, .title] | @tsv' | sort -n | head -20"
+    return Ask(
+      askId: "toolu-demo-whole:4242:session-a", title: "Run a command in acme-api",
+      body: String(command.prefix(120)) + "…", variant: .timeSensitive, window: "acme-api",
+      category: AskCategory.atMac, sentAt: now.addingTimeInterval(-20), deployment: "Home",
+      effect: "Runs this command in acme-api's folder, once.", command: command)
+  }
+
   /// The demo Macs with one answer missed (`-bosunDemoMiss <askId>`): the asking Mac lists it as gone, so the
   /// request comes back once answered. An id no demo request has changes nothing.
   static func withMiss(_ macs: [MacRecord], askId: String, asks: [Ask]) -> [MacRecord] {

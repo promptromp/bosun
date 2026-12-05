@@ -45,7 +45,8 @@ final class RelayEngineRefusalTests: XCTestCase {
     rig.clock.advance(6)
     await rig.engine.tick(watchFired: false)
     XCTAssertEqual(
-      rig.bosun.calls("phone answer").map(\.args), [["phone", "answer", permission, "--choice", "Yes"]])
+      rig.bosun.calls("phone answer").map(\.args),
+      [["phone", "answer", permission, "--choice", "Yes", "--answer", "ans-2"]])
   }
 
   func testAnAnswerToADialogIsRefusedNeverRun() async throws {

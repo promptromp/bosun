@@ -48,6 +48,7 @@ struct WaitingCountSubtitle: ViewModifier {
 
 struct WaitingView: View {
   @EnvironmentObject var model: PhoneModel
+  @ObservedObject private var router = AppRouter.shared
   @State private var chooseAsk: Ask?
   @State private var voiceAsk: Ask?
   @State private var path = NavigationPath()
@@ -110,7 +111,11 @@ struct WaitingView: View {
         NavigationStack { VoiceAnswerView(ask: ask) }
       }
       .sheet(isPresented: $snoozedShown) { SnoozedView().environmentObject(model) }
-      .onChange(of: model.waiting) { _, waiting in openFirstIfAsked(waiting) }
+      .onChange(of: model.waiting) { _, waiting in
+        openFirstIfAsked(waiting)
+        openReview()
+      }
+      .onChange(of: router.reviewAskId, initial: true) { _, _ in openReview() }
     }
   }
 
@@ -125,6 +130,14 @@ struct WaitingView: View {
   private var nextSnoozeEnd: Date? { model.snoozes.map(\.until).min() }
 
   /// The request a page opens: Waiting's own copy first, since a request whose answer missed carries the miss there.
+  /// The Lock Screen card's long command: its page, on top of Waiting, once the request is loaded (on a cold start
+  /// the link comes before the list does, and a page with no request would be blank).
+  private func openReview() {
+    guard let id = router.reviewAskId, request(id) != nil else { return }
+    router.reviewAskId = nil
+    path = NavigationPath([id])
+  }
+
   private func request(_ id: String) -> Ask? {
     model.waiting.first { $0.askId == id } ?? model.asks.first { $0.askId == id }
   }

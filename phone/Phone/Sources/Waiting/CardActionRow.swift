@@ -99,6 +99,8 @@ struct CardActionRow: View {
       mainButton("Choose…", id: "choose", action: handlers.choose)
     case .atMac:
       atMacNote
+    case .review:
+      mainButton(CardActions.reviewLabel, id: "review", action: handlers.open)
     }
     switch actions.second {
     case .deny: secondButton(CardActions.denyLabel(ask), id: "deny") { handlers.answer("deny", "in-app") }
