@@ -11,6 +11,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import approvals
+import claude_state
 import guard
 import plan_check
 from test_approvals import PR, TOUCH, ApprovalsTestCase, run
@@ -70,18 +71,42 @@ class ProblemsTest(unittest.TestCase):
         )
         self.assertEqual(self.check(reply), [])
 
-    def test_an_unrecorded_or_unnamed_or_changed_call_is_a_problem(self) -> None:
+    def test_an_unrecorded_or_changed_call_is_a_problem(self) -> None:
         reply = plan(
             "1. mypr:acme/exporter#109: mark it ready: `gh pr ready 109`",  # no proposal
-            f"2. merge #111 too: `{MERGE}`",  # no ledger id
+            "2. Mark #112 ready: `gh pr ready 112`",  # no id, and no item has this command
             f"3. {ROUNDING}: merge it: `{MERGE} --admin`",  # another command than the proposal's
-            '4. Slack DM to Erik: "Hi Erik, the export is late today."',  # a message with no item
+            '4. Slack DM to Erik: "Hi Erik, the export is late today."',  # no id, and no item has this text
         )
         found = self.check(reply)
         self.assertEqual([line.split(":")[0] for line in found], ["1", "2", "3", "4"])
-        self.assertIn("has no pending proposal", found[0])
-        self.assertIn("names no ledger item", found[1])
-        self.assertIn(f"{ROUNDING}'s proposal is `{MERGE}`", found[2])
+        self.assertIn("is not a pending proposal of mypr:acme/exporter#109", found[0])
+        self.assertIn("`gh pr ready 112` is not any pending proposal", found[1])
+        self.assertIn(f"`{MERGE} --admin` is not a pending proposal of {ROUNDING}", found[2])
+        self.assertIn("its message is not any pending proposal", found[3])
+
+    def test_an_entry_without_its_id_is_matched_by_its_exact_call(self) -> None:
+        reply = plan(
+            f"1. **Merge #111** through the queue: `{MERGE}`. Reply yes.",
+            '2. Slack DM to Dana: "Hi Dana, can we drop it?"',
+            '3. Slack DM to Dana: "Hi Dana, can we..."',  # shortened, still part of the recorded text
+        )
+        self.assertEqual(self.check(reply), [])
+
+    def test_a_slack_item_or_a_mention_is_no_outward_call(self) -> None:
+        items = {**ITEMS, "slack:C0000000001/1700000032.000032": {}}
+        reply = plan(
+            '1. Accept slack:C0000000001/1700000032.000032: Lena asked "can the export skip drafts?"',
+            '2. task:2026-12-05/abc123: "Forget this Mac" on the phone; it reaches Slack later',
+        )
+        self.assertEqual(plan_check.problems(reply, items, gated), [])
+
+    def test_the_heading_not_a_mention_of_it(self) -> None:
+        reply = "Nothing below needs your approval yet.\n\n" + plan(f"1. merge it: `{MERGE} --admin`")
+        self.assertEqual([e.number for e in plan_check.entries(reply)], ["1"])
+        self.assertEqual(plan_check.entries("Nothing needs your approval.\n1. `gh pr merge 7`"), [])
+        for heading in ("## Needs your approval", "**Needs your approval (2)**", "Needs your approval:"):
+            self.assertEqual(len(plan_check.entries(f"{heading}\n1. `gh pr merge 7`")), 1, heading)
 
     def test_a_used_or_settled_proposal_is_not_pending(self) -> None:
         spec = approvals.run_spec(MERGE)
@@ -96,8 +121,10 @@ class ProblemsTest(unittest.TestCase):
         self.assertEqual(plan_check.problems(reply, {ROUNDING: failed}, gated), [])  # needs me again
 
     def test_an_id_must_be_named_whole(self) -> None:
-        reply = plan(f"1. {ROUNDING}0: `{MERGE}`")
-        self.assertIn("names no ledger item", self.check(reply)[0])
+        self.assertEqual(plan_check.named_items(plan_check.Entry("1", f"{ROUNDING}0: merge"), ITEMS), [])
+        self.assertEqual(
+            plan_check.named_items(plan_check.Entry("1", f"`{ROUNDING}`: merge"), ITEMS), [ROUNDING]
+        )
 
     def test_no_plan_no_problem(self) -> None:
         self.assertEqual(self.check(f"Merged {ROUNDING} with `{MERGE}` as approved."), [])
@@ -117,12 +144,26 @@ class StopHookTest(ApprovalsTestCase):
         blocked = self.stop(reply)
         assert blocked is not None
         self.assertEqual(blocked["decision"], "block")
-        self.assertIn("1: mypr:acme/exporter#102 has no pending proposal", blocked["reason"])
+        self.assertIn(f"1: `{TOUCH}` is not a pending proposal of {PR}", blocked["reason"])
         self.assertIn("bosun ledger propose", blocked["reason"])
         self.assertIsNone(self.stop(reply, active=True))  # never twice in a row
         self.assertIsNone(self.stop(reply, BOSUN_APPROVALS_ENABLED="0"))
         run("propose", PR, "--run", TOUCH)
         self.assertIsNone(self.stop(reply))
+
+    def test_the_hooks_feedback_is_no_prompt_of_mine(self) -> None:
+        """Claude Code records a blocked stop's reason as a meta user entry (2.1.33x), which is no prompt, so
+        it can never stand in for my yes."""
+        self.say(
+            {
+                "type": "user",
+                "isMeta": True,
+                "hookText": True,
+                "timestamp": "2026-12-05T10:00:00.000Z",
+                "message": {"role": "user", "content": "Stop hook feedback:\nbosun guard: ... 1 and 3 yes"},
+            }
+        )
+        self.assertEqual(claude_state.delivered_prompts(self.transcript), [])
 
     def test_gated_code_is_the_guards_gate(self) -> None:
         self.assertTrue(guard.is_gated_code(MERGE, ()))

@@ -24,14 +24,23 @@ from typing import Any
 import approvals
 
 
-SECTION = re.compile(r"needs your approval", re.IGNORECASE)
+# The heading itself: a line that is mostly the words (bold, a markdown heading, a colon, a count), not prose
+# that mentions them.
+SECTION = re.compile(r"^\s{0,3}(?:#{1,6}\s+)?[*_]{0,2}\s*needs your approval\b[^a-z\n]{0,24}$", re.IGNORECASE)
 # A heading: a markdown heading, or a line that is only bold text (with a colon).
 HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$|__[^_]+__:?\s*$)")
 ENTRY = re.compile(r"^\s{0,3}(\d{1,3})[.)]\s+")
 FENCED = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
-MESSAGE = re.compile(r"\bslack\b|\bdm\b|\bdirect message\b|\be-?mail\b", re.IGNORECASE)
-QUOTED = re.compile(r"\"[^\"\n]{8,}\"|\u201c[^\u201d\n]{8,}\u201d|^\s*>\s*\S", re.MULTILINE)
+# A message to send: Slack, a DM or an email, then a colon and its text in quotation marks or a block quote
+# ('Slack DM to Dana: "Hi Dana, ..."'), looked for with ledger ids and links taken out (TOKEN).
+MESSAGE = re.compile(
+    r"\b(?:slack|dm|direct message|e-?mail)\b[^\n\"\u201c]{0,80}?:\s*(?:[\"\u201c]|\n\s*>)", re.IGNORECASE
+)
+TOKEN = re.compile(r"\b[a-z][\w+.-]*:[^\s`\"\u201c\u201d]+", re.IGNORECASE)
+QUOTED = re.compile(r"\"([^\"\n]{8,})\"|\u201c([^\u201d\n]{8,})\u201d|^\s*>\s*(\S.*)$", re.MULTILINE)
+ELLIPSIS = re.compile(r"\.{3}|\u2026")
+MIN_SHOWN = 8
 ID_EDGE = (r"(?<![\w:/#.-])", r"(?![\w/#-])")
 
 Gated = Callable[[str], bool]
@@ -63,7 +72,7 @@ class Problem:
 def section(reply: str) -> list[str]:
     """The lines of <reply> under its Needs your approval heading, up to the next heading; [] without one."""
     lines = reply.splitlines()
-    start = next((i for i, line in enumerate(lines) if SECTION.search(line)), None)
+    start = next((i for i, line in enumerate(lines) if SECTION.match(line)), None)
     if start is None:
         return []
     rest = lines[start + 1 :]
@@ -89,8 +98,8 @@ def gated_code(entry: Entry, gated: Gated) -> list[str]:
 
 
 def is_outward(entry: Entry, gated: Gated) -> bool:
-    """Whether <entry> shows an outward call: a gated one in its code, or a message in quotation marks."""
-    return bool(gated_code(entry, gated)) or bool(MESSAGE.search(entry.text) and QUOTED.search(entry.text))
+    """Whether <entry> shows an outward call: a gated one in its code, or a message to send (MESSAGE)."""
+    return bool(gated_code(entry, gated)) or MESSAGE.search(TOKEN.sub(" ", entry.text)) is not None
 
 
 def named_items(entry: Entry, items: Mapping[str, Any]) -> list[str]:
@@ -112,33 +121,51 @@ def pending(item: Mapping[str, Any]) -> dict[str, Any] | None:
     return dict(proposal) if status in (approvals.NEEDS_YOU, approvals.APPROVED_UNUSED) else None
 
 
-def shows_another_command(entry: Entry, spec: Mapping[str, Any], gated: Gated) -> str | None:
-    """A gated command <entry> shows that is not <spec>'s command (a run spec only); else None."""
-    if spec.get("type") != approvals.RUN:
+def recorded_as(code: str, spec: Mapping[str, Any]) -> bool:
+    """Whether the gated <code> a plan shows is <spec>'s call: its command (whitespace aside), or its tool."""
+    if spec.get("type") == approvals.RUN:
+        return approvals.normalize(code) == approvals.normalize(str(spec.get("command", "")))
+    tool = approvals.tool_suffix(code.split(maxsplit=1)[0])
+    return spec.get("type") == approvals.MCP and tool == spec.get("tool")
+
+
+def shown_texts(entry: Entry) -> list[str]:
+    """The message text <entry> shows (quoted or block-quoted), in pieces where it shortens it with an
+    ellipsis, each piece of at least MIN_SHOWN characters, normalized."""
+    quoted = (next(group for group in match.groups() if group) for match in QUOTED.finditer(entry.text))
+    pieces = (approvals.normalize(piece) for text in quoted for piece in ELLIPSIS.split(text))
+    return [piece for piece in pieces if len(piece) >= MIN_SHOWN]
+
+
+def message_recorded(entry: Entry, specs: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether a message text <entry> shows is part of one of the Slack <specs>' text."""
+    texts = [approvals.normalize(str(s.get("text", ""))) for s in specs if s.get("type") == approvals.SLACK]
+    return any(piece in text for piece in shown_texts(entry) for text in texts)
+
+
+def missing_call(entry: Entry, specs: list[Mapping[str, Any]], gated: Gated, named: bool) -> str | None:
+    """What <entry> shows that none of <specs> is: a gated command or tool (by its code), or else its message;
+    None when every call it shows is one of them. The message of an entry that names its item is not
+    compared: a plan may shorten it, and the approval is for the recorded text."""
+    codes = gated_code(entry, gated)
+    if codes:
+        return next((f"`{code}`" for code in codes if not any(recorded_as(code, s) for s in specs)), None)
+    if named and any(s.get("type") == approvals.SLACK for s in specs):
         return None
-    command = approvals.normalize(str(spec.get("command", "")))
-    return next((code for code in gated_code(entry, gated) if approvals.normalize(code) != command), None)
+    return None if message_recorded(entry, specs) else "its message"
 
 
 def entry_problem(entry: Entry, items: Mapping[str, Any], gated: Gated) -> Problem | None:
-    """What is wrong with the outward <entry>: it names no ledger item, none of the items it names has a
-    pending proposal with an action spec, or it shows another command than the proposal's; else None."""
+    """What is wrong with the outward <entry>: what it shows is no pending proposal of the items it names, or,
+    when it names none, of any item; else None."""
     named = named_items(entry, items)
-    if not named:
-        return Problem(entry.number, "names no ledger item: name its id, and record its exact call")
-    proposals = [(item_id, pending(items[item_id])) for item_id in named]
-    recorded = [(item_id, proposal) for item_id, proposal in proposals if proposal]
-    if not recorded:
-        return Problem(entry.number, f"{named[0]} has no pending proposal: record its exact call")
-    shown = [
-        (item_id, proposal, shows_another_command(entry, proposal["spec"], gated))
-        for item_id, proposal in recorded
-    ]
-    if any(other is None for _, _, other in shown):
+    proposals = [pending(items[item_id]) for item_id in (named or items)]
+    specs = [proposal["spec"] for proposal in proposals if proposal]
+    missing = missing_call(entry, specs, gated, bool(named))
+    if missing is None:
         return None
-    item_id, proposal, other = shown[0]
-    what = f"shows `{other}`, but {item_id}'s proposal is `{proposal['spec'].get('command')}`"
-    return Problem(entry.number, f"{what}: propose the call you showed, or show the recorded one")
+    where = f"a pending proposal of {', '.join(named)}" if named else "any pending proposal"
+    return Problem(entry.number, f"{missing} is not {where}: record it on its item as shown")
 
 
 def problems(reply: str, items: Mapping[str, Any], gated: Gated) -> list[Problem]:
@@ -149,7 +176,7 @@ def problems(reply: str, items: Mapping[str, Any], gated: Gated) -> list[Problem
 
 def mentions_plan(reply: str) -> bool:
     """Whether <reply> may hold a plan at all: a cheap look before the ledger is read."""
-    return SECTION.search(reply) is not None
+    return "needs your approval" in reply.casefold()
 
 
 def reason(found: Iterable[Problem]) -> str:
