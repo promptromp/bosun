@@ -282,11 +282,11 @@ goes out, not against a report or an earlier draft:
    hand a task to a repo window that is **already running an agent** for that repository with
    `bosun delegate ... --window <window>`, when it is a `review` or `fix-my-pr` task, or one I
    asked for (an accepted task); and send updates to delegated work (`delegate --update`). The repo session then acts within the rules for its task type, which I have
-   approved in advance: it may post PR reviews and approvals, and push branches and open draft PRs
-   for my own work.
+   approved in advance: it may post PR reviews and approvals, push branches and open draft PRs
+   for my own work, and mark its own draft PR ready once CI and the tests its task asked for passed.
 2. **Propose, then wait for my approval:** anything else other people can see, whether you or a
    repo session would do it. That means Slack messages and reactions, review requests (Slack, or
-   marking a draft PR ready), GitHub comments outside a delegated review, merges, Confluence or
+   marking a draft PR ready that its session left a draft), GitHub comments outside a delegated review, merges, Confluence or
    Jira comments, and any change to an external ticket (transition, assign, edit). Also
    **accepting work someone else asked for** (a task spawned from their message), and
    **starting an agent's session**, in a new window (`bosun delegate ...
