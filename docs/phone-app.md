@@ -87,7 +87,8 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - the "Type something." row of a question, which takes no text from the phone yet;
 - the orchestrator's proposals that wait for your approval (a message to send, a PR to merge, a task to accept):
   each shows as "Proposal: <item>" with the action it would take, and you approve it at the Mac, in the
-  orchestrator's window. Approving some of them from the phone comes next;
+  orchestrator's window. bosun's side of approving some of them from the phone (a task to accept, `gh pr ready` or
+  `gh pr merge` on your own PR) is built; the app follows;
 - a request whose answer from the phone didn't reach its window (above).
 
 ## The tabs

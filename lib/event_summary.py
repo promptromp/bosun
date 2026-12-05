@@ -69,8 +69,8 @@ REVIEW_TAIL = (
 PHONE_TAIL = (
     "The phone lines are my own answers, given behind Face ID and recorded in the ledger by bosun itself: "
     "for a call I approved there, make exactly the proposed call now, once, as for an approval in chat "
-    "(never record an approval yourself); for a task I accepted, hand it over as chores step 7 says; a "
-    "rejection needs nothing more."
+    "(never record an approval yourself); for a task I accepted, hand it over as chores step 7 says (its "
+    "acceptance approves no message or call the task may name); a rejection needs nothing more."
 )
 # Where each kind of event comes from, for the summary's first line, in the order named there.
 REPO_SESSIONS = "the repo sessions"

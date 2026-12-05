@@ -151,8 +151,26 @@ def _call(item: dict[str, Any], answer: Answer) -> str:
     return f"ok: proposal on {item['id']} rejected on the phone"
 
 
-def _apply(book: ledger.Ledger, answer: Answer) -> dict[str, Any]:
+def _recorded(items: Mapping[str, Any], answer: Answer) -> bool:
+    """Whether this very Answer record (--answer) is already in the ledger: the relay retrying an answer
+    bosun recorded before the relay saw exit 0. Without --answer there is nothing to tell it by."""
+    if answer.record == answer.ask_id:
+        return False
+    for item in items.values():
+        if not isinstance(item, dict):
+            continue
+        approval = (item.get("proposal") or {}).get("approval") or {}
+        history = item.get("history") or []
+        if approval.get("answer") == answer.record or any(h.get("answer") == answer.record for h in history):
+            return True
+    return False
+
+
+def _found(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str, Any]:
+    """The item whose proposal the phone answers, in the phone's scope; else _Unchanged with the exit."""
     item = find(book["items"], answer.ask_id)
+    if item is None and _recorded(book["items"], answer):
+        raise _Unchanged(phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True))
     if item is None:
         raise _Unchanged(phone_answer.Outcome(phone_answer.GONE, CHANGED))
     scope = approvals.phone_scope_problem(item)
@@ -160,32 +178,40 @@ def _apply(book: ledger.Ledger, answer: Answer) -> dict[str, Any]:
         raise _Unchanged(
             phone_answer.refused(f"{scope or 'not answerable from the phone'}; answer it at the Mac")
         )
-    action = str(item["proposal"].get("action") or "")
+    return item
+
+
+def _apply(book: ledger.Ledger, answer: Answer, window: str | None) -> dict[str, Any]:
+    item = _found(book, answer, window)
     if item.get("kind") == approvals.TASK_KIND:
         _task(book, item, answer)
-    else:
-        _call(item, answer)
-    return {"id": item["id"], "action": action}
+        # Never the proposal's own text: a task's acceptance approves no call or message it may name.
+        verb = ACCEPTED if answer.approves else DECLINED
+        return {"id": item["id"], "summary": f"{verb} the task on the phone", "detail": ""}
+    action = str(item["proposal"].get("action") or "")
+    _call(item, answer)
+    verb = "approved" if answer.approves else "rejected"
+    return {"id": item["id"], "summary": f"{verb} on the phone", "detail": action}
 
 
 def write(state_dir: Path, answer: Answer, env: Mapping[str, str]) -> phone_answer.Outcome:
     """The answer recorded in the ledger at <state_dir>, the proposal found again under its write lock;
-    then an event for the orchestrator (with events on). Exit 0: recorded; 1: the update's gate refused the
+    then an event for the orchestrator (with events on). Exit 0: recorded (also when this --answer record
+    already was: the relay's retry); 1: the update's gate refused the
     write, try again; 3: changed or settled meanwhile; 4: not answerable from the phone."""
     ledger.configure(state_dir, events_enabled=env.get("BOSUN_EVENTS_ENABLED") == "1")
     ledger.configure_command("phone answer")
     window = env.get("BOSUN_ORCHESTRATOR") or None
     try:
         with ledger.locked_ledger(write=True) as book:
-            done = _apply(book, answer)
+            done = _apply(book, answer, window)
     except _Unchanged as unchanged:
         return unchanged.outcome
     except WriteRefused as refused:
         return phone_answer.Outcome(phone_answer.NOT_LOCKED, f"the ledger takes no writes now ({refused})")
     except ledger.LedgerError as error:  # the write raised, so nothing was saved
         return phone_answer.refused(f"{error}; answer it at the Mac", window)
-    verb = "approved" if answer.approves else "rejected"
-    ledger.emit(EVENT, done["id"], window=window or "", summary=f"{verb} on the phone", detail=done["action"])
+    ledger.emit(EVENT, done["id"], window=window or "", summary=done["summary"], detail=done["detail"])
     return phone_answer.Outcome(phone_answer.OK, window=window, confirmed=True)
 
 

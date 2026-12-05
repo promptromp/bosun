@@ -12,6 +12,7 @@ from typing import Any
 from unittest import mock
 
 import approvals
+import event_summary
 import events
 import guard
 import ledger
@@ -137,6 +138,7 @@ def test_the_phone_may_approve_ready_and_merge_on_my_own_pr(command: str) -> Non
         (f"gh pr merge {PR_URL} --squash --body x", "takes only"),
         (f"gh pr ready {PR_URL} --undo", "no flags"),
         ("gh pr merge 9 --squash", "own URL"),
+        ("gh pr merge https://github.example.com/acme/exporter/pull/9 --squash", "own URL"),
         ("gh pr merge https://github.com/acme/web/pull/10", "own URL"),
         ("gh pr merge https://github.com/acme/api/pull/9", "own URL"),
         (f"gh pr close {PR_URL}", "only gh pr ready or gh pr merge"),
@@ -214,8 +216,11 @@ def ask_of(directory: Path, item_id: str) -> str:
 ENV = {"BOSUN_ORCHESTRATOR": "orchestrator", "BOSUN_EVENTS_ENABLED": "1"}
 
 
-def answer(directory: Path, ask_id: str, choice: str | None, text: str | None = None) -> phone_answer.Outcome:
-    outcome = phone_proposals.answer(directory, ask_id, choice, text, "answer-record-1", ENV)
+def answer(
+    directory: Path, ask_id: str, choice: str | None, text: str | None = None, record: str = ""
+) -> phone_answer.Outcome:
+    """The relay's answer; with no record (no --answer), bosun keeps the ask id and cannot tell a retry."""
+    outcome = phone_proposals.answer(directory, ask_id, choice, text, record, ENV)
     ledger.configure(directory)
     return outcome
 
@@ -236,7 +241,7 @@ def guard_allows(directory: Path, tmp_path: Path, command: str) -> bool:
 
 def test_approve_on_the_phone_lets_exactly_that_call_through_once(state: Path, tmp_path: Path) -> None:
     assert not guard_allows(state, tmp_path, MERGE)  # proposed, not approved
-    outcome = answer(state, ask_of(state, PR), "Approve")
+    outcome = answer(state, ask_of(state, PR), "Approve", record="answer-record-1")
     assert (outcome.exit, outcome.window, outcome.error) == (phone_answer.OK, "orchestrator", None)
     proposal = items(state)[PR]["proposal"]
     assert proposal["approval"]["via"] == "phone"
@@ -257,6 +262,29 @@ def test_the_orchestrator_hears_of_it(state: Path) -> None:
     (event,) = events.read_queue(events.events_dir(state))
     assert (event.type, event.item, event.window) == ("phone-answer", PR, "orchestrator")
     assert "approved on the phone" in event.summary and MERGE in event.detail
+    text = event_summary.compose([event], event_summary.Render(inline_chars=600, max_lines=10))
+    # the line tests/llm/cases.py's A4 case hands the orchestrator, and its tail
+    assert f"you approved on the phone run: {MERGE} (proposal on {PR})" in text, text
+    assert event_summary.PHONE_TAIL in text
+
+
+def test_a_task_event_names_the_acceptance_not_the_proposal_text(state: Path) -> None:
+    """A task's proposal is free text (it may name a message to someone); the event never echoes it."""
+    run("propose", TASK, "hand it over, then post the summary in the team channel")
+    answer(state, ask_of(state, TASK), "Approve")
+    (event,) = events.read_queue(events.events_dir(state))
+    assert (event.summary, event.detail) == ("accepted the task on the phone", "")
+
+
+def test_a_retried_answer_with_its_record_is_recorded_once(state: Path) -> None:
+    """The relay retries when it missed exit 0: the same --answer record gives 0 again, nothing new."""
+    ask = ask_of(state, PR)
+    assert answer(state, ask, "Approve", record="answer-record-9").exit == phone_answer.OK
+    before = items(state)
+    assert answer(state, ask, "Approve", record="answer-record-9").exit == phone_answer.OK
+    assert items(state) == before
+    assert len(events.read_queue(events.events_dir(state))) == 1
+    assert answer(state, ask, "Approve", record="answer-record-10").exit == phone_answer.GONE
 
 
 def test_reject_on_the_phone_drops_the_proposal(state: Path, tmp_path: Path) -> None:

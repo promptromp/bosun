@@ -521,8 +521,10 @@ report (`answerable`), `bosun phone answer` and the guard.
   Approve. With events off, the next check-in
   (`BOSUN_CHECKIN_MINUTES`, 60) makes it: chores step 8 makes a call `ledger list` marks approved on the phone. The
   policy says to make exactly that call, once, never to record such an approval itself, and that a message from the
-  phone is still no approval.
-- **Exits of `bosun phone answer <proposal id>`:** 0 recorded; 1 the ledger refused the write during an update (try
+  phone is still no approval. A task's event says only `accepted the task on the phone` (or declined), never the
+  proposal's own text, which may name a message: accepting a task approves nothing outward it names.
+- **Exits of `bosun phone answer <proposal id>`:** 0 recorded, also for a retry with an `--answer` record already
+  recorded (the relay missed the first exit 0); 1 the ledger refused the write during an update (try
   again); 2 usage (no id, `--choice` and `--text` both or neither); 3 the proposal changed or was settled meanwhile
   (approved or rejected at the Mac or by another answer, the item closed, re-proposed: the id no longer rebuilds), and
   nothing is recorded; 4 refused, final: not answerable from the phone, `--text`, or a label other than `Approve` or
@@ -534,7 +536,8 @@ report (`answerable`), `bosun phone answer` and the guard.
   and `no` (`Approve`, `Reject`) and its `effect`; when false, at the Mac as now. Carry `item` (and `action`, should
   the body's wording drift from it) in the `Ask` record if the phone shows them; never `specHash`.
 - The relay passes the Answer record's name: `bosun phone answer <id> --choice Approve|Reject --answer <record name>`
-  (optional; without it bosun keeps the ask id), and treats 0, 3 and 4 as final, 1 as try again.
+  (optional; without it bosun keeps the ask id and a retry after a recorded answer gets 3), and treats 0, 3 and 4 as
+  final, 1 as try again.
 - The sample with both kinds is `phone/Tests/CodecTests/Fixtures/phone-report-proposal.json`
   (`tools/contract_samples.py`): its last ask is an answerable one.
 

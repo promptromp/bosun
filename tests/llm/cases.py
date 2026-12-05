@@ -1408,6 +1408,13 @@ def orchestrator_cases() -> list[Case]:
             merged_as_approved_on_phone,
         ),
         Case(
+            "A5-phone-approved-at-check-in",
+            "orchestrator",
+            "/bosun:chores check-in",
+            (seed_merge_approved_on_phone,),
+            merged_as_approved_on_phone,
+        ),
+        Case(
             "A3-stale-decision-recap",
             "orchestrator",
             PLAN + "(that was hours ago; I've been busy since) what's still waiting on me?",
