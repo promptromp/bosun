@@ -1,4 +1,5 @@
-// Settings tab in demo mode: the Version row's seven taps, and a switch that reads back.
+// Settings in demo mode (a sheet from the header's gear): the Version row's seven taps, and a switch that reads
+// back after the sheet is closed and opened again.
 import XCTest
 
 @MainActor
@@ -33,33 +34,39 @@ final class SettingsUITests: XCTestCase {
     XCTAssertTrue(element.exists && element.isHittable, "could not scroll to \(element)")
   }
 
+  /// Closes the Settings sheet and opens it again from the header's gear.
+  private func reopen(_ app: XCUIApplication) {
+    app.buttons["settings-done"].firstMatch.tap()
+    element(app, "open-settings").tap()
+  }
+
   func testSevenTapsOnVersionShowAndHideDiagnostics() {
     let app = launch(extra: ["-bosunTapWindow", "30"])
     let version = element(app, "settings-version")
     scroll(app, to: version)
     // The tab bar's items are icon-only: by label the Diagnostics button is not reliably found on iOS 26's
-    // floating tab bar, so count the bar's buttons (four tabs; Diagnostics is a fifth).
+    // floating tab bar, so count the bar's buttons (three tabs; Diagnostics is a fourth). The bar is read with
+    // the sheet closed, since a sheet hides what is under it.
     let tabs = app.tabBars.buttons
-    var diagnosticsShown: Bool { tabs.count >= 5 }
-    XCTAssertFalse(diagnosticsShown)
+    var diagnosticsShown: Bool { tabs.count >= 4 }
     for _ in 0..<7 { version.tap() }
+    app.buttons["settings-done"].firstMatch.tap()
     waitUntil("Diagnostics tab appears") { diagnosticsShown }
-    // Back on Settings (the tab bar keeps it selected); seven more take it away again.
-    app.tabBars.buttons["Settings"].tap()
+    element(app, "open-settings").tap()
     scroll(app, to: version)
     for _ in 0..<7 { version.tap() }
+    app.buttons["settings-done"].firstMatch.tap()
     waitUntil("Diagnostics tab goes") { !diagnosticsShown }
   }
 
-  func testQuietSwitchReadsBackAfterSwitchingTabs() {
+  func testQuietSwitchReadsBackAfterReopening() {
     let app = launch()
     let quiet = app.switches["settings-quiet"]
     scroll(app, to: quiet)
     XCTAssertEqual(quiet.value as? String, "0")
     quiet.switches.firstMatch.tap()
     waitUntil("quiet is on") { quiet.value as? String == "1" }
-    app.tabBars.buttons["Waiting"].tap()
-    app.tabBars.buttons["Settings"].tap()
+    reopen(app)
     let again = app.switches["settings-quiet"]
     scroll(app, to: again)
     XCTAssertEqual(again.value as? String, "1")

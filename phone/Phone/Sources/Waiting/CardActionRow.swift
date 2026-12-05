@@ -1,5 +1,5 @@
-// The buttons of a Waiting card: the main answer as an accent capsule, a second as plain text, and snooze
-// and more as round buttons. When they do not fit on one line (a long option, large type, a small phone)
+// The buttons of a Waiting row: the main answer as a teal pill, a second as a filled pill, and snooze and more
+// as bare icons. When they do not fit on one line (a long option, large type, a small phone)
 // snooze and more move to their own line under the answers.
 import SwiftUI
 
@@ -48,8 +48,8 @@ struct CardActionRow: View {
   let ask: Ask
   let handlers: CardHandlers
   @Environment(\.dynamicTypeSize) private var typeSize
-  /// The round buttons grow with the text, so that their glyphs never spill out of them or into each other.
-  @ScaledMetric(relativeTo: .footnote) private var diameter: CGFloat = 36
+  /// The icon buttons' touch target grows with the text.
+  @ScaledMetric(relativeTo: .body) private var target: CGFloat = 44
 
   /// At the accessibility sizes the actions stack, the main answer's label wrapping instead of being cut.
   private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -70,13 +70,13 @@ struct CardActionRow: View {
 
   private var fitting: some View {
     ViewThatFits(in: .horizontal) {
-      HStack(spacing: 4) {
+      HStack(spacing: 8) {
         answers
         Spacer(minLength: 4)
         circles
       }
       VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 4) { answers }
+        HStack(spacing: 8) { answers }
         HStack(spacing: 0) {
           Spacer(minLength: 0)
           circles
@@ -110,7 +110,7 @@ struct CardActionRow: View {
   private var atMacNote: some View {
     Label(CardActions.atMacLabel, systemImage: "desktopcomputer")
       .font(.subheadline.weight(.semibold))
-      .foregroundStyle(Palette.accent)
+      .foregroundStyle(Palette.tealText)
       .frame(minHeight: 44, alignment: .leading)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(CardActions.atMacLabel)
@@ -121,14 +121,15 @@ struct CardActionRow: View {
   /// also on the request's page.
   private func mainButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Text(title).font(.subheadline.weight(.semibold)).lineLimit(stacked ? nil : 1)
+      Text(title).font(BosunType.button).lineLimit(stacked ? nil : 1)
         .truncationMode(.tail)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: stacked)
         .frame(maxWidth: stacked ? .infinity : nil)
-        .foregroundStyle(Palette.accentText)
-        .padding(.horizontal, stacked ? 24 : 18).padding(.vertical, stacked ? 16 : 9)
-        .background(mainShape.fill(Palette.accent))
+        .foregroundStyle(Palette.onTeal)
+        .padding(.horizontal, stacked ? 24 : 20).padding(.vertical, stacked ? 16 : 0)
+        .frame(minHeight: 40)
+        .background(mainShape.fill(Palette.teal))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -145,9 +146,11 @@ struct CardActionRow: View {
 
   private func secondButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-        .foregroundStyle(Palette.accent)
-        .padding(.horizontal, 10)
+      Text(title).font(BosunType.button).lineLimit(1)
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 40)
+        .background(Capsule().fill(Palette.fill))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
@@ -160,7 +163,7 @@ struct CardActionRow: View {
     Menu {
       SnoozeMenuItems(ask: ask, onSnooze: handlers.snooze)
     } label: {
-      circle("clock")
+      icon("clock")
     }
     .buttonStyle(.plain)
     .menuIndicator(.hidden)
@@ -172,7 +175,7 @@ struct CardActionRow: View {
       Menu("Snooze") { SnoozeMenuItems(ask: ask, onSnooze: handlers.snooze) }
       Button("Dismiss", role: .destructive, action: handlers.dismiss)
     } label: {
-      circle("ellipsis")
+      icon("ellipsis")
     }
     .buttonStyle(.plain)
     .menuIndicator(.hidden)
@@ -180,14 +183,12 @@ struct CardActionRow: View {
     .accessibilityIdentifier("more-\(ask.askId)")
   }
 
-  /// A 36-point round button inside the 44-point touch target; both grow with the text.
-  private func circle(_ symbol: String) -> some View {
+  /// A bare icon in the 44-point touch target; it grows with the text.
+  private func icon(_ symbol: String) -> some View {
     Image(systemName: symbol)
-      .font(.footnote.weight(.semibold))
+      .font(.body.weight(.medium))
       .foregroundStyle(Palette.muted)
-      .frame(width: diameter, height: diameter)
-      .background(Circle().fill(Palette.surface2))
-      .frame(width: diameter + 8, height: diameter + 8)
+      .frame(width: target, height: target)
       .contentShape(Rectangle())
   }
 }

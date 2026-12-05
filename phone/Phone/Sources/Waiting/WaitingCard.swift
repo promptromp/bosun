@@ -1,5 +1,6 @@
-// One request on Waiting, as a card: who asked and how long ago, the title, what answering does, and the
-// buttons. Tapping the card outside its buttons opens the request's page (`handlers.open`).
+// One request on Waiting, as an open row on the screen's ground (no box): who asked and how long ago, the
+// title, what answering does in plain words, and the buttons. Tapping the row outside its buttons opens the
+// request's page (`handlers.open`). Rows are parted by thin lines (WaitingList).
 import SwiftUI
 
 struct WaitingCard: View {
@@ -21,44 +22,34 @@ struct WaitingCard: View {
         Spacer(minLength: 8)
         Text(ShortDuration.text(since: ask.sentAt, now: now))
       }
-      .font(.footnote).foregroundStyle(Palette.muted)
-      Text(ask.title).font(.headline).foregroundStyle(Palette.ink)
+      .font(.subheadline).foregroundStyle(Palette.muted)
+      Text(ask.title).font(BosunType.rowTitle).foregroundStyle(Palette.ink)
         .padding(.top, 6)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("title-\(ask.askId)")
       if !ask.subtitle.isEmpty {
         // A proposal's "what it is about" ("GitHub PR · merge · acme/web#9"), under its title.
-        Text(ask.subtitle).font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
+        Text(ask.subtitle).font(.subheadline).foregroundStyle(Palette.muted).padding(.top, 2)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("subtitle-\(ask.askId)")
       }
-      if let happens { box(happens).padding(.top, 11) }
-      CardActionRow(ask: ask, handlers: handlers).padding(.top, 11)
+      if let happens { explanation(happens).padding(.top, 6) }
+      CardActionRow(ask: ask, handlers: handlers).padding(.top, 8)
     }
-    .padding(.top, 16).padding(.bottom, 11).padding(.horizontal, 18)
+    .padding(.top, 14).padding(.bottom, 6)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Palette.surface)
-    .overlay(alignment: .leading) { Palette.needsLine.frame(width: 3) }
-    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    .softShadow()
-    .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .contentShape(Rectangle())
     .onTapGesture(perform: handlers.open)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(spoken(happens, now: now))
     .accessibilityIdentifier("row-\(ask.askId)")
   }
 
-  private func box(_ happens: WhatHappens) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Image(systemName: "arrow.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
-        .accessibilityHidden(true)
-      Text(happens.text).font(.footnote).foregroundStyle(Palette.ink)
-        .lineLimit(happens.clamped ? 2 : nil)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(.vertical, 10).padding(.horizontal, 12)
-    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
+  private func explanation(_ happens: WhatHappens) -> some View {
+    Text(happens.text).font(.body).foregroundStyle(Palette.inkSoft)
+      .lineLimit(happens.clamped ? 2 : nil)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   /// "work, invoice-exporter, 4 minutes ago. Push the fix? Pushes 3 commits…": the card read as one element.

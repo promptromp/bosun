@@ -35,6 +35,9 @@ targets:
       - path: Shared/Activity
       - path: Shared/CardIntents
       - path: Shared/CardViews
+      - path: Shared/Design
+      - path: Shared/Fonts
+        buildPhase: resources
       - path: Shared/Assets.xcassets
     dependencies:
       - target: BosunPhoneNotify
@@ -134,6 +137,9 @@ targets:
       - path: Shared/Activity
       - path: Shared/CardIntents
       - path: Shared/CardViews
+      - path: Shared/Design
+      - path: Shared/Fonts
+        buildPhase: resources
       - path: Shared/Assets.xcassets
     dependencies:
       - sdk: WidgetKit.framework

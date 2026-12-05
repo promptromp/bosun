@@ -10,7 +10,8 @@ Writes, into <out>/Phone/Resources/Assets.xcassets/AppIcon.appiconset:
                         luminance onto the user's tint, so the field must be dark, not white)
 and into <out>/Shared/Assets.xcassets/KnotGlyph.imageset (the app and the widget both compile that catalog):
 KnotGlyph.png, @2x, @3x at 16, 32 and 48 px, black on transparent (a template image), made by keeping the
-logo's dark outline (luminance < 80) and dropping the fills.
+logo's dark outline (luminance < 80) and dropping the fills; and KnotMark.imageset, the knot in its colours on
+clear at 30 points (1x, 2x, 3x) for the app's header, with a dark-mode copy whose navy outline is light.
 
 Pillow is in the dev group (uv sync). Exit status: 0 done.
 """
@@ -34,6 +35,8 @@ SIZE = 1024
 KNOT_WIDTH = 0.78
 OUTLINE_LUMINANCE = 80
 GLYPH_POINTS = 16
+MARKSET = "Shared/Assets.xcassets/KnotMark.imageset"
+MARK_POINTS = 30
 OUTLINE_ON_DARK = (224, 228, 232)
 LANCZOS = Image.Resampling.LANCZOS
 
@@ -141,11 +144,50 @@ def make_glyph(logo: Image.Image, out: Path) -> None:
     (folder / "Contents.json").write_text(json.dumps(glyph_contents(), indent=2) + "\n")
 
 
+def mark_contents() -> dict[str, object]:
+    def entry(look: str, scale: int, suffix: str) -> dict[str, object]:
+        found: dict[str, object] = {
+            "filename": f"KnotMark{look}{suffix}.png",
+            "idiom": "universal",
+            "scale": f"{scale}x",
+        }
+        if look:
+            found["appearances"] = [{"appearance": "luminosity", "value": "dark"}]
+        return found
+
+    scales = ((1, ""), (2, "@2x"), (3, "@3x"))
+    return {
+        "images": [entry(look, scale, suffix) for look in ("", "-dark") for scale, suffix in scales],
+        "info": {"author": "xcode", "version": 1},
+    }
+
+
+def square_on_clear(image: Image.Image) -> Image.Image:
+    """The image cropped to what it draws, centred on a clear square."""
+    image = image.crop(image.getchannel("A").getbbox() or (0, 0, *image.size))
+    side = max(image.size)
+    square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    square.paste(image, ((side - image.width) // 2, (side - image.height) // 2))
+    return square
+
+
+def make_mark(logo: Image.Image, out: Path) -> None:
+    folder = out / MARKSET
+    folder.mkdir(parents=True, exist_ok=True)
+    for look, source in (("", logo), ("-dark", light_outline(logo))):
+        square = square_on_clear(source)
+        for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
+            px = MARK_POINTS * scale
+            square.resize((px, px), LANCZOS).save(folder / f"KnotMark{look}{suffix}.png")
+    (folder / "Contents.json").write_text(json.dumps(mark_contents(), indent=2) + "\n")
+
+
 def make_all(logo_path: Path, out: Path) -> None:
     with Image.open(logo_path) as opened:
         logo = opened.convert("RGBA")
     make_icons(logo, out)
     make_glyph(logo, out)
+    make_mark(logo, out)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

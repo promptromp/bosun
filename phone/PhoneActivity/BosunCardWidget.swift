@@ -19,7 +19,7 @@ struct BosunCardWidget: Widget {
     ActivityConfiguration(for: BosunCardAttributes.self) { context in
       LockScreenCard(state: context.state)
         .padding(LockScreenCard.insets)
-        .activityBackgroundTint(Color.black.opacity(0.8))
+        .activityBackgroundTint(Palette.Card.ground.opacity(0.86))
         .activitySystemActionForegroundColor(.white)
     } dynamicIsland: { context in
       let cardState = context.state
@@ -54,8 +54,8 @@ struct BosunCardWidget: Widget {
         Text(cardState.state == .waiting ? "ask" : (cardState.state == .answered ? "done" : "–"))
           .font(.caption2)
       } minimal: {
-        // The brand mark in every state; orange says "waiting" (the compact trailing text says "ask").
-        KnotGlyph().foregroundStyle(cardState.state == .waiting ? Color.orange : Color.primary)
+        // The brand mark in every state; amber says "waiting" (the compact trailing text says "ask").
+        KnotGlyph().foregroundStyle(cardState.state == .waiting ? Palette.Card.amber : Color.primary)
       }
       // Only while waiting: an idle or answered card has no ask to answer.
       .widgetURL(
@@ -63,7 +63,7 @@ struct BosunCardWidget: Widget {
           ? (cardState.isChoice
             ? CardLink.choose(askId: cardState.askId) : CardLink.voice(askId: cardState.askId)) : nil
       )
-      .keylineTint(.orange)
+      .keylineTint(Palette.Card.amber)
     }
   }
 }
