@@ -485,6 +485,16 @@ workers (CPU slots, docs/development.md). **Open:** the same for any repository'
 per window, or every repo window at a lower priority), a product decision; and which class launchd gives the tmux
 server the morning job starts, which every window inherits.
 
+**Done (2026-12-05), clearing warnings:**
+
+- What's Wrong has Copy, which puts the list on the clipboard.
+- It has Clear Warnings while a warning is listed, which runs the new `bosun status --clear`.
+- A watchdog finding at warning level stays hidden until a full run no longer finds it; when it recurs, it shows
+  again. ERROR lines logged before the clear stop counting.
+- An error, and the state bosun is in (the watchdog not running, a part unread), is never cleared.
+- `clearable` in `status --json` says how many problems a clear would hide.
+- In bosun now; the buttons reach bosun.app with its next release.
+
 **Next:** a DMG download of the notarized app, and a Homebrew cask, which carry what part 2 builds.
 
 ### The iPhone app

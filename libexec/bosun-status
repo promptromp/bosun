@@ -1,5 +1,6 @@
 #!/bin/bash
 # Usage: bosun status [--json]
+#        bosun status --clear [--json]
 #
 # Show the wake schedule, recent sleep/wake events, keep-awake assertions, tmux windows, the Claude
 # Code login (and whether each window gets real replies), the watchdog's checks, proposals awaiting
@@ -42,13 +43,19 @@
 #             attention         the windows that need you, each {"window", "problem"}: a finding about
 #                               one window, in the order of the problems, then a window waiting at a
 #                               prompt that no finding names yet (what `bosun attach <window>` opens)
+#             clearable         how many of the problems `--clear` would hide now (0: offer no Clear)
 #             logs              the log folder
+#   --clear   clear (acknowledge) the warnings listed now: a watchdog finding at warning level, until it goes
+#             away (when it is found again, it shows again), and the ERROR lines logged so far (a new one
+#             shows). An error is never cleared, nor a problem that is the state bosun is in (the watchdog not
+#             running, a part that could not be read). Says what it cleared, or with --json prints the object as
+#             it is after the clear. It writes only the watchdog's state, under the watchdog's lock.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 
 # One JSON object (lib/menu_status_live.py), also when bosun.env cannot be read, which load_config would
 # stop at. The settings the watchdog's checks and the console's readers need are passed explicitly.
-status_json() {
+status_json() { # [--clear [--human]]
   local line settings=()
   read_config
   if [ -n "$BOSUN_ENV_ERROR" ]; then
@@ -57,7 +64,7 @@ status_json() {
   fi
   # shellcheck disable=SC2086  # one name per word, on purpose
   while IFS= read -r line; do settings+=("$line"); done < <(settings_lines $WATCHDOG_SETTINGS BOSUN_TMUX_SOCKET)
-  exec env "${settings[@]}" python3 "$BOSUN_ROOT/lib/menu_status_live.py"
+  exec env "${settings[@]}" python3 "$BOSUN_ROOT/lib/menu_status_live.py" "$@"
 }
 
 case "${1:-}" in
@@ -68,6 +75,13 @@ case "${1:-}" in
   --json)
     [ $# -eq 1 ] || die_usage "--json takes no other argument"
     status_json
+    ;;
+  --clear)
+    case "$*" in
+      "--clear") status_json --clear --human ;;
+      "--clear --json") status_json --clear ;;
+      *) die_usage "--clear takes only --json" ;;
+    esac
     ;;
   "") ;;
   *) die_usage "unknown argument '$1'" ;;

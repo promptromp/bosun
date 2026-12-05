@@ -78,6 +78,9 @@ extension BosunCLI {
 /// and a fetch on a slow network takes its time).
 public enum Bosun {
   public static let status = Command(args: ["status", "--json"], timeout: .seconds(15))
+  /// What's Wrong's Clear: the warnings listed now acknowledged (a finding until it goes away, the ERROR lines
+  /// logged so far); prints the status as it is after.
+  public static let clearProblems = Command(args: ["status", "--clear", "--json"], timeout: .seconds(15))
   public static let checkUpdates = Command(args: ["update", "--check", "--json"], timeout: .seconds(60))
   public static let planUpdate = Command(args: ["update", "--dry-run", "--json"], timeout: .seconds(120))
   public static let update = Command(args: ["update", "--yes"], timeout: .seconds(15), detached: true)

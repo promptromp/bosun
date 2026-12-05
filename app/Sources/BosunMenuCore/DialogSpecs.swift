@@ -268,20 +268,39 @@ public func failureSpec(_ title: String, _ why: String) -> DialogSpec {
 /// What's Wrong: the problems, and, when the status names windows that need you, an offer to open the first in
 /// Terminal (its second button; OK stays the first, so Return and Escape only close it, and opening is a choice).
 /// The others are named, with the command that opens each. A window's own line (one waiting at a prompt, which
-/// is no problem of any level) is listed after the problems.
-public func problemsSpec(_ problems: [String], attention: [WindowAttention] = []) -> DialogSpec {
+/// is no problem of any level) is listed after the problems. With <clearable> warnings among them, a last
+/// button clears them (`bosun status --clear`), saying what that does.
+public func problemsSpec(
+  _ problems: [String], attention: [WindowAttention] = [], clearable: Int = 0
+) -> DialogSpec {
   let windows = windowNames(attention)
   let lines = problems + attention.map(\.problem).filter { !problems.contains($0) }
+  let clear = clearable > 0 ? [ProblemsButton.clear] : []
+  let note = clearable > 0 ? "\n\n" + clearText(clearable) : ""
   guard let first = windows.first else {
     return DialogSpec(
       title: "What's Wrong",
-      message: lines.isEmpty ? "bosun reports nothing wrong right now." : "bosun reports:",
-      scroll: lines.isEmpty ? nil : lines.joined(separator: "\n"), boxes: [], buttons: ["OK"],
-      cancel: nil)
+      message: (lines.isEmpty ? "bosun reports nothing wrong right now." : "bosun reports:") + note,
+      scroll: lines.isEmpty ? nil : lines.joined(separator: "\n"), boxes: [], buttons: ["OK"] + clear,
+      cancel: clear.isEmpty ? nil : 0)
   }
   return DialogSpec(
-    title: "What's Wrong", message: needsYouText(first: first, others: Array(windows.dropFirst())),
-    scroll: lines.joined(separator: "\n"), boxes: [], buttons: ["OK", "Open \(first)"], cancel: 0)
+    title: "What's Wrong", message: needsYouText(first: first, others: Array(windows.dropFirst())) + note,
+    scroll: lines.joined(separator: "\n"), boxes: [], buttons: ["OK", "Open \(first)"] + clear, cancel: 0)
+}
+
+private enum ProblemsButton {
+  static let clear = "Clear Warnings"
+}
+
+private func clearText(_ count: Int) -> String {
+  let these = count == 1 ? "1 warning" : "\(count) warnings"
+  return "Clear Warnings hides \(these) until it happens again; an error stays until it is fixed."
+}
+
+/// Whether the What's Wrong dialog's answer was Clear Warnings: its last button, there only with warnings to clear.
+public func problemsClears(_ spec: DialogSpec, answer: DialogAnswer) -> Bool {
+  spec.buttons.last == ProblemsButton.clear && answer.button == spec.buttons.count - 1
 }
 
 /// The window the What's Wrong dialog's answer opens: the first that needs you, when its second button (Open) was

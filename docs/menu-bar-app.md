@@ -50,6 +50,13 @@ What's Wrong... (yellow and red only), Open Console, Check for Updates..., Setti
 - **Show What's Wrong...** also names a window that needs you (at a first-run or trust screen, a question of your
   shell's startup files, or a prompt) and offers "Open <window>": Terminal running `bosun attach <window>`, where
   you answer it. Closing that Terminal window leaves the window running.
+
+  Copy, under the list, puts its text on the clipboard and leaves the dialog open.
+
+  Clear Warnings (there while a warning is listed) runs [`bosun status --clear`](commands.md#bosun-status). A
+  warning from the watchdog stays hidden until it goes away; when it comes back, it shows again. ERROR lines
+  logged so far stop counting, and a new one shows. An error is never cleared: it stays until it is fixed.
+
 - **Check for Updates...** runs `bosun update --check`. When there is an update, the icon gets a badge and the
   item opens what is new, with Update Now, Remind Me Later and Skip This Version. Update Now shows what
   [`bosun update`](updating.md) would do, then runs it. If the update leaves a window waiting at a prompt for

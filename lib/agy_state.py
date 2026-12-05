@@ -489,6 +489,12 @@ def session_transcript(_entry: dict[str, Any]) -> Path | None:
     return None
 
 
+def received(_entry: dict[str, Any], _text: str, _since: datetime) -> bool:
+    """Never known: bosun reads no agy transcript to see a message queued while a turn ran, so `bosun send`
+    goes by the input line alone."""
+    return False
+
+
 def describe(pid: str) -> dict[str, Any] | None:
     """What `bosun sessions` shows of a running agy: all of its record."""
     return record(pid)

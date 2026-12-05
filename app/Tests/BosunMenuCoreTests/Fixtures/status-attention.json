@@ -9,6 +9,7 @@
       "window": "acme-web"
     }
   ],
+  "clearable": 0,
   "console": {
     "running": false,
     "url": null
