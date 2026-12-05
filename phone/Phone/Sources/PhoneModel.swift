@@ -220,7 +220,8 @@ final class PhoneModel: ObservableObject {
 
   func loadAsks() async {
     if demo {
-      asks = DemoData.asks(now: Date())
+      let now = Date()
+      asks = DemoData.asks(now: now) + (Self.demoProposal ? [DemoData.proposal(now: now)] : [])
       asksError = nil
       recompute()
       return
@@ -371,6 +372,9 @@ final class PhoneModel: ObservableObject {
       }
     }
   }
+
+  /// `-bosunDemoProposal`: in demo mode, an orchestrator proposal joins the requests (`DemoData.proposal`).
+  private static var demoProposal: Bool { ProcessInfo.processInfo.arguments.contains("-bosunDemoProposal") }
 
   /// `-bosunDemoMiss <askId>`: in demo mode, that request's Mac lists its answer as missed once it is answered
   /// (`DemoData.withMiss`).
