@@ -92,11 +92,18 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - a prompt from a subagent, and anything bosun can't read exactly (a prompt it doesn't know fails closed);
 - prompts in Codex and agy windows: bosun reads that they wait, but answers only Claude Code's;
 - the "Type something." row of a question, which takes no text from the phone yet;
-- the orchestrator's proposals that wait for your approval (a message to send, a PR to merge, a task to accept):
-  each shows as "Proposal: <item>" with the action it would take, and you approve it at the Mac, in the
-  orchestrator's window. bosun's side of approving some of them from the phone (a task to accept, a learning
-  change, `gh pr ready` or `gh pr merge` on your own PR) is built; the app follows;
+- the orchestrator's proposals that the phone may not answer (a message to send to someone, any other outward
+  call): they show with what they would do, and you approve them at the Mac, in the orchestrator's window;
 - a request whose answer from the phone didn't reach its window (above).
+
+**The orchestrator's proposals.** Some proposals you can approve from the phone: a task to accept, a learning change,
+and `gh pr ready` or `gh pr merge` on your own PR. Each comes as a request whose title leads with the action ("Merge
+PR: CSV export, part 2"), with a line under it saying what it is about ("GitHub PR · merge · acme/exporter#103").
+Its buttons are **Approve** and **Reject**, both behind Face ID, in the app, in the notification and on the Lock
+Screen card. The request's page shows the exact call or change; there is no voice or typed answer, since bosun
+takes only Approve or Reject for a proposal. Approve lets bosun make exactly that call, once (or accepts the task, or
+says yes to the learning change); Reject drops the proposal (a task is declined for good). A swipe only hides it on
+this phone: it records nothing at the Mac, where the proposal still waits.
 
 ## The tabs
 

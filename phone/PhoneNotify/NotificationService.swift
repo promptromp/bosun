@@ -140,9 +140,11 @@ final class NotificationService: UNNotificationServiceExtension {
       ?? AskMeta(
         variant: .unknown, window: "bosun",
         category: AskCategory.lenient(content.categoryIdentifier))
-    // A choice ask's category follows its options (whatever the subscription said).
-    content.categoryIdentifier =
-      Choice.category(options: meta.options, recommended: meta.recommended) ?? meta.category
+    // A choice ask's category follows its options (whatever the subscription said); a proposal's approval has its
+    // own, with Reject and no Reply.
+    content.categoryIdentifier = NotificationCategory.of(
+      askId: resolved.askId,
+      category: Choice.category(options: meta.options, recommended: meta.recommended) ?? meta.category)
     content.threadIdentifier = Styler.conversationID(window: meta.window, deployment: meta.deployment)
     var info = content.userInfo
     info["askId"] = resolved.askId

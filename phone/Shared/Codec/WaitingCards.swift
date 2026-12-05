@@ -44,6 +44,12 @@ enum CardActions {
     case choose
   }
 
+  /// What the no button says: Reject for a proposal, as bosun calls that answer; Deny for every other request.
+  static func denyLabel(_ ask: Ask) -> String { denyLabel(askId: ask.askId) }
+  static func denyLabel(askId: String) -> String {
+    Proposal.isProposal(askId) ? Proposal.rejectLabel : "Deny"
+  }
+
   static func of(_ ask: Ask) -> (main: Main, second: Second?) {
     if ask.needsMac { return (.atMac, nil) }
     guard ask.isChoice else { return (.approve, .deny) }

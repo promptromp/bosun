@@ -26,6 +26,12 @@ struct WaitingCard: View {
         .padding(.top, 6)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("title-\(ask.askId)")
+      if !ask.subtitle.isEmpty {
+        // A proposal's "what it is about" ("GitHub PR · merge · acme/web#9"), under its title.
+        Text(ask.subtitle).font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("subtitle-\(ask.askId)")
+      }
       if let happens { box(happens).padding(.top, 11) }
       CardActionRow(ask: ask, handlers: handlers).padding(.top, 11)
     }
@@ -60,7 +66,8 @@ struct WaitingCard: View {
     let mac = MacName.text(ask.deployment, macs: macs)
     let age = Ages.spoken(ask.sentAt, now: now)
     let head = "\(mac), \(WindowLabel.text(ask.window)), \(age)."
-    return [head, ask.title, happens?.text].compactMap { $0 }.joined(separator: " ")
+    let subtitle = ask.subtitle.isEmpty ? nil : "\(ask.subtitle)."
+    return [head, ask.title, subtitle, happens?.text].compactMap { $0 }.joined(separator: " ")
   }
 }
 

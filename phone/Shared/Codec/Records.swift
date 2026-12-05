@@ -200,6 +200,8 @@ struct Ask: Codable, Equatable, Sendable {
   var recommended: Int?
   /// What answering sets off, one or two sentences the Mac wrote (a field of its own, never in `meta`); "" if none.
   var effect: String = ""
+  /// A proposal's line under the title, what it is about (`Subtitle`); "" for every other request.
+  var subtitle: String = ""
   /// Set only by `WaitingRule` on a request back in Waiting because a phone answer to it never reached its window:
   /// the relay's word for why (`AnswerMiss`). Never stored or sent: it is worked out again from the Macs' reports.
   var missed: String?
@@ -211,6 +213,8 @@ struct Ask: Codable, Equatable, Sendable {
   }
 
   var isChoice: Bool { !options.isEmpty }
+  /// An orchestrator proposal, known by its id (`Proposal`).
+  var isProposal: Bool { Proposal.isProposal(askId) }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
   /// The agent's own dialog, or a request whose phone answer missed (the relay types no other answer to it): only
   /// the Mac can answer it, so no screen, intent or notification offers an answer.

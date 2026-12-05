@@ -112,7 +112,7 @@ struct CardButtons: View {
       }
       .tint(.green)
       Button(intent: CardDenyIntent(askId: state.askId, deployment: state.deployment)) {
-        Label("Deny", systemImage: "xmark")
+        Label(CardActions.denyLabel(askId: state.askId), systemImage: "xmark")
       }
       .tint(.red)
       if let url = CardLink.voice(askId: state.askId) {
