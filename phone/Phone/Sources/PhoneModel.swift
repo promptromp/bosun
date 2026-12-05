@@ -23,6 +23,8 @@ final class PhoneModel: ObservableObject {
   @Published var history: [HistoryEntry] = []
   @Published var macs: [MacRecord] = []
   @Published var macsError: String?
+  /// When each Mac was forgotten, for this run of the app (`MacForget.visible`, `forgetMac`).
+  var forgotten: [String: Date] = [:]
   /// A DEBUG build launched with `-bosunDemo`: asks, History and Macs come from `DemoData`, and
   /// nothing is written to iCloud.
   let demo = BosunConfig.demo
@@ -270,14 +272,14 @@ final class PhoneModel: ObservableObject {
   /// is worked out again.
   func loadMacs() async {
     if demo {
-      macs = DemoData.macs(now: Date())
+      macs = MacForget.visible(DemoData.macs(now: Date()), forgotten: forgotten)
       macsError = nil
       recompute()
       return
     }
     do {
       let fetched = try await PhoneCloud.fetchMacs()
-      macs = fetched
+      macs = MacForget.visible(fetched, forgotten: forgotten)
       macsError = nil
       ClosedAsksStore.save(MacRows.closedMap(fetched))
       recompute()

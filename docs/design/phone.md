@@ -199,6 +199,13 @@ The relay deletes records once a day, at most 200 in all per sweep: `Answer` and
 `Ask`: a device check must first show that deleting one in the `Asks` zone doesn't set off the alerting
 subscription.
 
+The phone deletes one kind: a `Mac` record, when you forget that Mac (`MacForget`, `PhoneModel.forgetMac`). Only a
+Mac with a report older than 15 minutes and no request in the last day offers Forget, since a recent request would
+keep its row listed. The phone deletes every `Mac` record whose cleaned name is the row's, and a record already gone
+counts as deleted. A Mac whose relay still runs writes its record again with its next report (the relay saves it
+whole, `allKeys`), so only a dead Mac stays away. Until a newer report, the phone also hides the forgotten Mac's
+records for the rest of its run, since a query can still return a record just deleted.
+
 ## Where the identifiers come from
 
 Every identifier the app is built and signed with derives from `app/publisher.json`, the one file that may hold the

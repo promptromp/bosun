@@ -36,6 +36,7 @@ struct MacPageView: View {
       bosunSection
       tellSection
       runSection
+      ForgetMacSection(deployment: deployment)
     }
     .navigationTitle(mac)
     .navigationBarTitleDisplayMode(.inline)
