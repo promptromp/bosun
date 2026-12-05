@@ -2213,15 +2213,19 @@ phone_bash() {
   check "... a No: the touch does not run" test ! -e "$PW_DIR/probe-phone-text"
   check "... and the text reaches Claude as a prompt in its transcript" wait_for 30 phone_text_in_transcript
 }
+hook_answers() { # how many answers the hook gave, by its log
+  cat "$STATE"/logs/hook-*.log 2>/dev/null | grep -c "decide: $PW .* answered from the phone"
+}
 phone_questions() {
-  local id
+  local id before
   pw_send phone-wrapped "$(q_wrapped)" && pw_await phone-wrapped 120 || return 1
-  id="$(phone_ask question id)"
+  id="$(phone_ask question id)" before="$(hook_answers)"
   check "a question whose title wraps on the screen is in the report" test -n "$id"
   check "... its hook waiting" wait_for 10 bridge_waits "$id"
   check "bosun phone answer --choice 'Not on phone' exits 0" phone_answer_json "$id" "Not on phone" 0
   pw_settle phone-wrapped
   check "... and Claude got that answer" wait_for 30 tool_result_has "Not on phone"
+  check "... through the hook, not keys (its log says it answered)" test "$(hook_answers)" -gt "$before"
   pw_send phone-terminal "$(q_one)" && pw_await phone-terminal 120 || return 1
   id="$(phone_ask question id)"
   check "a question answered at the Mac first: its hook waits" wait_for 10 bridge_waits "$id"
@@ -2232,9 +2236,26 @@ phone_questions() {
   pw_settle phone-terminal
   check "... and Claude got the Mac's answer, not the phone's" wait_for 30 tool_result_has "Cherry"
 }
+phone_keys_wrapped() { # the fallback, for a window started without the hook: the keys, the title read across lines
+  local id
+  pw_send phone-keys "$(q_wrapped)" && pw_await phone-keys 120 || return 1
+  id="$(phone_ask question id)"
+  check "without the hook, a wrapped question is in the report" test -n "$id"
+  check "... no hook waits at it" test ! -e "$STATE/decide/$PW/${id%%:*}.json"
+  check "bosun phone answer types its key: exits 0 (the screen check reads the wrapped title)" phone_answer_json "$id" "Seen on phone" 0
+  pw_settle phone-keys
+  check "... and Claude got that answer" wait_for 30 tool_result_has "Seen on phone"
+}
 phone_answer_live() {
-  echo "the phone's answers to a real Claude's prompts, through its PermissionRequest hook"
+  echo "the phone's answers to a real Claude's prompts: by keys without the hook, then through it"
   PW_TRANSCRIPT="" # this window's own, not the prompts part's from earlier in the run
+  PW_ENV_EXTRA='BOSUN_PHONE_BRIDGE="0"'
+  if prompts_setup; then
+    check "the window's launch has no bridge hook" bash -c '! grep -q "hook decide --window" <<<"$(ps -o command= -p "$1")"' _ "$(pid_of "$PW")"
+    phone_keys_wrapped
+  fi
+  prompts_teardown
+  PW_TRANSCRIPT=""
   PW_ENV_EXTRA='BOSUN_PHONE_BRIDGE="1"'
   if prompts_setup; then
     check "the window's launch has the bridge's hook" bash -c 'grep -q "hook decide --window" <<<"$(ps -o command= -p "$1")"' _ "$(pid_of "$PW")"

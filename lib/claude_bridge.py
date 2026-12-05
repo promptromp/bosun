@@ -134,17 +134,24 @@ class Live:
     """prompt_bridge.HookPorts for one request: the call ended when the session's signals say so (its
     PostToolUse, the turn's end), its transcript has the call's result, or its record no longer waits."""
 
-    def __init__(self, state: Path, window: str, call: str, payload: Mapping[str, Any]) -> None:
-        self.state, self.window, self.call = state, window, call
+    def __init__(
+        self,
+        state: Path,
+        window: str,
+        call: str,
+        payload: Mapping[str, Any],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.state, self.window, self.call, self.clock = state, window, call, clock
         self.session = str(payload["session_id"])
         transcript = payload.get("transcript_path")
         self.transcript = Path(transcript) if isinstance(transcript, str) and transcript else None
-        self.started = time.monotonic()
+        self.started = clock()
         self.seen_waiting = False
         self.pid: int | None = None
 
     def now(self) -> float:
-        return time.monotonic()
+        return self.clock()
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
@@ -167,11 +174,11 @@ class Live:
             self.pid = claude_state.live_pid(self.session)
         entry = claude_state.record(self.pid) if self.pid is not None else None
         if entry is None or entry.get("sessionId") != self.session:
-            return time.monotonic() - self.started > SETTLE_SECONDS
+            return self.clock() - self.started > SETTLE_SECONDS
         if entry.get("status") == "waiting":
             self.seen_waiting = True
             return False
-        return self.seen_waiting or time.monotonic() - self.started > SETTLE_SECONDS
+        return self.seen_waiting or self.clock() - self.started > SETTLE_SECONDS
 
     def transcript_ended(self) -> bool:
         if self.transcript is None:
@@ -191,14 +198,18 @@ class Live:
 
 
 def bound_call(
-    state: Path, window: str, payload: Mapping[str, Any], sleep: Callable[[float], None]
+    state: Path,
+    window: str,
+    payload: Mapping[str, Any],
+    sleep: Callable[[float], None],
+    clock: Callable[[], float] = time.monotonic,
 ) -> str | None:
     """bind, waiting up to BIND_SECONDS for the call's PreToolUse line to land."""
-    deadline = time.monotonic() + BIND_SECONDS
+    deadline = clock() + BIND_SECONDS
     while True:
         entries = signals.Signals.load(state, window, str(payload["session_id"])).entries
         call = bind(payload, entries)
-        if call is not None or time.monotonic() >= deadline:
+        if call is not None or clock() >= deadline:
             return call
         sleep(0.2)
 
@@ -220,10 +231,10 @@ def hook(window: str, payload: Mapping[str, Any], state: Path) -> str:
         prompt_bridge.clear(state, window, call)
 
 
-def log_error(env: Mapping[str, str], message: str) -> None:
-    """One stamped ERROR line in the hook log (stderr when there is no log folder): never on stdout, which is
-    the hook's answer."""
-    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} [hook] ERROR: {message}\n"
+def log_line(env: Mapping[str, str], message: str) -> None:
+    """One stamped line in the hook log (stderr when there is no log folder): never on stdout, which is the
+    hook's answer."""
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} [hook] {message}\n"
     log_dir = env.get("BOSUN_LOG_DIR")
     with contextlib.suppress(OSError):
         if log_dir:
@@ -243,11 +254,12 @@ def main(argv: Sequence[str], env: Mapping[str, str]) -> int:
         payload = json.loads(sys.stdin.read() or "{}")
         said = hook(args.window, payload if isinstance(payload, dict) else {}, Path(env["BOSUN_STATE_DIR"]))
     except Exception as error:  # noqa: BLE001 (a failing hook must decide nothing: Claude Code shows its dialog)
-        log_error(env, f"bosun hook decide --window {args.window} failed: {error!r}")
+        log_line(env, f"ERROR: bosun hook decide --window {args.window} failed: {error!r}")
         return 0
     if said:
         sys.stdout.write(said + "\n")
         sys.stdout.flush()
+        log_line(env, f"decide: {args.window} {payload.get('tool_name')} answered from the phone")
     return 0
 
 

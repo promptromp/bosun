@@ -99,6 +99,10 @@ of truth, so don't copy rules into this file.
   check (`check_bump`, `BOSUN_APPROVALS_CHECK_REVIEW_THREADS`) and by `lib/review_watch.py`
   (`bosun review-watch`: new reviews on my PRs after their last hand-over, recorded as
   `review-arrived` and queued as `review` events; design: `docs/design/events.md`).
+  `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
+  or Bash command with no keys; `bridge_hook_settings` in `lib/common.sh` adds it with `BOSUN_PHONE_BRIDGE`) over
+  `lib/prompt_bridge.py` (pure files: the hook's request, the answer handed once, withdrawn or taken; the agent-neutral
+  `Decider` an agent's `AskReader.decide` names); design: `docs/design/prompt-answers.md`.
   `lib/claude_state.py`: everything read or written in Claude Code's own files (transcripts,
   running-session records, folder trust, error replies, `claude auth status`, the login check
   request); bash reaches them only through it, but for `bosun doctor` showing your saved default. `lib/signals.py`: Claude Code's own signals,

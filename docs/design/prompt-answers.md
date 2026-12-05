@@ -225,9 +225,26 @@ Every exit 3 and 4 in `lib/phone_answer.py` maps to exactly one of these. The as
   `Press`; each reason.
 - **Smoke:** `bosun hook decide` with the fake Claude: an answer file in, the decision JSON out; nothing out on each
   way of giving up.
-- **Live (`tests/sandbox.sh mac live claude`, part `phone-answer`):** a wrapped question and a short one answered
-  through the bridge, a permission allowed and denied, a stale answer that must not land, a terminal answer that
-  wins, and the keys fallback with the hook absent.
+- **Live (`tests/sandbox.sh mac live claude`, part `phone-answer`):** with the hook off, a wrapped question
+  answered by keys (B); with it on, the hook waiting while the dialog shows (fact 6), a Bash Yes and a No with the
+  phone's text (the deny's `interrupt` stopping the turn, the text arriving as a prompt), a wrapped question answered
+  through the hook (its log line says so), and a terminal answer that wins (the hook lets go, the phone then gets 3,
+  `gone`). Facts 7 to 9 and 13 (a late decision never landing on a later prompt, two hooks, the hour's timeout)
+  rest on the recorded lab runs under `lab/`, not on the live part.
+
+Built as: `tests/unit/test_prompt_bridge.py`, `test_claude_bridge.py` (the binding, the output, and what ends the
+wait on an injected clock), `test_claude_prompts.py` (`TestWrappedQuestions`), `test_phone_answer.py`
+(`TestReasons`, `TestBridge`); the smoke section `phone-bridge`.
+
+## Limits as built
+
+- **A Bash call refused at the Mac and tried again** in the same turn may leave the first PreToolUse with no end
+  line: the request then matches two open calls, binds nothing, and the keys answer it (a unit test pins this).
+- **The answer file is no new power.** Anything that can write `$BOSUN_STATE_DIR/decide/` (my own shell, a window
+  allowed to) could already type into a window with `tmux send-keys`; `bosun phone answer` stays the guard's
+  "never" for the orchestrator.
+- **A window gets the hook when it starts.** Windows running before the relay was turned on use the keys until
+  `bosun refresh` restarts them.
 
 ## Decisions
 

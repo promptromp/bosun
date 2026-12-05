@@ -204,5 +204,116 @@ class Hook(unittest.TestCase):
         self.assertIn("ERROR", "".join(p.read_text() for p in logs.glob("hook-*.log")))
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.t = 100.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class LiveEnded(unittest.TestCase):
+    """What tells the hook to let go (a terminal answer wins): its call's end in the signals, the turn's end,
+    the session's record no longer waiting, the call's result in the transcript; on a clock it is given."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        self.clock = Clock()
+        self.records: list[dict[str, Any] | None] = []
+        session = str(QUESTION_REQUEST["session_id"])
+        import claude_state
+
+        def record(_pid: int) -> dict[str, Any] | None:
+            return self.records[0] if self.records else None
+
+        for name, value in (("live_pid", lambda _s: 4242), ("record", record)):
+            patcher = mock.patch.object(claude_state, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.session = session
+        self.live = claude_bridge.Live(self.state, WINDOW, CALL_ID, QUESTION_REQUEST, clock=self.clock)
+
+    def status(self, status: str | None, session: str | None = None) -> None:
+        self.records[:] = [
+            None if status is None else {"status": status, "sessionId": session or self.session}
+        ]
+
+    def signal(self, data: Mapping[str, Any], seconds: int) -> None:
+        signals.append(self.state, WINDOW, line(data, seconds), 1 << 20)
+
+    def test_a_record_that_waits_then_does_not(self) -> None:
+        self.status("waiting")
+        self.assertFalse(self.live.record_ended())
+        self.clock.t += 1
+        self.status("busy")
+        self.assertTrue(self.live.record_ended())
+
+    def test_a_record_not_waiting_yet_counts_only_past_the_settle(self) -> None:
+        self.status("busy")
+        self.assertFalse(self.live.record_ended())
+        self.clock.t += claude_bridge.SETTLE_SECONDS + 1
+        self.assertTrue(self.live.record_ended())
+
+    def test_no_record_or_another_sessions_counts_only_past_the_settle(self) -> None:
+        for status, session in ((None, None), ("waiting", "another-session")):
+            with self.subTest(status=status, session=session):
+                live = claude_bridge.Live(self.state, WINDOW, CALL_ID, QUESTION_REQUEST, clock=self.clock)
+                self.status(status, session)
+                self.assertFalse(live.record_ended())
+                self.clock.t += claude_bridge.SETTLE_SECONDS + 1
+                self.assertTrue(live.record_ended())
+
+    def test_its_calls_end_or_the_turns_in_the_signals(self) -> None:
+        for event in ("PostToolUse", "PostToolUseFailure", "Stop"):
+            with self.subTest(event=event), tempfile.TemporaryDirectory() as tmp:
+                live = claude_bridge.Live(Path(tmp), WINDOW, CALL_ID, QUESTION_REQUEST, clock=self.clock)
+                signals.append(Path(tmp), WINDOW, line(QUESTION_CALL), 1 << 20)
+                self.assertFalse(live.signal_ended())
+                signals.append(
+                    Path(tmp), WINDOW, line({**QUESTION_CALL, "hook_event_name": event}, 1), 1 << 20
+                )
+                self.assertTrue(live.signal_ended())
+
+    def test_an_older_calls_end_never_ends_this_one(self) -> None:
+        older = {**QUESTION_CALL, "tool_use_id": "toolu_older"}
+        self.signal(older, 0)
+        self.signal({**older, "hook_event_name": "PostToolUse"}, 1)
+        self.signal(QUESTION_CALL, 2)
+        self.assertFalse(self.live.signal_ended())
+
+    def test_its_result_in_the_transcript(self) -> None:
+        transcript = self.state / "t.jsonl"
+        payload = {**QUESTION_REQUEST, "transcript_path": str(transcript)}
+        live = claude_bridge.Live(self.state, WINDOW, CALL_ID, payload, clock=self.clock)
+        transcript.write_text("")
+        self.assertFalse(live.transcript_ended())
+        result = {"type": "tool_result", "tool_use_id": CALL_ID, "content": "Cherry"}
+        transcript.write_text(json.dumps({"type": "user", "message": {"content": [result]}}) + "\n")
+        self.assertTrue(live.transcript_ended())
+
+
+class BoundCall(unittest.TestCase):
+    def test_waits_for_the_line_then_gives_up(self) -> None:
+        clock = Clock()
+
+        def sleep(seconds: float) -> None:
+            clock.t += seconds
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(claude_bridge.bound_call(Path(tmp), WINDOW, QUESTION_REQUEST, sleep, clock))
+            self.assertGreaterEqual(clock.t, 100 + claude_bridge.BIND_SECONDS)
+
+    def test_a_call_refused_at_the_mac_then_tried_again_binds_nothing(self) -> None:
+        # A Bash call refused at the Mac may leave its PreToolUse with no end line: the same command again in
+        # the turn has two open calls like it, so the hook decides nothing and the keys answer.
+        first = bash("PreToolUse", "touch x", "toolu_a")
+        again = bash("PreToolUse", "touch x", "toolu_b")
+        self.assertIsNone(
+            claude_bridge.bind(bash("PermissionRequest", "touch x"), [line(again, 1), line(first)])
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
