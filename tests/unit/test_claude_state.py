@@ -391,6 +391,60 @@ class LiveTest(ResolveTestCase):
         self.assertEqual(self.main("--live", "S"), (0, str(os.getpid())))
 
 
+class ReceivedTest(ResolveTestCase):
+    """received: whether a message `bosun send` pasted reached the session, though it still shows in the
+    input line (a busy Claude Code queues it there). The shapes are Claude Code 2.1.337's, from a live
+    transcript."""
+
+    SENT = "Update to ledger item task:2026-12-05/abc123: the merge queue dropped #7.\n\nRebase it on main."
+    PASTED = f'<pasted_content id="3258">\n{SENT}\n</pasted_content id="3258">'
+    SINCE = datetime(2026, 12, 5, 12, 26, 14, tzinfo=UTC)
+
+    def write(self, *entries: dict[str, Any]) -> dict[str, Any]:
+        path = self.project / "s-1.jsonl"
+        path.write_text("".join(json.dumps(e) + "\n" for e in entries))
+        return {"cwd": WORKDIR, "sessionId": "s-1"}
+
+    def queue(self, operation: str, at: str, content: str | None = None) -> dict[str, Any]:
+        entry: dict[str, Any] = {"type": "queue-operation", "operation": operation, "timestamp": at}
+        if content is not None:
+            entry["content"] = content
+        return entry
+
+    def test_queued_while_busy_counts(self) -> None:
+        for operation in ("enqueue", "remove"):
+            with self.subTest(operation=operation):
+                record = self.write(self.queue(operation, "2026-12-05T12:26:15.622Z", self.PASTED))
+                self.assertTrue(resolve.received(record, self.SENT, self.SINCE))
+
+    def test_a_prompt_of_its_own_counts(self) -> None:
+        prompt = {
+            "type": "user",
+            "timestamp": "2026-12-05T12:26:16Z",
+            "message": {"role": "user", "content": self.PASTED},
+        }
+        self.assertTrue(resolve.received(self.write(prompt), self.SENT, self.SINCE))
+
+    def test_an_earlier_send_another_text_or_a_notification_does_not(self) -> None:
+        earlier = self.queue("enqueue", "2026-12-05T12:20:00Z", self.PASTED)
+        other = self.queue(
+            "enqueue",
+            "2026-12-05T12:26:15Z",
+            '<pasted_content id="1">\nsomething else\n</pasted_content id="1">',
+        )
+        picked = self.queue("dequeue", "2026-12-05T12:26:15.7Z")
+        for entries in ((earlier,), (earlier, other, picked)):
+            with self.subTest(entries=len(entries)):
+                self.assertFalse(resolve.received(self.write(*entries), self.SENT, self.SINCE))
+        self.assertFalse(resolve.received(self.write(), self.SENT, self.SINCE))  # no transcript entry at all
+        self.assertFalse(resolve.received({"cwd": WORKDIR}, self.SENT, self.SINCE))  # no session to read
+        self.assertFalse(resolve.received(self.write(earlier), "  ", self.SINCE))
+
+    def test_whitespace_runs_match_as_one(self) -> None:
+        record = self.write(self.queue("enqueue", "2026-12-05T12:26:15Z", self.PASTED))
+        self.assertTrue(resolve.received(record, self.SENT.replace("\n\n", "\n") + "\n", self.SINCE))
+
+
 class RecordsTest(ResolveTestCase):
     def test_registered_and_field(self) -> None:
         self.registry(str(os.getpid()), pid=os.getpid(), status="idle", version="2.0")

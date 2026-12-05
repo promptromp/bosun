@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Mapping
 from contextlib import redirect_stderr, redirect_stdout
@@ -462,6 +463,38 @@ class TestBridge(unittest.TestCase):
         self.assertEqual(ports.handed, [])
 
 
+def long_permission() -> Ask:
+    call = PendingCall("toolu_1", "Bash", {"command": "echo " + "x" * 900}, T0)
+    ask = claude_prompts.permission_ask(WINDOW, call, T0)
+    assert ask.command
+    return ask
+
+
+class TestLongCommand(unittest.TestCase):
+    """A command too long for its body is answered through the agent's hook only: never by keys, even when a
+    screen check would pass."""
+
+    def test_handed_to_the_waiting_hook(self) -> None:
+        for choice, handed in (("Yes", "yes:None"), ("No", "no:None")):
+            with self.subTest(choice=choice):
+                ports = FakePorts(long_permission(), ["any"], hook="takes")
+                self.assertEqual(answer(ports, choice=choice).exit, 0)
+                self.assertEqual((ports.pressed(), ports.done[-1]), ([], ("hand", handed)))
+
+    def test_no_waiting_hook_is_3_unverifiable_and_no_key(self) -> None:
+        reader = replace(
+            CLAUDE, shows=lambda _ask, _screen: True
+        )  # a screen check that would let keys through
+        for text in (None, "Use a shorter one."):
+            with self.subTest(text=text):
+                ports = FakePorts(long_permission(), ["any"], reader_=reader)
+                outcome = answer(ports, choice=None if text else "Yes", text=text)
+                self.assertEqual((outcome.exit, outcome.partial, outcome.reason), (3, False, "unverifiable"))
+                self.assertEqual(
+                    [kind for kind, _ in ports.done if kind != "lock"], []
+                )  # no key, no note, no hand
+
+
 class TestRefusedTextAndFailures(unittest.TestCase):
     def test_text_send_refuses_from_the_relay_is_4(self) -> None:
         for text in ("/model opus", "!rm -rf x", " #remember", "x" * 2001, "  "):
@@ -636,6 +669,26 @@ class TestLivePorts(unittest.TestCase):
         now = datetime.now(UTC)
         self.assertIn(activity.prompt_hash("skip it"), events.pasted_hashes(state, WINDOW, now))
         self.assertEqual(events.phone_hashes(state, WINDOW, now), set())
+
+    def test_reads_stay_within_the_answers_budget(self) -> None:
+        """Each read gets at most 10 s and never past the answer's 50 s; with nothing left it is not run."""
+        ports = phone_live.LivePorts({"BOSUN_STATE_DIR": "/nonexistent"})
+        with mock.patch("phone_live.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, "[]", "")
+            ports.deadline = time.monotonic() + 3
+            ports.tmux("list-windows")
+            self.assertLessEqual(run.call_args.kwargs["timeout"], 3)
+            ports.deadline = time.monotonic() + 300
+            self.assertEqual(ports.entries(), [])
+            self.assertEqual(run.call_args.kwargs["timeout"], phone_live.COMMAND_SECONDS)
+            ports.deadline = time.monotonic() - 1
+            calls = run.call_count
+            with self.assertRaises(subprocess.TimeoutExpired):
+                ports.tmux("list-windows")
+            self.assertEqual(
+                ports.entries(), [], "sessions it cannot read in time: no windows, the ask is gone"
+            )
+            self.assertEqual(run.call_count, calls)
 
     def test_the_bridge_goes_by_the_asks_own_key_and_session(self) -> None:
         state = Path(tempfile.mkdtemp())

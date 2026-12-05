@@ -8,6 +8,8 @@
 //   zone   CKRecordZoneNotification: a static "bosun needs you"; the extension fetches
 //          the Asks zone's changes (fetch-changes, not CKQuery, which lags on Production)
 //          and rewrites the alert from the newest unshown Ask.
+// A request that came late (`Lateness`) and a push with nothing new behind it arrive quietly
+// (`Delivery`); only a fetch that failed keeps the loud generic alert.
 import CloudKit
 import UserNotifications
 
@@ -56,6 +58,8 @@ final class NotificationService: UNNotificationServiceExtension {
     var title: String?
     var body: String?
     var note: String = ""
+    /// What the db and zone paths' fetch found (the query path's push carries its request).
+    var fetch: PushFetch = .found
   }
 
   private func process(_ request: UNNotificationRequest, received: Date) async {
@@ -72,7 +76,8 @@ final class NotificationService: UNNotificationServiceExtension {
     // The real push's size (its userInfo as JSON), to check PushBudget's estimate.
     let pushBytes = Self.bytes(request.content.userInfo)
     let resolved = await resolve(content, items: &items)
-    Self.applyText(resolved, to: content, items: &items)
+    let delivery = Delivery.of(fetch: resolved.fetch, sentAt: resolved.sentAt, now: received)
+    Self.applyText(resolved, delivery: delivery, to: content, items: &items)
     let meta = Self.tag(content, resolved: resolved)
     items.append(
       Self.receivedEvent(resolved, meta: meta, content: content, pushBytes: pushBytes, received: received))
@@ -83,7 +88,16 @@ final class NotificationService: UNNotificationServiceExtension {
     // A choice ask's body says which option is recommended (after the Ask is cached
     // with its own body).
     content.body = Choice.body(content.body, options: meta.options, recommended: meta.recommended)
-    var styled = await Self.present(content, resolved: resolved, meta: meta, items: &items)
+    var styled = await Self.present(
+      content, resolved: resolved, meta: meta, late: delivery == .late, items: &items)
+    // Late, or nothing new behind the push: in Notification Center (and Waiting), quietly, never a burst.
+    if delivery.quiet {
+      styled = Self.quietly(styled)
+      items.append(
+        Recorder.event(
+          delivery == .late ? "nse-late" : "nse-quiet",
+          "path=\(resolved.path) askId=\(resolved.askId) delivered=passive", source: Source.notify))
+    }
     // A push delivered again for a request that is snoozed stays in Notification Center, quietly.
     if resolved.askId != "unknown", Snoozes.holds(askId: resolved.askId, deployment: meta.deployment) {
       styled = Self.quietly(styled)
@@ -115,14 +129,15 @@ final class NotificationService: UNNotificationServiceExtension {
     }
   }
 
-  /// The title and body the path found, or the plain generic alert when a fetch found nothing.
+  /// The title and body the path found, or the plain generic text when a fetch found nothing (quiet) or failed.
   private static func applyText(
-    _ resolved: Resolved, to content: UNMutableNotificationContent, items: inout [Outgoing]
+    _ resolved: Resolved, delivery: Delivery, to content: UNMutableNotificationContent,
+    items: inout [Outgoing]
   ) {
     if let title = resolved.title, !title.isEmpty { content.title = title }
     if let body = resolved.body, !body.isEmpty { content.body = body }
-    if resolved.askId == "unknown", resolved.path == "db" || resolved.path == "zone" {
-      // The fetch failed or found nothing new: the plain generic alert, Approve/Deny's
+    if delivery.generic {
+      // The fetch failed or found nothing new: the plain generic text, Approve/Deny's
       // category (whose answers file as unknown), never a half-styled one.
       content.title = "bosun"
       content.body = "bosun needs you"
@@ -201,12 +216,16 @@ final class NotificationService: UNNotificationServiceExtension {
   }
 
   /// The content styled as card mode says to present it.
+  /// `late`: card mode is skipped (no claim, no wait for the card), since it is delivered quietly anyway.
   private static func present(
-    _ content: UNMutableNotificationContent, resolved: Resolved, meta: AskMeta, items: inout [Outgoing]
+    _ content: UNMutableNotificationContent, resolved: Resolved, meta: AskMeta, late: Bool,
+    items: inout [Outgoing]
   ) async -> UNNotificationContent {
     let variant = meta.variant.presented(category: meta.category)
-    let (presented, why) = await Self.cardModeVariant(
-      askId: resolved.askId, variant: variant, sentAt: resolved.sentAt)
+    let (presented, why) =
+      late
+      ? (variant, "off")
+      : await Self.cardModeVariant(askId: resolved.askId, variant: variant, sentAt: resolved.sentAt)
     if why != "off" {
       items.append(
         Recorder.event(
@@ -295,7 +314,7 @@ final class NotificationService: UNNotificationServiceExtension {
   }
 
   /// The database and zone subscriptions: fetch the Asks zone's changes and show the
-  /// newest unshown Ask; on failure or timeout, the generic alert as it came.
+  /// newest unshown Ask; nothing new, the generic text quietly; on failure or timeout, the generic alert.
   private func changesPath(
     _ path: String, subscriptionID: String?, items: inout [Outgoing]
   ) async -> Resolved {
@@ -309,13 +328,13 @@ final class NotificationService: UNNotificationServiceExtension {
       // Normal: a coalesced push, or one whose Ask an earlier push already showed.
       items.append(
         Recorder.event("nse-nothing-new", "path=\(path) subscription=\(sub)", source: Source.notify))
-      return Resolved(path: path, askId: "unknown", note: "subscription=\(sub) generic")
+      return Resolved(path: path, askId: "unknown", note: "subscription=\(sub) generic", fetch: .nothingNew)
     case .failure(let error):
       items.append(
         Recorder.event(
           "nse-fetch-failed", "path=\(path) subscription=\(sub) error=\(error)",
           source: Source.notify))
-      return Resolved(path: path, askId: "unknown", note: "subscription=\(sub) generic")
+      return Resolved(path: path, askId: "unknown", note: "subscription=\(sub) generic", fetch: .failed)
     }
   }
 

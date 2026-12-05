@@ -60,8 +60,8 @@ actor AsksZoneChanges {
       return .failure(error)
     case .success:
       let (next, left) = PendingPick.take(
-        pending: PendingStore.load(), new: [], now: Date(),
-        shown: ShownAsks.load())
+        pending: PendingStore.load(), new: [], shown: ShownAsks.load(),
+        isGone: { WaitingSet.isGone(askId: $0.askId, deployment: $0.deployment, sentAt: $0.sentAt) })
       PendingStore.save(left)
       if let next { ShownAsks.add(next.askId) }
       return .success((next, left.count))

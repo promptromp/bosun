@@ -29,7 +29,7 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -396,6 +396,10 @@ class State:
     limits: dict[str, dict[str, Any]] = field(default_factory=dict)  # window -> its usage-limit stop
     limit_probe: dict[str, str] | None = None  # the last probe while a window was stopped: at, outcome
     orchestrator_down: dict[str, str] = field(default_factory=dict)  # since, reason, restart_at
+    # The findings you cleared (`bosun status --clear`, the menu's Clear): key -> when. Kept while a full run
+    # still finds them, so one that goes away and comes back shows again. Only a clearable check's (cleared).
+    acknowledged: dict[str, str] = field(default_factory=dict)
+    logs_acknowledged: str | None = None  # the last clear: the status counts ERROR lines logged after it
 
     @classmethod
     def load(cls, state_dir: Path) -> State:
@@ -416,6 +420,8 @@ class State:
             limits=dict(data.get("limits") or {}),
             limit_probe=data.get("limit_probe"),
             orchestrator_down=dict(data.get("orchestrator_down") or {}),
+            acknowledged=dict(data.get("acknowledged") or {}),
+            logs_acknowledged=data.get("logs_acknowledged"),
         )
 
     def save(self, state_dir: Path) -> None:
@@ -1779,6 +1785,25 @@ def record_pending(state: State, report: Report, checks: tuple[Check, ...], now:
     state.pending = pending
 
 
+def cleared(check: Check) -> bool:
+    """Whether a finding of <check> may be cleared (acknowledged) until it goes away: a warning whose key
+    names its episode. An error never is, nor a re-arming check's finding, whose key stays the same across
+    episodes."""
+    return check.severity == "warn" and not check.rearms
+
+
+def acknowledge(state: State, keys: Iterable[str], now: datetime) -> None:
+    """Clear the findings with <keys>, and the ERROR lines logged until <now>."""
+    state.acknowledged.update(dict.fromkeys(keys, stamp(now)))
+    state.logs_acknowledged = stamp(now)
+
+
+def record_acknowledged(state: State, report: Report) -> None:
+    """Forget a cleared finding a full run no longer finds: the next time it comes back, it shows again."""
+    found = {finding.key for _check, result in report.results for finding in result.findings}
+    state.acknowledged = {key: at for key, at in state.acknowledged.items() if key in found}
+
+
 def rearm(state: State, report: Report) -> None:
     """Forget the alerts of a re-arming check that now finds nothing: the problem went away, and
     the next time it comes back it alerts again."""
@@ -1811,6 +1836,7 @@ def commit(ctx: Context, report: Report, checks: tuple[Check, ...], full_run: bo
             ctx.state.orchestrator_down = result.down
     if full_run:
         ctx.state.last_run = stamp(ctx.now)
+        record_acknowledged(ctx.state, report)
 
 
 def compose(verdicts: list[Verdict]) -> str:
@@ -2049,13 +2075,21 @@ def status_data(inputs: Inputs, checks: tuple[Check, ...], state: State | None =
                 "severity": check.severity,
                 "summary": check.summary,
                 "note": result.note,
+                "clearable": cleared(check),
                 "findings": [
-                    {"message": f.message, "decision": decided(f), "window": f.window}
+                    {
+                        "message": f.message,
+                        "decision": decided(f),
+                        "window": f.window,
+                        "key": f.key,
+                        "acknowledged": cleared(check) and f.key in state.acknowledged,
+                    }
                     for f in result.findings
                 ],
             }
             for check, result in report.results
         ],
+        "logs_acknowledged": state.logs_acknowledged,
         "last_run": state.last_run,
         "last_alert": state.last_alert,
     }

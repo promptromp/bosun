@@ -22,7 +22,8 @@ having been typed. `confirmed` means the window stopped waiting within 5 s, or f
 prompt was sent. Nothing is ever retried.
 
 The whole answer stays within TOTAL_SECONDS (50 s), under the relay's 60 s kill: the lock waits at most 10 s,
-each wait 5 s, and the text's `bosun send` at most 30 s and never past the 50.
+each wait 5 s, each read (`bosun sessions`, tmux) at most 10 s, and the text's `bosun send` at most 30 s, none
+of them past the 50 (`LivePorts.command_seconds`): a read with nothing left ends the answer, exit 3.
 """
 
 from __future__ import annotations
@@ -327,7 +328,12 @@ def typed(typing: Typing, ports: Ports) -> Outcome:
     plan = typing.plan
     if not same_ask(plan, ports.read_ask(plan.window)):
         return typing.gone("the window's prompt changed", CHANGED)
-    steps = plan.decided if plan.decided and ports.bridge_waiting(plan.window, plan.ask_id) else plan.steps
+    waits = bool(plan.decided) and ports.bridge_waiting(plan.window, plan.ask_id)
+    if plan.ask.command and not waits:  # a long command is answered through the agent's hook only, never keys
+        return typing.gone(
+            "the prompt's hook no longer waits, and a long command takes no keys", UNVERIFIABLE
+        )
+    steps = plan.decided if waits else plan.steps
     if plan.text is not None:
         ports.note(plan.window, plan.text)  # before the first key, and only for the ask still there
     for step in steps:

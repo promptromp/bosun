@@ -20,7 +20,9 @@
 # it. It also waits while someone typed in that window within BOSUN_SEND_TYPING_MINUTES or its
 # input line holds unsent text (up to BOSUN_SEND_WAIT_SECONDS), looking again each time and before
 # the Enter that the agent still runs there and takes input, and fails unless it took the prompt
-# (the line emptied, no "Unknown command"), so the caller can send it again. It pastes into the
+# (the line emptied, no "Unknown command"), so the caller can send it again. A busy Claude Code queues
+# a message and keeps showing it in the input line until its turn ends: when its transcript has the
+# message, queued since the paste, it is delivered ("queued" in the log), not refused. It pastes into the
 # pane whose agent it checked, even if you moved to another pane of the window meanwhile.
 # --start starts the agent in the window's folder from the window list (the pane's current folder
 # for a window outside the list, or without a sessions.yml). --new and --start exit 0 only once the
@@ -61,7 +63,7 @@ list_windows() {
 # The paste, the Enter and every look at the screen target the pane whose agent was checked (by its id,
 # %N, read with its pid), never the window: a pane you moved to meanwhile never gets the message.
 send_message() {
-  local window="$1" message="$2" pane_pid window_id pane_id agent_pid harness buffer rejected_before
+  local window="$1" message="$2" pane_pid window_id pane_id agent_pid harness buffer rejected_before since taken
   if [ "${BOSUN_SEND_DRY_RUN:-0}" = "1" ]; then
     log "dry-run: would deliver to $SESSION:$window: $(head -c 300 <<<"$message" | tr '\n' ' ')"
     return 0
@@ -73,6 +75,7 @@ send_message() {
   wait_until_pasteable "$window" "$window_id" "$pane_id" "$pane_pid" "$agent_pid" "$harness"
   if via_relay; then note_phone_message "$window" "$message"; else note_bosun_prompt "$window" "$message"; fi
   rejected_before="$(rejected_count "$pane_id" "$harness")"
+  since="$(date +%s)" # a second early at most: an earlier send of the same text is older still
   # A buffer per call, so overlapping sends never swap messages.
   buffer="bosun-send-$$"
   printf '%s' "$message" | tmux_cmd load-buffer -b "$buffer" - || die "tmux could not load the message"
@@ -84,8 +87,13 @@ send_message() {
   refuse_unless_takes_input "$window" "$pane_id" "$pane_pid" "$agent_pid" "$harness" \
     "the message is in its input line, not submitted"
   tmux_cmd send-keys -t "$pane_id" Enter || die "tmux could not press Enter in window '$window'"
-  confirm_taken "$window" "$pane_id" "$rejected_before" "$harness"
-  log "delivered to $SESSION:$window"
+  taken="$(confirm_taken "$window" "$pane_id" "$rejected_before" "$harness" "$agent_pid" "$since" "$message")" ||
+    exit 1
+  if [ "$taken" = queued ]; then
+    log "delivered to $SESSION:$window (queued: its agent is busy and takes it when its turn ends)"
+  else
+    log "delivered to $SESSION:$window"
+  fi
 }
 
 # Dies unless the agent <agent_pid> (on <agent>) of pane <pane_id> (whose process is <pane_pid>) in <window>
@@ -133,15 +141,18 @@ wait_until_pasteable() { # <window> <window_id> <pane_id> <pane_pid> <agent_pid>
 }
 
 # Fails unless the agent in pane <id> took the prompt: no new "Unknown command" reply (the paste
-# ran as a slash command) and, where the input line can be read, the line emptied.
-confirm_taken() { # <window> <pane_id> <rejected count before> <agent>
+# ran as a slash command) and, where the input line can be read, the line emptied, or the agent's own record
+# says it took the message after <since> (a busy Claude Code queues it and leaves it shown in the input line
+# until its turn takes it). Prints "queued" for that, "taken" otherwise.
+confirm_taken() { # <window> <pane_id> <rejected count before> <agent> <agent_pid> <since> <message>
   local deadline=$((SECONDS + BOSUN_SEND_CONFIRM_SECONDS)) status
   while :; do
     [ "$(rejected_count "$2" "$4")" -gt "$3" ] &&
       die "window '$1' ran the paste as an unknown command, so the message was not delivered; send it again"
     input_line "$2" >/dev/null
     status=$?
-    [ "$status" -ne "$INPUT_TYPED" ] && return 0
+    [ "$status" -ne "$INPUT_TYPED" ] && echo taken && return 0
+    printf '%s' "$7" | agent_state received "$5" "$6" && echo queued && return 0
     [ "$SECONDS" -lt "$deadline" ] ||
       die "the message is still in window '$1''s input line after ${BOSUN_SEND_CONFIRM_SECONDS}s; it was not submitted"
     sleep "$PASTE_SETTLE_SECONDS"

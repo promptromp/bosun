@@ -91,7 +91,7 @@ as a plain approval). The notification service extension fetches the record when
 
 | Subscription | Kind | Registered | What it does |
 |---|---|---|---|
-| `bosun-db-v1` | database | at every launch | A plain "bosun needs you" alert with mutable content; the notification service extension rewrites it with the Mac and window as the sender, the title, the buttons for the request's kind, and its interruption level |
+| `bosun-db-v1` | database | at every launch | A plain "bosun needs you" alert with mutable content; the notification service extension rewrites it with the Mac and window as the sender, the title, the buttons for the request's kind, and its interruption level; quietly when the request came late or nothing new was behind the push ([A request that comes late](#a-request-that-comes-late)) |
 | `bosun-zone-asks-v1` | the `Asks` zone | at launch, only if the database one is refused | The same |
 | `bosun-ask-silent-asks-v1` | silent, the `Asks` zone | at every launch | A content-available push with no alert, which wakes the app to update the card |
 | `bosun-ask-silent-v1` | silent, no zone | by hand only (Diagnostics, or the relay's test commands) | The older silent push; whether it covers the `Asks` zone was never established |
@@ -181,6 +181,33 @@ rule, in `CardMode` (`phone/Shared/Codec/CardMode.swift`):
 So the worst case is two alerts, never none. On the device, the one ordinary request sent with card mode on got its
 wake-up 32 seconds late, so the notification alerted after its 3-second wait, as designed. The quiet path is not
 yet proven on a device (see [the next build](#the-next-build)).
+
+### A request that comes late
+
+A request can reach the phone hours after its `sentAt`: the relay just started, or the Mac slept. On 2026-12-05
+the relay created two proposals whose `sentAt` was their `proposed_at`, 6¾ hours back. The extension dropped both
+as stale (a 10-minute limit), so it found nothing new and showed the loud generic "bosun needs you", and the app's
+background path alerted the card for both. The owner's decision: a late request arrives quietly, with its real text.
+
+- **Late** is more than 10 minutes past `sentAt` at receipt (`Lateness`, `phone/Shared/Codec/Lateness.swift`); an
+  unknown `sentAt` is not late.
+- **How a push is delivered** is one pure rule, `Delivery.of`: a request in time alerts as its variant says; a late
+  one gets its own title and buttons, passive with no sound (`nse-late`), skipping card mode's claim and wait; a
+  push with nothing new behind it (coalesced, or its request already shown) shows the generic text quietly
+  (`nse-quiet`); only a fetch that failed or timed out keeps the loud generic alert, since a real request may be
+  behind it.
+- **The card** updates without alerting: `CardClaimFacts.late` keeps `cardShouldClaim` false.
+- **A backlog never bursts:** the zone fetch keeps pending requests of any age and drops only those that have left
+  Waiting (`PendingPick.take` with `WaitingSet.isGone`). A fresh request is still taken first, and each later push
+  takes one more, quietly.
+- **In front**, the app shows a passive notification only in Notification Center, with no banner or sound.
+
+A late time-sensitive request is quiet too, and in front every passive notification (snoozed and passive-variant
+ones included) goes only to Notification Center: the owner's choices (2026-12-05).
+
+Left as it is: a notification with nothing new is still shown, quietly, with the generic text. Hiding it needs the
+`com.apple.developer.usernotifications.filtering` entitlement, which Apple grants on request; the owner asked for it
+on 2026-12-05. Once granted, the extension delivers an empty content for nothing new and it is not shown.
 
 ## Waiting and History
 
@@ -362,9 +389,12 @@ From the TestFlight builds' reviews, in order:
    go idle or move on within seconds, the request's notification gone. First of all a second answer at the Mac
    while that Mac's `Closes` record exists: an update, which `.firesOnRecordUpdate` must deliver, and the push's
    usual case. Then the same in Low Power Mode, and with the app swiped closed (nothing until it opens).
-4. **A lost reply when saving a command** can still lead, on one path, to a second send.
-5. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
-6. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
+4. **A late request on the device** ([above](#a-request-that-comes-late)): with the relay stopped, send two
+   requests, wait more than 10 minutes, start the relay. Both should arrive quietly with their own text (`nse-late`
+   in the Mac's `watch`), the card update with `claim=none`, and no "bosun needs you".
+5. **A lost reply when saving a command** can still lead, on one path, to a second send.
+6. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
+7. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
    cards with what answering does, the fold, snooze and the Working list.
 
 Smaller items left for later, each to check again since some may be moot:

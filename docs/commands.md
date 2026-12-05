@@ -28,7 +28,7 @@ commands print JSON for it, as described there.
 | `bosun quit --plan [--json]` / `quit (--let-finish[=<minutes>] \| --stop-now) [--pause-morning] [--sleep] [--json]` | Stop bosun until `bosun start`, with your say over busy windows, the morning start and the keep-awake. It never touches the ledger, the ontology or the config. See [How a day runs](day.md#stopping-and-starting-again) and [details](#bosun-quit) |
 | `bosun morning [--now [--background]] [--dry-run] [--skip-setup] [--awake-minutes N]` / `morning --at-login` | The morning run: keep the Mac awake, run the setup steps, update the agents that need it, then start or refresh the windows. Its launchd job runs it on your days; `--now` runs it at any hour. See [details](#bosun-morning) |
 | `bosun attach [<window>]` | Attach to bosun's tmux session, on its own tmux server (`tmux -L <socket> attach -t <session>`). With a window's exact name it selects that window first (a name the session has no window of is refused, with the names it has): where you answer what a window asks (a first-run screen, a question of your shell's startup files, a prompt). Detach with the tmux prefix and `d`; the windows run on. Refused inside tmux. The menu bar app's "Open <window>" runs it in Terminal |
-| `bosun status [--json]` | How bosun is: the schedule, recent sleep and wake, the windows and their login, the watchdog's checks, proposals waiting for you, open outreach, today's log. `--json` is the one object the menu bar app polls. See [details](#bosun-status) |
+| `bosun status [--json]`, `status --clear [--json]` | How bosun is: the schedule, recent sleep and wake, the windows and their login, the watchdog's checks, proposals waiting for you, open outreach, today's log. `--json` is the one object the menu bar app polls; `--clear` clears the warnings listed now. See [details](#bosun-status) |
 | `bosun sessions [--json]` | Every window, configured or open, with its kind, folder, agent and status, session id and transcript path (`.agent` in `--json`; `.conversation` is the one its next launch takes up) |
 | `bosun console [--port N] [--open] [--new-token] [--url]` | The local web console over the ledger, the sessions, bosun's health and the ontology; read-only but for the ontology's review decisions. `--url` prints the running console's address, token included ("the console is not running", exit 1, when none runs); run by hand while one serves, it prints that address instead of failing on the port. With `BOSUN_CONSOLE_ALWAYS=1` a launchd job runs it from `bosun start` until `bosun quit`. See [Console](console.md#console) |
 | `bosun refresh [--dry-run] [--drain-only] [--restart-idle] [--unless-active] [window...]` | Per window: restart idle windows on an outdated agent or with a changed model or effort, prompt idle ones with work in flight, start exited ones again. See [Steady state](day.md#steady-state-the-session-already-exists) and [details](#bosun-refresh-and-bosun-launch) |
@@ -235,8 +235,10 @@ shows for a window it leaves running.
   prompt. It is refused while Claude waits at a permission prompt or a question, also one that opens while `send`
   waits. It waits while someone typed in
   that window within `BOSUN_SEND_TYPING_MINUTES` or its input line holds unsent text, up to
-  `BOSUN_SEND_WAIT_SECONDS`, and fails unless Claude took the prompt, so the caller resends. A message of `-` is read
-  from stdin.
+  `BOSUN_SEND_WAIT_SECONDS`, and fails unless Claude took the prompt, so the caller resends. A busy Claude queues the
+  message and keeps showing it in its input line until its turn ends; when the session's transcript has it, queued
+  since the paste, it counts as delivered (the log says "queued"), so `delegate` records the hand-over. A message of
+  `-` is read from stdin.
 - **`send --new`** opens a new window; **`send --start`** starts Claude in a window that has none, in its folder from
   the window list (the pane's own folder for a window outside the list, or without a `sessions.yml`), resuming its
   named session (with no message, it gets the drain prompt). Both run `bosun launch` as the pane's own command, with
@@ -256,6 +258,17 @@ Code login per window, the watchdog's checks, proposals waiting for your approva
 
 `bosun status --json` prints one object, `contract` 1, that says how bosun is; the menu bar app polls it. It only
 reads, always prints the object and exits 0.
+
+`bosun status --clear` clears (acknowledges) the warnings it lists now, as the menu's What's Wrong dialog does with
+Clear:
+
+- A watchdog finding at warning level stays hidden until it goes away. When it is found again, it shows again.
+- ERROR lines logged up to now are no longer counted, and a new one shows.
+- An error is never cleared. Neither is a problem that is the state bosun is in: the watchdog not running, or a
+  part that could not be read.
+
+It says what it cleared; with `--json` it prints the object as it is after the clear. It writes only the
+watchdog's state, under the watchdog's lock.
 
 <details class="note" markdown>
 <summary>The fields of <code>bosun status --json</code></summary>
@@ -278,6 +291,7 @@ reads, always prints the object and exits 0.
 - **`attention`**: the windows that need you, each as `{"window", "problem"}`: a finding about one window (such as
   `stalled-start` or `waiting`), in the order of the problems, then a window waiting at a prompt that the `waiting`
   check has not named yet, which no level counts. `bosun attach <window>` opens it.
+- **`clearable`**: how many of the problems `bosun status --clear` would hide now. At 0 the app offers no Clear.
 
 A missing session is judged by the watchdog's own gate: an error only when it should be running, not while resting,
 starting or quit (`bosun watchdog --status` and the console's health judge it the same way). ERROR lines logged in

@@ -1,5 +1,6 @@
 {
   "attention": [],
+  "clearable": 0,
   "console": {
     "running": false,
     "url": null

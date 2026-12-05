@@ -204,6 +204,24 @@ class FileTest(unittest.TestCase):
         self.assertLess(len(kept), 40)
         self.assertEqual(kept[-1], 39)
 
+    def test_a_trim_keeps_the_sessions_start(self) -> None:
+        """claude_state.adopt finds a window's conversation by its SessionStart line: a long session's other
+        lines never trim it away, and an older start is let go once a newer one is in the half kept."""
+        line = signals.signal_from(ASKING, NOON) or {}
+        signals.append(self.state_dir, "alpha", {"event": signals.SESSION_START, "session": "s1"}, 2000)
+        for n in range(60):
+            signals.append(self.state_dir, "alpha", {**line, "n": n}, 2000)
+        rows = [json.loads(r) for r in signals.signals_path(self.state_dir, "alpha").read_text().splitlines()]
+        starts = [r.get("session") for r in rows if r.get("event") == signals.SESSION_START]
+        self.assertEqual(starts, ["s1"])
+        self.assertEqual(rows[0].get("session"), "s1")
+        self.assertLess(len(rows), 60)
+        signals.append(self.state_dir, "alpha", {"event": signals.SESSION_START, "session": "s2"}, 2000)
+        for n in range(60):
+            signals.append(self.state_dir, "alpha", {**line, "n": n}, 2000)
+        rows = [json.loads(r) for r in signals.signals_path(self.state_dir, "alpha").read_text().splitlines()]
+        self.assertEqual([r.get("session") for r in rows if r.get("event") == signals.SESSION_START], ["s2"])
+
 
 class RecordTest(unittest.TestCase):
     def test_bad_input_is_reported_and_never_raised(self) -> None:

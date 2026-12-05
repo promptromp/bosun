@@ -1652,6 +1652,42 @@ class OverheadChecksTest(WatchdogCase):
         self.assertIn("over 3 days old", result.note)
 
 
+class AcknowledgeTest(WatchdogCase):
+    """A clear (`bosun status --clear`) acknowledges a warning's finding by key: status_data marks it, and a
+    full run forgets it once the finding is gone, so the next time it comes back it shows again."""
+
+    def waiting_finding(self, now: datetime) -> dict[str, Any]:
+        data = watchdog.status_data(self.inputs(now), CHECKS)
+        waiting = next(c for c in data["checks"] if c["name"] == "waiting")
+        self.assertTrue(waiting["clearable"])
+        return dict(waiting["findings"][0])
+
+    def test_a_cleared_warning_is_marked_until_a_full_run_no_longer_finds_it(self) -> None:
+        self.waiting(ORCH_PID, at(MONDAY, "09:00"))
+        found = self.waiting_finding(at(MONDAY, "10:00"))
+        self.assertFalse(found["acknowledged"])
+        with watchdog.locked_state(self.state_dir) as state:
+            watchdog.acknowledge(state, [found["key"]], at(MONDAY, "10:00"))
+        self.assertTrue(self.waiting_finding(at(MONDAY, "10:05"))["acknowledged"])
+        data = watchdog.status_data(self.inputs(at(MONDAY, "10:05")), CHECKS)
+        self.assertEqual(data["logs_acknowledged"], watchdog.stamp(at(MONDAY, "10:00")))
+        self.watch(at(MONDAY, "10:10"))
+        self.assertTrue(
+            self.waiting_finding(at(MONDAY, "10:15"))["acknowledged"]
+        )  # still found: still cleared
+        self.records[ORCH_PID] = {"status": "idle", "statusUpdatedAt": ms(at(MONDAY, "10:16"))}
+        self.watch(at(MONDAY, "10:20"))
+        self.assertEqual(watchdog.State.load(self.state_dir).acknowledged, {})
+        self.waiting(ORCH_PID, at(MONDAY, "10:21"))
+        self.assertFalse(self.waiting_finding(at(MONDAY, "11:00"))["acknowledged"])  # back: shown again
+
+    def test_an_error_or_a_re_arming_check_is_never_clearable(self) -> None:
+        by_name = {check.name: check for check in CHECKS}
+        self.assertFalse(watchdog.cleared(by_name["session-missing"]))  # an error
+        self.assertFalse(watchdog.cleared(by_name["app-missing"]))  # a warning whose key never changes
+        self.assertTrue(watchdog.cleared(by_name["ledger-stuck"]))
+
+
 class FindingWindowTest(WatchdogCase):
     """A finding about one open window names it (Finding.window, never parsed from its key), and status_data
     carries it: what `bosun status --json` lists among the windows that need you."""

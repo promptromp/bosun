@@ -150,6 +150,10 @@ The buttons depend on the request:
 - **A choice with a recommendation:** Use recommended, Choose…, and the round buttons. The button keeps those
   short words whatever the answer's length; the answer itself is on the card, above.
 - **A choice without one:** Choose… and the round buttons.
+- **A command too long for the card** (a Bash permission over 600 characters): bosun sends all of it, up to
+  10,000 characters, while Claude Code waits at the prompt. A phone app that shows long commands opens it whole and
+  scrollable, and offers Approve and Deny only there, never in the notification. Until your app does, it reads
+  "Needs you at the Mac". A command with a secret in it, or longer than that, always does.
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
   on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
@@ -291,6 +295,12 @@ does not alert twice. Either the card alerts and the notification arrives quietl
 notification alerts and the card stays silent. When the phone cannot tell which happened in time, both alert:
 card mode may give you two alerts, but never none. A time-sensitive request always alerts as usual, card or not,
 so that it is read on AirPods and passes a Focus.
+
+**A request that comes late** (more than 10 minutes after it was sent, because the relay just started or the Mac
+slept) arrives quietly: no sound or banner, but in Notification Center and Waiting with its own text and buttons, and
+on the card without an alert. A backlog of old requests never makes a burst of alerts. The plain "bosun needs you"
+alerts only when the phone could not fetch what a notification was about; one with nothing new behind it arrives
+quietly.
 
 ## Siri and AirPods
 

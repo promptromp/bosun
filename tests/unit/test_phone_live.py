@@ -234,7 +234,7 @@ def test_watch_names_each_in_use_readers_folders_once_sorted(tmp_path: Path) -> 
     entries = [_claude_window("a"), _claude_window("b"), {"name": "c", "agent": None}]
     expected = tuple(sorted({str(p) for p in reader.watch(tmp_path)} | {str(tmp_path)}))
     assert phone_live.watch_folders(entries, tmp_path) == expected
-    assert len(expected) == 3
+    assert len(expected) == 4  # signals, sessions, the bridge's folder, the state folder
     # the state folder alone: a ledger write (a proposal) replaces ledger.json there
     assert phone_live.watch_folders([{"name": "x", "harness": "no-reader-agent", "agent": {}}], tmp_path) == (
         str(tmp_path),
@@ -334,3 +334,139 @@ def test_answering_a_proposal_goes_to_the_ledger(tmp_path: Path, capsys: pytest.
     )
     assert phone_live.answer_command(env, args) == 4
     assert json.loads(capsys.readouterr().out)["reason"] == "label-unknown"
+
+
+def test_a_long_command_is_answerable_only_while_the_agent_s_hook_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Shown whole on the phone, answered through `bosun hook decide` alone: without a waiting hook it is at
+    the Mac, its whole command dropped; the hook is asked only for such an ask."""
+    import types
+    from dataclasses import replace
+
+    import agent_state
+    import claude_prompts
+    import claude_state
+    from agent_files import PendingCall
+
+    reader = claude_state.PROFILE.asks
+    assert reader is not None and reader.decide is not None
+    command = "echo " + "x" * 2000
+    asked: dict[str, Any] = {"command": command, "waits": False, "looked": 0}
+
+    def read(_agent: Any, _state: Path, window: str) -> Any:
+        return claude_prompts.permission_ask(
+            window, PendingCall("toolu_1", "Bash", {"command": asked["command"]}, NOW), NOW
+        )
+
+    def waiting(_state: Path, window: str, key: str, session: str) -> bool:
+        asked["looked"] += 1
+        assert (window, key, session) == ("w", "toolu_1", "s"), (window, key, session)
+        return bool(asked["waits"])
+
+    decide = replace(reader.decide, waiting=waiting)
+    profile = replace(claude_state.PROFILE, asks=replace(reader, read=read, decide=decide))
+    monkeypatch.setitem(agent_state.AGENTS, "claude", types.SimpleNamespace(PROFILE=profile))
+    entries = [_claude_window(status="waiting")]
+
+    def ask_now() -> Any:
+        return phone_live.window_facts(entries, Path("."), lambda _w: None, NOW)[0].ask
+
+    asked["waits"] = True
+    ask = ask_now()
+    assert (ask.kind, ask.command, ask.yes) == ("permission", command, "Yes")
+    asked["waits"] = False
+    ask = ask_now()
+    assert (ask.kind, ask.command, ask.effect) == ("dialog", "", phone_live.AT_THE_MAC)
+    looked, asked["command"], asked["waits"] = asked["looked"], "touch probe-digit", True
+    assert ask_now().kind == "permission" and asked["looked"] == looked  # a short one never asks the hook
+
+
+LONG_WINDOW, LONG_SESSION, LONG_CALL = "acme-api", "session-long", "toolu_long"
+LONG_COMMAND = "npm run export -- " + "--customer acme-" * 60
+
+
+def _long_hook(state: Path, monkeypatch: pytest.MonkeyPatch, said: list[str]) -> Any:
+    """The real hook started at LONG_CALL, a long Bash call bound by its signal line, and waiting: its request
+    on disk. Claude Code's own record and transcript are not here, so the call ends only by its signals."""
+    import threading
+    import time
+
+    import claude_bridge
+    import prompt_bridge
+    import signals
+
+    request = {
+        "hook_event_name": "PermissionRequest",
+        "session_id": LONG_SESSION,
+        "tool_name": "Bash",
+        "tool_input": {"command": LONG_COMMAND},
+    }
+    made = signals.signal_from({**request, "hook_event_name": "PreToolUse", "tool_use_id": LONG_CALL}, NOW)
+    assert made is not None
+    signals.append(state, LONG_WINDOW, made, 1 << 20)
+
+    class Live(claude_bridge.Live):
+        def ended(self) -> bool:
+            return self.signal_ended()
+
+    monkeypatch.setattr(claude_bridge, "Live", Live)
+    monkeypatch.setattr(claude_bridge, "DEADLINE_SECONDS", 30)
+    hook = threading.Thread(target=lambda: said.append(claude_bridge.hook(LONG_WINDOW, request, state)))
+    hook.start()
+    deadline = time.monotonic() + 10  # a failsafe against a hang, not a timing assumption
+    while not prompt_bridge.waiting(state, LONG_WINDOW, LONG_CALL, LONG_SESSION):
+        assert time.monotonic() < deadline and hook.is_alive(), "the hook never filed its request"
+        time.sleep(0.05)
+    return hook
+
+
+def test_a_long_command_end_to_end_through_the_real_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook (`bosun hook decide`'s code) waiting at a long Bash call, its request on disk: the report
+    sends it whole under the `-whole` id, `bosun phone answer`'s live ports hand Yes to that hook, which
+    prints allow; once it is gone the prompt is a dialog and the whole id is gone. Only the transcript read
+    and `bosun sessions` are stand-ins; the binding, the request files and the Decider are the real ones."""
+    import types
+    from dataclasses import replace
+
+    import agent_state
+    import claude_prompts
+    import claude_state
+    import phone_answer
+    from agent_files import PendingCall
+
+    reader = claude_state.PROFILE.asks
+    assert reader is not None and reader.decide is not None
+
+    def read(_agent: Any, _state: Path, name: str) -> Any:
+        pending = PendingCall(LONG_CALL, "Bash", {"command": LONG_COMMAND}, NOW)
+        return claude_prompts.permission_ask(name, pending, NOW)
+
+    profile = replace(claude_state.PROFILE, asks=replace(reader, read=read))
+    monkeypatch.setitem(agent_state.AGENTS, "claude", types.SimpleNamespace(PROFILE=profile))
+    entry = {
+        "name": LONG_WINDOW,
+        "harness": "claude",
+        "agent": {"pid": 7, "sessionId": LONG_SESSION, "status": "waiting"},
+    }
+    said: list[str] = []
+    hook = _long_hook(tmp_path, monkeypatch, said)
+
+    def ports() -> phone_live.LivePorts:
+        return phone_live.LivePorts({"BOSUN_STATE_DIR": str(tmp_path)}, run=lambda _argv: json.dumps([entry]))
+
+    (whole_id,) = ports().asks()
+    assert whole_id == f"{LONG_CALL}-whole:7:{LONG_SESSION}"
+    ask = phone_live.window_facts([entry], tmp_path, lambda _w: None, NOW)[0].ask
+    assert ask is not None and ask.command == LONG_COMMAND
+    outcome = phone_answer.answer(whole_id, "Yes", None, ports())
+    hook.join(timeout=30)
+    assert (outcome.exit, outcome.reason) == (0, None), outcome
+    assert json.loads(said[0])["hookSpecificOutput"]["decision"]["behavior"] == "allow"
+
+    left = ports().asks()  # the answer's lock is held until the process exits: no second answer here
+    assert whole_id not in left
+    at_mac = [(i, a.kind, a.command) for i, (_n, a) in left.items()]
+    assert at_mac == [(f"{LONG_CALL}:7:{LONG_SESSION}", "dialog", "")]

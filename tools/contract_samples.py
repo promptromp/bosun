@@ -47,6 +47,7 @@ import signals
 import update
 import update_check
 import update_plan
+import watchdog
 from agent_files import Ask, PendingCall
 from menu_status import SessionGate, StatusFacts
 from phone_report import PhoneFacts, ProposalFacts, WindowFacts
@@ -87,10 +88,30 @@ def window(name: str, status: str | None = "idle", exists: bool = True) -> dict[
     return {"name": name, "kind": "session", "window": exists, "agent": agent}
 
 
+CHECKS_BY_NAME = {check.name: check for check in watchdog.CHECKS}
+
+
 def check(name: str, severity: str, *messages: str, window: str | None = None) -> dict[str, Any]:
     """A check as `watchdog.status_data` gives it; <window>: the window its findings are about."""
-    findings = [{"message": m, "decision": "alerts now", "window": window} for m in messages]
-    return {"name": name, "severity": severity, "summary": "", "note": "", "findings": findings}
+    findings = [
+        {
+            "message": m,
+            "decision": "alerts now",
+            "window": window,
+            "key": f"{name}:{n}",
+            "acknowledged": False,
+        }
+        for n, m in enumerate(messages)
+    ]
+    clearable = watchdog.cleared(CHECKS_BY_NAME[name])
+    return {
+        "name": name,
+        "severity": severity,
+        "summary": "",
+        "note": "",
+        "clearable": clearable,
+        "findings": findings,
+    }
 
 
 def watchdog_checks(*checks: dict[str, Any]) -> dict[str, Any]:
@@ -615,11 +636,36 @@ PROPOSAL_FACTS = replace(
 )
 
 
+# The sample's Mac with a long command waiting in acme-api, its hook waiting at it: the `command` kind, whole
+# (docs/design/phone-relay.md, "Long commands"). A phone that does not know the kind shows it at the Mac.
+def _command_facts() -> PhoneFacts:
+    command = (
+        'gh api graphql -f query=\'query { repository(owner: "acme", name: "exporter") { pullRequests('
+        "states: OPEN, first: 20) { nodes { number title headRefName mergeable reviewDecision "
+        "author { login } createdAt updatedAt additions deletions changedFiles "
+        "labels(first: 10) { nodes { name } } commits(last: 1) {"
+        " nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes { ... on CheckRun { name "
+        "conclusion } ... on StatusContext { context state } } } } } } } } } } }' --jq '.data.repository."
+        'pullRequests.nodes[] | select(.mergeable == "MERGEABLE") | [.number, .title, .reviewDecision] | '
+        "@tsv' | while IFS=$'\\t' read -r number title decision; do echo \"#$number $title ($decision)\"; "
+        "done | sort -n | head -20"
+    )
+    run = PendingCall("toolu-0003", "Bash", {"command": command}, _at("09:15:00"))
+    ask = claude_prompts.permission_ask("acme-api", run, _at("09:15:00"))
+    if not ask.command:
+        raise SystemExit("the sample's long command is not one claude_prompts keeps whole")
+    return replace(
+        SAMPLE_FACTS,
+        windows=(_phone_window("acme-api", 4242, "session-a", "waiting", "09:15:00", ask=ask),),
+    )
+
+
 def phone_samples() -> dict[str, Any]:
     """What the phone's Swift tests decode (phone/Tests/CodecTests/Fixtures/phone-report*.json)."""
     return {
         "phone-report.json": phone_report.report(SAMPLE_FACTS),
         "phone-report-proposal.json": phone_report.report(PROPOSAL_FACTS),
+        "phone-report-command.json": phone_report.report(_command_facts()),
     }
 
 
