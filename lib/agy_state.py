@@ -429,11 +429,11 @@ def screen_of(status: dict[str, Any]) -> str | None:
 
 def settle(name: str, status: dict[str, Any]) -> tuple[str, Any]:
     """The status and its time of a window, as the file says them unless it says busy: a turn that Esc
-    cancelled fires no hook, so then the screen is asked. Idle and shell are written to the file, with
-    the time they were seen, and what the file says afterwards is the answer: if a hook wrote meanwhile
-    (`write_status_if_unchanged`), that is its fresh status, not the screen's. Waiting is not written, so
-    the next look reads the screen again. Whatever the screen cannot tell (no pane, a failed capture, a turn
-    on it) stays busy."""
+    cancelled fires no hook, so then the screen is asked. A dialog on it is waiting since `wait_began`.
+    Idle and shell are written to the file, with the time they were seen, and what the file says
+    afterwards is the answer: if a hook wrote meanwhile (`write_status_if_unchanged`), that is its fresh
+    status, not the screen's. Waiting is not written, so the next look reads the screen again. Whatever the
+    screen cannot tell (no pane, a failed capture, a turn on it) stays busy."""
     shown, since = str(status.get("status") or ""), status.get("statusUpdatedAt")
     if shown != BUSY:
         return shown, since

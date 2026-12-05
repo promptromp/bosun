@@ -367,7 +367,10 @@ window on `agy`.
   launch's connector refusal with a server set up, a push to a remote outside `/tmp` left to `agy`'s reviewer,
   bosun's own windows end to end (its `send`, `refresh` and `sessions`), and two commands of one model call that
   both ask: that `agy` fires the second's PreToolUse only once the first dialog is answered, which the `askedAt`
-  stamp relies on (fired up front, both dialogs would read as the second's wait).
+  stamp relies on (fired up front, both dialogs would read as the second's wait); and that no PreToolUse fires
+  while a dialog is on the screen (a concurrent call's, a subagent's), which would move `askedAt` and give the
+  dialog on the screen a second ask id, a second phone notice and alert. The stand-in makes one tool call per model
+  call, so neither has been run.
 
 ## What stops the second pull request
 
