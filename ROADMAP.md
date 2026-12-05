@@ -152,6 +152,19 @@ rounds (read-only; which threads await the author; bots never count), and `bosun
 raises new reviews on my PRs after their last hand-over as `review-arrived` and, with events on,
 `review` events (the check-in loop runs it every `BOSUN_REVIEW_WATCH_MINUTES`).
 
+**Done (2026-12-05): PRs that left the merge queue.** `bosun queue-watch` raises a `mypr:` item whose
+approved merge was run but whose PR is still open and out of the merge queue (a failed queue run, or a
+conflict with its base after merges ahead of it) as `queue-dropped` and, with events on, a
+`merge-queue` event with the next step (the window takes the base branch, then a fresh merge
+proposal); the check-in loop runs it after `review-watch` (`docs/design/events.md`).
+
+**Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
+(shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
+Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an
+ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only over `queue-watch`'s
+verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
+policy says to use it, never a loop of its own.
+
 **Done (2026-10-30): compaction keeps the window's items.** Every prompt re-reads the whole
 conversation, so a window left to grow to 300k-900k tokens cost that much a turn. Claude Code windows
 now start with `--autocompact` (`BOSUN_AUTOCOMPACT_TOKENS`, 300000; a `sessions.yml` entry can set its

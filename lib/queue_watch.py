@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""My PRs whose approved merge was run but that left the merge queue (`bosun queue-watch`).
+
+Usage: queue_watch.py [--dry-run] [--quiet] [--id <mypr id> ...]
+
+A merge I approve is run once (`gh pr merge <url> --squash`, or `--squash --auto`), and the item's
+history then has its `proposal-done` entry, the **merge run**. GitHub may still not merge the PR: it
+leaves the merge queue silently when a merge ahead of it makes it conflict with its base, and a failed
+queue run takes it out and turns auto-merge off. Either way the approval is used up and nothing tells
+the orchestrator. GitHub shows no "in the queue" field (`autoMergeRequest` is empty while a PR is
+queued, as once it was dropped), so a drop is read from what it leaves:
+
+- the PR is open, and the latest merge group for it since the merge run (its runs on
+  `gh-readonly-queue/<base>/pr-<N>-*`) is not still running: one that is means the PR is queued;
+- GitHub says the PR conflicts with its base (`mergeable` CONFLICTING or `mergeStateStatus` DIRTY):
+  **conflict**, also with auto-merge on, since such a PR gets no checks and would wait for ever (then
+  it needs no new proposal: auto-merge queues it once the window took the base branch);
+- or else, with auto-merge off (on: it waits for its checks), that group failed (a run's conclusion is
+  a failure, a timeout or a startup failure): **failed run**.
+
+Anything else is no verdict: UNKNOWN (GitHub has not computed it yet) is read again next time, a
+cancelled group alone says nothing. Watched: every open my-pr item with a merge run (the orchestrator
+moves one to merged once GitHub merged it); with --id, those items whatever their state.
+
+Each drop is recorded once per merge run on its item, as a `queue-dropped` history entry (no state
+change), and with BOSUN_EVENTS_ENABLED=1 queued as a `merge-queue` event; a merge run again resets
+it. The next step: the PR's window takes its base branch (conflict) or fixes it (a real failure),
+then a fresh merge proposal for me, since the approval was used. The output has one line per drop
+still standing (--quiet: only the ones new in this run). --dry-run records and queues nothing.
+GitHub is only read, through `gh pr view` and `gh run list`. A write the update gate refuses
+(lib/update_gate.py) runs the whole watch again on the installed version: a drop is recorded once.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import approvals
+import ledger
+import update_gate
+
+
+MERGE_RUN = "proposal-done"
+MERGE_ACTION = "run: gh pr merge "
+DROPPED = "queue-dropped"
+EVENT = "merge-queue"
+SECONDS_PER_CALL = 20.0
+RUN_LIMIT = "200"
+CONFLICT = "conflict"
+FAILED_RUN = "failed-run"
+FAILED_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
+PR_FIELDS = "state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number"
+PR_URL = re.compile(r"^https://[^/]+/(?P<repo>[^/]+/[^/]+)/pull/\d+")
+RUN_FIELDS = "headBranch,status,conclusion,createdAt,url"
+
+# How the watch reads GitHub (its tests pass their own): gh's arguments and seconds -> its stdout.
+Runner = Callable[[list[str], float], str]
+
+
+class QueueWatchError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Watched:
+    item_id: str
+    url: str  # the PR's
+    state: str  # the item's
+    window: str  # the window holding the item, if any
+    merge_at: str  # when its last merge run was made
+    command: str  # that merge's command, to propose again
+    reproposed: bool  # a new merge proposal waits for me
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    state: str  # OPEN, MERGED, CLOSED
+    mergeable: str  # MERGEABLE, CONFLICTING, UNKNOWN
+    merge_state: str  # mergeStateStatus: CLEAN, DIRTY, BEHIND, ...
+    auto_merge: bool
+    base: str
+    number: int
+
+
+@dataclass(frozen=True)
+class Run:
+    branch: str
+    status: str
+    conclusion: str
+    created_at: str
+    url: str
+
+
+@dataclass(frozen=True)
+class Drop:
+    watched: Watched
+    cause: str  # CONFLICT or FAILED_RUN
+    run_url: str  # the failed run's, for FAILED_RUN
+    base: str
+    auto_merge: bool  # still on: it queues itself once its checks pass again
+    new: bool = False  # not recorded for this merge run yet
+
+    @property
+    def summary(self) -> str:
+        w = self.watched
+        if self.cause == FAILED_RUN:
+            why = f"its merge-queue run failed ({self.run_url}), which took it out and turned auto-merge off"
+        else:
+            why = f"it conflicts with {self.base}, which took it out of the merge queue"
+            if self.auto_merge:
+                why = f"it conflicts with {self.base}; auto-merge is on but cannot queue it until then"
+        return f"approved merge run at {w.merge_at}, but the PR is still open: {why}."
+
+
+def parse_time(value: str) -> datetime:
+    moment = datetime.fromisoformat(value)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def last_merge(item: dict[str, Any]) -> tuple[str, str] | None:
+    """(when, command) of the item's last merge run, if any."""
+    for entry in reversed(item.get("history") or []):
+        action = str(entry.get("action") or "")
+        if entry.get("event") == MERGE_RUN and action.startswith(MERGE_ACTION) and entry.get("at"):
+            return str(entry["at"]), action.removeprefix("run: ")
+    return None
+
+
+def reproposed(item: dict[str, Any]) -> bool:
+    return str((item.get("proposal") or {}).get("action") or "").startswith(MERGE_ACTION)
+
+
+def watched(item: dict[str, Any], ids: list[str]) -> Watched | None:
+    """<item> as watched (see the module docstring), or None."""
+    merge = last_merge(item) if item.get("kind") == approvals.MY_PR_KIND else None
+    if merge is None:
+        return None
+    state = str(item.get("state") or "")
+    if (item["id"] not in ids) if ids else not ledger.is_open(item):
+        return None
+    window = str((item.get("delegation") or {}).get("window") or "")
+    url = str(item.get("url") or approvals.pr_url(str(item["id"])))
+    return Watched(item["id"], url, state, window, merge[0], merge[1], reproposed(item))
+
+
+def recorded(item: dict[str, Any], merge_at: str) -> bool:
+    return any(h.get("event") == DROPPED and h.get("merge_at") == merge_at for h in item.get("history") or [])
+
+
+# ---- reading GitHub ----------------------------------------------------------------------------
+
+
+def run_gh(args: list[str], seconds: float) -> str:
+    """gh's stdout (it may print a hint on stderr); QueueWatchError when it fails."""
+    try:
+        done = subprocess.run(
+            ["gh", *args],
+            capture_output=True,
+            text=True,
+            timeout=seconds,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise QueueWatchError(f"gh took more than {seconds:.0f}s") from exc
+    except OSError as exc:
+        raise QueueWatchError(f"cannot run gh: {exc}") from exc
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines()
+        raise QueueWatchError(f"gh {args[0]} {args[1]} failed: {lines[-1] if lines else done.returncode}")
+    return done.stdout
+
+
+def parsed(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise QueueWatchError(f"gh printed no JSON: {exc}") from exc
+
+
+def repository(url: str) -> str:
+    """owner/repo of a PR's URL."""
+    found = PR_URL.match(url)
+    if not found:
+        raise QueueWatchError(f"not a PR URL: {url}")
+    return found["repo"]
+
+
+def read_pr(url: str, runner: Runner) -> PullRequest:
+    data = parsed(runner(["pr", "view", url, "--json", PR_FIELDS], SECONDS_PER_CALL))
+    if not isinstance(data, dict):
+        raise QueueWatchError("gh pr view printed no object")
+    return PullRequest(
+        str(data.get("state") or ""),
+        str(data.get("mergeable") or ""),
+        str(data.get("mergeStateStatus") or ""),
+        bool(data.get("autoMergeRequest")),
+        str(data.get("baseRefName") or ""),
+        int(data.get("number") or 0),
+    )
+
+
+def read_runs(repo: str, since: str, runner: Runner) -> list[Run]:
+    """The repository's merge-group runs created on or after <since>'s day."""
+    day = parse_time(since).astimezone(UTC).date().isoformat()
+    args = ["run", "list", "--repo", repo, "--event", "merge_group", "--created", f">={day}"]
+    data = parsed(runner([*args, "--limit", RUN_LIMIT, "--json", RUN_FIELDS], SECONDS_PER_CALL))
+    if not isinstance(data, list):
+        raise QueueWatchError("gh run list printed no list")
+    fields = ("headBranch", "status", "conclusion", "createdAt", "url")
+    return [Run(*(str(r.get(f) or "") for f in fields)) for r in data if isinstance(r, dict)]
+
+
+# ---- what it means -----------------------------------------------------------------------------
+
+
+def latest_group(runs: list[Run], pr: PullRequest, since: str) -> list[Run]:
+    """The runs of the PR's latest merge group created after <since> ([] if none)."""
+    prefix = f"gh-readonly-queue/{pr.base}/pr-{pr.number}-"
+    after = parse_time(since)
+    ours = [
+        r for r in runs if r.branch.startswith(prefix) and r.created_at and parse_time(r.created_at) > after
+    ]
+    if not ours:
+        return []
+    started: dict[str, datetime] = {}
+    for run in ours:
+        at = parse_time(run.created_at)
+        started[run.branch] = min(at, started.get(run.branch, at))
+    branch = max(started, key=lambda b: started[b])
+    return [r for r in ours if r.branch == branch]
+
+
+def conflicts(pr: PullRequest) -> bool:
+    return pr.mergeable == "CONFLICTING" or pr.merge_state == "DIRTY"
+
+
+def verdict(pr: PullRequest, group: list[Run]) -> tuple[str, str] | None:
+    """(cause, failed run's URL) when the PR left the queue; None when it did not, or cannot tell. A
+    conflict counts with auto-merge on too: such a PR gets no checks and would wait for ever."""
+    if pr.state != "OPEN" or any(r.status != "completed" for r in group):
+        return None
+    if conflicts(pr):
+        return CONFLICT, ""
+    failed = [r for r in group if r.conclusion in FAILED_CONCLUSIONS]
+    if failed and not pr.auto_merge:
+        return FAILED_RUN, failed[0].url
+    return None
+
+
+def next_step(drop: Drop) -> str:
+    w = drop.watched
+    propose = f"bosun ledger propose '{w.item_id}' --run '{w.command}'"
+    if w.reproposed:
+        return f"a new merge proposal on {w.item_id} waits for my approval"
+    holder = w.window or "its repo window"
+    take_base = (
+        f"bosun delegate --update '{w.item_id}' to {holder} to merge {drop.base} into its branch (no "
+        "force-push), resolve and re-test"
+    )
+    if drop.auto_merge:
+        return (
+            f"{take_base}; auto-merge is still on, so it queues itself once its checks pass (no new proposal)"
+        )
+    if drop.cause == FAILED_RUN:
+        return (
+            f"read the failed run; a flaky failure: {propose} again for my approval; a real one: bosun "
+            f"delegate --update '{w.item_id}' to {holder} to fix it, then propose the merge again"
+        )
+    return (
+        f"{take_base}; once its checks are green on the new head, {propose} for my approval (the approval "
+        "was used)"
+    )
+
+
+def line(drop: Drop) -> str:
+    w = drop.watched
+    held = f" (held by {w.window})" if w.window else ""
+    mark = "left the merge queue" if drop.new else "left the merge queue (recorded before)"
+    return f"{w.item_id} [{w.state}]{held}: {mark}: {drop.summary}\n  next: {next_step(drop)}"
+
+
+# ---- the run -----------------------------------------------------------------------------------
+
+
+def targets(ids: list[str]) -> list[Watched]:
+    with ledger.locked_ledger(write=False) as book:
+        found = (watched(item, ids) for item in book["items"].values())
+        return [w for w in found if w is not None]
+
+
+class Reader:
+    """GitHub read once per PR and once per repository, outside the ledger lock."""
+
+    def __init__(self, runner: Runner) -> None:
+        self.runner = runner
+        self.runs: dict[str, list[Run]] = {}
+
+    def repo_runs(self, repo: str, since: str) -> list[Run]:
+        if repo not in self.runs:
+            self.runs[repo] = read_runs(repo, since, self.runner)
+        return self.runs[repo]
+
+    def drop(self, w: Watched, since: str) -> Drop | None:
+        """<w>'s drop, or None; reads the repository's runs only for an open PR that may have one."""
+        pr = read_pr(w.url, self.runner)
+        if pr.state != "OPEN" or (pr.auto_merge and not conflicts(pr)):
+            return None
+        found = verdict(pr, latest_group(self.repo_runs(repository(w.url), since), pr, w.merge_at))
+        return Drop(w, found[0], found[1], pr.base, pr.auto_merge) if found else None
+
+
+def find_drops(wanted: list[Watched], runner: Runner) -> tuple[list[Drop], list[str]]:
+    """The drops (not yet marked new); the warnings for what could not be read."""
+    reader, drops, warnings = Reader(runner), [], []
+    since = min((w.merge_at for w in wanted), key=parse_time, default="")
+    for w in wanted:
+        try:
+            found = reader.drop(w, since)
+        except QueueWatchError as exc:
+            warnings.append(f"warn: {w.item_id}: {exc}")
+            continue
+        if found:
+            drops.append(found)
+    return drops, warnings
+
+
+def marked(drops: list[Drop]) -> list[Drop]:
+    """The drops, each marked new when its item has no record of it for its merge run."""
+    with ledger.locked_ledger(write=False) as book:
+        items = book["items"]
+        found = [d for d in drops if d.watched.item_id in items]
+        return [replace(d, new=not recorded(items[d.watched.item_id], d.watched.merge_at)) for d in found]
+
+
+def raise_new(new: list[Drop]) -> None:
+    """Record each new drop on its item (once: another run may have recorded it in between), and queue
+    an event for each recorded now."""
+    now_recorded = []
+    with ledger.locked_ledger(write=True) as book:
+        for drop in new:
+            item = book["items"].get(drop.watched.item_id)
+            if item is not None and not recorded(item, drop.watched.merge_at):
+                fields = {
+                    "merge_at": drop.watched.merge_at,
+                    "cause": drop.cause,
+                    "run": drop.run_url,
+                    "command": drop.watched.command,  # the merge to propose again, word for word
+                    "auto_merge": "on" if drop.auto_merge else "",
+                }
+                ledger.record(item, DROPPED, drop.summary, **fields)
+                now_recorded.append(drop)
+    for drop in now_recorded:
+        ledger.emit(
+            EVENT, drop.watched.item_id, drop.watched.window, drop.summary, f"next: {next_step(drop)}"
+        )
+
+
+def watch(ids: list[str], dry_run: bool, runner: Runner = run_gh, quiet: bool = False) -> list[str]:
+    """Raise the watched PRs that left the merge queue; the output lines (<quiet>: only new drops and
+    warnings, nothing when there are none). The ledger is written only when there is something new."""
+    wanted = targets(ids)
+    found, warnings = find_drops(wanted, runner)
+    drops = marked(found)
+    new = [d for d in drops if d.new]
+    if new and not dry_run:
+        raise_new(new)
+    return output(warnings, drops, quiet, len(wanted))
+
+
+def output(warnings: list[str], drops: list[Drop], quiet: bool, watched_count: int) -> list[str]:
+    """The lines: <quiet>, the warnings and new drops only (nothing when there are none); else every drop."""
+    lines = warnings + [line(d) for d in drops if d.new or not quiet]
+    if lines or quiet:
+        return lines
+    return [f"no PR left the merge queue ({watched_count} with a merge run watched)"]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="bosun queue-watch", add_help=False)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--id", action="append", default=[])
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args(argv)
+    if not os.environ.get("BOSUN_STATE_DIR"):
+        print("queue-watch: BOSUN_STATE_DIR is not set; run it as `bosun queue-watch`", file=sys.stderr)
+        return 2
+    try:
+        ledger.configure_from_environment(command="queue-watch")
+        lines = watch(args.id, args.dry_run, quiet=args.quiet)
+    except ledger.LedgerError as exc:
+        print(f"queue-watch: {exc}", file=sys.stderr)
+        return 1
+    if lines:
+        print("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(update_gate.guarded("queue-watch", main, sys.argv[1:]))

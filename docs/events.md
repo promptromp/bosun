@@ -24,6 +24,13 @@ With `BOSUN_EVENTS_ENABLED=1`:
   outside `addressing`, its last report), is recorded on the item (`review-arrived`, no state change) and becomes a
   `review` event, so a second review round reaches the pull request's window (`delegate --update`) even while it
   still works on the first.
+- **A pull request that left the merge queue is raised.** Right after `review-watch`, the loop runs `bosun
+  queue-watch`: a `mypr:` item whose approved merge was run (`gh pr merge`) but whose pull request is still open with
+  no merge-queue run going, and which conflicts with its base or (auto-merge off) whose latest queue run since the
+  merge failed, is recorded on the item (`queue-dropped`, once per merge run, no state change) and becomes a
+  `merge-queue` event with the next step: its window takes the base branch or fixes the failure, then a fresh merge
+  proposal for you, since the approval was used (none while auto-merge is still on). GitHub says nothing when a merge ahead makes a queued pull request
+  conflict, so without it such a pull request just stays open.
 
 ### Turning them on
 
@@ -58,7 +65,7 @@ and the watchers. `BOSUN_EVENTS_WITHOUT_CHECKINS=1` keeps the window's loop for 
 **Without events,** some of this works anyway: `ledger reports --since` lists every report; `ledger said`, `working`
 and `idle` exist (a window is `working` on its active item while its agent is in the middle of a turn); `ledger
 spawn` warns about a task that already comes from the same source or Slack thread; and the chores run
-`review-watch` (it records, but queues nothing).
+`review-watch` and `queue-watch` (they record, but queue nothing).
 
 <details class="note" markdown>
 <summary>How what you type is recorded</summary>

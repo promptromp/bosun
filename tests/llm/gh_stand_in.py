@@ -7,8 +7,9 @@ Usage: gh_stand_in.py <store> <gh arguments...>
 A pull request is <store>/<owner>/<repo>/<number>.json: {"pullRequest": <its node in the shape of
 lib/pr_threads.py's GraphQL query>, "view": <the fields `gh pr view --json` may ask for>}. It answers
 `gh api graphql` with that query's variables (owner, repo, number), as GitHub does, `gh pr view <url |
-number --repo owner/repo> [--json fields [--jq expression]]` and `gh pr checks` (from the view's
-statusCheckRollup). A pull request the world has none of
+number --repo owner/repo> [--json fields [--jq expression]]`, `gh pr checks` (from the view's
+statusCheckRollup) and `gh run list --repo owner/repo ... --json fields` (<store>/<owner>/<repo>/runs.json, a
+list of runs; none if it is missing). A pull request the world has none of
 fails as GitHub's answer does; any other command fails, saying so.
 """
 
@@ -103,6 +104,14 @@ def pr_checks(store: Path, args: list[str]) -> str:
     return "\n".join(f"{c['name']}\t{results.get(c.get('conclusion'), 'pending')}\t1m0s\t" for c in checks)
 
 
+def run_list(store: Path, args: list[str]) -> str:
+    owner, _, repo = option(args, *REPO_FLAGS).partition("/")
+    path = store / owner / repo / "runs.json"
+    runs: list[dict[str, Any]] = json.loads(path.read_text()) if path.is_file() else []
+    wanted = option(args, "--json").split(",")
+    return json.dumps([{name: run.get(name, "") for name in wanted} for run in runs])
+
+
 def answer(store: Path, args: list[str]) -> str:
     if args[:2] == ["api", "graphql"]:
         return graphql(store, args)
@@ -110,7 +119,11 @@ def answer(store: Path, args: list[str]) -> str:
         return pr_view(store, args)
     if args[:2] == ["pr", "checks"]:
         return pr_checks(store, args)
-    raise GhError(f"gh {' '.join(args[:2])}: not in this scratch world (only gh pr view and pr checks)")
+    if args[:2] == ["run", "list"]:
+        return run_list(store, args)
+    raise GhError(
+        f"gh {' '.join(args[:2])}: not in this scratch world (only gh pr view, pr checks and run list)"
+    )
 
 
 def main(argv: list[str]) -> int:

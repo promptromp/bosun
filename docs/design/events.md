@@ -490,6 +490,56 @@ command's output lists every review still to act on (new, or recorded before whi
 the author or it requested changes) until the next hand-over; `--quiet` (the loop) prints only the
 new ones, `--dry-run` records and queues nothing.
 
+## PRs that left the merge queue (`bosun queue-watch`)
+
+**Why.** Two approved merges went wrong on the same day and both were found by hand. One pull request
+was taken out of the merge queue by a flaky test: the queue run failed, and GitHub turned auto-merge
+off. Another left the queue silently when a merge ahead of it made it conflict with main, with no queue
+run at all. Either way the approval was used up (the guard settled it as `proposal-done` once `gh pr
+merge` returned), the item stayed in `approved`, and nothing told the orchestrator.
+
+**Shape.** `bosun queue-watch` (`lib/queue_watch.py`) is the same kind of command as review-watch, and
+the check-in loop runs it right after review-watch, in the same background job, every
+`BOSUN_REVIEW_WATCH_MINUTES`: both are reads of my PRs on GitHub, so one timer serves both. It watches
+every open `mypr:` item whose history has a **merge run**, a `proposal-done` entry whose action is `run:
+gh pr merge ...`, and reads GitHub only through `gh pr view --json
+state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number` and, for an open PR, `gh run list
+--event merge_group --created >=<day of the earliest merge run>` once per repository (`gh api` would ask
+me, since it can also write). GitHub shows no "in the queue" field: `autoMergeRequest` is empty while a
+PR is queued, as it is once the PR was dropped. So a drop is read from what it leaves, and only from the
+time of the last merge run (a re-queue starts again):
+
+| What GitHub shows | Verdict |
+|---|---|
+| merged or closed | none |
+| its latest merge group since the merge run (runs on `gh-readonly-queue/<base>/pr-<N>-*`) still running | none: queued |
+| `mergeable` CONFLICTING or `mergeStateStatus` DIRTY | **conflict**, also with auto-merge on (such a PR gets no checks, so it would wait for ever) |
+| auto-merge on (it waits for its checks) | none |
+| that group finished with a failure, a timeout or a startup failure | **failed run**, with the run's link |
+| anything else (UNKNOWN, a cancelled group alone, mergeable with no group yet) | none: read again next time |
+
+A drop is recorded once per merge run on the item, a `queue-dropped` history entry with `merge_at`,
+`cause`, the failed run's link, `command` (the merge to propose again, word for word) and `auto_merge`
+(`on` while it still is), with no state change. Those fields are what a scoped approval given ahead of
+time can match a re-queue against, without reading the text. With events on, it becomes a `merge-queue` event
+whose detail is the next step:
+
+    - 12:40 mypr:acme/exporter#102 (held by exporter) left the merge queue: approved merge run at
+      2026-01-05T10:00:00+00:00, but the PR is still open: it conflicts with main, which took it out of
+      the merge queue
+
+- a conflict: `bosun delegate --update` to the PR's window to merge the base branch in (no force-push),
+  resolve and re-test; once its checks are green on the new head, `bosun ledger propose '<id>' --run
+  '<the same merge command>'` for me;
+- a failed run: read it; a flaky failure, propose the same merge again; a real one, the window fixes it
+  first.
+
+With auto-merge still on, a conflict needs no new proposal: once the window took the base branch and the
+checks pass, auto-merge queues the PR again, and the line says so. Once a new merge proposal waits, the
+line says so instead. The watcher only records and raises: it
+never delegates, proposes or re-queues itself. `--quiet` (the loop) prints only new drops, `--dry-run`
+records and queues nothing.
+
 ## Phasing
 
 1. **Built (phase 1):** reports listed in full, the spawn warning, `user-said` with the hook and
