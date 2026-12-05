@@ -42,6 +42,24 @@ extension NSView {
   var allSubviews: [NSView] { subviews + subviews.flatMap(\.allSubviews) }
 }
 
+@MainActor @Suite struct CopyTests {
+  @Test func aScrollingTextHasCopyUnderItThatCopiesItAndLeavesTheDialogOpen() throws {
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name("bosun-copy-test-\(UUID().uuidString)"))
+    defer { pasteboard.releaseGlobally() }
+    let built = Dialogs.build(problemsSpec(["the ledger is busy", "a second line"]), pasteboard: pasteboard)
+    let copy = try #require(built.copy)
+    #expect(copy.button.title == "Copy")
+    #expect(built.alert.accessoryView?.allSubviews.contains(copy.button) == true)
+    #expect(!built.alert.buttons.contains(copy.button))  // not an alert button: pressing it closes nothing
+    copy.button.performClick(nil)
+    #expect(pasteboard.string(forType: .string) == "the ledger is busy\na second line")
+  }
+
+  @Test func aDialogWithoutTextHasNoCopy() {
+    #expect(Dialogs.build(problemsSpec([])).copy == nil)
+  }
+}
+
 @MainActor @Suite struct QuitAlertTests {
   @Test func quitAlertDefaults() {
     let built = Dialogs.build(quitFirstSpec(quitPlan()))

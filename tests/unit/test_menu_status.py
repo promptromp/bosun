@@ -515,6 +515,7 @@ class LogErrorsTestCase(unittest.TestCase):
 
 
 KEYS = [
+    "clearable",
     "contract",
     "level",
     "sentence",
@@ -532,6 +533,47 @@ KEYS = [
     "attention",
     "logs",
 ]
+
+
+def cleared_check(name: str, severity: str, acknowledged: bool, clearable: bool = True) -> dict[str, Any]:
+    item = check(name, severity, f"{name} found something", window="exporter")
+    item["clearable"] = clearable
+    item["findings"][0].update({"key": f"{name}:1", "acknowledged": acknowledged})
+    return item
+
+
+class ClearTestCase(unittest.TestCase):
+    """What `bosun status --clear` hides (a clearable finding you acknowledged, by its watchdog flags) and the
+    `clearable` count the app's Clear button goes by."""
+
+    def test_an_acknowledged_warning_is_not_listed_or_counted(self) -> None:
+        data = snap(checks=watchdog_checks(cleared_check("ledger-stuck", "warn", acknowledged=True)))
+        self.assertEqual(
+            (data["level"], data["problems"], data["attention"], data["clearable"]), ("ok", [], [], 0)
+        )
+
+    def test_one_not_yet_acknowledged_is_listed_and_clearable(self) -> None:
+        checks = watchdog_checks(cleared_check("ledger-stuck", "warn", acknowledged=False))
+        data = snap(checks=checks)
+        self.assertEqual((data["level"], data["clearable"]), ("warning", 1))
+        self.assertEqual(menu_status.clearable_keys(checks), ["ledger-stuck:1"])
+
+    def test_a_check_that_is_not_clearable_shows_whatever_its_findings_say(self) -> None:
+        item = cleared_check("spend-limit", "error", acknowledged=True, clearable=False)
+        data = snap(checks=watchdog_checks(item))
+        self.assertEqual((data["level"], data["clearable"]), ("error", 0))
+        self.assertEqual(data["problems"], ["spend-limit found something"])
+
+    def test_the_log_errors_line_counts_once_and_a_quit_has_nothing_to_clear(self) -> None:
+        lines = ("check-in.log: [checkin] ERROR: a", "send.log: [send] ERROR: b")
+        self.assertEqual(snap(log_errors=lines)["clearable"], 1)
+        stopped = quit_state.QuitState(datetime(2026, 11, 11, 9, 0, tzinfo=UTC), True)
+        self.assertEqual(snap(log_errors=lines, quit=stopped, windows=GONE)["clearable"], 0)
+        self.assertEqual(menu_status.failure("x")["clearable"], 0)
+
+    def test_an_older_watchdog_without_the_flags_hides_nothing(self) -> None:
+        data = snap(checks=watchdog_checks(check("ledger-stuck", "warn", "stuck")))
+        self.assertEqual((data["problems"], data["clearable"]), (["stuck"], 0))
 
 
 class AttentionTestCase(unittest.TestCase):
@@ -797,6 +839,24 @@ class RecentLogErrorsTestCase(unittest.TestCase):
         old = (NOW - timedelta(hours=2)).timestamp()
         os.utime(self.logs / "check-in.log", (old, old))
         self.assertEqual(self.read(), ())
+
+    def test_lines_before_the_last_clear_are_not_counted(self) -> None:
+        self.write(
+            "check-in.log",
+            "2026-11-11 09:30:00 [checkin] ERROR: cleared",
+            "2026-11-11 09:50:00 [checkin] ERROR: logged after the clear",
+        )
+        found = menu_status_live.recent_log_errors(self.logs, NOW, datetime(2026, 11, 11, 9, 40))
+        self.assertEqual(found, ("check-in.log: [checkin] ERROR: logged after the clear",))
+        self.assertEqual(len(menu_status_live.recent_log_errors(self.logs, NOW, NOW - timedelta(hours=3))), 2)
+
+    def test_when_the_last_clear_was_is_read_from_the_checks(self) -> None:
+        self.assertEqual(
+            menu_status_live.logs_cleared({"logs_acknowledged": "2026-11-11 09:40:00"}),
+            datetime(2026, 11, 11, 9, 40),
+        )
+        for checks in (None, {}, {"logs_acknowledged": None}, {"logs_acknowledged": "yesterday"}):
+            self.assertIsNone(menu_status_live.logs_cleared(checks))
 
     def test_no_logs_folder_is_no_errors(self) -> None:
         self.assertEqual(menu_status_live.recent_log_errors(self.logs / "nope", NOW), ())
@@ -1199,6 +1259,31 @@ class CommandTestCase(unittest.TestCase):
         data = json.loads(text)
         self.assertEqual((status, data["level"]), (0, "error"))
         self.assertEqual(data["problems"], ["bosun.env line 3 is not a setting"])
+
+    def test_clear_hides_the_errors_logged_so_far_until_a_new_one(self) -> None:
+        (self.state / "logs" / "check-in.log").write_text(
+            "2026-11-11 09:55:00 [checkin] ERROR: the ledger is busy\n"
+        )
+        before = json.loads(self.run_main()[1])
+        self.assertEqual((before["clearable"], len(before["problems"])), (1, 2))  # the line, no morning run
+        left = "1 problem left (an error is never cleared)"
+        self.assertEqual(self.run_main("--clear", "--human"), (0, f"cleared 1 problem; {left}\n"))
+        self.assertEqual(watchdog.State.load(self.state).logs_acknowledged, watchdog.stamp(NOW))
+        data = json.loads(self.run_main()[1])
+        self.assertEqual((data["problems"], data["clearable"]), (before["problems"][:1], 0))
+        self.assertEqual(self.run_main("--clear", "--human"), (0, f"nothing to clear; {left}\n"))
+        status, text = self.run_main("--clear")
+        self.assertEqual((status, json.loads(text)["contract"]), (0, 1))
+
+    def test_a_clear_that_cannot_be_recorded_fails_saying_why(self) -> None:
+        err = io.StringIO()
+        with (
+            contextlib.redirect_stderr(err),
+            mock.patch.object(watchdog, "locked_state", side_effect=PermissionError("read-only")),
+        ):
+            status, text = self.run_main("--clear")
+        self.assertEqual((status, text), (1, ""))
+        self.assertIn("could not record the clear: read-only", err.getvalue())
 
     def test_an_argument_it_does_not_know_is_a_usage_error(self) -> None:
         err = io.StringIO()

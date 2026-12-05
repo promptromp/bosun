@@ -47,6 +47,7 @@ import signals
 import update
 import update_check
 import update_plan
+import watchdog
 from agent_files import Ask, PendingCall
 from menu_status import SessionGate, StatusFacts
 from phone_report import PhoneFacts, ProposalFacts, WindowFacts
@@ -87,10 +88,30 @@ def window(name: str, status: str | None = "idle", exists: bool = True) -> dict[
     return {"name": name, "kind": "session", "window": exists, "agent": agent}
 
 
+CHECKS_BY_NAME = {check.name: check for check in watchdog.CHECKS}
+
+
 def check(name: str, severity: str, *messages: str, window: str | None = None) -> dict[str, Any]:
     """A check as `watchdog.status_data` gives it; <window>: the window its findings are about."""
-    findings = [{"message": m, "decision": "alerts now", "window": window} for m in messages]
-    return {"name": name, "severity": severity, "summary": "", "note": "", "findings": findings}
+    findings = [
+        {
+            "message": m,
+            "decision": "alerts now",
+            "window": window,
+            "key": f"{name}:{n}",
+            "acknowledged": False,
+        }
+        for n, m in enumerate(messages)
+    ]
+    clearable = watchdog.cleared(CHECKS_BY_NAME[name])
+    return {
+        "name": name,
+        "severity": severity,
+        "summary": "",
+        "note": "",
+        "clearable": clearable,
+        "findings": findings,
+    }
 
 
 def watchdog_checks(*checks: dict[str, Any]) -> dict[str, Any]:

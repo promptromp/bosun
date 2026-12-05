@@ -200,6 +200,9 @@ public struct StatusSnapshot: Decodable, Equatable, Sendable {
   /// The windows that need you, one entry per problem (a window may be named more than once); nil from a bosun
   /// that does not say.
   public let attention: [WindowAttention]?
+  /// How many of the problems `bosun status --clear` would hide now; nil from a bosun before it, which offers no
+  /// Clear (an older bosun has no `--clear`).
+  public let clearable: Int?
   public let logs: String
   /// The schedule's state; nil from a bosun before it.
   public let schedule: Schedule?
@@ -220,6 +223,9 @@ public struct StatusSnapshot: Decodable, Equatable, Sendable {
 
   /// The windows that need you, in bosun's order (empty from a bosun that does not say).
   public var needsYou: [WindowAttention] { attention ?? [] }
+
+  /// How many warnings a Clear would hide (0 from a bosun that does not say: no Clear).
+  public var clearableCount: Int { clearable ?? 0 }
 
   /// What the update flow is told of the status: whether an update runs, and what it waits for.
   public var updateEvent: UpdateEvent {

@@ -202,22 +202,37 @@ def counted(checks: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
     return [item for item in (checks or {}).get("checks", []) if item["name"] != LOG_CHECK]
 
 
+def shown(item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The findings of a check the status shows: all but those you cleared, which only a clearable check's
+    can be (watchdog.cleared: a warning, never an error)."""
+    return [f for f in item["findings"] if not (item.get("clearable") and f.get("acknowledged"))]
+
+
 def findings(checks: Mapping[str, Any] | None) -> list[tuple[str, str, str]]:
     """Each finding of the watchdog's checks that the status counts, as (level, check name, message)."""
     found = []
     for item in counted(checks):
         level = SEVERITY_LEVEL.get(item["severity"], WARNING)
-        found += [(level, item["name"], f["message"]) for f in item["findings"]]
+        found += [(level, item["name"], f["message"]) for f in shown(item)]
     return found
+
+
+def clearable_keys(checks: Mapping[str, Any] | None) -> list[str]:
+    """The keys of the findings shown that a clear would hide (`bosun status --clear`)."""
+    return [str(f["key"]) for item in counted(checks) if item.get("clearable") for f in shown(item)]
+
+
+def clearable(facts: StatusFacts) -> int:
+    """How many of the problems shown a clear would hide: the clearable findings, and the line that counts the
+    last hour's ERROR lines. The `clearable` field, which the app's Clear button goes by."""
+    return len(clearable_keys(facts.checks)) + (1 if facts.log_errors else 0)
 
 
 def window_findings(checks: Mapping[str, Any] | None) -> list[Attention]:
     """The findings of the watchdog's checks that name the window they are about, in findings()' order."""
     found = []
     for item in counted(checks):
-        found += [
-            Attention(f["window"], f["message"], item["name"]) for f in item["findings"] if f.get("window")
-        ]
+        found += [Attention(f["window"], f["message"], item["name"]) for f in shown(item) if f.get("window")]
     return found
 
 
@@ -504,6 +519,7 @@ def snapshot(facts: StatusFacts, now: datetime) -> dict[str, Any]:
         "console": {"running": facts.console_running, "url": None},  # the address carries the token
         "problems": verdict.problems,
         "attention": [entry.as_json() for entry in attention],
+        "clearable": clearable(facts) if facts.quit is None else 0,  # a quit's verdict lists no finding
         "logs": facts.log_dir,
     }
 
@@ -547,6 +563,7 @@ def failure(text: str, level: str = ERROR) -> dict[str, Any]:
         "console": {"running": False, "url": None},
         "problems": [text],
         "attention": [],
+        "clearable": 0,
         "logs": "",
     }
 

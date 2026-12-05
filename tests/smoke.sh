@@ -4573,7 +4573,7 @@ section status-json "status --json (the menu bar app's one source of how bosun i
 said_has() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(not eval(sys.argv[2]))' "$1" "$2"; }
 status_out="$("$BOSUN" status --json </dev/null)"
 status_rc=$?
-check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention logs".split())'
+check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention clearable logs".split())'
 check "... exit 0" test "$status_rc" -eq 0
 check "... its console is not running and the address, which carries the token, is never in it" said_has "$status_out" 'd["console"] == {"running": False, "url": None} and "?t=" not in json.dumps(d)'
 away_from_midnight() {
@@ -4607,6 +4607,11 @@ kill "$beta_waits"
 rm -f "$HOME/.claude/sessions/$beta_waits.json"
 beta_waits="$(fake_claude beta waiting 1.0.0 7200)"
 check "... and once the check names it, its finding is the problem that names the window, with bosun attach beta" status_has '[a["window"] for a in d["attention"]] == ["beta"] and "bosun attach beta" in d["attention"][0]["problem"] and d["attention"][0]["problem"] in d["problems"]'
+check "... a warning Clear can hide" status_has 'd["clearable"] >= 1'
+check "status --clear clears it and says so" contains "$("$BOSUN" status --clear </dev/null 2>&1)" "cleared "
+check "... then the finding is no problem, and the window still needs you" status_has '[a["window"] for a in d["attention"]] == ["beta"] and not any("bosun attach beta" in p for p in d["problems"]) and d["clearable"] == 0'
+check "... and --clear --json prints the object" bash -c '"$1" status --clear --json </dev/null | python3 -I -c "import json, sys; sys.exit(json.load(sys.stdin)[\"contract\"] != 1)"' _ "$BOSUN"
+check "--clear takes only --json" fails_with "--clear takes only --json" "$BOSUN" status --clear --nope
 kill "$beta_waits"
 rm -f "$HOME/.claude/sessions/$beta_waits.json"
 # (An empty watchdog.json is a problem in the one object: test_menu_status.py, through the live reader.)
