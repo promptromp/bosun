@@ -26,7 +26,8 @@ import claude_state
 import events
 import phone_answer
 import phone_live
-from agent_files import AnswerKeys, Ask, AskReader, PendingCall
+import prompt_bridge
+from agent_files import AnswerKeys, Ask, AskReader, Decision, PendingCall
 
 
 SCREENS = Path(__file__).resolve().parents[2] / "tests/fixtures/claude/prompts/2.1.332/screens"
@@ -123,6 +124,24 @@ class FakePorts:
 
     def pressed(self) -> list[str]:
         return [key for kind, key in self.done if kind == "press"]
+
+    # The agent's hook: none waits unless a test says so (`hook`).
+    hook: str | None = None  # None: no hook waits; "takes": it takes the answer; "ignores": it never does
+    handed: list[Decision] = field(default_factory=list)
+
+    def bridge_waiting(self, window: str, ask_id: str) -> bool:
+        return self.hook is not None
+
+    def bridge_hand(self, window: str, ask_id: str, decision: Decision) -> None:
+        self.done.append(("hand", f"{decision.choice}:{decision.position}"))
+        self.handed.append(decision)
+
+    def bridge_taken(self, window: str, ask_id: str) -> bool:
+        return self.hook == "takes" and bool(self.handed)
+
+    def bridge_withdraw(self, window: str, ask_id: str) -> bool:
+        self.done.append(("withdraw", ask_id))
+        return self.hook != "takes"
 
 
 def answer(ports: FakePorts, choice: str | None = None, text: str | None = None) -> phone_answer.Outcome:
@@ -314,9 +333,133 @@ class TestAnswer(unittest.TestCase):
                 self.assertEqual(shown["exit"], code)
                 self.assertEqual(shown["answered"], code == 0)
                 self.assertEqual(
-                    set(shown), {"id", "exit", "answered", "window", "partial", "confirmed", "error"}
+                    set(shown),
+                    {"id", "exit", "answered", "window", "partial", "confirmed", "error", "reason"},
                 )
                 self.assertEqual(shown["error"] is None, code == 0)
+
+
+class TestReasons(unittest.TestCase):
+    """`reason` on exits 3 and 4, one of a fixed list, never screen text; none on 0 and 1."""
+
+    def reason(self, ports: FakePorts, choice: str | None = None, text: str | None = None) -> str | None:
+        outcome = answer(ports, choice=choice, text=text)
+        self.assertIn(outcome.reason, (None, *phone_answer.REASONS))
+        self.assertEqual(outcome.reason is None, outcome.exit in (0, 1))
+        return outcome.reason
+
+    def test_refusals(self) -> None:
+        dialog = replace(permission(), kind="dialog")
+        cases = [
+            (FakePorts(dialog, [screen("perm-digit-shown")]), "Yes", None, "kind-not-answered"),
+            (
+                FakePorts(permission(), [screen("perm-digit-shown")], reader_=None),
+                "Yes",
+                None,
+                "kind-not-answered",
+            ),
+            (FakePorts(question(), [screen("q-digit-shown")]), None, "Durian", "kind-not-answered"),
+            (FakePorts(question(), [screen("q-digit-shown")]), "Durian", None, "label-unknown"),
+            (FakePorts(permission(), [screen("perm-digit-shown")]), "Maybe", None, "label-unknown"),
+            (FakePorts(permission(), [screen("perm-digit-shown")]), None, "/model opus", "text-refused"),
+        ]
+        for ports, choice, text, reason in cases:
+            with self.subTest(reason=reason, choice=choice, text=text):
+                self.assertEqual(self.reason(ports, choice, text), reason)
+
+    def test_failures(self) -> None:
+        gone = FakePorts(permission(), [screen("perm-digit-shown")])
+        self.assertEqual(phone_answer.answer("toolu_2:4242:session-1", "Yes", None, gone).reason, "gone")
+        changed = FakePorts(permission(), [screen("perm-digit-shown")], reads=[None])
+        self.assertEqual(self.reason(changed, "Yes"), "changed")
+        unverifiable = FakePorts(permission(), [screen("perm-text-shown")])
+        self.assertEqual(self.reason(unverifiable, "Yes"), "unverifiable")
+        never_idle = FakePorts(permission(), [screen("perm-digit-shown"), screen("perm-text-after-pick")])
+        never_idle.takes_input_after = -1
+        self.assertEqual(self.reason(never_idle, text="no"), "text-not-sent")
+        unsent = FakePorts(permission(), [screen("perm-digit-shown")], paste_ok=False)
+        self.assertEqual(self.reason(unsent, text="no"), "text-not-sent")
+
+        class Broken(FakePorts):
+            def press(self, window: str, key: str) -> None:
+                raise RuntimeError("tmux said something about the screen")
+
+        with redirect_stderr(io.StringIO()):
+            broken = answer(Broken(permission(), [screen("perm-digit-shown")]), choice="Yes")
+        self.assertEqual(broken.reason, "error")
+        self.assertNotIn("screen", broken.error or "")
+
+    def test_changed_after_a_key(self) -> None:
+        keys = AnswerKeys(
+            yes=("1",), no=("n",), text_pick=("t",), text_submit=("Enter",), question=lambda n: (str(n),)
+        )
+        reader = AskReader(read=CLAUDE.read, watch=CLAUDE.watch, keys=keys, shows=claude_prompts.screen_shows)
+        ports = FakePorts(
+            permission(), [screen("perm-digit-shown"), screen("perm-digit-after-1")], reader_=reader
+        )
+        self.assertEqual(self.reason(ports, text="later"), "changed")
+
+
+class TestBridge(unittest.TestCase):
+    """With the agent's hook waiting at the prompt, the answer is handed to it: no key, no screen."""
+
+    def test_permission_yes_and_no_are_handed(self) -> None:
+        for choice, handed in (("Yes", "yes:None"), ("No", "no:None")):
+            with self.subTest(choice=choice):
+                ports = FakePorts(permission(), ["no screen at all"], hook="takes")
+                outcome = answer(ports, choice=choice)
+                self.assertEqual((outcome.exit, outcome.reason), (0, None))
+                self.assertEqual(ports.pressed(), [])
+                self.assertIn(("hand", handed), ports.done)
+
+    def test_question_by_position_even_when_the_screen_cannot_tell_it(self) -> None:
+        ports = FakePorts(question(), [screen("perm-digit-shown")], hook="takes")
+        outcome = answer(ports, choice="Cherry")
+        self.assertEqual(outcome.exit, 0)
+        self.assertEqual(ports.handed, [Decision("option", 3)])
+        self.assertEqual(ports.pressed(), [])
+
+    def test_text_on_permission_is_no_then_the_prompt(self) -> None:
+        ports = FakePorts(permission(), ["any"], hook="takes")
+        outcome = answer(ports, text="Use another name.")
+        self.assertEqual((outcome.exit, outcome.confirmed), (0, True))
+        self.assertEqual(
+            [kind for kind, _ in ports.done if kind != "lock"], ["note", "hand", "paste"]
+        )  # noted first, then the hook's no, then the text as its own prompt
+        self.assertEqual(ports.handed, [Decision("no")])
+
+    def test_a_hook_that_never_takes_it_is_3_withdrawn_unanswered(self) -> None:
+        ports = FakePorts(permission(), [screen("perm-digit-shown")], hook="ignores")
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual((outcome.exit, outcome.partial, outcome.reason), (3, False, "gone"))
+        self.assertIn(("withdraw", ID), ports.done)
+        self.assertEqual(ports.pressed(), [])  # never falls back to keys once handed
+        self.assertLessEqual(ports.clock - T0, phone_answer.SETTLE + timedelta(seconds=1))
+
+    def test_taken_just_before_the_withdrawal_counts(self) -> None:
+        class Late(FakePorts):
+            def bridge_withdraw(self, window: str, ask_id: str) -> bool:
+                self.done.append(("withdraw", ask_id))
+                return False  # the hook had renamed it already
+
+        ports = Late(permission(), ["any"], hook="ignores")
+        self.assertEqual(answer(ports, choice="Yes").exit, 0)
+
+    def test_without_a_waiting_hook_keys_as_before(self) -> None:
+        ports = FakePorts(permission(), [screen("perm-digit-shown")])
+        self.assertEqual(answer(ports, choice="Yes").exit, 0)
+        self.assertEqual(ports.pressed(), ["1"])
+        self.assertEqual(ports.handed, [])
+
+    def test_a_changed_ask_is_never_handed(self) -> None:
+        ports = FakePorts(permission(), ["any"], hook="takes", reads=[None])
+        self.assertEqual(answer(ports, choice="Yes").reason, "changed")
+        self.assertEqual(ports.handed, [])
+
+    def test_refusals_hand_nothing(self) -> None:
+        ports = FakePorts(question(), ["any"], hook="takes")
+        self.assertEqual(answer(ports, choice="Durian").exit, 4)
+        self.assertEqual(ports.handed, [])
 
 
 class TestRefusedTextAndFailures(unittest.TestCase):
@@ -493,6 +636,25 @@ class TestLivePorts(unittest.TestCase):
         now = datetime.now(UTC)
         self.assertIn(activity.prompt_hash("skip it"), events.pasted_hashes(state, WINDOW, now))
         self.assertEqual(events.phone_hashes(state, WINDOW, now), set())
+
+    def test_the_bridge_goes_by_the_asks_own_key_and_session(self) -> None:
+        state = Path(tempfile.mkdtemp())
+        ports = phone_live.LivePorts({"BOSUN_STATE_DIR": str(state)})
+        ports.harness[WINDOW] = "claude"
+        self.assertFalse(ports.bridge_waiting(WINDOW, ID))  # an ask it never read
+        ports.calls[ID] = ("toolu_1", "session-1")
+        self.assertFalse(ports.bridge_waiting(WINDOW, ID))
+        prompt_bridge.request(state, WINDOW, "toolu_1", "session-1", "Bash")
+        self.assertTrue(ports.bridge_waiting(WINDOW, ID))
+        ports.bridge_hand(WINDOW, ID, Decision("yes"))
+        self.assertFalse(ports.bridge_taken(WINDOW, ID))
+        self.assertEqual(prompt_bridge.claim(state, WINDOW, "toolu_1", "session-1"), Decision("yes"))
+        self.assertTrue(ports.bridge_taken(WINDOW, ID))
+        self.assertFalse(ports.bridge_withdraw(WINDOW, ID))
+        ports.harness[WINDOW] = "codex"  # an agent with no hook of its own
+        self.assertFalse(ports.bridge_waiting(WINDOW, ID))
+        with self.assertRaises(LookupError):
+            ports.bridge_hand(WINDOW, ID, Decision("yes"))
 
     def test_target_is_the_window_id_by_exact_name(self) -> None:
         env = {"BOSUN_STATE_DIR": "/nonexistent", "BOSUN_SESSION_NAME": "acme", "BOSUN_TMUX_SOCKET": "sock"}

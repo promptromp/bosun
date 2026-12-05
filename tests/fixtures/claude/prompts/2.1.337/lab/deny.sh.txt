@@ -1,0 +1,3 @@
+# A lab script as it ran (under /bin/bash), kept as a record: not run by any test.
+cat > /dev/null; sleep 15
+echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"From the phone: do not run that; list the folder with ls -la instead."}}}'

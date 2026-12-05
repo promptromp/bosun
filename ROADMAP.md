@@ -472,6 +472,14 @@ The Ask record gained `effect`.
 tab: swipe its row, or Forget This Mac on its page. Its record leaves iCloud, and a Mac whose relay still runs comes
 back with its next report. It is how the stand-in's test Macs, still listed at the first live run, go away.
 
+**Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
+whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
+started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
+hook (`bosun hook decide`, `BOSUN_PHONE_BRIDGE`), with no keys; the keys stay the fallback, their check reading a
+wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left for later: other tools' permissions
+and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
+once they have a decision hook.
+
 **Next, in order:**
 
 1. **bosun's Mac side: the phone relay** ([design](docs/design/phone-relay.md), approved 2026-12-04). **Both sides

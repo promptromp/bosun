@@ -63,6 +63,13 @@ that changed, types nothing. Approve is the Mac's one-time Yes; the choice
 that saves a permission rule stays at the Mac. A typed reply to a permission refuses the call and sends your text to
 the window as a new message.
 
+On Claude Code, while the relay is on, an answer to a question or a Bash command goes through no keys at all: the
+window's own hook waits at the prompt while it shows, and takes the phone's answer as Claude Code's decision
+(`BOSUN_PHONE_BRIDGE`, `auto` by default; `0` keeps the keys alone). A window gets the hook when it starts, so
+windows running before you turned the relay on get it at their next restart (`bosun refresh`). Answering at the Mac
+still works, and wins: the hook then lets go, and a late answer from the phone changes nothing. Design:
+[Answering a window's prompts](design/prompt-answers.md).
+
 **A message from the phone** ("Tell a window…") goes to the window as `bosun send` sends one: an idle window takes
 it at once, a busy one adds it to the running turn, and a window waiting at a prompt refuses it. It counts as your
 words for what bosun tracks (which item a window works on), but it is never taken as your approval of an

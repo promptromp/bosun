@@ -206,6 +206,15 @@ it still waits at that ask: the same agent, session and tool call. Right before 
   question's "Type something." row takes no text from the phone yet. Codex and agy have readers only.
 - **Just before the first key** it reads the ask again and compares its id, kind and options; after the last key
   it waits up to 5 s for the window to stop waiting (`confirmed` in the JSON; exit 0 either way).
+- **On Claude Code, the window's own hook answers first** (`BOSUN_PHONE_BRIDGE`, on while the relay is on;
+  [prompt-answers.md](prompt-answers.md)). `bosun hook decide`, a PermissionRequest hook, waits while a question's or
+  a Bash command's dialog shows; `bosun phone answer` hands it the answer through `$BOSUN_STATE_DIR/decide/` and
+  types nothing. No with text is the hook's deny ("Declined from the phone.", the turn stopped), then the text as a
+  prompt. The keys are the fallback, for a window started without the hook; their check reads a question's title
+  across wrapped lines.
+- **`--json` has a `reason` on exits 3 and 4,** from a fixed list (`phone_answer.REASONS`): `gone`, `changed`,
+  `unverifiable`, `text-not-sent`, `error` (3) and `kind-not-answered`, `label-unknown`, `text-refused` (4). It never
+  holds screen text, and the relay may show it.
 - **Text it types is noted as bosun's before the first key,** like every paste. If the prompt closes before the keys
   land, the text then arrives as an ordinary prompt and still never reads as genuine (see Trust).
 

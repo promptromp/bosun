@@ -199,6 +199,13 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "repo windows now start without connectors, a repo's own .mcp.json servers included; give one "
         "back with BOSUN_CONNECTORS or connectors: in sessions.yml",
     ),
+    AddedKey(
+        "BOSUN_PHONE_BRIDGE",
+        None,
+        "with the phone relay on, Claude Code windows now take the phone's answers to a question or a Bash "
+        "command through their own hook, with no keys typed (a restarted window has it); "
+        "BOSUN_PHONE_BRIDGE=0 keeps the keys alone",
+    ),
 )
 
 

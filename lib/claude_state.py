@@ -86,6 +86,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_prompts
+import prompt_bridge
 import signals
 from agent_files import (
     NOT_FOUND,
@@ -213,6 +214,7 @@ PROFILE = Profile(
         ),
         shows=claude_prompts.screen_shows,
         verifiable=claude_prompts.ask_verifiable,
+        decide=prompt_bridge.DECIDER,  # the PermissionRequest hook `bosun hook decide` (lib/claude_bridge.py)
     ),
 )
 MODEL_FLAG = re.compile(r"(?:^|\s)--model\s+(\S+)")
