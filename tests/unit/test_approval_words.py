@@ -118,6 +118,7 @@ class ItemizedTest(Case):
                 ("2) ok", "1) wait for CI 2) ok"),
                 ("1. approved", "1. approved\n2. can you explain what it does?"),
                 ("1. yes 2. yes", "1. yes 2. yes 3. no"),  # over several items, each a yes
+                ("1 and 3 yes, 2 skip", "1 and 3 yes, 2 skip"),  # over several, none holds a no
             ],
             True,
         )
@@ -127,7 +128,7 @@ class ItemizedTest(Case):
             [
                 ("2. no slack", ITEMIZED),
                 (ITEMIZED, ITEMIZED),  # over the item that says no
-                ("1 and 3 yes, 2 skip", "1 and 3 yes, 2 skip"),  # over the skipped one
+                ("1 and 3 yes, 2 later", "1 and 3 yes, 2 later"),  # over the one put off
                 ("2 no", "1 yes\n2 no"),
                 ("1. yes", "no - 1. yes 2. yes"),  # a no before the first item holds them all
                 ("1. yes", "wait. 1. yes 2. yes"),

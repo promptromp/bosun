@@ -152,8 +152,8 @@ call only when all of these hold:
     so "version 2. no wait" stays one prompt). A negation or question counts only in the item the quote lies
     in, or before the first item, where it holds them all; the quote is that item's answer with its number
     ("1. approved", whole, or 8 characters of it holding a yes), so it says which item it answers; one over
-    several items counts only when each of them says yes on its own ("1 and 3 yes, 2 skip" quoted whole is no
-    yes, since 2 skips).
+    several items counts when none of them holds a no or a question and it says yes over them ("1 and 3 yes,
+    2 skip"), or each says yes on its own; "1 and 3 yes, 2 later" quoted whole is no yes, since 2 is put off.
   - **A proposal recorded just after the plan that showed it** (the orchestrator showed a merge, I said yes,
     then it ran `ledger propose`): my yes counts for it when it is my last prompt before the proposal
     (within 30 minutes), the turn it answered showed this item's id and the proposal's exact action (a

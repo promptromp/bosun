@@ -84,7 +84,7 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
    holding an approving phrase or such a request. A numbered answer ("1. approved 2. no slack for now 3.
    approved") is read item by item: the orchestrator quotes the item's answer with its number ("1. approved"), a
    no, wait or question there holds only that item, one before the first number holds them all, and a quote over
-   several items counts only if each says yes. The item's id alone, "approve" inside a sentence, "fine", or "merge
+   several items counts only if none of them holds a no or a question. The item's id alone, "approve" inside a sentence, "fine", or "merge
    1 and 3" is no yes. Tool results, pasted and injected text never count, and `ledger approve` refuses a quote
    that does not count, and an item with no pending proposal. It cannot tell what your yes answered: a "yes" to
    another question after the proposal counts for it too, a bare number does not say which plan it picks from, and

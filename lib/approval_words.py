@@ -329,11 +329,21 @@ def itemized_yes(wanted: str, flat: str, items: list[Unit], preamble: str) -> bo
 
 def span_says_yes(wanted: str, match: re.Match[str], items: list[Unit]) -> bool:
     """Whether the quote <wanted>, found at <match>, says yes in the items it lies in: in its one item
-    (says_yes), or in each of several as a whole."""
+    (says_yes); over several, when none of them holds a no or a question and it says yes over them as
+    one ("1 and 3 yes, 2 skip"), or each of them says yes as a whole."""
     touched = [u for u in items if u.start < match.end() and match.start() < u.end]
     if len(touched) == 1:
         return says_yes(wanted, touched[0])
-    return bool(touched) and all(says_yes(u.own, u) for u in touched)
+    if not touched or any(holds_no(u.text, u.body) for u in touched):
+        return False
+    return all(says_yes(u.own, u) for u in touched) or says_yes(wanted, joined(touched))
+
+
+def joined(units: list[Unit]) -> Unit:
+    """The items <units>, next to each other in the prompt, as one unit."""
+    text = "".join(u.text for u in units)
+    own = " ".join([units[0].own, *(u.text for u in units[1:])])
+    return Unit(text, own, bare_item(own), units[0].start)
 
 
 def prompt_says_yes(wanted: str, prompt: str) -> bool:
