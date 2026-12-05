@@ -42,6 +42,28 @@ top of its settings file, and after the plain `bosun guard` hook the launch alwa
 | PreToolUse | `bosun guard --approvals` | a gated call that carries out no approved proposal and no standing class: **deny**, with how to propose it. Else no decision |
 | PermissionRequest | `bosun guard --permission-request` | a gated call that carries out an approved proposal, or a standing class: **allow**, and use the approval up. Else no decision (the prompt) |
 | PostToolUse, PostToolUseFailure | `bosun guard --post-tool-use` | nothing: settles the proposal the call used (section 4) |
+| Stop | `bosun guard --stop` | a reply whose **Needs your approval** shows an outward call that is not a pending proposal as shown: **block** the stop once, telling the orchestrator to record it. Else nothing |
+
+**The plan check at the stop** (since 2026-12-05, `lib/plan_check.py`, after a plan twice showed a call
+that was not recorded, so my yes could not count). The Stop hook reads the reply that ends the turn
+(`last_assistant_message`): the numbered entries under its *Needs your approval* heading, up to the next
+heading (a line that is mostly those words, not prose that mentions them). An entry is outward when its
+code (an inline span or a fenced block) is a gated call, by the same table as the guard's, or when it shows a
+message to send: Slack, a DM or an email, then a colon and the text in quotation marks or a block quote
+(ledger ids and links taken out first, so a `slack:` item is no message). What it shows must be a proposal
+that waits on me or on bosun (`needs-you` or `approved`): of the items it names, whole, or, when it names
+none (real plans often say "Merge #128" and show the command), of any item. A gated command must be the
+proposal's command, whitespace aside, an MCP tool its tool; a message is part of a Slack proposal's text
+(a shortened one in pieces around its ellipsis), and not compared at all for a named item with a Slack
+proposal, since the approval is for the recorded text. Otherwise the hook blocks the stop with what is
+wrong per entry and the `ledger propose` to run, exactly as shown, so that my yes to the plan counts (the
+late-recorded rule, section 1). An entry that shows no exact action ("Merge #124 when its checks pass") is
+not caught: the policy asks for the action, and the hook cannot tell which call such a line means.
+Replayed read-only over the 51 replies of a day of real use that held the words, it found 105 entries, 42
+outward, all of them recorded before they were shown, and no message it misread. It blocks at
+most once in a row (`stop_hook_active`), so a reply it cannot satisfy never keeps the session going; its
+command ends in `2>/dev/null || true`, since a Stop hook's exit 2 also keeps the turn going and a window
+outlives the version that launched it. A reply with no such heading costs a regex, not a ledger read.
 
 The gated calls are one table in `lib/guard.py` (`GATED_MCP`, `GATED_MCP_FAMILIES`,
 `GATED_COMMANDS`). Its Slack tools and commands are the ones the `ask` rules name; its Jira,

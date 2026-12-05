@@ -1061,8 +1061,10 @@ build_model_effort_args() { # <model> <effort> [settings-file] [extra settings J
 }
 
 # The settings the orchestrator gets on top of its settings file: the guard (guard_hook_settings), first;
-# with BOSUN_APPROVALS_ENABLED=1, the approvals hooks (`bosun guard --approvals`, `--permission-request`
-# and, after the call, `--post-tool-use` for both PostToolUse and PostToolUseFailure; lib/guard.py); with
+# with BOSUN_APPROVALS_ENABLED=1, the approvals hooks (`bosun guard --approvals`, `--permission-request`,
+# after the call `--post-tool-use` for both PostToolUse and PostToolUseFailure, and `--stop`, which sends a
+# turn back while its plan shows an outward call that is not recorded, its exit and stderr dropped, since a
+# Stop hook's exit 2 keeps the turn going and a window outlives the version that wrote it; lib/guard.py); with
 # BOSUN_COMPACT_CONTEXT=1 the compaction hook (compact_hook_settings); with BOSUN_HOOK_SIGNALS=1
 # the signal hooks (signal_hook_settings), the last two on by default; given its conversation's name, the
 # hook that follows it across /clear (session_hook_settings), always; with events and
@@ -1121,7 +1123,8 @@ approvals_hook_settings() {
       PreToolUse: hook("--approvals"; 30),
       PermissionRequest: hook("--permission-request"; 30),
       PostToolUse: hook("--post-tool-use"; 10),
-      PostToolUseFailure: hook("--post-tool-use"; 10)
+      PostToolUseFailure: hook("--post-tool-use"; 10),
+      Stop: [{hooks: [{type: "command", command: ($guard + "--stop 2>/dev/null || true"), timeout: 15}]}]
     }}'
 }
 
