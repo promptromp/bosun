@@ -51,7 +51,9 @@ extension NSView {
     #expect(copy.button.title == "Copy")
     #expect(built.alert.accessoryView?.allSubviews.contains(copy.button) == true)
     #expect(!built.alert.buttons.contains(copy.button))  // not an alert button: pressing it closes nothing
-    copy.button.performClick(nil)
+    #expect(
+      NSApplication.shared.sendAction(
+        try #require(copy.button.action), to: copy.button.target, from: copy.button))
     #expect(pasteboard.string(forType: .string) == "the ledger is busy\na second line")
   }
 
