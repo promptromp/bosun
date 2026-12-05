@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Wait for PRs to merge or turn ready, and stop at the first that needs action (`bosun pr-wait`).
+
+Usage: pr_wait.py <PR URL>... [--until merged|ready] [--every <seconds>] [--for <seconds>] [--since <time>]
+
+The orchestrator used to write its own waits: shell loops around `gh pr view` and `gh run list` with
+`$(...)`, `case` and `while`. No allow rule can match such a command, so each one stopped at an Allow-once
+prompt that nobody might see (on the phone it showed as answer-at-the-Mac). This one command is allowed in
+the orchestrator's settings (`Bash(bosun pr-wait:*)`), and the policy says to run it in the background
+instead.
+
+Every <every> seconds (60; 30 to 600) it reads each PR still waited on and prints a line when what it sees
+changes. It ends with one last line, as soon as one of these happens:
+
+- **done** (exit 0): every PR reached --until. `merged` (the default) means merged. `ready` means open,
+  mergeable and with every check passed, or already merged.
+- **action** (exit 3): a PR needs something done, and the line says what. A PR closed unmerged. A conflict
+  with its base (`mergeable` CONFLICTING or `mergeStateStatus` DIRTY), which takes a PR out of the merge
+  queue. A failed merge-queue run with auto-merge off (`merged`). A failed check (`ready`).
+- **time limit** (exit 4): <for> seconds passed (7200, the most).
+
+Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. GitHub shows no
+"queued" field: `autoMergeRequest` is empty both while a PR waits in the queue and once it was dropped. So
+a queue run counts only from <since> on, which defaults to the start of the wait: a failed run from before
+a re-queue must not end it. Pass the time the merge was queued as --since to count a run that already
+failed. GitHub is only read, through `gh pr view` and `gh run list`; nothing is recorded (`bosun
+queue-watch` records drops on the ledger). A PR that cannot be read is a `warn:` line, and it is read
+again on the next round.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import queue_watch
+
+
+MERGED, READY = "merged", "ready"
+GOALS = (MERGED, READY)
+EVERY, EVERY_MIN, EVERY_MAX = 60, 30, 600
+LIMIT, LIMIT_MAX = 7200, 7200
+DONE, USAGE, ACTION, TIME_LIMIT = 0, 2, 3, 4
+CHECK_FIELDS = "statusCheckRollup"
+PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What one read of a PR means: a line to print when it changes, and whether the wait ends there."""
+
+    text: str
+    goal: bool = False  # it reached --until
+    action: bool = False  # it needs something done
+
+
+@dataclass(frozen=True)
+class Checks:
+    passed: bool  # every check completed and passed (no checks: passed)
+    failed: tuple[str, ...]  # the names of failed checks
+
+
+@dataclass(frozen=True)
+class Clock:
+    now: Callable[[], datetime]
+    sleep: Callable[[float], None]
+
+
+def real_clock() -> Clock:
+    return Clock(lambda: datetime.now(UTC), time.sleep)
+
+
+# ---- what a read means -------------------------------------------------------------------------
+
+
+def check_result(entry: dict[str, Any]) -> str:
+    """A check run's conclusion, or a commit status's state, upper-cased ('' while a run has none)."""
+    return str(entry.get("conclusion") or entry.get("state") or "").upper()
+
+
+def check_name(entry: dict[str, Any]) -> str:
+    return str(entry.get("name") or entry.get("context") or "a check")
+
+
+def checks_of(data: Any) -> Checks:
+    """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state)."""
+    rollup = data.get(CHECK_FIELDS) if isinstance(data, dict) else None
+    results = [(check_name(e), check_result(e)) for e in rollup or [] if isinstance(e, dict)]
+    failed = tuple(name for name, result in results if result in FAILED)
+    pending = any(result not in PASSED | FAILED for _, result in results)
+    return Checks(not failed and not pending, failed)
+
+
+def closed_or_conflict(pr: queue_watch.PullRequest) -> Seen | None:
+    """What ends the wait whatever its goal: merged, closed unmerged, or a conflict with the base."""
+    if pr.state == "MERGED":
+        return Seen("merged", goal=True)
+    if pr.state == "CLOSED":
+        return Seen("closed without merging; nothing more to wait for", action=True)
+    if queue_watch.conflicts(pr):
+        return Seen(
+            f"conflicts with {pr.base}, so it is out of the merge queue and gets no checks: its window "
+            f"merges {pr.base} into its branch (no force-push), then the merge is proposed again",
+            action=True,
+        )
+    return None
+
+
+def merge_seen(pr: queue_watch.PullRequest, group: list[queue_watch.Run]) -> Seen:
+    """An open, conflict-free PR waited on to merge, by queue_watch's verdict over its latest merge group."""
+    found = queue_watch.verdict(pr, group)
+    if found and found[0] == queue_watch.FAILED_RUN:
+        return Seen(
+            f"its merge-queue run failed ({found[1]}), which took it out of the queue and turned auto-merge "
+            "off: read the run; a flaky failure: propose the merge again; a real one: its window fixes it "
+            "first",
+            action=True,
+        )
+    if any(r.status != "completed" for r in group):
+        return Seen(f"in the merge queue ({group[0].url})")
+    if pr.auto_merge:
+        return Seen("auto-merge is on; waiting for its checks")
+    return Seen("open; no merge-queue run seen yet")
+
+
+def ready_seen(pr: queue_watch.PullRequest, checks: Checks) -> Seen:
+    """An open, conflict-free PR waited on to turn ready: mergeable with every check passed."""
+    if checks.failed:
+        return Seen(f"checks failed: {', '.join(checks.failed)}: its window fixes them", action=True)
+    if not checks.passed:
+        return Seen("checks running")
+    if pr.mergeable != "MERGEABLE":
+        return Seen(f"checks passed; GitHub has not said it is mergeable yet ({pr.mergeable or 'unknown'})")
+    return Seen("ready: mergeable, every check passed", goal=True)
+
+
+# ---- reading GitHub ----------------------------------------------------------------------------
+
+
+class Reader:
+    """GitHub read through queue_watch's reads: a PR's state each round, its repository's merge-group runs
+    only for an open PR waited on to merge, and its checks only for one waited on to turn ready."""
+
+    def __init__(self, runner: queue_watch.Runner, goal: str, since: str) -> None:
+        self.runner, self.goal, self.since = runner, goal, since
+
+    def checks(self, url: str) -> Checks:
+        args = ["pr", "view", url, "--json", CHECK_FIELDS]
+        return checks_of(queue_watch.parsed(self.runner(args, queue_watch.SECONDS_PER_CALL)))
+
+    def seen(self, url: str) -> Seen:
+        pr = queue_watch.read_pr(url, self.runner)
+        ended = closed_or_conflict(pr)
+        if ended is not None:
+            return ended
+        if self.goal == READY:
+            return ready_seen(pr, self.checks(url))
+        runs = queue_watch.read_runs(queue_watch.repository(url), self.since, self.runner)
+        return merge_seen(pr, queue_watch.latest_group(runs, pr, self.since))
+
+
+# ---- the wait ----------------------------------------------------------------------------------
+
+
+@dataclass
+class Wait:
+    urls: list[str]
+    reader: Reader
+    clock: Clock
+    every: float
+    limit: float
+    emit: Callable[[str], None]
+
+    def round(self, waiting: list[str], last: dict[str, str]) -> tuple[list[str], str | None]:
+        """One read of each PR still waited on: those still waited on, and the action line if one needs it."""
+        still: list[str] = []
+        for url in waiting:
+            try:
+                seen = self.reader.seen(url)
+            except queue_watch.QueueWatchError as exc:
+                seen = Seen(f"warn: cannot read it: {exc}")
+            if last.get(url) != seen.text:
+                last[url] = seen.text
+                self.emit(f"{url}: {seen.text}")
+            if seen.action:
+                return still, f"action: {url}: {seen.text}"
+            if not seen.goal:
+                still.append(url)
+        return still, None
+
+    def run(self) -> int:
+        start = self.clock.now()
+        waiting, last = list(self.urls), dict[str, str]()
+        while True:
+            waiting, action = self.round(waiting, last)
+            if action is not None:
+                self.emit(action)
+                return ACTION
+            if not waiting:
+                self.emit(f"done: {len(self.urls)} PR(s) {self.reader.goal}")
+                return DONE
+            elapsed = (self.clock.now() - start).total_seconds()
+            if elapsed + self.every > self.limit:
+                self.emit(f"time limit: {self.limit:.0f}s passed; still waiting on {' '.join(waiting)}")
+                return TIME_LIMIT
+            self.clock.sleep(self.every)
+
+
+# ---- the command -------------------------------------------------------------------------------
+
+
+def bounded(low: float, high: float) -> Callable[[str], float]:
+    def parse(text: str) -> float:
+        value = float(text)
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError(f"{text} is not between {low:.0f} and {high:.0f}")
+        return value
+
+    return parse
+
+
+def pr_url(text: str) -> str:
+    queue_watch.repository(text)  # QueueWatchError for anything that is no PR URL
+    return text
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="bosun pr-wait", add_help=False)
+    parser.add_argument("urls", nargs="+")
+    parser.add_argument("--until", choices=GOALS, default=MERGED)
+    parser.add_argument("--every", type=bounded(EVERY_MIN, EVERY_MAX), default=float(EVERY))
+    parser.add_argument("--for", dest="limit", type=bounded(EVERY_MIN, LIMIT_MAX), default=float(LIMIT))
+    parser.add_argument("--since", default="")
+    return parser
+
+
+def since_of(text: str, clock: Clock) -> str:
+    """--since as an ISO time (queue_watch compares them), or the start of the wait."""
+    return queue_watch.parse_time(text).isoformat() if text else clock.now().isoformat()
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    runner: queue_watch.Runner = queue_watch.run_gh,
+    clock: Clock | None = None,
+) -> int:
+    clock = clock or real_clock()
+    try:
+        args = build_parser().parse_args(argv)
+        urls = list(dict.fromkeys(pr_url(url) for url in args.urls))
+        since = since_of(args.since, clock)
+    except (queue_watch.QueueWatchError, ValueError) as exc:
+        print(f"pr-wait: {exc}", file=sys.stderr)
+        return USAGE
+
+    def emit(text: str) -> None:
+        print(text, flush=True)
+
+    wait = Wait(urls, Reader(runner, args.until, since), clock, args.every, args.limit, emit)
+    return wait.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

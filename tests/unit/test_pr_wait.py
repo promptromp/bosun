@@ -1,0 +1,243 @@
+"""Unit tests for `bosun pr-wait` (lib/pr_wait.py): waiting for PRs to merge or turn ready over queue_watch's
+reads and verdict, a line per change, the last line and its exit code (done, action, time limit), a queue run
+from before the wait, unreadable PRs, and usage errors. GitHub is a fake runner; the clock is injected, so
+nothing sleeps. Fictional data: acme's invoice exporter."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import pr_wait
+import queue_watch
+
+
+URL = "https://github.com/acme/exporter/pull/102"
+OTHER = "https://github.com/acme/exporter/pull/103"
+START = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+RUN_URL = "https://github.com/acme/exporter/actions/runs/1"
+
+
+def pr(
+    number: int = 102,
+    state: str = "OPEN",
+    mergeable: str = "MERGEABLE",
+    status: str = "BLOCKED",
+    auto: bool = False,
+) -> dict[str, Any]:
+    return {
+        "state": state,
+        "mergeable": mergeable,
+        "mergeStateStatus": status,
+        "autoMergeRequest": {"enabledAt": "x"} if auto else None,
+        "baseRefName": "main",
+        "number": number,
+    }
+
+
+def group_run(
+    number: int, minutes: int, status: str = "completed", conclusion: str = "success"
+) -> dict[str, Any]:
+    return {
+        "headBranch": f"gh-readonly-queue/main/pr-{number}-{minutes:04d}",
+        "status": status,
+        "conclusion": conclusion,
+        "createdAt": (START + timedelta(minutes=minutes)).isoformat(),
+        "url": RUN_URL,
+    }
+
+
+class FakeGitHub:
+    """Rounds of GitHub: each round's PRs (by number), merge-group runs and checks (by number)."""
+
+    def __init__(self, rounds: list[dict[str, Any]]) -> None:
+        self.rounds, self.round = rounds, 0
+        self.calls: list[list[str]] = []
+
+    def now(self) -> dict[str, Any]:
+        return self.rounds[min(self.round, len(self.rounds) - 1)]
+
+    def __call__(self, args: list[str], seconds: float) -> str:
+        self.calls.append(args)
+        state = self.now()
+        if args[:2] == ["run", "list"]:
+            return json.dumps(state.get("runs", []))
+        number = int(args[2].rsplit("/", 1)[1])
+        if "fail" in state and number in state["fail"]:
+            raise queue_watch.QueueWatchError("gh pr view failed: HTTP 502")
+        if args[-1] == pr_wait.CHECK_FIELDS:
+            return json.dumps({"statusCheckRollup": state.get("checks", {}).get(number, [])})
+        return json.dumps(state["prs"][number])
+
+
+class FakeClock:
+    def __init__(self, github: FakeGitHub) -> None:
+        self.at, self.github = START, github
+        self.slept: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.at += timedelta(seconds=seconds)
+        self.github.round += 1
+
+    def clock(self) -> pr_wait.Clock:
+        return pr_wait.Clock(lambda: self.at, self.sleep)
+
+
+def wait(rounds: list[dict[str, Any]], *argv: str) -> tuple[int, list[str], FakeClock]:
+    github = FakeGitHub(rounds)
+    clock = FakeClock(github)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = pr_wait.main(list(argv), runner=github, clock=clock.clock())
+    return code, out.getvalue().splitlines(), clock
+
+
+class MergedTest(unittest.TestCase):
+    def test_queued_then_merged_is_done(self) -> None:
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "runs": [group_run(102, 1, status="in_progress")]},
+            {"prs": {102: pr()}, "runs": [group_run(102, 1, status="in_progress")]},  # no change: no line
+            {"prs": {102: pr(state="MERGED")}},
+        ]
+        code, lines, clock = wait(rounds, URL)
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(
+            lines, [f"{URL}: in the merge queue ({RUN_URL})", f"{URL}: merged", "done: 1 PR(s) merged"]
+        )
+        self.assertEqual(clock.slept, [60.0, 60.0])
+
+    def test_a_conflict_ends_it_with_the_next_step(self) -> None:
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr(), 103: pr(103)}},
+            {"prs": {102: pr(state="MERGED"), 103: pr(103, mergeable="CONFLICTING", status="DIRTY")}},
+        ]
+        code, lines, _ = wait(rounds, URL, OTHER)
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertTrue(lines[-1].startswith(f"action: {OTHER}: conflicts with main"), lines)
+        self.assertIn("merges main into its branch (no force-push)", lines[-1])
+
+    def test_a_conflict_counts_with_auto_merge_on(self) -> None:
+        code, _, _ = wait([{"prs": {102: pr(mergeable="CONFLICTING", status="DIRTY", auto=True)}}], URL)
+        self.assertEqual(code, pr_wait.ACTION)
+
+    def test_a_failed_queue_run_with_auto_merge_off_ends_it(self) -> None:
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "runs": [group_run(102, 1, status="in_progress")]},
+            {"prs": {102: pr()}, "runs": [group_run(102, 1, conclusion="failure")]},
+        ]
+        code, lines, _ = wait(rounds, URL)
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn(f"its merge-queue run failed ({RUN_URL})", lines[-1])
+
+    def test_a_failed_run_from_before_the_wait_does_not_count(self) -> None:
+        """Re-queued after a failure: until the new group starts, the failed one is the latest; it started
+        before the wait, so it is no verdict. With --since before it, it is."""
+        before = {"prs": {102: pr()}, "runs": [group_run(102, -30, conclusion="failure")]}
+        code, lines, _ = wait([before, before], URL, "--for", "60", "--every", "30")
+        self.assertEqual(code, pr_wait.TIME_LIMIT)
+        self.assertEqual(lines[0], f"{URL}: open; no merge-queue run seen yet")
+        code, _, _ = wait([before], URL, "--since", (START - timedelta(hours=1)).isoformat())
+        self.assertEqual(code, pr_wait.ACTION)
+
+    def test_closed_unmerged_needs_action(self) -> None:
+        code, lines, _ = wait([{"prs": {102: pr(state="CLOSED")}}], URL)
+        self.assertEqual(
+            (code, lines[-1]),
+            (pr_wait.ACTION, f"action: {URL}: closed without merging; nothing more to wait for"),
+        )
+
+    def test_auto_merge_on_waits_for_checks_and_reads_no_runs_twice(self) -> None:
+        code, lines, _ = wait([{"prs": {102: pr(auto=True)}}, {"prs": {102: pr(state="MERGED")}}], URL)
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(lines[0], f"{URL}: auto-merge is on; waiting for its checks")
+
+
+class ReadyTest(unittest.TestCase):
+    def test_checks_running_then_passed_is_ready(self) -> None:
+        running = [{"name": "test", "status": "IN_PROGRESS", "conclusion": ""}]
+        passed = [
+            {"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"context": "ci/x", "state": "SUCCESS"},
+        ]
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "checks": {102: running}},
+            {"prs": {102: pr()}, "checks": {102: passed}},
+        ]
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(
+            lines,
+            [f"{URL}: checks running", f"{URL}: ready: mergeable, every check passed", "done: 1 PR(s) ready"],
+        )
+
+    def test_a_failed_check_needs_action(self) -> None:
+        failed = [{"name": "lint", "conclusion": "FAILURE"}, {"name": "test", "conclusion": "SUCCESS"}]
+        code, lines, _ = wait([{"prs": {102: pr()}, "checks": {102: failed}}], URL, "--until", "ready")
+        self.assertEqual(
+            (code, lines[-1]), (pr_wait.ACTION, f"action: {URL}: checks failed: lint: its window fixes them")
+        )
+
+    def test_unknown_mergeable_waits(self) -> None:
+        passed = [{"name": "test", "conclusion": "SUCCESS"}]
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr(mergeable="UNKNOWN")}, "checks": {102: passed}},
+            {"prs": {102: pr(state="MERGED")}},
+        ]
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertIn("not said it is mergeable yet (UNKNOWN)", lines[0])
+
+    def test_ready_reads_no_runs(self) -> None:
+        github = FakeGitHub([{"prs": {102: pr()}, "checks": {102: []}}])
+        with contextlib.redirect_stdout(io.StringIO()):
+            pr_wait.main([URL, "--until", "ready"], runner=github, clock=FakeClock(github).clock())
+        self.assertFalse(any(call[:2] == ["run", "list"] for call in github.calls))
+
+
+class LimitsTest(unittest.TestCase):
+    def test_time_limit_names_what_it_still_waits_on(self) -> None:
+        code, lines, clock = wait([{"prs": {102: pr(auto=True)}}], URL, "--for", "120", "--every", "60")
+        self.assertEqual(code, pr_wait.TIME_LIMIT)
+        self.assertEqual(lines[-1], f"time limit: 120s passed; still waiting on {URL}")
+        self.assertEqual(sum(clock.slept), 120.0)
+
+    def test_an_unreadable_pr_is_a_warning_and_read_again(self) -> None:
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "fail": [102]},
+            {"prs": {102: pr(state="MERGED")}},
+        ]
+        code, lines, _ = wait(rounds, URL)
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(lines[0], f"{URL}: warn: cannot read it: gh pr view failed: HTTP 502")
+
+    def test_usage_errors(self) -> None:
+        bad: list[list[str]] = [
+            ["https://example.com/not-a-pr"],
+            [URL, "--every", "5"],
+            [URL, "--for", "99999"],
+            [URL, "--since", "yesterday"],
+        ]
+        for argv in bad:
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    code = pr_wait.main(argv, runner=FakeGitHub([]), clock=FakeClock(FakeGitHub([])).clock())
+                except SystemExit as exc:  # argparse's own refusals
+                    code = int(exc.code or 0)
+                self.assertEqual(code, pr_wait.USAGE)
+
+    def test_the_same_url_twice_is_one_pr(self) -> None:
+        _, lines, _ = wait([{"prs": {102: pr(state="MERGED")}}], URL, URL)
+        self.assertEqual(lines, [f"{URL}: merged", "done: 1 PR(s) merged"])
+
+
+if __name__ == "__main__":
+    unittest.main()

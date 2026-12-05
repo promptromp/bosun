@@ -102,6 +102,8 @@ of truth, so don't copy rules into this file.
   `lib/queue_watch.py` (`bosun queue-watch`: my PRs whose approved merge was run but that left the merge
   queue, read with `gh pr view` and `gh run list` only, recorded as `queue-dropped` and queued as
   `merge-queue` events; the check-in loop runs it after review-watch).
+  `lib/pr_wait.py` (`bosun pr-wait`: waits for PRs to merge or turn ready over `queue_watch`'s reads and
+  verdict, read-only, ending at the first that needs action; the orchestrator's waits, allowed in its settings).
   `lib/claude_state.py`: everything read or written in Claude Code's own files (transcripts,
   running-session records, folder trust, error replies, `claude auth status`, the login check
   request); bash reaches them only through it, but for `bosun doctor` showing your saved default. `lib/signals.py`: Claude Code's own signals,
