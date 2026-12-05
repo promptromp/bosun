@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from agent_files import Ask
-from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment
+from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment, proposal_id
 
 
 CONTRACT = 1
@@ -20,6 +20,11 @@ STATUS_VERSION = 1
 DOING_MAX = 60
 HOLD_IDLE_SECONDS = 60  # an ask is sent once the Mac has been idle this long...
 HOLD_WAIT_SECONDS = 120  # ...or the ask has waited this long
+
+PROPOSAL_KIND = "proposal"
+PROPOSAL_TEXT_MAX = 600  # as a window ask's body (claude_prompts.BODY_CHARS)
+PROPOSAL_EFFECT = "Approve it at the Mac, in the orchestrator's window."
+AT_MAC_CATEGORY = "ASK_AT_MAC"
 
 _WORKING = frozenset({"busy", "shell"})
 _CATEGORIES = {"permission": "ASK_DECIDE_AUTH", "dialog": "ASK_AT_MAC"}
@@ -41,6 +46,19 @@ class WindowFacts:
 
 
 @dataclass(frozen=True)
+class ProposalFacts:
+    """A pending proposal that needs you (approvals.needs_you), on an open ledger item. The texts are already
+    redacted; every datetime is tz-aware (a naive one is taken as UTC)."""
+
+    item_id: str
+    title: str  # the item's title
+    action: str  # the proposal's action line
+    spec_hash: str | None  # approvals.spec_hash of its spec; None: it has no spec
+    proposed_at: datetime
+    failed_at: str | None = None  # when its approved call was made and failed, which puts it back to you
+
+
+@dataclass(frozen=True)
 class PhoneFacts:
     """The Mac's facts; every datetime is tz-aware (a naive one is taken as UTC)."""
 
@@ -56,6 +74,8 @@ class PhoneFacts:
     now: datetime
     windows: tuple[WindowFacts, ...]
     watch: tuple[str, ...]
+    window: str = ""  # the orchestrator's window (BOSUN_ORCHESTRATOR), where a proposal is approved
+    proposals: tuple[ProposalFacts, ...] = field(default=())
 
 
 def _aware(moment: datetime) -> datetime:
@@ -157,10 +177,40 @@ def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, di
     return since, entry
 
 
+def _proposal(facts: PhoneFacts, proposal: ProposalFacts) -> tuple[datetime, dict[str, Any]]:
+    """A proposal as an ask the phone shows at the Mac whatever its build: a kind it may not know, which it
+    reads as a dialog, and the dialog's category (docs/design/phone-relay.md, "Proposals on the phone")."""
+    since = _aware(proposal.proposed_at)
+    version = (_time(since), proposal.spec_hash or "", proposal.failed_at or "")
+    action = proposal.action[:PROPOSAL_TEXT_MAX]
+    entry: dict[str, Any] = {
+        "id": proposal_id(proposal.item_id, version),
+        "window": facts.window or "orchestrator",
+        "kind": PROPOSAL_KIND,
+        "title": f"Proposal: {proposal.title or proposal.item_id}"[:PROPOSAL_TEXT_MAX],
+        "body": action,
+        "options": [],
+        "recommended": None,
+        "takesText": False,
+        "effect": PROPOSAL_EFFECT,
+        "category": AT_MAC_CATEGORY,
+        "variant": "active",
+        "since": _time(since),
+        "held": _held(facts, since),
+        "item": proposal.item_id,
+        "action": action,
+        "answerable": False,
+    }
+    if proposal.spec_hash:
+        entry["specHash"] = proposal.spec_hash
+    return since, entry
+
+
 def _asks(facts: PhoneFacts) -> list[dict[str, Any]]:
     found = [_ask(facts, w, w.ask) for w in facts.windows if w.ask is not None]
-    # longest wait first, then by window: the same state is the same report, whatever the windows' order
-    return [entry for _, entry in sorted(found, key=lambda pair: (pair[0], pair[1]["window"]))]
+    found += [_proposal(facts, p) for p in facts.proposals]
+    # longest wait first, then by window and id: the same state is the same report, whatever the order
+    return [entry for _, entry in sorted(found, key=lambda pair: (pair[0], pair[1]["window"], pair[1]["id"]))]
 
 
 def report(facts: PhoneFacts) -> dict[str, Any]:

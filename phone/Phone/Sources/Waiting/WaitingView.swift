@@ -92,7 +92,7 @@ struct WaitingView: View {
         if !Task.isCancelled { model.recompute() }
       }
       .navigationDestination(for: String.self) { id in
-        if let ask = model.asks.first(where: { $0.askId == id }) { RequestView(ask: ask) }
+        if let ask = request(id) { RequestView(ask: ask) }
       }
       .navigationDestination(for: MacPageRoute.self) { MacPageView(deployment: $0.deployment) }
       .refreshable {
@@ -120,6 +120,11 @@ struct WaitingView: View {
 
   /// When the earliest snooze ends: the list is worked out again then (no polling).
   private var nextSnoozeEnd: Date? { model.snoozes.map(\.until).min() }
+
+  /// The request a page opens: Waiting's own copy first, since a request whose answer missed carries the miss there.
+  private func request(_ id: String) -> Ask? {
+    model.waiting.first { $0.askId == id } ?? model.asks.first { $0.askId == id }
+  }
 
   private var empty: some View {
     ContentUnavailableView {

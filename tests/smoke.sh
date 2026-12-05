@@ -1863,6 +1863,13 @@ check "... its stock settings' denies of Edit, Write and NotebookEdit kept" bash
 jq '.permissions.allow += ["Bash(acme-tool:*)"] | .permissions.deny += ["Bash(rm -rf:*)"]' "$ROOT/orchestrator/settings.json" >"$WORK/site-settings.json"
 check "... a site's settings keep their own allow and deny rules, the read rule added once" \
   reads_install_only "$(orchestrator_settings "$WORK/site-settings.json")" "Bash(acme-tool:*)" "Bash(rm -rf:*)"
+prompt_hook='[.hooks.UserPromptSubmit[]?.hooks[].command | select(test("events.{0,2} --prompt"))] | length'
+check "with events off the orchestrator has no prompt hook" \
+  bash -c '[ "$(jq "$2" <<<"$1")" = 0 ]' _ "$(orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"
+check "with events on its prompt hook attaches the pending events, once" \
+  bash -c '[ "$(jq "$2" <<<"$1")" = 1 ]' _ "$(BOSUN_EVENTS_ENABLED=1 orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"
+check "... and none with BOSUN_EVENTS_IN_PROMPTS=0" bash -c '[ "$(jq "$2" <<<"$1")" = 0 ]' _ \
+  "$(BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_IN_PROMPTS=0 orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"
 check "orchestrator launches with its auto-compact window and the compaction hook" bash -c 'grep -q -- "--autocompact 300000" <<<"$1" && grep -qE "compact-context.{0,2} --orchestrator" <<<"$1"' _ "$out"
 check "orchestrator gets the session hook for its dated conversation" \
   runs_session_hook "$(launch_settings "$orch_default")" orch "orch-$(date +%F)"
@@ -2593,16 +2600,17 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
   report="$(env ${2:+"$2"} "$BOSUN" phone report --json </dev/null)" && jq -e "$1" <<<"$report" >/dev/null
 }
-check "report while stopped says so, with no asks, and (the first one) leaves out what is learned slowly" phone_check '.contract == 1 and .asks == [] and .mac.status.running == false and .mac.status.windows == [] and
+check "report while stopped says so, with no asks, and (the first one) leaves out what is learned slowly" phone_check '.contract == 1 and [.asks[] | select(.kind != "proposal")] == [] and .mac.status.running == false and .mac.status.windows == [] and
   (.mac.status | has("updateAvailable") == false and has("wakeNeedsPassword") == false)' BOSUN_SESSION_NAME=no-such-session
 check "report with a waiting fake window has its one dialog" phone_check '
-  (.asks | length) == 1 and .asks[0].kind == "dialog" and .asks[0].window == "gamma" and .asks[0].category == "ASK_AT_MAC"
+  [.asks[] | select(.kind != "proposal")] as $w | ($w | length) == 1 and $w[0].kind == "dialog" and $w[0].window == "gamma"
+  and $w[0].category == "ASK_AT_MAC"
   and .mac.status.running == true and ([.mac.status.activity[] | select(.state == "waiting") | .window] == ["gamma"])'
 check "report ids are record names" bash -c '
   "$2" phone report --json </dev/null | jq -r ".mac.id, .asks[].id" | python3 -c "
@@ -2618,8 +2626,26 @@ check "a refresh in the background learns the wake" wait_for 30 bash -c '[ -f "$
 check "... and the next report says it" phone_check '.mac.status.wakeNeedsPassword | type == "boolean"'
 check "... but never while bosun sets no wake (BOSUN_WAKE=0)" phone_check '.mac.status | has("wakeNeedsPassword") == false' BOSUN_WAKE=0
 check "report names the folders to watch for its agents' asks, once each, sorted" phone_check '(.watch | length) > 0 and .watch == (.watch | unique)'
+# A proposal that needs me, in a ledger of its own: an ask of kind proposal, shown at the Mac (answerable: false).
+pp() { BOSUN_STATE_DIR="$WORK/phone-proposal-state" BOSUN_ORCHESTRATOR=orch "$BOSUN" "$@"; }
+pp ledger upsert 'mypr:acme/web#9' --kind my-pr >/dev/null
+proposal_dir_before="$(ls -i "$WORK/phone-proposal-state/ledger.json")"
+pp ledger propose 'mypr:acme/web#9' --run "gh pr ready 9" >/dev/null
+check "a ledger write replaces ledger.json, an entry change in the watched state folder" test \
+  "$(ls -i "$WORK/phone-proposal-state/ledger.json")" != "$proposal_dir_before"
+pp phone report --json </dev/null >"$WORK/phone-proposal.json"
+check "a proposal that needs me is an ask of kind proposal, at the Mac, in the orchestrator's window" jq -e '
+  [.asks[] | select(.kind == "proposal")] | length == 1 and (.[0] | .item == "mypr:acme/web#9" and .answerable == false
+    and .category == "ASK_AT_MAC" and .window == "orch" and (.specHash | length) == 16
+    and (.action | contains("gh pr ready 9")) and (.id | startswith("proposal:")))' "$WORK/phone-proposal.json"
+proposal_ask="$(jq -r '[.asks[] | select(.kind == "proposal")][0].id' "$WORK/phone-proposal.json")"
+check "... answering it from the phone refuses (4): it is approved at the Mac" bash -c '
+  out="$(BOSUN_STATE_DIR="$2" "$1" phone answer "$3" --choice Approve --json </dev/null)"; [ $? -eq 4 ] &&
+    jq -e ".answered == false and .reason == \"kind-not-answered\"" <<<"$out" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$proposal_ask"
+check "... and the report watches the state folder, where a ledger write lands" jq -e --arg s "$WORK/phone-proposal-state" \
+  '.watch | index($s) != null' "$WORK/phone-proposal.json"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
-gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '.asks[0].id')"
+gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
 check "answer's live ports read gamma's screen and its ask by the report's id" bash -c '
   BOSUN_STATE_DIR="$2" python3 -c "
@@ -3099,7 +3125,7 @@ check "its login works, so check-ins go to it again, as on a usage limit" bash -
 rm -f "$ORCH_TRANSCRIPT" "$BOSUN_STATE_DIR/login.json" "$BOSUN_STATE_DIR/watchdog.json"
 printf '{"pid":%d,"status":"busy","version":"2.0.0","statusUpdatedAt":%d,"name":"orch"}' "$orch_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$orch_pid.json"
 
-section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger'
+section events "events to the orchestrator (fake Claude, send dry-run)" needs ledger,repo-window-prompts,orchestrator-refresh covers 'libexec/bosun-events,libexec/bosun-ledger,lib/events.py'
 EV() { BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_DEBOUNCE_SECONDS=0 BOSUN_EVENTS_MIN_IDLE_SECONDS=60 BOSUN_SEND_DRY_RUN=1 "$BOSUN" events "$@" 2>&1; }
 check "events are off by default" contains "$("$BOSUN" events 2>&1)" "events are off (BOSUN_EVENTS_ENABLED=0)"
 check "the earlier user-said events are pending" contains "$("$BOSUN" events --list)" "user-said exporter"
@@ -3113,6 +3139,26 @@ check "... once" bash -c '[ "$("$1" events --list)" = "(no events)" ] && [ -z "$
 L report 'slack:C1/6' --summary 'found the cause' >/dev/null
 check "with events off the ledger queues nothing" bash -c '[ "$("$1" events --list)" = "(no events)" ]' _ "$BOSUN"
 BOSUN_EVENTS_ENABLED=1 L report 'slack:C1/6' --summary 'found the cause, again' >/dev/null
+check "the prompt hook prints nothing with BOSUN_EVENTS_IN_PROMPTS=0" bash -c '[ -z "$(BOSUN_EVENTS_IN_PROMPTS=0 BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}" 2>&1)" ]' _ "$BOSUN"
+prompt_said=$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --prompt <<<'{"prompt":"what is left?"}' 2>&1)
+check "the prompt hook attaches the pending report to the orchestrator's next prompt" bash -c 'grep -qF "[bosun events] 1 new" <<<"$1" && grep -qF "found the cause, again" <<<"$1" && ! grep -q "attached 1" <<<"$1"' _ "$prompt_said"
+check "... once, and says so in the log only" bash -c '[ -z "$(BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}" 2>&1)" ] && grep -q "attached 1 event(s) to the orchestrator.s prompt" "$2"/events-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
+check "... and the list says how it went" contains "$("$BOSUN" events --list --all)" "[prompt "
+update_payload="$(jq -nc '{prompt: "<pasted_content id=\"1\">bosun was updated from a1 to b2; this session was kept running.</pasted_content>"}')"
+BOSUN_EVENTS_ENABLED=1 L report 'slack:C1/6' --summary 'found the cause, after the update' >/dev/null
+check "the prompt hook attaches nothing to bosun's update prompt, pasted as bosun pastes it" bash -c '[ -z "$(BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"$2" 2>&1)" ] && grep -qF "after the update" <<<"$("$1" events --list)"' _ "$BOSUN" "$update_payload"
+check "... and leaves it for the next prompt" contains "$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --prompt <<<'{"prompt":"and now?"}' 2>&1)" "after the update"
+check "the prompt hook never fails the prompt: no state folder" bash -c 'out="$(BOSUN_STATE_DIR=/nonexistent/x BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}")" && [ -z "$out" ]' _ "$BOSUN"
+cp "$BOSUN_STATE_DIR/events/state.json" "$WORK/events-state.json"
+printf '{broken' >"$BOSUN_STATE_DIR/events/state.json"
+check "... nor an unreadable state, which it logs" bash -c 'out="$(BOSUN_EVENTS_ENABLED=1 "$1" events --prompt <<<"{}")" && [ -z "$out" ] && grep -q "ERROR: events were not attached" "$2"/events-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
+mv "$WORK/events-state.json" "$BOSUN_STATE_DIR/events/state.json"
+printf '#!/bin/sh\necho "ERROR: unknown option --prompt (see --help)" >&2\nexit 2\n' >"$WORK/old-bosun" # as an older bosun answers
+chmod +x "$WORK/old-bosun"
+check "... nor an older bosun without --prompt: the launch's hook command exits 0 on a usage error" bash -c '
+  command="$(BOSUN_EVENTS_ENABLED=1 BOSUN_ORCHESTRATOR=orch bash -c "source \"\$1/lib/common.sh\"; load_config; BOSUN_CMD=\"\$2\"; events_prompt_hook_settings" _ "$1" "$2" | jq -r ".hooks.UserPromptSubmit[0].hooks[0].command")"
+  out="$(sh -c "$command" <<<"{}")" && [ -z "$out" ]' _ "$ROOT" "$WORK/old-bosun"
+BOSUN_EVENTS_ENABLED=1 L report 'slack:C1/6' --summary 'found the cause, a third time' >/dev/null
 check "a check-in covers what is pending" contains "$("$BOSUN" events --covered)" "1 pending event(s) covered by the check-in"
 events_status=$("$BOSUN" events --status)
 deliveries_line="deliveries today: 1"
@@ -3841,6 +3887,49 @@ check "status --json says the job is loaded and passes the relay's own status th
 check "... asking the placed relay with its state folder" grep -qx "status --json --state $BOSUN_STATE_DIR/relay" "$WORK/relay-argv"
 check "on again without --bundle uses the placed one and keeps the id" bash -c '
   BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 && [ "$(grep -c "^BOSUN_DEPLOYMENT=" "$1/bosun.env")" = 1 ]' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN"
+# a relay that takes a while to stop: after a bootout launchd still has the job for the next three looks, and a
+# bootstrap meanwhile fails with 5, as launchd's while the old process finishes its pass (a count, no clock)
+mv "$HOME/.local/bin/launchctl" "$WORK/launchctl-sandbox"
+cat >"$HOME/.local/bin/launchctl" <<EOF
+#!/bin/bash
+left="\$(cat "$WORK/relay-stopping" 2>/dev/null || echo 0)"
+case "\$1" in
+bootout) echo 3 >"$WORK/relay-stopping" ;;
+print) if [ "\$left" -gt 0 ]; then echo \$((left - 1)) >"$WORK/relay-stopping"; echo "launchctl print (stopping)" >>"$RELAY_LOG"; exit 0; fi ;;
+bootstrap) if [ "\$left" -gt 0 ]; then echo "launchctl bootstrap refused: stopping" >>"$RELAY_LOG"; exit 5; fi ;;
+esac
+exec "$WORK/launchctl-sandbox" "\$@"
+EOF
+chmod +x "$HOME/.local/bin/launchctl"
+: >"$RELAY_LOG"
+check "on over a running relay that takes a while to stop waits for launchd to let go, then loads it once" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 &&
+  grep -q "^launchctl print (stopping)" "$4" && ! grep -q "bootstrap refused" "$4" && [ "$(grep -c "^launchctl bootstrap gui/" "$4")" = 1 ] &&
+  "$5" print "gui/$(id -u)/$2.relay" >/dev/null' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN" "$RELAY_LOG" "$WORK/launchctl-sandbox"
+# launchd says the job is gone, yet the first bootstrap still fails with 5: it is tried once more
+cat >"$HOME/.local/bin/launchctl" <<EOF
+#!/bin/bash
+if [ "\$1" = bootstrap ] && [ -e "$WORK/relay-refuse-once" ]; then rm -f "$WORK/relay-refuse-once"; echo "launchctl bootstrap refused once" >>"$RELAY_LOG"; exit 5; fi
+exec "$WORK/launchctl-sandbox" "\$@"
+EOF
+touch "$WORK/relay-refuse-once"
+: >"$RELAY_LOG"
+check "a bootstrap that fails with 5 once is tried once more, and the relay is on" bash -c '
+  BOSUN_CONFIG_DIR="$1" BOSUN_LAUNCHD_LABEL="$2" "$3" phone relay on </dev/null >/dev/null 2>&1 &&
+  grep -q "bootstrap refused once" "$4" && [ "$(grep -c "^launchctl bootstrap gui/" "$4")" = 1 ] &&
+  "$5" print "gui/$(id -u)/$2.relay" >/dev/null' _ "$RELAY_CFG" "$RELAY_LABEL" "$BOSUN" "$RELAY_LOG" "$WORK/launchctl-sandbox"
+# launchd never lets go: the wait gives up (a test knob of 1 s, a failsafe; no duration is asserted), says so, and
+# bootstraps anyway, whose 5 then fails the on
+cat >"$HOME/.local/bin/launchctl" <<EOF
+#!/bin/bash
+case "\$1" in print) exit 0 ;; bootstrap) exit 5 ;; esac
+exec "$WORK/launchctl-sandbox" "\$@"
+EOF
+out="$(BOSUN_JOB_GONE_SECONDS=1 phone_relay on 2>&1)"
+check "a job launchd never lets go of: on fails, saying launchd still had it" contains "$out" "launchd still has $RELAY_LABEL.relay 1s after unloading it"
+check "... and the relay is off" bash -c '! "$1" print "gui/$(id -u)/$2.relay"' _ "$WORK/launchctl-sandbox" "$RELAY_LABEL"
+mv "$WORK/launchctl-sandbox" "$HOME/.local/bin/launchctl"
+check "on again turns it back on" phone_relay on
 relay_doctor() { BOSUN_CONFIG_DIR="$RELAY_CFG" BOSUN_LAUNCHD_LABEL="$RELAY_LABEL" "$BOSUN" doctor </dev/null 2>&1; }
 # the sandbox's launchd never runs a job: its print says `not running`, which doctor warns of
 check "doctor names the relay: a job loaded but not running is a warning" contains "$(relay_doctor)" "warn  relay: launchd job $RELAY_LABEL.relay loaded but not running"
@@ -4734,8 +4823,11 @@ mkdir -p "$SET_CFG" "$SET_STATE" "$HOME/Library/LaunchAgents"
 cat >"$HOME/.local/bin/launchctl" <<EOF
 #!/bin/bash
 echo "launchctl \$*" >>"$SET_LOG"
-[ "\$1" != print ] || [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] || exit 113
+# loaded while its plist is there and no bootout came since its last bootstrap, as launchd's
+[ "\$1" != bootout ] || touch "$WORK/settings-out.\${2##*/}"
+[ "\$1" != print ] || { [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] && [ ! -e "$WORK/settings-out.\${2##*/}" ]; } || exit 113
 [ "\$1" != bootstrap ] || [ ! -e "$WORK/settings-bootstrap-fails" ] || exit 5
+[ "\$1" != bootstrap ] || rm -f "$WORK/settings-out.\$(basename "\$3" .plist)"
 exit 0
 EOF
 cat >"$HOME/.local/bin/pmset" <<EOF
@@ -5190,9 +5282,12 @@ cat >"$HOME/.local/bin/launchctl" <<EOF
 echo "launchctl \$*" >>"$WORK/system.log"
 [ ! -e "$WORK/launchctl-fails" ] || [ "\$1" != bootstrap ] || exit 5
 case "\$1" in
-print) # loaded where its plist is; running while its label is in the file the suite writes (an inner line says
-  # running for every job, as launchd's lists of processes do: only the top-level one is the job's)
-  [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] || exit 113
+bootout) touch "$WORK/launchd-out.\${2##*/}" ;;
+bootstrap) rm -f "$WORK/launchd-out.\$(basename "\$3" .plist)" ;;
+print) # loaded where its plist is and no bootout came since its last bootstrap; running while its label is in the
+  # file the suite writes (an inner line says running for every job, as launchd's lists of processes do: only the
+  # top-level one is the job's)
+  { [ -e "\$HOME/Library/LaunchAgents/\${2##*/}.plist" ] && [ ! -e "$WORK/launchd-out.\${2##*/}" ]; } || exit 113
   if grep -qx "\${2##*/}" "$WORK/job-running" 2>/dev/null; then printf '\tstate = running\n'; else printf '\tstate = not running\n'; fi
   printf '\tprocess = {\n\t\tstate = running\n\t}\n'
   ;;

@@ -2,7 +2,7 @@
 report printed (design: docs/design/phone-relay.md). Run by libexec/bosun-phone, which passes the config it
 has loaded in the environment (BOSUN_STATE_DIR, BOSUN_SESSION_NAME, BOSUN_TMUX_SOCKET, BOSUN_DAYS,
 BOSUN_START_TIME, BOSUN_AWAKE_UNTIL, BOSUN_START_AT_LOGIN, BOSUN_MAC_NAME, BOSUN_DEPLOYMENT,
-BOSUN_UPDATE_CHANNEL).
+BOSUN_UPDATE_CHANNEL, BOSUN_ORCHESTRATOR).
 
     phone_live.py report [--json]      print the report (always JSON; a person has no use for another form)
     phone_live.py due                  which of the slow cache's parts are due: "update", "wake", or nothing
@@ -40,6 +40,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity
 import agent_state
+import approvals
 import console_data
 import console_ledger
 import events
@@ -47,18 +48,20 @@ import install_paths
 import pane_input
 import phone_answer
 import phone_report
+import redact
 import run_locked
 import update_check
 import update_lookup
 import versions
 from agent_files import Ask, AskReader, Decider, Decision
-from phone_ids import ask_id
-from phone_report import PhoneFacts, WindowFacts
+from phone_ids import ask_id, is_proposal_id
+from phone_report import PhoneFacts, ProposalFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SLOW_FILE = "phone-slow.json"
 AT_THE_MAC = "Answer it at the Mac."
+PROPOSAL_AT_MAC = "a proposal is approved at the Mac, in the orchestrator's window"
 ANSWER_LOCK = "phone-answer.lock"  # one answer at a time, Mac-wide
 SEND_SECONDS = 30  # the most `bosun send` gets for an answer's text (phone_answer.TOTAL_SECONDS)
 SEND_SPARE = 5  # send's own wait for the input line (BOSUN_SEND_WAIT_SECONDS) ends this much before
@@ -252,21 +255,67 @@ def session_created(env: Mapping[str, str], run: Run) -> datetime | None:
     return None
 
 
-def _held_titles(state_dir: Path) -> Callable[[str], str | None]:
+def ledger_items(state_dir: Path) -> list[Mapping[str, Any]]:
+    """The ledger's items, as `ledger.json` holds them; none when it cannot be read (the report goes on)."""
     try:
-        items = list(
-            console_data.parse_ledger((state_dir / console_data.LEDGER_FILE).read_text())
-            .get("items", {})
-            .values()
-        )
+        found = console_data.parse_ledger((state_dir / console_data.LEDGER_FILE).read_text()).get("items", {})
     except (OSError, ValueError):
-        items = []
+        return []
+    return (
+        [item for item in found.values() if isinstance(item, Mapping)] if isinstance(found, Mapping) else []
+    )
+
+
+def _held_titles(items: Sequence[Mapping[str, Any]]) -> Callable[[str], str | None]:
+    held_items = [dict(item) for item in items]
 
     def title_of(window: str) -> str | None:
-        active = activity.active_item(activity.held(items, window, console_ledger.item_open))
+        active = activity.active_item(activity.held(held_items, window, console_ledger.item_open))
         return str(active.get("title") or "") or None if active else None
 
     return title_of
+
+
+def _moment(text: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _spec_hash(spec: Any) -> str | None:
+    """The spec's hash, which an approval is tied to; None for no spec, or one too malformed to hash."""
+    if not isinstance(spec, dict):
+        return None
+    try:
+        return approvals.spec_hash(spec)
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
+def _proposal(item: Mapping[str, Any]) -> ProposalFacts | None:
+    proposal = item.get("proposal")
+    if not isinstance(proposal, dict) or not console_ledger.item_open(dict(item)):
+        return None
+    proposed = _moment(proposal.get("proposed_at"))
+    if proposed is None or not approvals.needs_you(proposal):
+        return None
+    grant = approvals.used_grant(proposal) or {}
+    return ProposalFacts(
+        item_id=str(item.get("id") or ""),
+        title=redact.redact(str(item.get("title") or "")),
+        action=redact.redact(str(proposal.get("action") or "")),
+        spec_hash=_spec_hash(proposal.get("spec")),
+        proposed_at=proposed,
+        failed_at=approvals.grant_time(grant) if grant.get("failed") else None,
+    )
+
+
+def proposal_facts(items: Sequence[Mapping[str, Any]]) -> tuple[ProposalFacts, ...]:
+    """Each open item's pending proposal that needs you (approvals.needs_you), texts redacted."""
+    found = (_proposal(item) for item in items if item.get("id"))
+    return tuple(proposal for proposal in found if proposal is not None)
 
 
 def _ask_of(
@@ -367,15 +416,17 @@ def harness_of(entry: Mapping[str, Any]) -> str:
 
 
 def watch_folders(entries: Sequence[Mapping[str, Any]], state_dir: Path) -> tuple[str, ...]:
-    """The folders whose change means a window's ask may have: each in-use agent's reader's (AskReader.watch),
-    once each and sorted, so that the same windows print the same report."""
+    """The folders whose change means an ask may have: each in-use agent's reader's (AskReader.watch), and the
+    state folder, where every ledger write replaces `ledger.json` (a proposal); once each and sorted, so that
+    the same windows print the same report."""
     readers = (
         agent_state.AGENTS.get(harness_of(entry))
         for entry in entries
         if isinstance(entry.get("agent"), Mapping)
     )
     asks = {module.PROFILE.asks for module in readers if module and module.PROFILE.asks}
-    return tuple(sorted({str(folder) for reader in asks for folder in reader.watch(state_dir)}))
+    folders = {str(folder) for reader in asks for folder in reader.watch(state_dir)}
+    return tuple(sorted(folders | {str(state_dir)}))
 
 
 def sessions(run: Run, bosun: str) -> list[Mapping[str, Any]]:
@@ -398,6 +449,7 @@ def facts(
     state_dir = Path(env["BOSUN_STATE_DIR"])
     bosun = str(ROOT / "bin" / "bosun")
     entries = sessions(run, bosun)
+    items = ledger_items(state_dir)
     update_available, wake_locked = slow_facts(
         state_dir, now, spawn or (lambda: start_refresh(bosun)), wake=wake_set(env)
     )
@@ -413,8 +465,10 @@ def facts(
         update_available=update_available,
         idle_seconds=idle_seconds(run),
         now=now,
-        windows=window_facts(entries, state_dir, _held_titles(state_dir), now),
+        windows=window_facts(entries, state_dir, _held_titles(items), now),
         watch=watch_folders(entries, state_dir),
+        window=env.get("BOSUN_ORCHESTRATOR") or "",
+        proposals=proposal_facts(items),
     )
 
 
@@ -575,16 +629,26 @@ class LivePorts:
         time.sleep(seconds)
 
 
+def _outcome(
+    env: Mapping[str, str], args: argparse.Namespace, ports: phone_answer.Ports | None
+) -> phone_answer.Outcome:
+    text = sys.stdin.read().rstrip("\n") if args.text == "-" else None  # as `bosun send`'s $(cat) reads it
+    if is_proposal_id(args.id):  # step 1: every proposal is answerable=false (docs/design/phone-relay.md)
+        return phone_answer.refused(phone_answer.Refusal(phone_answer.KIND_NOT_ANSWERED, PROPOSAL_AT_MAC))
+    try:
+        return phone_answer.answer(args.id, args.choice, text, ports or LivePorts(env))
+    except Exception as error:  # noqa: BLE001 (broad on purpose, a backstop: answer catches its own, and
+        # whatever still escapes must print JSON, never a traceback; nothing is known pressed)
+        return phone_answer.Outcome(
+            phone_answer.GONE, phone_answer.unexpected(error), reason=phone_answer.ERROR
+        )
+
+
 def answer_command(
     env: Mapping[str, str], args: argparse.Namespace, ports: phone_answer.Ports | None = None
 ) -> int:
     """`bosun phone answer`: the outcome as JSON with --json, else its error on stderr; its exit code."""
-    text = sys.stdin.read().rstrip("\n") if args.text == "-" else None  # as `bosun send`'s $(cat) reads it
-    try:
-        outcome = phone_answer.answer(args.id, args.choice, text, ports or LivePorts(env))
-    except Exception as error:  # noqa: BLE001 (broad on purpose, a backstop: answer catches its own, and
-        # whatever still escapes must print JSON, never a traceback; nothing is known pressed)
-        outcome = phone_answer.Outcome(phone_answer.GONE, phone_answer.unexpected(error))
+    outcome = _outcome(env, args, ports)
     if args.json:
         print(json.dumps(outcome.json(args.id)))
     elif outcome.error:

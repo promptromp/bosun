@@ -19,44 +19,41 @@ final class MacForgetTests: XCTestCase {
     MacRows.build(macs: macs, asks: asks, waiting: [], now: now).first { $0.deployment == name }
   }
 
-  // MARK: Which rows offer it
+  // MARK: Hidden until it reports or asks again
 
-  func testAGreyMacWithNoRecentRequestCanBeForgotten() throws {
-    let attic = try XCTUnwrap(row("Attic", macs: [mac("Attic", ago: 90_000)]))
-    XCTAssertTrue(MacForget.allowed(attic))
+  /// Every row can be forgotten (no rule hides the action): a forgotten one stays hidden while its newest report
+  /// and its newest request are older than the forget, whether it has a record or only requests.
+  func testAForgottenRowStaysHiddenUntilItReportsOrAsksAgain() {
+    let rows = MacRows.build(
+      macs: [mac("Lab", ago: 7_200), mac("Home", ago: 120)],
+      asks: [ask("Lab", ago: 3_600), ask("Cabin", ago: 60)], waiting: [], now: now)
+    let forgotten = ["Lab": now, "Cabin": now, "Home": now]
+    XCTAssertEqual(MacForget.visibleRows(rows, forgotten: forgotten), [])
+    XCTAssertEqual(MacForget.visibleRows(rows, forgotten: [:]).map(\.deployment), ["Cabin", "Home", "Lab"])
   }
 
-  func testAGreenMacCannotBeForgotten() throws {
-    let home = try XCTUnwrap(row("Home", macs: [mac("Home", ago: 120)]))
-    XCTAssertFalse(MacForget.allowed(home))
+  func testAReportOrARequestAfterTheForgetBringsTheRowBack() {
+    let forgotten = ["Lab": now.addingTimeInterval(-60), "Cabin": now.addingTimeInterval(-60)]
+    let rows = MacRows.build(
+      macs: [mac("Lab", ago: 30)], asks: [ask("Cabin", ago: 30)], waiting: [], now: now)
+    XCTAssertEqual(MacForget.visibleRows(rows, forgotten: forgotten).map(\.deployment), ["Cabin", "Lab"])
   }
 
-  func testAMacJustPastTheFreshWindowCanBeForgotten() throws {
-    let lab = try XCTUnwrap(row("Lab", macs: [mac("Lab", ago: MacFreshness.window + 1)]))
-    XCTAssertTrue(MacForget.allowed(lab))
+  // MARK: Remembered across launches
+
+  func testTheForgetsRoundTrip() {
+    let at = now.addingTimeInterval(-3_600)
+    XCTAssertEqual(MacForget.loaded(MacForget.stored(["Attic": at]), now: now), ["Attic": at])
   }
 
-  func testARowWithOnlyRequestsHasNoRecordToForget() throws {
-    let cabin = try XCTUnwrap(row("Cabin", macs: [], asks: [ask("Cabin", ago: 60)]))
-    XCTAssertFalse(MacForget.allowed(cabin))
+  /// By then no record or request of the Mac is fetched any more.
+  func testAForgetOlderThanThirtyDaysIsDropped() {
+    let old = ISO.format(now.addingTimeInterval(-31 * 86_400))
+    XCTAssertEqual(MacForget.loaded(["Attic": old], now: now), [:])
   }
 
-  /// Its requests would keep the row listed, so Forget would seem to do nothing.
-  func testAGreyMacWithARequestInTheWindowCannotBeForgotten() throws {
-    let lab = try XCTUnwrap(row("Lab", macs: [mac("Lab", ago: 7_200)], asks: [ask("Lab", ago: 3_600)]))
-    XCTAssertFalse(MacForget.allowed(lab))
-  }
-
-  func testARequestOlderThanTheWindowDoesNotStopIt() throws {
-    let old = WaitingRule.fetchWindow + 60
-    let lab = try XCTUnwrap(row("Lab", macs: [mac("Lab", ago: old)], asks: [ask("Lab", ago: old)]))
-    XCTAssertTrue(MacForget.allowed(lab))
-  }
-
-  /// The stand-in's unnamed Mac, which the phone calls "This Mac".
-  func testTheUnnamedDeploymentCanBeForgotten() throws {
-    let unnamed = try XCTUnwrap(row(Deployment.fallback, macs: [mac(Deployment.fallback, ago: 90_000)]))
-    XCTAssertTrue(MacForget.allowed(unnamed))
+  func testAMalformedForgetIsSkipped() {
+    XCTAssertEqual(MacForget.loaded(["Attic": "soon", "Lab": ISO.format(now)], now: now), ["Lab": now])
   }
 
   // MARK: What it deletes
@@ -91,10 +88,14 @@ final class MacForgetTests: XCTestCase {
 
   // MARK: The words
 
-  func testTheConfirmationNamesTheMacAndSaysALiveOneComesBack() {
+  func testTheConfirmationSaysWhenTheMacComesBack() {
     XCTAssertEqual(MacForget.title("Attic"), "Forget Attic?")
     XCTAssertEqual(
-      MacForget.message("Attic"),
-      "Attic leaves this list and iCloud. If its relay is still running, it comes back with its next report.")
+      MacForget.message("Attic", live: false),
+      "Attic leaves this list and iCloud. It comes back if it reports or sends a request again.")
+    XCTAssertEqual(
+      MacForget.message("Home", live: true),
+      "Home is reporting now, so it comes back with its next report, within 5 minutes. To keep it away, turn "
+        + "its relay off on that Mac.")
   }
 }

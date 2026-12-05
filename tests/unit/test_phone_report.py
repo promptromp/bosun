@@ -299,3 +299,76 @@ def test_a_naive_datetime_is_taken_as_utc() -> None:
     out = phone_report.report(_facts(w, idle_seconds=1.0))
     assert out["asks"][0]["since"] == "2026-12-04T09:30:00Z"
     assert out["asks"][0]["held"] is True
+
+
+# ---- proposals (docs/design/phone-relay.md, "Proposals on the phone") ------------------------------------
+
+
+def _proposal(item_id: str = "task:2026-12-05/abc123", **over: Any) -> phone_report.ProposalFacts:
+    fields: dict[str, Any] = {
+        "item_id": item_id,
+        "title": "Ship the exporter",
+        "action": "run: gh pr merge 7 --squash",
+        "spec_hash": "0000000000000001",
+        "proposed_at": NOW - timedelta(minutes=5),
+    }
+    fields.update(over)
+    return phone_report.ProposalFacts(**fields)
+
+
+def test_a_proposal_is_an_ask_shown_at_the_mac() -> None:
+    (ask,) = phone_report.report(_facts(window="boss", proposals=(_proposal(),)))["asks"]
+    assert ask["kind"] == "proposal"
+    assert ask["category"] == "ASK_AT_MAC"
+    assert ask["answerable"] is False
+    assert (ask["options"], ask["recommended"], ask["takesText"]) == ([], None, False)
+    assert ask["window"] == "boss"
+    assert ask["variant"] == "active"
+    assert ask["item"] == "task:2026-12-05/abc123"
+    assert ask["action"] == ask["body"] == "run: gh pr merge 7 --squash"
+    assert ask["title"] == "Proposal: Ship the exporter"
+    assert ask["specHash"] == "0000000000000001"
+    assert ask["since"] == "2026-12-04T09:25:00Z"
+    assert ask["id"].startswith("proposal:") and valid_record_name(ask["id"])
+
+
+def test_a_proposal_without_a_spec_leaves_its_hash_out() -> None:
+    (ask,) = phone_report.report(_facts(proposals=(_proposal(spec_hash=None),)))["asks"]
+    assert "specHash" not in ask
+    assert ask["window"] == "orchestrator"  # BOSUN_ORCHESTRATOR unset: bosun's default name
+
+
+def test_a_proposal_s_id_changes_with_what_makes_it_another_ask() -> None:
+    def ident(**over: Any) -> str:
+        return str(phone_report.report(_facts(proposals=(_proposal(**over),)))["asks"][0]["id"])
+
+    same = ident()
+    assert ident() == same
+    assert ident(title="Another title", action="run: something else") == same  # the text is not the id
+    assert ident(spec_hash="0000000000000002") != same
+    assert ident(proposed_at=NOW) != same
+    assert ident(failed_at="2026-12-04T09:28:00+00:00") != same
+    assert ident(item_id="task:2026-12-05/other1") != same
+
+
+def test_proposals_and_window_asks_sort_together_longest_wait_first() -> None:
+    window = _window("w", status="waiting", ask=_ask(started=NOW - timedelta(minutes=2)))
+    older, newer = (
+        _proposal("task:a", proposed_at=NOW - timedelta(minutes=9)),
+        _proposal("task:b", proposed_at=NOW),
+    )
+    asks = phone_report.report(_facts(window, proposals=(newer, older)))["asks"]
+    assert [a["kind"] for a in asks] == ["proposal", "permission", "proposal"]
+    assert [a.get("item") for a in asks] == ["task:a", None, "task:b"]
+
+
+def test_a_proposal_is_held_as_a_window_ask_is() -> None:
+    fresh = _facts(idle_seconds=5, proposals=(_proposal(proposed_at=NOW - timedelta(seconds=30)),))
+    assert phone_report.report(fresh)["asks"][0]["held"] is True
+    old = replace(fresh, proposals=(_proposal(proposed_at=NOW - timedelta(minutes=5)),))
+    assert phone_report.report(old)["asks"][0]["held"] is False
+
+
+def test_long_proposal_texts_are_cut() -> None:
+    (ask,) = phone_report.report(_facts(proposals=(_proposal(title="t" * 900, action="a" * 900),)))["asks"]
+    assert len(ask["title"]) == len(ask["body"]) == len(ask["action"]) == phone_report.PROPOSAL_TEXT_MAX

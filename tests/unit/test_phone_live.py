@@ -232,11 +232,12 @@ def test_watch_names_each_in_use_readers_folders_once_sorted(tmp_path: Path) -> 
     reader = claude_state.PROFILE.asks
     assert reader is not None
     entries = [_claude_window("a"), _claude_window("b"), {"name": "c", "agent": None}]
-    expected = tuple(sorted({str(p) for p in reader.watch(tmp_path)}))
+    expected = tuple(sorted({str(p) for p in reader.watch(tmp_path)} | {str(tmp_path)}))
     assert phone_live.watch_folders(entries, tmp_path) == expected
-    assert len(expected) == 2
-    assert (
-        phone_live.watch_folders([{"name": "x", "harness": "no-reader-agent", "agent": {}}], tmp_path) == ()
+    assert len(expected) == 3
+    # the state folder alone: a ledger write (a proposal) replaces ledger.json there
+    assert phone_live.watch_folders([{"name": "x", "harness": "no-reader-agent", "agent": {}}], tmp_path) == (
+        str(tmp_path),
     )
     sessions = json.dumps(entries)
     found = phone_live.facts(
@@ -294,3 +295,100 @@ def test_refresh_slow_writes_the_wake_before_the_update_look(
         phone_live.refresh_slow({"BOSUN_STATE_DIR": str(tmp_path)}, "no", NOW)
     assert seen and seen[0]["wake"]["locked"] is True
     assert phone_live.read_slow(tmp_path)["wake"]["locked"] is True
+
+
+# ---- proposals ------------------------------------------------------------------------------------------
+
+
+def _item(
+    item_id: str, proposal: dict[str, Any] | None, state: str = "proposed", **more: Any
+) -> dict[str, Any]:
+    kind = item_id.split(":", 1)[0]
+    kind = {"out": "outreach", "learn": "learning"}.get(kind, kind)
+    return {
+        "id": item_id,
+        "kind": kind,
+        "state": state,
+        "title": f"title of {item_id}",
+        "proposal": proposal,
+        **more,
+    }
+
+
+SPEC = {"type": "run", "command": "gh pr merge 7 --squash"}
+
+
+def test_proposal_facts_are_the_proposals_that_need_you() -> None:
+    import approvals
+
+    at = "2026-12-04T09:00:00+00:00"
+    approved = {
+        "action": "a",
+        "proposed_at": at,
+        "spec": SPEC,
+        "approval": {"hash": approvals.spec_hash(SPEC)},
+    }
+    stale = dict(approved, approval={"hash": "an-earlier-spec"})
+    failed = dict(approved, approval={"hash": approvals.spec_hash(SPEC), "used_at": at, "failed": True})
+    items = [
+        _item("task:2026-12-04/aaaaaa", {"action": "accept it", "proposed_at": at}),
+        _item("task:2026-12-04/bbbbbb", {"action": "run: x", "proposed_at": at, "spec": SPEC}),
+        _item("task:2026-12-04/cccccc", approved),  # approved, waiting on the orchestrator: not you
+        _item("task:2026-12-04/dddddd", stale),  # approved an earlier version: you again
+        _item("task:2026-12-04/eeeeee", failed),  # its approved call failed: you again
+        _item("task:2026-12-04/ffffff", {"action": "b", "proposed_at": at}, state="done"),  # closed
+        _item("task:2026-12-04/gggggg", None),  # no proposal
+        _item("task:2026-12-04/hhhhhh", {"action": "c", "proposed_at": "not a time"}),
+    ]
+    found = {p.item_id: p for p in phone_live.proposal_facts(items)}
+    assert sorted(found) == [
+        "task:2026-12-04/aaaaaa",
+        "task:2026-12-04/bbbbbb",
+        "task:2026-12-04/dddddd",
+        "task:2026-12-04/eeeeee",
+    ]
+    assert found["task:2026-12-04/aaaaaa"].spec_hash is None
+    assert found["task:2026-12-04/bbbbbb"].spec_hash == approvals.spec_hash(SPEC)
+    assert found["task:2026-12-04/eeeeee"].failed_at == at
+    assert found["task:2026-12-04/dddddd"].failed_at is None
+
+
+def test_proposal_texts_are_redacted() -> None:
+    action = "Slack DM to marco@example.com: the token is ghp_" + "a" * 36
+    (found,) = phone_live.proposal_facts(
+        [_item("out:x/1", {"action": action, "proposed_at": "2026-12-04T09:00"})]
+    )
+    assert "marco@example.com" not in found.action and "ghp_" not in found.action
+    assert found.proposed_at.tzinfo is not None
+
+
+def test_a_malformed_spec_has_no_hash() -> None:
+    proposal = {"action": "a", "proposed_at": "2026-12-04T09:00:00+00:00", "spec": {"type": "slack"}}
+    (found,) = phone_live.proposal_facts([_item("task:2026-12-04/aaaaaa", proposal)])
+    assert found.spec_hash is None
+
+
+def test_the_report_reads_proposals_from_the_ledger(tmp_path: Path) -> None:
+    proposal = {"action": "accept it", "proposed_at": "2026-12-04T09:00:00+00:00"}
+    item = _item("task:2026-12-04/aaaaaa", proposal)
+    (tmp_path / "ledger.json").write_text(json.dumps({"items": {item["id"]: item}}))
+    env = {"BOSUN_STATE_DIR": str(tmp_path), "BOSUN_ORCHESTRATOR": "boss"}
+    found = phone_live.facts(env, NOW, run=lambda _a: "[]", spawn=lambda: None)
+    assert [p.item_id for p in found.proposals] == [item["id"]]
+    assert found.window == "boss"
+
+
+def test_no_ledger_is_no_proposals(tmp_path: Path) -> None:
+    assert phone_live.ledger_items(tmp_path) == []
+    (tmp_path / "ledger.json").write_text("not json")
+    assert phone_live.ledger_items(tmp_path) == []
+
+
+def test_answering_a_proposal_refuses(capsys: pytest.CaptureFixture[str]) -> None:
+    import argparse
+
+    args = argparse.Namespace(id="proposal:abc:0000000000000001", choice="Approve", text=None, json=True)
+    assert phone_live.answer_command({}, args) == 4
+    out = json.loads(capsys.readouterr().out)
+    assert out["answered"] is False and "at the Mac" in out["error"]
+    assert out["reason"] == "kind-not-answered"

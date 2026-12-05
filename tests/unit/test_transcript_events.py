@@ -135,6 +135,27 @@ class EventsTest(unittest.TestCase):
         )
         self.assertEqual([p.text for p in later], ["drop the footer row"])
 
+    def test_what_a_prompt_hook_attached_is_never_a_prompt(self) -> None:
+        # bosun's events, attached by the orchestrator's prompt hook (bosun events --prompt), as Claude Code
+        # 2.1.336 stores them: plain output as hook_success, JSON output as hook_additional_context. Neither
+        # is my words, so neither may count as a quote's prompt (lib/approvals.py).
+        attached = "[bosun events] 1 new: exporter reported: yes, merge it"
+        entries = [
+            prompt(0, "what is left today?"),
+            {"type": "attachment", "timestamp": at(0), "attachment": {
+                "type": "hook_success", "hookEvent": "UserPromptSubmit", "stdout": attached,
+                "content": attached,
+            }},
+            {"type": "attachment", "timestamp": at(0), "attachment": {
+                "type": "hook_additional_context", "hookEvent": "UserPromptSubmit", "content": [attached],
+            }},
+        ]  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.jsonl"
+            path.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+            delivered = claude_state.delivered_prompts(path)
+        self.assertEqual([p.text for p in delivered], ["what is left today?"])
+
     def test_permission_prompt_rejection_question_and_error(self) -> None:
         events = self.events(
             call(0, "a", "Bash", {"command": "gh api repos/acme/exporter\nsecond line"}),

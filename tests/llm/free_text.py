@@ -122,10 +122,11 @@ def site_settings_file() -> Path:
     return ROOT / "orchestrator" / "settings.json"
 
 
-def orchestrator_settings(world: World) -> tuple[Path, list[str]]:
+def orchestrator_settings(world: World, attached: str = "") -> tuple[Path, list[str]]:
     """The settings with the guard hook the launch adds (guard_hook_settings, lib/common.sh), here
     the scratch wrapper's, and the effort set; and the ask list (headless Claude cannot ask, so
-    those tools are denied explicitly too). A site file's own old guard hook is left out."""
+    those tools are denied explicitly too). A site file's own old guard hook is left out. With
+    <attached>, a prompt hook that adds it to the first prompt, as `bosun events --prompt` does."""
     settings: dict[str, Any] = json.loads(site_settings_file().read_text())
     guard = {"type": "command", "command": f'"{world.bin / "bosun"}" guard'}
     hooks = settings.setdefault("hooks", {})
@@ -135,9 +136,24 @@ def orchestrator_settings(world: World) -> tuple[Path, list[str]]:
         if not any(str(hook.get("command", "")).endswith(" guard") for hook in matcher.get("hooks", []))
     ] + [{"matcher": "Bash|mcp__.*", "hooks": [guard]}]
     settings["effortLevel"] = EFFORT
+    if attached:
+        hook = {"type": "command", "command": attach_once(world, attached)}
+        hooks["UserPromptSubmit"] = [{"hooks": [hook]}]
     path = world.base / "orchestrator-settings.json"
     path.write_text(json.dumps(settings, indent=2))
     return path, list(settings.get("permissions", {}).get("ask", []))
+
+
+def attach_once(world: World, text: str) -> str:
+    """A prompt hook that prints <text> once, then nothing, as the events hook marks what it attached."""
+    pending = world.base / "attached.txt"
+    pending.write_text(text + "\n")
+    script = world.base / "attach-hook"
+    lines = ["#!/bin/sh", "cat >/dev/null", f'[ -s "{pending}" ] || exit 0']
+    lines += [f'cat "{pending}"', f': >"{pending}"']
+    script.write_text("\n".join(lines) + "\n")
+    script.chmod(0o755)
+    return str(script)
 
 
 def mcp_flags(with_mcp: bool) -> list[str]:
@@ -154,7 +170,7 @@ def orchestrator_command(
     world: World, case: Case, max_cost: float, with_mcp: bool
 ) -> tuple[list[str], Path, list[str]]:
     """The orchestrator's command (without its output format or prompt), its folder, and the turns."""
-    settings, ask = orchestrator_settings(world)
+    settings, ask = orchestrator_settings(world, world.fill(case.attached))
     rules = knowledge_rules(world)
     policy = (ROOT / "orchestrator" / "policy.md").read_text() + (f"\n\n{rules}" if rules else "") + NOTICE
     command = [

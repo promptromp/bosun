@@ -347,6 +347,7 @@ approved proposal.
   `bosun ledger approvals --auto` data, before widening anything.
 - **Remote Control approvals need no special case** (Remote Control prompts are ordinary user turns,
   above). A message from bosun's phone app through the relay never approves: approving from the phone
-  takes an approval of its own kind ([phone-relay.md](phone-relay.md#next-proposals-from-the-phone)).
+  takes an approval of its own kind ([phone-relay.md](phone-relay.md#proposals-on-the-phone); today a proposal
+  that needs you is only shown on the phone, to approve at the Mac).
 - **An approval is used even if its call fails** (above, "Once"); the failure puts the proposal
   back under *Needs you* (section 4).

@@ -44,7 +44,8 @@ struct RequestView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(CardActions.atMacLabel)
         .accessibilityIdentifier("request-at-mac")
-      Text(WhatHappens.atMac).foregroundStyle(.secondary)
+      Text(ask.missed.map(AnswerMiss.line) ?? WhatHappens.atMac).foregroundStyle(.secondary)
+        .accessibilityIdentifier("request-at-mac-line")
     }
   }
 

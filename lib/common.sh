@@ -285,6 +285,10 @@ set_event_defaults() {
   # most MAX_PER_DAY deliveries a day (the next check-in covers the rest).
   BOSUN_EVENTS_MIN_IDLE_SECONDS="60"
   BOSUN_EVENTS_MAX_PER_DAY="30"
+  # 1: the orchestrator's prompt hook (`bosun events --prompt`) attaches the pending events to every prompt
+  # it takes (yours, a check-in, a delivery), so they reach it while you talk to it, at no extra turn; the
+  # timings above then only matter while nobody prompts it. Its window gets the hook at its next start.
+  BOSUN_EVENTS_IN_PROMPTS="1"
   # The summary (lib/event_summary.py): at most MAX_LINES events, then a pointer to the ledger; each
   # line shows up to INLINE_CHARS (at least 80) of what was recorded (a report's summary, open
   # points, results and CI; what you typed; the outreach or task asked for), so the orchestrator
@@ -1061,8 +1065,9 @@ build_model_effort_args() { # <model> <effort> [settings-file] [extra settings J
 # and, after the call, `--post-tool-use` for both PostToolUse and PostToolUseFailure; lib/guard.py); with
 # BOSUN_COMPACT_CONTEXT=1 the compaction hook (compact_hook_settings); with BOSUN_HOOK_SIGNALS=1
 # the signal hooks (signal_hook_settings), the last two on by default; given its conversation's name, the
-# hook that follows it across /clear (session_hook_settings), always; and rules that let it read the
-# install's folders (install_read_settings).
+# hook that follows it across /clear (session_hook_settings), always; with events and
+# BOSUN_EVENTS_IN_PROMPTS on, the hook that attaches pending events to its prompts
+# (events_prompt_hook_settings); and rules that let it read the install's folders (install_read_settings).
 orchestrator_extra_settings() { # [<conversation>]
   {
     guard_hook_settings
@@ -1071,8 +1076,19 @@ orchestrator_extra_settings() { # [<conversation>]
     session_hook_settings "$BOSUN_ORCHESTRATOR" "${1:-}"
     signal_hook_settings "$BOSUN_ORCHESTRATOR"
     bridge_hook_settings "$BOSUN_ORCHESTRATOR"
+    events_prompt_hook_settings
     install_read_settings
   } | merge_settings
+}
+
+# With BOSUN_EVENTS_ENABLED=1 and BOSUN_EVENTS_IN_PROMPTS=1, the orchestrator's UserPromptSubmit hook that
+# attaches the pending events to the prompt it is about to take (`bosun events --prompt`, lib/events.py).
+# `|| true` and stderr dropped: an exit 2 from that hook erases the prompt, and a window outlives the
+# version that wrote its hook (`bosun update --back` to one without --prompt answers with a usage error).
+events_prompt_hook_settings() {
+  [ "$BOSUN_EVENTS_ENABLED" = "1" ] && [ "$BOSUN_EVENTS_IN_PROMPTS" = "1" ] || return 0
+  jq -cn --arg command "$(printf '%q ' "$BOSUN_CMD" events --prompt)2>/dev/null || true" \
+    '{hooks: {UserPromptSubmit: [{hooks: [{type: "command", command: $command, timeout: 10}]}]}}'
 }
 
 # The orchestrator may read the install, and the versions folder beside it where there is one (a read
@@ -1851,6 +1867,30 @@ render_job() { # <label>
 
 job_loaded() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1; } # <label>
 
+JOB_GONE_SECONDS="${BOSUN_JOB_GONE_SECONDS:-15}" # the variable is for tests
+
+# Whether launchd let go of job <label> within JOB_GONE_SECONDS. `launchctl bootout` can return while launchd still
+# stops the job's process (SIGTERM, which a job such as the relay answers by finishing its pass), and until it is
+# gone a bootstrap of the label fails with 5 (Input/output error).
+job_gone() { # <label>
+  local deadline=$((SECONDS + JOB_GONE_SECONDS))
+  while job_loaded "$1"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 0.2
+  done
+}
+
+# Load job <label> from <plist>. A bootstrap that fails with 5 is tried once more, after waiting for launchd to let
+# go of the label: it can still be stopping the job's old process after job_gone said it was gone.
+bootstrap_job() { # <label> <plist>
+  local status=0
+  launchctl bootstrap "gui/$(id -u)" "$2" || status=$?
+  [ "$status" = 5 ] || return "$status"
+  log "launchctl bootstrap of $1 failed with 5; trying once more once launchd has let go of it" >&2
+  job_gone "$1"
+  launchctl bootstrap "gui/$(id -u)" "$2"
+}
+
 # Job <label>'s state and last exit code, as `launchctl print` shows them, tab-separated (empty if it is not
 # loaded). Its first, top-level "state" and "last exit code" lines are the job's: the lines under it (a
 # process, a dispatch source) say state too. The watchdog and job_running read the job this way.
@@ -1896,7 +1936,7 @@ job_calendar() { # <plist>
   grep -oE '<dict>(<key>Weekday</key><integer>[0-9]+</integer>)?<key>Hour</key><integer>[0-9]+</integer><key>Minute</key><integer>[0-9]+</integer></dict>' "$1" 2>/dev/null | sort
 }
 
-# Job <label> unloaded, then, from the plist <rendered> (checked already; empty: the job is no longer
+# Job <label> unloaded (and waited for, job_gone), then, from the plist <rendered> (checked already; empty: the job is no longer
 # wanted), written as <installed> and loaded again; or its plist removed. A fresh load, or one that moves the job's
 # calendar (its time or its days), is stamped (stamp_job_loaded): launchd runs no time that passed before it. A
 # job that was loaded on its calendar already and keeps it (the log folder or a template changed) keeps its
@@ -1908,6 +1948,7 @@ reload_job() { # <label> <rendered> <installed>
   # kept only for a calendar both plists say, and alike: one it cannot read counts as moved, and is stamped
   if [ -n "$before" ] && [ "$before" = "$after" ] && job_loaded "$1"; then kept=1; fi
   launchctl bootout "gui/$(id -u)/$1" 2>/dev/null
+  job_gone "$1" || log "WARNING: launchd still has $1 ${JOB_GONE_SECONDS}s after unloading it" >&2
   if [ ! -s "$2" ]; then
     rm -f "$3"
     return 0
@@ -1918,7 +1959,7 @@ reload_job() { # <label> <rendered> <installed>
     mkdir -p "$BOSUN_STATE_DIR"
     date '+%F %T' >"$(login_reload_marker)"
   fi
-  if cp "$2" "$3" && launchctl bootstrap "gui/$(id -u)" "$3"; then
+  if cp "$2" "$3" && bootstrap_job "$1" "$3"; then
     [ "$kept" = 1 ] || stamp_job_loaded "$1"
     return 0
   fi

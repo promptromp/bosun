@@ -51,6 +51,12 @@ actor RelayEngine {
   private var watchLatched = false
   private var wokeWhileBusy = false
 
+  /// Makes the report due at the next tick, as a watch event does: after an answer, so its outcome (the ask
+  /// closed, or a miss in `missed`) reaches the Mac record in seconds rather than at the next 30 s report.
+  func reportAtNextTick() {
+    watchLatched = true
+  }
+
   init(
     store: any RecordStore, bosun: any BosunRunner, clock: any RelayClock, states: any StateStore,
     deploymentFallback: String, build: String
@@ -209,7 +215,8 @@ actor RelayEngine {
 
   private func saveMacIfDue(_ report: RelayReport) async {
     let closed = RelayAsks.closedIds(state)
-    guard let status = try? MacStatusPatch.withClosed(report.mac.status, closed: closed) else {
+    let missed = RelayAsks.missed(state, open: Set(report.asks.map(\.id)))
+    guard let status = try? MacStatusPatch.patched(report.mac.status, closed: closed, missed: missed) else {
       noteError("the Mac's status is not a JSON object")
       return
     }

@@ -11,9 +11,10 @@ struct WhatHappens: Equatable, Sendable {
   /// The line of a request only the Mac can answer.
   static let atMac = "Answer it at the Mac. bosun never answers this one for you."
 
-  /// The Mac's effect; else, for a request only the Mac can answer, where to answer it; else the
-  /// recommendation; else its body; else nothing.
+  /// Why a phone answer missed, for a request back in Waiting; else the Mac's effect; else, for a request only the
+  /// Mac can answer, where to answer it; else the recommendation; else its body; else nothing.
   static func of(_ ask: Ask) -> WhatHappens? {
+    if let missed = ask.missed { return WhatHappens(text: AnswerMiss.line(missed), clamped: false) }
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { return WhatHappens(text: effect, clamped: false) }
     if ask.needsMac { return WhatHappens(text: atMac, clamped: false) }

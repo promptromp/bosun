@@ -23,8 +23,8 @@ final class PhoneModel: ObservableObject {
   @Published var history: [HistoryEntry] = []
   @Published var macs: [MacRecord] = []
   @Published var macsError: String?
-  /// When each Mac was forgotten, for this run of the app (`MacForget.visible`, `forgetMac`).
-  var forgotten: [String: Date] = [:]
+  /// When each Mac was forgotten (`MacForget`, `forgetMac`), kept in the App Group across launches.
+  var forgotten = MacForget.loaded(ForgottenMacsStore.load(), now: Date())
   /// A DEBUG build launched with `-bosunDemo`: asks, History and Macs come from `DemoData`, and
   /// nothing is written to iCloud.
   let demo = BosunConfig.demo
@@ -79,7 +79,8 @@ final class PhoneModel: ObservableObject {
     }
     rows.append(("card.enabled", "\(CardControl.enabled)"))
     rows.append(("card", CardControl.seen()))
-    rows.append(("card.switches", "nse=\(cardSwitches.nse) bg=\(cardSwitches.bg)"))
+    rows.append(
+      ("card.switches", "nse=\(cardSwitches.nse) bg=\(cardSwitches.bg) card=\(cardSwitches.card)"))
     rows.append(("vocabulary", vocabularySet ? "set" : "cleared"))
     rows.append(("protectedData", "\(UIApplication.shared.isProtectedDataAvailable)"))
     rows.append(("container", BosunConfig.containerID))
@@ -190,7 +191,8 @@ final class PhoneModel: ObservableObject {
   func setCardSwitches(_ switches: CardSwitches) {
     cardSwitches = switches
     CardSwitchStore.save(switches)
-    Recorder.note("la-switches", "nse=\(switches.nse) bg=\(switches.bg)", source: Source.app)
+    Recorder.note(
+      "la-switches", "nse=\(switches.nse) bg=\(switches.bg) card=\(switches.card)", source: Source.app)
   }
 
   // MARK: Siri vocabulary
@@ -251,8 +253,10 @@ final class PhoneModel: ObservableObject {
     // The snoozes are read once: the split and `snoozes` can never disagree.
     let entries = Snoozes.current(now: now)
     let split = WaitingSet.shown(asks, entries: entries, now: now)
-    waiting = split.shown.filter { ask in !history.contains { $0.askId == ask.askId } }
-    snoozed = split.snoozed.filter { ask in !history.contains { $0.askId == ask.askId } }
+    // A request whose phone answer missed is back, its answer in History notwithstanding.
+    let filed = { (ask: Ask) in ask.missed == nil && self.history.contains { $0.askId == ask.askId } }
+    waiting = split.shown.filter { !filed($0) }
+    snoozed = split.snoozed.filter { !filed($0) }
     snoozes = entries
     working = WorkingRule.list(
       macs: macs, shown: waiting, snoozed: snoozed, now: now, asksRead: asksError == nil)
@@ -272,8 +276,15 @@ final class PhoneModel: ObservableObject {
   /// is worked out again.
   func loadMacs() async {
     if demo {
-      macs = MacForget.visible(DemoData.macs(now: Date()), forgotten: forgotten)
+      let now = Date()
+      var demoMacs = DemoData.macs(now: now)
+      // As for real: the Mac lists the miss once the phone has answered.
+      if let askId = Self.demoMiss, AnsweredAsks.ids().contains(askId) {
+        demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
+      }
+      macs = MacForget.visible(demoMacs, forgotten: forgotten)
       macsError = nil
+      MissedAsksStore.save(MacRows.missedMap(demoMacs))
       recompute()
       return
     }
@@ -282,6 +293,7 @@ final class PhoneModel: ObservableObject {
       macs = MacForget.visible(fetched, forgotten: forgotten)
       macsError = nil
       ClosedAsksStore.save(MacRows.closedMap(fetched))
+      MissedAsksStore.save(MacRows.missedMap(fetched))
       recompute()
     } catch {
       macsError = CommandText.cloudDown
@@ -322,6 +334,7 @@ final class PhoneModel: ObservableObject {
     _ = await CardControl.markAnswered(askId: ask.askId, text: text, by: "app")
     if !demo { await Recorder.upload([outgoing], source: Source.app) }
     lastAction = "answered \(ask.askId): \(text)"
+    watchAnswer(ask)
   }
 
   /// A choice from the app's option list: the label, `via in-app-option-N`.
@@ -337,6 +350,32 @@ final class PhoneModel: ObservableObject {
     _ = await CardControl.markAnswered(askId: ask.askId, text: label, by: "app")
     if !demo { await Recorder.upload([outgoing], source: Source.app) }
     lastAction = "answered \(ask.askId): \(label)"
+    watchAnswer(ask)
+  }
+
+  /// Reads the Macs again a few times after an answer (`AnswerWatch`), so a request whose answer missed comes back
+  /// within seconds: the Mac record has no push. In demo mode once, at once: its Macs change only for
+  /// `-bosunDemoMiss`.
+  private func watchAnswer(_ ask: Ask) {
+    guard !demo else {
+      Task { await loadMacs() }
+      return
+    }
+    Task {
+      for delay in AnswerWatch.delays {
+        try? await Task.sleep(for: .seconds(delay))
+        await loadMacs()
+        if AnswerWatch.settled(askId: ask.askId, deployment: ask.deployment, macs: macs) { return }
+      }
+    }
+  }
+
+  /// `-bosunDemoMiss <askId>`: in demo mode, that request's Mac lists its answer as missed once it is answered
+  /// (`DemoData.withMiss`).
+  private static var demoMiss: String? {
+    let args = ProcessInfo.processInfo.arguments
+    guard let index = args.firstIndex(of: "-bosunDemoMiss"), index + 1 < args.count else { return nil }
+    return args[index + 1]
   }
 
   func loadLog() {

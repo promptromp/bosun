@@ -206,6 +206,13 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "command through their own hook, with no keys typed (a restarted window has it); "
         "BOSUN_PHONE_BRIDGE=0 keeps the keys alone",
     ),
+    AddedKey(
+        "BOSUN_EVENTS_IN_PROMPTS",
+        None,
+        "with events on, the orchestrator now gets the pending events with every prompt it takes, yours "
+        "included, instead of only once you stop typing (at its next start); BOSUN_EVENTS_IN_PROMPTS=0 "
+        "keeps the old way",
+    ),
 )
 
 
