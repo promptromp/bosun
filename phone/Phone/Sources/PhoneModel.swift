@@ -79,7 +79,8 @@ final class PhoneModel: ObservableObject {
     }
     rows.append(("card.enabled", "\(CardControl.enabled)"))
     rows.append(("card", CardControl.seen()))
-    rows.append(("card.switches", "nse=\(cardSwitches.nse) bg=\(cardSwitches.bg)"))
+    rows.append(
+      ("card.switches", "nse=\(cardSwitches.nse) bg=\(cardSwitches.bg) card=\(cardSwitches.card)"))
     rows.append(("vocabulary", vocabularySet ? "set" : "cleared"))
     rows.append(("protectedData", "\(UIApplication.shared.isProtectedDataAvailable)"))
     rows.append(("container", BosunConfig.containerID))
@@ -190,7 +191,8 @@ final class PhoneModel: ObservableObject {
   func setCardSwitches(_ switches: CardSwitches) {
     cardSwitches = switches
     CardSwitchStore.save(switches)
-    Recorder.note("la-switches", "nse=\(switches.nse) bg=\(switches.bg)", source: Source.app)
+    Recorder.note(
+      "la-switches", "nse=\(switches.nse) bg=\(switches.bg) card=\(switches.card)", source: Source.app)
   }
 
   // MARK: Siri vocabulary

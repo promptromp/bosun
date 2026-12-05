@@ -43,6 +43,7 @@ enum GroupFiles {
   static var shownAsks: URL { root.appendingPathComponent("shown-asks.json") }
   static var conversations: URL { root.appendingPathComponent("conversations.json") }
   static var cardSwitches: URL { root.appendingPathComponent("card-switches.json") }
+  static var cardShown: URL { root.appendingPathComponent("card-shown.json") }
   static var answeredAsks: URL { root.appendingPathComponent("answered-asks.json") }
   static var history: URL { root.appendingPathComponent("history.json") }
   static var closedAsks: URL { root.appendingPathComponent("closed-asks.json") }
@@ -96,6 +97,35 @@ enum AnsweredAsks {
 }
 
 /// The card's update-path switches (Status tab), read by the NSE and the app.
+/// What every card has shown through (`CardResume.through`), so a card swiped away comes back only for a newer
+/// request. Written by whichever process changes the card: the app, the NSE or a card button's intent.
+enum CardShownStore {
+  private static let queue = DispatchQueue(label: "bosun.card-shown")
+
+  static func load() -> Date? {
+    queue.sync {
+      (try? Data(contentsOf: GroupFiles.cardShown)).flatMap {
+        try? JSONDecoder().decode([String: Date].self, from: $0)
+      }?[
+        "through"]
+    }
+  }
+
+  /// After a card shows `state`.
+  static func advance(after state: CardState) {
+    queue.sync {
+      let stored = (try? Data(contentsOf: GroupFiles.cardShown)).flatMap {
+        try? JSONDecoder().decode([String: Date].self, from: $0)
+      }
+      let current = stored?["through"]
+      guard let through = CardResume.through(current, after: state), through != current else { return }
+      if let data = try? JSONEncoder().encode(["through": through]) {
+        try? data.write(to: GroupFiles.cardShown, options: [.atomic])
+      }
+    }
+  }
+}
+
 enum CardSwitchStore {
   static func load() -> CardSwitches {
     (try? Data(contentsOf: GroupFiles.cardSwitches)).flatMap {

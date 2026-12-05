@@ -218,7 +218,8 @@ relay off on that Mac (`bosun phone relay off`).
 
 ### Settings
 
-- **Lock-screen card:** Show the card (starts or ends it); Quiet notifications while it shows (card mode, below);
+- **Lock-screen card:** Show the card (whether there is a card at all; [below](#the-lock-screen-card)); Quiet
+  notifications while it shows (card mode, below);
   Start it each morning, which opens Shortcuts so that you can add an automation that runs "Show bosun card" (an
   app cannot start the card by itself in the background).
 - **Permissions:** Notifications, and Microphone and speech, each with its state and a way to allow it.
@@ -234,7 +235,14 @@ tested with; seven more taps hide it again.
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
 still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. When you answer the
 request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
-ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it; start it again from Settings or with Siri.
+ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
+
+**Show the card** in Settings decides whether there is a card at all. On (the default), a card starts by itself when
+you open bosun and a request is waiting that no card has shown yet, or when one arrives while bosun is open. Swiping
+the card away means "not now": it comes back with the next new request, not for the ones it already showed. Off, no
+card starts, also not from Siri or Shortcuts. Turning it on starts a card at once, idle when nothing waits; an idle
+card is what lets a new request show on the Lock Screen while bosun is closed, since iOS lets an app start a card
+only while it is open (or from Siri and Shortcuts). If iOS has Live Activities off for bosun, Settings says so.
 
 The card changes only when iOS lets the app run: when you open it, answer a notification, or when a quiet push
 from iCloud wakes it. iOS rations those wake-ups and never wakes an app you swiped closed, so the card can lag

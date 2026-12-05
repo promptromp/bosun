@@ -21,7 +21,8 @@ struct SettingsView: View {
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage("diagnosticsShown") private var diagnosticsShown = false
   @State private var unlock = TapUnlock(window: Self.tapWindow)
-  @State private var cardShown = false
+  /// Whether iOS lets bosun show Live Activities (its own switch in iOS Settings).
+  @State private var cardsAllowed = true
   @State private var notifications = PermissionState.notAsked
   @State private var voice = PermissionState.notAsked
   @State private var approveNeedsFaceID = SiriSettings.approveNeedsFaceID
@@ -58,8 +59,16 @@ struct SettingsView: View {
 
   private var cardSection: some View {
     Section {
-      Toggle("Show the card", isOn: Binding(get: { cardShown }, set: { setCard($0) }))
-        .accessibilityIdentifier("settings-show-card")
+      VStack(alignment: .leading, spacing: 4) {
+        Toggle("Show the card", isOn: Binding(get: { model.cardSwitches.card }, set: { setCard($0) }))
+          .accessibilityIdentifier("settings-show-card")
+        Text(cardNote)
+          .font(.footnote).foregroundStyle(.secondary)
+          .accessibilityIdentifier("settings-card-note")
+        if model.cardSwitches.card, !cardsAllowed {
+          Button("Open Settings") { openSettings() }
+        }
+      }
       VStack(alignment: .leading, spacing: 4) {
         Toggle(
           "Quiet notifications while it shows",
@@ -86,11 +95,24 @@ struct SettingsView: View {
     }
   }
 
+  /// What the switch means, or that iOS has bosun's Live Activities off.
+  private var cardNote: String {
+    guard model.cardSwitches.card else {
+      return "No card on the Lock Screen, also not from Siri or Shortcuts."
+    }
+    guard cardsAllowed else { return "Live Activities are off for bosun in iOS Settings." }
+    return "Shows what's waiting on the Lock Screen. Swipe it away for now: it comes back with the next new "
+      + "request, once bosun is open."
+  }
+
+  /// The setting first; on, a card at once (idle when nothing waits, so new requests can show on it while the app
+  /// is closed); off, every card ends.
   private func setCard(_ on: Bool) {
-    cardShown = on
+    var switches = model.cardSwitches
+    switches.card = on
+    model.setCardSwitches(switches)
     Task {
       if on { await model.startCard() } else { await model.endCard() }
-      cardShown = CardControl.live() != nil
     }
   }
 
@@ -159,7 +181,7 @@ struct SettingsView: View {
   }
 
   private func refreshState() async {
-    cardShown = CardControl.live() != nil
+    cardsAllowed = CardControl.enabled
     let settings = await UNUserNotificationCenter.current().notificationSettings()
     notifications = Self.state(of: settings.authorizationStatus)
     voice = PermissionState.combine([

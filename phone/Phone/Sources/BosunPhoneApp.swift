@@ -27,7 +27,7 @@ struct BosunPhoneApp: App {
       // What the card shows when I next look, so the Mac sees it through `watch`.
       if phase == .active, !AppMode.demo {
         Recorder.note("la-seen", CardControl.seen(), source: Source.app)
-        CardRefresh.run(path: "foreground", fetch: 3)
+        CardRefresh.run(path: "foreground", fetch: 3, resume: true)
       }
     }
   }
@@ -111,11 +111,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
   }
 }
 
-/// A card refresh in the background, logged as `la-update path=<path>`.
+/// A card refresh in the background, logged as `la-update path=<path>`. `resume`: only with the app in the
+/// foreground, where a card may start (`CardControl.refresh`).
 enum CardRefresh {
-  static func run(path: String, fetch: Double) {
+  static func run(path: String, fetch: Double, resume: Bool = false) {
     Task.detached {
-      let detail = await CardControl.refresh(path: path, fetch: fetch)
+      let detail = await CardControl.refresh(path: path, fetch: fetch, resume: resume)
       await Recorder.upload([Recorder.event("la-update", detail, source: Source.app)], source: Source.app)
     }
   }
@@ -163,6 +164,11 @@ enum CardBackground {
         + "body=\(ask.body.isEmpty ? "missing" : "fetched")",
       source: Source.app)
     await Recorder.upload([event], source: Source.app)
+    // A request that comes while the app is in front starts the card if none is live (a swiped one too).
+    if appState == UIApplication.State.active.rawValue {
+      let resumed = await CardControl.refresh(path: "bg-active", fetch: 0, resume: true)
+      await Recorder.upload([Recorder.event("la-update", resumed, source: Source.app)], source: Source.app)
+    }
   }
 }
 

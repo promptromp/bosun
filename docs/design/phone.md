@@ -100,7 +100,22 @@ The card is a Live Activity. Two facts from the proof of concept shape it:
   app runs: at launch, after a notification button, on coming to the foreground, or when the silent push wakes it.
   iOS rations those wake-ups and never wakes an app the user swiped closed.
 - **Only the app in the foreground, or an App Intent, starts the card** (the "Show bosun card" phrase, or a Shortcuts
-  automation each morning). It lasts 8 hours, and up to 4 more on the Lock Screen.
+  automation each morning). It lasts 8 hours, and up to 4 more on the Lock Screen. A start from the background, a
+  silent push's wake included, is refused (`ActivityAuthorizationError.visibility`). The one way around it is
+  push-to-start, an APNs push of type `liveactivity` from a sender of our own with a `.p8` key: CloudKit's
+  subscriptions cannot send one. Set aside: the relay could send it, which puts a push key on the Mac.
+
+**When a card starts.** Settings' "Show the card" (`CardSwitches.card`, on by default) is a setting, not a mirror of
+the card: off, no card starts, the "Show bosun card" intent included (it says the card is off); on, the switch starts
+a card at once, idle when nothing waits. With the switch on, a card also starts by itself (`CardResume`) whenever the
+app is in the foreground with no live card: on coming to the foreground (a tapped notification included) and when a
+silent push arrives while the app is in front (`la-update path=bg-active`). It starts only for a request sent after
+everything a card has shown (`CardShownStore`, the newest shown request's time, advanced by every process that sets
+the card). iOS does not tell a swipe from an expiry (both read `dismissed`), so the rule is the same for both: a swipe
+means "not now", and the next new request brings the card back. The card is not ended when nothing waits, though
+Apple's guidance is to end a Live Activity when its task ends: an idle card is the only way a request can reach the
+Lock Screen card while the app is closed, since a live card can be updated from the background and a new one cannot
+be started there.
 
 The card shows the newest request still waiting. Answered stays answered: every way of answering records the answer
 before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
@@ -290,7 +305,10 @@ From the TestFlight builds' reviews, in order:
    choice card measures about 188 points; the Lock Screen cuts a card at 160. At the default size the tallest card
    is 154.
 3. **Card mode's quiet path is unproven on a device.** Watch the `card-mode` and `la-update path=bg` timings over a
-   normal day before tuning the 3-second wait.
+   normal day before tuning the 3-second wait. **So is the card coming back** (`CardResume`): the UI tests run in
+   demo mode, which skips the foreground path. On the phone, from the Mac's `watch`: swipe the card, send a request,
+   open the app (`la-update path=foreground ... result=resumed started`); open it again with nothing new
+   (`resume=nothing-new`); and once from a cold launch.
 4. **A lost reply when saving a command** can still lead, on one path, to a second send.
 5. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
 6. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
