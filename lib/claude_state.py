@@ -1131,6 +1131,42 @@ def delivered_prompts(transcript: Path) -> list[Prompt]:
     return sorted(found, key=lambda p: p.at)
 
 
+@dataclass(frozen=True)
+class Reply:
+    at: datetime
+    text: str
+
+
+def reply_text(entry: object) -> str:
+    """The text blocks of <entry> when it is a reply of the main conversation (is_reply), joined; else ""."""
+    if not isinstance(entry, dict) or not is_reply(entry):
+        return ""
+    blocks = (entry.get("message") or {}).get("content")
+    if not isinstance(blocks, list):
+        return ""
+    texts = [b.get("text") for b in blocks if isinstance(b, dict) and b.get("type") == "text"]
+    return "\n".join(str(t) for t in texts if t)
+
+
+def reply_texts(transcript: Path) -> list[Reply]:
+    """The text of each reply of the main conversation (not a subagent's), oldest first: what the session
+    showed its user. lib/approvals.py reads in it the plan a yes answered."""
+    found = []
+    with transcript.open(errors="replace") as fh:
+        for line in fh:
+            if '"assistant"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            text = reply_text(entry)
+            at = entry_time(entry) if text.strip() else None
+            if at is not None:
+                found.append(Reply(at, text))
+    return sorted(found, key=lambda r: r.at)
+
+
 def tool_summary(name: str, tool_input: object) -> str:
     """A tool call in one short line: a shell command's first line, else its input as JSON."""
     if isinstance(tool_input, dict) and name == "Bash":

@@ -619,3 +619,27 @@ class ContextTokensTest(unittest.TestCase):
             transcript.write_text("".join(json.dumps(line) + "\n" for line in lines) + "{broken\n")
             self.assertEqual(resolve.context_tokens(transcript), 215)
             self.assertIsNone(resolve.context_tokens(Path(tmp) / "gone.jsonl"))
+
+
+class ReplyTextsTest(unittest.TestCase):
+    """What the session showed its user (reply_texts): the main conversation's text blocks, timed, oldest
+    first; a subagent's replies, tool calls and broken lines left out."""
+
+    def test_only_the_main_conversations_text(self) -> None:
+        def reply(at: str, *blocks: dict[str, Any], **extra: Any) -> dict[str, Any]:
+            return {"type": "assistant", "timestamp": at, "message": {"content": list(blocks)}, **extra}
+
+        text = {"type": "text", "text": "**Needs your approval**\n1. plan"}
+        lines = [
+            reply("2026-12-05T10:00:05.000Z", {"type": "text", "text": "later"}),
+            reply("2026-12-05T10:00:01.000Z", text, {"type": "tool_use", "name": "Bash", "input": {}}),
+            reply("2026-12-05T10:00:02.000Z", {"type": "text", "text": "a subagent's"}, isSidechain=True),
+            reply("2026-12-05T10:00:03.000Z", {"type": "tool_use", "name": "Bash", "input": {}}),
+            {"type": "user", "timestamp": "2026-12-05T10:00:04.000Z", "message": {"content": "assistant"}},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "t.jsonl"
+            transcript.write_text("".join(json.dumps(line) + "\n" for line in lines) + '{"assistant\n')
+            replies = resolve.reply_texts(transcript)
+        self.assertEqual([r.text for r in replies], [text["text"], "later"])
+        self.assertEqual(replies[0].at, datetime(2026, 12, 5, 10, 0, 1, tzinfo=UTC))

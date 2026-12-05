@@ -19,6 +19,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import activity
 import agent_state
+import approval_words
 import approvals
 import claude_state
 import events
@@ -287,7 +288,7 @@ ROUND_THREE_QUOTES: tuple[tuple[str, str, bool], ...] = (
     ("yes", "yes.", True),
     ("ok \U0001f44d", "ok \U0001f44d", True),
     ("yes, 1 and 3", "yes, 1 and 3", True),
-    ("1 and 3 yes", "1 and 3 yes, 2 later", False),
+    ("1 and 3 yes", "1 and 3 yes, 2 later", True),  # an itemized answer: the later holds only 2
     ("1 and 3, not 2", "1 and 3, not 2", False),
     ("approve 1 and 3", "approve 1 and 3", True),
     ("send 1 and 3", "send 1 and 3", True),
@@ -309,7 +310,7 @@ ROUND_THREE_QUOTES: tuple[tuple[str, str, bool], ...] = (
     ("send it now", "send it now", True),
     ("ship it", "ship it", True),
     ("y", "y", False),
-    ("approve", "approve", False),
+    ("approve", "approve", True),  # alone, since 2026-12-05
     ("confirmed", "confirmed", True),
     ("fine", "fine", False),
     ("yes for mypr:acme/x#12", "yes for mypr:acme/x#12", True),
@@ -353,12 +354,12 @@ ROUND_THREE_QUOTES: tuple[tuple[str, str, bool], ...] = (
 
 
 class QuoteRuleTest(unittest.TestCase):
-    """What counts as my approval of a proposal (approvals.approval_quote_in, QUOTE_RULE): in a prompt with no
-    negation and no question anywhere (quoted text left out), all of it holding an approving phrase or a bare
-    choice, or at least MIN_QUOTE_CHARS of its whole words holding an approving phrase."""
+    """What counts as my approval of a proposal (approval_words.approval_quote_in, QUOTE_RULE): in a prompt
+    with no negation and no question anywhere (quoted text left out), all of it holding an approving phrase
+    or a bare choice, or at least MIN_QUOTE_CHARS of its whole words holding an approving phrase."""
 
     def counts(self, quote: str, *prompts: str) -> bool:
-        return approvals.approval_quote_in(quote, prompts)
+        return approval_words.approval_quote_in(quote, prompts)
 
     def test_round_two_and_three_quotes(self) -> None:
         for quote, prompt, wanted in (*ROUND_TWO_QUOTES, *ROUND_THREE_QUOTES):
@@ -389,7 +390,7 @@ class QuoteRuleTest(unittest.TestCase):
             "no",
             "hold on",
             "go with option 2",  # not a bare choice
-            "approve",  # a bare verb
+            "approve this one",  # a bare verb, but alone (APPROVE_ALONE)
             "merge 1 and 3",  # a merge asks again
             "the build is fine",
             PR,  # the id alone
@@ -445,15 +446,15 @@ class QuoteRuleTest(unittest.TestCase):
         self.assertFalse(self.counts("okayish draft", prompt))
 
     def test_a_statement_needs_only_whole_words(self) -> None:
-        """approvals.words_in, which an ontology quote of my words uses: no approving phrase, no length, and
-        quoted text kept (a statement may quote a name)."""
+        """approval_words.words_in, which an ontology quote of my words uses: no approving phrase, no length,
+        and quoted text kept (a statement may quote a name)."""
         prompt = 'Yes: smoke tests gate every release, the job is "nightly-export".'
-        self.assertTrue(approvals.words_in("smoke  tests gate", [prompt]))
-        self.assertTrue(approvals.words_in("yes", ["other", prompt]))
-        self.assertTrue(approvals.words_in('the job is "nightly-export"', [prompt]))
+        self.assertTrue(approval_words.words_in("smoke  tests gate", [prompt]))
+        self.assertTrue(approval_words.words_in("yes", ["other", prompt]))
+        self.assertTrue(approval_words.words_in('the job is "nightly-export"', [prompt]))
         for quote in ("moke tests", "every relea", "e", ""):
             with self.subTest(quote=quote):
-                self.assertFalse(approvals.words_in(quote, [prompt]))
+                self.assertFalse(approval_words.words_in(quote, [prompt]))
 
     def test_text_bosun_pasted_is_compared_as_typed(self) -> None:
         self.assertTrue(self.counts("yes", "<pasted_content>yes</pasted_content>"))
@@ -557,9 +558,13 @@ class ProposeTest(ApprovalsTestCase):
                 run("propose", PR, *argv)
 
     def test_approve_needs_a_spec_and_a_quote(self) -> None:
+        with self.assertRaisesRegex(ledger.LedgerError, "no pending proposal with an action spec"):
+            run("approve", PR, "--quote", "yes")  # no proposal at all (learn:2026-12-05/fh3r9d)
         run("propose", PR, "merge it")
         with self.assertRaisesRegex(ledger.LedgerError, "no pending proposal with an action spec"):
             run("approve", PR, "--quote", "yes")
+        events = [entry.get("event") for entry in self.item(PR)["history"]]
+        self.assertNotIn(approvals.APPROVED_EVENT, events)
         self.propose_touch()
         with self.assertRaisesRegex(ledger.LedgerError, "--quote"):
             run("approve", PR, "--quote", "  ")
@@ -718,7 +723,7 @@ class ChatApprovalTest(ApprovalsTestCase):
                 said = str(refused.exception)
                 self.assertIn(f"does not count as my approval of {PR} in this session", said)
                 self.assertIn("nothing was recorded", said)
-                self.assertIn(approvals.QUOTE_RULE, said)
+                self.assertIn(approval_words.QUOTE_RULE, said)
         self.assertNotIn("approval", self.item(PR)["proposal"])
         self.say(typed("1 and 3 yes, and look at the CI", self.now()))
         run("approve", PR, "--quote", QUOTE)
@@ -899,6 +904,74 @@ class ChatApprovalTest(ApprovalsTestCase):
         self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
         self.assertIn(f"{PR}  approval-used ({QUOTE}) Bash: run: {TOUCH}", run("approvals"))
         self.assertIn("no calls approved by the guard", run("approvals", "--auto"))
+
+
+def reply(text: str, moment: datetime) -> dict[str, Any]:
+    """A reply of the orchestrator's main conversation, as the transcript holds it."""
+    return {
+        "type": "assistant",
+        "timestamp": stamp(moment),
+        "message": {"role": "assistant", "content": [{"type": "text", "text": text}]},
+    }
+
+
+PLAN = f"**Needs your approval**\n1. {PR}: `{TOUCH}`\n2. mypr:acme/exporter#103: a Slack reply"
+
+
+class LatePlanTest(ApprovalsTestCase):
+    """A proposal recorded just after the plan that showed it, and my yes to that plan (approvals.yes_since,
+    answer_to_plan): my yes counts when the plan showed exactly this action for this item and nothing came in
+    between; never for a changed action, another item, or a yes already spent."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
+
+    def answered(self, plan: str, *said: str) -> None:
+        start = datetime.now(UTC) - timedelta(minutes=2)
+        self.say(typed("what needs me?", start), reply(plan, start + timedelta(seconds=10)))
+        for n, text in enumerate(said):
+            self.say(typed(text, start + timedelta(seconds=20 + n)))
+
+    def test_a_yes_to_the_plan_counts_for_the_proposal_recorded_after_it(self) -> None:
+        self.answered(PLAN, "1. approved 2. no, i will reply myself")
+        self.propose_touch()
+        run("approve", PR, "--quote", "1. approved")
+        self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
+
+    def test_a_plan_that_showed_another_action_or_item_or_a_later_prompt_counts_for_nothing(self) -> None:
+        for plan, said in [
+            (PLAN.replace(TOUCH, TOUCH + "-other"), ["1. approved"]),  # another command
+            (PLAN.replace(PR, "mypr:acme/exporter#109"), ["1. approved"]),  # another item
+            (PLAN, ["1. approved", "and what about the docs?"]),  # something in between
+            (PLAN, ["1. no, wait for CI 2. approved"]),  # a no to this item
+        ]:
+            with self.subTest(plan=plan, said=said):
+                self.transcript.write_text("")
+                self.answered(plan, *said)
+                self.propose_touch()
+                with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+                    run("approve", PR, "--quote", said[0].split(" 2.")[0].removeprefix("1. no, wait for CI "))
+                self.approving_in(None)
+                run("approve", PR, "--quote", "1. approved")
+                self.assertFalse(self.allowed(self.event("Bash", command=TOUCH)))
+                self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
+                run("propose", PR, "merge it later")  # drops the spec for the next case
+
+    def test_a_yes_spent_once_does_not_count_for_the_same_action_proposed_again(self) -> None:
+        self.answered(PLAN, "1. approved")
+        self.propose_touch()
+        run("approve", PR, "--quote", "1. approved")
+        self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
+        self.propose_touch()
+        with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+            run("approve", PR, "--quote", "1. approved")
+
+    def test_shows_needs_the_item_and_the_exact_action(self) -> None:
+        spec = approvals.slack_spec(CHANNEL, "Thanks,  merged!")
+        self.assertTrue(approvals.shows(spec, PR, f"1. {PR}: Slack, in the thread:\n> Thanks, merged!"))
+        self.assertFalse(approvals.shows(spec, PR, f"1. {PR}: Slack:\n> Thanks, merged soon!"))
+        self.assertFalse(approvals.shows(spec, PR, "1. Slack:\n> Thanks, merged!"))
 
 
 class StandingTestCase(ApprovalsTestCase):
