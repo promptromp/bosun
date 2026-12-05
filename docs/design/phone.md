@@ -62,7 +62,7 @@ Everything lives in the private database of one iCloud container. Five record ty
 | `Ask` | `Asks` (a custom zone) | the Mac | A request: its id, title, body, window, variant (`active`, `timeSensitive`, `passive`, ...), category, when it was sent, `meta` (below) and `effect`, an optional line (at most 300 characters) that says what answering sets off; it is not in `meta` nor in the push, so older builds ignore it |
 | `Answer` | default | the phone | The request's id, the text, how it was given (`via`: `action-approve`, `live-deny`, `in-app-voice`, `shortcut-answer`, ...), the Mac's name, whether the phone was locked |
 | `Event` | default | the phone | A line of the phone's log (name, detail, source), which the relay's Diagnostics line and the stand-in's `watch` show |
-| `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, and the requests it closed in the last 24 hours |
+| `Mac` | default | the Mac | One per Mac (`mac-<name>`): its name, when it reported, and `status`, a versioned JSON of bosun's version, an update, running and since, the schedule, the windows, `activity` (per window: its state, a short "doing" line and since when; added without a new `MacStatus` version), each agent's version and outdated windows, the requests it closed in the last 24 hours, and the phone answers that missed (`missed`, the relay's) |
 | `Command` | default | the phone, then the Mac | One per control (`cmd-<id>`): the action and its arguments, when it was asked; the Mac sets its state (requested, running, done, failed, expired), a one-line result and when it finished |
 
 The record types and their indexes are in `phone/CloudKit/schema.ckdb`. A new type or index is made in the
@@ -140,6 +140,19 @@ hours is fetched once more and filed in History as expired. History keeps 30 day
 dropped first, each keyed by the request's id so that a later sync from the ledger can replace it. Requests that
 expired before History began (the proof of concept's test requests) are dropped without an entry.
 
+**An answer that missed brings its request back.** The relay lists in its Mac record's `missed` each phone answer it
+ran that typed nothing, or may not have, with its word for why (`gone`, `refused`, `nothingTyped` or `unknown`;
+[the relay's note](phone-relay.md)). While its Mac still waits on such a request (not closed there,
+not past 24 hours) and it was not dismissed or filed otherwise on this phone, `WaitingRule` returns it to Waiting,
+whoever answered it, with `Ask.missed` set. `needsMac` is true for it, so every reader treats it as a request at the
+Mac: no answer button in the app, the notification, the card or Siri, since the relay types only one answer per
+request. The card's line says why and where to go: "Check it at the Mac" where bosun stopped on a changed screen
+(it may have pressed a key) or can't tell, "Answer it at the Mac" where it typed nothing. History keeps the answer,
+the first outcome winning, with the reason under it while the Mac lists it. The Mac record has no push, so after an
+answer in the app the app reads the Macs again at 5, 15, 30, 55 and 90 seconds, until the request is closed or
+missed; an answer from a notification, the card or Siri shows its miss when the app next reads the Macs. The app
+keeps the Macs' `missed` in the App Group (`missed-asks.json`) beside their closed lists, for the card and Siri.
+
 **Snoozes sit over the rule.** A snoozed request is still waiting: `WaitingRule` does not change. A separate pure
 step (`Snoozes`) takes the snoozed ones out of what the Waiting tab shows and counts, the badge, the card and Next,
 and what Siri reads and "Approve in bosun" and "Answer in bosun" act on. They live on the phone in the App Group
@@ -189,7 +202,8 @@ The relay ([design](phone-relay.md)) applies these rules and runs the command li
   "Approve by voice needs Face ID" therefore behaves like a plain approve, since iOS unlocks first; it is kept in
   the app for now.
 - **`ASK_AT_MAC`** is the category of a request that only the Mac can answer, the agent's own dialog: Claude Code's,
-  Codex's or agy's. The phone shows "Needs you at the Mac", with no answer button in the app, the notification, the
+  Codex's or agy's. A request whose phone answer missed (`Ask.missed`, [above](#waiting-and-history)) keeps its own
+  category but is treated the same (`needsMac`). The phone shows "Needs you at the Mac", with no answer button in the app, the notification, the
   card or Siri.
 
 ## The records: who deletes what
@@ -199,12 +213,14 @@ The relay deletes records once a day, at most 200 in all per sweep: `Answer` and
 `Ask`: a device check must first show that deleting one in the `Asks` zone doesn't set off the alerting
 subscription.
 
-The phone deletes one kind: a `Mac` record, when you forget that Mac (`MacForget`, `PhoneModel.forgetMac`). Only a
-Mac with a report older than 15 minutes and no request in the last day offers Forget, since a recent request would
-keep its row listed. The phone deletes every `Mac` record whose cleaned name is the row's, and a record already gone
-counts as deleted. A Mac whose relay still runs writes its record again with its next report (the relay saves it
-whole, `allKeys`), so only a dead Mac stays away. Until a newer report, the phone also hides the forgotten Mac's
-records for the rest of its run, since a query can still return a record just deleted.
+The phone deletes one kind: a `Mac` record, when you forget that Mac (`MacForget`, `PhoneModel.forgetMac`). Every
+row offers Forget, green or grey, with a record or known only from its requests. The phone deletes every `Mac`
+record whose cleaned name is the row's, and a record already gone counts as deleted. It keeps when each Mac was
+forgotten in the App Group (`forgotten-macs.json`, 30 days) and hides the Mac's records and row while its newest
+report and newest request are older than the forget (`MacForget.visibleRows`): a query can still return a record
+just deleted, and a Mac's requests of the last day would otherwise keep its row. A Mac whose relay still runs writes
+its record again with its next report (the relay saves it whole, `allKeys`, at least every 5 minutes), so only a
+dead Mac stays away, and the confirmation for a green Mac says it comes back.
 
 ## Where the identifiers come from
 

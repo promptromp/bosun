@@ -36,6 +36,7 @@ extension RelayEngine {
       $0.handledAnswers.insert(job.recordName)
     }
     await saveEvent("relay-answer", "\(job.askId) \(outcome.rawValue)")
+    reportAtNextTick()
   }
 
   /// `phone answer <id> --choice <label>`, or `--text -` with the text on standard input.

@@ -82,8 +82,10 @@ enum WaitingSet {
     WaitingRule.isGone(askId: askId, deployment: deployment, sentAt: sentAt, records: records(), now: now)
   }
 
-  /// History, AnsweredAsks and the Macs' closed lists, as they are now.
+  /// History, AnsweredAsks and the Macs' closed lists and missed answers, as they are now.
   static func records() -> WaitingRecords {
-    WaitingRecords(history: HistoryStore.load(), answered: AnsweredAsks.ids(), closed: ClosedAsksStore.load())
+    WaitingRecords(
+      history: HistoryStore.load(), answered: AnsweredAsks.ids(), closed: ClosedAsksStore.load(),
+      missed: MissedAsksStore.load())
   }
 }

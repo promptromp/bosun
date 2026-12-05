@@ -1,10 +1,16 @@
-// Forget a grey Mac: the swipe action on its Macs row and the button on its page, each behind the same
-// confirmation. Which Macs offer it and what it says: `MacForget`.
+// Forget a Mac: the swipe action on its Macs row and the button on its page, each behind the same confirmation.
+// Every Mac offers it; what it hides and what it says: `MacForget`.
 import SwiftUI
 
 extension PhoneModel {
-  /// Forgets a grey Mac: its records leave iCloud (nothing is written in demo mode), then the list. False,
-  /// with `macsError` set, when iCloud refused; the Mac stays listed.
+  /// The Macs tab's rows, without the Macs forgotten since their last report or request.
+  func macRows(now: Date = Date()) -> [MacRow] {
+    MacForget.visibleRows(
+      MacRows.build(macs: macs, asks: asks, waiting: waiting, now: now), forgotten: forgotten)
+  }
+
+  /// Forgets a Mac: its records leave iCloud (nothing is written in demo mode), then the list, until it reports
+  /// or sends a request again. False, with `macsError` set, when iCloud refused; the Mac stays listed.
   @discardableResult
   func forgetMac(_ deployment: String) async -> Bool {
     let names = MacForget.recordNames(deployment, macs: macs)
@@ -18,6 +24,7 @@ extension PhoneModel {
       }
     }
     forgotten[deployment] = Date()
+    ForgottenMacsStore.save(MacForget.stored(forgotten))
     macs = MacForget.visible(macs, forgotten: forgotten)
     recompute()
     Recorder.note("mac-forgotten", "\(deployment) records=\(names.count)", source: Source.app)
@@ -34,6 +41,7 @@ struct ForgetConfirmation: ViewModifier {
 
   func body(content: Content) -> some View {
     let name = deployment.map { MacName.text($0, macs: model.macs) } ?? ""
+    let live = model.macRows().first { $0.deployment == deployment }?.fresh ?? false
     content.confirmationDialog(
       MacForget.title(name),
       isPresented: Binding(get: { deployment != nil }, set: { if !$0 { deployment = nil } }),
@@ -45,7 +53,7 @@ struct ForgetConfirmation: ViewModifier {
       }
       Button("Cancel", role: .cancel) {}
     } message: { _ in
-      Text(MacForget.message(name))
+      Text(MacForget.message(name, live: live))
     }
   }
 }
@@ -56,21 +64,16 @@ extension View {
   }
 }
 
-/// The page's "Forget This Mac", only for a Mac it may forget. Confirmed, the page closes and the Mac leaves
-/// the list behind it.
+/// The page's "Forget This Mac", at its foot, below the stop buttons. Confirmed, the page closes and the Mac
+/// leaves the list behind it.
 struct ForgetMacSection: View {
   @EnvironmentObject var model: PhoneModel
   @Environment(\.dismiss) private var dismiss
   let deployment: String
   @State private var asking: String?
 
-  private var row: MacRow? {
-    MacRows.build(macs: model.macs, asks: model.asks, waiting: model.waiting, now: Date())
-      .first { $0.deployment == deployment }
-  }
-
   var body: some View {
-    if let row, MacForget.allowed(row) {
+    if model.macRows().contains(where: { $0.deployment == deployment }) {
       Section {
         Button(MacForget.pageAction, role: .destructive) { asking = deployment }
           .accessibilityIdentifier("mac-forget")
