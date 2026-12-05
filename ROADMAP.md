@@ -158,6 +158,13 @@ conflict with its base after merges ahead of it) as `queue-dropped` and, with ev
 `merge-queue` event with the next step (the window takes the base branch, then a fresh merge
 proposal); the check-in loop runs it after `review-watch` (`docs/design/events.md`).
 
+**Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
+(shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
+Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an
+ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only over `queue-watch`'s
+verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
+policy says to use it, never a loop of its own.
+
 **Done (2026-10-30): compaction keeps the window's items.** Every prompt re-reads the whole
 conversation, so a window left to grow to 300k-900k tokens cost that much a turn. Claude Code windows
 now start with `--autocompact` (`BOSUN_AUTOCOMPACT_TOKENS`, 300000; a `sessions.yml` entry can set its

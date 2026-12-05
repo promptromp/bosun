@@ -49,6 +49,7 @@ chores-options 1
 pr-threads 1
 review-watch 4
 queue-watch 4
+pr-wait 2
 impact 2
 setup-steps 13
 morning-dry-run 4

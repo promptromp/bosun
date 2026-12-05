@@ -265,7 +265,7 @@ Both are read leniently: missing, empty or of the wrong type, they read as absen
   |---|---|---|
   | `window` | string | the window's name, as in `windows` |
   | `state` | string | `working`, `waiting` or `idle`; another value reads as `idle` |
-  | `doing` | string, optional | a short line, at most 60 characters ("running the tests") |
+  | `doing` | string, optional | a short line, at most 120 characters, cut at a word boundary with "…" when longer ("running the tests"); the phone clamps it to two lines |
   | `since` | date | since when it has been in this state |
 
   An entry without `window` or `since` is dropped; the rest of the status is kept. `MacStatus.currentVersion` stays 1:

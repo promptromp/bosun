@@ -109,6 +109,8 @@ of truth, so don't copy rules into this file.
   `lib/queue_watch.py` (`bosun queue-watch`: my PRs whose approved merge was run but that left the merge
   queue, read with `gh pr view` and `gh run list` only, recorded as `queue-dropped` and queued as
   `merge-queue` events; the check-in loop runs it after review-watch).
+  `lib/pr_wait.py` (`bosun pr-wait`: waits for PRs to merge or turn ready over `queue_watch`'s reads and
+  verdict, read-only, ending at the first that needs action; the orchestrator's waits, allowed in its settings).
   `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
   or Bash command with no keys; `bridge_hook_settings` in `lib/common.sh` adds it with `BOSUN_PHONE_BRIDGE`) over
   `lib/prompt_bridge.py` (pure files: the hook's request, the answer handed once, withdrawn or taken; the agent-neutral
