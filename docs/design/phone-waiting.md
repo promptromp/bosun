@@ -241,8 +241,11 @@ bosun's palette, the console's tokens (`console/app.css`), kept as one set of na
 - **Type:** the system's text styles, so that Dynamic Type scales them; the title a semibold headline, the who line
   and Working's second line footnote.
 - **The actions at large sizes** wrap: when the row does not fit (a long option, large type, a small phone), snooze
-  and more move to their own line under the answers (`ViewThatFits`). At accessibility text sizes the buttons stack
-  and the headline moves into the list as its first row.
+  and more move to their own line under the answers (`ViewThatFits`). On an iPad, whose window can be narrower than
+  any iPhone (320 points beside another app), the answers then stack too when they do not fit side by side whole,
+  rather than the main one being cut ("Use recomme…"); the iPhone keeps cutting it, with the whole text on the
+  request's page. At accessibility text sizes the buttons stack and the headline moves into the list as its first
+  row.
 - **Accessibility:** each card reads as one element ("work, invoice-exporter, 4 minutes ago. Push fix-rounding and
   open a pull request? Pushes 3 commits…") with the buttons as its actions; the counts read with their headings.
 

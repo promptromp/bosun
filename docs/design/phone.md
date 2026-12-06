@@ -61,9 +61,12 @@ as itself, not as an iPhone app scaled up and always upright. There it turns to 
 iPhone stays upright (`UISupportedInterfaceOrientations`). It keeps one window at a time
 (`UIApplicationSupportsMultipleScenes` off): each window would hold its own `PhoneModel`, a second copy of what is
 waiting with its own fetches, and a card link opens in whichever window `AppRouter` reaches. The layout is SwiftUI's
-own at every width; the UI tests turn an iPad (`OrientationUITests`) and stand in for the narrowest window, 320
-points, with `-bosunWidth 320`, since the Simulator cannot resize one. The rest of the UI suite assumes an iPhone
-(the tab bar at the bottom, Settings as a full-height sheet) and runs on one.
+own at every width, but for a card's answers, which stack in a narrow window rather than cut the main one
+([the Waiting screen's design note](phone-waiting.md)). The UI tests turn an iPad (`OrientationUITests`) and stand
+in for the narrowest window, 320 points, with `-bosunWidth 320`, since the Simulator cannot resize one. The whole
+suite runs on an iPhone and on an iPad: the tests reach the tabs through `TabItems.swift` (the iPad's floating bar
+has no tab bar, only buttons named by their symbols) and sample a sheet's ground inside the sheet, which an iPad
+centres.
 
 ## The records
 

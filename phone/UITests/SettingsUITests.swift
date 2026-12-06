@@ -45,10 +45,9 @@ final class SettingsUITests: XCTestCase {
     let version = element(app, "settings-version")
     scroll(app, to: version)
     // The tab bar's items are icon-only: by label the Diagnostics button is not reliably found on iOS 26's
-    // floating tab bar, so count the bar's buttons (three tabs; Diagnostics is a fourth). The bar is read with
-    // the sheet closed, since a sheet hides what is under it.
-    let tabs = app.tabBars.buttons
-    var diagnosticsShown: Bool { tabs.count >= 4 }
+    // floating tab bar, so count the tabs (three; Diagnostics is a fourth). The bar is read with the sheet closed,
+    // since a sheet hides what is under it.
+    var diagnosticsShown: Bool { app.tabCount >= 4 }
     for _ in 0..<7 { version.tap() }
     app.buttons["settings-done"].firstMatch.tap()
     waitUntil("Diagnostics tab appears") { diagnosticsShown }
