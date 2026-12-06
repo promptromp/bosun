@@ -129,7 +129,7 @@ name, and a gear at the right that opens Settings.
 | Tab | What it shows |
 |---|---|
 | **Waiting** (a tray, with a count badge) | What needs you: every request of the last 24 hours that is still open, newest first, one card each, and below them what your agents are doing now |
-| **History** (a clock) | What left Waiting in the last 30 days (at most 500 entries), grouped by day, with the answer and how it was given |
+| **History** (a clock) | What left Waiting in the last year (at most 5,000 entries), grouped by day, with the answer and how it was given, and each request's text |
 | **Macs** (a computer) | One row per Mac that has reported, or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
 | **Settings** (the gear in the header, not a tab) | The Lock Screen card, the permissions, Siri, and the version |
 
@@ -222,6 +222,11 @@ A request leaves Waiting for History when:
 - you swipe it away ("dismissed" in History);
 - its Mac says it is no longer needed, for example because you answered it at the Mac ("closed on Home");
 - it is older than 24 hours ("expired").
+
+History also reads the older requests from iCloud itself, so a request that left Waiting while the app was closed
+still gets an entry, with its text: "not answered here" when the phone saw no answer to it (you may have answered it
+at the Mac, or it expired). It reads what is new each time it opens or you pull down, and **Show older** at the end of
+the list reads further back, a page at a time, a year at most.
 
 The badge, the Lock Screen card and Siri's "What does bosun need" all count the same requests. Answering a request
 anywhere also clears its notifications, at the Mac too ([the Lock Screen card](#the-lock-screen-card) says when). If

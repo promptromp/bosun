@@ -6,6 +6,9 @@ enum Outcome: Codable, Equatable, Sendable {
   case dismissed
   case closedOnMac(deployment: String)
   case expired
+  /// History's own source found the request past its day with no outcome on this phone: answered at its Mac,
+  /// closed or expired there, which the phone can no longer tell (the Macs' closed lists keep a day).
+  case ended
 
   private enum Key: String, CodingKey { case kind, text, via, deployment }
 
@@ -20,6 +23,7 @@ enum Outcome: Codable, Equatable, Sendable {
     case "closedOnMac":
       self = .closedOnMac(deployment: try container.decode(String.self, forKey: .deployment))
     case "expired": self = .expired
+    case "ended": self = .ended
     case let other:
       throw DecodingError.dataCorruptedError(
         forKey: .kind, in: container, debugDescription: "unknown outcome \(other)")
@@ -38,6 +42,7 @@ enum Outcome: Codable, Equatable, Sendable {
       try container.encode("closedOnMac", forKey: .kind)
       try container.encode(deployment, forKey: .deployment)
     case .expired: try container.encode("expired", forKey: .kind)
+    case .ended: try container.encode("ended", forKey: .kind)
     }
   }
 }
@@ -52,10 +57,60 @@ extension Outcome {
 struct HistoryEntry: Codable, Equatable, Sendable {
   var askId: String
   var deployment: String
+  /// "" when the entry has none (the field is optional in the file).
   var window: String
   var title: String
   var at: Date
   var outcome: Outcome
+  /// The request's text, kept so that its page still shows it once the request is past Waiting's fetch (D3).
+  var body: String?
+  /// The project the request's window belongs to (D3; none before the Mac sends it: History's "Other").
+  var project: String?
+  /// The agent the window runs (claude, codex, agy), when the Mac says.
+  var agent: String?
+}
+
+extension HistoryEntry {
+  private enum CodingKeys: String, CodingKey {
+    case askId, deployment, window, title, at, outcome, body, project, agent
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    askId = try container.decode(String.self, forKey: .askId)
+    deployment = try container.decodeIfPresent(String.self, forKey: .deployment) ?? Deployment.fallback
+    window = try container.decodeIfPresent(String.self, forKey: .window) ?? ""
+    title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    at = try container.decode(Date.self, forKey: .at)
+    outcome = try container.decode(Outcome.self, forKey: .outcome)
+    body = try container.decodeIfPresent(String.self, forKey: .body)
+    project = try container.decodeIfPresent(String.self, forKey: .project)
+    agent = try container.decodeIfPresent(String.self, forKey: .agent)
+  }
+}
+
+/// A list decoded one element at a time: an element that does not decode (an outcome this build does not know, a
+/// field missing) is left out, never the whole list with it.
+struct LenientList<Element: Decodable>: Decodable {
+  var elements: [Element]
+
+  init(from decoder: Decoder) throws {
+    var container = try decoder.unkeyedContainer()
+    var kept: [Element] = []
+    while !container.isAtEnd {
+      if let element = try? container.decode(Element.self) {
+        kept.append(element)
+      } else if (try? container.decode(Skipped.self)) == nil {
+        break
+      }
+    }
+    elements = kept
+  }
+
+  /// Decodes from any value, to step past one that did not decode.
+  private struct Skipped: Decodable {
+    init(from decoder: Decoder) throws {}
+  }
 }
 
 /// Which Mac closed which request, as `ClosedAsksStore` keeps it: key "<Mac>|<askId>", value the Mac. A Mac

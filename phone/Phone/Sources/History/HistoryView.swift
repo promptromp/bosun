@@ -9,6 +9,7 @@ enum HistoryText {
     case .dismissed: return "dismissed"
     case .closedOnMac(let deployment): return "closed on \(MacName.text(deployment, macs: macs))"
     case .expired: return "expired"
+    case .ended: return "not answered here"
     }
   }
 
@@ -41,7 +42,7 @@ struct HistoryView: View {
   var body: some View {
     NavigationStack {
       Group {
-        if model.history.isEmpty {
+        if model.history.isEmpty, model.historyAtEnd {
           ContentUnavailableView("No answers yet", systemImage: "clock.arrow.circlepath")
         } else {
           list
@@ -51,6 +52,9 @@ struct HistoryView: View {
       .bosunGround()
       .navigationTitle("History")
       .appHeader()
+      // History's own source: what is new among the older requests (and the first page of them, the first time).
+      .task { await model.refreshHistory() }
+      .refreshable { await model.refreshHistory() }
       .navigationDestination(for: HistoryEntry.self) { entry in
         ReadOnlyRequestView(
           entry: entry, ask: model.asks.first { $0.askId == entry.askId }, macs: model.macs)
@@ -69,6 +73,24 @@ struct HistoryView: View {
           }
         }
       }
+      if !model.historyAtEnd { older }
+    }
+  }
+
+  /// One more stretch of older requests, read from iCloud a page at a time (a year at most).
+  private var older: some View {
+    Section {
+      Button {
+        Task { await model.loadOlderHistory() }
+      } label: {
+        HStack {
+          Text("Show older").fontWeight(.semibold).foregroundStyle(Palette.action)
+          Spacer()
+          if model.historyLoading { ProgressView() }
+        }
+      }
+      .disabled(model.historyLoading)
+      .accessibilityIdentifier("history-older")
     }
   }
 
@@ -105,7 +127,10 @@ struct ReadOnlyRequestView: View {
         Text("\(HistoryText.sender(entry, macs: macs)) · \(Ages.text(ask?.sentAt ?? entry.at))")
           .font(.subheadline).foregroundStyle(.secondary)
         Text(entry.title).font(.headline)
-        if let body = ask?.body, !body.isEmpty { Text(body) }
+        // Its text from History's own store once the request is past Waiting's fetch.
+        if let body = ask?.body ?? entry.body, !body.isEmpty {
+          Text(body).accessibilityIdentifier("page-body")
+        }
       }
       Section("Outcome") {
         OutcomePill(outcome: entry.outcome, macs: macs).accessibilityIdentifier("page-pill")

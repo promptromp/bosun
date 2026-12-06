@@ -226,9 +226,22 @@ bosun need" all use it. A request has left Waiting when any of these holds:
 - it is older than 24 hours.
 
 Every reader fetches the requests of the last 25 hours, an hour past the limit, so that a request just past 24
-hours is fetched once more and filed in History as expired. History keeps 30 days, at most 500 entries, oldest
-dropped first, each keyed by the request's id so that a later sync from the ledger can replace it. Requests that
-expired before History began (the proof of concept's test requests) are dropped without an entry.
+hours is fetched once more and filed in History as expired. That record (`history.json`, what Waiting, the card and
+the extensions read) keeps 30 days, at most 500 entries, oldest dropped first, each keyed by the request's id.
+Requests that expired before it began (the proof of concept's test requests) get no entry there.
+
+History itself shows its own store (`history-archive.json`, only the app writes it): a year and 5,000 entries, each
+with the request's text, so its page still shows the body once the request is past Waiting's fetch (the projects
+plan's D3, decision 12). It takes in the record's entries, and reads the `Ask` records of both zones itself, newest
+first, 200 a page per zone, with the unfiltered query Production already serves: when History opens or is pulled
+down, down to what it read last time (the first time, one page), and **Show older** one stretch further, until nothing
+older is left or the records are past a year. What it has read is one stretch with no gap (`HistoryCoverage`); a
+read that has not come down to it joins nothing yet. It files only requests past their day, so it never holds one
+Waiting still counts, and Waiting never reads it. One the phone saw no outcome of is "not answered here"
+(`Outcome.ended`): answered at its Mac, closed or expired, which the phone cannot tell after the Macs' closed lists
+(a day) have let it go; an outcome the phone saw replaces it. Both files are read one entry at a time: one this
+build cannot read is left out, not the file. Entries carry `project`, `window` and `agent`, all optional; the Mac
+sends none of `project` or `agent` yet (D1, D2), so they are nil and History's "Other" for now.
 
 **An answer that missed brings its request back.** The relay lists in its Mac record's `missed` each phone answer it
 ran that typed nothing, or may not have, with its word for why (`gone`, `refused`, `nothingTyped` or `unknown`;
@@ -376,10 +389,10 @@ tests (`phone/build.sh uitest`, in the Simulator, in demo mode) stay a local run
 
 From the TestFlight builds' reviews, in order:
 
-1. **History needs its own source.** One 25-hour fetch serves Waiting, the Macs rows and History, so a request is
-   filed in History as expired only if the app loads while the request is 24 to 25 hours old; otherwise it leaves
-   Waiting with no History entry, and History's page loses the body after 25 hours. Give History its own source
-   rather than widening the shared window.
+1. **History's own source on a device** ([above](#waiting-and-history)): the Simulator's demo mode reads no iCloud.
+   On the phone, open History and watch the Mac's `watch` for a `history-read-failed` note (none expected); a
+   request of a few days ago that left Waiting while the app was closed shows as "not answered here", with its text
+   on its page; **Show older** reaches back past 30 days and goes once nothing older is left.
 2. **The card at large text sizes is taller than the Lock Screen allows.** At the largest size the app allows, the
    choice card measures about 188 points; the Lock Screen cuts a card at 160. At the default size the tallest card
    is 154.

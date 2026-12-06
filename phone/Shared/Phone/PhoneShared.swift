@@ -47,6 +47,8 @@ enum GroupFiles {
   static var cardShown: URL { root.appendingPathComponent("card-shown.json") }
   static var answeredAsks: URL { root.appendingPathComponent("answered-asks.json") }
   static var history: URL { root.appendingPathComponent("history.json") }
+  /// History's own store (`HistoryArchive`): the app's alone.
+  static var historyArchive: URL { root.appendingPathComponent("history-archive.json") }
   static var closedAsks: URL { root.appendingPathComponent("closed-asks.json") }
   static var missedAsks: URL { root.appendingPathComponent("missed-asks.json") }
   static var forgottenMacs: URL { root.appendingPathComponent("forgotten-macs.json") }

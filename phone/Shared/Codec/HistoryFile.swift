@@ -76,6 +76,7 @@ extension HistoryFile.Stored {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
     startedAt = try container.decode(Date.self, forKey: .startedAt)
-    entries = try container.decode([HistoryEntry].self, forKey: .entries)
+    // One entry this build cannot read is left out, not the whole file with it.
+    entries = try container.decode(LenientList<HistoryEntry>.self, forKey: .entries).elements
   }
 }
