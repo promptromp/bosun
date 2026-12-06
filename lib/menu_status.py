@@ -70,6 +70,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_files
 import awake
 import console_sessions
 import quit_state
@@ -83,6 +84,7 @@ SEVERITY_LEVEL = {"warn": WARNING, "error": ERROR}
 SESSION_CHECK = "session-missing"
 LOG_CHECK = "log-errors"
 WAITING_CHECK = "waiting"
+STALLED_CHECK = "stalled-start"
 MORNING_FAILED = "morning-failed"
 READ_PART = {
     "sessions": "the windows",
@@ -251,15 +253,27 @@ def window_findings(checks: Mapping[str, Any] | None) -> list[Attention]:
     return found
 
 
-def waiting_attention(waiting: Iterable[str], listed: Iterable[Attention]) -> list[Attention]:
+def waiting_attention(
+    waiting: Iterable[str], listed: Iterable[Attention], at: Mapping[str, str] | None = None
+) -> list[Attention]:
     """Each window waiting at a prompt that the waiting check has not named yet (it names one only after
-    BOSUN_ALERT_WAITING_MINUTES): no problem of any level, but a window that needs you."""
-    said = {entry.window for entry in listed if entry.check == WAITING_CHECK}
+    BOSUN_ALERT_WAITING_MINUTES), nor the stalled-start check (an agent on its start screen for 5 min): no
+    problem of any level, but a window that needs you. <at>: what each window waits at, in words (waits_at);
+    a permission prompt or question when it does not say."""
+    said = {entry.window for entry in listed if entry.check in (WAITING_CHECK, STALLED_CHECK)}
+    words = at or {}
     return [
-        Attention(name, f"The {name} window is waiting for you at a permission prompt or question.")
+        Attention(
+            name, f"The {name} window is waiting for you at {words.get(name, agent_files.PROMPT_WORDS)}."
+        )
         for name in waiting
         if name not in said
     ]
+
+
+def waits_at(windows: Iterable[Mapping[str, Any]] | None) -> dict[str, str]:
+    """What the agent in each window (as `bosun sessions --json` lists them) waits at, in words."""
+    return {str(w.get("name")): agent_files.waits_at(w.get("agent")) for w in windows or []}
 
 
 def next_start(window: awake.AwakeWindow | None, now: datetime) -> datetime | None:
@@ -530,7 +544,7 @@ def snapshot(facts: StatusFacts, now: datetime) -> dict[str, Any]:
     """`bosun status --json`: the object the menu bar app reads. <now> is local and naive."""
     waiting = [str(w["name"]) for w in console_sessions.waiting_in(facts.windows or [], now)]
     verdict = vouched(quit_verdict(facts, now, waiting), facts.errors)
-    attention = [*verdict.attention, *waiting_attention(waiting, verdict.attention)]
+    attention = [*verdict.attention, *waiting_attention(waiting, verdict.attention, waits_at(facts.windows))]
     kept = facts.keep_awake_until
     return {
         "contract": CONTRACT,

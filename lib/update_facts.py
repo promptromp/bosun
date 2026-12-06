@@ -47,8 +47,10 @@ CONFIG_KEY = re.compile(r"^  (BOSUN_[A-Z0-9_]+)=", re.MULTILINE)
 WINDOW_KINDS = {"orchestrator": "orchestrator", "checkin": "checkin"}  # any other is a repo session's
 EXTRA = "extra"  # `bosun sessions`' kind of a window outside the window list
 COMMAND_SECONDS = 600  # the most a bosun command the update runs may take
-PREFLIGHT_NEXT = "\nWhat to do next:"
-TODO_LABEL = "to do"  # preflight's label for a step of yours, which a blocker leaves out
+PREFLIGHT_NEXT = "What to do next"  # the heading over preflight's steps, which are no blockers
+TODO_LABEL = "to do"  # an older preflight's label for a step of yours, which a blocker leaves out
+# The marks preflight starts a line with (lib/look.sh, as the locale shows them), which a blocker leaves out.
+PREFLIGHT_MARKS = ("✓", "!", "-", "✗", "+", "x")
 KEYCHAIN_LOCKED = "the login keychain is locked"  # as preflight's check_keychain_locked says it
 UNLOCK_KEYCHAIN = "security unlock-keychain ~/Library/Keychains/login.keychain-db"
 STORE_ERRORS = (ledger.LedgerError, knowledge_store.StoreError, KnowledgeError, JournalError)
@@ -425,14 +427,15 @@ def missing(root: Path) -> list[str]:
 
 
 def preflight_blockers(said: str) -> list[str]:
-    """The blockers in what `bosun preflight --quiet` printed: a line per problem, without its "to do" label
-    (a "missing" or "outdated" one is kept, since it says what is wrong). A check the locked login keychain
-    broke gives the command that unlocks it, which is all it needs."""
+    """The blockers in what `bosun preflight --quiet` printed: a line per problem, without its mark (or an
+    older preflight's "to do" label; a "missing" or "outdated" one is kept, since it says what is wrong). A
+    check the locked login keychain broke gives the command that unlocks it, which is all it needs."""
     out = []
     for line in said.split(PREFLIGHT_NEXT, 1)[0].splitlines():
         if not line.startswith("  "):
             continue
-        text = " ".join(line.split())
+        mark, _, rest = " ".join(line.split()).partition(" ")
+        text = rest if mark in PREFLIGHT_MARKS else f"{mark} {rest}".strip()
         text = text.removeprefix(TODO_LABEL + " ")
         how = f"unlock it: {UNLOCK_KEYCHAIN}" if KEYCHAIN_LOCKED in text else "bosun preflight says how"
         out.append(f"the new version needs what this Mac lacks: {text} ({how})")

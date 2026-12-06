@@ -6,6 +6,9 @@ Design: docs/design/harnesses.md.
 Usage: agent_state.py registered <pid>...               the first of them that is an agent with a session
        agent_state.py field <pid> <key>                 a field of its running-session record
        agent_state.py describe <pid>                    what `bosun sessions` shows of it (JSON)
+       agent_state.py starting <harness> <pid>          what it shows of one with no record yet: waiting
+                                                        at its start screen after a while (JSON), else
+                                                        nothing (exit 3)
        agent_state.py live <session-id>                 the pid of a running agent holding that session
        agent_state.py context <pid>                     how large its conversation is
        agent_state.py launch <pid>                      model<TAB>effort<TAB>bosun it was launched with
@@ -37,6 +40,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -46,9 +50,11 @@ from typing import Any, Protocol
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_changes
+import agent_files
 import agy_state
 import claude_state
 import codex_state
+import wait_knobs
 from agent_files import NOT_FOUND, USAGE, Command, LaunchSettings, Profile, SetupError, emit, run_command
 
 
@@ -254,6 +260,17 @@ def cmd_describe(args: list[str]) -> int:
     return emit(json.dumps(described) if described else None)
 
 
+def cmd_starting(args: list[str]) -> int:
+    if args[0] not in AGENTS or not args[1].isdigit():
+        print(__doc__.strip(), file=sys.stderr)
+        return USAGE
+    pid = int(args[1])
+    # BOSUN_START_SCREEN_SECONDS: for tests only (lib/wait_knobs.py), as BOSUN_AGENT_SETTLE_SECONDS is
+    settle = wait_knobs.seconds("BOSUN_START_SCREEN_SECONDS", agent_files.START_SCREEN_SECONDS)
+    shown = agent_files.start_screen(args[0], pid, agent_files.process_start(pid), time.time(), settle)
+    return emit(json.dumps(shown) if shown else None)
+
+
 def cmd_resolve(harness: str, args: list[str]) -> int:
     return emit(AGENTS[harness].resolve(args[0], args[1]))
 
@@ -348,6 +365,7 @@ COMMANDS: dict[str, Command] = {
     "registered": (None, lambda args: emit(registered(args))),
     "field": (2, cmd_field),
     "describe": (1, cmd_describe),
+    "starting": (2, cmd_starting),
     "live": (1, lambda args: emit(live_pid(args[0]))),
     "context": (1, lambda args: emit(conversation_size(args[0]))),
     "launch": (1, cmd_launch),

@@ -80,7 +80,20 @@ overnight.
 
 5. **Start bosun.** The last question is "Start the windows now?". Say yes (see [Starting bosun](#starting-bosun)).
 
-How it decides, and what it never does: [design note](design/init.md).
+Each phase has a heading, and each line a mark: ✓ there or done, ! for you to do, ✗ missing.
+
+```text
+==> Checking what bosun needs · on macOS
+    ✓ git
+    ✓ Claude Code: logged in
+    ✗ missing: tmux
+
+==> What to do next
+    1. brew install tmux
+```
+
+How it decides, and what it never does: [design note](design/init.md); how it looks:
+[The look](design/init.md#the-look).
 
 ### The questions
 

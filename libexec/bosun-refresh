@@ -327,7 +327,7 @@ refresh_agent() { # <name> <dir> <window_id> <agent_pid> <want_model> <want_effo
     return 0
   fi
   if ! agent_takes_input "$status"; then
-    log "$name: ${status:-unknown status} (a permission prompt or question waits for you); leaving alone"
+    log "$name: ${status:-unknown status} (a permission prompt, a question or a dialog of its own waits for you); leaving alone"
     return 0
   fi
   maybe_fresh_conversation "$name" "$dir" "$window_id" "$pid" "$status" "$idle_seconds" && return 0

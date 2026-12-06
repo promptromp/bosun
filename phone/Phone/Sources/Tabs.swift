@@ -94,6 +94,11 @@ struct RootView: View {
       router.settingsShown = false
       selection = .waiting
     }
+    .onChange(of: router.otherAskId) { _, id in
+      guard id != nil else { return }
+      router.settingsShown = false
+      selection = .waiting
+    }
     .onAppear { if AppTab.launchChoice == .settings { router.settingsShown = true } }
     // Settings' Appearance on the app's windows: from the first screen, and as soon as it changes.
     .onAppear { AppearanceWindows.apply(model.appearance) }

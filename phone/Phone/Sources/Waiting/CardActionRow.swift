@@ -10,6 +10,8 @@ struct CardHandlers {
   var choose: () -> Void
   var voice: () -> Void
   var open: () -> Void
+  /// A proposal's page with the Other… box open.
+  var other: () -> Void
   var snooze: (Date) -> Void
   var dismiss: () -> Void
 }
@@ -106,6 +108,9 @@ struct CardActionRow: View {
     case .deny: secondButton(CardActions.denyLabel(ask), id: "deny") { handlers.answer("deny", "in-app") }
     case .choose: secondButton("Choose…", id: "choose", action: handlers.choose)
     case nil: EmptyView()
+    }
+    if CardActions.offersOther(ask) {
+      secondButton(CardActions.otherLabel, id: "other", action: handlers.other)
     }
   }
 

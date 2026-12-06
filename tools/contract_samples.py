@@ -516,7 +516,9 @@ def _phone_asks() -> tuple[Ask, Ask, Ask]:
     return (
         claude_prompts.permission_ask("acme-api", run, _at("09:15:00")),
         question,
-        claude_prompts.dialog_ask("acme-docs", "wait-1796376300000", notice, _at("09:25:00")),
+        claude_prompts.dialog_ask(
+            "acme-docs", "wait-1796376300000", claude_prompts.dialog_body(notice), _at("09:25:00")
+        ),
     )
 
 

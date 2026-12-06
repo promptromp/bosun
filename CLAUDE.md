@@ -158,7 +158,9 @@ of truth, so don't copy rules into this file.
   before versions side by side, refused with how to install again, never converted: `look`; `lib/checkout_work.py`
   is what deleting a checkout or a version would lose, which uninstall and the update's prune go by), `lib/preflight.sh` (what
   bosun needs and what to do about what is missing; plain sh, changes nothing, and `init` and `doctor`
-  start with it) with its profiles `lib/platforms/<os>.sh` and `lib/harnesses/<harness>.sh`, `lib/init_detect.py`
+  start with it) with its profiles `lib/platforms/<os>.sh` and `lib/harnesses/<harness>.sh`, the installer's look
+(`lib/term_look.py` for init, `lib/look.sh` for preflight.sh and install.sh, and get.sh's own copy, held to one output
+by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `lib/init_detect.py`
   (read-only: what the Mac shows, Claude Code's files through `lib/claude_state.py`), `lib/init_plan.py`
   (pure: recommended answers, the config files' text, the plan), `lib/init_wizard.py` (pure over a `Ui`:
   the questions), `lib/init_terminal.py` (the keys and screens) and `lib/init.py` (the CLI: writes the

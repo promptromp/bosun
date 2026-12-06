@@ -36,7 +36,7 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `checkin-missing` | The session runs, but the `checkin` window is gone or not running the check-in loop | day |
 | `orchestrator-down` | After the morning run, the orchestrator's window is gone, or no Claude runs in it, for `BOSUN_WATCHDOG_ORCHESTRATOR_DOWN_MINUTES` (15) awake minutes; it restarts it once per outage | outage |
 | `stalled-start` | A window has been starting for 5 minutes: its agent is on a first-run, trust or similar screen only you can answer, or its shell is waiting at a question of your startup files | process (window and pid) |
-| `waiting` | A Claude window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at a permission prompt or a question | prompt (pid and status time) |
+| `waiting` | A Claude window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at a permission prompt or a question, or at a dialog of Claude Code's own (such as auto mode's setup), which the alert names as such | prompt (pid and status time) |
 | `log-errors` | New `ERROR` or `FAIL` lines in bosun's logs since the last look, mainly the check-in logs and `launchd.err`, grouped into one alert | batch of lines |
 | `ledger-stuck` | A ledger item has been `delegated` to a repo window for `BOSUN_WATCHDOG_DELEGATED_HOURS` (8) awake hours without a report or a new hand-over | item and delegation |
 | `long-shell` | A background command has kept a Claude window in `shell` (its turn over, the command still running) for `BOSUN_LONG_SHELL_HOURS` (4) awake hours: check it is still wanted | episode (pid and since when) |

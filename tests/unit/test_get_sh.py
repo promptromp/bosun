@@ -408,9 +408,9 @@ class FirstInstall(Upstream):
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
         short = self.commits[1][:12]
-        self.assertIn(f"  $ ln -s {self.versions}/{short} {self.install}", lines)
+        self.assertIn(f"    $ ln -s {self.versions}/{short} {self.install}", lines)
         self.assertTrue(
-            any("v2026.11.12" in line and line.startswith("Getting bosun") for line in lines), lines
+            any("v2026.11.12" in line and line.startswith("==> Getting bosun") for line in lines), lines
         )
         self.assertFalse(self.versions.exists())
         self.assertFalse(self.install.exists())

@@ -4,36 +4,31 @@ from __future__ import annotations
 
 import contextlib
 import os
-import re
 import select
 import sys
 import termios
 import tty
 from typing import TextIO
 
+import term_look
 from init_wizard import ENTER
 
 
-ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 CLEAR = "\x1b[H\x1b[2J"
 ESCAPE, CTRL_C, CTRL_D = b"\x1b", b"\x03", b"\x04"
 NUL = b"\x00"  # what Linux can turn Ctrl-D into, if it was pressed just before the mode switch
 ESCAPE_SEQUENCE_SECONDS = 0.05  # how long the rest of an arrow key's bytes may take
 
 
-def wants_color(out: TextIO, environ: dict[str, str] | os._Environ[str] = os.environ) -> bool:
-    """https://no-color.org, and nothing fancy where it cannot show."""
-    return out.isatty() and not environ.get("NO_COLOR") and environ.get("TERM") != "dumb"
-
-
 class TerminalUi:
     def __init__(self, in_fd: int = 0, out: TextIO | None = None) -> None:
         self.in_fd = in_fd
         self.out = out or sys.stdout
-        self.color = wants_color(self.out)
+        self.color = term_look.wants_color(self.out)
+        self.unicode = term_look.wants_unicode(self.out)
 
     def write(self, text: str) -> None:
-        self.out.write(text if self.color else ANSI.sub("", text))
+        self.out.write(term_look.render(text, self.color, self.unicode))
         self.out.flush()
 
     def show(self, text: str) -> None:

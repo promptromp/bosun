@@ -5,6 +5,8 @@ struct WaitingList: View {
   @EnvironmentObject var model: PhoneModel
   @Binding var unfolded: Bool
   let onOpen: (Ask) -> Void
+  /// A proposal's page with the Other… box open.
+  let onOther: (Ask) -> Void
   let onChoose: (Ask) -> Void
   let onVoice: (Ask) -> Void
   let onShowSnoozed: () -> Void
@@ -124,6 +126,7 @@ struct WaitingList: View {
         choose: { onChoose(ask) },
         voice: { onVoice(ask) },
         open: { onOpen(ask) },
+        other: { onOther(ask) },
         snooze: { until in Task { await model.snooze(ask, until: until) } },
         dismiss: { model.dismiss(ask) })
     )
@@ -134,7 +137,10 @@ struct WaitingList: View {
     }
     .plainRow(top: 0, bottom: 0)
     .swipeActions(edge: .trailing) {
+      // Its own red: the app's tint (navy, near-white in dark mode) left the white word unreadable.
       Button("Dismiss", role: .destructive) { model.dismiss(ask) }
+        .tint(Palette.destructiveFill)
+        .accessibilityIdentifier("dismiss-\(ask.askId)")
     }
   }
 
