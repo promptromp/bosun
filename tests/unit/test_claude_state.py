@@ -22,6 +22,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib"))
 import agent_files  # noqa: E402
+import claude_state  # noqa: E402
 import claude_state as resolve  # noqa: E402  (most tests exercise the lookup)
 import signals  # noqa: E402
 
@@ -697,3 +698,60 @@ class ReplyTextsTest(unittest.TestCase):
             replies = resolve.reply_texts(transcript)
         self.assertEqual([r.text for r in replies], [text["text"], "later"])
         self.assertEqual(replies[0].at, datetime(2026, 12, 5, 10, 0, 1, tzinfo=UTC))
+
+
+class AdvisorTest(unittest.TestCase):
+    """The advisor: its settings for BOSUN_ADVISOR_MODEL, and whether it pairs with a window's model."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.settings = Path(tmp.name) / "settings.json"
+        patch = mock.patch.object(claude_state, "SETTINGS_FILE", self.settings)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def save(self, **values: str) -> None:
+        self.settings.write_text(json.dumps(values))
+
+    def test_its_settings(self) -> None:
+        self.assertEqual(claude_state.advisor_settings(""), {})
+        self.assertEqual(claude_state.advisor_settings("opus"), {"advisorModel": "opus"})
+        self.assertEqual(
+            claude_state.advisor_settings("off"), {"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}}
+        )
+
+    def test_a_weaker_advisor_is_named(self) -> None:
+        self.assertIn(
+            "less capable than its model (claude-fable-5-2)",
+            claude_state.advisor_pairing("opus", "claude-fable-5-2"),
+        )
+        self.assertIn(
+            "(sonnet) is less capable than its model (opus)", claude_state.advisor_pairing("sonnet", "opus")
+        )
+
+    def test_a_pairing_advisor_off_or_unknown_is_fine(self) -> None:
+        for advisor, model in (
+            ("fable", "opus"),
+            ("opus", "opus"),
+            ("off", "fable"),
+            ("acme-1", "fable"),
+            ("opus", "acme-1"),
+            ("", ""),
+        ):
+            with self.subTest(advisor=advisor, model=model):
+                self.assertEqual(claude_state.advisor_pairing(advisor, model), "")
+
+    def test_the_saved_choices_stand_in_for_empty_ones(self) -> None:
+        self.save(advisorModel="sonnet", model="opus")
+        self.assertIn("(sonnet) is less capable than its model (opus)", claude_state.advisor_pairing("", "-"))
+        self.assertEqual(claude_state.advisor_pairing("fable", "-"), "")
+
+
+class AgentAdvisorTest(unittest.TestCase):
+    def test_agents_without_an_advisor_have_nothing_to_pair(self) -> None:
+        import agent_state
+
+        for harness, agent in agent_state.AGENTS.items():
+            if harness != claude_state.HARNESS:
+                self.assertEqual(agent.advisor_pairing("haiku", "fable"), "", harness)

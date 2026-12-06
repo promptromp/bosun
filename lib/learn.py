@@ -207,6 +207,7 @@ class Config:
     claude_bin: str = "claude"
     model: str = "opus"
     effort: str = "medium"
+    advisor: str = ""  # BOSUN_ADVISOR_MODEL: off, a model, or "" for the saved /advisor
     max_budget_usd: float = 2.0
     max_digest_kb: float = 400.0
     max_proposals: int = 5
@@ -245,6 +246,7 @@ class Config:
             claude_bin=text("CLAUDE_BIN", "claude"),
             model=text("LEARN_MODEL", "opus"),
             effort=text("LEARN_EFFORT", "medium"),
+            advisor=text("ADVISOR_MODEL"),
             max_budget_usd=number("LEARN_MAX_BUDGET_USD", 2),
             max_digest_kb=number("LEARN_MAX_DIGEST_KB", 400),
             max_proposals=int(number("LEARN_MAX_PROPOSALS", 5)),
@@ -549,7 +551,9 @@ def prompt_text(config: Config) -> str:
 
 
 def call_settings(config: Config, run_dir: Path) -> dict[str, Any]:
-    """The analysis call's one --settings: its effort, and none of my plugins (a `false` for each installed
+    """The analysis call's one --settings: its effort, the advisor bosun's windows get (BOSUN_ADVISOR_MODEL:
+    claude_state.advisor_settings; the call reads my settings, so "" leaves my saved /advisor), and none of
+    my plugins (a `false` for each installed
     or named by a settings scope of <run_dir>: plugins_claude.headless_settings), so that no hook or skill of
     mine can stop it at a question or before its JSON. LearnError when installed_plugins.json does not
     parse."""
@@ -557,7 +561,7 @@ def call_settings(config: Config, run_dir: Path) -> dict[str, Any]:
         plugin_settings = plugins_claude.headless_settings(run_dir, who="the analysis")
     except ConnectorsError as exc:
         raise LearnError(f"the analysis was not started: {exc}") from exc
-    return {"effortLevel": config.effort, **plugin_settings}
+    return {"effortLevel": config.effort, **claude_state.advisor_settings(config.advisor), **plugin_settings}
 
 
 def claude_command(config: Config, prompt: str, settings: Mapping[str, Any]) -> list[str]:

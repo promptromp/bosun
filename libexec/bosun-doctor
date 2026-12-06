@@ -420,11 +420,15 @@ check_orchestrator() {
 }
 
 check_models() {
-  local name dir kind model effort saved login_env
+  local name dir kind model effort harness saved login_env pairing
   if [ "$SPECS_READ" = 1 ]; then
-    while IFS=$'\t' read -r name dir kind model effort _; do
+    while IFS=$'\t' read -r name dir kind model effort harness _; do
       [ "$kind" = "checkin" ] && continue
       if valid_effort "$effort"; then ok "$name: $model / $effort"; else fail "$name: effort '$effort' is not one of: $EFFORT_LEVELS"; fi
+      # The advisor (BOSUN_ADVISOR_MODEL, else the saved one) against the window's model, as its agent pairs them
+      # (Claude Code skips a less capable advisor without a word; an agent with no advisor has nothing to say).
+      pairing="$(agent_state advisor-pairing "${harness:-$BOSUN_HARNESS}" "$BOSUN_ADVISOR_MODEL" "$model" 2>/dev/null)"
+      [ -z "$pairing" ] || warn "$name: $pairing"
     done <<<"$SPECS"
   fi
   saved="$(jq -r '"\(.model // "account default") / \(.effortLevel // "model default")" + (if .modelSettings then " (per model: " + ([.modelSettings | to_entries[] | "\(.key)=\(.value.effortLevel // "-")"] | join(", ")) + ")" else "" end)' "$HOME/.claude/settings.json" 2>/dev/null)"

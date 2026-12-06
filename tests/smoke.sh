@@ -2197,7 +2197,10 @@ UNSET_LINE="warn  BOSUN_ORCHESTRATOR_CONNECTORS is not set in bosun.env: before 
 out="$(env -u BOSUN_PLAIN_FSYNC "${ORCH[@]}" "$BOSUN" doctor 2>&1)"
 check "doctor warns while there is no bosun.env to set the orchestrator's list" contains "$out" "$UNSET_LINE"
 check "doctor names the effort policy in use, and where mine would go" contains "$out" "effort policy: bosun's orchestrator/effort.md (put your own in"
+check "... and no advisor warning while the advisor pairs" bash -c '! grep -q "less capable than its model" <<<"$1"' _ "$out"
 check "... and is quiet about BOSUN_PLAIN_FSYNC when it is not set" bash -c 'grep -qF "$2" <<<"$1" && ! grep -qF "BOSUN_PLAIN_FSYNC" <<<"$1"' _ "$out" "$UNSET_LINE"
+out="$("${ORCH[@]}" BOSUN_ORCHESTRATOR_MODEL=opus BOSUN_ADVISOR_MODEL=sonnet "$BOSUN" doctor 2>&1)"
+check "doctor warns of an advisor less capable than a window's model" contains "$out" "warn  orch: its advisor (sonnet) is less capable than its model (opus)"
 echo 'BOSUN_ORCHESTRATOR_CONNECTORS=""' >"$BOSUN_CONFIG_DIR/bosun.env"
 # The window list is read once, its stdout only: what it says on stderr while it works (here the orchestrator's
 # check-in loop reading a word where the minutes go) is no window of the connectors' or the models' lines. The same

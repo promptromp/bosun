@@ -86,9 +86,14 @@ for every session, as `advisorModel` in `~/.claude/settings.json`; subagents inh
 | `off` | no advisor, whatever you saved |
 
 `bosun init` asks. The advisor's effort cannot be chosen, only its model. The advisor must be at least as capable
-as the window's model, or Claude Code skips it silently; it needs the Anthropic API (or Claude Platform on AWS or
-Google Cloud) and is experimental. Codex and Antigravity have no advisor. A change applies from a window's next
-start: `bosun refresh`.
+as the window's model, or Claude Code skips it silently, so `bosun doctor` warns of a window whose advisor
+(`BOSUN_ADVISOR_MODEL`, else your saved one) is less capable than its model. It needs the Anthropic API (or Claude
+Platform on AWS or Google Cloud) and is experimental. Codex and Antigravity have no advisor. A change applies from a
+window's next start: `bosun refresh`.
+
+bosun's own headless calls: learning's analysis gets the windows' advisor (`BOSUN_ADVISOR_MODEL`, or your saved one
+when it is empty); the watchdog's Slack alert runs with no advisor, since a one-line message gains nothing from it;
+the Slack watcher and the login check read none of your settings, so they have none either.
 
 `bosun send --list` shows what each window was launched with, `bosun refresh` restarts idle windows whose launch
 settings no longer match your config, and `bosun doctor` shows the configured values and your saved default.

@@ -731,6 +731,56 @@ def saved_model() -> tuple[str, str]:
     return (model if isinstance(model, str) else "", effort if isinstance(effort, str) else "")
 
 
+# The advisor (docs/configuration.md, "The advisor"): `advisorModel` in a session's settings, saved by
+# /advisor; CLAUDE_CODE_DISABLE_ADVISOR_TOOL in its env turns it off (an empty advisorModel falls back to
+# Claude Code's default advisor). It must be at least as capable as the session's model, or Claude Code skips
+# it with a line in its debug log only (checked on 2.1.337: "Skipping advisor - claude-opus-5-5 cannot
+# advise claude-fable-5-2").
+ADVISOR_OFF = "off"
+DISABLE_ADVISOR = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL"
+# The model families by capability, as Claude Code pairs them; a model of none of them is not judged.
+MODEL_RANK = {"haiku": 1, "sonnet": 2, "opus": 3, "fable": 4}
+
+
+def saved_advisor() -> str:
+    """The advisor /advisor last saved in ~/.claude/settings.json (`advisorModel`); "" for none."""
+    advisor = (read_object(SETTINGS_FILE) or {}).get("advisorModel")
+    return advisor if isinstance(advisor, str) else ""
+
+
+def advisor_settings(advisor: str) -> dict[str, Any]:
+    """A session's settings for BOSUN_ADVISOR_MODEL <advisor>: off, a model, or "" (nothing: the saved
+    one)."""
+    if advisor == ADVISOR_OFF:
+        return {"env": {DISABLE_ADVISOR: "1"}}
+    return {"advisorModel": advisor} if advisor else {}
+
+
+def model_rank(model: str) -> int | None:
+    """A model's family rank (an alias, `fable`, or a full name, `claude-fable-5-2`); None for one not
+    known."""
+    name = model.strip().lower().removeprefix("claude-")
+    return next((rank for family, rank in MODEL_RANK.items() if name.split("-")[0] == family), None)
+
+
+def advisor_pairing(advisor: str, model: str) -> str:
+    """What is wrong with <advisor> for a session of <model>, as BOSUN_ADVISOR_MODEL and the window's model
+    say ("" or "-": the saved choices): an advisor less capable than the model, which Claude Code skips
+    without a word; "" when it pairs, is off or either one is not known."""
+    advisor = advisor or saved_advisor()
+    model = "" if model == "-" else model
+    model = model or saved_model()[0]
+    if advisor == ADVISOR_OFF:
+        return ""
+    advisor_rank, model_rank_ = model_rank(advisor), model_rank(model)
+    if advisor_rank is None or model_rank_ is None or advisor_rank >= model_rank_:
+        return ""
+    return (
+        f"its advisor ({advisor}) is less capable than its model ({model}), so Claude Code skips the advisor "
+        "without a word: set BOSUN_ADVISOR_MODEL to a model at least as capable, or off"
+    )
+
+
 def settings_allow_list(path: Path) -> list[Any] | None:
     """The `allowedMcpServers` a settings file holds; None when the file is missing or unreadable, or
     holds no such list."""
