@@ -708,12 +708,14 @@ and the second never reached the phone. bosun's PreToolUse hook now writes when 
 (`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
 second command's PreToolUse only after the first dialog is answered, which this relies on.
 
-**What Codex does with a conversation bosun did not start** (stage A0 of adopting one): the live suite's
-`adopt-facts` part records it (`tests/sandbox.sh mac live codex --only adopt-facts`). Its first run, on Codex
-0.174.0, had an expired OpenAI key, so what needs no model reply is in
-[Agents](docs/design/harnesses.md#what-codex-0174-showed); a run with a working key still owes the reviewer's and a
-subagent's first lines, `notify` after a resume, a second writer through the server, a read-only resume stopping a
-command, a question's screen, and whether a pasted several-line prompt arrives as one (bracketed paste).
+**Done (2026-12-06): what Codex does with a conversation bosun did not start** (stage A0 of adopting one). The live
+suite's `adopt-facts` part recorded it on Codex 0.174.0 (`tests/sandbox.sh mac live codex --only adopt-facts`), in
+[Agents](docs/design/harnesses.md#what-codex-0174-showed). Two of its facts are for the stages after it:
+
+- a second writer gets a lock screen, which bosun's readers take for an empty input box;
+- a fork's turn-end reports list its parent's prompts.
+
+Still open: which order of two writers makes that screen.
 
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a

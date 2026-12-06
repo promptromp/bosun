@@ -128,6 +128,12 @@ class CodexQuestionTest(unittest.TestCase):
         for name in ("trust-0.174.0.ansi", "trust-0.174.0.txt"):
             self.assertIsNone(codex_typed((CODEX_SCREENS / name).read_text()), name)
 
+    def test_the_real_approval_question_of_0_174(self) -> None:
+        # Recorded by the live suite's adopt-facts part: the question, and no typed text behind it.
+        self.assertTrue(CODEX_SCREEN.question((CODEX_SCREENS / "question-0.174.0.txt").read_text()))
+        for name in ("question-0.174.0.ansi", "question-0.174.0.txt"):
+            self.assertIsNone(codex_typed((CODEX_SCREENS / name).read_text()), name)
+
     def test_a_normal_screen_is_not_one(self) -> None:
         self.assertFalse(CODEX_SCREEN.question(f"• OK\n\n{CODEX} Ask Codex to do anything\n{CODEX_STATUS}"))
 

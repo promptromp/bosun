@@ -2344,6 +2344,12 @@ fx_codex() { # <seconds> <codex args...>: its output, stopped after <seconds>, i
 fx_rollouts() {
   find "$FX_HOME/sessions" -type f -name 'rollout-*.jsonl' 2>/dev/null | LC_ALL=C sort
 }
+# A person's sessions, not the reviewer's or a subagent's (whose files can quote a prompt, and end their own turns).
+fx_terminal_rollouts() {
+  fx_rollouts | while IFS= read -r file; do
+    [ "$(head -1 "$file" | jq -r '.payload.source? // empty' 2>/dev/null)" = cli ] && echo "$file"
+  done
+}
 fx_rollout_of() {
   [ -n "$1" ] && find "$FX_HOME/sessions" -type f -name "rollout-*-$1.jsonl" 2>/dev/null | head -1
 }
@@ -2559,7 +2565,7 @@ fx_ended_in_file() { # <token>: a session file has the token's prompt and a turn
     said="$(grep -n -m1 -F -- "$1" "$file" | cut -d: -f1)"
     ended="$(grep -nE '"(task_complete|turn_aborted)"' "$file" | tail -1 | cut -d: -f1)"
     [ -n "$said" ] && [ -n "$ended" ] && [ "$ended" -gt "$said" ] && return 0
-  done < <(fx_rollouts)
+  done < <(fx_terminal_rollouts)
   return 1
 }
 fx_said() { # <token>: the turn whose prompt holds <token> has ended, by its turn-end report or a session file
@@ -2575,18 +2581,19 @@ fx_session_of() { # <token>: the session the turn-end report for <token> names; 
   fi
   printf '%s\n' "$id"
 }
-# A turn that failed (a 401 from an expired key) still ends in task_complete, with an error and no reply.
+# A turn that failed (a 401 from an expired key) still ends in task_complete, with an error and no reply. A token can
+# be in two of a person's files (a fork's carries its parent's), so the first whose turn ended counts.
 fx_how() { # <token>: how the turn whose prompt holds <token> ended, from its session file: reply, error, aborted, empty
-  local file
-  file="$(fx_rollouts | while IFS= read -r f; do grep -q -F -- "$1" "$f" && echo "$f" && break; done)"
-  [ -n "$file" ] || {
-    echo "no file"
-    return
-  }
-  jq -rs --arg t "$1" '(map(tojson | contains($t)) | index(true)) as $i | .[$i:]
-    | map(.payload? // {} | select(.type == "task_complete" or .type == "turn_aborted")) | first // {}
-    | if .type == "turn_aborted" then "aborted" elif .error then "error" elif .last_agent_message then "reply"
-      elif .type then "empty" else "none" end' "$file"
+  local file how=""
+  while IFS= read -r file; do
+    grep -q -F -- "$1" "$file" || continue
+    how="$(jq -rs --arg t "$1" '(map(tojson | contains($t)) | index(true)) as $i | .[$i:]
+      | map(.payload? // {} | select(.type == "task_complete" or .type == "turn_aborted")) | first // {}
+      | if .type == "turn_aborted" then "aborted" elif .error then "error" elif .last_agent_message then "reply"
+        elif .type then "empty" else "none" end' "$file")"
+    [ "$how" = none ] || break
+  done < <(fx_terminal_rollouts)
+  echo "${how:-no file}"
 }
 fx_turn() { # <description> <window> <token> <seconds>: the turn ends with a reply in time; else its screen (a question: Esc)
   local how
