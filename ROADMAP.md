@@ -784,8 +784,9 @@ pull request stacked on A1's). Open: `agy`'s answer, once its conversation files
 failed the hand-over and the update's Codex parts because a Codex 0.174 window's shell tool timed out. The cause was
 macOS holding the first launch of Codex's code-mode host, which Homebrew marks as downloaded, when a window started
 it (most likely for a prompt on the VM's screen). The live suite now opens the host once from its terminal, and the guide tells a person to do the same
-([Agents](docs/design/harnesses.md#the-code-mode-hosts-first-launch)). Still open: `bosun doctor` saying so before a
-window's commands fail, whether a Codex upgrade asks again, and a real Mac. The update's Codex part has not passed
+([Agents](docs/design/harnesses.md#the-code-mode-hosts-first-launch)). `bosun doctor` warns of a host that is marked and not running; it only reads. A new marked file was held
+again in the VM (marked by hand; a real `brew upgrade` was not run), so expect a Homebrew upgrade to ask again.
+Still open: a real Mac, and a real upgrade. The update's Codex part has not passed
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 

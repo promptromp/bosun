@@ -1725,6 +1725,12 @@ def logged_in() -> bool:
     return keychain_item() and onboarded()
 
 
+def install_finding(agent_bin: str) -> tuple[str, str] | None:
+    """Nothing in its install for bosun doctor to say."""
+    del agent_bin
+    return None
+
+
 def advisor_pairing(advisor: str, model: str) -> str:
     """It has no advisor, so there is nothing to pair."""
     del advisor, model
