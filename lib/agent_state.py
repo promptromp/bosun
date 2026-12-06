@@ -22,6 +22,9 @@ Usage: agent_state.py registered <pid>...               the first of them that i
                                                         record the newest session the window's own signals
                                                         name as <name>, when <name> has none; prints it
        agent_state.py would-keep|would-adopt ...        keep's or adopt's answer, writing nothing (dry runs)
+       agent_state.py whose <harness> <session-id>      whose that agent's conversation is: person, helper,
+                                                        missing or unsupported (a tab, then what it is);
+                                                        exit 0 a person's, 3 none, 1 any other
        agent_state.py trusted <harness> <dir>           exit 0 if that agent trusts <dir>
        agent_state.py set-trust <harness> <dir> <true|false>
        agent_state.py setup <harness>                   make that agent's one-time setup, if it needs one
@@ -58,7 +61,18 @@ import agy_state
 import claude_state
 import codex_state
 import wait_knobs
-from agent_files import NOT_FOUND, USAGE, Command, LaunchSettings, Profile, SetupError, emit, run_command
+from agent_files import (
+    NOT_FOUND,
+    USAGE,
+    Command,
+    Conversation,
+    LaunchSettings,
+    Profile,
+    SetupError,
+    Whose,
+    emit,
+    run_command,
+)
 
 
 class Agent(Protocol):
@@ -87,6 +101,9 @@ class Agent(Protocol):
     def prompt_history(self, since: datetime) -> Iterator[tuple[str, datetime]]: ...
     def ready(self) -> bool: ...
     def advisor_pairing(self, advisor: str, model: str) -> str: ...  # "": pairs, or the agent has no advisor
+    # whose the conversation it keeps under <session_id> is: a person's, a helper's of its own, none, or not
+    # known (an agent bosun cannot tell it for yet says so, UNSUPPORTED); bosun adopt's question
+    def whose_conversation(self, session_id: str) -> Conversation: ...
 
 
 AGENTS: dict[str, Agent] = {
@@ -300,6 +317,16 @@ def cmd_adopt(harness: str, args: list[str], dry_run: bool = False) -> int:
     return emit(AGENTS[harness].adopt(window, workdir, name, dry_run))
 
 
+def cmd_whose(harness: str, args: list[str]) -> int:
+    """whose <harness> <id>: the answer, and after a tab what it is when that is not a person's; exit 0 for a
+    person's, 3 for none, 1 for any other."""
+    answer = AGENTS[harness].whose_conversation(args[0])
+    print(f"{answer.whose}\t{answer.what}" if answer.what else answer.whose)
+    if answer.whose is Whose.MISSING:
+        return NOT_FOUND
+    return 0 if answer.persons else 1
+
+
 def cmd_trusted(harness: str, args: list[str]) -> int:
     return 0 if AGENTS[harness].trusted(args[0]) else NOT_FOUND
 
@@ -401,6 +428,7 @@ PER_AGENT = {
     "would-keep": (4, lambda harness, args: cmd_keep(harness, args, dry_run=True)),
     "adopt": (3, cmd_adopt),
     "would-adopt": (3, lambda harness, args: cmd_adopt(harness, args, dry_run=True)),
+    "whose": (1, cmd_whose),
     "trusted": (1, cmd_trusted),
     "set-trust": (2, cmd_set_trust),
     "setup": (0, cmd_setup),

@@ -17,9 +17,12 @@ goes by, seen in Codex 0.166.0 and not a public API:
     $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl) open. Without that flag a shared daemon
     holds it (0.166.0; 0.174.0 showed the terminal's process holding it even with the daemon running).
     The automatic reviewer and subagents have rollouts of their own, so the main one is the one whose
-    session_meta says it came from the terminal: source "cli", originator "codex-tui". In 0.174.0 the
-    reviewer's source is {"subagent": {"other": "guardian"}}, a subagent's {"subagent": {"thread_spawn":
-    {...}}}, and `codex exec`'s "exec".
+    session_meta says it is a person's (persons_conversation): thread_source "user" with source "cli", or
+    "vscode", which a terminal session says on a Mac whose Codex runs through its background server; source
+    "cli" in a file from before thread_source. In 0.174.0 the reviewer's source is {"subagent": {"other":
+    "guardian"}} (thread_source "guardian_review"), a subagent's {"subagent": {"thread_spawn": {...}}}
+    ("subagent"), and `codex exec`'s "exec", with thread_source "user" too, so that field is never enough
+    alone.
   - The file only appears with the first prompt, so `bosun launch` always gives a new session one, and
     like Claude Code's screens, a Codex with no session file is at a screen or still starting.
   - A turn is `task_started` to `task_complete` or `turn_aborted`. With the default flags nothing asks
@@ -41,7 +44,7 @@ goes by, seen in Codex 0.166.0 and not a public API:
     launch passes `-c check_for_update_on_startup=false`.
   - Codex has no way to name a session from outside, so bosun keeps its own table of names, filled in by
     the program Codex runs when a turn ends (`bosun hook turn-end --harness codex`). That program also
-    runs for Codex's hidden helpers, each with an id of its own (is_terminal_session).
+    runs for Codex's hidden helpers, each with an id of its own (whose_conversation).
 Seen in Codex 0.174.0 (the live suite's adopt-facts part, docs/design/harnesses.md#what-codex-0174-showed):
 `resume --no-daemon` appends to the same file and keeps its first line, also one 0.166.0 wrote, and its
 turn-end report lists the prompts from before the resume too; a fork is a new file whose first line names the
@@ -72,20 +75,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agent_files import (
     NOT_FOUND,
     Command,
+    Conversation,
     LaunchSettings,
     Profile,
     Screen,
     TurnEnd,
     TurnReport,
+    Whose,
     command_line,
     emit,
     never_rejects,
+    plain_id,
     read_object,
     reversed_lines,
     run_command,
     write_atomically,
 )
-from screen_text import NBSP, SGR, visible
+from screen_text import NBSP, SGR, is_rule, visible
 
 
 CODEX_MARK = "\u203a"  # the input line's prompt mark
@@ -96,11 +102,11 @@ CODEX_QUESTION_LINES = 6  # how far up from the bottom of the screen it can be
 
 
 # ---- the screen --------------------------------------------------------------------------------
-# Codex's input box is the last line starting with its mark, down to the first blank line, and "Ask Codex to
-# do anything" drawn dim when empty. It also shows its questions (approving a command, trusting a folder)
-# with that same mark on the first choice, and pressing Enter there answers them, so send asks about those
-# first. Its session file does not record them. A paste that is not a command does not come back as an
-# unknown one.
+# Codex's input box is the last line starting with its mark, down to the first blank line (0.166.0) or the
+# rule under it (0.174.0 draws the box between two rules), and "Ask Codex to do anything" drawn dim when
+# empty. It also shows its questions (approving a command, trusting a folder) with that same mark on the
+# first choice, and pressing Enter there answers them, so send asks about those first. Its session file does
+# not record them. A paste that is not a command does not come back as an unknown one.
 
 
 def codex_typed_text(lines: list[str]) -> str | None:
@@ -115,10 +121,16 @@ def codex_typed_text(lines: list[str]) -> str | None:
     )
     if start is None:
         return None
-    end = next((i for i in range(start + 1, len(lines)) if not SGR.sub("", lines[i]).strip()), len(lines))
+    end = next((i for i in range(start + 1, len(lines)) if box_ends(lines[i])), len(lines))
     texts = [visible(line).replace(NBSP, " ") for line in lines[start:end]]
     texts[0] = texts[0].removeprefix(CODEX_MARK)
     return "\n".join(texts).strip()
+
+
+def box_ends(line: str) -> bool:
+    """Whether the box ends at <line>: a blank line (0.166.0), or the rule under it (0.174.0, whose status
+    lines follow the rule with no blank line between)."""
+    return not SGR.sub("", line).strip() or is_rule(line)
 
 
 def codex_question(capture: str) -> bool:
@@ -134,7 +146,15 @@ CONFIG_FILE = CODEX_HOME / "config.toml"
 SESSIONS_DIR = CODEX_HOME / "sessions"
 BIN_KEY = "BOSUN_CODEX_BIN"  # the setting that names its command
 NAMES_FILE = "codex-sessions.json"  # in bosun's state dir
-TERMINAL_SOURCE = "cli"  # session_meta.source of a session in the terminal: not `exec`, not a reviewer
+# Whose a session is, by its first line (persons_conversation; harnesses.md, "What Codex 0.174 showed"):
+PERSON_THREAD = "user"  # thread_source of a person's session; also `codex exec`'s, so never alone
+PERSON_SOURCES = ("cli", "vscode")  # source of a person's: the terminal, or the background server's sessions
+TERMINAL_SOURCE = (
+    "cli"  # the source of a file from before thread_source, which only a terminal session counts by
+)
+# What a helper's session is, in words, by its thread_source, else its source.
+HELPER_THREADS = {"guardian_review": "the automatic reviewer's", "subagent": "a subagent's"}
+HELPER_SOURCES = {"exec": "`codex exec`'s"}
 TURN_STARTED = "task_started"
 TURN_ENDED = ("task_complete", "turn_aborted")
 TURN_MARKER = re.compile(rb'"(task_started|task_complete|turn_aborted)"')
@@ -189,8 +209,35 @@ def session_meta(rollout: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) and entry.get("type") == "session_meta" else {}
 
 
+def persons_conversation(meta: Mapping[str, Any]) -> bool:
+    """Whether a session file whose first line says <meta> is a person's own conversation: from the terminal,
+    or one Codex's background server ran, which says `vscode` (thread_source `user`, source `cli` or
+    `vscode`); or, in a file from before thread_source, source `cli`. Never `codex exec`'s, whose
+    thread_source is `user` too, nor a subagent's or the reviewer's, whose source is an object. The one rule
+    for whose a session is: every reading of which session is a window's goes by it."""
+    source, thread = meta.get("source"), meta.get("thread_source")
+    if thread is None:
+        return source == TERMINAL_SOURCE
+    return thread == PERSON_THREAD and source in PERSON_SOURCES
+
+
+def helper_kind(meta: Mapping[str, Any]) -> str:
+    """What a session that is no person's is, in words: by its thread_source, else its source (a subagent's
+    source is an object, {"subagent": {"other": "guardian"}} for the reviewer)."""
+    known = HELPER_THREADS.get(str(meta.get("thread_source")))
+    source = meta.get("source")
+    spawned = source.get("subagent") if isinstance(source, dict) else None
+    if not known and isinstance(spawned, dict):
+        known = HELPER_THREADS["guardian_review" if spawned.get("other") == "guardian" else "subagent"]
+    return (
+        known or HELPER_SOURCES.get(str(source)) or f"a session of Codex's own (source {json.dumps(source)})"
+    )
+
+
 def main_rollout(rollouts: Iterable[Path]) -> Path | None:
-    return next((path for path in rollouts if session_meta(path).get("source") == TERMINAL_SOURCE), None)
+    """The one of a process's session files that is a person's conversation: the window's, never its
+    reviewer's or a subagent's, which the same process holds open."""
+    return next((path for path in rollouts if persons_conversation(session_meta(path))), None)
 
 
 def epoch_ms(timestamp: object) -> int | None:
@@ -503,15 +550,30 @@ def remember(name: str, session_id: str, workdir: str, prompts: int) -> None:
     write_atomically(names_path(), json.dumps(names, indent=1))
 
 
+def rollout_of(session_id: str) -> Path | None:
+    """The session file of <session_id>, if Codex has one."""
+    if not plain_id(session_id):
+        return None
+    return next(SESSIONS_DIR.glob(f"*/*/*/rollout-*-{session_id}.jsonl"), None)
+
+
 def rollout_exists(session_id: str) -> bool:
-    return any(SESSIONS_DIR.glob(f"*/*/*/rollout-*-{session_id}.jsonl"))
+    return rollout_of(session_id) is not None
 
 
-def is_terminal_session(session_id: str) -> bool:
-    """Whether <session_id> is a session someone works in. Codex also reports the end of a turn for its
-    helpers from the same process: the one that writes a session's title has no file at all, and the
-    reviewer's says it is a reviewer."""
-    return main_rollout(SESSIONS_DIR.glob(f"*/*/*/rollout-*-{session_id}.jsonl")) is not None
+def whose_conversation(session_id: str) -> Conversation:
+    """Whose <session_id> is, by its file's first line (persons_conversation). Codex also reports the end of
+    a turn for its helpers from the same process: the one that writes a session's title has no file at all,
+    the reviewer's and a subagent's say what they are."""
+    rollout = rollout_of(session_id)
+    if rollout is None:
+        return Conversation(Whose.MISSING)
+    meta = session_meta(rollout)
+    return (
+        Conversation(Whose.PERSON)
+        if persons_conversation(meta)
+        else Conversation(Whose.HELPER, helper_kind(meta))
+    )
 
 
 def resolve(workdir: str, name: str) -> str | None:
@@ -537,8 +599,10 @@ def turn_report(conversation: str, payload: Mapping[str, Any]) -> TurnReport | s
     """What Codex's report at the end of a turn says about <conversation>'s session, or why it is
     ignored: it is also the report of a hidden helper, which is no one's session."""
     session_id = str(payload.get("thread-id") or "")
-    if not is_terminal_session(session_id):
-        return f"ignored: {session_id or 'no id'} is one of Codex's helpers, not {conversation}"
+    whose = whose_conversation(session_id)
+    if not whose.persons:
+        what = f" ({whose.what})" if whose.what else ""
+        return f"ignored: {session_id or 'no id'} is one of Codex's helpers{what}, not {conversation}"
     prompts = [str(text) for text in payload.get("input-messages") or []]
     new = tuple(new_prompts(conversation, session_id, prompts))
     return TurnReport(session_id, str(payload.get("cwd") or ""), len(prompts), new)
@@ -584,7 +648,7 @@ PROFILE = Profile(
 def rollout_turns(rollout: Path, since: datetime) -> Iterator[tuple[str, datetime]]:
     meta = session_meta(rollout)
     cwd = meta.get("cwd")
-    if meta.get("source") != TERMINAL_SOURCE or not cwd:
+    if not persons_conversation(meta) or not cwd:
         return
     with rollout.open(errors="replace") as file:
         for line in file:
