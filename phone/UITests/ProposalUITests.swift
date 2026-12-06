@@ -53,7 +53,10 @@ final class ProposalUITests: XCTestCase {
   }
 
   /// The box open and its field focused: typing goes straight into it, with no tap on the field first.
-  private func assertOtherBoxFocused(_ app: XCUIApplication, typing words: String) {
+  /// `before`: run once the field has the keyboard, before typing (a screenshot of Send while disabled).
+  private func assertOtherBoxFocused(
+    _ app: XCUIApplication, typing words: String, before: () -> Void = {}
+  ) {
     XCTAssertTrue(app.navigationBars["Request"].waitForExistence(timeout: 10))
     let view = app.textViews["request-other-text"]
     let field = view.waitForExistence(timeout: 5) ? view : app.textFields["request-other-text"]
@@ -62,6 +65,8 @@ final class ProposalUITests: XCTestCase {
     let focused = NSPredicate(format: "hasKeyboardFocus == true")
     let wait = XCTNSPredicateExpectation(predicate: focused, object: field)
     XCTAssertEqual(XCTWaiter().wait(for: [wait], timeout: 5), .completed, "the field has the keyboard")
+    XCTAssertFalse(app.buttons["request-other-send"].isEnabled, "Send waits for words")
+    before()
     app.typeText(words)
     XCTAssertEqual(field.value as? String, words)
     let send = app.buttons["request-other-send"]
@@ -123,8 +128,17 @@ final class ProposalUITests: XCTestCase {
     let app = launch()
     XCTAssertTrue(app.buttons["other-\(id)"].waitForExistence(timeout: 10))
     app.open(try otherLink)
-    assertOtherBoxFocused(app, typing: "approve, but squash it first")
+    assertOtherBoxFocused(app, typing: "approve, but squash it first") { shot("other-send-empty-\(variant)") }
     shot("other-send-\(variant)")
+  }
+
+  /// At the largest text size the request fills the screen and the box starts below it: the keyboard still comes up.
+  func testTheOtherLinkAtTheLargestTextSize() throws {
+    let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    XCTAssertTrue(app.buttons["other-\(id)"].waitForExistence(timeout: 15))
+    app.open(try otherLink)
+    assertOtherBoxFocused(app, typing: "too long to read here")
+    shot("other-largest-text")
   }
 
   func testOtherSendButtonLight() throws {
