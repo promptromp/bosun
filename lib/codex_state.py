@@ -89,7 +89,9 @@ from screen_text import NBSP, SGR, visible
 
 
 CODEX_MARK = "\u203a"  # the input line's prompt mark
-CODEX_QUESTIONS = ("Press enter to confirm", "enter continue")  # the last line of each kind of question
+# A line at the bottom of each kind of question: an approval, the trust screen, and the screen of a
+# conversation open in another app (0.174: its keys r, f and q, never Enter, and no box behind it).
+CODEX_QUESTIONS = ("Press enter to confirm", "enter continue", "press R to continue here")
 CODEX_QUESTION_LINES = 6  # how far up from the bottom of the screen it can be
 
 

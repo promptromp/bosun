@@ -134,6 +134,14 @@ class CodexQuestionTest(unittest.TestCase):
         for name in ("question-0.174.0.ansi", "question-0.174.0.txt"):
             self.assertIsNone(codex_typed((CODEX_SCREENS / name).read_text()), name)
 
+    def test_a_conversation_open_in_another_app_is_a_question_with_no_box(self) -> None:
+        # Recorded by the live suite's adopt-facts part: a second writer's lock screen, whose keys are r, f
+        # and q. Its plain capture still shows an earlier prompt behind the input mark; send types nothing.
+        for name in ("open-elsewhere-0.174.0.ansi", "open-elsewhere-0.174.0.txt"):
+            screen = (CODEX_SCREENS / name).read_text()
+            self.assertTrue(CODEX_SCREEN.question(screen), name)
+            self.assertIsNone(codex_typed(screen), name)
+
     def test_a_normal_screen_is_not_one(self) -> None:
         self.assertFalse(CODEX_SCREEN.question(f"• OK\n\n{CODEX} Ask Codex to do anything\n{CODEX_STATUS}"))
 
