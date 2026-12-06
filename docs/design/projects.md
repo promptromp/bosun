@@ -170,7 +170,11 @@ QA: the run is the QA; about 30 to 45 minutes and about a dollar (an estimate; c
   - A second run of the windows, connectors and off-again parts, on both fixes, passed 70 of 72. The two failures
     were checks that read wrong (0.174's `/mcp` words for a plugin's server, and a partial run's ledger with no
     item), fixed in the stacked pull request.
-  - The hand-over and update parts have not run live on the box fix yet: the budget for this stage ran out first.
+  - A third, whole run on both fixes (the stacked pull request's tree) passed 89 of 98. The windows, connectors
+    and off-again parts passed, both check fixes included. All 9 failures had one cause: in the VM, the Codex
+    repo window's shell tool timed out before opening a session ("the shell tool repeatedly timed out"), so
+    the hand-over (no branch, no report) and the update's Codex parts (no `sleep 300`, no `bosun update
+    note`) could not run a command. Why is open (task:2026-12-06/4x6ah4); A1's rule was not the cause.
 
 What was planned:
 
