@@ -160,7 +160,10 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
    a window's plugin list.
 4. A stand-in in `tests/sandbox/`, a section of `tests/sandbox/fresh_user.sh`, and a run with the real thing:
    `tests/sandbox.sh mac live <harness>`. The stand-in only behaves the way you already believed: every trap
-   above was found by the real run, so teach the stand-in each one afterwards.
+   above was found by the real run, so teach the stand-in each one afterwards. The windows of every agent also run
+   side by side, in one `sessions.yml`: the smoke section `three-agents` and the Docker day `the_first_day_mixed`
+   (start, `sessions --json`, send, a hand-over and its report, refresh, an update's restart); a new agent joins
+   both.
 5. `tests/unit/test_agent_names.py` must still pass: it fails on an agent's id as a string constant in shared
    Python, or as a case arm or comparison in shared shell. Its `ALLOWED` lists the files that hold what only
    Claude Code has; a new agent adds nothing there, and its own modules are taken from `AGENTS`,
