@@ -68,6 +68,11 @@ the task starts at its own effort. The orchestrator passes `bosun delegate --eff
 for a level or more depth, or when the policy calls for one the window would not pick by itself. Codex and
 Antigravity run delegated tasks at the window's own effort.
 
+The policy picks effort for subagents only. A session's own effort is set when it starts, by the keys in the table
+above: `BOSUN_ORCHESTRATOR_EFFORT` for the orchestrator, `BOSUN_EFFORT` for the repo windows, whose own
+conversation is where `fix-my-pr` and `new-work` tasks run. `bosun refresh` restarts an idle window whose effort
+no longer matches.
+
 ### The advisor (Claude Code)
 
 Claude Code can pair a session with a stronger advisor model, which it consults before substantive work
