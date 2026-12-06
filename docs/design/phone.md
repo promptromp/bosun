@@ -42,7 +42,7 @@ taken from `app/publisher.json`. The relay, the Mac helper that carries requests
 - **The App Store**: a submission, a privacy policy, a demo mode for reviewers, testers beyond the maintainer.
 - **Siri's "Reply" and communication-style notifications.** Tried, and set aside: Siri kept asking who the message
   was for. The App Shortcut phrases do that job.
-- An iPad layout beyond what SwiftUI gives.
+- An iPad layout beyond what SwiftUI gives ([On an iPad](#on-an-ipad) is what it gives).
 
 ## Anti-goals
 
@@ -52,6 +52,18 @@ taken from `app/publisher.json`. The relay, the Mac helper that carries requests
   than what the sheet said.
 - **Debug clutter in the default screens**: no event logs, ids, latencies or test buttons outside Diagnostics.
 - **Text that runs off a button or the screen**, at any text size.
+
+## On an iPad
+
+The app is an iPhone and iPad app (`TARGETED_DEVICE_FAMILY` 1,2 for it and its extensions), so on an iPad it runs
+as itself, not as an iPhone app scaled up and always upright. There it turns to every orientation
+(`UISupportedInterfaceOrientations~ipad`) and takes the size of its window in Stage Manager and Split View; the
+iPhone stays upright (`UISupportedInterfaceOrientations`). It keeps one window at a time
+(`UIApplicationSupportsMultipleScenes` off): each window would hold its own `PhoneModel`, a second copy of what is
+waiting with its own fetches, and a card link opens in whichever window `AppRouter` reaches. The layout is SwiftUI's
+own at every width; the UI tests turn an iPad (`OrientationUITests`) and stand in for the narrowest window, 320
+points, with `-bosunWidth 320`, since the Simulator cannot resize one. The rest of the UI suite assumes an iPhone
+(the tab bar at the bottom, Settings as a full-height sheet) and runs on one.
 
 ## The records
 
@@ -416,8 +428,11 @@ From the TestFlight builds' reviews, in order:
    window on the device** (with the relay and bosun of the build that brings it): tell a window that is mid-turn,
    and the sheet should end as "Delivered, it takes it when its turn ends", not "Done"; `relay.launchd.out` should
    have the command's claimed and finished lines.
-6. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
-7. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
+6. **The iPad** (with the build that brings it): the app turns with the iPad in landscape and portrait, a card's
+   buttons, History and a request's page read well in landscape, and a Stage Manager window or a narrow Split View
+   resizes it with nothing cut off. An iPhone still stays upright.
+7. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
+8. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
    cards with what answering does, the fold, snooze and the Working list.
 
 Smaller items left for later, each to check again since some may be moot:

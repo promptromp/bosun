@@ -622,6 +622,11 @@ command is final as soon as `send` returns. The relay now also logs each command
 times in `relay.launchd.out`, so a slow "Sent" can be traced next time. It reaches the phone with a bosun update, a
 relay build and a TestFlight build.
 
+**Done (2026-12-06): the app on an iPad** (task:2026-12-06/cnp2kj, branch `phone-ipad`). It ran as an iPhone app,
+always upright. It is now an iPhone and iPad app: on an iPad it turns to every orientation and resizes in Stage
+Manager and Split View, one window at a time; the iPhone stays upright. It needs a TestFlight build. Left: the
+check on the iPad ([the next build](docs/design/phone.md#the-next-build)).
+
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
 and Reject behind Face ID, in the app, the notification and the card, with its subtitle under the title; every other
