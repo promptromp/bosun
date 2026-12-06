@@ -4302,7 +4302,9 @@ check "... which the task carries" contains "$task" "Routine work: searching"
 check "the task has the facts" contains "$task" "Ask: review the PR"
 check "the task carries my details" contains "$task" "Details: my main point: add a backfill"
 check "the task has its type's rules" contains "$task" "submit it as APPROVE"
-check "the task ends with the shared rules" contains "$(tail -4 <<<"$task")" "AWS:"
+check "the task ends with the shared rules, then (run in a subagent) the subagent's own from them" bash -c '
+  shared="$(grep -n "AWS:" <<<"$1" | tail -1 | cut -d: -f1)" && own="$(grep -n "^You are that subagent" <<<"$1" | cut -d: -f1)" &&
+    [ -n "$shared" ] && [ -n "$own" ] && [ "$shared" -lt "$own" ] && tail -1 <<<"$1" | grep -q "^- Deleting files stops unattended work:"' _ "$task"
 task="$("$BOSUN" delegate investigate,new-work --id 'slack:C7/1' --ask "triage and fix" --print)"
 check "types combine in order" bash -c 'grep -n "^Investigate" <<<"$1" | cut -d: -f1 | { read a; [ "$a" -lt "$(grep -n "^New work" <<<"$1" | cut -d: -f1)" ]; }' _ "$task"
 # (A type takes ids of its kinds, in the ledger: test_delegate.py.)

@@ -64,7 +64,8 @@ over. `bosun init` and `bosun doctor` say which one is in use.
 
 Reviews and investigations are task types with `effort: policy`: a window that is already running runs them in a
 subagent and is sent the policy with the task, so a window started before it picks the same; a window opened for
-the task starts at its own effort. The orchestrator passes `bosun delegate --effort` (or `--model`) when you ask
+the task starts at its own effort. The subagent's prompt ends with its own rules from
+`orchestrator/tasks/_common.md`, word for word: it waits in the foreground and deletes no files. The orchestrator passes `bosun delegate --effort` (or `--model`) when you ask
 for a level or more depth, or when the policy calls for one the window would not pick by itself. Codex and
 Antigravity run delegated tasks at the window's own effort.
 
