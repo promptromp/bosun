@@ -18,26 +18,32 @@
 #                       first (sessions.yml.pre-init-<stamp>). Refused, with nothing written, unless bosun can
 #                       prove it changed nothing else: the file read back as bosun reads it (Ruby's YAML) must
 #                       be what it was with that one entry added
-#   --replace           put it in place of a conversation the window has on record (refused while that one runs)
+#   --replace           put it in place of a conversation the window has on record (refused while that one runs);
+#                       the adoption keeps the one it replaced, which --forget puts back
 #   --dry-run           the preflight: everything it checks, said a line each, and what it would do; reads only
 #   --forget            take back what `bosun adopt` did for <window>: its record, and the sessions.yml entry
 #                       --add wrote while it is still as written (one changed since is refused: take it out
-#                       yourself first). The conversation itself is untouched
+#                       yourself first); what --replace put aside goes back on record, else the window's next
+#                       start begins a new conversation, never the forgotten one. The conversation itself is
+#                       untouched
 #
 # It checks, and says a line each: the conversation (whose: a person's, never a script's or a subagent's; its
 # file), that no process holds it (a conversation open elsewhere is refused, with how to close it), its folder
 # and that folder's git remote, whether the agent trusts that folder (when not, the `bosun trust` to run once
 # sessions.yml names the window), that the agent is installed and logged in, whether BOSUN_REPO_MASK covers the
 # repository (when not, the `bosun settings set` that widens it), and what the window has on record. Refused,
-# one line a reason on stderr: a window that cannot be one, the orchestrator or check-in window, a window open
-# in bosun's tmux session (its conversation changes only while it is closed), another agent than the window's,
-# an agent not installed, a conversation that is missing, not a person's or held, a folder that is not the
-# window's or no git repository, and while bosun update runs.
+# one line a reason on stderr: a window that cannot be one (letters, digits, '_' and '-', as bosun init's), the
+# orchestrator or check-in window, a window open in bosun's tmux session (its conversation changes only while it
+# is closed), another agent than the window's, an agent not installed, a conversation that is missing, not a
+# person's or held, a conversation another window has on record (in its agent's table or adopted: a conversation
+# runs in one window only), a folder that is not the window's or no git repository, an --effort bosun launch
+# would refuse, and while bosun update runs.
 #
 # What it writes (never with --dry-run), holding the windows lock (as start and refresh) and init's lock (as
 # bosun init and settings set, which write the same config): the conversation under the window's conversation
 # name in its agent's table in the state folder (claude-sessions.json, codex-sessions.json), the adoption record
-# (adopted.json), and with --add the sessions.yml entry. It prints each change, the backup, and how to undo it:
+# (adopted.json, written first: a record that cannot be written stops it before the agent's table changes), and
+# with --add the sessions.yml entry. It prints each change, the backup, and how to undo it:
 # `bosun adopt --forget <window>`.
 #
 # What an adoption changes in the window (bosun launch): its first start resumes the conversation with the
@@ -67,6 +73,7 @@ while [ $# -gt 0 ]; do
     --add | --replace) options+=("$1") ;;
     --harness | --model | --effort)
       [ $# -ge 2 ] || die_usage "$1 needs a value"
+      [ "$1" != --effort ] || [[ " $EFFORT_LEVELS " == *" $2 "* ]] || die_usage "effort must be one of: $EFFORT_LEVELS (got '$2')"
       options+=("$1" "$2")
       shift
       ;;

@@ -8128,6 +8128,7 @@ check "adopt of a window sessions.yml does not list needs its agent" fails_with 
 check "adopt of a subagent's conversation is refused" fails_with "not a person's" ad adopt ad-cx "$AD_HELPER" --harness codex
 check "adopt of a conversation Codex does not have is refused" fails_with "has no conversation" ad adopt ad-cx 01a1aaaa-0000-7000-8000-00000000ffff --harness codex
 check "adopt of another agent than the window's is refused" fails_with "not claude" ad adopt ad-docs "$AD_ID" --harness claude
+check "adopt --add refuses an effort a launch would refuse, as bosun launch does" fails_with "effort must be one of: low medium high xhigh max (got 'huge')" ad adopt ad-cx "$AD_ID" --harness codex --add --effort huge
 bash -c 'exec 3<"$1"; exec sleep 300' _ "$AD_FILE" &
 ad_holder=$!
 wait_for 10 bash -c 'lsof -t -- "$1" | grep -q .' _ "$AD_FILE"
@@ -8209,6 +8210,7 @@ ad_forgot="$(ad adopt --forget ad-cx)"
 check "adopt --forget takes the entry it added out of sessions.yml, as the file was" cmp -s "$AD/config/sessions.yml" "$AD/sessions-before.yml"
 check "... the conversation out of Codex's table and the adoption record" bash -c '[ "$(jq -r ".\"ad-cx\" // \"gone\"" "$1")" = gone ] && [ "$(jq -r ".\"ad-cx\" // \"gone\"" "$2")" = gone ]' _ "$AD/state/codex-sessions.json" "$AD/state/adopted.json"
 check "... says how to adopt it again" contains "$ad_forgot" "undo          bosun adopt ad-cx $AD_ID --harness codex --add"
+check "... and that the window's next start begins a new conversation, never this one" contains "$ad_forgot" "ad-cx's next start begins a new conversation, never this one again"
 check "... and leaves the conversation's file as it was" test -s "$AD_FILE"
 tmux -L "$AD_SOCKET" kill-server 2>/dev/null
 
