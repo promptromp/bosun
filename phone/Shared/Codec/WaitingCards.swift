@@ -54,6 +54,16 @@ enum CardActions {
   /// (the same words as the notification's action and Siri's phrase).
   static let useRecommended = "Use recommended"
 
+  /// The button on a proposal's card that opens its page with the Other… box open, for my own words about it.
+  static let otherLabel = "Other…"
+
+  /// Whether the card offers Other…: on a proposal, as its page does (never an answer, so a command or a request
+  /// only the Mac answers has none).
+  static func offersOther(_ ask: Ask) -> Bool {
+    offersOther(askId: ask.askId) && !ask.isCommand && !ask.needsMac
+  }
+  static func offersOther(askId: String) -> Bool { Proposal.isProposal(askId) }
+
   enum Second: Equatable, Sendable {
     case deny
     case choose

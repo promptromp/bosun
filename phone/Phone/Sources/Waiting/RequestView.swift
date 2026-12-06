@@ -10,6 +10,14 @@ struct RequestView: View {
   @State private var otherOpen = false
   @State private var noteVoiceOpen = false
   @State private var noteSent = false
+  /// The Other… field, focused when the page opens with the box open.
+  @FocusState private var otherFocused: Bool
+
+  /// `startsOther`: opened from a card's Other…, with the box already open and its field focused.
+  init(ask: Ask, startsOther: Bool = false) {
+    self.ask = ask
+    _otherOpen = State(initialValue: startsOther && ask.isProposal)
+  }
 
   private var header: String {
     let window = SpokenName.words(ask.window)
@@ -77,18 +85,25 @@ struct RequestView: View {
         }
         .accessibilityIdentifier("request-other-voice")
         TextField("Approve but…, reject because…, a question", text: $typed, axis: .vertical)
+          .focused($otherFocused)
           .accessibilityIdentifier("request-other-text")
         Button("Send to the orchestrator") { sendNote() }
           .disabled(ProposalNote.words(typed) == nil)
           .accessibilityIdentifier("request-other-send")
       } header: {
-        Text("Other…")
+        Text(CardActions.otherLabel)
       } footer: {
         Text(WhatHappens.proposalNote)
       }
+      // Opened for my words, so the keyboard comes up: from the card's Other… or the page's own button. The pause
+      // lets the push finish; a focus set while the page slides in is dropped.
+      .task {
+        try? await Task.sleep(for: .milliseconds(450))
+        otherFocused = true
+      }
     } else {
       Section {
-        Button("Other…") { otherOpen = true }
+        Button(CardActions.otherLabel) { otherOpen = true }
           .accessibilityIdentifier("request-other")
       } footer: {
         if let note = model.proposalNotes[ask.askId] { Text(ProposalNote.wroteLine(note)) }

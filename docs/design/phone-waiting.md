@@ -123,8 +123,11 @@ chips already count, and it read as noise). When no request waits, the list's fi
   Approving, choosing and denying send the answer exactly as the buttons do today (the same `via` values).
 
 - **Tapping the card** (not a button) opens the request's page, unchanged: every option, voice and a typed answer.
+- **Other… (a proposal only):** a third pill after Approve and Reject; it opens the request's page with the Other…
+  box open and its field focused.
 - **More (⋯):** Open, Answer by voice, Snooze (the same choices as the round button), Dismiss. Dismiss keeps its
-  swipe too.
+  swipe too, on its own red (`Palette.destructiveFill`): the app's navy tint is near-white in dark mode, which left
+  the swipe's white word unreadable.
 - **Snoozed · N:** a row under the cards when any are snoozed; it opens the snoozed requests, each with "until
   17:00" and Wake now.
 - **Empty:** when snoozed requests or Working rows show, Needs you reads "Nothing needs you" (with "· N snoozed"

@@ -25,6 +25,11 @@ enum MacName {
   }
 }
 
+/// A proposal's page opened with the Other… box open and its field focused (the card's Other…).
+struct OtherRoute: Hashable {
+  let askId: String
+}
+
 struct WaitingView: View {
   @EnvironmentObject var model: PhoneModel
   @ObservedObject private var router = AppRouter.shared
@@ -45,7 +50,8 @@ struct WaitingView: View {
         if showsList {
           WaitingList(
             unfolded: $unfolded,
-            onOpen: { path.append($0.askId) }, onChoose: { chooseAsk = $0 }, onVoice: { voiceAsk = $0 },
+            onOpen: { path.append($0.askId) }, onOther: { path.append(OtherRoute(askId: $0.askId)) },
+            onChoose: { chooseAsk = $0 }, onVoice: { voiceAsk = $0 },
             onShowSnoozed: { snoozedShown = true },
             onOpenMac: { path.append(MacPageRoute(deployment: $0)) })
         } else if model.asksError != nil {
@@ -76,6 +82,9 @@ struct WaitingView: View {
       .navigationDestination(for: String.self) { id in
         if let ask = request(id) { RequestView(ask: ask) }
       }
+      .navigationDestination(for: OtherRoute.self) { route in
+        if let ask = request(route.askId) { RequestView(ask: ask, startsOther: true) }
+      }
       .navigationDestination(for: MacPageRoute.self) { MacPageView(deployment: $0.deployment) }
       .refreshable {
         async let macs: Void = model.loadMacs()
@@ -92,8 +101,10 @@ struct WaitingView: View {
       .onChange(of: model.waiting) { _, waiting in
         openFirstIfAsked(waiting)
         openReview()
+        openOther()
       }
       .onChange(of: router.reviewAskId, initial: true) { _, _ in openReview() }
+      .onChange(of: router.otherAskId, initial: true) { _, _ in openOther() }
     }
   }
 
@@ -107,6 +118,15 @@ struct WaitingView: View {
     guard let id = router.reviewAskId, request(id) != nil else { return }
     router.reviewAskId = nil
     path = NavigationPath([id])
+  }
+
+  /// The Lock Screen card's Other…: the proposal's page with the box open, once the request is loaded, as above.
+  private func openOther() {
+    guard let id = router.otherAskId, request(id) != nil else { return }
+    router.otherAskId = nil
+    var opened = NavigationPath()
+    opened.append(OtherRoute(askId: id))
+    path = opened
   }
 
   private func request(_ id: String) -> Ask? {

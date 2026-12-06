@@ -20,6 +20,8 @@ final class AppRouter: ObservableObject {
   @Published var chooseAsk: Ask?
   /// A long command's page (`CommandAsk`), opened from the Lock Screen card: Waiting opens it by this id.
   @Published var reviewAskId: String?
+  /// A proposal whose page the card opened with Other… open: Waiting opens it once the request is loaded.
+  @Published var otherAskId: String?
   /// Settings, opened from the header's gear as a sheet.
   @Published var settingsShown = false
 
@@ -42,11 +44,16 @@ final class AppRouter: ObservableObject {
       reviewAskId = askId
       return
     }
+    // Other… on a proposal: its page, with the box open, from Waiting's own copy as a long command's.
+    if target == .other {
+      otherAskId = askId
+      return
+    }
     guard !ask.needsMac else { return }
     switch target {
     case .voice: voiceAsk = ask
     case .choose: chooseAsk = ask
-    case .review: break
+    case .review, .other: break
     }
   }
 }
