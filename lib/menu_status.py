@@ -45,6 +45,10 @@ a fact of its own, not a word for the app to find in the sentence, because outsi
 (Start bosun now) is otherwise all well with no window open, which reads as resting: with it the app shows a
 starting run as it does inside the hours (no grey dot, no second Start).
 
+`keep_awake` (`{"until"}`) is the keep-awake's end as a full time, which `keep_awake_until` (`HH:MM`, kept
+for the apps that read it) cannot say past midnight; null when the Mac may sleep. It is always there, so an
+app that finds it knows `bosun awake` can change it (the menu's Keep awake longer and Let the Mac sleep now).
+
 `orchestrator` (added under contract 1) is the orchestrator's window name while that window is open, null
 otherwise (or when the windows could not be read): the menu's Open Orchestrator runs `bosun attach` with it.
 
@@ -384,8 +388,8 @@ def not_running_sentence(facts: StatusFacts, level: str, now: datetime) -> str:
         return "bosun is not running"
     start = next_start(facts.awake, now)
     if start is None:
-        return with_level("Resting: outside your hours", level)
-    return with_level(f"Resting: outside your hours · next start {start:%a %H:%M}", level)
+        return with_level("Resting outside your hours", level)
+    return with_level(f"Resting outside your hours until {start:%a %H:%M}", level)
 
 
 def running_sentence(facts: StatusFacts, level: str, count: int | None, now: datetime) -> str:
@@ -393,17 +397,35 @@ def running_sentence(facts: StatusFacts, level: str, count: int | None, now: dat
     if count is None:
         return "bosun's windows could not be read"
     if count > 0:
-        outside = " · outside your hours" if in_hours(facts.awake, now) is False else ""
+        outside = " outside your hours" if in_hours(facts.awake, now) is False else ""
         return with_level(f"bosun is running{outside}", level)
     return not_running_sentence(facts, level, now)
 
 
+def span(minutes: int) -> str:
+    """A duration as the menu says it: "35 min", "2 h", "7 h 35 min"."""
+    hours, rest = divmod(max(minutes, 1), 60)
+    return " ".join(part for part in (f"{hours} h" if hours else "", f"{rest} min" if rest else "") if part)
+
+
+def keep_awake_line(until: datetime, now: datetime) -> str:
+    """The keep-awake as a sentence: how long it still runs, and until when."""
+    left = int((until - now).total_seconds() + 59) // 60  # a part of a minute counts as one
+    return f"Keeping your Mac awake: {span(left)} left, until {until:%H:%M}"
+
+
+def waiting_line(waiting: list[str]) -> str:
+    if len(waiting) == 1:
+        return f"{waiting[0]} is waiting for you"
+    return f"{len(waiting)} are waiting for you: {', '.join(waiting)}"
+
+
 def state_lines(facts: StatusFacts, count: int, waiting: list[str], now: datetime) -> list[str]:
-    lines = [f"{plural(count, 'window')} open"] if count else []
+    lines = [f"{plural(count, 'window')} {'is' if count == 1 else 'are'} open"] if count else []
     if waiting:
-        lines.append(f"{len(waiting)} waiting for you: {', '.join(waiting)}")
+        lines.append(waiting_line(waiting))
     if facts.keep_awake_until is not None and facts.keep_awake_until > now:
-        lines.append(f"Mac kept awake until {facts.keep_awake_until:%H:%M}")
+        lines.append(keep_awake_line(facts.keep_awake_until, now))
     if facts.update_running:
         wait = f", waiting for {', '.join(facts.update_waiting_for)}" if facts.update_waiting_for else ""
         lines.append(f"An update is running{wait}")
@@ -535,6 +557,7 @@ def snapshot(facts: StatusFacts, now: datetime) -> dict[str, Any]:
         "starting": verdict.starting,
         "waiting": waiting,
         "keep_awake_until": f"{kept:%H:%M}" if kept is not None and kept > now else None,
+        "keep_awake": keep_awake_of(kept, now),
         "stopped": verdict.stopped,
         "schedule": schedule_of(facts, now),
         "update": {
@@ -548,6 +571,14 @@ def snapshot(facts: StatusFacts, now: datetime) -> dict[str, Any]:
         "clearable": clearable(facts) if facts.quit is None else 0,  # a quit's verdict lists no finding
         "logs": facts.log_dir,
     }
+
+
+def keep_awake_of(kept: datetime | None, now: datetime) -> dict[str, Any]:
+    """The `keep_awake` field: when the keep-awake ends, ISO 8601 to the minute with its offset (None: the
+    Mac may sleep). It is always there, so its presence tells the app that `bosun awake` can change it."""
+    if kept is None or kept <= now:
+        return {"until": None}
+    return {"until": kept.astimezone().isoformat(timespec="minutes")}
 
 
 def schedule_of(facts: StatusFacts, now: datetime) -> dict[str, Any]:
@@ -584,6 +615,7 @@ def failure(text: str, level: str = ERROR) -> dict[str, Any]:
         "starting": False,
         "waiting": [],
         "keep_awake_until": None,
+        "keep_awake": {"until": None},
         "stopped": None,
         "schedule": {"in_hours": None, "next_start": None},
         "update": {"state": "none", "waiting_for": [], "last": None},

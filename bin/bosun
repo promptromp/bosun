@@ -25,6 +25,7 @@ Daily flow
   setup       Run only the setup steps from setup.sh (credential refresh etc.)
   start       Start the tmux session, or refresh it if it already exists
   stop        Kill the tmux session and release the keep-awake assertion
+  awake       The Mac's keep-awake for today: until when, longer <minutes>, or sleep (end it now)
   quit        Stop bosun until `bosun start`, with your say over busy agents, the morning start and the
               Mac's keep-awake (--plan, --let-finish, --stop-now)
   attach      Attach to the tmux session (it runs on its own tmux server); with a window's name, on that

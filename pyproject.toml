@@ -185,6 +185,7 @@ impacted_map = [
     "app/Resources/*=tests/unit/test_app_icons.py",
     "app/Resources/MenuBarIcon@2x.png=tests/unit/test_docs_examples.py",
     "app/Sources/BosunMenuCore/MenuModel.swift=tests/unit/test_docs_examples.py",
+    "app/Sources/BosunMenuCore/MenuAwake.swift=tests/unit/test_docs_examples.py",
     "app/Tests/BosunMenuCoreTests/Fixtures/*=tests/unit/test_docs_examples.py",
     "app/Tests/BosunMenuCoreTests/Fixtures/*=tests/unit/test_mkdocs_hooks.py",
     "app/Resources/*/*=tests/unit/test_app_icons.py",
