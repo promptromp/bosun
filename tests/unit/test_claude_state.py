@@ -35,6 +35,10 @@ resolve_command = importlib.util.module_from_spec(spec)
 loader.exec_module(resolve_command)
 
 WORKDIR = "/work/repo"
+RECORDED_TRANSCRIPT = ROOT / "tests" / "fixtures" / "claude" / "prompts" / "2.1.332" / "payloads"
+RECORDED_TRANSCRIPT = (
+    RECORDED_TRANSCRIPT / "perm-digit--transcript.json"
+)  # a terminal conversation, as recorded
 
 
 class ResolveTestCase(unittest.TestCase):
@@ -465,6 +469,43 @@ class RecordsTest(ResolveTestCase):
         self.assertIsNone(resolve.registered([mine, dead, "partial"]))
         self.registry(mine, pid=os.getpid(), status="idle", startedAt=int(time.time() * 1000))
         self.assertEqual(resolve.registered([dead, mine]), mine)
+
+
+class WhoseTest(ResolveTestCase):
+    """Whose a Claude Code conversation is, by its id: a person's when its messages came from the terminal
+    (entrypoint "cli", as in the transcript the live suite recorded on 2.1.332), a script's when from
+    `claude -p` or the Agent SDK (entrypoint "sdk-..."), a subagent's when they are a sidechain."""
+
+    def write(self, session_id: str, entries: list[dict[str, Any]]) -> None:
+        (self.project / f"{session_id}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in entries))
+
+    def recorded(self, **changed: object) -> list[dict[str, Any]]:
+        """The recorded transcript, with <changed> in every entry that says where its messages came from."""
+        entries = json.loads(RECORDED_TRANSCRIPT.read_text())
+        return [{**entry, **changed} if "entrypoint" in entry else entry for entry in entries]
+
+    def test_a_terminal_conversation_is_a_person_s(self) -> None:
+        session_id = str(uuid.uuid4())
+        self.write(session_id, self.recorded())
+        self.assertEqual(
+            resolve.whose_conversation(session_id), agent_files.Conversation(agent_files.Whose.PERSON)
+        )
+
+    def test_a_script_s_or_a_subagent_s_is_a_helper_s(self) -> None:
+        for changed, words in (({"entrypoint": "sdk-cli"}, "claude -p"), ({"isSidechain": True}, "subagent")):
+            with self.subTest(changed=changed):
+                session_id = str(uuid.uuid4())
+                self.write(session_id, self.recorded(**changed))
+                answer = resolve.whose_conversation(session_id)
+                self.assertEqual(answer.whose, agent_files.Whose.HELPER)
+                self.assertIn(words, answer.what)
+
+    def test_no_transcript_or_no_message_yet_is_no_conversation(self) -> None:
+        empty = str(uuid.uuid4())
+        self.write(empty, [{"type": "custom-title", "customTitle": "api-1", "sessionId": empty}])
+        for session_id in (str(uuid.uuid4()), empty, "", "*", "../x"):
+            with self.subTest(session_id=session_id):
+                self.assertEqual(resolve.whose_conversation(session_id).whose, agent_files.Whose.MISSING)
 
 
 class FirstRunScreensTest(ResolveTestCase):

@@ -3,19 +3,25 @@
 screen in a folder its config does not trust, and a window's session holds a session file open the way the
 real one does, with a turn for each prompt (a line typed, or a whole paste: it asks for bracketed paste, as
 Codex 0.174 does, so a task `bosun send` pastes is one prompt), and runs what notify= says when a turn ends.
+It draws 0.174's input box: between two rules, its status lines right under the lower one with no blank line
+between (tests/fixtures/codex/screens/idle-0.174.0.ansi), what is typed shown in the box.
 `mcp list --json` prints the file CODEX_STAND_IN_MCP_LIST names (a JSON list of {"name": ...}; no servers if
 the variable is not set) and fails if the file is not there, as a listing that fails does. `--disable plugins
 mcp list --json` prints CODEX_STAND_IN_MCP_LIST_NO_PLUGINS's instead, the listing without plugins' servers
 (the same file when it is not set: no plugins).
 
 What Codex 0.174 was seen to do (the live suite's adopt-facts part, docs/design/harnesses.md), it does too:
-a new session's first line says source "cli", thread_source "user" and originator "codex-tui"; every turn
-records a thread_settings_applied event carrying this start's approvals and effort, so a resume's flags
+a new session's first line says source "cli", thread_source "user" and originator "codex-tui" (with
+CODEX_STAND_IN_SOURCE=vscode its source is "vscode", as a terminal session's is on a Mac whose Codex runs
+through its background server); beside it the process holds its automatic reviewer's session file open,
+opened first, whose first line says source {"subagent": {"other": "guardian"}} and thread_source
+"guardian_review"; after each turn a subagent's turn reports too, under its own id and with a session file of
+its own (source {"subagent": {"thread_spawn": ...}}, thread_source "subagent"), and no input-messages; every
+turn records a thread_settings_applied event carrying this start's approvals and effort, so a resume's flags
 replace the settings the conversation last ran with; `fork <id>` starts a new session whose first line names
 the parent in forked_from_id and leaves the parent's file alone, its turn-end reports listing the parent's
-prompts before its own; and while ~/.sandbox/codex-key-expired
-exists, a turn fails as an expired key's does: task_complete with an error and no reply, and no turn-end
-report."""
+prompts before its own; and while ~/.sandbox/codex-key-expired exists, a turn fails as an expired key's does:
+task_complete with an error and no reply, and no turn-end report."""
 
 import json
 import os
@@ -28,7 +34,7 @@ import uuid
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TextIO
 
 
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
@@ -36,6 +42,10 @@ MARK = chr(0x203A)  # Codex's prompt mark
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 BRACKETED_PASTE_ON = "\x1b[?2004h"
 VALUE_FLAGS = ("-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval")
+VERSION = "0.174.0"
+RULE = chr(0x2500) * 60
+CLEAR_BELOW = "\x1b[J"
+REVIEWER_SOURCE = {"subagent": {"other": "guardian"}}
 
 
 def now() -> str:
@@ -104,26 +114,58 @@ def at_a_trust_screen() -> None:
     time.sleep(86400)
 
 
-def open_session(session: str, fork: bool = False) -> tuple[str, object]:
-    if session and not fork:
-        found = next(HOME.glob(f"sessions/*/*/*/rollout-*-{session}.jsonl"))
-        return session, found.open("a", buffering=1)
-    parent, session = session or None, str(uuid.uuid4())
+def new_rollout(meta: dict[str, object], session: str = "") -> tuple[str, TextIO]:
+    """A new session file whose first line says <meta>, open for appending: its id (<session>, or a new
+    one), and the file."""
+    session = session or str(uuid.uuid4())
     day = datetime.now(UTC)
     folder = HOME / "sessions" / day.strftime("%Y/%m/%d")
     folder.mkdir(parents=True, exist_ok=True)
     file = (folder / f"rollout-{day.strftime('%Y-%m-%dT%H-%M-%S')}-{session}.jsonl").open("a", buffering=1)
-    meta = {
+    first = {
         "id": session,
         "cwd": os.path.realpath("."),
-        "cli_version": "0.166.0",
-        "source": "cli",
-        "thread_source": "user",
+        "cli_version": VERSION,
         "originator": "codex-tui",
-        "forked_from_id": parent,
+        **meta,
     }
-    print(json.dumps({"timestamp": now(), "type": "session_meta", "payload": meta}), file=file)
+    print(json.dumps({"timestamp": now(), "type": "session_meta", "payload": first}), file=file)
     return session, file
+
+
+def helper_meta(parent: str, source: object, thread_source: str) -> dict[str, object]:
+    """A helper's first line, as 0.174 writes it: its session_id is the parent's, its id its own."""
+    return {
+        "session_id": parent,
+        "parent_thread_id": parent,
+        "source": source,
+        "thread_source": thread_source,
+    }
+
+
+def open_session(session: str, fork: bool = False) -> tuple[str, TextIO, TextIO]:
+    """The window's session file, and its reviewer's beside it, opened first so that it is the first a
+    listing of what the process holds names."""
+    resumed = bool(session) and not fork
+    window = session if resumed else str(uuid.uuid4())
+    _, reviewer = new_rollout(helper_meta(window, REVIEWER_SOURCE, "guardian_review"))
+    if resumed:
+        return (
+            window,
+            next(HOME.glob(f"sessions/*/*/*/rollout-*-{window}.jsonl")).open("a", buffering=1),
+            reviewer,
+        )
+    source = os.environ.get("CODEX_STAND_IN_SOURCE") or "cli"
+    meta = {"source": source, "thread_source": "user", "forked_from_id": session or None}
+    return window, new_rollout(meta, window)[1], reviewer
+
+
+def subagent_report(session: str, payload: dict[str, object]) -> dict[str, object]:
+    """A subagent's turn-end report, as 0.174's: its own id, a session file of its own, and no prompts."""
+    spawn = {"thread_spawn": {"parent_thread_id": session, "depth": 1, "agent_nickname": "Harvey"}}
+    helper, file = new_rollout(helper_meta(session, {"subagent": spawn}, "subagent"))
+    file.close()
+    return {key: value for key, value in payload.items() if key != "input-messages"} | {"thread-id": helper}
 
 
 def earlier_prompts(session: str) -> list[str]:
@@ -136,8 +178,17 @@ def event(file: object, payload: dict[str, object]) -> None:
     print(json.dumps({"timestamp": now(), "type": "event_msg", "payload": payload}), file=file)
 
 
+def prompt_box() -> str:
+    """0.174's input box, empty: the mark between two rules, the status lines right under the lower one, and
+    the cursor put back after the mark, so that what is typed (the terminal's echo) shows in the box."""
+    folder = os.path.basename(os.path.realpath("."))
+    status = f"  gpt-stand-in default {chr(0xB7)} {folder}\n  ? for shortcuts"
+    return f"{RULE}\n{MARK} \n{RULE}\n{status}\x1b[3A\r\x1b[2C"
+
+
 def turn(session: str, file: object, prompt: str, start: Start) -> None:
     notify = start.notify
+    print(CLEAR_BELOW, end="", flush=True)  # the box's lower rule and status lines, under the line entered
     event(file, {"type": "thread_settings_applied", "thread_id": session, "thread_settings": start.settings})
     said = {"type": "message", "role": "user", "text": prompt}
     print(json.dumps({"timestamp": now(), "type": "response_item", "payload": said}), file=file)
@@ -145,7 +196,7 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
     if (Path.home() / ".sandbox" / "codex-key-expired").exists():
         error = "unexpected status 401 Unauthorized: Your API key has expired."
         event(file, {"type": "task_complete", "last_agent_message": None, "error": {"message": error}})
-        print(f"■ {error}\n\n{MARK} ", end="", flush=True)
+        print(f"■ {error}\n\n{prompt_box()}", end="", flush=True)
         return
     event(file, {"type": "task_complete", "last_agent_message": "ok"})
     payload = {
@@ -160,7 +211,8 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
         # Real Codex reports its title-writing helper the same way, under an id with no session file.
         helper = {**payload, "thread-id": str(uuid.uuid4()), "input-messages": ["Write a title for this"]}
         subprocess.run([*notify, json.dumps(helper)], check=False)
-    print(f"• ok\n\n{MARK} ", end="", flush=True)
+        subprocess.run([*notify, json.dumps(subagent_report(session, payload))], check=False)
+    print(f"• ok\n\n{prompt_box()}", end="", flush=True)
 
 
 HANDED_OVER = re.compile(r"^Ledger ids?: \S", re.MULTILINE)  # the header of a task bosun delegate renders
@@ -216,7 +268,7 @@ def list_servers(plugins: bool = True) -> int:
 
 def main(argv: list[str]) -> int:
     if argv == ["--version"]:
-        print("codex-cli 0.166.0")
+        print(f"codex-cli {VERSION}")
         return 0
     if argv[:2] == ["login", "status"]:
         logged_out = (Path.home() / ".sandbox" / "codex-logged-out").exists()
@@ -229,10 +281,12 @@ def main(argv: list[str]) -> int:
     start = parse(argv)
     if not trusted():
         at_a_trust_screen()
-    session, file = open_session(start.session, start.fork)
+    session, file, _reviewer = open_session(start.session, start.fork)
     print(BRACKETED_PASTE_ON, end="", flush=True)
     if start.prompt:
         turn(session, file, start.prompt, start)
+    else:
+        print(prompt_box(), end="", flush=True)
     for typed in prompts(sys.stdin):
         turn(session, file, typed, start)
     time.sleep(86400)

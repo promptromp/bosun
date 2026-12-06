@@ -125,12 +125,15 @@ from agent_files import (
     AgentHooks,
     AgentSetup,
     Command,
+    Conversation,
     LaunchSettings,
     Profile,
     Screen,
     SetupError,
+    Whose,
     emit,
     never_rejects,
+    plain_id,
     read_object,
     run_command,
     write_atomically,
@@ -325,6 +328,15 @@ def resolve(workdir: str, name: str) -> str | None:
         return None
     conversation_id = str(entry.get("id") or "")
     return conversation_id if conversation_id and conversation_file(conversation_id).exists() else None
+
+
+def whose_conversation(conversation_id: str) -> Conversation:
+    """Not supported yet: agy keeps a conversation as <home>/conversations/<id>.db, and bosun has not yet
+    seen what in it, if anything, tells a person's from one agy ran for itself, so it says only whether agy
+    has one under that id."""
+    if not plain_id(conversation_id) or not conversation_file(conversation_id).exists():
+        return Conversation(Whose.MISSING)
+    return Conversation(Whose.UNSUPPORTED, "bosun cannot tell yet whose an agy conversation is")
 
 
 def keep(_window: str, _workdir: str, _name: str, _session_id: str, _dry_run: bool = False) -> bool:

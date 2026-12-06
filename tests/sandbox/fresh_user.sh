@@ -409,6 +409,8 @@ the_installer_unattended() {
 }
 
 codex_turns() { cat "$HOME"/.codex/sessions/*/*/*/*.jsonl | grep -c task_started; }
+# codex_sessions: how many people's sessions Codex has (its reviewer and subagents have files of their own).
+codex_sessions() { find "$HOME/.codex/sessions" -name '*.jsonl' -exec head -1 {} \; | jq -s '[.[] | select(.payload.thread_source == "user")] | length'; }
 
 the_first_day_on_codex() {
   local out="$HOME/codex.txt" sessions_before turns state="$HOME/.local/state/bosun"
@@ -437,7 +439,7 @@ the_first_day_on_codex() {
   check "the orchestrator stays on Claude Code" wait_for 20 bash -c '"$1" sessions --json | jq -e ".[] | select(.name == \"orchestrator\") | .agent.harness == \"claude\"" >/dev/null' _ "$bosun"
   check "lists say which agent" bash -c '"$1" sessions | grep -q "codex:idle"' _ "$bosun"
   check "bosun knows the session by its window" wait_for 10 jq -e '.api.id' "$state/codex-sessions.json"
-  sessions_before="$(find "$HOME/.codex/sessions" -name '*.jsonl' | wc -l)"
+  sessions_before="$(codex_sessions)"
   turns="$(codex_turns)"
   check "a message reaches it" "$bosun" send --no-item api "please look at the failing test"
   check "... as a turn of its own" wait_for 10 bash -c '[ "$(cat "$HOME"/.codex/sessions/*/*/*/*.jsonl | grep -c task_started)" -gt "$1" ]' _ "$turns"
@@ -449,7 +451,7 @@ the_first_day_on_codex() {
   "$bosun" stop >/dev/null 2>&1
   "$bosun" start >/dev/null 2>&1
   check "a restart picks the same session up" wait_for 20 bash -c '"$1" sessions --json | jq -e ".[] | select(.name == \"api\") | .agent.status == \"idle\"" >/dev/null' _ "$bosun"
-  check "... with no new one" test "$sessions_before" = "$(find "$HOME/.codex/sessions" -name '*.jsonl' | wc -l)"
+  check "... with no new one" test "$sessions_before" = "$(codex_sessions)"
   "$bosun" stop >/dev/null 2>&1
   "$bosun" trust --revoke "$HOME/Development/api" >/dev/null 2>&1
   "$bosun" start >/dev/null 2>&1

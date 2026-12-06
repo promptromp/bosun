@@ -95,13 +95,16 @@ from agent_files import (
     Ask,
     AskReader,
     Command,
+    Conversation,
     LaunchSettings,
     Profile,
     Screen,
+    Whose,
     at_own_dialog,
     command_line,
     emit,
     never_asks,
+    plain_id,
     process_start,
     read_object,
     reversed_lines,
@@ -488,6 +491,43 @@ def transcripts_since(workdir: str, since: float) -> list[Transcript]:
 
 def subagent_transcripts(transcript: Path) -> list[Path]:
     return sorted((transcript.parent / transcript.stem / "subagents").glob("*.jsonl"))
+
+
+ENTRYPOINT_LINE = re.compile(r'"entrypoint":')  # skips the lines that say nothing of where messages came from
+
+
+def first_message(transcript: Path) -> dict[str, Any] | None:
+    """The transcript's first entry that says where its messages come from (`entrypoint`), parsed."""
+    with transcript.open(errors="replace") as fh:
+        for line in fh:
+            if not ENTRYPOINT_LINE.search(line):
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(entry, dict) and "entrypoint" in entry:
+                return entry
+    return None
+
+
+def whose_conversation(session_id: str) -> Conversation:
+    """Whose the conversation <session_id> is, by its transcript in any project folder: a person's when its
+    messages came from the terminal or an editor, a script's (`claude -p`, the Agent SDK: an `sdk` entrypoint)
+    or a subagent's (a sidechain) otherwise. A subagent's own transcript lies under its parent's folder
+    (subagent_transcripts), so its id names no conversation here."""
+    transcript = next(PROJECTS_DIR.glob(f"*/{session_id}.jsonl"), None) if plain_id(session_id) else None
+    try:
+        entry = first_message(transcript) if transcript else None
+    except OSError:
+        entry = None
+    if entry is None:
+        return Conversation(Whose.MISSING)
+    if str(entry.get("entrypoint")).startswith(SCRIPTED_ENTRYPOINT):
+        return Conversation(Whose.HELPER, "a script's (`claude -p` or the Agent SDK)")
+    if entry.get("isSidechain"):
+        return Conversation(Whose.HELPER, "a subagent's")
+    return Conversation(Whose.PERSON)
 
 
 # ---- running sessions --------------------------------------------------------------------------

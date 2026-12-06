@@ -6607,7 +6607,17 @@ for line in sys.stdin:
   printf '{"type":"session_meta","payload":{"id":"cx-1","cwd":"%s","source":"cli"}}\n' "$(cd "$CX_REPO" && pwd -P)" >"$CX_HOME/sessions/2026/10/30/rollout-2026-10-30T00-00-00-cx-1.jsonl"
   CX hook turn-end --harness codex --window cx --conversation cx "{\"thread-id\":\"cx-1\",\"cwd\":\"$CX_REPO\"}" >/dev/null
   CX hook codex-turn-end --window cx --conversation cx "{\"thread-id\":\"a-helper\",\"cwd\":\"$CX_REPO\"}" >/dev/null
-  check "once a turn has ended it resumes that session" wait_for 30 bash -c 'cd "$1" && BOSUN_CODEX_BIN="$5" CODEX_HOME="$2" BOSUN_SESSIONS_FILE="$3" BOSUN_LAUNCH_DRY_RUN=1 "$4" launch cx 2>&1 | grep -q "resume .* cx-1"' _ "$CX_REPO" "$CX_HOME" "$WORK/cx-sessions.yml" "$BOSUN" "$ROOT/tests/sandbox/codex-stand-in"
+  cx_resumes() { (cd "$CX_REPO" && BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in" CODEX_HOME="$CX_HOME" BOSUN_SESSIONS_FILE="$WORK/cx-sessions.yml" BOSUN_LAUNCH_DRY_RUN=1 "$BOSUN" launch cx 2>&1) | grep -q "resume .* $1"; } # <session id>
+  check "once a turn has ended it resumes that session" wait_for 30 cx_resumes cx-1
+  # Codex 0.174's first lines (tests/fixtures/codex/first-lines/): a terminal session on a Mac whose Codex runs through
+  # its background server says source "vscode", thread_source "user"; `codex exec`'s says thread_source "user" too.
+  cx_session() { printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","source":"%s","thread_source":"user"}}\n' "$1" "$(cd "$CX_REPO" && pwd -P)" "$2" >"$CX_HOME/sessions/2026/10/30/rollout-2026-10-30T00-00-00-$1.jsonl"; } # <id> <source>
+  cx_session cx-2 vscode
+  cx_session cx-exec exec
+  CX hook turn-end --harness codex --window cx --conversation cx "{\"thread-id\":\"cx-2\",\"cwd\":\"$CX_REPO\"}" >/dev/null
+  check "a session whose first line says vscode and a user's thread is a person's, so the window takes it" wait_for 30 cx_resumes cx-2
+  BOSUN_HOOK_SYNC=1 CX hook turn-end --harness codex --window cx --conversation cx "{\"thread-id\":\"cx-exec\",\"cwd\":\"$CX_REPO\"}" >/dev/null
+  check "... and codex exec's is no one's, so it keeps that one" cx_resumes cx-2
   check "bosun trust covers each agent in use" bash -c 'cd "$1" && CODEX_HOME="$2" BOSUN_SESSIONS_FILE="$3" "$4" trust --any "$1" >/dev/null 2>&1 && grep -q "trust_level = \"trusted\"" "$2/config.toml"' _ "$CX_REPO" "$CX_HOME" "$WORK/cx-sessions.yml" "$BOSUN"
   check "... and can take it back" bash -c 'cd "$1" && CODEX_HOME="$2" BOSUN_SESSIONS_FILE="$3" "$4" trust --revoke "$1" >/dev/null 2>&1 && ! grep -q trust_level "$2/config.toml"' _ "$CX_REPO" "$CX_HOME" "$WORK/cx-sessions.yml" "$BOSUN"
   check "preflight checks each agent in use" contains "$(CX preflight)" "Codex"
@@ -7957,7 +7967,10 @@ mx_shows() { mx_screen "$1" | grep -qF -- "$2"; }                               
 mx_said() { grep -F "prompt: " "$HOME/.sandbox/claude/$1.log" | grep -qF -- "$2"; }             # <claude window> <text>: in a prompt it got
 mx_codex_turns() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text'; }
 mx_codex_said() { mx_codex_turns | grep -qF -- "$1"; }
-mx_rollouts() { find "$WORK/mix/codex-home/sessions" -name '*.jsonl' | wc -l | tr -d ' '; }
+# mx_rollouts: how many people's sessions Codex has (its reviewer and subagents have files of their own).
+mx_rollouts() { find "$WORK/mix/codex-home/sessions" -name '*.jsonl' -exec head -1 {} \; | jq -s '[.[] | select(.payload.thread_source == "user")] | length'; }
+# mx_first_line <session id>: the first line of that Codex session's file.
+mx_first_line() { head -1 "$WORK"/mix/codex-home/sessions/*/*/*/rollout-*-"$1".jsonl; }
 mx_conversations() { find "$HOME/.gemini/antigravity-cli/conversations" -name '*.db' 2>/dev/null | wc -l | tr -d ' '; }
 mx_restarted() { [ "$(mx_pane "$1")" != "$2" ] && mx_reads "$1" "$3:idle"; } # <window> <old pane pid> <harness>
 # mx_codex_turn <text>: a turn of the Codex window holds all of it.
@@ -7981,6 +7994,13 @@ check "bosun trust tells Codex its window's folder is trusted, so its stand-in s
 mx start >"$WORK/mix/start.out"
 check "start starts the three windows" contains "$(cat "$WORK/mix/start.out")" "started 'mix' with windows: mix-cl mix-cx mix-ag"
 check "... each on its own agent, idle once its first prompt is answered" wait_for 90 mx_all_idle
+# The Codex stand-in draws 0.174's box (a reader that ended the box at a blank line took its status lines for unsent
+# text, and send never pasted: the live suite, 2026-12-06); the sends below read it.
+mx_codex_box() {
+  mx_screen mix-cx | grep -v '^[[:space:]]*$' | tail -5 |
+    awk 'BEGIN { ok = 1 } NR == 1 || NR == 3 { ok = ok && /^─────/ } NR == 2 { ok = ok && /^› *$/ } NR == 4 { ok = ok && /^  gpt-stand-in/ } END { exit !ok }'
+}
+check "the Codex window draws 0.174's box: its mark between two rules, the status lines right under the lower one" mx_codex_box
 mx_listed="$(mx sessions --json)"
 check "sessions --json says which agent each window is configured for" bash -c '
   for pair in mix-cl=claude mix-cx=codex mix-ag=agy; do
@@ -7991,6 +8011,10 @@ mx_cx_session="$(mx_session_in mix-cx)" mx_ag_session="$(mx_session_in mix-ag)"
 check "... and the session of each, as that agent keeps it" bash -c '
   [ -n "$1" ] && [ "$2" = "$(jq -r ".\"mix-cx\".id" "$4/codex-sessions.json")" ] && [ "$3" = "$(jq -r ".\"mix-ag\".id" "$4/agy-sessions.json")" ] &&
     [ "$1" != "$2" ] && [ "$2" != "$3" ]' _ "$(mx_session_in mix-cl)" "$mx_cx_session" "$mx_ag_session" "$BOSUN_STATE_DIR"
+check "the Codex window's session is its person's, not the reviewer's its process holds open first" bash -c '
+  jq -e ".payload.thread_source == \"user\" and .payload.source == \"cli\"" <<<"$1" >/dev/null' _ "$(mx_first_line "$mx_cx_session")"
+check "... and its subagent's turn report is logged and left out, by what that session is" wait_for 30 bash -c '
+  grep -qF "$2" "$1"/hook-*.log' _ "$BOSUN_LOG_DIR" "is one of Codex's helpers (a subagent's), not mix-cx"
 check "the list says agent and status on each line" bash -c 'grep -q "^mix-cl .*claude:idle" <<<"$1" && grep -q "^mix-cx .*codex:idle" <<<"$1" && grep -q "^mix-ag .*agy:idle" <<<"$1"' _ "$(mx sessions)"
 # Each window's agent runs what it is told to run, as a model would (agy's through bosun's plugin): first, which
 # bosun it finds, before anything has it run bosun.

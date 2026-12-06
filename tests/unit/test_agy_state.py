@@ -219,6 +219,17 @@ class ResolveTest(AdapterCase):
         self.assertEqual(agy_state.known_names()["repo-a"]["id"], "abc123")
 
 
+class WhoseTest(AdapterCase):
+    def test_agy_cannot_tell_whose_a_conversation_is_yet(self) -> None:
+        self.conversation("abc123")
+        answer = agy_state.whose_conversation("abc123")
+        self.assertEqual(answer.whose, agent_files.Whose.UNSUPPORTED)
+        self.assertTrue(answer.what)
+        for missing in ("def456", "", "../conversations/abc123"):
+            with self.subTest(conversation=missing):
+                self.assertEqual(agy_state.whose_conversation(missing).whose, agent_files.Whose.MISSING)
+
+
 class RecordTest(AdapterCase):
     def test_record_comes_from_the_status_file(self) -> None:
         self.window(11, "repo-a", "idle")
