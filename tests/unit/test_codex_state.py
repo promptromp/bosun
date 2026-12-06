@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -747,3 +750,58 @@ class AdoptTest(CodexFiles):
         self.assertTrue(codex_state.unclaim("acme-api", SESSION_ID))
         self.assertIsNone(codex_state.on_record("acme-api"))
         self.assertIn("acme-web-old", codex_state.known_names())
+
+    def hold_the_table(self) -> Any:
+        """The table's lock, taken as another writer would."""
+        self.state.mkdir(parents=True, exist_ok=True)
+        holder = (self.state / codex_state.NAMES_LOCK).open("a")
+        self.addCleanup(holder.close)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        return holder
+
+    def test_every_writer_reads_the_table_under_its_lock_so_none_loses_another_s_entry(self) -> None:
+        writers = {
+            "claim": lambda: codex_state.claim("acme-api", "acme-api", SESSION_ID, str(self.work)),
+            "remember": lambda: codex_state.remember("acme-api", SESSION_ID, str(self.work), 2),
+            "unclaim": lambda: codex_state.unclaim("acme-api", SESSION_ID),
+        }
+        for which, write in writers.items():
+            with self.subTest(which=which):
+                codex_state.claim("acme-api", "acme-api", SESSION_ID, str(self.work))
+                holder = self.hold_the_table()
+                waiting = threading.Event()
+                take = codex_state.take_lock
+
+                def noted(fd: int, wait: float, take: Any = take, waiting: threading.Event = waiting) -> bool:
+                    waiting.set()
+                    return bool(take(fd, wait))
+
+                with mock.patch.object(codex_state, "take_lock", noted):
+                    writer = threading.Thread(target=write)
+                    writer.start()
+                    self.assertTrue(waiting.wait(10))
+                    # another window's turn end writes its entry while this writer waits for the lock
+                    names = codex_state.known_names() | {
+                        "acme-web": {"id": "other", "cwd": "/w", "prompts": 1}
+                    }
+                    codex_state.names_path().write_text(json.dumps(names))
+                    fcntl.flock(holder, fcntl.LOCK_UN)
+                    writer.join(10)
+                self.assertIn("acme-web", codex_state.known_names())
+
+    def test_a_claim_refuses_when_the_lock_stays_taken(self) -> None:
+        self.hold_the_table()
+        with mock.patch.object(codex_state, "LOCK_WAIT_SECONDS", 0), self.assertRaises(TimeoutError):
+            codex_state.claim("acme-api", "acme-api", SESSION_ID, str(self.work))
+        self.assertNotIn("acme-api", codex_state.known_names())
+
+    def test_a_turn_s_end_never_fails_on_the_lock_it_writes_as_before_and_says_so(self) -> None:
+        self.hold_the_table()
+        err = io.StringIO()
+        with (
+            mock.patch.object(codex_state, "TURN_END_LOCK_WAIT_SECONDS", 0),
+            contextlib.redirect_stderr(err),
+        ):
+            codex_state.remember("acme-api", SESSION_ID, str(self.work), 2)
+        self.assertEqual(codex_state.known_names()["acme-api"]["prompts"], 2)
+        self.assertIn("codex-sessions.lock", err.getvalue())
