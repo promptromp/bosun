@@ -53,7 +53,7 @@ class FakeAgent:
     def claim(self, name: str, _window: str, session_id: str, folder: str) -> None:
         if self.refuse:
             raise ClaimError(self.refuse)
-        self.table[name] = Recorded(session_id, folder)
+        self.table[name] = Recorded(session_id, folder, {"id": session_id, "cwd": folder})
 
     def on_record(self, name: str) -> Recorded | None:
         return self.table.get(name)
@@ -63,6 +63,12 @@ class FakeAgent:
             del self.table[name]
             return True
         return False
+
+    def names_of(self, session_id: str) -> tuple[str, ...]:
+        return tuple(name for name, recorded in self.table.items() if recorded.id == session_id)
+
+    def restore(self, name: str, entry: dict[str, object]) -> None:
+        self.table[name] = Recorded(str(entry["id"]), str(entry["cwd"]), dict(entry))
 
     def live_pid(self, session_id: str) -> int | None:
         return self.live.get(session_id)
@@ -245,11 +251,34 @@ class RefusedTest(AdoptCase):
         self.sessions.write_text("sessions: [{name: acme-docs, dir: /work}]\n")
         self.assertIn("sessions.yml is left as it is", self.refused("--harness", "fake", "--add"))
 
-    def test_an_agent_that_refuses_the_claim(self) -> None:
+    def test_an_agent_that_refuses_the_claim_leaves_no_record(self) -> None:
         self.agent.refuse = "cannot adopt this agent's yet"
         status, _, err = self.run_adopt("--harness", "fake")
         self.assertEqual((status, err), (adopt.REFUSED, "refused: cannot adopt this agent's yet\n"))
-        self.assertFalse(adoption.path(self.state).exists())
+        self.assertIsNone(adoption.find(self.state, "acme-api"))
+
+    def test_a_record_that_cannot_be_written_leaves_no_claim(self) -> None:
+        self.state.mkdir()
+        adoption.path(self.state).write_text("{garbled")
+        status, _, err = self.run_adopt("--harness", "fake")
+        self.assertEqual(status, adopt.REFUSED)
+        self.assertIn("adopted.json", err)
+        self.assertEqual(self.agent.table, {})
+        self.assertEqual(adoption.path(self.state).read_text(), "{garbled")
+
+    def test_a_window_name_with_a_dot_as_bosun_init_refuses(self) -> None:
+        self.assertIn("cannot be a window's name", self.refused("--harness", "fake", window="acme.api"))
+
+    def test_a_conversation_another_window_has_on_record(self) -> None:
+        self.agent.table["acme-web"] = Recorded(ID, str(self.repo))
+        self.assertIn("is acme-web's conversation already", self.refused("--harness", "fake"))
+        self.agent.table.clear()
+        held = adoption.Adoption("acme-web", "acme-web", "fake", ID, str(self.repo), "2026-12-06", True)
+        adoption.put(self.state, held)
+        status, _, err = self.run_adopt("--harness", "fake")
+        self.assertEqual(status, adopt.REFUSED)
+        self.assertIn("is acme-web's conversation already", err)
+        self.assertEqual(self.agent.table, {})
 
 
 class AdoptedTest(AdoptCase):
@@ -295,12 +324,13 @@ class AdoptedTest(AdoptCase):
         self.assertEqual(self.sessions.read_text(), SESSIONS)
 
     def test_a_sessions_yml_write_that_fails_takes_the_claim_back(self) -> None:
-        self.agent.table["acme-api"] = Recorded(OTHER, str(self.repo))
+        before = {"id": OTHER, "cwd": str(self.repo), "prompts": 3}
+        self.agent.table["acme-api"] = Recorded(OTHER, str(self.repo), before)
         with mock.patch.object(adopt, "write_sessions", side_effect=PermissionError("read-only")):
             status, _, err = self.run_adopt("--harness", "fake", "--add", "--replace")
         self.assertEqual(status, adopt.REFUSED)
         self.assertIn("read-only", err)
-        self.assertEqual(self.agent.table["acme-api"], Recorded(OTHER, str(self.repo)))
+        self.assertEqual(dict(self.agent.table["acme-api"].entry), before)
         self.assertIsNone(adoption.find(self.state, "acme-api"))
 
 
@@ -320,6 +350,33 @@ class ForgetTest(AdoptCase):
         self.assertEqual(self.agent.table, {})
         self.assertIsNone(adoption.find(self.state, "acme-api"))
         self.assertIn(f"undo          bosun adopt acme-api {ID} --harness fake --add", out)
+
+    def test_forget_after_replace_puts_back_what_it_replaced(self) -> None:
+        before = {"id": OTHER, "cwd": str(self.repo), "prompts": 5}
+        self.agent.table["acme-api"] = Recorded(OTHER, str(self.repo), before)
+        status, out, _ = self.run_adopt(*self.listed(), "--replace", "--harness", "fake")
+        self.assertEqual(status, 0)
+        self.assertIn(f"undo          bosun adopt --forget acme-api  (puts {OTHER} back)", out)
+        status, out, err = self.forget("--kind", "session")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(dict(self.agent.table["acme-api"].entry), before)
+        self.assertIsNone(adoption.find(self.state, "acme-api"))
+        self.assertIn(f"put back {OTHER} as acme-api's conversation", out)
+        self.assertIn(f"undo          bosun adopt acme-api {ID} --harness fake --replace", out)
+
+    def test_forget_after_replacing_an_adoption_puts_that_adoption_back(self) -> None:
+        self.agent.found[OTHER] = Found(Conversation(Whose.PERSON), folder=str(self.repo))
+        self.assertEqual(self.run_adopt(*self.listed(), "--harness", "fake", "--id", OTHER)[0], 0)
+        self.assertEqual(self.run_adopt(*self.listed(), "--harness", "fake", "--replace")[0], 0)
+        self.assertEqual(self.forget("--kind", "session")[0], 0)
+        self.assertEqual(self.agent.table["acme-api"].id, OTHER)
+        found = adoption.find(self.state, "acme-api")
+        self.assertEqual(found.id if found else None, OTHER)
+
+    def test_forget_with_nothing_replaced_says_the_next_start_is_a_new_conversation(self) -> None:
+        self.run_adopt(*self.listed(), "--harness", "fake")
+        out = self.forget("--kind", "session")[1]
+        self.assertIn("acme-api's next start begins a new conversation, never this one again", out)
 
     def test_an_entry_it_did_not_write_stays(self) -> None:
         self.run_adopt(*self.listed(), "--harness", "fake")

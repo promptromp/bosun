@@ -108,6 +108,11 @@ def _parse(name: str, entry: object) -> Adoption | None:
     )
 
 
+def parse(name: str, entry: object) -> Adoption | None:
+    """An entry of the record (as_json's) as an Adoption; None for one this cannot read."""
+    return _parse(name, entry)
+
+
 class Unreadable(OSError):
     """adopted.json is there but cannot be read as the record: it is never written over."""
 

@@ -44,7 +44,7 @@ from agent_files import ClaimError, Found, Recorded, Whose, plain_id
 from agent_state import Agent
 
 
-WINDOW_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+WINDOW_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # bosun init's (lib/init_plan.py)
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*")
 LISTED = "session"  # a repo window's kind in the window list
 REFUSED = 1
@@ -97,6 +97,7 @@ class Facts:
     on_record: Recorded | None = None  # what the agent's table records under the name now
     adopted: Adoption | None = None  # what the adoption record has under the name now
     record_holder: int | None = None  # a process running the conversation on record now
+    elsewhere: tuple[str, ...] = ()  # other names its agent's table or the adoption record has it under
     sessions_text: str | None = None  # sessions.yml now, for --add
     sessions_new: str | None = None  # what --add would write
     sessions_doubt: str = ""  # why --add cannot write it
@@ -208,12 +209,24 @@ def gather(request: Request, state_dir: Path, sessions_path: Path) -> Facts:
         "on_record": on_record,
         "adopted": adoption.find(state_dir, request.name),
         "record_holder": agent.live_pid(on_record.id) if on_record else None,
+        "elsewhere": elsewhere(request, agent, state_dir) if found is not None else (),
     }
     if found is not None and found.folder:
         facts.update(folder_facts(found))
         facts.update(sessions_facts(request, str(facts["folder"]), sessions_path))
         facts["trusted"] = trusts(agent, str(facts["folder"]))
     return Facts(**facts)  # type: ignore[arg-type]
+
+
+def elsewhere(request: Request, agent: Agent, state_dir: Path) -> tuple[str, ...]:
+    """The other names the conversation is on record under: in its agent's table, or adopted."""
+    named = set(agent.names_of(request.session_id))
+    adopted = adoption.read(state_dir).values()
+    named |= {
+        each.name for each in adopted if each.id == request.session_id and each.harness == request.agent
+    }
+    named.discard(request.name)
+    return tuple(sorted(named))
 
 
 def trusts(agent: Agent, folder: str) -> bool | None:
@@ -232,7 +245,7 @@ def trusts(agent: Agent, folder: str) -> bool | None:
 
 def window_problems(request: Request) -> list[str]:
     if not WINDOW_NAME.fullmatch(request.window):
-        return [f"'{request.window}' cannot be a window's name: letters, digits, '.', '_' and '-'"]
+        return [f"'{request.window}' cannot be a window's name: letters, digits, '_' and '-'"]
     if request.listed and request.kind != LISTED:
         return [f"{request.window} is bosun's {request.kind} window, which runs conversations of its own"]
     if request.model and not MODEL_NAME.fullmatch(request.model):
@@ -322,6 +335,14 @@ def folder_problems(request: Request, facts: Facts) -> list[str]:
 
 
 def record_problems(request: Request, facts: Facts) -> list[str]:
+    if facts.elsewhere:
+        names = " and ".join(f"{name}'s" for name in facts.elsewhere)
+        return [
+            (
+                f"{request.session_id} is {names} conversation already: a conversation runs in one window "
+                "only (bosun adopt --forget there first, if it is to move)"
+            )
+        ]
     recorded = facts.on_record
     if recorded is None or facts.claimed(request.session_id):
         return []
@@ -470,8 +491,10 @@ def action_lines(request: Request, facts: Facts, backup: str = "") -> list[str]:
     return lines
 
 
-def next_lines(request: Request) -> list[str]:
-    lines = [said("undo", f"bosun adopt --forget {request.window}")]
+def next_lines(request: Request, facts: Facts) -> list[str]:
+    replaced = facts.on_record is not None and not facts.claimed(request.session_id)
+    back = f"  (puts {facts.on_record.id} back)" if replaced and facts.on_record else ""
+    lines = [said("undo", f"bosun adopt --forget {request.window}{back}")]
     if request.add or request.listed:
         lines.append(said("next", f"bosun refresh {request.window}  (opens the window, resuming it)"))
     else:
@@ -494,9 +517,20 @@ def write_sessions(path: Path, text: str, stamp: str) -> str:
     return str(backup or "")
 
 
+def replaced_of(facts: Facts) -> dict[str, object] | None:
+    """What --replace puts aside, for --forget to put back: the table's entry, and the adoption it was."""
+    if facts.on_record is None:
+        return None
+    found: dict[str, object] = {"entry": dict(facts.on_record.entry)}
+    if facts.adopted is not None and facts.adopted.id == facts.on_record.id:
+        found["adoption"] = facts.adopted.as_json()
+    return found
+
+
 def claim(request: Request, facts: Facts, state_dir: Path) -> None:
-    """The conversation recorded as the window's: in its agent's table, then in the adoption record."""
-    AGENTS[request.agent].claim(request.name, request.window, request.session_id, facts.folder)
+    """The conversation recorded as the window's: in the adoption record first (a record that cannot be
+    written stops it before anything else), then in its agent's table; a claim that fails takes the record
+    back."""
     adopted = Adoption(
         request.name,
         request.window,
@@ -505,8 +539,21 @@ def claim(request: Request, facts: Facts, state_dir: Path) -> None:
         facts.folder,
         datetime.now(UTC).isoformat(timespec="seconds"),
         greet=True,
+        replaced=replaced_of(facts),
     )
     adoption.put(state_dir, adopted)
+    try:
+        AGENTS[request.agent].claim(request.name, request.window, request.session_id, facts.folder)
+    except (ClaimError, OSError):
+        record_as_found(request, facts, state_dir)
+        raise
+
+
+def record_as_found(request: Request, facts: Facts, state_dir: Path) -> None:
+    if facts.adopted is not None:
+        adoption.put(state_dir, facts.adopted)
+    else:
+        adoption.drop(state_dir, request.name)
 
 
 def put_back(request: Request, facts: Facts, state_dir: Path) -> None:
@@ -514,11 +561,8 @@ def put_back(request: Request, facts: Facts, state_dir: Path) -> None:
     agent = AGENTS[request.agent]
     agent.unclaim(request.name, request.session_id)
     if facts.on_record is not None:
-        agent.claim(request.name, request.window, facts.on_record.id, facts.on_record.folder)
-    if facts.adopted is not None:
-        adoption.put(state_dir, facts.adopted)
-    else:
-        adoption.drop(state_dir, request.name)
+        agent.restore(request.name, facts.on_record.entry)
+    record_as_found(request, facts, state_dir)
 
 
 def carry_out(request: Request, facts: Facts, state_dir: Path, sessions_path: Path, stamp: str) -> str:
@@ -556,7 +600,7 @@ def run_adopt(request: Request, state_dir: Path, sessions_path: Path, stamp: str
             backup = carry_out(request, facts, state_dir, sessions_path, stamp)
         except (ClaimError, OSError) as exc:
             return refuse([str(exc)])
-    print("\n".join([*action_lines(request, facts, backup), *next_lines(request)]))
+    print("\n".join([*action_lines(request, facts, backup), *next_lines(request, facts)]))
     return 0
 
 
@@ -612,18 +656,51 @@ def plan_forget(request: Forget, state_dir: Path, sessions_path: Path) -> Forget
     return ForgetPlan(adopted, holders, problems=tuple(blocked), **found)  # type: ignore[arg-type]
 
 
+def put_aside(adopted: Adoption) -> tuple[Mapping[str, object] | None, Adoption | None]:
+    """What --replace put aside when <adopted> was adopted: its agent's table entry, and the adoption it
+    was."""
+    replaced = adopted.replaced or {}
+    entry = replaced.get("entry")
+    old = adoption.parse(adopted.name, replaced.get("adoption"))
+    return (entry if isinstance(entry, Mapping) and entry.get("id") else None), old
+
+
+def in_its_place(request: Forget, entry: Mapping[str, object] | None) -> str:
+    """What the window resumes once its adoption is forgotten."""
+    if not entry:
+        return f"{request.window}'s next start begins a new conversation, never this one again"
+    put = "would put back" if request.dry_run else "put back"
+    return f"{put} {entry['id']} as {request.window}'s conversation (what --replace put aside)"
+
+
 def forget_lines(request: Forget, adopted: Adoption, plan: ForgetPlan, backup: str = "") -> list[str]:
     say = "would take" if request.dry_run else "took"
     off = f"{adopted.id} off {request.window}'s record ({table_of(adopted.harness)}, {adoption.FILE})"
     lines = [said("forgot", f"{say} {off}"), *(said("", note) for note in plan.notes)]
+    entry, _ = put_aside(adopted)
+    lines.append(said("", in_its_place(request, entry)))
     if plan.sessions_new is not None and adopted.listed:
         saved = f" (backup: {backup})" if backup else ""
         lines.append(said("sessions.yml", f"{say} out {request.window}'s entry bosun adopt added{saved}:"))
         lines += [said("", line.rstrip()) for line in sessions_file.entry_lines(adopted.listed, 2)]
-    add = " --add" if adopted.listed else ""
+    add = (" --add" if adopted.listed else "") + (" --replace" if entry else "")
     lines.append(said("undo", f"bosun adopt {request.window} {adopted.id} --harness {adopted.harness}{add}"))
     lines.append(said("", "the conversation itself is untouched: its agent still has it"))
     return lines
+
+
+def take_back(name: str, adopted: Adoption, state_dir: Path) -> None:
+    """<adopted> off the agent's table and the record, and what its --replace put aside back in its place."""
+    entry, old = put_aside(adopted)
+    if adopted.harness in AGENTS:
+        agent = AGENTS[adopted.harness]
+        agent.unclaim(name, adopted.id)
+        if entry:
+            agent.restore(name, entry)
+    if old is not None:
+        adoption.put(state_dir, old)
+    else:
+        adoption.drop(state_dir, name)
 
 
 def run_forget(request: Forget, state_dir: Path, sessions_path: Path, stamp: str) -> int:
@@ -636,9 +713,7 @@ def run_forget(request: Forget, state_dir: Path, sessions_path: Path, stamp: str
         try:
             if plan.sessions_new is not None:
                 backup = write_sessions(sessions_path, plan.sessions_new, stamp)
-            if adopted.harness in AGENTS:
-                AGENTS[adopted.harness].unclaim(request.name, adopted.id)
-            adoption.drop(state_dir, request.name)
+            take_back(request.name, adopted, state_dir)
         except OSError as exc:
             return refuse([str(exc)])
     print("\n".join(forget_lines(request, adopted, plan, backup)))
