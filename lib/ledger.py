@@ -4559,7 +4559,8 @@ def add_project_repos(
         else {}
     )
     item["fields"]["repos"] = sorted([*projects.repos(item), *wanted], key=str.casefold)
-    record(item, "updated", f"repos added: {', '.join(wanted)}", **yes)
+    covered = {"repos": wanted} if yes else {}
+    record(item, "updated", f"repos added: {', '.join(wanted)}", **yes, **covered)
     return wanted
 
 
@@ -4918,6 +4919,8 @@ def rule_findings(ledger: Ledger) -> list[Finding]:
             *malformed_link_findings(item_id, ledger["items"][item_id]),
             *link_findings(items, item_id, item),
         )
+    ] + [
+        validation.finding(code, message, item_id) for code, item_id, message in projects.yes_findings(items)
     ]
 
 

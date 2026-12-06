@@ -170,6 +170,71 @@ def needs_my_yes(item: Item | None, state: str | None = None, adds_repo: bool = 
     return adds_repo and (item or {}).get("state") in COUNTING
 
 
+# ---- my yes on record -------------------------------------------------------------------------------------
+# What `ledger project` writes with my yes (ledger.my_yes): the transition to active, with the repos it
+# covered, and each repo added to an active or paused project. A project made active, or given a repo, any
+# other way (an outside edit of ledger.json, which the next write adopts; another Mac's journal, whose rebuild
+# checks only that the move is allowed) has none, so validate warns of it and the scope (stage C2) counts
+# only what my yes covers.
+
+
+def last_activation(item: Item) -> int | None:
+    """The index in <item>'s history of its last transition to active; None for none."""
+    history = item.get("history") or []
+    return next(
+        (i for i in range(len(history) - 1, -1, -1) if is_activation(history[i])),
+        None,
+    )
+
+
+def is_activation(entry: Any) -> bool:
+    return isinstance(entry, dict) and entry.get("event") == "transition" and entry.get("to") == ACTIVE
+
+
+def covered_repos(item: Item) -> set[str] | None:
+    """The repos (casefolded) my yes covers in a counting project: those its last activation listed, and those
+    added since with a yes; None when that activation carries no yes, or there is none."""
+    start = last_activation(item)
+    history = item.get("history") or []
+    if start is None or not history[start].get("yes"):
+        return None
+    covered: set[str] = set()
+    for entry in history[start:]:
+        if isinstance(entry, dict) and entry.get("yes"):
+            covered |= {str(repo).casefold() for repo in entry.get("repos") or []}
+    return covered
+
+
+def scope_repos(item: Item) -> list[str]:
+    """What a project brings into bosun's scope (stage C2): the repos of an active or paused project that my
+    yes covers; nothing for any other project."""
+    if not is_project(item) or item.get("state") not in COUNTING:
+        return []
+    covered = covered_repos(item)
+    return [] if covered is None else [repo for repo in repos(item) if repo.casefold() in covered]
+
+
+def yes_findings(items: Mapping[str, Item]) -> list[tuple[str, str, str]]:
+    """An active or paused project with no yes of mine on record for its last activation, or with repos my yes
+    does not cover, as (code, item, message)."""
+    found = []
+    for item_id, item in sorted(items.items()):
+        if not is_project(item) or item.get("state") not in COUNTING:
+            continue
+        covered = covered_repos(item)
+        if covered is None:
+            message = (
+                "is counted, but no yes of mine is on record for its activation; set it again from a terminal"
+            )
+            found.append(("project-without-my-yes", item_id, message))
+            continue
+        extra = [repo for repo in repos(item) if repo.casefold() not in covered]
+        if extra:
+            message = f"lists {', '.join(extra)} with no yes of mine on record; add it again from a terminal"
+            found.append(("project-repo-without-my-yes", item_id, message))
+    return found
+
+
 # ---- resolution ------------------------------------------------------------------------------------------
 
 

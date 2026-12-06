@@ -1781,6 +1781,7 @@ check "list --project lists the repo's items" contains "$(L list --project gadge
 check "show derives the project" contains "$(L show 'mypr:acme/gadgets#7')" '"basis": "repo"'
 check "project list counts its items" contains "$(L project list)" "proj:gadgets  [active] Gadget catalogue | 1 item(s), 1 open; repos: acme/gadgets"
 check "lint --json is still JSON with projects" bash -c '"$1" ledger lint --json | python3 -c "import json, sys; json.load(sys.stdin)"' _ "$BOSUN"
+check "validate is quiet about a project activated with my yes" bash -c '! "$1" ledger validate | grep -q without-my-yes' _ "$BOSUN"
 check "archiving frees the repo" contains "$(L project set-state gadgets archived --note 'all done')" "ok: proj:gadgets active -> archived"
 mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
 check "from a Claude session, making it active again needs my words" fails_with "needs my yes" "$BOSUN" ledger project set-state gadgets active --note again

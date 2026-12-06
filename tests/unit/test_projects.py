@@ -438,3 +438,52 @@ class YesBoundaryTest(ProjectTestCase):
         shared = [p for p in journal.rglob("*.jsonl") if p.name != "local.jsonl"]
         self.assertTrue(shared)
         self.assertFalse(any("make widgets a project" in p.read_text() for p in shared))
+
+
+class YesOnRecordTest(ProjectTestCase):
+    """validate (and so bosun doctor) warns of a counted project with no yes of mine on record, and the scope
+    counts only what my yes covers (projects.scope_repos, for stage C2)."""
+
+    def edit_outside(self, change: Any) -> None:
+        """A change made around `ledger project`: an outside edit of ledger.json, another Mac's journal."""
+        with ledger.locked_ledger(write=True) as saved:
+            change(saved["items"][WIDGETS])
+
+    def validated(self) -> tuple[str, int]:
+        text, code = run("validate")
+        return str(text), int(code)
+
+    def test_a_yes_at_a_terminal_covers_its_repos(self) -> None:
+        run("project", "add", "widgets", "--title", "Widgets", "--repo", "acme/widgets")
+        run("project", "set-state", "widgets", "active", "--note", "go")
+        self.assertEqual(projects.scope_repos(self.items()[WIDGETS]), ["acme/widgets"])
+        self.assertEqual(projects.yes_findings(self.items()), [])
+
+    def test_a_repo_added_by_my_yes_is_covered(self) -> None:
+        self.active("widgets")
+        run("project", "add-repo", "widgets", "acme/gears")
+        self.assertIn("acme/gears", projects.scope_repos(self.items()[WIDGETS]))
+        self.assertEqual(projects.yes_findings(self.items()), [])
+
+    def test_made_active_outside_ledger_project_is_flagged_and_counts_nothing(self) -> None:
+        run("project", "add", "widgets", "--title", "Widgets", "--repo", "acme/widgets")
+        self.edit_outside(lambda item: item.update(state="active"))
+        self.assertEqual(projects.scope_repos(self.items()[WIDGETS]), [])
+        codes = [code for code, _, _ in projects.yes_findings(self.items())]
+        self.assertEqual(codes, ["project-without-my-yes"])
+        text, code = self.validated()
+        self.assertEqual(code, 1)
+        self.assertIn("project-without-my-yes: proj:widgets", text)
+
+    def test_a_repo_added_outside_is_flagged_and_left_out(self) -> None:
+        self.active("widgets", "acme/widgets")
+        self.edit_outside(lambda item: item["fields"]["repos"].append("acme/evil"))
+        self.assertNotIn("acme/evil", projects.scope_repos(self.items()[WIDGETS]))
+        found = projects.yes_findings(self.items())
+        self.assertEqual([code for code, _, _ in found], ["project-repo-without-my-yes"])
+        self.assertIn("acme/evil", found[0][2])
+
+    def test_paused_keeps_the_yes_of_its_activation(self) -> None:
+        self.active("widgets")
+        run("project", "set-state", "widgets", "paused", "--note", "later")
+        self.assertEqual(projects.yes_findings(self.items()), [])

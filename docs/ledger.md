@@ -188,6 +188,10 @@ that lists that repo. Projects sit beside workstreams, and neither changes the o
   makes a project active only when you named the repo or folder yourself, and otherwise proposes one. This keeps an
   agent from widening a project by mistake or on its own initiative; it is no wall against an agent whose shell may
   run anything as you, which could give a command a terminal of its own.
+- **A yes on record:** `bosun ledger validate`, and so `bosun doctor`, warns of an active or paused project whose last
+  activation has no yes of yours on record, or that lists a repo no yes covered: what an outside edit of
+  `ledger.json` or another Mac's journal could bring in around `ledger project`. Set it again from a terminal.
+  What a project brings into bosun's scope (the next stage) is only what your yes covers.
 - **How an item finds its project,** in this order: its own `in_project` link; a repo of the item that an active or
   paused project lists; for an item with no repo of its own, where it came from (as for workstreams); its
   workstream's `in_project`; else unassigned. An item whose repos are in two projects is unassigned, with both

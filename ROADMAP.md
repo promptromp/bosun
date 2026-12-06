@@ -136,8 +136,9 @@ a `project` kind (`proj:<slug>`, proposed until my yes, then active, paused or a
 per repo, aliases and an area), the `in_project` link (rules version 2), resolution on read (explicit, repo,
 inherited only for an item with no repo, the workstream's tie, else unassigned), `ledger project
 add|list|show|set-state|alias|add-repo|remove-repo`, `list --project`, `show`'s `derived.project` and lint. A project
-becomes active, or an active one gains a repo, only from a terminal or with a checked quote of my words. **Next:**
-C2 (scope: projects' repos plus the mask), C3 (windows know their project), C4 (the orchestrator's wording), then the
+becomes active, or an active one gains a repo, only from a terminal or with a checked quote of my words; validate
+and doctor warn of a counted project with no yes on record (an outside edit, another Mac's journal), and
+`projects.scope_repos` is only what my yes covers. **Next:** C2 (scope: `scope_repos` plus the mask), C3 (windows know their project), C4 (the orchestrator's wording), then the
 console, the ontology and learning.
 
 **Next (Slack):** a real push instead of polling: a Slack app or a cloud trigger that receives
