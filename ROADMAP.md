@@ -713,7 +713,7 @@ bring a repo outside the mask under bosun as a Codex window that resumes a conve
 facts live, recognising a person's Codex session, `bosun adopt`, then the owner's steps); B1 to B6 make Claude Code,
 Codex and `agy` dependable side by side (the three in the smoke and Docker suites, wording per agent, Codex
 `waiting`, `agy` out of preview and its window adopted, `bosun init` asking an agent per repo). Design note and the
-decisions taken: [docs/design/projects.md](docs/design/projects.md). Paid live runs wait on the live-run budget.
+decisions taken: [docs/design/projects.md](docs/design/projects.md). Paid live runs: 10 dollars in all, about 6 of it for A0 to A2.
 
 **Next OS: Linux.** `lib/platforms/linux.sh` is the easy part. What else assumes macOS: `install.sh` and the
 launchd templates (and the jobs `bosun update` reloads), `pmset` and the wake, `caffeinate`, `osascript` alerts, `dscl`, `date -j` and `lsof`'s flags.

@@ -1,7 +1,7 @@
 # Design note: projects, and repo windows on any mix of agents
 
 Status: a plan, written 2026-12-06 for `task:2026-12-06/m78hs0`, approved the same day with every decision as
-recommended but the live-run budget (15), which is open. Nothing here is built yet; each stage is its own pull
+recommended, and the live-run budget (15) set the same day. Nothing here is built yet; each stage is its own pull
 request, handed out through the orchestrator.
 
 Read first: [Agents](harnesses.md), [Antigravity windows](antigravity.md),
@@ -622,7 +622,7 @@ request, and `ROADMAP.md`. The Mac VM suites gain a check only where a stage tou
 
 ## Decisions
 
-Taken on 2026-12-06, each as recommended, except 15, which is open.
+Taken on 2026-12-06, each as recommended; 15, which had no recommendation, as stated there.
 
 1. **Resume the conversation in place, or fork it?** In place: one conversation, what you asked for, and the
    original keeps growing under bosun. Fork (`codex fork`): the original is left as it is and can be gone back to,
@@ -659,5 +659,5 @@ Taken on 2026-12-06, each as recommended, except 15, which is open.
     written.
 14. **`agy`.** Its live run needs an API key in the VM, and the note on unattended use and account terms in
     `docs/limits.md` still stands. **Taken:** go ahead once the Codex window has run a week.
-15. **The live-run budget:** what is left of the 20 dollars, and whether these runs may use it. **Open:** asked on
-    2026-12-06; no paid live run (A0's included) until it is answered.
+15. **The live-run budget:** what is left of the 20 dollars, and whether these runs may use it. **Taken:** 10 dollars
+    in all, shared with the phone's paid live parts; about 6 of it for A0 to A2.
