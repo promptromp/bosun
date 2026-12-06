@@ -31,11 +31,14 @@ goes by, seen in Codex 0.166.0 and not a public API:
   - What servers a window reaches: `codex mcp list --json` lists the MCP servers Codex would start in a
     folder (configured, a trusted project's and plugin ones; not the built-ins `codex_apps`, ChatGPT's
     connectors, and `codex_worktrees`, which stay on), each with its name and, for a stdio server, its
-    environment in plain text, so `mcp_server_names` keeps the names only, each once. With
+    environment in plain text, so `mcp_listing` keeps the names only, each once, and whether each is a URL's
+    (a transport other than stdio). With
     `--disable plugins` it lists no plugin's server, so `mcp_servers` tells a plugin's servers from the
     configured ones by listing twice: nothing Codex prints names a server's plugin. A launch switches
-    configured servers off with one `-c mcp_servers={<key>={enabled=false},...}`, which merges into the
-    configuration, every plugin with `--disable plugins` (a plugin's server in that table stops Codex:
+    configured servers off with one `-c mcp_servers={<key>={enabled=false,<transport>},...}`, which merges
+    into the configuration (0.174.0's terminal reads it without a trusted project's `.codex/config.toml`, so
+    an entry needs a stand-in transport of the server's own kind, or the window stops: `invalid transport`),
+    every plugin with `--disable plugins` (a plugin's server in that table stops Codex:
     `invalid transport`), and the connectors with `--disable apps` (lib/connectors_codex.py): one table,
     because Codex splits a `-c` path at every dot, quotes included, so `mcp_servers."a.b".enabled=false`
     makes it exit at start. Seen in the Mac VM (`tests/sandbox.sh mac live codex`) for a user's, a
@@ -454,8 +457,28 @@ def mcp_server_names(
 ) -> list[str]:
     """The name of each MCP server Codex would start in <cwd> (default: this folder; configured, a
     trusted project's or, unless <plugins> is False (`--disable plugins`), a plugin's; never its
-    built-ins), each once. Nothing else of the listing is kept: a stdio server's entry holds its
-    environment, secrets included."""
+    built-ins), each once."""
+    return list(dict.fromkeys(entry.name for entry in mcp_listing(codex_bin, timeout, cwd, plugins=plugins)))
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A server of Codex's listing, as far as bosun keeps it: its name, and whether Codex reaches it by
+    a URL (else by a command). Nothing else of the listing is kept: a stdio server's entry holds its
+    environment, secrets included, and a URL or a command line can hold a key."""
+
+    name: str
+    by_url: bool = False
+
+
+def mcp_listing(
+    codex_bin: str,
+    timeout: float = MCP_LIST_TIMEOUT_SECONDS,
+    cwd: Path | None = None,
+    *,
+    plugins: bool = True,
+) -> list[Listed]:
+    """Each server of `codex mcp list --json` in <cwd>, as mcp_server_names says, as a Listed."""
     switch = [] if plugins else ["--disable", "plugins"]
     try:
         result = subprocess.run(
@@ -473,7 +496,7 @@ def mcp_server_names(
         raise CodexListError(f"could not run {codex_bin}: {exc.strerror or exc}") from exc
     if result.returncode != 0:
         raise CodexListError(f"exited {result.returncode}")
-    return list(dict.fromkeys(listed_names(result.stdout)))
+    return listed(result.stdout)
 
 
 @dataclass(frozen=True)
@@ -485,6 +508,7 @@ class McpServers:
 
     configured: tuple[str, ...] = ()
     plugins: tuple[str, ...] = ()
+    by_url: tuple[str, ...] = ()  # of <configured>, those Codex reaches by a URL (switched off by one)
 
 
 def mcp_servers(
@@ -492,11 +516,19 @@ def mcp_servers(
 ) -> McpServers:
     """Codex's listing twice, with plugins and without: a server only in the first is a plugin's."""
     every = mcp_server_names(codex_bin, timeout, cwd)
-    configured = mcp_server_names(codex_bin, timeout, cwd, plugins=False)
-    return McpServers(tuple(configured), tuple(name for name in every if name not in configured))
+    configured = mcp_listing(codex_bin, timeout, cwd, plugins=False)
+    names = list(dict.fromkeys(entry.name for entry in configured))
+    return McpServers(
+        tuple(names),
+        tuple(name for name in every if name not in names),
+        tuple(dict.fromkeys(entry.name for entry in configured if entry.by_url)),
+    )
 
 
-def listed_names(text: str) -> list[str]:
+STDIO = "stdio"  # the transport type of a server Codex starts by a command; any other type is a URL's
+
+
+def listed(text: str) -> list[Listed]:
     try:
         entries = json.loads(text)
     except ValueError:
@@ -506,7 +538,14 @@ def listed_names(text: str) -> list[str]:
     names = [entry.get("name") if isinstance(entry, dict) else None for entry in entries]
     if not all(isinstance(name, str) and name for name in names):
         raise CodexListError("a server in it has no name")
-    return [str(name) for name in names]
+    return [Listed(str(entry["name"]), reached_by_url(entry)) for entry in entries]
+
+
+def reached_by_url(entry: dict[str, Any]) -> bool:
+    """Whether a listed server is a URL's, by its transport's type (none: taken for a command's)."""
+    transport = entry.get("transport")
+    kind = transport.get("type") if isinstance(transport, dict) else None
+    return isinstance(kind, str) and kind != STDIO
 
 
 def advisor_pairing(advisor: str, model: str) -> str:
