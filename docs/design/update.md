@@ -363,7 +363,7 @@ Each window gets one of three treatments, decided from the plan and the window's
     for. Ctrl-C leaves them to the check-in loop, which restarts each one once it is idle. For that,
     the update's record keeps the windows still waited for and what was done to each, and `bosun
     launch` records what each window was launched with (below);
-  - *waiting at a permission prompt or a question:* never restarted until it is answered. Such a window
+  - *waiting at a permission prompt or a question,* or at one of its agent's own screens (agent_files.OWN_SCREENS): never restarted until it is answered. Such a window
     never ends its wait by itself, so once every window the update still waits for waits for me, the
     update's own wait ends as Ctrl-C ends it: it names each ("orchestrator waits for your answer at its
     prompt; once you answer, the check-in loop restarts it for the update") and leaves them to the

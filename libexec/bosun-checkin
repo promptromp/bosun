@@ -17,7 +17,7 @@
 # logs "skip: nothing new since HH:MM", which counts as the interval's check-in.
 #
 # It also alerts you (`bosun alert`: macOS notification, Slack DM) once per prompt when a Claude
-# window has waited BOSUN_ALERT_WAITING_MINUTES at a permission prompt or question (check-ins
+# window has waited BOSUN_ALERT_WAITING_MINUTES at a permission prompt, a question or a dialog of its own (check-ins
 # skip the orchestrator until you answer): it runs `bosun watchdog --only waiting`, every few
 # minutes with --loop. Once the watchdog's own launchd agent is installed, it leaves that to it.
 #

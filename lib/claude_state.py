@@ -98,6 +98,7 @@ from agent_files import (
     LaunchSettings,
     Profile,
     Screen,
+    at_own_dialog,
     command_line,
     emit,
     never_asks,
@@ -172,7 +173,12 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime |
     session = agent.get("sessionId")
     found = signals.Signals.load(state, window, session if isinstance(session, str) else None)
     return claude_prompts.read_ask(
-        window, claude_prompts.pending_calls(entries, found), found, since, now or datetime.now(UTC)
+        window,
+        claude_prompts.pending_calls(entries, found),
+        found,
+        since,
+        now or datetime.now(UTC),
+        own_screen=str(agent["waitingFor"]) if at_own_dialog(agent) else None,
     )
 
 
@@ -1935,11 +1941,12 @@ def cmd_registered(args: list[str]) -> int:
 
 def describe(pid: str) -> dict[str, Any] | None:
     """What `bosun sessions` shows of a running Claude: its record's fields (statusUpdatedAt: when
-    its status last changed, epoch milliseconds) and transcript."""
+    its status last changed, epoch milliseconds; waitingFor: what a waiting one waits at, see
+    agent_files.OWN_DIALOG) and transcript."""
     entry = record(pid)
     if entry is None:
         return None
-    keys = ("pid", "sessionId", "name", "status", "statusUpdatedAt", "version", "cwd")
+    keys = ("pid", "sessionId", "name", "status", "statusUpdatedAt", "waitingFor", "version", "cwd")
     described = {key: entry.get(key) for key in keys}
     path = transcript_of(entry)
     described["transcript"] = str(path) if path else None
