@@ -768,9 +768,9 @@ reading of which session is a window's goes through it. The question is behind t
 in `Agent`: Claude Code answers from its transcripts, `agy` says unsupported for now, and `bosun adopt` (A2) asks the
 table ([Agents](docs/design/harnesses.md#whose-a-session-is)). The live run on 0.174 found two more 0.174 facts: the
 input box ends at a rule (fixed with A1), and a repo's own MCP server switched off stopped the window (fixed in the
-pull request stacked on A1's). Open: `agy`'s answer, once its conversation files are understood; the hand-over and
-update parts of `tests/sandbox.sh mac live codex` on the box fix (the stage's budget ran out first); and the Codex
-stand-in drawing 0.174's box between rules, so the smoke suite would catch such a change.
+pull request stacked on A1's). Open: `agy`'s answer, once its conversation files are understood; why a Codex 0.174 repo window's shell tool timed out in
+the live VM, which failed the hand-over and the update's Codex parts of the whole run on both fixes (89 of 98
+passed).
 
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
