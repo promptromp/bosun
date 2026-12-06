@@ -1778,6 +1778,27 @@ L ws set-state widgets active --note reopened >/dev/null
 check "ws list counts by how items were assigned" contains "$(L ws list)" "ws:widget-gen  [active] Automated widget generation | 4 item(s) (explicit 3, inherited 1), 4 open"
 rm "$BOSUN_CONFIG_DIR/workstreams.json"
 
+section projects "projects" covers 'libexec/bosun-ledger,lib/projects.py'
+# Run from a terminal, as I would: this run's own Claude session record set aside (put back at the end), and
+# what changes a project's scope typed at a terminal (a pty, no agent's environment: agent_state.at_terminal).
+mv "$HOME/.claude/sessions/$$.json" "$WORK/own-session.json"
+at_terminal() { env -u CLAUDECODE python3 -c 'import pty, sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)' "$@"; }
+check "project add makes a proposed project" contains "$(L project add gadgets --title 'Gadget catalogue' --repo acme/gadgets --alias gc)" "created: proj:gadgets [project: proposed] Gadget catalogue; repos: acme/gadgets"
+check "a repo is in one project" fails_with "acme/gadgets is already in proj:gadgets" "$BOSUN" ledger project add other --title Other --repo acme/gadgets
+check "upsert never changes a project" fails_with "a project changes only with bosun ledger project" "$BOSUN" ledger transition proj:gadgets active --note sneak
+L upsert 'mypr:acme/gadgets#7' --kind my-pr --title 'Gadget prices' >/dev/null
+check "a proposed project claims no items" contains "$(L list --project unassigned)" "mypr:acme/gadgets#7"
+check "no agent runs it, but not typed at a terminal either: no yes" fails_with "not typed at a terminal" env -u CLAUDECODE "$BOSUN" ledger project set-state gc active --note 'from a pipe'
+check "set-state active from a terminal is my yes" contains "$(at_terminal "$BOSUN" ledger project set-state gc active --note 'I said yes' </dev/null)" "ok: proj:gadgets proposed -> active"
+check "list --project lists the repo's items" contains "$(L list --project gadgets)" "mypr:acme/gadgets#7"
+check "show derives the project" contains "$(L show 'mypr:acme/gadgets#7')" '"basis": "repo"'
+check "project list counts its items" contains "$(L project list)" "proj:gadgets  [active] Gadget catalogue | 1 item(s), 1 open; repos: acme/gadgets"
+check "lint --json is still JSON with projects" bash -c '"$1" ledger lint --json | python3 -c "import json, sys; json.load(sys.stdin)"' _ "$BOSUN"
+check "validate is quiet about a project activated with my yes" bash -c '! "$1" ledger validate | grep -q without-my-yes' _ "$BOSUN"
+check "archiving frees the repo" contains "$(L project set-state gadgets archived --note 'all done')" "ok: proj:gadgets active -> archived"
+mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
+check "from a Claude session, making it active again needs my words" fails_with "needs my yes" "$BOSUN" ledger project set-state gadgets active --note again
+
 section repo-window-prompts "what I say in a repo window, and what a window works on" needs tasks-links-tickets covers 'libexec/bosun-launch,libexec/bosun-ledger,libexec/bosun-hook'
 said_payload='{"hook_event_name":"UserPromptSubmit","session_id":"s-1","prompt":"go with option b for the suites"}'
 check "the prompt hook does nothing while events are off" bash -c '"$1" hook user-prompt --window exporter <<<"$2" && [ "$("$1" ledger said)" = "(nothing I said in a repo window matches)" ]' _ "$BOSUN" "$said_payload"
@@ -7651,8 +7672,10 @@ HAND
   bb kg add-entity repo/acme-billing --name "acme billing" >/dev/null 2>&1
   b_backups="$(find "$B_STATE/backups" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
   out="$(bb update --back --dry-run 2>&1)"
+  # The rules are this checkout's (update_patch.sh changes only the format), so read, not written here.
+  b_rules="$(sed -n 's/^RULES_VERSION = \([0-9]*\)$/\1/p' "$ROOT/lib/ledger.py")"
   check "--back over it keeps both stores, with what was written since" bash -c '
-    grep -q "ledger: kept, with what was written since (format 2, rules 2 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
+    grep -qF "ledger: kept, with what was written since (format 2, rules $2 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1" || { echo "$1"; exit 1; }' _ "$out" "$b_rules"
   bb update --back --yes >"$B/back2.out" 2>&1
   rc=$?
   check "--back --yes (exit 0): the link at v2, nothing frozen, no backup taken" bash -c '
@@ -7666,7 +7689,7 @@ HAND
 
   section update-branch "bosun update --branch: following a branch of the origin, and main again (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,libexec/bosun-update,libexec/bosun-settings,lib/update_back*.py,lib/update_facts.py,lib/update_lookup.py,lib/update_check.py,lib/settings.py,libexec/bosun-ledger'
   # An install of its own at v2, on the releases channel (bosun.env says so), its data v2's (the ledger at
-  # format 2, rules 2). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
+  # format 2, the checkout's rules). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
   # data). (A branch older than the data in a store's rules goes through the same target-check as old-x does:
   # tests/unit/test_update_back.py reads the rules from a version's source, test_update_back_plan.py judges them.)
   mkdir -p "$WORK/r/share" "$WORK/r/state" "$WORK/r/config"

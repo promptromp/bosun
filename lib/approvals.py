@@ -395,6 +395,7 @@ TERMINAL_STATES = {
     "ticket": ("done", "cancelled"),
     "decision": ("applied", "dropped"),
     "workstream": ("done",),
+    "project": ("archived",),
 }
 MERGED = "merged"
 PRODUCES = "produces"

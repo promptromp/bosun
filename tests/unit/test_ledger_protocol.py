@@ -422,7 +422,7 @@ class JournalTest(ProtocolTestCase):
         self.assertGreater(len(made), 1)
         named = {(c["cmd"], c["tx"], c["rules"]) for c in made}
         self.assertEqual(named, {("ledger record-delegation", made[0]["tx"], ledger.RULES_VERSION)})
-        self.assertEqual(ledger.RULES_VERSION, 2)
+        self.assertEqual(ledger.RULES_VERSION, 3)
 
     def test_a_write_that_changes_nothing_adds_nothing(self) -> None:
         before = journal().changes()
