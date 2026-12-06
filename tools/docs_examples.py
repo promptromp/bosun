@@ -254,6 +254,19 @@ def shows_stop(status: Mapping[str, Any]) -> bool:
     return status.get("running") is not False or status.get("stopped") is not None
 
 
+def awake_section(status: Mapping[str, Any]) -> list[Record]:
+    """The keep-awake items, as MenuAwake.swift's `awakeSection` makes them: none from a bosun without
+    `keep_awake`, or while it is stopped."""
+    keep_awake = status.get("keep_awake")
+    if keep_awake is None or status["level"] == "stopped":
+        return []
+    held = keep_awake.get("until") is not None
+    items = [menu_item("Keep Awake Longer" if held else "Keep Mac Awake", submenu=True)]
+    if held:
+        items.append(menu_item("Let the Mac Sleep Now"))
+    return [*items, menu_item("Change Your Hours…")]
+
+
 def menu_sections(status: Mapping[str, Any], update: str | None) -> list[list[Record]]:
     """The menu's items in its sections, as MenuModel.swift's `menu(for:)` makes them for a current status
     with nothing under way. Open Console is shown running: with the app, `bosun init` sets
@@ -269,7 +282,8 @@ def menu_sections(status: Mapping[str, Any], update: str | None) -> list[list[Re
     own = [checks, menu_item("Settings…", key="⌘,"), menu_item("Help", submenu=True)]
     stop = [menu_item("Stop bosun…")] if shows_stop(status) else []
     last = [*stop, menu_item("Quit bosun.app", key="⌘Q")]
-    return [section for section in (actions, [menu_item("Open Console", key="⌘O")], own, last) if section]
+    console = [menu_item("Open Console", key="⌘O")]
+    return [section for section in (actions, awake_section(status), console, own, last) if section]
 
 
 def menu_dot(status: Mapping[str, Any]) -> str:

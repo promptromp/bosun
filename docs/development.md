@@ -257,6 +257,12 @@ the common shapes of a timing assumption, line by line: elapsed time measured (s
 go after a fixed time, a fixed sleep timing what follows it, a sleep of a variable's time, a short sleep typed into a
 pane. A race in another shape is not seen; its few justified exceptions are listed there, each with why.
 
+The unit tests never touch your real bosun either: their conftest points `BOSUN_CONFIG_DIR`, `BOSUN_STATE_DIR`,
+`BOSUN_LOG_DIR` and the tmux socket at scratch folders of each test process (`tests/unit/real_dirs_guard.py`), whatever
+the shell or a bosun window passed on, and a test fails that opens a file under your real state or config folder, or
+runs a bosun program that would use them. Before it, a test that ran `bosun sessions` found your real tmux session
+and logged an error for each run into your real logs, which turned the menu bar red.
+
 Suites of several checkouts (git worktrees, parallel agents) can run on one Mac at the same time. A run keeps its
 HOME, state, config, tmux sockets (`bosun-smoke-<pid>`), stand-ins and the install under test in its own temp folder;
 `tests/unit/test_smoke_state.py` checks one thing about that: no script the suite runs (`tests/smoke.sh`, the update

@@ -554,7 +554,10 @@ commit and fails on a file no rule covers, and on a test the plugin would not se
 it imports (through another test too: that is a map line); `tests/unit/impacted_guard.py` fails a
 test that reads or runs a file whose change would not select it, and says which line to add. The
 unit tests flush the journal with fsync, not F_FULLFSYNC (`conftest.py`): in parallel, F_FULLFSYNC
-queued every worker behind the drive. The smoke suite does the same for the commands it runs
+queued every worker behind the drive. The unit tests run bosun on scratch folders of their own
+(`BOSUN_CONFIG_DIR`, `BOSUN_STATE_DIR`, `BOSUN_LOG_DIR` and a tmux socket, set by `tests/unit/real_dirs_guard.py` from
+`conftest.py`), never on the config a bosun window or the commit hook passes on, and a test that opens a file of my
+real state or config, or runs bosun on them, fails. The smoke suite does the same for the commands it runs
 (`BOSUN_PLAIN_FSYNC=1`, `lib/journal.py`): TEST ONLY, never set it in real use, it weakens the durability of both
 stores, and `bosun doctor` warns while it is set. The suite also keeps its files in its own temp folder, and
 `tests/unit/test_smoke_state.py` fails on a `/tmp/<name>` path in the suite's scripts, so that suites of several

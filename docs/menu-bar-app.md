@@ -36,16 +36,18 @@ Working on bosun itself? `bosun app install --build` builds the app on your Mac 
 
 ## The menu
 
-The first line is a coloured dot and one sentence, with grey lines of detail under it:
+The first line is a coloured dot and one sentence, with lines under it that are sentences too ("3 windows are
+open", "acme-web is waiting for you", "Keeping your Mac awake: 7 h 35 min left, until 18:00"), as dark and as large
+as the items:
 
-- **Green** while bosun runs, with how many windows wait for you and until when the Mac is kept awake.
-- **Grey** while bosun rests outside your hours ("Resting: outside your hours · next start Mon 08:00"), or after
+- **Green** while bosun runs, with how many windows wait for you and how long the Mac is still kept awake.
+- **Grey** while bosun rests outside your hours ("Resting outside your hours until Mon 08:00"), or after
   you stopped it.
 - **Yellow** with a warning, and **red** with an error. "Show What's Wrong..." lists what is wrong.
 
 The items, in order: Start bosun (only while bosun is not running; "Start bosun now" outside your hours), Show
-What's Wrong... (yellow and red only), Open Console, Open Orchestrator, Attach to Session, Check for Updates..., Settings... (⌘,), Help, Stop bosun...
-(while bosun runs) and Quit bosun.app (⌘Q).
+What's Wrong... (yellow and red only), the keep-awake items (below), Open Console, Open Orchestrator, Attach to
+Session, Check for Updates..., Settings... (⌘,), Help, Stop bosun... (while bosun runs) and Quit bosun.app (⌘Q).
 
 - **Show What's Wrong...** also names a window that needs you (at a first-run or trust screen, a question of your
   shell's startup files, or a prompt) and offers "Open <window>": Terminal running `bosun attach <window>`, where
@@ -68,6 +70,13 @@ What's Wrong... (yellow and red only), Open Console, Open Orchestrator, Attach t
   [`bosun update`](updating.md) would do, then runs it. If the update leaves a window waiting at a prompt for
   your answer, it ends without waiting for it: the menu says what the window still gets once you answer it
   ("orchestrator restarts for the update once you answer it"), and Check for Updates... is there again.
+- **Keep Awake Longer** (while the Mac is kept awake) has 1 More Hour, 2 More Hours and 4 More Hours, which move the
+  keep-awake's end that much later; with none held it is **Keep Mac Awake**, with For 1 Hour, For 2 Hours and For 4
+  Hours. **Let the Mac Sleep Now** (while the Mac is kept awake) ends the keep-awake: the Mac then sleeps as it would
+  without bosun, and is not put to sleep. Both act on today only, through [`bosun awake`](commands.md): your hours
+  and tomorrow's start stay as they are, and a Start later today never cuts a longer keep-awake short. **Change Your
+  Hours...** opens Settings, where the schedule is. They are not there while bosun is stopped (its quit already
+  chose whether the Mac may sleep), nor with a bosun older than `bosun awake`.
 - **Open Console** opens the [console](console.md), signed in, in your browser. It is greyed while the console
   is not running.
 - **Help** has the bosun guide, Run bosun doctor, Show Logs, and Uninstall bosun..., which opens Terminal running
@@ -79,8 +88,8 @@ What's Wrong... (yellow and red only), Open Console, Open Orchestrator, Attach t
 | Dot and sentence | Meaning | What the menu offers |
 |---|---|---|
 | Green, "bosun is running" | Windows are open, with how many wait for you and until when the Mac is kept awake | Everything but Start, with "Stop bosun..." |
-| Green, "bosun is running · outside your hours" | Windows are open outside your hours: you started it then, or a morning session runs on past `BOSUN_AWAKE_UNTIL`. Its check-ins and events run while it runs, whatever the hour; only the keep-awake ends at its time | As green |
-| Grey, "Resting: outside your hours · next start Mon 08:00" | Not running, all well, outside your hours (not one of `BOSUN_DAYS`, or outside `BOSUN_START_TIME` to `BOSUN_AWAKE_UNTIL`), with the next automatic start (no "next start" when none is scheduled) | "Start bosun now" first |
+| Green, "bosun is running outside your hours" | Windows are open outside your hours: you started it then, or a morning session runs on past `BOSUN_AWAKE_UNTIL`. Its check-ins and events run while it runs, whatever the hour; only the keep-awake ends at its time | As green |
+| Grey, "Resting outside your hours until Mon 08:00" | Not running, all well, outside your hours (not one of `BOSUN_DAYS`, or outside `BOSUN_START_TIME` to `BOSUN_AWAKE_UNTIL`), with the next automatic start (no "until" when none is scheduled) | "Start bosun now" first |
 | Green, "bosun is starting (the morning run)" | The morning run is setting bosun up and no window is open yet: at your start time, or after Start bosun now outside your hours (yellow, "..., with a warning", if something warns meanwhile) | Everything but Start and "Stop bosun...": the run is the start (opening `bosun.app` starts no second one) |
 | Yellow, "bosun is running, with a warning" | The watchdog is not running, a check warns, there were errors in the last hour, or a window could not start | "Show What's Wrong..." lists them; everything else as green |
 | Red, "bosun is not running" | It should be (inside your hours, and you did not stop it), or the morning run failed; a quit that did not finish shows as an error too | "Start bosun" first, then "Show What's Wrong..." |

@@ -4625,14 +4625,14 @@ section status-json "status --json (the menu bar app's one source of how bosun i
 said_has() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(not eval(sys.argv[2]))' "$1" "$2"; }
 status_out="$("$BOSUN" status --json </dev/null)"
 status_rc=$?
-check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention clearable orchestrator logs".split())'
+check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until keep_awake stopped schedule update console problems attention clearable orchestrator logs".split())'
 check "... exit 0" test "$status_rc" -eq 0
 check "... its console is not running and the address, which carries the token, is never in it" said_has "$status_out" 'd["console"] == {"running": False, "url": None} and "?t=" not in json.dumps(d)'
 away_from_midnight() {
   local now=$((10#$(date +%H%M)))
   [ "$now" -gt 30 ] && [ "$now" -lt 2359 ]
 }
-check "with no window open, outside the awake hours, it does not say bosun is running: it is resting, not stopped, and says the hours" awake_outside status_has 'd["windows"] == 0 and d["sentence"] != "bosun is running" and d["sentence"].startswith("Resting: outside your hours") and d["schedule"]["in_hours"] is False and d["starting"] is False and d["stopped"] is None and d["update"] == {"state": "none", "waiting_for": [], "last": None}'
+check "with no window open, outside the awake hours, it does not say bosun is running: it is resting, not stopped, and says the hours" awake_outside status_has 'd["windows"] == 0 and d["sentence"] != "bosun is running" and d["sentence"].startswith("Resting outside your hours") and d["schedule"]["in_hours"] is False and d["starting"] is False and d["stopped"] is None and d["update"] == {"state": "none", "waiting_for": [], "last": None}'
 if away_from_midnight; then
   check "... and inside them, a stop made today is stopped, the morning not paused, and nothing is wrong" awake_all_day status_has 'd["windows"] == 0 and d["level"] == "stopped" and d["sentence"].startswith("bosun is stopped (bosun stop at ") and d["stopped"]["morning_paused"] is False and d["problems"] == []'
 fi
@@ -4873,6 +4873,53 @@ rm -f "$BOSUN_STATE_DIR/quit.json" "$BOSUN_STATE_DIR/console/wanted" "$BOSUN_STA
 # current time, so these hold whatever time the suite runs at: a window ending in 20 minutes that began 2 minutes
 # ago is inside (an end earlier than the start runs past midnight, which the window rule handles), one that is 10
 # to 20 minutes ahead is outside, and with every day but today's and yesterday's scheduled, no window holds now.
+section awake "awake (the keep-awake for today: longer, sleep, and a Start that leaves a longer one alone)" covers 'libexec/bosun-awake,lib/keep_awake.py,libexec/bosun-morning,libexec/bosun-status,libexec/bosun-stop,lib/menu_status.py'
+# A caffeinate that writes down what it was asked and, for a keep-awake, lives as long as the real one: a sleep run
+# through a link named caffeinate (bosun ends only a process of that name; a link, as a copied system binary dies).
+AWAKE_BIN="$WORK/awake-bin"
+AWAKE_LOG="$WORK/awake-caffeinate.log"
+mkdir -p "$AWAKE_BIN"
+ln -sf /bin/sleep "$AWAKE_BIN/caffeinate"
+printf '#!/bin/sh\necho "$*" >>"%s"\ncase "$1" in -i) exec "%s" "$4" ;; esac\nexit 0\n' "$AWAKE_LOG" "$AWAKE_BIN/caffeinate" >"$HOME/.local/bin/caffeinate"
+chmod +x "$HOME/.local/bin/caffeinate"
+: >"$AWAKE_LOG"
+"$BOSUN" stop >/dev/null 2>&1
+awake_json() { # <python condition over d, what bosun awake <args> --json printed>; the args come after
+  local cond="$1"
+  shift
+  "$BOSUN" awake "$@" --json </dev/null 2>/dev/null | python3 -I -c 'import datetime, json, sys; d = json.load(sys.stdin); sys.exit(not eval(sys.argv[1]))' "$cond"
+}
+ends_in() { # <minutes>: what is left of d["until"], an ISO time, is that many minutes, give or take the run's seconds
+  echo "d['until'] is not None and $1 * 60 - 60 < (datetime.datetime.fromisoformat(d['until']) - datetime.datetime.now().astimezone()).total_seconds() <= $1 * 60 + 5"
+}
+awake_pid() { cat "$BOSUN_STATE_DIR/keep-awake-smoke.pid"; }
+awake_runs() { ps -p "$1" -o comm= 2>/dev/null | grep -q caffeinate; } # <pid>
+
+check "with none held it says the Mac may sleep, and --json's until is null" bash -c '"$1" awake </dev/null | grep -qx "The Mac may sleep: no keep-awake is held." && "$1" awake --json </dev/null | grep -qx "{\"contract\":1,\"until\":null}"' _ "$BOSUN"
+check "longer 60 with none held keeps the Mac awake an hour from now" awake_json "$(ends_in 60)" longer 60
+check "... with caffeinate asked for exactly that" grep -qx -- "-i -s -t 3600" "$AWAKE_LOG"
+awake_first="$(awake_pid)"
+check "... and the caffeinate runs" awake_runs "$awake_first"
+check "... the text says until when" bash -c '"$1" awake </dev/null | grep -Eqx "The Mac is kept awake until [0-9]{2}:[0-9]{2}\."' _ "$BOSUN"
+check "longer 30 moves the end half an hour later" awake_json "$(ends_in 90)" longer 30
+check "... in a new caffeinate, the old one ended" bash -c '[ "$(cat "$1")" != "$2" ] && ! ps -p "$2" -o comm= 2>/dev/null | grep -q caffeinate' _ "$BOSUN_STATE_DIR/keep-awake-smoke.pid" "$awake_first"
+check "status --json says the end in keep_awake, a full time" bash -c '"$1" status --json </dev/null | python3 -I -c "import datetime, json, sys; d = json.load(sys.stdin)[\"keep_awake\"]; sys.exit(not ($2))"' _ "$BOSUN" "$(ends_in 90)"
+awake_second="$(awake_pid)"
+awake_morning="$(env BOSUN_DAYS=MTWRFSU BOSUN_START_TIME="$(date -v-2M +%H:%M)" BOSUN_AWAKE_UNTIL="$(date -v+20M +%H:%M)" BOSUN_NETWORK_PROBE_URL=file:///dev/null "$BOSUN" morning --now --skip-setup </dev/null 2>&1)"
+check "a Start inside the hours, which would hold it 20 minutes, leaves the longer keep-awake as it is" bash -c 'grep -q "the keep-awake already runs longer" <<<"$1" && ! grep -q "holding keep-awake for " <<<"$1"' _ "$awake_morning"
+check "... the same caffeinate, the same end" bash -c '[ "$(cat "$1")" = "$2" ] && ps -p "$2" -o comm= | grep -q caffeinate' _ "$BOSUN_STATE_DIR/keep-awake-smoke.pid" "$awake_second"
+check "... and --json still says it" awake_json "$(ends_in 90)"
+check "sleep ends it: until null" awake_json "d['until'] is None" sleep
+check "... the caffeinate gone, with its files" bash -c '[ ! -e "$1/keep-awake-smoke.pid" ] && [ ! -e "$1/keep-awake-smoke.json" ]' _ "$BOSUN_STATE_DIR"
+check "... and the process" wait_for 30 bash -c '! ps -p "$1" -o comm= 2>/dev/null | grep -q caffeinate' _ "$awake_second"
+check "sleep with none held is no error" awake_json "d['until'] is None" sleep
+check "longer refuses 0 minutes as a usage error" fails_with_status 2 "longer takes the minutes to add, 1 to 720" "$BOSUN" awake longer 0
+check "... and more than 720" fails_with_status 2 "1 to 720" "$BOSUN" awake longer 721
+check "... and no minutes" fails_with_status 2 "1 to 720" "$BOSUN" awake longer
+check "an unknown word is a usage error" fails_with_status 2 "unknown argument: soon" "$BOSUN" awake soon
+"$BOSUN" stop >/dev/null 2>&1
+plain_fake caffeinate
+
 section morning-now "morning --now (the morning run at any hour or day)" needs quit covers 'libexec/bosun-morning,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
 today_letter="$(printf MTWRFSU | cut -c "$(date +%u)")"
 yesterday_letter="$(printf MTWRFSU | cut -c "$(date -v-1d +%u)")"
