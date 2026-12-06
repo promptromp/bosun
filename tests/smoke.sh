@@ -3751,8 +3751,16 @@ FAKE
 chmod +x "$WORK/queue-claude"
 tmux -L "$SOCKET" new-window -d -t "=smoke:" -n queuing "$WORK/queue-claude; sleep 1"
 wait_for 30 claude_in queuing
+queue_out="$("$BOSUN" send --no-item queuing "rebase on main" 2>&1)"
 check "send counts a message a busy Claude queued as delivered, though its input line still shows it" contains \
-  "$("$BOSUN" send --no-item queuing "rebase on main" 2>&1)" "delivered to smoke:queuing (queued:"
+  "$queue_out" "delivered to smoke:queuing (queued:"
+check "... and, not sent for the relay, prints no delivery line" bash -c '! grep -q "^delivery:" <<<"$1"' _ "$queue_out"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n relayqueue "$WORK/queue-claude; sleep 1"
+wait_for 30 claude_in relayqueue
+check "... and for the relay (the phone), ends with how: queued, which the phone shows as delivered" bash -c '
+  out="$(BOSUN_VIA_RELAY=1 "$1" send --no-item relayqueue - <<<"rebase on main" 2>/dev/null)" &&
+  [ "$(printf "%s\n" "$out" | tail -1)" = "delivery: queued" ]' _ "$BOSUN"
+tmux -L "$SOCKET" kill-window -t "=smoke:relayqueue"
 tmux -L "$SOCKET" new-window -d -t "=smoke:" -n stuck "$WORK/queue-claude no; sleep 1"
 wait_for 30 claude_in stuck
 check "... and still fails when the transcript has no such message" fails_with "is still in window 'stuck''s input line" \
@@ -3882,8 +3890,9 @@ phone_echo_in_orch() { # the orchestrator's pane runs the echo fake, recorded as
 }
 check "the orchestrator's window runs the echo fake" wait_for 30 phone_echo_in_orch
 phone_hash="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash(sys.argv[2]))' "$ROOT/lib" "go with option b")"
-check "via relay delivers my message" bash -c '
-  BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"go with option b" >/dev/null 2>&1' _ "$BOSUN"
+check "via relay delivers my message, and ends with how: taken" bash -c '
+  out="$(BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"go with option b" 2>/dev/null)" &&
+  [ "$(printf "%s\n" "$out" | tail -1)" = "delivery: taken" ]' _ "$BOSUN"
 check "... into the window" wait_for 30 grep -qx "go with option b" "$WORK/phone-received.txt"
 check "via relay notes the phone" grep -q "\"window\": \"orch\".*\"hash\": \"$phone_hash\"" "$BOSUN_STATE_DIR/events/phone.jsonl"
 check "... and not as bosun's paste" bash -c '! grep -qs "$1" "$2"' _ "$phone_hash" "$BOSUN_STATE_DIR/events/pasted.jsonl"

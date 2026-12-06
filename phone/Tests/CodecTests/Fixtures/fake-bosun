@@ -8,6 +8,7 @@
 #   FAKE_BOSUN_REPORT    what `phone report --json` prints (else a small sample)
 #   FAKE_BOSUN_SIGNAL    kill itself with this signal, after logging its arguments
 #   FAKE_BOSUN_STDERR    what it prints on standard error
+#   FAKE_BOSUN_STDOUT    what it prints on standard output last, just before it exits
 #   FAKE_BOSUN_EXIT      its exit status (default 0)
 #
 # `phone report --json` prints the report. Any other call appends its arguments and its standard input to the
@@ -51,5 +52,8 @@ fi
 
 if [ -n "${FAKE_BOSUN_STDERR:-}" ]; then
   printf '%s' "$FAKE_BOSUN_STDERR" >&2
+fi
+if [ -n "${FAKE_BOSUN_STDOUT:-}" ]; then
+  printf '%s' "$FAKE_BOSUN_STDOUT"
 fi
 exit "${FAKE_BOSUN_EXIT:-0}"

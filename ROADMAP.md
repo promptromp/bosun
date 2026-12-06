@@ -601,6 +601,13 @@ of the card reads the closes too. Before it is installed: the `Closes` record ty
 in [the next build](docs/design/phone.md#the-next-build). iOS's limits stay: a silent push comes when iOS chooses
 and never to an app swiped closed.
 
+**Done (2026-12-06): a message to a busy window says it was delivered.** Tell a window to a busy agent ended as a
+bare "Done", which read as if it waited on the agent's reply. Under the relay, `bosun send` now ends with how it
+delivered, and the phone shows "Delivered, it takes it when its turn ends". It never waited on the agent: the
+command is final as soon as `send` returns. The relay now also logs each command's request, claim and finish
+times in `relay.launchd.out`, so a slow "Sent" can be traced next time. It reaches the phone with a bosun update, a
+relay build and a TestFlight build.
+
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
 and Reject behind Face ID, in the app, the notification and the card, with its subtitle under the title; every other

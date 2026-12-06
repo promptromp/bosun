@@ -49,7 +49,8 @@ build guidance". The phone app is in [its design note](phone.md).
 2. **The phone's answer reaches that window** only if it still waits at the same prompt. It never reaches a later
    prompt, and never arrives twice.
 3. **A window takes a message from the phone,** by `bosun send`'s rules: an idle window takes it at once, a busy one
-   adds it to the running turn, and a waiting one refuses it.
+   queues it and takes it when its turn ends (the phone says "Delivered, it takes it when its turn ends"), and a
+   waiting one refuses it.
 4. **Start, stop, refresh, update and the schedule work from the phone,** through the commands in
    [the phone app's design note](phone.md#mac-commands). Start works while bosun is stopped or quit.
 5. **The relay holds no logic of bosun's.** It runs bosun's commands, and the phone shows what `bosun phone report
@@ -256,6 +257,10 @@ it still waits at that ask: the same agent, session and tool call. Right before 
   - text starting with `/` is refused, since a slash command can change settings for every session.
 - **The result:** what `send`'s exit status means ("not delivered: the window is busy, waiting for you, or gone
   (exit 1)") becomes the command's result; its standard error never leaves the Mac (see the commands below).
+- **Delivered to a busy agent:** under the relay, `send`'s last line on standard output says how it delivered,
+  `delivery: queued` or `delivery: taken`. Queued becomes the result `queued`, which the phone shows as "Delivered,
+  it takes it when its turn ends" instead of "Done". Either way the command is final as soon as `send` returns: it
+  never waits on the agent's turn. An older bosun prints no such line, and its result stays `ok`.
 - **It counts as yours:** bosun records it as something you said in that window, tagged "from the phone". It feeds
   the window's activity and its current item, as your typing does. It is never a quote for an approval.
   - **How:** the phone's send path writes its own list of hashes, beside the list of bosun's pastes.
@@ -279,7 +284,12 @@ The plist's values:
 - `AbandonProcessGroup`, so that a detached `bosun update` survives the relay's restart;
 - `AssociatedBundleIdentifiers` set to the relay's bundle id, so Login Items names the relay;
 - the template environment of bosun's other jobs;
-- standard input from `/dev/null`, one log in bosun's log folder, and `Umask` 077;
+- standard input from `/dev/null`, one log in bosun's log folder (`relay.launchd.out`, which the morning run
+  keeps in bounds and uninstall removes), and `Umask` 077. Besides setup problems, the relay writes one line there
+  per command claimed, finished, expired or refused (decided by the owner, 2026-12-06, so that a slow "Sent" can be
+  diagnosed). A claimed line gives the record's iCloud creation date and the seconds the claim took; a finished line
+  gives the result and the seconds bosun took, and a finish that reached iCloud a second or more after bosun ended
+  gets one more line saying when. It holds only ids, actions, times and results, never a message's text;
 - `ProcessType` left at the default until the cadence test.
 
 **Quit and stop** leave the relay running, since it is how the phone starts bosun. Neither touches it today, so

@@ -92,6 +92,16 @@
       XCTAssertEqual(report.mac.name, "acme-laptop")
     }
 
+    func testTheLastLineASendPrintsAsItExitsIsRead() async {
+      // More than a pipe's buffer before it, so the last line is still in the pipe when the child is reaped.
+      let before = String(
+        repeating: "2026-12-06 11:11:25 [send] waiting to paste into bosun:orch\n", count: 2_000)
+      let result = await runner(["FAKE_BOSUN_STDOUT": before + "delivery: queued\n"])
+        .run(["send", "--no-item", "orch", "-"], input: "go with option b", timeout: 10)
+      XCTAssertEqual(result.exit, 0)
+      XCTAssertEqual(CommandResult.success(.message, result), CommandResult.queued)
+    }
+
     func testLargeOutputIsReadWhileLargeUnreadInputIsWritten() async {
       let report = String(repeating: "x", count: 200_000)
       let input = String(repeating: "y", count: 300_000)

@@ -5,6 +5,18 @@
 import Foundation
 
 enum CommandResult {
+  /// A message a busy agent queued, to take when its turn ends: `bosun send`'s "delivery: queued" line.
+  static let queued = "queued"
+  static let ok = "ok"
+
+  /// The result for a run that exited 0: for a message, whether its window took it or queued it (the last line of
+  /// `bosun send`'s standard output under the relay); "ok" for everything else, and for a send that does not say.
+  static func success(_ action: CommandAction, _ result: RunResult) -> String {
+    guard action == .message else { return ok }
+    let lines = (String(bytes: result.stdout, encoding: .utf8) ?? "").split(whereSeparator: \.isNewline)
+    return lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } == "delivery: queued" ? queued : ok
+  }
+
   /// The result for a run that did not exit 0.
   static func failure(_ action: CommandAction, _ result: RunResult) -> String {
     guard let code = result.exit else { return result.lastErrorLine }

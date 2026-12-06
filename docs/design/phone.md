@@ -396,7 +396,10 @@ From the TestFlight builds' reviews, in order:
 4. **A late request on the device** ([above](#a-request-that-comes-late)): with the relay stopped, send two
    requests, wait more than 10 minutes, start the relay. Both should arrive quietly with their own text (`nse-late`
    in the Mac's `watch`), the card update with `claim=none`, and no "bosun needs you".
-5. **A lost reply when saving a command** can still lead, on one path, to a second send.
+5. **A lost reply when saving a command** can still lead, on one path, to a second send. **And a message to a busy
+   window on the device** (with the relay and bosun of the build that brings it): tell a window that is mid-turn,
+   and the sheet should end as "Delivered, it takes it when its turn ends", not "Done"; `relay.launchd.out` should
+   have the command's claimed and finished lines.
 6. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
 7. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
    cards with what answering does, the fold, snooze and the Working list.

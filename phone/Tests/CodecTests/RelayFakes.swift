@@ -240,12 +240,21 @@ actor FakeStore: RecordStore {
   }
 }
 
+/// The relay's log lines, kept.
+final class FakeLog: RelayLog, @unchecked Sendable {
+  private let lock = NSLock()
+  private var kept: [String] = []
+  var lines: [String] { lock.withLock { kept } }
+  func line(_ text: String) { lock.withLock { kept.append(text) } }
+}
+
 /// The engine with its fakes, as every test builds it.
 struct RelayRig {
   let clock: FakeClock
   let states: FakeStates
   let bosun: FakeBosun
   let store: FakeStore
+  let log = FakeLog()
   let engine: RelayEngine
 
   init(state: RelayState = RelayState(), store: FakeStore = FakeStore(), clock: FakeClock = FakeClock()) {
@@ -255,7 +264,7 @@ struct RelayRig {
     self.store = store
     engine = RelayEngine(
       store: store, bosun: bosun, clock: clock, states: states, deploymentFallback: "acme-fallback",
-      build: "20261204.1200")
+      build: "20261204.1200", log: log)
   }
 
   /// A rig on the same store and clock, starting from this one's saved state: the relay restarted.

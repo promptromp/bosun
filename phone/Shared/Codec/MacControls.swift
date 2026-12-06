@@ -256,13 +256,16 @@ enum CommandText {
     }
   }
 
+  /// A message a busy agent queued: delivered, final, though the agent reads it only when its turn ends.
+  static let deliveredQueued = "Delivered, it takes it when its turn ends"
+
   /// Sent / Running / Done / Failed: <result> / Expired; "Waiting for <Mac> to wake" while the
-  /// command waits and the Mac's report is not fresh.
+  /// command waits and the Mac's report is not fresh. A message a busy agent queued is `deliveredQueued`.
   static func stateLine(_ state: CommandState, result: String, mac: String, macFresh: Bool) -> String {
     switch state {
     case .requested: return macFresh ? "Sent" : "Waiting for \(mac) to wake"
     case .running: return "Running"
-    case .done: return "Done"
+    case .done: return result == CommandResult.queued ? deliveredQueued : "Done"
     case .failed: return result.isEmpty ? "Failed" : "Failed: \(result)"
     case .expired: return "Expired"
     }
