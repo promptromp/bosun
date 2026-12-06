@@ -24,6 +24,7 @@ URL = "https://github.com/acme/exporter/pull/102"
 OTHER = "https://github.com/acme/exporter/pull/103"
 START = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
 RUN_URL = "https://github.com/acme/exporter/actions/runs/1"
+OTHER_RUN_URL = "https://github.com/acme/exporter/actions/runs/2"
 
 
 def pr(
@@ -55,6 +56,25 @@ def group_run(
     }
 
 
+def entry(added: str = "", queued: bool = False) -> str:
+    """gh api's lines for the PR's merge-queue events (queue_watch.ENTRY_JQ): an earlier entry that left,
+    then one added at <added>, still in the queue or left again; none without <added>."""
+    if not added:
+        return ""
+    events = [
+        ("added_to_merge_queue", "2026-01-01T00:00:00Z"),
+        ("removed_from_merge_queue", "2026-01-01T00:10:00Z"),
+    ]
+    events.append(("added_to_merge_queue", added))
+    if not queued:
+        events.append(("removed_from_merge_queue", added))
+    return "".join(json.dumps({"event": e, "created_at": at}) + "\n" for e, at in events)
+
+
+def number_of(args: list[str]) -> int:
+    return int(args[1].split("/issues/", 1)[1].split("/", 1)[0])
+
+
 class FakeGitHub:
     """Rounds of GitHub: each round's PRs (by number), merge-group runs and checks (by number)."""
 
@@ -70,6 +90,8 @@ class FakeGitHub:
         state = self.now()
         if args[:2] == ["run", "list"]:
             return json.dumps(state.get("runs", []))
+        if args[0] == "api":
+            return str(state.get("entries", {}).get(number_of(args), entry()))
         number = int(args[2].rsplit("/", 1)[1])
         if "fail" in state and number in state["fail"]:
             raise queue_watch.QueueWatchError("gh pr view failed: HTTP 502")
@@ -252,3 +274,52 @@ class LimitsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CurrentEntryTest(unittest.TestCase):
+    """A PR re-queued after a failed queue run, as one was: its new runs shared the failed run's branch, and
+    the wait ended on the old failure. Only the current entry's runs count now."""
+
+    def test_re_queued_after_a_failure_waits_for_the_new_run_and_its_merge(self) -> None:
+        failed = group_run(102, -30, conclusion="failure")
+        requeued = (START + timedelta(minutes=5)).isoformat()
+        new = {**failed, "createdAt": (START + timedelta(minutes=6)).isoformat(), "url": OTHER_RUN_URL}
+        new["conclusion"] = "success"
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "runs": [failed]},  # the failed entry, before the re-queue
+            {"prs": {102: pr()}, "runs": [failed], "entries": {102: entry(requeued, queued=True)}},
+            {
+                "prs": {102: pr()},
+                "runs": [failed, {**new, "status": "in_progress", "conclusion": ""}],
+                "entries": {102: entry(requeued, queued=True)},
+            },
+            {
+                "prs": {102: pr()},
+                "runs": [failed, new],
+                "entries": {102: entry(requeued)},
+            },  # passed, not merged
+            {"prs": {102: pr(state="MERGED")}},
+        ]
+        code, lines, _ = wait(rounds, URL, "--for", "600")
+        self.assertEqual(code, pr_wait.DONE, lines)
+        self.assertEqual(
+            lines,
+            [
+                f"{URL}: open; no merge-queue run seen yet",
+                f"{URL}: in the merge queue",
+                f"{URL}: in the merge queue ({OTHER_RUN_URL})",
+                f"{URL}: open; no merge-queue run seen yet",
+                f"{URL}: merged",
+                "done: 1 PR(s) merged",
+            ],
+        )
+
+    def test_the_failure_of_the_current_entry_ends_it_even_from_before_the_wait(self) -> None:
+        """With the enqueue known, a group after it is the entry's own, whenever the wait started."""
+        requeued = (START - timedelta(minutes=10)).isoformat()
+        failed = group_run(102, -5, conclusion="failure")
+        code, lines, _ = wait(
+            [{"prs": {102: pr()}, "runs": [failed], "entries": {102: entry(requeued)}}], URL
+        )
+        self.assertEqual(code, pr_wait.ACTION, lines)
+        self.assertIn(f"its merge-queue run failed ({RUN_URL})", lines[0])

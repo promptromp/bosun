@@ -183,6 +183,10 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done (2026-12-06): only the current queue entry counts.** A PR re-queued after a failed queue run got new runs
+on the same queue branch, and `pr-wait` ended on the old failure. Both commands now read the PR's queue entry
+from its issue events (in the queue now, and its latest enqueue) and judge only the runs created after that enqueue.
+
 **Done on bosun's side (2026-12-05): long commands answerable from the phone.** A Bash permission whose
 command is longer than an ask's 600-character body went to the phone as answer-at-the-Mac. bosun now sends the
 whole command (up to 10,000 characters, nothing in it redacted) as the kind `command`, its own record, while the

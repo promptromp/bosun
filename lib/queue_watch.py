@@ -7,11 +7,15 @@ A merge I approve is run once (`gh pr merge <url> --squash`, or `--squash --auto
 history then has its `proposal-done` entry, the **merge run**. GitHub may still not merge the PR: it
 leaves the merge queue silently when a merge ahead of it makes it conflict with its base, and a failed
 queue run takes it out and turns auto-merge off. Either way the approval is used up and nothing tells
-the orchestrator. GitHub shows no "in the queue" field (`autoMergeRequest` is empty while a PR is
-queued, as once it was dropped), so a drop is read from what it leaves:
+the orchestrator. `autoMergeRequest` is empty while a PR is queued, as once it was dropped, so a drop is
+read from what it leaves, and from the PR's place in the queue, which its issue events give (its last
+`added_to_merge_queue`, and whether a `removed_from_merge_queue` came after it: the current entry):
 
-- the PR is open, and the latest merge group for it since the merge run (its runs on
-  `gh-readonly-queue/<base>/pr-<N>-*`) is not still running: one that is means the PR is queued;
+- the PR is open and not in the queue now, and the latest merge group for it since the merge run and
+  since its latest enqueue (its runs on `gh-readonly-queue/<base>/pr-<N>-*` created after both) is not
+  still running: one that is means the PR is queued. A re-queued PR's new runs may share the old entry's
+  branch (the base has not moved), so a run is told apart by when it was created, never by its branch:
+  an earlier entry's failed run says nothing about this one;
 - GitHub says the PR conflicts with its base (`mergeable` CONFLICTING or `mergeStateStatus` DIRTY):
   **conflict**, also with auto-merge on, since such a PR gets no checks and would wait for ever (then
   it needs no new proposal: auto-merge queues it once the window took the base branch);
@@ -22,13 +26,13 @@ Anything else is no verdict: UNKNOWN (GitHub has not computed it yet) is read ag
 cancelled group alone says nothing. Watched: every open my-pr item with a merge run (the orchestrator
 moves one to merged once GitHub merged it); with --id, those items whatever their state.
 
-Each drop is recorded once per merge run on its item, as a `queue-dropped` history entry (no state
-change), and with BOSUN_EVENTS_ENABLED=1 queued as a `merge-queue` event; a merge run again resets
-it. The next step: the PR's window takes its base branch (conflict) or fixes it (a real failure),
-then a fresh merge proposal for me, since the approval was used. The output has one line per drop
-still standing (--quiet: only the ones new in this run). --dry-run records and queues nothing.
-GitHub is only read, through `gh pr view` and `gh run list`. A write the update gate refuses
-(lib/update_gate.py) runs the whole watch again on the installed version: a drop is recorded once.
+Each drop is recorded once per merge run on its item, as a `queue-dropped` history entry (no state change),
+and with BOSUN_EVENTS_ENABLED=1 queued as a `merge-queue` event; a merge run again resets it. The next step:
+the PR's window takes its base branch (conflict) or fixes it (a real failure), then a fresh merge proposal for
+me, since the approval was used. The output has one line per drop still standing (--quiet: only the ones new
+in this run). --dry-run records and queues nothing. GitHub is only read, through `gh pr view`, `gh api` (the
+PR's issue events) and `gh run list`. A write the update gate refuses (lib/update_gate.py) runs the whole
+watch again on the installed version: a drop is recorded once.
 """
 
 from __future__ import annotations
@@ -62,7 +66,11 @@ CONFLICT = "conflict"
 FAILED_RUN = "failed-run"
 FAILED_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
 PR_FIELDS = "state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number"
-PR_URL = re.compile(r"^https://[^/]+/(?P<repo>[^/]+/[^/]+)/pull/\d+")
+PR_URL = re.compile(r"^https://[^/]+/(?P<repo>[^/]+/[^/]+)/pull/(?P<number>\d+)")
+ADDED, REMOVED = "added_to_merge_queue", "removed_from_merge_queue"
+# The PR's merge-queue events, oldest first, one JSON object a line (gh api --paginate --jq).
+ENTRY_JQ = '.[] | select(.event == "added_to_merge_queue" or .event == "removed_from_merge_queue")'
+ENTRY_JQ += " | {event, created_at}"
 RUN_FIELDS = "headBranch,status,conclusion,createdAt,url"
 
 # How the watch reads GitHub (its tests pass their own): gh's arguments and seconds -> its stdout.
@@ -93,6 +101,14 @@ class PullRequest:
     auto_merge: bool
     base: str
     number: int
+
+
+@dataclass(frozen=True)
+class Entry:
+    """A PR's current merge-queue entry: when it was last added ("" if never) and whether it is queued now."""
+
+    enqueued_at: str = ""
+    queued: bool = False
 
 
 @dataclass(frozen=True)
@@ -213,6 +229,37 @@ def read_pr(url: str, runner: Runner) -> PullRequest:
         str(data.get("baseRefName") or ""),
         int(data.get("number") or 0),
     )
+
+
+def queue_event(line: str) -> dict[str, Any]:
+    """One line of ENTRY_JQ's output: a merge-queue event."""
+    event = parsed(line)
+    if not isinstance(event, dict) or event.get("event") not in (ADDED, REMOVED):
+        raise QueueWatchError("gh api printed an event that is not a merge-queue one")
+    return event
+
+
+def entry_of(text: str) -> Entry:
+    """The Entry of the PR's merge-queue events (ENTRY_JQ's lines, oldest first): the last add, and whether
+    no removal came after it."""
+    events = [queue_event(line) for line in text.splitlines() if line.strip()]
+    added = [str(e.get("created_at") or "") for e in events if e["event"] == ADDED]
+    return Entry(added[-1] if added else "", bool(events) and events[-1]["event"] == ADDED)
+
+
+def read_entry(url: str, runner: Runner) -> Entry:
+    found = PR_URL.match(url)
+    if not found:
+        raise QueueWatchError(f"not a PR URL: {url}")
+    path = f"repos/{found['repo']}/issues/{found['number']}/events?per_page=100"
+    return entry_of(runner(["api", path, "--paginate", "--jq", ENTRY_JQ], SECONDS_PER_CALL))
+
+
+def entry_since(since: str, entry: Entry) -> str:
+    """The later of <since> and the entry's enqueue: runs from before either belong to no current entry."""
+    if not entry.enqueued_at or not since:
+        return entry.enqueued_at or since
+    return max(since, entry.enqueued_at, key=parse_time)
 
 
 def read_runs(repo: str, since: str, runner: Runner) -> list[Run]:
@@ -343,7 +390,11 @@ class Reader:
         pr = read_pr(w.url, self.runner)
         if pr.state != "OPEN" or (pr.auto_merge and not conflicts(pr)):
             return None
-        found = verdict(pr, latest_group(self.repo_runs(repository(w.url), since), pr, w.merge_at))
+        entry = Entry() if conflicts(pr) else read_entry(w.url, self.runner)  # a conflict needs no entry
+        if entry.queued:
+            return None
+        runs = self.repo_runs(repository(w.url), since)
+        found = verdict(pr, latest_group(runs, pr, entry_since(w.merge_at, entry)))
         return Drop(w, found[0], found[1], pr.base, pr.auto_merge) if found else None
 
 

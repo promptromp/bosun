@@ -4466,6 +4466,7 @@ echo "hint: a hint gh prints beside its JSON" >&2
 case "\$1 \$2" in
   "pr view") cat "$WORK/queue-pr.json" ;;
   "run list") cat "$WORK/queue-runs.json" ;;
+  "api repos/"*) ;; # the PR's merge-queue events: none, never queued
   *) exit 1 ;;
 esac
 FAKE
@@ -4494,6 +4495,7 @@ echo "hint: a hint gh prints beside its JSON" >&2
 case "\$1 \$2" in
   "pr view") cat "$WORK/pw-pr.json" ;;
   "run list") printf '[]' ;;
+  "api repos/"*) ;; # the PR's merge-queue events: none, never queued
   *) exit 1 ;;
 esac
 FAKE
