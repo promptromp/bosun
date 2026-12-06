@@ -2313,6 +2313,9 @@ fx_defaults() { # the part's settings and what its steps hand on, set when it st
   SRV_TOKEN=""
   RESUME_WID=""
   FX_LAST_PROMPT='(.payload["input-messages"]? // []) | last // "" | tostring | contains($t)'
+  # Prompts are response_item messages of role user (0.174.0; a session's environment_context is one too), not events.
+  FX_PROMPTS='select(.type == "response_item" and .payload.type? == "message" and .payload.role? == "user")
+    | .payload.content[]? | select(.type? == "input_text") | .text'
 }
 fxt() {
   tmux -L facts "$@"
@@ -2480,12 +2483,15 @@ fx_notify_fact() { # <key> <label>: the turn-end reports the starts labelled <la
        last_prompt: (($p["input-messages"]? // []) | last // null), reply: (($p["last-assistant-message"]? // "") | tostring | .[:80])}]' \
     "$FX_REC/notify.jsonl" 2>/dev/null || echo null)"
 }
+# The token_count shape is 0.166.0's and no 0.174.0 turn has shown it yet (the first run got no reply), so
+# token_lines says how many it found: none, and the counts mean nothing.
 fx_usage() { # the tokens of every session file, by Codex's own counts (the last total of each), per model
   find "$HOME/.codex/sessions" "$HOME/.codex-older/sessions" -type f -name 'rollout-*.jsonl' 2>/dev/null |
     while IFS= read -r file; do
       jq -c -s '{model: ([.[] | select(.type == "turn_context") | .payload.model] | last // "?"),
+                 lines: ([.[] | select(.payload.type? == "token_count")] | length),
                  usage: ([.[] | select(.payload.type? == "token_count") | .payload.info.total_token_usage? // empty] | last // {})}' "$file"
-    done | jq -s -c 'group_by(.model) | map({model: .[0].model, sessions: length,
+    done | jq -s -c 'group_by(.model) | map({model: .[0].model, sessions: length, token_lines: (map(.lines) | add),
       input: (map(.usage.input_tokens // 0) | add), cached: (map(.usage.cached_input_tokens // 0) | add),
       output: (map(.usage.output_tokens // 0) | add)})'
 }
@@ -2629,18 +2635,14 @@ fx_probe() { # [--model <model>]: one turn of `codex exec` in FX_DIR answers; wh
 fx_probe_said() {
   tail -5 "$OUT/fx-exec.txt" | cut -c1-200 | sed 's/^/          | /'
 }
-# BOSUN_SANDBOX_CODEX_MODEL's model, when a turn on it answers; else Codex's default, said. Neither: the key does not
-# work (an expired one answers 401 to every request and costs nothing), so the steps that need the model do not run.
+# BOSUN_SANDBOX_CODEX_MODEL's model, when one is named and a turn on it answers; Codex's default only when none is
+# named, so a run never moves to a dearer model by itself. A turn that does not answer (an expired key answers every
+# request with a 401, which costs nothing) stops the steps that need the model.
 fx_model() {
   local file default="(the default of this Codex)"
   fx_mark
-  if [ -n "$CODEX_MODEL" ] && fx_probe --model "$CODEX_MODEL"; then
-    FX_MODEL=(--model "$CODEX_MODEL")
-  elif [ -n "$CODEX_MODEL" ]; then
-    echo "  note  codex exec on $CODEX_MODEL failed, so Codex's default model is used. It said:"
-    fx_probe_said
-  fi
-  [ "${#FX_MODEL[@]}" -gt 0 ] || fx_check "a turn on Codex's default model answers (the OpenAI key works)" fx_probe || {
+  [ -z "$CODEX_MODEL" ] || FX_MODEL=(--model "$CODEX_MODEL")
+  fx_check "a turn on ${FX_MODEL[1]:-$default} answers (the OpenAI key works)" fx_probe ${FX_MODEL[@]+"${FX_MODEL[@]}"} || {
     fx_probe_said
     return 1
   }
@@ -2680,9 +2682,8 @@ fx_paste() { # <window> <rollout>: item 7, whether the input box takes a pasted 
   fx_keep "$1" paste-in-box
   fxt send-keys -t "$1" Enter
   wait_for 240 fx_said FX-PASTE-2 || fx_show "$1" stuck-paste
-  fx_fact paste.prompts "$(jq -s -c '[.[] | .payload? // {} | select(.type == "user_message") | .message | tostring
-    | select(contains("FX-PASTE"))] | {count: length, one_holds_both: (map(contains("FX-PASTE-1") and
-    contains("FX-PASTE-2")) | any)}' "$2")"
+  fx_fact paste.prompts "$(jq -c "$FX_PROMPTS" "$2" | jq -s -c '[.[] | select(contains("FX-PASTE"))]
+    | {count: length, one_holds_both: (map(contains("FX-PASTE-1") and contains("FX-PASTE-2")) | any)}')"
 }
 fx_new_session() { # item 1: a new session with bosun's flags, then the reviewer's and a subagent's files
   local wid main
@@ -2812,7 +2813,7 @@ fx_two_writers() { # item 3: the server resumes it too, while the --no-daemon re
   fx_keep "$RESUME_WID" two-no-daemon-after
   fx_fact two.files_for_id "$(fx_files_for "$SRV_ID")"
   fx_fact two.every_line_parses "$(fx_bool jq -e 'true' "$SRV_FILE")"
-  fx_fact two.prompts_in_file "$(jq -r 'select(.payload.type? == "user_message") | .payload.message' "$SRV_FILE" 2>/dev/null |
+  fx_fact two.prompts_in_file "$(jq -r "$FX_PROMPTS" "$SRV_FILE" 2>/dev/null |
     grep -oE 'FX-SRV-[0-9A-Z]+' | jq -Rn '[inputs]')"
   fx_holds_fact two.held "$wid" "$SRV_FILE"
   fx_notify_fact two.notify second

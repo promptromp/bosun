@@ -9,7 +9,7 @@ file when it is not set: no plugins).
 
 What Codex 0.174 was seen to do (the live suite's adopt-facts part, docs/design/harnesses.md), it does too:
 a new session's first line says source "cli", thread_source "user" and originator "codex-tui"; every turn
-starts with a thread_settings_applied event carrying this start's approvals and effort, so a resume's flags
+records a thread_settings_applied event carrying this start's approvals and effort, so a resume's flags
 replace the settings the conversation last ran with; `fork <id>` starts a new session whose first line names
 the parent in forked_from_id and leaves the parent's file alone; and while ~/.sandbox/codex-key-expired
 exists, a turn fails as an expired key's does: task_complete with an error and no reply, and no turn-end

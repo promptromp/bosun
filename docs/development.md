@@ -661,7 +661,7 @@ deleted when the run ends, so it prints the folder as a hex tarball between `===
 prompts-record end` lines (how to take it back is above `prompts_emit` in `live.sh`); save the run's output with
 `tee`. It goes into `tests/fixtures/claude/prompts/<Claude Code version>/`.
 
-On Codex, the `adopt-facts` part (`tests/sandbox.sh mac live codex --only adopt-facts`, about 15 minutes and well
+On Codex, the `adopt-facts` part (`tests/sandbox.sh mac live codex --only adopt-facts`, about 30 minutes and well
 under a dollar; it runs only when named, never in a whole run) records what the real Codex does with a conversation
 bosun did not start, before any bosun command touches one a person started. It installs no bosun: raw Codex, in a
 folder and a tmux server of its own, with bosun's flags where a window would have them. It records, and never judges:

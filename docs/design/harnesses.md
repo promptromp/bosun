@@ -149,13 +149,15 @@ what needs no reply is here.
   session started without `--no-daemon` still had its file held by the terminal's own process, never by the
   server. Once the windows quit nothing held it, and `daemon stop` stopped the server. Whether the terminal used
   the server at all is open, since no turn got a reply.
-- **Settings.** Every turn starts with a `thread_settings_applied` event (model, `approval_policy`,
-  `approvals_reviewer`, `reasoning_effort`, `permission_profile`, ...), written before the request; its
-  `turn_context` follows. A resume's flags replace the settings the conversation last ran with:
+- **Settings.** Every turn records a `thread_settings_applied` event (model, `approval_policy`,
+  `approvals_reviewer`, `reasoning_effort`, `permission_profile`, ...) and a `turn_context`, both before its
+  request: the first turn after `task_started`, a later one before it, and a resume's first turn twice. A
+  resume's flags replace the settings the conversation last ran with:
   - started with full access, approvals `never`, effort high;
   - resumed `-s read-only -a never`, effort low: read-only, low;
-  - resumed with bosun's flags, effort medium: workspace-write, `on-request`, `approvals_reviewer`
-    `auto_review` (what `--approve-for-me` sets), medium.
+  - resumed with bosun's flags (no `-a`), effort medium: workspace-write, approvals `on-request` (Codex's
+    default, or `--approve-for-me`'s: this run cannot tell), `approvals_reviewer` `auto_review` (which only
+    that resume, the one with `--approve-for-me`, showed), medium.
 - **Fork.** `codex fork --no-daemon <id>` writes a new session with a new id; the parent's file is untouched.
 - **Nothing moved or rewritten.** `codex migrate-rollouts --json` reports every file `already_paginated`,
   before and after, also the 0.166.0 one.
@@ -171,7 +173,9 @@ resume, and whether `input-messages` lists every prompt; a second writer through
 read-only resume stops a command (its settings say so, but no command ran); a question's screen; and whether the
 input box asks for bracketed paste, so that a several-line `bosun send` is one prompt (the 0.174.0 binary holds
 crossterm's `EnableBracketedPaste` and `ESC[?2004h`, which only says it can; the part now pastes two lines as
-`bosun send` does and counts the prompts). The stand-in (`tests/sandbox/codex-stand-in`) does what is above.
+`bosun send` does and counts the prompts). The stand-in (`tests/sandbox/codex-stand-in`) does the first lines,
+the settings event and a resume's flags replacing it, fork, the failed turn and the trust screen's words; not
+`exec`, the server, `migrate-rollouts` or the writer lock.
 
 ## What windows do not have yet
 
