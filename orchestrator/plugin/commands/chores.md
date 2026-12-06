@@ -25,6 +25,15 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
    report that names a new PR has a `next:` line: run it (it records the `mypr:` item and links
    it to the work that opened it). Then settle the task's state as the policy says (a task's PR):
    a finished report with nothing produced and nothing open makes the task `done`.
+5. `bosun ledger said --since <start of the scan window>`: what I typed in repo windows. A line
+   `on (no item held there)` that asks the window for new work (a change, a fix, a PR, an
+   investigation; not a question or a reply to the window) means work that may be on no ledger item.
+   Unless an item now covers it (the window spawned one, or holds one about it: `bosun context`, or
+   `bosun ledger list`), spawn a task for it with no source, `bosun ledger spawn --title '...' --ask
+   '...' --via 'user: <what I said>' --repo '<owner/repo>'`, and propose accepting it as the work
+   that window is doing: `bosun ledger propose '<task id>' 'accept it (asked in <window>) and record
+   that <window> holds it: bosun ledger working <task id> --window <window>'`. List it under
+   **Needs your approval**; never accept it yourself.
 
 ## 1. Slack
 

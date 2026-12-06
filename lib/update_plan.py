@@ -21,6 +21,7 @@ import migrations
 PROMPTS = (
     "orchestrator/policy.md",
     "orchestrator/knowledge.md",
+    "orchestrator/repo-window.md",
     "orchestrator/plugin/commands/chores.md",
     "orchestrator/tasks/*.md",
     "orchestrator/learn.md",

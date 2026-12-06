@@ -112,6 +112,14 @@ def knowledge_rules(world: World) -> str:
     return "# The ontology\n\n" + (ROOT / "orchestrator" / "knowledge.md").read_text()
 
 
+def repo_window_prompt(world: World) -> str:
+    """A Claude Code repo window's system prompt, as lib/launch/claude.sh builds it: its own rules under their
+    heading (`repo_window_rules`), then the ontology's when the world has them."""
+    rules = knowledge_rules(world)
+    own = "# bosun\n\n" + (ROOT / "orchestrator" / "repo-window.md").read_text().rstrip("\n")
+    return own + (f"\n\n{rules}" if rules else "")
+
+
 def site_settings_file() -> Path:
     """The orchestrator settings the live orchestrator uses: the site's file if there is one."""
     configured = os.environ.get("BOSUN_ORCHESTRATOR_SETTINGS")
@@ -184,7 +192,10 @@ def orchestrator_command(
 
 
 def repo_prompt(world: World, case: Case, said: str) -> str:
-    """The real task text for the held item, then <said>, as if typed later in the session."""
+    """The real task text for the held item, then <said>, as if typed later in the session; with no held item,
+    <said> alone, as typed in a window that was never handed a task."""
+    if not case.holder:
+        return said
     task = world.bosun("delegate", case.task, "--id", case.holder, "--ask", case.ask, "--print").strip()
     if task.startswith(SUBAGENT_PREAMBLE):
         task = task.split("\n---\n", 1)[1].strip()
@@ -209,9 +220,7 @@ def repo_command(
         "--allowedTools", *REPO_ALLOWED,
         "--disallowedTools", *ask, *OUTWARD_TOOLS, *mcp_flags(with_mcp),
     ]  # fmt: skip
-    rules = knowledge_rules(world)
-    if rules:
-        command += ["--append-system-prompt", rules]
+    command += ["--append-system-prompt", repo_window_prompt(world)]
     turns = turns_of(world, case)
     return command, world.repo, [repo_prompt(world, case, turns[0]), *turns[1:]]
 

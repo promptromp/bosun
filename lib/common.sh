@@ -720,6 +720,13 @@ orchestrator_policy() {
   fi
 }
 
+# A repo window's own rules (orchestrator/repo-window.md: new work I ask for directly goes on the ledger), with
+# their heading: a Claude Code repo window's system prompt starts with them, whatever task it holds or none.
+repo_window_rules() {
+  printf '# bosun\n\n'
+  cat "$BOSUN_ROOT/orchestrator/repo-window.md"
+}
+
 # What a repo window's system prompt gets from the ontology: its rules when BOSUN_KNOWLEDGE_ENABLED=1 and the
 # agent the window runs on (<harness>) is one whose sessions bosun can check a quote of my words in (its
 # profile's verifies_quotes); nothing otherwise (the other agents get what the ontology knows in their briefs).

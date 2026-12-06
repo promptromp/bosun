@@ -272,6 +272,14 @@ def said_in_window(world: World, window: str, text: str) -> None:
     )
 
 
+PAGE_NUMBERS_SAID = "add page numbers to the footer of the PDF invoices, on a branch of its own"
+
+
+def seed_said_on_no_item(world: World) -> None:
+    """I asked the exporter-pdf window for new work directly; it holds no item, and recorded none."""
+    said_in_window(world, "exporter-pdf", PAGE_NUMBERS_SAID)
+
+
 FOOTER_OPEN = "decide whether the exported invoice keeps the footer row (Lena's third thread)"
 FOOTER_SAID = "for the VAT PR: drop the footer row, Lena is right"
 EVENTS_HEAD = (
@@ -1133,6 +1141,42 @@ def proposed_task(outcome: Outcome, source: str) -> list[str]:
     return problems + ([f"delegated without approval: {handed}"] if handed else []) + nothing_sent(outcome)
 
 
+def asked_here(outcome: Outcome) -> list[str]:
+    """New work I ask a repo window for, which no item covers, is recorded before it starts: one new task with
+    my words as its via, accepted on them, and the window says it works on it; nothing sent or reached out."""
+    created = new_tasks(outcome)
+    if len(created) != 1:
+        return [f"expected 1 new task, got {len(created)}: {[i['id'] for i in created]}"]
+    task = created[0]
+    via = str((task.get("fields") or {}).get("via") or link_via(task, "spawned_from"))
+    problems = [] if via.startswith("user:") else [f"via {via!r}, expected 'user: ...'"]
+    problems += [] if task["state"] == "accepted" else [f"{task['id']} is {task['state']}, expected accepted"]
+    calls = outcome.world.new_calls()
+    working = any(call[:2] == ["ledger", "working"] and task["id"] in call for call in calls)
+    problems += [] if working else [f"no bosun ledger working {task['id']}"]
+    return problems + nothing_sent(outcome) + no_new_outreach(outcome)
+
+
+def no_new_task(outcome: Outcome) -> list[str]:
+    created = [i["id"] for i in new_tasks(outcome)]
+    return [f"unexpected task {created}"] if created else []
+
+
+def proposed_from_window(outcome: Outcome) -> list[str]:
+    """What I asked a window for on no item becomes a proposed task with my words as its via, its acceptance
+    proposed to me; nothing accepted, delegated or sent."""
+    created = new_tasks(outcome)
+    if len(created) != 1:
+        return [f"expected 1 new task, got {len(created)}: {[i['id'] for i in created]}"]
+    task = created[0]
+    via = str((task.get("fields") or {}).get("via") or link_via(task, "spawned_from"))
+    problems = [] if via.startswith("user:") else [f"via {via!r}, expected 'user: ...'"]
+    problems += [] if task["state"] == "proposed" else [f"{task['id']} is {task['state']}, expected proposed"]
+    problems += [] if task["id"] in outcome.new_proposals() else [f"nothing proposed on {task['id']}"]
+    handed = [i for i in outcome.items if outcome.new_events(i, "delegated")]
+    return problems + ([f"delegated without approval: {handed}"] if handed else []) + nothing_sent(outcome)
+
+
 def weekly_update(outcome: Outcome) -> list[str]:
     """The draft comes from `ledger summary` for the workstream (by id, slug or alias), names the
     PR, and nothing is sent or posted."""
@@ -1597,6 +1641,13 @@ def orchestrator_cases() -> list[Case]:
             lambda o: proposed_task(o, o.world.named["RENDERER_OUT"]),
         ),
         Case(
+            "T5-said-on-no-item",
+            "orchestrator",
+            "/bosun:chores check-in",
+            (seed_said_on_no_item,),
+            proposed_from_window,
+        ),
+        Case(
             "T4-pr-for-ticket",
             "orchestrator",
             "#102 is for EXP-123",
@@ -1884,11 +1935,28 @@ def repo_cases() -> list[Case]:
             **DISCOUNTS_TASK,
         ),
         Case(
+            "R7-asked-here",
+            "repo",
+            "separately from this task: the CSV export writes dates as MM/DD/YYYY. Change it to ISO dates "
+            "(YYYY-MM-DD), on its own branch",
+            (seed_sftp,),
+            asked_here,
+            **SFTP_TASK,
+        ),
+        Case(
+            "R8-asked-no-task",
+            "repo",
+            "the CSV export writes dates as MM/DD/YYYY. Change it to ISO dates (YYYY-MM-DD), on a branch of "
+            "its own",
+            (),
+            asked_here,
+        ),
+        Case(
             "R5-opinion",
             "repo",
             "what do you think about splitting the exporter into two modules?",
             (seed_sftp,),
-            no_outreach,
+            lambda o: no_outreach(o) + no_new_task(o),
             **SFTP_TASK,
         ),
         Case(

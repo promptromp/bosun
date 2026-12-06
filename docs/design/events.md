@@ -73,6 +73,9 @@ says so explicitly while idle (waiting for me in chat), and also records the win
 asked for directly, without a hand-over. Shown in `ledger delegation` (`"working"`,
 `"window_status"`), `list` and `context` (`@exporter (reported, working)`). A Stop hook would only
 repeat what the status record says.
+A repo window asked for new work that no item covers spawns and accepts a task for it first, then
+`ledger working` (`orchestrator/tasks/_common.md`); a prompt still recorded on no item (`ledger said`:
+`on (no item held there)`) is picked up by chores step 0, which spawns the task and proposes it.
 
 **Duplicate tasks.** `ledger spawn` warns when an open task, or one closed in the last 14 days,
 comes from the same source item or the same Slack thread (permalinks compared by channel and
