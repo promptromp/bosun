@@ -176,13 +176,7 @@ def update_owed(state_dir: Path) -> tuple[tuple[str, str], ...]:
     """The windows an update whose own run is over still waits for (handed to the check-in loop, or to
     the next update), each with what it is owed (update_agents.Owed's value): none while the update the
     record names runs, whatever the record's handed_over says."""
-    record = update_state.read(state_dir)
-    if update_state.record_runs(state_dir, record):
-        return ()
-    last = update_state.owing(record, abandoned=update_state.abandoned(state_dir))
-    if last is None:
-        return ()
-    return tuple((window, update_agents.owed(last, window).value) for window in last.pending)
+    return tuple((window, what.value) for window, what in update_agents.owed_windows(state_dir))
 
 
 def last_update(state_dir: Path) -> menu_status.LastUpdate | None:

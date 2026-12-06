@@ -360,7 +360,12 @@ Each window gets one of three treatments, decided from the plan and the window's
     signals' list, restart it, and pass the list back in the update prompt so it starts that work
     again;
   - *busy:* wait until it is idle. The update keeps waiting and shows which windows it is waiting
-    for. Ctrl-C leaves them to the check-in loop, which restarts each one once it is idle. For that,
+    for, bringing along every other window as soon as it is ready. Ctrl-C leaves them to the check-in
+    loop, which restarts each one once it is idle, and so does the update itself after
+    WAIT_LIMIT_SECONDS (10 minutes, lib/update_windows.py): it names each window it left and its status,
+    in the update's day log too, so an update never needs a Ctrl-C (the menu bar app's has no terminal,
+    and I may be away from the Mac). `bosun status` and `bosun doctor` (`update.py after-update`, kind
+    `window`) list each window still owed until the loop brought it along. For that,
     the update's record keeps the windows still waited for and what was done to each, and `bosun
     launch` records what each window was launched with (below);
   - *waiting at a permission prompt or a question,* or at one of its agent's own screens (agent_files.OWN_SCREENS): never restarted until it is answered. Such a window
@@ -368,8 +373,8 @@ Each window gets one of three treatments, decided from the plan and the window's
     update's own wait ends as Ctrl-C ends it: it names each ("orchestrator waits for your answer at its
     prompt; once you answer, the check-in loop restarts it for the update") and leaves them to the
     check-in loop, which brings each along once it is answered and its turn is over. A busy window
-    among them keeps the wait going, as it ends by itself. So an update the menu bar app started, with
-    no terminal to press Ctrl-C in, never hangs on a prompt;
+    among them keeps the wait going, as it ends by itself, up to the time limit above. So an update the
+    menu bar app started, with no terminal to press Ctrl-C in, never hangs on a prompt or a busy window;
   - *someone typing in it* (within `BOSUN_SEND_TYPING_MINUTES`, or unsent text in its input box):
     left until they are done, as `send` waits.
 
@@ -451,8 +456,8 @@ Settled while building it:
   `bosun.env` at the switch, the jobs reloaded in the release. So an update carried on by the next
   `bosun update`, or finished by the check-in loop, says what one that ran in one go would; a record
   an older bosun wrote, which kept none of it, says less, never something false.
-- **When.** It is said when the update ends, also when Ctrl-C, or only windows waiting for me, stop the
-  wait (the windows still waited for say so), and saved as `summary.md` once the update is done, by
+- **When.** It is said when the update ends, also when Ctrl-C, only windows waiting for me, or the
+  time limit stop the wait (the windows still waited for say so), and saved as `summary.md` once the update is done, by
   whichever run finishes it: the update itself, the next `bosun update` (which takes over the windows
   still waited for: their line says "carried into the next update", and the next summary says what came
   of each, "owed by the last update too"), or the check-in loop's last turn.

@@ -177,7 +177,9 @@ check_update() {
 # said: what to change by hand in your own files, which an update never edits (sessions.yml, setup.sh,
 # policy.md, learn.md, tasks/, workstreams.json), and the config keys it added that bosun.env does not
 # set, with the value each has now (its default, or what the environment gives it) and its note, if it
-# has one. A section only when there is something.
+# has one; and each window it handed to the check-in loop that is still owed its restart (or re-read, or
+# answer): a busy window the update stopped waiting for, which the loop brings along once it is idle. A
+# section only when there is something.
 check_after_update() {
   local said kind what note
   if ! said="$(python3 "$BOSUN_ROOT/lib/update.py" after-update --state-dir "$BOSUN_STATE_DIR" --config-dir "$BOSUN_CONFIG_DIR" 2>&1)"; then
@@ -191,6 +193,7 @@ check_after_update() {
     case "$kind" in
       change) warn "change by hand: $what (bosun update never changes your own files)" ;;
       key) ok "new key, not set in bosun.env: $what (now '${!what:-}')${note:+: $note}" ;; # a shell name: after-update checks it
+      window) warn "pending: $what once it is idle or answered (the check-in loop does it; bosun update advance takes a turn by hand)" ;;
     esac
   done <<<"$said"
 }

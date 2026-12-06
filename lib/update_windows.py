@@ -7,10 +7,15 @@ the windows answer with are lib/update_notes.py's files.
   restart that stopped an agent and never started it again), and the facts a turn asks for, from one
   listing of the session's windows (`bosun sessions --json`) and the Stop hook's signals.
 - turn() is one turn under update.lock; bring_along() is the update's own wait, a turn every
-  POLL_SECONDS (poll_seconds(): BOSUN_UPDATE_POLL_SECONDS, for tests, sets another). It ends once
-  every window still waited for waits for me (a permission prompt, a question), or at Ctrl-C (noted,
-  never raised mid-restart), and leaves those windows to the check-in loop (`bosun update advance`,
-  each tick), recording that it handed them over (`handed_over`).
+  POLL_SECONDS (poll_seconds(): BOSUN_UPDATE_POLL_SECONDS, for tests, sets another). Each turn brings
+  along every window that is ready, whatever the others do. The wait ends once every window still
+  waited for waits for me (a permission prompt, a question), at Ctrl-C (noted, never raised
+  mid-restart), or after WAIT_LIMIT_SECONDS (wait_limit_seconds(): BOSUN_UPDATE_WAIT_LIMIT_SECONDS, for
+  tests), so that a window busy for long never holds the update and nobody has to press Ctrl-C (an
+  update the menu bar app started has no terminal for it). It leaves those windows to the check-in loop
+  (`bosun update advance`, each tick: a busy one is restarted at its first tick idle), recording that
+  it handed them over (`handed_over`), and says each one and why it was left, in the update's day log
+  too (update-YYYY-MM-DD.log in BOSUN_LOG_DIR).
 - The windows the last update still waited for when this one started (its record, kept in `carried`)
   are taken over (update_agents.take_over): brought along with this update's own.
 """
@@ -24,6 +29,9 @@ import signal
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +48,8 @@ from update_state import UpdateState
 
 
 POLL_SECONDS = 5
+MINUTE = 60
+WAIT_LIMIT_SECONDS = 10 * MINUTE  # the update's own wait at most; the check-in loop brings along the rest
 CTRL_C_POLL_SECONDS = 0.2
 LEFT_RUNNING_STATUS = 3  # bosun refresh --update-restart's status when it left the agent running
 NEXT_CONVERSATION_STATUS = 4  # ... and when it started the window's next conversation
@@ -233,42 +243,104 @@ def poll_seconds() -> float:
     return wait_knobs.seconds("BOSUN_UPDATE_POLL_SECONDS", POLL_SECONDS)
 
 
-def _waited(state_dir: Path, waiting: list[str], say: Callable[[str], None]) -> tuple[list[str], bool]:
+def wait_limit_seconds() -> float:
+    """How long the update's own wait lasts at most: WAIT_LIMIT_SECONDS, or BOSUN_UPDATE_WAIT_LIMIT_SECONDS
+    (the variable is for tests; lib/wait_knobs.py says what a bad value does)."""
+    return wait_knobs.seconds("BOSUN_UPDATE_WAIT_LIMIT_SECONDS", WAIT_LIMIT_SECONDS)
+
+
+class Why(StrEnum):
+    """Why the update's own wait ended with windows still waited for."""
+
+    FOR_YOU = "for-you"  # every one waits for me at a prompt
+    CTRL_C = "ctrl-c"
+    LIMIT = "limit"  # wait_limit_seconds() passed
+
+
+@dataclass(frozen=True)
+class Ended:
+    """How the update's own wait ended: the windows still waited for (none: all brought along), each with
+    its status at the last turn, and why it ended with them."""
+
+    statuses: dict[str, str]
+    why: Why | None = None
+
+
+def _waited(state_dir: Path, waiting: list[str], say: Callable[[str], None]) -> Ended:
     """Turns every poll_seconds() until no window is waited for, every one still waited for waits for me
-    (update_agents.only_waiting_for_me), or Ctrl-C comes, saying which windows it waits for whenever
-    that changes; the windows still waited for, and whether only those waiting for me are left."""
+    (update_agents.only_waiting_for_me), Ctrl-C comes or wait_limit_seconds() passed since the wait
+    began, saying which windows it waits for whenever that changes."""
     ctrl_c, said, interval = _CtrlC(), list[str](), poll_seconds()
+    deadline = time.monotonic() + wait_limit_seconds()
+    statuses = dict.fromkeys(waiting, "")
     with ctrl_c.noted():
-        while waiting and not ctrl_c.asked:
+        while statuses:
+            if ctrl_c.asked:
+                return Ended(statuses, Why.CTRL_C)
             statuses = turn(state_dir, say)
-            waiting = list(statuses)
             if update_agents.only_waiting_for_me(statuses):
-                return waiting, True
-            if waiting and waiting != said:
-                say(f"Waiting for {', '.join(waiting)} (Ctrl-C stops waiting)...")
-                said = waiting
-            if waiting:
+                return Ended(statuses, Why.FOR_YOU)
+            if statuses and time.monotonic() >= deadline:
+                return Ended(statuses, Why.LIMIT)
+            if statuses and list(statuses) != said:
+                said = list(statuses)
+                say(f"Waiting for {', '.join(said)} (Ctrl-C stops waiting)...")
+            if statuses:
                 ctrl_c.wait(interval)
-    return waiting, False
+    return Ended(statuses)
 
 
-def _handed_over(
-    state_dir: Path, root: Path, waiting: list[str], for_you: bool, say: Callable[[str], None]
-) -> UpdateState | None:
-    """The wait ended with <waiting> still waited for: handed over to the check-in loop (recorded, so the
-    status no longer calls the update running), and said: each window waiting for me, or who finishes
-    them after a Ctrl-C."""
+def _span(seconds: float) -> str:
+    """<seconds> as the hand-over says it: whole minutes once a minute or more, else seconds."""
+    return f"{round(seconds / MINUTE)} min" if seconds >= MINUTE else f"{seconds:g} s"
+
+
+def stopped_lines(root: Path, state: UpdateState, ended: Ended) -> list[str]:
+    """What the update says when its wait ended with windows still waited for: why, who brings them along,
+    and for the time limit each window it left and its status (a window waiting for me as waits_for_you
+    says it)."""
+    waiting = list(ended.statuses)
+    if ended.why == Why.FOR_YOU:
+        lines = ["Stopped waiting: every window still waited for waits for your answer."]
+        return lines + [f"  {line}" for line in waits_for_you(root, state, waiting)]
+    if ended.why != Why.LIMIT:
+        return [f"Stopped waiting: {who_finishes(root, waiting)}."]
+    lines = [f"Stopped waiting after {_span(wait_limit_seconds())}: {who_finishes(root, waiting)}."]
+    for_you = [w for w, status in ended.statuses.items() if status == update_agents.WAITING]
+    busy = [
+        f"  left {w}: still {status or 'not listed'}"
+        for w, status in ended.statuses.items()
+        if w not in for_you
+    ]
+    return lines + busy + [f"  {line}" for line in waits_for_you(root, state, for_you)]
+
+
+def log_lines(lines: Sequence[str], now: datetime | None = None) -> None:
+    """<lines> in the update's day log (BOSUN_LOG_DIR/update-YYYY-MM-DD.log), when there is a log folder: a
+    log is a help, so no failure of it stops the update."""
+    log_dir = os.environ.get("BOSUN_LOG_DIR")
+    if not log_dir:
+        return
+    now = now or datetime.now()
+    text = "".join(f"{now:%Y-%m-%d %H:%M:%S} [update] {line.strip()}\n" for line in lines)
+    with contextlib.suppress(OSError):
+        Path(log_dir).mkdir(parents=True, exist_ok=True)
+        with (Path(log_dir) / f"update-{now:%Y-%m-%d}.log").open("a") as handle:
+            handle.write(text)
+
+
+def _handed_over(state_dir: Path, root: Path, ended: Ended, say: Callable[[str], None]) -> UpdateState | None:
+    """The wait ended with windows still waited for: handed over to the check-in loop (recorded, so the
+    status no longer calls the update running), and said (stopped_lines), in the day log too."""
     state = update_state.read(state_dir)
     if state is None:
         return None
     state = update_state.handed(state)
     update_state.write(state_dir, state)
-    if for_you:
-        say("Stopped waiting: every window still waited for waits for your answer.")
-        for line in waits_for_you(root, state, waiting):
-            say(f"  {line}")
-    else:
-        say(f"Stopped waiting: {who_finishes(root, waiting)}.")
+    lines = stopped_lines(root, state, ended)
+    for line in lines:
+        say(line)
+    log_lines(lines)
     return state
 
 
@@ -289,8 +361,9 @@ def bring_along(
     (with the kind the plan lists for it), and those the last update still waited for taken over
     (update_agents.take_over, from <state>'s `carried`; notes an earlier update left cleared first, but
     what those windows gave it), then a turn every POLL_SECONDS until each answered (`done`). Once only
-    windows waiting for me are left, or at Ctrl-C, the wait ends and leaves the windows still waited
-    for, at `agents`, to the check-in loop or `bosun update advance` (_handed_over). <then>, given the
+    windows waiting for me are left, at Ctrl-C or after wait_limit_seconds(), the wait ends and leaves
+    the windows still waited for, at `agents`, to the check-in loop or `bosun update advance`
+    (_handed_over). <then>, given the
     record about to be written at `agents` and the last update's (settled), runs first, when there is a
     last one, while the notes its windows answered with are still there (lib/update.py finishes it there;
     cut short, the record still at `released`, it runs again)."""
@@ -313,9 +386,9 @@ def bring_along(
         then(state, last)  # before the notes go: the last update's answers are in them
     update_notes.clear_notes(state_dir, keep=kept)
     update_state.write(state_dir, state)
-    waiting, for_you = _waited(state_dir, list(state.pending), say)
-    if waiting:
-        return _handed_over(state_dir, root, waiting, for_you, say) or state
+    ended = _waited(state_dir, list(state.pending), say)
+    if ended.statuses:
+        return _handed_over(state_dir, root, ended, say) or state
     state = update_state.read(state_dir) or state
     if state.step != "done":
         state = update_state.advanced(state, "done", pending=())

@@ -183,6 +183,12 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done (2026-12-07): an update never waits without end on a busy window.** One update waited on the busy bosun
+window until I pressed Ctrl-C. Its own wait now lasts 10 minutes at most: it brings along the windows that are
+ready meanwhile, then leaves the busy ones to the check-in loop, which restarts each at its first tick idle. It
+names each window it left and why, in the update's day log too, and `bosun status` and `bosun doctor` list each
+window still owed its restart until then.
+
 **Done (2026-12-06): only the current queue entry counts.** A PR re-queued after a failed queue run got new runs
 on the same queue branch, and `pr-wait` ended on the old failure. Both commands now read the PR's queue entry
 from its issue events (in the queue now, and its latest enqueue) and judge only the runs created after that enqueue.
