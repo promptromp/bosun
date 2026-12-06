@@ -31,12 +31,14 @@ date '+%F %T' >"$(stop_marker)"
 [ "$keep_awake" = 0 ] && release_keep_awake
 
 # Its windows were open at a stop, on purpose: none comes back at the next start, the windows `send --new` opened
-# included (lib/launch_record.py). Before the kill, which can end this command.
+# included (lib/launch_record.py). Before the kill, which can end this command; and again after it, for a window
+# whose launch was still starting (a start just before) and recorded it open in between.
 close_recorded_windows
 if session_exists; then
   reap_session_helpers
   log "killing tmux session '$BOSUN_SESSION_NAME'"
   tmux_cmd kill-session -t "=$BOSUN_SESSION_NAME"
+  close_recorded_windows
 else
   log "no tmux session '$BOSUN_SESSION_NAME'"
 fi
