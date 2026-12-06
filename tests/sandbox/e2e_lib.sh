@@ -23,6 +23,10 @@ CONFIG="$HOME/.config/bosun"
 OUT="$(mktemp -d)"
 # The installer a first install pipes: this checkout's.
 GET_SH="$ROOT/get.sh"
+# The ledger's format in this checkout (what a first install starts in), and the next version's: update_patch.sh
+# makes the format after whatever its copy has, so no check names a number.
+LF="$(sed -n 's/^LEDGER_FORMAT = \([0-9][0-9]*\)$/\1/p' "$ROOT/lib/ledger.py")"
+LN=$((LF + 1))
 passed=0
 failed=0
 # part, part_chosen, parts_end: the suite's main body is its parts (each suite's `part` lines, tools/vm_select.py).
@@ -385,7 +389,7 @@ a_next_release() {
     "${git[@]}" -C "$tree" commit -qam "the next version" &&
     "${git[@]}" -C "$tree" tag -a "$1" -m "The next release
 
-- the ledger goes to format 2 (the sandbox's patch)" &&
+- the ledger goes to format $LN (the sandbox's patch)" &&
     git -C "$tree" push -q origin main "$1"
 }
 version_in_use() { git -C "$(cd "$DIR" && pwd -P)" rev-parse HEAD; }

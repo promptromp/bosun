@@ -537,7 +537,7 @@ summary_says() { # <output> <from commit> <to commit>: it ends with the summary,
 afternoon_summary() { # the summary names the versions, the migration, the prompt changed and the backup
   local summary="$OUT/afternoon-update.txt.summary"
   summary_says "$OUT/afternoon-update.txt" "$A_COMMIT" "$B_COMMIT" &&
-    grep -qE "^  ledger +format 1 -> 2 \([0-9]+ items migrated\)$" "$summary" && grep -qx "Prompts changed: 1 (policy.md)" "$summary" &&
+    grep -qE "^  ledger +format $LF -> $LN \([0-9]+ items migrated\)$" "$summary" && grep -qx "Prompts changed: 1 (policy.md)" "$summary" &&
     grep -qF "Backup: ~/.local/state/bosun/backups/$(basename "$(jq -r .backup "$STATE/update.json")")" "$summary" && return 0
   cat "$summary"
   return 1
@@ -559,7 +559,7 @@ the_update_itself() {
   check "it ends well (exit 0)" test "$UPDATE_RC" = 0
   check "... through the plan, the rehearsal, the hold, the freeze, the release and the windows ($(tr '\n' ' ' <"$OUT/steps.txt"))" steps_in_order
   check "the install path leads to the next version" on_the_next_version
-  check "... the ledger in format 2, migrated" test "$(jq -r '"\(.version) \(.update_patch)"' "$STATE/ledger.json")" = "2 migrated"
+  check "... the ledger in format $LN, migrated" test "$(jq -r '"\(.version) \(.update_patch)"' "$STATE/ledger.json")" = "$LN migrated"
   valid
   kg_valid
   echo "  note  writes were paused for $FREEZE_MS ms (freeze_ms), on $YEAR_DAYS days of data"
@@ -733,7 +733,7 @@ a_mid_afternoon_update() {
   next_day 5
   a_year_of_data
   the_afternoon
-  check "the next version: this checkout and update_patch.sh (the ledger's format 2 and its migration, a line of policy.md, the repo windows' hooks), at the head of the branch" \
+  check "the next version: this checkout and update_patch.sh (the ledger's format $LN and its migration, a line of policy.md, the repo windows' hooks), at the head of the branch" \
     a_head next
   B_COMMIT="$(git -C "$OUT/next" rev-parse HEAD)"
   base_hooks >"$OUT/base-hooks.txt"
@@ -784,10 +784,10 @@ going_back() {
   check "... and bosun start" bosun start
   check "the version before runs again" test "$(git -C "$DIR" rev-parse HEAD)" = "$A_COMMIT"
   check "... its jobs loaded" jobs_loaded
-  check "... the ledger as the backup has it, in format 1, valid" bash -c '[ "$(jq -r ".version" "$1/ledger.json")" = 1 ] && bosun ledger validate --journal' _ "$STATE"
+  check "... the ledger as the backup has it, in format $LF, valid" bash -c '[ "$(jq -r ".version" "$1/ledger.json")" = "$2" ] && bosun ledger validate --journal' _ "$STATE" "$LF"
   kg_valid
   check "... its windows up" wait_for 120 windows_up
-  check "bosun update would take it forward again" says "ledger: format 1 -> 2" bosun update --dry-run
+  check "bosun update would take it forward again" says "ledger: format $LF -> $LN" bosun update --dry-run
 }
 
 # Priya, in the knowledge base since the first day, asks to be forgotten once bosun is back on the version
@@ -817,7 +817,7 @@ priya_forgotten() {
 forward_again() {
   echo "forward again: bosun update, as the guide says"
   check "bosun update --yes takes it to the next version again" bash -c 'bosun update --yes >"$1" 2>&1 || { tail -20 "$1"; exit 1; }' _ "$OUT/forward.txt"
-  check "... the ledger migrated to format 2 again" test "$(jq -r '"\(.version) \(.update_patch)"' "$STATE/ledger.json")" = "2 migrated"
+  check "... the ledger migrated to format $LN again" test "$(jq -r '"\(.version) \(.update_patch)"' "$STATE/ledger.json")" = "$LN migrated"
   check "... on the next version" test "$(git -C "$DIR" rev-parse HEAD)" = "$B_COMMIT"
   check "... its backup holds nothing of Priya, forgotten before it" no_copy_holds person/priya "Priya Placeholder"
   valid
@@ -847,13 +847,13 @@ back_with_the_command() {
   over="$(jq -r .backup "$STATE/update.json")"
   check "a ledger write after the update" bosun ledger upsert 'review:acme/api#90' --kind review-request --title "Written after the update"
   check "... and an ontology write" bosun kg propose feature/csv-export caveat --value "$fact" --source "ledger:$T_JSON"
-  check "bosun update --back --dry-run: the ledger restored (format 2 -> 1), with what that loses; the ontology kept" bash -c '
-    out="$(bosun update --back --dry-run 2>&1)" && grep -qE "ledger: format 2 -> 1: restored from that update.s backup; loses [0-9]+ changes? written since" <<<"$out" &&
-      grep -q "review:acme/api#90" <<<"$out" && grep -q "knowledge: kept, with what was written since" <<<"$out" || { tail -20 <<<"$out"; exit 1; }'
+  check "bosun update --back --dry-run: the ledger restored (format $LN -> $LF), with what that loses; the ontology kept" bash -c '
+    out="$(bosun update --back --dry-run 2>&1)" && grep -qE "ledger: format $1 -> $2: restored from that update.s backup; loses [0-9]+ changes? written since" <<<"$out" &&
+      grep -q "review:acme/api#90" <<<"$out" && grep -q "knowledge: kept, with what was written since" <<<"$out" || { tail -20 <<<"$out"; exit 1; }' _ "$LN" "$LF"
   check "bosun update --back --yes goes back (exit 0)" bash -c 'bosun update --back --yes >"$1" 2>&1 || { tail -20 "$1"; exit 1; }' _ "$OUT/back.txt"
   check "... to the version before" test "$(git -C "$DIR" rev-parse HEAD)" = "$A_COMMIT"
-  check "... the ledger restored, in format 1, without the write made since" bash -c '
-    [ "$(jq -r .version "$1/ledger.json")" = 1 ] && ! jq -e ".items | has(\"review:acme/api#90\")" "$1/ledger.json" >/dev/null' _ "$STATE"
+  check "... the ledger restored, in format $LF, without the write made since" bash -c '
+    [ "$(jq -r .version "$1/ledger.json")" = "$2" ] && ! jq -e ".items | has(\"review:acme/api#90\")" "$1/ledger.json" >/dev/null' _ "$STATE" "$LF"
   valid "... and valid against its journal on the version before"
   check "... that write kept in the backup going back took first" bash -c '
     own="$(jq -r .backup "$1/update.json")" && [ "$own" != "$2" ] && jq -e ".items | has(\"review:acme/api#90\")" "$own/state/ledger.json" >/dev/null' _ "$STATE" "$over"
@@ -867,22 +867,22 @@ back_with_the_command() {
     bosun update --dry-run 2>&1 | grep -q "^bosun update --back left this version on "'
   check "... and does (exit 0)" bash -c 'bosun update --yes >"$1" 2>&1 || { tail -20 "$1"; exit 1; }' _ "$OUT/forward-after-back.txt"
   check "... on the next version, the ledger migrated again" bash -c '
-    [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && [ "$(jq -r "\"\(.version) \(.update_patch)\"" "$3/ledger.json")" = "2 migrated" ]' _ "$DIR" "$B_COMMIT" "$STATE"
+    [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && [ "$(jq -r "\"\(.version) \(.update_patch)\"" "$3/ledger.json")" = "$4 migrated" ]' _ "$DIR" "$B_COMMIT" "$STATE" "$LN"
   valid
 }
 
 back_keeps_what_was_written() {
   echo "going back over an update that changes nothing a version reads the data by: what was written since stays"
   local over backups fact="Written after the version after: the export check passed"
-  check "the version after the next one: update_patch.sh --again (the same format 2, another line of policy.md)" a_head after --again
+  check "the version after the next one: update_patch.sh --again (the same format $LN, another line of policy.md)" a_head after --again
   check "bosun update --yes takes it there (exit 0)" bash -c 'bosun update --yes >"$1" 2>&1 || { tail -20 "$1"; exit 1; }' _ "$OUT/after.txt"
   over="$(jq -r .backup "$STATE/update.json")"
   backups="$(backups_now)"
   check "a ledger write after that update" bosun ledger upsert 'review:acme/api#91' --kind review-request --title "Written after the version after"
   check "... and an ontology write" bosun kg propose feature/csv-export caveat --value "$fact" --source "ledger:$T_JSON"
   check "bosun update --back --dry-run keeps both stores, restoring nothing" bash -c '
-    out="$(bosun update --back --dry-run 2>&1)" && grep -q "ledger: kept, with what was written since (format 2" <<<"$out" &&
-      grep -q "knowledge: kept" <<<"$out" && ! grep -q "restored" <<<"$out" || { tail -20 <<<"$out"; exit 1; }'
+    out="$(bosun update --back --dry-run 2>&1)" && grep -q "ledger: kept, with what was written since (format $1" <<<"$out" &&
+      grep -q "knowledge: kept" <<<"$out" && ! grep -q "restored" <<<"$out" || { tail -20 <<<"$out"; exit 1; }' _ "$LN"
   check "bosun update --back --yes (exit 0)" bash -c 'bosun update --back --yes >"$1" 2>&1 || { tail -20 "$1"; exit 1; }' _ "$OUT/back-kept.txt"
   check "... back on the next version" test "$(git -C "$DIR" rev-parse HEAD)" = "$B_COMMIT"
   check "... the ledger write and the ontology write made since both there" bash -c 'jq -e ".items | has(\"review:acme/api#91\")" "$1/ledger.json" >/dev/null' _ "$STATE"

@@ -316,8 +316,8 @@ size and weekly growth.
 watchdog has); check whether an applied change stops its finding from recurring (the panel shows
 findings that came back, not yet against when their fix was applied); sandboxed on-demand reads of
 transcript excerpts; proposals as diffs to the generic prompts (reviewed as PRs); a second harness
-adapter, for Codex windows. Open: whether `learn apply` should also need a permission prompt once
-phone approvals are verified.
+adapter, for Codex windows. `learn apply` checks my yes itself (`--quote`, or a yes on the phone) since
+2026-12-06, instead of a permission prompt.
 
 ### 6. Sync and sharing
 
@@ -538,6 +538,14 @@ window, which macOS has no way to enforce for a window and what it starts.
 - An error, and the state bosun is in (the watchdog not running, a part unread), is never cleared.
 - `clearable` in `status --json` says how many problems a clear would hide.
 - In bosun now; the buttons reach bosun.app with its next release.
+
+**Done (2026-12-06), clearing errors that are over:**
+
+- Each problem says whether it is still going on or over, and when it last happened.
+- An error that is over (a morning run that reported problems, no morning run while bosun runs) can be cleared too,
+  and shows again when it happens again, even under the same key the same day. The button is now Clear.
+- An error still going on is never cleared; nor is a morning run that hangs or crashed.
+- Ships with bosun.app 0.1.5, with Copy and Clear.
 
 **Next:** a DMG download of the notarized app, and a Homebrew cask, which carry what part 2 builds.
 

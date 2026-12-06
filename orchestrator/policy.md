@@ -143,7 +143,8 @@ I ask for outreach in my own words; you run the commands (single quotes, as for 
      `info-ack`: they should confirm they saw it (we wait for that); `fyi`: one-way, no reply
      expected, so `ledger sent` closes it (`applied`) and it is never waited on or nudged.
   2. Draft the message and record it: `bosun ledger propose '<out-id>' - <<'EOF'` with the
-     channel, recipient, where (DM, thread, ticket) and the exact text (it moves to `proposed`);
+     channel, recipient, where (DM, thread, ticket) and the exact text (it moves to `proposed`),
+     and its recap inline (`--recap '<...>'`: the message itself takes stdin);
      a message you will send with a tool is proposed with its exact call instead (Outward calls,
      below: `--send slack ...`, `--run 'gh pr comment ...'`, `--tool ...`);
      show it under **Needs your approval**. Every outreach message goes through me first, even

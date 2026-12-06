@@ -27,6 +27,7 @@ from phone_report import (
     LEARNING_EFFECT,
     PLAN_EFFECT,
     PROPOSAL_NO,
+    PROPOSAL_TEXT_MAX,
     PROPOSAL_YES,
     TASK_EFFECT,
     ProposalFacts,
@@ -157,10 +158,15 @@ def _task_card(item: Mapping[str, Any], action: str) -> Card:
 def describe(item: Mapping[str, Any]) -> Card:
     """The card for <item>'s pending proposal (unredacted: facts_of redacts it): its recap first, when the
     proposal has one (ledger propose --recap), then what Approve does, so the card's first line says what it
-    is and why it came up."""
+    is and why it came up. The recap gets only the room the rest leaves within the ask's body, so the report's
+    cut never takes the end of the exact call; the whole recap stays in `ledger list`."""
     card = _describe(item)
     recap = str((item.get("proposal") or {}).get("recap") or "").strip()
-    return dataclasses.replace(card, body=f"{recap}\n\n{card.body}") if recap else card
+    room = PROPOSAL_TEXT_MAX - len(card.body) - 2
+    if not recap or room < 1:
+        return card
+    shown = recap if len(recap) <= room else recap[: room - 1].rstrip() + "\u2026"
+    return dataclasses.replace(card, body=f"{shown}\n\n{card.body}")
 
 
 def _describe(item: Mapping[str, Any]) -> Card:
