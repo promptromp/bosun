@@ -10,6 +10,7 @@ mcp list --json` prints CODEX_STAND_IN_MCP_LIST_NO_PLUGINS's instead, the listin
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -98,12 +99,33 @@ def turn(session: str, file: object, prompt: str, notify: list[str]) -> None:
         "cwd": os.path.realpath("."),
         "input-messages": earlier_prompts(session),
     }
+    run_asked(prompt)
     if notify:
         subprocess.run([*notify, json.dumps(payload)], check=False)
         # Real Codex reports its title-writing helper the same way, under an id with no session file.
         helper = {**payload, "thread-id": str(uuid.uuid4()), "input-messages": ["Write a title for this"]}
         subprocess.run([*notify, json.dumps(helper)], check=False)
     print(f"• ok\n\n{MARK} ", end="", flush=True)
+
+
+HANDED_OVER = re.compile(r"^Ledger ids?: \S", re.MULTILINE)  # the header of a task bosun delegate renders
+ASKED = re.compile(r"^Ask: (.*)$", re.MULTILINE)
+
+
+def run_asked(prompt: str) -> None:
+    """Runs what <prompt> asks it to run, as a model would, through sh on the PATH it was started with: a task
+    bosun handed over (a `Ledger id:` line) by its `Ask:` line alone, never the rules after it, and any other
+    prompt by itself; in either, only a line that begins `run ` (`--ask 'run bosun ledger report <id>
+    --summary ...'` has the window file its report)."""
+    if HANDED_OVER.search(prompt):
+        asked = ASKED.search(prompt)
+        prompt = asked.group(1) if asked else ""
+    line = prompt.splitlines()[0] if prompt else ""
+    command = line.removeprefix("run ").strip() if line.startswith("run ") else ""
+    if not command:
+        return
+    done = subprocess.run(["sh", "-c", command], stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    print(f"• Ran {command}\n  └ exit {done.returncode}\n", flush=True)
 
 
 def prompts(lines: Iterable[str]) -> Iterator[str]:

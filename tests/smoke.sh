@@ -7701,7 +7701,9 @@ unset BOSUN_LAUNCHD_LABEL
 
 section three-agents "Claude Code, Codex and agy windows in one sessions.yml (the three stand-ins)" covers 'libexec/bosun-start,libexec/bosun-stop,libexec/bosun-sessions,libexec/bosun-send,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-launch,libexec/bosun-trust,libexec/bosun-hook,tests/sandbox/claude-stand-in,tests/sandbox/codex-stand-in,tests/sandbox/agy-stand-in,agents/agy-plugin/**,lib/agent_state.py,lib/claude_state.py,lib/codex_state.py,lib/agy_state.py,lib/launch_record.py,lib/pane_input.py,lib/delegate.py'
 # One sessions.yml, a window on each agent, each on its stand-in, in a tmux server of their own: started, listed,
-# sent to, handed a task that is reported, refreshed and restarted for an update, side by side.
+# sent to, handed a task whose window files its report, refreshed, and restarted for an update, side by side. The
+# restarts here are the ones no other section makes: Codex's and agy's for an update (Claude Code's are update-restart's
+# and send-new-start's, and refresh's own restart of an idle window is the refresh section's).
 MX_SOCKET="$SOCKET-mix"
 MX_CL="$WORK/mix/acme-api" MX_CX="$WORK/mix/acme-web" MX_AG="$WORK/mix/acme-toy"
 for repo in "$MX_CL" "$MX_CX" "$MX_AG"; do mkdir -p "$repo" && git -C "$repo" init -q; done
@@ -7709,6 +7711,10 @@ MX_CL="$(cd "$MX_CL" && pwd -P)" MX_CX="$(cd "$MX_CX" && pwd -P)" MX_AG="$(cd "$
 mkdir -p "$WORK/mix/bin" "$WORK/mix/codex-home"
 # The windows' agents run `bosun` as a person's would, from PATH: this checkout's, never one installed on this Mac.
 ln -s "$ROOT/bin/bosun" "$WORK/mix/bin/bosun"
+# A stand-in acts on its ask at once, before bosun delegate records the hand-over it delivered (a report then would have
+# no window, and leave the hand-over awaiting one): its ask first waits for that record, as a model's work takes longer.
+printf '#!/bin/bash\n# handed-over <id>: waits until the ledger has the hand-over of <id>, at most 30 s.\nfor _ in $(seq 150); do bosun ledger delegation "$1" >/dev/null 2>&1 && exit 0; sleep 0.2; done\nexit 1\n' >"$WORK/mix/bin/handed-over"
+chmod +x "$WORK/mix/bin/handed-over"
 printf 'sessions:\n  - name: mix-cl\n    dir: %s\n    harness: claude\n  - name: mix-cx\n    dir: %s\n    harness: codex\n  - name: mix-ag\n    dir: %s\n    harness: agy\n' \
   "$MX_CL" "$MX_CX" "$MX_AG" >"$WORK/mix/sessions.yml"
 printf 'bosun-was-updated:check-in\n' >"$WORK/mix/update-prompt"
@@ -7725,81 +7731,86 @@ mx_session() { mx_json "$1" | jq -r '.agent.sessionId // empty'; }              
 mx_pane() { mx_tmux display -p -t "=mix:=$1" '#{pane_pid}'; }                                   # <window>
 mx_screen() { mx_tmux capture-pane -p -J -S -300 -t "=mix:=$1"; }                               # <window>
 mx_shows() { mx_screen "$1" | grep -qF -- "$2"; }                                               # <window> <text>
-mx_said() { grep -qF -- "prompt: $2" "$HOME/.sandbox/claude/$1.log"; }                          # <claude window> <prompt>
+mx_said() { grep -F "prompt: " "$HOME/.sandbox/claude/$1.log" | grep -qF -- "$2"; }             # <claude window> <text>: in a prompt it got
 mx_codex_turns() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text'; }
 mx_codex_said() { mx_codex_turns | grep -qF -- "$1"; }
 mx_rollouts() { find "$WORK/mix/codex-home/sessions" -name '*.jsonl' | wc -l | tr -d ' '; }
 mx_conversations() { find "$HOME/.gemini/antigravity-cli/conversations" -name '*.db' 2>/dev/null | wc -l | tr -d ' '; }
-mx_all_idle() { mx_reads mix-cl claude:idle && mx_reads mix-cx codex:idle && mx_reads mix-ag agy:idle; }
 mx_restarted() { [ "$(mx_pane "$1")" != "$2" ] && mx_reads "$1" "$3:idle"; } # <window> <old pane pid> <harness>
+# mx_codex_turn <text>: a turn of the Codex window holds all of it.
+mx_codex_turn() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -se --arg t "$1" 'any(.[]; .payload.role == "user" and (.payload.text | contains($t)))' >/dev/null; }
+# mx_all_idle: the three windows idle, from one listing (each costs a second or more), not one a window.
+mx_agents() { mx sessions --json | jq -r '[.[] | select(.name | startswith("mix-")) | "\(.name)=\(.agent.harness // "none"):\(.agent.status // "none")"] | sort | join(" ")'; }
+mx_all_idle() { [ "$(mx_agents)" = "mix-ag=agy:idle mix-cl=claude:idle mix-cx=codex:idle" ]; }
+# mx_reported <n> <window> <summary>: the ledger has that report on slack:C93/<n>, from that window.
+mx_reported() { [ "$("${MX[@]}" "$BOSUN" ledger show "slack:C93/$1" | jq -r '.report.window + ": " + .report.summary')" = "$2: $3" ]; }
+# mx_ran <window>: what its agent ran, as it says (the Claude Code stand-in in its log, Codex's on its screen).
+mx_ran() {
+  case "$1" in
+    mix-cl) sed -n 's/^[^ ]* ran: \(.*\) (exit 0)$/\1/p' "$HOME/.sandbox/claude/$1.log" ;;
+    mix-cx) mx_tmux capture-pane -p -J -S - -t "=mix:=$1" | sed -n 's/^• Ran //p' ;;
+  esac
+}
+# mx_ran_only <window> <the ask>: it ran the probe of its bosun, then the ask, and nothing else.
+mx_ran_only() { [ "$(mx_ran "$1")" = "$(printf '%s\n%s' "$(mx_which "$1" | sed 's/^run //')" "${2#run }")" ]; }
 for repo in "$MX_CL" "$MX_CX" "$MX_AG"; do mx trust --any "$repo" >/dev/null; done
 check "bosun trust tells Codex its window's folder is trusted, so its stand-in starts past the trust screen" grep -qF "$MX_CX" "$WORK/mix/codex-home/config.toml"
 mx start >"$WORK/mix/start.out"
 check "start starts the three windows" contains "$(cat "$WORK/mix/start.out")" "started 'mix' with windows: mix-cl mix-cx mix-ag"
 check "... each on its own agent, idle once its first prompt is answered" wait_for 90 mx_all_idle
+mx_listed="$(mx sessions --json)"
 check "sessions --json says which agent each window is configured for" bash -c '
   for pair in mix-cl=claude mix-cx=codex mix-ag=agy; do
     [ "$(jq -r --arg w "${pair%%=*}" ".[] | select(.name == \$w) | .harness" <<<"$1")" = "${pair#*=}" ] || exit 1
-  done' _ "$(mx sessions --json)"
+  done' _ "$mx_listed"
+mx_session_in() { jq -r --arg w "$1" '.[] | select(.name == $w) | .agent.sessionId // empty' <<<"$mx_listed"; } # <window>
+mx_cx_session="$(mx_session_in mix-cx)" mx_ag_session="$(mx_session_in mix-ag)"
 check "... and the session of each, as that agent keeps it" bash -c '
   [ -n "$1" ] && [ "$2" = "$(jq -r ".\"mix-cx\".id" "$4/codex-sessions.json")" ] && [ "$3" = "$(jq -r ".\"mix-ag\".id" "$4/agy-sessions.json")" ] &&
-    [ "$1" != "$2" ] && [ "$2" != "$3" ]' _ "$(mx_session mix-cl)" "$(mx_session mix-cx)" "$(mx_session mix-ag)" "$BOSUN_STATE_DIR"
+    [ "$1" != "$2" ] && [ "$2" != "$3" ]' _ "$(mx_session_in mix-cl)" "$mx_cx_session" "$mx_ag_session" "$BOSUN_STATE_DIR"
 check "the list says agent and status on each line" bash -c 'grep -q "^mix-cl .*claude:idle" <<<"$1" && grep -q "^mix-cx .*codex:idle" <<<"$1" && grep -q "^mix-ag .*agy:idle" <<<"$1"' _ "$(mx sessions)"
-mx_cl_session="$(mx_session mix-cl)" mx_cx_session="$(mx_session mix-cx)" mx_ag_session="$(mx_session mix-ag)"
-# agy's stand-in runs what it is told to run, as a model would, through bosun's plugin: first, which bosun it finds.
-mx send --no-item mix-ag "run command -v bosun >$WORK/mix/which-bosun" >/dev/null
+# Each window's agent runs what it is told to run, as a model would (agy's through bosun's plugin): first, which
+# bosun it finds, before anything has it run bosun.
+mx_which() { printf 'run command -v bosun >%s/mix/which-bosun-%s' "$WORK" "$1"; } # <window>
+check "send delivers to the Claude Code window" mx send --no-item mix-cl "$(mx_which mix-cl)"
+check "... which gets it as a prompt" wait_for 30 mx_said mix-cl "$(mx_which mix-cl)"
+check "send delivers to the Codex window" mx send --no-item mix-cx "$(mx_which mix-cx)"
+check "... which gets it as a turn" wait_for 30 mx_codex_said "$(mx_which mix-cx)"
+check "send delivers to the agy window" mx send --no-item mix-ag "$(mx_which mix-ag)"
+check "... which gets it, and runs it" wait_for 30 grep -qF "PreToolUse command -v bosun >$WORK/mix/which-bosun-mix-ag:" "$BOSUN_LOG_DIR/agy-mix-ag.log"
 mx_safe=0
-wait_for 60 grep -qxF "$WORK/mix/bin/bosun" "$WORK/mix/which-bosun" && mx_safe=1
-check "a window's agent finds this checkout's bosun on its PATH, not one installed on this Mac" test "$mx_safe" = 1
+wait_for 60 bash -c 'for w in mix-cl mix-cx mix-ag; do grep -qxF "$1/bin/bosun" "$1/which-bosun-$w" 2>/dev/null || exit 1; done' _ "$WORK/mix" && mx_safe=1
+check "each window's agent finds this checkout's bosun on its PATH, not one installed on this Mac" test "$mx_safe" = 1
 if [ "$mx_safe" = 1 ]; then
-  wait_for 60 mx_reads mix-ag agy:idle
-  check "send delivers to the Claude Code window" mx send --no-item mix-cl "please look at the failing test"
-  check "... which gets it as a prompt" wait_for 30 mx_said mix-cl "please look at the failing test"
-  check "send delivers to the Codex window" mx send --no-item mix-cx "please look at the failing test"
-  check "... which gets it as a turn" wait_for 30 mx_codex_said "please look at the failing test"
-  check "send delivers to the agy window" mx send --no-item mix-ag "please look at the failing test"
-  check "... which gets it, and answers" wait_for 30 bash -c 'tmux -L "$1" capture-pane -p -J -S -300 -t "=mix:=mix-ag" | grep -A3 -F "please look at the failing test" | grep -qF "[stand-in] ok"' _ "$MX_SOCKET"
   check "... and all three read idle again" wait_for 60 mx_all_idle
-  # A hand-over to each: the same task type, each window its own item.
+  # A hand-over to each: the same task type, each window its own item, whose ask has the window file its report.
+  # Each acts on its ask alone, never on a command the task's rules name (`bosun ledger working ...`).
   for n in 1 2 3; do L upsert "slack:C93/$n" --kind mention >/dev/null; done
-  ask='why the invoice export is late'
-  check "delegate hands a task to the Claude Code window" contains "$(mx delegate investigate --id slack:C93/1 --ask "$ask" --window mix-cl)" "delivered to mix:mix-cl"
-  check "... which gets the task" wait_for 30 mx_said mix-cl "Ledger id: slack:C93/1"
+  ask_cl="run handed-over slack:C93/1 && bosun ledger report slack:C93/1 --summary 'the export runs after the rates job'"
+  check "delegate hands a task to the Claude Code window" contains "$(mx delegate investigate --id slack:C93/1 --ask "$ask_cl" --window mix-cl)" "delivered to mix:mix-cl"
+  check "... which gets the whole task as one prompt" wait_for 30 mx_said mix-cl "Ledger id: slack:C93/1 Ask: $ask_cl"
   check "... told to run it in a subagent, which Claude Code has" mx_said mix-cl "Run this task in a subagent"
-  check "delegate hands a task to the Codex window" contains "$(mx delegate investigate --id slack:C93/2 --ask "$ask" --window mix-cx)" "delivered to mix:mix-cx"
-  check "... which gets the whole task as one turn" wait_for 30 mx_codex_said "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask")"
+  check "... and files its report, as its ask says, which the ledger has from that window" wait_for 30 mx_reported 1 mix-cl 'the export runs after the rates job'
+  check "... having run its ask and nothing else of the task" wait_for 30 mx_ran_only mix-cl "$ask_cl"
+  ask_cx="run handed-over slack:C93/2 && bosun ledger report slack:C93/2 --summary 'the export starts before the rates land'"
+  check "delegate hands a task to the Codex window" contains "$(mx delegate investigate --id slack:C93/2 --ask "$ask_cx" --window mix-cx)" "delivered to mix:mix-cx"
+  check "... which gets the whole task as one turn" wait_for 30 mx_codex_turn "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask_cx")"
   check "... with no subagent to run it in, which Codex has not" not_contains "$(mx_codex_turns)" "Run this task in a subagent"
-  # agy's window acts on its ask: here it files its own report, through bosun's plugin.
+  check "... and files its report, as its ask says, which the ledger has from that window" wait_for 30 mx_reported 2 mix-cx 'the export starts before the rates land'
+  check "... having run its ask and nothing else of the task" wait_for 30 mx_ran_only mix-cx "$ask_cx"
+  # agy's window the same, through bosun's plugin.
   check "delegate hands a task to the agy window" contains "$(mx delegate investigate --id slack:C93/3 --ask "run bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed'" --window mix-ag)" "delivered to mix:mix-ag"
   check "... whose report bosun's plugin lets past agy's sandbox" wait_for 60 grep -qF "PreToolUse bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed': auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-mix-ag.log"
-  check "... and the ledger has it, from that window" wait_for 30 bash -c '[ "$("$@" ledger show slack:C93/3 | jq -r ".report.window + \": \" + .report.summary")" = "mix-ag: the export waits on the rates feed" ]' _ "${MX[@]}" "$BOSUN"
+  check "... and the ledger has it, from that window" wait_for 30 mx_reported 3 mix-ag 'the export waits on the rates feed'
   check "the ledger records each hand-over on its window" bash -c '
     for pair in 1=mix-cl 2=mix-cx 3=mix-ag; do [ "$("$1" ledger show "slack:C93/${pair%%=*}" | jq -r .delegation.window)" = "${pair#*=}" ] || exit 1; done' _ "$BOSUN"
-  check "the two not reported yet are in flight in their windows" bash -c '[ "$("$1" ledger in-flight mix-cl)" = slack:C93/1 ] && [ "$("$1" ledger in-flight mix-cx)" = slack:C93/2 ] && [ -z "$("$1" ledger in-flight mix-ag)" ]' _ "$BOSUN"
-  out="$(mx refresh --dry-run)"
-  check "so refresh would send the drain prompt to those two" bash -c 'grep -q "mix-cl: would send the drain prompt" <<<"$1" && grep -q "mix-cx: would send the drain prompt" <<<"$1"' _ "$out"
-  check "... and leaves the agy window, whose work is reported, idle" contains "$out" "mix-ag: left idle: nothing in flight"
-  # The two windows' reports, as the window's agent files them.
-  L report slack:C93/1 --summary 'the export runs after the rates job' >/dev/null
-  L report slack:C93/2 --summary 'the export runs after the rates job' >/dev/null
-  check "each report is from the window the task went to" bash -c '[ "$("$1" ledger show slack:C93/1 | jq -r .report.window)" = mix-cl ] && [ "$("$1" ledger show slack:C93/2 | jq -r .report.window)" = mix-cx ]' _ "$BOSUN"
-  check "... and leaves nothing in flight" bash -c 'for w in mix-cl mix-cx mix-ag; do [ -z "$("$1" ledger in-flight "$w")" ] || exit 1; done' _ "$BOSUN"
-  out="$(mx refresh --dry-run)"
-  check "so refresh would leave all three idle" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: left idle: nothing in flight" <<<"$1" || exit 1; done' _ "$out"
+  check "... and nothing is left in flight" bash -c 'for w in mix-cl mix-cx mix-ag; do [ -z "$("$1" ledger in-flight "$w")" ] || exit 1; done' _ "$BOSUN"
   wait_for 60 mx_all_idle
-  # A restart of each, by refresh: on its own agent, in its own conversation.
-  mx_cl_pane="$(mx_pane mix-cl)" mx_cx_pane="$(mx_pane mix-cx)" mx_ag_pane="$(mx_pane mix-ag)"
+  out="$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --dry-run --restart-idle)"
+  check "refresh --restart-idle would restart each window, idle and up to date as its own agent says" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: would restart (--restart-idle" <<<"$1" || exit 1; done' _ "$out"
+  # An update's restart of the Codex and agy windows: the update's prompt, in the conversation the window had, on its agent.
   mx_cx_rollouts="$(mx_rollouts)" mx_ag_conversations="$(mx_conversations)"
-  out="$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --restart-idle)"
-  check "refresh restarts each idle window" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: restart" <<<"$1" || exit 1; done' _ "$out"
-  check "... the Claude Code window on Claude Code" wait_for 60 mx_restarted mix-cl "$mx_cl_pane" claude
-  check "... the Codex window on Codex" wait_for 60 mx_restarted mix-cx "$mx_cx_pane" codex
-  check "... the agy window on agy" wait_for 60 mx_restarted mix-ag "$mx_ag_pane" agy
-  check "... each in the conversation it had" bash -c '[ "$1" = "$4" ] && [ "$2" = "$5" ] && [ "$3" = "$6" ]' _ \
-    "$(mx_session mix-cl)" "$(mx_session mix-cx)" "$(mx_session mix-ag)" "$mx_cl_session" "$mx_cx_session" "$mx_ag_session"
-  check "... with no new Codex session or agy conversation" bash -c '[ "$1" = "$3" ] && [ "$2" = "$4" ]' _ "$(mx_rollouts)" "$(mx_conversations)" "$mx_cx_rollouts" "$mx_ag_conversations"
-  # An update's restart of each: the update's prompt, in the conversation the window had, on its agent.
-  for w in mix-cl:claude mix-cx:codex mix-ag:agy; do
+  for w in mix-cx:codex mix-ag:agy; do
     window="${w%%:*}" harness="${w#*:}"
     wait_for 60 mx_reads "$window" "$harness:idle"
     pane="$(mx_pane "$window")"
@@ -7807,9 +7818,8 @@ if [ "$mx_safe" = 1 ]; then
     check "an update's restart of the $harness window exits 0" test $? = 0
     check "... starts it again on $harness" wait_for 60 mx_restarted "$window" "$pane" "$harness"
   done
-  check "... the Claude Code window resumes its conversation with the update's prompt" wait_for 30 bash -c 'grep -q "started (pid [0-9]*, resume, session $2" "$1" && tail -n 3 "$1" | grep -qF "prompt: bosun-was-updated:check-in"' _ "$HOME/.sandbox/claude/mix-cl.log" "$mx_cl_session"
-  check "... the Codex window too" wait_for 30 mx_codex_said "bosun-was-updated:check-in"
-  check "... in the session it had" test "$(mx_session mix-cx)" = "$mx_cx_session"
+  check "... the Codex window resumes its session with the update's prompt" wait_for 30 mx_codex_said "bosun-was-updated:check-in"
+  check "... the session it had" test "$(mx_session mix-cx)" = "$mx_cx_session"
   check "... and the agy window too" wait_for 30 mx_shows mix-ag "bosun-was-updated:check-in"
   check "... in the conversation it had" bash -c '[ "$1" = "$2" ] && grep -q "resumed conversation $2" "$3"' _ "$(mx_session mix-ag)" "$mx_ag_session" "$BOSUN_LOG_DIR/agy-mix-ag.log"
   check "... with no new Codex session or agy conversation" bash -c '[ "$1" = "$3" ] && [ "$2" = "$4" ]' _ "$(mx_rollouts)" "$(mx_conversations)" "$mx_cx_rollouts" "$mx_ag_conversations"

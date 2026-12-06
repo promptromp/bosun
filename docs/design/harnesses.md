@@ -163,8 +163,9 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
    `tests/sandbox.sh mac live <harness>`. The stand-in only behaves the way you already believed: every trap
    above was found by the real run, so teach the stand-in each one afterwards. The windows of every agent also run
    side by side, in one `sessions.yml`: the smoke section `three-agents` and the Docker day `the_first_day_mixed`
-   (start, `sessions --json`, send, a hand-over and its report, refresh, an update's restart); a new agent joins
-   both.
+   (start, `sessions --json`, send, a hand-over whose window files its own report, refresh, an update's restart); a
+   new agent joins both. Its stand-in reads a bracketed paste as one prompt and runs a line that begins `run `, of a
+   hand-over its `Ask:` line alone, as the other stand-ins do.
 5. `tests/unit/test_agent_names.py` must still pass: it fails on an agent's id as a string constant in shared
    Python, or as a case arm or comparison in shared shell. Its `ALLOWED` lists the files that hold what only
    Claude Code has; a new agent adds nothing there, and its own modules are taken from `AGENTS`,
