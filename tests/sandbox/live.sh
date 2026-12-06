@@ -182,6 +182,22 @@ prepare() {
   check "that line works" $line
   check "Claude Code installs" brew install --cask claude-code
   [ "$AGENT" = "codex" ] && check "Codex installs" brew install codex
+  [ "$AGENT" = "codex" ] && codex_host_opened_once
+}
+
+# Codex 0.174 runs a window's shell commands through its code-mode host, a second program beside codex that it starts
+# at the first command. Homebrew marks it as downloaded (quarantine), and macOS holds that program's first launch for a
+# prompt on the screen when a window of bosun's tmux server starts it: nobody answers it in the VM, every launch of the
+# file then waits, and every shell call fails with "code-mode host timed out" (seen 2026-12-06, the timeout of the
+# hand-over and update parts). A first launch from this ssh shell is let through at once, and later launches from the
+# windows then are too: as a person's first command in Codex in a terminal, or their answer to the prompt.
+codex_host_opened_once() {
+  local host
+  host="$(dirname "$(readlink -f "$(command -v codex)")")/codex-code-mode-host"
+  check "Codex has its code-mode host beside it, marked as downloaded by Homebrew" \
+    bash -c '[ -x "$1" ] && xattr -p com.apple.quarantine "$1" >/dev/null' _ "$host"
+  check "... which opens once from this terminal, so that the windows' first command does not wait on a prompt" \
+    timeout 60 "$host" --help
 }
 
 onboarded() { jq -e ".$1 == true" "$HOME/.claude.json" >/dev/null 2>&1; } # <flag in ~/.claude.json>
