@@ -29,7 +29,7 @@ import quit_state
 import update_state
 import watchdog
 from console_live import LiveError
-from menu_status import SessionGate, StatusFacts, WatchdogJob
+from menu_status import LogErrors, SessionGate, StatusFacts, WatchdogJob
 
 
 NOW = datetime(2026, 11, 11, 10, 0, 0)  # a Wednesday, local time, inside the awake window
@@ -49,8 +49,23 @@ EXPECTED = SessionGate(menu_status.EXPECTED)
 RESTING = SessionGate(menu_status.RESTING)
 
 
-def check(name: str, severity: str, *messages: str, window: str | None = None) -> dict[str, Any]:
-    findings = [{"message": m, "decision": "alerts now", "window": window} for m in messages]
+def check(
+    name: str, severity: str, *messages: str, window: str | None = None, happened: str | None = None
+) -> dict[str, Any]:
+    """A check as status_data gives it, none of its findings cleared; <happened>: when what they report
+    happened (watchdog.STAMP), which makes an error's clearable."""
+    findings = [
+        {
+            "message": m,
+            "decision": "alerts now",
+            "window": window,
+            "key": f"{name}:{n}",
+            "happened": happened,
+            "clearable": severity == "warn" or happened is not None,
+            "acknowledged": False,
+        }
+        for n, m in enumerate(messages)
+    ]
     return {"name": name, "severity": severity, "summary": "", "note": "", "findings": findings}
 
 
@@ -80,6 +95,11 @@ def snap(now: datetime = NOW, **changes: Any) -> dict[str, Any]:
     return menu_status.snapshot(facts(**changes), now)
 
 
+def going(text: str) -> str:
+    """A problem as the status says one that is still going on (menu_status.said)."""
+    return f"Still going on: {text}"
+
+
 class LevelsTestCase(unittest.TestCase):
     def test_all_well_is_ok(self) -> None:
         out = snap()
@@ -103,13 +123,13 @@ class LevelsTestCase(unittest.TestCase):
         message = "The exporter window has waited at a prompt for 45 min."
         out = snap(checks=watchdog_checks(check("waiting", "warn", message)))
         self.assertEqual((out["level"], out["sentence"]), ("warning", "bosun is running, with a warning"))
-        self.assertEqual(out["problems"], [message])
+        self.assertEqual(out["problems"], [going(message)])
 
     def test_an_error_finding_is_an_error_even_with_the_windows_open(self) -> None:
         message = "Today's morning run reported problems."
         out = snap(checks=watchdog_checks(check("morning-failed", "error", message)))
         self.assertEqual((out["level"], out["sentence"]), ("error", "bosun is running, with an error"))
-        self.assertEqual(out["problems"], [message])
+        self.assertEqual(out["problems"], [going(message)])
 
     def test_the_worst_finding_decides_and_every_message_is_listed(self) -> None:
         out = snap(
@@ -118,7 +138,7 @@ class LevelsTestCase(unittest.TestCase):
             )
         )
         self.assertEqual(out["level"], "error")
-        self.assertEqual(sorted(out["problems"]), ["e1", "w1", "w2"])
+        self.assertEqual(sorted(out["problems"]), [going("e1"), going("w1"), going("w2")])
 
     def test_no_session_that_the_gate_expects_is_an_error(self) -> None:
         out = snap(windows=GONE, gate=EXPECTED)
@@ -134,7 +154,7 @@ class LevelsTestCase(unittest.TestCase):
         out = snap(
             windows=GONE, gate=EXPECTED, checks=watchdog_checks(check("session-missing", "error", message))
         )
-        self.assertEqual((out["level"], out["problems"]), ("error", [message]))
+        self.assertEqual((out["level"], out["problems"]), ("error", [going(message)]))
 
     def test_a_session_you_stopped_today_with_bosun_stop_is_stopped_and_the_morning_is_not_paused(
         self,
@@ -184,7 +204,8 @@ class LevelsTestCase(unittest.TestCase):
             windows=GONE, gate=gate, checks=watchdog_checks(check("morning-missing", "error", message))
         )
         self.assertEqual(
-            (loud["level"], loud["sentence"], loud["problems"]), ("error", "bosun is not running", [message])
+            (loud["level"], loud["sentence"], loud["problems"]),
+            ("error", "bosun is not running", [going(message)]),
         )
         mild = snap(
             windows=GONE, gate=gate, checks=watchdog_checks(check("morning-missing", "warn", message))
@@ -497,7 +518,7 @@ class ScheduleTestCase(unittest.TestCase):
 
 
 class LogErrorsTestCase(unittest.TestCase):
-    LINES = ("check-in.log: [checkin] ERROR: the ledger is busy",)
+    LINES = LogErrors(("check-in.log: [checkin] ERROR: the ledger is busy",), NOW - timedelta(minutes=2))
 
     def test_an_error_line_in_the_last_hour_is_a_warning(self) -> None:
         out = snap(log_errors=self.LINES)
@@ -506,8 +527,25 @@ class LogErrorsTestCase(unittest.TestCase):
         self.assertIn("1 ERROR line in the bosun logs in the last hour", out["problems"][0])
         self.assertIn("the ledger is busy", out["problems"][0])
 
+    def test_lines_still_coming_say_so_and_when_the_last_was(self) -> None:
+        text = snap(log_errors=self.LINES)["problems"][0]
+        self.assertTrue(
+            text.startswith("Still going on, the last at 09:58: 1 ERROR line in the bosun logs"), text
+        )
+
+    def test_lines_none_of_which_came_in_the_last_ten_minutes_are_over(self) -> None:
+        for minutes, over in ((10, False), (11, True), (50, True)):
+            with self.subTest(minutes=minutes):
+                logged = LogErrors(self.LINES.lines, NOW - timedelta(minutes=minutes))
+                text = snap(log_errors=logged)["problems"][0]
+                self.assertEqual(text.startswith("Over, last at "), over, text)
+        text = snap(log_errors=LogErrors(self.LINES.lines, NOW - timedelta(minutes=50)))["problems"][0]
+        self.assertTrue(
+            text.startswith("Over, last at 09:10 (none in the last 10 minutes): 1 ERROR line"), text
+        )
+
     def test_many_lines_are_counted_and_only_the_first_few_shown(self) -> None:
-        lines = tuple(f"check-in.log: [checkin] ERROR: step {n}" for n in range(8))
+        lines = LogErrors(tuple(f"check-in.log: [checkin] ERROR: step {n}" for n in range(8)), NOW)
         text = snap(log_errors=lines)["problems"][0]
         self.assertIn("8 ERROR lines", text)
         self.assertIn("step 0", text)
@@ -528,7 +566,7 @@ class LogErrorsTestCase(unittest.TestCase):
         self.assertEqual((out["level"], out["attention"]), ("ok", []))
 
     def test_the_last_hours_lines_are_a_warning_with_or_without_the_watchdogs_finding(self) -> None:
-        expected = menu_status.log_problem(self.LINES)
+        expected = menu_status.said(menu_status.log_problem(self.LINES, NOW), NOW)
         for found in ((), (check("log-errors", "error", self.WATCHDOGS),)):
             with self.subTest(watchdogs_finding=bool(found)):
                 out = snap(log_errors=self.LINES, checks=watchdog_checks(*found))
@@ -572,9 +610,10 @@ KEYS = [
 
 
 def cleared_check(name: str, severity: str, acknowledged: bool, clearable: bool = True) -> dict[str, Any]:
+    """A check with one finding, its watchdog flags as given (watchdog.status_data: `acknowledged` only for a
+    clearable finding you cleared since it last happened)."""
     item = check(name, severity, f"{name} found something", window="exporter")
-    item["clearable"] = clearable
-    item["findings"][0].update({"key": f"{name}:1", "acknowledged": acknowledged})
+    item["findings"][0].update({"key": f"{name}:1", "clearable": clearable, "acknowledged": acknowledged})
     return item
 
 
@@ -594,22 +633,41 @@ class ClearTestCase(unittest.TestCase):
         self.assertEqual((data["level"], data["clearable"]), ("warning", 1))
         self.assertEqual(menu_status.clearable_keys(checks), ["ledger-stuck:1"])
 
-    def test_a_check_that_is_not_clearable_shows_whatever_its_findings_say(self) -> None:
-        item = cleared_check("spend-limit", "error", acknowledged=True, clearable=False)
+    def test_an_error_still_going_on_is_listed_and_not_counted(self) -> None:
+        item = cleared_check("spend-limit", "error", acknowledged=False, clearable=False)
         data = snap(checks=watchdog_checks(item))
         self.assertEqual((data["level"], data["clearable"]), ("error", 0))
-        self.assertEqual(data["problems"], ["spend-limit found something"])
+        self.assertEqual(data["problems"], [going("spend-limit found something")])
+
+    def test_an_error_that_is_over_says_when_and_is_clearable_until_you_clear_it(self) -> None:
+        message = "The morning run at 08:00 reported problems: setup failed."
+        over = check("morning-failed", "error", message, happened="2026-11-11 08:00:04")
+        data = snap(checks=watchdog_checks(over))
+        self.assertEqual((data["level"], data["clearable"]), ("error", 1))
+        self.assertEqual(data["problems"], [f"Over, last at 08:00: {message}"])
+        over["findings"][0]["acknowledged"] = True
+        data = snap(checks=watchdog_checks(over))
+        self.assertEqual((data["level"], data["sentence"], data["problems"]), ("ok", "bosun is running", []))
+
+    def test_an_error_that_is_over_on_another_day_names_the_day(self) -> None:
+        over = check("morning-failed", "error", "failed", happened="2026-11-10 08:00:04")
+        self.assertEqual(
+            snap(checks=watchdog_checks(over))["problems"], ["Over, last at 2026-11-10 08:00: failed"]
+        )
 
     def test_the_log_errors_line_counts_once_and_a_quit_has_nothing_to_clear(self) -> None:
-        lines = ("check-in.log: [checkin] ERROR: a", "send.log: [send] ERROR: b")
+        lines = LogErrors(("check-in.log: [checkin] ERROR: a", "send.log: [send] ERROR: b"), NOW)
         self.assertEqual(snap(log_errors=lines)["clearable"], 1)
         stopped = quit_state.QuitState(datetime(2026, 11, 11, 9, 0, tzinfo=UTC), True)
         self.assertEqual(snap(log_errors=lines, quit=stopped, windows=GONE)["clearable"], 0)
         self.assertEqual(menu_status.failure("x")["clearable"], 0)
 
     def test_an_older_watchdog_without_the_flags_hides_nothing(self) -> None:
-        data = snap(checks=watchdog_checks(check("ledger-stuck", "warn", "stuck")))
-        self.assertEqual((data["problems"], data["clearable"]), (["stuck"], 0))
+        item = check("ledger-stuck", "warn", "stuck")
+        for key in ("clearable", "acknowledged", "happened"):
+            item["findings"][0].pop(key)
+        data = snap(checks=watchdog_checks(item))
+        self.assertEqual((data["problems"], data["clearable"]), ([going("stuck")], 0))
 
 
 class AttentionTestCase(unittest.TestCase):
@@ -621,12 +679,12 @@ class AttentionTestCase(unittest.TestCase):
 
     def test_a_finding_about_a_window_names_it_with_its_problem(self) -> None:
         out = snap(checks=watchdog_checks(check("stalled-start", "error", self.STALLED, window="exporter")))
-        self.assertEqual(out["attention"], [{"window": "exporter", "problem": self.STALLED}])
-        self.assertEqual(out["problems"], [self.STALLED])
+        self.assertEqual(out["attention"], [{"window": "exporter", "problem": going(self.STALLED)}])
+        self.assertEqual(out["problems"], [going(self.STALLED)])
 
     def test_a_finding_about_no_window_is_a_problem_and_no_window_that_needs_you(self) -> None:
         out = snap(checks=watchdog_checks(check("morning-failed", "error", "e1")))
-        self.assertEqual((out["problems"], out["attention"]), (["e1"], []))
+        self.assertEqual((out["problems"], out["attention"]), ([going("e1")], []))
 
     def test_they_come_in_the_order_of_the_problems_one_entry_per_problem(self) -> None:
         out = snap(
@@ -638,7 +696,7 @@ class AttentionTestCase(unittest.TestCase):
         )
         self.assertEqual(
             [(a["window"], a["problem"]) for a in out["attention"]],
-            [("exporter", "s1"), ("orch", "c1"), ("exporter", "l1")],
+            [("exporter", going("s1")), ("orch", going("c1")), ("exporter", going("l1"))],
         )
 
     def test_a_window_waiting_at_a_prompt_needs_you_before_the_waiting_check_names_it(self) -> None:
@@ -672,7 +730,7 @@ class AttentionTestCase(unittest.TestCase):
             windows=[window("orch"), exporter],
             checks=watchdog_checks(check("stalled-start", "error", self.STALLED, window="exporter")),
         )
-        self.assertEqual(out["attention"], [{"window": "exporter", "problem": self.STALLED}])
+        self.assertEqual(out["attention"], [{"window": "exporter", "problem": going(self.STALLED)}])
 
     def test_once_the_waiting_check_names_it_its_finding_is_the_one_entry(self) -> None:
         message = "The exporter session has waited 45 min at a permission prompt (bosun attach exporter)."
@@ -680,7 +738,7 @@ class AttentionTestCase(unittest.TestCase):
             windows=[window("orch"), window("exporter", "waiting")],
             checks=watchdog_checks(check("waiting", "warn", message, window="exporter")),
         )
-        self.assertEqual(out["attention"], [{"window": "exporter", "problem": message}])
+        self.assertEqual(out["attention"], [{"window": "exporter", "problem": going(message)}])
 
     def test_another_checks_finding_about_a_waiting_window_does_not_hide_that_it_waits(self) -> None:
         out = snap(
@@ -859,7 +917,7 @@ class RecentLogErrorsTestCase(unittest.TestCase):
         (self.logs / name).write_text("\n".join(lines) + "\n")
 
     def read(self) -> tuple[str, ...]:
-        return menu_status_live.recent_log_errors(self.logs, NOW)
+        return menu_status_live.recent_log_errors(self.logs, NOW).lines
 
     def test_only_error_lines_of_the_last_hour(self) -> None:
         self.write(
@@ -872,6 +930,9 @@ class RecentLogErrorsTestCase(unittest.TestCase):
         self.assertEqual(
             self.read(),
             ("check-in.log: [checkin] ERROR: the ledger is busy", "check-in.log: [checkin] FAIL: step two"),
+        )
+        self.assertEqual(
+            menu_status_live.recent_log_errors(self.logs, NOW).last, datetime(2026, 11, 11, 9, 50)
         )
 
     def test_the_logs_the_watchdog_leaves_out_and_the_commands_it_does_not_alert_about(self) -> None:
@@ -903,8 +964,9 @@ class RecentLogErrorsTestCase(unittest.TestCase):
             "2026-11-11 09:50:00 [checkin] ERROR: logged after the clear",
         )
         found = menu_status_live.recent_log_errors(self.logs, NOW, datetime(2026, 11, 11, 9, 40))
-        self.assertEqual(found, ("check-in.log: [checkin] ERROR: logged after the clear",))
-        self.assertEqual(len(menu_status_live.recent_log_errors(self.logs, NOW, NOW - timedelta(hours=3))), 2)
+        self.assertEqual(found.lines, ("check-in.log: [checkin] ERROR: logged after the clear",))
+        earlier = menu_status_live.recent_log_errors(self.logs, NOW, NOW - timedelta(hours=3))
+        self.assertEqual(len(earlier.lines), 2)
 
     def test_when_the_last_clear_was_is_read_from_the_checks(self) -> None:
         self.assertEqual(
@@ -915,7 +977,7 @@ class RecentLogErrorsTestCase(unittest.TestCase):
             self.assertIsNone(menu_status_live.logs_cleared(checks))
 
     def test_no_logs_folder_is_no_errors(self) -> None:
-        self.assertEqual(menu_status_live.recent_log_errors(self.logs / "nope", NOW), ())
+        self.assertEqual(menu_status_live.recent_log_errors(self.logs / "nope", NOW), LogErrors())
 
     def test_nothing_is_written_or_changed(self) -> None:
         self.write("check-in.log", "2026-11-11 09:55:00 [checkin] ERROR: x")
@@ -995,7 +1057,7 @@ class GatherTestCase(unittest.TestCase):
         self.assertIsNotNone(found.checks)
         self.assertIsNone(found.quit)
         self.assertFalse(found.update_running or found.console_running)
-        self.assertEqual((found.update_waiting_for, found.log_errors, found.errors), ((), (), {}))
+        self.assertEqual((found.update_waiting_for, found.log_errors.lines, found.errors), ((), (), {}))
         self.assertEqual(found.awake, awake.AwakeWindow("MTWRFSU", time(8, 0), time(20, 0)))
         self.assertEqual(found.log_dir, str(self.state / "logs"))
 
@@ -1009,7 +1071,7 @@ class GatherTestCase(unittest.TestCase):
         (self.state / "logs" / "check-in.log").write_text("2026-11-11 09:55:00 [checkin] ERROR: x\n")
         found = self.gather()
         self.assertEqual(found.quit, quit_state.QuitState(GONE_AT, True))
-        self.assertEqual(found.log_errors, ("check-in.log: [checkin] ERROR: x",))
+        self.assertEqual(found.log_errors.lines, ("check-in.log: [checkin] ERROR: x",))
 
     def test_the_gate_is_the_watchdogs_own_judgement_of_a_missing_session(self) -> None:
         # What session_gate_kind says at each point of the day, as a fact: never the text of its reason.
@@ -1251,7 +1313,7 @@ class GatherTestCase(unittest.TestCase):
     def test_an_unreadable_state_folder_part_does_not_stop_the_rest(self) -> None:
         (self.state / "logs").rmdir()
         found = self.gather()
-        self.assertEqual(found.log_errors, ())
+        self.assertEqual(found.log_errors.lines, ())
         self.assertEqual(found.windows, WINDOWS)
 
 
@@ -1321,13 +1383,14 @@ class CommandTestCase(unittest.TestCase):
             "2026-11-11 09:55:00 [checkin] ERROR: the ledger is busy\n"
         )
         before = json.loads(self.run_main()[1])
-        self.assertEqual((before["clearable"], len(before["problems"])), (1, 2))  # the line, no morning run
-        left = "1 problem left (an error is never cleared)"
-        self.assertEqual(self.run_main("--clear", "--human"), (0, f"cleared 1 problem; {left}\n"))
+        # the line, and no morning run though the session is up: over, so an error that may be cleared
+        self.assertEqual((before["clearable"], len(before["problems"])), (2, 2))
+        self.assertTrue(before["problems"][0].startswith("Over, last at 08:01: No morning run today"))
+        self.assertEqual(self.run_main("--clear", "--human"), (0, "cleared 2 problems\n"))
         self.assertEqual(watchdog.State.load(self.state).logs_acknowledged, watchdog.stamp(NOW))
         data = json.loads(self.run_main()[1])
-        self.assertEqual((data["problems"], data["clearable"]), (before["problems"][:1], 0))
-        self.assertEqual(self.run_main("--clear", "--human"), (0, f"nothing to clear; {left}\n"))
+        self.assertEqual((data["level"], data["problems"], data["clearable"]), ("ok", [], 0))
+        self.assertEqual(self.run_main("--clear", "--human"), (0, "nothing to clear\n"))
         status, text = self.run_main("--clear")
         self.assertEqual((status, json.loads(text)["contract"]), (0, 1))
 
@@ -1413,7 +1476,7 @@ class WatchdogJobTestCase(unittest.TestCase):
             checks=watchdog_checks(check("morning-failed", "error", "e1")),
         )
         self.assertEqual(out["level"], "error")
-        self.assertEqual(out["problems"][0], "e1")
+        self.assertEqual(out["problems"][0], going("e1"))
         self.assertIn("watchdog job is not loaded", out["problems"][1])
 
     def test_after_a_quit_the_loaded_job_that_skips_is_stopped_not_yellow(self) -> None:

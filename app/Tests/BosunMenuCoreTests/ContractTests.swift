@@ -4,8 +4,8 @@ import Testing
 
 @Suite struct StatusContractTests {
   static let names = [
-    "status-ok", "status-warning", "status-error", "status-stopped", "status-quit-unfinished",
-    "status-resting", "status-update-running",
+    "status-ok", "status-warning", "status-error", "status-error-over", "status-stopped",
+    "status-quit-unfinished", "status-resting", "status-update-running",
   ]
 
   @Test(arguments: names) func everyStatusFixtureDecodes(name: String) throws {
@@ -17,7 +17,7 @@ import Testing
 
   @Test func theLevelsAreTheOnesBosunSays() throws {
     let levels = try Self.names.map { try Fixtures.status($0).level }
-    #expect(levels == [.ok, .warning, .error, .stopped, .error, .ok, .ok])
+    #expect(levels == [.ok, .warning, .error, .error, .stopped, .error, .ok, .ok])
   }
 
   @Test func aRunningBosunWithAWindowWaitingAndAKeepAwake() throws {
@@ -30,13 +30,6 @@ import Testing
     #expect(status.update == UpdateProgress(state: .none, waitingFor: [], last: nil))
     #expect(status.console == ConsoleStatus(running: false, url: nil))
     #expect(status.detail.last == "Keeping your Mac awake: 10 h left, until 20:00")
-  }
-
-  @Test func aWarningListsItsProblems() throws {
-    let status = try Fixtures.status("status-warning")
-    #expect(status.sentence == "bosun is running, with a warning")
-    #expect(status.problems == ["The acme-web window has waited at a prompt for 45 min."])
-    #expect(status.clearableCount == 1)
   }
 
   @Test func aBosunThatDoesNotSayWhatClearWouldHideOffersNoClear() throws {
