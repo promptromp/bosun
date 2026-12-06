@@ -3368,9 +3368,9 @@ mkdir -p "$HOME/.claude/plugins"
 echo '{"enabledPlugins": {"probe@local": true, "slack@acme-market": true}}' >"$HOME/.claude/settings.json"
 echo '{"plugins": {"slack@acme-market": [{"scope": "user"}], "acme-helper@acme-market": [{"scope": "user"}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
 BOSUN_CLAUDE_BIN="$WORK/alert-claude" "$BOSUN" alert "plugins check" >/dev/null 2>&1
-check "the DM switches off each plugin of mine but the Slack plugin, in one --settings" bash -c '
+check "the DM switches off each plugin of mine but the Slack plugin, and the advisor, in one --settings" bash -c '
   [ "$(grep -cx -- --settings "$1")" = 1 ] &&
-    [ "$(grep -m1 -A1 -x -- --settings "$1" | tail -1 | jq -c .)" = "{\"enabledPlugins\":{\"acme-helper@acme-market\":false,\"probe@local\":false}}" ]' \
+    [ "$(grep -m1 -A1 -x -- --settings "$1" | tail -1 | jq -c -S .)" = "{\"enabledPlugins\":{\"acme-helper@acme-market\":false,\"probe@local\":false},\"env\":{\"CLAUDE_CODE_DISABLE_ADVISOR_TOOL\":\"1\"}}" ]' \
   _ "$WORK/alert-claude.args"
 echo '[not an object]' >"$HOME/.claude/plugins/installed_plugins.json"
 out="$(BOSUN_CLAUDE_BIN="$WORK/alert-claude" "$BOSUN" alert "plugins check" 2>&1)"
@@ -3379,7 +3379,12 @@ check "... logging what the plugins step said, and which step failed" bash -c '
   grep -qF "[alert] plugins: $2 does not parse, so bosun cannot tell which plugins to switch off" <<<"$1" &&
     grep -qF "[alert] warning: the Slack DM loads your plugins: lib/plugins_claude.py exited 2 (its lines above)" <<<"$1"' \
   _ "$out" "$HOME/.claude/plugins/installed_plugins.json"
-check "... and without a --settings" bash -c '! grep -qx -- --settings "$1"' _ "$WORK/alert-claude.args"
+# With the plugins unknown, the DM's one --settings is the advisor's switch alone (no plugin table).
+ADVISOR_OFF_ONLY='{"env":{"CLAUDE_CODE_DISABLE_ADVISOR_TOOL":"1"}}'
+only_advisor_off() { # <args file>
+  [ "$(grep -cx -- --settings "$1")" = 1 ] && [ "$(grep -m1 -A1 -x -- --settings "$1" | tail -1 | jq -c .)" = "$ADVISOR_OFF_ONLY" ]
+}
+check "... and with only the advisor's switch as its --settings" only_advisor_off "$WORK/alert-claude.args"
 # Settings that are not what the step should print (a plugin left on): said so, every line of the step logged, sent.
 # A python3 stand-in answers for lib/plugins_claude.py only, in the fixture HOME's ~/.local/bin, which bosun puts
 # first on its PATH; it goes again right after the one run.
@@ -3397,7 +3402,8 @@ rm -f "$HOME/.local/bin/python3"
 check "settings that are not valid are said, with the step's lines, and the DM still sent" bash -c '
   grep -qF "[alert] plugins: a line of the step" <<<"$1" &&
     grep -qF "[alert] warning: the Slack DM loads your plugins: lib/plugins_claude.py printed settings that are not valid" <<<"$1" &&
-    grep -qF "alert sent as a Slack DM" <<<"$1" && ! grep -qx -- --settings "$2" || { echo "$1"; exit 1; }' _ "$out" "$WORK/alert-claude.args"
+    grep -qF "alert sent as a Slack DM" <<<"$1" || { echo "$1"; exit 1; }' _ "$out"
+check "... with only the advisor's switch as its --settings" only_advisor_off "$WORK/alert-claude.args"
 rm -rf "$HOME/.claude/settings.json" "$HOME/.claude/plugins"
 check "a bad member id is refused" fails_with "must be a Slack member id" env BOSUN_ALERT_SLACK_USER='U1"; x' "$BOSUN" alert hi
 check "without a member id, only a notification" contains "$(BOSUN_ALERT_SLACK_USER='' "$BOSUN" alert hi 2>&1)" "notification only"
