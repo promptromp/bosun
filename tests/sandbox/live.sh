@@ -1310,6 +1310,7 @@ off_again() {
     check "nor its skills" bash -c '[ -z "$(find "$HOME/.codex/skills" -iname "*bosun*" 2>/dev/null)" ]'
     check "... and it still works" bash -c 'cd "$HOME" && codex exec --skip-git-repo-check "Reply with the single word OK." 2>/dev/null | grep -q OK'
   fi
+  usage_notes
 }
 
 show_what_happened() {
@@ -2489,10 +2490,10 @@ fx_notify_fact() { # <key> <label>: the turn-end reports the starts labelled <la
        last_prompt: (($p["input-messages"]? // []) | last // null), reply: (($p["last-assistant-message"]? // "") | tostring | .[:80])}]' \
     "$FX_REC/notify.jsonl" 2>/dev/null || echo null)"
 }
-# The token_count shape is 0.166.0's and no 0.174.0 turn has shown it yet (the first run got no reply), so
-# token_lines says how many it found: none, and the counts mean nothing.
-fx_usage() { # the tokens of every session file, by Codex's own counts (the last total of each), per model
-  find "$HOME/.codex/sessions" "$HOME/.codex-older/sessions" -type f -name 'rollout-*.jsonl' 2>/dev/null |
+# token_lines says how many token_count lines it found (0.174.0 writes them, with info.total_token_usage, as 0.166.0
+# did): none, and the counts mean nothing.
+codex_usage() { # <sessions folder>...: the tokens of every session file, by Codex's own counts (the last total of each), per model
+  find "$@" -type f -name 'rollout-*.jsonl' 2>/dev/null |
     while IFS= read -r file; do
       jq -c -s '{model: ([.[] | select(.type == "turn_context") | .payload.model] | last // "?"),
                  lines: ([.[] | select(.payload.type? == "token_count")] | length),
@@ -2955,7 +2956,7 @@ adopt_facts() {
     fx_settings_kept
     fx_fork
     fx_older
-    fx_fact usage.tokens "$(fx_usage)"
+    fx_fact usage.tokens "$(codex_usage "$HOME/.codex/sessions" "$HOME/.codex-older/sessions")"
   fi
   fx_teardown
   emit_record adopt-facts "$FX_REC"
@@ -3001,6 +3002,19 @@ part_adopt_facts() {
   echo "  note  Codex's facts for adopting a conversation are recorded only when named (--only adopt-facts)"
 }
 part_off_again() { off_again; }
+
+claude_usage() { # each Claude Code transcript's replies' own usage, each reply once, per model (no transcript: not counted)
+  find "$HOME/.claude/projects" -type f -name '*.jsonl' -exec cat {} + 2>/dev/null |
+    jq -c 'select(.type? == "assistant" and (.message.usage? | type) == "object") | {id: .message.id, model: .message.model, u: .message.usage}' 2>/dev/null |
+    jq -s -c 'unique_by(.id) | group_by(.model) | map({model: .[0].model, replies: length, input: (map(.u.input_tokens // 0) | add),
+      cache_write: (map(.u.cache_creation_input_tokens // 0) | add), cache_read: (map(.u.cache_read_input_tokens // 0) | add),
+      output: (map(.u.output_tokens // 0) | add)})'
+}
+
+usage_notes() { # what the run spent, in tokens by the agents' own counts, to estimate its cost from: notes, never checks
+  echo "  note  tokens, Claude Code: $(claude_usage)"
+  [ "$AGENT" != "codex" ] || echo "  note  tokens, Codex: $(codex_usage "$HOME/.codex/sessions")"
+}
 
 # The steps but `go` on Claude Code and Codex, each to its end (`go` there is the parts below), given the script's
 # arguments.

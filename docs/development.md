@@ -627,7 +627,10 @@ a few commits by different people (`history.sh`), each a window, and the ontolog
 orchestrator hands a fix to the real repo session, which must report to the ledger, push a branch whose
 tests pass and open a pull request, and the orchestrator must link it. `live codex` runs the repo window on
 Codex and the orchestrator on Claude Code. GitHub is a stand-in and the remote a local bare repo, so nothing
-leaves the Mac but requests to the agents' APIs. It is not in CI, because it costs money and needs keys.
+leaves the Mac but requests to the agents' APIs. It is not in CI, because it costs money and needs keys. Its last
+part ends with notes of the tokens the run spent, by the agents' own counts (`tokens, Claude Code:` from the
+transcripts' replies, `tokens, Codex:` from the session files' `token_count`), to estimate its cost from: the clone is
+deleted when the run ends, so save the run's output with `tee`.
 
 On Claude Code, between the hand-over and the update, the ontology end to end (`ontology` in `live.sh`; the key
 `BOSUN_KNOWLEDGE_ENABLED=1` is on, from `bosun init`'s recommendation, and the step puts it in `bosun.env` and
