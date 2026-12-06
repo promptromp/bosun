@@ -184,7 +184,10 @@ wait $!
 # refusals bosun's checks rest on. The notarized case is the real release, which needs the publisher's Team ID.
 # xattr, as bosun doctor reads the download mark on Codex's code-mode host (codex_state.install_finding): a stand-in
 # Codex beside a host file that is never run, marked as Homebrew marks a cask, then with the mark taken off.
-code_mode_finding() { python3 "$HOME/.local/share/bosun/lib/agent_state.py" install-finding codex "$1" </dev/null; }
+code_mode_finding() { # <codex>: with the PATH bosun runs it with (lib/common.sh), whose python3 is Homebrew's
+  env PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" python3 "$HOME/.local/share/bosun/lib/agent_state.py" \
+    install-finding codex "$1" </dev/null
+}
 doctor_reads_marks() {
   local work
   work="$(mktemp -d)"
