@@ -124,10 +124,13 @@ from agent_files import (
     USAGE,
     AgentHooks,
     AgentSetup,
+    ClaimError,
     Command,
     Conversation,
+    Found,
     LaunchSettings,
     Profile,
+    Recorded,
     Screen,
     SetupError,
     Whose,
@@ -135,6 +138,7 @@ from agent_files import (
     never_rejects,
     plain_id,
     read_object,
+    recorded_in,
     run_command,
     write_atomically,
 )
@@ -337,6 +341,40 @@ def whose_conversation(conversation_id: str) -> Conversation:
     if not plain_id(conversation_id) or not conversation_file(conversation_id).exists():
         return Conversation(Whose.MISSING)
     return Conversation(Whose.UNSUPPORTED, "bosun cannot tell yet whose an agy conversation is")
+
+
+CANNOT_ADOPT = (
+    "bosun cannot adopt an agy conversation yet: it cannot tell whose one is, nor see an agy it did not "
+    "start running it (stage B5 of docs/design/projects.md)"
+)
+
+
+def find_conversation(conversation_id: str) -> Found:
+    """Whose <conversation_id> is (unsupported, for one agy has), and that bosun cannot adopt it yet."""
+    conversation = whose_conversation(conversation_id)
+    if conversation.whose is Whose.MISSING:
+        return Found(conversation)
+    return Found(conversation, file=str(conversation_file(conversation_id)), problem=CANNOT_ADOPT)
+
+
+def claim(_name: str, _window: str, _conversation_id: str, _folder: str) -> None:
+    """Refused: see CANNOT_ADOPT."""
+    raise ClaimError(CANNOT_ADOPT)
+
+
+def on_record(name: str) -> Recorded | None:
+    return recorded_in(known_names(), name)
+
+
+def unclaim(name: str, conversation_id: str) -> bool:
+    """Take <name>'s entry out of the table, when it records <conversation_id>; False when it does not."""
+    names = known_names()
+    found = recorded_in(names, name)
+    if found is None or found.id != conversation_id:
+        return False
+    del names[name]
+    write_atomically(names_path(), json.dumps(names, indent=1))
+    return True
 
 
 def keep(_window: str, _workdir: str, _name: str, _session_id: str, _dry_run: bool = False) -> bool:

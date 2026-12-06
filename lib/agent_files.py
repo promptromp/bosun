@@ -130,6 +130,42 @@ class Conversation:
         return self.whose is Whose.PERSON
 
 
+@dataclass(frozen=True)
+class Found:
+    """What an agent has under a conversation id, for `bosun adopt` (Agent.find_conversation): whose it is,
+    the folder it was started in, the agent's file of it, the processes holding it now, and anything of the
+    agent's own that stops it being adopted. Read-only: finding one writes nothing."""
+
+    conversation: Conversation
+    folder: str = ""  # where it was started (its cwd); "" when not known
+    file: str = ""  # the agent's file of it, as a person would look for it
+    holders: tuple[int, ...] | None = ()  # the processes that hold it open now; None: not known
+    close: str = ""  # how to close it where it is open, in the agent's words ("/quit in its terminal")
+    problem: str = ""  # why this agent cannot adopt it, in one line; "" when nothing of its own stops it
+    notes: tuple[str, ...] = ()  # what else is worth saying of it (a preflight line each)
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """The conversation an agent's table of names records under a name: its id and its folder (real path)."""
+
+    id: str
+    folder: str
+
+
+def recorded_in(table: Mapping[str, Any], name: str) -> Recorded | None:
+    """<name>'s entry in an agent's table of names ({name: {"id", "cwd", ...}}), whether or not it still
+    resolves; None for none, or for an entry with no id."""
+    entry = table.get(name)
+    if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
+        return None
+    return Recorded(entry["id"], str(entry.get("cwd") or ""))
+
+
+class ClaimError(Exception):
+    """An agent cannot record a conversation as a window's; the text says why, for a person to act on."""
+
+
 PLAIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # a conversation id an agent's file can be looked up by
 
 
@@ -347,6 +383,23 @@ def command_line(pid: int | str) -> str:
         errors="replace",
     )
     return result.stdout.strip()
+
+
+def holders_of(path: Path) -> tuple[int, ...] | None:
+    """The processes that hold <path> open now, by `lsof` on the file itself: any process, whatever its
+    command line (an editor's server, a terminal's agent); () for none. None: lsof could not be run, so it is
+    not known."""
+    try:
+        result = subprocess.run(
+            ["lsof", "-t", "--", str(path)],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    return tuple(sorted({int(word) for word in result.stdout.split() if word.isdigit()}))
 
 
 def process_start(pid: int) -> float | None:

@@ -96,8 +96,10 @@ from agent_files import (
     AskReader,
     Command,
     Conversation,
+    Found,
     LaunchSettings,
     Profile,
+    Recorded,
     Screen,
     Whose,
     at_own_dialog,
@@ -107,6 +109,7 @@ from agent_files import (
     plain_id,
     process_start,
     read_object,
+    recorded_in,
     reversed_lines,
     run_command,
     write_atomically,
@@ -516,11 +519,21 @@ def whose_conversation(session_id: str) -> Conversation:
     messages came from the terminal or an editor, a script's (`claude -p`, the Agent SDK: an `sdk` entrypoint)
     or a subagent's (a sidechain) otherwise. A subagent's own transcript lies under its parent's folder
     (subagent_transcripts), so its id names no conversation here."""
+    return whose_by(first_entry(session_id)[1])
+
+
+def first_entry(session_id: str) -> tuple[Path | None, dict[str, Any] | None]:
+    """<session_id>'s transcript in any project folder, and its first entry that says where its messages came
+    from (None for either it lacks)."""
     transcript = next(PROJECTS_DIR.glob(f"*/{session_id}.jsonl"), None) if plain_id(session_id) else None
     try:
-        entry = first_message(transcript) if transcript else None
+        return transcript, first_message(transcript) if transcript else None
     except OSError:
-        entry = None
+        return transcript, None
+
+
+def whose_by(entry: Mapping[str, Any] | None) -> Conversation:
+    """Whose a conversation whose first entry (first_message) is <entry> is."""
     if entry is None:
         return Conversation(Whose.MISSING)
     if str(entry.get("entrypoint")).startswith(SCRIPTED_ENTRYPOINT):
@@ -528,6 +541,51 @@ def whose_conversation(session_id: str) -> Conversation:
     if entry.get("isSidechain"):
         return Conversation(Whose.HELPER, "a subagent's")
     return Conversation(Whose.PERSON)
+
+
+def find_conversation(session_id: str) -> Found:
+    """What `bosun adopt` asks of a conversation: whose it is and its folder (its first entry's `cwd`), its
+    transcript, and the Claude Code holding it now (its running-session record). A transcript that is not in
+    its folder's project folder is one a window there could not resume."""
+    transcript, entry = first_entry(session_id)
+    conversation = whose_by(entry)
+    if transcript is None or entry is None:
+        return Found(conversation, file=str(transcript or ""))
+    folder = str(entry.get("cwd") or "")
+    holder = live_pid(session_id)
+    problem = ""
+    if folder and transcript.parent != project_dir(folder):
+        problem = f"its transcript is not in {folder}'s project folder, so a window there could not resume it"
+    return Found(
+        conversation,
+        folder=folder,
+        file=str(transcript),
+        holders=(holder,) if holder else (),
+        close="/exit in the Claude Code that has it open",
+        problem=problem,
+    )
+
+
+def claim(name: str, window: str, session_id: str, folder: str) -> None:
+    """Record <session_id> as the conversation bosun knows by <name> in <folder> for <window>, for `bosun
+    adopt` (the record's lock held, as every writer of it)."""
+    remember(name, session_id, folder, window)
+
+
+def on_record(name: str) -> Recorded | None:
+    return recorded_in(known_names(), name)
+
+
+def unclaim(name: str, session_id: str) -> bool:
+    """Take <name>'s entry out of the record, when it records <session_id>; False when it does not."""
+    with names_locked():
+        names = known_names()
+        found = recorded_in(names, name)
+        if found is None or found.id != session_id:
+            return False
+        del names[name]
+        write_atomically(names_path(), json.dumps(names, indent=1))
+        return True
 
 
 # ---- running sessions --------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -45,7 +46,9 @@ def meta(session_id: str = SESSION_ID, source: object = "cli", cwd: str = "/work
     return {"timestamp": STARTED, "type": "session_meta", "payload": payload}
 
 
-class CodexTest(unittest.TestCase):
+class CodexFiles(unittest.TestCase):
+    """Codex's files and bosun's state folder in a temporary folder (no tests of its own)."""
+
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -72,6 +75,8 @@ class CodexTest(unittest.TestCase):
         result = subprocess.CompletedProcess([], 0, "\n".join(lines) + "\n", "")
         return mock.patch("subprocess.run", return_value=result)
 
+
+class CodexTest(CodexFiles):
     def test_a_turn_in_progress_is_busy(self) -> None:
         path = self.rollout(meta(), event("task_started", STARTED), {"type": "response_item", "payload": {}})
         status, since = codex_state.turn_state(path)
@@ -642,3 +647,103 @@ class McpNamesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdoptTest(CodexFiles):
+    """What `bosun adopt` asks of Codex (lib/adopt.py, through the agent table)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        home = mock.patch.object(codex_state, "CODEX_HOME", self.root)
+        home.start()
+        self.addCleanup(home.stop)
+        self.work = self.root / "work" / "api"
+        self.work.mkdir(parents=True)
+
+    def test_a_person_s_conversation_is_found_with_its_folder_file_and_holders(self) -> None:
+        source = {"source": "vscode", "thread_source": "user"}
+        path = self.rollout(
+            {**meta(cwd=str(self.work)), "payload": {**meta(cwd=str(self.work))["payload"], **source}}
+        )
+        with self.lsof_says("4242", "4242", "77"):
+            found = codex_state.find_conversation(SESSION_ID)
+        self.assertEqual(found.conversation.whose, Whose.PERSON)
+        self.assertEqual((found.folder, found.file, found.holders), (str(self.work), str(path), (77, 4242)))
+        self.assertEqual((found.problem, found.notes), ("", ()))
+        self.assertIn("/quit", found.close)
+
+    def test_what_it_says_beside_a_writer_lock_and_a_fork(self) -> None:
+        payload = {**meta(cwd=str(self.work))["payload"], "forked_from_id": REVIEWER_ID}
+        self.rollout({"type": "session_meta", "payload": payload})
+        (self.root / codex_state.WRITER_LOCKS).mkdir()
+        (self.root / codex_state.WRITER_LOCKS / f"{SESSION_ID}.lock").write_text("")
+        with self.lsof_says():
+            found = codex_state.find_conversation(SESSION_ID)
+        self.assertEqual(found.holders, ())
+        self.assertEqual(len(found.notes), 2)
+        self.assertIn(REVIEWER_ID, found.notes[1])
+
+    def test_a_helper_s_or_a_missing_one(self) -> None:
+        self.rollout(meta(source={"subagent": {"other": "guardian"}}))
+        with self.lsof_says():
+            self.assertEqual(codex_state.find_conversation(SESSION_ID).conversation.whose, Whose.HELPER)
+        self.assertEqual(codex_state.find_conversation(REVIEWER_ID).conversation.whose, Whose.MISSING)
+        self.assertEqual(codex_state.find_conversation("../etc").conversation.whose, Whose.MISSING)
+
+    def test_holders_not_known_when_lsof_cannot_run(self) -> None:
+        self.rollout(meta(cwd=str(self.work)))
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError("lsof")):
+            self.assertIsNone(codex_state.find_conversation(SESSION_ID).holders)
+
+    def test_a_large_file_is_read_only_at_its_first_line(self) -> None:
+        """A conversation's file grows to hundreds of MB: finding it reads its first line and never the rest
+        (a sparse file of 300 MB here, its last line no JSON at all)."""
+        path = self.rollout(meta(cwd=str(self.work)))
+        with path.open("r+b") as file:
+            file.seek(300 << 20)
+            file.write(b"not json, and never read\n")
+        read: list[int] = []
+
+        class Counting(io.FileIO):
+            def readinto(self, buffer: Any) -> int | None:
+                got = super().readinto(buffer)
+                read.append(got or 0)
+                return got
+
+        real_open = Path.open
+
+        def counting_open(self_path: Path, *args: Any, **kwargs: Any) -> Any:
+            if self_path != path:
+                return real_open(self_path, *args, **kwargs)
+            return io.TextIOWrapper(io.BufferedReader(Counting(str(path))), errors=kwargs.get("errors"))
+
+        with self.lsof_says(), mock.patch.object(Path, "open", counting_open):
+            found = codex_state.find_conversation(SESSION_ID)
+        self.assertEqual(found.conversation.whose, Whose.PERSON)
+        self.assertGreater(sum(read), 0)
+        self.assertLess(sum(read), 1 << 20)  # what it read of the file: its first line, and a buffer's worth
+
+    def test_a_first_line_past_the_limit_is_no_session_meta(self) -> None:
+        payload = {
+            **meta(cwd=str(self.work))["payload"],
+            "base_instructions": "x" * (codex_state.META_LIMIT_BYTES + 1),
+        }
+        self.rollout({"type": "session_meta", "payload": payload})
+        with self.lsof_says():
+            self.assertEqual(codex_state.find_conversation(SESSION_ID).conversation.whose, Whose.HELPER)
+
+    def test_claim_records_it_with_no_prompts_and_unclaim_takes_only_that_one_back(self) -> None:
+        codex_state.remember("acme-web-old", "some-other", str(self.work), 3)
+        codex_state.claim("acme-api", "acme-api", SESSION_ID, str(self.work))
+        names = codex_state.known_names()
+        self.assertEqual(names["acme-api"], {"id": SESSION_ID, "cwd": str(self.work)})
+        self.assertEqual(codex_state.on_record("acme-api"), agent_files.Recorded(SESSION_ID, str(self.work)))
+        self.rollout(meta(cwd=str(self.work)))
+        self.assertEqual(codex_state.resolve(str(self.work), "acme-api"), SESSION_ID)
+        self.assertEqual(
+            codex_state.new_prompts("acme-api", SESSION_ID, ["old", "older", "ready?"]), ["ready?"]
+        )
+        self.assertFalse(codex_state.unclaim("acme-api", REVIEWER_ID))
+        self.assertTrue(codex_state.unclaim("acme-api", SESSION_ID))
+        self.assertIsNone(codex_state.on_record("acme-api"))
+        self.assertIn("acme-web-old", codex_state.known_names())

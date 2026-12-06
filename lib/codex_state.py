@@ -79,17 +79,21 @@ from agent_files import (
     NOT_FOUND,
     Command,
     Conversation,
+    Found,
     LaunchSettings,
     Profile,
+    Recorded,
     Screen,
     TurnEnd,
     TurnReport,
     Whose,
     command_line,
     emit,
+    holders_of,
     never_rejects,
     plain_id,
     read_object,
+    recorded_in,
     reversed_lines,
     run_command,
     write_atomically,
@@ -168,6 +172,10 @@ BOSUN_LAUNCHED = re.compile(
 )  # in bosun's notify= at launch (`codex-turn-end` before it was `turn-end`)
 NAME_ARGUMENT = re.compile(r'"--conversation","([^"]+)"')  # in bosun's notify= at launch
 LOGIN_TIMEOUT_SECONDS = 30
+# The most of a session file's first line read: its session_meta, some tens of KB. A file grows to hundreds of
+# MB, and nothing here reads it whole (a line past this is no session_meta bosun can use).
+META_LIMIT_BYTES = 4 << 20
+WRITER_LOCKS = "thread-writer-locks"  # in CODEX_HOME: <id>.lock while a process writes that session (0.174.0)
 IDLE, BUSY = "idle", "busy"
 
 
@@ -204,8 +212,8 @@ def held_rollouts(pids: Iterable[int | str]) -> dict[int, list[Path]]:
 def session_meta(rollout: Path) -> dict[str, Any]:
     """The first line of a session file, which says what the session is."""
     try:
-        with rollout.open() as file:
-            entry = json.loads(file.readline())
+        with rollout.open(errors="replace") as file:
+            entry = json.loads(file.readline(META_LIMIT_BYTES))
     except (OSError, ValueError):
         return {}
     payload = entry.get("payload") if isinstance(entry, dict) else None
@@ -605,14 +613,65 @@ def whose_conversation(session_id: str) -> Conversation:
     a turn for its helpers from the same process: the one that writes a session's title has no file at all,
     the reviewer's and a subagent's say what they are."""
     rollout = rollout_of(session_id)
+    return whose_by(session_meta(rollout)) if rollout else Conversation(Whose.MISSING)
+
+
+def whose_by(meta: Mapping[str, Any]) -> Conversation:
+    """Whose a session whose file's first line says <meta> is (persons_conversation), and what it is if not a
+    person's."""
+    if persons_conversation(meta):
+        return Conversation(Whose.PERSON)
+    return Conversation(Whose.HELPER, helper_kind(meta))
+
+
+CLOSE = "/quit in the Codex that has it open (a terminal, or an editor's Codex)"
+
+
+def find_conversation(session_id: str) -> Found:
+    """What `bosun adopt` asks of a conversation: whose it is and the folder it was started in (both from its
+    file's first line alone), and the processes holding its file now (lsof on the file, so also a process
+    whose command line does not say codex). Its file is never read further: it grows to hundreds of MB."""
+    rollout = rollout_of(session_id)
     if rollout is None:
-        return Conversation(Whose.MISSING)
+        return Found(Conversation(Whose.MISSING))
     meta = session_meta(rollout)
-    return (
-        Conversation(Whose.PERSON)
-        if persons_conversation(meta)
-        else Conversation(Whose.HELPER, helper_kind(meta))
+    notes = []
+    if (CODEX_HOME / WRITER_LOCKS / f"{session_id}.lock").exists():
+        notes.append(f"Codex marks it as being written ({WRITER_LOCKS}/{session_id}.lock is there)")
+    if meta.get("forked_from_id"):
+        notes.append(f"a fork of {meta['forked_from_id']}")
+    return Found(
+        whose_by(meta),
+        folder=str(meta.get("cwd") or ""),
+        file=str(rollout),
+        holders=holders_of(rollout),
+        close=CLOSE,
+        notes=tuple(notes),
     )
+
+
+def claim(name: str, _window: str, session_id: str, folder: str) -> None:
+    """Record <session_id> as the conversation bosun knows by <name> in <folder>, for `bosun adopt`: with no
+    `prompts`, so that the first turn's report takes only its last prompt for new (new_prompts), never the
+    conversation's earlier ones as things just said. Its turn-end hook keeps the entry from then on."""
+    names = known_names()
+    names[name] = {"id": session_id, "cwd": os.path.realpath(folder)}
+    write_atomically(names_path(), json.dumps(names, indent=1))
+
+
+def on_record(name: str) -> Recorded | None:
+    return recorded_in(known_names(), name)
+
+
+def unclaim(name: str, session_id: str) -> bool:
+    """Take <name>'s entry out of the table, when it records <session_id>; False when it does not."""
+    names = known_names()
+    found = on_record(name)
+    if found is None or found.id != session_id:
+        return False
+    del names[name]
+    write_atomically(names_path(), json.dumps(names, indent=1))
+    return True
 
 
 def resolve(workdir: str, name: str) -> str | None:

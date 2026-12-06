@@ -1,0 +1,131 @@
+#!/bin/bash
+# Usage: bosun adopt <window> <conversation-id> [--harness <agent>] [--add [--model <model>] [--effort <level>]]
+#                    [--replace] [--dry-run]
+#        bosun adopt --forget <window> [--dry-run]
+#
+# Hands a conversation of yours, one you started yourself in an agent (Claude Code, Codex), to bosun window
+# <window>: its next start resumes it, as it resumes a conversation bosun started, instead of starting a new one.
+# Starts nothing itself (`bosun refresh <window>` does). Design: docs/design/projects.md, "Stage A2".
+#   <window>            a repo window in sessions.yml, or one to add to it (--add); never the orchestrator or the
+#                       check-in window, which run conversations of their own
+#   <conversation-id>   the conversation's id, as its agent has it (Codex: `codex resume` lists them; Claude Code:
+#                       the transcript's file name under ~/.claude/projects/)
+#   --harness <agent>   whose conversation it is: claude or codex (agy's cannot be adopted yet). A window in
+#                       sessions.yml runs its own agent, and --harness must name that one; a window not in it
+#                       needs it
+#   --add               also add <window> to sessions.yml: name, dir (the conversation's folder), harness, and
+#                       --model / --effort if given; every other line and comment kept, a backup of the file
+#                       first (sessions.yml.pre-init-<stamp>). Refused, with nothing written, unless bosun can
+#                       prove it changed nothing else: the file read back as bosun reads it (Ruby's YAML) must
+#                       be what it was with that one entry added
+#   --replace           put it in place of a conversation the window has on record (refused while that one runs)
+#   --dry-run           the preflight: everything it checks, said a line each, and what it would do; reads only
+#   --forget            take back what `bosun adopt` did for <window>: its record, and the sessions.yml entry
+#                       --add wrote while it is still as written (one changed since is refused: take it out
+#                       yourself first). The conversation itself is untouched
+#
+# It checks, and says a line each: the conversation (whose: a person's, never a script's or a subagent's; its
+# file), that no process holds it (a conversation open elsewhere is refused, with how to close it), its folder
+# and that folder's git remote, that the agent is installed and logged in, whether BOSUN_REPO_MASK covers the
+# repository (when not, the `bosun settings set` that widens it), and what the window has on record. Refused,
+# one line a reason on stderr: a window that cannot be one, the orchestrator or check-in window, a window open
+# in bosun's tmux session (its conversation changes only while it is closed), another agent than the window's,
+# an agent not installed, a conversation that is missing, not a person's or held, a folder that is not the
+# window's or no git repository, and while bosun update runs.
+#
+# What it writes (never with --dry-run), holding the windows lock (as start and refresh) and init's lock (as
+# bosun init and settings set, which write the same config): the conversation under the window's conversation
+# name in its agent's table in the state folder (claude-sessions.json, codex-sessions.json), the adoption record
+# (adopted.json), and with --add the sessions.yml entry. It prints each change, the backup, and how to undo it:
+# `bosun adopt --forget <window>`.
+#
+# What an adoption changes in the window (bosun launch): its first start resumes the conversation with the
+# adoption prompt (bosun runs it now, nothing is asked yet, nothing earlier is to be resumed) instead of the drain
+# prompt; a fresh conversation (BOSUN_FRESH_CONVERSATIONS) never puts it aside; and when it no longer resolves
+# (its file gone, its folder moved) the window does not start, never starting a blank one in its place.
+# Exit status: 0 done (with --dry-run: would be done), 1 refused, 2 usage, 75 the windows lock stayed taken or bosun
+# init or settings set was running.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+
+for arg in "$@"; do
+  case "$arg" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+  esac
+done
+
+forget=0 dry_run=0
+words=() options=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --forget) forget=1 ;;
+    --dry-run) dry_run=1 ;;
+    --add | --replace) options+=("$1") ;;
+    --harness | --model | --effort)
+      [ $# -ge 2 ] || die_usage "$1 needs a value"
+      options+=("$1" "$2")
+      shift
+      ;;
+    -*) die_usage "unknown option '$1'" ;;
+    *) words+=("$1") ;;
+  esac
+  shift
+done
+if [ "$forget" = 1 ]; then
+  [ "${#words[@]}" -eq 1 ] || die_usage "--forget takes the window and nothing else"
+  [ "${#options[@]}" -eq 0 ] || die_usage "--forget takes only --dry-run"
+else
+  [ "${#words[@]}" -eq 2 ] || die_usage "say the window and the conversation's id"
+fi
+window="${words[0]}"
+load_config
+
+# What the window list says of <window>: its kind, directory and agent (window_specs), added to common as --kind,
+# --listed-dir and --listed-harness; nothing for a window it does not list, or with no sessions.yml.
+add_listed_options() {
+  local spec name dir kind harness
+  [ -f "$BOSUN_SESSIONS_FILE" ] || return 0
+  spec="$(window_specs)" || die "could not read $BOSUN_SESSIONS_FILE"
+  spec="$(awk -F'\t' -v name="$window" '$1 == name { print; exit }' <<<"$spec")"
+  [ -n "$spec" ] || return 0
+  IFS=$'\t' read -r name dir kind _ _ harness <<<"$spec"
+  common+=(--kind "$kind" --listed-dir "$dir" --listed-harness "$harness")
+}
+
+# Nothing is written while start or refresh set up the windows: this shell holds the windows lock to the end (on
+# lib/run_locked.py's one descriptor). Nor while an update runs (it holds the stores still and may restart windows),
+# checked under that lock.
+hold_the_windows() {
+  one_at_a_time windows "${BOSUN_WINDOWS_LOCK_WAIT_SECONDS:-180}" "a bosun start or refresh is setting up the windows, and did not finish in time"
+  if python3 "$BOSUN_ROOT/lib/update_state.py" running --state-dir "$BOSUN_STATE_DIR" || update_hold_active; then
+    refuse "bosun update is running; adopt when it ends"
+  fi
+}
+
+# lib/adopt.py <command> [args], with this window's options; but for a dry run, holding init's lock as well (as
+# bosun init and settings set, which write the same config): its own process takes it, since the shell's one lock
+# descriptor holds the windows lock, and exits 75 at once while one of those runs.
+adopt_py() { # <command> [args]
+  local agent_bin_assignments locked=()
+  agent_bin_env
+  [ "$dry_run" = 1 ] ||
+    locked=(python3 "$BOSUN_ROOT/lib/run_locked.py" "$BOSUN_STATE_DIR/init.lock" 0 "bosun init or bosun settings set is running; adopt when it ends" --)
+  ${locked[@]+"${locked[@]}"} env BOSUN_STATE_DIR="$BOSUN_STATE_DIR" "${agent_bin_assignments[@]}" python3 "$BOSUN_ROOT/lib/adopt.py" "$1" \
+    --state-dir "$BOSUN_STATE_DIR" --sessions-file "$BOSUN_SESSIONS_FILE" --stamp "$(date +%Y%m%d-%H%M%S)-$$" \
+    --window "$window" --name "$(expected_session_name "$window")" "${@:2}"
+}
+
+mkdir -p "$BOSUN_STATE_DIR"
+[ "$dry_run" = 1 ] || hold_the_windows
+common=()
+add_listed_options
+find_window "$window" >/dev/null 2>&1 && common+=(--window-open)
+[ "$dry_run" = 1 ] && common+=(--dry-run)
+if [ "$forget" = 1 ]; then
+  adopt_py forget ${common[@]+"${common[@]}"}
+else
+  adopt_py adopt --id "${words[1]}" --mask "$BOSUN_REPO_MASK" ${common[@]+"${common[@]}"} ${options[@]+"${options[@]}"}
+fi

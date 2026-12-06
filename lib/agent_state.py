@@ -66,8 +66,10 @@ from agent_files import (
     USAGE,
     Command,
     Conversation,
+    Found,
     LaunchSettings,
     Profile,
+    Recorded,
     SetupError,
     Whose,
     emit,
@@ -104,6 +106,14 @@ class Agent(Protocol):
     # whose the conversation it keeps under <session_id> is: a person's, a helper's of its own, none, or not
     # known (an agent bosun cannot tell it for yet says so, UNSUPPORTED); bosun adopt's question
     def whose_conversation(self, session_id: str) -> Conversation: ...
+    # bosun adopt (lib/adopt.py), read-only: what it keeps under <session_id>: whose, its folder, its holders
+    def find_conversation(self, session_id: str) -> Found: ...
+    # record <session_id> in <folder> as the conversation bosun knows by <name>, for <window>; ClaimError if
+    # it cannot (an agent bosun cannot adopt for yet says why)
+    def claim(self, name: str, window: str, session_id: str, folder: str) -> None: ...
+    # what its table records under <name>, whether or not it resolves
+    def on_record(self, name: str) -> Recorded | None: ...
+    def unclaim(self, name: str, session_id: str) -> bool: ...  # <name>'s entry taken out, if <session_id>
 
 
 AGENTS: dict[str, Agent] = {

@@ -31,6 +31,7 @@ DEFAULTS = {
     "BOSUN_LEARN_AT": "18:30",
     "BOSUN_WAKE_DELAY_MINUTES": "1",
     "BOSUN_MAC_NAME": "",
+    "BOSUN_REPO_MASK": "",
 }
 COMMENTED = """\
 # acme's bosun: the schedule first
@@ -270,9 +271,43 @@ class TestOutput(unittest.TestCase):
     def test_lines(self) -> None:
         self.assertEqual(
             settings.lines({"BOSUN_START_TIME": ("08:00", "09:00")}, ["a note"]),
-            ["BOSUN_START_TIME: 08:00 → 09:00", "a note"],
+            ["BOSUN_START_TIME: 08:00 → 09:00", "a note", "undo: bosun settings set BOSUN_START_TIME=08:00"],
         )
         self.assertEqual(len(settings.lines({}, [])), 1)
+
+    def test_lines_say_the_backup_and_the_undo_of_only_what_can_be_set(self) -> None:
+        changed = {
+            "BOSUN_REPO_MASK": ("acme", "acme my-org/web"),
+            "BOSUN_START_TIME": ("08:00", "09:00"),
+            "BOSUN_LEARN_AT": ("18:30", "19:00"),  # moved along: it moves back along
+        }
+        said = settings.lines(changed, [], "/Users/me/.config/bosun/bosun.env.pre-init-1")
+        self.assertEqual(
+            said[-2:],
+            [
+                "backup: /Users/me/.config/bosun/bosun.env.pre-init-1",
+                "undo: bosun settings set BOSUN_REPO_MASK=acme BOSUN_START_TIME=08:00",
+            ],
+        )
+        empty = settings.lines({"BOSUN_REPO_MASK": ("", "acme/web")}, [])
+        self.assertEqual(empty[-1], "undo: bosun settings set BOSUN_REPO_MASK=")
+        spaced = settings.lines({"BOSUN_REPO_MASK": ("acme my-org", "acme")}, [])
+        self.assertEqual(spaced[-1], "undo: bosun settings set 'BOSUN_REPO_MASK=acme my-org'")
+
+
+class TestRepoMask(unittest.TestCase):
+    def test_owner_and_repository_words_and_globs_are_taken(self) -> None:
+        for mask in ("", "acme", "acme my-org/web", "acme/web-* my-org/api.v2", "my-org/[ab]*", "  acme  "):
+            with self.subTest(mask=mask):
+                change = settings.change("", [f"BOSUN_REPO_MASK={mask}"], DEFAULTS)
+                self.assertEqual(change.effects, frozenset())
+                if mask:
+                    self.assertIn(f'BOSUN_REPO_MASK="{mask}"', change.text)
+
+    def test_what_is_not_a_mask_is_refused(self) -> None:
+        for mask in ("acme/web/extra", "acme;rm", "a\tb", "/web", "acme/", "$HOME", 'acme"', "acme\nweb"):
+            with self.subTest(mask=mask), self.assertRaisesRegex(settings.SettingsError, "BOSUN_REPO_MASK"):
+                settings.change("", [f"BOSUN_REPO_MASK={mask}"], DEFAULTS)
 
 
 def run(*argv: str) -> tuple[int, str, str]:
@@ -429,7 +464,8 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["notes"], [settings.WAKE_LEFT])
         with contextlib.redirect_stdout(io.StringIO()) as out:
             settings.main(["say"], stdin=io.StringIO(changes))
-        self.assertEqual(out.getvalue(), "BOSUN_DAYS: MTWRF → MTWRFS\n")
+        said = "BOSUN_DAYS: MTWRF → MTWRFS\nundo: bosun settings set BOSUN_DAYS=MTWRF\n"
+        self.assertEqual(out.getvalue(), said)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             settings.main(["say", "--wake-leftover", "--json"], stdin=io.StringIO(changes))
         self.assertEqual(json.loads(out.getvalue())["notes"], [settings.WAKE_LEFTOVER])
