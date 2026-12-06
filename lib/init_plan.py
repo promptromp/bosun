@@ -154,6 +154,7 @@ class Answers:
     knowledge: bool = True  # BOSUN_KNOWLEDGE_ENABLED: the ontology in the agents' hands
     slack_watch: bool = False
     model: str = DEFAULT_MODEL
+    advisor: str = ""  # BOSUN_ADVISOR_MODEL: Claude Code's advisor, a model or off; empty: Claude Code's own
     harness: str = agent_state.DEFAULT_HARNESS
     update_channel: str = DEFAULT_CHANNEL  # BOSUN_UPDATE_CHANNEL: releases, or main (a branch)
     permissions: str = AUTO
@@ -176,6 +177,8 @@ class AnswersError(Exception):
 TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 WINDOW_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]*$")
+ADVISOR_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # valid_advisor_model in lib/common.sh
+ADVISOR_OFF = "off"
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAC_NAME_MAX = 40  # code points; the phone cuts nothing it was given, so neither side cuts an accepted name
 BOOL_ANSWERS = (
@@ -196,6 +199,7 @@ TEXT_ANSWERS = (
     "start",
     "until",
     "model",
+    "advisor",
     "harness",
     "update_channel",
     "permissions",
@@ -333,6 +337,15 @@ def phone_problems(answers: Answers) -> list[str]:
     return problems
 
 
+def model_problems(answers: Answers) -> list[str]:
+    problems = []
+    if not MODEL_NAME.match(answers.model):
+        problems.append(f"model: '{answers.model}' is not a model name")
+    if answers.advisor not in ("", ADVISOR_OFF) and not ADVISOR_NAME.match(answers.advisor):
+        problems.append(f"advisor: '{answers.advisor}' must be empty, {ADVISOR_OFF} or a model name")
+    return problems
+
+
 def validate(answers: Answers) -> list[str]:
     """Why these answers cannot be used, if they cannot."""
     problems = schedule_problems(answers) + repo_problems(answers.repos) + connector_problems(answers)
@@ -347,8 +360,6 @@ def validate(answers: Answers) -> list[str]:
         )
     if answers.permissions not in PERMISSION_FLAGS:
         problems.append(f"permissions: '{answers.permissions}' must be {AUTO} or {BYPASS}")
-    if not MODEL_NAME.match(answers.model):
-        problems.append(f"model: '{answers.model}' is not a model name")
     texts = [
         answers.repo_mask,
         answers.repos_dir,
@@ -358,7 +369,7 @@ def validate(answers: Answers) -> list[str]:
     ]
     if any(CONTROL.search(text) for text in texts):
         problems.append("a repo, folder, connector or profile contains a control character")
-    return problems + phone_problems(answers)
+    return problems + model_problems(answers) + phone_problems(answers)
 
 
 # ---- recommendations -----------------------------------------------------------------------------
@@ -594,6 +605,7 @@ def recommend(facts: Facts) -> Answers:
         knowledge=on("BOSUN_KNOWLEDGE_ENABLED", True),
         slack_watch=on("BOSUN_SLACK_WATCH_ENABLED", facts.slack_plugin and events),
         model=recommended_model(facts),
+        advisor=facts.env.get("BOSUN_ADVISOR_MODEL", ""),
         harness=recommended_harness(facts),
         update_channel=recommended_channel(facts),
         permissions=recommended_permissions(facts),
@@ -711,6 +723,7 @@ def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
                 ("BOSUN_MODEL", answers.model),
                 ("BOSUN_ORCHESTRATOR_MODEL", answers.model),
                 ("BOSUN_LEARN_MODEL", answers.model),
+                ("BOSUN_ADVISOR_MODEL", answers.advisor),
             ],
         ),
         ("Which agent runs repo sessions", [("BOSUN_HARNESS", answers.harness)]),
@@ -1263,6 +1276,7 @@ def summary_lines(answers: Answers) -> list[str]:
         f"  Schedule   {describe_days(answers.days)}, {answers.start} to {answers.until}",
         f"  Features   {describe_features(answers)}",
         *model_lines(answers),
+        f"  Advisor    {describe_advisor(answers.advisor)}",
     ]
 
 
@@ -1301,6 +1315,23 @@ def bullets(items: Sequence[str]) -> list[str]:
     ]
 
 
+def describe_advisor(advisor: str) -> str:
+    if advisor == ADVISOR_OFF:
+        return "off in bosun's Claude windows"
+    if advisor:
+        return f"{advisor}, for bosun's Claude windows"
+    return "Claude Code's own choice (/advisor)"
+
+
+def effort_policy_lines(config_dir: str) -> list[str]:
+    """The effort policy (orchestrator/effort.md): how the sessions pick each subagent's effort, and the
+    file of mine that replaces it."""
+    return [
+        "  Effort     each subagent's, picked by bosun's effort policy (orchestrator/effort.md);",
+        f"             to change how, put your own in {config_dir}/effort.md",
+    ]
+
+
 def model_lines(answers: Answers) -> list[str]:
     other = other_agent(answers)
     if other:
@@ -1315,6 +1346,7 @@ def render_plan(plan: Plan, answers: Answers, facts: Facts, config_dir: str) -> 
         "bosun init: the plan. Nothing has changed yet.",
         "",
         *summary_lines(answers),
+        *effort_policy_lines(tilde(config_dir, facts.home)),
         *section("Why", bullets(plan.reasons)),
         *section(f"Files in {tilde(config_dir, facts.home)}", files),
         *section("Then", step_lines(plan, facts.home)),

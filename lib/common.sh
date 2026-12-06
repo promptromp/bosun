@@ -128,6 +128,12 @@ set_defaults() {
   # xhigh or max. Empty: Claude Code's own default, i.e. your last /model and /effort choice.
   BOSUN_MODEL="opus"
   BOSUN_EFFORT="medium"
+  # Claude Code's advisor (its /advisor): a stronger model the session consults at key moments, for every
+  # Claude window (the orchestrator and the repo windows; their subagents inherit it). An alias (fable, opus,
+  # sonnet) or a full model name: on, with that model. off: off in bosun's windows. Empty: Claude Code's own
+  # choice (your /advisor, saved in ~/.claude/settings.json), which may be an advisor too. Its effort cannot
+  # be set. Read at launch (restart a window). lib/launch/claude.sh's advisor_settings.
+  BOSUN_ADVISOR_MODEL=""
   BOSUN_DRAIN_PROMPT="Bosun resumed or restarted this session (for example after sleep, a Claude Code update or a settings change). This is not a new day or a new task. If work in this session was cut off, resume it and finish. Otherwise reply with a one-line status and stay idle for my next command."
 
   BOSUN_REPOS_DIR="$HOME/Development"
@@ -705,15 +711,36 @@ knowledge_rules() {
   cat "$BOSUN_ROOT/orchestrator/knowledge.md"
 }
 
+# The effort policy's file (docs/configuration.md, "Effort"): the site's $BOSUN_CONFIG_DIR/effort.md, which replaces
+# bosun's own, or orchestrator/effort.md under <root> (BOSUN_ROOT to read it, BOSUN_INSTALL to name it in what
+# outlives this process). bosun delegate reads the same (delegate.effort_policy_file).
+effort_policy_file() { # [<root>]
+  if [ -f "$BOSUN_CONFIG_DIR/effort.md" ]; then
+    echo "$BOSUN_CONFIG_DIR/effort.md"
+  else
+    echo "${1:-$BOSUN_ROOT}/orchestrator/effort.md"
+  fi
+}
+
+# The effort policy, with its heading: how a session picks each subagent's effort. The orchestrator's policy ends with
+# it, and so does the prompt of a repo window whose agent runs subagents at an effort of their own.
+effort_rules() {
+  printf '# Effort for subagents\n\n'
+  cat "$(effort_policy_file)"
+}
+
 # The orchestrator's policy: orchestrator/policy.md, then the site's $BOSUN_CONFIG_DIR/policy.md
 # if there is one (additions for this machine or team, without forking the repo), then, with
-# BOSUN_KNOWLEDGE_ENABLED=1, the ontology's rules. With it off, the policy is what it was without them.
+# BOSUN_KNOWLEDGE_ENABLED=1, the ontology's rules. With it off, the policy is what it was without them. The effort
+# policy (effort_rules) comes after the site's.
 orchestrator_policy() {
   cat "$BOSUN_ROOT/orchestrator/policy.md"
   if [ -f "$BOSUN_CONFIG_DIR/policy.md" ]; then
     printf '\n\n# Site policy (%s)\n\n' "$BOSUN_CONFIG_DIR/policy.md"
     cat "$BOSUN_CONFIG_DIR/policy.md"
   fi
+  printf '\n\n'
+  effort_rules
   if [ "$BOSUN_KNOWLEDGE_ENABLED" = "1" ]; then
     printf '\n\n'
     knowledge_rules
@@ -1031,6 +1058,9 @@ checkin_loop_wanted() {
 }
 
 EFFORT_LEVELS="low medium high xhigh max"
+
+# Whether <model> is a BOSUN_ADVISOR_MODEL value: empty, off, or a model's alias or full name.
+valid_advisor_model() { [ -z "$1" ] || [ "$1" = off ] || [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
 
 # Whether <effort> is a Claude Code effort level, or "-" / empty for its default.
 valid_effort() { [ -z "$1" ] || [ "$1" = "-" ] || [[ " $EFFORT_LEVELS " == *" $1 "* ]]; }

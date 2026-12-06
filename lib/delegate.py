@@ -35,12 +35,24 @@ def site_tasks_dir() -> Path | None:
     return Path(config_dir) / "tasks" if config_dir else None
 
 
+def effort_policy_file() -> Path:
+    """The effort policy: the site's $BOSUN_CONFIG_DIR/effort.md, which replaces bosun's own, or
+    orchestrator/effort.md (effort_policy_file in lib/common.sh, which the sessions' prompts end with)."""
+    config_dir = os.environ.get("BOSUN_CONFIG_DIR")
+    site = Path(config_dir) / "effort.md" if config_dir else None
+    return site if site and site.is_file() else ROOT / "orchestrator" / "effort.md"
+
+
 BOSUN = str(ROOT / "bin" / "bosun")
 FRONT_MATTER_FIELDS = ("title", "kinds", "may", "never", "followup")
 ANY_KIND = "any"
 # Front-matter `model` and `effort`: a model or effort level for the task, or "session" (the
 # default) to do it in the session itself, at the session's own model and effort.
+# `effort: policy`: in a subagent, at the effort the session's effort policy picks for the task
+# (orchestrator/effort.md, or the site's $BOSUN_CONFIG_DIR/effort.md); a new window starts at its own. A level
+# in the front matter, or --effort, wins.
 SESSION = "session"
+POLICY = "policy"
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 MAX_ASK_LENGTH = 300
 # `--update <out-id>` hands an outreach reply to the window holding the outreach's parent item.
@@ -82,17 +94,27 @@ def parse_task_file(path: Path) -> Task:
     if missing or not body:
         raise DelegateError(f"{path}: missing {', '.join(missing) or 'body'}")
     task = {"model": SESSION, "effort": SESSION, **fields, "name": path.stem, "body": body}
-    if task["effort"] not in (*EFFORT_LEVELS, SESSION):
-        raise DelegateError(f"{path}: effort must be one of {', '.join(EFFORT_LEVELS)} or {SESSION}")
+    if task["effort"] not in (*EFFORT_LEVELS, SESSION, POLICY):
+        choices = ", ".join((*EFFORT_LEVELS, SESSION, POLICY))
+        raise DelegateError(f"{path}: effort must be one of {choices}")
     return task
+
+
+def types_effort(levels: list[str]) -> str:
+    """The effort of combined types: the session's as soon as one needs it, else the highest level
+    named, else the effort policy's."""
+    if SESSION in levels:
+        return SESSION
+    named = [level for level in levels if level in EFFORT_LEVELS]
+    return max(named, key=EFFORT_LEVELS.index) if named else POLICY
 
 
 def task_model_effort(chosen: list[Task], model: str | None, effort: str | None) -> tuple[str, str]:
     """Model and effort for the task: the overrides, else the types' defaults. Combined types run
-    in the session as soon as one of them needs it; otherwise the highest effort wins."""
+    in the session as soon as one of them needs it; otherwise the highest level wins, and the effort
+    policy picks it when none names one."""
     if effort is None:
-        levels = [task["effort"] for task in chosen]
-        effort = SESSION if SESSION in levels else max(levels, key=EFFORT_LEVELS.index)
+        effort = types_effort([task["effort"] for task in chosen])
     if model is None:
         models = [task["model"] for task in chosen if task["model"] != SESSION]
         model = models[0] if models and SESSION not in [t["effort"] for t in chosen] else SESSION
@@ -102,13 +124,19 @@ def task_model_effort(chosen: list[Task], model: str | None, effort: str | None)
 def subagent_preamble(model: str, effort: str) -> str:
     """For a session that is already running: do the task in a subagent with the task's model and
     effort, so the session's own setting (and its long context) stays out of it."""
-    settings = [f'effort "{effort}"'] if effort != SESSION else []
+    settings = [f'effort "{effort}"'] if effort in EFFORT_LEVELS else []
+    settings += ["the effort the effort policy below picks for this task"] if effort == POLICY else []
     settings += [f'model "{model}"'] if model != SESSION else []
+    # The policy goes with the task, so that a window whose prompt does not hold it (started before it, or on
+    # another agent) picks the same.
+    policy = (
+        f"\n\nThe effort policy:\n\n{effort_policy_file().read_text().strip()}" if effort == POLICY else ""
+    )
     return (
         f"Run this task in a subagent: make one Agent tool call with {' and '.join(settings)}, passing "
         "everything below the line as its prompt, and wait for it. Then reply here with a one-line "
         "summary of its result. This keeps the task at its own model and effort without changing "
-        f"this session's settings. {SUBAGENT_LIMITS}\n{SUBAGENT_WAITS}\n\n---"
+        f"this session's settings. {SUBAGENT_LIMITS}\n{SUBAGENT_WAITS}{policy}\n\n---"
     )
 
 
@@ -163,7 +191,8 @@ def list_types(types: dict[str, Task], markdown: bool) -> str:
     blocks = []
     for name, t in types.items():
         blocks.append(
-            f"{name}: {t['title']} (ledger kinds: {t['kinds']}; effort: {t['effort']}; model: {t['model']})\n"
+            f"{name}: {t['title']} (ledger kinds: {t['kinds']}; effort: {t['effort']}; "
+            f"model: {t['model']})\n"
             f"  may:      {t['may']}\n"
             f"  never:    {t['never']}\n"
             f"  then you: {t['followup']}"
@@ -469,7 +498,7 @@ def hand_over(args: argparse.Namespace, chosen: list[Task], pack: str = "") -> i
         # A window opened for this task starts at the task's model and effort.
         launch = [
             *(["--model", model] if model != SESSION else []),
-            *(["--effort", effort] if effort != SESSION else []),
+            *(["--effort", effort] if effort in EFFORT_LEVELS else []),
         ]
         return send("--new", *launch, args.new[0], args.new[1], render(args, chosen, pack=pack))
     # A running (or resumed) session keeps its own settings; the task runs in a subagent, where it can.

@@ -4,9 +4,9 @@ at request time from fixed roots, and reading one of them. Design: docs/design/c
 
 A request names a file only by an opaque key (lib/console_library.py's file_key); the server looks
 the key up in the list built here and never turns anything from a request into a path. The list:
-- repo: orchestrator/policy.md, plugin/commands/chores.md, tasks/*.md, learn.md, slack-watch.md,
+- repo: orchestrator/policy.md, effort.md, plugin/commands/chores.md, tasks/*.md, learn.md, slack-watch.md,
   and orchestrator/settings.json when it is the settings in use;
-- site ($BOSUN_CONFIG_DIR): policy.md, learn.md, tasks/*.md, bosun.env, and the files
+- site ($BOSUN_CONFIG_DIR): policy.md, effort.md, learn.md, tasks/*.md, bosun.env, and the files
   BOSUN_SESSIONS_FILE and BOSUN_ORCHESTRATOR_SETTINGS name;
 - memory, only when BOSUN_CONSOLE_MEMORY_DIRS lists folders (colon-separated): their .md files.
 Learning's reports (`report.md` of a run under $BOSUN_STATE_DIR/learn) get keys the same way.
@@ -34,11 +34,12 @@ ROOT = Path(__file__).resolve().parent.parent
 ORCHESTRATOR = ROOT / "orchestrator"
 REPO_FILES = (
     ("Orchestrator", ORCHESTRATOR / "policy.md"),
+    ("Orchestrator", ORCHESTRATOR / "effort.md"),
     ("Orchestrator", ORCHESTRATOR / "plugin" / "commands" / "chores.md"),
     ("Prompts", ORCHESTRATOR / "learn.md"),
     ("Prompts", ORCHESTRATOR / "slack-watch.md"),
 )
-SITE_FILES = ("policy.md", "learn.md", "bosun.env")
+SITE_FILES = ("policy.md", "effort.md", "learn.md", "bosun.env")
 TASK_GROUP = "Task types"
 LEARN = "learn"  # the root learning's report keys are made under
 SITE_GROUP = "Site overlay"

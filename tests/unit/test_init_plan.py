@@ -1162,3 +1162,40 @@ class PlanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdvisorTest(unittest.TestCase):
+    """The advisor answer is BOSUN_ADVISOR_MODEL, which leaves Claude Code's own choice when empty."""
+
+    def settings(self, answers: Answers) -> dict[str, str]:
+        return dict(setting for _, group in init_plan.env_groups(answers) for setting in group)
+
+    def test_the_advisor_is_written_as_given(self) -> None:
+        settings = self.settings(Answers(advisor="claude-fable-5-2"))
+        self.assertEqual(settings["BOSUN_ADVISOR_MODEL"], "claude-fable-5-2")
+        self.assertIn('BOSUN_ADVISOR_MODEL=""\n', init_plan.render_env(Answers()))
+
+    def test_the_recommendation_keeps_what_bosun_env_says(self) -> None:
+        self.assertEqual(init_plan.recommend(facts(env={"BOSUN_ADVISOR_MODEL": "fable"})).advisor, "fable")
+        self.assertEqual(init_plan.recommend(facts()).advisor, "")
+
+    def test_values_are_checked(self) -> None:
+        for advisor in ("fable 5", "-x"):
+            with self.subTest(advisor=advisor):
+                self.assertTrue(init_plan.validate(Answers(advisor=advisor)))
+        for advisor in ("", "off", "claude-opus-5-5"):
+            with self.subTest(advisor=advisor):
+                self.assertEqual(init_plan.validate(Answers(advisor=advisor)), [])
+
+    def test_the_plan_says_it(self) -> None:
+        lines = "\n".join(init_plan.summary_lines(Answers(advisor="fable")))
+        self.assertIn("Advisor    fable, for bosun's Claude windows", lines)
+        self.assertIn("Claude Code's own choice (/advisor)", "\n".join(init_plan.summary_lines(Answers())))
+
+
+class EffortPolicyTest(unittest.TestCase):
+    def test_the_plan_says_where_the_effort_policy_is_and_how_to_change_it(self) -> None:
+        lines = init_plan.effort_policy_lines("~/.config/bosun")
+        self.assertIn("orchestrator/effort.md", lines[0])
+        self.assertIn("~/.config/bosun/effort.md", lines[1])
+        self.assertTrue(all(len(line) <= 90 for line in lines))
