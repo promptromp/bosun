@@ -972,8 +972,8 @@ launched_with() { # <grep -E pattern> [!]: the window's launch line has it (or, 
   line="$(ps -o command= -p "$(pid_of "$PROBE_WINDOW")")"
   if [ "${2:-}" = "!" ]; then ! grep -qE -- "$1" <<<"$line"; else grep -qE -- "$1" <<<"$line"; fi
 }
-mcp_shows_plugin_kept() { # <file>
-  grep -q "probe-allowed: connected" "$1" && grep -q "probe-plugin: connected" "$1" &&
+mcp_shows_plugin_kept() { # <file>; 0.174.0 shows the plugin's server as `probe-plugin (environment local): connected`
+  grep -q "probe-allowed: connected" "$1" && grep -qE "probe-plugin( \([^)]*\))?: connected" "$1" &&
     ! grep -qE "probe[-.](blocked|dotted|project): connected" "$1"
 }
 plugin_server() {
@@ -1284,7 +1284,9 @@ offers_nothing_of_bosun() { ! claude_offers | grep -q "bosun:"; }
 off_again() {
   local checkout="$HOME/.local/share/bosun" out="$OUT/uninstall.txt" ledger
   echo "off again"
-  [ -s "$STATE/ledger.json" ] && ledger=there # none after the install alone: no write has made it yet
+  # Uninstall keeps a ledger that holds an item (uninstall_plan.py): none after the install alone, nor in a run of
+  # parts without the hand-over, whose ledger.json can be there with no item in it.
+  jq -e '(.items // {}) | length > 0' "$STATE/ledger.json" >/dev/null 2>&1 && ledger=there
   check "with its plugin, Claude Code offers /bosun:chores, so the next check can see one" offers_chores --plugin-dir "$checkout/orchestrator/plugin"
   record_what_stops &
   recording=$!
@@ -1299,7 +1301,7 @@ off_again() {
   runs_from "$checkout-versions"
   check "the install link is gone" bash -c '[ ! -e "$1" ] && [ ! -L "$1" ]' _ "$checkout"
   check "... and bosun-versions, every version in it" test ! -e "$checkout-versions"
-  check "your ledger stays (if there was one)" bash -c '[ -z "$1" ] || [ -s "$2" ]' _ "${ledger:-}" "$STATE/ledger.json"
+  check "your ledger stays (if it held an item)" bash -c '[ -z "$1" ] || [ -s "$2" ]' _ "${ledger:-}" "$STATE/ledger.json"
   check "Claude Code no longer offers /bosun:chores" offers_nothing_of_bosun
   check "... and still works" bash -c 'claude -p "Reply with the single word OK." --model haiku --max-turns 1 --no-session-persistence | grep -q OK'
   check "its settings do not name bosun" bash -c '! grep -qi bosun "$HOME/.claude/settings.json" 2>/dev/null'
