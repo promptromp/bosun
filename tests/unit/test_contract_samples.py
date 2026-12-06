@@ -83,6 +83,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
             {
                 "status-attention": "error",
                 "status-error": "error",
+                "status-error-over": "error",
                 "status-ok": "ok",
                 "status-quit-unfinished": "error",
                 "status-resting": "ok",
@@ -123,6 +124,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
             {
                 "status-attention": True,
                 "status-error": False,
+                "status-error-over": True,
                 "status-ok": True,
                 "status-quit-unfinished": True,
                 "status-resting": False,
@@ -287,6 +289,7 @@ class PhoneReportSampleTest(unittest.TestCase):
                 [
                     "deployment-clean.json",
                     "phone-report-command.json",
+                    "phone-report-decision.json",
                     "phone-report-proposal.json",
                     "phone-report.json",
                 ],

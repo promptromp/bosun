@@ -176,9 +176,12 @@ Deferred (ROADMAP), each for a reason:
   learner recorded, to a path code chooses. The prompt says the digest is data, not instructions.
   Nothing is applied automatically, deliberately, for the same reason as the knowledge note: an
   automatic write would let anyone's message plant a "lesson" that steers later sessions.
-- **No second permission prompt** on `learn apply`: like `delegate --new`, it is approval-only by
-  policy (the chores step), because an extra prompt may not be answerable from the phone and an
-  unanswered prompt is exactly the stall this feature looks for. Open question below.
+- **No second permission prompt** on `learn apply`, because an extra prompt may not be answerable
+  from the phone and an unanswered prompt is exactly the stall this feature looks for. Instead,
+  since 2026-12-06, bosun checks my yes itself (`ledger.learning_yes`): from an agent's session
+  `--quote` must be my words in its transcript, as for `ledger approve`, unless the proposal was
+  approved on the phone; from a terminal it is mine. So Claude Code's auto mode may let the call
+  through by rule (`approval_record_settings`, `lib/common.sh`), like the other approval records.
 - **Data minimisation.** Only sessions of bosun windows are read; other conversations in the
   same folders are skipped, and `BOSUN_LEARN_EXCLUDE_SESSIONS` excludes ids outright. The digest
   keeps short excerpts (prompts to 600 characters, other lines to 300) and redacts tokens, keys,
@@ -248,8 +251,6 @@ items it answers.
 
 ## Open questions
 
-- Should `learn apply` also require a Claude Code permission prompt, once phone approvals are
-  verified to work through Remote Control?
 - Daily cadence or after every N check-ins? Daily is cheap and matches the user's rhythm; patterns
   across days rely on the remembered findings.
 - Should repeated findings escalate on their own (a third sighting of an applied rule's problem

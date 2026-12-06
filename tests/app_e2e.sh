@@ -238,14 +238,39 @@ problems_and_no_start() {
   menu_says '(.level == "warning" or .level == "error") and ([.sections[][] | .id] | (index("showProblems") != null and index("startBosun") == null))'
 }
 
-clear_warnings() { # <log>: What's Wrong's Clear Warnings hides the ERROR line, and a new one shows
+clear_warnings() { # <log>: What's Wrong's Clear hides the ERROR line, and a new one shows
   local mark
   mark="$(log_count)"
   click showProblems
-  reply "Clear Warnings"
-  check "What's Wrong's Clear Warnings runs bosun status --clear" wait_for 60 log_has "$mark" '.command == ["status", "--clear", "--json"] and .outcome == "exited 0"'
+  reply "Clear"
+  check "What's Wrong's Clear runs bosun status --clear" wait_for 60 log_has "$mark" '.command == ["status", "--clear", "--json"] and .outcome == "exited 0"'
   check "... and the menu is green, the line still in the log" wait_for "$WAIT_POLL" menu_green_with_windows
   check "... a new ERROR line shows again" bash -c 'printf "%s\n" "$2" >>"$3" && "$1" status --json | jq -e ".level == \"warning\""' _ "$BOSUN" "$(an_error_line)" "$1"
+}
+
+a_failed_run() { # <seconds ahead>: a morning run that reported problems, at now plus that, in today's morning log
+  local day at
+  day="$(date +%F)"
+  at="$(date -v+"$1"S '+%Y-%m-%d %H:%M:%S')"
+  printf '%s\n' "$at [morning] === morning run (trigger=app-suite, session=main, dry_run=0) ===" \
+    "$at [setup] FAIL: the app suite made this up" \
+    "$at [morning] morning run finished with problems: the app suite made this up" >>"$STATE/logs/morning-$day.log"
+}
+
+menu_red() { menu_says '.level == "error" and .header.dot == "red"'; }
+
+clear_an_error_that_is_over() { # What's Wrong's Clear hides a morning run's failure, which is over; a later one shows
+  local mark
+  a_failed_run 0
+  check "a morning run that reported problems turns the menu red" wait_for "$WAIT_POLL" menu_red
+  check "... bosun status --json says it is over, and Clear may hide it" bash -c '"$1" status --json | jq -e "(.problems | any(startswith(\"Over, last at \"))) and .clearable >= 1"' _ "$BOSUN"
+  mark="$(log_count)"
+  click showProblems
+  reply "Clear"
+  check "What's Wrong's Clear runs bosun status --clear" wait_for 60 log_has "$mark" '.command == ["status", "--clear", "--json"] and .outcome == "exited 0"'
+  check "... and the menu is green, the failed run still in the log" wait_for "$WAIT_POLL" menu_green_with_windows
+  a_failed_run 2 # after the clear, which hides only what happened up to it
+  check "... a later run that fails the same day turns it red again" wait_for "$WAIT_POLL" menu_red
 }
 
 step_2() {
@@ -291,12 +316,20 @@ step_2() {
   check "... bosun status --json names the line" bash -c '"$1" status --json | jq -e ".problems | any(contains(\"made this up\"))"' _ "$BOSUN"
   check "... a warning Clear can hide" bash -c '"$1" status --json | jq -e ".clearable >= 1"' _ "$BOSUN"
   if [ "$FROM" = release ]; then
-    echo "  note  Clear Warnings not driven: the released app predates it" # until the next app release
+    echo "  note  Clear not driven: the released app predates it" # until the next app release
   else
     clear_warnings "$log"
   fi
   sed -i '' '/the app suite made this up/d' "$log"
   check "the line removed, the menu is green again" wait_for "$WAIT_POLL" menu_green_with_windows
+
+  if [ "$FROM" = release ]; then
+    echo "  note  Clear of an error that is over not driven: the released app predates it"
+  else
+    clear_an_error_that_is_over
+    sed -E -i '' '/app-suite|the app suite made this up/d' "$STATE/logs/morning-$(date +%F).log"
+    check "the failed runs removed, the menu is green again" wait_for "$WAIT_POLL" menu_green_with_windows
+  fi
 }
 
 # ---- 3. Open Console -------------------------------------------------------------------------------------------

@@ -316,8 +316,8 @@ size and weekly growth.
 watchdog has); check whether an applied change stops its finding from recurring (the panel shows
 findings that came back, not yet against when their fix was applied); sandboxed on-demand reads of
 transcript excerpts; proposals as diffs to the generic prompts (reviewed as PRs); a second harness
-adapter, for Codex windows. Open: whether `learn apply` should also need a permission prompt once
-phone approvals are verified.
+adapter, for Codex windows. `learn apply` checks my yes itself (`--quote`, or a yes on the phone) since
+2026-12-06, instead of a permission prompt.
 
 ### 6. Sync and sharing
 
@@ -481,6 +481,14 @@ stops waiting once only such windows are left, and the next one takes them over 
 SIGTERM). It now waits up to 15 seconds for the job to be gone, and tries a bootstrap that fails with 5 once more.
 Every reload goes through it: `bosun update`, `bosun settings set`, `install.sh`, `bosun app login`.
 
+### Model, effort and the advisor
+
+- Done (2026-12): the effort policy (`orchestrator/effort.md`, replaced by `~/.config/bosun/effort.md`) picks each
+  subagent's effort; `BOSUN_ADVISOR_MODEL` sets Claude Code's advisor for bosun's windows, asked by `bosun init`;
+  learning's analysis takes the same advisor, the Slack alert none, and `bosun doctor` warns of an advisor less
+  capable than a window's model (Claude Code skips it silently).
+- Open: the advisor's effort, once Claude Code offers one.
+
 ### Docs site
 
 **Done (2026-11-02):** a docs site, <https://promptromp.github.io/bosun/>, built with MkDocs
@@ -530,6 +538,14 @@ window, which macOS has no way to enforce for a window and what it starts.
 - An error, and the state bosun is in (the watchdog not running, a part unread), is never cleared.
 - `clearable` in `status --json` says how many problems a clear would hide.
 - In bosun now; the buttons reach bosun.app with its next release.
+
+**Done (2026-12-06), clearing errors that are over:**
+
+- Each problem says whether it is still going on or over, and when it last happened.
+- An error that is over (a morning run that reported problems, no morning run while bosun runs) can be cleared too,
+  and shows again when it happens again, even under the same key the same day. The button is now Clear.
+- An error still going on is never cleared; nor is a morning run that hangs or crashed.
+- Ships with bosun.app 0.1.5, with Copy and Clear.
 
 **Next:** a DMG download of the notarized app, and a Homebrew cask, which carry what part 2 builds.
 
@@ -585,6 +601,13 @@ of the card reads the closes too. Before it is installed: the `Closes` record ty
 in [the next build](docs/design/phone.md#the-next-build). iOS's limits stay: a silent push comes when iOS chooses
 and never to an app swiped closed.
 
+**Done (2026-12-06): a message to a busy window says it was delivered.** Tell a window to a busy agent ended as a
+bare "Done", which read as if it waited on the agent's reply. Under the relay, `bosun send` now ends with how it
+delivered, and the phone shows "Delivered, it takes it when its turn ends". It never waited on the agent: the
+command is final as soon as `send` returns. The relay now also logs each command's request, claim and finish
+times in `relay.launchd.out`, so a slow "Sent" can be traced next time. It reaches the phone with a bosun update, a
+relay build and a TestFlight build.
+
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
 and Reject behind Face ID, in the app, the notification and the card, with its subtitle under the title; every other
@@ -597,6 +620,16 @@ id changes, and `--answer` with the Answer record's name.
 Approve and Reject, my own words about a proposal (typed or dictated, behind Face ID, at the Mac's proposals too)
 reach the orchestrator as a `phone-note` on the item and a `phone-answer` event, or with events off as a phone message
 to its window; never an approval. Left: the orchestrator's reply shown on the phone, and the check on the device.
+
+**Done (2026-12-06): decisions reach the phone** (task:2026-12-06/19qvgk, branch `phone-choices`,
+[design](docs/design/phone-relay.md#decisions-on-the-phone)). A choice put to me in chat (#172's 6a or 6b) never
+reached the phone: the report sends only a window's own prompt and pending proposals. A choice only I can make is
+now a `decision:` ledger item (`bosun ledger decide`, recorded by the repo window or the orchestrator), sent to the
+phone as a question with its options as buttons, answered there or in chat, and handed to the work with `bosun
+delegate --update`; it approves nothing. No phone build needed. Since then (task:2026-12-06/9sd47n, branch
+`decision-followups`): the console's "needs you" lists open decisions, and the work they belong to waits on them
+(`ledger list`, the console, a finish refused until they are applied; a drop takes them along). Left: a recommended
+option (★, a ledger format change: task:2026-12-06/sx1z9e), and the check on the device.
 
 **Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
 whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
@@ -707,6 +740,25 @@ waited since its last model call, so two commands of one model call that `agy` a
 and the second never reached the phone. bosun's PreToolUse hook now writes when it left a command to `agy`
 (`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
 second command's PreToolUse only after the first dialog is answered, which this relies on.
+
+**Done (2026-12-06): what Codex does with a conversation bosun did not start** (stage A0 of adopting one). The live
+suite's `adopt-facts` part recorded it on Codex 0.174.0 (`tests/sandbox.sh mac live codex --only adopt-facts`), in
+[Agents](docs/design/harnesses.md#what-codex-0174-showed). Two of its facts are for the stages after it:
+
+- a second writer gets a lock screen, which bosun's readers take for an empty input box;
+- a fork's turn-end reports list its parent's prompts.
+
+Still open: which order of two writers makes that screen, and whether the background server takes part in it.
+
+**Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
+`sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
+task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section
+`three-agents` and the Docker first day's `the_first_day_mixed`. It made the Codex stand-in read a paste as one
+prompt (bracketed paste, as Codex does) and the `agy` stand-in act on a hand-over's ask alone, and a task moved to a
+Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has. Its follow-up made the Claude
+Code stand-in read a paste as one prompt too, and the Claude Code and Codex stand-ins run a hand-over's ask as the `agy`
+stand-in does, so each window files its own report; the section keeps only the restarts no other section makes (refresh's
+of the Codex window, Codex's and `agy`'s for an update), about half its time (158 s to 74 s, run back to back).
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;

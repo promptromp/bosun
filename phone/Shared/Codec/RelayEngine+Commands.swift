@@ -44,21 +44,29 @@ extension RelayEngine {
     case .ignore:
       return
     case .expire:
-      await finish(command, .expired, "older than an hour")
+      log.line(
+        CommandLog.unclaimed(command, (.expired, Self.expiredResult), requested: createdAt, at: clock.now()))
+      await finish(command, .expired, Self.expiredResult)
     case .refuse(let reason):
+      log.line(CommandLog.unclaimed(command, (.failed, reason), requested: createdAt, at: clock.now()))
       await finish(command, .failed, reason)
     case .run(let argv):
       let id = command.commandId
       guard state.claimed[id] == nil, state.claiming[id] == nil, await claimed(command) else { return }
-      await run(command, args: argv.first == "bosun" ? Array(argv.dropFirst()) : argv)
+      let claimedAt = clock.now()
+      log.line(CommandLog.claimed(command, requested: createdAt, at: claimedAt))
+      await run(command, args: argv.first == "bosun" ? Array(argv.dropFirst()) : argv, claimedAt: claimedAt)
     }
   }
 
+  static let expiredResult = "older than an hour"
+
   /// Runs a claimed command, then records its outcome and finishes it.
-  private func run(_ command: Command, args: [String]) async {
+  private func run(_ command: Command, args: [String], claimedAt: Date) async {
     let id = command.commandId
     let outcome = await execute(command, args: args)
     let now = clock.now()
+    log.line(CommandLog.finished(command, outcome, claimed: claimedAt, at: now))
     update {
       $0.claimed[id]?.state = outcome.state
       $0.claimed[id]?.result = outcome.result
@@ -80,6 +88,7 @@ extension RelayEngine {
     guard let ended = state.claimed[id], ended.state != .running else { return }
     let saved = await reach("finishing a command") { try await self.store.finish(ended) }
     guard case .success = saved else { return }
+    if let line = CommandLog.landedLate(ended, at: clock.now()) { log.line(line) }
     update { $0.claimed[id] = nil }
     await saveEvent("relay-command", "\(id) \(ended.result)")
   }
@@ -131,7 +140,9 @@ extension RelayEngine {
       return bosun.startDetached(args) ? (.done, "\(name) started") : (.failed, "\(name) didn't start")
     }
     let result = await bosun.run(args, input: CommandTable.input(command), timeout: Self.commandTimeout)
-    return result.exit == 0 ? (.done, "ok") : (.failed, CommandResult.failure(command.action, result))
+    return result.exit == 0
+      ? (.done, CommandResult.success(command.action, result))
+      : (.failed, CommandResult.failure(command.action, result))
   }
 
   private func finish(_ command: Command, _ outcome: CommandState, _ result: String) async {

@@ -540,7 +540,8 @@ windows' hook settings), pushed to the install's origin, on a year of data that
 `tests/sandbox/acme_year.py` writes through the installed bosun's own commands (30 days in a selection that does not
 reach the update's freeze: see [Running part of a suite](#running-part-of-a-suite)). The Claude stand-in
 (`tests/sandbox/claude-stand-in`) behaves where bosun can see it as Claude Code does: its session record,
-a transcript a restart resumes, its hooks, and the update's prompts answered with `bosun update note`.
+a transcript a restart resumes, its hooks, a paste read as one prompt, and the update's prompts answered with
+`bosun update note`.
 One window is idle, one waits on a background `sleep` (`shell`), one is in a long turn (busy), and a shell
 I opened sits beside them. While the update runs, a ledger write, a knowledge write, a prompt I type (the
 UserPromptSubmit hook) and a Stop hook arrive every second, one of each the moment writes are paused, and
@@ -666,6 +667,24 @@ something" row, and with two questions. It keeps each screen, the transcript and
 deleted when the run ends, so it prints the folder as a hex tarball between `=== prompts-record begin` and `===
 prompts-record end` lines (how to take it back is above `prompts_emit` in `live.sh`); save the run's output with
 `tee`. It goes into `tests/fixtures/claude/prompts/<Claude Code version>/`.
+
+On Codex, the `adopt-facts` part (`tests/sandbox.sh mac live codex --only adopt-facts`, about 30 minutes and well
+under a dollar; it runs only when named, never in a whole run) records what the real Codex does with a conversation
+bosun did not start, before any bosun command touches one a person started. It installs no bosun: raw Codex, in a
+folder and a tmux server of its own, with bosun's flags where a window would have them. It records, and never judges:
+the first line of a new `--no-daemon` session (bosun's own windows), of `codex exec`'s, the automatic reviewer's and a
+subagent's; a session started through Codex's background server, closed, then `codex resume --no-daemon` (the same file?
+its first line? who holds it, before and after the first prompt? `notify`'s thread id and prompts); whether the server
+keeps it, a second writer through the server, and what makes the server let go; whether a resume's sandbox, approvals
+and effort replace the settings the conversation last ran with; `codex fork --no-daemon`; whether files are moved or
+rewritten, also one Codex 0.166.0 wrote; the screens of a question and of the trust prompt; and whether two lines pasted as `bosun send` pastes them arrive
+as one prompt. Each fact is a line
+`  fact  <item>.<key>: <JSON>`, and the record (facts, first lines, whole session files, screens, every file of
+`CODEX_HOME` before and after, `notify`'s reports) follows as a hex tarball between `=== adopt-facts begin` and `===
+adopt-facts end` lines, taken back as the prompts record is. The facts go into [Agents](design/harnesses.md#what-codex-needed),
+the screens into `tests/fixtures/codex/screens/` (`<name>-<Codex version>.txt`). It checks first that a turn on the
+model gets an answer, and stops there when the OpenAI key does not work: an expired key answers every request with
+a 401, which costs nothing and tells nothing.
 
 Then an update with the agents at work. First, whether a running Claude picks up a changed command file of
 its plugin: a Claude on the smallest model runs with `--plugin-dir` through a link, as the orchestrator does

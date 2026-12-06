@@ -290,19 +290,20 @@ import Testing
     #expect(spec.buttons == ["OK"])
   }
 
-  @Test func warningsToClearAddClearWarningsLastAndSayWhatItDoes() throws {
+  @Test func problemsToClearAddClearLastAndSayWhatItDoes() throws {
     let spec = problemsSpec(["the ledger item is stuck"], clearable: 1)
-    #expect(spec.buttons == ["OK", "Clear Warnings"])
+    #expect(spec.buttons == ["OK", "Clear"])
     #expect((spec.defaultButton, spec.cancel) == (0, 0))  // Return and Escape only close it
     #expect(
       spec.message.hasSuffix(
-        "Clear Warnings hides 1 warning until it happens again; an error stays until it is fixed."))
+        "Clear hides 1 problem (the warnings, and the errors that are over) until it happens again; an error "
+          + "still going on stays until it is fixed."))
     #expect(problemsClears(spec, answer: DialogAnswer(button: 1, boxes: [:])))
     #expect(!problemsClears(spec, answer: DialogAnswer(button: 0, boxes: [:])))
     let withWindow = problemsSpec(
       ["w"], attention: [WindowAttention(window: "acme-web", problem: "w")], clearable: 2)
-    #expect(withWindow.buttons == ["OK", "Open acme-web", "Clear Warnings"])
-    #expect(withWindow.message.contains("hides 2 warnings"))
+    #expect(withWindow.buttons == ["OK", "Open acme-web", "Clear"])
+    #expect(withWindow.message.contains("hides 2 problems"))
     #expect(problemsClears(withWindow, answer: DialogAnswer(button: 2, boxes: [:])))
     #expect(!problemsClears(withWindow, answer: DialogAnswer(button: 1, boxes: [:])))
     #expect(!problemsClears(problemsSpec(["w"]), answer: DialogAnswer(button: 0, boxes: [:])))

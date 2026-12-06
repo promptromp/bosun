@@ -258,7 +258,7 @@ the_wizard_quit() {
   check "q on the first screen" python3 "$DRIVE" "$out" "Which repos" "q" -- "$BOSUN" init
   check "... says so" says "Nothing was changed" "$out"
   check "... and nothing is there" test ! -e "$CONFIG"
-  check "q on the plan" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$BOSUN" init
+  check "q on the plan" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$BOSUN" init
   check "... and nothing is there" test ! -e "$CONFIG"
   check "ctrl-c leaves too" python3 "$DRIVE" "$out" "Which repos" "<ctrl-c>" -- "$BOSUN" init
   check "... and says so" says "Nothing was changed" "$out"
@@ -266,14 +266,14 @@ the_wizard_quit() {
   check "a typed folder, typed hours and the plan" python3 "$DRIVE" "$out" \
     "Which repos" "a" "Folder:" "~/Development/toy<enter>" "Development/toy" "<enter>" \
     "When should" "3" "Days, from" "MWF<enter>" "Start" "07:15<enter>" "Awake until" "16:45<enter>" \
-    "How proactive" "<enter>" "Which model" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" \
+    "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
     "Mon, Wed, Fri, 07:15 to 16:45" "q" -- "$BOSUN" init
   check "the menu bar app is asked, in init's words, and Yes puts it in the plan" python3 "$DRIVE" "$out" \
-    "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" \
+    "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "y" "call this Mac" "<enter>" "bosun app install   adds bosun.app to ~/Applications" "q" -- "$BOSUN" init
-  check "... and No leaves it out" bash -c 'python3 "$1" "$2" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" \
+  check "... and No leaves it out" bash -c 'python3 "$1" "$2" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$3" init &&
     ! grep -q "adds bosun.app to ~/Applications" "$2"' _ "$DRIVE" "$out" "$BOSUN"
   check "r goes back to the start" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "r" "Which repos" "q" -- "$BOSUN" init
@@ -326,7 +326,7 @@ the_installer() {
     "Which repos" "<enter>" \
     "When should" "2" \
     "How proactive" "<enter>" \
-    "Which model" "3" \
+    "Which model" "3" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
@@ -423,7 +423,7 @@ the_first_day_on_codex() {
     "When should" "<enter>" \
     "How proactive" "<enter>" \
     "Which agent" "2" \
-    "model should the orchestrator" "<enter>" \
+    "model should the orchestrator" "<enter>" "stronger model advise" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
     "nothing has changed yet" "y" \
@@ -490,7 +490,7 @@ the_first_day_on_agy() {
     "When should" "<enter>" \
     "How proactive" "<enter>" \
     "Which agent" "2" \
-    "model should the orchestrator" "<enter>" \
+    "model should the orchestrator" "<enter>" "stronger model advise" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
     "nothing has changed yet" "y" \
@@ -528,6 +528,109 @@ the_first_day_on_agy() {
   check "... and nothing of its state" test ! -e "$state"
 }
 
+# What one window's agent was told, by the agent: <window> <text>. api is on Claude Code, web on Codex, toy on agy.
+mixed_got() {
+  case "$1" in
+    api) grep -F "prompt: " "$HOME/.sandbox/claude/api.log" | grep -qF -- "$2" ;;
+    web) cat "$HOME"/.codex/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text' | grep -qF -- "$2" ;;
+    toy) tmux -L bosun capture-pane -p -J -S -300 -t "=bosun:=toy" | grep -qF -- "$2" ;;
+  esac
+}
+export -f mixed_got
+mixed_reads() { # <window> <agent:status>
+  [ "$("$HOME/.local/bin/bosun" sessions --json | jq -r --arg w "$1" '.[] | select(.name == $w) | "\(.agent.harness // "none"):\(.agent.status // "none")"')" = "$2" ]
+}
+export -f mixed_reads
+mixed_idle() { mixed_reads api claude:idle && mixed_reads web codex:idle && mixed_reads toy agy:idle; }
+export -f mixed_idle
+mixed_session() { "$HOME/.local/bin/bosun" sessions --json | jq -r --arg w "$1" '.[] | select(.name == $w) | .agent.sessionId // empty'; }
+mixed_pane() { tmux -L bosun display -p -t "=bosun:=$1" '#{pane_pid}'; }
+export -f mixed_pane
+mixed_restarted() { [ "$(mixed_pane "$1")" != "$2" ] && mixed_reads "$1" "$3:idle"; } # <window> <old pane pid> <agent>
+export -f mixed_restarted
+
+# The mixed day's restarts, by refresh and by an update, each window on its agent in the conversation it had.
+mixed_restarts() { # <bosun>
+  local bosun="$1" window pane before_api before_web before_toy
+  before_api="$(mixed_session api)" before_web="$(mixed_session web)" before_toy="$(mixed_session toy)"
+  for window in api:claude web:codex toy:agy; do
+    pane="$(mixed_pane "${window%%:*}")"
+    BOSUN_RESTART_MIN_IDLE_SECONDS=0 "$bosun" refresh --restart-idle "${window%%:*}" >/dev/null 2>&1
+    check "refresh restarts ${window%%:*} on ${window#*:}" wait_for 60 mixed_restarted "${window%%:*}" "$pane" "${window#*:}"
+  done
+  check "... each in the conversation it had" bash -c '[ "$1" = "$4" ] && [ "$2" = "$5" ] && [ "$3" = "$6" ]' _ \
+    "$(mixed_session api)" "$(mixed_session web)" "$(mixed_session toy)" "$before_api" "$before_web" "$before_toy"
+  echo "bosun-was-updated:check-in" >"$HOME/update-prompt"
+  for window in api:claude web:codex toy:agy; do
+    pane="$(mixed_pane "${window%%:*}")"
+    check "an update's restart of ${window%%:*}" "$bosun" refresh --update-restart "$HOME/update-prompt" "${window%%:*}"
+    check "... on ${window#*:}, with the update's prompt" wait_for 60 bash -c 'mixed_restarted "$1" "$2" "$3" && mixed_got "$1" bosun-was-updated:check-in' _ "${window%%:*}" "$pane" "${window#*:}"
+  done
+  check "... each in the conversation it had" bash -c '[ "$1" = "$4" ] && [ "$2" = "$5" ] && [ "$3" = "$6" ]' _ \
+    "$(mixed_session api)" "$(mixed_session web)" "$(mixed_session toy)" "$before_api" "$before_web" "$before_toy"
+}
+
+# A window on each agent in one sessions.yml: the orchestrator and api on Claude Code, web on Codex, toy on agy.
+# `bosun init` sets one agent for every repo window (an agent per repo is a later stage), so the other two are a
+# hand edit of sessions.yml, as for a person today.
+the_first_day_mixed() {
+  local out="$HOME/mixed.txt" bosun="$HOME/.local/bin/bosun" state="$HOME/.local/state/bosun" agent window
+  local sessions edited ask
+  echo "a day on all three agents: Claude Code, Codex and agy windows side by side, on the stand-ins"
+  rm -rf "$CONFIG"
+  for agent in codex agy; do # the days before took Codex away again; agy's first-run screens are done
+    [ -x "$HOME/.local/bin/$agent" ] || cp "$ROOT/tests/sandbox/$agent-stand-in" "$HOME/.sandbox/packages/$agent"
+  done
+  brew install codex agy
+  mkdir -p "$HOME/.gemini/antigravity-cli/cache"
+  echo '{"onboardingComplete": true}' >"$HOME/.gemini/antigravity-cli/cache/onboarding.json"
+  echo '{"repos": [{"dir": "~/Development/api"}, {"dir": "~/Development/web"}, {"dir": "~/Development/toy"}]}' >"$HOME/answers.json"
+  check "init sets up three repo windows" bash -c '"$1" init --answers "$2" >"$3" 2>&1 || { tail -12 "$3"; exit 1; }' _ "$BOSUN" "$HOME/answers.json" "$out"
+  sessions="$CONFIG/sessions.yml" edited="$CONFIG/sessions.yml.edited"
+  awk '{ print } $0 ~ /dir: ~\/Development\/web$/ { print "    harness: codex" } $0 ~ /dir: ~\/Development\/toy$/ { print "    harness: agy" }' "$sessions" >"$edited" &&
+    mv "$edited" "$sessions"
+  check "... and an edit puts web on Codex and toy on agy" bash -c '[ "$(grep -c "harness:" "$1")" = 2 ]' _ "$sessions"
+  for window in api web toy; do "$bosun" trust --any "$HOME/Development/$window" >/dev/null 2>&1; done
+  check "Codex trusts web, its window's repo" grep -q "Development/web" "$HOME/.codex/config.toml"
+  check "doctor passes with the three agents in use" bash -c '"$1" doctor >"$2" 2>&1 || { grep -E "FAIL|warn" "$2" | head -8; exit 1; }' _ "$bosun" "$out"
+  "$bosun" start >/dev/null 2>&1
+  check "the windows come up, each on its own agent, idle" wait_for 60 mixed_idle
+  check "... the orchestrator on Claude Code" bash -c '"$1" sessions --json | jq -e ".[] | select(.name == \"orchestrator\") | .agent.harness == \"claude\"" >/dev/null' _ "$bosun"
+  check "... and the list says which agent is where" bash -c 'grep -q "^api .*claude:idle" <<<"$1" && grep -q "^web .*codex:idle" <<<"$1" && grep -q "^toy .*agy:idle" <<<"$1"' _ "$("$bosun" sessions)"
+  for window in api web toy; do
+    check "a message reaches $window" "$bosun" send --no-item "$window" "please look at the failing test in $window"
+    check "... and its agent gets it" wait_for 30 mixed_got "$window" "please look at the failing test in $window"
+  done
+  check "... and all three read idle again" wait_for 60 mixed_idle
+  for n in 1 2 3; do "$bosun" ledger upsert "slack:C93/$n" --kind mention >/dev/null; done
+  # Each window files its report, as its ask says. A stand-in acts on its ask at once, before bosun delegate records
+  # the hand-over it delivered, so the ask first waits for that record, as a model's work takes longer.
+  printf '#!/bin/bash\n# handed-over <id>: waits until the ledger has the hand-over of <id>, at most 30 s.\nfor _ in $(seq 150); do bosun ledger delegation "$1" >/dev/null 2>&1 && exit 0; sleep 0.2; done\nexit 1\n' >"$HOME/.local/bin/handed-over"
+  chmod +x "$HOME/.local/bin/handed-over"
+  ask="run handed-over slack:C93/1 && bosun ledger report slack:C93/1 --summary looked"
+  check "a task handed to api, on Claude Code" bash -c '"$1" delegate investigate --id slack:C93/1 --ask "$2" --window api 2>&1 | grep -q "delivered to bosun:api"' _ "$bosun" "$ask"
+  check "... reaches it, as one prompt" wait_for 30 mixed_got api "Ledger id: slack:C93/1 Ask: $ask"
+  check "... which reports it from its window" wait_for 60 bash -c '"$1" ledger show slack:C93/1 | jq -e ".report.window == \"api\" and .report.summary == \"looked\"" >/dev/null' _ "$bosun"
+  ask="run handed-over slack:C93/2 && bosun ledger report slack:C93/2 --summary looked"
+  check "a task handed to web, on Codex" bash -c '"$1" delegate investigate --id slack:C93/2 --ask "$2" --window web 2>&1 | grep -q "delivered to bosun:web"' _ "$bosun" "$ask"
+  check "... reaches it, as one turn" wait_for 30 bash -c 'cat "$HOME"/.codex/sessions/*/*/*/*.jsonl | jq -se --arg t "$1" "any(.[]; .payload.role == \"user\" and (.payload.text | contains(\$t)))" >/dev/null' _ "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask")"
+  check "... which reports it from its window" wait_for 60 bash -c '"$1" ledger show slack:C93/2 | jq -e ".report.window == \"web\" and .report.summary == \"looked\"" >/dev/null' _ "$bosun"
+  check "a task handed to toy, on agy, which it reports from its window" bash -c '"$1" delegate investigate --id slack:C93/3 --ask "run bosun ledger report slack:C93/3 --summary looked" --window toy 2>&1 | grep -q "delivered to bosun:toy"' _ "$bosun"
+  check "... through bosun's plugin" wait_for 60 bash -c '"$1" ledger show slack:C93/3 | jq -e ".report.window == \"toy\" and .report.summary == \"looked\"" >/dev/null' _ "$bosun"
+  check "once reported, from the windows they went to, nothing is in flight" bash -c '
+    for pair in 1=api 2=web 3=toy; do
+      [ "$("$1" ledger show "slack:C93/${pair%%=*}" | jq -r .report.window)" = "${pair#*=}" ] && [ -z "$("$1" ledger in-flight "${pair#*=}")" ] || exit 1
+    done' _ "$bosun"
+  wait_for 60 mixed_idle
+  mixed_restarts "$bosun"
+  "$bosun" stop >/dev/null 2>&1
+  check "uninstall takes back what it told each agent" bash -c '
+    "$1" uninstall --yes --purge >"$2" 2>&1
+    ! grep -q "Development/" "$HOME/.codex/config.toml" && [ ! -e "$HOME/.gemini/config/plugins/bosun" ] &&
+      ! jq -e --arg d "$HOME/Development/api" ".projects[\$d].hasTrustDialogAccepted" "$HOME/.claude.json" >/dev/null' _ "$bosun" "$out"
+  check "... and nothing of its state is left" test ! -e "$state"
+}
+
 "$ROOT/tests/sandbox/world.sh"
 sandbox_publisher
 first_look
@@ -541,6 +644,7 @@ preflight_stops_early
 the_installer
 the_first_day_on_codex
 the_first_day_on_agy
+the_first_day_mixed
 echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

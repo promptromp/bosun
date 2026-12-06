@@ -114,6 +114,13 @@ as an approval, even when they say approve: it may revise the proposal, which co
 request for you to approve, answer you in its window, or drop it. The request stays in Waiting, with "You wrote: …"
 under its title, so Approve and Reject still work.
 
+**A decision for you.** A choice only you can make (two ways to do some work, an open point a window reported) comes
+as a request with its options as buttons, titled with the question and "Decision" under it with the work it is for.
+Tap an option, or answer in your own words by voice or typed. A question only you can answer in words (a budget, a
+name) comes with no buttons, for your voice or typed answer. bosun records your answer on the decision, and the
+orchestrator passes it to the window doing the work. It approves nothing: anything it leads to, such as a message or
+a merge, is still asked of you on its own ([decisions](orchestrator.md#decisions-for-you)).
+
 **A pre-approval.** Ask the orchestrator to send you one ("send me a pre-approval for merging #102 and #111 to my
 phone") and it comes as a request of its own: its title leads with "Pre-approve" and names the PRs ("Pre-approve:
 merge: acme/exporter#102, acme/exporter#111"), its line says when it ends, and its page lists every PR and what bosun
@@ -248,7 +255,8 @@ controls each send one command to that Mac, after a sheet that names the command
 | Tell a window | `bosun send --no-item WINDOW -`, the text on its standard input |
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
-while that Mac sleeps. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
+while that Mac sleeps. A message to a busy window ends as "Delivered, it takes it when its turn ends": it is in the
+window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
 starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
 relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
 bosun ...". A field the Mac has not reported shows as "—", and its control is greyed.
@@ -377,6 +385,12 @@ $R status --json [--state DIR]                                # whether it runs,
   General > Login Items, read when you ask, so it is right while the relay is stopped: `on`, `off`, `not
   registered` or `not found`. Without a label it leaves `loginItem` out.
 - **The state folder** is `~/Library/Application Support/BosunRelay`, private to you.
+- **Its log of commands** is `relay.launchd.out` in bosun's log folder: for each command, one line when it was
+  claimed (with when the phone sent it, and how many seconds that took) and one when it finished (its result, and
+  how long bosun took), and one more if its outcome reached iCloud late. A command that expired or was refused gets
+  one line. When a sheet sat at "Sent" for
+  minutes, a long claim time means the Mac was slow to pick it up. A short one means the phone saw the answer late.
+  The lines carry ids, actions, times and results, never a message's text.
 
 ### The old stand-in commands
 

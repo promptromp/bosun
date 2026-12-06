@@ -193,6 +193,7 @@ impacted_map = [
     "phone/Tests/CodecTests/Fixtures/phone-report.json=tests/unit/test_contract_samples.py",
     "phone/Tests/CodecTests/Fixtures/phone-report-proposal.json=tests/unit/test_contract_samples.py",
     "phone/Tests/CodecTests/Fixtures/phone-report-command.json=tests/unit/test_contract_samples.py",
+    "phone/Tests/CodecTests/Fixtures/phone-report-decision.json=tests/unit/test_contract_samples.py",
     "app/*=tests/unit/test_impacted_rules.py",
     "app/*/*=tests/unit/test_impacted_rules.py",
     "app/*/*/*=tests/unit/test_impacted_rules.py",

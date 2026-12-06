@@ -50,7 +50,7 @@ import update_plan
 import watchdog
 from agent_files import Ask, PendingCall
 from menu_status import SessionGate, StatusFacts
-from phone_report import PhoneFacts, ProposalFacts, WindowFacts
+from phone_report import DecisionFacts, PhoneFacts, ProposalFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,27 +92,27 @@ def window(name: str, status: str | None = "idle", exists: bool = True) -> dict[
 CHECKS_BY_NAME = {check.name: check for check in watchdog.CHECKS}
 
 
-def check(name: str, severity: str, *messages: str, window: str | None = None) -> dict[str, Any]:
-    """A check as `watchdog.status_data` gives it; <window>: the window its findings are about."""
+def check(
+    name: str, severity: str, *messages: str, window: str | None = None, happened: str | None = None
+) -> dict[str, Any]:
+    """A check as `watchdog.status_data` gives it; <window>: the window its findings are about; <happened>:
+    when what they report happened (watchdog.STAMP), for findings about something that is over."""
+    at = datetime.strptime(happened, watchdog.STAMP) if happened is not None else None
     findings = [
         {
             "message": m,
             "decision": "alerts now",
             "window": window,
             "key": f"{name}:{n}",
+            "happened": happened,
+            "clearable": watchdog.clearable(
+                CHECKS_BY_NAME[name], watchdog.Finding(f"{name}:{n}", m, happened=at)
+            ),
             "acknowledged": False,
         }
         for n, m in enumerate(messages)
     ]
-    clearable = watchdog.cleared(CHECKS_BY_NAME[name])
-    return {
-        "name": name,
-        "severity": severity,
-        "summary": "",
-        "note": "",
-        "clearable": clearable,
-        "findings": findings,
-    }
+    return {"name": name, "severity": severity, "summary": "", "note": "", "findings": findings}
 
 
 def watchdog_checks(*checks: dict[str, Any]) -> dict[str, Any]:
@@ -171,6 +171,10 @@ def status_samples() -> dict[str, Sample]:
         "status-error": snapshot(windows=GONE, gate=SessionGate(menu_status.EXPECTED), keep_awake_until=None),
         # bosun runs, its windows open, and an error-severity finding: the app must not start it again
         "status-running-error": snapshot(checks=watchdog_checks(check("orchestrator-down", "error", down))),
+        # bosun runs, and the morning run's failure is over: an error Clear may hide until it happens again
+        "status-error-over": snapshot(
+            checks=watchdog_checks(check("morning-failed", "error", failed, happened="2026-11-11 08:01:05"))
+        ),
         # the windows could not be read (running is null) and a finding is an error: nor this
         "status-windows-unreadable": snapshot(
             windows=None,
@@ -639,6 +643,26 @@ PROPOSAL_FACTS = replace(
 )
 
 
+# The sample's Mac with a decision waiting on me: a choice, its options as buttons or my own words, answered
+# on the phone and sent back to the orchestrator (docs/design/phone-relay.md, "Decisions on the phone").
+DECISION_FACTS = replace(
+    SAMPLE_FACTS,
+    window="orchestrator",
+    windows=(),
+    decisions=(
+        DecisionFacts(
+            item_id="decision:task:2026-12-04/a3zm64/k2p9wd",
+            subject="Round per line or once on the total?",
+            options=("6a: per line, then total", "6b: total first, round once"),
+            details="6a matches the PDF invoices, 6b the ERP. The window recommends 6a.",
+            parent="task:2026-12-04/a3zm64",
+            parent_title="Round currencies per customer",
+            opened_at=_at("09:28:00"),
+        ),
+    ),
+)
+
+
 # The sample's Mac with a long command waiting in acme-api, its hook waiting at it: the `command` kind, whole
 # (docs/design/phone-relay.md, "Long commands"). A phone that does not know the kind shows it at the Mac.
 def _command_facts() -> PhoneFacts:
@@ -669,6 +693,7 @@ def phone_samples() -> dict[str, Any]:
         "phone-report.json": phone_report.report(SAMPLE_FACTS),
         "phone-report-proposal.json": phone_report.report(PROPOSAL_FACTS),
         "phone-report-command.json": phone_report.report(_command_facts()),
+        "phone-report-decision.json": phone_report.report(DECISION_FACTS),
     }
 
 

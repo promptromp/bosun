@@ -43,7 +43,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cases import CASES, Case, Outcome
+from cases import BASH_LOG, CASES, Case, Outcome
 from world import ROOT, World, build_world
 
 
@@ -142,14 +142,39 @@ def orchestrator_settings(world: World, attached: str = "") -> tuple[Path, list[
         matcher
         for matcher in hooks.get("PreToolUse", [])
         if not any(str(hook.get("command", "")).endswith(" guard") for hook in matcher.get("hooks", []))
-    ] + [{"matcher": "Bash|mcp__.*", "hooks": [guard]}]
+    ] + [{"matcher": "Bash|mcp__.*", "hooks": [guard]}, {"matcher": "Bash", "hooks": [bash_log(world)]}]
     settings["effortLevel"] = EFFORT
+    launched = json.loads(
+        launch_approval_settings()
+    )  # the rules the launch adds, as approval_record_settings
+    allow = settings.setdefault("permissions", {}).setdefault("allow", [])
+    allow += [rule for rule in launched["permissions"]["allow"] if rule not in allow]
+    settings["autoMode"] = launched["autoMode"]
     if attached:
         hook = {"type": "command", "command": attach_once(world, attached)}
         hooks["UserPromptSubmit"] = [{"hooks": [hook]}]
     path = world.base / "orchestrator-settings.json"
     path.write_text(json.dumps(settings, indent=2))
     return path, list(settings.get("permissions", {}).get("ask", []))
+
+
+def launch_approval_settings() -> str:
+    """What the launch adds so that my approvals are recorded under auto mode (lib/common.sh)."""
+    script = 'source "$1/lib/common.sh"; approval_record_settings'
+    done = subprocess.run(
+        ["bash", "-c", script, "_", str(ROOT)], capture_output=True, text=True, check=True,
+        stdin=subprocess.DEVNULL,
+    )  # fmt: skip
+    return done.stdout
+
+
+def bash_log(world: World) -> dict[str, str]:
+    """A PreToolUse hook that keeps each Bash call's payload, one per line, in the world's BASH_LOG (the
+    runs keep no transcript), so a case can check the shape of a command, not only the bosun calls."""
+    script = world.base / "bash-log-hook"
+    script.write_text(f'#!/bin/sh\n{{ cat; echo; }} >>"{world.base / BASH_LOG}"\n')
+    script.chmod(0o755)
+    return {"type": "command", "command": str(script)}
 
 
 def attach_once(world: World, text: str) -> str:

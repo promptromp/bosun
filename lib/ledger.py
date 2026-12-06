@@ -31,6 +31,7 @@ import approvals
 import change_log
 import claude_state
 import compact_context
+import decisions
 import event_model
 import events
 import ledger_changes
@@ -145,7 +146,7 @@ LEDGER_FORMAT = 1
 LEDGER_STREAM = "ledger"
 LEDGER_FILE = "ledger.json"
 LOCK_FILE = "ledger.lock"
-RULES_VERSION = 1
+RULES_VERSION = 2
 GENESIS = "genesis"
 
 
@@ -406,6 +407,31 @@ KINDS: dict[str, dict[str, Any]] = {
         "evidence": REPLY_EVIDENCE,
         "required_fields": {"sent": ("messages",), "replied": ("answer",)},
         "requires_proposal": {"proposed"},
+        "work_done": set(),
+    },
+    decisions.KIND: {
+        "description": (
+            "A choice only I can make, put to me with its options (2-6, each a short button): an open "
+            "point of a report, a choice between ways to do the work, a question a window asks me. "
+            "Record it with `ledger decide` (a repo session or the orchestrator); it shows on my phone "
+            "at once. My answer: `ledger decided` (in chat), or recorded by bosun from the phone; "
+            "`bosun delegate --update <decision id>` hands it to the window holding the parent, which "
+            "marks it applied. It approves nothing: an action it leads to is still proposed."
+        ),
+        "id_format": "decision:<parent-id>/<id>, or decision:<YYYY-MM-DD>/<id> for one of no item",
+        "source_class": "decision",
+        "initial": decisions.OPEN,
+        "terminal": {decisions.APPLIED, decisions.DROPPED},
+        "escape": decisions.DROPPED,
+        "transitions": {
+            decisions.OPEN: {decisions.DECIDED},
+            # back to open: my answer raised a follow-up question in the same decision
+            decisions.DECIDED: {decisions.OPEN, decisions.APPLIED},
+            decisions.DROPPED: {decisions.OPEN},
+        },
+        "evidence_required": {(decisions.OPEN, decisions.DECIDED)},
+        "evidence": decisions.EVIDENCE,
+        "required_fields": {decisions.DECIDED: ("answer",)},
         "work_done": set(),
     },
     "learning": {
@@ -1160,6 +1186,21 @@ def open_outreach(ledger: Ledger, parent_id: str) -> list[Item]:
     return outreach_by_parent(ledger["items"].values()).get(parent_id, [])
 
 
+def open_decisions(items: Mapping[str, Item], parent_id: str) -> list[Item]:
+    """The decisions <parent_id> waits on (lib/decisions.py): not yet applied or dropped; oldest first."""
+    return decisions_by_parent(items.values()).get(parent_id, [])
+
+
+def decisions_by_parent(items: Iterable[Item]) -> dict[str, list[Item]]:
+    """Open decisions grouped by the item they belong to, oldest first."""
+    grouped: dict[str, list[Item]] = {}
+    for item in by_creation(items):
+        parent = (item.get("fields") or {}).get("parent")
+        if decisions.is_decision(item) and is_open(item) and parent:
+            grouped.setdefault(str(parent), []).append(item)
+    return grouped
+
+
 def creation_key(item: Item) -> tuple[str, str]:
     """Items in the order they were made: by created_at, then (made in the same second) by id. A
     minted id says nothing of when it was made, so a listing never sorts by id alone."""
@@ -1420,25 +1461,56 @@ def cmd_transition(args: argparse.Namespace) -> str:
         item = get_item(ledger, args.id)
         note = check_open_outreach(ledger, item, args.state, args.note, args.force_open_outreach)
         outcome = transition_item(item, args.state, note, args.evidence, fields)
-        outcome += close_review_outreach(ledger, item, args.state)
+        outcome += close_review_outreach(ledger, item, args.state) + drop_decisions(ledger, item, args.state)
         return outcome + link_merged_into(ledger, item, args.state, args.note) + applied_hint(ledger, item)
 
 
 def check_open_outreach(ledger: Ledger, item: Item, target: str, note: str, force: bool) -> str:
-    """Refuse to finish an item (a terminal state) while outreach it waits on, or an item it is
-    blocked_by, is open, unless forced or the state records a fact (a PR merged or closed);
-    returns the transition note (then naming what was left open)."""
+    """Refuse to finish an item (a terminal state) while outreach it waits on, a decision of it (not
+    yet applied), or an item it is blocked_by, is open, unless forced or the state records a fact (a
+    PR merged or closed); returns the transition note (then naming what was left open)."""
     if is_outreach(item) or target not in KINDS[item["kind"]]["terminal"]:
         return note
     waiting = open_outreach(ledger, item["id"])
+    escaping = target == KINDS[item["kind"]].get("escape")  # dropped with it (drop_decisions)
+    pending = [] if escaping else open_decisions(ledger["items"], item["id"])
     blockers = lineage.open_blockers(ledger["items"], Index.of(ledger["items"]), item["id"], is_open)
-    if not waiting and not blockers:
+    if not waiting and not pending and not blockers:
         return note
     if force or target in KINDS[item["kind"]].get("facts", set()):
-        return f"{note} [finished while waiting on: {', '.join(o['id'] for o in [*waiting, *blockers])}]"
-    raise LedgerError(
-        " ".join(filter(None, [waiting_message(item, waiting), blocked_message(item, blockers)]))
+        left = ", ".join(o["id"] for o in [*waiting, *pending, *blockers])
+        return f"{note} [finished while waiting on: {left}]"
+    messages = [
+        waiting_message(item, waiting),
+        decision_message(item, pending),
+        blocked_message(item, blockers),
+    ]
+    raise LedgerError(" ".join(filter(None, messages)))
+
+
+def decision_message(item: Item, pending: list[Item]) -> str:
+    if not pending:
+        return ""
+    names = ", ".join(f"{d['id']} ({d['state']})" for d in pending)
+    return (
+        f"{item['id']} waits on its decision: {names}. An open one is mine to answer (on the phone, or "
+        "in chat: bosun ledger decided); a decided one, apply it (bosun ledger transition '<decision id>' "
+        "applied), or drop one that no longer matters (bosun ledger transition '<decision id>' dropped "
+        f"--note '<why>'). To finish {item['id']} anyway, add --force-open-outreach; the note says why."
     )
+
+
+def drop_decisions(ledger: Ledger, item: Item, target: str) -> str:
+    """When <item> is dropped (its kind's escape state), drop its open decisions: no one needs my answer to
+    a question of work no longer wanted. Returns the outcome lines."""
+    if decisions.is_decision(item) or target != KINDS[item["kind"]].get("escape"):
+        return ""
+    note = f"{item['id']} is {target}: the decision no longer matters"
+    lines = [
+        transition_item(d, decisions.DROPPED, note, None, {})
+        for d in open_decisions(ledger["items"], item["id"])
+    ]
+    return "".join(f"\n{line}" for line in lines)
 
 
 def close_review_outreach(ledger: Ledger, item: Item, target: str) -> str:
@@ -2092,6 +2164,35 @@ def check_approval_quote(item: Item, approval: dict[str, Any], session: SessionP
     )
 
 
+def learning_yes(item_id: str, quote: str | None) -> str:
+    """My yes to applying the learning proposal <item_id> (`bosun learn apply`), as its history records it:
+    one I gave on the phone (its proposal approved there), a run from a terminal (me), or from an agent's
+    session my words quoted, checked as `ledger approve` checks them. Refused otherwise, so that the
+    orchestrator never writes a rule into my policy on its own word (and Claude Code's auto mode may let the
+    call through by rule: approval_record_settings in lib/common.sh)."""
+    with locked_ledger(write=False) as ledger:
+        item = get_item(ledger, item_id)
+    proposal = item.get("proposal")
+    if not proposal:
+        return "nothing to apply"  # learn refuses it in its own words (no pending proposal)
+    if approvals.proposal_status(proposal) == approvals.APPROVED_UNUSED and approvals.is_phone_approval(
+        proposal.get("approval")
+    ):
+        return "my yes on the phone"
+    session = approving_session()
+    if session is None:
+        return "run by me"
+    words = approvals.normalize(quote or "")
+    if not words or len(words) > MAX_QUOTE_LENGTH:
+        raise LedgerError(
+            f"from an agent's session, applying {item_id} takes my words of yes to it: bosun learn apply "
+            f"'{item_id}' --quote '<my exact words>' (1 to {MAX_QUOTE_LENGTH} characters); nothing was "
+            "applied"
+        )
+    check_approval_quote(item, {"at": now(), "quote": words}, session)
+    return f"my yes: '{words}'"
+
+
 def cmd_approve(args: argparse.Namespace) -> str:
     """Record my approval of the pending proposal's action spec, quoting my words; the guard lets
     exactly that call through once (lib/approvals.py). From an agent's session, a quote the guard would
@@ -2427,7 +2528,8 @@ def resolve_proposal(item_id: str, outcome: str, note: str, *, by_learn: bool = 
             raise LedgerError(f"{item_id} has no pending proposal")
         if item["kind"] == LEARNING_KIND and not by_learn:
             raise LedgerError(
-                f"{item_id} is a learning proposal: close it with bosun learn apply '{item_id}' "
+                f"{item_id} is a learning proposal: close it with bosun learn apply '{item_id}' --quote "
+                "'<my words of yes>' "
                 f"(or done '{item_id}' for a change made by hand, reject '{item_id}' --note '<why>')"
             )
         if is_outreach(item) and outcome == "done":
@@ -3021,6 +3123,82 @@ def cmd_outreach(args: argparse.Namespace) -> str:
     return "\n".join(line for item in chosen for line in outreach_lines(item, items)) or "(no outreach)"
 
 
+def decision_parent(ledger: Ledger, parent_id: str | None) -> None:
+    """A decision belongs to an open work item (or to none): never to outreach or another decision."""
+    if not parent_id:
+        return
+    parent = get_item(ledger, parent_id)
+    if is_outreach(parent) or decisions.is_decision(parent):
+        raise LedgerError(
+            f"{parent_id} is a {parent['kind']}; put the decision on the work item it belongs to"
+        )
+    if not is_open(parent):
+        raise LedgerError(f"{parent_id} is {parent['state']}; a decision belongs to open work")
+
+
+def cmd_decide(args: argparse.Namespace) -> str:
+    """Put a choice to me with its options, or a question for my words (no --option); prints its id first."""
+    check_line("--subject", args.subject, LONGER_IN_DETAILS)
+    if why := decisions.option_problem(args.option or []):
+        raise LedgerError(why)
+    details = read_details(args.details)
+    with locked_ledger(write=True) as ledger:
+        decision_parent(ledger, args.parent)
+        existing = decisions.same_open(ledger["items"].values(), args.parent, args.subject)
+        if existing:
+            return f"{existing['id']}\nunchanged: {existing['id']} is already open, put to me"
+        decision_id = mint_id(ledger["items"], f"{decisions.PREFIX}{args.parent or utc_today()}/")
+        item = decisions.new_item(decision_id, args.subject, args.option or [], details, args.parent, now())
+        record(
+            item,
+            "created",
+            f"{args.subject} ({decisions.options_text(item['fields']['options'])})",
+            state=decisions.OPEN,
+        )
+        ledger["items"][decision_id] = item
+        if args.parent:
+            record(ledger["items"][args.parent], "decision", f"{decision_id}: {args.subject}")
+    return f"{decision_id}\n{decisions.asked(decision_id)}"
+
+
+def get_decision(ledger: Ledger, decision_id: str) -> Item:
+    item = get_item(ledger, decision_id)
+    if not decisions.is_decision(item):
+        raise LedgerError(f"{decision_id} is a {item['kind']}, not a decision")
+    return item
+
+
+def cmd_decided(args: argparse.Namespace) -> str:
+    """Record my answer to a decision (in chat) and say where it goes next."""
+    check_line("--choice", args.choice)
+    check_line("--evidence", args.evidence)
+    if why := decisions.evidence_problem(args.evidence):
+        raise LedgerError(why)
+    with locked_ledger(write=True) as ledger:
+        item = get_decision(ledger, args.id)
+        fields = {"answer": args.choice, "reply_ref": args.evidence, "replied_at": now()}
+        if item["state"] == decisions.DECIDED:
+            item["fields"].update(fields)
+            record(item, "answer-updated", args.choice, evidence=args.evidence)
+            outcome = f"ok: answer on {args.id} updated"
+        else:
+            outcome = transition_item(item, decisions.DECIDED, args.choice, args.evidence, fields)
+        return f"{outcome}\n{handover_hint(ledger, item)}"
+
+
+def cmd_decisions(args: argparse.Namespace) -> str:
+    with locked_ledger(write=False) as ledger:
+        items = ledger["items"]
+    chosen = by_creation(
+        item
+        for item in items.values()
+        if decisions.is_decision(item)
+        and (args.all or is_open(item))
+        and (not args.parent or item["fields"].get("parent") == args.parent)
+    )
+    return "\n".join(decisions.line(item) for item in chosen) or "(no decisions)"
+
+
 def slack_message(permalink: str) -> tuple[str, str, float] | None:
     """(channel, thread ts, message ts) of a Slack permalink; a top-level message is its own thread."""
     found = SLACK_PERMALINK.search(permalink)
@@ -3308,15 +3486,18 @@ def is_working(item: Item, items: dict[str, Item]) -> bool:
 
 @dataclass
 class View:
-    """What a listing needs besides the item: open outreach by parent, and the links."""
+    """What a listing needs besides the item: open outreach and open decisions by parent, and the links."""
 
     items: dict[str, Item]
     waiting: dict[str, list[Item]]
     index: Index
+    decisions: dict[str, list[Item]]
 
     @classmethod
     def of(cls, items: dict[str, Item]) -> View:
-        return cls(items, outreach_by_parent(items.values()), Index.of(items))
+        return cls(
+            items, outreach_by_parent(items.values()), Index.of(items), decisions_by_parent(items.values())
+        )
 
 
 def waiting_marker(item: Item, view: View) -> str:
@@ -3325,10 +3506,13 @@ def waiting_marker(item: Item, view: View) -> str:
     if is_outreach(item):
         return f" ({outreach_status(item)})" if is_open(item) else ""
     waiting = view.waiting.get(item["id"], [])
+    pending = view.decisions.get(item["id"], [])
     blockers = lineage.open_blockers(view.items, view.index, item["id"], is_open)
     marker = (
         " | waiting on " + ", ".join(f"{o['id']} ({outreach_status(o)})" for o in waiting) if waiting else ""
     )
+    if pending:
+        marker += " | waits on decision " + ", ".join(f"{d['id']} ({d['state']})" for d in pending)
     if blockers:
         marker += " | blocked by " + ", ".join(f"{b['id']} ({b['state']})" for b in blockers)
     return marker
@@ -4785,6 +4969,20 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
         ],
     ),
     "outreach": (cmd_outreach, [(("--open",), {"action": "store_true"}), (("--parent",), {})]),
+    "decide": (
+        cmd_decide,
+        [
+            (("parent",), {"nargs": "?"}),
+            (("--subject", "--question"), {"dest": "subject", "required": True}),
+            (("--option",), {"action": "append"}),
+            (("--details",), {}),
+        ],
+    ),
+    "decided": (
+        cmd_decided,
+        [(("id",), {}), (("--choice",), {"required": True}), (("--evidence",), {"required": True})],
+    ),
+    "decisions": (cmd_decisions, [(("--all",), {"action": "store_true"}), (("--parent",), {})]),
     "in-flight": (cmd_in_flight, [(("window",), {})]),
     "compact-context": (
         cmd_compact_context,

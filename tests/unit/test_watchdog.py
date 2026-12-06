@@ -1665,14 +1665,30 @@ class OverheadChecksTest(WatchdogCase):
 
 
 class AcknowledgeTest(WatchdogCase):
-    """A clear (`bosun status --clear`) acknowledges a warning's finding by key: status_data marks it, and a
-    full run forgets it once the finding is gone, so the next time it comes back it shows again."""
+    """A clear (`bosun status --clear`) acknowledges a clearable finding by key (a warning's, or one about
+    something that is over): status_data marks it, a full run forgets it once the finding is gone, so the next
+    time it comes back it shows again, and one that is over shows again once it happens again."""
+
+    def finding(self, name: str, now: datetime) -> dict[str, Any]:
+        data = watchdog.status_data(self.inputs(now), CHECKS)
+        found = next(c for c in data["checks"] if c["name"] == name)
+        return dict(found["findings"][0])
 
     def waiting_finding(self, now: datetime) -> dict[str, Any]:
-        data = watchdog.status_data(self.inputs(now), CHECKS)
-        waiting = next(c for c in data["checks"] if c["name"] == "waiting")
-        self.assertTrue(waiting["clearable"])
-        return dict(waiting["findings"][0])
+        found = self.finding("waiting", now)
+        self.assertTrue(found["clearable"])
+        return found
+
+    def failed_run(self, start: str) -> None:
+        hour = start[:5]
+        self.morning_run(
+            MONDAY,
+            [
+                f"{MONDAY} {hour}:20 [setup] FAIL: aws profile dev still invalid after sso login",
+                f"{MONDAY} {hour}:30 [morning] morning run finished with problems: setup (log: x)",
+            ],
+            start=start,
+        )
 
     def test_a_cleared_warning_is_marked_until_a_full_run_no_longer_finds_it(self) -> None:
         self.waiting(ORCH_PID, at(MONDAY, "09:00"))
@@ -1693,11 +1709,46 @@ class AcknowledgeTest(WatchdogCase):
         self.waiting(ORCH_PID, at(MONDAY, "10:21"))
         self.assertFalse(self.waiting_finding(at(MONDAY, "11:00"))["acknowledged"])  # back: shown again
 
-    def test_an_error_or_a_re_arming_check_is_never_clearable(self) -> None:
+    def test_an_error_still_going_on_or_a_re_arming_checks_finding_is_never_clearable(self) -> None:
         by_name = {check.name: check for check in CHECKS}
-        self.assertFalse(watchdog.cleared(by_name["session-missing"]))  # an error
-        self.assertFalse(watchdog.cleared(by_name["app-missing"]))  # a warning whose key never changes
-        self.assertTrue(watchdog.cleared(by_name["ledger-stuck"]))
+        now = watchdog.Finding("x:1", "x")
+        over = watchdog.Finding("x:1", "x", happened=at(MONDAY, "08:00"))
+        self.assertFalse(watchdog.clearable(by_name["session-missing"], now))  # an error still going on
+        self.assertTrue(watchdog.clearable(by_name["morning-failed"], over))  # an error that is over
+        self.assertFalse(
+            watchdog.clearable(by_name["app-missing"], over)
+        )  # a warning whose key never changes
+        self.assertTrue(watchdog.clearable(by_name["ledger-stuck"], now))
+
+    def test_a_failed_morning_run_is_over_cleared_and_shows_again_when_a_later_run_fails(self) -> None:
+        self.failed_run("08:01:05")
+        found = self.finding("morning-failed", at(MONDAY, "09:00"))
+        self.assertEqual(
+            (found["clearable"], found["happened"], found["acknowledged"]),
+            (True, f"{MONDAY} 08:01:05", False),
+        )
+        with watchdog.locked_state(self.state_dir) as state:
+            watchdog.acknowledge(state, [found["key"]], at(MONDAY, "09:00"))
+        self.watch(at(MONDAY, "09:05"))
+        self.assertTrue(self.finding("morning-failed", at(MONDAY, "09:10"))["acknowledged"])
+        self.failed_run("11:00:05")  # Start bosun now, the same day: the same key, a later run
+        again = self.finding("morning-failed", at(MONDAY, "11:10"))
+        self.assertEqual((again["key"], again["acknowledged"]), (found["key"], False))
+
+    def test_a_morning_run_that_crashed_or_hangs_is_never_clearable(self) -> None:
+        self.morning_run(MONDAY, [], start="08:01:05")  # no end line, and long past its time
+        found = self.finding("morning-failed", at(MONDAY, "11:00"))
+        self.assertEqual((found["clearable"], found["happened"]), (False, None))
+
+    def test_no_morning_run_is_over_only_while_the_session_is_up(self) -> None:
+        up = self.finding("morning-missing", at(MONDAY, "10:00"))
+        self.assertTrue(up["clearable"])
+        down = replace(self.facts, session_exists=False, windows=())
+        data = watchdog.status_data(self.inputs(at(MONDAY, "10:00"), down), CHECKS)
+        missing = next(c for c in data["checks"] if c["name"] == "morning-missing")
+        self.assertEqual(
+            (missing["findings"][0]["clearable"], missing["findings"][0]["happened"]), (False, None)
+        )
 
 
 class FindingWindowTest(WatchdogCase):

@@ -124,6 +124,7 @@ none lib/review_watch.py
 none lib/workstreams.py
 none lib/ws_summary.py
 none lib/lineage.py
+none lib/decisions.py
 none lib/tickets.py
 none lib/similar.py
 # Pure and read by no command yet: the task that adds the command removes this line and covers the module.
@@ -245,4 +246,5 @@ minutes live/update 2.3
 minutes live/connectors 1.2
 minutes live/plugins-windows 0.4
 minutes live/headless 0.5
+minutes live/adopt-facts 30.0
 minutes live/off-again 0.7

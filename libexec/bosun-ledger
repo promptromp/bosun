@@ -12,8 +12,10 @@
 #                                                or update fields; never changes state
 #   transition <id> <state> --note N [--evidence E] [--field k=v ...] [--force-open-outreach]
 #                                                validated state change, recorded in history. An
-#                                                item waiting on open outreach is not finished (a
-#                                                terminal state) without --force-open-outreach
+#                                                item waiting on open outreach or a decision not yet
+#                                                applied is not finished (a terminal state)
+#                                                without --force-open-outreach; a drop takes its
+#                                                open decisions with it
 #                                                (report --state takes it too), except a PR that
 #                                                merged or closed: the note names the outreach
 #   note <id> <text>                             append a note to the history
@@ -140,6 +142,26 @@
 #   TIME: ISO 8601 with an offset (2026-10-15T12:20+01:00, ...Z) or local 'YYYY-MM-DD HH:MM'; not
 #   in the future. Pass --at when it happened before you record it and the ref has no Slack time.
 #   outreach [--open] [--parent ID]              outreach with status, messages and replies
+#
+# Decisions: a choice only I can make, put to me with its options (kind decision; ids
+# decision:<parent-id>/<id>, or decision:<YYYY-MM-DD>/<id> (UTC) when it belongs to no item). It reaches
+# my phone at once (the relay's report) and approves nothing when answered:
+#
+#   decide [<parent-id>] --subject TEXT [--option O --option O ...] [--details D | --details -]
+#                                                record one, open; prints its id first. 2 to 6
+#                                                options, each one line of at most 40 characters
+#                                                with no '|' (the phone's buttons); the rest goes in
+#                                                --details. No --option: a question I answer
+#                                                in my words (a budget, a name). The same open
+#                                                question again changes nothing. --question is
+#                                                --subject
+#   decided <id> --choice TEXT --evidence 'user: <my words>'
+#                                                my answer in chat (-> decided; again before the
+#                                                hand-over: the answer updated); says where it goes
+#                                                next. An answer on the phone bosun records itself.
+#                                                Then bosun delegate --update <id> hands it to the
+#                                                window holding the parent (-> applied)
+#   decisions [--all] [--parent ID]              the ones not yet applied or dropped (--all: every one)
 #   in-flight <window>                           ids of the items <window> holds with work not done
 #   compact-context (--window <w> | --orchestrator) [--max-chars N]
 #                                                the block a session gets back after a compaction

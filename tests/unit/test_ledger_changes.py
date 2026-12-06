@@ -1297,6 +1297,7 @@ class TestRules(unittest.TestCase):
 # The digest of the rules the rebuild checks (rules_digest; a digest, not a secret), by ledger.RULES_VERSION.
 RULES_DIGESTS = {
     1: "3c97e34ee9c09d45245e72df19f64b8bc3cb67b15af90a5ebad7abe9690f6256",  # pragma: allowlist secret
+    2: "b5db21e51e66375de4cadc92ab7115b1af4f70e49f26b09aaae4a16513850940",  # pragma: allowlist secret
 }
 
 
