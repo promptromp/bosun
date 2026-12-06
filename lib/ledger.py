@@ -2118,6 +2118,35 @@ def check_approval_quote(item: Item, approval: dict[str, Any], session: SessionP
     )
 
 
+def learning_yes(item_id: str, quote: str | None) -> str:
+    """My yes to applying the learning proposal <item_id> (`bosun learn apply`), as its history records it:
+    one I gave on the phone (its proposal approved there), a run from a terminal (me), or from an agent's
+    session my words quoted, checked as `ledger approve` checks them. Refused otherwise, so that the
+    orchestrator never writes a rule into my policy on its own word (and Claude Code's auto mode may let the
+    call through by rule: approval_record_settings in lib/common.sh)."""
+    with locked_ledger(write=False) as ledger:
+        item = get_item(ledger, item_id)
+    proposal = item.get("proposal")
+    if not proposal:
+        return "nothing to apply"  # learn refuses it in its own words (no pending proposal)
+    if approvals.proposal_status(proposal) == approvals.APPROVED_UNUSED and approvals.is_phone_approval(
+        proposal.get("approval")
+    ):
+        return "my yes on the phone"
+    session = approving_session()
+    if session is None:
+        return "run by me"
+    words = approvals.normalize(quote or "")
+    if not words or len(words) > MAX_QUOTE_LENGTH:
+        raise LedgerError(
+            f"from an agent's session, applying {item_id} takes my words of yes to it: bosun learn apply "
+            f"'{item_id}' --quote '<my exact words>' (1 to {MAX_QUOTE_LENGTH} characters); nothing was "
+            "applied"
+        )
+    check_approval_quote(item, {"at": now(), "quote": words}, session)
+    return f"my yes: '{words}'"
+
+
 def cmd_approve(args: argparse.Namespace) -> str:
     """Record my approval of the pending proposal's action spec, quoting my words; the guard lets
     exactly that call through once (lib/approvals.py). From an agent's session, a quote the guard would
@@ -2453,7 +2482,8 @@ def resolve_proposal(item_id: str, outcome: str, note: str, *, by_learn: bool = 
             raise LedgerError(f"{item_id} has no pending proposal")
         if item["kind"] == LEARNING_KIND and not by_learn:
             raise LedgerError(
-                f"{item_id} is a learning proposal: close it with bosun learn apply '{item_id}' "
+                f"{item_id} is a learning proposal: close it with bosun learn apply '{item_id}' --quote "
+                "'<my words of yes>' "
                 f"(or done '{item_id}' for a change made by hand, reject '{item_id}' --note '<why>')"
             )
         if is_outreach(item) and outcome == "done":

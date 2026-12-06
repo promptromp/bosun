@@ -720,7 +720,7 @@ def action_text(learn_id: str, finding: Finding, change: dict[str, Any]) -> str:
     how = (
         f"do it, then: bosun learn done '{learn_id}'"
         if change["target"] in APPLIED_BY_HAND
-        else f"bosun learn apply '{learn_id}'"
+        else f"bosun learn apply '{learn_id}' --quote '<my words of yes>' (no quote after a yes on the phone)"
     )
     seen = finding.seen_before + 1 if finding.seen_before else 0
     return "\n".join(
@@ -1158,10 +1158,19 @@ def cmd_apply(config: Config, args: argparse.Namespace) -> int:
                 f"once done: bosun learn done '{args.id}'"
             )
         ledger.check_writable()  # before the change: a refused close would have it applied twice
+        yes = my_yes(args.id, args.quote)
         what = applier(config, args.id, change)
-        close_item(config, args.id, "applied", f"applied: {what}")
+        close_item(config, args.id, "applied", f"applied: {what} ({yes})")
     log(config, f"{args.id}: {what}")
     return 0
+
+
+def my_yes(learn_id: str, quote: str | None) -> str:
+    """My yes to applying it (ledger.learning_yes), before anything is written."""
+    try:
+        return ledger.learning_yes(learn_id, quote)
+    except ledger.LedgerError as exc:
+        raise LearnError(str(exc)) from exc
 
 
 def cmd_close(config: Config, args: argparse.Namespace) -> int:
@@ -1245,6 +1254,7 @@ def build_parser() -> argparse.ArgumentParser:
     apply = sub.add_parser("apply")
     apply.add_argument("id")
     apply.add_argument("--sessions")
+    apply.add_argument("--quote")
     for name in ("done", "reject"):
         closing = sub.add_parser(name)
         closing.add_argument("id")

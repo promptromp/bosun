@@ -316,8 +316,8 @@ size and weekly growth.
 watchdog has); check whether an applied change stops its finding from recurring (the panel shows
 findings that came back, not yet against when their fix was applied); sandboxed on-demand reads of
 transcript excerpts; proposals as diffs to the generic prompts (reviewed as PRs); a second harness
-adapter, for Codex windows. Open: whether `learn apply` should also need a permission prompt once
-phone approvals are verified.
+adapter, for Codex windows. `learn apply` checks my yes itself (`--quote`, or a yes on the phone) since
+2026-12-06, instead of a permission prompt.
 
 ### 6. Sync and sharing
 
