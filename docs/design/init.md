@@ -121,8 +121,8 @@ set up and running." (or "bosun is set up.", with `bosun start` first) over a ta
   a terminal). `bosun init` shows `install.sh` and doctor through a pipe, so it passes `BOSUN_COLOR=1` to them
   when its own output is a terminal; `NO_COLOR` still wins. The sh copies decide it once, as they are sourced,
   since inside a `$(...)` their output is a pipe.
-- **ASCII where the locale is not UTF-8:** ✓ becomes `+`, ✗ `x`, · `-`, the bar `=`, and any other character
-  outside ASCII `?`, so a print never fails on it.
+- **ASCII marks where the locale is not UTF-8:** ✓ becomes `+`, ✗ `x`, · `-`, the bar `=`; everything else (a
+  repo's path, the Mac's name) is shown as it is, and what a stream cannot encode becomes `?`, never an error.
 - **What stays as it was:** what the shared functions of `lib/common.sh` say (the wake, the jobs' reload), the
   log file's lines (`install.sh` writes each of its own lines there too), `bosun doctor`'s own look, and the
   refusals (`die`'s `ERROR:` line).

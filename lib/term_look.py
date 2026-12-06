@@ -4,9 +4,9 @@ later, ✗ missing.
 
 Pure: each helper returns its text with the terminal's own 16 colours in it, and `render` takes them out
 where colour is not wanted (https://no-color.org: NO_COLOR, TERM=dumb, not a terminal) and puts ASCII for
-the marks where the terminal's locale is not UTF-8, so a print never fails on them. lib/look.sh says the
-same in sh for preflight.sh and install.sh, and get.sh has its own copy (it runs on its own, before any of
-bosun is there); tests/unit/test_term_look.py holds the three to one output.
+the marks where the terminal's locale is not UTF-8; `say` never fails on what its stream cannot encode.
+lib/look.sh says the same in sh for preflight.sh and install.sh, and get.sh has its own copy (it runs on
+its own, before any of bosun is there); tests/unit/test_term_look.py holds the three to one output.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ HEAD, ACCENT, GOOD_BOLD = "\x1b[1;34m", "\x1b[1;36m", "\x1b[1;32m"
 GREEN, YELLOW, RED, CYAN = "\x1b[32m", "\x1b[33m", "\x1b[31m", "\x1b[36m"
 OK, TODO, LATER, FAIL = "✓", "!", "-", "✗"
 DOT, BAR = "·", "━"
-# What each mark becomes where the locale is not UTF-8 (the last: an en dash); any other character outside
-# ASCII becomes ?, so that a print never fails on it.
+# What each mark becomes where the locale is not UTF-8 (the last: an en dash). Only these: a repo's path or
+# the Mac's name is shown as it is, as before.
 ASCII = str.maketrans({OK: "+", FAIL: "x", DOT: "-", BAR: "=", "…": "...", "\u2013": "-"})
 INDENT = "    "
 BAR_WIDTH = 18
@@ -54,12 +54,14 @@ def wants_unicode(out: TextIO, environ: Mapping[str, str] = os.environ) -> bool:
 def render(text: str, color: bool, unicode: bool) -> str:
     """<text> as the terminal shows it: without its colours unless <color>, in ASCII unless <unicode>."""
     text = text if color else ANSI.sub("", text)
-    return text if unicode else text.translate(ASCII).encode("ascii", "replace").decode("ascii")
+    return text if unicode else text.translate(ASCII)
 
 
 def say(text: str, out: TextIO, environ: Mapping[str, str] = os.environ) -> None:
-    """<text> and a newline on <out>, rendered for it."""
-    out.write(render(text, wants_color(out, environ), wants_unicode(out, environ)) + "\n")
+    """<text> and a newline on <out>, rendered for it: what its encoding cannot write is ?, not an error."""
+    shown = render(text, wants_color(out, environ), wants_unicode(out, environ)) + "\n"
+    encoding = getattr(out, "encoding", None) or "utf-8"
+    out.write(shown.encode(encoding, "replace").decode(encoding))
     out.flush()
 
 

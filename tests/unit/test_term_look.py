@@ -78,14 +78,20 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(text, "==> The plan - nothing has changed yet")
         self.assertEqual(term_look.render(term_look.ok("git"), False, False), "    + git")
         self.assertEqual(term_look.render(term_look.fail("x"), False, False), "    x x")
-        self.assertEqual(term_look.render("a … b — c", False, False), "a ... b ? c")
+        self.assertEqual(term_look.render("a … b", False, False), "a ... b")
+
+    def test_outside_utf_8_only_the_marks_change_and_a_path_is_shown_as_it_is(self) -> None:
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        term_look.say(term_look.ok("~/Development/café — Acme\u2019s Mac"), out, PLAIN)
+        out.seek(0)
+        self.assertEqual(out.read(), "    + ~/Development/café — Acme\u2019s Mac\n")
 
     def test_a_terminal_that_cannot_write_the_marks_gets_ascii_and_no_error(self) -> None:
         out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
         self.assertFalse(term_look.wants_unicode(out, UTF8))
-        term_look.say(term_look.ok("git") + " " + term_look.step_bar(1, 4), out, UTF8)
+        term_look.say(term_look.ok("naïve") + " " + term_look.step_bar(1, 4), out, UTF8)
         out.seek(0)
-        self.assertEqual(out.read(), "    + git " + "=" * term_look.BAR_WIDTH + "\n")
+        self.assertEqual(out.read(), "    + na?ve " + "=" * term_look.BAR_WIDTH + "\n")
 
     def test_colour_only_for_a_terminal_or_a_parent_that_shows_one(self) -> None:
         tty, pipe = io.StringIO(), io.StringIO()

@@ -94,7 +94,9 @@ example_dir="$BOSUN_ROOT/examples/$EXAMPLE"
 mkdir -p "$config_dir"
 setting_up
 for file in bosun.env sessions.yml setup.sh; do
-  if [ -f "$config_dir/$file" ]; then
+  if [ "${BOSUN_SETUP_HEADED:-}" = 1 ] && [ -f "$config_dir/$file" ]; then
+    log "Kept $config_dir/$file" >/dev/null # bosun init just said it wrote it
+  elif [ -f "$config_dir/$file" ]; then
     said "Kept $config_dir/$file"
   else
     cp "$example_dir/$file" "$config_dir/$file"
