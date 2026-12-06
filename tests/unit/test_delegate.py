@@ -834,7 +834,7 @@ class MoveTest(unittest.TestCase):
     """`delegate --update <id> --window <new>` moves the item."""
 
     def move(
-        self, argv: list[str], sends: list[int], delegation: dict[str, Any] = MOVABLE
+        self, argv: list[str], sends: list[int], delegation: dict[str, Any] = MOVABLE, harness: str = "claude"
     ) -> tuple[mock.Mock, mock.Mock, str, str]:
         record = mock.Mock(
             side_effect=lambda *a: (
@@ -846,6 +846,7 @@ class MoveTest(unittest.TestCase):
         with (
             mock.patch.object(delegate, "ledger", record),
             mock.patch.object(delegate, "send", side_effect=sends) as send,
+            mock.patch.object(delegate, "window_harness", return_value=harness),
             mock.patch("sys.stdout", io.StringIO()) as out,
             mock.patch("sys.stderr", io.StringIO()) as err,
         ):
@@ -878,6 +879,13 @@ class MoveTest(unittest.TestCase):
             ),
         )
         self.assertEqual(err, "")
+
+    def test_a_task_moved_to_an_agent_without_subagents_runs_at_its_settings(self) -> None:
+        for harness in ("codex", "agy"):
+            send, _, _, _ = self.move(["--window", "fresh"], sends=[0, 0], harness=harness)
+            text = send.call_args_list[0].args[1]
+            self.assertTrue(text.startswith("Ledger item slack:C1/1 moves to this window"), harness)
+            self.assertNotIn("Run this task in a subagent", text, harness)
 
     def test_an_item_a_window_took_on_itself_moves_with_the_shared_rules_only(self) -> None:
         direct = {"window": "exports", "task": delegate.DIRECT_TASK, "at": "T0", "updates": 0}

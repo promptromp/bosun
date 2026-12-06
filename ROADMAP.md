@@ -702,6 +702,13 @@ and the second never reached the phone. bosun's PreToolUse hook now writes when 
 (`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
 second command's PreToolUse only after the first dialog is answered, which this relies on.
 
+**Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
+`sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
+task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section
+`three-agents` and the Docker first day's `the_first_day_mixed`. It made the Codex stand-in read a paste as one
+prompt (bracketed paste, as Codex does) and the `agy` stand-in act on a hand-over's ask alone, and a task moved to a
+Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has.
+
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
 its sessions in the Impact stats and the learning digest (`Harness` in `lib/learn_digest.py`); a real GitHub

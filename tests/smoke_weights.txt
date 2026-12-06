@@ -70,6 +70,7 @@ codex-launch 9
 codex-connectors 14
 agy-launch 21
 agy-windows 17
+three-agents 150
 get-sh 4
 update-upstream 2
 update 131
