@@ -81,6 +81,7 @@ class RejectedTest(unittest.TestCase):
 
 
 CODEX = "\u203a"
+CODEX_SCREENS = Path(__file__).resolve().parents[1] / "fixtures" / "codex" / "screens"
 # As real Codex 0.166.0 draws it (capture-pane -e), with its status lines under the box.
 CODEX_STATUS = "\n  GPT-6-Luna default · ~/work/api\n  ? for shortcuts\n"
 
@@ -115,6 +116,23 @@ class CodexQuestionTest(unittest.TestCase):
             f"  Trust this folder?\n{CODEX} 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit\n"
         )
         self.assertTrue(CODEX_SCREEN.question(capture))
+
+    def test_the_real_trust_screen_of_0_174(self) -> None:
+        # Recorded by the live suite's adopt-facts part, as a plain capture (what `question` reads);
+        # the `.ansi` beside it is the same screen as `capture-pane -e` gives it.
+        self.assertTrue(CODEX_SCREEN.question((CODEX_SCREENS / "trust-0.174.0.txt").read_text()))
+
+    def test_the_trust_screen_has_no_box_and_its_option_is_no_typed_text(self) -> None:
+        # The chosen option is drawn behind the input line's mark; with `capture-pane -e` only its reverse
+        # video tells it apart, so the question decides, as it does on the plain capture.
+        for name in ("trust-0.174.0.ansi", "trust-0.174.0.txt"):
+            self.assertIsNone(codex_typed((CODEX_SCREENS / name).read_text()), name)
+
+    def test_the_real_approval_question_of_0_174(self) -> None:
+        # Recorded by the live suite's adopt-facts part: the question, and no typed text behind it.
+        self.assertTrue(CODEX_SCREEN.question((CODEX_SCREENS / "question-0.174.0.txt").read_text()))
+        for name in ("question-0.174.0.ansi", "question-0.174.0.txt"):
+            self.assertIsNone(codex_typed((CODEX_SCREENS / name).read_text()), name)
 
     def test_a_normal_screen_is_not_one(self) -> None:
         self.assertFalse(CODEX_SCREEN.question(f"• OK\n\n{CODEX} Ask Codex to do anything\n{CODEX_STATUS}"))

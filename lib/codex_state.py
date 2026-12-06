@@ -15,8 +15,11 @@ A running Codex writes no record of itself, so `record` builds one in the shape 
 goes by, seen in Codex 0.166.0 and not a public API:
   - bosun starts Codex with --no-daemon, so the process itself holds its session file (its "rollout",
     $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl) open. Without that flag a shared daemon
-    holds it. The automatic reviewer has rollouts of its own, so the main one is the one whose
-    session_meta says it came from the terminal.
+    holds it (0.166.0; 0.174.0 showed the terminal's process holding it even with the daemon running).
+    The automatic reviewer and subagents have rollouts of their own, so the main one is the one whose
+    session_meta says it came from the terminal: source "cli", originator "codex-tui". In 0.174.0 the
+    reviewer's source is {"subagent": {"other": "guardian"}}, a subagent's {"subagent": {"thread_spawn":
+    {...}}}, and `codex exec`'s "exec".
   - The file only appears with the first prompt, so `bosun launch` always gives a new session one, and
     like Claude Code's screens, a Codex with no session file is at a screen or still starting.
   - A turn is `task_started` to `task_complete` or `turn_aborted`. With the default flags nothing asks
@@ -39,6 +42,14 @@ goes by, seen in Codex 0.166.0 and not a public API:
   - Codex has no way to name a session from outside, so bosun keeps its own table of names, filled in by
     the program Codex runs when a turn ends (`bosun hook turn-end --harness codex`). That program also
     runs for Codex's hidden helpers, each with an id of its own (is_terminal_session).
+Seen in Codex 0.174.0 (the live suite's adopt-facts part, docs/design/harnesses.md#what-codex-0174-showed):
+`resume --no-daemon` appends to the same file and keeps its first line, also one 0.166.0 wrote, and its
+turn-end report lists the prompts from before the resume too; a fork is a new file whose first line names the
+parent (forked_from_id), and its reports list the parent's prompts first; a subagent's turn reports under its
+own id; every turn records thread_settings_applied before its request, and a resume's flags replace the last
+settings (a read-only resume ran no command); a second writer (a resume without --no-daemon, the daemon
+running) gets a "This conversation is open in another app" screen and writes nothing; a turn that
+fails (a 401) still ends in task_complete, with an error and no reply, and runs no notify.
 """
 
 from __future__ import annotations
@@ -91,7 +102,11 @@ CODEX_QUESTION_LINES = 6  # how far up from the bottom of the screen it can be
 
 
 def codex_typed_text(lines: list[str]) -> str | None:
-    """The text in Codex's box, if this screen has one."""
+    """The text in Codex's box, if this screen has one. A question (the trust screen, an approval) has none:
+    its chosen option is drawn behind the same mark (CODEX_MARK, then `1. Trust and continue`), and it is
+    no typed text."""
+    if codex_question("\n".join(SGR.sub("", line) for line in lines)):
+        return None
     start = next(
         (i for i in range(len(lines) - 1, -1, -1) if SGR.sub("", lines[i]).startswith(CODEX_MARK)),
         None,

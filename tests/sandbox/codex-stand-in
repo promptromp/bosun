@@ -2,11 +2,20 @@
 """Codex's stand-in, for the sandbox: logged in unless ~/.sandbox/codex-logged-out exists, stops at its trust
 screen in a folder its config does not trust, and a window's session holds a session file open the way the
 real one does, with a turn for each prompt (a line typed, or a whole paste: it asks for bracketed paste, as
-Codex does, so a task `bosun send` pastes is one prompt), and runs what notify= says when a turn ends.
+Codex 0.174 does, so a task `bosun send` pastes is one prompt), and runs what notify= says when a turn ends.
 `mcp list --json` prints the file CODEX_STAND_IN_MCP_LIST names (a JSON list of {"name": ...}; no servers if
 the variable is not set) and fails if the file is not there, as a listing that fails does. `--disable plugins
 mcp list --json` prints CODEX_STAND_IN_MCP_LIST_NO_PLUGINS's instead, the listing without plugins' servers
-(the same file when it is not set: no plugins)."""
+(the same file when it is not set: no plugins).
+
+What Codex 0.174 was seen to do (the live suite's adopt-facts part, docs/design/harnesses.md), it does too:
+a new session's first line says source "cli", thread_source "user" and originator "codex-tui"; every turn
+records a thread_settings_applied event carrying this start's approvals and effort, so a resume's flags
+replace the settings the conversation last ran with; `fork <id>` starts a new session whose first line names
+the parent in forked_from_id and leaves the parent's file alone, its turn-end reports listing the parent's
+prompts before its own; and while ~/.sandbox/codex-key-expired
+exists, a turn fails as an expired key's does: task_complete with an error and no reply, and no turn-end
+report."""
 
 import json
 import os
@@ -18,6 +27,7 @@ import uuid
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
@@ -31,10 +41,30 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def parse(argv: list[str]) -> tuple[str, str, list[str]]:
-    """(the session to resume, the prompt, the notify program)"""
+class Start(NamedTuple):
+    session: str  # the session to resume, or to fork from
+    prompt: str
+    notify: list[str]
+    settings: dict[str, object]  # what thread_settings_applied says, from this start's flags
+    fork: bool
+
+
+def setting(flag: str, value: str, settings: dict[str, object]) -> None:
+    if flag in ("-a", "--ask-for-approval"):
+        settings["approval_policy"] = value
+    elif value.startswith("model_reasoning_effort="):
+        settings["reasoning_effort"] = value.removeprefix("model_reasoning_effort=")
+
+
+def parse(argv: list[str]) -> Start:
     session, prompt, notify = "", "", []
-    words = argv[1:] if argv[:1] == ["resume"] else argv
+    settings: dict[str, object] = {
+        "approval_policy": "on-request",
+        "approvals_reviewer": "user",
+        "reasoning_effort": None,
+    }
+    named = argv[:1] in (["resume"], ["fork"])
+    words = argv[1:] if named else argv
     index = 0
     while index < len(words):
         word = words[index]
@@ -45,10 +75,13 @@ def parse(argv: list[str]) -> tuple[str, str, list[str]]:
             index += 1
             if words[index].startswith("notify="):
                 notify = json.loads(words[index].removeprefix("notify="))
-        elif not word.startswith("-") and argv[:1] == ["resume"]:
+            setting(word, words[index], settings)
+        elif word == "--approve-for-me":
+            settings["approvals_reviewer"] = "auto_review"
+        elif not word.startswith("-") and named:
             session = word
         index += 1
-    return session, prompt, notify
+    return Start(session, prompt, notify, settings, argv[:1] == ["fork"])
 
 
 def trusted() -> bool:
@@ -60,23 +93,34 @@ def trusted() -> bool:
 
 
 def at_a_trust_screen() -> None:
-    print(
-        f"Trust this folder?\n\n{MARK} 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit",
+    print(  # as Codex 0.174 words it (tests/fixtures/codex/screens/trust-0.174.0.txt)
+        f"  Folder access\n  {os.path.realpath('.')}\n\n"
+        "  Trust this folder? Codex can read, edit, and run files here.\n\n"
+        f"{MARK} 1. Trust and continue\n  2. Back to Agent Command Center\n\n"
+        "  enter continue · esc back · ⌃c quit",
         flush=True,
     )
     time.sleep(86400)
 
 
-def open_session(session: str) -> tuple[str, object]:
-    if session:
+def open_session(session: str, fork: bool = False) -> tuple[str, object]:
+    if session and not fork:
         found = next(HOME.glob(f"sessions/*/*/*/rollout-*-{session}.jsonl"))
         return session, found.open("a", buffering=1)
-    session = str(uuid.uuid4())
+    parent, session = session or None, str(uuid.uuid4())
     day = datetime.now(UTC)
     folder = HOME / "sessions" / day.strftime("%Y/%m/%d")
     folder.mkdir(parents=True, exist_ok=True)
     file = (folder / f"rollout-{day.strftime('%Y-%m-%dT%H-%M-%S')}-{session}.jsonl").open("a", buffering=1)
-    meta = {"id": session, "cwd": os.path.realpath("."), "cli_version": "0.166.0", "source": "cli"}
+    meta = {
+        "id": session,
+        "cwd": os.path.realpath("."),
+        "cli_version": "0.166.0",
+        "source": "cli",
+        "thread_source": "user",
+        "originator": "codex-tui",
+        "forked_from_id": parent,
+    }
     print(json.dumps({"timestamp": now(), "type": "session_meta", "payload": meta}), file=file)
     return session, file
 
@@ -87,16 +131,27 @@ def earlier_prompts(session: str) -> list[str]:
     return [e["payload"]["text"] for e in entries if e["payload"].get("role") == "user"]
 
 
-def turn(session: str, file: object, prompt: str, notify: list[str]) -> None:
+def event(file: object, payload: dict[str, object]) -> None:
+    print(json.dumps({"timestamp": now(), "type": "event_msg", "payload": payload}), file=file)
+
+
+def turn(session: str, file: object, prompt: str, start: Start) -> None:
+    notify = start.notify
+    event(file, {"type": "thread_settings_applied", "thread_id": session, "thread_settings": start.settings})
     said = {"type": "message", "role": "user", "text": prompt}
     print(json.dumps({"timestamp": now(), "type": "response_item", "payload": said}), file=file)
-    for kind in ("task_started", "task_complete"):
-        print(json.dumps({"timestamp": now(), "type": "event_msg", "payload": {"type": kind}}), file=file)
+    event(file, {"type": "task_started"})
+    if (Path.home() / ".sandbox" / "codex-key-expired").exists():
+        error = "unexpected status 401 Unauthorized: Your API key has expired."
+        event(file, {"type": "task_complete", "last_agent_message": None, "error": {"message": error}})
+        print(f"■ {error}\n\n{MARK} ", end="", flush=True)
+        return
+    event(file, {"type": "task_complete", "last_agent_message": "ok"})
     payload = {
         "type": "agent-turn-complete",
         "thread-id": session,
         "cwd": os.path.realpath("."),
-        "input-messages": earlier_prompts(session),
+        "input-messages": (earlier_prompts(start.session) if start.fork else []) + earlier_prompts(session),
     }
     if notify:
         subprocess.run([*notify, json.dumps(payload)], check=False)
@@ -149,15 +204,15 @@ def main(argv: list[str]) -> int:
         return list_servers()
     if argv[:5] == ["--disable", "plugins", "mcp", "list", "--json"]:
         return list_servers(plugins=False)
-    session, prompt, notify = parse(argv)
+    start = parse(argv)
     if not trusted():
         at_a_trust_screen()
-    session, file = open_session(session)
+    session, file = open_session(start.session, start.fork)
     print(BRACKETED_PASTE_ON, end="", flush=True)
-    if prompt:
-        turn(session, file, prompt, notify)
+    if start.prompt:
+        turn(session, file, start.prompt, start)
     for typed in prompts(sys.stdin):
-        turn(session, file, typed, notify)
+        turn(session, file, typed, start)
     time.sleep(86400)
     return 0
 

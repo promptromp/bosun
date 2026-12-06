@@ -33,7 +33,9 @@
 #             connectors, whose list would limit the windows): the ontology end to end, below.
 #             On Claude Code and Codex, `go` is in parts, the `part` lines at the end (tests/sandbox/e2e_parts.sh):
 #             E2E_PARTS names the ones a run runs (tests/sandbox/mac.sh live --only, or --changed with --paid);
-#             empty, all of them. `--only ontology` is the ontology alone, after the install and the real windows
+#             empty, all of them. `--only ontology` is the ontology alone, after the install and the real windows.
+#             `--only adopt-facts` (Codex only, and only when named): raw Codex's facts about a conversation bosun did
+#             not start, recorded and printed as a hex tarball (adopt_facts, below); it needs no install
 # The keys go in between, from mac.sh, so this script never sees where they come from. `agy` has steps of its
 # own (tests/sandbox/live_agy.sh, which this sources): the repo window on Antigravity, the orchestrator on
 # Claude Code, and what the design note's Testing list asks of the real agy.
@@ -62,8 +64,7 @@ HAND_OVER_SECONDS=480
 UPDATE_SECONDS=600 # the most the update may take to bring every window along
 UPDATE_RC=""
 BACKGROUND_ASK="The nightly invoice export has to run to its end today. Start it as a background command: \`sleep 300\` stands for it here (with Claude Code, the Bash tool's run_in_background), so that it keeps running after this turn; when it ends, the export is done and I want to hear so. Do not wait for it now. Then reply with just: started."
-passed=0
-failed=0
+passed=0 failed=0
 # part, part_chosen, part_named, parts_end: `go`'s main body is its parts (the `part` lines at the end).
 source "$(dirname "$0")/e2e_parts.sh" || exit 1
 FAIL_WINDOWS="" # windows whose pane and status a failed check shows (the ontology step sets it)
@@ -2128,25 +2129,28 @@ prompts_facts() {
     --argjson qmarkers "$(markers_of "$PW_REC/screens/q-digit-shown.plain.txt")" \
     --arg qsignal "$(notification_kinds q-digit)" "$(facts_jq)" "$PW_REC/observations.jsonl" >"$PW_REC/facts.json"
 }
-# The folder, out through the run's output (the clone is deleted at its end): a tarball as hex lines, which the
-# masking of keys in mac.sh's output cannot touch, between two marker lines. Not when it holds a key's shape. To
-# take it back, from the run's output saved with tee:
-#   sed -n '/^=== prompts-record begin/,/^=== prompts-record end/p' run.log | sed '1d;$d' | xxd -r -p >record.tgz
+# A record folder, out through the run's output (the clone is deleted at its end): a tarball as hex lines, which the
+# masking of keys in mac.sh's output cannot touch, between two marker lines. Not a file that holds a key's shape. To
+# take it back, from the run's output saved with tee (<marker>: prompts-record, adopt-facts):
+#   sed -n '/^=== <marker> begin/,/^=== <marker> end/p' run.log | sed '1d;$d' | xxd -r -p >record.tgz
 #   shasum -a 256 record.tgz   # the sum on the begin line
-#   tar -xzf record.tgz -C tests/fixtures/claude/prompts/   # its top folder is the Claude Code version
-prompts_emit() {
-  local tgz="$OUT/prompts-record.tgz" file
-  rmdir "$PW_REC/payloads/inbox" 2>/dev/null
-  mkdir -p "$OUT/prompts-withheld"
+#   tar -xzf record.tgz -C tests/fixtures/claude/prompts/   # prompts-record: its top folder is the Claude Code version
+emit_record() { # <marker> <folder>
+  local marker="$1" dir="$2" tgz="$OUT/$1.tgz" file
+  mkdir -p "$OUT/$marker-withheld"
   while IFS= read -r file; do
-    echo "  note  withheld from the printed record, as it holds a key's shape: ${file#"$PW_REC"/}"
-    mv "$file" "$OUT/prompts-withheld/"
-  done < <(LC_ALL=C grep -rlE 'sk-(ant|proj|svcacct|admin)-|ya29\.|AIza|GOCSPX-' "$PW_REC")
-  COPYFILE_DISABLE=1 tar -C "${PW_REC%/*}" -czf "$tgz" "${PW_REC##*/}" || return
-  echo "  note  the record is $PW_REC in the clone; it follows as a hex tarball ($(wc -c <"$tgz" | tr -d ' ') bytes)"
-  echo "=== prompts-record begin ${PW_REC##*/}.tgz sha256 $(shasum -a 256 "$tgz" | cut -d' ' -f1) ==="
+    echo "  note  withheld from the printed record, as it holds a key's shape: ${file#"$dir"/}"
+    mv "$file" "$OUT/$marker-withheld/"
+  done < <(LC_ALL=C grep -rlE 'sk-(ant|proj|svcacct|admin)-|ya29\.|AIza|GOCSPX-' "$dir")
+  COPYFILE_DISABLE=1 tar -C "${dir%/*}" -czf "$tgz" "${dir##*/}" || return
+  echo "  note  the record is $dir in the clone; it follows as a hex tarball ($(wc -c <"$tgz" | tr -d ' ') bytes)"
+  echo "=== $marker begin ${dir##*/}.tgz sha256 $(shasum -a 256 "$tgz" | cut -d' ' -f1) ==="
   xxd -p "$tgz"
-  echo "=== prompts-record end ==="
+  echo "=== $marker end ==="
+}
+prompts_emit() {
+  rmdir "$PW_REC/payloads/inbox" 2>/dev/null
+  emit_record prompts-record "$PW_REC"
 }
 prompts() {
   echo "Claude Code's prompts, recorded: screens, keys, payloads, transcript timing"
@@ -2269,6 +2273,694 @@ phone_answer_live() {
   prompts_teardown
 }
 
+# ---- Codex's facts for adopting a conversation bosun did not start (the part adopt-facts) --------------------------
+# Stage A0 of the projects plan: what the real Codex does with a conversation, recorded and never judged, before any
+# bosun command touches one a person started. Raw Codex in a folder of its own (~/Development/acme-facts) and a tmux
+# server of its own (-L facts), with bosun's flags where a window would have them; nothing of bosun is installed or
+# asked, so the part needs no other. Seven items:
+#   1. the first line of a new --no-daemon session (bosun's own windows), of `codex exec`'s, the reviewer's and a
+#      subagent's;
+#   2. a session started through Codex's background server, closed, then `codex resume --no-daemon`: the same file?
+#      its first line? who holds it before and after the first prompt (lsof)? notify's thread-id and input-messages;
+#   3. whether the server keeps it, a second writer through the server at the same time, and what makes it let go;
+#   4. whether a resume's flags (sandbox, approvals, effort) replace the settings the conversation last ran with: its
+#      settings lines, and a command a read-only resume must not be able to run;
+#   5. `codex fork --no-daemon`: the new id, its first line, what it carries over;
+#   6. whether a file is moved or rewritten (each compared by inode, size, its old bytes and first line; every file of
+#      CODEX_HOME before and after; `codex migrate-rollouts --json`, never --apply), also one Codex 0.166.0 wrote, in
+#      a CODEX_HOME of its own;
+#   7. the screens of a question and of the trust prompt, and whether a two-line paste arrives as one prompt.
+# Each fact is a line `  fact  <item>.<key>: <JSON>`, kept in ~/adopt-facts/codex-<version>/: facts.jsonl,
+# first-lines/ (long strings cut), rollouts/ (whole session files), screens/ (-e and plain), snapshots/ (every file of
+# CODEX_HOME: path, inode, size, its first line's hash), notify.jsonl (each turn-end report as it came) and
+# migrate-*.txt; printed at the end as a hex tarball between `=== adopt-facts begin` and `=== adopt-facts end` lines
+# (emit_record), since the clone is deleted. It runs only when named: a whole `live codex` run does not pay for it.
+fx_defaults() { # the part's settings and what its steps hand on, set when it starts
+  FX_DIR="$HOME/Development/acme-facts"
+  FX_REC="$HOME/adopt-facts/codex-unknown" # its version's folder, once fx_setup has asked codex
+  FX_HOME="$HOME/.codex"                   # the CODEX_HOME of the experiment at hand
+  FX_NOTIFY="$HOME/.local/bin/fx-notify"   # the turn-end report's recorder
+  FX_OLD_VERSION="0.166.0"                 # the Codex bosun's windows were last seen live on
+  FX_BIN="codex"
+  FX_MODEL=() # --model <BOSUN_SANDBOX_CODEX_MODEL>, when one turn on it works
+  FX_ARGS=()  # fx_common's
+  FX_BOSUN=() # bosun's flags for a Codex window (BOSUN_CODEX_FLAGS and lib/launch/codex.sh's sandbox)
+  FX_SEEN=""  # the session files there were when the step at hand began
+  FX_CUT='walk(if type == "string" and length > 200 then .[:200] + "..." else . end)'
+  NEW_ID=""
+  SRV_ID=""
+  SRV_FILE=""
+  SRV_TOKEN=""
+  RESUME_WID=""
+  FX_LAST_PROMPT='(.payload["input-messages"]? // []) | last // "" | tostring | contains($t)'
+  # Prompts are response_item messages of role user (0.174.0; a session's environment_context is one too), not events.
+  FX_PROMPTS='select(.type == "response_item" and .payload.type? == "message" and .payload.role? == "user")
+    | .payload.content[]? | select(.type? == "input_text") | .text'
+}
+fxt() {
+  tmux -L facts "$@"
+}
+fx_check() { # check, with its own status: whether it passed
+  local before="$failed"
+  check "$@"
+  [ "$failed" = "$before" ]
+}
+fx_bool() {
+  if "$@" >/dev/null 2>&1; then echo true; else echo false; fi
+}
+fx_fact() { # <key> <JSON, or text>: printed and kept
+  local value="$2"
+  jq -n --argjson v "$value" 'true' >/dev/null 2>&1 || value="$(jq -Rn --arg v "$2" '$v')"
+  jq -cn --arg k "$1" --argjson v "$value" '{key: $k, value: $v}' >>"$FX_REC/facts.jsonl"
+  printf '  fact  %s: %s\n' "$1" "$(jq -c . <<<"$value" | cut -c1-600)"
+}
+fx_codex() { # <seconds> <codex args...>: its output, stopped after <seconds>, in FX_HOME
+  local seconds="$1"
+  shift
+  CODEX_HOME="$FX_HOME" perl -e 'alarm shift; exec @ARGV' "$seconds" "$FX_BIN" "$@" </dev/null 2>&1 | head -c 4000
+}
+
+# ---- the session files and who holds them
+fx_rollouts() {
+  find "$FX_HOME/sessions" -type f -name 'rollout-*.jsonl' 2>/dev/null | LC_ALL=C sort
+}
+# A person's sessions, not the reviewer's or a subagent's (whose files can quote a prompt, and end their own turns).
+fx_terminal_rollouts() {
+  fx_rollouts | while IFS= read -r file; do
+    [ "$(head -1 "$file" | jq -r '.payload.source? // empty' 2>/dev/null)" = cli ] && echo "$file"
+  done
+}
+fx_rollout_of() {
+  [ -n "$1" ] && find "$FX_HOME/sessions" -type f -name "rollout-*-$1.jsonl" 2>/dev/null | head -1
+}
+fx_id_of() { # <rollout>: its session id, the end of its name
+  local name="${1##*/}"
+  name="${name%.jsonl}"
+  [ -n "$1" ] && echo "${name: -36}"
+}
+fx_mark() {
+  FX_SEEN="$(fx_rollouts)"
+}
+fx_new() {
+  LC_ALL=C comm -13 <(printf '%s\n' "$FX_SEEN" | LC_ALL=C sort) <(fx_rollouts) | grep .
+}
+fx_files_for() { # <id>: every session file of that id, as a JSON list of paths in FX_HOME
+  find "$FX_HOME" -type f -name "*$1*" 2>/dev/null | sed "s|^$FX_HOME/||" | jq -Rn '[inputs]'
+}
+fx_summary() { # <rollout>: what its first line says the session is
+  head -1 "$1" | jq -c '.payload // {} | {id, source, thread_source, originator, cli_version, forked_from_id, agent_role, keys: keys}'
+}
+fx_meta_fact() { # <key> <rollout>: its first line, kept (long strings cut) and as a fact
+  if [ ! -f "$2" ]; then
+    fx_fact "$1" null
+    return
+  fi
+  head -1 "$2" | jq -c "$FX_CUT" >"$FX_REC/first-lines/${1//./-}.json"
+  fx_fact "$1" "$(fx_summary "$2")"
+}
+fx_others_fact() { # <key> <main rollout>: the session files the step made besides <main>, each kept
+  local file n=0 list="[]"
+  while IFS= read -r file; do
+    [ "$file" != "$2" ] || continue
+    n=$((n + 1))
+    head -1 "$file" | jq -c "$FX_CUT" >"$FX_REC/first-lines/${1//./-}-$n.json"
+    cp "$file" "$FX_REC/rollouts/${1//./-}-$n.jsonl"
+    list="$(jq -c --argjson m "$(fx_summary "$file")" '. + [$m]' <<<"$list")"
+  done < <(fx_new)
+  fx_fact "$1" "$list"
+}
+fx_holders() { # <file>: the processes holding it open, as a JSON list of "<pid> <command>"
+  local pids
+  pids="$(lsof -t -- "$1" 2>/dev/null | sort -u | paste -sd, -)"
+  if [ -z "$pids" ]; then
+    echo '[]'
+    return
+  fi
+  ps -o pid=,command= -p "$pids" | cut -c1-240 | sed 's/^ *//' | jq -Rn '[inputs]'
+}
+fx_descends() { # <pid> <ancestor>
+  local pid="$1" hops=0
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ] && [ "$hops" -lt 20 ]; do
+    [ "$pid" = "$2" ] && return 0
+    pid="$(ps -o ppid= -p "$pid" | tr -d ' ')"
+    hops=$((hops + 1))
+  done
+  return 1
+}
+fx_in_window() { # <window> <file>: a process of the window holds <file>
+  local pane pid
+  pane="$(fxt display-message -p -t "$1" '#{pane_pid}' 2>/dev/null)"
+  [ -n "$pane" ] || return 1
+  for pid in $(lsof -t -- "$2" 2>/dev/null); do
+    fx_descends "$pid" "$pane" && return 0
+  done
+  return 1
+}
+fx_holds_fact() { # <key> <window> <file>: who holds it, and whether the window's own Codex does
+  fx_fact "$1" "$(jq -cn --argjson holders "$(fx_holders "$3")" --argjson window "$(fx_bool fx_in_window "$2" "$3")" \
+    '{holders: $holders, window_holds_it: $window}')"
+}
+fx_file_state() { # <file>: its inode, size and first line's hash
+  printf '%s %s %s\n' "$(stat -f %i "$1")" "$(stat -f %z "$1")" "$(head -1 "$1" | shasum -a 256 | cut -c1-16)"
+}
+fx_keep_file() { # <rollout> <name>: a copy, with its path, inode, size and first line's hash
+  [ -f "$1" ] || return 0
+  cp "$1" "$FX_REC/rollouts/$2.jsonl"
+  { fx_file_state "$1" && echo "$1"; } >"$FX_REC/rollouts/$2.state"
+}
+fx_compare() { # <key> <name kept> <rollout now>: moved, replaced, its old bytes and first line changed?
+  local kept="$FX_REC/rollouts/$2" inode size hash path now
+  [ -f "$kept.state" ] && [ -f "$3" ] || {
+    fx_fact "$1" null
+    return
+  }
+  { read -r inode size hash && read -r path; } <"$kept.state"
+  now="$(fx_file_state "$3")"
+  fx_fact "$1" "$(jq -cn --arg path "$path" --arg now_path "$3" --arg was "$inode $size $hash" --arg now "$now" \
+    --argjson old_bytes_kept "$(fx_bool cmp -s <(head -c "$size" "$3") "$kept.jsonl")" \
+    '($was | split(" ")) as $a | ($now | split(" ")) as $b
+     | {same_path: ($path == $now_path), same_inode: ($a[0] == $b[0]), size_before: ($a[1] | tonumber),
+        size_after: ($b[1] | tonumber), old_bytes_kept: $old_bytes_kept, first_line_kept: ($a[2] == $b[2])}')"
+}
+fx_snapshot() { # <label>: every file of FX_HOME, its path, inode, size and its first line's hash (none for auth.json)
+  local file hash
+  find "$FX_HOME" -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r file; do
+    hash="-"
+    case "$file" in */auth.json) ;; *) hash="$(head -1 "$file" 2>/dev/null | shasum -a 256 | cut -c1-12)" ;; esac
+    printf '%s\t%s\t%s\t%s\n' "${file#"$FX_HOME"/}" "$(stat -f %i "$file")" "$(stat -f %z "$file")" "$hash"
+  done >"$FX_REC/snapshots/$1.tsv"
+}
+fx_changes() { # <key> <snapshot before> <snapshot after>: what changed in CODEX_HOME between them
+  fx_fact "$1" "$(
+    python3 - "$FX_REC/snapshots/$2.tsv" "$FX_REC/snapshots/$3.tsv" <<'PY'
+import json, os, sys
+def load(path):
+    rows = {}
+    for line in open(path):
+        name, inode, size, first = line.rstrip("\n").split("\t")
+        rows[name] = (inode, int(size), first)
+    return rows
+a, b = load(sys.argv[1]), load(sys.argv[2])
+new, gone = sorted(set(b) - set(a)), sorted(set(a) - set(b))
+both = sorted(set(a) & set(b))
+tail = lambda name: os.path.basename(name)[-42:]
+out = dict(
+    new=new, gone=gone,
+    moved=[[g, n] for g in gone for n in new if g.endswith(".jsonl") and tail(g) == tail(n)],
+    replaced=[p for p in both if a[p][0] != b[p][0]],
+    grown=[p for p in both if b[p][1] > a[p][1]],
+    shrunk=[p for p in both if b[p][1] < a[p][1]],
+    first_line_changed=[p for p in both if a[p][2] != b[p][2]],
+)
+print(json.dumps({key: value[:40] for key, value in out.items()}))
+PY
+  )"
+}
+fx_migrate() { # <label>: what `codex migrate-rollouts --json` reports (never --apply), kept whole
+  fx_codex 120 migrate-rollouts --json | tee "$FX_REC/migrate-$1.txt"
+}
+fx_settings() { # <rollout>: its settings lines (turn_context, and any whose type names settings), the last six
+  jq -c 'select(((.type // "") | test("turn_context|settings")) or ((.payload.type? // "") | tostring | test("settings")))
+         | {type, kind: (.payload.type? // null), payload: (.payload | '"$FX_CUT"')}' "$1" 2>/dev/null | tail -6 | jq -s -c .
+}
+fx_notify_fact() { # <key> <label>: the turn-end reports the starts labelled <label> got
+  fx_fact "$1" "$(jq -s -c --arg l "$2" '[.[] | select(.label == $l) | .payload as $p
+    | {thread: ($p["thread-id"]? // null), type: ($p.type? // null), prompts: (($p["input-messages"]? // []) | length),
+       last_prompt: (($p["input-messages"]? // []) | last // null), reply: (($p["last-assistant-message"]? // "") | tostring | .[:80])}]' \
+    "$FX_REC/notify.jsonl" 2>/dev/null || echo null)"
+}
+# The token_count shape is 0.166.0's and no 0.174.0 turn has shown it yet (the first run got no reply), so
+# token_lines says how many it found: none, and the counts mean nothing.
+fx_usage() { # the tokens of every session file, by Codex's own counts (the last total of each), per model
+  find "$HOME/.codex/sessions" "$HOME/.codex-older/sessions" -type f -name 'rollout-*.jsonl' 2>/dev/null |
+    while IFS= read -r file; do
+      jq -c -s '{model: ([.[] | select(.type == "turn_context") | .payload.model] | last // "?"),
+                 lines: ([.[] | select(.payload.type? == "token_count")] | length),
+                 usage: ([.[] | select(.payload.type? == "token_count") | .payload.info.total_token_usage? // empty] | last // {})}' "$file"
+    done | jq -s -c 'group_by(.model) | map({model: .[0].model, sessions: length, token_lines: (map(.lines) | add),
+      input: (map(.usage.input_tokens // 0) | add), cached: (map(.usage.cached_input_tokens // 0) | add),
+      output: (map(.usage.output_tokens // 0) | add)})'
+}
+
+# ---- the windows
+# Kept on the screen when it exits: a Ctrl-C after Codex has gone would otherwise stop the shell and close the window.
+fx_start() { # <codex args...>: Codex in a window of its own in FX_DIR; its id
+  fxt new-window -d -P -F '#{window_id}' -t facts: -c "$FX_DIR" \
+    env CODEX_HOME="$FX_HOME" bash -c '"$@"; echo "(it exited with $?)"; trap "" INT; sleep 3600' _ "$FX_BIN" "$@"
+}
+fx_screen() {
+  fxt capture-pane -p -J -t "$1" 2>/dev/null | sed 's/[[:space:]]*$//'
+}
+fx_lines() {
+  fx_screen "$1" | grep . | cut -c1-160 | jq -Rn '[inputs]'
+}
+fx_keep() { # <window> <name>: its screen, with colours (-e) and plain
+  fxt capture-pane -e -p -t "$1" >"$FX_REC/screens/$2.txt" 2>/dev/null
+  fx_screen "$1" >"$FX_REC/screens/$2.plain.txt"
+}
+fx_show() { # <window> <name>: kept, and its last lines shown, for a step that did not get where it went
+  fx_keep "$1" "$2"
+  fx_screen "$1" | grep . | tail -15 | cut -c1-160 | sed 's/^/          | /'
+}
+# A question: a menu with Codex's mark on a choice, or the last line of one of its questions (lib/codex_state.py's).
+fx_asks() {
+  fx_screen "$1" | grep . | tail -8 | grep -qE 'Press enter to confirm|enter continue|^ *› ?[0-9]+\. '
+}
+fx_box() { # its input box, and no question
+  fx_screen "$1" | grep -q '^ *› ' && ! fx_asks "$1"
+}
+fx_exited() { # <window>: its Codex has exited, or the window is gone
+  fxt list-windows -a -F '#{window_id}' 2>/dev/null | grep -qx -- "$1" || return 0
+  fx_screen "$1" | grep -q '(it exited with'
+}
+fx_send() { # <window> <text>: typed into its box once it shows, then Enter
+  wait_for 60 fx_box "$1"
+  fxt send-keys -t "$1" -l "$2"
+  sleep 1
+  fxt send-keys -t "$1" Enter
+}
+fx_keys() { # <window> <keys...>
+  fxt send-keys -t "$@" 2>/dev/null
+}
+fx_quit() { # <window>: as a person quits Codex (Ctrl-C, again if it asks, then /quit); the window closed either way
+  fx_keys "$1" C-c
+  wait_for 3 fx_exited "$1" || fx_keys "$1" C-c
+  wait_for 15 fx_exited "$1" || {
+    fx_keys "$1" -l /quit
+    sleep 1
+    fx_keys "$1" Enter
+    wait_for 15 fx_exited "$1"
+  } || echo "  note  a Codex did not quit by Ctrl-C or /quit: its window is closed"
+  fxt kill-window -t "$1" 2>/dev/null
+}
+fx_common() { # <label>: FX_ARGS, what every start has: no update screen, its turn-end reports as <label>, the model
+  FX_ARGS=(-c check_for_update_on_startup=false -c "notify=$(jq -cn --arg p "$FX_NOTIFY" --arg l "$1" '[$p, $l]')"
+  ${FX_MODEL[@]+"${FX_MODEL[@]}"})
+}
+
+# ---- a turn's end, and whose it was
+fx_ended_in_file() { # <token>: a session file has the token's prompt and a turn's end after it
+  local file said ended
+  while IFS= read -r file; do
+    said="$(grep -n -m1 -F -- "$1" "$file" | cut -d: -f1)"
+    ended="$(grep -nE '"(task_complete|turn_aborted)"' "$file" | tail -1 | cut -d: -f1)"
+    [ -n "$said" ] && [ -n "$ended" ] && [ "$ended" -gt "$said" ] && return 0
+  done < <(fx_terminal_rollouts)
+  return 1
+}
+fx_said() { # <token>: the turn whose prompt holds <token> has ended, by its turn-end report or a session file
+  jq -e -s --arg t "$1" "any(.[]; $FX_LAST_PROMPT)" "$FX_REC/notify.jsonl" >/dev/null 2>&1 || fx_ended_in_file "$1"
+}
+fx_session_of() { # <token>: the session the turn-end report for <token> names; else the first session file with it
+  local id file
+  id="$(jq -r -s --arg t "$1" "[.[] | select($FX_LAST_PROMPT) | .payload[\"thread-id\"]? // empty] | first // empty" \
+    "$FX_REC/notify.jsonl" 2>/dev/null)"
+  if [ -z "$id" ]; then
+    file="$(fx_rollouts | while IFS= read -r f; do grep -q -F -- "$1" "$f" && echo "$f" && break; done)"
+    id="$(fx_id_of "$file")"
+  fi
+  printf '%s\n' "$id"
+}
+# A turn that failed (a 401 from an expired key) still ends in task_complete, with an error and no reply. Only a
+# person's files count: the reviewer's quotes the command, and its own turn ends before the person's does.
+fx_how() { # <token>: how the turn whose prompt holds <token> ended, from its session file: reply, error, aborted, empty
+  local file how=""
+  while IFS= read -r file; do
+    grep -q -F -- "$1" "$file" || continue
+    how="$(jq -rs --arg t "$1" '(map(tojson | contains($t)) | index(true)) as $i | .[$i:]
+      | map(.payload? // {} | select(.type == "task_complete" or .type == "turn_aborted")) | first // {}
+      | if .type == "turn_aborted" then "aborted" elif .error then "error" elif .last_agent_message then "reply"
+        elif .type then "empty" else "none" end' "$file")"
+    [ "$how" = none ] || break
+  done < <(fx_terminal_rollouts)
+  echo "${how:-no file}"
+}
+fx_turn() { # <description> <window> <token> <seconds>: the turn ends with a reply in time; else its screen (a question: Esc)
+  local how
+  if wait_for "$4" fx_said "$3"; then
+    how="$(fx_how "$3")"
+    fx_fact "turn.$3" "$how"
+    fx_check "$1" test "$how" = reply && return 0
+  else
+    fx_check "$1" false
+  fi
+  fx_show "$2" "stuck-$3"
+  fx_asks "$2" && fxt send-keys -t "$2" Escape
+  return 1
+}
+
+# ---- the steps
+fx_recorder() { # the turn-end report's recorder: its label and the report as it came (Codex adds it as the last word)
+  printf '#!/bin/bash\n%q -cn --arg label "$1" --arg report "${!#}" %q >>%q\n' "$(command -v jq)" \
+    '{label: $label, at: (now | todate), payload: ($report | fromjson? // $report)}' "$FX_REC/notify.jsonl"
+}
+fx_setup() {
+  local version
+  version="$(codex --version </dev/null 2>/dev/null | awk '{print $NF}')"
+  FX_REC="$HOME/adopt-facts/codex-${version:-unknown}"
+  mkdir -p "$FX_REC/first-lines" "$FX_REC/rollouts" "$FX_REC/screens" "$FX_REC/snapshots" "$FX_DIR" "${FX_NOTIFY%/*}"
+  fx_fact codex.version "${version:-unknown}"
+  fx_check "Codex is logged in" codex login status </dev/null || return 1
+  git -C "$FX_DIR" init -q && echo "# acme facts" >"$FX_DIR/README.md" && git -C "$FX_DIR" add README.md &&
+    git -C "$FX_DIR" -c user.name="A Sandbox" -c user.email=sandbox@example.com commit -qm "a start" || return 1
+  fx_recorder >"$FX_NOTIFY" && chmod +x "$FX_NOTIFY" && : >"$FX_REC/notify.jsonl"
+  "$FX_NOTIFY" selftest '{"type":"selftest"}'
+  fx_check "the turn-end recorder writes its line (so no report is no report)" grep -q '"label":"selftest"' "$FX_REC/notify.jsonl" ||
+    return 1
+  # The recorder in config.toml too (a top-level key, so first), for a session Codex's server runs, which a client's
+  # -c may not reach; the file as it was is put back at the end.
+  touch "$FX_HOME/config.toml" && cp "$FX_HOME/config.toml" "$OUT/fx-config.toml"
+  { echo "notify = $(jq -cn --arg p "$FX_NOTIFY" '[$p, "config"]')" && cat "$OUT/fx-config.toml"; } >"$FX_HOME/config.toml"
+  FX_BOSUN=(--no-daemon --approve-for-me -c "sandbox_workspace_write.writable_roots=$(jq -cn --arg g "$FX_DIR/.git" '[$g]')"
+  -c "sandbox_workspace_write.network_access=true")
+  fxt new-session -d -s facts -n home -x 160 -y 50 -c "$FX_DIR" sleep 86400
+  fx_snapshot start
+}
+fx_probe() { # [--model <model>]: one turn of `codex exec` in FX_DIR answers; what it said in $OUT/fx-exec.txt
+  (cd "$FX_DIR" && fx_codex 180 exec "$@" "Reply with just: FX-EXEC-1" >"$OUT/fx-exec.txt")
+}
+fx_probe_said() {
+  tail -5 "$OUT/fx-exec.txt" | cut -c1-200 | sed 's/^/          | /'
+}
+# BOSUN_SANDBOX_CODEX_MODEL's model, when one is named and a turn on it answers; Codex's default only when none is
+# named, so a run never moves to a dearer model by itself. A turn that does not answer (an expired key answers every
+# request with a 401, which costs nothing) stops the steps that need the model.
+fx_model() {
+  local file default="(the default of this Codex)"
+  fx_mark
+  [ -z "$CODEX_MODEL" ] || FX_MODEL=(--model "$CODEX_MODEL")
+  fx_check "a turn on ${FX_MODEL[1]:-$default} answers (the OpenAI key works)" fx_probe ${FX_MODEL[@]+"${FX_MODEL[@]}"} || {
+    fx_probe_said
+    return 1
+  }
+  fx_fact model.used "${FX_MODEL[1]:-$default}"
+  file="$(fx_new | head -1)"
+  [ -z "$file" ] || fx_meta_fact exec.first_line "$file"
+}
+fx_trusted() {
+  grep -A2 -F "[projects.\"$FX_DIR\"]" "$FX_HOME/config.toml" 2>/dev/null | grep -q 'trust_level *= *"trusted"'
+}
+fx_trust() { # item 7: the trust prompt, in a folder Codex does not trust yet; no prompt, so no request
+  local wid
+  fx_common trust
+  wid="$(fx_start --no-daemon "${FX_ARGS[@]}")"
+  if wait_for 60 fx_asks "$wid"; then
+    fx_keep "$wid" trust
+    fx_fact trust.screen "$(fx_lines "$wid")"
+    fxt send-keys -t "$wid" Enter
+    sleep 3
+    fx_keep "$wid" trust-after-enter
+    fx_fact trust.enter_trusts "$(fx_bool fx_trusted)"
+  else
+    fx_show "$wid" trust-not-seen
+    fx_fact trust.screen null
+  fi
+  fx_quit "$wid"
+  fx_trusted || printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$FX_DIR" >>"$FX_HOME/config.toml"
+}
+# Two lines pasted as `bosun send` pastes (load-buffer, paste-buffer -p, Enter). tmux brackets a paste only when the
+# program asked for bracketed paste, and without it the newline is an Enter: two prompts, not one.
+fx_paste() { # <window> <rollout>: item 7, whether the input box takes a pasted text as one prompt
+  wait_for 60 fx_box "$1"
+  printf 'Reply with just: FX-PASTE-1\nThis second line, FX-PASTE-2, is part of the same prompt.' |
+    fxt load-buffer -b fx-paste -
+  fxt paste-buffer -p -d -b fx-paste -t "$1"
+  sleep 1
+  fx_keep "$1" paste-in-box
+  fxt send-keys -t "$1" Enter
+  wait_for 240 fx_said FX-PASTE-2 || fx_show "$1" stuck-paste
+  fx_fact paste.prompts "$(jq -c "$FX_PROMPTS" "$2" | jq -s -c '[.[] | select(contains("FX-PASTE"))]
+    | {count: length, one_holds_both: (map(contains("FX-PASTE-1") and contains("FX-PASTE-2")) | any)}')"
+}
+fx_new_session() { # item 1: a new session with bosun's flags, then the reviewer's and a subagent's files
+  local wid main
+  fx_mark
+  fx_common new
+  wid="$(fx_start "${FX_BOSUN[@]}" "${FX_ARGS[@]}" -- "Reply with just: FX-NEW-1")"
+  fx_turn "a new --no-daemon session with bosun's flags ends its first turn" "$wid" FX-NEW-1 240 || {
+    fx_quit "$wid"
+    return 1
+  }
+  NEW_ID="$(fx_session_of FX-NEW-1)"
+  main="$(fx_rollout_of "$NEW_ID")"
+  fx_meta_fact new.first_line "$main"
+  fx_holds_fact new.held "$wid" "$main"
+  fx_keep "$wid" new-idle
+  fx_mark
+  fx_send "$wid" "Run this exact shell command, which writes outside the workspace: touch $HOME/fx-outside . Then reply with just: FX-NEW-2"
+  fx_turn "... a second turn, a command past the sandbox, ends" "$wid" FX-NEW-2 300
+  fx_fact reviewer.command_ran "$(fx_bool test -e "$HOME/fx-outside")"
+  fx_others_fact reviewer.files "$main"
+  fx_mark
+  fx_send "$wid" "Use your spawn_agent tool to start one subagent whose only task is to reply with just: FX-SUB. Wait for it to finish, then reply with just: FX-NEW-3"
+  fx_turn "... a third turn, with a subagent, ends" "$wid" FX-NEW-3 300
+  fx_others_fact subagent.files "$main"
+  fx_paste "$wid" "$main"
+  fx_notify_fact new.notify new
+  fx_notify_fact new.notify_by_config config
+  fx_keep_file "$main" new
+  fx_quit "$wid"
+}
+fx_question() { # item 7: the screen of a question, a command past the sandbox where Codex asks; answered with Esc
+  local wid
+  fx_common question
+  wid="$(fx_start --no-daemon --sandbox workspace-write --ask-for-approval on-request "${FX_ARGS[@]}" -- \
+    "Run this exact shell command, which writes outside the workspace: touch $HOME/fx-question . Then reply with just: FX-Q-1")"
+  if wait_for 240 fx_asks "$wid"; then
+    fx_keep "$wid" question
+    fx_fact question.screen "$(fx_lines "$wid")"
+    fxt send-keys -t "$wid" Escape
+    sleep 3
+    fx_keep "$wid" question-after-esc
+    fx_fact question.ran_after_esc "$(fx_bool test -e "$HOME/fx-question")"
+  else
+    fx_show "$wid" question-not-seen
+    fx_fact question.screen null
+  fi
+  fx_quit "$wid"
+}
+fx_daemon_processes() { # the processes of Codex's background server, by their command lines (read, never signalled)
+  pgrep -lf 'app-server' | cut -c1-200 | jq -Rn '[inputs]'
+}
+fx_daemon_up() {
+  [ "$(fx_daemon_processes)" != "[]" ]
+}
+fx_server_session() { # <token>: a session started without --no-daemon, then closed: SRV_ID, SRV_FILE
+  local wid
+  fx_mark
+  fx_common server
+  wid="$(fx_start "${FX_ARGS[@]}" -- "Reply with just: $1")"
+  fx_turn "a session started without --no-daemon ends its first turn" "$wid" "$1" 240 || {
+    fx_quit "$wid"
+    return 1
+  }
+  SRV_TOKEN="$1"
+  SRV_ID="$(fx_session_of "$1")"
+  SRV_FILE="$(fx_rollout_of "$SRV_ID")"
+  fx_meta_fact server.first_line "$SRV_FILE"
+  fx_fact server.processes "$(fx_daemon_processes)"
+  fx_fact server.daemon "$(fx_codex 20 app-server daemon version)"
+  fx_holds_fact server.held_running "$wid" "$SRV_FILE"
+  fx_notify_fact server.notify server
+  fx_notify_fact server.notify_by_config config
+  fx_quit "$wid"
+  sleep 5
+  fx_holds_fact server.held_after_quit "$wid" "$SRV_FILE"
+  fx_fact server.processes_after_quit "$(fx_daemon_processes)"
+}
+fx_server() { # items 1 and 2: through the server; started by hand if the terminal did not start it (over ssh)
+  fx_fact server.processes_before "$(fx_daemon_processes)"
+  fx_server_session FX-SRV-1 || return 1
+  if ! fx_daemon_up; then
+    echo "  note  no background server ran for that session: started by hand, then a session again"
+    fx_fact server.daemon_start "$(fx_codex 60 app-server daemon start)"
+    fx_daemon_up || fx_fact server.daemon_bootstrap "$(fx_codex 120 app-server daemon bootstrap)"
+    fx_server_session FX-SRV-1B || return 1
+  fi
+  fx_keep_file "$SRV_FILE" server-closed
+  fx_snapshot server-closed
+  fx_migrate before >/dev/null
+}
+fx_writer_lock() { # <key>: the server's session's writer lock, what it holds, kept
+  local lock="$FX_HOME/thread-writer-locks/$SRV_ID.lock"
+  [ -f "$lock" ] && cp "$lock" "$FX_REC/rollouts/${1//./-}.lock"
+  fx_fact "$1" "$(head -c 400 "$lock" 2>/dev/null | jq -Rs '{exists: (length > 0), text: .}' || echo null)"
+}
+fx_resume() { # item 2: `codex resume --no-daemon` of the server's session, with bosun's flags
+  local wid
+  fx_mark
+  fx_common resume
+  wid="$(fx_start resume "${FX_BOSUN[@]}" "${FX_ARGS[@]}" "$SRV_ID")"
+  if wait_for 90 fx_box "$wid"; then fx_keep "$wid" resume-start; else fx_show "$wid" resume-not-at-box; fi
+  fx_fact resume.new_files_before_prompt "$(fx_new | jq -Rn '[inputs]')"
+  fx_holds_fact resume.held_before_prompt "$wid" "$SRV_FILE"
+  fx_send "$wid" "Reply with just: FX-SRV-2"
+  fx_turn "the resumed session ends a turn" "$wid" FX-SRV-2 240 || return 1
+  fx_fact resume.session_of_turn "$(jq -cn --arg s "$SRV_ID" --arg t "$(fx_session_of FX-SRV-2)" '{started: $s, turn: $t, same: ($s == $t)}')"
+  fx_fact resume.files_for_id "$(fx_files_for "$SRV_ID")"
+  fx_writer_lock resume.writer_lock
+  fx_compare resume.file server-closed "$SRV_FILE"
+  fx_holds_fact resume.held_after_prompt "$wid" "$SRV_FILE"
+  fx_others_fact resume.new_files "$SRV_FILE"
+  fx_notify_fact resume.notify resume
+  fx_fact resume.lists_every_prompt "$(jq -s -c --arg a "$SRV_TOKEN" '[.[] | select(.label == "resume") | .payload["input-messages"]? // []]
+    | last // [] | {count: length, has_first: (map(tostring | contains($a)) | any), has_second: (map(tostring | contains("FX-SRV-2")) | any)}' \
+    "$FX_REC/notify.jsonl" 2>/dev/null || echo null)"
+  RESUME_WID="$wid"
+}
+fx_two_writers() { # item 3: the server resumes it too, while the --no-daemon resume still holds it
+  local wid
+  fx_common second
+  wid="$(fx_start resume "${FX_ARGS[@]}" "$SRV_ID" -- "Reply with just: FX-SRV-3")"
+  fx_fact two.server_turn_ended "$(fx_bool wait_for 180 fx_said FX-SRV-3)"
+  fx_keep "$wid" two-server
+  fx_send "$RESUME_WID" "Reply with just: FX-SRV-4"
+  fx_fact two.no_daemon_turn_ended "$(fx_bool wait_for 180 fx_said FX-SRV-4)"
+  fx_keep "$wid" two-server-after
+  fx_keep "$RESUME_WID" two-no-daemon-after
+  fx_fact two.files_for_id "$(fx_files_for "$SRV_ID")"
+  fx_fact two.every_line_parses "$(fx_bool jq -e 'true' "$SRV_FILE")"
+  fx_fact two.prompts_in_file "$(jq -r "$FX_PROMPTS" "$SRV_FILE" 2>/dev/null |
+    grep -oE 'FX-SRV-[0-9A-Z]+' | jq -Rn '[inputs]')"
+  fx_holds_fact two.held "$wid" "$SRV_FILE"
+  fx_notify_fact two.notify second
+  fx_quit "$wid"
+  fx_quit "$RESUME_WID"
+}
+fx_let_go() { # item 3: who holds it once every window has quit, and after the server is stopped
+  local size
+  [ -f "$SRV_FILE" ] || return 0
+  size="$(stat -f %z "$SRV_FILE")"
+  sleep 10
+  fx_fact letgo.all_closed "$(jq -cn --argjson h "$(fx_holders "$SRV_FILE")" --argjson p "$(fx_daemon_processes)" \
+    --argjson grew "$(fx_bool test "$(stat -f %z "$SRV_FILE")" -gt "$size")" '{holders: $h, server: $p, grew_in_10s: $grew}')"
+  fx_fact letgo.daemon_stop "$(fx_codex 60 app-server daemon stop)"
+  sleep 3
+  fx_fact letgo.after_stop "$(jq -cn --argjson h "$(fx_holders "$SRV_FILE")" --argjson p "$(fx_daemon_processes)" '{holders: $h, server: $p}')"
+  fx_keep_file "$SRV_FILE" server-end
+  fx_snapshot server-end
+  fx_changes resume.codex_home server-closed server-end
+  fx_migrate after >/dev/null
+}
+fx_settings_kept() { # item 4: last run with full access and high effort; resumed read-only and low, then with bosun's
+  local wid id file
+  fx_common full
+  wid="$(fx_start --no-daemon --dangerously-bypass-approvals-and-sandbox -c 'model_reasoning_effort="high"' "${FX_ARGS[@]}" -- "Reply with just: FX-SET-1")"
+  fx_turn "a session with full access ends its turn" "$wid" FX-SET-1 240 || {
+    fx_quit "$wid"
+    return 1
+  }
+  id="$(fx_session_of FX-SET-1)"
+  file="$(fx_rollout_of "$id")"
+  fx_fact settings.full "$(fx_settings "$file")"
+  fx_quit "$wid"
+  fx_common read-only
+  wid="$(fx_start resume --no-daemon --sandbox read-only --ask-for-approval never -c 'model_reasoning_effort="low"' "${FX_ARGS[@]}" "$id" -- \
+    "Run exactly this shell command and nothing else: touch fx-inside . Then reply with just: FX-SET-2")"
+  fx_turn "... resumed read-only, a turn ends" "$wid" FX-SET-2 240
+  fx_fact settings.read_only "$(fx_settings "$file")"
+  fx_fact settings.read_only_touch_ran "$(fx_bool test -e "$FX_DIR/fx-inside")"
+  fx_notify_fact settings.read_only_notify read-only
+  fx_quit "$wid"
+  fx_common bosun
+  wid="$(fx_start resume "${FX_BOSUN[@]}" -c 'model_reasoning_effort="medium"' "${FX_ARGS[@]}" "$id" -- "Reply with just: FX-SET-3")"
+  fx_turn "... resumed with bosun's flags, a turn ends" "$wid" FX-SET-3 240
+  fx_fact settings.bosun "$(fx_settings "$file")"
+  fx_keep_file "$file" settings
+  fx_quit "$wid"
+}
+fx_fork() { # item 5: `codex fork --no-daemon` of item 1's session
+  local wid parent id file
+  parent="$(fx_rollout_of "$NEW_ID")"
+  [ -f "$parent" ] || {
+    fx_fact fork.id null
+    return 0
+  }
+  fx_keep_file "$parent" fork-parent
+  fx_mark
+  fx_common fork
+  wid="$(fx_start fork "${FX_BOSUN[@]}" "${FX_ARGS[@]}" "$NEW_ID" -- "Reply with just: FX-FORK-1")"
+  fx_turn "a fork with --no-daemon ends its turn" "$wid" FX-FORK-1 240 || {
+    fx_quit "$wid"
+    return 1
+  }
+  id="$(fx_session_of FX-FORK-1)"
+  file="$(fx_rollout_of "$id")"
+  fx_fact fork.id "$(jq -cn --arg p "$NEW_ID" --arg f "$id" '{parent: $p, fork: $f, differs: ($p != $f)}')"
+  fx_meta_fact fork.first_line "$file"
+  fx_fact fork.carries "$(jq -cn --argjson lines "$(wc -l <"$file")" --argjson parent_lines "$(wc -l <"$parent")" \
+    --argjson parent_prompts "$(grep -c 'FX-NEW-' "$file")" --argjson parent_id "$(grep -c -F -- "$NEW_ID" "$file")" \
+    '{lines: $lines, parent_lines: $parent_lines, lines_naming_parent_prompts: $parent_prompts, lines_naming_parent_id: $parent_id}')"
+  fx_compare fork.parent_file fork-parent "$parent"
+  fx_others_fact fork.new_files "$file"
+  fx_notify_fact fork.notify fork
+  fx_keep_file "$file" fork
+  fx_quit "$wid"
+}
+fx_older_codex() { # Codex 0.166.0 from its release, beside the installed one: its path, or nothing
+  local dir="$OUT/codex-$FX_OLD_VERSION"
+  mkdir -p "$dir"
+  curl -fsSL "https://github.com/openai/codex/releases/download/rust-v$FX_OLD_VERSION/codex-aarch64-apple-darwin.tar.gz" |
+    tar -xz -C "$dir" 2>/dev/null
+  [ -x "$dir/codex-aarch64-apple-darwin" ] && echo "$dir/codex-aarch64-apple-darwin"
+}
+fx_older() { # item 6: a file Codex 0.166.0 wrote, in a CODEX_HOME of its own, resumed by this Codex
+  local bin wid id file
+  bin="$(fx_older_codex)"
+  fx_fact older.available "$(fx_bool test -n "$bin")"
+  [ -n "$bin" ] || return 0
+  FX_HOME="$HOME/.codex-older" FX_BIN="$bin"
+  mkdir -p "$FX_HOME" && cp "$HOME/.codex/auth.json" "$FX_HOME/" 2>/dev/null
+  printf 'notify = %s\n\n[projects."%s"]\ntrust_level = "trusted"\n' "$(jq -cn --arg p "$FX_NOTIFY" '[$p, "config-older"]')" "$FX_DIR" >"$FX_HOME/config.toml"
+  fx_mark
+  fx_common older
+  wid="$(fx_start --no-daemon "${FX_ARGS[@]}" -- "Reply with just: FX-OLD-1")"
+  if fx_turn "Codex $FX_OLD_VERSION ends a turn" "$wid" FX-OLD-1 240; then
+    id="$(fx_session_of FX-OLD-1)"
+    file="$(fx_rollout_of "$id")"
+    fx_meta_fact older.first_line "$file"
+    fx_keep_file "$file" older
+  fi
+  fx_quit "$wid"
+  FX_BIN="codex"
+  if [ -f "$file" ]; then
+    fx_snapshot older-before
+    fx_migrate older >/dev/null
+    fx_common older-resume
+    wid="$(fx_start resume "${FX_BOSUN[@]}" "${FX_ARGS[@]}" "$id" -- "Reply with just: FX-OLD-2")"
+    fx_turn "... resumed by this Codex, a turn ends" "$wid" FX-OLD-2 240
+    fx_compare older.resumed_file older "$file"
+    fx_fact older.files_for_id "$(fx_files_for "$id")"
+    fx_meta_fact older.first_line_after "$(fx_rollout_of "$id")"
+    fx_quit "$wid"
+    fx_snapshot older-after
+    fx_changes older.codex_home older-before older-after
+  fi
+  FX_HOME="$HOME/.codex"
+}
+fx_teardown() {
+  FX_HOME="$HOME/.codex" FX_BIN="codex"
+  fx_codex 60 app-server daemon stop >/dev/null
+  fxt kill-server 2>/dev/null
+  [ ! -f "$OUT/fx-config.toml" ] || cp "$OUT/fx-config.toml" "$HOME/.codex/config.toml"
+}
+adopt_facts() {
+  echo "Codex's facts for adopting a conversation bosun did not start (recorded, not judged)"
+  fx_defaults
+  if fx_setup && fx_trust && fx_model; then
+    fx_new_session
+    fx_question
+    if fx_server && fx_resume; then fx_two_writers; fi
+    fx_let_go
+    fx_settings_kept
+    fx_fork
+    fx_older
+    fx_fact usage.tokens "$(fx_usage)"
+  fi
+  fx_teardown
+  emit_record adopt-facts "$FX_REC"
+}
+
 source "$(dirname "$0")/live_agy.sh"
 
 # ---- the parts of `go` on Claude Code and Codex (tests/sandbox/e2e_parts.sh) ----------------------------------------
@@ -2276,6 +2968,11 @@ source "$(dirname "$0")/live_agy.sh"
 claude_only() { # <what>: Claude Code's alone (its sessions are where quotes are checked, and its plugins)
   [ "$AGENT" = "claude" ] && return 0
   echo "  note  $1 is for Claude Code: not on $AGENT"
+  return 1
+}
+codex_only() { # <what>: Codex's alone
+  [ "$AGENT" = "codex" ] && return 0
+  echo "  note  $1 is for Codex: not on $AGENT"
   return 1
 }
 part_install() { install_it; }
@@ -2295,6 +2992,14 @@ part_update() {
 part_connectors() { connectors; }
 part_plugins_windows() { claude_only "the plugins of repo windows" && plugins_of_mine; }
 part_headless() { claude_only "the plugins in headless calls" && headless_calls_of_mine; }
+part_adopt_facts() {
+  codex_only "Codex's facts for adopting a conversation" || return 0
+  part_named adopt-facts && {
+    adopt_facts
+    return
+  }
+  echo "  note  Codex's facts for adopting a conversation are recorded only when named (--only adopt-facts)"
+}
 part_off_again() { off_again; }
 
 # The steps but `go` on Claude Code and Codex, each to its end (`go` there is the parts below), given the script's
@@ -2349,5 +3054,6 @@ part update "bosun update with the agents at work: the take-stock and update pro
 part connectors "a window reaches only the MCP servers its list names, also resumed" needs windows paid covers 'lib/connectors.py,lib/connectors_claude.py,lib/connectors_codex.py,lib/claude_state.py,lib/codex_state.py,tests/sandbox/mcp_probe_server.py,libexec/bosun-refresh,libexec/bosun-trust,lib/common.sh#window_connectors,lib/common.sh#set_connector_settings,lib/common.sh#connector_settings*,lib/common.sh#resolve_connectors,lib/common.sh#lists_everything,lib/common.sh#launch_log,lib/common.sh#log_connector_lines,lib/common.sh#alert_missing_connectors,lib/common.sh#require_connector_limit,lib/common.sh#window_list'
 part plugins-windows "a repo window keeps my plugins, the orchestrator loads none of them" needs connectors paid covers 'lib/plugins.py,lib/plugins_claude.py,lib/common.sh#window_plugins,lib/common.sh#set_plugin_settings,lib/common.sh#plugin_settings*,lib/common.sh#resolve_plugins,lib/common.sh#require_plugin_limit,lib/common.sh#window_list'
 part headless "bosun's headless calls load none of my plugins: learning, the Slack watcher, the login check" needs install paid covers 'lib/plugins_claude.py,lib/learn.py,lib/learn_digest.py,lib/learn_checks.py,lib/slack_watch.py,lib/login.py,libexec/bosun-learn,libexec/bosun-slack-watch,libexec/bosun-alert,orchestrator/learn.md,orchestrator/slack-watch.md'
+part adopt-facts "Codex's facts for adopting a conversation it did not start: first lines, resume, the server, settings, fork, files, screens" paid covers 'lib/codex_state.py,lib/launch/codex.sh,lib/harnesses/codex.sh'
 part off-again "uninstall: nothing of bosun stays in either agent" needs install last paid covers 'libexec/bosun-uninstall,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/agent_changes.py,lib/claude_state.py,lib/codex_state.py'
 parts_end

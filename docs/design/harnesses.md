@@ -60,6 +60,7 @@ All of this was found by running real Codex 0.166.0 on a real Mac, and none of i
 
 **`--no-daemon`.** By default the terminal attaches to a shared background daemon, which holds the session
 file. With this flag each process holds its own, which is how bosun tells which session runs in a window.
+(Codex 0.174 did not show the daemon holding it: [below](#what-codex-0174-showed).)
 
 **`--approve-for-me`, not a bare sandbox.** Under `--sandbox workspace-write` a session cannot read the
 Keychain, so a stored GitHub login is out of reach. This flag keeps the sandbox and adds an automatic
@@ -125,6 +126,95 @@ session files of its own, marked as such.
 **Questions are on the screen only.** A session asking for approval still reads as busy, because the file
 does not record the question, and Enter would answer it. So `bosun send` reads the screen first and refuses
 (`lib/pane_input.py`). With the default flags Codex does not ask, so this is a guard, not a usual path.
+
+### What Codex 0.174 showed
+
+The live suite's `adopt-facts` part (`tests/sandbox.sh mac live codex --only adopt-facts`; [development](../development.md))
+records what Codex does with a conversation bosun did not start, before bosun adopts one. It ran twice on Codex
+0.174.0 on 2026-12-06. In the first run the OpenAI key had expired, so every turn ended in a 401. The second run,
+on `gpt-6-luna`, got replies. Both found the same for everything that needs no reply.
+
+- **First lines.**
+  - A session from the terminal, with `--no-daemon` or without, and a fork: `source` `cli`, `thread_source`
+    `user`, `originator` `codex-tui`, `agent_role` null.
+  - `codex exec`'s: `source` `exec`, `originator` `codex_exec`.
+  - A fork's names its parent in `forked_from_id`.
+  - The automatic reviewer's: `source` `{"subagent": {"other": "guardian"}}`, `thread_source` `guardian_review`.
+  - A subagent's (`spawn_agent`): `source` `{"subagent": {"thread_spawn": {"parent_thread_id": <id>, "depth":
+    1, "agent_path": ..., "agent_nickname": ...}}}`, `thread_source` `subagent`.
+  - So only a person's sessions say `cli`, which is what `main_rollout` goes by.
+  - A file Codex 0.166.0 wrote reads the same (`cli`, `codex-tui`, `user`), with its own `cli_version`.
+- **Resume.**
+  - `codex resume --no-daemon <id>` appends to the same file: same path and inode, its old bytes and first line
+    kept, no new session file. That holds for a file 0.166.0 wrote too.
+  - The resuming process holds the file, before the first prompt and after.
+  - Beside the file Codex keeps `thread-writer-locks/<id>.lock` (empty) while a process writes the session, and
+    removes it once none does. It also keeps `tui-thread-reference-capabilities/<id>` and
+    `shell_snapshots/<id>.<n>.sh`.
+- **The turn-end report** (`notify`):
+  - After a resume, its `thread-id` is the resumed session's, and `input-messages` lists every prompt of the
+    conversation, those from before the resume included.
+  - A fork's report has the fork's id, and its `input-messages` list the parent's prompts before the fork's own.
+    So counting what was seen per session id would take the parent's prompts as new ones.
+  - A subagent's turn reports too, under its own id, with no `input-messages`.
+  - The reviewer's turn does not report.
+  - The title-writing helper reports, as before.
+  - The `notify` in `config.toml` reported for `codex exec`, which the part started without `-c notify=`. The
+    terminal sessions, started with `-c notify=`, reported through that alone, not also through the file's.
+- **The background server.**
+  - A session started without `--no-daemon` started no server, although `daemon_auto_start` is on.
+  - `codex app-server daemon start` starts one: `codex app-server --listen unix:// --managed-daemon`, with its
+    socket at `$CODEX_HOME/app-server-control/app-server-control.sock`.
+  - With the server running, a session started without `--no-daemon` still had its file held by the terminal's
+    own process, never by the server.
+  - Once the windows quit nothing held the file, and `daemon stop` stopped the server.
+- **Two writers.** While a `--no-daemon` resume held the conversation, a second resume of it without
+  `--no-daemon` did not write. It showed a lock screen instead: "🔒 This conversation is open in another app.
+  Close it there and press R to continue here.", with `r retry  f fork  ←/esc command center  ⌃c/q exit`. The
+  first writer went on, and its file stayed whole (every line parses).
+  - bosun's readers take that screen for an empty input box, not a question
+    (`tests/fixtures/codex/screens/open-elsewhere-0.174.0.*`), so `bosun send` would type into it, where `r`, `f`
+    and `q` are keys. Adopting a conversation needs to read this screen first.
+  - The other order is open: a person's Codex holds the conversation first, then bosun resumes it.
+- **Settings.**
+  - Every turn records a `thread_settings_applied` event (model, `approval_policy`, `approvals_reviewer`,
+    `reasoning_effort`, `permission_profile`, ...) and a `turn_context`, both before its request. In the first
+    turn they come after `task_started`, in a later one before it, and a resume's first turn has two.
+  - A resume's flags replace the settings the conversation last ran with:
+    - started with full access, approvals `never`, effort high;
+    - resumed `-s read-only -a never`, effort low: read-only and low. A command it was asked to run did not run,
+      and the reply said the session is read-only;
+    - resumed with bosun's flags (no `-a`), effort medium: workspace-write, approvals `on-request`,
+      `approvals_reviewer` `auto_review` (which only this resume, the one with `--approve-for-me`, showed), and
+      medium. Whether `on-request` is Codex's default or `--approve-for-me`'s, these runs cannot tell.
+- **The automatic reviewer** let a command past the sandbox run (a `touch` outside the workspace) with no prompt.
+- **Fork.** `codex fork --no-daemon <id>` writes a new session with a new id and leaves the parent's file
+  untouched. Its file has 15 lines, one of them naming the parent, and none quotes the parent's prompts.
+- **Nothing moved or rewritten.** `codex migrate-rollouts --json` reports every file `already_paginated`,
+  before and after, also the 0.166.0 one.
+- **A failed turn still ends.** The 401 ended each turn in `task_complete`, with `error` set and
+  `last_agent_message` null, and `notify` did not run for it. So a window reads such a turn as ended, and bosun
+  gets no turn-end report for it.
+- **Bracketed paste.** Codex asks for it: two lines pasted the way `bosun send` pastes them (`paste-buffer -p`,
+  then Enter) arrived as one prompt holding both lines, as the stand-in has done since #183.
+- **Screens.** These are kept in `tests/fixtures/codex/screens/` (`<name>-0.174.0.txt` plain, `.ansi` as
+  `capture-pane -e` gives it), and the question reader knows the first two:
+  - The trust screen says "Folder access", "Trust this folder?", `› 1. Trust and continue`, `2. Back to Agent
+    Command Center`, `enter continue · esc back · ⌃c quit`. Enter trusts (written to `config.toml`).
+  - An approval question says "Would you like to run the following command?", with `Environment`, `Reason`, the
+    command, then `1. Yes, proceed (y)`, `2. Yes, and don't ask again for commands that start with ... (p)`, `3.
+    No, and tell Codex what to do differently (esc)` and `Press enter to confirm or esc to cancel`. Esc
+    interrupts the turn ("Conversation interrupted"), and the command does not run.
+  - The lock screen above.
+  - The two-line paste in the box.
+
+Still open: which order of two writers makes the lock screen (only a second writer without `--no-daemon` was
+seen, while one with it held the conversation), whether a second `--no-daemon` writer gets it too, and whether the
+background server takes part in it at all (it never held the file).
+
+The stand-in (`tests/sandbox/codex-stand-in`) does the first lines, the settings event and a resume's flags
+replacing it, fork and its report, the failed turn, bracketed paste and the trust screen's words. It does not do
+`exec`, the reviewer, subagents, the server, the lock screen, `migrate-rollouts` or the writer lock.
 
 ## What windows do not have yet
 
