@@ -41,6 +41,7 @@ import repo_mask
 import sessions_file
 from adoption import Adoption
 from agent_files import ClaimError, Found, Recorded, Whose, plain_id
+from agent_state import Agent
 
 
 WINDOW_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -211,10 +212,19 @@ def gather(request: Request, state_dir: Path, sessions_path: Path) -> Facts:
     if found is not None and found.folder:
         facts.update(folder_facts(found))
         facts.update(sessions_facts(request, str(facts["folder"]), sessions_path))
-        facts["trusted"] = (
-            agent.trusted(str(facts["folder"])) if os.path.isdir(str(facts["folder"])) else None
-        )
+        facts["trusted"] = trusts(agent, str(facts["folder"]))
     return Facts(**facts)  # type: ignore[arg-type]
+
+
+def trusts(agent: Agent, folder: str) -> bool | None:
+    """Whether <agent> trusts <folder>; None (no line said) for a folder that is not there, or a question that
+    fails, as bosun doctor answers it: the preflight never stops on it."""
+    if not os.path.isdir(folder):
+        return None
+    try:
+        return agent.trusted(folder)
+    except Exception:  # noqa: BLE001 - an agent's file it cannot read is no answer, as in agent_state's window_facts
+        return None
 
 
 # ---- what stops it (pure) ----
@@ -391,18 +401,21 @@ def found_lines(request: Request, facts: Facts) -> list[str]:
         git = f"a git repository; origin {facts.slug or 'none'}" if facts.git else "no git repository"
         lines += [said("folder", f"{facts.folder} ({git})"), mask_line(request.mask, facts.slug)]
     if facts.trusted is not None:
-        lines.append(trust_line(request.agent, facts))
+        lines.append(trust_line(request, facts))
     return lines
 
 
-def trust_line(harness: str, facts: Facts) -> str:
+def trust_line(request: Request, facts: Facts) -> str:
+    harness = display(request.agent)
     if facts.trusted:
-        return said("trust", f"{display(harness)} trusts {facts.folder}")
+        return said("trust", f"{harness} trusts {facts.folder}")
     stall = "so its window would stall at the trust screen"
-    then = "once sessions.yml names the window, which bosun trust goes by"
+    # bosun trust takes a folder outside the mask only with --any, for the agents sessions.yml names
+    any_ = "" if facts.slug and repo_mask.matches(facts.slug, request.mask) else " --any"
+    then = "once sessions.yml names the window"
     return said(
         "trust",
-        f"{display(harness)} does NOT trust {facts.folder} yet, {stall}: bosun trust {facts.folder} {then}",
+        f"{harness} does NOT trust {facts.folder} yet, {stall}: bosun trust{any_} {facts.folder} {then}",
     )
 
 

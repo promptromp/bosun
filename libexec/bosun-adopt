@@ -26,7 +26,8 @@
 #
 # It checks, and says a line each: the conversation (whose: a person's, never a script's or a subagent's; its
 # file), that no process holds it (a conversation open elsewhere is refused, with how to close it), its folder
-# and that folder's git remote, that the agent is installed and logged in, whether BOSUN_REPO_MASK covers the
+# and that folder's git remote, whether the agent trusts that folder (when not, the `bosun trust` to run once
+# sessions.yml names the window), that the agent is installed and logged in, whether BOSUN_REPO_MASK covers the
 # repository (when not, the `bosun settings set` that widens it), and what the window has on record. Refused,
 # one line a reason on stderr: a window that cannot be one, the orchestrator or check-in window, a window open
 # in bosun's tmux session (its conversation changes only while it is closed), another agent than the window's,

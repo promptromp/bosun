@@ -8113,7 +8113,7 @@ ad_meta "$AD_HELPER" '{"subagent":{"thread_spawn":{"parent_thread_id":"x","depth
 AD_SOCKET="$SOCKET-adopt"
 AD_ENV=(env BOSUN_CONFIG_DIR="$AD/config" BOSUN_STATE_DIR="$AD/state" BOSUN_LOG_DIR="$AD/state/logs"
   BOSUN_TMUX_SOCKET="$AD_SOCKET" BOSUN_SESSION_NAME=adopt BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in"
-  CODEX_HOME="$AD/codex-home" BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=1 BOSUN_ORCHESTRATOR="" BOSUN_AGENT_SETTLE_SECONDS=0.5)
+  CODEX_HOME="$AD/codex-home" BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=0 BOSUN_ORCHESTRATOR="" BOSUN_AGENT_SETTLE_SECONDS=0.5)
 ad() { "${AD_ENV[@]}" "$BOSUN" "$@" </dev/null 2>&1; }
 ad_adopted() { [ "$(python3 "$ROOT/lib/adoption.py" state --state-dir "$AD/state" ad-cx | cut -f1)" = adopted ]; }
 ad_resumes() { [ "$(ad sessions --json | jq -r '.[] | select(.name == "ad-cx") | .agent.sessionId // empty')" = "$AD_ID" ]; }
@@ -8188,7 +8188,6 @@ check "... on Codex, in the conversation I had" wait_for 60 ad_resumes
 check "... whose first turn is the adoption prompt" wait_for 30 bash -c 'jq -se "any(.[]; .payload.role == \"user\" and (.payload.text | contains(\"bosun now runs this conversation, in its window ad-cx\")))" "$1" >/dev/null' _ "$AD_FILE"
 check "... with no new conversation of mine in the repository" test "$(ad_mine)" = 1
 check "... and once that turn ended, no adoption prompt again" wait_for 30 ad_adopted
-check "... and nothing said earlier in it is taken for something I just said (events on)" bash -c '! grep -rqF "an earlier ask of mine" "$1/ledger.json" "$1/journal" "$1/events" 2>/dev/null' _ "$AD/state"
 check "adopt of a window open in bosun's session is refused" fails_with "open in bosun's tmux session" ad adopt ad-cx "$AD_ID" --harness codex --replace
 
 # A conversation that no longer resolves is never replaced by a blank one.

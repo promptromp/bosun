@@ -165,7 +165,21 @@ class PreflightTest(AdoptCase):
         status, out, _ = self.run_adopt("--harness", "fake", "--dry-run")
         self.assertEqual(status, 0)
         self.assertIn(f"does NOT trust {self.repo} yet, so its window would stall at the trust screen", out)
-        self.assertIn(f"bosun trust {self.repo}", out)
+        self.assertIn(f"bosun trust {self.repo} once sessions.yml names the window", out)
+
+    def test_outside_the_mask_the_trust_line_says_any(self) -> None:
+        self.agent.trusts = False
+        out = self.run_adopt("--harness", "fake", "--dry-run", "--mask", "someone-else")[1]
+        self.assertIn(f"bosun trust --any {self.repo} once", out)
+
+    def test_a_trust_question_that_fails_says_nothing_and_stops_nothing(self) -> None:
+        def broken(_directory: str) -> bool:
+            raise OSError("unreadable")
+
+        self.agent.trusted = broken  # type: ignore[method-assign]
+        status, out, _ = self.run_adopt("--harness", "fake", "--dry-run")
+        self.assertEqual(status, 0)
+        self.assertNotIn("trust ", out.replace("bosun trust", ""))
 
 
 class RefusedTest(AdoptCase):

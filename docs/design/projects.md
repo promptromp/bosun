@@ -289,7 +289,8 @@ bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
 #    --model / --effort add those lines; without them Codex's own default and BOSUN_EFFORT).
 bosun adopt my-synth <conversation id> --harness codex --add
 #    undo: bosun adopt --forget my-synth
-#    Then, only if the preflight said Codex does not trust the folder: bosun trust ~/Development/my-synth
+#    Then, only if the preflight said Codex does not trust the folder, the bosun trust line it printed (with --any
+#    when step 2 was skipped). It trusts the folder for every agent sessions.yml names, Claude Code too.
 #    (undo: bosun trust --revoke ~/Development/my-synth)
 
 # 4. Read-only checks.
