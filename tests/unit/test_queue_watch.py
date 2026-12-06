@@ -42,6 +42,7 @@ MERGE_RUN = "2026-01-05T10:00:00+00:00"
 MERGE_AGAIN = "2026-01-05T12:00:00+00:00"
 QUEUE = "gh-readonly-queue/main/pr-102-"
 RUN_URL = "https://github.com/acme/exporter/actions/runs/1"
+NEW_RUN_URL = "https://github.com/acme/exporter/actions/runs/2"
 
 
 def run(*argv: str) -> Any:
@@ -84,14 +85,38 @@ def group_run(
     }
 
 
+def entry(added: str = "", queued: bool = False) -> str:
+    """gh api's lines for the PR's merge-queue events (queue_watch.ENTRY_JQ): an earlier entry that left,
+    then one added at <added>, still in the queue or left again; none without <added>."""
+    if not added:
+        return ""
+    events = [
+        ("added_to_merge_queue", "2026-01-01T00:00:00Z"),
+        ("removed_from_merge_queue", "2026-01-01T00:10:00Z"),
+    ]
+    events.append(("added_to_merge_queue", added))
+    if not queued:
+        events.append(("removed_from_merge_queue", added))
+    return "".join(json.dumps({"event": e, "created_at": at}) + "\n" for e, at in events)
+
+
+def number_of(args: list[str]) -> int:
+    return int(args[1].split("/issues/", 1)[1].split("/", 1)[0])
+
+
 class FakeGh:
-    """gh pr view answers from <prs> by URL (a string: gh fails with it), gh run list with <runs>."""
+    """gh pr view answers from <prs> by URL (a string: gh fails with it), gh run list with <runs>, gh api
+    with each PR's merge-queue events from <entries> by number (none: never queued)."""
 
     def __init__(
-        self, prs: dict[str, dict[str, Any] | str], runs: list[dict[str, str]] | None = None
+        self,
+        prs: dict[str, dict[str, Any] | str],
+        runs: list[dict[str, str]] | None = None,
+        entries: dict[int, str] | None = None,
     ) -> None:
         self.prs = prs
         self.runs = runs or []
+        self.entries = entries or {}
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str], seconds: float) -> str:
@@ -103,6 +128,8 @@ class FakeGh:
             return json.dumps(found)
         if args[:2] == ["run", "list"]:
             return json.dumps(self.runs)
+        if args[0] == "api" and "/issues/" in args[1]:
+            return self.entries.get(number_of(args), entry())
         raise AssertionError(f"unexpected gh {args}")
 
 
@@ -344,3 +371,68 @@ class QueueEventTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CurrentEntryTest(QueueWatchTest):
+    """Only the current queue entry's runs count. Re-queued after a failure, a PR's new runs may share the
+    failed entry's branch (the base has not moved), so they are told apart by the latest enqueue."""
+
+    FAILED = group_run("2026-01-05T10:05:00Z", "failure")
+    REQUEUED = "2026-01-05T11:00:00Z"
+
+    def test_a_passed_run_after_the_re_queue_hides_the_earlier_failure(self) -> None:
+        """Between the new run passing and GitHub merging, the PR is open and out of the queue."""
+        runs = [self.FAILED, group_run("2026-01-05T11:00:20Z", url=NEW_RUN_URL)]
+        gh = FakeGh({PR_URL: pr()}, runs, {102: entry(self.REQUEUED)})
+        self.assertEqual(self.watch(gh, quiet=True), [])
+        self.assertEqual(self.dropped(), [])
+
+    def test_in_the_queue_with_no_new_run_yet_is_no_drop(self) -> None:
+        gh = FakeGh({PR_URL: pr()}, [self.FAILED], {102: entry(self.REQUEUED, queued=True)})
+        self.assertEqual(self.watch(gh, quiet=True), [])
+        self.assertEqual(self.dropped(), [])
+
+    def test_the_failure_of_the_current_entry_is_the_one_named(self) -> None:
+        runs = [self.FAILED, group_run("2026-01-05T11:00:20Z", "failure", url=NEW_RUN_URL)]
+        self.watch(FakeGh({PR_URL: pr()}, runs, {102: entry(self.REQUEUED)}))
+        self.assertEqual([d["run"] for d in self.dropped()], [NEW_RUN_URL])
+
+    def test_the_entry_is_read_for_the_pr_by_number(self) -> None:
+        gh = FakeGh({PR_URL: pr()}, [self.FAILED], {102: entry(self.REQUEUED)})
+        self.watch(gh)
+        call = next(c for c in gh.calls if c[0] == "api")
+        self.assertEqual(call[1], "repos/acme/exporter/issues/102/events?per_page=100")
+        self.assertIn("--paginate", call)
+
+
+class EntryOfTest(unittest.TestCase):
+    def test_what_the_events_say(self) -> None:
+        self.assertEqual(queue_watch.entry_of(""), queue_watch.Entry())
+        self.assertEqual(
+            queue_watch.entry_of(entry("2026-01-05T11:00:00Z")),
+            queue_watch.Entry("2026-01-05T11:00:00Z", False),
+        )
+        self.assertEqual(
+            queue_watch.entry_of(entry("2026-01-05T11:00:00Z", queued=True)),
+            queue_watch.Entry("2026-01-05T11:00:00Z", True),
+        )
+        for bad in ("[]\n", '{"event": "labeled", "created_at": "x"}\n', "1\n"):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(queue_watch.QueueWatchError, "not a merge-queue"),
+            ):
+                queue_watch.entry_of(bad)
+        with self.assertRaisesRegex(queue_watch.QueueWatchError, "no JSON"):
+            queue_watch.entry_of("not json\n")
+
+    def test_the_later_of_since_and_the_enqueue(self) -> None:
+        late = queue_watch.Entry("2026-01-05T11:00:00Z")
+        self.assertEqual(queue_watch.entry_since("2026-01-05T10:00:00+00:00", late), "2026-01-05T11:00:00Z")
+        self.assertEqual(
+            queue_watch.entry_since("2026-01-05T12:00:00+00:00", late), "2026-01-05T12:00:00+00:00"
+        )
+        self.assertEqual(
+            queue_watch.entry_since("2026-01-05T10:00:00+00:00", queue_watch.Entry()),
+            "2026-01-05T10:00:00+00:00",
+        )
+        self.assertEqual(queue_watch.entry_since("", late), "2026-01-05T11:00:00Z")
