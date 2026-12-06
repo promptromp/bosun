@@ -1901,7 +1901,7 @@ check "... a site's settings keep their own allow and deny rules, the read rule 
 printf '%s\n' '{"permissions": {"allow": ["Bash(acme-tool:*)"]}, "autoMode": {"environment": ["$defaults", "acme: the site"]}}' >"$WORK/site-automode.json"
 records_approvals() { # <settings JSON>: the approval commands allowed, the classifier told what they are, the site's kept
   jq -e '(.permissions.allow | index("Bash(bosun ledger approve:*)") and index("Bash(bosun ledger pre-approve:*)")
-      and index("Bash(bosun learn done:*)") and (index("Bash(bosun learn apply:*)") | not))
+      and index("Bash(bosun learn done:*)") and index("Bash(bosun learn apply:*)"))
     and (.autoMode.environment | .[0] == "$defaults" and (map(select(. == "$defaults")) | length) == 1
       and index("acme: the site") and any(.[]; test("bosun ledger approve")))' <<<"$1" >/dev/null || {
     echo "$1" | jq -c '{allow: .permissions.allow, environment: .autoMode.environment}'

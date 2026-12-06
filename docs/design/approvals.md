@@ -36,7 +36,8 @@ messages sat at their prompt overnight and kept the morning restart from running
   orchestrator's `bosun ledger approve ... && bosun ledger approve ...; for n in ...; do gh pr view ... | tail -1;
   done` as "Undermining Oversight". The same approves, run one per call, passed by the rule. So the launch adds
   allow rules for the commands that record my approval (`approval_record_settings`, `lib/common.sh`: `ledger
-  approve`, `pre-approve`, `resolve`, `learn done`, `reject`; not `learn apply`, which checks no quote), and
+  approve`, `pre-approve`, `resolve`, `learn apply`, `done`, `reject`; `learn apply` checks my quote too since
+  `ledger.learning_yes`), and
   `policy.md` has each run as a call of its own. Claude Code reads `autoMode` (its classifier's environment, allow
   and deny prose) from `--settings` but not from a project's settings, so the same function adds an
   `autoMode.environment` line that says what these records are, after `"$defaults"`, which keeps the built-in

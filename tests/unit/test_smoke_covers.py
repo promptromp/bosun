@@ -66,7 +66,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ): "the orchestrator section's jq check that the launch allows `bosun ledger approve` by rule",
     (
         "libexec/bosun-learn",
-        'and index("Bash(bosun learn done:*)") and (index("Bash(bosun learn apply:*)") | not))',
+        'and index("Bash(bosun learn done:*)") and index("Bash(bosun learn apply:*)"))',
     ): "the orchestrator section's jq check that the launch allows recording approvals by rule",
     (
         "libexec/bosun-kg",
