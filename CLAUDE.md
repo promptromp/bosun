@@ -71,7 +71,8 @@ of truth, so don't copy rules into this file.
   `$BOSUN_CONFIG_DIR/workstreams.json`), lint and `assign`'s plan; `lib/ws_summary.py` (pure):
   the stand-up summary; design: `docs/design/workstreams.md`. `lib/similar.py` (pure): loose
   word-overlap similarity for near-duplicate hints (`ledger spawn`, learning's outreach overlap,
-  which held item a prompt is about).
+  which held item a prompt is about). `lib/decisions.py` (pure): the `decision` kind, a choice only I can make
+  (its options, my answer's evidence, the reply handed to the window; design: `docs/design/phone-relay.md`).
   `lib/connectors.py`: what a window may reach (its list of MCP servers and connectors), and what every
   agent's module shares (reading a list, the report's helpers and texts); each agent turns it into what that
   agent takes at launch in its own module, which its `Profile.connectors` names: `lib/connectors_claude.py`
@@ -268,7 +269,8 @@ of truth, so don't copy rules into this file.
   `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the answer lock),
   `lib/phone_proposals.py` (the orchestrator's proposals the report sends, and the phone's Approve or Reject of one,
   written in process under the ledger's lock; what the phone may answer is `approvals.phone_scope_problem`, which the
-  guard asks too) and
+  guard asks too), `lib/phone_decisions.py` (the open decisions the report sends as choices, and my answer to one,
+  an option or my words, recorded as decided; it approves nothing) and
   `lib/phone_relay.py` (the relay's bundle checked and placed, the deployment id written once, `status` and
   `doctor`); the launchd job is `templates/launchd-relay.plist` (`relay_label`, `render_relay_plist` in
   `lib/common.sh`). A phone message is `bosun send` under `BOSUN_VIA_RELAY=1` (the relay's plist; `bin/bosun` keeps it

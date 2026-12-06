@@ -155,3 +155,12 @@ def test_the_reply_text_names_the_choice_and_the_parent() -> None:
     }
     text = decisions.reply_text(item)
     assert "My choice: b (from phone: r)" in text and TASK in text and "a | b" in text
+
+
+def test_the_ledger_validates_with_open_decided_and_applied_decisions(state: Path) -> None:
+    first = decide(*OPTIONS)
+    second = decide("fixtures", "samples", subject="Name the fixture folder?")
+    run("decided", first, "--choice", OPTIONS[0], "--evidence", "user: 6a")
+    run("decided", second, "--choice", "samples", "--evidence", "user: samples")
+    run("transition", second, "applied", "--note", "handed over")
+    assert run("validate", "--journal") == ("ledger is valid", 0)

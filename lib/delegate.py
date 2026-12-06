@@ -708,7 +708,8 @@ def send_reply(args: argparse.Namespace) -> int:
         return 0
     if send(delegation["window"], message) != 0:
         raise DelegateError(
-            f"the reply was not delivered to {delegation['window']} (see above); {args.update} stays replied"
+            f"the reply was not delivered to {delegation['window']} (see above); "
+            f"{args.update} stays {item['state']}"
         )
     note = f"reply handed to window {delegation['window']} (update to {parent})"
     for done in (

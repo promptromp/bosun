@@ -704,7 +704,8 @@ REPLIED: dict[str, Any] = {
 class ReplyHandoverTest(unittest.TestCase):
     """`delegate --update <out-id>` hands an outreach reply to the window holding its parent."""
 
-    def ledger_answers(self, item: dict[str, Any], delegation: mock.Mock) -> mock.Mock:
+    @staticmethod
+    def ledger_answers(item: dict[str, Any], delegation: mock.Mock) -> mock.Mock:
         def answer(*arguments: str) -> mock.Mock:
             if arguments[0] == "show":
                 return completed(stdout=json.dumps(item))
@@ -771,6 +772,56 @@ class ReplyHandoverTest(unittest.TestCase):
         ):
             delegate.main(["--update", REPLIED["id"]])
         self.assertEqual([c.args[0] for c in ledger.call_args_list], ["show", "delegation"])
+
+
+DECIDED = {
+    "id": "decision:slack:C1/1/k2p9wd",
+    "kind": "decision",
+    "state": "decided",
+    "title": "Round per line or once?",
+    "fields": {
+        "parent": "slack:C1/1",
+        "subject": "Round per line or once?",
+        "options": ["6a: per line", "6b: once"],
+        "answer": "6b: once",
+        "reply_ref": "phone: answer-record-1",
+    },
+}
+
+
+class DecisionHandoverTest(unittest.TestCase):
+    """`delegate --update <decision id>` hands my answer to the window holding its parent, as a reply."""
+
+    ledger_answers = staticmethod(ReplyHandoverTest.ledger_answers)
+
+    def decide(self, item: dict[str, Any], argv: list[str] | None = None) -> tuple[int, mock.Mock, mock.Mock]:
+        ledger = self.ledger_answers(item, completed(stdout=json.dumps(DELEGATION)))
+        with (
+            mock.patch.object(delegate, "ledger", ledger),
+            mock.patch.object(delegate, "send", return_value=0) as send,
+            mock.patch("sys.stdout", io.StringIO()),
+        ):
+            code = delegate.main(["--update", item["id"], *(argv or [])])
+        return code, send, ledger
+
+    def test_my_answer_goes_to_the_parents_window_and_the_decision_is_applied(self) -> None:
+        code, send, ledger = self.decide(DECIDED)
+        self.assertEqual(code, 0)
+        window, text = send.call_args.args
+        self.assertEqual(window, "exports")
+        self.assertIn("Decision decision:slack:C1/1/k2p9wd (Round per line or once?)", text)
+        self.assertIn("My choice: 6b: once (from phone: answer-record-1)", text)
+        calls = [c.args for c in ledger.call_args_list]
+        self.assertEqual(calls[2][:2], ("record-update", "slack:C1/1"))
+        self.assertEqual(calls[3][:3], ("transition", DECIDED["id"], "applied"))
+
+    def test_an_open_decision_is_not_handed_over(self) -> None:
+        with self.assertRaisesRegex(delegate.DelegateError, "only a decision I answered"):
+            self.decide({**DECIDED, "state": "open"})
+
+    def test_a_decision_is_never_the_work_itself(self) -> None:
+        with self.assertRaisesRegex(delegate.DelegateError, "is a decision, not a work item"):
+            delegate.check_work_item(DECIDED)
 
 
 class RedelegateTest(unittest.TestCase):
