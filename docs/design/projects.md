@@ -298,7 +298,8 @@ bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
 # 3. TIER 2 FROM HERE. Record the conversation as the window's and add the window to sessions.yml (a backup first;
 #    --model / --effort add those lines; without them Codex's own default and BOSUN_EFFORT).
 bosun adopt my-synth <conversation id> --harness codex --add
-#    undo: bosun adopt --forget my-synth
+#    undo: bosun adopt --forget my-synth (with my-synth closed: it takes the record and the sessions.yml entry back,
+#    and prints the bosun adopt line that adopts the conversation again)
 #    Then, only if the preflight said Codex does not trust the folder, the bosun trust line it printed (with --any
 #    when step 2 was skipped). It trusts the folder for every agent sessions.yml names, Claude Code too.
 #    (undo: bosun trust --revoke ~/Development/my-synth)
