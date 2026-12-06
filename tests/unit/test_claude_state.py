@@ -755,3 +755,9 @@ class AgentAdvisorTest(unittest.TestCase):
         for harness, agent in agent_state.AGENTS.items():
             if harness != claude_state.HARNESS:
                 self.assertEqual(agent.advisor_pairing("haiku", "fable"), "", harness)
+
+
+class AdvisorContextSuffixTest(unittest.TestCase):
+    def test_a_models_context_suffix_keeps_its_family(self) -> None:
+        self.assertEqual(claude_state.model_rank("opus[1m]"), claude_state.model_rank("opus"))
+        self.assertIn("less capable", claude_state.advisor_pairing("sonnet", "claude-opus-5-5[1m]"))

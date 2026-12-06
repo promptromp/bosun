@@ -759,7 +759,9 @@ def advisor_settings(advisor: str) -> dict[str, Any]:
 def model_rank(model: str) -> int | None:
     """A model's family rank (an alias, `fable`, or a full name, `claude-fable-5-2`); None for one not
     known."""
-    name = model.strip().lower().removeprefix("claude-")
+    name = (
+        model.strip().lower().removeprefix("claude-").split("[")[0]
+    )  # opus[1m]: its context, not its family
     return next((rank for family, rank in MODEL_RANK.items() if name.split("-")[0] == family), None)
 
 
