@@ -806,6 +806,12 @@ def model_rank(model: str) -> int | None:
     return next((rank for family, rank in MODEL_RANK.items() if name.split("-")[0] == family), None)
 
 
+def install_finding(agent_bin: str) -> tuple[str, str] | None:
+    """Nothing in its install for bosun doctor to say."""
+    del agent_bin
+    return None
+
+
 def advisor_pairing(advisor: str, model: str) -> str:
     """What is wrong with <advisor> for a session of <model>, as BOSUN_ADVISOR_MODEL and the window's model
     say ("" or "-": the saved choices): an advisor less capable than the model, which Claude Code skips

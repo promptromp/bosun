@@ -270,9 +270,29 @@ What bosun does about it:
 - The live suite opens the host once from its ssh shell after `brew install codex`, as a person's first command in
   Codex in a terminal would (`codex_host_opened_once` in `tests/sandbox/live.sh`).
 - The guide says to do the same ([Running repo sessions on Codex](../configuration.md#running-repo-sessions-on-codex)).
-- The stand-in has no code-mode host. This is macOS's behaviour, not Codex's screens.
+- `bosun doctor` has a line for it, under the tools, from Codex's module (`install_finding` in
+  `lib/codex_state.py`, asked through the agent table as `agent_state.py install-finding`). It looks at the host
+  beside the `codex` the windows run, resolved through Homebrew's link. It only reads, and never starts the host or
+  changes its mark.
+  - **No download mark:** fine. Codex's own installer leaves only `com.apple.provenance`, which holds nothing; on
+    a Mac with that install, its hosts carry no other mark, and one had run for days.
+  - **A mark, and the host running now:** fine, since macOS let it start.
+  - **Otherwise a warning**, with what to do: have Codex run one command in a terminal, or take the mark off.
+    Whether a marked host was ever let through is kept where only root reads it (syspolicyd's `ExecPolicy`), and a
+    launch from a terminal leaves the mark as it was. So the warning stays until a window's host runs or the mark
+    is off.
+- The stand-in has no code-mode host. This is macOS's behaviour, not Codex's screens. The smoke and Docker
+  sandboxes have an `xattr` stand-in (`tests/sandbox/macos/xattr`), and the VM's `app-tools` part reads a real
+  mark (`doctor_reads_marks` in `tests/install_e2e.sh`).
 
-Not yet seen: whether an upgrade, which puts a new marked file in a new version folder, asks again.
+**An upgrade asks again** (seen in the VM, 2026-12-06, without a model). After the Homebrew host had been let
+through, a new marked file was held again on its first launch from a window, for 60 s until killed. Two cases:
+
+- the same file copied to a new path, with a new mark of Homebrew's shape;
+- 0.173.0's host, from its release, marked the same way.
+
+So letting a host through covers that file only. A Homebrew upgrade puts a new marked file in a new version
+folder, so expect the hold at each upgrade. Codex's own installer marks nothing, so its upgrades never hold.
 
 ### Whose a session is
 

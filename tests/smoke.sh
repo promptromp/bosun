@@ -6580,7 +6580,7 @@ for line in sys.stdin:
   # Codex's stand-in lists the servers in $WORK/cx-servers.json (`codex mcp list --json`); its listing
   # fails when CODEX_STAND_IN_MCP_LIST names a file that is not there.
   printf '[{"name":"acme-docs","transport":{"type":"streamable_http","url":"https://docs.example.com/mcp"}},{"name":"acme.mail"}]' >"$WORK/cx-servers.json"
-  CX() { (cd "$CX_REPO" && BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in" CODEX_STAND_IN_MCP_LIST="${CODEX_STAND_IN_MCP_LIST:-$WORK/cx-servers.json}" CODEX_HOME="$CX_HOME" BOSUN_SESSIONS_FILE="$WORK/cx-sessions.yml" BOSUN_LAUNCH_DRY_RUN=1 BOSUN_EVENTS_ENABLED=0 "$BOSUN" "$@" 2>&1); }
+  CX() { (cd "$CX_REPO" && BOSUN_CODEX_BIN="${CX_BIN:-$ROOT/tests/sandbox/codex-stand-in}" CODEX_STAND_IN_MCP_LIST="${CODEX_STAND_IN_MCP_LIST:-$WORK/cx-servers.json}" CODEX_HOME="$CX_HOME" BOSUN_SESSIONS_FILE="$WORK/cx-sessions.yml" BOSUN_LAUNCH_DRY_RUN=1 BOSUN_EVENTS_ENABLED=0 "$BOSUN" "$@" 2>&1); }
   out="$(CX launch cx)"
   check "a new Codex session starts with what keeps it unattended" contains "$out" "--no-daemon --approve-for-me"
   check "... can reach git and bosun's state" contains "$out" "sandbox_workspace_write.writable_roots"
@@ -6673,6 +6673,22 @@ for line in sys.stdin:
     "ok    cx-docs: reaches acme-docs (switches off acme.mail and ChatGPT's connectors)"
   check "... and that a URL means nothing to Codex" contains "$out" \
     "warn  cx: reaches acme-docs (switches off acme.mail and ChatGPT's connectors); mean nothing to Codex: https://mcp.example.com/*"
+  # Codex's code-mode host beside a codex that a link names, as Homebrew's bin does the cask's: doctor warns while it
+  # carries the download mark and does not run, and is fine once the mark is off. It never starts the host.
+  cask="$WORK/cx-cask/0.174.0/bin"
+  mkdir -p "$cask" "$WORK/cx-cask/bin"
+  cask="$(cd "$cask" && pwd -P)" # doctor names the host by its resolved path
+  cp "$ROOT/tests/sandbox/codex-stand-in" "$cask/codex"
+  : >"$cask/codex-code-mode-host"
+  ln -sf "$cask/codex" "$WORK/cx-cask/bin/codex"
+  xattr -w com.apple.quarantine "0181;00000000;Homebrew Cask;00000000-0000-0000-0000-000000000000" "$cask/codex-code-mode-host"
+  out="$(CX_BIN="$WORK/cx-cask/bin/codex" CX doctor)"
+  check "doctor warns of Codex's code-mode host while it carries the download mark and does not run" contains "$out" \
+    "warn  Codex's code-mode host ($cask/codex-code-mode-host) carries macOS's download mark"
+  xattr -d com.apple.quarantine "$cask/codex-code-mode-host"
+  out="$(CX_BIN="$WORK/cx-cask/bin/codex" CX doctor)"
+  check "... and is fine once the mark is off" contains "$out" "ok    Codex's code-mode host has no download mark"
+  check "... and says nothing of a codex with no host beside it" bash -c '! grep -q "code-mode host" <<<"$1"' _ "$(CX doctor)"
   out="$(BOSUN_CONNECTORS="acme-docs, acme-gone" CX launch cx)"
   check "a Codex launch says which names of its list it has no server by" contains "$out" "cx: connectors: acme-gone not found, so this window starts without it"
   check "... in the launch log too" grep -qF "cx: connectors: acme-gone not found, so this window starts without it" "$BOSUN_LOG_DIR/launch-$(date +%F).log"

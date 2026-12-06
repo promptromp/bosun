@@ -61,8 +61,10 @@ program, codex-code-mode-host beside codex, started at the window's first comman
 downloaded, and macOS holds its first launch from a window of bosun's tmux server (a launchd job), most
 likely for a prompt on the screen (seen in syspolicyd's log only). While it is held, every launch of the
 file waits, and each shell call fails after about 40 s with "code-mode host timed out waiting for session
-opening response". Opened once from an ssh shell first, it is let through, from the windows too. Nothing
-bosun reads changes; the live suite opens it once (codex_host_opened_once in tests/sandbox/live.sh).
+opening response". Opened once from an ssh shell first, it is let through, from the windows too. A new file
+with a new mark is held again, so a Homebrew upgrade asks again; Codex's own installer marks nothing.
+bosun doctor says so (install_finding); the live suite opens it once (codex_host_opened_once in
+tests/sandbox/live.sh).
 """
 
 from __future__ import annotations
@@ -559,6 +561,68 @@ def advisor_pairing(advisor: str, model: str) -> str:
     """It has no advisor, so there is nothing to pair."""
     del advisor, model
     return ""
+
+
+# Codex 0.174 runs a window's shell commands in this program beside codex, started at its first command.
+# A download mark (Homebrew's cask sets it) makes macOS hold that first launch when a window of bosun's
+# tmux server makes it, most likely for a prompt on the screen, and every command then fails
+# (docs/design/harnesses.md#the-code-mode-hosts-first-launch). Codex's own installer leaves only
+# com.apple.provenance, which holds nothing.
+CODE_MODE_HOST = "codex-code-mode-host"
+QUARANTINE = "com.apple.quarantine"
+
+
+def install_finding(agent_bin: str) -> tuple[str, str] | None:
+    """What bosun doctor says of the code-mode host beside <agent_bin> (resolved through its links, as
+    Homebrew's bin links to the cask's): fine with no download mark, or once it is seen running (macOS let
+    it start); a warning otherwise, since whether it was ever let through is kept where only root reads it
+    (syspolicyd's ExecPolicy), and a launch from a terminal leaves the mark as it was. None: no host there
+    (Codex before 0.174, or not installed). Reads only: it never launches the host or touches its mark."""
+    found = shutil.which(agent_bin)
+    if found is None:
+        return None
+    host = Path(os.path.realpath(found)).parent / CODE_MODE_HOST
+    if not host.is_file():
+        return None
+    if not download_marked(host):
+        return (
+            "ok",
+            f"Codex's code-mode host has no download mark, so macOS does not hold its first launch ({host})",
+        )
+    if host_running(host):
+        return "ok", f"Codex's code-mode host runs, so macOS let it start ({host})"
+    return "warn", (
+        f"Codex's code-mode host ({host}) carries macOS's download mark and is not running now: if it was "
+        "never opened, a Codex window's first command waits for a prompt on the screen, and every command "
+        "fails with 'code-mode host timed out'. Have Codex run one command in your terminal (codex \"run: "
+        f'echo ok") and answer macOS if it asks, or take the mark off yourself: xattr -d {QUARANTINE} {host}'
+    )
+
+
+def download_marked(path: Path) -> bool:
+    try:
+        result = subprocess.run(
+            ["xattr", "-p", QUARANTINE, str(path)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:  # no xattr (not macOS): nothing marks it
+        return False
+    return result.returncode == 0
+
+
+def host_running(path: Path) -> bool:
+    """Whether a process runs <path> itself (its command line starts with it), not one that only names it."""
+    result = subprocess.run(
+        ["ps", "-axww", "-o", "command="],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return any(line == str(path) or line.startswith(f"{path} ") for line in result.stdout.splitlines())
 
 
 def ready() -> bool:

@@ -642,3 +642,85 @@ class McpNamesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCodeModeHost(unittest.TestCase):
+    """What bosun doctor says of the code-mode host beside the codex the windows run (install_finding)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.bin = Path(os.path.realpath(self.tmp.name)) / "Caskroom" / "codex" / "0.174.0" / "bin"
+        self.bin.mkdir(parents=True)
+        self.codex = self.bin / "codex"
+        self.codex.write_text("")
+        self.codex.chmod(0o755)
+        self.link = Path(self.tmp.name) / "codex"  # as Homebrew's bin links to the cask's
+        self.link.symlink_to(self.codex)
+        self.host = self.bin / codex_state.CODE_MODE_HOST
+
+    def finding(self, mark: str | None, commands: str = "") -> tuple[str, str] | None:
+        def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            self.assertIs(kwargs.get("stdin"), subprocess.DEVNULL)
+            if argv[0] == "xattr":
+                self.assertEqual(argv[1:], ["-p", "com.apple.quarantine", str(self.host)])
+                return subprocess.CompletedProcess(argv, 0 if mark else 1, mark or "", "")
+            self.assertEqual(argv[0], "ps")
+            return subprocess.CompletedProcess(argv, 0, commands, "")
+
+        with mock.patch("subprocess.run", side_effect=run):
+            return codex_state.install_finding(str(self.link))
+
+    def test_no_host_beside_it_says_nothing(self) -> None:
+        self.assertIsNone(self.finding(None))
+
+    def test_a_codex_not_installed_says_nothing(self) -> None:
+        self.assertIsNone(codex_state.install_finding(str(Path(self.tmp.name) / "missing")))
+
+    def test_no_download_mark_is_fine(self) -> None:
+        # Codex's own installer leaves only com.apple.provenance, which holds nothing (a host ran for days so)
+        self.host.write_text("")
+        level, line = self.finding(None) or ("", "")
+        self.assertEqual(level, "ok")
+        self.assertIn("no download mark", line)
+        self.assertIn(str(self.host), line)
+
+    def test_a_marked_host_that_runs_was_let_through(self) -> None:
+        self.host.write_text("")
+        commands = f"/usr/bin/tmux -L bosun\n{self.host} --listen grpc+stdio://\n"
+        level, line = self.finding("0181;6b15a9d2;Homebrew Cask;369ED02E", commands) or ("", "")
+        self.assertEqual(level, "ok")
+        self.assertIn("runs", line)
+
+    def test_a_marked_host_not_seen_running_warns_with_what_to_do(self) -> None:
+        self.host.write_text("")
+        # a command that only names the host's path inside it is not the host running
+        commands = f"zsh -c timeout 60 '{self.host}' --help\n{self.host}-old --listen x\n"
+        level, line = self.finding("0181;6b15a9d2;Homebrew Cask;369ED02E", commands) or ("", "")
+        self.assertEqual(level, "warn")
+        self.assertIn("code-mode host timed out", line)
+        self.assertIn('codex "run: echo ok"', line)
+        self.assertIn(f"xattr -d com.apple.quarantine {self.host}", line)
+
+    def test_no_xattr_tool_counts_as_no_mark(self) -> None:
+        self.host.write_text("")
+
+        def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+            raise FileNotFoundError(argv[0])
+
+        with mock.patch("subprocess.run", side_effect=run):
+            level, _line = codex_state.install_finding(str(self.link)) or ("", "")
+        self.assertEqual(level, "ok")
+
+    def test_the_other_agents_have_nothing_to_say(self) -> None:
+        self.assertIsNone(claude_state.install_finding("claude"))
+        self.assertIsNone(agy_state.install_finding("agy"))
+
+    def test_the_agent_table_prints_it_for_doctor(self) -> None:
+        finding = ("warn", "the line")
+        with (
+            mock.patch.object(codex_state, "install_finding", return_value=finding),
+            mock.patch("sys.stdout") as out,
+        ):
+            self.assertEqual(agent_state.main(["install-finding", "codex", "codex"]), 0)
+        self.assertEqual("".join(call.args[0] for call in out.write.call_args_list), "warn\tthe line\n")
