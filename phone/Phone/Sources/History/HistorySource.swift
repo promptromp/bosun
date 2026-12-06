@@ -59,8 +59,10 @@ actor CloudHistoryPages: HistoryPages {
       if case .done = positions[zone] { return false }
       return true
     }
-    // Every zone is read down to the shallowest depth of those still open; all read: to the beginning.
-    let through = open.isEmpty ? Date.distantPast : open.compactMap { depth[$0] }.max()
+    // Every zone is read down to the shallowest depth of those still open (none while one has read nothing);
+    // all read: to the beginning.
+    let depths = open.compactMap { depth[$0] }
+    let through = open.isEmpty ? Date.distantPast : depths.count == open.count ? depths.max() : nil
     return HistoryPage(asks: asks.sorted { $0.sentAt > $1.sentAt }, through: through, more: !open.isEmpty)
   }
 
