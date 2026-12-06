@@ -7544,7 +7544,7 @@ HAND
   b_backups="$(find "$B_STATE/backups" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
   out="$(bb update --back --dry-run 2>&1)"
   check "--back over it keeps both stores, with what was written since" bash -c '
-    grep -q "ledger: kept, with what was written since (format 2, rules 1 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
+    grep -q "ledger: kept, with what was written since (format 2, rules 2 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
   bb update --back --yes >"$B/back2.out" 2>&1
   rc=$?
   check "--back --yes (exit 0): the link at v2, nothing frozen, no backup taken" bash -c '
@@ -7558,7 +7558,7 @@ HAND
 
   section update-branch "bosun update --branch: following a branch of the origin, and main again (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,libexec/bosun-update,libexec/bosun-settings,lib/update_back*.py,lib/update_facts.py,lib/update_lookup.py,lib/update_check.py,lib/settings.py,libexec/bosun-ledger'
   # An install of its own at v2, on the releases channel (bosun.env says so), its data v2's (the ledger at
-  # format 2, rules 1). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
+  # format 2, rules 2). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
   # data). (A branch older than the data in a store's rules goes through the same target-check as old-x does:
   # tests/unit/test_update_back.py reads the rules from a version's source, test_update_back_plan.py judges them.)
   mkdir -p "$WORK/r/share" "$WORK/r/state" "$WORK/r/config"
