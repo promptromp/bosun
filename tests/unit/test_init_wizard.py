@@ -177,9 +177,14 @@ class ReposTest(unittest.TestCase):
     def test_the_most_used_is_on_and_the_rest_listed(self) -> None:
         _, ui = run("q")
         self.assertIn("[x] (1)  ~/d/api", ui.screens[0])
-        self.assertIn("400 prompts", ui.screens[0])
+        self.assertIn("you typed 400 prompts here in the last 30 days", ui.screens[0])
         self.assertIn("[ ] (2)  ~/d/web", ui.screens[0])
         self.assertIn("[ ] (3)  ~/d/toy", ui.screens[0])
+
+    def test_the_count_says_what_it_counts(self) -> None:
+        self.assertEqual(init_wizard.used_label(1, 30), "you typed 1 prompt here in the last 30 days")
+        self.assertEqual(init_wizard.used_label(12, 14), "you typed 12 prompts here in the last 14 days")
+        self.assertEqual(init_wizard.used_label(0, 30), "")  # found in the usual folders: no count to show
 
     def test_a_digit_switches_a_repo(self) -> None:
         answers, ui = run(["1", "3", *ALL_RECOMMENDED])
