@@ -175,7 +175,8 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(saved["journal"]["digest"], state_hash(saved), "the digest of what it holds")
         self.assertEqual(result.conflicts, [], "conflicts in the rebuild")
         del saved["journal"]
-        self.assertEqual(canonical(result.ledger).decode(), canonical(saved).decode(), "the rebuild")
+        rebuilt = {**result.ledger, "version": ledger.LEDGER_FORMAT}  # as ledger.rebuilt saves it
+        self.assertEqual(canonical(rebuilt).decode(), canonical(saved).decode(), "the rebuild")
 
     def replay_step(self, label: str, step: dict[str, Any], scratch: Scratch) -> None:
         command = REAL_COMMANDS[step["command_id"]] if "command_id" in step else lines(step["run"])

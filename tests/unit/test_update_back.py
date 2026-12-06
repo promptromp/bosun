@@ -40,9 +40,15 @@ NOW = datetime(2026, 11, 18, 14, 2, 7, tzinfo=UTC)
 
 
 def source(
-    folder: Path, *, ledger_format: int = 1, rules: int = 1, kg_format: int = 1, kg_rules: int = 1
+    folder: Path,
+    *,
+    ledger_format: int = ledger.LEDGER_FORMAT,
+    rules: int = 1,
+    kg_format: int = 1,
+    kg_rules: int = 1,
 ) -> None:
-    """The lines of a version's source the back reads its formats and rules versions from."""
+    """The lines of a version's source the back reads its formats and rules versions from: by default both
+    versions in the ledger format of this code, which writes the ledger the tests go back over."""
     lib = folder / "lib"
     lib.mkdir(exist_ok=True)
     (lib / "ledger.py").write_text(f"LEDGER_FORMAT = {ledger_format}\nRULES_VERSION = {rules}\n")
@@ -59,7 +65,7 @@ class BackWorld(World):
         source(self.old)
         source(self.new)
         self.update_backup = update_backups.take(
-            self.state, self.config, FROM, TO, {"ledger": 1, "knowledge": 0}, NOW
+            self.state, self.config, FROM, TO, {"ledger": ledger.LEDGER_FORMAT, "knowledge": 0}, NOW
         )
         versions.point(self.install, self.new)
         self.over = self.record("done", backup=str(self.update_backup))
@@ -315,7 +321,8 @@ class KeepTest(BackWorld):
         self.assertEqual((found.plan.from_commit, found.plan.to_commit), (TO, FROM))
         self.assertEqual((found.plan.migrations, found.plan.keys_added, found.plan.blockers), ((), (), ()))
         text = update_back_plan.render(found.plan, found.back)
-        self.assertIn("ledger: kept, with what was written since (format 1, rules 1 in both)", text)
+        kept = f"ledger: kept, with what was written since (format {ledger.LEDGER_FORMAT}, rules 1 in both)"
+        self.assertIn(kept, text)
 
     def test_it_switches_back_and_keeps_what_was_written_since(self) -> None:
         seen: list[str] = []
@@ -513,7 +520,7 @@ class CommandTest(BackWorld):
         self.assertEqual((code, err), (1, f"bosun update: {update_back_plan.NOTHING_FINISHED}\n"))
 
     def test_the_target_check_refuses_a_version_older_than_the_data(self) -> None:
-        source(self.old, rules=0, ledger_format=1)
+        source(self.old, rules=0)
         self.assertEqual(self.main("target-check", str(self.old), "main")[0], 0)  # its source says no rules
         source(self.new, rules=2)  # the installed version's rules, under which the data is
         source(self.old, rules=1)

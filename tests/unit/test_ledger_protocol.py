@@ -60,6 +60,12 @@ def without_journal(data: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in data.items() if key != "journal"}
 
 
+def in_format(rebuilt: dict[str, Any]) -> dict[str, Any]:
+    """The journal's rebuild as ledger.rebuilt saves it: in the code's format (the pure rebuild starts from
+    ledger_changes.EMPTY, format 1, and never compares the version: it is the file's own)."""
+    return {**rebuilt, "version": ledger.LEDGER_FORMAT}
+
+
 def contiguous(changes: list[Change]) -> bool:
     """Whether each file's changes are numbered 1..n, with no gap and none twice."""
     by_file: dict[str, list[int]] = {}
@@ -81,7 +87,9 @@ class JournalChecks(unittest.TestCase):
         data = saved(state_dir)
         self.assertEqual(ledger.saved_position(data), found.position())
         self.assertEqual(data["journal"]["digest"], state_hash(data))
-        self.assertEqual(canonical(result.ledger).decode(), canonical(without_journal(data)).decode())
+        self.assertEqual(
+            canonical(in_format(result.ledger)).decode(), canonical(without_journal(data)).decode()
+        )
 
 
 class ProtocolTestCase(JournalChecks):
@@ -968,14 +976,14 @@ class OutsideEditTest(ProtocolTestCase):
         rebuild, never says nothing was written after journaling its change, and validate passes.
         The version is the file's, not what the journal holds: no "taken in" note (R70)."""
         data = saved()
-        data["version"] = 1.0
+        data["version"] = float(ledger.LEDGER_FORMAT)
         ledger.STORE.ledger_file.write_text(json.dumps(data))
         said = io.StringIO()
         with contextlib.redirect_stderr(said):
             run("note", REVIEW_ID, "after a float version")
         self.assertEqual(said.getvalue(), "")
         self.assertEqual(self.notes(REVIEW_ID)[-1], "after a float version")
-        self.assertEqual(saved()["version"], 1)
+        self.assertEqual(saved()["version"], ledger.LEDGER_FORMAT)
         self.assertEqual(run("validate", "--journal"), ("ledger is valid", 0))
         self.assert_the_journal_rebuilds_the_file()
 
@@ -1065,6 +1073,9 @@ class GenesisTest(JournalChecks):
         self.addCleanup(self.tmp.cleanup)
         ledger.configure(self.tmp.name)
         self.data = self.old_ledger()
+        self.data["version"] = (
+            ledger.LEDGER_FORMAT
+        )  # as bosun update's migrations leave it, before its first write
         ledger.STORE.ledger_file.write_text(json.dumps(self.data, indent=2, sort_keys=True))
 
     def old_ledger(self) -> dict[str, Any]:
@@ -1172,13 +1183,13 @@ class GenesisTest(JournalChecks):
     def test_a_float_version_from_before_journals_is_the_rebuilds_with_no_note(self) -> None:
         """File metadata is not what the journal holds: a float version is replaced, silently, by
         the one the rebuild gives, so the file is the rebuild from genesis on (R70)."""
-        self.data["version"] = 1.0
+        self.data["version"] = float(ledger.LEDGER_FORMAT)
         ledger.STORE.ledger_file.write_text(json.dumps(self.data))
         said = io.StringIO()
         with contextlib.redirect_stderr(said):
             run("note", self.OLD_TASK, "first write")
         self.assertEqual(said.getvalue(), "")
-        self.assertEqual(saved()["version"], 1)
+        self.assertEqual(saved()["version"], ledger.LEDGER_FORMAT)
         self.assertEqual(run("validate", "--journal"), ("ledger is valid", 0))
         self.assert_the_journal_rebuilds_the_file()
 

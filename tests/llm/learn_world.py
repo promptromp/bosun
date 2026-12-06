@@ -18,6 +18,8 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
+import ledger  # lib/ is on the path of both its users (test_learn, learn_eval)
+
 
 # ruff: noqa: E501  (fixture commands and subjects stay on one line, as the sessions typed them)
 
@@ -805,7 +807,9 @@ def build(base: Path) -> LearnWorld:
     logs = world.state / "logs"
     logs.mkdir(parents=True)
     (world.state / "ledger.json").write_text(
-        json.dumps({"version": 1, "items": ledger_items(), "sources": {}, "runs": {}}, indent=2)
+        json.dumps(
+            {"version": ledger.LEDGER_FORMAT, "items": ledger_items(), "sources": {}, "runs": {}}, indent=2
+        )
     )
     for day in (MONDAY, TUESDAY, WEDNESDAY):
         (logs / f"checkin-{day:%Y-%m-%d}.log").write_text(checkin_log(day))

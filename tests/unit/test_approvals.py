@@ -345,6 +345,39 @@ class ProposeTest(ApprovalsTestCase):
         self.propose_touch(command=TOUCH + "2")
         self.assertNotIn("approval", self.item(PR)["proposal"])
 
+    def test_a_recap_is_kept_with_the_proposal_and_listed_under_it(self) -> None:
+        """971nnp: what, why, what each answer leads to; the same text in `ledger list` as on the phone."""
+        recap = "What: merge it, CI green.\nYes: merged. No: it waits.\nIf no answer: it waits."
+        with mock.patch("sys.stdin", io.StringIO(recap + "\n")):
+            run("propose", PR, "merge it", "--recap", "-")
+        self.assertEqual(self.item(PR)["proposal"]["recap"], recap)
+        listed = run("list", "--proposals")
+        self.assertIn(
+            "PENDING: merge it\n      What: merge it, CI green.\n      Yes: merged. No: it waits.", listed
+        )
+        self.assertEqual(run("validate", "--journal"), ("ledger is valid", 0))
+
+    def test_the_same_proposal_with_a_new_recap_keeps_its_approval(self) -> None:
+        self.propose_touch()
+        run("approve", PR, "--quote", QUOTE)
+        approval = self.item(PR)["proposal"]["approval"]
+        out = run("propose", PR, "--run", TOUCH, "--recap", "What: touch the file.")
+        self.assertIn("recap of the proposal pending", out)
+        self.assertEqual(self.item(PR)["proposal"]["approval"], approval)
+        self.assertEqual(self.item(PR)["history"][-1]["event"], "recap-updated")
+        self.assertIn("unchanged", run("propose", PR, "--run", TOUCH, "--recap", "What: touch the file."))
+
+    def test_a_recap_over_the_limits_is_refused(self) -> None:
+        for recap, why in [
+            ("x" * (ledger.RECAP_MAX + 1), f"{ledger.RECAP_MAX + 1} characters; at most {ledger.RECAP_MAX}"),
+            ("\n".join("abcde"), "5 lines; at most 4"),
+        ]:
+            with self.subTest(why=why), self.assertRaisesRegex(ledger.LedgerError, why):
+                run("propose", PR, "merge it", "--recap", recap)
+        self.assertIsNone(self.item(PR).get("proposal"))
+        with self.assertRaisesRegex(ledger.LedgerError, "only one of"):
+            run("propose", PR, "-", "--recap", "-")
+
     def test_fyi_outreach_may_follow_a_merge_but_questions_may_not(self) -> None:
         run("transition", PR, "merged", "--note", "merged")
         run("reach-out", PR, "--to", "the team", "--subject", "merged and on staging", "--purpose", "fyi")

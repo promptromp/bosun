@@ -273,7 +273,7 @@ copy_checkout() { # [<name of the bundle in the VM>]
     tests/sandbox/e2e_lib.sh tests/sandbox/e2e_parts.sh tests/sandbox/update_quit_probe.sh tests/sandbox/acme_week.sh tests/sandbox/claude-stand-in \
     tests/sandbox/gh-stand-in tests/sandbox/drive.py tests/sandbox/live.sh tests/sandbox/live_agy.sh tests/sandbox/live \
     tests/sandbox/mcp_probe_server.py \
-    tests/sandbox/acme_year.py tests/fixtures/knowledge/acme-import.jsonl
+    tests/sandbox/acme_year.py tests/fixtures/knowledge/acme-import.jsonl lib/ledger.py
   to_vm "$CLONE" "$WORK/e2e.tgz" e2e.tgz || die "could not copy the test"
   in_vm "$CLONE" 'mkdir -p e2e && tar -xzf e2e.tgz -C e2e' || die "could not unpack the test"
 }

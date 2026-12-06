@@ -2,10 +2,11 @@
 # Usage: tests/sandbox/update_patch.sh [--failing | --again] <copy of bosun>
 #
 # Makes "the next version" of bosun out of a copy of it, for the update's tests (tests/smoke.sh,
-# "bosun update"): the ledger's format goes to 2, with the migration that takes it there, one line
+# "bosun update"): the ledger's format goes up by one (from the copy's, N, to N+1), with the migration
+# that takes it there added to the copy's own, one line
 # of the orchestrator's policy changes, the repo sessions' hook settings change (their Stop hook's
 # timeout, so each repo window's launch changed and the update restarts it), and the format's digest
-# is recorded under 2 (tests/unit/test_store_formats.py). Only the copy changes; commit it to have the
+# is recorded under N+1 (tests/unit/test_store_formats.py). Only the copy changes; commit it to have the
 # new version.
 #
 # The migration records the field `update_patch` in ledger.json, stamped as a write saves it, so the
@@ -14,7 +15,7 @@
 # while writes are paused.
 #   --failing  the migration changes ledger.json, then fails, on the real data only (the rehearsal's
 #              copy passes): a failure inside the freeze, which the update puts back
-#   --again    the version after the next one: all of the next one (the ledger's format 2 among it), and
+#   --again    the version after the next one: all of the next one (the ledger's format N+1 among it), and
 #              another line of policy.md changed, so that it is a version of its own that reads the data as
 #              the next one does: an update to it changes nothing a version reads the data by, and going back
 #              over it restores nothing (bosun update --back)
@@ -50,6 +51,7 @@ TREE="$1"
 }
 
 python3 - "$TREE" "$FAILING" "$AGAIN" <<'PY'
+import re
 import sys
 from pathlib import Path
 
@@ -63,7 +65,11 @@ def replace_once(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new))
 
 
-replace_once(tree / "lib" / "ledger.py", "\nLEDGER_FORMAT = 1\n", "\nLEDGER_FORMAT = 2\n")
+found = re.search(r"^LEDGER_FORMAT = (\d+)$", (tree / "lib" / "ledger.py").read_text(), re.MULTILINE)
+if not found:
+    raise SystemExit("update_patch.sh: lib/ledger.py sets no LEDGER_FORMAT")
+old, new = int(found.group(1)), int(found.group(1)) + 1
+replace_once(tree / "lib" / "ledger.py", f"\nLEDGER_FORMAT = {old}\n", f"\nLEDGER_FORMAT = {new}\n")
 
 fail = (
     '    if not rehearsal:\n'
@@ -72,7 +78,7 @@ fail = (
     else ""
 )
 migration = f'''def _update_patch(ctx: Context) -> int:
-    """tests/sandbox/update_patch.sh: the ledger from format 1 to 2, the field update_patch added."""
+    """tests/sandbox/update_patch.sh: the ledger from format {old} to {new}, the field update_patch added."""
     import json as _json
     import os as _os
     import time as _time
@@ -90,8 +96,12 @@ migration = f'''def _update_patch(ctx: Context) -> int:
 {fail}    return len(data.get("items", {{}}))
 
 
-REGISTRY: tuple[Migration, ...] = (Migration("ledger", 1, 2, _update_patch, "{{n}} items migrated"),)'''
-replace_once(tree / "lib" / "migrations.py", "REGISTRY: tuple[Migration, ...] = ()", migration)
+REGISTRY = (*REGISTRY, Migration("ledger", {old}, {new}, _update_patch, "{{n}} items migrated"))
+
+
+'''
+anchor = "# Each store's format in this code, in the order they are migrated (the lock order).\n"
+replace_once(tree / "lib" / "migrations.py", anchor, migration + anchor)
 
 replace_once(
     tree / "lib" / "common.sh",
@@ -111,6 +121,6 @@ digests = tree / "tests" / "unit" / "test_store_formats.py"
 text = digests.read_text()
 start = text.index('    "ledger": {\n')
 end = text.index("    },\n", start)
-entry = f'        2: "{ledger.format_digest()}",  # pragma: allowlist secret\n'
+entry = f'        {new}: "{ledger.format_digest()}",  # pragma: allowlist secret\n'
 digests.write_text(text[:end] + entry + text[end:])
 PY

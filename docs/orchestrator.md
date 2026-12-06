@@ -248,7 +248,15 @@ leaves you without one:
       --option '6a: per line, then total' --option '6b: total first, round once' --details '<what each leads to>'
 
 It takes 2 to 6 options, each a short label of at most 40 characters (the phone's buttons; the rest goes in
-`--details`), or none, for a question only you can answer in your own words (a budget, a name):
+`--details`, the decision's recap, whose first line your phone shows on its card), or none, for a question only you
+can answer in your own words (a budget, a name). `--recommend '<option>'` names the option the orchestrator
+recommends: the phone stars it and offers it in one tap.
+
+A proposal carries a recap too: `bosun ledger propose '<id>' '<action>' --recap -` with up to four lines (what it is
+and why, what each answer leads to, the recommendation, what happens without an answer; at most 400 characters).
+`ledger list` prints it under the proposal, your phone shows its first line on the card and all of it on the
+request's page, and the orchestrator repeats that same recap when it lists the proposal again. A decision without
+options:
 
     bosun ledger decide '<item id>' --subject 'What budget for the paid live runs?' --details '<what they cost>'
 

@@ -51,10 +51,11 @@ LEARNING_EFFECT = (
     "Reject closes it, rejected from the phone."
 )
 AT_MAC_CATEGORY = "ASK_AT_MAC"
-# A decision (lib/decisions.py): a choice the phone already shows with its buttons, with no recommendation
-# (the ledger keeps none yet), and my own words (voice or typed) for an answer of my own.
+# A decision (lib/decisions.py): a choice the phone already shows with its buttons, its recommended option
+# starred when it has one, and my own words (voice or typed) for an answer of my own.
 DECISION_KIND = "question"
 DECISION_CATEGORY = "ASK_CHOICE_NOREC"
+DECISION_RECOMMENDED_CATEGORY = "ASK_CHOICE"
 DECISION_EFFECT = (
     "Your choice goes to the orchestrator, which passes it to the work that waits on it. "
     "It approves nothing: an action it leads to is still proposed to you."
@@ -115,6 +116,7 @@ class DecisionFacts:
     parent: str  # the work item it belongs to, or ""
     parent_title: str
     opened_at: datetime  # when it was put to me (again)
+    recommended: int | None = None  # the recommended option, 1-based (the phone's star)
 
 
 @dataclass(frozen=True)
@@ -333,6 +335,7 @@ def _decision(facts: PhoneFacts, decision: DecisionFacts) -> tuple[datetime, dic
     """A decision as a choice the phone answers with one of its options, or my own words
     (docs/design/phone-relay.md, "Decisions on the phone")."""
     since = _aware(decision.opened_at)
+    category = DECISION_CATEGORY if decision.recommended is None else DECISION_RECOMMENDED_CATEGORY
     about = decision.parent_title or decision.parent
     body = decision.details or (f"For: {about}" if about else "")
     entry: dict[str, Any] = {
@@ -342,16 +345,16 @@ def _decision(facts: PhoneFacts, decision: DecisionFacts) -> tuple[datetime, dic
         "title": decision.subject[:PROPOSAL_TEXT_MAX],
         "body": body[:PROPOSAL_TEXT_MAX],
         "options": list(decision.options),
-        "recommended": None,
+        "recommended": decision.recommended,
         "takesText": True,
         "effect": DECISION_EFFECT,
-        "category": DECISION_CATEGORY,
+        "category": category,
         "variant": "active",
         "since": _time(since),
         "item": decision.item_id,
         "subtitle": (f"Decision · {about}" if about else "Decision")[:PROPOSAL_TEXT_MAX],
     }
-    entry.update(_hold(facts, since, DECISION_CATEGORY))
+    entry.update(_hold(facts, since, category))
     return since, entry
 
 

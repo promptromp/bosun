@@ -796,8 +796,8 @@ def without_journal(data: dict[str, Any]) -> dict[str, Any]:
 
 def as_rebuilt(data: dict[str, Any]) -> dict[str, Any]:
     """<data> as the rebuild gives it: every section (a ledger never given `said` has none), no
-    journal position."""
-    return {**copy.deepcopy(EMPTY), **without_journal(data)}
+    journal position, and EMPTY's version (the file's own: ledger.rebuilt puts the code's format on it)."""
+    return {**copy.deepcopy(EMPTY), **without_journal(data), "version": EMPTY["version"]}
 
 
 def committed(journal: Journal, edits: list[Edit], cmd: str = "test") -> list[Change]:
@@ -1052,7 +1052,7 @@ class TestRebuild(unittest.TestCase):
         data = json.loads(FIXTURE.read_text())
         result = rebuild(journaled(diff(EMPTY, data)), ledger.RULES)
         self.assertEqual(result.conflicts, [])
-        self.assertEqual(result.ledger, data)
+        self.assertEqual(result.ledger, as_rebuilt(data))
 
     def test_history_that_quotes_me_keeps_its_place(self) -> None:
         history = [
@@ -1534,7 +1534,7 @@ class RealWritesTest(PostToolUseTestCase):
             written = as_rebuilt(after)
             self.assertEqual(result.ledger, written)
         final = json.loads(ledger.STORE.ledger_file.read_text())
-        self.assertEqual(rebuild(journal.changes(), ledger.RULES).ledger, without_journal(final))
+        self.assertEqual(rebuild(journal.changes(), ledger.RULES).ledger, as_rebuilt(final))
         every = {"item.create", "item.delete", "item.set", "item.state", "item.append", "item.drop"}
         every |= {"item.link", "item.unlink", "map.put", "map.delete", "said.append", "said.drop"}
         self.assertEqual(set(ops), every)  # the work reached every op
@@ -1549,7 +1549,8 @@ class RealWritesTest(PostToolUseTestCase):
         def checking(data: dict[str, Any]) -> None:
             save(data)
             result = rebuild(found.changes(), ledger.RULES)
-            checked.append((result.conflicts, state_hash(result.ledger) == state_hash(data)))
+            in_format = {**result.ledger, "version": data["version"]}  # as ledger.rebuilt saves it
+            checked.append((result.conflicts, state_hash(in_format) == state_hash(data)))
 
         with mock.patch.object(ledger, "save", checking):
             self.work()

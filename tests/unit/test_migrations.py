@@ -22,6 +22,7 @@ import knowledge
 import knowledge_store
 import ledger
 import migrations
+import update_gate
 import validation
 
 
@@ -91,13 +92,18 @@ class MigrationTest(unittest.TestCase):
         shutil.copy(FIXTURES / "ledger-1.json", self.ledger_file())
 
     def make_journaled_ledger(self) -> None:
-        """A ledger with a journal, made by real writes."""
+        """A ledger of format 1 with a journal, made by real writes of a bosun that wrote format 1."""
         ledger.configure(self.ctx.state_dir)
-        for number in (12, 14):
-            args = ledger.build_parser().parse_args(
-                ["upsert", f"review:acme/exporter#{number}", "--kind", "review-request", "--title", "T"]
-            )
-            args.func(args)
+        with mock.patch.object(ledger, "LEDGER_FORMAT", 1):
+            for number in (12, 14):
+                self.ledger_write("upsert", f"review:acme/exporter#{number}", "--kind", "review-request")
+
+    @staticmethod
+    def ledger_write(*argv: str) -> None:
+        args = ledger.build_parser().parse_args(
+            [*argv, "--title", "T"] if argv[0] == "upsert" else list(argv)
+        )
+        args.func(args)
 
     def make_knowledge(self) -> knowledge_store.Paths:
         paths = self.ctx.knowledge
@@ -267,6 +273,7 @@ class TestRun(MigrationTest):
 
     def test_nothing_to_migrate_changes_nothing(self) -> None:
         self.from_fixture()
+        migrations.run(self.ctx)
         before = self.ledger_file().read_text()
         self.assertEqual(migrations.run(self.ctx), [])
         self.assertEqual(self.ledger_file().read_text(), before)
@@ -304,6 +311,54 @@ class TestRun(MigrationTest):
         with mock.patch.dict(migrations.FORMATS, {"ledger": 2}):
             migrations.run(self.ctx, [ADD_X])
         self.assertEqual([f["kind"] for f in ledger.validate_unlocked(self.ctx.state_dir)], ["edited"])
+
+
+class TestLedger2(MigrationTest):
+    """The real step of the ledger from format 1 to 2 (a decision's recommended option, a proposal's recap),
+    on what an older bosun left: a ledger from before journals, and one with a journal."""
+
+    CHANGED = "0 items changed (a decision can now carry a recommended option, a proposal a recap)"
+
+    def test_a_ledger_from_before_journals_goes_to_format_2_once_and_stays_valid(self) -> None:
+        self.from_fixture()
+        items = json.loads(self.ledger_file().read_text())["items"]
+        first, second = migrations.run(self.ctx), migrations.run(self.ctx)
+        self.assertEqual((first, second), ([migrations.Applied("ledger", 1, 2, self.CHANGED)], []))
+        self.assertEqual(ledger.store_format(self.ctx.state_dir), 2)
+        self.assertEqual(json.loads(self.ledger_file().read_text())["items"], items)
+        found = ledger.validate_unlocked(self.ctx.state_dir)
+        self.assertEqual([f["detail"] for f in found], [validation.NO_JOURNAL_YET])
+
+    def test_a_journaled_ledger_goes_to_format_2_and_takes_the_new_fields(self) -> None:
+        self.make_journaled_ledger()
+        with self.assertRaisesRegex(update_gate.StoreOlder, "format 1"):  # refused until it is migrated
+            self.ledger_write("upsert", "task:2026-12-06/aaaaaa", "--kind", "task")
+        self.assertEqual(migrations.run(self.ctx), [migrations.Applied("ledger", 1, 2, self.CHANGED)])
+        self.assertEqual(ledger.validate_unlocked(self.ctx.state_dir), [])
+        self.ledger_write("upsert", "task:2026-12-06/aaaaaa", "--kind", "task")
+        self.ledger_write(
+            "transition", "task:2026-12-06/aaaaaa", "accepted", "--note", "taken", "--evidence", "user: y"
+        )
+        self.ledger_write(
+            "decide",
+            "task:2026-12-06/aaaaaa",
+            "--subject",
+            "Which?",
+            "--option",
+            "A",
+            "--option",
+            "B",
+            "--recommend",
+            "B",
+        )
+        self.ledger_write(
+            "propose", "review:acme/exporter#12", "review it", "--recap", "What: a review.\nYes: done."
+        )
+        self.assertEqual(ledger.validate_unlocked(self.ctx.state_dir), [])
+        items = ledger.load_at(self.ctx.state_dir)["items"]
+        [decision] = [item for item in items.values() if item["kind"] == "decision"]
+        self.assertEqual(decision["fields"]["recommended"], "B")
+        self.assertEqual(items["review:acme/exporter#12"]["proposal"]["recap"], "What: a review.\nYes: done.")
 
 
 class TestConfig(MigrationTest):

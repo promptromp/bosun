@@ -138,7 +138,9 @@ Ledger = dict[str, Any]
 
 # The version of what ledger.json holds on disk, written to it as "version": bumped, with a
 # migration, when format_digest changes (tests/unit/test_store_formats.py; CLAUDE.md, "A data format change").
-LEDGER_FORMAT = 1
+# 2: a decision's recommended option (fields.recommended) and a proposal's recap (proposal.recap). A comment
+# never goes on the line itself: another version reads it as text (update_facts.formats_in).
+LEDGER_FORMAT = 2
 # The journal every write goes through (lib/journal.py, docs/design/sync.md): the ledger's stream;
 # the version of the rules its changes are checked against when rebuilt (RULES: KINDS' transitions
 # and lineage's link rules), bumped by hand when a change to them would rebuild old changes
@@ -2058,8 +2060,10 @@ def check_spec_options(args: argparse.Namespace) -> None:
     given = [name for name in SPEC_OPTIONS if getattr(args, name)]
     if len(given) > 1:
         raise LedgerError("give one action spec: --send, --run or --tool")
-    if [args.action, args.text, args.args_json].count(STDIN) > 1:
-        raise LedgerError("only one of the action, --text and --args-json can be read from stdin (-)")
+    if [args.action, args.text, args.args_json, args.recap].count(STDIN) > 1:
+        raise LedgerError(
+            "only one of the action, --text, --args-json and --recap can be read from stdin (-)"
+        )
     if given:
         check_spec_parts(args)
     elif any(getattr(args, name) for name in SPEC_PARTS):
@@ -2105,6 +2109,37 @@ def check_spec_fits(item: Item, spec: dict[str, Any] | None) -> None:
         raise LedgerError(f"{item['id']} goes out by {channel}, not Slack; fix its channel first (upsert)")
 
 
+# A proposal's recap (policy.md, "Presenting a plan"): what it is and why it came up, what each answer
+# leads to, the recommendation and what happens with no answer; shown first on the phone's card and under
+# the proposal in `ledger list`, so the recap in chat and on the phone are one text.
+RECAP_MAX = 400
+RECAP_LINES = 4
+
+
+def recap_problem(recap: str) -> str | None:
+    """Why <recap> cannot be a proposal's recap: at most RECAP_MAX characters on at most RECAP_LINES lines."""
+    lines = [line for line in recap.splitlines() if line.strip()]
+    if len(recap) > RECAP_MAX:
+        return (
+            f"--recap is {len(recap)} characters; at most {RECAP_MAX}: what, why, what each answer leads to"
+        )
+    if len(lines) > RECAP_LINES:
+        return (
+            f"--recap has {len(lines)} lines; at most {RECAP_LINES}: what, options, recommendation, no answer"
+        )
+    return None
+
+
+def read_recap(value: str | None) -> str:
+    """The recap given with --recap (- reads it from stdin), checked; "" for none."""
+    if value is None:
+        return ""
+    recap = read_stdin("--recap") if value == STDIN else value.strip()
+    if why := recap_problem(recap):
+        raise LedgerError(why)
+    return recap
+
+
 def same_pending(existing: dict[str, Any] | None, action: str, spec: dict[str, Any] | None) -> bool:
     """Whether <existing> already proposes this, and was not used up (approved and carried out)."""
     if not existing or existing["action"] != action or existing.get("spec") != spec:
@@ -2112,15 +2147,30 @@ def same_pending(existing: dict[str, Any] | None, action: str, spec: dict[str, A
     return not ((existing.get("approval") or {}).get("used_at") or existing.get("auto_approved"))
 
 
-def set_proposal(item: Item, action: str, spec: dict[str, Any] | None) -> str:
+def set_proposal(item: Item, action: str, spec: dict[str, Any] | None, recap: str = "") -> str:
     existing = item.get("proposal")
     if existing:
         record(item, "proposal-replaced", existing["action"])
-    item["proposal"] = {"action": action, "proposed_at": now(), **({"spec": spec} if spec else {})}
+    item["proposal"] = {
+        "action": action,
+        "proposed_at": now(),
+        **({"spec": spec} if spec else {}),
+        **({"recap": recap} if recap else {}),
+    }
     record(item, "proposed", action)
     if is_outreach(item) and item["state"] == "draft":
         return "; " + transition_item(item, "proposed", "outgoing message proposed", None, {})
     return ""
+
+
+def same_proposal_again(item: Item, existing: dict[str, Any], recap: str) -> str:
+    """The same proposal again: unchanged, but for a new recap, which takes the old one's place (the action my
+    approval is for stays as it was, so it needs no new yes)."""
+    if recap and recap != existing.get("recap"):
+        existing["recap"] = recap
+        record(item, "recap-updated", recap)
+        return f"ok: recap of the proposal pending on {item['id']} updated"
+    return f"unchanged: {item['id']} already has this proposal pending since {existing['proposed_at']}"
 
 
 def cmd_propose(args: argparse.Namespace) -> str:
@@ -2128,6 +2178,7 @@ def cmd_propose(args: argparse.Namespace) -> str:
     if args.action == STDIN:
         args.action = read_stdin("propose")
     action = args.action or approvals.describe(spec or {})
+    recap = read_recap(args.recap)
     with locked_ledger(write=True) as ledger:
         item = get_item(ledger, args.id)
         if not is_open(item):
@@ -2135,8 +2186,8 @@ def cmd_propose(args: argparse.Namespace) -> str:
         check_spec_fits(item, spec)
         existing = item.get("proposal")
         if existing and same_pending(existing, action, spec):
-            return f"unchanged: {args.id} already has this proposal pending since {existing['proposed_at']}"
-        moved = set_proposal(item, action, spec)
+            return same_proposal_again(item, existing, recap)
+        moved = set_proposal(item, action, spec, recap)
     then = f". Once I approve it: bosun ledger approve '{args.id}' --quote '<my exact words>'" if spec else ""
     return f"ok: proposal pending on {args.id}{moved}{then}"
 
@@ -3087,6 +3138,9 @@ def outreach_lines(item: Item, items: dict[str, Item]) -> list[str]:
         lines.append(f"  reply:    {fields['answer']} ({fields['reply_ref']})")
     if item.get("proposal"):
         lines.append(f"  PENDING:  {item['proposal']['action']}")
+        lines += [
+            f"  recap:    {line.strip()}" for line in str(item["proposal"].get("recap") or "").splitlines()
+        ]
     return lines
 
 
@@ -3174,7 +3228,9 @@ def decision_parent(ledger: Ledger, parent_id: str | None) -> None:
 def cmd_decide(args: argparse.Namespace) -> str:
     """Put a choice to me with its options, or a question for my words (no --option); prints its id first."""
     check_line("--subject", args.subject, LONGER_IN_DETAILS)
-    if why := decisions.option_problem(args.option or []):
+    if why := decisions.option_problem(args.option or []) or decisions.recommended_problem(
+        args.option or [], args.recommend
+    ):
         raise LedgerError(why)
     details = read_details(args.details)
     with locked_ledger(write=True) as ledger:
@@ -3183,11 +3239,13 @@ def cmd_decide(args: argparse.Namespace) -> str:
         if existing:
             return f"{existing['id']}\nunchanged: {existing['id']} is already open, put to me"
         decision_id = mint_id(ledger["items"], f"{decisions.PREFIX}{args.parent or utc_today()}/")
-        item = decisions.new_item(decision_id, args.subject, args.option or [], details, args.parent, now())
+        asked = decisions.Question(args.subject, args.option or [], details, args.recommend)
+        item = decisions.new_item(decision_id, asked, args.parent, now())
+        fields = item["fields"]
         record(
             item,
             "created",
-            f"{args.subject} ({decisions.options_text(item['fields']['options'])})",
+            f"{args.subject} ({decisions.options_text(fields['options'], fields.get('recommended'))})",
             state=decisions.OPEN,
         )
         ledger["items"][decision_id] = item
@@ -3561,7 +3619,13 @@ def pending_marker(item: Item) -> str:
         return ""
     plain = approvals.needs_you_now(item) and not (approvals.used_grant(proposal) or {}).get("failed")
     label = "" if plain else f" ({approvals.label_now(item)})"
-    return f" | PENDING{label}: {proposal['action']}"
+    return f" | PENDING{label}: {proposal['action']}{recap_marker(proposal)}"
+
+
+def recap_marker(proposal: Item) -> str:
+    """The proposal's recap, on lines of their own under its item's line in `ledger list`."""
+    recap = str(proposal.get("recap") or "")
+    return "".join(f"\n      {line.strip()}" for line in recap.splitlines() if line.strip())
 
 
 def item_row(item: Item, view: View) -> str:
@@ -5288,6 +5352,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
             (("--run",), {}),
             (("--tool",), {}),
             (("--args-json",), {}),
+            (("--recap",), {}),
         ],
     ),
     "approve": (cmd_approve, [(("id",), {}), (("--quote",), {"required": True})]),
@@ -5343,6 +5408,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
             (("parent",), {"nargs": "?"}),
             (("--subject", "--question"), {"dest": "subject", "required": True}),
             (("--option",), {"action": "append"}),
+            (("--recommend",), {}),
             (("--details",), {}),
         ],
     ),

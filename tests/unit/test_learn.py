@@ -382,7 +382,7 @@ class UpdateGateTest(LearnCase):
         self.newer_ledger(ledger.LEDGER_FORMAT + 1)
         code, out = self.run_learn()
         self.assertEqual(code, 1)
-        refused = str(update_gate.StoreNewer("ledger", 2, 1))
+        refused = str(update_gate.StoreNewer("ledger", ledger.LEDGER_FORMAT + 1, ledger.LEDGER_FORMAT))
         self.assertEqual(out.strip().splitlines()[-1], f"learn: {refused}")  # one line, no run again
         self.assertIn(f"ERROR: {refused}", out)  # the run's log line, as for any failed run
         run = self.state().runs[-1]
@@ -478,6 +478,28 @@ class ApplyTest(LearnCase):
         self.analysis_returns(*findings)
         self.run_learn()
         return sorted(i for i in self.items() if i.startswith("learn:"))
+
+    def test_its_proposal_carries_a_recap_from_the_finding(self) -> None:
+        """971nnp: what it saw, why and what each answer leads to, within the ledger's limits."""
+        [learn_id] = self.proposed(STALL)
+        recap = self.items()[learn_id]["proposal"]["recap"]
+        self.assertTrue(recap.startswith(f"What: {STALL['title']}\nWhy: it prompts\nYes: bosun applies it."))
+        self.assertIsNone(ledger.recap_problem(recap))
+
+    def test_a_long_finding_s_recap_is_cut_to_fit(self) -> None:
+        long = learn.Finding(
+            "k",
+            "stall",
+            "high",
+            "t" * 900,
+            "s",
+            [],
+            {"target": "policy", "rationale": "r" * 900},
+            seen_before=3,
+        )
+        recap = learn.recap_text(long, {"target": "policy"})
+        self.assertIsNone(ledger.recap_problem(recap))
+        self.assertEqual([line[:6] for line in recap.splitlines()], ["What: ", "Why: r", "Yes: b"])
 
     def test_apply_a_policy_rule_once(self) -> None:
         [learn_id] = self.proposed(STALL)
