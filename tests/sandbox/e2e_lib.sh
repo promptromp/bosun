@@ -343,6 +343,35 @@ tmux_job_for_real() {
   "$bosun" stop >/dev/null 2>&1
 }
 
+# A whole app's processes ended at once (a logout): a window's agent goes a moment before the server, so its window
+# closes while the session is still there; and start --restart, whose new server is the job's again.
+# The window-closed hooks of bosun's server all ended (read only: never a pattern to kill by).
+window_hooks_done() { ! pgrep -f "hook window-closed --socket [^ ]*/bosun --session" >/dev/null; }
+
+tmux_job_loss_and_restart() {
+  local bosun="$HOME/.local/bin/bosun" repo="$HOME/Development/acme-api" record="$HOME/.local/state/bosun/launches/bosun/scratch.json" old
+  "$bosun" start >/dev/null 2>&1
+  "$bosun" send --new scratch "$repo" "Reply with one word." >/dev/null 2>&1
+  check "a window opened with send --new, again" wait_for 30 has_window scratch
+  old="$(tmux_server_pid)"
+  kill -KILL "$(tmux -L bosun display-message -p -t "=bosun:=scratch" "#{pane_pid}")"
+  check "the window's agent killed, its window closes (its hook running)" wait_for 30 bash -c '! tmux -L bosun list-windows -t "=bosun" -F "#{window_name}" | grep -qx scratch'
+  check "... then its server killed" kill -TERM "$old"
+  check "... the server goes" wait_for 30 server_gone
+  wait_for 30 window_hooks_done
+  check "... and once its hook is done, the window is open on record (the hook looked again and found no server)" jq -e ".open == true" "$record"
+  "$bosun" start >/dev/null 2>&1
+  check "... so bosun start opens it again" wait_for 60 has_window scratch
+  old="$(tmux_server_pid)"
+  check "bosun start --restart from this shell" bash -c '"$1" start --restart >/dev/null 2>&1' _ "$bosun"
+  check "... brings the --new window back" wait_for 60 has_window scratch
+  check "... on a new server" bash -c '[ -n "$(tmux -L bosun -N list-sessions -F "#{pid}" | head -1)" ] && [ "$(tmux -L bosun -N list-sessions -F "#{pid}" | head -1)" != "$1" ]' _ "$old"
+  check "... the job's, not in this shell's coalition" server_not_in_the_callers_coalition
+  wait_for 30 window_hooks_done
+  check "... and the window stays open on record" jq -e ".open == true" "$record"
+  "$bosun" stop >/dev/null 2>&1
+}
+
 launchd_for_real() {
   echo "launchd and pmset, for real"
   for job in "$LABEL" "$LABEL.watchdog" "$LABEL.learn"; do

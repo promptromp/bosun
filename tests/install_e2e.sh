@@ -440,7 +440,10 @@ part_install() {
 part_console_job() { console_job_for_real; }
 part_launchd() { launchd_for_real; }
 part_now_job() { now_job_for_real; }
-part_tmux_job() { tmux_job_for_real; }
+part_tmux_job() {
+  tmux_job_for_real
+  tmux_job_loss_and_restart
+}
 part_login_job() { login_job_for_real; }
 # quit and releases need console-job: it turns the console's job on (BOSUN_CONSOLE_ALWAYS=1) and leaves its marker,
 # and quit stops the console it brings up, releases checks the update restarted it.

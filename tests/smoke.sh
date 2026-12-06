@@ -3884,6 +3884,18 @@ no_session
 cat >"$WORK/reopen-claude" <<FAKE
 #!/bin/bash
 if [ "\$1" = "--version" ]; then echo "2.0.0 (Claude Code)"; exit 0; fi
+# Its conversation as Claude Code keeps it: a titled transcript under the folder's project, so a launch again resumes it.
+id="" name=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    --session-id | --resume) id="\$2" ;;
+    --name) name="\$2" ;;
+  esac
+  shift
+done
+folder="\$HOME/.claude/projects/\$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+mkdir -p "\$folder"
+[ -z "\$id" ] || printf '{"type":"user"}\n{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "\$name" "\$id" >>"\$folder/\$id.jsonl"
 printf '{"pid":%d,"status":"idle","version":"2.0.0","statusUpdatedAt":%d}' \$\$ "\$(date +%s)000" >"\$HOME/.claude/sessions/\$\$.json"
 exec sleep 600
 FAKE
@@ -3893,6 +3905,8 @@ open_new() { BOSUN_LAUNCH_DRY_RUN=0 BOSUN_START_TIMEOUT=120 BOSUN_CLAUDE_BIN="$W
 # (the server's environment is what its windows get: BOSUN_CLAUDE_BIN among it)
 start_up() { BOSUN_CLAUDE_BIN="$WORK/reopen-claude" "$BOSUN" start "$@" >/dev/null 2>&1; }
 window_open() { tmux -L "$SOCKET" list-windows -t =smoke -F '#{window_name}' 2>/dev/null | grep -qxF "$1"; }
+# The window-closed hooks of this run's server all ended (read only: never a pattern to kill by).
+hooks_done() { ! pgrep -f "hook window-closed --socket [^ ]*/$SOCKET --session" >/dev/null; }
 record_says() { jq -e --argjson open "$2" '.open == $open' "$BOSUN_STATE_DIR/launches/smoke/$1.json" >/dev/null 2>&1; } # <window> <true|false>
 # The server lost as a force-quit of its terminal app ends it: SIGTERM to its pid, no bosun stop.
 lose_server() {
@@ -3907,11 +3921,25 @@ check "... and the session's windows of the list too (their launch ran in a pane
 check "tmux's window-unlinked hook is set on the server" bash -c 'tmux -L "$1" show-hooks -g window-unlinked | grep -q "hook window-closed"' _ "$SOCKET"
 lose_server
 reopen_log="$(cat "$BOSUN_LOG_DIR"/start-*.log | wc -l)"
+launch_log="$(cat "$BOSUN_LOG_DIR"/launch-*.log | wc -l)"
 start_up
 check "the server lost, bosun start opens the --new window again" window_open scratch
 check "... in its folder" bash -c '[ "$(tmux -L "$1" display-message -p -t "=smoke:=scratch" "#{pane_start_path}")" = "$2" ]' _ "$SOCKET" "$REPO_A"
+check "... resuming its conversation" wait_for 30 bash -c 'tail -n +$(($1 + 1)) "$2"/launch-*.log | grep -q "resuming .scratch. ("' _ "$launch_log" "$BOSUN_LOG_DIR"
 check "... and says so" bash -c 'tail -n +$(($1 + 1)) "$2"/start-*.log | grep -q "opened again the windows open when the tmux server went: scratch"' _ "$reopen_log" "$BOSUN_LOG_DIR"
 check "... with the window list's windows, once each" bash -c '[ "$(tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | sort | uniq -d)" = "" ] && tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | grep -qx alpha' _ "$SOCKET"
+# A whole app's processes ended at once (a logout, a coalition): the window's agent goes a moment before the server,
+# and the window closes while the session is still there. Its hook looks again, finds the server gone, changes nothing.
+scratch_pane="$(tmux -L "$SOCKET" display-message -p -t "=smoke:=scratch" '#{pane_pid}')"
+server_pid="$(tmux -L "$SOCKET" -N list-sessions -F '#{pid}' | head -1)"
+kill -KILL "$scratch_pane"
+check "the window's process killed, its window closes (its hook running)" wait_for 30 bash -c '! tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | grep -qx scratch' _ "$SOCKET"
+check "... then its server killed" kill -TERM "$server_pid"
+wait_for 30 bash -c '! tmux -L "$1" -N list-sessions >/dev/null 2>&1' _ "$SOCKET"
+wait_for 30 hooks_done
+check "... and once its hook is done, the window is open on record" record_says scratch true
+start_up
+check "... and bosun start opens it again" window_open scratch
 tmux -L "$SOCKET" kill-window -t "=smoke:=scratch"
 check "a window closed by hand is marked closed by the hook" wait_for 30 record_says scratch false
 check "... while the session's other windows stay open on record" record_says alpha true
@@ -3926,6 +3954,8 @@ check "... so a window open at a stop does not come back at the next start" bash
 open_new scratch
 start_up --restart
 check "bosun start --restart opens the --new window again" window_open scratch
+wait_for 30 hooks_done
+check "... and its record stays open (the old session's hooks changed nothing)" record_says scratch true
 "$BOSUN" stop >/dev/null 2>&1
 lose_server
 check "a hook for a window whose session is gone changes nothing" bash -c '"$1" hook window-closed --socket "$2" --session smoke --window alpha; jq -e ".open == false" "$3/alpha.json" >/dev/null' _ "$BOSUN" "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCKET" "$BOSUN_STATE_DIR/launches/smoke"
@@ -5961,7 +5991,9 @@ for path in sys.argv[1:]:
   check "... on a server launchd's job started: one kickstart, and the job's line in the log" bash -c '[ "$2" -eq $(($1 + 1)) ] && tail -n +$(($3 + 1)) <<<"$4" | grep -q "started the tmux server on socket .$5. (launchd.s $6)"' _ "$tj_before" "$(tmux_kickstarts)" "$tj_log" "$(start_log)" "$SOCKET" "$BOSUN_LAUNCHD_LABEL.tmux"
   check "... not one it started itself" bash -c '! tail -n +$(($1 + 1)) <<<"$2" | grep -q "this command starts it"' _ "$tj_log" "$(start_log)"
   check "... which ends with its session again, as bosun stop expects (exit-empty back on)" bash -c '[ "$(tmux -L "$1" show-options -gv exit-empty)" = on ]' _ "$SOCKET"
+  tj_pid="$(tmux -L "$SOCKET" -N list-sessions -F '#{pid}' | head -1)"
   check "... and a start with the session up kickstarts nothing" bash -c '"$1" start >/dev/null 2>&1; [ "$(grep -c "^launchctl kickstart gui/$(id -u)/$2.tmux\$" "$3")" = "$4" ]' _ "$BOSUN" "$BOSUN_LAUNCHD_LABEL" "$WORK/system.log" "$((tj_before + 1))"
+  check "start --restart makes its session on a new server, the job's again" bash -c '"$1" start --restart >/dev/null 2>&1 && pid="$(tmux -L "$2" -N list-sessions -F "#{pid}" | head -1)" && [ -n "$pid" ] && [ "$pid" != "$3" ] && [ "$(grep -c "^launchctl kickstart gui/$(id -u)/$4.tmux\$" "$5")" = "$6" ]' _ "$BOSUN" "$SOCKET" "$tj_pid" "$BOSUN_LAUNCHD_LABEL" "$WORK/system.log" "$((tj_before + 2))"
   "$BOSUN" stop >/dev/null 2>&1
   check "bosun stop ends the server with the session" wait_for 30 server_gone
   check "the job's command with a server up changes nothing" bash -c 'tmux -L "$2" -f /dev/null new-session -d -s other "sleep 60" && "$1" start --server "$2" && [ "$(tmux -L "$2" show-options -gv exit-empty)" = on ]; tmux -L "$2" kill-server' _ "$BOSUN" "$SOCKET"

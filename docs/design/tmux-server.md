@@ -88,6 +88,12 @@ The hook does not run when the server is killed. A SIGTERM to the server ran no 
 tmux 3.8. Even if one did, the "session still exists" check would find no session and change nothing. A kill-session
 does run the hook for each window, and the same check makes those hooks change nothing.
 
+When a whole app's processes end at once (a logout, a coalition), a window's agent can die a moment before the server.
+Its window then closes while the session still exists. So the hook looks a second time, 2 seconds later. It marks the
+window closed only if the session is still there on the same server: the hook passes the server's pid, so a session of
+the same name on a new server (`start --restart`) does not count. A server going down is gone within those seconds,
+and so are its hooks' processes.
+
 ### Considered
 
 - **The watchdog keeps a list of the open windows every 5 minutes.** A window closed in the last few minutes before
@@ -98,12 +104,14 @@ does run the hook for each window, and the same check makes those hooks change n
 
 - `tests/unit/test_launch_record.py`: open, closed, a stop, the window list skipped, old records.
 - `tests/smoke.sh`:
-  - `reopen-windows`: a `--new` window back after a SIGTERM to the server, not after a close by hand or a stop, and
-    back after `--restart`;
-  - `tmux-job`: a start kickstarts the job and makes its session on that server; it starts the server itself when the
-    kickstart fails or the socket is not the job's;
+  - `reopen-windows`: a `--new` window back after a SIGTERM to the server, resuming its conversation, and after its
+    agent was killed a moment before the server; not after a close by hand or a stop; back after `--restart`;
+  - `tmux-job`: a start kickstarts the job and makes its session on that server, and `--restart` on a new one; it
+    starts the server itself when the kickstart fails or the socket is not the job's;
   - the install and uninstall sections: the job's plist, doctor's line, its removal.
 - The Mac VM's `run` suite, part `tmux-job` (`tests/install_e2e.sh`):
   - the server a `bosun start` from the VM's shell makes is not in that shell's coalition;
-  - a `--new` window comes back after a SIGTERM to the server, and not after a close or a stop;
+  - a `--new` window comes back after a SIGTERM to the server, and after its agent was killed just before the server;
+    not after a close or a stop;
+  - `start --restart` from the shell gets a new server, the job's, with the `--new` window back;
   - the server survives the job being unloaded and loaded again (an update's reload, an uninstall's order).

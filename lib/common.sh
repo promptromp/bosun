@@ -752,7 +752,7 @@ set_window_hooks() {
     return 0
     ;;
   esac
-  tmux_cmd set-hook -g window-unlinked "run-shell -b \"'$BOSUN_CMD' hook window-closed --socket #{q:socket_path} --session #{q:hook_session_name} --window #{q:hook_window_name}\"" ||
+  tmux_cmd set-hook -g window-unlinked "run-shell -b \"'$BOSUN_CMD' hook window-closed --socket #{q:socket_path} --session #{q:hook_session_name} --window #{q:hook_window_name} --server-pid #{pid}\"" ||
     log "WARN: could not set tmux's window-unlinked hook: a window closed by hand may come back at the next bosun start"
 }
 
