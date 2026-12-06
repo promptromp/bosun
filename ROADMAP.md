@@ -715,7 +715,7 @@ suite's `adopt-facts` part recorded it on Codex 0.174.0 (`tests/sandbox.sh mac l
 - a second writer gets a lock screen, which bosun's readers take for an empty input box;
 - a fork's turn-end reports list its parent's prompts.
 
-Still open: which order of two writers makes that screen.
+Still open: which order of two writers makes that screen, and whether the background server takes part in it.
 
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a

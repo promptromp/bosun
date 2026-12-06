@@ -2581,8 +2581,8 @@ fx_session_of() { # <token>: the session the turn-end report for <token> names; 
   fi
   printf '%s\n' "$id"
 }
-# A turn that failed (a 401 from an expired key) still ends in task_complete, with an error and no reply. A token can
-# be in two of a person's files (a fork's carries its parent's), so the first whose turn ended counts.
+# A turn that failed (a 401 from an expired key) still ends in task_complete, with an error and no reply. Only a
+# person's files count: the reviewer's quotes the command, and its own turn ends before the person's does.
 fx_how() { # <token>: how the turn whose prompt holds <token> ended, from its session file: reply, error, aborted, empty
   local file how=""
   while IFS= read -r file; do

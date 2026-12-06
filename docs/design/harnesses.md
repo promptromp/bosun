@@ -159,7 +159,8 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
   - A subagent's turn reports too, under its own id, with no `input-messages`.
   - The reviewer's turn does not report.
   - The title-writing helper reports, as before.
-  - `codex exec`, which takes no `-c notify=`, reports through the `notify` in `config.toml`.
+  - The `notify` in `config.toml` reported for `codex exec`, which the part started without `-c notify=`. The
+    terminal sessions, started with `-c notify=`, reported through that alone, not also through the file's.
 - **The background server.**
   - A session started without `--no-daemon` started no server, although `daemon_auto_start` is on.
   - `codex app-server daemon start` starts one: `codex app-server --listen unix:// --managed-daemon`, with its
@@ -207,8 +208,9 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
   - The lock screen above.
   - The two-line paste in the box.
 
-Still open: which order of two writers makes the lock screen (only a server-routed second writer was seen), and
-whether a second `--no-daemon` writer gets it too.
+Still open: which order of two writers makes the lock screen (only a second writer without `--no-daemon` was
+seen, while one with it held the conversation), whether a second `--no-daemon` writer gets it too, and whether the
+background server takes part in it at all (it never held the file).
 
 The stand-in (`tests/sandbox/codex-stand-in`) does the first lines, the settings event and a resume's flags
 replacing it, fork and its report, the failed turn, bracketed paste and the trust screen's words. It does not do

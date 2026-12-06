@@ -47,9 +47,9 @@ Seen in Codex 0.174.0 (the live suite's adopt-facts part, docs/design/harnesses.
 turn-end report lists the prompts from before the resume too; a fork is a new file whose first line names the
 parent (forked_from_id), and its reports list the parent's prompts first; a subagent's turn reports under its
 own id; every turn records thread_settings_applied before its request, and a resume's flags replace the last
-settings (a read-only resume ran no command); a second writer through the background server gets a "This
-conversation is open in another app" screen and writes nothing; a turn that fails (a 401) still ends in
-task_complete, with an error and no reply, and runs no notify.
+settings (a read-only resume ran no command); a second writer (a resume without --no-daemon, the daemon
+running) gets a "This conversation is open in another app" screen and writes nothing; a turn that
+fails (a 401) still ends in task_complete, with an error and no reply, and runs no notify.
 """
 
 from __future__ import annotations
