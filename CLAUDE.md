@@ -298,7 +298,7 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   renamed or removed, so an older app still reads a newer bosun). `app/` holds `Package.swift`, `Sources/`, `Tests/`,
   `Resources/` (`Info.plist.in`, the icons), `build.sh`, `publisher.json` and `VERSION`; Swift's lint is under Tooling.
   What the AppKit shell needs is split by whether it touches the system. Pure, in the core (so tested, and counted by the
-  floor): `AppCoordinator.swift`, `AppCoordinator+Update.swift` and `AppCoordinator+Settings.swift` (what is chosen, as
+  floor): `AppCoordinator.swift`, `AppCoordinator+Update.swift`, `AppCoordinator+Settings.swift` and `AppCoordinator+Windows.swift` (what is chosen, as
   flows over `AppUI` and `ScriptWriting`: the shell's whole surface), `Settings.swift`, `SettingsSchedule.swift` and
   `ContractSettings.swift` (the Settings window's state, its Schedule draft, and `settings get|set --json`),
   `DialogSpecs.swift` (every dialog's words, buttons and boxes, and what

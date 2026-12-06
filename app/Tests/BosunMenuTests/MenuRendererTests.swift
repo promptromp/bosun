@@ -72,7 +72,8 @@ extension NSMenu {
     #expect(
       menu.titles == [
         "● bosun is running", "3 windows open", "Mac kept awake until 20:00", "—",
-        "Start bosun", "Show What's Wrong…", "—", "Open Console", "—", "Check for Updates…", "Settings…",
+        "Start bosun", "Show What's Wrong…", "—", "Open Console", "Open Orchestrator",
+        "Attach to Session", "—", "Check for Updates…", "Settings…",
         "Help",
         "—", "Quit bosun.app",
       ])
@@ -150,14 +151,15 @@ extension NSMenu {
     let all = menu.items + menu.items.flatMap { $0.submenu?.items ?? [] }
     // (an item that opens a submenu has AppKit's own action, which is not ours)
     let actions = all.filter { $0.action != nil && $0.submenu == nil && !$0.isSeparatorItem }
-    #expect(actions.count == 10)
+    #expect(actions.count == 12)
     for item in actions {
       _ = item.target?.perform(item.action, with: item)
     }
     #expect(
       chosen == [
-        .startBosun, .showProblems, .openConsole, .checkForUpdates, .settings, .quitApp, .help(.guide),
-        .help(.doctor), .help(.logs), .help(.uninstall),
+        .startBosun, .showProblems, .openConsole, .openOrchestrator, .attachSession, .checkForUpdates,
+        .settings,
+        .quitApp, .help(.guide), .help(.doctor), .help(.logs), .help(.uninstall),
       ])
   }
 

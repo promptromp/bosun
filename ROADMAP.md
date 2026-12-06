@@ -449,11 +449,15 @@ stops waiting once only such windows are left, and the next one takes them over 
    names, and the record follows `/clear`; a window an older bosun launched is kept on its conversation once.
    Run in the macOS VM with real Claude Code. Design note:
    [docs/design/own-conversations.md](docs/design/own-conversations.md).
-2. [ ] The model question offers the agent's own default first.
+2. [x] The model question offers the agent's own default first, recommended on a new install and showing what
+   it is now (what `/model` and `/effort` last saved); it leaves the windows' model and effort empty, learning
+   keeps `opus`, and an install from before keeps its model. Left for later: each agent's own model names from
+   its profile, and an "Another model…" answer typed in.
 3. [ ] The repo question's "N prompts" label says what it counts.
 4. [ ] A name for each Mac.
 5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
-   readable, and "Open Orchestrator" and "Attach to Session" items.
+   readable, and "Open Orchestrator" and "Attach to Session" items (these two built 2026-12-06: Terminal on `bosun
+   attach`, `orchestrator` added to `bosun status --json`).
 6. [x] The installer's look. One look from the install line to the end, as Homebrew and bun print theirs: a
    `==>` heading per phase (getting bosun, the check, the plan, setting up, `bosun doctor`, starting), a mark per
    line (✓ there or done, ! for you to do, - later, ✗ missing), the detail dimmed, the questions' header with a

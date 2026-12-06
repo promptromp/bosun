@@ -36,6 +36,12 @@ RESERVED_WINDOWS = frozenset({"orchestrator", "checkin"})  # lib/common.sh's win
 
 DEFAULT_DAYS, DEFAULT_START, DEFAULT_UNTIL = "MTWRF", "08:00", "20:00"
 DEFAULT_MODEL, DEFAULT_REPOS_DIR = "opus", "~/Development"
+# The model answer that names none: the agent's own default model and effort (what /model and /effort last
+# saved), written as empty BOSUN_MODEL and BOSUN_EFFORT. What a new install is recommended; an install from
+# before keeps the model it has.
+AGENT_DEFAULT = ""
+DEFAULT_EFFORT = "medium"  # BOSUN_EFFORT's default (lib/common.sh), written with a model that is named
+MODEL_KEYS = ("BOSUN_ORCHESTRATOR_MODEL", "BOSUN_LEARN_MODEL", "BOSUN_EFFORT", "BOSUN_ORCHESTRATOR_EFFORT")
 DEFAULT_CHANNEL = "releases"  # what bosun update follows: the dated releases (lib/update_check.py)
 UPDATE_CHANNEL = "BOSUN_UPDATE_CHANNEL"
 WAKE_KEY = "BOSUN_WAKE"  # whether the Mac's repeating wake is bosun's to set: the wake answer
@@ -54,7 +60,6 @@ LEARN_BEFORE_END = 90  # the learning run is this long before the window ends (1
 MAX_REPOS = 6  # each is a window, so a Claude that resumes and a context to keep small
 MAX_UNUSED_REPOS = 3  # when there is no history to go by
 MIN_PROMPTS = 20
-OPUS_PLANS = frozenset({"max", "team", "enterprise"})
 LINE_WIDTH = 78
 AUTO, BYPASS = "auto", "bypass"
 PERMISSION_FLAGS = {
@@ -106,6 +111,9 @@ class Facts:
     gh_logged_in: bool = False
     claude_logged_in: bool = False
     claude_plan: str = ""
+    # the model and effort the orchestrator's agent starts with when bosun names none (what /model and /effort
+    # last saved; "" for one never saved), which the model question shows as its first, the agent's default
+    agent_default: tuple[str, str] = ("", "")
     aws_sso_profiles: tuple[str, ...] = ()
     slack_plugin: bool = False
     bypass_accepted: bool = False
@@ -154,7 +162,7 @@ class Answers:
     learning: bool = True
     knowledge: bool = True  # BOSUN_KNOWLEDGE_ENABLED: the ontology in the agents' hands
     slack_watch: bool = False
-    model: str = DEFAULT_MODEL
+    model: str = DEFAULT_MODEL  # AGENT_DEFAULT (""): the agent's own default model and effort
     harness: str = agent_state.DEFAULT_HARNESS
     update_channel: str = DEFAULT_CHANNEL  # BOSUN_UPDATE_CHANNEL: releases, or main (a branch)
     permissions: str = AUTO
@@ -348,8 +356,7 @@ def validate(answers: Answers) -> list[str]:
         )
     if answers.permissions not in PERMISSION_FLAGS:
         problems.append(f"permissions: '{answers.permissions}' must be {AUTO} or {BYPASS}")
-    if not MODEL_NAME.match(answers.model):
-        problems.append(f"model: '{answers.model}' is not a model name")
+    problems += model_problems(answers.model)
     texts = [
         answers.repo_mask,
         answers.repos_dir,
@@ -527,10 +534,17 @@ def recommended_permissions(facts: Facts) -> str:
     return BYPASS if BYPASS_FLAG in facts.env.get("BOSUN_CLAUDE_FLAGS", "") else AUTO
 
 
+def model_problems(model: str) -> list[str]:
+    """None for a model name or the agent's default (empty)."""
+    if model == AGENT_DEFAULT or MODEL_NAME.match(model):
+        return []
+    return [f"model: '{model}' is not a model name"]
+
+
 def recommended_model(facts: Facts) -> str:
-    if facts.env:
-        return facts.env.get("BOSUN_MODEL") or DEFAULT_MODEL
-    return "opus" if facts.claude_plan in OPUS_PLANS else "sonnet"
+    """A new install: the agent's own default. One from before: the model it has (empty: the agent's default;
+    no line: opus, BOSUN_MODEL's default)."""
+    return facts.env.get("BOSUN_MODEL", DEFAULT_MODEL) if facts.env else AGENT_DEFAULT
 
 
 ORCHESTRATOR_CONNECTORS = "BOSUN_ORCHESTRATOR_CONNECTORS"
@@ -694,6 +708,22 @@ def phone_group(answers: Answers) -> tuple[str, list[tuple[str, str]]]:
     return title, [("BOSUN_MAC_NAME", answers.mac_name), *deployment]
 
 
+def model_group(answers: Answers) -> tuple[str, list[tuple[str, str]]]:
+    """The models and efforts: none named for the agent's default (empty), else the model and the default
+    effort; learning's headless analysis never follows what /model saved, so it keeps its own default."""
+    effort = DEFAULT_EFFORT if answers.model else AGENT_DEFAULT
+    return (
+        "Models: empty is the agent's own default (what /model and /effort last saved)",
+        [
+            ("BOSUN_MODEL", answers.model),
+            ("BOSUN_ORCHESTRATOR_MODEL", answers.model),
+            ("BOSUN_LEARN_MODEL", answers.model or DEFAULT_MODEL),
+            ("BOSUN_EFFORT", effort),
+            ("BOSUN_ORCHESTRATOR_EFFORT", effort),
+        ],
+    )
+
+
 def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
     flag = {True: "1", False: "0"}
     return [
@@ -706,14 +736,7 @@ def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
                 (WAKE_KEY, flag[answers.wake]),
             ],
         ),
-        (
-            "Models",
-            [
-                ("BOSUN_MODEL", answers.model),
-                ("BOSUN_ORCHESTRATOR_MODEL", answers.model),
-                ("BOSUN_LEARN_MODEL", answers.model),
-            ],
-        ),
+        model_group(answers),
         ("Which agent runs repo sessions", [("BOSUN_HARNESS", answers.harness)]),
         (
             "What bosun update follows: the dated releases, or the head of a branch (main)",
@@ -818,7 +841,7 @@ def settings_to_keep(facts: Facts, answers: Answers) -> frozenset[str]:
     if recommended_permissions(facts) == answers.permissions:
         kept.add("BOSUN_CLAUDE_FLAGS")  # other flags you added to them stay
     if env.get("BOSUN_MODEL", DEFAULT_MODEL) == answers.model:
-        kept |= {"BOSUN_ORCHESTRATOR_MODEL", "BOSUN_LEARN_MODEL"}
+        kept |= set(MODEL_KEYS)  # the same model: an effort or another key's model you set stays
     schedule = (env.get("BOSUN_START_TIME", DEFAULT_START), env.get("BOSUN_AWAKE_UNTIL", DEFAULT_UNTIL))
     if schedule == (answers.start, answers.until):
         kept.add("BOSUN_LEARN_AT")
@@ -1322,10 +1345,11 @@ def bullets(items: Sequence[str]) -> list[str]:
 
 def model_lines(answers: Answers) -> list[str]:
     other = other_agent(answers)
+    model = answers.model or "your agent's own default (as /model and /effort set it)"
     if other:
-        return [row("Model", f"{answers.model} for the orchestrator"), row("Sessions", other.setup_sessions)]
+        return [row("Model", f"{model} for the orchestrator"), row("Sessions", other.setup_sessions)]
     how = "auto mode" if answers.permissions == AUTO else "bypass mode, no permission checks"
-    return [row("Model", answers.model), row("Sessions", how)]
+    return [row("Model", model), row("Sessions", how)]
 
 
 def render_plan(plan: Plan, answers: Answers, facts: Facts, config_dir: str) -> str:
