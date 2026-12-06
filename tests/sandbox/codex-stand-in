@@ -3,6 +3,8 @@
 screen in a folder its config does not trust, and a window's session holds a session file open the way the
 real one does, with a turn for each prompt (a line typed, or a whole paste: it asks for bracketed paste, as
 Codex 0.174 does, so a task `bosun send` pastes is one prompt), and runs what notify= says when a turn ends.
+It draws 0.174's input box: between two rules, its status lines right under the lower one with no blank line
+between (tests/fixtures/codex/screens/idle-0.174.0.ansi), what is typed shown in the box.
 `mcp list --json` prints the file CODEX_STAND_IN_MCP_LIST names (a JSON list of {"name": ...}; no servers if
 the variable is not set) and fails if the file is not there, as a listing that fails does. `--disable plugins
 mcp list --json` prints CODEX_STAND_IN_MCP_LIST_NO_PLUGINS's instead, the listing without plugins' servers
@@ -41,6 +43,8 @@ PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 BRACKETED_PASTE_ON = "\x1b[?2004h"
 VALUE_FLAGS = ("-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval")
 VERSION = "0.174.0"
+RULE = chr(0x2500) * 60
+CLEAR_BELOW = "\x1b[J"
 REVIEWER_SOURCE = {"subagent": {"other": "guardian"}}
 
 
@@ -174,8 +178,17 @@ def event(file: object, payload: dict[str, object]) -> None:
     print(json.dumps({"timestamp": now(), "type": "event_msg", "payload": payload}), file=file)
 
 
+def prompt_box() -> str:
+    """0.174's input box, empty: the mark between two rules, the status lines right under the lower one, and
+    the cursor put back after the mark, so that what is typed (the terminal's echo) shows in the box."""
+    folder = os.path.basename(os.path.realpath("."))
+    status = f"  gpt-stand-in default {chr(0xB7)} {folder}\n  ? for shortcuts"
+    return f"{RULE}\n{MARK} \n{RULE}\n{status}\x1b[3A\r\x1b[2C"
+
+
 def turn(session: str, file: object, prompt: str, start: Start) -> None:
     notify = start.notify
+    print(CLEAR_BELOW, end="", flush=True)  # the box's lower rule and status lines, under the line entered
     event(file, {"type": "thread_settings_applied", "thread_id": session, "thread_settings": start.settings})
     said = {"type": "message", "role": "user", "text": prompt}
     print(json.dumps({"timestamp": now(), "type": "response_item", "payload": said}), file=file)
@@ -183,7 +196,7 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
     if (Path.home() / ".sandbox" / "codex-key-expired").exists():
         error = "unexpected status 401 Unauthorized: Your API key has expired."
         event(file, {"type": "task_complete", "last_agent_message": None, "error": {"message": error}})
-        print(f"■ {error}\n\n{MARK} ", end="", flush=True)
+        print(f"■ {error}\n\n{prompt_box()}", end="", flush=True)
         return
     event(file, {"type": "task_complete", "last_agent_message": "ok"})
     payload = {
@@ -199,7 +212,7 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
         helper = {**payload, "thread-id": str(uuid.uuid4()), "input-messages": ["Write a title for this"]}
         subprocess.run([*notify, json.dumps(helper)], check=False)
         subprocess.run([*notify, json.dumps(subagent_report(session, payload))], check=False)
-    print(f"• ok\n\n{MARK} ", end="", flush=True)
+    print(f"• ok\n\n{prompt_box()}", end="", flush=True)
 
 
 HANDED_OVER = re.compile(r"^Ledger ids?: \S", re.MULTILINE)  # the header of a task bosun delegate renders
@@ -272,6 +285,8 @@ def main(argv: list[str]) -> int:
     print(BRACKETED_PASTE_ON, end="", flush=True)
     if start.prompt:
         turn(session, file, start.prompt, start)
+    else:
+        print(prompt_box(), end="", flush=True)
     for typed in prompts(sys.stdin):
         turn(session, file, typed, start)
     time.sleep(86400)

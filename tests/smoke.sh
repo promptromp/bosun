@@ -7988,6 +7988,13 @@ check "bosun trust tells Codex its window's folder is trusted, so its stand-in s
 mx start >"$WORK/mix/start.out"
 check "start starts the three windows" contains "$(cat "$WORK/mix/start.out")" "started 'mix' with windows: mix-cl mix-cx mix-ag"
 check "... each on its own agent, idle once its first prompt is answered" wait_for 90 mx_all_idle
+# The Codex stand-in draws 0.174's box (a reader that ended the box at a blank line took its status lines for unsent
+# text, and send never pasted: the live suite, 2026-12-06); the sends below read it.
+mx_codex_box() {
+  mx_screen mix-cx | grep -v '^[[:space:]]*$' | tail -5 |
+    awk 'BEGIN { ok = 1 } NR == 1 || NR == 3 { ok = ok && /^─────/ } NR == 2 { ok = ok && /^› *$/ } NR == 4 { ok = ok && /^  gpt-stand-in/ } END { exit !ok }'
+}
+check "the Codex window draws 0.174's box: its mark between two rules, the status lines right under the lower one" mx_codex_box
 mx_listed="$(mx sessions --json)"
 check "sessions --json says which agent each window is configured for" bash -c '
   for pair in mix-cl=claude mix-cx=codex mix-ag=agy; do

@@ -213,14 +213,16 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
     for shortcuts`) right under the lower rule and no blank line between, where 0.166.0 left a blank line. The
     box reader (`codex_typed_text`) ends the box at whichever comes first; before it did, the first live run on
     0.174.0 read the status lines as unsent text, and `bosun send` never pasted into the repo window. The
-    stand-in still draws only the mark, so only the recorded screens and the live suite show this.
+    stand-in draws the same box, so the smoke section `three-agents` fails on a reader that ends it at a blank
+    line only.
 
 Still open: which order of two writers makes the lock screen (only a second writer without `--no-daemon` was
 seen, while one with it held the conversation), whether a second `--no-daemon` writer gets it too, and whether the
 background server takes part in it at all (it never held the file).
 
 The stand-in (`tests/sandbox/codex-stand-in`) does the first lines, the settings event and a resume's flags
-replacing it, fork and its report, the failed turn, bracketed paste and the trust screen's words. It also holds
+replacing it, fork and its report, the failed turn, bracketed paste, 0.174's input box between two rules and the
+trust screen's words. It also holds
 the reviewer's session file open beside the window's (opened first), and after each turn a subagent reports,
 under an id with a file of its own and no prompts. It does not do `exec`, the server, the lock screen,
 `migrate-rollouts` or the writer lock.
