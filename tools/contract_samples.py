@@ -92,27 +92,27 @@ def window(name: str, status: str | None = "idle", exists: bool = True) -> dict[
 CHECKS_BY_NAME = {check.name: check for check in watchdog.CHECKS}
 
 
-def check(name: str, severity: str, *messages: str, window: str | None = None) -> dict[str, Any]:
-    """A check as `watchdog.status_data` gives it; <window>: the window its findings are about."""
+def check(
+    name: str, severity: str, *messages: str, window: str | None = None, happened: str | None = None
+) -> dict[str, Any]:
+    """A check as `watchdog.status_data` gives it; <window>: the window its findings are about; <happened>:
+    when what they report happened (watchdog.STAMP), for findings about something that is over."""
+    at = datetime.strptime(happened, watchdog.STAMP) if happened is not None else None
     findings = [
         {
             "message": m,
             "decision": "alerts now",
             "window": window,
             "key": f"{name}:{n}",
+            "happened": happened,
+            "clearable": watchdog.clearable(
+                CHECKS_BY_NAME[name], watchdog.Finding(f"{name}:{n}", m, happened=at)
+            ),
             "acknowledged": False,
         }
         for n, m in enumerate(messages)
     ]
-    clearable = watchdog.cleared(CHECKS_BY_NAME[name])
-    return {
-        "name": name,
-        "severity": severity,
-        "summary": "",
-        "note": "",
-        "clearable": clearable,
-        "findings": findings,
-    }
+    return {"name": name, "severity": severity, "summary": "", "note": "", "findings": findings}
 
 
 def watchdog_checks(*checks: dict[str, Any]) -> dict[str, Any]:
@@ -171,6 +171,10 @@ def status_samples() -> dict[str, Sample]:
         "status-error": snapshot(windows=GONE, gate=SessionGate(menu_status.EXPECTED), keep_awake_until=None),
         # bosun runs, its windows open, and an error-severity finding: the app must not start it again
         "status-running-error": snapshot(checks=watchdog_checks(check("orchestrator-down", "error", down))),
+        # bosun runs, and the morning run's failure is over: an error Clear may hide until it happens again
+        "status-error-over": snapshot(
+            checks=watchdog_checks(check("morning-failed", "error", failed, happened="2026-11-11 08:01:05"))
+        ),
         # the windows could not be read (running is null) and a finding is an error: nor this
         "status-windows-unreadable": snapshot(
             windows=None,

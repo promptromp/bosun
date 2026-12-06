@@ -268,8 +268,9 @@ public func failureSpec(_ title: String, _ why: String) -> DialogSpec {
 /// What's Wrong: the problems, and, when the status names windows that need you, an offer to open the first in
 /// Terminal (its second button; OK stays the first, so Return and Escape only close it, and opening is a choice).
 /// The others are named, with the command that opens each. A window's own line (one waiting at a prompt, which
-/// is no problem of any level) is listed after the problems. With <clearable> warnings among them, a last
-/// button clears them (`bosun status --clear`), saying what that does.
+/// is no problem of any level) is listed after the problems. Each problem starts with whether it is still going on
+/// or over (bosun's own words). With <clearable> problems among them (the warnings, and the errors that are over), a
+/// last button clears them (`bosun status --clear`), saying what that does.
 public func problemsSpec(
   _ problems: [String], attention: [WindowAttention] = [], clearable: Int = 0
 ) -> DialogSpec {
@@ -290,15 +291,16 @@ public func problemsSpec(
 }
 
 private enum ProblemsButton {
-  static let clear = "Clear Warnings"
+  static let clear = "Clear"
 }
 
 private func clearText(_ count: Int) -> String {
-  let these = count == 1 ? "1 warning" : "\(count) warnings"
-  return "Clear Warnings hides \(these) until it happens again; an error stays until it is fixed."
+  let these = count == 1 ? "1 problem" : "\(count) problems"
+  return "Clear hides \(these) (the warnings, and the errors that are over) until it happens again; an error "
+    + "still going on stays until it is fixed."
 }
 
-/// Whether the What's Wrong dialog's answer was Clear Warnings: its last button, there only with warnings to clear.
+/// Whether the What's Wrong dialog's answer was Clear: its last button, there only with problems to clear.
 public func problemsClears(_ spec: DialogSpec, answer: DialogAnswer) -> Bool {
   spec.buttons.last == ProblemsButton.clear && answer.button == spec.buttons.count - 1
 }

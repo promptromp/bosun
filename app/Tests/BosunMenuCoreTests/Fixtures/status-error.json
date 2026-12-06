@@ -12,7 +12,7 @@
   "logs": "/Users/me/.local/state/bosun/logs",
   "orchestrator": null,
   "problems": [
-    "bosun's tmux session is not running, though it should be. Start it with: bosun start"
+    "Still going on: bosun's tmux session is not running, though it should be. Start it with: bosun start"
   ],
   "running": false,
   "schedule": {

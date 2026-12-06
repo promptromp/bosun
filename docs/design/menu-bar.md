@@ -225,8 +225,9 @@ Calls made from the research and the builder check, to check while reading:
   by one: `stalled-start`, `waiting`, `long-shell`, `spend-limit`, `context-size`, `no-credit`; never parsed from its key), in the
   order of `problems`, then each window waiting at a prompt that the `waiting` check has not named yet, which no level
   counts), so the app can offer to open one (`bosun attach <window>`), and `clearable` (added under contract 1 with
-  bosun.app 0.1.5): how many of `problems` `bosun status --clear` would hide now, 0 meaning the app offers no
-  Clear Warnings, and `orchestrator` (added under contract 1 too, with bosun.app 0.1.5): the orchestrator's window name while
+  bosun.app 0.1.5): how many of `problems` `bosun status --clear` would hide now (the warnings, and the errors that
+  are over: a finding with a `happened` time in the watchdog's status, hidden only while it happened before the
+  clear), 0 meaning the app offers no Clear, and `orchestrator` (added under contract 1 too, with bosun.app 0.1.5): the orchestrator's window name while
   that window is open, else null, for Open Orchestrator. Its level comes
   from what the console's health view and the watchdog already compute (`lib/console_sessions.py`,
   `lib/watchdog.py`), in one pure function, so the menu, the console and the watchdog never disagree.
@@ -478,7 +479,7 @@ Where what is built differs from what this note said before, or says more:
   is up to date"; the six-hourly and menu-open checks (at most once a minute) only show the badge.
   `Show Logs` opens the folder `status --json` names; Run Doctor and Uninstall bosun… open a `.command` file in
   the app's temporary folder, which runs the command and waits for Return. When the status names windows that need
-  you (`attention`), Show What's Wrong… (its list with a Copy button under it, and Clear Warnings last when
+  you (`attention`), Show What's Wrong… (its list with a Copy button under it, and Clear last when
   `clearable` is above 0, running `bosun status --clear --json`, 2026-12-05) offers "Open <window>" for the first (its second button: OK stays the default, so Return and Escape only close it),
   names the others in its text with `bosun attach <window>`, and lists a window's own line (a wait at a prompt, no
   problem of any level) after the problems; Open runs `bosun attach <window>` the same way (2026-11-14, after a

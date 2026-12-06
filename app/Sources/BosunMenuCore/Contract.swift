@@ -227,7 +227,7 @@ public struct StatusSnapshot: Decodable, Equatable, Sendable {
   /// The windows that need you, in bosun's order (empty from a bosun that does not say).
   public var needsYou: [WindowAttention] { attention ?? [] }
 
-  /// How many warnings a Clear would hide (0 from a bosun that does not say: no Clear).
+  /// How many problems a Clear would hide (0 from a bosun that does not say: no Clear).
   public var clearableCount: Int { clearable ?? 0 }
 
   /// What the update flow is told of the status: whether an update runs, and what it waits for.

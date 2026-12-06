@@ -59,9 +59,12 @@ What's Wrong... (yellow and red only), Open Console, Open Orchestrator, Attach t
 
   Copy, under the list, puts its text on the clipboard and leaves the dialog open.
 
-  Clear Warnings (there while a warning is listed) runs [`bosun status --clear`](commands.md#bosun-status). A
-  warning from the watchdog stays hidden until it goes away; when it comes back, it shows again. ERROR lines
-  logged so far stop counting, and a new one shows. An error is never cleared: it stays until it is fixed.
+  Each problem says whether it is still going on or over, and when it last happened. Clear (there while a warning
+  or an error that is over is listed) runs [`bosun status --clear`](commands.md#bosun-status). A warning from the
+  watchdog stays hidden until it goes away; when it comes back, it shows again. An error that is over, such as a
+  morning run that reported problems, stays hidden until it happens again, so the menu turns red again only on a
+  new one. ERROR lines logged so far stop counting, and a new one shows. An error still going on is never cleared:
+  it stays until it is fixed.
 
 - **Check for Updates...** runs `bosun update --check`. When there is an update, the icon gets a badge and the
   item opens what is new, with Update Now, Remind Me Later and Skip This Version. Update Now shows what

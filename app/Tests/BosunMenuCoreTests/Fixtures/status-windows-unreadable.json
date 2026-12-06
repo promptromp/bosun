@@ -14,8 +14,8 @@
   "logs": "/Users/me/.local/state/bosun/logs",
   "orchestrator": null,
   "problems": [
-    "Today's morning run reported problems: setup.sh exited 1",
-    "could not read the windows: sessions --json did not answer: tmux did not answer"
+    "Still going on: Today's morning run reported problems: setup.sh exited 1",
+    "Still going on: could not read the windows: sessions --json did not answer: tmux did not answer"
   ],
   "running": null,
   "schedule": {

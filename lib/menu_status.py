@@ -102,6 +102,8 @@ NO_MORNING = "no-morning"  # no morning run today: morning-missing's to say
 WATCHDOG_INTERVAL_SECONDS = 300
 WATCHDOG_STALE_RUNS = 3
 DAYS_AHEAD = 8  # the next scheduled start is within a week; a day more for the same weekday
+# ERROR lines logged within this long count as still going on: two of the watchdog's intervals.
+LOG_RECENT = timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,27 @@ class LastUpdate:
 
 
 @dataclass(frozen=True)
+class LogErrors:
+    """The last hour's ERROR lines ("<log>: <line>"), none from before the last clear, and when the newest was
+    logged (local and naive; None with none)."""
+
+    lines: tuple[str, ...] = ()
+    last: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Problem:
+    """A problem of the status: its level, what it says, and, for one that is over (a finding that says when
+    it happened, ERROR lines none of which came in the last LOG_RECENT), when it last happened; None: it is
+    still going on."""
+
+    level: str
+    text: str
+    check: str = ""
+    happened: datetime | None = None
+
+
+@dataclass(frozen=True)
 class StatusFacts:
     """What the snapshot is made of. A part that could not be read is None (or absent) and has its
     reason in <errors>, keyed by part (READ_PART)."""
@@ -160,7 +183,7 @@ class StatusFacts:
     update_last: LastUpdate | None = None  # the record the last update left (it stays after it ends)
     console_running: bool = False
     keep_awake_until: datetime | None = None  # local and naive
-    log_errors: tuple[str, ...] = ()  # "<log>: <line>" of the last hour's ERROR lines
+    log_errors: LogErrors = field(default_factory=LogErrors)
     log_dir: str = ""
     errors: Mapping[str, str] = field(default_factory=dict)
     watchdog_job: WatchdogJob | None = None  # None when it could not be told, or there is no job (a checkout)
@@ -216,36 +239,56 @@ def counted(checks: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
 
 
 def shown(item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The findings of a check the status shows: all but those you cleared, which only a clearable check's
-    can be (watchdog.cleared: a warning, never an error)."""
-    return [f for f in item["findings"] if not (item.get("clearable") and f.get("acknowledged"))]
+    """The findings of a check the status shows: all but those you cleared (watchdog.hidden: a clearable one,
+    a warning or one that is over, cleared since it last happened)."""
+    return [f for f in item["findings"] if not f.get("acknowledged")]
 
 
-def findings(checks: Mapping[str, Any] | None) -> list[tuple[str, str, str]]:
-    """Each finding of the watchdog's checks that the status counts, as (level, check name, message)."""
+def happened_at(finding: Mapping[str, Any]) -> datetime | None:
+    """When what <finding> reports happened (watchdog.Finding.happened), for one that is over; else None."""
+    at = finding.get("happened")
+    try:
+        return datetime.strptime(at, watchdog.STAMP) if isinstance(at, str) else None
+    except ValueError:
+        return None
+
+
+def findings(checks: Mapping[str, Any] | None) -> list[Problem]:
+    """Each finding of the watchdog's checks that the status counts, as a Problem."""
     found = []
     for item in counted(checks):
         level = SEVERITY_LEVEL.get(item["severity"], WARNING)
-        found += [(level, item["name"], f["message"]) for f in shown(item)]
+        found += [Problem(level, f["message"], item["name"], happened_at(f)) for f in shown(item)]
     return found
 
 
 def clearable_keys(checks: Mapping[str, Any] | None) -> list[str]:
-    """The keys of the findings shown that a clear would hide (`bosun status --clear`)."""
-    return [str(f["key"]) for item in counted(checks) if item.get("clearable") for f in shown(item)]
+    """The keys of the findings shown that a clear would hide (`bosun status --clear`): the warnings, and the
+    errors that are over (watchdog.clearable)."""
+    return [str(f["key"]) for item in counted(checks) for f in shown(item) if f.get("clearable")]
 
 
 def clearable(facts: StatusFacts) -> int:
     """How many of the problems shown a clear would hide: the clearable findings, and the line that counts the
     last hour's ERROR lines. The `clearable` field, which the app's Clear button goes by."""
-    return len(clearable_keys(facts.checks)) + (1 if facts.log_errors else 0)
+    return len(clearable_keys(facts.checks)) + (1 if facts.log_errors.lines else 0)
 
 
-def window_findings(checks: Mapping[str, Any] | None) -> list[Attention]:
-    """The findings of the watchdog's checks that name the window they are about, in findings()' order."""
+def window_findings(checks: Mapping[str, Any] | None, now: datetime) -> list[Attention]:
+    """The findings of the watchdog's checks that name the window they are about, in findings()' order, each
+    with its problem as `problems` says it (said)."""
     found = []
     for item in counted(checks):
-        found += [Attention(f["window"], f["message"], item["name"]) for f in shown(item) if f.get("window")]
+        level = SEVERITY_LEVEL.get(item["severity"], WARNING)
+        found += [
+            Attention(
+                f["window"],
+                said(Problem(level, f["message"], item["name"], happened_at(f)), now),
+                item["name"],
+            )
+            for f in shown(item)
+            if f.get("window")
+        ]
     return found
 
 
@@ -288,12 +331,32 @@ def in_hours(window: awake.AwakeWindow | None, now: datetime) -> bool | None:
     return None if window is None else window.contains(now)
 
 
-def log_problem(lines: tuple[str, ...]) -> str:
-    return f"{plural(len(lines), 'ERROR line')} in the bosun logs in the last hour: {watchdog.listed(lines)}"
+def log_problem(logged: LogErrors, now: datetime) -> Problem:
+    """The line that counts the last hour's ERROR lines: over when none came in the last LOG_RECENT."""
+    over = logged.last is not None and now - logged.last > LOG_RECENT
+    text = f"{plural(len(logged.lines), 'ERROR line')} in the bosun logs in the last hour"
+    if logged.last is not None and not over:
+        text = f"the last at {when(logged.last, now)}: {text}"
+    listed = watchdog.listed(logged.lines)
+    return Problem(WARNING, f"{text}: {listed}", LOG_CHECK, logged.last if over else None)
 
 
-def unread_problems(errors: Mapping[str, str]) -> list[tuple[str, str]]:
-    return [(WARNING, f"could not read {READ_PART.get(p, p)}: {why}") for p, why in sorted(errors.items())]
+def said(problem: Problem, now: datetime) -> str:
+    """What a problem says in the status (and in `attention`): first whether it is still going on, or that it
+    is over and when it last happened, then its text. So Clear is safe to choose: what it hides is over, or a
+    warning."""
+    if problem.happened is None:
+        joint = ", " if problem.check == LOG_CHECK else ": "
+        return f"Still going on{joint}{problem.text}"
+    minutes = int(LOG_RECENT.total_seconds() // 60)
+    since = f" (none in the last {minutes} minutes)" if problem.check == LOG_CHECK else ""
+    return f"Over, last at {when(problem.happened, now)}{since}: {problem.text}"
+
+
+def unread_problems(errors: Mapping[str, str]) -> list[Problem]:
+    return [
+        Problem(WARNING, f"could not read {READ_PART.get(p, p)}: {why}") for p, why in sorted(errors.items())
+    ]
 
 
 def when(moment: datetime, now: datetime) -> str:
@@ -341,20 +404,18 @@ def watchdog_problem(facts: StatusFacts, now: datetime) -> str | None:
     )
 
 
-def problems_of(facts: StatusFacts, missing: bool, now: datetime) -> list[tuple[str, str]]:
-    """Every problem as (level, text), the watchdog's findings first. <missing>: no window is open and
-    the watchdog's gate expects the session."""
-    checked = findings(facts.checks)
-    found = [(level, message) for level, _name, message in checked]
-    named = {name for _level, name, _message in checked}
-    if missing and SESSION_CHECK not in named:
+def problems_of(facts: StatusFacts, missing: bool, now: datetime) -> list[Problem]:
+    """Every problem, the watchdog's findings first. <missing>: no window is open and the watchdog's gate
+    expects the session."""
+    found = findings(facts.checks)
+    if missing and SESSION_CHECK not in {problem.check for problem in found}:
         text = "bosun's tmux session is not running, though it should be. Start it with: bosun start"
-        found.append((ERROR, text))
-    if facts.log_errors:
-        found.append((WARNING, log_problem(facts.log_errors)))
+        found.append(Problem(ERROR, text, SESSION_CHECK))
+    if facts.log_errors.lines:
+        found.append(log_problem(facts.log_errors, now))
     unwatched = watchdog_problem(facts, now)
     if unwatched:
-        found.append((WARNING, unwatched))
+        found.append(Problem(WARNING, unwatched))
     return found + unread_problems(facts.errors)
 
 
@@ -369,7 +430,7 @@ def with_level(base: str, level: str) -> str:
 def failed_sentence(facts: StatusFacts) -> str:
     """The first line when the morning run is going but a check says it failed (it crashed or hung, and
     still counts as running): never "starting"."""
-    failed = any(name == MORNING_FAILED for _level, name, _message in findings(facts.checks))
+    failed = any(problem.check == MORNING_FAILED for problem in findings(facts.checks))
     return "bosun is not running: the morning run failed" if failed else "bosun is not running"
 
 
@@ -447,13 +508,13 @@ def running_verdict(facts: StatusFacts, now: datetime, waiting: list[str]) -> Ve
     if facts.gate is not None and facts.gate.at is not None and gate_says(facts, count, STOPPED_BY_STOP):
         return stop_verdict(facts.gate.at)
     problems = problems_of(facts, gate_says(facts, count, EXPECTED), now)
-    level = max((level for level, _text in problems), key=RANK.__getitem__, default=OK)
+    level = max((problem.level for problem in problems), key=RANK.__getitem__, default=OK)
     return Verdict(
         level,
         running_sentence(facts, level, count, now),
         state_lines(facts, count or 0, waiting, now),
-        [text for _level, text in problems],
-        attention=window_findings(facts.checks),
+        [said(problem, now) for problem in problems],
+        attention=window_findings(facts.checks, now),
         starting=gate_says(facts, count, STARTING) and level != ERROR,
     )
 
@@ -509,7 +570,7 @@ def vouched(verdict: Verdict, errors: Mapping[str, str]) -> Verdict:
     part. It keeps its `stopped` field: bosun was stopped, as far as it can tell."""
     if verdict.level != STOPPED or not errors:
         return verdict
-    unread = [text for _level, text in unread_problems(errors)]
+    unread = [problem.text for problem in unread_problems(errors)]
     return replace(
         verdict,
         level=WARNING,

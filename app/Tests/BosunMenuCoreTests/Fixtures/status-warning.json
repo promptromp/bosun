@@ -1,7 +1,7 @@
 {
   "attention": [
     {
-      "problem": "The acme-web window has waited at a prompt for 45 min.",
+      "problem": "Still going on: The acme-web window has waited at a prompt for 45 min.",
       "window": "acme-web"
     }
   ],
@@ -21,7 +21,7 @@
   "logs": "/Users/me/.local/state/bosun/logs",
   "orchestrator": "acme-orchestrator",
   "problems": [
-    "The acme-web window has waited at a prompt for 45 min."
+    "Still going on: The acme-web window has waited at a prompt for 45 min."
   ],
   "running": true,
   "schedule": {

@@ -468,6 +468,10 @@ class Finding:
     # one (a window tmux lists), never parsed from the key. `status_data` carries it, and `bosun status
     # --json` lists it among the windows that need you (lib/menu_status.py's `attention`).
     window: str | None = None
+    # When what it reports happened, for a finding about something that is over (a morning run that reported
+    # problems): it may be cleared even at severity error, and shows again once it happens again (a later time
+    # under the same key). None: a condition that holds now, which only a warning's clear hides (clearable).
+    happened: datetime | None = None
 
 
 @dataclass
@@ -555,7 +559,10 @@ def check_morning_missing(ctx: Context) -> Result:
         "Check that the Mac woke and the launchd job is loaded (bosun doctor), "
         "then run bosun morning."
     )
-    return Result(findings=[Finding(f"morning-missing:{day}", message, confirm=True)])
+    # With bosun's session up anyway (started by hand), a missed run is over; without it, it is bosun not
+    # running (with no morning run the gate leaves that to this finding), which no clear may hide.
+    happened = expected if ctx.facts.session_exists else None
+    return Result(findings=[Finding(f"morning-missing:{day}", message, confirm=True, happened=happened)])
 
 
 def unfinished_run(ctx: Context, run: MorningRun) -> Result:
@@ -591,7 +598,7 @@ def check_morning_failed(ctx: Context) -> Result:
         f"The morning run at {run.started:%H:%M} reported problems: {listed(run.problems)}. "
         f"Log: {ctx.morning_log}"
     )
-    return Result(findings=[Finding(f"morning-failed:{ctx.workday}", message)])
+    return Result(findings=[Finding(f"morning-failed:{ctx.workday}", message, happened=run.started)])
 
 
 def attach_hint(window: str) -> str:
@@ -1789,11 +1796,22 @@ def record_pending(state: State, report: Report, checks: tuple[Check, ...], now:
     state.pending = pending
 
 
-def cleared(check: Check) -> bool:
-    """Whether a finding of <check> may be cleared (acknowledged) until it goes away: a warning whose key
-    names its episode. An error never is, nor a re-arming check's finding, whose key stays the same across
-    episodes."""
-    return check.severity == "warn" and not check.rearms
+def clearable(check: Check, finding: Finding) -> bool:
+    """Whether <finding> may be cleared (acknowledged) until it goes away or happens again: a warning whose
+    key names its episode, or a finding about something that is over (it says when it happened), whatever its
+    severity. A condition that holds now at severity error never is (bosun down, logged out, an update stuck):
+    a clear lasts as long as the finding is found, so it would hide that condition for exactly as long as it
+    is true. Nor is a re-arming check's finding, whose key stays the same across episodes."""
+    return not check.rearms and (check.severity == "warn" or finding.happened is not None)
+
+
+def hidden(state: State, check: Check, finding: Finding) -> bool:
+    """Whether you cleared <finding>: a clearable one whose key you cleared, and for one about something over,
+    only if it happened at or before the clear (the same key happening again later shows again)."""
+    at = state.acknowledged.get(finding.key)
+    if at is None or not clearable(check, finding):
+        return False
+    return finding.happened is None or stamp(finding.happened) <= at
 
 
 def acknowledge(state: State, keys: Iterable[str], now: datetime) -> None:
@@ -2079,14 +2097,15 @@ def status_data(inputs: Inputs, checks: tuple[Check, ...], state: State | None =
                 "severity": check.severity,
                 "summary": check.summary,
                 "note": result.note,
-                "clearable": cleared(check),
                 "findings": [
                     {
                         "message": f.message,
                         "decision": decided(f),
                         "window": f.window,
                         "key": f.key,
-                        "acknowledged": cleared(check) and f.key in state.acknowledged,
+                        "happened": stamp(f.happened) if f.happened is not None else None,
+                        "clearable": clearable(check, f),
+                        "acknowledged": hidden(state, check, f),
                     }
                     for f in result.findings
                 ],
