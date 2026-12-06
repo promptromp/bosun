@@ -712,8 +712,27 @@ its sessions in the Impact stats and the learning digest (`Harness` in `lib/lear
 login inside a session, which so far has only been run with a stand-in `gh`; per-task effort on a running
 session; running without Claude Code at all (`bosun init`, `install.sh` and `bosun doctor` still need it).
 
+**Planned (2026-12-06): windows on any mix of agents, and a person's own conversation adopted.** Stages A0 to A3
+bring a repo outside the mask under bosun as a Codex window that resumes a conversation started by hand (Codex 0.174's
+facts live, recognising a person's Codex session, `bosun adopt`, then the owner's steps); B1 to B6 make Claude Code,
+Codex and `agy` dependable side by side (the three in the smoke and Docker suites, wording per agent, Codex
+`waiting`, `agy` out of preview and its window adopted, `bosun init` asking an agent per repo). Design note and the
+decisions taken: [docs/design/projects.md](docs/design/projects.md). Paid live runs: 10 dollars in all, about 6 of it for A0 to A2.
+
 **Next OS: Linux.** `lib/platforms/linux.sh` is the easy part. What else assumes macOS: `install.sh` and the
 launchd templates (and the jobs `bosun update` reloads), `pmset` and the wake, `caffeinate`, `osascript` alerts, `dscl`, `date -j` and `lsof`'s flags.
+
+### Projects
+
+**Planned (2026-12-06): Project as a first-class type.** A project has one or more repos (one each today) and on
+each Mac the windows that work on it; it is a ledger kind (`proj:<slug>`), an item's project is computed from its
+repo, and workstreams stay as they are, layered under projects. Stages C1 to C7: the ledger kind and its commands,
+the scope (the projects' repos plus `BOSUN_REPO_MASK`, which keeps working), windows that know their project, a
+project made for new work (the orchestrator with my quoted words, else a proposal), the console's filter, the
+ontology's `project/<slug>` and learning by project. D1 to D4 bring the project and the agent to the phone's cards,
+Live Activity and notifications (a new `Ask` field, after a CloudKit schema deploy), and History with a search bar,
+grouped by project, over a year and 5,000 entries. Design note:
+[docs/design/projects.md](docs/design/projects.md).
 
 ### Impact (productivity) stats
 
