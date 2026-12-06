@@ -203,10 +203,30 @@ class RecommendTest(unittest.TestCase):
         self.assertEqual(unattended.repos, ())
         self.assertEqual((unattended.repo_mask, unattended.repos_dir), ("acme my-org", "~/Development"))
 
-    def test_the_model_follows_the_plan(self) -> None:
-        self.assertEqual(init_plan.recommend(facts(claude_plan="max")).model, "opus")
-        self.assertEqual(init_plan.recommend(facts(claude_plan="pro")).model, "sonnet")
-        self.assertEqual(init_plan.recommend(facts(claude_plan="")).model, "sonnet")
+    def test_a_new_install_is_recommended_the_agent_s_own_default(self) -> None:
+        for plan in ("max", "pro", ""):
+            with self.subTest(plan=plan):
+                self.assertEqual(init_plan.recommend(facts(claude_plan=plan)).model, init_plan.AGENT_DEFAULT)
+
+    def test_an_install_from_before_keeps_its_model(self) -> None:
+        """Its line, as it is (empty too: the agent's default chosen before); no line: opus, the default."""
+        for env, model in (
+            ({"BOSUN_MODEL": "sonnet"}, "sonnet"),
+            ({"BOSUN_MODEL": ""}, ""),
+            ({"BOSUN_DAYS": "MWF"}, "opus"),
+        ):
+            with self.subTest(env=env):
+                self.assertEqual(init_plan.recommend(facts(env=env)).model, model)
+
+    def test_the_agent_s_default_writes_no_model_or_effort_for_its_windows(self) -> None:
+        env = init_plan.parse_env(init_plan.render_env(Answers(model=init_plan.AGENT_DEFAULT)))
+        for key in ("BOSUN_MODEL", "BOSUN_ORCHESTRATOR_MODEL", "BOSUN_EFFORT", "BOSUN_ORCHESTRATOR_EFFORT"):
+            with self.subTest(key=key):
+                self.assertEqual(env[key], "")
+        self.assertEqual(env["BOSUN_LEARN_MODEL"], "opus")  # a headless run never follows /model
+        self.assertEqual(init_plan.validate(Answers(model=init_plan.AGENT_DEFAULT)), [])
+        lines = " ".join(init_plan.model_lines(Answers(model=init_plan.AGENT_DEFAULT)))
+        self.assertIn("your agent's own default", lines)
 
     def test_one_aws_profile_is_used_but_with_more_the_choice_is_yours(self) -> None:
         self.assertEqual(init_plan.recommend(facts(aws_sso_profiles=("dev",))).aws_sso_profiles, ("dev",))
@@ -410,7 +430,7 @@ class AnswersTest(unittest.TestCase):
             ({"repos": (Repo("a", "~/x"), Repo("a", "~/y"))}, "more than once"),
             ({"slack_watch": True, "events": False}, "needs events"),
             ({"model": "opus; rm -rf"}, "model"),
-            ({"model": ""}, "model"),
+            ({"model": "-opus"}, "model"),
             ({"repo_mask": "a\nb"}, "control"),
             ({"repos": (Repo("a", "~/x\ny"),)}, "control"),
         ):
@@ -719,6 +739,31 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(merged["BOSUN_ORCHESTRATOR_MODEL"], "sonnet")
         self.assertEqual(merged["BOSUN_LEARN_AT"], "15:30")
 
+    def test_a_named_model_writes_the_default_effort_back(self) -> None:
+        """Leaving the agent's default for a model puts back the effort its empty line took away."""
+        text = init_plan.render_env(Answers(model=init_plan.AGENT_DEFAULT))
+        the_facts = facts(files={"bosun.env": text}, env=init_plan.parse_env(text))
+        merged = init_plan.parse_env(
+            self.plan(the_facts, replace(init_plan.recommend(the_facts), model="sonnet")).files[0].text
+        )
+        self.assertEqual(
+            [
+                merged[k]
+                for k in ("BOSUN_MODEL", "BOSUN_EFFORT", "BOSUN_ORCHESTRATOR_EFFORT", "BOSUN_LEARN_MODEL")
+            ],
+            ["sonnet", "medium", "medium", "sonnet"],
+        )
+
+    def test_an_effort_you_set_stays_while_the_model_does(self) -> None:
+        text = init_plan.render_env(Answers(model="opus")).replace(
+            'BOSUN_EFFORT="medium"', 'BOSUN_EFFORT="high"'
+        )
+        the_facts = facts(files={"bosun.env": text}, env=init_plan.parse_env(text))
+        same = self.plan(the_facts, init_plan.recommend(the_facts))
+        self.assertEqual(self.actions(same)["bosun.env"], "same")
+        default = replace(init_plan.recommend(the_facts), model=init_plan.AGENT_DEFAULT)
+        self.assertEqual(init_plan.parse_env(self.plan(the_facts, default).files[0].text)["BOSUN_EFFORT"], "")
+
     def test_a_no_cancels_bosun_s_own_wake_alone(self) -> None:
         """On a re-run, the wake bosun.env's schedule sets is bosun's to cancel on a no, as uninstall cancels
         it: only when it is the only repeating event, since pmset cancels them all."""
@@ -1022,9 +1067,9 @@ class PlanTest(unittest.TestCase):
             "/Users/me/.config/bosun",
         )
         for expected in (
-            "Nothing has changed yet",
-            "Windows    api",
-            "Connectors none, for the orchestrator",
+            "nothing has changed yet",
+            "Windows   \x1b[0m api",
+            "Connectors\x1b[0m none, for the orchestrator",
             "Mon-Fri, 09:00 to 21:30",
             "events, approvals, learning, ontology on; Slack watcher off",
             "Files in ~/.config/bosun",
@@ -1162,3 +1207,40 @@ class PlanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdvisorTest(unittest.TestCase):
+    """The advisor answer is BOSUN_ADVISOR_MODEL, which leaves Claude Code's own choice when empty."""
+
+    def settings(self, answers: Answers) -> dict[str, str]:
+        return dict(setting for _, group in init_plan.env_groups(answers) for setting in group)
+
+    def test_the_advisor_is_written_as_given(self) -> None:
+        settings = self.settings(Answers(advisor="claude-fable-5-2"))
+        self.assertEqual(settings["BOSUN_ADVISOR_MODEL"], "claude-fable-5-2")
+        self.assertIn('BOSUN_ADVISOR_MODEL=""\n', init_plan.render_env(Answers()))
+
+    def test_the_recommendation_keeps_what_bosun_env_says(self) -> None:
+        self.assertEqual(init_plan.recommend(facts(env={"BOSUN_ADVISOR_MODEL": "fable"})).advisor, "fable")
+        self.assertEqual(init_plan.recommend(facts()).advisor, "")
+
+    def test_values_are_checked(self) -> None:
+        for advisor in ("fable 5", "-x"):
+            with self.subTest(advisor=advisor):
+                self.assertTrue(init_plan.validate(Answers(advisor=advisor)))
+        for advisor in ("", "off", "claude-opus-5-5"):
+            with self.subTest(advisor=advisor):
+                self.assertEqual(init_plan.validate(Answers(advisor=advisor)), [])
+
+    def test_the_plan_says_it(self) -> None:
+        lines = "\n".join(init_plan.summary_lines(Answers(advisor="fable")))
+        self.assertIn("Advisor    fable, for bosun's Claude windows", lines)
+        self.assertIn("Claude Code's own choice (/advisor)", "\n".join(init_plan.summary_lines(Answers())))
+
+
+class EffortPolicyTest(unittest.TestCase):
+    def test_the_plan_says_where_the_effort_policy_is_and_how_to_change_it(self) -> None:
+        lines = init_plan.effort_policy_lines("~/.config/bosun")
+        self.assertIn("orchestrator/effort.md", lines[0])
+        self.assertIn("~/.config/bosun/effort.md", lines[1])
+        self.assertTrue(all(len(line) <= 90 for line in lines))

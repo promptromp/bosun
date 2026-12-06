@@ -423,7 +423,7 @@ class ModelEffortTest(unittest.TestCase):
 
     def test_type_defaults(self) -> None:
         self.assertEqual(
-            delegate.task_model_effort([self.types["review"]], None, None), ("session", "medium")
+            delegate.task_model_effort([self.types["review"]], None, None), ("session", "policy")
         )
         self.assertEqual(
             delegate.task_model_effort([self.types["fix-my-pr"]], None, None), ("session", "session")
@@ -501,11 +501,17 @@ class ModelEffortTest(unittest.TestCase):
         run, _ = self.run_main(["fix-my-pr", "--id", "mypr:a/b#1", "--ask", "a", "--window", "w"])
         self.assertTrue(run.call_args_list[0].args[0][3].startswith("Ledger id: mypr:a/b#1"))
 
-    def test_a_new_window_starts_at_the_task_effort(self) -> None:
+    def test_a_new_window_starts_at_its_own_effort_unless_one_is_given(self) -> None:
         run, _ = self.run_main(["review", "--id", "review:a/b#1", "--ask", "a", "--new", "w", "/d"])
         sent = run.call_args_list[0].args[0]
-        self.assertEqual(sent[:5], [delegate.BOSUN, "send", "--new", "--effort", "medium"])
+        self.assertEqual(sent[:5], [delegate.BOSUN, "send", "--new", "w", "/d"])
         self.assertTrue(sent[-1].startswith("Ledger id:"))
+        run, _ = self.run_main(
+            ["review", "--id", "review:a/b#1", "--ask", "a", "--effort", "high", "--new", "w", "/d"]
+        )
+        self.assertEqual(
+            run.call_args_list[0].args[0][:5], [delegate.BOSUN, "send", "--new", "--effort", "high"]
+        )
 
     def test_print_shows_what_a_running_window_would_get(self) -> None:
         _, out = self.run_main(
@@ -890,7 +896,7 @@ class MoveTest(unittest.TestCase):
     """`delegate --update <id> --window <new>` moves the item."""
 
     def move(
-        self, argv: list[str], sends: list[int], delegation: dict[str, Any] = MOVABLE
+        self, argv: list[str], sends: list[int], delegation: dict[str, Any] = MOVABLE, harness: str = "claude"
     ) -> tuple[mock.Mock, mock.Mock, str, str]:
         record = mock.Mock(
             side_effect=lambda *a: (
@@ -902,6 +908,7 @@ class MoveTest(unittest.TestCase):
         with (
             mock.patch.object(delegate, "ledger", record),
             mock.patch.object(delegate, "send", side_effect=sends) as send,
+            mock.patch.object(delegate, "window_harness", return_value=harness),
             mock.patch("sys.stdout", io.StringIO()) as out,
             mock.patch("sys.stderr", io.StringIO()) as err,
         ):
@@ -934,6 +941,13 @@ class MoveTest(unittest.TestCase):
             ),
         )
         self.assertEqual(err, "")
+
+    def test_a_task_moved_to_an_agent_without_subagents_runs_at_its_settings(self) -> None:
+        for harness in ("codex", "agy"):
+            send, _, _, _ = self.move(["--window", "fresh"], sends=[0, 0], harness=harness)
+            text = send.call_args_list[0].args[1]
+            self.assertTrue(text.startswith("Ledger item slack:C1/1 moves to this window"), harness)
+            self.assertNotIn("Run this task in a subagent", text, harness)
 
     def test_an_item_a_window_took_on_itself_moves_with_the_shared_rules_only(self) -> None:
         direct = {"window": "exports", "task": delegate.DIRECT_TASK, "at": "T0", "updates": 0}
@@ -1014,3 +1028,50 @@ class MainTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PolicyEffortTest(unittest.TestCase):
+    """`effort: policy`: the session picks the subagent's effort by its effort policy; a level wins."""
+
+    def setUp(self) -> None:
+        self.types = delegate.load_task_types()
+
+    def test_reviews_and_investigations_leave_it_to_the_policy(self) -> None:
+        for name in ("review", "investigate"):
+            with self.subTest(name=name):
+                self.assertEqual(self.types[name]["effort"], "policy")
+                self.assertEqual(
+                    delegate.task_model_effort([self.types[name]], None, None), ("session", "policy")
+                )
+
+    def test_the_preamble_carries_the_policy_not_a_level(self) -> None:
+        text = delegate.subagent_preamble("session", "policy")
+        self.assertIn("one Agent tool call with the effort the effort policy below picks for this task", text)
+        self.assertNotIn('effort "', text)
+        self.assertIn("Routine work:", text)
+        self.assertNotIn("effort policy below", delegate.subagent_preamble("session", "high"))
+
+    def test_a_site_effort_policy_replaces_bosuns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(delegate.effort_policy_file().name, "effort.md")
+            Path(tmp, "effort.md").write_text("Always pass effort low.\n")
+            with mock.patch.dict(os.environ, {"BOSUN_CONFIG_DIR": tmp}):
+                self.assertEqual(delegate.effort_policy_file(), Path(tmp, "effort.md"))
+                text = delegate.subagent_preamble("session", "policy")
+            self.assertIn("Always pass effort low.", text)
+            self.assertNotIn("Routine work:", text)
+
+    def test_an_override_or_a_named_level_wins(self) -> None:
+        review = self.types["review"]
+        self.assertEqual(delegate.task_model_effort([review], None, "high"), ("session", "high"))
+        fixed = {**review, "effort": "low"}
+        self.assertEqual(delegate.task_model_effort([review, fixed], None, None), ("session", "low"))
+
+    def test_a_level_that_is_none_of_them_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "odd.md")
+            path.write_text(
+                "---\ntitle: t\nkinds: any\nmay: m\nnever: n\nfollowup: f\neffort: hard\n---\nbody\n"
+            )
+            with self.assertRaisesRegex(delegate.DelegateError, "policy"):
+                delegate.parse_task_file(path)

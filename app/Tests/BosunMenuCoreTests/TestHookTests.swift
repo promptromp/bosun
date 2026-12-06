@@ -59,7 +59,11 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
     #expect(object["icon_badge"] is NSNull)
     let sections = try #require(object["sections"] as? [[[String: Any]]])
     let ids = sections.flatMap { $0 }.compactMap { $0["id"] as? String }
-    #expect(ids == ["openConsole", "checkForUpdates", "settings", "helpMenu", "stopBosun", "quitApp"])
+    #expect(
+      ids == [
+        "awakeMenu", "letSleep", "changeHours", "openConsole", "openOrchestrator", "attachSession",
+        "checkForUpdates", "settings", "helpMenu", "stopBosun", "quitApp",
+      ])
   }
 
   @Test func anItemCarriesItsStateAndItsChildren() throws {

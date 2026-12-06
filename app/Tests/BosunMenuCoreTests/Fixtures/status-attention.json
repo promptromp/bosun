@@ -16,13 +16,17 @@
   },
   "contract": 1,
   "detail": [
-    "3 windows open",
-    "1 waiting for you: acme-web",
-    "Mac kept awake until 20:00"
+    "3 windows are open",
+    "acme-web is waiting for you",
+    "Keeping your Mac awake: 10 h left, until 20:00"
   ],
+  "keep_awake": {
+    "until": "2026-11-11T20:00+00:00"
+  },
   "keep_awake_until": "20:00",
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": "acme-orchestrator",
   "problems": [
     "The acme-exporter window's agent started 7 min ago and never reached a session: it is probably on a first-run or trust screen only you can answer (bosun attach acme-exporter)."
   ],

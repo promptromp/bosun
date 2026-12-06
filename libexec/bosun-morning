@@ -166,10 +166,17 @@ log_no_keep_awake() {
 }
 
 start_keep_awake() {
-  local seconds
+  local seconds left
   seconds="$(keep_awake_seconds)" || exit 1
   if [ "$seconds" -le 0 ]; then
     log_no_keep_awake
+    return
+  fi
+  # A keep-awake that runs longer already (`bosun awake longer`: kept awake longer today) is never cut short by
+  # a Start; minutes given (--awake-minutes) still win.
+  left="$(python3 "$BOSUN_ROOT/lib/keep_awake.py" left "$BOSUN_STATE_DIR" "$BOSUN_SESSION_NAME" 2>/dev/null)" || left=0
+  if [ -z "$AWAKE_MINUTES" ] && [ "${left:-0}" -gt "$seconds" ]; then
+    log "the keep-awake already runs longer ($((left / 60)) minutes left); leaving it as it is"
     return
   fi
   if [ "$DRY_RUN" = "1" ]; then

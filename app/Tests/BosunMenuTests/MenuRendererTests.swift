@@ -7,7 +7,7 @@ import Testing
 /// A status the way `bosun status --json` prints it, for a level: running while ok or a warning, and not
 /// running when red or stopped (so the red one offers Start).
 func snapshot(level: String, sentence: String = "bosun is running") -> StatusSnapshot {
-  let detail = #"["3 windows open", "Mac kept awake until 20:00"]"#
+  let detail = #"["3 windows are open", "Keeping your Mac awake: 2 h left, until 20:00"]"#
   let running = level == "ok" || level == "warning"
   let json = """
     {"contract": 1, "level": "\(level)", "sentence": "\(sentence)", "detail": \(detail),
@@ -56,14 +56,21 @@ extension NSMenu {
     }
   }
 
-  @Test func theDetailLinesAreGreyUnderTheStatusLine() {
+  @Test func theDetailLinesAreReadableUnderTheStatusLine() {
     let menu = render(model("ok"))
     #expect(
-      menu.titles.prefix(4) == ["● bosun is running", "3 windows open", "Mac kept awake until 20:00", "—"])
-    for line in menu.items[1...2] {
+      menu.titles.prefix(4) == [
+        "● bosun is running", "3 windows are open", "Keeping your Mac awake: 2 h left, until 20:00", "—",
+      ])
+    for line in menu.items[0...2] {
       #expect(!line.isEnabled)
-      let colour = line.attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-      #expect(colour == .secondaryLabelColor)
+      // drawn by its own view: an item's colour and size, never greyed or highlighted
+      #expect(line.view != nil)
+      let at = line.attributedTitle?.length == 0 ? 0 : (line.attributedTitle?.length ?? 1) - 1
+      let colour = line.attributedTitle?.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor
+      #expect(colour == .labelColor)
+      let font = line.attributedTitle?.attribute(.font, at: at, effectiveRange: nil) as? NSFont
+      #expect(font?.pointSize == NSFont.menuFont(ofSize: 0).pointSize)
     }
   }
 
@@ -71,8 +78,9 @@ extension NSMenu {
     let menu = render(model("error"))
     #expect(
       menu.titles == [
-        "● bosun is running", "3 windows open", "Mac kept awake until 20:00", "—",
-        "Start bosun", "Show What's Wrong…", "—", "Open Console", "—", "Check for Updates…", "Settings…",
+        "● bosun is running", "3 windows are open", "Keeping your Mac awake: 2 h left, until 20:00", "—",
+        "Start bosun", "Show What's Wrong…", "—", "Open Console", "Open Orchestrator",
+        "Attach to Session", "—", "Check for Updates…", "Settings…",
         "Help",
         "—", "Quit bosun.app",
       ])
@@ -150,14 +158,15 @@ extension NSMenu {
     let all = menu.items + menu.items.flatMap { $0.submenu?.items ?? [] }
     // (an item that opens a submenu has AppKit's own action, which is not ours)
     let actions = all.filter { $0.action != nil && $0.submenu == nil && !$0.isSeparatorItem }
-    #expect(actions.count == 10)
+    #expect(actions.count == 12)
     for item in actions {
       _ = item.target?.perform(item.action, with: item)
     }
     #expect(
       chosen == [
-        .startBosun, .showProblems, .openConsole, .checkForUpdates, .settings, .quitApp, .help(.guide),
-        .help(.doctor), .help(.logs), .help(.uninstall),
+        .startBosun, .showProblems, .openConsole, .openOrchestrator, .attachSession, .checkForUpdates,
+        .settings,
+        .quitApp, .help(.guide), .help(.doctor), .help(.logs), .help(.uninstall),
       ])
   }
 

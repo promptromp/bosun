@@ -7,9 +7,13 @@
   },
   "contract": 1,
   "detail": [],
+  "keep_awake": {
+    "until": null
+  },
   "keep_awake_until": null,
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": null,
   "problems": [
     "bosun's tmux session is not running, though it should be. Start it with: bosun start"
   ],

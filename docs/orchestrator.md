@@ -106,7 +106,8 @@ Otherwise it logs `skip: nothing new since HH:MM`, at most `BOSUN_CHECKIN_MAX_QU
 chores still run. Every check-in makes the orchestrator re-read its whole conversation, which is why quiet hours
 skip it.
 
-A permission prompt or question left open in the orchestrator pauses the check-ins until you answer it. The
+A permission prompt or question left open in the orchestrator pauses the check-ins until you answer it, and so does a
+dialog of Claude Code's own (such as auto mode's setup, which asks your consent to read your shell history). The
 [watchdog](watchdog.md#watchdog) alerts you when it, or any other Claude window, has waited
 `BOSUN_ALERT_WAITING_MINUTES` (30).
 
@@ -420,7 +421,7 @@ is left as it is, and the plan says so. Otherwise, decided from what the window 
 | Something it was launched with changed (its settings, hooks, launch command or plugin), and it is idle | A restart on the new version, resuming its conversation, with the update prompt |
 | ... and only background work runs in it (`shell`) | First the take-stock prompt: a restart ends that work, so it lists each part and what to do when it finishes (`bosun update note --stock`; "nothing running" when it has ended), and stops. Once the list is there, or nothing runs any more (idle), the restart, with the list in the update prompt (and what bosun saw still running) so it starts that work again |
 | ... and it is busy | Waited for, then restarted |
-| ... and it waits at a permission prompt or a question | Never touched until you answer it. Once only such windows are left, the update stops waiting and leaves them to the check-in loop |
+| ... and it waits at a permission prompt or a question, or at one of its agent's own screens | Never touched until you answer it. Once only such windows are left, the update stops waiting and leaves them to the check-in loop |
 | Its agent exited | Started again: with the update prompt when its launch resumes its conversation; when it starts a new one (none under the name its next launch takes up), as a new conversation starts: the orchestrator with the morning chores, a repo window with a fresh conversation pending with that one's prompt, any other with none |
 
 The update prompt says which version it was updated from and to, and whether the window was restarted or kept

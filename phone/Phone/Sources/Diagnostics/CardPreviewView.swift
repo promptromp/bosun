@@ -12,6 +12,7 @@ struct CardPreviewView: View {
     return [
       ("Idle", CardState.idle(by: "app", at: now)),
       ("Approval", CardState.waiting(asks[0], by: "app", at: now)),
+      ("Proposal", CardState.waiting(DemoData.proposal(now: now), by: "app", at: now)),
       ("Choice, 70-character recommendation", choice),
       ("Answered", choice.answered(DemoData.longLabel, by: "button", at: now)),
       (

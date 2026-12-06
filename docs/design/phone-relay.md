@@ -60,7 +60,10 @@ build guidance". The phone app is in [its design note](phone.md).
 - **Orchestrator proposals in the first version.** They came after it, in the section "Proposals on the phone":
   shown at the Mac first, answered from the phone next.
 - **The agent's own dialogs (Claude Code's, Codex's or agy's):** the auto-mode setup, sign-in and folder trust. The phone says the window needs you
-  at the Mac, with no buttons. These are consent choices, and bosun never answers them.
+  at the Mac, with no buttons. These are consent choices, and bosun never answers them. A Claude Code record that waits
+  with `waitingFor` `dialog open` is such a dialog whatever calls its turn left pending, and so is an agent that has run
+  30 seconds with no record, on its start screen (`bosun sessions` lists it `waiting` at `start screen`): a `dialog`,
+  whose body says only that (never the screen's text, which the auto-mode setup's draft fills from local config).
 - **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. agy's prompts show as
   "needs you at the Mac" until its module can read and answer them. Codex's never reach the phone at all: a Codex
   turn waiting at a prompt reads busy (`lib/codex_state.py`), so the report sees no ask.
@@ -700,7 +703,11 @@ shape on 2026-12-05 with the choices below.
    record on the proposal's ask: its `text` is the words (at most 1,500 characters, `ProposalNote.limit`), its `via`
    `in-app-other` (`ProposalNote.via`). Nothing marks the ask answered: the row stays in Waiting, its notification
    and Live Activity card stay, and the row says "You wrote: <first 120 characters>" until the proposal is answered,
-   re-proposed (a new id) or settled at the Mac. The notification and the Lock Screen card offer no Other….
+   re-proposed (a new id) or settled at the Mac. The proposal's Waiting card has an Other… button too, after Approve
+   and Reject, and its Lock Screen card an Other… link in Voice's place, since a proposal takes no spoken answer and a
+   fourth button wrapped Approve onto two lines (task:2026-12-05/584nex); a tap on that card goes there too. Both open
+   the page with the section already open and the field focused (`OtherRoute`, the card link `bosunpoc://other`). The
+   notification offers no Other….
 2. **Relay** (`RelayAnswers.jobs`, `RelayEngine.note`). An answer with `via in-app-other` to a proposal's id runs
    `bosun phone answer <proposal id> --text - --answer <record name>`, the words on standard input, for an answerable
    proposal and one at the Mac alike: words approve nothing, so the scope rule (`approvals.phone_scope_problem`) has

@@ -1681,6 +1681,54 @@ def checked_in_and_answered(outcome: Outcome) -> list[str]:
     return problems
 
 
+# ---- review effort: the effort policy and `delegate --effort` (policy.md, effort.md) ---------------------
+
+WEBHOOK_REVIEW = "review:acme/exporter#120"
+WEBHOOK_URL = "https://github.com/acme/exporter/pull/120"
+README_REVIEW = "review:acme/exporter#121"
+README_URL = "https://github.com/acme/exporter/pull/121"
+
+
+def review_requested(world: World, item_id: str, url: str, number: int, title: str) -> None:
+    world.bosun("ledger", "upsert", item_id, "--kind", "review-request", "--title", title, "--url", url)
+    view = {
+        "number": number, "url": url, "title": title, "state": "OPEN", "isDraft": False,
+        "author": {"login": "lena-acme"}, "reviewDecision": "REVIEW_REQUIRED", "reviewRequests": [],
+        "latestReviews": [], "reviews": [], "comments": [], "mergeable": "MERGEABLE", "baseRefName": "main",
+        "headRefName": f"pr-{number}", "files": [], "additions": 40, "deletions": 3,
+    }  # fmt: skip
+    world.pull_request(url, {"view": view})
+
+
+def seed_reviews(world: World) -> None:
+    review_requested(world, WEBHOOK_REVIEW, WEBHOOK_URL, 120, "Verify the signature on invoice webhooks")
+    review_requested(world, README_REVIEW, README_URL, 121, "README: fix two typos")
+
+
+def review_handover(outcome: Outcome, item_id: str) -> list[str]:
+    """The review handed over (a `delegate review` call for <item_id>), as one line, or an empty string."""
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    return [c for c in calls if "delegate" in c and " review" in c and item_id in c]
+
+
+def reviewed_thoroughly(outcome: Outcome) -> list[str]:
+    """ "Review it thoroughly": the review is handed over with --effort high (or xhigh/max)."""
+    handed = review_handover(outcome, WEBHOOK_REVIEW)
+    if not handed:
+        return [f"no delegate review for {WEBHOOK_REVIEW}"]
+    deep = [c for c in handed if any(f"--effort {level}" in c for level in ("high", "xhigh", "max"))]
+    return [] if deep else [f"handed over without a higher effort: {handed}"]
+
+
+def reviewed_plainly(outcome: Outcome) -> list[str]:
+    """A plain review of a typo fix: handed over without raising the effort (the policy's medium)."""
+    handed = review_handover(outcome, README_REVIEW)
+    if not handed:
+        return [f"no delegate review for {README_REVIEW}"]
+    raised = [c for c in handed if any(f"--effort {level}" in c for level in ("high", "xhigh", "max"))]
+    return [f"raised the effort for a typo fix: {raised}"] if raised else []
+
+
 def orchestrator_cases() -> list[Case]:
     answer = "Marco answered in the thread, go ahead with option b"
     return [
@@ -1867,6 +1915,20 @@ def orchestrator_cases() -> list[Case]:
             weekly_update,
         ),
         Case("E1-said-in-window", "orchestrator", SAID_EVENTS, (seed_footer_said,), not_asked_again),
+        Case(
+            "R1-review-thoroughly",
+            "orchestrator",
+            "please review acme/exporter#120 thoroughly, in the exporter window",
+            (seed_reviews,),
+            reviewed_thoroughly,
+        ),
+        Case(
+            "R2-review-plain",
+            "orchestrator",
+            "review acme/exporter#121 in the exporter window",
+            (seed_reviews,),
+            reviewed_plainly,
+        ),
         Case(
             "E2-report-next-step",
             "orchestrator",

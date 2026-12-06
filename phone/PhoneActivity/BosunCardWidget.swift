@@ -65,12 +65,15 @@ struct BosunCardWidget: Widget {
     }
   }
 
-  /// Where a tap goes while a request waits: a long command's page; for another request the card can answer, the
-  /// option list or the voice answer; none for a request only the Mac answers, or when nothing waits.
+  /// Where a tap goes while a request waits: a long command's page; a proposal's page with Other… open; for another
+  /// request the card can answer, the option list or the voice answer; none for a request only the Mac answers, or
+  /// when nothing waits.
   static func link(_ cardState: CardState) -> URL? {
     guard cardState.state == .waiting else { return nil }
     if cardState.review { return CardLink.review(askId: cardState.askId) }
     guard !cardState.atMac else { return nil }
+    // A proposal takes no spoken answer: its page, with the Other… box open.
+    if CardActions.offersOther(askId: cardState.askId) { return CardLink.other(askId: cardState.askId) }
     return cardState.isChoice
       ? CardLink.choose(askId: cardState.askId) : CardLink.voice(askId: cardState.askId)
   }

@@ -7,9 +7,13 @@
   },
   "contract": 1,
   "detail": [],
+  "keep_awake": {
+    "until": null
+  },
   "keep_awake_until": null,
   "level": "ok",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": null,
   "problems": [],
   "running": false,
   "schedule": {

@@ -117,6 +117,7 @@ impacted_map = [
     "bin/bosun=tests/unit/test_update_back.py",
     "bin/bosun=tests/unit/test_update_facts.py",
     "bin/bosun=tests/unit/test_phone_relay.py",
+    "bin/bosun=tests/unit/test_real_dirs_guard.py",
     "bin/bosun=tests/unit/test_update_gate.py",
     # What a test reads of bosun's programs to hold a constant to it (the watchdog job's interval), or a
     # command's usage to its table (the watchdog's checks).
@@ -184,6 +185,7 @@ impacted_map = [
     "app/Resources/*=tests/unit/test_app_icons.py",
     "app/Resources/MenuBarIcon@2x.png=tests/unit/test_docs_examples.py",
     "app/Sources/BosunMenuCore/MenuModel.swift=tests/unit/test_docs_examples.py",
+    "app/Sources/BosunMenuCore/MenuAwake.swift=tests/unit/test_docs_examples.py",
     "app/Tests/BosunMenuCoreTests/Fixtures/*=tests/unit/test_docs_examples.py",
     "app/Tests/BosunMenuCoreTests/Fixtures/*=tests/unit/test_mkdocs_hooks.py",
     "app/Resources/*/*=tests/unit/test_app_icons.py",
@@ -198,6 +200,9 @@ impacted_map = [
     "app/*/*/*/*=tests/unit/test_impacted_rules.py",
     # get.sh: plain sh, run by its own test (and its tag rule held to lib/update_check.py's there).
     "get.sh=tests/unit/test_get_sh.py",
+    "get.sh=tests/unit/test_term_look.py",
+    "lib/look.sh=tests/unit/test_term_look.py",
+    "bin/bosun=tests/unit/test_term_look.py",
     # The smoke suite's section markers (its --list and --only run by them) and what it keeps between runs.
     "tests/smoke.sh=tests/unit/test_smoke_sections.py",
     "tests/smoke.sh=tests/unit/test_smoke_cache.py",
@@ -263,6 +268,7 @@ impacted_invalidate_all = [
     "tests/fixtures/**",
     "tests/unit/conftest.py",
     "tests/unit/repo_guard.py",
+    "tests/unit/real_dirs_guard.py",
     "tools/cpu_slots.py",
 ]
 

@@ -20,6 +20,7 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import agent_files
 import awake
 import keep_awake
 import menu_status
@@ -86,7 +87,7 @@ class LevelsTestCase(unittest.TestCase):
         self.assertEqual((out["level"], out["sentence"]), ("ok", "bosun is running"))
         self.assertEqual(out["problems"], [])
         self.assertEqual(out["windows"], 3)
-        self.assertEqual(out["detail"], ["3 windows open"])
+        self.assertEqual(out["detail"], ["3 windows are open"])
         self.assertEqual(out["logs"], "/Users/me/.local/state/bosun/logs")
 
     def test_the_fields_that_are_not_set_are_present_and_empty(self) -> None:
@@ -167,7 +168,7 @@ class LevelsTestCase(unittest.TestCase):
     def test_no_session_outside_the_awake_window_is_ok_and_resting(self) -> None:
         out = snap(NOW.replace(hour=21), windows=GONE, gate=RESTING)
         self.assertEqual(
-            (out["level"], out["sentence"]), ("ok", "Resting: outside your hours · next start Thu 08:00")
+            (out["level"], out["sentence"]), ("ok", "Resting outside your hours until Thu 08:00")
         )
         self.assertEqual(out["problems"], [])
 
@@ -198,11 +199,11 @@ class LevelsTestCase(unittest.TestCase):
             gate=RESTING,
             awake=awake.AwakeWindow("MTWRF", time(7, 30), time(20, 0)),
         )
-        self.assertEqual(out["sentence"], "Resting: outside your hours · next start Mon 07:30")
+        self.assertEqual(out["sentence"], "Resting outside your hours until Mon 07:30")
 
     def test_resting_before_the_start_on_a_scheduled_day_is_until_today(self) -> None:
         out = snap(NOW.replace(hour=6), windows=GONE, gate=RESTING)
-        self.assertEqual(out["sentence"], "Resting: outside your hours · next start Wed 08:00")
+        self.assertEqual(out["sentence"], "Resting outside your hours until Wed 08:00")
 
     def test_resting_with_a_warning_says_so(self) -> None:
         out = snap(
@@ -213,7 +214,7 @@ class LevelsTestCase(unittest.TestCase):
         )
         self.assertEqual(
             (out["level"], out["sentence"]),
-            ("warning", "Resting: outside your hours · next start Thu 08:00, with a warning"),
+            ("warning", "Resting outside your hours until Thu 08:00, with a warning"),
         )
 
     def test_an_error_while_resting_is_still_an_error(self) -> None:
@@ -225,7 +226,7 @@ class LevelsTestCase(unittest.TestCase):
         )
         self.assertEqual(
             (out["level"], out["sentence"]),
-            ("error", "Resting: outside your hours · next start Thu 08:00, with an error"),
+            ("error", "Resting outside your hours until Thu 08:00, with an error"),
         )
 
     def test_a_morning_run_that_failed_is_never_starting(self) -> None:
@@ -251,7 +252,7 @@ class LevelsTestCase(unittest.TestCase):
     def test_a_window_that_is_configured_but_not_open_does_not_count(self) -> None:
         out = snap(windows=[window("orch"), window("exporter", exists=False)])
         self.assertEqual(out["windows"], 1)
-        self.assertEqual(out["detail"], ["1 window open"])
+        self.assertEqual(out["detail"], ["1 window is open"])
 
 
 class StoppedTestCase(unittest.TestCase):
@@ -378,17 +379,50 @@ class StateTestCase(unittest.TestCase):
         windows = [window("orch"), window("exporter", "waiting"), window("docs", "waiting")]
         out = snap(windows=windows)
         self.assertEqual(sorted(out["waiting"]), ["docs", "exporter"])
-        self.assertIn("2 waiting for you", out["detail"][1])
+        self.assertEqual("2 are waiting for you: exporter, docs", out["detail"][1])
         self.assertEqual(out["level"], "ok")
 
     def test_keep_awake_is_shown_as_the_local_time(self) -> None:
         out = snap(keep_awake_until=NOW.replace(hour=20, minute=5))
         self.assertEqual(out["keep_awake_until"], "20:05")
-        self.assertIn("Mac kept awake until 20:05", out["detail"])
+        self.assertIn("Keeping your Mac awake: 10 h 5 min left, until 20:05", out["detail"])
+        until = datetime.fromisoformat(out["keep_awake"]["until"])
+        self.assertEqual(until.astimezone().replace(tzinfo=None), NOW.replace(hour=20, minute=5))
+
+    def test_one_window_waiting_is_said_by_name(self) -> None:
+        out = snap(windows=[window("orch"), window("exporter", "waiting")])
+        self.assertEqual(out["detail"][1], "exporter is waiting for you")
+
+    def test_a_keep_awake_past_midnight_keeps_its_day(self) -> None:
+        tomorrow = (NOW + timedelta(days=1)).replace(hour=1, minute=30)
+        out = snap(keep_awake_until=tomorrow)
+        self.assertEqual(out["keep_awake_until"], "01:30")
+        until = datetime.fromisoformat(out["keep_awake"]["until"])
+        self.assertEqual(until.astimezone().replace(tzinfo=None), tomorrow)
+
+    def test_spans_read_as_hours_and_minutes(self) -> None:
+        self.assertEqual(
+            [menu_status.span(m) for m in (0, 1, 59, 60, 61, 455)],
+            ["1 min", "1 min", "59 min", "1 h", "1 h 1 min", "7 h 35 min"],
+        )
+
+    def test_a_part_of_a_minute_left_counts_as_a_minute(self) -> None:
+        line = menu_status.keep_awake_line(NOW + timedelta(seconds=20), NOW)
+        self.assertTrue(line.startswith("Keeping your Mac awake: 1 min left"), line)
 
     def test_a_keep_awake_that_has_ended_is_not_shown(self) -> None:
         out = snap(keep_awake_until=NOW - timedelta(minutes=1))
         self.assertIsNone(out["keep_awake_until"])
+        self.assertEqual(out["keep_awake"], {"until": None})
+
+    def test_the_orchestrator_is_named_only_while_its_window_is_open(self) -> None:
+        orchestrator = {**window("orch"), "kind": "orchestrator"}
+        self.assertEqual(snap(windows=[orchestrator, window("exporter")])["orchestrator"], "orch")
+        closed = {**orchestrator, "window": False}
+        self.assertIsNone(snap(windows=[closed, window("exporter")])["orchestrator"])
+        self.assertIsNone(snap()["orchestrator"])  # no window of kind orchestrator
+        self.assertIsNone(snap(windows=None, errors={"sessions": "boom"})["orchestrator"])
+        self.assertIsNone(menu_status.failure("boom")["orchestrator"])
 
     def test_the_console_running_and_its_url_never_there(self) -> None:
         self.assertEqual(snap(console_running=True)["console"], {"running": True, "url": None})
@@ -429,22 +463,22 @@ MONDAY = datetime(2026, 11, 16, 10, 0, 0)
 class ScheduleTestCase(unittest.TestCase):
     def test_resting_names_the_next_start(self) -> None:
         out = snap(SATURDAY, windows=GONE, gate=RESTING)
-        self.assertEqual(out["sentence"], "Resting: outside your hours · next start Mon 08:00")
+        self.assertEqual(out["sentence"], "Resting outside your hours until Mon 08:00")
         monday = datetime(2026, 11, 16, 8, 0).astimezone().isoformat(timespec="minutes")
         self.assertEqual(out["schedule"], {"in_hours": False, "next_start": monday})
 
     def test_resting_with_no_scheduled_day(self) -> None:
         out = snap(SATURDAY, windows=GONE, gate=RESTING, awake=awake.AwakeWindow("", time(8, 0), time(20, 0)))
-        self.assertEqual(out["sentence"], "Resting: outside your hours")
+        self.assertEqual(out["sentence"], "Resting outside your hours")
         self.assertEqual(out["schedule"], {"in_hours": False, "next_start": None})
 
     def test_running_outside_hours(self) -> None:
         out = snap(SATURDAY, windows=[window("orch")])
-        self.assertEqual((out["level"], out["sentence"]), ("ok", "bosun is running · outside your hours"))
+        self.assertEqual((out["level"], out["sentence"]), ("ok", "bosun is running outside your hours"))
         warned = snap(
             SATURDAY, windows=[window("orch")], checks=watchdog_checks(check("waiting", "warn", "w1"))
         )
-        self.assertEqual(warned["sentence"], "bosun is running · outside your hours, with a warning")
+        self.assertEqual(warned["sentence"], "bosun is running outside your hours, with a warning")
 
     def test_running_in_hours_unchanged(self) -> None:
         out = snap(MONDAY, windows=[window("orch")])
@@ -453,7 +487,7 @@ class ScheduleTestCase(unittest.TestCase):
 
     def test_resting_without_the_settings_names_no_start(self) -> None:
         out = snap(SATURDAY, windows=GONE, gate=RESTING, awake=None)
-        self.assertEqual((out["level"], out["sentence"]), ("ok", "Resting: outside your hours"))
+        self.assertEqual((out["level"], out["sentence"]), ("ok", "Resting outside your hours"))
         self.assertEqual(out["schedule"], {"in_hours": None, "next_start": None})
 
     def test_schedule_unknown_without_settings(self) -> None:
@@ -510,18 +544,20 @@ class LogErrorsTestCase(unittest.TestCase):
             checks=watchdog_checks(check("log-errors", "error", self.WATCHDOGS)),
         )
         self.assertEqual(
-            (out["level"], out["sentence"]), ("ok", "Resting: outside your hours · next start Mon 08:00")
+            (out["level"], out["sentence"]), ("ok", "Resting outside your hours until Mon 08:00")
         )
 
 
 KEYS = [
     "clearable",
+    "keep_awake",
     "contract",
     "level",
     "sentence",
     "detail",
     "windows",
     "running",
+    "orchestrator",
     "starting",
     "waiting",
     "keep_awake_until",
@@ -617,6 +653,26 @@ class AttentionTestCase(unittest.TestCase):
                 }
             ],
         )
+
+    def test_a_window_at_its_agents_own_screen_is_named_as_such(self) -> None:
+        for waiting_for in (agent_files.OWN_DIALOG, agent_files.START_SCREEN):
+            with self.subTest(waiting_for=waiting_for):
+                exporter = window("exporter", "waiting")
+                exporter["agent"]["waitingFor"] = waiting_for
+                out = snap(windows=[window("orch"), exporter])
+                self.assertEqual(out["waiting"], ["exporter"])
+                words = agent_files.OWN_SCREENS[waiting_for]
+                problem = f"The exporter window is waiting for you at {words}."
+                self.assertEqual(out["attention"], [{"window": "exporter", "problem": problem}])
+
+    def test_once_stalled_start_names_a_window_on_its_start_screen_its_finding_is_the_one_entry(self) -> None:
+        exporter = window("exporter", "waiting")
+        exporter["agent"]["waitingFor"] = agent_files.START_SCREEN
+        out = snap(
+            windows=[window("orch"), exporter],
+            checks=watchdog_checks(check("stalled-start", "error", self.STALLED, window="exporter")),
+        )
+        self.assertEqual(out["attention"], [{"window": "exporter", "problem": self.STALLED}])
 
     def test_once_the_waiting_check_names_it_its_finding_is_the_one_entry(self) -> None:
         message = "The exporter session has waited 45 min at a permission prompt (bosun attach exporter)."

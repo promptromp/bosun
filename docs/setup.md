@@ -80,7 +80,20 @@ overnight.
 
 5. **Start bosun.** The last question is "Start the windows now?". Say yes (see [Starting bosun](#starting-bosun)).
 
-How it decides, and what it never does: [design note](design/init.md).
+Each phase has a heading, and each line a mark: ✓ there or done, ! for you to do, ✗ missing.
+
+```text
+==> Checking what bosun needs · on macOS
+    ✓ git
+    ✓ Claude Code: logged in
+    ✗ missing: tmux
+
+==> What to do next
+    1. brew install tmux
+```
+
+How it decides, and what it never does: [design note](design/init.md); how it looks:
+[The look](design/init.md#the-look).
 
 ### The questions
 
@@ -91,7 +104,7 @@ How it decides, and what it never does: [design note](design/init.md).
 | When should bosun run? | Your days, start time and "awake until" time, recommended from when you usually work. |
 | How proactive should it be? | Events, approvals in chat, the evening learning run and the [ontology](knowledge.md#in-the-agents-hands) in the agents' hands, all recommended. With Slack's plugin installed, also the Slack watcher. |
 | Which agent should run the repo sessions? | Claude Code, or Codex or Antigravity. Asked only when one of those is installed and logged in. |
-| Which model should the sessions use? | `opus` or `sonnet` for the windows (for the orchestrator, when repo windows run on another agent). |
+| Which model should the sessions use? | Your agent's own default first, recommended, showing what it is now: the windows start as your own sessions do, so a `/model` or `/effort` you make moves them too. Or `opus` or `sonnet`, at medium effort. For the orchestrator, when repo windows run on another agent. See [Model and effort](configuration.md#model-and-effort). |
 | How should repo sessions handle permissions? | Claude Code's auto mode (recommended) or no permission checks. Asked when repo windows run on Claude Code. See [Permissions](permissions.md). |
 | Should the Mac wake by itself? | The repeating `pmset` wake (`BOSUN_WAKE`). Recommended, unless another app already set a repeating wake (`pmset` keeps only one). See [The wake](#the-wake) below. |
 | Add bosun to the menu bar, and start it when you log in? | The [menu bar app](menu-bar-app.md), and whether bosun starts when you log in during your hours. Answer "no" and it asks the second part alone. |

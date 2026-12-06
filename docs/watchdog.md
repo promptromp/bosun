@@ -36,7 +36,7 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `checkin-missing` | The session runs, but the `checkin` window is gone or not running the check-in loop | day |
 | `orchestrator-down` | After the morning run, the orchestrator's window is gone, or no Claude runs in it, for `BOSUN_WATCHDOG_ORCHESTRATOR_DOWN_MINUTES` (15) awake minutes; it restarts it once per outage | outage |
 | `stalled-start` | A window has been starting for 5 minutes: its agent is on a first-run, trust or similar screen only you can answer, or its shell is waiting at a question of your startup files | process (window and pid) |
-| `waiting` | A Claude window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at a permission prompt or a question | prompt (pid and status time) |
+| `waiting` | A Claude window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at a permission prompt or a question, or at a dialog of Claude Code's own (such as auto mode's setup), which the alert names as such | prompt (pid and status time) |
 | `log-errors` | New `ERROR` or `FAIL` lines in bosun's logs since the last look, mainly the check-in logs and `launchd.err`, grouped into one alert | batch of lines |
 | `ledger-stuck` | A ledger item has been `delegated` to a repo window for `BOSUN_WATCHDOG_DELEGATED_HOURS` (8) awake hours without a report or a new hand-over | item and delegation |
 | `long-shell` | A background command has kept a Claude window in `shell` (its turn over, the command still running) for `BOSUN_LONG_SHELL_HOURS` (4) awake hours: check it is still wanted | episode (pid and since when) |
@@ -134,7 +134,7 @@ See [what windows do not have yet](design/harnesses.md#what-windows-do-not-have-
   `BOSUN_AWAKE_UNTIL`; an end at or before the start runs past midnight (08:00 to 01:00 ends at 1 am the next day),
   and until then the day is still the one it began on, for the morning run, the session and their alerts. Anything
   found outside them is held, and log lines are not consumed until then. A session that is missing outside
-  your hours is no finding: `bosun status` and the menu bar app show "Resting: outside your hours", with a grey dot.
+  your hours is no finding: `bosun status` and the menu bar app show "Resting outside your hours", with a grey dot.
 - **Confirmed first.** A missing morning run, session or check-in loop, or an unfinished morning run, must be seen by
   two runs in a row (5 minutes apart): after a wake the morning job may start a few seconds after the watchdog, and a
   window may be recreated just as it looks. A long gap between runs (the Mac slept) starts the observation over.
@@ -153,8 +153,8 @@ See [what windows do not have yet](design/harnesses.md#what-windows-do-not-have-
 `--dry-run`, `--status`, `--list` and `--facts` still answer while bosun is quit, and they too know of the quit:
 `session-missing` and the check-in check say "you quit bosun at HH:MM (bosun quit)" instead of a missing session, as
 `bosun status` and the console's health do (the gate the checks share, `session_gate_kind`). Outside your hours the
-gate says "outside the awake window", which `bosun status` and the menu bar app show as "Resting: outside your hours ·
-next start <day> <time>".
+gate says "outside the awake window", which `bosun status` and the menu bar app show as "Resting outside your hours
+until <day> <time>".
 
 </details>
 

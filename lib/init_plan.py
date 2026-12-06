@@ -22,6 +22,7 @@ from typing import Any
 import agent_state
 import connectors
 import phone_ids
+import term_look
 import update_check
 from agent_files import Profile
 from awake import DAY_LETTERS
@@ -35,6 +36,12 @@ RESERVED_WINDOWS = frozenset({"orchestrator", "checkin"})  # lib/common.sh's win
 
 DEFAULT_DAYS, DEFAULT_START, DEFAULT_UNTIL = "MTWRF", "08:00", "20:00"
 DEFAULT_MODEL, DEFAULT_REPOS_DIR = "opus", "~/Development"
+# The model answer that names none: the agent's own default model and effort (what /model and /effort last
+# saved), written as empty BOSUN_MODEL and BOSUN_EFFORT. What a new install is recommended; an install from
+# before keeps the model it has.
+AGENT_DEFAULT = ""
+DEFAULT_EFFORT = "medium"  # BOSUN_EFFORT's default (lib/common.sh), written with a model that is named
+MODEL_KEYS = ("BOSUN_ORCHESTRATOR_MODEL", "BOSUN_LEARN_MODEL", "BOSUN_EFFORT", "BOSUN_ORCHESTRATOR_EFFORT")
 DEFAULT_CHANNEL = "releases"  # what bosun update follows: the dated releases (lib/update_check.py)
 UPDATE_CHANNEL = "BOSUN_UPDATE_CHANNEL"
 WAKE_KEY = "BOSUN_WAKE"  # whether the Mac's repeating wake is bosun's to set: the wake answer
@@ -53,7 +60,6 @@ LEARN_BEFORE_END = 90  # the learning run is this long before the window ends (1
 MAX_REPOS = 6  # each is a window, so a Claude that resumes and a context to keep small
 MAX_UNUSED_REPOS = 3  # when there is no history to go by
 MIN_PROMPTS = 20
-OPUS_PLANS = frozenset({"max", "team", "enterprise"})
 LINE_WIDTH = 78
 AUTO, BYPASS = "auto", "bypass"
 PERMISSION_FLAGS = {
@@ -105,6 +111,9 @@ class Facts:
     gh_logged_in: bool = False
     claude_logged_in: bool = False
     claude_plan: str = ""
+    # the model and effort the orchestrator's agent starts with when bosun names none (what /model and /effort
+    # last saved; "" for one never saved), which the model question shows as its first, the agent's default
+    agent_default: tuple[str, str] = ("", "")
     aws_sso_profiles: tuple[str, ...] = ()
     slack_plugin: bool = False
     bypass_accepted: bool = False
@@ -153,7 +162,8 @@ class Answers:
     learning: bool = True
     knowledge: bool = True  # BOSUN_KNOWLEDGE_ENABLED: the ontology in the agents' hands
     slack_watch: bool = False
-    model: str = DEFAULT_MODEL
+    model: str = DEFAULT_MODEL  # AGENT_DEFAULT (""): the agent's own default model and effort
+    advisor: str = ""  # BOSUN_ADVISOR_MODEL: Claude Code's advisor, a model or off; empty: Claude Code's own
     harness: str = agent_state.DEFAULT_HARNESS
     update_channel: str = DEFAULT_CHANNEL  # BOSUN_UPDATE_CHANNEL: releases, or main (a branch)
     permissions: str = AUTO
@@ -176,6 +186,8 @@ class AnswersError(Exception):
 TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 WINDOW_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]*$")
+ADVISOR_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # valid_advisor_model in lib/common.sh
+ADVISOR_OFF = "off"
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAC_NAME_MAX = 40  # code points; the phone cuts nothing it was given, so neither side cuts an accepted name
 BOOL_ANSWERS = (
@@ -196,6 +208,7 @@ TEXT_ANSWERS = (
     "start",
     "until",
     "model",
+    "advisor",
     "harness",
     "update_channel",
     "permissions",
@@ -333,6 +346,13 @@ def phone_problems(answers: Answers) -> list[str]:
     return problems
 
 
+def advisor_problems(advisor: str) -> list[str]:
+    """None for empty (Claude Code's own), off, or a model's alias or full name."""
+    if advisor in ("", ADVISOR_OFF) or ADVISOR_NAME.match(advisor):
+        return []
+    return [f"advisor: '{advisor}' must be empty, {ADVISOR_OFF} or a model name"]
+
+
 def validate(answers: Answers) -> list[str]:
     """Why these answers cannot be used, if they cannot."""
     problems = schedule_problems(answers) + repo_problems(answers.repos) + connector_problems(answers)
@@ -347,8 +367,7 @@ def validate(answers: Answers) -> list[str]:
         )
     if answers.permissions not in PERMISSION_FLAGS:
         problems.append(f"permissions: '{answers.permissions}' must be {AUTO} or {BYPASS}")
-    if not MODEL_NAME.match(answers.model):
-        problems.append(f"model: '{answers.model}' is not a model name")
+    problems += model_problems(answers.model) + advisor_problems(answers.advisor)
     texts = [
         answers.repo_mask,
         answers.repos_dir,
@@ -526,10 +545,17 @@ def recommended_permissions(facts: Facts) -> str:
     return BYPASS if BYPASS_FLAG in facts.env.get("BOSUN_CLAUDE_FLAGS", "") else AUTO
 
 
+def model_problems(model: str) -> list[str]:
+    """None for a model name or the agent's default (empty)."""
+    if model == AGENT_DEFAULT or MODEL_NAME.match(model):
+        return []
+    return [f"model: '{model}' is not a model name"]
+
+
 def recommended_model(facts: Facts) -> str:
-    if facts.env:
-        return facts.env.get("BOSUN_MODEL") or DEFAULT_MODEL
-    return "opus" if facts.claude_plan in OPUS_PLANS else "sonnet"
+    """A new install: the agent's own default. One from before: the model it has (empty: the agent's default;
+    no line: opus, BOSUN_MODEL's default)."""
+    return facts.env.get("BOSUN_MODEL", DEFAULT_MODEL) if facts.env else AGENT_DEFAULT
 
 
 ORCHESTRATOR_CONNECTORS = "BOSUN_ORCHESTRATOR_CONNECTORS"
@@ -594,6 +620,7 @@ def recommend(facts: Facts) -> Answers:
         knowledge=on("BOSUN_KNOWLEDGE_ENABLED", True),
         slack_watch=on("BOSUN_SLACK_WATCH_ENABLED", facts.slack_plugin and events),
         model=recommended_model(facts),
+        advisor=facts.env.get("BOSUN_ADVISOR_MODEL", ""),
         harness=recommended_harness(facts),
         update_channel=recommended_channel(facts),
         permissions=recommended_permissions(facts),
@@ -693,6 +720,23 @@ def phone_group(answers: Answers) -> tuple[str, list[tuple[str, str]]]:
     return title, [("BOSUN_MAC_NAME", answers.mac_name), *deployment]
 
 
+def model_group(answers: Answers) -> tuple[str, list[tuple[str, str]]]:
+    """The models and efforts: none named for the agent's default (empty), else the model and the default
+    effort; learning's headless analysis never follows what /model saved, so it keeps its own default."""
+    effort = DEFAULT_EFFORT if answers.model else AGENT_DEFAULT
+    return (
+        "Models: empty is the agent's own default (what /model and /effort last saved)",
+        [
+            ("BOSUN_MODEL", answers.model),
+            ("BOSUN_ORCHESTRATOR_MODEL", answers.model),
+            ("BOSUN_LEARN_MODEL", answers.model or DEFAULT_MODEL),
+            ("BOSUN_EFFORT", effort),
+            ("BOSUN_ORCHESTRATOR_EFFORT", effort),
+            ("BOSUN_ADVISOR_MODEL", answers.advisor),
+        ],
+    )
+
+
 def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
     flag = {True: "1", False: "0"}
     return [
@@ -705,14 +749,7 @@ def env_groups(answers: Answers) -> list[tuple[str, list[tuple[str, str]]]]:
                 (WAKE_KEY, flag[answers.wake]),
             ],
         ),
-        (
-            "Models",
-            [
-                ("BOSUN_MODEL", answers.model),
-                ("BOSUN_ORCHESTRATOR_MODEL", answers.model),
-                ("BOSUN_LEARN_MODEL", answers.model),
-            ],
-        ),
+        model_group(answers),
         ("Which agent runs repo sessions", [("BOSUN_HARNESS", answers.harness)]),
         (
             "What bosun update follows: the dated releases, or the head of a branch (main)",
@@ -817,7 +854,7 @@ def settings_to_keep(facts: Facts, answers: Answers) -> frozenset[str]:
     if recommended_permissions(facts) == answers.permissions:
         kept.add("BOSUN_CLAUDE_FLAGS")  # other flags you added to them stay
     if env.get("BOSUN_MODEL", DEFAULT_MODEL) == answers.model:
-        kept |= {"BOSUN_ORCHESTRATOR_MODEL", "BOSUN_LEARN_MODEL"}
+        kept |= set(MODEL_KEYS)  # the same model: an effort or another key's model you set stays
     schedule = (env.get("BOSUN_START_TIME", DEFAULT_START), env.get("BOSUN_AWAKE_UNTIL", DEFAULT_UNTIL))
     if schedule == (answers.start, answers.until):
         kept.add("BOSUN_LEARN_AT")
@@ -1255,66 +1292,103 @@ def describe_features(answers: Answers) -> str:
     )
 
 
+PLAN_INDENT = "    "  # under the plan's heading, as the installer's lines are (lib/term_look.py)
+KEY_WIDTH = 10
+
+
+def row(key: str, value: str) -> str:
+    """A line of the plan's summary: its name dimmed, in a column."""
+    return f"{PLAN_INDENT}{term_look.paint(term_look.DIM, f'{key:<{KEY_WIDTH}}')} {value}"
+
+
 def summary_lines(answers: Answers) -> list[str]:
     windows = ", ".join(r.name for r in answers.repos) or "none yet (add them to sessions.yml)"
     return [
-        f"  Windows    {windows} (plus the orchestrator and its check-in loop)",
-        f"  Connectors {answers.orchestrator_connectors or 'none'}, for the orchestrator",
-        f"  Schedule   {describe_days(answers.days)}, {answers.start} to {answers.until}",
-        f"  Features   {describe_features(answers)}",
+        row("Windows", f"{windows} (plus the orchestrator and its check-in loop)"),
+        row("Connectors", f"{answers.orchestrator_connectors or 'none'}, for the orchestrator"),
+        row("Schedule", f"{describe_days(answers.days)}, {answers.start} to {answers.until}"),
+        row("Features", describe_features(answers)),
         *model_lines(answers),
+        f"  Advisor    {describe_advisor(answers.advisor)}",
     ]
 
 
 def step_lines(plan: Plan, home: str) -> list[str]:
     lines = []
     if plan.trust:
-        lines.append(f"  bosun trust --any {' '.join(tilde(d, home) for d in plan.trust)}")
+        lines.append(f"{PLAN_INDENT}bosun trust --any {' '.join(tilde(d, home) for d in plan.trust)}")
     cancel = f" --cancel-wake {shlex.quote(plan.cancel_event)}" if plan.cancel_wake else ""
     flag = " --with-wake" if plan.wake_command else cancel
-    lines.append(f"  ./install.sh{flag}   links `bosun`, loads its launchd jobs, runs `bosun doctor`")
+    lines.append(
+        f"{PLAN_INDENT}./install.sh{flag}   links `bosun`, loads its launchd jobs, runs `bosun doctor`"
+    )
     if plan.wake_command:
-        lines.append(f"  {plan.wake_command}   wakes the Mac on schedule; pmset needs admin rights")
+        lines.append(
+            f"{PLAN_INDENT}{plan.wake_command}   wakes the Mac on schedule; pmset needs admin rights"
+        )
     if plan.cancel_wake:
         lines.append(
-            f"  {plan.cancel_wake}   cancels bosun's repeating wake, said no to; pmset needs admin rights"
+            f"{PLAN_INDENT}{plan.cancel_wake}   cancels bosun's repeating wake, said no to; pmset needs "
+            "admin rights"
         )
     if plan.menu_app:
         adds = {
             "install": "adds bosun.app to ~/Applications",
             "update": "brings the bosun.app that is there to the version this bosun wants",
         }
-        lines.append(f"  bosun app {plan.app_verb}   {adds[plan.app_verb]}")
-        lines.append("  bosun app login on   opens it when you log in (as it is, if it already does)")
+        lines.append(f"{PLAN_INDENT}bosun app {plan.app_verb}   {adds[plan.app_verb]}")
+        lines.append(
+            f"{PLAN_INDENT}bosun app login on   opens it when you log in (as it is, if it already does)"
+        )
     return lines
 
 
 def section(title: str, lines: Sequence[str]) -> list[str]:
-    return ["", title, *lines] if lines else []
+    return ["", f"{PLAN_INDENT}{term_look.paint(term_look.BOLD, title)}", *lines] if lines else []
 
 
 def bullets(items: Sequence[str]) -> list[str]:
     return [
         line
         for item in items
-        for line in textwrap.wrap(item, LINE_WIDTH, initial_indent="  - ", subsequent_indent="    ")
+        for line in textwrap.wrap(
+            item, LINE_WIDTH, initial_indent=f"{PLAN_INDENT}- ", subsequent_indent=f"{PLAN_INDENT}  "
+        )
+    ]
+
+
+def describe_advisor(advisor: str) -> str:
+    if advisor == ADVISOR_OFF:
+        return "off in bosun's Claude windows"
+    if advisor:
+        return f"{advisor}, for bosun's Claude windows"
+    return "Claude Code's own choice (/advisor)"
+
+
+def effort_policy_lines(config_dir: str) -> list[str]:
+    """The effort policy (orchestrator/effort.md): how the sessions pick each subagent's effort, and the
+    file of mine that replaces it."""
+    return [
+        "  Effort     each subagent's, picked by bosun's effort policy (orchestrator/effort.md);",
+        f"             to change how, put your own in {config_dir}/effort.md",
     ]
 
 
 def model_lines(answers: Answers) -> list[str]:
     other = other_agent(answers)
+    model = answers.model or "your agent's own default (as /model and /effort set it)"
     if other:
-        return [f"  Model      {answers.model} for the orchestrator", f"  Sessions   {other.setup_sessions}"]
+        return [row("Model", f"{model} for the orchestrator"), row("Sessions", other.setup_sessions)]
     how = "auto mode" if answers.permissions == AUTO else "bypass mode, no permission checks"
-    return [f"  Model      {answers.model}", f"  Sessions   {how}"]
+    return [row("Model", model), row("Sessions", how)]
 
 
 def render_plan(plan: Plan, answers: Answers, facts: Facts, config_dir: str) -> str:
-    files = [f"  {c.action:<8} {c.name:<13} {c.detail}" for c in plan.files]
+    files = [f"{PLAN_INDENT}{c.action:<8} {c.name:<13} {c.detail}" for c in plan.files]
     lines = [
-        "bosun init: the plan. Nothing has changed yet.",
-        "",
+        term_look.heading("The plan", "nothing has changed yet"),
         *summary_lines(answers),
+        *effort_policy_lines(tilde(config_dir, facts.home)),
         *section("Why", bullets(plan.reasons)),
         *section(f"Files in {tilde(config_dir, facts.home)}", files),
         *section("Then", step_lines(plan, facts.home)),

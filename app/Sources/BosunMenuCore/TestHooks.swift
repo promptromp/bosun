@@ -30,10 +30,14 @@ extension HelpTopic {
 
 extension ItemID {
   /// Every item the menu has.
-  private static let all: [ItemID] = [
-    .startBosun, .showProblems, .openConsole, .checkForUpdates, .settings, .updateBosun, .helpMenu,
-    .help(.guide), .help(.doctor), .help(.logs), .help(.uninstall), .stopBosun, .quitApp,
-  ]
+  private static let all: [ItemID] =
+    [
+      .startBosun, .showProblems, .openConsole, .openOrchestrator, .attachSession, .checkForUpdates,
+      .settings,
+      .updateBosun, .helpMenu, .help(.guide), .help(.doctor), .help(.logs), .help(.uninstall), .stopBosun,
+      .quitApp,
+      .awakeMenu, .letSleep, .changeHours,
+    ] + KeepAwakeChoice.minutes.map { .keepAwake(minutes: $0) }
 
   /// The name a hook action uses: `quitApp`, `help.doctor`.
   public var name: String {
@@ -41,6 +45,8 @@ extension ItemID {
     case .startBosun: return "startBosun"
     case .showProblems: return "showProblems"
     case .openConsole: return "openConsole"
+    case .openOrchestrator: return "openOrchestrator"
+    case .attachSession: return "attachSession"
     case .checkForUpdates: return "checkForUpdates"
     case .settings: return "settings"
     case .updateBosun: return "updateBosun"
@@ -48,6 +54,10 @@ extension ItemID {
     case .help(let topic): return "help." + topic.name
     case .stopBosun: return "stopBosun"
     case .quitApp: return "quitApp"
+    case .awakeMenu: return "awakeMenu"
+    case .keepAwake(let minutes): return "keepAwake.\(minutes)"
+    case .letSleep: return "letSleep"
+    case .changeHours: return "changeHours"
     }
   }
 

@@ -494,10 +494,12 @@ before it (`T=$(gh pr view ...)`, `D=$(cat <<'EOF' ...)`). So run each such comm
 Bash call: look up values (a PR title, a time) in an earlier call and paste them in single quotes,
 and pass long text straight on stdin (`--details - <<'EOF'`), not through a variable.
 
-Each task type sets its model and effort (`bosun delegate --list`): reviews and
-investigations run at medium effort, in a subagent when the window is already running. Add
-`--effort high` (or `--model`) only when I ask for more depth, e.g. "review this thoroughly";
-never raise it on your own.
+Each task type sets its model and effort (`bosun delegate --list` shows them): reviews and
+investigations run in a subagent when the window is already running, at the effort the effort
+policy (at the end of this prompt) picks for the task. Pass `--effort` (or `--model`) when I ask
+for a level or more depth ("review this thoroughly": `--effort high`), or when that policy calls
+for a level the window would not pick by itself, e.g. `--effort high` for a review of subtle
+security code.
 
 Combine types when a task needs both, e.g. `investigate,new-work`. `--details` carries what I asked
 for this task (e.g. "my main point: add a backfill") and context like "focus on changes since

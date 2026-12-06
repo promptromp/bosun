@@ -87,6 +87,46 @@ installed again, never converted (decided 2026-11-18).
   version there, as before; the same answers change nothing it already did. Only `bosun update` switches
   versions. Two `init` runs at once are refused: the second says one is running, and changes nothing.
 
+## The look
+
+One look from the install line to its last word, as Homebrew and bun print theirs (mockup (a), accepted
+2026-12-04):
+
+```text
+bosun · turn your coding agents into proactive teammates
+==> Getting bosun v2026.12.4, the newest release
+    into ~/.local/share/bosun-versions, with ~/.local/share/bosun a link to the version in use
+==> Checking what bosun needs · on macOS
+    ✓ git
+    ! Claude Code: first-run screens not done
+    ✗ missing: tmux
+==> What to do next
+    1. brew install tmux
+```
+
+Then the questions, each headed `bosun setup · step N of M` with a bar of how far they have come, the plan
+(`==> The plan · nothing has changed yet`, its summary's names dimmed in a column), `==> Setting up` (a ✓ line
+per file written and per step `install.sh` took), `==> Checking it works · bosun doctor` over doctor's own
+lines, which keep their look, `==> Starting bosun` when you said yes, and the last word in bold green: "bosun is
+set up and running." (or "bosun is set up.", with `bosun start` first) over a table of the commands to know.
+
+- **One vocabulary, three copies.** `lib/term_look.py` for `bosun init`, `lib/look.sh` for `lib/preflight.sh`
+  and `install.sh`, and `get.sh`'s own, since it runs before any of bosun is there. `tests/unit/test_term_look.py`
+  holds the three to the same output, in colour and without, UTF-8 or not.
+- **Each line keeps what it says.** The check's marks keep a word for what is wrong (`missing:`, `outdated:`),
+  and a step of yours (!) is told from one that only says (-) by its mark, as "to do" was from "later".
+  `bosun update` reads the check's lines for its blockers (`update_facts.preflight_blockers`), and leaves the
+  mark out as it left the label.
+- **Colour only for a person at a terminal** ([no-color.org](https://no-color.org): `NO_COLOR`, `TERM=dumb`, not
+  a terminal). `bosun init` shows `install.sh` and doctor through a pipe, so it passes `BOSUN_COLOR=1` to them
+  when its own output is a terminal; `NO_COLOR` still wins. The sh copies decide it once, as they are sourced,
+  since inside a `$(...)` their output is a pipe.
+- **ASCII marks where the locale is not UTF-8:** ✓ becomes `+`, ✗ `x`, · `-`, the bar `=`; everything else (a
+  repo's path, the Mac's name) is shown as it is, and what a stream cannot encode becomes `?`, never an error.
+- **What stays as it was:** what the shared functions of `lib/common.sh` say (the wake, the jobs' reload), the
+  log file's lines (`install.sh` writes each of its own lines there too), `bosun doctor`'s own look, and the
+  refusals (`die`'s `ERROR:` line).
+
 ## What it recommends
 
 On a first run your own history beats a generic default. A re-run starts from your config instead: the
@@ -98,14 +138,15 @@ for it, and the plan says why.
 
 | Answer | From |
 |---|---|
-| Repos | Ticked: the one you typed the most prompts in over 30 days, in Claude Code and Codex. Worktrees count for their main checkout; scripted runs (`claude -p`) do not count. With no history at all, the newest git repo in the usual folders. The others found are listed, unticked, up to the screen's nine: one window is a guess worth making, more are your choice. |
+| Repos | Ticked: the one you typed the most prompts in over 30 days, in Claude Code and Codex. Worktrees count for their main checkout; scripted runs (`claude -p`) do not count. With no history at all, the newest git repo in the usual folders. Each shows its count as "you typed N prompts here in the last 30 days". The others found are listed, unticked, up to the screen's nine: one window is a guess worth making, more are your choice. |
 | Orchestrator's connectors | None: which servers are work tools cannot be told from their names, and a list of names to guess by would be wrong for someone. The question lists what `claude mcp list` shows (with claude.ai's connectors), and is asked only when it shows some or the config names some. A re-run on a `bosun.env` without the key: `all`, as above. |
 | Days | Weekdays you worked on at least 60% of since your first prompt. |
 | Hours | Half an hour before your median first prompt, to after your median last one, at least 4 hours. Work before 04:00 belongs to the day before. With under 5 active days: 08:00 to 20:00, Monday to Friday. |
 | Features | Events, approvals, learning and the ontology in the agents' hands (`knowledge`, `BOSUN_KNOWLEDGE_ENABLED`) on. The Slack watcher only if the Slack plugin is installed. |
 | Update channel | Never asked. What your config says (so that a re-run never flips a channel set by hand, also from a window that inherited `BOSUN_INIT_CHANNEL` from the `get.sh` that started it), else what `BOSUN_INIT_CHANNEL` in the environment says (`get.sh` sets it to `main` when `BOSUN_BRANCH` was given), else the releases. A `bosun.env` from before the key follows `main`, as `bosun update` writes it, so a re-run changes nothing unasked. It is the `update_channel` answer, written as `BOSUN_UPDATE_CHANNEL`. |
 | Agent | Only asked once Codex is installed and logged in: what `BOSUN_HARNESS` asks for, else your config, else Codex if you typed more prompts there, else Claude Code. |
-| Model | `opus` on Max, Team and Enterprise plans, else `sonnet`. On Codex this is for the orchestrator, and repo sessions use `BOSUN_CODEX_MODEL`. |
+| Model | The agent's own default, offered first ("Claude Code's default", showing what `/model` and `/effort` last saved in `~/.claude/settings.json`, read through `claude_state.saved_model`), then `opus` and `sonnet`, and a model set by hand stays on offer. The default is the empty answer, written as empty `BOSUN_MODEL`, `BOSUN_ORCHESTRATOR_MODEL`, `BOSUN_EFFORT` and `BOSUN_ORCHESTRATOR_EFFORT`, so the windows start as your own sessions do, and a `/model` or `/effort` in your own sessions moves them too; learning's headless run never follows it and keeps `BOSUN_LEARN_MODEL="opus"`. A named model writes the default effort (`medium`) with it. A re-run recommends what `BOSUN_MODEL` says (empty too), and an install from before the key `opus`, its default, which `lib/common.sh` keeps, so an install from before changes nothing. On Codex this is for the orchestrator, and repo sessions use `BOSUN_CODEX_MODEL`. |
+| Advisor | Empty: Claude Code's own `/advisor` choice, or what `BOSUN_ADVISOR_MODEL` says. Sets `BOSUN_ADVISOR_MODEL`. The plan also says where the effort policy is (`orchestrator/effort.md`) and that `~/.config/bosun/effort.md` replaces it. |
 | Repo mask | The GitHub owners of the ticked repos, so the recommendation's is its one repo's owner, and unticking a repo narrows it. With none ticked, the owners of the repos you use (20 or more prompts, at most 6; else the 3 with the most; else up to 3 found), so that unticking never makes it empty, which would mean every repo. |
 | Orchestrator folder | The folder the same repos share, never your home folder. |
 | AWS SSO | The profile, if there is exactly one; with more, the choice is yours. |
@@ -120,7 +161,7 @@ It only reads where and when prompts were typed, never what they say.
 - **Overwrite what is yours.** `bosun.env` is merged: the settings it manages change, every other
   line stays, and the old file is kept as `bosun.env.pre-init-<time>` (a first run, which found none, keeps no copy of
   the file it wrote itself, also when a refused app install writes it back). Settings that follow from an
-  answer (the orchestrator's model, the learning time) only move when that answer does, so one you
+  answer (the orchestrator's model, the efforts, the learning time) only move when that answer does, so one you
   set apart from it stays yours. A `sessions.yml` that lists other windows needs `--force`, also with
   a backup (one that lists none does not: there is nothing to lose; one that cannot be read does).
   `setup.sh` is code: once it exists it is never changed.

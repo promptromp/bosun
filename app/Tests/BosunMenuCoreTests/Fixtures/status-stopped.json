@@ -10,9 +10,13 @@
     "You quit bosun at 09:30",
     "The morning start is paused until you start bosun"
   ],
+  "keep_awake": {
+    "until": null
+  },
   "keep_awake_until": null,
   "level": "stopped",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": null,
   "problems": [],
   "running": false,
   "schedule": {

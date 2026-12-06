@@ -4,7 +4,8 @@ import Foundation
 // only renders it. Titles and states are the design notes': the status line's dot per level, "Show What's Wrong…"
 // only on a warning or an error, Start first only when bosun is not running and is to be (stopped, red with no
 // window open, or resting outside your hours: `StatusSnapshot.offersStart`), "Start bosun now" outside your hours,
-// Open Console enabled while the console runs, "Settings…" (⌘,), "Stop bosun…" while the session runs
+// Open Console enabled while the console runs, Open Orchestrator while its window is open and Attach to Session while
+// a window is (both open Terminal on `bosun attach`), "Settings…" (⌘,), "Stop bosun…" while the session runs
 // (`showsStop`), and "Quit bosun.app" (⌘Q), always last.
 
 public enum Dot: Equatable, Sendable {
@@ -22,6 +23,10 @@ public enum HelpTopic: Hashable, Sendable {
 
 public enum ItemID: Hashable, Sendable {
   case startBosun, showProblems, openConsole, checkForUpdates
+  /// "Open Orchestrator": Terminal on `bosun attach <orchestrator>`, while its window is open.
+  case openOrchestrator
+  /// "Attach to Session": Terminal on `bosun attach`, while the session has a window open.
+  case attachSession
   /// "Settings…" (⌘,): the Settings window.
   case settings
   /// "Update bosun…", when bosun speaks a contract this app does not.
@@ -32,6 +37,12 @@ public enum ItemID: Hashable, Sendable {
   case stopBosun
   /// "Quit bosun.app": the app; while the session runs it asks first whether to leave it running.
   case quitApp
+  /// The keep-awake for today (MenuAwake.swift): the submenu, its choices of minutes, Let the Mac Sleep Now, and
+  /// Change Your Hours… (the Settings window, where the schedule is).
+  case awakeMenu
+  case keepAwake(minutes: Int)
+  case letSleep
+  case changeHours
 }
 
 public struct MenuItem: Equatable, Sendable {
@@ -59,7 +70,7 @@ public struct MenuItem: Equatable, Sendable {
   }
 }
 
-/// The first lines of the menu: a coloured dot and one sentence, with grey detail lines.
+/// The first lines of the menu: a coloured dot and one sentence, with the lines under it (each a sentence).
 public struct StatusHeader: Equatable, Sendable {
   public let dot: Dot
   public let sentence: String
@@ -171,6 +182,8 @@ private enum Title {
   static let startNow = "Start bosun now"
   static let problems = "Show What's Wrong…"
   static let console = "Open Console"
+  static let orchestrator = "Open Orchestrator"
+  static let attach = "Attach to Session"
   static let settings = "Settings…"
   static let help = "Help"
   static let stop = "Stop bosun…"
@@ -191,19 +204,24 @@ private func loadedMenu(
     actions.append(MenuItem(id: .showProblems, title: Title.problems))
   }
   let console = MenuItem(id: .openConsole, title: Title.console, enabled: status.console.running, key: "o")
+  let windows = [
+    MenuItem(id: .openOrchestrator, title: Title.orchestrator, enabled: status.orchestrator != nil),
+    MenuItem(id: .attachSession, title: Title.attach, enabled: status.running == true),
+  ]
   let own = [
     updateItem(update, enabled: idle),
     MenuItem(id: .settings, title: Title.settings, key: ","),
     helpItem(runsBosun: true, doctor: true, logs: !status.logs.isEmpty, idle: idle),
   ]
   let stop = showsStop(status) ? [MenuItem(id: .stopBosun, title: Title.stop, enabled: idle)] : []
+  let awake = awakeSection(status, enabled: idle && current)
   let header = StatusHeader(
     dot: dot(of: status),
     sentence: current ? status.sentence : status.sentence + " (not current)",
     detail: status.detail + [flow.detail].compactMap { $0 })
   return MenuModel(
     header: header,
-    sections: [actions, [console], own, stop + [quitAppItem(flow)]].filter { !$0.isEmpty },
+    sections: [actions, awake, [console] + windows, own, stop + [quitAppItem(flow)]].filter { !$0.isEmpty },
     iconBadge: badge(status.level, update))
 }
 

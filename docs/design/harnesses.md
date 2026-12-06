@@ -39,7 +39,10 @@ take each agent's name, preview and notes from its profile.
 
 A running agent's record has the fields of Claude Code's running-session record, plus `harness`, so what goes
 by a window's status (`send`, `sessions`, check-ins, the watchdog) works for every agent without knowing which it
-has. Adapters share `lib/agent_files.py`, and neither imports the other.
+has. Adapters share `lib/agent_files.py`, and neither imports the other. A waiting record's `waitingFor` says when
+the agent waits at a screen of its own (`agent_files.OWN_SCREENS`): Claude Code writes `dialog open` itself, and
+`bosun sessions` lists any agent that has run `START_SCREEN_SECONDS` (30) without a record as waiting at its
+`start screen` (folder trust, sign-in, first run), so that the menu, the console and the phone show it.
 
 What only one agent has stays out of the interface and is called by name: Claude Code's login checks
 (`lib/login.py`), its bypass warning, and the transcripts Impact and learning read.
@@ -139,6 +142,7 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
 | Autocompact | Claude Code only: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing on a Codex window | None: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing |
 | `shell`, `idle-bg` and the watchdog's `long-shell` | Codex's session file records only idle or busy, so a background command left running does not show | `shell` shows at a `Stop` with `fullyIdle` false (a background command still runs) |
 | Per-task model and effort on a running session | A task's settings reach a running Claude Code session through a subagent, an instruction that names its Agent tool. A running Codex session gets the task at its own settings. A window opened for the task (`--new`) does start at them | No subagent: the task runs at the window's settings; `--new` starts at the task's |
+| The advisor (`BOSUN_ADVISOR_MODEL`) and the effort policy | Neither: Codex has no advisor, and its prompt does not get the effort policy (no subagents at an effort of their own) | Neither, for the same reasons |
 | `bosun resolve` | Claude Code's record only (`claude-sessions.json`). A Codex window's are in `codex-sessions.json` | Names are in `agy-sessions.json` |
 | Compact-context and signal hooks | Claude Code only. Codex has hooks, but each new one stops at a review screen until a person accepts it, which is why bosun uses `notify=` | bosun's plugin carries `agy`'s own hooks (status, what you said); no compact-context or signal hooks, and no hook when a window exits |
 | A real GitHub login inside a session | Not tested: the runs so far used a stand-in `gh`. A real one is expected to go through the reviewer, since the sandbox blocks the Keychain | bosun's plugin lets allow-listed `git`, `gh` and `bosun` commands past `agy`'s sandbox, in bosun windows only. Repo git hooks do not run in an `agy` window. Not yet run with a real login |
@@ -157,7 +161,10 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
    a window's plugin list.
 4. A stand-in in `tests/sandbox/`, a section of `tests/sandbox/fresh_user.sh`, and a run with the real thing:
    `tests/sandbox.sh mac live <harness>`. The stand-in only behaves the way you already believed: every trap
-   above was found by the real run, so teach the stand-in each one afterwards.
+   above was found by the real run, so teach the stand-in each one afterwards. The windows of every agent also run
+   side by side, in one `sessions.yml`: the smoke section `three-agents` and the Docker day `the_first_day_mixed`
+   (start, `sessions --json`, send, a hand-over and its report, refresh, an update's restart); a new agent joins
+   both.
 5. `tests/unit/test_agent_names.py` must still pass: it fails on an agent's id as a string constant in shared
    Python, or as a case arm or comparison in shared shell. Its `ALLOWED` lists the files that hold what only
    Claude Code has; a new agent adds nothing there, and its own modules are taken from `AGENTS`,

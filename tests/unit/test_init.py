@@ -379,7 +379,7 @@ class CommandTest(WorldTest):
                 return real_run(command, *args, **kwargs)
             raise AssertionError(f"a unit test tried to run {command}")
 
-        def shown(command: Any) -> tuple[int, list[str]]:
+        def shown(command: Any, env: Any = None) -> tuple[int, list[str]]:
             """install.sh, which init runs with what it prints shown and kept: recorded, its lines made up."""
             self.assertEqual(Path(str(command[0])).name, "install.sh")
             self.calls.append(["install.sh", *command[1:]])
@@ -421,7 +421,7 @@ class CommandTest(WorldTest):
     def test_on_its_own_it_only_prints_the_plan(self) -> None:
         status, out, _ = self.bosun_init()
         self.assertEqual(status, 0)
-        self.assertIn("Nothing has changed yet", out)
+        self.assertIn("nothing has changed yet", out)
         self.assertIn("--recommended", out)
         self.assertFalse(self.config.exists())
         self.assertEqual(self.calls, [])
@@ -528,6 +528,22 @@ class CommandTest(WorldTest):
         (self.home / ".claude.json").write_text('{"hasCompletedOnboarding": true}')
         self.assertTrue(claude_state.onboarded())
         self.assertFalse(claude_state.bypass_accepted())
+
+    def test_setup_reads_the_model_and_effort_your_sessions_start_with(self) -> None:
+        self.assertEqual(claude_state.saved_model(), ("", ""))
+        settings = self.home / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"model": "fable", "effortLevel": "high"}')
+        self.assertEqual(init_detect.detect(self.config).agent_default, ("fable", "high"))
+        settings.write_text('{"model": 7}')
+        self.assertEqual(claude_state.saved_model(), ("", ""))
+
+    def test_a_new_install_runs_its_windows_on_the_agent_s_default(self) -> None:
+        self.bosun_init("--recommended")
+        env = init_plan.parse_env((self.config / "bosun.env").read_text())
+        self.assertEqual(
+            (env["BOSUN_MODEL"], env["BOSUN_EFFORT"], env["BOSUN_ORCHESTRATOR_MODEL"]), ("", "", "")
+        )
 
     def test_a_rerun_writes_nothing_and_backs_up_nothing(self) -> None:
         self.bosun_init("--recommended")
@@ -731,7 +747,7 @@ class CommandTest(WorldTest):
         self.assertFalse(self.config.exists())
 
     def test_the_wizard_carries_out_what_you_accepted_then_offers_to_start(self) -> None:
-        status, _ = self.wizard([*[init_wizard.ENTER] * 8, "y", "y"])
+        status, _ = self.wizard([*[init_wizard.ENTER] * 9, "y", "y"])
         self.assertEqual(status, 0)
         self.assertIn("name: api", (self.config / "sessions.yml").read_text())
         self.assertEqual(self.calls[-1], ["bosun", "start"])
@@ -749,7 +765,7 @@ class CommandTest(WorldTest):
             "BOSUN_SKIP_PREFLIGHT": "1",
         }
         with mock.patch.dict(os.environ, handed):
-            self.wizard([*[init_wizard.ENTER] * 8, "y", "y"])
+            self.wizard([*[init_wizard.ENTER] * 9, "y", "y"])
         self.assertEqual(self.calls[-1], ["bosun", "start"])
         started = self.environments[-1]
         assert started is not None
@@ -762,7 +778,7 @@ class CommandTest(WorldTest):
         self.install_status, self.install_lines = init.EXIT_DOCTOR, list(self.DOCTOR_SAID)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            status, _ = self.wizard([*[init_wizard.ENTER] * 8, "y", "y"])
+            status, _ = self.wizard([*[init_wizard.ENTER] * 9, "y", "y"])
         self.assertEqual(status, init.EXIT_DOCTOR)
         self.assertEqual(self.calls[-1], ["bosun", "start"])
         self.assertIn("gh is not logged in", err.getvalue())
@@ -771,7 +787,7 @@ class CommandTest(WorldTest):
         self.install_status = 1
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            status, _ = self.wizard([*[init_wizard.ENTER] * 8, "y"])
+            status, _ = self.wizard([*[init_wizard.ENTER] * 9, "y"])
         self.assertEqual(status, init.EXIT_BLOCKED)
         self.assertNotIn(["bosun", "start"], self.calls)
 
@@ -779,14 +795,14 @@ class CommandTest(WorldTest):
         self.bosun_init("--recommended")
         self.repo("Development/web")
         self.prompts(self.home / "Development" / "web", 30, session="s9")
-        status, _ = self.wizard(["1", "2", *[init_wizard.ENTER] * 8, "y", "n"])
+        status, _ = self.wizard(["1", "2", *[init_wizard.ENTER] * 9, "y", "n"])
         self.assertEqual(status, 0)
         self.assertIn("name: web", (self.config / "sessions.yml").read_text())
         self.assertTrue(any(name.startswith("sessions.yml.pre-init-") for name in self.backups()))
 
     def test_the_wizard_asks_for_the_orchestrators_connectors(self) -> None:
         self.servers = {"claude.ai Acme Mail": "https://mail.example.com/mcp", "acme-local": "acme-mcp"}
-        status, _ = self.wizard([init_wizard.ENTER, "2", *[init_wizard.ENTER] * 8, "y", "n"])
+        status, _ = self.wizard([init_wizard.ENTER, "2", *[init_wizard.ENTER] * 9, "y", "n"])
         self.assertEqual(status, 0)
         self.assertIn('BOSUN_ORCHESTRATOR_CONNECTORS="acme-local"', (self.config / "bosun.env").read_text())
 

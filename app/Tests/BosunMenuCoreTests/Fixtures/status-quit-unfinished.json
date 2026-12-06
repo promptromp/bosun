@@ -14,9 +14,13 @@
   "detail": [
     "You quit bosun at 09:30, but 3 windows still open"
   ],
+  "keep_awake": {
+    "until": "2026-11-11T20:00+00:00"
+  },
   "keep_awake_until": "20:00",
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": "acme-orchestrator",
   "problems": [
     "bosun quit did not finish: 3 windows still open, and the watchdog is skipping its runs. Run `bosun quit --stop-now` again to finish, or `bosun start` to start bosun again"
   ],
