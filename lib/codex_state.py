@@ -62,7 +62,7 @@ downloaded, and macOS holds its first launch from a window of bosun's tmux serve
 likely for a prompt on the screen (seen in syspolicyd's log only). While it is held, every launch of the
 file waits, and each shell call fails after about 40 s with "code-mode host timed out waiting for session
 opening response". Opened once from an ssh shell first, it is let through, from the windows too. A new file
-with a new mark is held again, so a Homebrew upgrade asks again; Codex's own installer marks nothing.
+with a new mark is held again (a real brew upgrade not run); Codex's own installer marks nothing.
 bosun doctor says so (install_finding); the live suite opens it once (codex_host_opened_once in
 tests/sandbox/live.sh).
 """
@@ -576,7 +576,7 @@ def install_finding(agent_bin: str) -> tuple[str, str] | None:
     """What bosun doctor says of the code-mode host beside <agent_bin> (resolved through its links, as
     Homebrew's bin links to the cask's): fine with no download mark, or once it is seen running (macOS let
     it start); a warning otherwise, since whether it was ever let through is kept where only root reads it
-    (syspolicyd's ExecPolicy), and a launch from a terminal leaves the mark as it was. None: no host there
+    (syspolicyd's ExecPolicy), and a launch over ssh left the mark as it was. None: no host there
     (Codex before 0.174, or not installed). Reads only: it never launches the host or touches its mark."""
     found = shutil.which(agent_bin)
     if found is None:

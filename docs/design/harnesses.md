@@ -280,20 +280,21 @@ What bosun does about it:
     holds sits before its first instruction with no CPU time, so it does not count.
   - **Otherwise a warning**, with what to do: have Codex run one command in a terminal, or take the mark off.
     Whether a marked host was ever let through is kept where only root reads it (syspolicyd's `ExecPolicy`), and a
-    launch from a terminal leaves the mark as it was. So the warning stays until a window's host runs or the mark
+    launch over ssh left the mark as it was (a launch from Terminal was not tried). So the warning stays until a window's host runs or the mark
     is off.
 - The stand-in has no code-mode host. This is macOS's behaviour, not Codex's screens. The smoke and Docker
   sandboxes have an `xattr` stand-in (`tests/sandbox/macos/xattr`), and the VM's `app-tools` part reads a real
   mark (`doctor_reads_marks` in `tests/install_e2e.sh`).
 
-**An upgrade asks again** (seen in the VM, 2026-12-06, without a model). After the Homebrew host had been let
+**A new marked file is held again** (seen in the VM, 2026-12-06, without a model). After the Homebrew host had been let
 through, a new marked file was held again on its first launch from a window, for 60 s until killed. Two cases:
 
 - the same file copied to a new path, with a new mark of Homebrew's shape;
 - 0.173.0's host, from its release, marked the same way.
 
-So letting a host through covers that file only. A Homebrew upgrade puts a new marked file in a new version
-folder, so expect the hold at each upgrade. Codex's own installer marks nothing, so its upgrades never hold.
+Both marks were written by hand (`xattr -w`), in Homebrew's shape; a real `brew upgrade` was not run. So letting a
+host through covers that file only. A Homebrew upgrade puts a new marked file in a new version folder, so expect
+the hold at each upgrade. Codex's own installer marks nothing, so its upgrades never hold.
 
 ### Whose a session is
 
