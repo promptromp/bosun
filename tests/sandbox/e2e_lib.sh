@@ -24,8 +24,13 @@ OUT="$(mktemp -d)"
 # The installer a first install pipes: this checkout's.
 GET_SH="$ROOT/get.sh"
 # The ledger's format in this checkout (what a first install starts in), and the next version's: update_patch.sh
-# makes the format after whatever its copy has, so no check names a number.
+# makes the format after whatever its copy has, so no check names a number. (tests/sandbox/mac.sh sends lib/ledger.py
+# with the suites for it.)
 LF="$(sed -n 's/^LEDGER_FORMAT = \([0-9][0-9]*\)$/\1/p' "$ROOT/lib/ledger.py")"
+[ -n "$LF" ] || {
+  echo "e2e_lib.sh: no LEDGER_FORMAT in $ROOT/lib/ledger.py" >&2
+  exit 1
+}
 LN=$((LF + 1))
 passed=0
 failed=0
