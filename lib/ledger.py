@@ -1593,6 +1593,8 @@ def cmd_report(args: argparse.Namespace) -> str:
     fields = parse_fields(args.field)
     with locked_ledger(write=True) as ledger:
         item = get_item(ledger, args.id)
+        if fields:
+            refuse_project(item.get("kind"))
         moved = ""
         if args.state:
             note = check_open_outreach(ledger, item, args.state, args.summary, args.force_open_outreach)
@@ -4426,32 +4428,40 @@ def check_yes_session(session: agent_state.CallingSession, words: str, refusal: 
 
 
 def my_yes(quote: str | None, what: str) -> dict[str, str]:
-    """My yes to <what> (a project becoming active, or an active one gaining a repo): the command run at a
-    terminal (no agent session runs it), or, from a session whose prompts bosun can read, --quote with at
-    least approval_words.MIN_QUOTE_CHARS of whole words of a prompt I typed there. Anything else is refused,
-    and the project stays as it was. Returns what the history keeps of it."""
+    """My yes to <what> (a project becoming active, or an active one gaining a repo): the command typed
+    at a terminal (no agent session runs it, its input is a terminal and no agent's environment is set:
+    agent_state.at_terminal), or, from a session whose prompts bosun can read, --quote of my words in a
+    prompt I typed there, by the rule an approval's quote follows (approval_words.approval_quote_in),
+    never text bosun pasted into any window. Anything else is refused, and the project stays as it was.
+    Returns what the history keeps of it: the quote as evidence ('user: ...'), which stays on this Mac
+    (docs/design/sync.md)."""
+    refusal = f"{what} needs my yes, so nothing was changed"
     session = agent_state.calling_session()
     if session is None:
-        return {"yes": "terminal"}
-    refusal = f"{what} needs my yes, so nothing was changed"
+        if agent_state.at_terminal():
+            return {"yes": "terminal"}
+        raise LedgerError(
+            f"{refusal}: no agent session runs this, but it was not typed at a terminal either (its input is "
+            "not one, or an agent's environment is set); run it at a terminal"
+        )
     words = approvals.normalize(quote or "")
     if not words:
         raise LedgerError(
             f"{refusal}: run it at a terminal, or pass --quote '<my exact words>' from the session where I "
-            "said it; until then the project stays proposed"
+            "said it; until then the project stays as it is"
         )
     check_yes_session(session, words, refusal)
-    speaker = events.speaker(STORE.state_dir, STORE.orchestrator, STORE.drain_prompt)
+    speaker = events.speaker(STORE.state_dir, None, STORE.drain_prompt)
     prompts = approvals.transcript_prompts(str(session.transcript))(
         datetime.now(UTC) - timedelta(hours=MY_YES_HOURS)
     )
     texts = [p.text for p in prompts if approvals.is_genuine(p.text, speaker)]
-    if not approval_words.words_in(words, texts):
+    if not approval_words.approval_quote_in(words, texts):
         raise LedgerError(
-            f"{refusal}: the quote {words!r} is not whole words of anything I typed in this session "
+            f"{refusal}: the quote {words!r} is not my own words in anything I typed in this session "
             f"in the last {MY_YES_HOURS} hours"
         )
-    return {"yes": "quote", "quote": words}
+    return {"yes": "quote", "evidence": f"{USER_EVIDENCE} {words}"}
 
 
 def project_fields(args: argparse.Namespace) -> dict[str, Any]:
@@ -4606,7 +4616,9 @@ def set_project_state(items: dict[str, Item], project: str, state: str, note: st
     if state in projects.COUNTING:
         for repo in projects.repos(item):
             projects.check_claim(items, project, repo)
-    yes = my_yes(quote, f"making {project} active") if projects.needs_my_yes(item, state) else {}
+    yes: dict[str, Any] = {}
+    if projects.needs_my_yes(item, state):
+        yes = {**my_yes(quote, f"making {project} active"), "repos": projects.repos(item)}
     item["state"] = state
     record(item, "transition", note, **{"from": current, "to": state}, **yes)
     return f"ok: {project} {current} -> {state}"

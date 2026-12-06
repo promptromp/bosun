@@ -89,12 +89,19 @@ def projects(items: Items) -> dict[str, Item]:
     return {item_id: item for item_id, item in items.items() if is_project(item)}
 
 
+def listed(item: Item, field: str) -> list[str]:
+    """A project's list field: its strings, nothing for one that is not a list (written outside `ledger
+    project`, which only writes lists), never a string read as its letters."""
+    value = (item.get("fields") or {}).get(field)
+    return [entry for entry in value if isinstance(entry, str)] if isinstance(value, list) else []
+
+
 def aliases(item: Item) -> list[str]:
-    return [str(alias) for alias in (item.get("fields") or {}).get("aliases") or []]
+    return listed(item, "aliases")
 
 
 def repos(item: Item) -> list[str]:
-    return [str(repo) for repo in (item.get("fields") or {}).get("repos") or []]
+    return listed(item, "repos")
 
 
 def check_repo(repo: str) -> str:

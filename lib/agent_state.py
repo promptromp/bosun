@@ -165,6 +165,17 @@ def calling_session(pid: int | None = None) -> CallingSession | None:
     return None
 
 
+def at_terminal() -> bool:
+    """Whether a person runs this command at a terminal, with calling_session None: its input is a
+    terminal, and no agent's session_env is set. A detached process an agent started (`&` in a subshell,
+    nohup, launchd) has no agent among its parents, but neither a terminal nor a clean environment. This
+    raises the bar, never more: an agent whose shell may run anything can give a command a terminal and
+    clear its environment."""
+    if not os.isatty(0):
+        return False
+    return not any(os.environ.get(name) for agent in AGENTS.values() for name in agent.PROFILE.session_env)
+
+
 def live_status(name: str) -> str | None:
     """The status (idle, busy, shell, waiting) of the running agent whose session is named <name>."""
     return next((status for agent in AGENTS.values() if (status := agent.live_status(name))), None)

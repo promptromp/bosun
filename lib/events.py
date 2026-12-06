@@ -312,16 +312,20 @@ def _pasted_since(line: str, now: datetime) -> dict[str, Any] | None:
 
 
 def speaker(
-    state_dir: str | os.PathLike[str] | None, window: str, drain_prompt: str, now: datetime | None = None
+    state_dir: str | os.PathLike[str] | None,
+    window: str | None,
+    drain_prompt: str,
+    now: datetime | None = None,
 ) -> approvals.Speaker:
     """How to tell my prompts in <window> from what bosun put there: the hashes of what it pasted
     (pasted_hashes) and of what I sent from the phone (phone_hashes; none of either without a state
     folder or a window), its drain prompt, and since when a prompt can be told apart at all
     (CLASSIFIED_HOURS before <now>). What the guard, `ledger approve` and kg check a quote of my words
-    with."""
+    with. <window> None: what bosun pasted into any window (a project's yes, which trusts no window's
+    name)."""
     when = now or clock()
     since = when - timedelta(hours=CLASSIFIED_HOURS)
-    if not (state_dir and window):
+    if not state_dir or window == "":
         return approvals.Speaker(drain_prompt=drain_prompt, since=since)
     return approvals.Speaker(
         pasted=frozenset(pasted_hashes(Path(state_dir), window, when)),
@@ -336,17 +340,17 @@ def clock() -> datetime:
     return datetime.now(UTC)
 
 
-def pasted_hashes(state_dir: Path, window: str, now: datetime) -> set[str]:
-    """Hashes of what bosun pasted into <window> in the last PASTED_HOURS."""
+def pasted_hashes(state_dir: Path, window: str | None, now: datetime) -> set[str]:
+    """Hashes of what bosun pasted into <window> (None: any) in the last PASTED_HOURS."""
     return _hashes(state_dir, PASTED_FILE, window, now)
 
 
-def phone_hashes(state_dir: Path, window: str, now: datetime) -> set[str]:
+def phone_hashes(state_dir: Path, window: str | None, now: datetime) -> set[str]:
     """Hashes of what I sent <window> from the phone in the last PASTED_HOURS."""
     return _hashes(state_dir, PHONE_FILE, window, now)
 
 
-def _hashes(state_dir: Path, name: str, window: str, now: datetime) -> set[str]:
+def _hashes(state_dir: Path, name: str, window: str | None, now: datetime) -> set[str]:
     try:
         lines = (events_dir(state_dir) / name).read_text().splitlines()
     except FileNotFoundError:
@@ -355,7 +359,7 @@ def _hashes(state_dir: Path, name: str, window: str, now: datetime) -> set[str]:
     return {
         str(entry["hash"])
         for entry in entries
-        if entry is not None and entry.get("window") == window and "hash" in entry
+        if entry is not None and window in (None, entry.get("window")) and "hash" in entry
     }
 
 

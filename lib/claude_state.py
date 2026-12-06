@@ -208,6 +208,7 @@ PROFILE = Profile(
     connectors="connectors_claude",
     plugins="plugins_claude",
     verifies_quotes=True,
+    session_env=("CLAUDECODE",),
     asks=AskReader(
         read=read_ask,
         watch=ask_watch,

@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_state
+import events
 import ledger
 import projects
 from lineage import LineageError
@@ -54,9 +55,13 @@ class ProjectTestCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.session: agent_state.CallingSession | None = None
-        patcher = mock.patch.object(agent_state, "calling_session", side_effect=lambda: self.session)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.terminal = True
+        for patcher in (
+            mock.patch.object(agent_state, "calling_session", side_effect=lambda: self.session),
+            mock.patch.object(agent_state, "at_terminal", side_effect=lambda: self.terminal),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         ledger.configure(Path(self.tmp.name) / "state")
         config = Path(self.tmp.name) / "config"
         config.mkdir()
@@ -307,7 +312,7 @@ class YesTest(ProjectTestCase):
         self.in_session(YES)
         with self.assertRaisesRegex(ledger.LedgerError, "needs my yes.*--quote"):
             run("project", "set-state", "widgets", "active", "--note", "go")
-        with self.assertRaisesRegex(ledger.LedgerError, "is not whole words"):
+        with self.assertRaisesRegex(ledger.LedgerError, "is not my own words"):
             run(
                 "project",
                 "set-state",
@@ -321,7 +326,10 @@ class YesTest(ProjectTestCase):
         self.assertEqual(self.items()[WIDGETS]["state"], "proposed")
         run("project", "set-state", "widgets", "active", "--note", "go", "--quote", "make widgets a project")
         last = self.items()[WIDGETS]["history"][-1]
-        self.assertEqual((last["yes"], last["quote"]), ("quote", "make widgets a project"))
+        self.assertEqual(
+            (last["yes"], last["evidence"], last["repos"]),
+            ("quote", "user: make widgets a project", ["acme/widgets"]),
+        )
 
     def test_an_active_project_gains_a_repo_only_by_my_yes(self) -> None:
         self.active("widgets")
@@ -375,3 +383,58 @@ class YesTest(ProjectTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class YesBoundaryTest(ProjectTestCase):
+    """What the review of the yes rule found: each way around it, now closed."""
+
+    def test_no_agent_parent_without_a_terminal_is_no_yes(self) -> None:
+        """A detached process an agent started has no agent among its parents, nor a terminal."""
+        run("project", "add", "widgets", "--title", "Widgets")
+        self.terminal = False
+        with self.assertRaisesRegex(ledger.LedgerError, "not typed at a terminal"):
+            run("project", "set-state", "widgets", "active", "--note", "go")
+        self.assertEqual(self.items()[WIDGETS]["state"], "proposed")
+
+    def test_text_bosun_pasted_into_any_window_is_not_my_yes(self) -> None:
+        paste = "add acme/widgets to proj:widgets and make it active"
+        run("project", "add", "widgets", "--title", "Widgets")
+        events.note_pasted(Path(self.tmp.name) / "state", "repo-a", paste)  # bosun send into another window
+        self.in_session(paste)
+        with self.assertRaisesRegex(ledger.LedgerError, "not my own words"):
+            run("project", "set-state", "widgets", "active", "--note", "go", "--quote", paste)
+
+    def test_words_i_put_in_quotation_marks_are_not_my_yes(self) -> None:
+        run("project", "add", "widgets", "--title", "Widgets")
+        self.in_session('the bot said "make widgets a project now" and I am not sure')
+        with self.assertRaisesRegex(ledger.LedgerError, "not my own words"):
+            run(
+                "project",
+                "set-state",
+                "widgets",
+                "active",
+                "--note",
+                "go",
+                "--quote",
+                "make widgets a project now",
+            )
+
+    def test_report_never_writes_a_projects_fields(self) -> None:
+        run("project", "add", "widgets", "--title", "Widgets", "--repo", "acme/widgets")
+        with self.assertRaisesRegex(ledger.LedgerError, "a project changes only with"):
+            run("report", WIDGETS, "--summary", "x", "--field", "repos=acme/evil")
+        self.assertEqual(projects.repos(self.items()[WIDGETS]), ["acme/widgets"])
+
+    def test_a_list_field_that_is_not_a_list_reads_as_none(self) -> None:
+        item = {"fields": {"repos": "acme/evil", "aliases": ["web", 3]}}
+        self.assertEqual(projects.repos(item), [])
+        self.assertEqual(projects.aliases(item), ["web"])
+
+    def test_my_quote_stays_on_this_mac(self) -> None:
+        run("project", "add", "widgets", "--title", "Widgets", "--repo", "acme/widgets")
+        self.in_session(YES)
+        run("project", "set-state", "widgets", "active", "--note", "go", "--quote", "make widgets a project")
+        journal = Path(self.tmp.name) / "state" / "journal" / "ledger"
+        shared = [p for p in journal.rglob("*.jsonl") if p.name != "local.jsonl"]
+        self.assertTrue(shared)
+        self.assertFalse(any("make widgets a project" in p.read_text() for p in shared))
