@@ -487,3 +487,26 @@ class YesOnRecordTest(ProjectTestCase):
         self.active("widgets")
         run("project", "set-state", "widgets", "paused", "--note", "later")
         self.assertEqual(projects.yes_findings(self.items()), [])
+
+
+class PlainYesTest(ProjectTestCase):
+    """A plain yes answering the orchestrator's proposal is enough, as for other approvals: the quote need not
+    name the project or repo (my decision on #180), but a short one counts only as all of a prompt."""
+
+    def test_a_plain_yes_makes_it_active(self) -> None:
+        run("project", "add", "widgets", "--title", "Widgets", "--repo", "acme/widgets")
+        self.in_session("yes")
+        run("project", "set-state", "widgets", "active", "--note", "go", "--quote", "yes")
+        self.assertEqual(self.items()[WIDGETS]["state"], "active")
+
+    def test_a_plain_yes_adds_a_repo(self) -> None:
+        self.active("widgets", "acme/widgets")
+        self.in_session("yes, go ahead")
+        run("project", "add-repo", "widgets", "acme/gears", "--quote", "yes, go ahead")
+        self.assertIn("acme/gears", projects.repos(self.items()[WIDGETS]))
+
+    def test_yes_inside_a_longer_prompt_is_not_a_yes(self) -> None:
+        run("project", "add", "widgets", "--title", "Widgets")
+        self.in_session("yes but not now, ask me again tomorrow")
+        with self.assertRaisesRegex(ledger.LedgerError, "not my own words"):
+            run("project", "set-state", "widgets", "active", "--note", "go", "--quote", "yes")

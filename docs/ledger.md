@@ -183,7 +183,9 @@ that lists that repo. Projects sit beside workstreams, and neither changes the o
 - **Your yes:** a project becomes active, and an active one gains a repo, only when you type the command at a
   terminal (no agent session among its parents, its input a terminal, no agent's environment set), or from a Claude
   Code session with `--quote` and your own words from that session, which bosun checks as it checks an approval:
-  never text bosun pasted into any window, nor words you put in quotation marks. From anywhere else it stays as it
+  never text bosun pasted into any window, nor words you put in quotation marks. A plain "yes" answering the
+  orchestrator's proposal, which names the project or repo, is enough, as for other approvals (a short answer counts
+  only as all of what you typed). From anywhere else it stays as it
   was. The history keeps how you said yes and which repos it covered; a quote stays on this Mac. So the orchestrator
   makes a project active only when you named the repo or folder yourself, and otherwise proposes one. This keeps an
   agent from widening a project by mistake or on its own initiative; it is no wall against an agent whose shell may

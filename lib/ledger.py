@@ -4420,11 +4420,8 @@ def check_yes_session(session: agent_state.CallingSession, words: str, refusal: 
         )
     if session.transcript is None or not session.transcript.is_file():
         raise LedgerError(f"{refusal}: this session's transcript is not there to check the quote in")
-    if len(words) < approval_words.MIN_QUOTE_CHARS or len(words) > MAX_QUOTE_LENGTH:
-        raise LedgerError(
-            f"{refusal}: --quote takes {approval_words.MIN_QUOTE_CHARS} to {MAX_QUOTE_LENGTH} "
-            "characters of my exact words"
-        )
+    if len(words) > MAX_QUOTE_LENGTH:  # a short one only as all of a prompt: approval_quote_in
+        raise LedgerError(f"{refusal}: --quote takes 1 to {MAX_QUOTE_LENGTH} characters of my exact words")
 
 
 def my_yes(quote: str | None, what: str) -> dict[str, str]:
