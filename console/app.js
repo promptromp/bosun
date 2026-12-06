@@ -599,6 +599,15 @@ function needsYou(model) {
         el("pre", { className: "action" }, o.action || "(no message proposed yet)"),
       ),
     ),
+    ...(model.decisions || []).map((d) =>
+      needsEntry(
+        badge("decision", "needs-me"),
+        itemLink(d.id),
+        el("span", {}, d.subject),
+        d.parent ? el("span", { className: "muted small" }, "for ", itemLink(d.parent, d.parent_title || d.parent)) : null,
+        el("pre", { className: "action" }, d.options.length ? d.options.join("  |  ") : "(answered in your words)"),
+      ),
+    ),
     ...model.mismatches.map((m) =>
       needsEntry(
         badge("ticket", "needs-me"),
@@ -616,7 +625,7 @@ function needsYou(model) {
   );
   return [
     head,
-    entries.length ? el("ul", { className: "needs-list" }, entries) : el("p", { className: "muted small" }, "No proposals, outreach, ticket mismatches or waiting windows."),
+    entries.length ? el("ul", { className: "needs-list" }, entries) : el("p", { className: "muted small" }, "No proposals, decisions, outreach, ticket mismatches or waiting windows."),
     approved.length ? el("ul", { className: "needs-list approved" }, approved) : null,
   ].filter(Boolean);
 }

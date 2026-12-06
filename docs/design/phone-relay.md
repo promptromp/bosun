@@ -783,8 +783,11 @@ evidence and the history entry `via: phone`, and tells the orchestrator: a `phon
 phone for the decision ...: <answer> (decision <id>)"), or with events off a phone message. A retry of the same
 record is OK; a decision answered, dropped or changed meanwhile is exit 3 with nothing recorded.
 
-**Not yet:** a recommended option (the phone's ★; the ledger would need a field, so a format change), and the
-console's "needs you" listing decisions. Both are follow-ups.
+The console's "needs you" lists the open decisions, and the work a decision belongs to waits on it until it is
+applied: `ledger list` and the console say so, and the ledger refuses to finish the work before (unless forced, the
+note naming it); a dropped item takes its open decisions with it.
+
+**Not yet:** a recommended option (the phone's ★; the ledger would need a field, so a format change), a follow-up.
 
 **Tests.** bosun: `tests/unit/test_decisions.py` (the commands, the option checks, the states, my words only),
 `tests/unit/test_phone_decisions.py` (the report's ask, a new ask when reopened, the answer by option and in words,

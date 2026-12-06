@@ -584,8 +584,10 @@ to its window; never an approval. Left: the orchestrator's reply shown on the ph
 reached the phone: the report sends only a window's own prompt and pending proposals. A choice only I can make is
 now a `decision:` ledger item (`bosun ledger decide`, recorded by the repo window or the orchestrator), sent to the
 phone as a question with its options as buttons, answered there or in chat, and handed to the work with `bosun
-delegate --update`; it approves nothing. No phone build needed. Left: a recommended option (★, a ledger format
-change), the console's "needs you" listing decisions, and the check on the device.
+delegate --update`; it approves nothing. No phone build needed. Since then (task:2026-12-06/9sd47n, branch
+`decision-followups`): the console's "needs you" lists open decisions, and the work they belong to waits on them
+(`ledger list`, the console, a finish refused until they are applied; a drop takes them along). Left: a recommended
+option (★, a ledger format change: task:2026-12-06/sx1z9e), and the check on the device.
 
 **Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
 whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window

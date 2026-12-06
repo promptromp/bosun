@@ -1186,6 +1186,21 @@ def open_outreach(ledger: Ledger, parent_id: str) -> list[Item]:
     return outreach_by_parent(ledger["items"].values()).get(parent_id, [])
 
 
+def open_decisions(items: Mapping[str, Item], parent_id: str) -> list[Item]:
+    """The decisions <parent_id> waits on (lib/decisions.py): not yet applied or dropped; oldest first."""
+    return decisions_by_parent(items.values()).get(parent_id, [])
+
+
+def decisions_by_parent(items: Iterable[Item]) -> dict[str, list[Item]]:
+    """Open decisions grouped by the item they belong to, oldest first."""
+    grouped: dict[str, list[Item]] = {}
+    for item in by_creation(items):
+        parent = (item.get("fields") or {}).get("parent")
+        if decisions.is_decision(item) and is_open(item) and parent:
+            grouped.setdefault(str(parent), []).append(item)
+    return grouped
+
+
 def creation_key(item: Item) -> tuple[str, str]:
     """Items in the order they were made: by created_at, then (made in the same second) by id. A
     minted id says nothing of when it was made, so a listing never sorts by id alone."""
@@ -1446,25 +1461,56 @@ def cmd_transition(args: argparse.Namespace) -> str:
         item = get_item(ledger, args.id)
         note = check_open_outreach(ledger, item, args.state, args.note, args.force_open_outreach)
         outcome = transition_item(item, args.state, note, args.evidence, fields)
-        outcome += close_review_outreach(ledger, item, args.state)
+        outcome += close_review_outreach(ledger, item, args.state) + drop_decisions(ledger, item, args.state)
         return outcome + link_merged_into(ledger, item, args.state, args.note) + applied_hint(ledger, item)
 
 
 def check_open_outreach(ledger: Ledger, item: Item, target: str, note: str, force: bool) -> str:
-    """Refuse to finish an item (a terminal state) while outreach it waits on, or an item it is
-    blocked_by, is open, unless forced or the state records a fact (a PR merged or closed);
-    returns the transition note (then naming what was left open)."""
+    """Refuse to finish an item (a terminal state) while outreach it waits on, a decision of it (not
+    yet applied), or an item it is blocked_by, is open, unless forced or the state records a fact (a
+    PR merged or closed); returns the transition note (then naming what was left open)."""
     if is_outreach(item) or target not in KINDS[item["kind"]]["terminal"]:
         return note
     waiting = open_outreach(ledger, item["id"])
+    escaping = target == KINDS[item["kind"]].get("escape")  # dropped with it (drop_decisions)
+    pending = [] if escaping else open_decisions(ledger["items"], item["id"])
     blockers = lineage.open_blockers(ledger["items"], Index.of(ledger["items"]), item["id"], is_open)
-    if not waiting and not blockers:
+    if not waiting and not pending and not blockers:
         return note
     if force or target in KINDS[item["kind"]].get("facts", set()):
-        return f"{note} [finished while waiting on: {', '.join(o['id'] for o in [*waiting, *blockers])}]"
-    raise LedgerError(
-        " ".join(filter(None, [waiting_message(item, waiting), blocked_message(item, blockers)]))
+        left = ", ".join(o["id"] for o in [*waiting, *pending, *blockers])
+        return f"{note} [finished while waiting on: {left}]"
+    messages = [
+        waiting_message(item, waiting),
+        decision_message(item, pending),
+        blocked_message(item, blockers),
+    ]
+    raise LedgerError(" ".join(filter(None, messages)))
+
+
+def decision_message(item: Item, pending: list[Item]) -> str:
+    if not pending:
+        return ""
+    names = ", ".join(f"{d['id']} ({d['state']})" for d in pending)
+    return (
+        f"{item['id']} waits on its decision: {names}. An open one is mine to answer (on the phone, or "
+        "in chat: bosun ledger decided); a decided one, apply it (bosun ledger transition '<decision id>' "
+        "applied), or drop one that no longer matters (bosun ledger transition '<decision id>' dropped "
+        f"--note '<why>'). To finish {item['id']} anyway, add --force-open-outreach; the note says why."
     )
+
+
+def drop_decisions(ledger: Ledger, item: Item, target: str) -> str:
+    """When <item> is dropped (its kind's escape state), drop its open decisions: no one needs my answer to
+    a question of work no longer wanted. Returns the outcome lines."""
+    if decisions.is_decision(item) or target != KINDS[item["kind"]].get("escape"):
+        return ""
+    note = f"{item['id']} is {target}: the decision no longer matters"
+    lines = [
+        transition_item(d, decisions.DROPPED, note, None, {})
+        for d in open_decisions(ledger["items"], item["id"])
+    ]
+    return "".join(f"\n{line}" for line in lines)
 
 
 def close_review_outreach(ledger: Ledger, item: Item, target: str) -> str:
@@ -3410,15 +3456,18 @@ def is_working(item: Item, items: dict[str, Item]) -> bool:
 
 @dataclass
 class View:
-    """What a listing needs besides the item: open outreach by parent, and the links."""
+    """What a listing needs besides the item: open outreach and open decisions by parent, and the links."""
 
     items: dict[str, Item]
     waiting: dict[str, list[Item]]
     index: Index
+    decisions: dict[str, list[Item]]
 
     @classmethod
     def of(cls, items: dict[str, Item]) -> View:
-        return cls(items, outreach_by_parent(items.values()), Index.of(items))
+        return cls(
+            items, outreach_by_parent(items.values()), Index.of(items), decisions_by_parent(items.values())
+        )
 
 
 def waiting_marker(item: Item, view: View) -> str:
@@ -3427,10 +3476,13 @@ def waiting_marker(item: Item, view: View) -> str:
     if is_outreach(item):
         return f" ({outreach_status(item)})" if is_open(item) else ""
     waiting = view.waiting.get(item["id"], [])
+    pending = view.decisions.get(item["id"], [])
     blockers = lineage.open_blockers(view.items, view.index, item["id"], is_open)
     marker = (
         " | waiting on " + ", ".join(f"{o['id']} ({outreach_status(o)})" for o in waiting) if waiting else ""
     )
+    if pending:
+        marker += " | waits on decision " + ", ".join(f"{d['id']} ({d['state']})" for d in pending)
     if blockers:
         marker += " | blocked by " + ", ".join(f"{b['id']} ({b['state']})" for b in blockers)
     return marker

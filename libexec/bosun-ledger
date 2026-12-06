@@ -12,8 +12,10 @@
 #                                                or update fields; never changes state
 #   transition <id> <state> --note N [--evidence E] [--field k=v ...] [--force-open-outreach]
 #                                                validated state change, recorded in history. An
-#                                                item waiting on open outreach is not finished (a
-#                                                terminal state) without --force-open-outreach
+#                                                item waiting on open outreach or a decision not yet
+#                                                applied is not finished (a terminal state)
+#                                                without --force-open-outreach; a drop takes its
+#                                                open decisions with it
 #                                                (report --state takes it too), except a PR that
 #                                                merged or closed: the note names the outreach
 #   note <id> <text>                             append a note to the history
