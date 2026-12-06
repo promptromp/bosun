@@ -1,8 +1,14 @@
 #!/bin/bash
 # Usage: bosun start [--restart] [--unless-active] [--unless-quit]
+#        bosun start --server <socket>
 #
 # If the tmux session does not exist, start it: the orchestrator, one window per sessions.yml entry,
-# and checkin, each running its command directly (see build_launch_command).
+# and checkin, each running its command directly (see build_launch_command). Then the windows outside that list
+# (opened with `bosun send --new`) that were open when bosun's tmux server went without a `bosun stop` (a crash,
+# a restart of the Mac, a force-quit terminal app): each again in its folder, on its agent, resuming its
+# conversation. A window closed by hand, or open at a `bosun stop` or `bosun quit`, does not come back.
+# The tmux server is started by launchd's job for it (<BOSUN_LAUNCHD_LABEL>.tmux, which install.sh loads), so it
+# is launchd's and never the terminal app's that ran the start; without that job (a checkout), the start starts it.
 # If it exists, act per BOSUN_ON_EXISTING:
 #   refresh (default)  per window: restart idle sessions running an outdated agent, send
 #                      the drain prompt to other idle ones, leave busy ones alone, relaunch
@@ -10,6 +16,8 @@
 #   drain              the same, but never restart
 #   restart            kill the whole session and start it fresh (also: --restart)
 # --unless-active is passed to `bosun refresh` (skip if you are typing in the session).
+# --server <socket>: what that job runs: start a tmux server on <socket>, which stays with no session until a
+# start makes one, and exit; nothing if one runs there. It takes no lock: the start that asked for it holds it.
 # --unless-quit: if bosun was quit (`bosun quit`), log that and exit 0 without starting anything or
 # ending the quit. The morning run passes it, so a quit made while it was setting up is not undone;
 # a start you type never does, since starting is how you end a quit.
@@ -18,6 +26,17 @@
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 load_config
+
+# launchd's tmux job (templates/launchd-tmux.plist): before the windows lock, which the start that kickstarted it
+# holds while it waits for the server.
+if [ "${1:-}" = "--server" ]; then
+  [ $# -eq 2 ] && [ -n "$2" ] || die_usage "--server takes the socket and nothing else"
+  BOSUN_TMUX_SOCKET="$2"
+  tmux_server_running && exit 0
+  tmux_cmd start-server \; set-option -g exit-empty off || die "tmux could not start a server on socket '$2'"
+  log "started the tmux server on socket '$2' (launchd's $(tmux_label))"
+  exit 0
+fi
 
 refresh_args=()
 unless_quit=0
@@ -50,25 +69,56 @@ quit_clear             # and no longer skips its runs, nor does learning or the 
 # and the console's launchd job (BOSUN_CONSOLE_ALWAYS=1) is wanted: it starts and stays up
 console_mark_wanted || log "WARN: could not make $(console_wanted_marker): the console job will not start"
 
-start_fresh() {
-  local specs name dir kind created=0
+# The windows outside the window list to open again (windows_to_reopen), a name a line: read before a restart
+# kills the session, whose windows' hooks then run.
+reopen_names() { # <window_specs>
+  windows_to_reopen "$(cut -f1 <<<"$1")" || log "WARN: could not read which windows to open again (lib/launch_record.py)"
+}
+
+# Each window in <names> opened again as its last launch recorded (recorded_restart): its folder, its agent, and the
+# --model / --effort `send --new` gave it; `bosun launch` resumes its conversation by its name.
+reopen_windows() { # <names>
+  local name reopened=""
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    find_window "$name" >/dev/null && continue
+    if ! recorded_restart "$name" 0 || [ -z "$RESTART_DIR" ]; then
+      log "$name: no launch recorded with its folder; not opening it again"
+      continue
+    fi
+    window_dir_missing "$name" "$RESTART_DIR" && continue
+    build_launch_command "$name" "" "" "$RESTART_MODEL" "$RESTART_EFFORT" "" "$RESTART_HARNESS"
+    if tmux_cmd new-window -d -t "=$SESSION:" -n "$name" -c "$RESTART_DIR" "${launch_cmd[@]}"; then
+      reopened+="$name "
+    else
+      log "$name: tmux could not open the window"
+    fi
+  done <<<"$1"
+  [ -z "$reopened" ] || log "opened again the windows open when the tmux server went: $reopened"
+}
+
+start_fresh() { # [<names to reopen>, if read already]
+  local specs name dir kind created=0 reopen
   specs="$(window_specs)" || exit 1
+  if [ $# -gt 0 ]; then reopen="$1"; else reopen="$(reopen_names "$specs")"; fi
   log "starting tmux session '$SESSION' from $BOSUN_SESSIONS_FILE"
   while IFS=$'\t' read -r name dir kind model effort _; do
     [ -n "$name" ] || continue
     window_dir_missing "$name" "$dir" && continue
     build_launch_command "$name" "" "$kind"
     if [ "$created" = "0" ]; then
-      tmux_cmd new-session -d -s "$SESSION" -n "$name" -c "$dir" "${launch_cmd[@]}" ||
+      tmux_new_session -d -s "$SESSION" -n "$name" -c "$dir" "${launch_cmd[@]}" ||
         die "tmux could not start session '$SESSION'"
       created=1
       date '+%F %T' >"$(start_marker)" || log "WARN: could not write $(start_marker)"
+      set_window_hooks
     else
       tmux_cmd new-window -d -t "=$SESSION:" -n "$name" -c "$dir" "${launch_cmd[@]}" ||
         log "$name: tmux could not open the window"
     fi
   done <<<"$specs"
   [ "$created" = "1" ] || die "no windows to start: sessions.yml lists none and the orchestrator is disabled"
+  reopen_windows "$reopen"
   log "started '$SESSION' with windows: $(tmux_cmd list-windows -t "=$SESSION" -F '#{window_name}' | tr '\n' ' ')"
 }
 
@@ -80,9 +130,11 @@ if session_exists; then
   case "$BOSUN_ON_EXISTING" in
     restart)
       log "restarting existing session '$SESSION'"
+      specs="$(window_specs)" || exit 1
+      reopen="$(reopen_names "$specs")"
       reap_session_helpers
       tmux_cmd kill-session -t "=$SESSION"
-      start_fresh
+      start_fresh "$reopen"
       ;;
     refresh) "$BOSUN" refresh ${refresh_args[@]+"${refresh_args[@]}"} ;;
     drain) "$BOSUN" refresh --drain-only ${refresh_args[@]+"${refresh_args[@]}"} ;;

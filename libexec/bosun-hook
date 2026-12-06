@@ -7,6 +7,16 @@
 #        bosun hook session --window <window> --conversation <name>
 #        bosun hook agent --harness <agent> --event <event>
 #        bosun hook decide --window <window>
+#        bosun hook window-closed --socket <path> --session <session> --window <window> [--server-pid <pid>]
+#
+# window-closed: tmux's window-unlinked hook, which bosun sets on its tmux server (set_window_hooks in
+# lib/common.sh), for a window that closed. While the session still has windows, the window was closed in it (by
+# hand, or its shell ended) and its launch record is marked closed (lib/launch_record.py), so `bosun start` does not
+# open it again; when the session is gone too (`bosun stop`, or the server ending), it changes nothing: a window lost
+# with the server comes back at the next start. It looks again 2 seconds later, since a window whose agent was killed
+# a moment before the server (a logout, a whole app's processes ended at once) closes while the session still
+# exists: only a session still there, on the same server (--server-pid), marks it closed. It asks the server at
+# <path> and never starts one. It always exits 0, and an error is an ERROR line in the hook log.
 #
 # decide: the PermissionRequest hook `bosun launch` installs in Claude Code windows with BOSUN_PHONE_BRIDGE
 # (on by default when the phone relay is on), for a question or a Bash command (lib/claude_bridge.py; design:
@@ -72,7 +82,7 @@ LOG_TO_FILE=0 # it runs on every prompt, and writes its errors to its own day's 
 # agent takes as a refusal of every tool in every window. It reads what it can (read_config falls back to
 # the defaults and the environment) and says so in the hook log. So does the session route, which must never
 # fail a session's start.
-if [ "${1:-}" = "agent" ] || [ "${1:-}" = "session" ] || [ "${1:-}" = "decide" ]; then
+if [ "${1:-}" = "agent" ] || [ "${1:-}" = "session" ] || [ "${1:-}" = "decide" ] || [ "${1:-}" = "window-closed" ]; then
   read_config
   mkdir -p "$BOSUN_STATE_DIR" "$BOSUN_LOG_DIR" 2>/dev/null || true
 else
@@ -102,6 +112,46 @@ signal() {
   BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_SIGNALS_MAX_KB="$BOSUN_SIGNALS_MAX_KB" \
     python3 "$BOSUN_ROOT/lib/signals.py" record "$@" 2>>"$BOSUN_LOG_DIR/hook-$(date +%F).log" || true
 }
+
+# The session's other windows go on: the window was closed on purpose. With no session (a stop, the server going),
+# nothing changes. tmux -S <path> -N: the server that ran the hook, never a new one.
+# Whether the server at <socket> has <session>, and is the server <pid> when one is given.
+session_still_there() { # <socket> <session> [<pid>]
+  tmux -u -S "$1" -N has-session -t "=$2" 2>/dev/null || return 1
+  [ -z "${3:-}" ] || [ "$(tmux -u -S "$1" -N display-message -p '#{pid}' 2>/dev/null)" = "$3" ]
+}
+
+WINDOW_CLOSED_GRACE=2 # seconds: a server going down ends within them, its hooks' processes with it
+
+window_closed() { # --socket <path> --session <session> --window <window> [--server-pid <pid>]
+  local socket="" session="" window="" pid="" log_file
+  log_file="$BOSUN_LOG_DIR/hook-$(date +%F).log"
+  while [ $# -gt 1 ]; do
+    case "$1" in
+      --socket) socket="$2" ;;
+      --session) session="$2" ;;
+      --window) window="$2" ;;
+      --server-pid) pid="$2" ;;
+    esac
+    shift 2
+  done
+  if [ -z "$socket" ] || [ -z "$session" ] || [ -z "$window" ]; then
+    BOSUN_COMMAND=hook log "ERROR: bosun hook window-closed needs --socket, --session and --window" >>"$log_file" 2>/dev/null
+    return 0
+  fi
+  session_still_there "$socket" "$session" "$pid" || return 0
+  sleep "$WINDOW_CLOSED_GRACE"
+  session_still_there "$socket" "$session" "$pid" || return 0
+  python3 "$BOSUN_ROOT/lib/launch_record.py" closed --state-dir "$BOSUN_STATE_DIR" --session "$session" --window "$window" \
+    2>>"$log_file" || BOSUN_COMMAND=hook log "ERROR: could not mark window '$window' of '$session' closed" >>"$log_file" 2>/dev/null
+  return 0
+}
+
+if [ "${1:-}" = "window-closed" ]; then
+  shift
+  window_closed "$@" </dev/null
+  exit 0
+fi
 
 if [ "${1:-}" = "signal" ]; then
   shift

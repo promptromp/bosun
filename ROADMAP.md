@@ -1010,6 +1010,25 @@ the policy, nothing stops it.
 **Idea:** make `send --new` require a matching pending ledger proposal (and resolve it), or cap
 new windows per day in `bosun send`.
 
+### The tmux server outlives the terminal app (2026-12-06)
+
+**Why:** a force-quit terminal app took bosun's tmux server and every window with it: macOS ends every process
+of an app's coalition, and a server a terminal's shell started stays in it. `bosun start` then brought back only
+the window list's windows; the ones opened with `send --new` were opened again by hand.
+
+**Done:** launchd's job `<label>.tmux` starts the server, which `bosun start` kickstarts when it finds none; the
+launch records say which windows are open (tmux's `window-unlinked` hook marks a window closed, `bosun stop` all of
+them), and `bosun start` reopens the `--new` windows a loss took, never one closed or open at a stop. `bosun doctor`
+warns about a server that belongs to an app. Design: `docs/design/tmux-server.md`.
+
+**Open:**
+
+- An install already running keeps its server in the terminal's coalition until the server next starts (`bosun
+  stop`, then `bosun start`, or a restart of the Mac). `bosun update` could say so in its summary, or restart the
+  server itself when no window is busy.
+- Whether a SIGKILL of the whole coalition (rather than a SIGTERM) leaves anything the reopen needs: the launch
+  records are written before the loss, so it should not; no real force-quit has been tried against the new server.
+
 ### Watchdog follow-ups
 
 **Why:** the watchdog (`lib/watchdog.py`) started deliberately narrow, to keep false alarms out.

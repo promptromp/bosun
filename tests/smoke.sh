@@ -3917,6 +3917,88 @@ check "--start dry-run only logs" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" send
 "$BOSUN" stop >/dev/null 2>&1
 
 # What the phone relay's launchd job runs (BOSUN_VIA_RELAY=1): a message that is mine, sent from the phone.
+section reopen-windows "windows opened with --new come back after the tmux server was lost, not after a stop or a close" needs folder-trust covers 'libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-hook,libexec/bosun-launch,libexec/bosun-trust,lib/launch_record.py'
+no_session
+cat >"$WORK/reopen-claude" <<FAKE
+#!/bin/bash
+if [ "\$1" = "--version" ]; then echo "2.0.0 (Claude Code)"; exit 0; fi
+# Its conversation as Claude Code keeps it: a titled transcript under the folder's project, so a launch again resumes it.
+id="" name=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    --session-id | --resume) id="\$2" ;;
+    --name) name="\$2" ;;
+  esac
+  shift
+done
+folder="\$HOME/.claude/projects/\$(pwd -P | sed 's/[^A-Za-z0-9-]/-/g')"
+mkdir -p "\$folder"
+[ -z "\$id" ] || printf '{"type":"user"}\n{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "\$name" "\$id" >>"\$folder/\$id.jsonl"
+printf '{"pid":%d,"status":"idle","version":"2.0.0","statusUpdatedAt":%d}' \$\$ "\$(date +%s)000" >"\$HOME/.claude/sessions/\$\$.json"
+exec sleep 600
+FAKE
+chmod +x "$WORK/reopen-claude"
+"$BOSUN" trust --any "$REPO_A" >/dev/null
+open_new() { BOSUN_LAUNCH_DRY_RUN=0 BOSUN_START_TIMEOUT=120 BOSUN_CLAUDE_BIN="$WORK/reopen-claude" "$BOSUN" send --new "$1" "$REPO_A" "Reply with one word." >/dev/null; }
+# (the server's environment is what its windows get: BOSUN_CLAUDE_BIN among it)
+start_up() { BOSUN_CLAUDE_BIN="$WORK/reopen-claude" "$BOSUN" start "$@" >/dev/null 2>&1; }
+window_open() { tmux -L "$SOCKET" list-windows -t =smoke -F '#{window_name}' 2>/dev/null | grep -qxF "$1"; }
+# The window-closed hooks of this run's server all ended (read only: never a pattern to kill by).
+hooks_done() { ! pgrep -f "hook window-closed --socket [^ ]*/$SOCKET --session" >/dev/null; }
+record_says() { jq -e --argjson open "$2" '.open == $open' "$BOSUN_STATE_DIR/launches/smoke/$1.json" >/dev/null 2>&1; } # <window> <true|false>
+# The server lost as a force-quit of its terminal app ends it: SIGTERM to its pid, no bosun stop.
+lose_server() {
+  local pid
+  pid="$(tmux -L "$SOCKET" -N list-sessions -F '#{pid}' 2>/dev/null | head -1)"
+  [ -n "$pid" ] && kill -TERM "$pid" && wait_for 30 bash -c '! tmux -L "$1" -N list-sessions >/dev/null 2>&1' _ "$SOCKET"
+}
+start_up
+check "a window opened with send --new" open_new scratch
+check "... is on record as open" record_says scratch true
+check "... and the session's windows of the list too (their launch ran in a pane of the session)" record_says alpha true
+check "tmux's window-unlinked hook is set on the server" bash -c 'tmux -L "$1" show-hooks -g window-unlinked | grep -q "hook window-closed"' _ "$SOCKET"
+lose_server
+reopen_log="$(cat "$BOSUN_LOG_DIR"/start-*.log | wc -l)"
+launch_log="$(cat "$BOSUN_LOG_DIR"/launch-*.log | wc -l)"
+start_up
+check "the server lost, bosun start opens the --new window again" window_open scratch
+check "... in its folder" bash -c '[ "$(tmux -L "$1" display-message -p -t "=smoke:=scratch" "#{pane_start_path}")" = "$2" ]' _ "$SOCKET" "$REPO_A"
+check "... resuming its conversation" wait_for 30 bash -c 'tail -n +$(($1 + 1)) "$2"/launch-*.log | grep -q "resuming .scratch. ("' _ "$launch_log" "$BOSUN_LOG_DIR"
+check "... and says so" bash -c 'tail -n +$(($1 + 1)) "$2"/start-*.log | grep -q "opened again the windows open when the tmux server went: scratch"' _ "$reopen_log" "$BOSUN_LOG_DIR"
+check "... with the window list's windows, once each" bash -c '[ "$(tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | sort | uniq -d)" = "" ] && tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | grep -qx alpha' _ "$SOCKET"
+# A whole app's processes ended at once (a logout, a coalition): the window's agent goes a moment before the server,
+# and the window closes while the session is still there. Its hook looks again, finds the server gone, changes nothing.
+scratch_pane="$(tmux -L "$SOCKET" display-message -p -t "=smoke:=scratch" '#{pane_pid}')"
+server_pid="$(tmux -L "$SOCKET" -N list-sessions -F '#{pid}' | head -1)"
+kill -KILL "$scratch_pane"
+check "the window's process killed, its window closes (its hook running)" wait_for 30 bash -c '! tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | grep -qx scratch' _ "$SOCKET"
+check "... then its server killed" kill -TERM "$server_pid"
+wait_for 30 bash -c '! tmux -L "$1" -N list-sessions >/dev/null 2>&1' _ "$SOCKET"
+wait_for 30 hooks_done
+check "... and once its hook is done, the window is open on record" record_says scratch true
+start_up
+check "... and bosun start opens it again" window_open scratch
+tmux -L "$SOCKET" kill-window -t "=smoke:=scratch"
+check "a window closed by hand is marked closed by the hook" wait_for 30 record_says scratch false
+check "... while the session's other windows stay open on record" record_says alpha true
+lose_server
+start_up
+check "... and does not come back after a loss" bash -c 'tmux -L "$1" has-session -t =smoke && ! tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | grep -qx scratch' _ "$SOCKET"
+open_new scratch
+"$BOSUN" stop >/dev/null 2>&1
+check "bosun stop marks every window of the session closed" bash -c 'jq -e ".open == false" "$1/scratch.json" "$1/alpha.json" >/dev/null' _ "$BOSUN_STATE_DIR/launches/smoke"
+start_up
+check "... so a window open at a stop does not come back at the next start" bash -c 'tmux -L "$1" has-session -t =smoke && ! tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | grep -qx scratch' _ "$SOCKET"
+open_new scratch
+start_up --restart
+check "bosun start --restart opens the --new window again" window_open scratch
+wait_for 30 hooks_done
+check "... and its record stays open (the old session's hooks changed nothing)" record_says scratch true
+"$BOSUN" stop >/dev/null 2>&1
+lose_server
+check "a hook for a window whose session is gone changes nothing" bash -c '"$1" hook window-closed --socket "$2" --session smoke --window alpha; jq -e ".open == false" "$3/alpha.json" >/dev/null' _ "$BOSUN" "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCKET" "$BOSUN_STATE_DIR/launches/smoke"
+check "... and one missing its arguments exits 0, an ERROR in the hook log" bash -c '"$1" hook window-closed --socket x && grep -q "ERROR: bosun hook window-closed needs" "$2"/hook-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
+
 section phone-send "send from the phone relay (BOSUN_VIA_RELAY): the phone's note, never a /command, at most 2,000" covers 'libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,bin/bosun,lib/events.py,lib/activity.py,lib/phone_live.py'
 no_session
 BOSUN_VIA_RELAY=1 "$BOSUN" start >/dev/null 2>&1
@@ -5618,6 +5700,16 @@ print) # loaded where its plist is and no bootout came since its last bootstrap;
   ;;
 kickstart) # takes it, a running job too (without -k it leaves that one alone); fails when the suite says so
   [ ! -e "$WORK/kickstart-fails" ] || { echo "Could not kickstart service: 113: Could not find service" >&2; exit 113; }
+  # The tmux server's job runs what its plist says (exec "<root>/bin/bosun" start --server "<socket>"), on its own,
+  # as launchd would: in the background, holding none of the caller's files.
+  case "\${!#}" in *.tmux)
+    plist="\$HOME/Library/LaunchAgents/\${2##*/}.plist"
+    root="\$(sed -n 's|.*exec "\\(.*\\)/bin/bosun" start --server.*|\\1|p' "\$plist")"
+    socket="\$(sed -n 's|.*start --server "\\([^"]*\\)".*|\\1|p' "\$plist")"
+    echo "launchd runs \${2##*/}: start --server \$socket" >>"$WORK/system.log"
+    "\$root/bin/bosun" start --server "\$socket" </dev/null >>"$WORK/tmux-job.out" 2>&1 9>&- &
+    ;;
+  esac
   ;;
 esac
 EOF
@@ -5710,6 +5802,7 @@ for path in sys.argv[1:]:
   check "with BOSUN_LEARN_ENABLED=1 it writes and loads one" bash -c 'plutil -lint -s "$1" && grep -q "launchctl bootstrap gui/$(id -u) $1" "$2"' _ "$LEARN_PLIST" "$WORK/system.log"
   check "doctor checks the learning agent once it is enabled" contains "$doctor_said" "ok    learning agent $BOSUN_LAUNCHD_LABEL.learn loaded"
   check "doctor checks the job that runs --now, which the app's Start kickstarts" contains "$doctor_said" "ok    launchd job $BOSUN_LAUNCHD_LABEL.now loaded"
+  check "doctor checks the job that starts the tmux server" contains "$doctor_said" "ok    launchd job $BOSUN_LAUNCHD_LABEL.tmux loaded"
   check "doctor checks the ledger against its journal" contains "$doctor_said" "ok    the ledger and its journal: ledger is valid"
   # (pmset's 0:01AM for 00:01 is init_plan.wake_command's, which settings.py's wake_owner asks: test_init_plan.py.)
   # Whose the wake is, as bosun settings judges it (settings.py wake-owner), for the settings in force.
@@ -5791,6 +5884,7 @@ for path in sys.argv[1:]:
   check "... with the reader's warning kept out of the counts' ok line" bash -c '! grep -q "ok    knowledge: .*damaged" <<<"$1"' _ "$doctor_said"
   CONSOLE_PLIST="$HOME/Library/LaunchAgents/$BOSUN_LAUNCHD_LABEL.console.plist"
   NOW_PLIST="$HOME/Library/LaunchAgents/$BOSUN_LAUNCHD_LABEL.now.plist"
+  TMUX_PLIST="$HOME/Library/LaunchAgents/$BOSUN_LAUNCHD_LABEL.tmux.plist"
   check "install writes no console job by default" test ! -e "$CONSOLE_PLIST"
   # Each install below ends with bosun doctor, whose console lines are read from what the install printed: bosun
   # stopped (no marker), then the console wanted (the marker, which install.sh never makes) but not serving.
@@ -5849,6 +5943,16 @@ assert not {"KeepAlive", "StartCalendarInterval", "StartInterval", "WatchPaths",
 assert job.get("AbandonProcessGroup") is True, job.get("AbandonProcessGroup")
 ' "$NOW_PLIST"
   check "a second install (two, since the one above) leaves it loaded as it is" bash -c '! tail -n +$(($2 + 1)) "$1" | grep -q "launchctl bootstrap .*\.now"' _ "$WORK/system.log" "$log_lines"
+  check "install loads the job that starts the tmux server: start --server on this socket, kickstarted only, its process group abandoned" python3 -I -c '
+import plistlib, sys
+job = plistlib.load(open(sys.argv[1], "rb"))
+assert job["Label"] == sys.argv[2] + ".tmux", job["Label"]
+assert job["ProgramArguments"][-1].endswith("/bin/bosun\" start --server \"" + sys.argv[3] + "\""), job["ProgramArguments"]
+assert job.get("RunAtLoad") is False and job.get("AbandonProcessGroup") is True, job
+assert job.get("ProcessType") == "Interactive", job.get("ProcessType")
+assert not {"KeepAlive", "StartCalendarInterval", "StartInterval", "WatchPaths", "QueueDirectories"} & set(job), sorted(job)
+' "$TMUX_PLIST" "$BOSUN_LAUNCHD_LABEL" "$SOCKET"
+  check "... and renders none for a socket its plist cannot name plainly" test -z "$(BOSUN_TMUX_SOCKET='a b' bash -c 'source "$1/lib/common.sh"; load_config; render_job "$2"' _ "$ROOT" "$BOSUN_LAUNCHD_LABEL.tmux")"
 
   # The login job (templates/launchd-login.plist): rendered only while BOSUN_START_AT_LOGIN=1; a reload leaves the
   # marker that --at-login tells a reload by.
@@ -5912,6 +6016,43 @@ for path in sys.argv[1:]:
   check "... and --awake-minutes" bg_usage --now --background --awake-minutes 5
   check "... and none of them asked launchctl for anything" test "$bg_before" = "$(bg_kickstarts)"
   check "--help says what --background is, without a config" contains "$(env -i HOME="$HOME" PATH="$PATH" "$BOSUN" morning --help 2>&1)" "--background"
+
+  # The tmux server started by launchd's job for it (the fake launchctl runs it on a kickstart), never by the start.
+  section tmux-job "the tmux server's launchd job: start kickstarts it, and starts the server itself only without it" needs install covers 'install.sh,templates/launchd-tmux.plist,libexec/bosun-start,libexec/bosun-stop'
+  no_session
+  tmux_kickstarts() { grep -c "^launchctl kickstart gui/$(id -u)/$BOSUN_LAUNCHD_LABEL.tmux\$" "$WORK/system.log" || true; }
+  server_up() { tmux -L "$SOCKET" -N list-sessions >/dev/null 2>&1; }
+  server_gone() { ! server_up; }
+  start_log() { cat "$BOSUN_LOG_DIR"/start-*.log 2>/dev/null; }
+  tj_before="$(tmux_kickstarts)"
+  tj_log="$(start_log | wc -l)"
+  check "bosun start, with no tmux server, starts the session" bash -c '"$1" start >/dev/null 2>&1 && tmux -L "$2" has-session -t =smoke' _ "$BOSUN" "$SOCKET"
+  check "... on a server launchd's job started: one kickstart, and the job's line in the log" bash -c '[ "$2" -eq $(($1 + 1)) ] && tail -n +$(($3 + 1)) <<<"$4" | grep -q "started the tmux server on socket .$5. (launchd.s $6)"' _ "$tj_before" "$(tmux_kickstarts)" "$tj_log" "$(start_log)" "$SOCKET" "$BOSUN_LAUNCHD_LABEL.tmux"
+  check "... not one it started itself" bash -c '! tail -n +$(($1 + 1)) <<<"$2" | grep -q "this command starts it"' _ "$tj_log" "$(start_log)"
+  check "... which ends with its session again, as bosun stop expects (exit-empty back on)" bash -c '[ "$(tmux -L "$1" show-options -gv exit-empty)" = on ]' _ "$SOCKET"
+  tj_pid="$(tmux -L "$SOCKET" -N list-sessions -F '#{pid}' | head -1)"
+  check "... and a start with the session up kickstarts nothing" bash -c '"$1" start >/dev/null 2>&1; [ "$(grep -c "^launchctl kickstart gui/$(id -u)/$2.tmux\$" "$3")" = "$4" ]' _ "$BOSUN" "$BOSUN_LAUNCHD_LABEL" "$WORK/system.log" "$((tj_before + 1))"
+  check "start --restart makes its session on a new server, the job's again" bash -c '"$1" start --restart >/dev/null 2>&1 && pid="$(tmux -L "$2" -N list-sessions -F "#{pid}" | head -1)" && [ -n "$pid" ] && [ "$pid" != "$3" ] && [ "$(grep -c "^launchctl kickstart gui/$(id -u)/$4.tmux\$" "$5")" = "$6" ]' _ "$BOSUN" "$SOCKET" "$tj_pid" "$BOSUN_LAUNCHD_LABEL" "$WORK/system.log" "$((tj_before + 2))"
+  "$BOSUN" stop >/dev/null 2>&1
+  check "bosun stop ends the server with the session" wait_for 30 server_gone
+  check "the job's command with a server up changes nothing" bash -c 'tmux -L "$2" -f /dev/null new-session -d -s other "sleep 60" && "$1" start --server "$2" && [ "$(tmux -L "$2" show-options -gv exit-empty)" = on ]; tmux -L "$2" kill-server' _ "$BOSUN" "$SOCKET"
+  wait_for 30 server_gone
+  touch "$WORK/kickstart-fails"
+  tj_log="$(start_log | wc -l)"
+  check "a kickstart launchd refuses: the start starts the server itself" bash -c '"$1" start >/dev/null 2>&1 && tmux -L "$2" has-session -t =smoke' _ "$BOSUN" "$SOCKET"
+  check "... and says so, and that it ends with the terminal app" bash -c 'tail -n +$(($1 + 1)) <<<"$2" | grep -q "WARNING: launchctl kickstart .* failed: this command starts the tmux server, and it ends with the terminal app"' _ "$tj_log" "$(start_log)"
+  rm -f "$WORK/kickstart-fails"
+  "$BOSUN" stop >/dev/null 2>&1
+  wait_for 30 server_gone
+  tj_before="$(tmux_kickstarts)"
+  tj_log="$(start_log | wc -l)"
+  check "a start on another socket than the job's starts its own server, kickstarting nothing" bash -c 'BOSUN_TMUX_SOCKET="$2-other" "$1" start >/dev/null 2>&1 && tmux -L "$2-other" has-session -t =smoke && [ "$(grep -c "^launchctl kickstart gui/$(id -u)/$3.tmux\$" "$4")" = "$5" ]' _ "$BOSUN" "$SOCKET" "$BOSUN_LAUNCHD_LABEL" "$WORK/system.log" "$tj_before"
+  check "... saying no launchd job starts that socket's server" bash -c 'tail -n +$(($1 + 1)) <<<"$2" | grep -q "no launchd job starts the tmux server on socket .$3-other."' _ "$tj_log" "$(start_log)" "$SOCKET"
+  BOSUN_TMUX_SOCKET="$SOCKET-other" "$BOSUN" stop >/dev/null 2>&1
+  tmux -L "$SOCKET-other" kill-server 2>/dev/null
+  check "start --server without its socket is a usage error (exit 2)" bash -c '"$1" start --server >/dev/null 2>&1; [ $? -eq 2 ]' _ "$BOSUN"
+  check "... and with more than its socket" bash -c '"$1" start --server a b >/dev/null 2>&1; [ $? -eq 2 ]' _ "$BOSUN"
+  check "--help says what --server is, without a config" contains "$(env -i HOME="$HOME" PATH="$PATH" "$BOSUN" start --help 2>&1)" "--server <socket>"
 
   section app "bosun app (fake curl; the stand-ins for ditto, codesign, spctl, osascript, open, swift and iconutil)" covers 'libexec/bosun-app,libexec/bosun-status,libexec/bosun-update,lib/app_*.py,app/build.sh,app/VERSION,app/publisher.json,app/Resources/**,templates/launchd-app.plist'
   APP_DIR="$HOME/Applications"
@@ -6298,6 +6439,7 @@ assert job.get("ProcessType") == "Interactive", job.get("ProcessType")
   check "... and lists the menu bar app" contains "$un_plan" "the menu bar app, ~/Applications/bosun.app (it is asked to quit first)"
   check "... and its Open at Login job" contains "$un_plan" "launchd job $BOSUN_LAUNCHD_LABEL.app"
   check "... and the job that runs the morning run now" contains "$un_plan" "launchd job $BOSUN_LAUNCHD_LABEL.now"
+  check "... and the job that starts the tmux server" contains "$un_plan" "launchd job $BOSUN_LAUNCHD_LABEL.tmux"
   check "... and creates nothing, not even its own folders" test ! -e "$WORK/un-state"
   check "... and removes nothing" test -e "$PLIST"
   printf 'Repeating power events:\n  wakepoweron at 7:00AM every day\n' >"$WORK/pmset-sched"
@@ -6371,6 +6513,7 @@ for line in sys.stdin:
   check "uninstall unloads and removes the job" bash -c 'grep -q "launchctl bootout gui/$(id -u)/$2" "$1" && [ ! -e "$3" ]' _ "$WORK/system.log" "$BOSUN_LAUNCHD_LABEL" "$PLIST"
   check "uninstall unloads and removes the watchdog agent" bash -c 'grep -q "launchctl bootout gui/$(id -u)/$2.watchdog" "$1" && [ ! -e "$3" ]' _ "$WORK/system.log" "$BOSUN_LAUNCHD_LABEL" "$WATCHDOG_PLIST"
   check "uninstall unloads and removes the job that runs the morning run now" bash -c 'grep -q "launchctl bootout gui/$(id -u)/$2.now" "$1" && [ ! -e "$3" ]' _ "$WORK/system.log" "$BOSUN_LAUNCHD_LABEL" "$NOW_PLIST"
+  check "uninstall unloads and removes the job that starts the tmux server" bash -c 'grep -q "launchctl bootout gui/$(id -u)/$2.tmux" "$1" && [ ! -e "$3" ]' _ "$WORK/system.log" "$BOSUN_LAUNCHD_LABEL" "$TMUX_PLIST"
   check "uninstall unloads the learning agent" grep -q "launchctl bootout gui/$(id -u)/$BOSUN_LAUNCHD_LABEL.learn" "$WORK/system.log"
   check "uninstall removes the menu bar app, and leaves ~/Applications" bash -c '[ ! -e "$1" ] && [ -d "$2" ]' _ "$APP" "$APP_DIR"
   check "... and unloads and removes its Open at Login job" bash -c 'grep -q "launchctl bootout gui/$(id -u)/$2.app" "$1" && [ ! -e "$3" ]' _ "$WORK/system.log" "$BOSUN_LAUNCHD_LABEL" "$APP_JOB"
@@ -7207,7 +7350,7 @@ PY
   u_summary_is() { # the summary the update ended with, as the design lays it out
     grep -qE "^bosun updated: ${U_V1_COMMIT:0:7} -> ${U_V2_COMMIT:0:7} \(1 commit\) in [0-9]+(m [0-9]+)?s$" "$1" &&
       grep -qE "^  ledger      format 1 -> 2 \([0-9]+ items migrated\)$" "$1" && grep -qx "  knowledge   format 1, unchanged" "$1" &&
-      grep -qx "Prompts changed: 1 (policy.md)" "$1" && grep -qx "Jobs reloaded: morning, watchdog, now, login" "$1" &&
+      grep -qx "Prompts changed: 1 (policy.md)" "$1" && grep -qx "Jobs reloaded: morning, watchdog, now, tmux, login" "$1" &&
       ! grep -q "^  FAIL: " "$1" && grep -qE "^  [0-9]+ already failing before the update$" "$1" &&
       grep -qE "^  [0-9]+ warnings?: run bosun doctor$" "$1" &&
       grep -qxE "Backup: $2 \([0-9.]+ (bytes|KB|MB|GB)\)" "$1" && [ "$(tail -1 "$1")" = "Going back: bosun update --back (docs/updating.md#going-back)" ] || {

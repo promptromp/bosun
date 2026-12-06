@@ -115,6 +115,18 @@ time.
   session, and logging in does not start bosun again, but tomorrow's morning run does.
 - **`bosun start`** brings the windows back and ends a quit, and so does `bosun morning --now`.
 
+### When the windows went without a stop
+
+bosun's tmux server is started by a launchd job of its own (`<label>.tmux`), never by the terminal you typed `bosun
+start` in. So quitting or force-quitting that terminal app leaves the windows running. (A server started by an older
+bosun, or from a checkout without the jobs, belongs to the app that started it; `bosun doctor` says so. `bosun stop`,
+then `bosun start`, moves it to the job.)
+
+If the server goes anyway (a crash, a restart of the Mac), the next `bosun start` or morning run brings back the
+windows of the window list, and also the windows you opened with `bosun send --new` that were open when it went. Each
+comes back in its folder, on its agent, resuming its conversation. A window you closed, or that was open at a `bosun
+stop` or `bosun quit`, does not come back. [The tmux server](design/tmux-server.md) has the details.
+
 The menu bar app's Quit bosun.app only closes the icon and leaves bosun running, unless you choose to stop it too
 ([Stop, Quit and Start](menu-bar-app.md#stop-quit-and-start)). [Commands](commands.md) has every option.
 

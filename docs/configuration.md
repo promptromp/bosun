@@ -536,6 +536,7 @@ bosun's background work runs as launchd jobs in your login session, named after 
 | `<label>.learn` | The daily [learning](learning.md) run, with `BOSUN_LEARN_ENABLED=1` |
 | `<label>.console` | The [console](console.md), with `BOSUN_CONSOLE_ALWAYS=1`, from `bosun start` until `bosun quit` |
 | `<label>.login` | `bosun morning --at-login` when you log in ([Starting at login](menu-bar-app.md#starting-at-login)), with `BOSUN_START_AT_LOGIN=1` |
+| `<label>.tmux` | No schedule: `bosun start` kickstarts it when it finds no tmux server, so that the server and every window are launchd's, and do not end with the terminal app you started bosun from ([The tmux server](design/tmux-server.md)) |
 | `<label>.now` | No schedule: `bosun morning --now --background` (the menu bar app's Start) starts it, so that launchd, not the caller, is the parent of what the morning run starts |
 | `<label>.app` | Opens the menu bar app at login, while Open at Login is on (`bosun app login on`) |
 

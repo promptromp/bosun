@@ -259,6 +259,119 @@ now_job_for_real() {
   "$bosun" stop >/dev/null 2>&1
 }
 
+# The tmux server's pid, asked without starting one.
+tmux_server_pid() { tmux -L bosun -N list-sessions -F '#{pid}' 2>/dev/null | head -1; }
+# <pid>'s jetsam coalition, from `launchctl print pid/<pid>` (no root needed): <field> is ID or name.
+jetsam_coalition() { # <pid> <field>
+  launchctl print "pid/$1" 2>/dev/null | awk -v field="$2" '/jetsam coalition = \{/ { j = 1 } j && $1 == field { sub(/^[^=]*= /, ""); print; exit }'
+}
+# A process started here shares this shell's coalition: the control that makes the check on the tmux server mean
+# something, as it shows `launchctl print` tells the two cases apart on this Mac.
+a_child_shares_the_callers_coalition() {
+  local child mine its
+  sleep 120 &
+  child=$!
+  mine="$(jetsam_coalition $$ ID)" its="$(jetsam_coalition "$child" ID)"
+  kill "$child" 2>/dev/null
+  [ -n "$mine" ] && [ "$mine" = "$its" ] || {
+    echo "a sleep started here is in coalition '${its:-none}', this shell in '${mine:-none}': launchctl print does not tell them apart here"
+    return 1
+  }
+  echo "a sleep started here shares this shell's coalition $mine ($(jetsam_coalition $$ name))"
+}
+# The tmux server is in a coalition of its own, not this shell's: what a force-quit of the terminal app ends.
+server_not_in_the_callers_coalition() {
+  local server mine its
+  server="$(tmux_server_pid)"
+  [ -n "$server" ] || {
+    echo "no tmux server"
+    return 1
+  }
+  mine="$(jetsam_coalition $$ ID)" its="$(jetsam_coalition "$server" ID)"
+  [ -n "$its" ] && [ "$its" != "$mine" ] || {
+    echo "tmux server $server is in coalition '${its:-none}', this shell's is '${mine:-none}'"
+    return 1
+  }
+  echo "tmux server $server in coalition $its ($(jetsam_coalition "$server" name)); this shell in $mine"
+}
+server_gone() { [ -z "$(tmux_server_pid)" ]; }
+# The tmux server lost as a force-quit ends it: SIGTERM to its pid, every window with it, no `bosun stop`.
+lose_the_server() {
+  local server
+  server="$(tmux_server_pid)"
+  [ -n "$server" ] && kill -TERM "$server" && wait_for 30 server_gone
+}
+
+# The tmux server started by launchd's job for it (<label>.tmux), never by the shell that ran `bosun start`; the
+# windows `send --new` opened back after the server was lost, and not after one was closed by hand, nor after a
+# stop (install_e2e.sh).
+tmux_job_for_real() {
+  local bosun="$HOME/.local/bin/bosun" job="$LABEL.tmux" repo="$HOME/Development/acme-api" server
+  echo "the tmux server's job, and the windows opened with --new after the server was lost"
+  check "$job is loaded" launchctl print "$DOMAIN/$job"
+  check "$job's plist is valid and runs start --server" bash -c 'plutil -lint -s "$1" && grep -q "start --server" "$1"' _ "$HOME/Library/LaunchAgents/$job.plist"
+  "$bosun" stop >/dev/null 2>&1
+  check "no tmux server once bosun is stopped" wait_for 30 server_gone
+  check "control: a process started here shares this shell's coalition" a_child_shares_the_callers_coalition
+  a_child_shares_the_callers_coalition | sed 's/^/  note  /'
+  check "bosun start from this shell starts the windows" bash -c '"$1" start >/dev/null 2>&1' _ "$bosun"
+  check "... the orchestrator's among them" wait_for 60 has_window orchestrator
+  check "... on a tmux server that is not in this shell's coalition, so ending this shell's app leaves it" server_not_in_the_callers_coalition
+  server_not_in_the_callers_coalition | sed 's/^/  note  /'
+  check "... nor has this shell as its responsible process" server_not_the_callers_child
+  check "a window opened with send --new" "$bosun" send --new scratch "$repo" "Reply with one word."
+  check "... is open" wait_for 30 has_window scratch
+  lose_the_server
+  check "the server lost (SIGTERM, as a force-quit), bosun start brings the windows back" bash -c '"$1" start >/dev/null 2>&1' _ "$bosun"
+  check "... the one opened with --new too" wait_for 60 has_window scratch
+  check "... in its folder" bash -c '[ "$(tmux -L bosun display-message -p -t "=bosun:=scratch" "#{pane_start_path}")" = "$1" ]' _ "$repo"
+  tmux -L bosun kill-window -t "=bosun:=scratch"
+  check "a window closed by hand is marked closed (tmux's hook)" wait_for 30 bash -c 'jq -e ".open == false" "$1"' _ "$HOME/.local/state/bosun/launches/bosun/scratch.json"
+  lose_the_server
+  "$bosun" start >/dev/null 2>&1
+  check "... and stays closed after a loss" bash -c '! tmux -L bosun list-windows -t "=bosun" -F "#{window_name}" | grep -qx scratch'
+  "$bosun" send --new scratch "$repo" "Reply with one word." >/dev/null 2>&1
+  "$bosun" stop >/dev/null 2>&1
+  "$bosun" start >/dev/null 2>&1
+  check "a window open at a bosun stop does not come back at the next start" bash -c '! tmux -L bosun list-windows -t "=bosun" -F "#{window_name}" | grep -qx scratch'
+  server="$(tmux_server_pid)"
+  launchctl bootout "$DOMAIN/$job"
+  check "the job unloads (an update's reload, an older version gone back to)" wait_for 30 bash -c '! launchctl print "$1"' _ "$DOMAIN/$job"
+  check "... and the server and its windows go on" bash -c 'kill -0 "$1" && tmux -L bosun has-session -t "=bosun"' _ "$server"
+  launchctl bootstrap "$DOMAIN" "$HOME/Library/LaunchAgents/$job.plist"
+  check "... loaded again, the server still the same" bash -c 'launchctl print "$2" >/dev/null && kill -0 "$1" && [ "$(tmux -L bosun -N list-sessions -F "#{pid}" | head -1)" = "$1" ]' _ "$server" "$DOMAIN/$job"
+  "$bosun" stop >/dev/null 2>&1
+}
+
+# A whole app's processes ended at once (a logout): a window's agent goes a moment before the server, so its window
+# closes while the session is still there; and start --restart, whose new server is the job's again.
+# The window-closed hooks of bosun's server all ended (read only: never a pattern to kill by).
+window_hooks_done() { ! pgrep -f "hook window-closed --socket [^ ]*/bosun --session" >/dev/null; }
+
+tmux_job_loss_and_restart() {
+  local bosun="$HOME/.local/bin/bosun" repo="$HOME/Development/acme-api" record="$HOME/.local/state/bosun/launches/bosun/scratch.json" old
+  "$bosun" start >/dev/null 2>&1
+  "$bosun" send --new scratch "$repo" "Reply with one word." >/dev/null 2>&1
+  check "a window opened with send --new, again" wait_for 30 has_window scratch
+  old="$(tmux_server_pid)"
+  kill -KILL "$(tmux -L bosun display-message -p -t "=bosun:=scratch" "#{pane_pid}")"
+  check "the window's agent killed, its window closes (its hook running)" wait_for 30 bash -c '! tmux -L bosun list-windows -t "=bosun" -F "#{window_name}" | grep -qx scratch'
+  check "... then its server killed" kill -TERM "$old"
+  check "... the server goes" wait_for 30 server_gone
+  wait_for 30 window_hooks_done
+  check "... and once its hook is done, the window is open on record (the hook looked again and found no server)" jq -e ".open == true" "$record"
+  "$bosun" start >/dev/null 2>&1
+  check "... so bosun start opens it again" wait_for 60 has_window scratch
+  old="$(tmux_server_pid)"
+  check "bosun start --restart from this shell" bash -c '"$1" start --restart >/dev/null 2>&1' _ "$bosun"
+  check "... brings the --new window back" wait_for 60 has_window scratch
+  check "... on a new server" bash -c '[ -n "$(tmux -L bosun -N list-sessions -F "#{pid}" | head -1)" ] && [ "$(tmux -L bosun -N list-sessions -F "#{pid}" | head -1)" != "$1" ]' _ "$old"
+  check "... the job's, not in this shell's coalition" server_not_in_the_callers_coalition
+  wait_for 30 window_hooks_done
+  check "... and the window stays open on record" jq -e ".open == true" "$record"
+  "$bosun" stop >/dev/null 2>&1
+}
+
 launchd_for_real() {
   echo "launchd and pmset, for real"
   for job in "$LABEL" "$LABEL.watchdog" "$LABEL.learn"; do
@@ -281,7 +394,7 @@ launchd_for_real() {
 }
 
 jobs_are_gone() {
-  for job in "$LABEL" "$LABEL.watchdog" "$LABEL.learn" "$LABEL.console" "$LABEL.login" "$LABEL.relay"; do
+  for job in "$LABEL" "$LABEL.watchdog" "$LABEL.learn" "$LABEL.console" "$LABEL.login" "$LABEL.relay" "$LABEL.tmux"; do
     check "$job is unloaded" bash -c '! launchctl print "$1"' _ "$DOMAIN/$job"
     check "... launchd cannot run it" bash -c '! launchctl kickstart "$1"' _ "$DOMAIN/$job"
     check "... and its plist is gone" test ! -e "$HOME/Library/LaunchAgents/$job.plist"

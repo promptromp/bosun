@@ -168,10 +168,11 @@ print_fingerprint() { # <name>
 # way (lib/launch_record.py). The arguments name the install link (BOSUN_INSTALL), so its files are
 # read through it. A failure to record never stops the launch.
 record_launch() {
-  local commit
+  local commit open=()
+  inside_bosun_tmux && open=(--open) # a window of the session: lost with the server, it comes back at the next start
   commit="$(git -C "$BOSUN_ROOT" rev-parse HEAD 2>/dev/null)" || commit=unknown
   python3 "$BOSUN_ROOT/lib/launch_record.py" record --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" \
-    --window "$name" --commit "${commit:-unknown}" --harness "$harness" --dir "$PWD" \
+    --window "$name" --commit "${commit:-unknown}" --harness "$harness" --dir "$PWD" ${open[@]+"${open[@]}"} \
     --model="${model:--}" --effort="${effort:--}" \
     --model-override="$model_override" --effort-override="$effort_override" \
     --install "$BOSUN_INSTALL" ${text_args[@]+"${text_args[@]}"} -- "${input_args[@]}" ||

@@ -90,7 +90,7 @@ this note is why.
   folder's or the old checkout's, which older plists name. Your own job that runs `bosun status` is not. The
   labels come from `job_labels` (`lib/common.sh`), the one list of bosun's jobs: the morning job, the watchdog,
   learning, the console, the job that runs `morning --now` (`.now`, which the menu bar app's Start kickstarts), the
-  app's Open at Login job and `bosun wake-test`'s own.
+  job that starts the tmux server (`.tmux`, which `bosun start` kickstarts), the app's Open at Login job and `bosun wake-test`'s own.
 
 ## What a review found
 
