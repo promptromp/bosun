@@ -327,7 +327,7 @@ step_2() {
     echo "  note  Clear of an error that is over not driven: the released app predates it"
   else
     clear_an_error_that_is_over
-    sed -i '' '/app-suite\|the app suite made this up/d' "$STATE/logs/morning-$(date +%F).log"
+    sed -E -i '' '/app-suite|the app suite made this up/d' "$STATE/logs/morning-$(date +%F).log"
     check "the failed runs removed, the menu is green again" wait_for "$WAIT_POLL" menu_green_with_windows
   fi
 }
