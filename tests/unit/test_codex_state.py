@@ -556,10 +556,16 @@ class McpNamesTest(unittest.TestCase):
         path.chmod(0o755)
         return str(path)
 
-    def listing(self, value: object) -> str:
+    def listing(self, value: object, *, every_switch: bool = False) -> str:
+        """A `codex` whose `mcp list --json` prints <value>; with <every_switch>, `--disable plugins` too."""
         listing = self.root / f"listing-{len(list(self.root.iterdir()))}.json"
         listing.write_text(json.dumps(value))
-        return self.fake_codex(f'[ "$*" = "mcp list --json" ] || exit 9\ncat "{listing}"')
+        asked = (
+            '"$*" = "mcp list --json" ] || [ "$*" = "--disable plugins mcp list --json"'
+            if every_switch
+            else '"$*" = "mcp list --json"'
+        )
+        return self.fake_codex(f'[ {asked} ] || exit 9\ncat "{listing}"')
 
     def test_mcp_names_only(self) -> None:
         servers = [
@@ -572,6 +578,22 @@ class McpNamesTest(unittest.TestCase):
         ]
         self.assertEqual(codex_state.mcp_server_names(self.listing(servers)), ["acme-docs", "acme.mail"])
         self.assertEqual(codex_state.mcp_server_names(self.listing([])), [])
+
+    def test_mcp_servers_says_which_codex_reaches_by_a_url(self) -> None:
+        # By the transport's type alone: the listing's command, URL and environment are never kept.
+        listed = [
+            {
+                "name": "acme-docs",
+                "transport": {"type": "streamable_http", "url": "https://d/?key=acme-secret"},
+            },
+            {"name": "acme.mail", "transport": {"type": "stdio", "command": "m", "env": {"ACME_TOKEN": "x"}}},
+            {"name": "acme-old"},  # no transport: taken for a command's, as a launch then refuses a mistake
+        ]
+        found = codex_state.mcp_servers(self.listing(listed, every_switch=True))
+        self.assertEqual(
+            found, codex_state.McpServers(("acme-docs", "acme.mail", "acme-old"), (), ("acme-docs",))
+        )
+        self.assertNotIn("acme-secret", repr(found))
 
     def test_mcp_names_each_once(self) -> None:
         listing = [{"name": "acme-docs"}, {"name": "acme.mail"}, {"name": "acme-docs"}]
@@ -589,7 +611,8 @@ class McpNamesTest(unittest.TestCase):
             f'  "--disable plugins mcp list --json") cat "{configured}" ;;\n  *) exit 9 ;;\nesac'
         )
         self.assertEqual(
-            codex_state.mcp_servers(codex), codex_state.McpServers(("acme-docs", "acme.mail"), ("acme-kit",))
+            codex_state.mcp_servers(codex),
+            codex_state.McpServers(("acme-docs", "acme.mail"), ("acme-kit",)),
         )
         self.assertEqual(codex_state.mcp_server_names(codex, plugins=False), ["acme-docs", "acme.mail"])
 

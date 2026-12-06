@@ -932,7 +932,7 @@ dotted_name() {
   probe_restarted "relaunched with probe.dotted in Codex's config, it resumes"
   check "... launched with probe.dotted in its one table of servers switched off" bash -c '
     table="$(ps -o command= -p "$1" | grep -oE -- "-c mcp_servers=\{[^ ]*\} --disable apps")" &&
-      for key in "\"probe.dotted\"" probe-blocked probe-project; do grep -qF "$key={enabled=false}" <<<"$table" || exit 1; done' _ "$(pid_of "$PROBE_WINDOW")"
+      for key in "\"probe.dotted\"" probe-blocked probe-project; do grep -qF "$key={enabled=false," <<<"$table" || exit 1; done' _ "$(pid_of "$PROBE_WINDOW")"
   reaches_only_allowed "with probe.dotted" blocked dotted project
 }
 

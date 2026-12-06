@@ -43,6 +43,8 @@ PLUGINS_OFF = "plugins: none of yours (Codex switches every plugin off: it canno
 CANNOT_KEEP = "Codex cannot keep some plugins, so it starts without: {}"
 DROPPED_BY_LIST = "its plugin list switches every plugin off, so it also starts without: {}"
 DISABLE_PLUGINS = ["--disable", "plugins"]
+OFF_COMMAND = "switched-off-by-bosun"  # the stand-in transports of a switched-off server (switched_off)
+OFF_URL = "http://switched-off-by-bosun.invalid/"
 
 
 def toml_char(char: str) -> str:
@@ -91,24 +93,35 @@ def codex_plan(
     return CodexPlan(off, unnamed, dropped, by_list)
 
 
+def switched_off(by_url: bool) -> str:
+    """A switched-off server's entry: `enabled=false`, and a stand-in transport of the server's own kind
+    (OFF_COMMAND, or OFF_URL for a URL's), since Codex 0.174 reads `-c` without a trusted project's
+    `.codex/config.toml` and refuses an entry of that project's with no transport ("invalid transport");
+    of another kind it refuses too. Never the server's real command or URL, which `ps` would show. The
+    entry is merged into the server's own, and a server switched off never starts, so the stand-in is
+    never run."""
+    transport = f"url={toml_string(OFF_URL)}" if by_url else f"command={toml_string(OFF_COMMAND)}"
+    return f"{{enabled=false,{transport}}}"
+
+
 def codex_args(
     allowed: Allowed, servers: codex_state.McpServers, plugin_list: Allowed = plugins.ALL
 ) -> list[str]:
     """Codex's launch arguments. For the list `all`: nothing, or `--disable plugins` alone when the
     plugin list is not `all`. Otherwise every configured server the list does not name switched off,
-    in one inline table (`-c mcp_servers={<key>={enabled=false},...}`, which Codex merges into its
-    configuration); every plugin (`--disable plugins`) when the list does not name one of their
-    servers, since a plugin's server is not an `mcp_servers` table (naming one there stops Codex) and
-    nothing says which plugin it is from, or when the plugin list is not `all` (codex_plan decides
-    both); and ChatGPT's connectors (its `apps` feature). One table, because Codex splits a `-c` key
-    at every dot, quotes included, so `mcp_servers."a.b".enabled` names another server; inside a value
-    its TOML parser reads quoted keys as TOML does. What it prints has the shape
-    `codex_connector_args_valid` (lib/launch/codex.sh) checks before a launch: a change of shape here
-    changes that check with it."""
+    in one inline table (`-c mcp_servers={<key>={enabled=false,<stand-in transport>},...}`, as
+    switched_off says, which Codex merges into its configuration); every plugin (`--disable plugins`)
+    when the list does not name one of their servers, since a plugin's server is not an `mcp_servers`
+    table (naming one there stops Codex) and nothing says which plugin it is from, or when the plugin
+    list is not `all` (codex_plan decides both); and ChatGPT's connectors (its `apps` feature). One
+    table, because Codex splits a `-c` key at every dot, quotes included, so `mcp_servers."a.b".enabled`
+    names another server; inside a value its TOML parser reads quoted keys as TOML does. What it prints
+    has the shape `codex_connector_args_valid` (lib/launch/codex.sh) checks before a launch: a change of
+    shape here changes that check with it."""
     plan = codex_plan(allowed, servers, plugin_list)
     if allowed.everything:
         return DISABLE_PLUGINS if plan.plugins_off else []
-    off = [f"{toml_key(server)}={{enabled=false}}" for server in plan.off]
+    off = [f"{toml_key(server)}={switched_off(server in servers.by_url)}" for server in plan.off]
     table = ["-c", f"mcp_servers={{{','.join(off)}}}"] if off else []
     every_plugin = DISABLE_PLUGINS if plan.plugins_off else []
     return [*table, *every_plugin, "--disable", "apps"]
