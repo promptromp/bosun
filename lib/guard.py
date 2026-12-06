@@ -166,11 +166,14 @@ WRITE_VERBS = {
 COMMAND_SEPARATORS = {"&&", "||", ";", "|", "&", "\n", "(", ")"}
 TEXT_COMMANDS = {"delegate", "send"}
 # Ledger subcommands whose text often quotes other people (a reply, an outgoing message, a task's
-# title and ask, a link's via, a fold's note, a ticket's status and title as the tracker shows them).
+# title and ask, a decision's question, options and my answer, a link's via, a fold's note, a ticket's status
+# and title as the tracker shows them).
 LEDGER_TEXT_COMMANDS = {
     "reach-out",
     "ask",
     "replied",
+    "decide",
+    "decided",
     "propose",
     "approve",
     "spawn",

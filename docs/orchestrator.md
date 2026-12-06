@@ -179,7 +179,8 @@ You never type its commands. Tell the orchestrator "ask Dana whether we can drop
 vendor to clarify the format and wait for them", "ping Priya again", "Marco answered in the thread, go ahead with b",
 and the policy turns each into the steps below. Repo windows record outreach for decisions they cannot make, and
 never send it; the orchestrator proposes the message. Questions for you are not outreach: repo windows ask you
-directly when you are at the window, or put the decision in their report.
+directly when you are at the window, or put the decision in their report; a choice between options is also recorded
+as a [decision](#decisions-for-you), which reaches your phone.
 
 | Field | |
 |---|---|
@@ -234,6 +235,23 @@ follow-up, counted as a nudge; an `fyi` item goes straight on to `applied`), `re
   (`happened_at`, `time_from`).
 
 </details>
+
+## Decisions for you
+
+A choice between options that only you can make (two ways to do the work, an open point of a report, a question a
+window has for you) is a **decision** item, `decision:<parent-id>/<id>`, not outreach. A repo window records it
+when it cannot go on without you, and the orchestrator records one for a choice a report or a window's last reply
+leaves you without one:
+
+    bosun ledger decide '<item id>' --subject 'Round per line or once on the total?' \
+      --option '6a: per line, then total' --option '6b: total first, round once' --details '<what each leads to>'
+
+It takes 2 to 6 options, each a short label of at most 40 characters (the phone's buttons; the rest goes in
+`--details`). It reaches your phone at once with the relay on: a card with its options as buttons, where you can also
+answer in your own words, by voice or typed ([the phone app](phone-app.md#waiting)). The orchestrator also lists it under **Needs your approval** until you
+answer. Your answer, in chat or on the phone, makes it `decided`, and the orchestrator hands it to the window holding
+the work with `bosun delegate --update '<decision id>'`, which marks it `applied`. Your answer approves nothing: a
+message or call it leads to is still proposed to you. `bosun ledger decisions` lists the ones not yet applied.
 
 ## Work we take on: tasks and links
 

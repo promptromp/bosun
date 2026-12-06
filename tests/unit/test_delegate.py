@@ -125,6 +125,11 @@ class SiteOverlayTest(unittest.TestCase):
 
 class RenderTest(unittest.TestCase):
     def setUp(self) -> None:
+        # No site's rules: a bosun window passes its BOSUN_CONFIG_DIR on, whose tasks/_common.md is real.
+        clean = {k: v for k, v in os.environ.items() if k != "BOSUN_CONFIG_DIR"}
+        patch = mock.patch.dict("os.environ", clean, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.types = delegate.load_task_types()
 
     def test_header_then_blocks_then_shared_rules(self) -> None:

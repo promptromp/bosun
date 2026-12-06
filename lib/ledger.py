@@ -31,6 +31,7 @@ import approvals
 import change_log
 import claude_state
 import compact_context
+import decisions
 import event_model
 import events
 import ledger_changes
@@ -145,7 +146,7 @@ LEDGER_FORMAT = 1
 LEDGER_STREAM = "ledger"
 LEDGER_FILE = "ledger.json"
 LOCK_FILE = "ledger.lock"
-RULES_VERSION = 1
+RULES_VERSION = 2
 GENESIS = "genesis"
 
 
@@ -406,6 +407,31 @@ KINDS: dict[str, dict[str, Any]] = {
         "evidence": REPLY_EVIDENCE,
         "required_fields": {"sent": ("messages",), "replied": ("answer",)},
         "requires_proposal": {"proposed"},
+        "work_done": set(),
+    },
+    decisions.KIND: {
+        "description": (
+            "A choice only I can make, put to me with its options (2-6, each a short button): an open "
+            "point of a report, a choice between ways to do the work, a question a window asks me. "
+            "Record it with `ledger decide` (a repo session or the orchestrator); it shows on my phone "
+            "at once. My answer: `ledger decided` (in chat), or recorded by bosun from the phone; "
+            "`bosun delegate --update <decision id>` hands it to the window holding the parent, which "
+            "marks it applied. It approves nothing: an action it leads to is still proposed."
+        ),
+        "id_format": "decision:<parent-id>/<id>, or decision:<YYYY-MM-DD>/<id> for one of no item",
+        "source_class": "decision",
+        "initial": decisions.OPEN,
+        "terminal": {decisions.APPLIED, decisions.DROPPED},
+        "escape": decisions.DROPPED,
+        "transitions": {
+            decisions.OPEN: {decisions.DECIDED},
+            # back to open: my answer raised a follow-up question in the same decision
+            decisions.DECIDED: {decisions.OPEN, decisions.APPLIED},
+            decisions.DROPPED: {decisions.OPEN},
+        },
+        "evidence_required": {(decisions.OPEN, decisions.DECIDED)},
+        "evidence": decisions.EVIDENCE,
+        "required_fields": {decisions.DECIDED: ("answer",)},
         "work_done": set(),
     },
     "learning": {
@@ -3021,6 +3047,82 @@ def cmd_outreach(args: argparse.Namespace) -> str:
     return "\n".join(line for item in chosen for line in outreach_lines(item, items)) or "(no outreach)"
 
 
+def decision_parent(ledger: Ledger, parent_id: str | None) -> None:
+    """A decision belongs to an open work item (or to none): never to outreach or another decision."""
+    if not parent_id:
+        return
+    parent = get_item(ledger, parent_id)
+    if is_outreach(parent) or decisions.is_decision(parent):
+        raise LedgerError(
+            f"{parent_id} is a {parent['kind']}; put the decision on the work item it belongs to"
+        )
+    if not is_open(parent):
+        raise LedgerError(f"{parent_id} is {parent['state']}; a decision belongs to open work")
+
+
+def cmd_decide(args: argparse.Namespace) -> str:
+    """Put a choice to me with its options; prints its id first."""
+    check_line("--subject", args.subject, LONGER_IN_DETAILS)
+    if why := decisions.option_problem(args.option or []):
+        raise LedgerError(why)
+    details = read_details(args.details)
+    with locked_ledger(write=True) as ledger:
+        decision_parent(ledger, args.parent)
+        existing = decisions.same_open(ledger["items"].values(), args.parent, args.subject)
+        if existing:
+            return f"{existing['id']}\nunchanged: {existing['id']} is already open, put to me"
+        decision_id = mint_id(ledger["items"], f"{decisions.PREFIX}{args.parent or utc_today()}/")
+        item = decisions.new_item(decision_id, args.subject, args.option, details, args.parent, now())
+        record(
+            item,
+            "created",
+            f"{args.subject} ({decisions.options_text(item['fields']['options'])})",
+            state=decisions.OPEN,
+        )
+        ledger["items"][decision_id] = item
+        if args.parent:
+            record(ledger["items"][args.parent], "decision", f"{decision_id}: {args.subject}")
+    return f"{decision_id}\n{decisions.asked(decision_id)}"
+
+
+def get_decision(ledger: Ledger, decision_id: str) -> Item:
+    item = get_item(ledger, decision_id)
+    if not decisions.is_decision(item):
+        raise LedgerError(f"{decision_id} is a {item['kind']}, not a decision")
+    return item
+
+
+def cmd_decided(args: argparse.Namespace) -> str:
+    """Record my answer to a decision (in chat) and say where it goes next."""
+    check_line("--choice", args.choice)
+    check_line("--evidence", args.evidence)
+    if why := decisions.evidence_problem(args.evidence):
+        raise LedgerError(why)
+    with locked_ledger(write=True) as ledger:
+        item = get_decision(ledger, args.id)
+        fields = {"answer": args.choice, "reply_ref": args.evidence, "replied_at": now()}
+        if item["state"] == decisions.DECIDED:
+            item["fields"].update(fields)
+            record(item, "answer-updated", args.choice, evidence=args.evidence)
+            outcome = f"ok: answer on {args.id} updated"
+        else:
+            outcome = transition_item(item, decisions.DECIDED, args.choice, args.evidence, fields)
+        return f"{outcome}\n{handover_hint(ledger, item)}"
+
+
+def cmd_decisions(args: argparse.Namespace) -> str:
+    with locked_ledger(write=False) as ledger:
+        items = ledger["items"]
+    chosen = by_creation(
+        item
+        for item in items.values()
+        if decisions.is_decision(item)
+        and (args.all or is_open(item))
+        and (not args.parent or item["fields"].get("parent") == args.parent)
+    )
+    return "\n".join(decisions.line(item) for item in chosen) or "(no decisions)"
+
+
 def slack_message(permalink: str) -> tuple[str, str, float] | None:
     """(channel, thread ts, message ts) of a Slack permalink; a top-level message is its own thread."""
     found = SLACK_PERMALINK.search(permalink)
@@ -4785,6 +4887,20 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
         ],
     ),
     "outreach": (cmd_outreach, [(("--open",), {"action": "store_true"}), (("--parent",), {})]),
+    "decide": (
+        cmd_decide,
+        [
+            (("parent",), {"nargs": "?"}),
+            (("--subject", "--question"), {"dest": "subject", "required": True}),
+            (("--option",), {"action": "append"}),
+            (("--details",), {}),
+        ],
+    ),
+    "decided": (
+        cmd_decided,
+        [(("id",), {}), (("--choice",), {"required": True}), (("--evidence",), {"required": True})],
+    ),
+    "decisions": (cmd_decisions, [(("--all",), {"action": "store_true"}), (("--parent",), {})]),
     "in-flight": (cmd_in_flight, [(("window",), {})]),
     "compact-context": (
         cmd_compact_context,

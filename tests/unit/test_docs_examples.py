@@ -161,8 +161,8 @@ def table_moves(kind: str) -> set[tuple[str, str]]:
 class LedgerGuideTest(unittest.TestCase):
     def test_its_state_diagrams_match_the_kinds_table(self) -> None:
         diagrams = MERMAID.findall((ROOT / "docs/ledger.md").read_text())
-        self.assertEqual(len(diagrams), 2)
-        for kind, diagram in zip(("task", "outreach"), diagrams, strict=True):
+        self.assertEqual(len(diagrams), 3)
+        for kind, diagram in zip(("task", "outreach", "decision"), diagrams, strict=True):
             with self.subTest(kind=kind):
                 self.assertEqual(drawn_moves(diagram), table_moves(kind))
 

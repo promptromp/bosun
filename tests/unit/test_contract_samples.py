@@ -289,6 +289,7 @@ class PhoneReportSampleTest(unittest.TestCase):
                 [
                     "deployment-clean.json",
                     "phone-report-command.json",
+                    "phone-report-decision.json",
                     "phone-report-proposal.json",
                     "phone-report.json",
                 ],

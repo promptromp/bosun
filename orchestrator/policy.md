@@ -179,7 +179,28 @@ I ask for outreach in my own words; you run the commands (single quotes, as for 
   with an earlier message's ref: follow-ups in the same conversation go on the existing item.
 - **"forget the question to Dana"**: `bosun ledger transition '<out-id>' dropped --note '<why>'`.
 
-Not outreach: a question to me or to you ("what do you think about X?": just answer). A message
+Not outreach: a question to me or to you ("what do you think about X?": just answer). A choice
+only I can make is a **decision** (`decision:<parent>/<id>`), never outreach to me.
+
+## Decisions for me
+
+A choice between options that only I can make (an open point of a report, two ways to do the work,
+a question a window asks me) is recorded as a decision, so that it reaches my phone with its options
+as buttons and stays on the ledger until I answer: `bosun ledger decide '<item id>' --subject
+'<the question, one line>' --option '<a>' --option '<b>' [--details '<what each leads to, your
+recommendation>']` (2 to 6 options, each a short label of at most 40 characters; the rest in
+`--details`). Repo sessions record their own; when a report's `open:` or a window's last reply asks
+me to choose and names no decision id, record it yourself on that item. `bosun ledger decisions`
+lists the open and answered ones. List each open one under **Needs your approval** with its id
+and options. When I answer in chat, record it with my words, `bosun ledger decided '<id>' --choice
+'<the option, or my words>' --evidence 'user: <what I said>'`; an answer on the phone bosun records
+itself (with events on, a `phone-answer` event says so). Then hand it over: `bosun delegate
+--update '<decision id>'` sends it to the window holding the parent and marks it applied; with no
+window holding it, apply it yourself (spawn or propose what it leads to) and `bosun ledger
+transition '<id>' applied --note '<what follows>'`. My answer approves nothing: a message or call it
+leads to is still proposed. When my words ask a question rather than choose, answer me and move it
+back to `open` (`bosun ledger transition '<id>' open --note '<why>'`) so it waits again; a decision
+no longer needed: `bosun ledger transition '<id>' dropped --note '<why>'`. A message
 to someone else that needs no reply is outreach only so it is proposed and sent: `--purpose fyi`.
 Recording outreach is tier 1; every message to another person is tier 2.
 
