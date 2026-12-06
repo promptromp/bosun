@@ -277,7 +277,8 @@ conversation with the adoption prompt. With placeholders (one install's own valu
 
 # 1. The preflight: reads only. Whose it is, held or not, its folder and origin, whether Codex trusts the folder,
 #    Codex logged in, the mask, the entry. A folder Codex does not trust would leave the window at the trust screen:
-#    the preflight then prints the bosun trust line, to run after step 2 (it trusts only a folder the mask covers).
+#    the preflight then prints the bosun trust line, to run after step 3 (bosun trust trusts a folder the mask
+#    covers, for the agents sessions.yml names).
 bosun adopt my-synth <conversation id> --harness codex --add --dry-run
 
 # 2. The mask, if the preflight says it leaves the repo out (it prints this line with your current value).
@@ -288,6 +289,8 @@ bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
 #    --model / --effort add those lines; without them Codex's own default and BOSUN_EFFORT).
 bosun adopt my-synth <conversation id> --harness codex --add
 #    undo: bosun adopt --forget my-synth
+#    Then, only if the preflight said Codex does not trust the folder: bosun trust ~/Development/my-synth
+#    (undo: bosun trust --revoke ~/Development/my-synth)
 
 # 4. Read-only checks.
 bosun doctor                             # my-synth: its conversation <id> was adopted; its next start sends ...

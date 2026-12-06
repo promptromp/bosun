@@ -435,7 +435,7 @@ adopt_resumes() { [ "$(adopt_session)" = "$1" ]; }
 # adopt_greeted <session file>: a turn in it is the adoption prompt
 adopt_greeted() { jq -se 'any(.[]; .payload.role == "user" and (.payload.text | contains("bosun now runs this conversation, in its window acme-lantern")))' "$1" >/dev/null; }
 # adopt_turn_ended: the adoption prompt's turn has ended (its record no longer greets)
-adopt_turn_ended() { python3 "$ROOT/lib/adoption.py" state --state-dir "$HOME/.local/state/bosun" acme-lantern | grep -q '^adopted'; }
+adopt_turn_ended() { python3 "$HOME/.local/share/bosun/lib/adoption.py" state --state-dir "$HOME/.local/state/bosun" acme-lantern | grep -q '^adopted'; }
 adopt_for_real() {
   local bosun="$HOME/.local/bin/bosun" repo="$HOME/Development/acme-lantern" id="01a1bbbb-0000-7000-8000-000000000001"
   local file mask out line widened=0 before
@@ -451,7 +451,6 @@ adopt_for_real() {
     jq -cn --arg id "$id" --arg cwd "$repo" '{timestamp: "2026-10-12T09:12:33.000Z", type: "session_meta", payload: {id: $id, cwd: $cwd, originator: "codex-tui", cli_version: "0.174.0", source: "vscode", thread_source: "user"}}'
     printf '%s\n' '{"timestamp":"2026-10-12T09:13:00.000Z","type":"response_item","payload":{"type":"message","role":"user","text":"an earlier ask of mine"}}'
   } >"$file"
-  "$bosun" trust --any "$repo" >/dev/null 2>&1 # I have used Codex there: it trusts the folder
   cp "$CONFIG/sessions.yml" "$before"
   out="$("$bosun" adopt acme-lantern "$id" --harness codex --add --dry-run 2>&1)"
   while IFS= read -r line; do echo "  note  $line"; done <<<"$out"
@@ -459,6 +458,7 @@ adopt_for_real() {
   check "... held by no process" grep -qF "held by       no process" <<<"$out"
   check "... in its folder, a repository with an origin" grep -qF "folder        $repo (a git repository; origin other-org/lantern)" <<<"$out"
   check "... Codex installed and logged in" grep -q "agent .*Codex: .*, logged in" <<<"$out"
+  check "... and that Codex does not trust the folder yet, with the bosun trust to run" grep -qF "does NOT trust $repo yet, so its window would stall at the trust screen" <<<"$out"
   mask="$("$bosun" settings get --json | jq -r '.settings.BOSUN_REPO_MASK.value // ""')"
   if grep -qF "covers other-org/lantern" <<<"$out"; then
     echo "  note  the mask '$mask' covers other-org/lantern already"
@@ -473,6 +473,7 @@ adopt_for_real() {
   out="$("$bosun" adopt acme-lantern "$id" --harness codex --add 2>&1)"
   check "adopt --add exits 0, adding the window's entry after a backup" grep -qF "sessions.yml  added acme-lantern's entry at the end of its list (backup: " <<<"$out"
   check "... every line of sessions.yml kept" bash -c '[ "$(head -c "$(wc -c <"$2")" "$1")" = "$(cat "$2")" ]' _ "$CONFIG/sessions.yml" "$before"
+  check "bosun trust then trusts the folder for Codex, which sessions.yml now names" bash -c '"$1" trust "$2" >/dev/null 2>&1 && "$1" trust --check "$2" >/dev/null 2>&1' _ "$bosun" "$repo"
   check "bosun start opens the adopted window" bash -c '"$1" start >/dev/null 2>&1' _ "$bosun"
   check "... which resumes my conversation on Codex" wait_for 90 adopt_resumes "$id"
   check "... with the adoption prompt" wait_for 30 adopt_greeted "$file"

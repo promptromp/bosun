@@ -399,8 +399,10 @@ def trust_line(harness: str, facts: Facts) -> str:
     if facts.trusted:
         return said("trust", f"{display(harness)} trusts {facts.folder}")
     stall = "so its window would stall at the trust screen"
+    then = "once sessions.yml names the window, which bosun trust goes by"
     return said(
-        "trust", f"{display(harness)} does NOT trust {facts.folder} yet, {stall}: bosun trust {facts.folder}"
+        "trust",
+        f"{display(harness)} does NOT trust {facts.folder} yet, {stall}: bosun trust {facts.folder} {then}",
     )
 
 

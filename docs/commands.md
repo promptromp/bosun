@@ -556,15 +556,16 @@ one by its id only through this command. It starts nothing itself; `bosun refres
 ```sh
 bosun adopt my-synth <conversation id> --harness codex --add --dry-run   # the preflight: reads only
 bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'               # if the preflight says the mask leaves it out
-bosun trust ~/Development/my-synth                                       # if it says the agent does not trust the folder
 bosun adopt my-synth <conversation id> --harness codex --add             # undo: bosun adopt --forget my-synth
+bosun trust ~/Development/my-synth                                       # if it said the agent does not trust the folder
 bosun refresh my-synth                                                   # opens the window, resuming it
 ```
 
 - **The preflight** (`--dry-run`) says a line for each thing it checks: whose the conversation is (a person's, never
   a script's, a subagent's or a reviewer's) and its file; that no process holds it open (an editor's Codex, a
   terminal); its folder and that folder's git origin; whether the agent trusts that folder (one it does not would
-  leave the window at the agent's trust screen: it prints the `bosun trust` to run); that the agent is installed and
+  leave the window at the agent's trust screen: it prints the `bosun trust` to run once the window is in
+  `sessions.yml`, since `bosun trust` trusts a folder for the agents it names); that the agent is installed and
   logged in; whether
   `BOSUN_REPO_MASK` covers the repository, and if not the `bosun settings set` that adds it; what the window has on
   record; and what it would write. It reads only the head of the agent's file: a Codex session file grows to
