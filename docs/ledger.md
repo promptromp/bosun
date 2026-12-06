@@ -180,10 +180,14 @@ that lists that repo. Projects sit beside workstreams, and neither changes the o
   `proposed` and claims nothing until you say yes: `bosun ledger project set-state widgets active --note '<why>'`.
   `list`, `show`, `alias`, `add-repo`, `remove-repo` and `set-state ... paused|archived` do the rest. A repo is in one
   project at a time; an archived project lets go of its repos.
-- **Your yes:** a project becomes active, and an active one gains a repo, only from a terminal, or from a Claude Code
-  session with `--quote` and your own words from that session, which bosun checks as it checks an approval. From
-  anywhere else it stays as it was. So the orchestrator makes a project active only when you named the repo or folder
-  yourself, and otherwise proposes one.
+- **Your yes:** a project becomes active, and an active one gains a repo, only when you type the command at a
+  terminal (no agent session among its parents, its input a terminal, no agent's environment set), or from a Claude
+  Code session with `--quote` and your own words from that session, which bosun checks as it checks an approval:
+  never text bosun pasted into any window, nor words you put in quotation marks. From anywhere else it stays as it
+  was. The history keeps how you said yes and which repos it covered; a quote stays on this Mac. So the orchestrator
+  makes a project active only when you named the repo or folder yourself, and otherwise proposes one. This keeps an
+  agent from widening a project by mistake or on its own initiative; it is no wall against an agent whose shell may
+  run anything as you, which could give a command a terminal of its own.
 - **How an item finds its project,** in this order: its own `in_project` link; a repo of the item that an active or
   paused project lists; for an item with no repo of its own, where it came from (as for workstreams); its
   workstream's `in_project`; else unassigned. An item whose repos are in two projects is unassigned, with both
