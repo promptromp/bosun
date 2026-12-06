@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import agent_state
+import decisions
 import knowledge_query
 import knowledge_store
 import workstreams
@@ -35,17 +36,31 @@ def site_tasks_dir() -> Path | None:
     return Path(config_dir) / "tasks" if config_dir else None
 
 
+def effort_policy_file() -> Path:
+    """The effort policy: the site's $BOSUN_CONFIG_DIR/effort.md, which replaces bosun's own, or
+    orchestrator/effort.md (effort_policy_file in lib/common.sh, which the sessions' prompts end with)."""
+    config_dir = os.environ.get("BOSUN_CONFIG_DIR")
+    site = Path(config_dir) / "effort.md" if config_dir else None
+    return site if site and site.is_file() else ROOT / "orchestrator" / "effort.md"
+
+
 BOSUN = str(ROOT / "bin" / "bosun")
 FRONT_MATTER_FIELDS = ("title", "kinds", "may", "never", "followup")
 ANY_KIND = "any"
 # Front-matter `model` and `effort`: a model or effort level for the task, or "session" (the
 # default) to do it in the session itself, at the session's own model and effort.
+# `effort: policy`: in a subagent, at the effort the session's effort policy picks for the task
+# (orchestrator/effort.md, or the site's $BOSUN_CONFIG_DIR/effort.md); a new window starts at its own. A level
+# in the front matter, or --effort, wins.
 SESSION = "session"
+POLICY = "policy"
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 MAX_ASK_LENGTH = 300
 # `--update <out-id>` hands an outreach reply to the window holding the outreach's parent item.
 OUTREACH_PREFIX = "out:"
 OUTREACH_KIND = "outreach"
+# ... and `--update <decision id>` my answer to a decision, the same way.
+ANSWERED_PREFIXES = (OUTREACH_PREFIX, decisions.PREFIX)
 # Tasks (ledger kind task) are handed over once I accepted them; record-delegation moves them on.
 TASK_KIND = "task"
 DIRECT_TASK = "direct"  # lib/ledger.py's: the task of an item a window took on itself (ledger working)
@@ -82,17 +97,27 @@ def parse_task_file(path: Path) -> Task:
     if missing or not body:
         raise DelegateError(f"{path}: missing {', '.join(missing) or 'body'}")
     task = {"model": SESSION, "effort": SESSION, **fields, "name": path.stem, "body": body}
-    if task["effort"] not in (*EFFORT_LEVELS, SESSION):
-        raise DelegateError(f"{path}: effort must be one of {', '.join(EFFORT_LEVELS)} or {SESSION}")
+    if task["effort"] not in (*EFFORT_LEVELS, SESSION, POLICY):
+        choices = ", ".join((*EFFORT_LEVELS, SESSION, POLICY))
+        raise DelegateError(f"{path}: effort must be one of {choices}")
     return task
+
+
+def types_effort(levels: list[str]) -> str:
+    """The effort of combined types: the session's as soon as one needs it, else the highest level
+    named, else the effort policy's."""
+    if SESSION in levels:
+        return SESSION
+    named = [level for level in levels if level in EFFORT_LEVELS]
+    return max(named, key=EFFORT_LEVELS.index) if named else POLICY
 
 
 def task_model_effort(chosen: list[Task], model: str | None, effort: str | None) -> tuple[str, str]:
     """Model and effort for the task: the overrides, else the types' defaults. Combined types run
-    in the session as soon as one of them needs it; otherwise the highest effort wins."""
+    in the session as soon as one of them needs it; otherwise the highest level wins, and the effort
+    policy picks it when none names one."""
     if effort is None:
-        levels = [task["effort"] for task in chosen]
-        effort = SESSION if SESSION in levels else max(levels, key=EFFORT_LEVELS.index)
+        effort = types_effort([task["effort"] for task in chosen])
     if model is None:
         models = [task["model"] for task in chosen if task["model"] != SESSION]
         model = models[0] if models and SESSION not in [t["effort"] for t in chosen] else SESSION
@@ -102,13 +127,19 @@ def task_model_effort(chosen: list[Task], model: str | None, effort: str | None)
 def subagent_preamble(model: str, effort: str) -> str:
     """For a session that is already running: do the task in a subagent with the task's model and
     effort, so the session's own setting (and its long context) stays out of it."""
-    settings = [f'effort "{effort}"'] if effort != SESSION else []
+    settings = [f'effort "{effort}"'] if effort in EFFORT_LEVELS else []
+    settings += ["the effort the effort policy below picks for this task"] if effort == POLICY else []
     settings += [f'model "{model}"'] if model != SESSION else []
+    # The policy goes with the task, so that a window whose prompt does not hold it (started before it, or on
+    # another agent) picks the same.
+    policy = (
+        f"\n\nThe effort policy:\n\n{effort_policy_file().read_text().strip()}" if effort == POLICY else ""
+    )
     return (
         f"Run this task in a subagent: make one Agent tool call with {' and '.join(settings)}, passing "
         "everything below the line as its prompt, and wait for it. Then reply here with a one-line "
         "summary of its result. This keeps the task at its own model and effort without changing "
-        f"this session's settings. {SUBAGENT_LIMITS}\n{SUBAGENT_WAITS}\n\n---"
+        f"this session's settings. {SUBAGENT_LIMITS}\n{SUBAGENT_WAITS}{policy}\n\n---"
     )
 
 
@@ -163,7 +194,8 @@ def list_types(types: dict[str, Task], markdown: bool) -> str:
     blocks = []
     for name, t in types.items():
         blocks.append(
-            f"{name}: {t['title']} (ledger kinds: {t['kinds']}; effort: {t['effort']}; model: {t['model']})\n"
+            f"{name}: {t['title']} (ledger kinds: {t['kinds']}; effort: {t['effort']}; "
+            f"model: {t['model']})\n"
             f"  may:      {t['may']}\n"
             f"  never:    {t['never']}\n"
             f"  then you: {t['followup']}"
@@ -188,6 +220,11 @@ def ledger_item(item_id: str) -> dict[str, Any]:
 def check_work_item(item: dict[str, Any]) -> None:
     """Outreach is never the work itself, and a task is handed over only once I accepted it."""
     item_id, state = item["id"], item["state"]
+    if decisions.is_decision(item):
+        raise DelegateError(
+            f"{item_id} is a decision, not a work item: my answer goes to the window holding its parent with "
+            f"bosun delegate --update '{item_id}'"
+        )
     if item["kind"] == OUTREACH_KIND:
         raise DelegateError(
             f"{item_id} is outreach, not a work item. The work its reply asks for is a task: "
@@ -456,9 +493,12 @@ def can_use_subagents(args: argparse.Namespace) -> bool:
     """The preamble names Claude Code's Agent tool, which only an agent whose profile says `subagents`
     has; any other agent runs the task at its own settings. --print shows what the default agent gets."""
     target = args.window or args.start
-    if not target:
-        return True
-    agent = agent_state.AGENTS.get(window_harness(target))
+    return window_has_subagents(target) if target else True
+
+
+def window_has_subagents(window: str) -> bool:
+    """Whether the agent of <window> has subagents (its profile's `subagents`), so a task can run in one."""
+    agent = agent_state.AGENTS.get(window_harness(window))
     return agent is not None and agent.PROFILE.subagents
 
 
@@ -469,7 +509,7 @@ def hand_over(args: argparse.Namespace, chosen: list[Task], pack: str = "") -> i
         # A window opened for this task starts at the task's model and effort.
         launch = [
             *(["--model", model] if model != SESSION else []),
-            *(["--effort", effort] if effort != SESSION else []),
+            *(["--effort", effort] if effort in EFFORT_LEVELS else []),
         ]
         return send("--new", *launch, args.new[0], args.new[1], render(args, chosen, pack=pack))
     # A running (or resumed) session keeps its own settings; the task runs in a subagent, where it can.
@@ -556,14 +596,15 @@ def check_update_request(args: argparse.Namespace) -> None:
             "--update takes only --details, --window (to move the item there) and --print; "
             "the item's window comes from the ledger"
         )
-    if not args.details and not args.update.startswith(OUTREACH_PREFIX):
+    if not args.details and not args.update.startswith(ANSWERED_PREFIXES):
         raise DelegateError("--update needs the update text: --details '<text>' or --details - <<'EOF'")
 
 
-def render_moved_task(item_id: str, delegation: dict[str, Any], details: str) -> str:
+def render_moved_task(item_id: str, delegation: dict[str, Any], details: str, window: str) -> str:
     """The whole task again, from what the ledger kept of the hand-over, led by the move and the
-    update, for a window that has never seen it. An item a window took on itself had no hand-over:
-    it goes with the header, the lead and the shared rules, no type's rules."""
+    update, for <window>, which has never seen it (in a subagent where its agent has them, as a
+    hand-over). An item a window took on itself had no hand-over: it goes with the header, the lead
+    and the shared rules, no type's rules."""
     direct = delegation["task"] == DIRECT_TASK
     chosen = [] if direct else chosen_types(delegation["task"], load_task_types())
     header = argparse.Namespace(
@@ -574,7 +615,8 @@ def render_moved_task(item_id: str, delegation: dict[str, Any], details: str) ->
         details=delegation.get("details"),
     )
     model, effort = task_model_effort(chosen, None, None) if chosen else (SESSION, SESSION)
-    preamble = subagent_preamble(model, effort) if (model, effort) != (SESSION, SESSION) else ""
+    wants_own_settings = (model, effort) != (SESSION, SESSION)
+    preamble = subagent_preamble(model, effort) if wants_own_settings and window_has_subagents(window) else ""
     began = "it was taken on" if direct else "its task was handed over"
     lead = (
         f"Ledger item {item_id} moves to this window from window {delegation['window']}, where "
@@ -599,7 +641,7 @@ def move(args: argparse.Namespace, delegation: dict[str, Any], details: str) -> 
     item_id, old, new = args.update, delegation["window"], args.window
     if new == old:
         raise DelegateError(f"{item_id} is already delegated to {old}; drop --window to update it there")
-    text = render_moved_task(item_id, delegation, details)
+    text = render_moved_task(item_id, delegation, details, new)
     if send(new, text) != 0:
         raise DelegateError(f"the task was not delivered to {new} (see above); {item_id} stays with {old}")
     told = send("--id", item_id, old, stop_notice(item_id, new)) == 0
@@ -620,7 +662,7 @@ def send_update(args: argparse.Namespace) -> int:
     """Deliver an update to the window the item was delegated to (or move the item to --window),
     and record it."""
     check_update_request(args)
-    if args.update.startswith(OUTREACH_PREFIX):
+    if args.update.startswith(ANSWERED_PREFIXES):
         return send_reply(args)
     found = ledger("delegation", args.update)
     if found.returncode != 0:
@@ -645,12 +687,18 @@ def send_update(args: argparse.Namespace) -> int:
 
 
 def replied_outreach(outreach_id: str) -> dict[str, Any]:
-    """The outreach item, which must have a reply and a parent work item."""
+    """The outreach item, which must have a reply, or the decision, which must have my answer; and a parent
+    work item."""
     shown = ledger("show", outreach_id)
     if shown.returncode != 0:
         raise DelegateError(f"no ledger item {outreach_id}")
     item: dict[str, Any] = json.loads(shown.stdout)
-    if item["state"] != "replied":
+    if decisions.is_decision(item) and item["state"] != decisions.DECIDED:
+        raise DelegateError(
+            f"{outreach_id} is {item['state']}; only a decision I answered is handed over (record my answer "
+            f"first: bosun ledger decided '{outreach_id}' --choice ... --evidence 'user: ...')"
+        )
+    if not decisions.is_decision(item) and item["state"] != "replied":
         raise DelegateError(
             f"{outreach_id} is {item['state']}; only outreach with a reply is handed over "
             f"(record it first: bosun ledger replied '{outreach_id}' --evidence ... --summary ...)"
@@ -661,7 +709,9 @@ def replied_outreach(outreach_id: str) -> dict[str, Any]:
 
 
 def render_reply(item: dict[str, Any]) -> str:
-    """The reply, from the ledger, for the window working on the parent."""
+    """The reply (or my answer to a decision), from the ledger, for the window working on the parent."""
+    if decisions.is_decision(item):
+        return decisions.reply_text(item)
     fields = item["fields"]
     options = f"\nOptions were: {' | '.join(fields['options'])}" if fields.get("options") else ""
     return (
@@ -692,7 +742,8 @@ def send_reply(args: argparse.Namespace) -> int:
         return 0
     if send(delegation["window"], message) != 0:
         raise DelegateError(
-            f"the reply was not delivered to {delegation['window']} (see above); {args.update} stays replied"
+            f"the reply was not delivered to {delegation['window']} (see above); "
+            f"{args.update} stays {item['state']}"
         )
     note = f"reply handed to window {delegation['window']} (update to {parent})"
     for done in (

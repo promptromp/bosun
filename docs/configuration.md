@@ -45,11 +45,50 @@ install from before keeps.
 | Repo windows on Antigravity | `BOSUN_AGY_MODEL` (empty: its own default) | `BOSUN_EFFORT`, passed as `--effort` (above `high` as `high`) |
 | The orchestrator | `BOSUN_ORCHESTRATOR_MODEL` (`opus`) | `BOSUN_ORCHESTRATOR_EFFORT` (`medium`) |
 
-A window's entry in `sessions.yml` can set its own `model:` and `effort:`. Each delegated task also sets an
-effort: reviews and investigations `medium`, fixes on your pull requests and new work the window's own. A window
-opened for the task starts at it; a window already running runs the task in a subagent at it, so its own setting
-is untouched (Codex, which has no such instruction yet, runs it at the window's own). The orchestrator asks for
-`--effort high` only when you ask for more depth.
+A window's entry in `sessions.yml` can set its own `model:` and `effort:`. These set a window's own conversation,
+which is where fixes on your pull requests and new work run: a prompt cannot change that level once the window is
+started.
+
+### Effort for subagents: the effort policy
+
+What a session hands to a subagent (a review, an investigation, a search) runs at the effort the session picks by
+the effort policy, a short prompt that ends the orchestrator's policy and every Claude Code repo window's prompt:
+medium for routine work (searching, reading, running commands, mechanical edits), high or the session's own level
+for deep reasoning (root-causing, designing or reviewing non-trivial code, subtle correctness or security
+analysis), and medium when unsure.
+
+bosun's policy is [`orchestrator/effort.md`](https://github.com/promptromp/bosun/blob/main/orchestrator/effort.md).
+To change how effort is picked, put your own in `~/.config/bosun/effort.md`: it replaces bosun's, from the next
+window start (`bosun refresh` restarts idle windows whose prompt changed) and the next task `bosun delegate` hands
+over. `bosun init` and `bosun doctor` say which one is in use.
+
+Reviews and investigations are task types with `effort: policy`: a window that is already running runs them in a
+subagent and is sent the policy with the task, so a window started before it picks the same; a window opened for
+the task starts at its own effort. The orchestrator passes `bosun delegate --effort` (or `--model`) when you ask
+for a level or more depth, or when the policy calls for one the window would not pick by itself. Codex and
+Antigravity run delegated tasks at the window's own effort.
+
+The policy picks effort for subagents only. A session's own effort is set when it starts, by the keys in the table
+above: `BOSUN_ORCHESTRATOR_EFFORT` for the orchestrator, `BOSUN_EFFORT` for the repo windows, whose own
+conversation is where `fix-my-pr` and `new-work` tasks run. `bosun refresh` restarts an idle window whose effort
+no longer matches.
+
+### The advisor (Claude Code)
+
+Claude Code can pair a session with a stronger advisor model, which it consults before substantive work
+([Claude Code's docs](https://code.claude.com/docs/en/advisor)). `/advisor fable|opus|sonnet|off` saves the choice
+for every session, as `advisorModel` in `~/.claude/settings.json`; subagents inherit it.
+
+| `BOSUN_ADVISOR_MODEL` | bosun's Claude windows (the orchestrator and repo windows) |
+|---|---|
+| empty (the default) | your saved `/advisor` choice |
+| a model's alias or full name (`fable`, `claude-fable-5-2`) | that advisor, as a session setting |
+| `off` | no advisor, whatever you saved |
+
+`bosun init` asks. The advisor's effort cannot be chosen, only its model. The advisor must be at least as capable
+as the window's model, or Claude Code skips it silently; it needs the Anthropic API (or Claude Platform on AWS or
+Google Cloud) and is experimental. Codex and Antigravity have no advisor. A change applies from a window's next
+start: `bosun refresh`.
 
 `bosun send --list` shows what each window was launched with, `bosun refresh` restarts idle windows whose launch
 settings no longer match your config, and `bosun doctor` shows the configured values and your saved default.

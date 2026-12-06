@@ -456,8 +456,10 @@ stops waiting once only such windows are left, and the next one takes them over 
 3. [ ] The repo question's "N prompts" label says what it counts.
 4. [ ] A name for each Mac.
 5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
-   readable, and "Open Orchestrator" and "Attach to Session" items (these two built 2026-12-06: Terminal on `bosun
-   attach`, `orchestrator` added to `bosun status --json`).
+   readable, and "Open Orchestrator" and "Attach to Session" items. The keep-awake controls and the readable lines
+   are done (`bosun awake`: Keep Awake Longer, Let the Mac Sleep Now, Change Your Hours…; the lines as sentences in
+   their own views), and the two items (built 2026-12-06: Terminal on `bosun attach`, `orchestrator` added to
+   `bosun status --json`); left: "Until…" (a chosen time, which needs a dialog with a text field).
 6. [x] The installer's look. One look from the install line to the end, as Homebrew and bun print theirs: a
    `==>` heading per phase (getting bosun, the check, the plan, setting up, `bosun doctor`, starting), a mark per
    line (✓ there or done, ! for you to do, - later, ✗ missing), the detail dimmed, the questions' header with a
@@ -478,6 +480,14 @@ stops waiting once only such windows are left, and the next one takes them over 
 `launchctl bootout`, which returns while launchd still stops the old process (the relay finishes its pass on
 SIGTERM). It now waits up to 15 seconds for the job to be gone, and tries a bootstrap that fails with 5 once more.
 Every reload goes through it: `bosun update`, `bosun settings set`, `install.sh`, `bosun app login`.
+
+### Model, effort and the advisor
+
+- Done (2026-12): the effort policy (`orchestrator/effort.md`, replaced by `~/.config/bosun/effort.md`) picks each
+  subagent's effort; `BOSUN_ADVISOR_MODEL` sets Claude Code's advisor for bosun's windows, asked by `bosun init`.
+- Open: bosun's headless calls (alerts, the Slack watcher, learning) still take the saved `/advisor` choice; a
+  `bosun doctor` warning for an advisor less capable than a window's model (Claude Code skips it silently); the
+  advisor's effort, once Claude Code offers one.
 
 ### Docs site
 
@@ -596,6 +606,14 @@ Approve and Reject, my own words about a proposal (typed or dictated, behind Fac
 reach the orchestrator as a `phone-note` on the item and a `phone-answer` event, or with events off as a phone message
 to its window; never an approval. Left: the orchestrator's reply shown on the phone, and the check on the device.
 
+**Done (2026-12-06): decisions reach the phone** (task:2026-12-06/19qvgk, branch `phone-choices`,
+[design](docs/design/phone-relay.md#decisions-on-the-phone)). A choice put to me in chat (#172's 6a or 6b) never
+reached the phone: the report sends only a window's own prompt and pending proposals. A choice only I can make is
+now a `decision:` ledger item (`bosun ledger decide`, recorded by the repo window or the orchestrator), sent to the
+phone as a question with its options as buttons, answered there or in chat, and handed to the work with `bosun
+delegate --update`; it approves nothing. No phone build needed. Left: a recommended option (★, a ledger format
+change), the console's "needs you" listing decisions, and the check on the device.
+
 **Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
 whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
 started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
@@ -706,14 +724,40 @@ and the second never reached the phone. bosun's PreToolUse hook now writes when 
 (`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
 second command's PreToolUse only after the first dialog is answered, which this relies on.
 
+**Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
+`sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
+task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section
+`three-agents` and the Docker first day's `the_first_day_mixed`. It made the Codex stand-in read a paste as one
+prompt (bracketed paste, as Codex does) and the `agy` stand-in act on a hand-over's ask alone, and a task moved to a
+Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has.
+
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
 its sessions in the Impact stats and the learning digest (`Harness` in `lib/learn_digest.py`); a real GitHub
 login inside a session, which so far has only been run with a stand-in `gh`; per-task effort on a running
 session; running without Claude Code at all (`bosun init`, `install.sh` and `bosun doctor` still need it).
 
+**Planned (2026-12-06): windows on any mix of agents, and a person's own conversation adopted.** Stages A0 to A3
+bring a repo outside the mask under bosun as a Codex window that resumes a conversation started by hand (Codex 0.174's
+facts live, recognising a person's Codex session, `bosun adopt`, then the owner's steps); B1 to B6 make Claude Code,
+Codex and `agy` dependable side by side (the three in the smoke and Docker suites, wording per agent, Codex
+`waiting`, `agy` out of preview and its window adopted, `bosun init` asking an agent per repo). Design note and the
+decisions taken: [docs/design/projects.md](docs/design/projects.md). Paid live runs: 10 dollars in all, about 6 of it for A0 to A2.
+
 **Next OS: Linux.** `lib/platforms/linux.sh` is the easy part. What else assumes macOS: `install.sh` and the
 launchd templates (and the jobs `bosun update` reloads), `pmset` and the wake, `caffeinate`, `osascript` alerts, `dscl`, `date -j` and `lsof`'s flags.
+
+### Projects
+
+**Planned (2026-12-06): Project as a first-class type.** A project has one or more repos (one each today) and on
+each Mac the windows that work on it; it is a ledger kind (`proj:<slug>`), an item's project is computed from its
+repo, and workstreams stay as they are, layered under projects. Stages C1 to C7: the ledger kind and its commands,
+the scope (the projects' repos plus `BOSUN_REPO_MASK`, which keeps working), windows that know their project, a
+project made for new work (the orchestrator with my quoted words, else a proposal), the console's filter, the
+ontology's `project/<slug>` and learning by project. D1 to D4 bring the project and the agent to the phone's cards,
+Live Activity and notifications (a new `Ask` field, after a CloudKit schema deploy), and History with a search bar,
+grouped by project, over a year and 5,000 entries. Design note:
+[docs/design/projects.md](docs/design/projects.md).
 
 ### Impact (productivity) stats
 

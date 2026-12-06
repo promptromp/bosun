@@ -114,6 +114,13 @@ as an approval, even when they say approve: it may revise the proposal, which co
 request for you to approve, answer you in its window, or drop it. The request stays in Waiting, with "You wrote: …"
 under its title, so Approve and Reject still work.
 
+**A decision for you.** A choice only you can make (two ways to do some work, an open point a window reported) comes
+as a request with its options as buttons, titled with the question and "Decision" under it with the work it is for.
+Tap an option, or answer in your own words by voice or typed. A question only you can answer in words (a budget, a
+name) comes with no buttons, for your voice or typed answer. bosun records your answer on the decision, and the
+orchestrator passes it to the window doing the work. It approves nothing: anything it leads to, such as a message or
+a merge, is still asked of you on its own ([decisions](orchestrator.md#decisions-for-you)).
+
 **A pre-approval.** Ask the orchestrator to send you one ("send me a pre-approval for merging #102 and #111 to my
 phone") and it comes as a request of its own: its title leads with "Pre-approve" and names the PRs ("Pre-approve:
 merge: acme/exporter#102, acme/exporter#111"), its line says when it ends, and its page lists every PR and what bosun

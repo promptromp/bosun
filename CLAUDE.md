@@ -71,7 +71,8 @@ of truth, so don't copy rules into this file.
   `$BOSUN_CONFIG_DIR/workstreams.json`), lint and `assign`'s plan; `lib/ws_summary.py` (pure):
   the stand-up summary; design: `docs/design/workstreams.md`. `lib/similar.py` (pure): loose
   word-overlap similarity for near-duplicate hints (`ledger spawn`, learning's outreach overlap,
-  which held item a prompt is about).
+  which held item a prompt is about). `lib/decisions.py` (pure): the `decision` kind, a choice only I can make
+  (its options, my answer's evidence, the reply handed to the window; design: `docs/design/phone-relay.md`).
   `lib/connectors.py`: what a window may reach (its list of MCP servers and connectors), and what every
   agent's module shares (reading a list, the report's helpers and texts); each agent turns it into what that
   agent takes at launch in its own module, which its `Profile.connectors` names: `lib/connectors_claude.py`
@@ -270,7 +271,8 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the answer lock),
   `lib/phone_proposals.py` (the orchestrator's proposals the report sends, and the phone's Approve or Reject of one,
   written in process under the ledger's lock; what the phone may answer is `approvals.phone_scope_problem`, which the
-  guard asks too) and
+  guard asks too), `lib/phone_decisions.py` (the open decisions the report sends as choices, and my answer to one,
+  an option or my words, recorded as decided; it approves nothing) and
   `lib/phone_relay.py` (the relay's bundle checked and placed, the deployment id written once, `status` and
   `doctor`); the launchd job is `templates/launchd-relay.plist` (`relay_label`, `render_relay_plist` in
   `lib/common.sh`). A phone message is `bosun send` under `BOSUN_VIA_RELAY=1` (the relay's plist; `bin/bosun` keeps it
@@ -554,7 +556,10 @@ commit and fails on a file no rule covers, and on a test the plugin would not se
 it imports (through another test too: that is a map line); `tests/unit/impacted_guard.py` fails a
 test that reads or runs a file whose change would not select it, and says which line to add. The
 unit tests flush the journal with fsync, not F_FULLFSYNC (`conftest.py`): in parallel, F_FULLFSYNC
-queued every worker behind the drive. The smoke suite does the same for the commands it runs
+queued every worker behind the drive. The unit tests run bosun on scratch folders of their own
+(`BOSUN_CONFIG_DIR`, `BOSUN_STATE_DIR`, `BOSUN_LOG_DIR` and a tmux socket, set by `tests/unit/real_dirs_guard.py` from
+`conftest.py`), never on the config a bosun window or the commit hook passes on, and a test that opens a file of my
+real state or config, or runs bosun on them, fails. The smoke suite does the same for the commands it runs
 (`BOSUN_PLAIN_FSYNC=1`, `lib/journal.py`): TEST ONLY, never set it in real use, it weakens the durability of both
 stores, and `bosun doctor` warns while it is set. The suite also keeps its files in its own temp folder, and
 `tests/unit/test_smoke_state.py` fails on a `/tmp/<name>` path in the suite's scripts, so that suites of several

@@ -126,6 +126,11 @@ extension AppCoordinator {
   // MARK: the person's checks
 
   /// "Check for Updates…" (or the offer it became, when an update is waiting): the flow with its dialogs.
+  /// Check for Updates… (or Update Available…), and Update bosun… for a bosun that speaks a newer contract.
+  func updateItem(_ id: ItemID) async {
+    if id == .updateBosun { await updateBosun() } else { await checkForUpdates() }
+  }
+
   func checkForUpdates() async {
     guard flow.begin(.update) else { return }
     render()

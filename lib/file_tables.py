@@ -119,6 +119,7 @@ CONFIG_FILES = (
     ("sessions.yml", SETTINGS),
     ("setup.sh", SETTINGS),
     ("policy.md", SETTINGS),
+    ("effort.md", SETTINGS),
     ("learn.md", SETTINGS),
     ("tasks", SETTINGS),
     ("workstreams.json", SETTINGS),

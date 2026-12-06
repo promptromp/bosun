@@ -46,6 +46,7 @@ import events
 import install_paths
 import pane_input
 import phone_answer
+import phone_decisions
 import phone_notes
 import phone_proposals
 import phone_report
@@ -54,7 +55,7 @@ import update_check
 import update_lookup
 import versions
 from agent_files import Ask, AskReader, Decider, Decision
-from phone_ids import ask_id, is_proposal_id
+from phone_ids import ask_id, is_decision_id, is_proposal_id
 from phone_report import PhoneFacts, WindowFacts
 
 
@@ -435,6 +436,7 @@ def facts(
         watch=watch_folders(entries, state_dir),
         window=env.get("BOSUN_ORCHESTRATOR") or "",
         proposals=phone_proposals.proposal_facts(items),
+        decisions=phone_decisions.decision_facts(items),
     )
 
 
@@ -631,13 +633,8 @@ def _outcome(
     env: Mapping[str, str], args: argparse.Namespace, ports: phone_answer.Ports | None
 ) -> phone_answer.Outcome:
     text = sys.stdin.read().rstrip("\n") if args.text == "-" else None  # as `bosun send`'s $(cat) reads it
-    if is_proposal_id(args.id) and text is not None:  # Other…: my words about it, never an approval
-        note = phone_notes.Note(args.id, text, args.answer or args.id)
-        return phone_notes.write(Path(env["BOSUN_STATE_DIR"]), note, env, send_from_phone)
-    if is_proposal_id(args.id):  # a proposal's Approve or Reject (docs/design/phone-relay.md)
-        return phone_proposals.answer(
-            Path(env["BOSUN_STATE_DIR"]), args.id, args.choice, text, args.answer or "", env
-        )
+    if is_decision_id(args.id) or is_proposal_id(args.id):
+        return _ledger_outcome(env, args, text)
     try:
         return phone_answer.answer(args.id, args.choice, text, ports or LivePorts(env))
     except Exception as error:  # noqa: BLE001 (broad on purpose, a backstop: answer catches its own, and
@@ -645,6 +642,21 @@ def _outcome(
         return phone_answer.Outcome(
             phone_answer.GONE, phone_answer.unexpected(error), reason=phone_answer.ERROR
         )
+
+
+def _ledger_outcome(
+    env: Mapping[str, str], args: argparse.Namespace, text: str | None
+) -> phone_answer.Outcome:
+    """An answer bosun records in the ledger itself (docs/design/phone-relay.md): a decision's option or my
+    words, a proposal's Approve or Reject, or my words about a proposal (Other…, never an approval)."""
+    state_dir = Path(env["BOSUN_STATE_DIR"])
+    record = args.answer or args.id
+    if is_decision_id(args.id):
+        given = phone_decisions.Answer(args.id, args.choice, text, record)
+        return phone_decisions.answer(state_dir, given, env, send_from_phone)
+    if text is not None:
+        return phone_notes.write(state_dir, phone_notes.Note(args.id, text, record), env, send_from_phone)
+    return phone_proposals.answer(state_dir, args.id, args.choice, text, args.answer or "", env)
 
 
 def answer_command(

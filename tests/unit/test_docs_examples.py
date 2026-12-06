@@ -161,8 +161,8 @@ def table_moves(kind: str) -> set[tuple[str, str]]:
 class LedgerGuideTest(unittest.TestCase):
     def test_its_state_diagrams_match_the_kinds_table(self) -> None:
         diagrams = MERMAID.findall((ROOT / "docs/ledger.md").read_text())
-        self.assertEqual(len(diagrams), 2)
-        for kind, diagram in zip(("task", "outreach"), diagrams, strict=True):
+        self.assertEqual(len(diagrams), 3)
+        for kind, diagram in zip(("task", "outreach", "decision"), diagrams, strict=True):
             with self.subTest(kind=kind):
                 self.assertEqual(drawn_moves(diagram), table_moves(kind))
 
@@ -175,7 +175,8 @@ class MenubarExampleTest(unittest.TestCase):
 
     def test_every_title_is_the_apps_own(self) -> None:
         # The menu's rules are restated in Python; a title the app no longer has fails here.
-        source = (ROOT / "app/Sources/BosunMenuCore/MenuModel.swift").read_text()
+        core = ROOT / "app/Sources/BosunMenuCore"
+        source = "".join((core / name).read_text() for name in ("MenuModel.swift", "MenuAwake.swift"))
         for state in DATA["menubar"]:
             for section in state["sections"]:
                 for item in section:
@@ -196,7 +197,7 @@ class MenubarExampleTest(unittest.TestCase):
     def test_resting_is_grey_with_start_now_first_and_no_stop(self) -> None:
         resting = self.STATES["resting"]
         self.assertEqual(resting["dot"], "grey")
-        self.assertTrue(resting["sentence"].startswith("Resting: outside your hours"))
+        self.assertTrue(resting["sentence"].startswith("Resting outside your hours"))
         self.assertEqual(self.titles("resting")[0], ["Start bosun now"])
         self.assertEqual(self.titles("resting")[-1], ["Quit bosun.app"])
 

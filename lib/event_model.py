@@ -26,7 +26,7 @@ TYPES = {
     "merge-queue": "my PR whose approved merge was run left the merge queue (`bosun queue-watch`)",
     "phone-answer": (
         "I approved or rejected a proposal on the phone, behind Face ID, or wrote about it there "
-        "(Other…, never an approval) (`bosun phone answer`)"
+        "(Other…, never an approval), or answered a decision there (`bosun phone answer`)"
     ),
 }
 SLACK = "slack"

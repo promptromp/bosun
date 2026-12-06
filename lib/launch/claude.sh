@@ -17,6 +17,25 @@ worktrees_folder_settings() {
   jq -cn --arg folder "$folder" '{permissions: {additionalDirectories: [$folder]}}'
 }
 
+# Claude Code's advisor (BOSUN_ADVISOR_MODEL) as launch settings: a model is `advisorModel`, which Claude Code
+# takes for the session over your saved /advisor (never `--advisor`, which stops the launch when the model still
+# needs your consent; the setting is skipped instead); off is its documented switch,
+# CLAUDE_CODE_DISABLE_ADVISOR_TOOL, since an empty advisorModel falls back to Claude Code's default advisor. Empty:
+# nothing, so your own choice applies. Subagents inherit it. Its effort cannot be set.
+# Checked by require_advisor_model in the launch's own shell: a die here, in the settings' subshell, would not
+# stop it.
+advisor_settings() {
+  case "$BOSUN_ADVISOR_MODEL" in
+    "") ;;
+    off) echo '{"env":{"CLAUDE_CODE_DISABLE_ADVISOR_TOOL":"1"}}' ;;
+    *) jq -cn --arg model "$BOSUN_ADVISOR_MODEL" '{advisorModel: $model}' ;;
+  esac
+}
+require_advisor_model() {
+  valid_advisor_model "$BOSUN_ADVISOR_MODEL" ||
+    die "BOSUN_ADVISOR_MODEL must be off, a model's alias or a full model name (got '$BOSUN_ADVISOR_MODEL')"
+}
+
 # The orchestrator has its own flags, settings, plugin and policy, and the hooks of
 # orchestrator_extra_settings; a repo session gets the hooks of repo_session_settings (lib/common.sh) and
 # its worktrees folder (worktrees_folder_settings). Both are given the conversation's name, which the
@@ -29,10 +48,12 @@ build_agent_args() { # <window> <session name> <model> <effort>
   # built below must still hold the limits (require_connector_limit, require_plugin_limit).
   set_connector_settings "$1"
   set_plugin_settings "$1"
+  require_advisor_model
   if is_orchestrator "$1"; then
     build_model_effort_args "$3" "$4" "$BOSUN_ORCHESTRATOR_SETTINGS" \
       "$({
         orchestrator_extra_settings "$2"
+        advisor_settings
         connector_settings "$1"
         plugin_settings "$1"
       } | merge_settings)"
@@ -46,6 +67,7 @@ build_agent_args() { # <window> <session name> <model> <effort>
     build_model_effort_args "$3" "$4" "" "$({
       repo_session_settings "$1" "$2"
       worktrees_folder_settings
+      advisor_settings
       connector_settings "$1"
       plugin_settings "$1"
     } | merge_settings)"
@@ -56,9 +78,10 @@ build_agent_args() { # <window> <session name> <model> <effort>
     # The window's own rules (repo_window_rules), then with BOSUN_KNOWLEDGE_ENABLED=1 the ontology's, after the model
     # and effort (launch_settings reads those back from ps). Their files are launch inputs (launch_texts): an update
     # that changes one restarts the window, which cannot be asked to re-read what its system prompt holds.
-    window_prompt="$(repo_window_rules)"
+    # The effort policy (effort_rules) follows them: Claude's subagents take an effort of their own.
+    window_prompt="$(repo_window_rules)"$'\n\n'"$(effort_rules)"
     # shellcheck disable=SC2034  # for the launch record and --fingerprint, in libexec/bosun-launch
-    launch_texts=("$BOSUN_INSTALL/orchestrator/repo-window.md")
+    launch_texts=("$BOSUN_INSTALL/orchestrator/repo-window.md" "$(effort_policy_file "$BOSUN_INSTALL")")
     knowledge_prompt="$(window_knowledge_prompt "$harness")"
     if [ -n "$knowledge_prompt" ]; then
       window_prompt+=$'\n\n'"$knowledge_prompt"

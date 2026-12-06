@@ -393,6 +393,7 @@ TERMINAL_STATES = {
     "learning": ("applied", "rejected", "dismissed"),
     "task": ("done", "declined", "dropped"),
     "ticket": ("done", "cancelled"),
+    "decision": ("applied", "dropped"),
     "workstream": ("done",),
 }
 MERGED = "merged"
