@@ -250,7 +250,8 @@ controls each send one command to that Mac, after a sheet that names the command
 | Tell a window | `bosun send --no-item WINDOW -`, the text on its standard input |
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
-while that Mac sleeps. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
+while that Mac sleeps. A message to a busy window ends as "Delivered, it takes it when its turn ends": it is in the
+window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
 starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
 relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
 bosun ...". A field the Mac has not reported shows as "—", and its control is greyed.
@@ -379,6 +380,12 @@ $R status --json [--state DIR]                                # whether it runs,
   General > Login Items, read when you ask, so it is right while the relay is stopped: `on`, `off`, `not
   registered` or `not found`. Without a label it leaves `loginItem` out.
 - **The state folder** is `~/Library/Application Support/BosunRelay`, private to you.
+- **Its log of commands** is `relay.launchd.out` in bosun's log folder: for each command, one line when it was
+  claimed (with when the phone sent it, and how many seconds that took) and one when it finished (its result, and
+  how long bosun took), and one more if its outcome reached iCloud late. A command that expired or was refused gets
+  one line. When a sheet sat at "Sent" for
+  minutes, a long claim time means the Mac was slow to pick it up. A short one means the phone saw the answer late.
+  The lines carry ids, actions, times and results, never a message's text.
 
 ### The old stand-in commands
 

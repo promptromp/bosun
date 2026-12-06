@@ -32,6 +32,7 @@ actor RelayEngine {
   let states: any StateStore
   let deploymentFallback: String
   let build: String
+  let log: any RelayLog
 
   var state: RelayState
   var schedule = RelaySchedule()
@@ -59,7 +60,7 @@ actor RelayEngine {
 
   init(
     store: any RecordStore, bosun: any BosunRunner, clock: any RelayClock, states: any StateStore,
-    deploymentFallback: String, build: String
+    deploymentFallback: String, build: String, log: any RelayLog = StandardErrorLog()
   ) {
     self.store = store
     self.bosun = bosun
@@ -67,6 +68,7 @@ actor RelayEngine {
     self.states = states
     self.deploymentFallback = deploymentFallback
     self.build = build
+    self.log = log
     state = states.load()
     // A claim still running was left by a relay that died before it finished: it ends failed, never run again.
     state.failInterruptedClaims(at: clock.now())
