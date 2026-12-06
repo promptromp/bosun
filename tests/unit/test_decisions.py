@@ -91,7 +91,9 @@ def test_a_decision_belongs_to_open_work(state: Path) -> None:
     decision_id = decide()
     with pytest.raises(ledger.LedgerError, match="is a decision"):
         decide(parent=decision_id)
-    run("transition", TASK, ledger.escape_state("task"), "--note", "no longer wanted")
+    dropped = run("transition", TASK, ledger.escape_state("task"), "--note", "no longer wanted")
+    assert f"{decision_id} open -> dropped" in dropped  # its question no longer matters
+    assert items(state)[decision_id]["state"] == "dropped"
     with pytest.raises(ledger.LedgerError, match="open work"):
         decide(subject="another")
 
@@ -180,3 +182,27 @@ def test_a_question_for_my_words_has_no_options(state: Path) -> None:
     decided = items(state)[decision_id]
     text = decisions.reply_text(decided)
     assert "My answer: approved, 10$" in text and "answered in my words" in text
+
+
+def test_the_parent_does_not_finish_quietly_while_its_decision_waits(state: Path) -> None:
+    """A parent closed while its decision is still on the phone would leave my answer nowhere to go: refused,
+    saying what to do, unless forced (the note then names it); `ledger list` shows what it waits on."""
+    decision_id = decide()
+    assert f"waits on decision {decision_id} (open)" in run("list", "--open")
+    with pytest.raises(ledger.LedgerError, match=f"waits on its decision: {decision_id} \\(open\\)"):
+        run("transition", TASK, "done", "--note", "finished")
+    run("decided", decision_id, "--choice", OPTIONS[0], "--evidence", "user: 6a")
+    assert f"waits on decision {decision_id} (decided)" in run("list", "--open")
+    with pytest.raises(ledger.LedgerError, match="apply it"):
+        run("transition", TASK, "done", "--note", "finished")
+    run("transition", decision_id, "applied", "--note", "handed over")
+    assert "waits on decision" not in run("list", "--open")
+    run("transition", TASK, "done", "--note", "finished")
+    assert items(state)[TASK]["state"] == "done"
+
+
+def test_finishing_anyway_names_the_decision_left(state: Path) -> None:
+    decision_id = decide()
+    run("transition", TASK, "done", "--note", "finished", "--force-open-outreach")
+    note = items(state)[TASK]["history"][-1]["note"]
+    assert f"[finished while waiting on: {decision_id}]" in note

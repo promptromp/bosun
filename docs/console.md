@@ -36,11 +36,11 @@ down to a narrow window, and refreshes when the ledger changes (checked every 15
 - **Ledger:** every item with its kind, state, window, what it waits on and when it changed, filtered by kind, group,
   window, person (requester or outreach recipient) and update time, searched over ids, titles, fields, notes and
   reports, and sorted by update, creation or kind. The filters live in the address, so a view can be bookmarked.
-  Groups: *needs me* (a pending proposal, outreach whose message waits for approval, a proposed task, a ticket that
-  disagrees with our work), *waiting on someone* (my review or pull request with the other side, outreach sent, open
-  outreach or blockers), *open* and *closed*; the default shows every open item, as `ledger list --open` does.
+  Groups: *needs me* (a pending proposal, outreach whose message waits for approval, a proposed task, an open
+  decision, a ticket that disagrees with our work), *waiting on someone* (my review or pull request with the other
+  side, outreach sent, open outreach or blockers, a decision not yet applied), *open* and *closed*; the default shows every open item, as `ledger list --open` does.
 - **Needs you**, above the list: windows waiting at a prompt, each pending proposal with its exact action, proposed
-  outreach, and the items a ticket mismatch asks you to decide on (one entry per item, as the *needs me* group counts
+  outreach, each open decision with its options (or that it takes your words) and the item it is for, and the items a ticket mismatch asks you to decide on (one entry per item, as the *needs me* group counts
   them, with the tickets behind it).
 - **Item page:** fields, hand-over, latest report, outreach (to whom, what went out, nudges, reply, how long it
   waited), the pending proposal, what you said about it in a repo window, the lineage tree and links (duplicates,

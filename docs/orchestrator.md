@@ -258,6 +258,11 @@ answer. Your answer, in chat or on the phone, makes it `decided`, and the orches
 the work with `bosun delegate --update '<decision id>'`, which marks it `applied`. Your answer approves nothing: a
 message or call it leads to is still proposed to you. `bosun ledger decisions` lists the ones not yet applied.
 
+The work waits on its decision until then: `ledger list` shows `waits on decision <id> (open)` on it, the console
+lists the open ones under **Needs you** and the work as waiting on it, and the ledger refuses to finish the work while
+one is open or decided, unless `--force-open-outreach` with a note saying why (the note then names it). Work that is
+dropped takes its open decisions with it: nobody needs an answer to a question of work no longer wanted.
+
 ## Work we take on: tasks and links
 
 Work we decide to do that has no pull request or page of its own yet is a **task**: what a colleague asks of us in a

@@ -583,6 +583,63 @@ class NeedsYouTestCase(unittest.TestCase):
         self.assertEqual((entry["action"], entry["to"], entry["parent"]), ("", "Dana", None))
 
 
+class DecisionsTestCase(unittest.TestCase):
+    """A decision (lib/decisions.py) waits on me while open; its parent shows it waits on it until it is
+    applied, so a parent cannot look finished while its decision is still on the phone."""
+
+    PARENT = "task:2026-10-01/1"
+
+    def decision(self, state: str, suffix: str = "d1", **fields: Any) -> dict[str, Any]:
+        return make(
+            f"decision:{self.PARENT}/{suffix}",
+            "decision",
+            state,
+            title="Which export format?",
+            fields={
+                "subject": "Which export format?",
+                "options": ["CSV", "XLSX"],
+                "parent": self.PARENT,
+                **fields,
+            },
+        )
+
+    def data(self, *decisions: dict[str, Any]) -> dict[str, Any]:
+        return ledger_of(make(self.PARENT, "task", "delegated", title="Export invoices"), *decisions)
+
+    def test_an_open_decision_needs_me_with_its_options_and_parent(self) -> None:
+        model = console_ledger.needs_you_model(self.data(self.decision("open")))
+        [entry] = model["decisions"]
+        self.assertEqual(
+            (entry["subject"], entry["options"], entry["parent"], entry["parent_title"]),
+            ("Which export format?", ["CSV", "XLSX"], self.PARENT, "Export invoices"),
+        )
+        self.assertEqual(model["count"], 1)
+        groups = console_ledger.items_model(self.data(self.decision("open")), Query())["groups"]
+        self.assertEqual(groups[console_ledger.NEEDS_ME], 1)
+
+    def test_one_with_no_options_is_listed_too(self) -> None:
+        model = console_ledger.needs_you_model(self.data(self.decision("open", options=[])))
+        self.assertEqual(model["decisions"][0]["options"], [])
+
+    def test_a_decided_or_applied_one_does_not_need_me(self) -> None:
+        for state in ("decided", "applied", "dropped"):
+            with self.subTest(state):
+                self.assertEqual(
+                    console_ledger.needs_you_model(self.data(self.decision(state)))["decisions"], []
+                )
+
+    def test_the_parent_waits_on_its_decision_until_it_is_applied(self) -> None:
+        for state, who in (("open", "your decision: Which export format?"), ("decided", "")):
+            with self.subTest(state):
+                parent = item(self.PARENT, self.data(self.decision(state)))
+                self.assertEqual(
+                    parent["waiting_on"], [{"id": f"decision:{self.PARENT}/d1", "who": who, "state": state}]
+                )
+                [row] = [r for r in rows(self.data(self.decision(state))) if r["id"] == self.PARENT]
+                self.assertEqual(row["group"], console_ledger.WAITING)
+        self.assertEqual(item(self.PARENT, self.data(self.decision("applied")))["waiting_on"], [])
+
+
 class ProposalStandingTestCase(unittest.TestCase):
     """An approved proposal waits on bosun, a used one is closing; only one awaiting my approval
     (none yet, or its approved call failed) needs me (approvals.proposal_status)."""
