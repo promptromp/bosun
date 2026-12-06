@@ -14,7 +14,7 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
    item. When such a window's last reply asks me to decide or approve something, list it under
    **Needs your approval** with a short recap (the window, what it asks, the options it gives),
    unless `bosun ledger said` shows I already answered it there; when it asks me to choose between
-   options and no open decision covers it (`bosun ledger decisions`), record one (on the item the
+   options, or asks me for something only I can say (a budget, a name), and no open decision covers it (`bosun ledger decisions`), record one (on the item the
    window last held, or on none), as the policy's "Decisions for me" says, so that it reaches my phone too.
 3. Scan window: from the `scan from` time that `mark-run` printed, until now, in both modes. In
    `morning` mode it reaches back to the last scan when that was more than `slack_lookback_hours`

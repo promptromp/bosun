@@ -164,3 +164,19 @@ def test_the_ledger_validates_with_open_decided_and_applied_decisions(state: Pat
     run("decided", second, "--choice", "samples", "--evidence", "user: samples")
     run("transition", second, "applied", "--note", "handed over")
     assert run("validate", "--journal") == ("ledger is valid", 0)
+
+
+BUDGET = "What budget for the paid live runs?"
+
+
+def test_a_question_for_my_words_has_no_options(state: Path) -> None:
+    """The live-run budget, asked only in chat: no options, my answer in words (the second real case)."""
+    output: str = run("decide", TASK, "--subject", BUDGET, "--details", "about a dollar a run")
+    decision_id = output.splitlines()[0]
+    item = items(state)[decision_id]
+    assert (item["state"], item["fields"]["options"]) == ("open", [])
+    assert "none: answered in my words" in run("decisions")
+    run("decided", decision_id, "--choice", "approved, 10$", "--evidence", "user: re 1 - approved, 10$")
+    decided = items(state)[decision_id]
+    text = decisions.reply_text(decided)
+    assert "My answer: approved, 10$" in text and "answered in my words" in text

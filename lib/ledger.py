@@ -3061,7 +3061,7 @@ def decision_parent(ledger: Ledger, parent_id: str | None) -> None:
 
 
 def cmd_decide(args: argparse.Namespace) -> str:
-    """Put a choice to me with its options; prints its id first."""
+    """Put a choice to me with its options, or a question for my words (no --option); prints its id first."""
     check_line("--subject", args.subject, LONGER_IN_DETAILS)
     if why := decisions.option_problem(args.option or []):
         raise LedgerError(why)
@@ -3072,7 +3072,7 @@ def cmd_decide(args: argparse.Namespace) -> str:
         if existing:
             return f"{existing['id']}\nunchanged: {existing['id']} is already open, put to me"
         decision_id = mint_id(ledger["items"], f"{decisions.PREFIX}{args.parent or utc_today()}/")
-        item = decisions.new_item(decision_id, args.subject, args.option, details, args.parent, now())
+        item = decisions.new_item(decision_id, args.subject, args.option or [], details, args.parent, now())
         record(
             item,
             "created",

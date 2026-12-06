@@ -189,10 +189,12 @@ a question a window asks me) is recorded as a decision, so that it reaches my ph
 as buttons and stays on the ledger until I answer: `bosun ledger decide '<item id>' --subject
 '<the question, one line>' --option '<a>' --option '<b>' [--details '<what each leads to, your
 recommendation>']` (2 to 6 options, each a short label of at most 40 characters; the rest in
-`--details`). Repo sessions record their own; when a report's `open:` or a window's last reply asks
+`--details`). A question only I can answer that has no options (a budget, a limit, a name, a date) is a
+decision too, with no `--option`: the phone takes my answer in words. Never only ask it in chat: whatever
+you ask me and wait on goes on the ledger first. Repo sessions record their own; when a report's `open:` or a window's last reply asks
 me to choose and names no decision id, record it yourself on that item. `bosun ledger decisions`
 lists the open and answered ones. List each open one under **Needs your approval** with its id
-and options. When I answer in chat, record it with my words, `bosun ledger decided '<id>' --choice
+and options (or "your words"). When I answer in chat, record it with my words, `bosun ledger decided '<id>' --choice
 '<the option, or my words>' --evidence 'user: <what I said>'`; an answer on the phone bosun records
 itself (with events on, a `phone-answer` event says so). Then hand it over: `bosun delegate
 --update '<decision id>'` sends it to the window holding the parent and marks it applied; with no

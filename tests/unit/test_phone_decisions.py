@@ -249,3 +249,16 @@ def test_a_write_the_update_refuses_is_tried_again(state: Path) -> None:
     with mock.patch.object(ledger, "locked_ledger", refusing):
         outcome = answer(state, ask, choice=OPTIONS[0])
     assert outcome.exit == phone_answer.NOT_LOCKED
+
+
+def test_a_question_for_my_words_reaches_the_phone_and_takes_them(state: Path) -> None:
+    """No options: an ask with no buttons that takes my words, and my words decide it."""
+    output: str = run("decide", TASK, "--subject", "What budget for the paid live runs?")
+    decision_id = output.splitlines()[0]
+    (ask,) = report(state)["asks"]
+    assert (ask["kind"], ask["options"], ask["takesText"], ask["item"]) == ("question", [], True, decision_id)
+    refused = answer(state, ask["id"], choice="Approve")
+    assert (refused.exit, refused.reason) == (phone_answer.REFUSED, phone_answer.LABEL_UNKNOWN)
+    assert answer(state, ask["id"], text="approved, 10$", record="r-budget").exit == phone_answer.OK
+    item = items(state)[decision_id]
+    assert (item["state"], item["fields"]["answer"]) == ("decided", "approved, 10$")

@@ -1,11 +1,12 @@
-"""A choice only I can make, put to me with its options (design: docs/design/phone-relay.md, "Decisions on the
-phone"). Pure: the checks `bosun ledger decide` and `decided` make, a new decision item, and the texts.
+"""A choice only I can make, put to me with its options, or a question only I can answer, in my words
+(design: docs/design/phone-relay.md, "Decisions on the phone"). Pure: the checks `bosun ledger decide` and
+`decided` make, a new decision item, and the texts.
 
 A decision is its own ledger item (`decision:<parent>/<id>`), not a proposal: a proposal asks my yes to an
-action the orchestrator then makes, one per item; a decision asks which of its options I choose, and my answer
-approves nothing. A repo session or the orchestrator records it; it reaches the phone at once (the relay's
-report sends each open one as a choice), and my answer, in chat or on the phone, goes back to the work that
-waits on it (`bosun delegate --update <decision id>`)."""
+action the orchestrator then makes, one per item; a decision asks which of its options I choose (or, with
+none, what I say: a budget, a name), and my answer approves nothing. A repo session or the orchestrator
+records it; it reaches the phone at once (the relay's report sends each open one), and my answer, in chat or
+on the phone, goes back to the work that waits on it (`bosun delegate --update <decision id>`)."""
 
 from __future__ import annotations
 
@@ -18,7 +19,8 @@ PREFIX = "decision:"
 OPEN, DECIDED, APPLIED, DROPPED = "open", "decided", "applied", "dropped"
 # The phone's own limits on a choice (phone/Shared/Codec/Choice.swift): 2-6 options of at most 40 characters,
 # `|` read as a separator. An option the phone would cut, or a count it would not show as a choice, is
-# refused here, so that every decision the ledger holds is one the phone shows with its buttons.
+# refused here, so that every decision the ledger holds is one the phone shows with its buttons. No options at
+# all is a question I answer in my words (the phone's voice or typed answer); one option is no choice.
 MIN_OPTIONS = 2
 MAX_OPTIONS = 6
 OPTION_MAX = 40
@@ -31,9 +33,12 @@ LONGER = "say the rest of each option in --details"
 
 def option_problem(options: Sequence[str]) -> str | None:
     """Why these options cannot be put to me (on the phone, as buttons), or None."""
-    if not MIN_OPTIONS <= len(options) <= MAX_OPTIONS:
+    if options and not MIN_OPTIONS <= len(options) <= MAX_OPTIONS:
         count = len(options)
-        return f"a decision takes {MIN_OPTIONS} to {MAX_OPTIONS} options (--option, once each), not {count}"
+        return (
+            f"a decision takes {MIN_OPTIONS} to {MAX_OPTIONS} options (--option, once each), not {count}; "
+            "or none, for a question I answer in my words"
+        )
     for option in options:
         shown = option.strip()
         if not shown or "\n" in option:
@@ -102,8 +107,11 @@ def same_open(
     )
 
 
+WORDS_ONLY = "none: answered in my words"
+
+
 def options_text(options: Sequence[str]) -> str:
-    return f" {SEPARATOR} ".join(options)
+    return f" {SEPARATOR} ".join(options) if options else WORDS_ONLY
 
 
 def line(item: Mapping[str, Any]) -> str:
@@ -124,9 +132,9 @@ def asked(decision_id: str) -> str:
     """What `ledger decide` says after recording one: where it shows and how my answer is recorded."""
     return (
         f"created: {decision_id} [decision] state=open. It is put to me now: on the phone (with the relay "
-        "on, as a choice with these options) and in the orchestrator's Needs your decision. My answer in "
-        f"chat: bosun ledger decided '{decision_id}' --choice '<the option, or my words>' --evidence 'user: "
-        "<what I said>'; an answer on the phone is recorded by bosun itself."
+        "on, as a choice with its options, or for my words) and in the orchestrator's Needs your decision. "
+        f"My answer in chat: bosun ledger decided '{decision_id}' --choice '<the option, or my words>' "
+        "--evidence 'user: <what I said>'; an answer on the phone is recorded by bosun itself."
     )
 
 
@@ -136,6 +144,7 @@ def reply_text(item: Mapping[str, Any]) -> str:
     return (
         f"Decision {item['id']} ({fields.get('subject') or item.get('title')})\n"
         f"Options were: {options_text(fields.get('options') or [])}\n"
-        f"My choice: {fields.get('answer')} (from {fields.get('reply_ref')})\n"
+        f"My {'choice' if fields.get('options') else 'answer'}: {fields.get('answer')} "
+        f"(from {fields.get('reply_ref')})\n"
         f"Continue the work on {fields.get('parent')} that waited on it."
     )

@@ -115,7 +115,8 @@ under its title, so Approve and Reject still work.
 
 **A decision for you.** A choice only you can make (two ways to do some work, an open point a window reported) comes
 as a request with its options as buttons, titled with the question and "Decision" under it with the work it is for.
-Tap an option, or answer in your own words by voice or typed. bosun records your answer on the decision, and the
+Tap an option, or answer in your own words by voice or typed. A question only you can answer in words (a budget, a
+name) comes with no buttons, for your voice or typed answer. bosun records your answer on the decision, and the
 orchestrator passes it to the window doing the work. It approves nothing: anything it leads to, such as a message or
 a merge, is still asked of you on its own ([decisions](orchestrator.md#decisions-for-you)).
 

@@ -247,7 +247,11 @@ leaves you without one:
       --option '6a: per line, then total' --option '6b: total first, round once' --details '<what each leads to>'
 
 It takes 2 to 6 options, each a short label of at most 40 characters (the phone's buttons; the rest goes in
-`--details`). It reaches your phone at once with the relay on: a card with its options as buttons, where you can also
+`--details`), or none, for a question only you can answer in your own words (a budget, a name):
+
+    bosun ledger decide '<item id>' --subject 'What budget for the paid live runs?' --details '<what they cost>'
+
+ It reaches your phone at once with the relay on: a card with its options as buttons, where you can also
 answer in your own words, by voice or typed ([the phone app](phone-app.md#waiting)). The orchestrator also lists it under **Needs your approval** until you
 answer. Your answer, in chat or on the phone, makes it `decided`, and the orchestrator hands it to the window holding
 the work with `bosun delegate --update '<decision id>'`, which marks it `applied`. Your answer approves nothing: a

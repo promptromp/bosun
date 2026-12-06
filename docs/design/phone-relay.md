@@ -753,7 +753,9 @@ repo windows put questions for me in `--open` of their report, and `policy.md` c
 outreach" with nowhere else to go.
 
 **The fix: a decision is its own ledger item.** `decision:<parent>/<id>` (`lib/decisions.py`, the kind in
-`ledger.KINDS`): a subject, 2 to 6 options, details, its parent. States: `open` → `decided` (my answer, with
+`ledger.KINDS`): a subject, 2 to 6 options or none (a question I answer in my words: the second real case, the
+live-run budget asked only in chat, a free answer with no options, which never reached the phone either), details,
+its parent. States: `open` → `decided` (my answer, with
 evidence) → `applied` (handed to the work); `decided` → `open` when my answer was a question; `dropped` from any.
 `bosun ledger decide` records one (a repo window, or the orchestrator for a choice a report or a window's reply
 leaves without one), `decided` records my answer in chat (`--evidence 'user: ...'` only), `decisions` lists them,

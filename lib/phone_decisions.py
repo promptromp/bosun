@@ -56,8 +56,8 @@ def opened_at(item: Mapping[str, Any]) -> datetime:
 
 
 def facts_of(item: Mapping[str, Any], items: Mapping[str, Any]) -> DecisionFacts | None:
-    """<item> as the report sends it, when it is an open decision with options the phone can show; its texts
-    redacted."""
+    """<item> as the report sends it, when it is an open decision with options the phone can show (or none,
+    for my words); its texts redacted."""
     if not decisions.is_decision(item) or item.get("state") != decisions.OPEN:
         return None
     fields = item.get("fields") or {}

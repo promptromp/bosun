@@ -145,12 +145,14 @@
 # decision:<parent-id>/<id>, or decision:<YYYY-MM-DD>/<id> (UTC) when it belongs to no item). It reaches
 # my phone at once (the relay's report) and approves nothing when answered:
 #
-#   decide [<parent-id>] --subject TEXT --option O --option O [...] [--details D | --details -]
+#   decide [<parent-id>] --subject TEXT [--option O --option O ...] [--details D | --details -]
 #                                                record one, open; prints its id first. 2 to 6
 #                                                options, each one line of at most 40 characters
 #                                                with no '|' (the phone's buttons); the rest goes in
-#                                                --details. The same open question again changes
-#                                                nothing. --question is --subject
+#                                                --details. No --option: a question I answer
+#                                                in my words (a budget, a name). The same open
+#                                                question again changes nothing. --question is
+#                                                --subject
 #   decided <id> --choice TEXT --evidence 'user: <my words>'
 #                                                my answer in chat (-> decided; again before the
 #                                                hand-over: the answer updated); says where it goes
