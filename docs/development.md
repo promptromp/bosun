@@ -670,11 +670,14 @@ subagent's; a session started through Codex's background server, closed, then `c
 its first line? who holds it, before and after the first prompt? `notify`'s thread id and prompts); whether the server
 keeps it, a second writer through the server, and what makes the server let go; whether a resume's sandbox, approvals
 and effort replace the settings the conversation last ran with; `codex fork --no-daemon`; whether files are moved or
-rewritten, also one Codex 0.166.0 wrote; and the screens of a question and of the trust prompt. Each fact is a line
+rewritten, also one Codex 0.166.0 wrote; the screens of a question and of the trust prompt; and whether two lines pasted as `bosun send` pastes them arrive
+as one prompt. Each fact is a line
 `  fact  <item>.<key>: <JSON>`, and the record (facts, first lines, whole session files, screens, every file of
 `CODEX_HOME` before and after, `notify`'s reports) follows as a hex tarball between `=== adopt-facts begin` and `===
 adopt-facts end` lines, taken back as the prompts record is. The facts go into [Agents](design/harnesses.md#what-codex-needed),
-the screens into `tests/fixtures/codex/<Codex version>/`.
+the screens into `tests/fixtures/codex/screens/` (`<name>-<Codex version>.txt`). It checks first that a turn on the
+model gets an answer, and stops there when the OpenAI key does not work: an expired key answers every request with
+a 401, which costs nothing and tells nothing.
 
 Then an update with the agents at work. First, whether a running Claude picks up a changed command file of
 its plugin: a Claude on the smallest model runs with `--plugin-dir` through a link, as the orchestrator does

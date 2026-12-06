@@ -15,8 +15,9 @@ A running Codex writes no record of itself, so `record` builds one in the shape 
 goes by, seen in Codex 0.166.0 and not a public API:
   - bosun starts Codex with --no-daemon, so the process itself holds its session file (its "rollout",
     $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl) open. Without that flag a shared daemon
-    holds it. The automatic reviewer has rollouts of its own, so the main one is the one whose
-    session_meta says it came from the terminal.
+    holds it (0.166.0; 0.174.0 showed the terminal's process holding it even with the daemon running).
+    The automatic reviewer has rollouts of its own, so the main one is the one whose session_meta says
+    it came from the terminal (source "cli", originator "codex-tui"; `codex exec`'s say "exec").
   - The file only appears with the first prompt, so `bosun launch` always gives a new session one, and
     like Claude Code's screens, a Codex with no session file is at a screen or still starting.
   - A turn is `task_started` to `task_complete` or `turn_aborted`. With the default flags nothing asks
@@ -39,6 +40,11 @@ goes by, seen in Codex 0.166.0 and not a public API:
   - Codex has no way to name a session from outside, so bosun keeps its own table of names, filled in by
     the program Codex runs when a turn ends (`bosun hook turn-end --harness codex`). That program also
     runs for Codex's hidden helpers, each with an id of its own (is_terminal_session).
+Seen in Codex 0.174.0 (the live suite's adopt-facts part, docs/design/harnesses.md#what-codex-0174-showed):
+`resume --no-daemon` appends to the same file and keeps its first line, also one 0.166.0 wrote; a fork is a
+new file whose first line names the parent (forked_from_id); every turn starts with thread_settings_applied,
+and a resume's flags replace the last settings; a turn that fails (a 401) still ends in task_complete, with
+an error and no reply, and runs no notify.
 """
 
 from __future__ import annotations

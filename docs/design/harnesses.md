@@ -60,6 +60,7 @@ All of this was found by running real Codex 0.166.0 on a real Mac, and none of i
 
 **`--no-daemon`.** By default the terminal attaches to a shared background daemon, which holds the session
 file. With this flag each process holds its own, which is how bosun tells which session runs in a window.
+(Codex 0.174 did not show the daemon holding it: [below](#what-codex-0174-showed).)
 
 **`--approve-for-me`, not a bare sandbox.** Under `--sandbox workspace-write` a session cannot read the
 Keychain, so a stored GitHub login is out of reach. This flag keeps the sandbox and adds an automatic
@@ -125,6 +126,52 @@ session files of its own, marked as such.
 **Questions are on the screen only.** A session asking for approval still reads as busy, because the file
 does not record the question, and Enter would answer it. So `bosun send` reads the screen first and refuses
 (`lib/pane_input.py`). With the default flags Codex does not ask, so this is a guard, not a usual path.
+
+### What Codex 0.174 showed
+
+The live suite's `adopt-facts` part (`tests/sandbox.sh mac live codex --only adopt-facts`; [development](../development.md))
+records what Codex does with a conversation bosun did not start, before bosun adopts one. Its first run, on
+Codex 0.174.0 on 2026-12-06, had an expired OpenAI key: every turn ended in a 401 and no model replied, so only
+what needs no reply is here.
+
+- **First lines.** A session from the terminal, with `--no-daemon` or without, and a fork: `source` `cli`,
+  `thread_source` `user`, `originator` `codex-tui`, `agent_role` null. `codex exec`'s: `source` `exec`,
+  `originator` `codex_exec`. A fork's names its parent in `forked_from_id`. A file Codex 0.166.0 wrote reads the
+  same (`cli`, `codex-tui`, `user`), with its own `cli_version`.
+- **Resume.** `codex resume --no-daemon <id>` appends to the same file: same path and inode, its old bytes and
+  first line kept, no new session file, also for a file 0.166.0 wrote. The resuming process holds the file
+  before the first prompt and after. Beside it Codex keeps `thread-writer-locks/<id>.lock` while a process
+  writes the session (gone once none does), `tui-thread-reference-capabilities/<id>` and
+  `shell_snapshots/<id>.<n>.sh`.
+- **The background server.** A session started without `--no-daemon` started no server
+  (`daemon_auto_start` is on). `codex app-server daemon start` started one (`codex app-server --listen unix://
+  --managed-daemon`, its socket `$CODEX_HOME/app-server-control/app-server-control.sock`). With it running, a
+  session started without `--no-daemon` still had its file held by the terminal's own process, never by the
+  server. Once the windows quit nothing held it, and `daemon stop` stopped the server. Whether the terminal used
+  the server at all is open, since no turn got a reply.
+- **Settings.** Every turn starts with a `thread_settings_applied` event (model, `approval_policy`,
+  `approvals_reviewer`, `reasoning_effort`, `permission_profile`, ...), written before the request; its
+  `turn_context` follows. A resume's flags replace the settings the conversation last ran with:
+  - started with full access, approvals `never`, effort high;
+  - resumed `-s read-only -a never`, effort low: read-only, low;
+  - resumed with bosun's flags, effort medium: workspace-write, `on-request`, `approvals_reviewer`
+    `auto_review` (what `--approve-for-me` sets), medium.
+- **Fork.** `codex fork --no-daemon <id>` writes a new session with a new id; the parent's file is untouched.
+- **Nothing moved or rewritten.** `codex migrate-rollouts --json` reports every file `already_paginated`,
+  before and after, also the 0.166.0 one.
+- **A failed turn still ends.** The 401 ended each turn in `task_complete`, with `error` set and
+  `last_agent_message` null, and `notify` did not run for it. So a window reads such a turn as ended, and
+  bosun gets no turn-end report for it.
+- **The trust screen** says "Folder access", "Trust this folder?", `› 1. Trust and continue`, `2. Back to Agent
+  Command Center`, `enter continue · esc back · ⌃c quit`, and Enter trusts (written to `config.toml`). The
+  question reader knows it: `tests/fixtures/codex/screens/trust-0.174.0.txt`.
+
+Open until a run with a working key: the reviewer's and a subagent's first lines; `notify`'s thread id after a
+resume, and whether `input-messages` lists every prompt; a second writer through the server; whether a
+read-only resume stops a command (its settings say so, but no command ran); a question's screen; and whether the
+input box asks for bracketed paste, so that a several-line `bosun send` is one prompt (the 0.174.0 binary holds
+crossterm's `EnableBracketedPaste` and `ESC[?2004h`, which only says it can; the part now pastes two lines as
+`bosun send` does and counts the prompts). The stand-in (`tests/sandbox/codex-stand-in`) does what is above.
 
 ## What windows do not have yet
 

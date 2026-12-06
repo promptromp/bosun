@@ -81,6 +81,7 @@ class RejectedTest(unittest.TestCase):
 
 
 CODEX = "\u203a"
+CODEX_SCREENS = Path(__file__).resolve().parents[1] / "fixtures" / "codex" / "screens"
 # As real Codex 0.166.0 draws it (capture-pane -e), with its status lines under the box.
 CODEX_STATUS = "\n  GPT-6-Luna default · ~/work/api\n  ? for shortcuts\n"
 
@@ -115,6 +116,11 @@ class CodexQuestionTest(unittest.TestCase):
             f"  Trust this folder?\n{CODEX} 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit\n"
         )
         self.assertTrue(CODEX_SCREEN.question(capture))
+
+    def test_the_real_trust_screen_of_0_174(self) -> None:
+        # Recorded by the live suite's adopt-facts part, as a plain capture (what `question` reads);
+        # the `.ansi` beside it is the same screen as `capture-pane -e` gives it.
+        self.assertTrue(CODEX_SCREEN.question((CODEX_SCREENS / "trust-0.174.0.txt").read_text()))
 
     def test_a_normal_screen_is_not_one(self) -> None:
         self.assertFalse(CODEX_SCREEN.question(f"• OK\n\n{CODEX} Ask Codex to do anything\n{CODEX_STATUS}"))

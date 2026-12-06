@@ -2289,7 +2289,7 @@ phone_answer_live() {
 #   6. whether a file is moved or rewritten (each compared by inode, size, its old bytes and first line; every file of
 #      CODEX_HOME before and after; `codex migrate-rollouts --json`, never --apply), also one Codex 0.166.0 wrote, in
 #      a CODEX_HOME of its own;
-#   7. the screens of a question and of the trust prompt.
+#   7. the screens of a question and of the trust prompt, and whether a two-line paste arrives as one prompt.
 # Each fact is a line `  fact  <item>.<key>: <JSON>`, kept in ~/adopt-facts/codex-<version>/: facts.jsonl,
 # first-lines/ (long strings cut), rollouts/ (whole session files), screens/ (-e and plain), snapshots/ (every file of
 # CODEX_HOME: path, inode, size, its first line's hash), notify.jsonl (each turn-end report as it came) and
@@ -2491,9 +2491,10 @@ fx_usage() { # the tokens of every session file, by Codex's own counts (the last
 }
 
 # ---- the windows
-fx_start() { # <codex args...>: Codex in a window of its own in FX_DIR, kept on the screen when it exits; its id
+# Kept on the screen when it exits: a Ctrl-C after Codex has gone would otherwise stop the shell and close the window.
+fx_start() { # <codex args...>: Codex in a window of its own in FX_DIR; its id
   fxt new-window -d -P -F '#{window_id}' -t facts: -c "$FX_DIR" \
-    env CODEX_HOME="$FX_HOME" bash -c '"$@"; echo "(it exited with $?)"; sleep 3600' _ "$FX_BIN" "$@"
+    env CODEX_HOME="$FX_HOME" bash -c '"$@"; echo "(it exited with $?)"; trap "" INT; sleep 3600' _ "$FX_BIN" "$@"
 }
 fx_screen() {
   fxt capture-pane -p -J -t "$1" 2>/dev/null | sed 's/[[:space:]]*$//'
@@ -2516,7 +2517,8 @@ fx_asks() {
 fx_box() { # its input box, and no question
   fx_screen "$1" | grep -q '^ *› ' && ! fx_asks "$1"
 }
-fx_exited() {
+fx_exited() { # <window>: its Codex has exited, or the window is gone
+  fxt list-windows -a -F '#{window_id}' 2>/dev/null | grep -qx -- "$1" || return 0
   fx_screen "$1" | grep -q '(it exited with'
 }
 fx_send() { # <window> <text>: typed into its box once it shows, then Enter
@@ -2525,14 +2527,16 @@ fx_send() { # <window> <text>: typed into its box once it shows, then Enter
   sleep 1
   fxt send-keys -t "$1" Enter
 }
-fx_quit() { # <window>: as a person quits Codex (Ctrl-C twice, then /quit); the window closed either way
-  fxt send-keys -t "$1" C-c
-  sleep 1
-  fxt send-keys -t "$1" C-c
+fx_keys() { # <window> <keys...>
+  fxt send-keys -t "$@" 2>/dev/null
+}
+fx_quit() { # <window>: as a person quits Codex (Ctrl-C, again if it asks, then /quit); the window closed either way
+  fx_keys "$1" C-c
+  wait_for 3 fx_exited "$1" || fx_keys "$1" C-c
   wait_for 15 fx_exited "$1" || {
-    fxt send-keys -t "$1" -l /quit
+    fx_keys "$1" -l /quit
     sleep 1
-    fxt send-keys -t "$1" Enter
+    fx_keys "$1" Enter
     wait_for 15 fx_exited "$1"
   } || echo "  note  a Codex did not quit by Ctrl-C or /quit: its window is closed"
   fxt kill-window -t "$1" 2>/dev/null
@@ -2565,8 +2569,28 @@ fx_session_of() { # <token>: the session the turn-end report for <token> names; 
   fi
   printf '%s\n' "$id"
 }
-fx_turn() { # <description> <window> <token> <seconds>: the turn ends in time, or its screen is shown (a question: Esc)
-  fx_check "$1" wait_for "$4" fx_said "$3" && return 0
+# A turn that failed (a 401 from an expired key) still ends in task_complete, with an error and no reply.
+fx_how() { # <token>: how the turn whose prompt holds <token> ended, from its session file: reply, error, aborted, empty
+  local file
+  file="$(fx_rollouts | while IFS= read -r f; do grep -q -F -- "$1" "$f" && echo "$f" && break; done)"
+  [ -n "$file" ] || {
+    echo "no file"
+    return
+  }
+  jq -rs --arg t "$1" '(map(tojson | contains($t)) | index(true)) as $i | .[$i:]
+    | map(.payload? // {} | select(.type == "task_complete" or .type == "turn_aborted")) | first // {}
+    | if .type == "turn_aborted" then "aborted" elif .error then "error" elif .last_agent_message then "reply"
+      elif .type then "empty" else "none" end' "$file"
+}
+fx_turn() { # <description> <window> <token> <seconds>: the turn ends with a reply in time; else its screen (a question: Esc)
+  local how
+  if wait_for "$4" fx_said "$3"; then
+    how="$(fx_how "$3")"
+    fx_fact "turn.$3" "$how"
+    fx_check "$1" test "$how" = reply && return 0
+  else
+    fx_check "$1" false
+  fi
   fx_show "$2" "stuck-$3"
   fx_asks "$2" && fxt send-keys -t "$2" Escape
   return 1
@@ -2586,7 +2610,10 @@ fx_setup() {
   fx_check "Codex is logged in" codex login status </dev/null || return 1
   git -C "$FX_DIR" init -q && echo "# acme facts" >"$FX_DIR/README.md" && git -C "$FX_DIR" add README.md &&
     git -C "$FX_DIR" -c user.name="A Sandbox" -c user.email=sandbox@example.com commit -qm "a start" || return 1
-  fx_recorder >"$FX_NOTIFY" && chmod +x "$FX_NOTIFY"
+  fx_recorder >"$FX_NOTIFY" && chmod +x "$FX_NOTIFY" && : >"$FX_REC/notify.jsonl"
+  "$FX_NOTIFY" selftest '{"type":"selftest"}'
+  fx_check "the turn-end recorder writes its line (so no report is no report)" grep -q '"label":"selftest"' "$FX_REC/notify.jsonl" ||
+    return 1
   # The recorder in config.toml too (a top-level key, so first), for a session Codex's server runs, which a client's
   # -c may not reach; the file as it was is put back at the end.
   touch "$FX_HOME/config.toml" && cp "$FX_HOME/config.toml" "$OUT/fx-config.toml"
@@ -2596,16 +2623,27 @@ fx_setup() {
   fxt new-session -d -s facts -n home -x 160 -y 50 -c "$FX_DIR" sleep 86400
   fx_snapshot start
 }
-fx_model() { # BOSUN_SANDBOX_CODEX_MODEL's model, when one turn of codex exec on it works; else Codex's default, said
-  local file
+fx_probe() { # [--model <model>]: one turn of `codex exec` in FX_DIR answers; what it said in $OUT/fx-exec.txt
+  (cd "$FX_DIR" && fx_codex 180 exec "$@" "Reply with just: FX-EXEC-1" >"$OUT/fx-exec.txt")
+}
+fx_probe_said() {
+  tail -5 "$OUT/fx-exec.txt" | cut -c1-200 | sed 's/^/          | /'
+}
+# BOSUN_SANDBOX_CODEX_MODEL's model, when a turn on it answers; else Codex's default, said. Neither: the key does not
+# work (an expired one answers 401 to every request and costs nothing), so the steps that need the model do not run.
+fx_model() {
+  local file default="(the default of this Codex)"
   fx_mark
-  if [ -n "$CODEX_MODEL" ] && (cd "$FX_DIR" && fx_codex 180 exec --model "$CODEX_MODEL" "Reply with just: FX-EXEC-1" >"$OUT/fx-exec.txt"); then
+  if [ -n "$CODEX_MODEL" ] && fx_probe --model "$CODEX_MODEL"; then
     FX_MODEL=(--model "$CODEX_MODEL")
   elif [ -n "$CODEX_MODEL" ]; then
     echo "  note  codex exec on $CODEX_MODEL failed, so Codex's default model is used. It said:"
-    tail -5 "$OUT/fx-exec.txt" | cut -c1-160 | sed 's/^/          | /'
+    fx_probe_said
   fi
-  local default="(the default of this Codex)"
+  [ "${#FX_MODEL[@]}" -gt 0 ] || fx_check "a turn on Codex's default model answers (the OpenAI key works)" fx_probe || {
+    fx_probe_said
+    return 1
+  }
   fx_fact model.used "${FX_MODEL[1]:-$default}"
   file="$(fx_new | head -1)"
   [ -z "$file" ] || fx_meta_fact exec.first_line "$file"
@@ -2631,6 +2669,21 @@ fx_trust() { # item 7: the trust prompt, in a folder Codex does not trust yet; n
   fx_quit "$wid"
   fx_trusted || printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$FX_DIR" >>"$FX_HOME/config.toml"
 }
+# Two lines pasted as `bosun send` pastes (load-buffer, paste-buffer -p, Enter). tmux brackets a paste only when the
+# program asked for bracketed paste, and without it the newline is an Enter: two prompts, not one.
+fx_paste() { # <window> <rollout>: item 7, whether the input box takes a pasted text as one prompt
+  wait_for 60 fx_box "$1"
+  printf 'Reply with just: FX-PASTE-1\nThis second line, FX-PASTE-2, is part of the same prompt.' |
+    fxt load-buffer -b fx-paste -
+  fxt paste-buffer -p -d -b fx-paste -t "$1"
+  sleep 1
+  fx_keep "$1" paste-in-box
+  fxt send-keys -t "$1" Enter
+  wait_for 240 fx_said FX-PASTE-2 || fx_show "$1" stuck-paste
+  fx_fact paste.prompts "$(jq -s -c '[.[] | .payload? // {} | select(.type == "user_message") | .message | tostring
+    | select(contains("FX-PASTE"))] | {count: length, one_holds_both: (map(contains("FX-PASTE-1") and
+    contains("FX-PASTE-2")) | any)}' "$2")"
+}
 fx_new_session() { # item 1: a new session with bosun's flags, then the reviewer's and a subagent's files
   local wid main
   fx_mark
@@ -2654,6 +2707,7 @@ fx_new_session() { # item 1: a new session with bosun's flags, then the reviewer
   fx_send "$wid" "Use your spawn_agent tool to start one subagent whose only task is to reply with just: FX-SUB. Wait for it to finish, then reply with just: FX-NEW-3"
   fx_turn "... a third turn, with a subagent, ends" "$wid" FX-NEW-3 300
   fx_others_fact subagent.files "$main"
+  fx_paste "$wid" "$main"
   fx_notify_fact new.notify new
   fx_notify_fact new.notify_by_config config
   fx_keep_file "$main" new
@@ -2719,6 +2773,11 @@ fx_server() { # items 1 and 2: through the server; started by hand if the termin
   fx_snapshot server-closed
   fx_migrate before >/dev/null
 }
+fx_writer_lock() { # <key>: the server's session's writer lock, what it holds, kept
+  local lock="$FX_HOME/thread-writer-locks/$SRV_ID.lock"
+  [ -f "$lock" ] && cp "$lock" "$FX_REC/rollouts/${1//./-}.lock"
+  fx_fact "$1" "$(head -c 400 "$lock" 2>/dev/null | jq -Rs '{exists: (length > 0), text: .}' || echo null)"
+}
 fx_resume() { # item 2: `codex resume --no-daemon` of the server's session, with bosun's flags
   local wid
   fx_mark
@@ -2731,6 +2790,7 @@ fx_resume() { # item 2: `codex resume --no-daemon` of the server's session, with
   fx_turn "the resumed session ends a turn" "$wid" FX-SRV-2 240 || return 1
   fx_fact resume.session_of_turn "$(jq -cn --arg s "$SRV_ID" --arg t "$(fx_session_of FX-SRV-2)" '{started: $s, turn: $t, same: ($s == $t)}')"
   fx_fact resume.files_for_id "$(fx_files_for "$SRV_ID")"
+  fx_writer_lock resume.writer_lock
   fx_compare resume.file server-closed "$SRV_FILE"
   fx_holds_fact resume.held_after_prompt "$wid" "$SRV_FILE"
   fx_others_fact resume.new_files "$SRV_FILE"
@@ -2879,9 +2939,7 @@ fx_teardown() {
 adopt_facts() {
   echo "Codex's facts for adopting a conversation bosun did not start (recorded, not judged)"
   fx_defaults
-  if fx_setup; then
-    fx_trust
-    fx_model
+  if fx_setup && fx_trust && fx_model; then
     fx_new_session
     fx_question
     if fx_server && fx_resume; then fx_two_writers; fi

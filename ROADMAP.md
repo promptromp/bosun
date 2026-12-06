@@ -702,6 +702,13 @@ and the second never reached the phone. bosun's PreToolUse hook now writes when 
 (`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
 second command's PreToolUse only after the first dialog is answered, which this relies on.
 
+**What Codex does with a conversation bosun did not start** (stage A0 of adopting one): the live suite's
+`adopt-facts` part records it (`tests/sandbox.sh mac live codex --only adopt-facts`). Its first run, on Codex
+0.174.0, had an expired OpenAI key, so what needs no model reply is in
+[Agents](docs/design/harnesses.md#what-codex-0174-showed); a run with a working key still owes the reviewer's and a
+subagent's first lines, `notify` after a resume, a second writer through the server, a read-only resume stopping a
+command, a question's screen, and whether a pasted several-line prompt arrives as one (bracketed paste).
+
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
 its sessions in the Impact stats and the learning digest (`Harness` in `lib/learn_digest.py`); a real GitHub
