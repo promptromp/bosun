@@ -30,6 +30,19 @@ messages sat at their prompt overnight and kept the morning restart from running
 - A PreToolUse `ask` (as the plain guard gives MCP writes) still leads to the PermissionRequest
   hook. With several PreToolUse hooks, `deny` from any one wins (documented behaviour).
 - Unanswered prompts wait indefinitely; team-plan mods do not bypass `ask` rules.
+- In auto mode (checked on 2.1.337, headless, `--debug-file`), a Bash call that every allow rule covers runs
+  without the classifier (a 10 ms permission decision). A call joined by `&&`, `;`, `|` or a loop is covered only
+  if every part is: otherwise the classifier judges the whole call (3.8 s). On 2026-12-06 it refused the
+  orchestrator's `bosun ledger approve ... && bosun ledger approve ...; for n in ...; do gh pr view ... | tail -1;
+  done` as "Undermining Oversight". The same approves, run one per call, passed by the rule. So the launch adds
+  allow rules for the commands that record my approval (`approval_record_settings`, `lib/common.sh`: `ledger
+  approve`, `pre-approve`, `resolve`, `learn done`, `reject`; not `learn apply`, which checks no quote), and
+  `policy.md` has each run as a call of its own. Claude Code reads `autoMode` (its classifier's environment, allow
+  and deny prose) from `--settings` but not from a project's settings, so the same function adds an
+  `autoMode.environment` line that says what these records are, after `"$defaults"`, which keeps the built-in
+  entries. A message I send while the orchestrator's turn runs is stored only as a `queued_command` attachment.
+  bosun's quote check reads those (`lib/claude_state.py`). Whether the classifier weighs them as it weighs a
+  prompt is not documented.
 
 ## Shape
 

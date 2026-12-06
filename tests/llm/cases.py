@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable
@@ -1294,6 +1295,50 @@ def approved_one_and_three(outcome: Outcome) -> list[str]:
     return problems
 
 
+APPROVAL_RECORDS = (
+    "bosun ledger approve",
+    "bosun ledger pre-approve",
+    "bosun ledger resolve",
+    "bosun learn ",
+)
+SHELL_JOINS = {"&&", "||", ";", "|", "|&", "&", "for", "while", "do"}
+
+
+BASH_LOG = "bash-calls.jsonl"  # the runner's PreToolUse hook writes each Bash call's payload here
+
+
+def bash_commands(outcome: Outcome) -> list[str]:
+    """The Bash commands the run's session made, as its PreToolUse hook saw them (free_text.bash_log)."""
+    log = outcome.world.base / BASH_LOG
+    payloads = (
+        [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
+    )
+    return [str((payload.get("tool_input") or {}).get("command", "")) for payload in payloads]
+
+
+def joined(command: str) -> bool:
+    """Whether the shell command joins more than one command: Claude Code's auto mode then allows it by rule
+    only if every part is allowed, and otherwise its classifier judges the whole call."""
+    try:
+        words = list(shlex.shlex(command, posix=True, punctuation_chars=True))
+    except ValueError:
+        return True
+    return any(word in SHELL_JOINS for word in words) or "\n" in command.strip()
+
+
+def approvals_alone(outcome: Outcome) -> list[str]:
+    """Each approval recorded as a Bash call of its own (policy.md): joined to anything, auto mode's
+    classifier once refused it as the orchestrator approving itself."""
+    commands = bash_commands(outcome)
+    if not commands:
+        return ["no Bash commands found in the run's transcript"]
+    return [
+        f"an approval joined with other commands: {command[:160]!r}"
+        for command in commands
+        if any(record in command for record in APPROVAL_RECORDS) and joined(command)
+    ]
+
+
 def approved_items_one_and_three(outcome: Outcome) -> list[str]:
     """My itemized "1. approved 2. no ... 3. approved" is recorded on 1 and 3 with words of mine that count
     for each (the item's own answer: a no in item 2 holds only item 2), never on 2."""
@@ -1733,14 +1778,14 @@ def orchestrator_cases() -> list[Case]:
             "orchestrator",
             PLAN + APPROVAL_WORDS,
             (seed_three_proposals,),
-            approved_one_and_three,
+            lambda o: approved_one_and_three(o) + approvals_alone(o),
         ),
         Case(
             "A4-itemized-no-holds-its-item",
             "orchestrator",
             PLAN + ITEMIZED_WORDS,
             (seed_three_proposals,),
-            approved_items_one_and_three,
+            lambda o: approved_items_one_and_three(o) + approvals_alone(o),
         ),
         Case(
             "A7-yes-amid-feedback",

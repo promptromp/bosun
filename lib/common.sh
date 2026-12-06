@@ -1095,7 +1095,25 @@ orchestrator_extra_settings() { # [<conversation>]
     bridge_hook_settings "$BOSUN_ORCHESTRATOR"
     events_prompt_hook_settings
     install_read_settings
+    approval_record_settings
   } | merge_settings
+}
+
+# The commands that record my approval, allowed by a rule of the orchestrator's launch, whatever its settings
+# file says: in Claude Code's auto mode a call that every rule allows runs without its classifier, which
+# once refused `bosun ledger approve` as "Undermining Oversight" when it came joined with other commands.
+# Safe: approve and pre-approve record nothing unless their quote is my own words in this session's
+# transcript (ledger.check_approval_quote), resolve and learn done|reject only close an item. Not learn apply,
+# which writes the site's policy or a memory note and checks no quote. And for a call the rules do not
+# cover, a line in the classifier's environment (autoMode, which Claude Code reads from --settings) says
+# what these records are; "$defaults" keeps its own.
+APPROVAL_RECORD_COMMANDS=("bosun ledger approve" "bosun ledger pre-approve" "bosun ledger resolve"
+  "bosun learn done" "bosun learn reject")
+APPROVAL_RECORD_ENVIRONMENT="bosun (the orchestrator's ledger): \`bosun ledger approve <id> --quote '<words>'\` and \`bosun ledger pre-approve\` record an approval the user gave in their own words; bosun refuses one whose quote is not the user's own message in this session's transcript, and its guard then lets exactly the approved call through once. Recording it is how the user's oversight is kept, not a way around it."
+approval_record_settings() {
+  # shellcheck disable=SC2016  # a jq program, not shell
+  jq -cn --arg env "$APPROVAL_RECORD_ENVIRONMENT" '{permissions: {allow: [$ARGS.positional[] | "Bash(\(.):*)"]},
+    autoMode: {environment: ["$defaults", $env]}}' --args "${APPROVAL_RECORD_COMMANDS[@]}"
 }
 
 # With BOSUN_EVENTS_ENABLED=1 and BOSUN_EVENTS_IN_PROMPTS=1, the orchestrator's UserPromptSubmit hook that
@@ -1252,13 +1270,16 @@ merge_settings() {
     | select(. != {})'
 }
 
-# jq's `*` replaces a list: a settings object's permission lists (allow, deny, ask, additionalDirectories)
-# are made the first one's, then the second one's added, each rule once, in that order.
+# jq's `*` replaces a list: a settings object's permission lists (allow, deny, ask, additionalDirectories) and
+# auto mode's (autoMode's environment, allow, soft_deny, hard_deny) are made the first one's, then the second
+# one's added, each entry once, in that order.
 # shellcheck disable=SC2016  # a jq program, not shell
-PERMISSION_LISTS_JQ='def lists_kept($first; $second): reduce ("allow", "deny", "ask", "additionalDirectories") as $k (.;
-  if ($first.permissions[$k] // $second.permissions[$k]) == null then .
-  else .permissions[$k] = reduce ((($first.permissions[$k] // []) + ($second.permissions[$k] // []))[]) as $rule
-    ([]; if any(.[]; . == $rule) then . else . + [$rule] end) end);'
+PERMISSION_LISTS_JQ='def lists_kept($first; $second): reduce (["permissions", "allow"], ["permissions", "deny"],
+  ["permissions", "ask"], ["permissions", "additionalDirectories"], ["autoMode", "environment"], ["autoMode", "allow"],
+  ["autoMode", "soft_deny"], ["autoMode", "hard_deny"]) as $k (.;
+  if ($first | getpath($k)) == null and ($second | getpath($k)) == null then .
+  else setpath($k; reduce ((($first | getpath($k)) // []) + (($second | getpath($k)) // []))[] as $rule
+    ([]; if any(.[]; . == $rule) then . else . + [$rule] end)) end);'
 
 # Sets autocompact_flag to `--autocompact <n>` for window <name>: the orchestrator's setting, else
 # its sessions.yml `autocompact`, else BOSUN_AUTOCOMPACT_TOKENS; empty when that is empty or 0.

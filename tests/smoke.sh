@@ -1896,6 +1896,20 @@ check "... its stock settings' denies of Edit, Write and NotebookEdit kept" bash
 jq '.permissions.allow += ["Bash(acme-tool:*)"] | .permissions.deny += ["Bash(rm -rf:*)"]' "$ROOT/orchestrator/settings.json" >"$WORK/site-settings.json"
 check "... a site's settings keep their own allow and deny rules, the read rule added once" \
   reads_install_only "$(orchestrator_settings "$WORK/site-settings.json")" "Bash(acme-tool:*)" "Bash(rm -rf:*)"
+# My approvals are recorded whatever the site's settings file allows: in auto mode a call every rule allows
+# skips Claude Code's classifier, which once refused `bosun ledger approve` joined with other commands.
+printf '%s\n' '{"permissions": {"allow": ["Bash(acme-tool:*)"]}, "autoMode": {"environment": ["$defaults", "acme: the site"]}}' >"$WORK/site-automode.json"
+records_approvals() { # <settings JSON>: the approval commands allowed, the classifier told what they are, the site's kept
+  jq -e '(.permissions.allow | index("Bash(bosun ledger approve:*)") and index("Bash(bosun ledger pre-approve:*)")
+      and index("Bash(bosun learn done:*)") and (index("Bash(bosun learn apply:*)") | not))
+    and (.autoMode.environment | .[0] == "$defaults" and (map(select(. == "$defaults")) | length) == 1
+      and index("acme: the site") and any(.[]; test("bosun ledger approve")))' <<<"$1" >/dev/null || {
+    echo "$1" | jq -c '{allow: .permissions.allow, environment: .autoMode.environment}'
+    return 1
+  }
+}
+check "the orchestrator may record my approvals by rule, a site's settings file or not, and the classifier is told what they are" \
+  records_approvals "$(orchestrator_settings "$WORK/site-automode.json")"
 prompt_hook='[.hooks.UserPromptSubmit[]?.hooks[].command | select(test("events.{0,2} --prompt"))] | length'
 check "with events off the orchestrator has no prompt hook" \
   bash -c '[ "$(jq "$2" <<<"$1")" = 0 ]' _ "$(orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"

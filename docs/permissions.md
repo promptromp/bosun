@@ -104,6 +104,15 @@ nothing, you get Claude Code's prompt as before. Design: [design/approvals.md](d
   it in more (`timeout 120 <command>`, a pipe, another step) is refused with the exact command to run. The guard
   judges the command a wrapper runs (`timeout`, `env`, `nice`, `nohup`, `xargs`, ...), so a wrapper never hides a
   gated call.
+- **Recording your approval under auto mode.** The commands that record it (`bosun ledger approve`, `pre-approve`,
+  `resolve`, `bosun learn done`, `reject`) are allowed by a rule bosun adds to the orchestrator's launch, whatever
+  its settings file says, so Claude Code's auto mode runs them without its safety check. That check once refused
+  `ledger approve` as "Undermining Oversight" when it came joined with other commands: a call joined by `&&`, `;`
+  or `|` is allowed by rule only if every part of it is. So the policy has the orchestrator record each approval as
+  a call of its own. It is safe because `approve` and `pre-approve` record nothing unless the quote is your words
+  in that session, and `resolve`, `done` and `reject` only close an item. `bosun learn apply`, which writes a rule
+  into your `policy.md` or a memory note and checks no quote, stays with the safety check. The launch also adds a
+  line to auto mode's environment (`autoMode.environment`, after `"$defaults"`) that says what these records are.
 - **Decimal numbers.** A tool call whose arguments hold a decimal number (`{"story_points": 2.5}`) cannot be
   proposed: the ledger's journal holds whole numbers and text only, so `propose` refuses it, naming the field. Make
   such a call yourself, or set `BOSUN_APPROVALS_DENY_UNAPPROVED=0` so that it asks at Claude Code's prompt.

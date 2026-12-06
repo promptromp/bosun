@@ -58,6 +58,17 @@ SLICE_RUN = re.compile(r"(?<![\w$=])\"\$\{@:(?P<start>\d+)\}\"\s+(?P<cmd>[a-z][a
 # (command, the whole line without its indent): where the patterns read a run that is not one, and why.
 ALLOWED: dict[tuple[str, str], str] = {
     (
+        "libexec/bosun-ledger",
+        (
+            'jq -e \'(.permissions.allow | index("Bash(bosun ledger approve:*)") '
+            'and index("Bash(bosun ledger pre-approve:*)")'
+        ),
+    ): "the orchestrator section's jq check that the launch allows `bosun ledger approve` by rule",
+    (
+        "libexec/bosun-learn",
+        'and index("Bash(bosun learn done:*)") and (index("Bash(bosun learn apply:*)") | not))',
+    ): "the orchestrator section's jq check that the launch allows recording approvals by rule",
+    (
         "libexec/bosun-kg",
         (
             'jq -e "(.permissions.allow | index(\\"Bash(bosun kg propose:*)\\") and index(\\"Bash(bosun '
