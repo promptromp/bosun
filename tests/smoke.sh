@@ -1283,9 +1283,19 @@ out="$(cd "$REPO_B" && "$BOSUN" launch --model haiku --effort low gamma 2>&1)"
 check "launch --model/--effort override the entry" bash -c 'grep -q -- "--model haiku" <<<"$1" && grep -q "effortLevel\\\\\":\\\\\"low" <<<"$1"' _ "$out"
 # Three settings left empty are independent of each other: one launch shows each one's default.
 out="$(cd "$REPO_A" && BOSUN_MODEL='' BOSUN_EFFORT='' BOSUN_AUTOCOMPACT_TOKENS=0 "$BOSUN" launch alpha 2>&1)"
-check "empty settings leave Claude Code's defaults" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -qE -- "--model|effortLevel" <<<"$1"' _ "$out"
+check "empty settings leave Claude Code's defaults" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -qE -- "--model|effortLevel" <<<"${1%%--append-system-prompt*}"' _ "$out"
 check "an empty auto-compact setting leaves Claude Code's default" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -q -- "--autocompact" <<<"$1"' _ "$out"
 check "an unknown effort is refused" fails_with "effort must be one of" "$BOSUN" launch --effort huge alpha
+check "a repo window's prompt ends with bosun's effort policy" bash -c 'grep -q "# Effort for subagents" <<<"$1" && grep -q "Routine work: searching" <<<"$1"' _ "$alpha_default"
+mkdir -p "$WORK/effort-site" && printf 'Always pass effort low.\n' >"$WORK/effort-site/effort.md"
+out="$(cd "$REPO_A" && BOSUN_CONFIG_DIR="$WORK/effort-site" "$BOSUN" launch alpha 2>&1)"
+check "... and a site's effort.md replaces it" bash -c 'grep -q "Always pass effort low." <<<"$1" && ! grep -q "Routine work: searching" <<<"$1"' _ "$out"
+check "no advisor setting by default: Claude Code's own /advisor choice applies" bash -c '! grep -qE "advisorModel|DISABLE_ADVISOR" <<<"$1"' _ "$alpha_default"
+out="$(cd "$REPO_A" && BOSUN_ADVISOR_MODEL=claude-fable-5-2 "$BOSUN" launch alpha 2>&1)"
+check "BOSUN_ADVISOR_MODEL turns the advisor on with that model, as a session setting" contains "$out" 'advisorModel\":\"claude-fable-5-2'
+out="$(cd "$REPO_A" && BOSUN_ADVISOR_MODEL=off "$BOSUN" launch alpha 2>&1)"
+check "... off is Claude Code's switch, not an empty model" bash -c 'grep -q "CLAUDE_CODE_DISABLE_ADVISOR_TOOL" <<<"$1" && ! grep -q advisorModel <<<"$1"' _ "$out"
+check "... and a value that is no model is refused before the launch" fails_with "BOSUN_ADVISOR_MODEL must be off" env "BOSUN_ADVISOR_MODEL=fable 5" "$BOSUN" launch alpha
 check "repo sessions launch with the default auto-compact window" contains "$alpha_default" "--autocompact 300000 --name alpha"
 check "an auto-compact window out of range is refused" fails_with "must be auto or 100000-1000000" env BOSUN_AUTOCOMPACT_TOKENS=5000 "$BOSUN" launch alpha
 check "repo sessions get the compaction hook" bash -c 'grep -q "SessionStart" <<<"$1" && grep -qE "compact-context.{0,2} --window.{0,2} alpha" <<<"$1"' _ "$alpha_default"
@@ -1304,7 +1314,9 @@ policy_off="$WORK/policy-ontology-off.txt"
 policy_on="$WORK/policy-ontology-on.txt"
 bash -c 'source "$1/lib/common.sh"; BOSUN_CONFIG_DIR="$2"; load_config; orchestrator_policy' _ "$ROOT" "$WORK/no-site-config" >"$policy_off"
 BOSUN_KNOWLEDGE_ENABLED=1 bash -c 'source "$1/lib/common.sh"; BOSUN_CONFIG_DIR="$2"; load_config; orchestrator_policy' _ "$ROOT" "$WORK/no-site-config" >"$policy_on"
-check "with the ontology off, the orchestrator's policy is policy.md and nothing else" cmp -s "$policy_off" "$ROOT/orchestrator/policy.md"
+check "with the ontology off, the orchestrator's policy is policy.md, then the effort policy" bash -c '
+  head -c "$(wc -c <"$2")" "$1" | cmp -s - "$2" && tail -c "$(wc -c <"$3")" "$1" | cmp -s - "$3" && grep -q "^# Effort for subagents$" "$1"' _ \
+  "$policy_off" "$ROOT/orchestrator/policy.md" "$ROOT/orchestrator/effort.md"
 check "... and on, it ends with the ontology's rules" bash -c '
   head -c "$(wc -c <"$2")" "$1" | cmp -s - "$2" && tail -c "$(wc -c <"$3")" "$1" | cmp -s - "$3" && grep -q "^# The ontology$" "$1"' _ \
   "$policy_on" "$policy_off" "$ROOT/orchestrator/knowledge.md"
@@ -1866,6 +1878,11 @@ check "orchestrator starts a dated conversation" contains "$out" "--name orch-$(
 check "orchestrator runs in auto mode, with its model and effort before the long policy" contains "$out" "--permission-mode auto --model opus --settings"
 check "its settings keep the permission rules and guard, plus the effort" bash -c 'grep -q "PreToolUse" <<<"$1" && grep -q "effortLevel" <<<"$1"' _ "$out"
 check "orchestrator loads the plugin" contains "$out" "--plugin-dir $ROOT/orchestrator/plugin"
+out="$(cd "$REPO_A" && BOSUN_ORCHESTRATOR=orch BOSUN_ADVISOR_MODEL=fable "$BOSUN" launch orch 2>&1)"
+check "the orchestrator gets the advisor too" contains "$out" 'advisorModel\":\"fable'
+check "the orchestrator's policy ends with the effort policy" contains "$orch_default" "# Effort for subagents"
+check "... beside its permission rules and guard" contains "$out" "PreToolUse"
+out="$orch_default"
 # An update's prompt asks the orchestrator to re-read files of the install (policy.md), and Claude Code asks
 # before a read outside its working directories, which would stop the update's wait at a prompt. So it may
 # read the install, and only read it: rules added to a settings file's own lists, never in their place.
@@ -2180,6 +2197,7 @@ check "... and looks nothing up" test ! -s "$WORK/mcp-claude.calls"
 UNSET_LINE="warn  BOSUN_ORCHESTRATOR_CONNECTORS is not set in bosun.env: before this version the orchestrator had every connector, and now it starts with none"
 out="$(env -u BOSUN_PLAIN_FSYNC "${ORCH[@]}" "$BOSUN" doctor 2>&1)"
 check "doctor warns while there is no bosun.env to set the orchestrator's list" contains "$out" "$UNSET_LINE"
+check "doctor names the effort policy in use, and where mine would go" contains "$out" "effort policy: bosun's orchestrator/effort.md (put your own in"
 check "... and is quiet about BOSUN_PLAIN_FSYNC when it is not set" bash -c 'grep -qF "$2" <<<"$1" && ! grep -qF "BOSUN_PLAIN_FSYNC" <<<"$1"' _ "$out" "$UNSET_LINE"
 echo 'BOSUN_ORCHESTRATOR_CONNECTORS=""' >"$BOSUN_CONFIG_DIR/bosun.env"
 # The window list is read once, its stdout only: what it says on stderr while it works (here the orchestrator's
@@ -4122,8 +4140,10 @@ section delegate "delegate (task types)" covers 'libexec/bosun-delegate,libexec/
 L upsert 'review:acme/api#5' --kind review-request --title 'Add X' >/dev/null
 L upsert 'slack:C7/1' --kind mention >/dev/null
 check "--list shows every task type" bash -c 'for t in review fix-my-pr new-work investigate; do grep -q "^$t: " <<<"$1" || exit 1; done' _ "$("$BOSUN" delegate --list)"
+check "reviews and investigations leave their effort to the effort policy" bash -c 'grep -q "^review: .*effort: policy" <<<"$1" && grep -q "^investigate: .*effort: policy" <<<"$1"' _ "$("$BOSUN" delegate --list)"
 task="$("$BOSUN" delegate review --id 'review:acme/api#5' --link https://github.com/acme/api/pull/5 --requester Priya --ask "review the PR" --details "my main point: add a backfill" --print)"
-check "a review for a running window runs in a subagent at medium effort" contains "$(head -1 <<<"$task")" 'one Agent tool call with effort "medium"'
+check "a review for a running window runs in a subagent at the effort the policy picks" contains "$(head -1 <<<"$task")" 'one Agent tool call with the effort the effort policy below picks'
+check "... which the task carries" contains "$task" "Routine work: searching"
 check "the task has the facts" contains "$task" "Ask: review the PR"
 check "the task carries my details" contains "$task" "Details: my main point: add a backfill"
 check "the task has its type's rules" contains "$task" "submit it as APPROVE"

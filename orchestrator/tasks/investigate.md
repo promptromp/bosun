@@ -2,7 +2,7 @@
 title: Investigate or answer a question
 kinds: any
 may: write findings to a local markdown file
-effort: medium
+effort: policy
 never: post anything
 followup: propose the reply to the requester with the exact text.
 ---

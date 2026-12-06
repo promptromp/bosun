@@ -390,6 +390,11 @@ check_orchestrator() {
   fi
   check_guard
   [ -f "$BOSUN_CONFIG_DIR/policy.md" ] && ok "site policy: $BOSUN_CONFIG_DIR/policy.md (appended to the orchestrator policy)"
+  if [ -f "$BOSUN_CONFIG_DIR/effort.md" ]; then
+    ok "effort policy: $BOSUN_CONFIG_DIR/effort.md (yours, in place of bosun's orchestrator/effort.md)"
+  else
+    ok "effort policy: bosun's orchestrator/effort.md (put your own in $BOSUN_CONFIG_DIR/effort.md to change it)"
+  fi
   site_tasks=""
   for task_file in "$BOSUN_CONFIG_DIR"/tasks/*.md; do
     [ -f "$task_file" ] && site_tasks+="$(basename "$task_file") "
