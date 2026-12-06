@@ -358,7 +358,10 @@ project from `phone/project.yml`, so the project is never committed. The shared 
 Swift package (`phone/Package.swift`) whose tests need no Xcode project. The commit hooks run `swift format lint`,
 SwiftLint (with `app/`'s limits) and `swift test` with warnings as errors for a commit that touches `phone/`. CI's
 `phone` job, on macOS with Xcode 26, runs the same and the unsigned builds of the app (compiled together with its UI tests, which are not run) and the relay. The UI
-tests (`phone/build.sh uitest`, in the Simulator, in demo mode) stay a local run.
+tests (`phone/build.sh uitest`, in the Simulator, in demo mode) stay a local run. Every unsigned build names no
+iCloud container (`BosunContainerID` empty, which `build.sh ci` checks): without the entitlement, creating a
+`CKContainer` traps, and the system may start the app with no demo flag (a snapshot after a change of appearance), so
+every CloudKit call checks for an empty id first.
 
 ## What is not built
 

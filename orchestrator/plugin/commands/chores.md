@@ -294,8 +294,9 @@ without scrolling back: the recap stored with it, which `ledger list` prints und
 decision for me, check `bosun ledger said '<id>'`: never ask what I already answered in a
 repo window. Learning proposals
 (`learn:` items, which `bosun learn` records with the exact change) are listed there too, with
-that change (`bosun learn --status` lists the waiting ones). On my yes: `bosun learn apply '<id>'` (for a change I make myself:
-`bosun learn done '<id>'`); on my no: `bosun learn reject '<id>' --note '<why>'`. Never
+that change (`bosun learn --status` lists the waiting ones). On my yes in chat: `bosun learn apply '<id>' --quote '<my words>'`, quoting my
+yes as for `ledger approve` (bosun checks it is my words and applies nothing otherwise; one approved on the phone
+needs no quote), and for a change I make myself: `bosun learn done '<id>'`; on my no: `bosun learn reject '<id>' --note '<why>'`. Never
 apply one I have not approved in this conversation. Under **Handled automatically**, list each
 call the guard let through under a standing approval or a pre-approval since the start of the scan
 window (`bosun ledger approvals --auto --since <start of the scan window>`: one line each, item and

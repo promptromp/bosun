@@ -39,7 +39,9 @@ The run's report is in `learn/runs/<time>/report.md` in the state folder, and th
 
 ## Approving what it proposes
 
-Say yes to a proposal, and the orchestrator runs `bosun learn apply <id>`, which makes the change:
+Say yes to a proposal, and the orchestrator runs `bosun learn apply <id> --quote '<your words>'`, which makes the
+change. It applies nothing unless the quote is your own words in its session, checked as an approval of an outward
+call is; a yes on the phone needs no quote, and from a terminal the command is yours. The change is:
 
 - **a memory note** for a window's folder (as `bosun sessions` shows it now), which a Claude Code window reads; or
 - **a rule** appended to your `policy.md` or `tasks/_common.md` in the config folder (the file before is kept in

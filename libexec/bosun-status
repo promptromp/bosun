@@ -49,10 +49,12 @@
 #             orchestrator      the orchestrator's window name while that window is open, else null
 #                               (what the app's Open Orchestrator attaches to)
 #             logs              the log folder
-#   --clear   clear (acknowledge) the warnings listed now: a watchdog finding at warning level, until it goes
-#             away (when it is found again, it shows again), and the ERROR lines logged so far (a new one
-#             shows). An error is never cleared, nor a problem that is the state bosun is in (the watchdog not
-#             running, a part that could not be read). Says what it cleared, or with --json prints the object as
+#   --clear   clear (acknowledge) the warnings listed now and the errors that are over: a watchdog finding at
+#             warning level, until it goes away (when it is found again, it shows again), an error that is over
+#             (a morning run that reported problems), until it happens again, and the ERROR lines logged so far
+#             (a new one shows). An error still going on is never cleared, nor a problem that is the state bosun
+#             is in (the watchdog not running, a part that could not be read). Each problem says whether it is
+#             still going on or over, and when it last happened. Says what it cleared, or with --json prints the object as
 #             it is after the clear. It writes only the watchdog's state, under the watchdog's lock.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"

@@ -260,13 +260,21 @@ Code login per window, the watchdog's checks, proposals waiting for your approva
 `bosun status --json` prints one object, `contract` 1, that says how bosun is; the menu bar app polls it. It only
 reads, always prints the object and exits 0.
 
-`bosun status --clear` clears (acknowledges) the warnings it lists now, as the menu's What's Wrong dialog does with
-Clear:
+Each problem starts by saying whether it is still going on ("Still going on: ...") or over, and when it last
+happened ("Over, last at 08:01: ..."; with the day if it was another day). ERROR lines in a log count as over when
+none came in the last 10 minutes.
+
+`bosun status --clear` clears (acknowledges) the warnings it lists now, and the errors that are over, as the menu's
+What's Wrong dialog does with Clear:
 
 - A watchdog finding at warning level stays hidden until it goes away. When it is found again, it shows again.
+- An error that is over (today's morning run that reported problems, or no morning run today while bosun runs)
+  stays hidden until it happens again: a later run that fails the same day shows again.
 - ERROR lines logged up to now are no longer counted, and a new one shows.
-- An error is never cleared. Neither is a problem that is the state bosun is in: the watchdog not running, or a
-  part that could not be read.
+- An error still going on is never cleared, since a clear would hide it for exactly as long as it is true: bosun
+  not running, the orchestrator down, a morning run that hangs or crashed, the login, an update or a start stuck,
+  a spend limit or no credit, a quit that did not finish. Neither is a problem that is the state bosun is in: the
+  watchdog not running, or a part that could not be read.
 
 It says what it cleared; with `--json` it prints the object as it is after the clear. It writes only the
 watchdog's state, under the watchdog's lock.
@@ -294,7 +302,8 @@ watchdog's state, under the watchdog's lock.
 - **`attention`**: the windows that need you, each as `{"window", "problem"}`: a finding about one window (such as
   `stalled-start` or `waiting`), in the order of the problems, then a window waiting at a prompt that the `waiting`
   check has not named yet, which no level counts. `bosun attach <window>` opens it.
-- **`clearable`**: how many of the problems `bosun status --clear` would hide now. At 0 the app offers no Clear.
+- **`clearable`**: how many of the problems `bosun status --clear` would hide now: the warnings and the errors that
+  are over. At 0 the app offers no Clear.
 - **`orchestrator`**: the orchestrator's window name while that window is open, else `null`. The app's Open
   Orchestrator runs `bosun attach` with it.
 

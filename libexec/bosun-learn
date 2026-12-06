@@ -1,7 +1,7 @@
 #!/bin/bash
 # Usage: bosun learn [--since 24h|3d|<ISO time>] [--until <ISO time>] [--dry-run | --collect-only] [--out <dir>]
 #        bosun learn --status   (also: status, list)
-#        bosun learn apply <learn-id>
+#        bosun learn apply <learn-id> [--quote <my words>]
 #        bosun learn done <learn-id> [--note <text>]
 #        bosun learn reject <learn-id> [--note <text>]
 #
@@ -28,7 +28,10 @@
 #                   and `list` are the same)
 #   apply <id>      make the approved change its proposal shows: a memory note for a window's folder
 #                   (as `bosun sessions` shows it now), or a rule appended to
-#                   $BOSUN_CONFIG_DIR/policy.md or $BOSUN_CONFIG_DIR/tasks/_common.md
+#                   $BOSUN_CONFIG_DIR/policy.md or $BOSUN_CONFIG_DIR/tasks/_common.md. Only with
+#                   my yes: from an agent's session (the orchestrator) --quote with my words, checked
+#                   in its transcript as `ledger approve` checks them, unless I said yes on the phone;
+#                   from a terminal it is mine
 #   done <id>       you made the change yourself (repo, sessions.yml, outreach)
 #   reject <id>     declined; the finding is never proposed again
 set -uo pipefail

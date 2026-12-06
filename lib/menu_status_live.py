@@ -68,33 +68,34 @@ def line_time(line: str) -> datetime | None:
         return None
 
 
-def errors_since(path: Path, cutoff: datetime) -> list[str]:
-    """The alerting ERROR lines of <path> at or after <cutoff>, oldest first: read back from the end, up
-    to the first line stamped earlier (lines without a stamp go with the one before them)."""
+def errors_since(path: Path, cutoff: datetime) -> list[tuple[datetime, str]]:
+    """The alerting ERROR lines of <path> at or after <cutoff>, oldest first, each with its time (an alerting
+    line always starts with one): read back from the end, up to the first line stamped earlier."""
     found = []
     for raw in itertools.islice(agent_files.reversed_lines(path), SCAN_LINES):
         line = raw.decode(errors="replace")
         when = line_time(line)
         if when is not None and when < cutoff:
             break
-        if watchdog.is_alerting_error(line):
-            found.append(f"{path.name}: {watchdog.detail(line)}")
+        if when is not None and watchdog.is_alerting_error(line):
+            found.append((when, f"{path.name}: {watchdog.detail(line)}"))
     return found[::-1]
 
 
-def recent_log_errors(log_dir: Path, now: datetime, cleared: datetime | None = None) -> tuple[str, ...]:
+def recent_log_errors(log_dir: Path, now: datetime, cleared: datetime | None = None) -> menu_status.LogErrors:
     """The ERROR lines of the logs the watchdog scans (and only those) from the last hour, as "<log>: <line>",
-    but none from before the last clear (<cleared>). A log not written to within the hour has none. Nothing is
-    recorded."""
+    but none from before the last clear (<cleared>), and when the newest was logged. A log not written to
+    within the hour has none. Nothing is recorded."""
     cutoff = max(now - LOG_WINDOW, cleared or now - LOG_WINDOW)
-    found: list[str] = []
+    found: list[tuple[datetime, str]] = []
     for path in watchdog.scanned_logs(log_dir):
         try:
             if path.stat().st_mtime >= cutoff.timestamp():
                 found += errors_since(path, cutoff)
         except FileNotFoundError:  # rotated away while we looked
             continue
-    return tuple(found)
+    last = max((when for when, _text in found), default=None)
+    return menu_status.LogErrors(tuple(text for _when, text in found), last)
 
 
 def logs_cleared(checks: Mapping[str, Any] | None) -> datetime | None:
@@ -369,7 +370,8 @@ def gather(
         update_last=last_update(state_dir),
         console_running=console_token.running(state_dir),
         keep_awake_until=keep_awake.keep_awake_until(state_dir, settings.session),
-        log_errors=attempt("logs", lambda: recent_log_errors(settings.log_dir, now, since)) or (),
+        log_errors=attempt("logs", lambda: recent_log_errors(settings.log_dir, now, since))
+        or menu_status.LogErrors(),
         log_dir=str(settings.log_dir),
         errors=dict(collector.errors),
         watchdog_job=job,
@@ -379,9 +381,10 @@ def gather(
 def clear(
     env: Mapping[str, str], now: datetime, run: Run, kernel_time: KernelTime
 ) -> tuple[int, dict[str, Any]]:
-    """`bosun status --clear`: clear the warnings shown now (the clearable findings, by key, and the ERROR
-    lines logged so far) in the watchdog's state, under its lock; a finding comes back once it goes away and
-    is found again, and a new ERROR line shows. Errors stay. Returns how many problems it cleared, and the
+    """`bosun status --clear`: clear the problems shown now that may be cleared (the clearable findings, by
+    key: the warnings and the errors that are over; and the ERROR lines logged so far) in the watchdog's
+    state, under its lock. A finding shows again once it goes away and is found again, or happens again; a
+    new ERROR line shows. An error that is still going on stays. Returns how many problems it cleared, and the
     snapshot after it."""
     facts = gather(env, now, run, kernel_time)
     count = menu_status.clearable(facts)
@@ -394,7 +397,8 @@ def cleared_line(count: int, after: Mapping[str, Any]) -> str:
     """What `bosun status --clear` says without --json."""
     head = f"cleared {menu_status.plural(count, 'problem')}" if count else "nothing to clear"
     left = len(after["problems"])
-    return f"{head}; {menu_status.plural(left, 'problem')} left (an error is never cleared)" if left else head
+    tail = "an error still going on is never cleared"
+    return f"{head}; {menu_status.plural(left, 'problem')} left ({tail})" if left else head
 
 
 def main(
@@ -407,7 +411,9 @@ def main(
     parser = argparse.ArgumentParser(prog="bosun status --json", allow_abbrev=False)
     parser.add_argument("--config-error", metavar="TEXT", help="bosun.env could not be read: say so")
     parser.add_argument("--doctor-watchdog", action="store_true", help="bosun doctor's line on the watchdog")
-    parser.add_argument("--clear", action="store_true", help="clear the warnings shown now")
+    parser.add_argument(
+        "--clear", action="store_true", help="clear the warnings, and the errors that are over"
+    )
     parser.add_argument("--human", action="store_true", help="with --clear: a line, not the object")
     parser.add_argument("--state-dir", type=Path)
     parser.add_argument("--log-dir", type=Path)

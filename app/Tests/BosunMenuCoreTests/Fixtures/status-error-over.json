@@ -1,0 +1,46 @@
+{
+  "attention": [
+    {
+      "problem": "The acme-web window is waiting for you at a permission prompt or question.",
+      "window": "acme-web"
+    }
+  ],
+  "clearable": 1,
+  "console": {
+    "running": false,
+    "url": null
+  },
+  "contract": 1,
+  "detail": [
+    "3 windows are open",
+    "acme-web is waiting for you",
+    "Keeping your Mac awake: 10 h left, until 20:00"
+  ],
+  "keep_awake": {
+    "until": "2026-11-11T20:00+00:00"
+  },
+  "keep_awake_until": "20:00",
+  "level": "error",
+  "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": "acme-orchestrator",
+  "problems": [
+    "Over, last at 08:01: Today's morning run reported problems: setup.sh exited 1"
+  ],
+  "running": true,
+  "schedule": {
+    "in_hours": true,
+    "next_start": "2026-11-12T08:00+00:00"
+  },
+  "sentence": "bosun is running, with an error",
+  "starting": false,
+  "stopped": null,
+  "update": {
+    "last": null,
+    "state": "none",
+    "waiting_for": []
+  },
+  "waiting": [
+    "acme-web"
+  ],
+  "windows": 3
+}
