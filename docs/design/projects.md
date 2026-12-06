@@ -160,6 +160,17 @@ QA: the run is the QA; about 30 to 45 minutes and about a dollar (an estimate; c
   and the line with neither field are made from a recorded one, since A0 recorded neither), the smoke sections
   `codex-launch` and `three-agents` with the stand-in holding its reviewer's file open and a subagent reporting,
   and `tests/sandbox.sh mac live codex` on 0.174.
+- The live run (2026-12-06, whole, `gpt-6-luna`): 57 passed, 41 failed. Every failure had one of two causes, both
+  0.174.0 facts outside A1's rule, and none was the rule itself:
+  - 0.174.0 draws the input box between two rules, with its status lines right under the lower one. bosun read
+    those lines as unsent text, so `bosun send` never pasted into the repo window: the windows, hand-over and
+    update parts. Fixed here: the box ends at the rule (`codex_typed_text`, harnesses.md, "Screens").
+  - Switching off a trusted repo's own MCP server stopped the window ("invalid transport"): the connectors part.
+    Fixed in its own pull request, stacked on this one.
+  - A second run of the windows, connectors and off-again parts, on both fixes, passed 70 of 72. The two failures
+    were checks that read wrong (0.174's `/mcp` words for a plugin's server, and a partial run's ledger with no
+    item), fixed in the stacked pull request.
+  - The hand-over and update parts have not run live on the box fix yet: the budget for this stage ran out first.
 
 What was planned:
 
