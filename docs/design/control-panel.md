@@ -86,7 +86,7 @@ item (⌘,), in a window titled "<App> Settings", with panes only when there are
   clock (a running session quiet outside the hours), was not taken. The clock still sets the watcher's pace
   (2026-11-15, after its first night spent the day's budget): every `BOSUN_SLACK_WATCH_MINUTES` (15) in the hours,
   every `BOSUN_SLACK_WATCH_MINUTES_OUTSIDE_HOURS` (120) outside them, a setting in `bosun.env`.
-- The status says it by the clock: "Running · outside your hours".
+- The status says it by the clock: "Running outside your hours".
 
 ### Start at login
 
@@ -115,9 +115,9 @@ item (⌘,), in a window titled "<App> Settings", with panes only when there are
   | Situation | Dot | Line |
   |---|---|---|
   | Your hours, running | green | Running · 3 windows open |
-  | Outside your hours, not running | grey | Resting: outside your hours · next start Mon 08:00 |
+  | Outside your hours, not running | grey | Resting outside your hours until Mon 08:00 |
   | Outside your hours, Start bosun now pressed, the morning run setting up | green | bosun is starting (the morning run), with no Start: `starting` in the status (bosun.app 0.1.4) |
-  | Outside your hours, started by you | green | Running · outside your hours |
+  | Outside your hours, started by you | green | Running outside your hours |
   | Your hours, you quit or stopped it today | grey | Stopped · you quit at 18:40 (as now) |
   | Your hours, not running and nobody stopped it (a missed start, a crash) | red | as now: the watchdog's gate (`session_gate_kind`), so the menu, the console and the watchdog agree |
   | A problem | yellow / red | as now |

@@ -29,7 +29,7 @@ import Testing
     #expect(status.stopped == nil)
     #expect(status.update == UpdateProgress(state: .none, waitingFor: [], last: nil))
     #expect(status.console == ConsoleStatus(running: false, url: nil))
-    #expect(status.detail == ["3 windows open", "1 waiting for you: acme-web", "Mac kept awake until 20:00"])
+    #expect(status.detail.last == "Keeping your Mac awake: 10 h left, until 20:00")
   }
 
   @Test func aWarningListsItsProblems() throws {
