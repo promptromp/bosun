@@ -1052,7 +1052,7 @@ class TestRebuild(unittest.TestCase):
         data = json.loads(FIXTURE.read_text())
         result = rebuild(journaled(diff(EMPTY, data)), ledger.RULES)
         self.assertEqual(result.conflicts, [])
-        self.assertEqual(result.ledger, data)
+        self.assertEqual(result.ledger, as_rebuilt(data))
 
     def test_history_that_quotes_me_keeps_its_place(self) -> None:
         history = [

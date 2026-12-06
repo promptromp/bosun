@@ -963,6 +963,7 @@ with (state / "ledger.lock").open("w") as lock:
     found = Journal(state / "journal" / "ledger", "ledger", "", ledger.RULES_VERSION)
     changes, position = found.changes(), found.position()
 result = ledger_changes.rebuild(changes, ledger.RULES)
+result.ledger["version"] = ledger.LEDGER_FORMAT  # the file's own key, as ledger.rebuilt saves it
 seqs = {}
 for change in changes:
     seqs.setdefault("local" if change.get("local") else change["replica"], []).append(change["seq"])
@@ -5478,7 +5479,7 @@ check "the token becomes an HttpOnly, SameSite=Strict cookie, and the redirect d
   grep -q "^HTTP/1.[01] 303" <<<"$out" && grep -qi "^location: /.$" <<<"$out" &&
     grep -qi "^set-cookie: .*; HttpOnly; SameSite=Strict" <<<"$out"' _ "$CONSOLE_URL"
 check "/api/version is valid JSON with the item count" bash -c '
-  curl -sf -H "Cookie: $2" "$1/api/version" | jq -e ".ledger.items == 19 and .ledger.version == 1"' _ "$CONSOLE_BASE" "$CONSOLE_COOKIE"
+  curl -sf -H "Cookie: $2" "$1/api/version" | jq -e --argjson v "$(jq .version "$3")" ".ledger.items == 19 and .ledger.version == \$v"' _ "$CONSOLE_BASE" "$CONSOLE_COOKIE" "$ROOT/tests/fixtures/console/acme-ledger.json"
 check "/api/items lists every item, and its open ones as ledger list --open does" bash -c '
   open="$(BOSUN_STATE_DIR="$3" "$4" ledger list --open | wc -l | tr -d " ")" &&
     curl -sf -H "Cookie: $2" "$1/api/items?group=all" | jq -e ".count == 19 and .total == 19" >/dev/null &&
