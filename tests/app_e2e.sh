@@ -787,7 +787,7 @@ step_awake() {
   before="$(keep_awake_end)"
   echo "  note  the keep-awake before: ${before:-none}; the item says: $(menu_title awakeMenu)"
   click keepAwake.60
-  check "1 hour more: bosun status says a keep-awake" wait_for 60 bash -c '[ -n "$("$1" status --json | jq -r ".keep_awake.until // empty")" ]' _ "$BOSUN"
+  check "1 hour more: bosun status says a keep-awake, with a new end" wait_for 60 bash -c 'end="$("$1" status --json | jq -r ".keep_awake.until // empty")"; [ -n "$end" ] && [ "$end" != "$2" ]' _ "$BOSUN" "$before"
   after="$(keep_awake_end)"
   if [ -n "$before" ]; then
     check "... its end an hour later than it was" about 60 "$(minutes_between "$before" "$after")"
@@ -799,6 +799,7 @@ step_awake() {
   check "the menu says it as a sentence, and offers more hours and sleep" wait_for "$WAIT_POLL" menu_says '(.header.detail | any(test("^Keeping your Mac awake: .* left, until [0-9]{2}:[0-9]{2}$"))) and ([.sections[][] | .id] | index("letSleep"))'
   check "... the item reads Keep Awake Longer" menu_title_is awakeMenu "Keep Awake Longer"
   check "... with 2 More Hours in it" menu_title_is keepAwake.120 "2 More Hours"
+  echo "  note  the keep-awake after 1 More Hour: $after"
   before="$after"
   click keepAwake.120
   check "2 more hours: the end moves two hours later" wait_for 60 bash -c 'end="$("$1" status --json | jq -r ".keep_awake.until // empty")"; [ -n "$end" ] && [ "$end" != "$2" ]' _ "$BOSUN" "$before"
