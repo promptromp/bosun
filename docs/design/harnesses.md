@@ -39,7 +39,10 @@ take each agent's name, preview and notes from its profile.
 
 A running agent's record has the fields of Claude Code's running-session record, plus `harness`, so what goes
 by a window's status (`send`, `sessions`, check-ins, the watchdog) works for every agent without knowing which it
-has. Adapters share `lib/agent_files.py`, and neither imports the other.
+has. Adapters share `lib/agent_files.py`, and neither imports the other. A waiting record's `waitingFor` says when
+the agent waits at a screen of its own (`agent_files.OWN_SCREENS`): Claude Code writes `dialog open` itself, and
+`bosun sessions` lists any agent that has run `START_SCREEN_SECONDS` (30) without a record as waiting at its
+`start screen` (folder trust, sign-in, first run), so that the menu, the console and the phone show it.
 
 What only one agent has stays out of the interface and is called by name: Claude Code's login checks
 (`lib/login.py`), its bypass warning, and the transcripts Impact and learning read.

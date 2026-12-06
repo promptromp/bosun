@@ -42,6 +42,9 @@ enum Palette {
   static let amberSoft = pair(light: 0xFDF1D8, dark: 0x3A2A0E)
   /// What failed, or what deletes, forgets or stops.
   static let problem = pair(light: 0xB42318, dark: 0xF97066)
+  /// The ground of a destructive swipe action, whose white words the system draws: a red they read on in both modes
+  /// (the app's tint, navy in light, is near-white in dark, which left Dismiss white on white).
+  static let destructiveFill = pair(light: 0xB42318, dark: 0xD92D20)
 
   /// The Lock Screen card is navy in light and dark alike, so its colours are fixed, never pairs.
   enum Card {

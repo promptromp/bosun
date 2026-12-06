@@ -20,6 +20,7 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import agent_files
 import awake
 import keep_awake
 import menu_status
@@ -390,6 +391,15 @@ class StateTestCase(unittest.TestCase):
         out = snap(keep_awake_until=NOW - timedelta(minutes=1))
         self.assertIsNone(out["keep_awake_until"])
 
+    def test_the_orchestrator_is_named_only_while_its_window_is_open(self) -> None:
+        orchestrator = {**window("orch"), "kind": "orchestrator"}
+        self.assertEqual(snap(windows=[orchestrator, window("exporter")])["orchestrator"], "orch")
+        closed = {**orchestrator, "window": False}
+        self.assertIsNone(snap(windows=[closed, window("exporter")])["orchestrator"])
+        self.assertIsNone(snap()["orchestrator"])  # no window of kind orchestrator
+        self.assertIsNone(snap(windows=None, errors={"sessions": "boom"})["orchestrator"])
+        self.assertIsNone(menu_status.failure("boom")["orchestrator"])
+
     def test_the_console_running_and_its_url_never_there(self) -> None:
         self.assertEqual(snap(console_running=True)["console"], {"running": True, "url": None})
 
@@ -522,6 +532,7 @@ KEYS = [
     "detail",
     "windows",
     "running",
+    "orchestrator",
     "starting",
     "waiting",
     "keep_awake_until",
@@ -617,6 +628,26 @@ class AttentionTestCase(unittest.TestCase):
                 }
             ],
         )
+
+    def test_a_window_at_its_agents_own_screen_is_named_as_such(self) -> None:
+        for waiting_for in (agent_files.OWN_DIALOG, agent_files.START_SCREEN):
+            with self.subTest(waiting_for=waiting_for):
+                exporter = window("exporter", "waiting")
+                exporter["agent"]["waitingFor"] = waiting_for
+                out = snap(windows=[window("orch"), exporter])
+                self.assertEqual(out["waiting"], ["exporter"])
+                words = agent_files.OWN_SCREENS[waiting_for]
+                problem = f"The exporter window is waiting for you at {words}."
+                self.assertEqual(out["attention"], [{"window": "exporter", "problem": problem}])
+
+    def test_once_stalled_start_names_a_window_on_its_start_screen_its_finding_is_the_one_entry(self) -> None:
+        exporter = window("exporter", "waiting")
+        exporter["agent"]["waitingFor"] = agent_files.START_SCREEN
+        out = snap(
+            windows=[window("orch"), exporter],
+            checks=watchdog_checks(check("stalled-start", "error", self.STALLED, window="exporter")),
+        )
+        self.assertEqual(out["attention"], [{"window": "exporter", "problem": self.STALLED}])
 
     def test_once_the_waiting_check_names_it_its_finding_is_the_one_entry(self) -> None:
         message = "The exporter session has waited 45 min at a permission prompt (bosun attach exporter)."

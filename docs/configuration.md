@@ -33,6 +33,11 @@ Every window bosun starts gets the model and effort your config names, so what i
 you last picked by hand. (Claude Code's `/model` and `/effort` save your choice as the default for every future
 session, which is how sessions drift to Opus on high effort.)
 
+Setup's first answer is the other way round: your agent's own default leaves these empty, so the windows start
+as your own sessions do and follow your `/model` and `/effort`. A model named in setup (or by hand) writes the
+model with `medium` effort. The table's values are the defaults for a key `bosun.env` does not set, which an
+install from before keeps.
+
 | Windows | Model | Effort |
 |---|---|---|
 | Repo windows on Claude Code | `BOSUN_MODEL` (`opus`) | `BOSUN_EFFORT` (`medium`) |

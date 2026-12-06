@@ -254,7 +254,7 @@ class FilesTest(unittest.TestCase):
         path = claude_state.transcript_path("/work/repo", "s1")
         path.parent.mkdir(parents=True)
         path.write_text("")
-        self.assertEqual(claude_state.describe("7"), {**record, "transcript": str(path)})
+        self.assertEqual(claude_state.describe("7"), {**record, "waitingFor": None, "transcript": str(path)})
         self.assertIsNone(claude_state.describe("8"))
 
     def test_memory_notes(self) -> None:

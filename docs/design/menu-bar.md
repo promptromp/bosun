@@ -34,7 +34,9 @@ ship a CLI and an app keep them in step).
    update shows the standard dialog: what is new, Skip This Version, Remind Me Later, Update Now. `bosun update`
    stays the one updater, of bosun and of the app.
 3. **Open Console** (⌘O) opens the web console in the default browser, signed in. The console runs all the time,
-   as a launchd job like the watchdog, while bosun runs.
+   as a launchd job like the watchdog, while bosun runs. (Built since beside it: **Open Orchestrator** and **Attach to
+   Session**, Terminal on `bosun attach <orchestrator>` and on `bosun attach`, greyed while the orchestrator's window,
+   or any window, is not open; closing the Terminal only detaches.)
 4. **Quit bosun…** (⌘Q) stops bosun cleanly (below), after a short dialog. (Built since as two items, by [the
    control panel](control-panel.md#stop-and-quit): "Stop bosun…", this quit's flow with the app staying, and "Quit
    bosun.app", which leaves bosun running unless you choose otherwise.)
@@ -224,7 +226,8 @@ Calls made from the research and the builder check, to check while reading:
   order of `problems`, then each window waiting at a prompt that the `waiting` check has not named yet, which no level
   counts), so the app can offer to open one (`bosun attach <window>`), and `clearable` (added under contract 1 with
   bosun.app 0.1.5): how many of `problems` `bosun status --clear` would hide now, 0 meaning the app offers no
-  Clear Warnings. Its level comes
+  Clear Warnings, and `orchestrator` (added under contract 1 too, with bosun.app 0.1.5): the orchestrator's window name while
+  that window is open, else null, for Open Orchestrator. Its level comes
   from what the console's health view and the watchdog already compute (`lib/console_sessions.py`,
   `lib/watchdog.py`), in one pure function, so the menu, the console and the watchdog never disagree.
   Built as `lib/menu_status.py` (the pure function, `snapshot`) and `lib/menu_status_live.py` (its facts, read-only,

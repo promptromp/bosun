@@ -2474,6 +2474,8 @@ windows="$(tmux -L "$SOCKET" list-windows -t "=smoke" -F '#{window_name}' 2>/dev
 check "start creates one window per session" test "$windows" = "alpha beta gamma "
 tmux -L "$SOCKET" new-window -d -t "=smoke" -n at-a-screen "bash -c '(exec -a fake-claude sleep 60); true'"
 check "the watchdog sees a Claude that has no session yet" wait_for 30 bash -c '"$1" watchdog --facts | jq -e ".windows[] | select(.name == \"at-a-screen\") | .starting_pid > 0 and .agent_pid == null" >/dev/null' _ "$BOSUN"
+check "... and sessions lists it waiting at its start screen, with no session" wait_for 30 bash -c 'BOSUN_START_SCREEN_SECONDS=0.01 "$1" sessions --json | jq -e ".[] | select(.name == \"at-a-screen\") | .agent | .status == \"waiting\" and .waitingFor == \"start screen\" and .sessionId == null and .harness == \"claude\"" >/dev/null' _ "$BOSUN"
+check "... though not before it has run that long" bash -c 'BOSUN_START_SCREEN_SECONDS=3600 "$1" sessions --json | jq -e ".[] | select(.name == \"at-a-screen\") | .agent == null" >/dev/null' _ "$BOSUN"
 tmux -L "$SOCKET" kill-window -t "=smoke:at-a-screen"
 check "windows are found without a UTF-8 locale too" bash -c 'LC_ALL=C "$1" sessions --json | jq -e "[.[] | select(.name == \"alpha\")] | .[0].window == true" >/dev/null' _ "$BOSUN"
 # -S -200: the launch line (its --settings JSON) wraps over more rows than the window shows.
@@ -2616,7 +2618,7 @@ beta_pid="$(pgrep -P "$beta_pane" | head -1)"
 printf '{"pid":%d,"status":"idle","version":"2.0.0","statusUpdatedAt":%d}' "$beta_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$beta_pid.json"
 check "an bosun session from before model/effort settings is moved onto them" contains "$("$BOSUN" refresh --dry-run beta 2>&1)" "beta: would restart (model/effort -/- -> opus/medium"
 printf '{"pid":%d,"status":"waiting","version":"2.0.0","statusUpdatedAt":%d}' "$gamma_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$gamma_pid.json"
-check "refresh leaves a session waiting for you alone" contains "$("$BOSUN" refresh --dry-run gamma 2>&1)" "gamma: waiting (a permission prompt or question waits for you); leaving alone"
+check "refresh leaves a session waiting for you alone" contains "$("$BOSUN" refresh --dry-run gamma 2>&1)" "gamma: waiting (a permission prompt, a question or a dialog of its own waits for you); leaving alone"
 check "send refuses a session waiting for you" contains "$("$BOSUN" send gamma hello 2>&1)" "not pasting into it"
 
 section console-sessions "console sessions and health (these fake Claude windows; it never starts Claude)" needs refresh covers 'libexec/bosun-console,libexec/bosun-watchdog,libexec/bosun-sessions,lib/console_*.py'
@@ -3781,7 +3783,7 @@ touch "$WORK/flip.waiting"
 wait "$waiting_send"
 waiting_rc=$?
 check "send refuses a window that began waiting at a prompt while send waited" bash -c '
-  [ "$1" -ne 0 ] && grep -q "is waiting (a permission prompt or question waits for you there); not pasting" "$2"' _ "$waiting_rc" "$WORK/flipping.out"
+  [ "$1" -ne 0 ] && grep -q "is waiting (a permission prompt, a question or a dialog of its own waits for you there); not pasting" "$2"' _ "$waiting_rc" "$WORK/flipping.out"
 check "... and pasted nothing there" bash -c '! tmux -L "$1" capture-pane -p -t =smoke:flipping | grep -q hello' _ "$SOCKET"
 tmux -L "$SOCKET" new-window -d -t "=smoke:" -n paned "$WORK/flip-claude clear; sleep 1"
 wait_for 30 claude_in paned
@@ -4626,7 +4628,7 @@ section status-json "status --json (the menu bar app's one source of how bosun i
 said_has() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(not eval(sys.argv[2]))' "$1" "$2"; }
 status_out="$("$BOSUN" status --json </dev/null)"
 status_rc=$?
-check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention clearable logs".split())'
+check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention clearable orchestrator logs".split())'
 check "... exit 0" test "$status_rc" -eq 0
 check "... its console is not running and the address, which carries the token, is never in it" said_has "$status_out" 'd["console"] == {"running": False, "url": None} and "?t=" not in json.dumps(d)'
 away_from_midnight() {

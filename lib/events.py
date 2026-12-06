@@ -64,6 +64,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity
+import agent_files
 import agent_state
 import approvals
 import event_lanes
@@ -513,8 +514,8 @@ def waiting_windows(config: Config, facts: Facts, state: State, now: datetime, r
         if key in state.waiting_seen or waited < config.waiting_seconds:
             continue
         state.waiting_seen = [*state.waiting_seen, key][-WAITING_SEEN_KEEP:]
-        question = asked(config, name, entry)
-        summary = f"waiting at a permission prompt or a question for {waited / 60:.0f} min{question}"
+        question = "" if agent_files.at_own_dialog(entry) else asked(config, name, entry)
+        summary = f"waiting at {agent_files.waits_at(entry)} for {waited / 60:.0f} min{question}"
         found.append(new_event("waiting", window=name, origin=name, summary=summary, now=now))
     return found
 

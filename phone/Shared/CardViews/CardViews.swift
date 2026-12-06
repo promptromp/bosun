@@ -109,9 +109,10 @@ struct CardButtons: View {
         .accessibilityIdentifier("card-recommended")
       }
       if let url = CardLink.choose(askId: state.askId) {
-        Link(destination: url) { Label("Choose…", systemImage: "list.bullet") }
+        Link(destination: url) { Label("Choose…", systemImage: "list.bullet").foregroundStyle(.white) }
           .font(.caption)
           .fixedSize()
+          .tint(Palette.Card.quiet)
       }
     }
     .buttonStyle(.borderedProminent)
@@ -128,9 +129,21 @@ struct CardButtons: View {
         Label(CardActions.denyLabel(askId: state.askId), systemImage: "xmark").foregroundStyle(.white)
       }
       .tint(Palette.Card.quiet)
-      if let url = CardLink.voice(askId: state.askId) {
-        Link(destination: url) { Label("Voice", systemImage: "mic") }
+      // A proposal takes no spoken answer (bosun records none for it): in Voice's place, Other…, its page in the app
+      // with the box open for my own words. A fourth button would not fit: Approve wrapped onto two lines.
+      if CardActions.offersOther(askId: state.askId) {
+        if let url = CardLink.other(askId: state.askId) {
+          Link(destination: url) { Text(CardActions.otherLabel).lineLimit(1).foregroundStyle(.white) }
+            .font(.caption)
+            .fixedSize()
+            .tint(Palette.Card.quiet)
+            .accessibilityIdentifier("card-other")
+        }
+      } else if let url = CardLink.voice(askId: state.askId) {
+        // Reject's quiet pill and white words: untinted, the link drew pale words on a pale pill.
+        Link(destination: url) { Label("Voice", systemImage: "mic").foregroundStyle(.white) }
           .font(.caption)
+          .tint(Palette.Card.quiet)
       }
     }
     .buttonStyle(.borderedProminent)

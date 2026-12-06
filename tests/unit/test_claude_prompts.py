@@ -17,6 +17,7 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import agent_files
 import claude_prompts
 import claude_state
 import signals
@@ -487,6 +488,24 @@ class TestDialog(unittest.TestCase):
                 keys.add(ask.key)
             self.assertEqual(len(keys), 1)
 
+    def test_own_dialog_is_a_dialog_whatever_is_pending(self) -> None:
+        """A record waiting at Claude Code's own dialog (waitingFor "dialog open"): its turn's pending call
+        and its PermissionRequest are no answer to this screen, and nothing of the screen is copied."""
+        unresolved, lines, since = perm_digit()
+        after = since + timedelta(seconds=20)
+        ask = read_ask(
+            WINDOW, unresolved, signals_of(*lines), since, after, own_screen=agent_files.OWN_DIALOG
+        )
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key, ask.started), ("dialog", f"wait-{ms(since)}", since))
+        self.assertEqual((ask.options, ask.yes, ask.no, ask.takes_text), ((), None, None, False))
+        self.assertEqual(ask.body, claude_prompts.OWN_SCREEN_BODIES[agent_files.OWN_DIALOG])
+        self.assertFalse(claude_prompts.ask_verifiable(ask))
+        # Under 5 s it waits like any other dialog with no call.
+        self.assertIsNone(
+            read_ask(WINDOW, unresolved, signals_of(*lines), since, since, own_screen=agent_files.OWN_DIALOG)
+        )
+
     def test_fresh_wait_without_call_is_left_out(self) -> None:
         line = notification("permission_prompt", "Claude needs your permission", T0)
         self.assertIsNone(ask_of([], [line], T0, timedelta(seconds=3)))
@@ -897,7 +916,7 @@ class TestScreenShows(unittest.TestCase):
         self.assertFalse(claude_prompts.screen_shows(permission("touch probe"), screen("q-digit-shown")))
 
     def test_a_dialog_is_never_shown(self) -> None:
-        dialog = claude_prompts.dialog_ask(WINDOW, "wait-1", [], T0)
+        dialog = claude_prompts.dialog_ask(WINDOW, "wait-1", "", T0)
         self.assertFalse(claude_prompts.screen_shows(dialog, screen("perm-digit-shown")))
 
 
@@ -1007,6 +1026,27 @@ class TestReader(unittest.TestCase):
         self.assertIsNone(
             claude_state.read_ask({**self.agent, "status": "busy"}, self.state, WINDOW, self.now)
         )
+
+    def test_own_dialog_reads_as_a_dialog(self) -> None:
+        agent = {**self.agent, "waitingFor": agent_files.OWN_DIALOG}
+        ask = claude_state.read_ask(agent, self.state, WINDOW, self.now)
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("dialog", f"wait-{self.agent['statusUpdatedAt']}"))
+        # A tool's permission prompt (Claude Code's default waitingFor) reads as before.
+        agent = {**self.agent, "waitingFor": "permission prompt"}
+        ask = claude_state.read_ask(agent, self.state, WINDOW, self.now)
+        assert ask is not None
+        self.assertEqual(ask.kind, "permission")
+
+    def test_a_start_screen_stand_in_reads_as_a_dialog(self) -> None:
+        """What `bosun sessions` lists for an agent with no record yet: no session, transcript or folder."""
+        started = int(self.now.timestamp()) - 60
+        agent = agent_files.start_screen("claude", 41, started, self.now.timestamp())
+        assert agent is not None
+        ask = claude_state.read_ask(agent, self.state, WINDOW, self.now)
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.key), ("dialog", f"wait-{started * 1000}"))
+        self.assertEqual(ask.body, claude_prompts.OWN_SCREEN_BODIES[agent_files.START_SCREEN])
 
     def test_no_transcript_yet(self) -> None:
         reader = claude_state.PROFILE.asks

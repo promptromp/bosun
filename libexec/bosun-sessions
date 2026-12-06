@@ -7,8 +7,10 @@
 # configured model, effort and agent, the conversation its next launch takes up (`conversation`:
 # today's for the orchestrator, a fresh one refresh named, else the window's), whether the window
 # exists, and, when an agent runs in it, under
-# `agent`: which one (`harness`), its pid, status (and when it last changed), version, session id, name
-# and transcript path.
+# `agent`: which one (`harness`), its pid, status (and when it last changed), what a waiting one waits at
+# (`waitingFor`, as its record says), version, session id, name and transcript path. An agent that has run
+# for a while without a session (on its folder trust, sign-in or first-run screen) is listed waiting at its
+# start screen, with no session (`waitingFor`: start screen; agent_files.start_screen).
 #   --json  one JSON array instead of the table (what `bosun learn` and `console` read)
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
@@ -32,6 +34,13 @@ specs=""
 live=""
 session_exists && live="$(tmux_cmd list-windows -t "=$BOSUN_SESSION_NAME" -F '#{window_name}	#{pane_current_path}	#{pane_pid}')"
 
+harness_of() { # <name> <configured harness or ->
+  case "$2" in
+    "" | -) window_harness "$1" ;;
+    *) printf '%s\n' "$2" ;;
+  esac
+}
+
 # One window as a JSON object: name, kind, dir, model, effort, harness (configured), window (exists), agent
 # (what runs in it, or null).
 window_json() { # <name> <dir> <kind> <model> <effort> <harness>
@@ -39,7 +48,13 @@ window_json() { # <name> <dir> <kind> <model> <effort> <harness>
   pane_pid="$(awk -F'\t' -v name="$1" '$1 == name { print $3; exit }' <<<"$live")"
   if [ -n "$pane_pid" ]; then
     exists=true
-    agent_pid="$(agent_pid_under "$pane_pid")" && described="$(agent_state describe "$agent_pid")" || described="null"
+    if agent_pid="$(agent_pid_under "$pane_pid")"; then
+      described="$(agent_state describe "$agent_pid")"
+    elif agent_pid="$(agent_pid_starting "$pane_pid")"; then
+      # the configured harness (window_specs: the orchestrator's, sessions.yml's or BOSUN_HARNESS); the
+      # check-in window's "-" names none
+      described="$(agent_state starting "$(harness_of "$1" "$6")" "$agent_pid")"
+    fi
   fi
   jq -cn --arg name "$1" --arg dir "$2" --arg kind "$3" --arg model "$4" --arg effort "$5" --arg harness "$6" \
     --arg conversation "$(expected_session_name "$1")" --argjson exists "$exists" --argjson agent "${described:-null}" \

@@ -265,6 +265,7 @@ def detect(config_dir: Path, now: datetime | None = None) -> Facts:
         aws_sso_profiles=aws_sso_profiles(home / ".aws" / "config"),
         slack_plugin=claude_state.slack_plugin_mcp_config() is not None,
         bypass_accepted=claude_state.bypass_accepted(),
+        agent_default=claude_state.saved_model(),
         ready_agents=ready_agents(),
         asked_harness=os.environ.get("BOSUN_HARNESS", ""),
         asked_channel=os.environ.get(CHANNEL_VARIABLE, ""),

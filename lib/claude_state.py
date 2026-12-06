@@ -98,6 +98,7 @@ from agent_files import (
     LaunchSettings,
     Profile,
     Screen,
+    at_own_dialog,
     command_line,
     emit,
     never_asks,
@@ -172,7 +173,12 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime |
     session = agent.get("sessionId")
     found = signals.Signals.load(state, window, session if isinstance(session, str) else None)
     return claude_prompts.read_ask(
-        window, claude_prompts.pending_calls(entries, found), found, since, now or datetime.now(UTC)
+        window,
+        claude_prompts.pending_calls(entries, found),
+        found,
+        since,
+        now or datetime.now(UTC),
+        own_screen=str(agent["waitingFor"]) if at_own_dialog(agent) else None,
     )
 
 
@@ -714,6 +720,15 @@ def bypass_accepted() -> bool:
     """Whether someone accepted the warning that --dangerously-skip-permissions shows once per machine:
     its cursor starts on "No, exit", so an unattended window never gets past it."""
     return (read_object(SETTINGS_FILE) or {}).get("skipDangerousModePermissionPrompt") is True
+
+
+def saved_model() -> tuple[str, str]:
+    """The model and effort Claude Code starts a session with when it is given neither: what /model and
+    /effort last saved in ~/.claude/settings.json (`model`, `effortLevel`); "" for one never saved, which
+    leaves Claude Code's own choice for the plan."""
+    saved = read_object(SETTINGS_FILE) or {}
+    model, effort = saved.get("model"), saved.get("effortLevel")
+    return (model if isinstance(model, str) else "", effort if isinstance(effort, str) else "")
 
 
 def settings_allow_list(path: Path) -> list[Any] | None:
@@ -1926,11 +1941,12 @@ def cmd_registered(args: list[str]) -> int:
 
 def describe(pid: str) -> dict[str, Any] | None:
     """What `bosun sessions` shows of a running Claude: its record's fields (statusUpdatedAt: when
-    its status last changed, epoch milliseconds) and transcript."""
+    its status last changed, epoch milliseconds; waitingFor: what a waiting one waits at, see
+    agent_files.OWN_DIALOG) and transcript."""
     entry = record(pid)
     if entry is None:
         return None
-    keys = ("pid", "sessionId", "name", "status", "statusUpdatedAt", "version", "cwd")
+    keys = ("pid", "sessionId", "name", "status", "statusUpdatedAt", "waitingFor", "version", "cwd")
     described = {key: entry.get(key) for key in keys}
     path = transcript_of(entry)
     described["transcript"] = str(path) if path else None

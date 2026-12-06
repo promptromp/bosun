@@ -159,11 +159,18 @@ def repo_choices(facts: Facts, answers: Answers) -> list[RepoChoice]:
     return choices[:MAX_TOGGLES]
 
 
-def repo_screen(top: Sequence[str], choices: Sequence[RepoChoice], chosen: set[str]) -> str:
+def used_label(prompts: int, days: int) -> str:
+    """A repo's count, said plainly: the prompts you typed there, in any agent, over the history read."""
+    if not prompts:
+        return ""
+    return f"you typed {prompts} {'prompt' if prompts == 1 else 'prompts'} here in the last {days} days"
+
+
+def repo_screen(top: Sequence[str], choices: Sequence[RepoChoice], chosen: set[str], days: int) -> str:
     width = max((len(choice.directory) for choice in choices), default=0)
     lines = [*top]
     for number, choice in enumerate(choices, 1):
-        used = f"{choice.prompts} prompts" if choice.prompts else ""
+        used = used_label(choice.prompts, days)
         mark = toggle(choice.directory in chosen, number)
         lines.append(f"  {mark}  {choice.directory:<{width}}  {dim(used)}".rstrip())
     if not choices:
@@ -198,7 +205,7 @@ def ask_repos(ui: Ui, facts: Facts, answers: Answers, machine: Machine, top: Seq
     choices = repo_choices(facts, answers)
     chosen = {r.dir for r in answers.repos}
     while True:
-        ui.show(repo_screen(top, choices, chosen))
+        ui.show(repo_screen(top, choices, chosen, facts.history_days))
         digits = [str(n) for n in range(1, min(len(choices), MAX_TOGGLES) + 1)]
         key = pressed(ui, [*digits, "a", ENTER])
         if key == ENTER:
@@ -408,24 +415,41 @@ def ask_features(ui: Ui, facts: Facts, answers: Answers, top: Sequence[str]) -> 
     return replace(answers, **picked.changes)
 
 
-def model_options(answers: Answers) -> list[Option]:
+def agent_default_option(facts: Facts, answers: Answers) -> Option:
+    """The first choice: no model named, so the windows start as your own sessions do."""
+    agent = agent_state.AGENTS[agent_state.ORCHESTRATOR_HARNESS].PROFILE.display_name
+    model, effort = facts.agent_default
+    now = ", ".join(part for part in (model, effort and f"{effort} effort") if part)
+    preview = (
+        f"Now {now}, as /model and /effort last saved it."
+        if now
+        else f"Now {agent}'s own choice for your plan.",
+        "A /model or /effort in your own sessions moves bosun's windows too.",
+    )
+    changes = {"model": init_plan.AGENT_DEFAULT}
+    recommended = answers.model == init_plan.AGENT_DEFAULT
+    return Option("1", f"{agent}'s default", changes, preview, recommended=recommended)
+
+
+def model_options(facts: Facts, answers: Answers) -> list[Option]:
     known = (
         ("opus", "The strongest, and the one that uses your plan's limits fastest."),
         ("sonnet", "Cheaper, and enough for most of the work in a repo."),
     )
-    names = [name for name, _ in known]
-    options = [
+    names = [init_plan.AGENT_DEFAULT, *(name for name, _ in known)]
+    options = [agent_default_option(facts, answers)]
+    options += [
         Option(str(n), name, {"model": name}, (text,), recommended=name == answers.model)
-        for n, (name, text) in enumerate(known, 1)
+        for n, (name, text) in enumerate(known, 2)
     ]
     if answers.model not in names:
-        keep = Option("3", f"{answers.model}, as now", {"model": answers.model}, recommended=True)
+        keep = Option("4", f"{answers.model}, as now", {"model": answers.model}, recommended=True)
         options.append(keep)
     return options
 
 
-def ask_model(ui: Ui, answers: Answers, top: Sequence[str]) -> Answers:
-    picked = choose(ui, top, model_options(answers))
+def ask_model(ui: Ui, facts: Facts, answers: Answers, top: Sequence[str]) -> Answers:
+    picked = choose(ui, top, model_options(facts, answers))
     return replace(answers, **picked.changes)
 
 
@@ -696,7 +720,7 @@ def ask_all(ui: Ui, facts: Facts, answers: Answers, machine: Machine) -> Answers
         answers = ask_harness(ui, facts, answers, top("Which agent should run the repo sessions?"))
     on_claude = answers.harness == agent_state.ORCHESTRATOR_HARNESS
     who = "sessions" if on_claude else "orchestrator"
-    answers = ask_model(ui, answers, top(f"Which model should the {who} use?"))
+    answers = ask_model(ui, facts, answers, top(f"Which model should the {who} use?"))
     answers = ask_advisor(ui, answers, top("Should a stronger model advise Claude's windows?", ADVISOR_INTRO))
     if on_claude:
         answers = ask_permissions(ui, answers, top("How should repo sessions handle permissions?"))

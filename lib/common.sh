@@ -157,7 +157,7 @@ set_defaults() {
   # after this many hours without one, so the chores still run; 0 sends every check-in.
   BOSUN_CHECKIN_MAX_QUIET_HOURS="4"
   # When a Claude window (the orchestrator: check-ins pause meanwhile) has waited this long at a
-  # permission prompt or question, the watchdog alerts you with `bosun alert`. 0: never.
+  # permission prompt, a question or a dialog of its own, the watchdog alerts you with `bosun alert`. 0: never.
   BOSUN_ALERT_WAITING_MINUTES="30"
   # Your Slack member id: alerts also DM you there (see `bosun alert --help`). Empty: macOS
   # notification only.
