@@ -755,7 +755,10 @@ Still open: which order of two writers makes that screen, and whether the backgr
 task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section
 `three-agents` and the Docker first day's `the_first_day_mixed`. It made the Codex stand-in read a paste as one
 prompt (bracketed paste, as Codex does) and the `agy` stand-in act on a hand-over's ask alone, and a task moved to a
-Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has.
+Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has. Its follow-up made the Claude
+Code stand-in read a paste as one prompt too, and the Claude Code and Codex stand-ins run a hand-over's ask as the `agy`
+stand-in does, so each window files its own report; the section keeps only the restarts no other section makes (refresh's
+of the Codex window, Codex's and `agy`'s for an update), about half its time (158 s to 74 s, run back to back).
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
