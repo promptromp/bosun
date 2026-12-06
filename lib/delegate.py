@@ -485,9 +485,12 @@ def can_use_subagents(args: argparse.Namespace) -> bool:
     """The preamble names Claude Code's Agent tool, which only an agent whose profile says `subagents`
     has; any other agent runs the task at its own settings. --print shows what the default agent gets."""
     target = args.window or args.start
-    if not target:
-        return True
-    agent = agent_state.AGENTS.get(window_harness(target))
+    return window_has_subagents(target) if target else True
+
+
+def window_has_subagents(window: str) -> bool:
+    """Whether the agent of <window> has subagents (its profile's `subagents`), so a task can run in one."""
+    agent = agent_state.AGENTS.get(window_harness(window))
     return agent is not None and agent.PROFILE.subagents
 
 
@@ -589,10 +592,11 @@ def check_update_request(args: argparse.Namespace) -> None:
         raise DelegateError("--update needs the update text: --details '<text>' or --details - <<'EOF'")
 
 
-def render_moved_task(item_id: str, delegation: dict[str, Any], details: str) -> str:
+def render_moved_task(item_id: str, delegation: dict[str, Any], details: str, window: str) -> str:
     """The whole task again, from what the ledger kept of the hand-over, led by the move and the
-    update, for a window that has never seen it. An item a window took on itself had no hand-over:
-    it goes with the header, the lead and the shared rules, no type's rules."""
+    update, for <window>, which has never seen it (in a subagent where its agent has them, as a
+    hand-over). An item a window took on itself had no hand-over: it goes with the header, the lead
+    and the shared rules, no type's rules."""
     direct = delegation["task"] == DIRECT_TASK
     chosen = [] if direct else chosen_types(delegation["task"], load_task_types())
     header = argparse.Namespace(
@@ -603,7 +607,8 @@ def render_moved_task(item_id: str, delegation: dict[str, Any], details: str) ->
         details=delegation.get("details"),
     )
     model, effort = task_model_effort(chosen, None, None) if chosen else (SESSION, SESSION)
-    preamble = subagent_preamble(model, effort) if (model, effort) != (SESSION, SESSION) else ""
+    wants_own_settings = (model, effort) != (SESSION, SESSION)
+    preamble = subagent_preamble(model, effort) if wants_own_settings and window_has_subagents(window) else ""
     began = "it was taken on" if direct else "its task was handed over"
     lead = (
         f"Ledger item {item_id} moves to this window from window {delegation['window']}, where "
@@ -628,7 +633,7 @@ def move(args: argparse.Namespace, delegation: dict[str, Any], details: str) -> 
     item_id, old, new = args.update, delegation["window"], args.window
     if new == old:
         raise DelegateError(f"{item_id} is already delegated to {old}; drop --window to update it there")
-    text = render_moved_task(item_id, delegation, details)
+    text = render_moved_task(item_id, delegation, details, new)
     if send(new, text) != 0:
         raise DelegateError(f"the task was not delivered to {new} (see above); {item_id} stays with {old}")
     told = send("--id", item_id, old, stop_notice(item_id, new)) == 0
