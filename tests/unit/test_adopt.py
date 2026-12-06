@@ -373,6 +373,30 @@ class ForgetTest(AdoptCase):
         found = adoption.find(self.state, "acme-api")
         self.assertEqual(found.id if found else None, OTHER)
 
+    def test_adopting_what_the_table_has_already_puts_nothing_aside_for_forget_to_put_back(self) -> None:
+        self.agent.table["acme-api"] = Recorded(ID, str(self.repo), {"id": ID, "cwd": str(self.repo)})
+        status, out, _ = self.run_adopt(*self.listed(), "--replace", "--harness", "fake")
+        self.assertEqual(status, 0)
+        self.assertNotIn("puts", out.split("undo")[1].splitlines()[0])
+        self.assertEqual(self.run_adopt(*self.listed(), "--harness", "fake")[0], 0)  # again: changes nothing
+        status, out, _ = self.forget("--kind", "session")
+        self.assertEqual(status, 0)
+        self.assertEqual(self.agent.table, {})
+        self.assertIsNone(adoption.find(self.state, "acme-api"))
+        self.assertIn("acme-api's next start begins a new conversation", out)
+        self.assertNotIn("--replace", out)
+
+    def test_forget_leaves_what_it_replaced_where_another_window_has_it_now(self) -> None:
+        self.agent.table["acme-api"] = Recorded(OTHER, str(self.repo), {"id": OTHER, "cwd": str(self.repo)})
+        self.assertEqual(self.run_adopt(*self.listed(), "--replace", "--harness", "fake")[0], 0)
+        self.agent.table["acme-web"] = Recorded(OTHER, str(self.repo), {"id": OTHER, "cwd": str(self.repo)})
+        status, out, _ = self.forget("--kind", "session")
+        self.assertEqual(status, 0)
+        self.assertNotIn("acme-api", self.agent.table)
+        self.assertIn(f"{OTHER} is acme-web's conversation now, so it is not put back", out)
+        self.assertIn("acme-api's next start begins a new conversation", out)
+        self.assertIn(f"undo          bosun adopt acme-api {ID} --harness fake\n", out)
+
     def test_forget_with_nothing_replaced_says_the_next_start_is_a_new_conversation(self) -> None:
         self.run_adopt(*self.listed(), "--harness", "fake")
         out = self.forget("--kind", "session")[1]

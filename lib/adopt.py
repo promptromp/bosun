@@ -209,7 +209,7 @@ def gather(request: Request, state_dir: Path, sessions_path: Path) -> Facts:
         "on_record": on_record,
         "adopted": adoption.find(state_dir, request.name),
         "record_holder": agent.live_pid(on_record.id) if on_record else None,
-        "elsewhere": elsewhere(request, agent, state_dir) if found is not None else (),
+        "elsewhere": others_with(request.agent, request.session_id, request.name, state_dir) if found else (),
     }
     if found is not None and found.folder:
         facts.update(folder_facts(found))
@@ -218,14 +218,13 @@ def gather(request: Request, state_dir: Path, sessions_path: Path) -> Facts:
     return Facts(**facts)  # type: ignore[arg-type]
 
 
-def elsewhere(request: Request, agent: Agent, state_dir: Path) -> tuple[str, ...]:
-    """The other names the conversation is on record under: in its agent's table, or adopted."""
-    named = set(agent.names_of(request.session_id))
+def others_with(harness: str, session_id: str, name: str, state_dir: Path) -> tuple[str, ...]:
+    """The names other than <name> that <harness>'s conversation <session_id> is on record under: in its
+    agent's table, or adopted."""
+    named = set(AGENTS[harness].names_of(session_id)) if harness in AGENTS else set()
     adopted = adoption.read(state_dir).values()
-    named |= {
-        each.name for each in adopted if each.id == request.session_id and each.harness == request.agent
-    }
-    named.discard(request.name)
+    named |= {each.name for each in adopted if each.id == session_id and each.harness == harness}
+    named.discard(name)
     return tuple(sorted(named))
 
 
@@ -492,8 +491,8 @@ def action_lines(request: Request, facts: Facts, backup: str = "") -> list[str]:
 
 
 def next_lines(request: Request, facts: Facts) -> list[str]:
-    replaced = facts.on_record is not None and not facts.claimed(request.session_id)
-    back = f"  (puts {facts.on_record.id} back)" if replaced and facts.on_record else ""
+    entry = (replaced_of(request, facts) or {}).get("entry")
+    back = f"  (puts {entry['id']} back)" if isinstance(entry, Mapping) and entry.get("id") else ""
     lines = [said("undo", f"bosun adopt --forget {request.window}{back}")]
     if request.add or request.listed:
         lines.append(said("next", f"bosun refresh {request.window}  (opens the window, resuming it)"))
@@ -517,10 +516,14 @@ def write_sessions(path: Path, text: str, stamp: str) -> str:
     return str(backup or "")
 
 
-def replaced_of(facts: Facts) -> dict[str, object] | None:
-    """What --replace puts aside, for --forget to put back: the table's entry, and the adoption it was."""
+def replaced_of(request: Request, facts: Facts) -> Mapping[str, object] | None:
+    """What --replace puts aside, for --forget to put back: the table's entry, and the adoption it was.
+    Adopting the conversation the table has already puts nothing aside, and keeps what its adoption had."""
     if facts.on_record is None:
         return None
+    if facts.on_record.id == request.session_id:
+        kept = facts.adopted.replaced if facts.adopted and facts.adopted.id == request.session_id else None
+        return kept or None
     found: dict[str, object] = {"entry": dict(facts.on_record.entry)}
     if facts.adopted is not None and facts.adopted.id == facts.on_record.id:
         found["adoption"] = facts.adopted.as_json()
@@ -539,7 +542,7 @@ def claim(request: Request, facts: Facts, state_dir: Path) -> None:
         facts.folder,
         datetime.now(UTC).isoformat(timespec="seconds"),
         greet=True,
-        replaced=replaced_of(facts),
+        replaced=replaced_of(request, facts),
     )
     adoption.put(state_dir, adopted)
     try:
@@ -626,6 +629,9 @@ class ForgetPlan:
     sessions_new: str | None = None  # sessions.yml without the entry adopt wrote; None: left as it is
     problems: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    entry: Mapping[str, object] | None = None  # what --replace put aside, to go back on the agent's table
+    old: Adoption | None = None  # the adoption it replaced, to go back in the record
+    taken_by: tuple[str, ...] = ()  # the windows that have what it put aside now, so it stays where it is
 
 
 def sessions_without(request: Forget, written: Mapping[str, str] | None, path: Path) -> dict[str, object]:
@@ -653,7 +659,12 @@ def plan_forget(request: Forget, state_dir: Path, sessions_path: Path) -> Forget
     found = sessions_without(request, adopted.listed, sessions_path)
     blocked = [window_open(request.window)] if request.window_open else holder_problems(holders)
     blocked += found.pop("problems", ())  # type: ignore[arg-type]
-    return ForgetPlan(adopted, holders, problems=tuple(blocked), **found)  # type: ignore[arg-type]
+    entry, old = put_aside(adopted)
+    taken_by = others_with(adopted.harness, str(entry["id"]), request.name, state_dir) if entry else ()
+    if taken_by:
+        entry, old = None, None
+    back = {"entry": entry, "old": old, "taken_by": taken_by}
+    return ForgetPlan(adopted, holders, problems=tuple(blocked), **found, **back)  # type: ignore[arg-type]
 
 
 def put_aside(adopted: Adoption) -> tuple[Mapping[str, object] | None, Adoption | None]:
@@ -665,40 +676,45 @@ def put_aside(adopted: Adoption) -> tuple[Mapping[str, object] | None, Adoption 
     return (entry if isinstance(entry, Mapping) and entry.get("id") else None), old
 
 
-def in_its_place(request: Forget, entry: Mapping[str, object] | None) -> str:
+def in_its_place(request: Forget, adopted: Adoption, plan: ForgetPlan) -> list[str]:
     """What the window resumes once its adoption is forgotten."""
-    if not entry:
-        return f"{request.window}'s next start begins a new conversation, never this one again"
-    put = "would put back" if request.dry_run else "put back"
-    return f"{put} {entry['id']} as {request.window}'s conversation (what --replace put aside)"
+    if plan.entry:
+        put = "would put back" if request.dry_run else "put back"
+        return [f"{put} {plan.entry['id']} as {request.window}'s conversation (what --replace put aside)"]
+    lines = [f"{request.window}'s next start begins a new conversation, never this one again"]
+    if plan.taken_by:
+        aside = (put_aside(adopted)[0] or {}).get("id")
+        names = " and ".join(f"{name}'s" for name in plan.taken_by)
+        lines.insert(
+            0, f"{aside} is {names} conversation now, so it is not put back (what --replace put aside)"
+        )
+    return lines
 
 
 def forget_lines(request: Forget, adopted: Adoption, plan: ForgetPlan, backup: str = "") -> list[str]:
     say = "would take" if request.dry_run else "took"
     off = f"{adopted.id} off {request.window}'s record ({table_of(adopted.harness)}, {adoption.FILE})"
     lines = [said("forgot", f"{say} {off}"), *(said("", note) for note in plan.notes)]
-    entry, _ = put_aside(adopted)
-    lines.append(said("", in_its_place(request, entry)))
+    lines += [said("", line) for line in in_its_place(request, adopted, plan)]
     if plan.sessions_new is not None and adopted.listed:
         saved = f" (backup: {backup})" if backup else ""
         lines.append(said("sessions.yml", f"{say} out {request.window}'s entry bosun adopt added{saved}:"))
         lines += [said("", line.rstrip()) for line in sessions_file.entry_lines(adopted.listed, 2)]
-    add = (" --add" if adopted.listed else "") + (" --replace" if entry else "")
+    add = (" --add" if adopted.listed else "") + (" --replace" if plan.entry else "")
     lines.append(said("undo", f"bosun adopt {request.window} {adopted.id} --harness {adopted.harness}{add}"))
     lines.append(said("", "the conversation itself is untouched: its agent still has it"))
     return lines
 
 
-def take_back(name: str, adopted: Adoption, state_dir: Path) -> None:
+def take_back(name: str, adopted: Adoption, plan: ForgetPlan, state_dir: Path) -> None:
     """<adopted> off the agent's table and the record, and what its --replace put aside back in its place."""
-    entry, old = put_aside(adopted)
     if adopted.harness in AGENTS:
         agent = AGENTS[adopted.harness]
         agent.unclaim(name, adopted.id)
-        if entry:
-            agent.restore(name, entry)
-    if old is not None:
-        adoption.put(state_dir, old)
+        if plan.entry:
+            agent.restore(name, plan.entry)
+    if plan.old is not None:
+        adoption.put(state_dir, plan.old)
     else:
         adoption.drop(state_dir, name)
 
@@ -713,7 +729,7 @@ def run_forget(request: Forget, state_dir: Path, sessions_path: Path, stamp: str
         try:
             if plan.sessions_new is not None:
                 backup = write_sessions(sessions_path, plan.sessions_new, stamp)
-            take_back(request.name, adopted, state_dir)
+            take_back(request.name, adopted, plan, state_dir)
         except OSError as exc:
             return refuse([str(exc)])
     print("\n".join(forget_lines(request, adopted, plan, backup)))
