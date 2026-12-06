@@ -4,7 +4,10 @@ import SwiftUI
 struct RequestView: View {
   @EnvironmentObject var model: PhoneModel
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
   let ask: Ask
+  /// Opened from an Other… (the card's, the Lock Screen card's, the Live Activity's): the box comes first.
+  private let startsOther: Bool
   @State private var typed = ""
   @State private var voiceOpen = false
   @State private var otherOpen = false
@@ -12,10 +15,18 @@ struct RequestView: View {
   @State private var noteSent = false
   /// The Other… field, focused when the page opens with the box open.
   @FocusState private var otherFocused: Bool
+  /// The field has had the keyboard once: a later return to the app leaves a keyboard I put away down.
+  @State private var otherFocusHeld = false
+  /// Bumped once the keyboard is up, to scroll Send into sight above it.
+  @State private var revealSend = 0
+  /// Bumped before each try at the keyboard, to bring the field's row into the form (a lazy one builds a row, and
+  /// runs its tasks, only once it is in sight: a long request or a large text size leaves the box below).
+  @State private var revealField = 0
 
   /// `startsOther`: opened from a card's Other…, with the box already open and its field focused.
   init(ask: Ask, startsOther: Bool = false) {
     self.ask = ask
+    self.startsOther = startsOther && ask.isProposal
     _otherOpen = State(initialValue: startsOther && ask.isProposal)
   }
 
@@ -26,6 +37,26 @@ struct RequestView: View {
   }
 
   var body: some View {
+    ScrollViewReader { proxy in
+      page
+        .onChange(of: revealField) { _, _ in proxy.scrollTo(OtherFocus.fieldRow, anchor: .center) }
+        .onChange(of: revealSend) { _, _ in
+          withAnimation { proxy.scrollTo(OtherFocus.sendRow, anchor: .bottom) }
+        }
+        // The box grows as the words wrap (at a large text size, after a few): Send stays above the keyboard.
+        .onChange(of: typed) { _, _ in
+          if otherFocusHeld { proxy.scrollTo(OtherFocus.sendRow, anchor: .bottom) }
+        }
+        // Opened from an Other…: the page, not the box's row, drives the keyboard, so it comes up wherever the box
+        // is.
+        .task { if startsOther { await focusOther() } }
+        .onChange(of: scenePhase) { _, phase in
+          if phase == .active, otherOpen, !otherFocusHeld { Task { await focusOther() } }
+        }
+    }
+  }
+
+  private var page: some View {
     BosunForm {
       Section {
         Text(header)
@@ -41,6 +72,8 @@ struct RequestView: View {
           Text(ask.effect).foregroundStyle(.secondary).accessibilityIdentifier("request-effect")
         }
       }
+      // Opened for my words: the box under the title, where the keyboard leaves it in sight.
+      if startsOther { otherSections }
       if ask.isCommand {
         CommandReview(ask: ask)
       } else if ask.needsMac {
@@ -48,7 +81,7 @@ struct RequestView: View {
       } else {
         answerSections
       }
-      if ask.isProposal { otherSections }
+      if ask.isProposal, !startsOther { otherSections }
     }
     .navigationTitle("Request")
     .navigationBarTitleDisplayMode(.inline)
@@ -87,26 +120,59 @@ struct RequestView: View {
         TextField("Approve but…, reject because…, a question", text: $typed, axis: .vertical)
           .focused($otherFocused)
           .accessibilityIdentifier("request-other-text")
-        Button("Send to the orchestrator") { sendNote() }
-          .disabled(ProposalNote.words(typed) == nil)
-          .accessibilityIdentifier("request-other-send")
+          .id(OtherFocus.fieldRow)
+        Button {
+          sendNote()
+        } label: {
+          // A filled button on the action's navy, so it reads as one (navy words alone read as plain text), with
+          // its own words' colour: the prominent style's white is hidden on dark mode's near-white navy, and on the
+          // pale grey it is while there are no words yet, which takes the muted ink instead.
+          Text("Send to the orchestrator").fontWeight(.semibold)
+            .foregroundStyle(ProposalNote.words(typed) == nil ? Palette.muted : Palette.onAction)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        // A rounded rectangle, not a capsule: at the largest text size the words take three lines.
+        .buttonBorderShape(.roundedRectangle(radius: 12))
+        .tint(Palette.action)
+        .disabled(ProposalNote.words(typed) == nil)
+        .accessibilityIdentifier("request-other-send")
+        .id(OtherFocus.sendRow)
       } header: {
         Text(CardActions.otherLabel)
       } footer: {
         Text(WhatHappens.proposalNote)
       }
-      // Opened for my words, so the keyboard comes up: from the card's Other… or the page's own button. The pause
-      // lets the push finish; a focus set while the page slides in is dropped.
-      .task {
-        try? await Task.sleep(for: .milliseconds(450))
-        otherFocused = true
-      }
+      // Opened by the page's own Other… (in sight, as just tapped): the keyboard comes up. From a card's, the page
+      // does it.
+      .task { if !startsOther { await focusOther() } }
     } else {
       Section {
         Button(CardActions.otherLabel) { otherOpen = true }
           .accessibilityIdentifier("request-other")
       } footer: {
         if let note = model.proposalNotes[ask.askId] { Text(ProposalNote.wroteLine(note)) }
+      }
+    }
+  }
+
+  /// Gives the field the keyboard, again until it holds: a focus set while the page slides in, or while the app is
+  /// still coming up from the Lock Screen or the background, is dropped.
+  private func focusOther() async {
+    for _ in 0..<OtherFocus.tries {
+      try? await Task.sleep(for: OtherFocus.pause)
+      if Task.isCancelled || otherFocusHeld { return }
+      guard scenePhase == .active else { continue }
+      revealField += 1
+      try? await Task.sleep(for: OtherFocus.settle)
+      otherFocused = true
+      try? await Task.sleep(for: OtherFocus.settle)
+      if otherFocused {
+        otherFocusHeld = true
+        // Once the keyboard has slid up: the form keeps the field in sight, but Send, under it, behind the keys.
+        try? await Task.sleep(for: OtherFocus.keyboard)
+        revealSend += 1
+        return
       }
     }
   }
@@ -204,4 +270,16 @@ struct RequestView: View {
     Task { await model.answer(ask, text: text, via: via) }
     dismiss()
   }
+}
+
+/// How the Other… field gets the keyboard: a try after each pause, the focus read back after it settles.
+enum OtherFocus {
+  static let tries = 12
+  static let pause = Duration.milliseconds(350)
+  static let settle = Duration.milliseconds(150)
+  static let keyboard = Duration.milliseconds(400)
+  /// The row Send is in, scrolled to above the keyboard.
+  static let sendRow = "request-other-send-row"
+  /// The field's row, scrolled into the form before it is focused.
+  static let fieldRow = "request-other-field-row"
 }
