@@ -99,6 +99,15 @@ class CodexBoxTest(unittest.TestCase):
         capture = f"{CODEX} line one\n  line two\n{CODEX_STATUS}"
         self.assertEqual(codex_typed(capture), "line one\n  line two")
 
+    def test_0_174_s_box_between_two_rules_ends_at_the_lower_one(self) -> None:
+        # Recorded by the live suite's adopt-facts part: 0.174.0 draws the box between two rules, with its
+        # status lines right under the lower one and no blank line between.
+        self.assertEqual(codex_typed((CODEX_SCREENS / "idle-0.174.0.ansi").read_text()), "")
+        self.assertEqual(
+            codex_typed((CODEX_SCREENS / "paste-in-box-0.174.0.txt").read_text()),
+            "Reply with just: FX-PASTE-1\n  This second line, FX-PASTE-2, is part of the same prompt.",
+        )
+
     def test_the_box_is_the_last_mark_not_an_earlier_prompt(self) -> None:
         box = f"\x1b[1m{CODEX}\x1b[0m \x1b[2mAsk Codex\x1b[0m"
         capture = f"{CODEX} an earlier prompt\n• OK\n\n{box}\n{CODEX_STATUS}"

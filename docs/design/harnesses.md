@@ -208,7 +208,12 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
     No, and tell Codex what to do differently (esc)` and `Press enter to confirm or esc to cancel`. Esc
     interrupts the turn ("Conversation interrupted"), and the command does not run.
   - The lock screen above.
-  - The two-line paste in the box.
+  - The two-line paste in the box, and the box when it is empty (`idle-0.174.0.ansi`). 0.174.0 draws the box
+    between two rules, with the status lines (the model, the folder, the conversation's title, `← for agents · ?
+    for shortcuts`) right under the lower rule and no blank line between, where 0.166.0 left a blank line. The
+    box reader (`codex_typed_text`) ends the box at whichever comes first; before it did, the first live run on
+    0.174.0 read the status lines as unsent text, and `bosun send` never pasted into the repo window. The
+    stand-in still draws only the mark, so only the recorded screens and the live suite show this.
 
 Still open: which order of two writers makes the lock screen (only a second writer without `--no-daemon` was
 seen, while one with it held the conversation), whether a second `--no-daemon` writer gets it too, and whether the

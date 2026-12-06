@@ -91,7 +91,7 @@ from agent_files import (
     run_command,
     write_atomically,
 )
-from screen_text import NBSP, SGR, visible
+from screen_text import NBSP, SGR, is_rule, visible
 
 
 CODEX_MARK = "\u203a"  # the input line's prompt mark
@@ -102,11 +102,11 @@ CODEX_QUESTION_LINES = 6  # how far up from the bottom of the screen it can be
 
 
 # ---- the screen --------------------------------------------------------------------------------
-# Codex's input box is the last line starting with its mark, down to the first blank line, and "Ask Codex to
-# do anything" drawn dim when empty. It also shows its questions (approving a command, trusting a folder)
-# with that same mark on the first choice, and pressing Enter there answers them, so send asks about those
-# first. Its session file does not record them. A paste that is not a command does not come back as an
-# unknown one.
+# Codex's input box is the last line starting with its mark, down to the first blank line (0.166.0) or the
+# rule under it (0.174.0 draws the box between two rules), and "Ask Codex to do anything" drawn dim when
+# empty. It also shows its questions (approving a command, trusting a folder) with that same mark on the
+# first choice, and pressing Enter there answers them, so send asks about those first. Its session file does
+# not record them. A paste that is not a command does not come back as an unknown one.
 
 
 def codex_typed_text(lines: list[str]) -> str | None:
@@ -121,10 +121,16 @@ def codex_typed_text(lines: list[str]) -> str | None:
     )
     if start is None:
         return None
-    end = next((i for i in range(start + 1, len(lines)) if not SGR.sub("", lines[i]).strip()), len(lines))
+    end = next((i for i in range(start + 1, len(lines)) if box_ends(lines[i])), len(lines))
     texts = [visible(line).replace(NBSP, " ") for line in lines[start:end]]
     texts[0] = texts[0].removeprefix(CODEX_MARK)
     return "\n".join(texts).strip()
+
+
+def box_ends(line: str) -> bool:
+    """Whether the box ends at <line>: a blank line (0.166.0), or the rule under it (0.174.0, whose status
+    lines follow the rule with no blank line between)."""
+    return not SGR.sub("", line).strip() or is_rule(line)
 
 
 def codex_question(capture: str) -> bool:
