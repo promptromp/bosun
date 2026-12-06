@@ -729,7 +729,8 @@ class EntryPointTest(unittest.TestCase):
         code = self.run_old("hook.py", argv, prompt.encode(), BOSUN_EVENTS_ENABLED="1", BOSUN_RERUN="1")
         self.assertEqual(code, 0)
         log = self.hook_log(20, "ERROR")
-        self.assertIn("bosun hook: the ledger is format 99, newer than the installed bosun's 1 too", log)
+        installed = f"the installed bosun's {ledger.LEDGER_FORMAT} too"
+        self.assertIn(f"bosun hook: the ledger is format 99, newer than {installed}", log)
         self.assertIn("ERROR: bosun hook user-prompt --window exporter recorded nothing", log)
         self.assertFalse((self.out / "done").exists())
 

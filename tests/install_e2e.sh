@@ -342,7 +342,7 @@ releases_for_real() {
   "$bosun" ledger spawn --title "Before the update" --ask "Be migrated by it" --via "user: test" >/dev/null
   check "the next release is made: the patch commit, tagged $next, in the origin" a_next_release "$next"
   check "bosun update --check --json sees it, with its notes from the tag's message" bash -c '
-    "$1" update --check --json | jq -e --arg v "$2" ".available == true and .latest.version == \$v and (.latest.notes | contains(\"ledger goes to format 2\")) and .skipped == false and .error == null"' _ "$bosun" "$next"
+    "$1" update --check --json | jq -e --arg v "$2" --arg f "ledger goes to format $3" ".available == true and .latest.version == \$v and (.latest.notes | contains(\$f)) and .skipped == false and .error == null"' _ "$bosun" "$next" "$LN"
   check "... the check changed nothing: still one version folder, and the same version in use" test "$(version_folders)" = 1 -a "$(version_in_use)" = "$first_commit"
   check "bosun update --skip $next: --check says skipped, and still available" bash -c '
     "$1" update --skip "$2" >/dev/null && "$1" update --check --json | jq -e ".skipped == true and .available == true"' _ "$bosun" "$next"
@@ -350,7 +350,7 @@ releases_for_real() {
   cat "$out"
   check "... the version in use is the next release's commit, in a folder beside the first" test "$(version_in_use)" = "$(git -C "$OUT/next" rev-parse HEAD)" -a "$(version_folders)" = 2
   check "... and the install path is still a link to the one in use" test -L "$DIR" -a "$(readlink "$HOME/.local/bin/bosun")" = "$DIR/bin/bosun"
-  check "... the ledger went to format 2, with the patch's migration" test "$(jq -r '"\(.version) \(.update_patch)"' "$STATE/ledger.json")" = "2 migrated"
+  check "... the ledger went to format $LN, with the patch's migration" test "$(jq -r '"\(.version) \(.update_patch)"' "$STATE/ledger.json")" = "$LN migrated"
   check "bosun update --check --json: $next installed, up to date" bash -c '
     "$1" update --check --json | jq -e --arg v "$2" ".installed.version == \$v and .available == false and .error == null"' _ "$bosun" "$next"
   check "the jobs name the install path (the link), not the version's folder" bash -c '

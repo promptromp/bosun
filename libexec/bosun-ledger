@@ -46,6 +46,11 @@
 #   propose <id> [<action>] --tool <MCP tool> --args-json <JSON object | ->
 #                                                the same, with the exact outward call it stands
 #                                                for (an action spec; the action defaults to it)
+#     [--recap <text | ->]                       with any of them: the recap (what and why, what
+#                                                each answer leads to, the recommendation, if no
+#                                                answer), at most 400 characters on 4 lines, kept
+#                                                with it: my phone's card and `list` show it. The
+#                                                same proposal with a new recap only replaces it
 #   approve <id> --quote '<my exact words>'      I approved the pending proposal's action spec in
 #                                                chat: the guard lets exactly that call through,
 #                                                once, while my words say yes in the session: in
@@ -147,11 +152,13 @@
 # decision:<parent-id>/<id>, or decision:<YYYY-MM-DD>/<id> (UTC) when it belongs to no item). It reaches
 # my phone at once (the relay's report) and approves nothing when answered:
 #
-#   decide [<parent-id>] --subject TEXT [--option O --option O ...] [--details D | --details -]
+#   decide [<parent-id>] --subject TEXT [--option O --option O ...] [--recommend O]
+#          [--details D | --details -]
 #                                                record one, open; prints its id first. 2 to 6
 #                                                options, each one line of at most 40 characters
 #                                                with no '|' (the phone's buttons); the rest goes in
-#                                                --details. No --option: a question I answer
+#                                                --details. --recommend names one option, as
+#                                                written: the phone's star. No --option: a question I answer
 #                                                in my words (a budget, a name). The same open
 #                                                question again changes nothing. --question is
 #                                                --subject

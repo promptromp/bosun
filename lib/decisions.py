@@ -11,6 +11,7 @@ on the phone, goes back to the work that waits on it (`bosun delegate --update <
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -52,6 +53,18 @@ def option_problem(options: Sequence[str]) -> str | None:
     return None
 
 
+def recommended_problem(options: Sequence[str], recommended: str | None) -> str | None:
+    """Why <recommended> cannot be the recommended option (the phone's star): it is one of the options,
+    as written (spaces around it aside); a question for my words has none to recommend."""
+    if recommended is None:
+        return None
+    if not options:
+        return "--recommend names one of the options; a question for my words (no --option) has none"
+    if recommended.strip() not in [option.strip() for option in options]:
+        return f"--recommend {recommended!r} is not one of the options: name one as written (--option)"
+    return None
+
+
 def evidence_problem(evidence: str) -> str | None:
     """Why <evidence> is no record of my answer in chat, or None (the phone's answers are recorded by bosun
     itself, never through this command)."""
@@ -63,13 +76,25 @@ def evidence_problem(evidence: str) -> str | None:
     return None
 
 
-def new_item(
-    decision_id: str, subject: str, options: Sequence[str], details: str, parent: str | None, at: str
-) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Question:
+    """What a decision asks me: its subject, options (none: my words), the option I am advised to take
+    (recommended_problem has checked it) and the details."""
+
+    subject: str
+    options: Sequence[str]
+    details: str = ""
+    recommended: str | None = None
+
+
+def new_item(decision_id: str, asked: Question, parent: str | None, at: str) -> dict[str, Any]:
     """The decision item, open, before its `created` history entry."""
-    fields: dict[str, Any] = {"subject": subject, "options": [option.strip() for option in options]}
-    if details:
-        fields["details"] = details
+    subject = asked.subject
+    fields: dict[str, Any] = {"subject": subject, "options": [option.strip() for option in asked.options]}
+    if asked.recommended:
+        fields["recommended"] = asked.recommended.strip()
+    if asked.details:
+        fields["details"] = asked.details
     if parent:
         fields["parent"] = parent
     return {
@@ -110,8 +135,17 @@ def same_open(
 WORDS_ONLY = "none: answered in my words"
 
 
-def options_text(options: Sequence[str]) -> str:
-    return f" {SEPARATOR} ".join(options) if options else WORDS_ONLY
+def options_text(options: Sequence[str], recommended: str | None = None) -> str:
+    """The options in one line, the recommended one marked."""
+    marked = [f"{option} (recommended)" if option == recommended else option for option in options]
+    return f" {SEPARATOR} ".join(marked) if options else WORDS_ONLY
+
+
+def recommended_index(fields: Mapping[str, Any]) -> int | None:
+    """The recommended option's place among the options, 1-based, as the phone takes it; None for none."""
+    options = [str(option) for option in fields.get("options") or []]
+    recommended = fields.get("recommended")
+    return options.index(recommended) + 1 if recommended in options else None
 
 
 def line(item: Mapping[str, Any]) -> str:
@@ -119,7 +153,7 @@ def line(item: Mapping[str, Any]) -> str:
     fields = item.get("fields") or {}
     parts = [
         f"{item['id']} [{item['state']}] {item.get('title') or ''}",
-        f"options: {options_text(fields.get('options') or [])}",
+        f"options: {options_text(fields.get('options') or [], fields.get('recommended'))}",
     ]
     if fields.get("answer"):
         parts.append(f"answer: {fields['answer']}")

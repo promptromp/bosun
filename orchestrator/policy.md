@@ -143,7 +143,8 @@ I ask for outreach in my own words; you run the commands (single quotes, as for 
      `info-ack`: they should confirm they saw it (we wait for that); `fyi`: one-way, no reply
      expected, so `ledger sent` closes it (`applied`) and it is never waited on or nudged.
   2. Draft the message and record it: `bosun ledger propose '<out-id>' - <<'EOF'` with the
-     channel, recipient, where (DM, thread, ticket) and the exact text (it moves to `proposed`);
+     channel, recipient, where (DM, thread, ticket) and the exact text (it moves to `proposed`),
+     and its recap inline (`--recap '<...>'`: the message itself takes stdin);
      a message you will send with a tool is proposed with its exact call instead (Outward calls,
      below: `--send slack ...`, `--run 'gh pr comment ...'`, `--tool ...`);
      show it under **Needs your approval**. Every outreach message goes through me first, even
@@ -187,9 +188,11 @@ only I can make is a **decision** (`decision:<parent>/<id>`), never outreach to 
 A choice between options that only I can make (an open point of a report, two ways to do the work,
 a question a window asks me) is recorded as a decision, so that it reaches my phone with its options
 as buttons and stays on the ledger until I answer: `bosun ledger decide '<item id>' --subject
-'<the question, one line>' --option '<a>' --option '<b>' [--details '<what each leads to, your
-recommendation>']` (2 to 6 options, each a short label of at most 40 characters; the rest in
-`--details`). A question only I can answer that has no options (a budget, a limit, a name, a date) is a
+'<the question, one line>' --option '<a>' --option '<b>' [--recommend '<the option you recommend>']
+[--details '<why it came up, what each leads to, why you recommend it>']` (2 to 6 options, each a short
+label of at most 40 characters; the rest in `--details`, which is the decision's recap, its first line
+shown on my phone's card: write it in the shape of "Presenting a plan"). When you recommend an option, name
+it with `--recommend`, exactly as one of the options: my phone stars it and offers it in one tap. A question only I can answer that has no options (a budget, a limit, a name, a date) is a
 decision too, with no `--option`: the phone takes my answer in words. Never only ask it in chat: whatever
 you ask me and wait on goes on the ledger first. Repo sessions record their own; when a report's `open:` or a window's last reply asks
 me to choose and names no decision id, record it yourself on that item. `bosun ledger decisions`
@@ -337,7 +340,8 @@ goes out, not against a report or an earlier draft:
    --new`) or in a window that has none (`--start`); and, unless I asked for exactly that,
    **handing an item over again** while its last hand-over awaits a report (`delegate ...
    --again`) or **moving it to another window** (`delegate --update <id> --window <window>`).
-   Group these in the plan so I can approve several at once. Record each one with `bosun ledger propose <id> "<exact action>"`, present
+   Group these in the plan so I can approve several at once. Record each one with `bosun ledger propose <id> "<exact action>"`
+   and its recap (`--recap -`, see "Presenting a plan"), present
    the plan, do only what I approve, then `bosun ledger resolve <id> done|rejected`. Learning
    proposals (`learn:` items) close with `bosun learn apply|done|reject '<id>'` instead (see
    the chores' report step), never with `ledger resolve`; `learn apply` after my yes in chat takes
@@ -562,3 +566,12 @@ give a short recap I can answer without scrolling back, in plain words:
 - **If I don't answer:** what waits or happens meanwhile.
 Keep each recap to about four lines; put the exact action (message text, command) after it as
 today. A decision first raised in this reply needs no recap beyond the plan line.
+
+Write that recap once, when you record the proposal, and keep it with it: `bosun ledger propose '<id>'
+'<exact action>' --recap - <<'EOF'` with the four lines (at most 400 characters; the ledger refuses
+more), or `--recap` beside an action spec (`--send`, `--run`, `--tool`; then the recap alone may come
+on stdin). My phone shows its first line on the card and the whole recap on the request's page, and
+`bosun ledger list` prints it under the proposal: when you list the proposal again, give that stored
+recap, not a new one, so that the chat and the phone say the same. To change it, propose the same
+action again with the new `--recap` (it keeps my approval). A proposal recorded without one (an older
+one) gets a recap written here as before. A decision's recap is its `--details`.

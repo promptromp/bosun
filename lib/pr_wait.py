@@ -19,16 +19,18 @@ changes. It ends with one last line, as soon as one of these happens:
   queue. A failed merge-queue run with auto-merge off (`merged`). A failed check (`ready`).
 - **time limit** (exit 4): <for> seconds passed (7200, the most).
 
-Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. GitHub shows no
-"queued" field: `autoMergeRequest` is empty both while a PR waits in the queue and once it was dropped. So
-without --since, a merge group that started before the wait (up to LOOKBACK earlier: the merge was run a
-turn before) counts only if it was still running when the wait saw it, and one that started after always
-does: a run that had already failed before a re-queue must not end it. Pass the time the merge was queued
-as --since to count every group from then on, a run that already failed too.
+Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. `autoMergeRequest` is
+empty both while a PR waits in the queue and once it was dropped, so it reads the PR's current queue entry
+from its issue events (queue_watch.read_entry): a PR in the queue now is waited on, and only the runs created
+after its latest enqueue are its entry's. A re-queued PR's new runs may share the failed entry's branch, and a
+run that failed before the re-queue must not end the wait. When GitHub names no enqueue, without --since, a
+merge group that started before the wait (up to LOOKBACK earlier: the merge was run a turn before) counts only
+if it was still running when the wait saw it, and one that started after always does. Pass the time the merge
+was queued as --since to count every group from then on, a run that already failed too.
 
-GitHub is only read, through `gh pr view` and `gh run list`; nothing is recorded (`bosun
-queue-watch` records drops on the ledger). A PR that cannot be read is a `warn:` line, and it is read
-again on the next round.
+GitHub is only read, through `gh pr view`, `gh api` (the PR's issue events) and `gh run list`; nothing is
+recorded (`bosun queue-watch` records drops on the ledger). A PR that cannot be read is a `warn:` line, and it
+is read again on the next round.
 """
 
 from __future__ import annotations
@@ -119,9 +121,10 @@ def closed_or_conflict(pr: queue_watch.PullRequest) -> Seen | None:
     return None
 
 
-def merge_seen(pr: queue_watch.PullRequest, group: list[queue_watch.Run]) -> Seen:
-    """An open, conflict-free PR waited on to merge, by queue_watch's verdict over its latest merge group."""
-    found = queue_watch.verdict(pr, group)
+def merge_seen(pr: queue_watch.PullRequest, group: list[queue_watch.Run], queued: bool = False) -> Seen:
+    """An open, conflict-free PR waited on to merge, by queue_watch's verdict over its current entry's merge
+    group; one GitHub says is in the queue now is waited on, whatever an earlier run did."""
+    found = None if queued else queue_watch.verdict(pr, group)
     if found and found[0] == queue_watch.FAILED_RUN:
         return Seen(
             f"its merge-queue run failed ({found[1]}), which took it out of the queue and turned auto-merge "
@@ -131,6 +134,8 @@ def merge_seen(pr: queue_watch.PullRequest, group: list[queue_watch.Run]) -> See
         )
     if any(r.status != "completed" for r in group):
         return Seen(f"in the merge queue ({group[0].url})")
+    if queued:
+        return Seen("in the merge queue")
     if pr.auto_merge:
         return Seen("auto-merge is on; waiting for its checks")
     return Seen("open; no merge-queue run seen yet")
@@ -159,11 +164,14 @@ class Reader:
         self.since = since or (start - LOOKBACK).isoformat()
         self.running: set[str] = set()  # merge groups from before the start that the wait saw running
 
-    def group(self, runs: list[queue_watch.Run], pr: queue_watch.PullRequest) -> list[queue_watch.Run]:
-        """The PR's latest merge group, if it counts: any with --since; without it, one that started after
-        the wait did, or before it but seen still running."""
-        group = queue_watch.latest_group(runs, pr, self.since)
-        if not group or self.explicit:
+    def group(
+        self, runs: list[queue_watch.Run], pr: queue_watch.PullRequest, entry: queue_watch.Entry
+    ) -> list[queue_watch.Run]:
+        """The PR's latest merge group, if it counts: its runs after the latest enqueue, when GitHub names
+        one; any with --since; without either, one that started after the wait did, or before it but seen
+        still running."""
+        group = queue_watch.latest_group(runs, pr, queue_watch.entry_since(self.since, entry))
+        if not group or self.explicit or entry.enqueued_at:
             return group
         if any(r.status != "completed" for r in group):
             self.running.add(group[0].branch)
@@ -181,8 +189,9 @@ class Reader:
             return ended
         if self.goal == READY:
             return ready_seen(pr, self.checks(url))
+        entry = queue_watch.read_entry(url, self.runner)
         runs = queue_watch.read_runs(queue_watch.repository(url), self.since, self.runner)
-        return merge_seen(pr, self.group(runs, pr))
+        return merge_seen(pr, self.group(runs, pr, entry), entry.queued)
 
 
 # ---- the wait ----------------------------------------------------------------------------------

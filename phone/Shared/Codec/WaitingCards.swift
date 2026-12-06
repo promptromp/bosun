@@ -137,3 +137,21 @@ enum ShortDuration {
     }
   }
 }
+
+/// The line under a proposal's or a decision's title that says what it is and why it came up: the first line of
+/// its body, where bosun puts the recap the orchestrator stored with it (`ledger propose --recap`, a decision's
+/// details); a proposal without one leads with what Approve does on which item, its fallback. The page shows the
+/// whole body. A request of an agent's own has no such line: its body is the agent's text.
+enum CardRecap {
+  /// The start of a decision ask's id (bosun's `phone_ids.decision_id`).
+  static let decisionIdPrefix = "decision:"
+
+  static func line(_ ask: Ask) -> String? {
+    guard Proposal.isProposal(ask.askId) || ask.askId.hasPrefix(decisionIdPrefix), !ask.isCommand else {
+      return nil
+    }
+    return ask.body.split(whereSeparator: \.isNewline)
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .first { !$0.isEmpty }
+  }
+}

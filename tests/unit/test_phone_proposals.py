@@ -537,3 +537,36 @@ def test_reject_on_a_plan_drops_the_proposal_only(state: Path) -> None:
     item = items(state)[PLAN_TASK]
     assert item["state"] == "accepted" and item["proposal"] is None
     assert any(h["event"] == "proposal-rejected" and h.get("via") == "phone" for h in item["history"])
+
+
+# ---- the recap (971nnp) -------------------------------------------------------------------------
+
+
+def test_a_proposal_s_recap_comes_first_on_its_card() -> None:
+    recap = "What: merge PR 7, green and approved.\nIf no answer: it waits."
+    proposal = {"action": "run: x", "proposed_at": AT, "spec": SPEC, "recap": recap}
+    (found,) = phone_proposals.proposal_facts([_item("task:2026-12-04/aaaaaa", proposal)])
+    assert found.body.startswith(f"{recap}\n\nOn task:2026-12-04/aaaaaa. Approve runs this, once:")
+    (bare,) = phone_proposals.proposal_facts([_item("task:2026-12-04/aaaaaa", {**proposal, "recap": ""})])
+    assert bare.body.startswith("On task:2026-12-04/aaaaaa.")
+
+
+def test_a_long_recap_never_pushes_the_exact_call_out_of_the_body() -> None:
+    """The recap takes the room the call leaves within the ask's body (the report cuts it there)."""
+    command = "acme-deploy run " + "x" * 300
+    spec = approvals.run_spec(command)
+    proposal = {"action": f"run: {command}", "proposed_at": AT, "spec": spec, "recap": "w" * ledger.RECAP_MAX}
+    (found,) = phone_proposals.proposal_facts([_item("task:2026-12-04/aaaaaa", proposal)])
+    assert len(found.body) <= phone_report.PROPOSAL_TEXT_MAX
+    assert found.body.endswith(command)
+    assert found.body.startswith("www") and "…\n\n" in found.body
+
+
+def test_a_new_recap_alone_keeps_the_ask_s_id() -> None:
+    """Only a new recap (`recap-updated`): the same ask, so an answer on its way still counts."""
+    proposal = {"action": "run: x", "proposed_at": AT, "spec": SPEC, "recap": "What: one."}
+    (first,) = phone_proposals.proposal_facts([_item("task:2026-12-04/aaaaaa", proposal)])
+    (second,) = phone_proposals.proposal_facts(
+        [_item("task:2026-12-04/aaaaaa", {**proposal, "recap": "What: two."})]
+    )
+    assert phone_report.proposal_ask_id(first) == phone_report.proposal_ask_id(second)

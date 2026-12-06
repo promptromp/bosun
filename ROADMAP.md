@@ -183,6 +183,10 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done (2026-12-06): only the current queue entry counts.** A PR re-queued after a failed queue run got new runs
+on the same queue branch, and `pr-wait` ended on the old failure. Both commands now read the PR's queue entry
+from its issue events (in the queue now, and its latest enqueue) and judge only the runs created after that enqueue.
+
 **Done on bosun's side (2026-12-05): long commands answerable from the phone.** A Bash permission whose
 command is longer than an ask's 600-character body went to the phone as answer-at-the-Mac. bosun now sends the
 whole command (up to 10,000 characters, nothing in it redacted) as the kind `command`, its own record, while the
@@ -638,8 +642,11 @@ now a `decision:` ledger item (`bosun ledger decide`, recorded by the repo windo
 phone as a question with its options as buttons, answered there or in chat, and handed to the work with `bosun
 delegate --update`; it approves nothing. No phone build needed. Since then (task:2026-12-06/9sd47n, branch
 `decision-followups`): the console's "needs you" lists open decisions, and the work they belong to waits on them
-(`ledger list`, the console, a finish refused until they are applied; a drop takes them along). Left: a recommended
-option (★, a ledger format change: task:2026-12-06/sx1z9e), and the check on the device.
+(`ledger list`, the console, a finish refused until they are applied; a drop takes them along). Then
+(task:2026-12-06/sx1z9e and task:2026-12-06/971nnp, branch `decision-recommended`, ledger format 2): a decision's
+recommended option (`decide --recommend`, the phone's ★) and a proposal's recap (`propose --recap`, at most 400
+characters on 4 lines), whose first line the Waiting card shows under the title, as a decision's `--details`; it
+needs a TestFlight build. Left: the check on the device.
 
 **Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
 whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window

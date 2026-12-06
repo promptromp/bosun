@@ -73,6 +73,7 @@ def facts_of(item: Mapping[str, Any], items: Mapping[str, Any]) -> DecisionFacts
         parent=parent,
         parent_title=redact.redact(_text(items.get(parent) or {}, "title")),
         opened_at=opened_at(item),
+        recommended=decisions.recommended_index(fields),
     )
 
 

@@ -128,6 +128,15 @@ def test_an_open_decision_is_a_choice_on_the_phone(state: Path) -> None:
     assert ask["subtitle"] == "Decision · Contract fixtures"
 
 
+def test_a_recommended_option_is_the_phone_s_star(state: Path) -> None:
+    """sx1z9e: the ask's recommended option, 1-based, and the category whose notification offers it."""
+    run("decide", TASK, "--subject", "Which?", "--option", OPTIONS[0], "--option", OPTIONS[1],
+        "--recommend", OPTIONS[1])  # fmt: skip
+    (ask,) = report(state)["asks"]
+    assert (ask["recommended"], ask["category"]) == (2, phone_report.DECISION_RECOMMENDED_CATEGORY)
+    assert phone_report.DECISION_RECOMMENDED_CATEGORY == "ASK_CHOICE"  # the phone's AskCategory.choice
+
+
 def test_an_answered_or_dropped_decision_leaves_the_phone(state: Path) -> None:
     decision_id = decide()
     run("decided", decision_id, "--choice", OPTIONS[0], "--evidence", "user: 6a")

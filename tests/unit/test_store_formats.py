@@ -25,6 +25,7 @@ import update_gate
 FORMAT_DIGESTS = {
     "ledger": {
         1: "74070ac131b5f1de8246337cf27a6c7a164dcf0d32a20e82b534b65da45df656",  # pragma: allowlist secret
+        2: "c2629899b1a82a43952c1285f60baef7930740b204442d1354ab68520f765242",  # pragma: allowlist secret
     },
     "knowledge": {
         1: "75e67460be801fd70bbf88628c8457022ff7469e21aab11e1463393b7d200b4b",  # pragma: allowlist secret
@@ -156,13 +157,17 @@ class TestLedgerFormat(unittest.TestCase):
     def test_an_ordinary_write_keeps_the_version_it_loaded(self) -> None:
         """Only a migration changes a store's version: an ordinary write keeps it, and code newer
         than the store writes nothing to it (update_gate: run bosun update to migrate it)."""
-        (Path(self.tmp.name) / "ledger.json").write_text(json.dumps({"version": 1, "items": {}}))
+        current = ledger.LEDGER_FORMAT
+        (Path(self.tmp.name) / "ledger.json").write_text(json.dumps({"version": current, "items": {}}))
         self.upsert("review:acme/exporter#1")
-        self.assertEqual(self.raw_version(), 1)
-        with mock.patch.object(ledger, "LEDGER_FORMAT", 2), self.assertRaises(update_gate.StoreOlder):
+        self.assertEqual(self.raw_version(), current)
+        with (
+            mock.patch.object(ledger, "LEDGER_FORMAT", current + 1),
+            self.assertRaises(update_gate.StoreOlder),
+        ):
             self.upsert("review:acme/exporter#2")
-        self.assertEqual(self.raw_version(), 1)
-        self.assertEqual(ledger.store_format(Path(self.tmp.name)), 1)
+        self.assertEqual(self.raw_version(), current)
+        self.assertEqual(ledger.store_format(Path(self.tmp.name)), current)
 
     def test_a_ledger_that_says_no_positive_whole_number_is_refused(self) -> None:
         path = Path(self.tmp.name) / "ledger.json"

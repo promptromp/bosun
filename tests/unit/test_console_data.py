@@ -100,7 +100,7 @@ class VersionModelTestCase(unittest.TestCase):
                 "ledger": {
                     "exists": True,
                     "mtime": "2023-11-14T22:13:20Z",
-                    "version": 1,
+                    "version": ledger.LEDGER_FORMAT,
                     "items": FIXTURE_ITEMS,
                     "error": None,
                 },
