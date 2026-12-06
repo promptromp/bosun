@@ -292,6 +292,8 @@ watchdog's state, under the watchdog's lock.
   `stalled-start` or `waiting`), in the order of the problems, then a window waiting at a prompt that the `waiting`
   check has not named yet, which no level counts. `bosun attach <window>` opens it.
 - **`clearable`**: how many of the problems `bosun status --clear` would hide now. At 0 the app offers no Clear.
+- **`orchestrator`**: the orchestrator's window name while that window is open, else `null`. The app's Open
+  Orchestrator runs `bosun attach` with it.
 
 A missing session is judged by the watchdog's own gate: an error only when it should be running, not while resting,
 starting or quit (`bosun watchdog --status` and the console's health judge it the same way). ERROR lines logged in

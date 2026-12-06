@@ -83,9 +83,10 @@ def utc() -> Iterator[None]:
 
 
 def window(name: str, status: str | None = "idle", exists: bool = True) -> dict[str, Any]:
-    """A window as `bosun sessions --json` lists it."""
+    """A window as `bosun sessions --json` lists it: acme-orchestrator is the orchestrator's."""
     agent = {"pid": 4101, "status": status, "statusUpdatedAt": 1700000000000} if status else None
-    return {"name": name, "kind": "session", "window": exists, "agent": agent}
+    kind = "orchestrator" if name == "acme-orchestrator" else "session"
+    return {"name": name, "kind": kind, "window": exists, "agent": agent}
 
 
 CHECKS_BY_NAME = {check.name: check for check in watchdog.CHECKS}

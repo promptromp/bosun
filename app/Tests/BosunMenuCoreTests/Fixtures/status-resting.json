@@ -10,6 +10,7 @@
   "keep_awake_until": null,
   "level": "ok",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": null,
   "problems": [],
   "running": false,
   "schedule": {

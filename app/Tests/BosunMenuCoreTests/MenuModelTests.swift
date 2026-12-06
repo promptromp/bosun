@@ -33,7 +33,7 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
         == StatusHeader(
           dot: .green, sentence: "bosun is running",
           detail: ["3 windows open", "1 waiting for you: acme-web", "Mac kept awake until 20:00"]))
-    #expect(menu.topIDs == [.openConsole] + tail)
+    #expect(menu.topIDs == [.openConsole, .openOrchestrator, .attachSession] + tail)
     #expect(!menu.has(.showProblems))
     #expect(!menu.has(.startBosun))
     // the fixture's console is not running
@@ -50,7 +50,7 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
     let menu = model(try loaded("status-warning"))
     #expect(menu.header.dot == .yellow)
     #expect(menu.header.sentence == "bosun is running, with a warning")
-    #expect(menu.topIDs == [.showProblems, .openConsole] + tail)
+    #expect(menu.topIDs == [.showProblems, .openConsole, .openOrchestrator, .attachSession] + tail)
     #expect(menu.item(.showProblems).title == "Show What's Wrong…")
     #expect(menu.iconBadge == .warning)
   }
@@ -59,7 +59,9 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
     let menu = model(try loaded("status-error"))
     #expect(menu.header.dot == .red)
     #expect(menu.header.sentence == "bosun is not running")
-    #expect(menu.topIDs == [.startBosun, .showProblems, .openConsole] + stoppedTail)
+    #expect(
+      menu.topIDs == [.startBosun, .showProblems, .openConsole, .openOrchestrator, .attachSession]
+        + stoppedTail)
     #expect(menu.item(.startBosun).title == "Start bosun")
     #expect(menu.item(.startBosun).enabled)
     #expect(menu.iconBadge == .error)
@@ -71,7 +73,7 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
     #expect(menu.header.dot == .red)
     #expect(menu.header.sentence == "bosun is running, with an error")
     #expect(!menu.has(.startBosun))
-    #expect(menu.topIDs == [.showProblems, .openConsole] + tail)
+    #expect(menu.topIDs == [.showProblems, .openConsole, .openOrchestrator, .attachSession] + tail)
     #expect(menu.iconBadge == .error)
   }
 
@@ -115,7 +117,7 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
     let menu = model(try loaded("status-stopped"))
     #expect(menu.header.dot == .grey)
     #expect(menu.header.sentence == "bosun is stopped")
-    #expect(menu.topIDs == [.startBosun, .openConsole] + stoppedTail)
+    #expect(menu.topIDs == [.startBosun, .openConsole, .openOrchestrator, .attachSession] + stoppedTail)
     #expect(!menu.item(.openConsole).enabled)
     #expect(menu.item(.quitApp).title == "Quit bosun.app")
     #expect(menu.item(.quitApp).enabled)
@@ -128,7 +130,7 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
     let menu = model(try loaded("status-resting"))
     #expect(menu.header.dot == .grey)
     #expect(menu.header.sentence == "Resting: outside your hours · next start Wed 08:00")
-    #expect(menu.topIDs == [.startBosun, .openConsole] + stoppedTail)
+    #expect(menu.topIDs == [.startBosun, .openConsole, .openOrchestrator, .attachSession] + stoppedTail)
     #expect(!menu.item(.openConsole).enabled)
   }
 
@@ -159,7 +161,8 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
     let menu = model(try loaded("status-error"))
     #expect(
       menu.sections.map { $0.map(\.id) } == [
-        [.startBosun, .showProblems], [.openConsole], [.checkForUpdates, .settings, .helpMenu], [.quitApp],
+        [.startBosun, .showProblems], [.openConsole, .openOrchestrator, .attachSession],
+        [.checkForUpdates, .settings, .helpMenu], [.quitApp],
       ])
   }
 
@@ -173,7 +176,7 @@ private let stoppedTail: [ItemID] = [.checkForUpdates, .settings, .helpMenu, .qu
     let menu = model(try loaded("status-warning", current: false))
     #expect(menu.header.sentence == "bosun is running, with a warning (not current)")
     #expect(menu.header.dot == .yellow)
-    #expect(menu.topIDs == [.showProblems, .openConsole] + tail)
+    #expect(menu.topIDs == [.showProblems, .openConsole, .openOrchestrator, .attachSession] + tail)
   }
 
   /// Open at Login moved into the Settings window.
