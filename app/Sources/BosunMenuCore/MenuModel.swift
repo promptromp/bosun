@@ -37,6 +37,12 @@ public enum ItemID: Hashable, Sendable {
   case stopBosun
   /// "Quit bosun.app": the app; while the session runs it asks first whether to leave it running.
   case quitApp
+  /// The keep-awake for today (MenuAwake.swift): the submenu, its choices of minutes, Let the Mac Sleep Now, and
+  /// Change Your Hours… (the Settings window, where the schedule is).
+  case awakeMenu
+  case keepAwake(minutes: Int)
+  case letSleep
+  case changeHours
 }
 
 public struct MenuItem: Equatable, Sendable {
@@ -64,7 +70,7 @@ public struct MenuItem: Equatable, Sendable {
   }
 }
 
-/// The first lines of the menu: a coloured dot and one sentence, with grey detail lines.
+/// The first lines of the menu: a coloured dot and one sentence, with the lines under it (each a sentence).
 public struct StatusHeader: Equatable, Sendable {
   public let dot: Dot
   public let sentence: String
@@ -208,13 +214,14 @@ private func loadedMenu(
     helpItem(runsBosun: true, doctor: true, logs: !status.logs.isEmpty, idle: idle),
   ]
   let stop = showsStop(status) ? [MenuItem(id: .stopBosun, title: Title.stop, enabled: idle)] : []
+  let awake = awakeSection(status, enabled: idle && current)
   let header = StatusHeader(
     dot: dot(of: status),
     sentence: current ? status.sentence : status.sentence + " (not current)",
     detail: status.detail + [flow.detail].compactMap { $0 })
   return MenuModel(
     header: header,
-    sections: [actions, [console] + windows, own, stop + [quitAppItem(flow)]].filter { !$0.isEmpty },
+    sections: [actions, awake, [console] + windows, own, stop + [quitAppItem(flow)]].filter { !$0.isEmpty },
     iconBadge: badge(status.level, update))
 }
 

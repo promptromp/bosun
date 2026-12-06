@@ -456,8 +456,10 @@ stops waiting once only such windows are left, and the next one takes them over 
 3. [ ] The repo question's "N prompts" label says what it counts.
 4. [ ] A name for each Mac.
 5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
-   readable, and "Open Orchestrator" and "Attach to Session" items (these two built 2026-12-06: Terminal on `bosun
-   attach`, `orchestrator` added to `bosun status --json`).
+   readable, and "Open Orchestrator" and "Attach to Session" items. The keep-awake controls and the readable lines
+   are done (`bosun awake`: Keep Awake Longer, Let the Mac Sleep Now, Change Your Hours…; the lines as sentences in
+   their own views), and the two items (built 2026-12-06: Terminal on `bosun attach`, `orchestrator` added to
+   `bosun status --json`); left: "Until…" (a chosen time, which needs a dialog with a text field).
 6. [x] The installer's look. One look from the install line to the end, as Homebrew and bun print theirs: a
    `==>` heading per phase (getting bosun, the check, the plan, setting up, `bosun doctor`, starting), a mark per
    line (✓ there or done, ! for you to do, - later, ✗ missing), the detail dimmed, the questions' header with a

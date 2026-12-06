@@ -227,6 +227,7 @@ minutes work/year-on 0.3
 minutes app 1.5
 minutes app/install 1.0
 minutes app/status 1.3
+minutes app/awake 0.6
 minutes app/update 0.9
 minutes app/quit 1.8
 minutes app/login-automation 1.0
