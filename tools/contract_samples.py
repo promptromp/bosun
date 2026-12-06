@@ -50,7 +50,7 @@ import update_plan
 import watchdog
 from agent_files import Ask, PendingCall
 from menu_status import SessionGate, StatusFacts
-from phone_report import PhoneFacts, ProposalFacts, WindowFacts
+from phone_report import DecisionFacts, PhoneFacts, ProposalFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -639,6 +639,26 @@ PROPOSAL_FACTS = replace(
 )
 
 
+# The sample's Mac with a decision waiting on me: a choice, its options as buttons or my own words, answered
+# on the phone and sent back to the orchestrator (docs/design/phone-relay.md, "Decisions on the phone").
+DECISION_FACTS = replace(
+    SAMPLE_FACTS,
+    window="orchestrator",
+    windows=(),
+    decisions=(
+        DecisionFacts(
+            item_id="decision:task:2026-12-04/a3zm64/k2p9wd",
+            subject="Round per line or once on the total?",
+            options=("6a: per line, then total", "6b: total first, round once"),
+            details="6a matches the PDF invoices, 6b the ERP. The window recommends 6a.",
+            parent="task:2026-12-04/a3zm64",
+            parent_title="Round currencies per customer",
+            opened_at=_at("09:28:00"),
+        ),
+    ),
+)
+
+
 # The sample's Mac with a long command waiting in acme-api, its hook waiting at it: the `command` kind, whole
 # (docs/design/phone-relay.md, "Long commands"). A phone that does not know the kind shows it at the Mac.
 def _command_facts() -> PhoneFacts:
@@ -669,6 +689,7 @@ def phone_samples() -> dict[str, Any]:
         "phone-report.json": phone_report.report(SAMPLE_FACTS),
         "phone-report-proposal.json": phone_report.report(PROPOSAL_FACTS),
         "phone-report-command.json": phone_report.report(_command_facts()),
+        "phone-report-decision.json": phone_report.report(DECISION_FACTS),
     }
 
 

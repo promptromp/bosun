@@ -31,12 +31,13 @@ Every item has a kind, and its id says what it is:
 | Mention | `slack:<channel>/<ts>` | Any other Slack mention that may need you |
 | Task | `task:<YYYY-MM-DD>/<id>` | Work we decided to do that has no pull request or page of its own yet |
 | Outreach | `out:<parent-id>/<id>` | Something we asked someone, and wait on |
+| Decision | `decision:<parent-id>/<id>` | A choice only you can make, with its options; it reaches your phone |
 | Ticket | `jira:<KEY>-<n>`, `ghissue:<owner>/<repo>#<n>` | An issue in your tracker, mirrored read-only |
 | Workstream | `ws:<slug>` | A time-bound effort that groups items, such as "Widget search" |
 | Project | `proj:<slug>` | Something you work on that lasts, and the repos it lives in |
 | Learning | `learn:<YYYY-MM-DD>/<id>` | A fix the evening learning run proposes |
 
-The `<id>` in a task, outreach or learning id is six characters such as `7k2m9q`, made so that two Macs
+The `<id>` in a task, outreach, decision or learning id is six characters such as `7k2m9q`, made so that two Macs
 never make the same one. `bosun ledger kinds` prints every kind with its states and rules.
 
 ## Each item moves through states
@@ -83,6 +84,21 @@ stateDiagram-v2
 
 `applied` means the reply reached the work that waited on it. `no-reply` is giving up after the last
 nudge, and a late reply still counts.
+
+A decision, a choice only you can make, waits for your answer the same way:
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> open
+  open --> decided: your answer
+  decided --> open: your answer was a question
+  decided --> applied: handed to the work
+  dropped --> open
+```
+
+It is `decided` only by your answer, in chat or on the phone, and `applied` once that answer reached
+the window doing the work. From any state it can be `dropped`.
 
 ## Rules that keep it honest
 
@@ -235,9 +251,9 @@ the links.
 ### What the ledger keeps
 
 - **Items** with stable ids: `review:<owner>/<repo>#<n>`, `td:<page-id>`, `mypr:<owner>/<repo>#<n>`,
-  `slack:<channel>/<ts>`, outreach `out:<parent-id>/<id>`, learning proposals `learn:<YYYY-MM-DD>/<id>`, tasks
-  `task:<YYYY-MM-DD>/<id>`, tickets `jira:<KEY>-<n>` or `ghissue:<owner>/<repo>#<n>`, workstreams `ws:<slug>`, and
-  projects `proj:<slug>`.
+  `slack:<channel>/<ts>`, outreach `out:<parent-id>/<id>`, decisions `decision:<parent-id>/<id>`, learning
+  proposals `learn:<YYYY-MM-DD>/<id>`, tasks `task:<YYYY-MM-DD>/<id>`, tickets `jira:<KEY>-<n>` or
+  `ghissue:<owner>/<repo>#<n>`, workstreams `ws:<slug>`, and projects `proj:<slug>`.
   Each kind has a state machine (`bosun ledger kinds`), and a move it does not allow is refused. The date in a task,
   outreach or learning id is the UTC day it was made, and `<id>` is six characters such as `7k2m9q`, hashed from this
   Mac's replica id and where the ledger's journal is (for learning, from the finding and the run), so two Macs never

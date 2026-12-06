@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from agent_files import Ask
-from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment, proposal_id
+from phone_ids import DEPLOYMENT_MAX, ask_id, clean_deployment, decision_id, proposal_id
 
 
 CONTRACT = 1
@@ -51,6 +51,14 @@ LEARNING_EFFECT = (
     "Reject closes it, rejected from the phone."
 )
 AT_MAC_CATEGORY = "ASK_AT_MAC"
+# A decision (lib/decisions.py): a choice the phone already shows with its buttons, with no recommendation
+# (the ledger keeps none yet), and my own words (voice or typed) for an answer of my own.
+DECISION_KIND = "question"
+DECISION_CATEGORY = "ASK_CHOICE_NOREC"
+DECISION_EFFECT = (
+    "Your choice goes to the orchestrator, which passes it to the work that waits on it. "
+    "It approves nothing: an action it leads to is still proposed to you."
+)
 
 _WORKING = frozenset({"busy", "shell"})
 _CATEGORIES = {"permission": "ASK_DECIDE_AUTH", "dialog": "ASK_AT_MAC"}
@@ -96,6 +104,20 @@ class ProposalFacts:
 
 
 @dataclass(frozen=True)
+class DecisionFacts:
+    """An open decision (lib/decisions.py): a choice only I can make. The texts are already redacted; every
+    datetime is tz-aware (a naive one is taken as UTC)."""
+
+    item_id: str
+    subject: str
+    options: tuple[str, ...]
+    details: str
+    parent: str  # the work item it belongs to, or ""
+    parent_title: str
+    opened_at: datetime  # when it was put to me (again)
+
+
+@dataclass(frozen=True)
 class PhoneFacts:
     """The Mac's facts; every datetime is tz-aware (a naive one is taken as UTC)."""
 
@@ -113,6 +135,7 @@ class PhoneFacts:
     watch: tuple[str, ...]
     window: str = ""  # the orchestrator's window (BOSUN_ORCHESTRATOR), where a proposal is approved
     proposals: tuple[ProposalFacts, ...] = field(default=())
+    decisions: tuple[DecisionFacts, ...] = field(default=())
 
 
 def _aware(moment: datetime) -> datetime:
@@ -301,9 +324,41 @@ def proposal_ask_id(proposal: ProposalFacts) -> str:
     return proposal_id(proposal.item_id, version)
 
 
+def decision_ask_id(decision: DecisionFacts) -> str:
+    """The ask's id: another one when the decision is put to me again, or its subject or options change."""
+    return decision_id(decision.item_id, (_time(decision.opened_at), decision.subject, *decision.options))
+
+
+def _decision(facts: PhoneFacts, decision: DecisionFacts) -> tuple[datetime, dict[str, Any]]:
+    """A decision as a choice the phone answers with one of its options, or my own words
+    (docs/design/phone-relay.md, "Decisions on the phone")."""
+    since = _aware(decision.opened_at)
+    about = decision.parent_title or decision.parent
+    body = decision.details or (f"For: {about}" if about else "")
+    entry: dict[str, Any] = {
+        "id": decision_ask_id(decision),
+        "window": facts.window or "orchestrator",
+        "kind": DECISION_KIND,
+        "title": decision.subject[:PROPOSAL_TEXT_MAX],
+        "body": body[:PROPOSAL_TEXT_MAX],
+        "options": list(decision.options),
+        "recommended": None,
+        "takesText": True,
+        "effect": DECISION_EFFECT,
+        "category": DECISION_CATEGORY,
+        "variant": "active",
+        "since": _time(since),
+        "item": decision.item_id,
+        "subtitle": (f"Decision · {about}" if about else "Decision")[:PROPOSAL_TEXT_MAX],
+    }
+    entry.update(_hold(facts, since, DECISION_CATEGORY))
+    return since, entry
+
+
 def _asks(facts: PhoneFacts) -> list[dict[str, Any]]:
     found = [_ask(facts, w, w.ask) for w in facts.windows if w.ask is not None]
     found += [_proposal(facts, p) for p in facts.proposals]
+    found += [_decision(facts, d) for d in facts.decisions]
     # longest wait first, then by window and id: the same state is the same report, whatever the order
     return [entry for _, entry in sorted(found, key=lambda pair: (pair[0], pair[1]["window"], pair[1]["id"]))]
 

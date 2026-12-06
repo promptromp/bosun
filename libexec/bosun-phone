@@ -13,7 +13,8 @@
 #           asked about (sudo -n -l) only with BOSUN_WAKE=1, and left out otherwise. Its asks are each waiting
 #           window's, and each orchestrator proposal that needs you (kind proposal): at the Mac, or with
 #           "answerable": true, Approve or Reject on the phone behind Face ID (a task's acceptance, gh pr
-#           ready|merge on your own PR).
+#           ready|merge on your own PR), and each open decision (`bosun ledger decide`): a question with its
+#           options as buttons and my own words (voice or typed), its id decision:<item>:<version>.
 #   answer  types the phone's answer into the window that waits at <ask id> (the report's id), only while it
 #           still does: the ask read again just before the first key, the screen checked before every key.
 #           --choice is exactly one of the ask's own labels (a question's option, a permission's Yes or No);
@@ -26,12 +27,15 @@
 #           A proposal's id with --text - is Other…: my words about it (at most 1,500 characters), recorded as a
 #           phone note on the item and sent to the orchestrator (an event, or with events off a phone message
 #           to its window), never an approval; the proposal stays as it was.
+#           A decision's id takes --choice <one of its options> or --text - (my own words, at most 1,500
+#           characters): the decision recorded as decided with it and the phone's record as evidence, the
+#           orchestrator told as for a proposal (an event, or a phone message); my answer approves nothing.
 #           Exit 0: it typed the answer (with --json, "confirmed" says whether the window stopped waiting
 #           within 5 s); 1: another answer held the lock for 10 s, nothing typed; 2: usage; 3: the ask is gone
 #           or changed ("partial": true once a key was pressed; never retried); 4: refused (a dialog, a label
 #           not among the ask's, text where it takes none, an agent whose prompts are not answered, a
-#           proposal the phone may not answer). For a proposal, 3 is "changed or settled meanwhile", 1 the
-#           ledger refusing writes during an update.
+#           proposal the phone may not answer). For a proposal or a decision, 3 is "changed or settled
+#           meanwhile", 1 the ledger refusing writes during an update.
 #           With --json it prints one object on every exit.
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its

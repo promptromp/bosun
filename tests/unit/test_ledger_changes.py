@@ -1297,8 +1297,10 @@ class TestRules(unittest.TestCase):
 # The digest of the rules the rebuild checks (rules_digest; a digest, not a secret), by ledger.RULES_VERSION.
 RULES_DIGESTS = {
     1: "3c97e34ee9c09d45245e72df19f64b8bc3cb67b15af90a5ebad7abe9690f6256",  # pragma: allowlist secret
-    # 2: the project kind and the in_project relation (docs/design/projects.md, stage C1)
-    2: "61a253ee2487eea9964b747fb7d1f4bf0580a30192aad8a17ef52c1224d5efd4",  # pragma: allowlist secret
+    # 2: the decision kind (#174)
+    2: "b5db21e51e66375de4cadc92ab7115b1af4f70e49f26b09aaae4a16513850940",  # pragma: allowlist secret
+    # 3: the project kind and the in_project relation (docs/design/projects.md, stage C1)
+    3: "08f5b76670fa80daf8280c51893c283e2c32c2ebaf838cca3fa14a7cf1bc70ee",  # pragma: allowlist secret
 }
 
 

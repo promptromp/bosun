@@ -433,6 +433,9 @@ class TextCommandTest(unittest.TestCase):
             'bosun ledger ask --to Dana --question "`id`"',
             'bosun ledger replied out:x/1 --evidence e --summary "$(id)"',
             'bosun ledger propose out:x/1 "Slack: $(id)"',
+            # A decision carries a window's question and my answer.
+            'bosun ledger decide task:x --subject "6a or 6b?" --option "$(id)" --option b',
+            'bosun ledger decided decision:task:x/1 --choice a --evidence "user: `id`"',
             # Tasks, links and tickets carry text from Slack, PRs or the tracker too.
             'bosun ledger spawn out:x/1 --title "fix $(id)" --ask a',
             "bosun ledger spawn out:x/1 --title t --ask a --via `id`",

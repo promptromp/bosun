@@ -34,7 +34,9 @@ anything else, a blank decision, {} and an exit other than 0 refuse the tool; a 
 terminationBehavior terminate stops the turn before its model call, saying the step's userMessage. Esc
 cancels a turn and fires no hook.
 
-What the scripted model does with a prompt, first match first:
+What the scripted model does with a prompt, first match first (a task `bosun delegate` handed over, a prompt
+with a `Ledger id: <id>` line, is read by its `Ask: <the ask>` line alone, as a model acts on the ask and not
+on the rules after it: `--ask 'run bosun ledger report <id> --summary ...'` has the window file its report):
   run <command>   a run_command tool call for <command> (to the end of the line): PreToolUse, then the command
                   runs unless a hook refused it, then a second model call
   ask             a run_command for a command named ask: PreToolUse, then, if no hook answered, the dialog,
@@ -362,8 +364,15 @@ def verdict(answers: list[tuple[int, str]]) -> str | None:
     return None
 
 
+HANDED_OVER = re.compile(r"^Ledger ids?: \S", re.MULTILINE)  # the header of a task bosun delegate renders
+ASKED = re.compile(r"^Ask: (.*)$", re.MULTILINE)
+
+
 def script(prompt: str) -> tuple[str, str]:
     """What the scripted model does with <prompt>: (what, its argument)."""
+    if HANDED_OVER.search(prompt):
+        asked = ASKED.search(prompt)
+        prompt = asked.group(1) if asked else ""
     ran = re.search(r"(?:^|\s)run (.+)", prompt)
     if ran:
         return "tool", ran.group(1).splitlines()[0].strip()

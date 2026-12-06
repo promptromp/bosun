@@ -514,6 +514,8 @@ proposals whose approved call ran before the PostToolUse hook, by the transcript
 
 - **Outreach** ([Waiting on someone](orchestrator.md#waiting-on-someone-outreach)): `reach-out` (alias `ask`),
   `sent`, `replied`, `outreach`.
+- **Decisions** ([Decisions for you](orchestrator.md#decisions-for-you)): `decide`,
+  `decided`, `decisions`.
 - **Tasks and links** ([Tasks and links](orchestrator.md#work-we-take-on-tasks-and-links)): `spawn`, `link`,
   `unlink`, `fold`, `tree`, `migrate-links`.
 - **Tickets** ([External tickets](orchestrator.md#external-tickets)): `ticket-sync`, `tickets`.

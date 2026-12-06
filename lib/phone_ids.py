@@ -83,3 +83,17 @@ def proposal_id(item_id: str, version: tuple[str, ...]) -> str:
 
 def is_proposal_id(text: str) -> bool:
     return text.startswith(f"{PROPOSAL_PREFIX}:")
+
+
+DECISION_PREFIX = "decision"
+
+
+def decision_id(item_id: str, version: tuple[str, ...]) -> str:
+    """`decision:<item>:<version>`, as proposal_id makes a proposal's: a decision put to me again (its subject
+    or options changed, reopened after an answer) is another ask, since the phone keeps a closed id closed."""
+    digest = hashlib.sha256("\x00".join((item_id, *version)).encode()).hexdigest()[:_VERSION_LENGTH]
+    return f"{DECISION_PREFIX}:{_safe(item_id, limit=_PART_MAX_BYTES)}:{digest}"
+
+
+def is_decision_id(text: str) -> bool:
+    return text.startswith(f"{DECISION_PREFIX}:")

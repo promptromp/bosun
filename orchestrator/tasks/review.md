@@ -2,7 +2,7 @@
 title: Review someone else's PR
 kinds: review-request
 may: post one review with inline comments; APPROVE if nothing blocks merging, otherwise COMMENT; skip a PR that is merged, closed or already approved by someone else, unless the ask names something specific
-effort: medium
+effort: policy
 never: request changes, push to the PR branch, merge, post in Slack
 followup: transition the item to `delegated` before you hand it over (back to `requested`, with the error, if delegate fails); the session reports the review and moves the item to `reviewed` itself (or to `closed` / `dismissed` when it skips the review). For a re-review, put 'focus on changes since <reviewed_sha>' in --details.
 ---

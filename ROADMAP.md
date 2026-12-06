@@ -491,6 +491,14 @@ stops waiting once only such windows are left, and the next one takes them over 
 SIGTERM). It now waits up to 15 seconds for the job to be gone, and tries a bootstrap that fails with 5 once more.
 Every reload goes through it: `bosun update`, `bosun settings set`, `install.sh`, `bosun app login`.
 
+### Model, effort and the advisor
+
+- Done (2026-12): the effort policy (`orchestrator/effort.md`, replaced by `~/.config/bosun/effort.md`) picks each
+  subagent's effort; `BOSUN_ADVISOR_MODEL` sets Claude Code's advisor for bosun's windows, asked by `bosun init`.
+- Open: bosun's headless calls (alerts, the Slack watcher, learning) still take the saved `/advisor` choice; a
+  `bosun doctor` warning for an advisor less capable than a window's model (Claude Code skips it silently); the
+  advisor's effort, once Claude Code offers one.
+
 ### Docs site
 
 **Done (2026-11-02):** a docs site, <https://promptromp.github.io/bosun/>, built with MkDocs
@@ -608,6 +616,14 @@ Approve and Reject, my own words about a proposal (typed or dictated, behind Fac
 reach the orchestrator as a `phone-note` on the item and a `phone-answer` event, or with events off as a phone message
 to its window; never an approval. Left: the orchestrator's reply shown on the phone, and the check on the device.
 
+**Done (2026-12-06): decisions reach the phone** (task:2026-12-06/19qvgk, branch `phone-choices`,
+[design](docs/design/phone-relay.md#decisions-on-the-phone)). A choice put to me in chat (#172's 6a or 6b) never
+reached the phone: the report sends only a window's own prompt and pending proposals. A choice only I can make is
+now a `decision:` ledger item (`bosun ledger decide`, recorded by the repo window or the orchestrator), sent to the
+phone as a question with its options as buttons, answered there or in chat, and handed to the work with `bosun
+delegate --update`; it approves nothing. No phone build needed. Left: a recommended option (★, a ledger format
+change), the console's "needs you" listing decisions, and the check on the device.
+
 **Done (2026-12-05): answers through Claude Code's own hook** ([design](docs/design/prompt-answers.md)). A question
 whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read as gone. Now a Claude Code window
 started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
@@ -717,6 +733,13 @@ waited since its last model call, so two commands of one model call that `agy` a
 and the second never reached the phone. bosun's PreToolUse hook now writes when it left a command to `agy`
 (`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
 second command's PreToolUse only after the first dialog is answered, which this relies on.
+
+**Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
+`sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
+task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section
+`three-agents` and the Docker first day's `the_first_day_mixed`. It made the Codex stand-in read a paste as one
+prompt (bracketed paste, as Codex does) and the `agy` stand-in act on a hand-over's ask alone, and a task moved to a
+Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has.
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;

@@ -1,0 +1,49 @@
+{
+  "asks": [
+    {
+      "body": "6a matches the PDF invoices, 6b the ERP. The window recommends 6a.",
+      "category": "ASK_CHOICE_NOREC",
+      "effect": "Your choice goes to the orchestrator, which passes it to the work that waits on it. It approves nothing: an action it leads to is still proposed to you.",
+      "held": true,
+      "heldUntil": "2026-12-04T09:30:00Z",
+      "id": "decision:7499167f857ddf0dfe54879c8d0dc34b:6fd5c5b5932c4679",
+      "item": "decision:task:2026-12-04/a3zm64/k2p9wd",
+      "kind": "question",
+      "options": [
+        "6a: per line, then total",
+        "6b: total first, round once"
+      ],
+      "recommended": null,
+      "since": "2026-12-04T09:28:00Z",
+      "subtitle": "Decision \u00b7 Round currencies per customer",
+      "takesText": true,
+      "title": "Round per line or once on the total?",
+      "variant": "active",
+      "window": "orchestrator"
+    }
+  ],
+  "contract": 1,
+  "mac": {
+    "id": "acme-laptop",
+    "name": "acme-laptop",
+    "status": {
+      "activity": [],
+      "agents": [],
+      "bosunVersion": "2026.12.1",
+      "name": "Acme laptop",
+      "running": true,
+      "schedule": {
+        "awakeUntil": "18:00",
+        "days": "MTWRF",
+        "start": "09:00",
+        "startAtLogin": true
+      },
+      "since": "2026-12-04T08:00:00Z",
+      "version": 1,
+      "windows": []
+    }
+  },
+  "watch": [
+    "/Users/me/.local/state/bosun/signals"
+  ]
+}
