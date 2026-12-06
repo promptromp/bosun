@@ -17,7 +17,8 @@
 #            BOSUN_SHOTS_DIR (an absolute folder) has the screenshot tests write their images there, with
 #            BOSUN_SHOT_SUFFIX in their names
 #   icons    the app icons, the knot glyph and the launch screen again from docs/assets/logo.png (tools/phone_icons.py)
-#   ci       gen, then the app and its UI tests compiled for the Simulator (build-for-testing, not run), then mac
+#   ci       gen, then the app and its UI tests compiled for the Simulator (build-for-testing, not run), checked
+#            to name no iCloud container (sim, uitest and ci build without one), then mac
 #   build-number  prints the build number: the UTC date and time, <YYYYMMDD>.<HHMM without leading zeros>
 #            (20261203.905 at 09:05, 20261203.5 at 00:05), so that it rises as a number's parts do
 #   archive  gen, then the signed iOS archive of the app into .build/archive/BosunPhone.xcarchive
@@ -47,6 +48,10 @@ ARCHIVE=".build/archive/BosunPhone.xcarchive"
 EXPORT=".build/export"
 RELAY_ARCHIVE=".build/archive/BosunRelay.xcarchive"
 RELAY_EXPORT=".build/export-relay"
+# An unsigned build: no signing, and no iCloud container in its Info.plists (BosunContainerID empty), since without
+# the entitlement creating a CKContainer traps, and the system may start the app (a snapshot after a change of
+# appearance) without the demo flag that keeps it from CloudKit. Every CloudKit call checks for an empty id.
+UNSIGNED=(CODE_SIGNING_ALLOWED=NO CLOUDKIT_CONTAINER=)
 
 die() {
   echo "phone/build.sh: $*" >&2
@@ -73,7 +78,7 @@ gen() {
 build() {
   local scheme="$1" destination="$2" made="$3"
   xcodebuild build -quiet -project "$PROJECT" -scheme "$scheme" -configuration Debug \
-    -destination "$destination" -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO ||
+    -destination "$destination" -derivedDataPath "$DERIVED" "${UNSIGNED[@]}" ||
     die "xcodebuild could not build $scheme"
   echo "built $PHONE_DIR/$DERIVED/Build/Products/$made"
 }
@@ -85,9 +90,20 @@ build_sim() {
 # build_sim_and_tests: the app and the UI tests compiled for the Simulator, unsigned; the tests are not run.
 build_sim_and_tests() {
   xcodebuild build-for-testing -quiet -project "$PROJECT" -scheme BosunPhone -configuration Debug \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO ||
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" "${UNSIGNED[@]}" ||
     die "xcodebuild could not build BosunPhone and its UI tests"
+  no_container "$DERIVED/Build/Products/Debug-iphonesimulator/BosunPhone.app"
   echo "built $PHONE_DIR/$DERIVED/Build/Products/Debug-iphonesimulator/BosunPhone.app (and its UI tests)"
+}
+
+# no_container <app>: the unsigned app and its extensions name no iCloud container (UNSIGNED).
+no_container() {
+  local plist value
+  for plist in "$1/Info.plist" "$1"/PlugIns/*.appex/Info.plist; do
+    [ -f "$plist" ] || continue
+    value="$(/usr/libexec/PlistBuddy -c 'Print :BosunContainerID' "$plist" 2>/dev/null || true)"
+    [ -z "$value" ] || die "an unsigned build names an iCloud container in ${plist#"$PHONE_DIR"/}"
+  done
 }
 
 build_mac() {
@@ -115,7 +131,7 @@ uitest() {
   [ -z "${TEST_ARGS:-}" ] || extra=($TEST_ARGS)
   TEST_RUNNER_BOSUN_SHOTS_DIR="${BOSUN_SHOTS_DIR:-}" TEST_RUNNER_BOSUN_SHOT_SUFFIX="${BOSUN_SHOT_SUFFIX:-}" \
     xcodebuild test -project "$PROJECT" -scheme BosunPhone -configuration Debug -destination "$destination" \
-    -derivedDataPath "$UITEST_DERIVED" CODE_SIGNING_ALLOWED=NO ${extra[@]+"${extra[@]}"}
+    -derivedDataPath "$UITEST_DERIVED" "${UNSIGNED[@]}" ${extra[@]+"${extra[@]}"}
 }
 
 build_number() {
