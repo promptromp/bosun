@@ -712,7 +712,7 @@ second command's PreToolUse only after the first dialog is answered, which this 
 suite's `adopt-facts` part recorded it on Codex 0.174.0 (`tests/sandbox.sh mac live codex --only adopt-facts`), in
 [Agents](docs/design/harnesses.md#what-codex-0174-showed). Two of its facts are for the stages after it:
 
-- a second writer gets a lock screen, which bosun's readers take for an empty input box;
+- a second writer gets a lock screen (bosun reads it as a question, so `bosun send` types nothing into it);
 - a fork's turn-end reports list its parent's prompts.
 
 Still open: which order of two writers makes that screen, and whether the background server takes part in it.

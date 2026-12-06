@@ -172,9 +172,9 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
   `--no-daemon` did not write. It showed a lock screen instead: "🔒 This conversation is open in another app.
   Close it there and press R to continue here.", with `r retry  f fork  ←/esc command center  ⌃c/q exit`. The
   first writer went on, and its file stayed whole (every line parses).
-  - bosun's readers take that screen for an empty input box, not a question
-    (`tests/fixtures/codex/screens/open-elsewhere-0.174.0.*`), so `bosun send` would type into it, where `r`, `f`
-    and `q` are keys. Adopting a conversation needs to read this screen first.
+  - bosun reads that screen as a question with no input box (`CODEX_QUESTIONS` in `lib/codex_state.py`, tested over
+    `tests/fixtures/codex/screens/open-elsewhere-0.174.0.*`), so `bosun send` never types into it, where `r`, `f`
+    and `q` are keys. Its plain capture still shows an earlier prompt behind the input mark, which is not typed text.
   - The other order is open: a person's Codex holds the conversation first, then bosun resumes it.
 - **Settings.**
   - Every turn records a `thread_settings_applied` event (model, `approval_policy`, `approvals_reviewer`,
