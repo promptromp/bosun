@@ -65,7 +65,7 @@ menu_title() {                                                 # <item id>: its 
 menu_title_is() { [ "$(menu_title "$1")" = "$2" ]; }
 menu_title_starts() { [[ "$(menu_title "$1")" == "$2"* ]]; }
 menu_green() { menu_says '.level == "ok" and .header.dot == "green"'; }
-menu_green_with_windows() { menu_green && menu_says '.header.detail | any(test("[0-9]+ windows? open"))'; }
+menu_green_with_windows() { menu_green && menu_says '.header.detail | any(test("[0-9]+ windows? (is|are) open"))'; }
 menu_stopped() { menu_says '.level == "stopped" and .header.dot == "grey"'; }
 menu_matches_status() { # what the menu says is what `bosun status --json` says
   [ "$("$BOSUN" status --json | jq -c '[.level, .sentence, .detail]')" = "$(jq -c '[.level, .header.sentence, .header.detail]' "$HOOKS/menu.json")" ]
@@ -666,7 +666,7 @@ step_11() {
   check "bosun stop: no tmux server" no_tmux_server
   check "... in the hours, the menu says it is stopped" wait_for "$WAIT_POLL" menu_says '.level == "stopped"'
   save_until "$until"
-  expected="Resting: outside your hours · next start $(date -v+1d +%a) 03:00"
+  expected="Resting outside your hours until $(date -v+1d +%a) 03:00"
   check "bosun status --json: not your hours, the next start tomorrow at 03:00, and \"$expected\"" bash -c '"$1" status --json | jq -e --arg s "$2" --arg next "$3" ".level == \"ok\" and .schedule.in_hours == false and (.schedule.next_start | startswith(\$next)) and .sentence == \$s"' _ "$BOSUN" "$expected" "$(date -v+1d +%FT)03:00"
   check "... the menu says the same, with the grey dot" wait_for "$WAIT_POLL" resting_menu "$expected"
   check "... and its Start reads Start bosun now" menu_title_is startBosun "Start bosun now"
@@ -715,7 +715,7 @@ step_11b() {
   what_the_app_shows
   check "... and the app started one run, not a second" test "$(starts_since "$mark")" = 1
   touch "$SETUP_GO"
-  check "let go, the run opens the windows: bosun is running · outside your hours" wait_for 180 menu_says '.header.sentence == "bosun is running · outside your hours"'
+  check "let go, the run opens the windows: bosun is running outside your hours" wait_for 180 menu_says '.header.sentence == "bosun is running outside your hours"'
   put_the_setup_back
   "$BOSUN" stop >/dev/null 2>&1
   check "bosun stop: no tmux server" no_tmux_server
@@ -820,11 +820,57 @@ after_reboot() {
 # part after it starts from, as it is at the end of the part before it in a whole run.
 
 part_install() { install_with_the_app; }
+# The keep-awake items: each runs `bosun awake`, and the Mac's power assertions say what it holds (pmset is the
+# real one here: the caffeinate it names is the keep-awake's).
+keep_awake_end() { "$BOSUN" status --json | jq -r '.keep_awake.until // empty'; }
+caffeinate_asserts() { # <pid>: pmset lists that caffeinate holding the Mac up
+  pmset -g assertions | grep -E "pid $1\(caffeinate\)" | grep -q "PreventUserIdleSystemSleep"
+}
+minutes_left() { # <ISO time>: whole minutes from now to it
+  python3 -I -c 'import datetime, sys; print(round((datetime.datetime.fromisoformat(sys.argv[1]) - datetime.datetime.now().astimezone()).total_seconds() / 60))' "$1"
+}
+minutes_between() { # <ISO time> <ISO time>: whole minutes from the first to the second
+  python3 -I -c 'import datetime, sys; a, b = (datetime.datetime.fromisoformat(t) for t in sys.argv[1:]); print(round((b - a).total_seconds() / 60))' "$1" "$2"
+}
+about() { [ "$2" -ge $(($1 - 1)) ] && [ "$2" -le $(($1 + 1)) ]; } # <minutes> <minutes>: the same, give or take the minute the ends are cut to
+step_awake() {
+  local mark before after pid
+  echo "awake. Keep Awake Longer and Let the Mac Sleep Now, from the menu: bosun awake moves the keep-awake, and ends it"
+  mark="$(log_count)"
+  check "the menu has the keep-awake items" wait_for "$WAIT_POLL" menu_says '[.sections[][] | .id] | index("awakeMenu") and index("changeHours")'
+  before="$(keep_awake_end)"
+  echo "  note  the keep-awake before: ${before:-none}; the item says: $(menu_title awakeMenu)"
+  click keepAwake.60
+  check "1 hour more: bosun status says a keep-awake, with a new end" wait_for 60 bash -c 'end="$("$1" status --json | jq -r ".keep_awake.until // empty")"; [ -n "$end" ] && [ "$end" != "$2" ]' _ "$BOSUN" "$before"
+  after="$(keep_awake_end)"
+  if [ -n "$before" ]; then
+    check "... its end an hour later than it was" about 60 "$(minutes_between "$before" "$after")"
+  else
+    check "... ending in an hour" test "$(minutes_left "$after")" -ge 58
+  fi
+  pid="$(cat "$STATE"/keep-awake-*.pid 2>/dev/null | head -1)"
+  check "... the Mac's assertion is held by its caffeinate (pmset)" caffeinate_asserts "$pid"
+  check "the menu says it as a sentence, and offers more hours and sleep" wait_for "$WAIT_POLL" menu_says '(.header.detail | any(test("^Keeping your Mac awake: .* left, until [0-9]{2}:[0-9]{2}$"))) and ([.sections[][] | .id] | index("letSleep"))'
+  check "... the item reads Keep Awake Longer" menu_title_is awakeMenu "Keep Awake Longer"
+  check "... with 2 More Hours in it" menu_title_is keepAwake.120 "2 More Hours"
+  echo "  note  the keep-awake after 1 More Hour: $after"
+  before="$after"
+  click keepAwake.120
+  check "2 more hours: the end moves two hours later" wait_for 60 bash -c 'end="$("$1" status --json | jq -r ".keep_awake.until // empty")"; [ -n "$end" ] && [ "$end" != "$2" ]' _ "$BOSUN" "$before"
+  check "... by 120 minutes" about 120 "$(minutes_between "$before" "$(keep_awake_end)")"
+  click letSleep
+  check "Let the Mac Sleep Now: bosun status says none" wait_for 60 bash -c '[ -z "$("$1" status --json | jq -r ".keep_awake.until // empty")" ]' _ "$BOSUN"
+  check "... no caffeinate holds the Mac up (pmset)" wait_for 30 bash -c '! pmset -g assertions | grep -q "(caffeinate)"'
+  check "... and the menu offers Keep Mac Awake, and no sleep" wait_for "$WAIT_POLL" menu_says '([.sections[][] | .id] | index("letSleep") | not) and ([.sections[][] | .id] | index("awakeMenu"))'
+  check "... with no error of the app's in its log" log_has_no_errors "$mark"
+}
+
 part_status() {
   step_1
   step_2
   step_3
 }
+part_awake() { step_awake; }
 part_update() { step_4; }
 part_quit() {
   step_5
@@ -869,6 +915,7 @@ case "$PART" in
 esac
 part install "bosun installed by its piped installer, the app placed (or, from the release, installed by bosun init)" covers 'get.sh,bin/bosun,install.sh,lib/init.py,lib/init_plan.py,lib/app_install.py,lib/app_release.py,libexec/bosun-app,app/build.sh,app/Resources/**,app/Package.swift,app/publisher.json,app/VERSION,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in'
 part status "the menu: green with the windows, yellow with a problem and back, Open Console, Open Orchestrator, Attach to Session" needs install covers 'app/Sources/**,lib/menu_status.py,lib/menu_status_live.py,lib/console_live.py,lib/console_sessions.py,lib/keep_awake.py,libexec/bosun-status,lib/watchdog.py,libexec/bosun-watchdog,libexec/bosun-console,lib/console_server.py,lib/console_token.py,console/index.html,libexec/bosun-morning,templates/launchd-console.plist'
+part awake "Keep Awake Longer and Let the Mac Sleep Now: the keep-awake moved, the Mac's assertion held and let go" needs status covers 'app/Sources/**,libexec/bosun-awake,lib/keep_awake.py,lib/menu_status.py,lib/common.sh#hold_keep_awake,lib/common.sh#release_keep_awake,lib/common.sh#keep_awake_*'
 part update "Check for Updates, Update Now, and the menu while the update waits for a busy window" needs status covers 'app/Sources/**,libexec/bosun-update,lib/update.py,lib/update_check.py,lib/update_lookup.py,lib/update_plan.py,lib/update_agents.py,lib/update_windows.py,lib/update_state.py,lib/update_facts.py,lib/update_summary.py,lib/menu_status.py,tests/sandbox/update_patch.sh,lib/common.sh#reload_changed_jobs,lib/common.sh#unload_jobs'
 part quit "Quit bosun.app with its choices, the app opened again starting bosun, Stop bosun, one copy at a time" needs status covers 'app/Sources/**,libexec/bosun-quit,lib/quit.py,lib/quit_live.py,lib/quit_state.py,lib/stop_marker.py,lib/common.sh#quit_*'
 part login-automation "Open at Login on, and what macOS says to a quit by Apple Event, from a login and from an update the app started" needs status covers 'app/Sources/**,templates/launchd-app.plist,libexec/bosun-app,lib/app_install.py,tests/sandbox/update_quit_probe.sh,lib/common.sh#app_*,lib/common.sh#render_app_plist'

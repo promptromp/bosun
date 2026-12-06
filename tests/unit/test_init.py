@@ -379,7 +379,7 @@ class CommandTest(WorldTest):
                 return real_run(command, *args, **kwargs)
             raise AssertionError(f"a unit test tried to run {command}")
 
-        def shown(command: Any) -> tuple[int, list[str]]:
+        def shown(command: Any, env: Any = None) -> tuple[int, list[str]]:
             """install.sh, which init runs with what it prints shown and kept: recorded, its lines made up."""
             self.assertEqual(Path(str(command[0])).name, "install.sh")
             self.calls.append(["install.sh", *command[1:]])
@@ -421,7 +421,7 @@ class CommandTest(WorldTest):
     def test_on_its_own_it_only_prints_the_plan(self) -> None:
         status, out, _ = self.bosun_init()
         self.assertEqual(status, 0)
-        self.assertIn("Nothing has changed yet", out)
+        self.assertIn("nothing has changed yet", out)
         self.assertIn("--recommended", out)
         self.assertFalse(self.config.exists())
         self.assertEqual(self.calls, [])

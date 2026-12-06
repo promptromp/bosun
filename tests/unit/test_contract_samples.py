@@ -101,9 +101,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
         )
         self.assertTrue(SAMPLES["status-stopped"]["stopped"]["morning_paused"])
         self.assertIn("did not finish", SAMPLES["status-quit-unfinished"]["sentence"])
-        self.assertIn(
-            "Resting: outside your hours · next start Wed 08:00", SAMPLES["status-resting"]["sentence"]
-        )
+        self.assertIn("Resting outside your hours until Wed 08:00", SAMPLES["status-resting"]["sentence"])
         self.assertEqual(SAMPLES["status-update-running"]["update"]["state"], "running")
 
     def test_status_tells_the_record_the_last_update_left(self) -> None:

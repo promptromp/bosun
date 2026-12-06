@@ -196,6 +196,8 @@ public struct StatusSnapshot: Decodable, Equatable, Sendable {
   public let starting: Bool?
   public let waiting: [String]
   public let keepAwakeUntil: String?
+  /// The keep-awake's end as a full time; nil from a bosun before `bosun awake`, which offers no keep-awake items.
+  public let keepAwake: KeepAwake?
   public let stopped: Stopped?
   public let update: UpdateProgress
   public let console: ConsoleStatus

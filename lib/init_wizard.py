@@ -17,6 +17,7 @@ import agent_state
 import awake
 import connectors
 import init_plan
+import term_look
 from init_plan import Answers, Facts, Plan, Repo, RepoUse
 
 
@@ -24,7 +25,7 @@ ENTER = "\n"
 BOLD, DIM, RESET = "\x1b[1m", "\x1b[2m", "\x1b[0m"
 # The terminal's own palette (16 colours, so its theme decides the shades): what is asked and the keys
 # that answer it in bold cyan, what is picked or recommended in green. The terminal strips it all where
-# colour is not wanted (lib/init_terminal.py, wants_color: NO_COLOR, TERM=dumb, not a terminal).
+# colour is not wanted (lib/term_look.py, wants_color: NO_COLOR, TERM=dumb, not a terminal).
 ACCENT, GOOD = "\x1b[1;36m", "\x1b[32m"
 MAX_TOGGLES = 9  # one digit each
 BAR_START = "00"
@@ -87,7 +88,8 @@ def toggle(mark: bool, number: int) -> str:
 
 
 def header(step: int, steps: int, title: str, intro: Sequence[str] = ()) -> list[str]:
-    return [dim(f"bosun setup, step {step} of {steps}"), "", accent(title), *intro, ""]
+    where = f"{dim(f'bosun setup {term_look.DOT} step {step} of {steps}')}  {term_look.step_bar(step, steps)}"
+    return [where, "", accent(title), *intro, ""]
 
 
 def preview_lines(option: Option) -> list[str]:
