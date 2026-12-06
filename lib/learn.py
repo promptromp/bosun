@@ -720,7 +720,7 @@ def action_text(learn_id: str, finding: Finding, change: dict[str, Any]) -> str:
     how = (
         f"do it, then: bosun learn done '{learn_id}'"
         if change["target"] in APPLIED_BY_HAND
-        else f"bosun learn apply '{learn_id}'"
+        else f"bosun learn apply '{learn_id}' --quote '<my words of yes>' (no quote after a yes on the phone)"
     )
     seen = finding.seen_before + 1 if finding.seen_before else 0
     return "\n".join(

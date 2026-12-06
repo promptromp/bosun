@@ -3464,7 +3464,12 @@ check "... as a pending proposal" contains "$("$BOSUN" ledger list --proposals)"
 learn_status="$(LEARN --status)"
 check "status lists it as waiting for you" contains "$learn_status" "$LEARNED: Smoke rule"
 check "... and so do learn status and learn list" bash -c '[ "$("$1" learn status 2>&1)" = "$2" ] && [ "$("$1" learn list 2>&1)" = "$2" ]' _ "$BOSUN" "$learn_status"
+# This run's own process is a running Claude's record (above): from it, learn apply checks my words there and
+# applies nothing it cannot check; set aside, the apply runs from a terminal, mine.
+check "from an agent's session, apply writes nothing it cannot check my words for" fails_with "transcript is not there to check the quote in" "$BOSUN" learn apply "$LEARNED" --quote "yes, add it"
+mv "$HOME/.claude/sessions/$$.json" "$WORK/own-session.json"
 check "apply appends the rule to the site policy" bash -c '"$1" learn apply "$2" >/dev/null 2>&1 && grep -q "Smoke rule text." "$3/policy.md"' _ "$BOSUN" "$LEARNED" "$BOSUN_CONFIG_DIR"
+mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
 check "... and closes the item" contains "$("$BOSUN" ledger show "$LEARNED")" '"state": "applied"'
 check "a second run does not propose it again" contains "$(LEARN --since 2h)" "new proposals: none"
 check "the watchdog checks the learning run once it is enabled" contains "$(BOSUN_LEARN_ENABLED=1 "$BOSUN" watchdog --status 2>&1)" "learn            "
