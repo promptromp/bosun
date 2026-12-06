@@ -1,5 +1,6 @@
 """pytest setup for the unit tests (the commit hook runs them with pytest): no inherited GIT_*
-variables, the journal's flushes without F_FULLFSYNC (pytest_configure), a loud failure if
+variables, bosun pointed at scratch folders and a test failed that reaches my real state or config
+(real_dirs_guard.py), the journal's flushes without F_FULLFSYNC (pytest_configure), a loud failure if
 this checkout's HEAD, staged files or core.bare change during the run (repo_guard.py), and as many
 workers for `-n auto` as the machine-wide CPU slots give (tools/cpu_slots.py).
 
@@ -14,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import real_dirs_guard
 from repo_guard import repo_state
 
 
@@ -25,6 +27,8 @@ import cpu_slots  # noqa: E402 (tools/ is not on pytest's pythonpath)
 
 for _name in [name for name in os.environ if name.startswith("GIT_")]:
     del os.environ[_name]
+
+real_dirs_guard.install()  # bosun's state, config and tmux socket: this process's scratch, never mine
 
 
 BEFORE = repo_state(ROOT)
@@ -44,6 +48,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
     journal.FULL_FSYNC = None
     config.pluginmanager.register(impacted_guard, "impacted_guard")
+    config.pluginmanager.register(real_dirs_guard, "real_dirs_guard")
     # A run without -n auto (serial, -n 4) asked for no slot: what its tests start (a smoke --jobs, a
     # pytest -n auto of a scratch suite) takes none either, nor waits for one. (-n auto's hook ran before.)
     os.environ.setdefault(cpu_slots.HELD_ENV, str(os.cpu_count() or 1))
