@@ -46,7 +46,7 @@ How it works: [design note](design/update.md).
 | Only the orchestrator's prompts changed (`policy.md`, the task files) | Asks the orchestrator to re-read them once it is idle |
 | Something it was started with changed (its settings, hooks, plugin) | Restarts it on the new version once it is idle, in the same conversation. If only background work runs there, it first asks the window to list that work, and passes the list back after the restart, as a restart ends it |
 | Busy, or someone typing in it | Waits until it is done |
-| Waiting for your answer (a permission prompt or a question) | Never touches it until you answer. If only such windows are left, the update stops waiting and leaves them to the check-in loop (below) |
+| Waiting for your answer (a permission prompt or a question, or one of the agent's own screens: a dialog, or folder trust or sign-in) | Never touches it until you answer. If only such windows are left, the update stops waiting and leaves them to the check-in loop (below) |
 | One bosun did not start (a shell or a Claude you opened in its tmux session, outside `sessions.yml`) | Leaves it as it is, and says so in the plan |
 
 Each window gets a prompt to check for anything it missed and carry on, and answers with its status. The update

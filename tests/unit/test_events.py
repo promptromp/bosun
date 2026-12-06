@@ -20,6 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import activity
+import agent_files
 import event_model
 import events
 import signals
@@ -385,9 +386,18 @@ class WaitingWindowsTest(DispatcherTestCase):
         self.dispatch()
         later = NOW + timedelta(minutes=2)
         self.assertEqual(self.dispatch(later), f"delivered 1 event(s) to {ORCH}")
-        self.assertIn("exporter is waiting at a permission prompt or a question for 3 min", self.sent[0])
+        self.assertIn("exporter is waiting at a permission prompt or question for 3 min", self.sent[0])
         self.dispatch(later + timedelta(minutes=2))
         self.assertEqual(len(self.sent), 1)  # the same prompt: no second event
+
+    def test_an_agents_own_dialog_is_named_as_one(self) -> None:
+        self.records[REPO_PID] = {**record("waiting", 200, "exporter"), "waitingFor": agent_files.OWN_DIALOG}
+        self.dispatch()
+        self.dispatch(NOW + timedelta(minutes=2))
+        self.assertIn(
+            f"exporter is waiting at {agent_files.OWN_SCREENS[agent_files.OWN_DIALOG]} for 3 min",
+            self.sent[0],
+        )
 
     def test_the_event_says_what_the_window_was_asked(self) -> None:
         self.records[REPO_PID] = {**record("waiting", 200, "exporter"), "sessionId": "exporter-session"}

@@ -154,7 +154,7 @@ window on its own.
 | Missing | Creates it and starts its agent |
 | Agent not running | Starts it again in the window's folder, resuming its session |
 | Agent `busy` (in the middle of a turn) | Leaves it alone |
-| Agent `waiting` (at a permission prompt or a question to you) | Leaves it alone: a pasted Enter could answer it |
+| Agent `waiting` (at a permission prompt or a question to you, or at one of the agent's own screens: a dialog such as auto mode's setup, or folder trust or sign-in before its session) | Leaves it alone: a pasted Enter could answer it |
 | Window split into several panes | Leaves it alone and reports it, since restarting could kill the other pane's process |
 | Agent idle for at least `BOSUN_RESTART_MIN_IDLE_SECONDS` (120), and on an older version than the one installed, or started with another model or effort than the configured one; for the orchestrator also when it is still on yesterday's conversation | Restarts it: SIGTERM (Claude exits cleanly in about 2 seconds), then starts it on the installed version with the configured model and effort, in the same conversation (the orchestrator's new-day restart starts today's instead), and on Claude Code with a fresh Remote Control connection |
 | Anything else (idle and current, idle too briefly, or `shell`: its turn over but a background command still running) | Sends the drain prompt, if the window has something in flight (below) |

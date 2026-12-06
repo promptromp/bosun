@@ -31,6 +31,62 @@ class LaunchSettings(NamedTuple):
     by_bosun: bool
 
 
+# What a waiting agent's record says it waits at (its `waitingFor`), when that is a dialog of the agent's
+# own: a setup, consent or settings screen (Claude Code's auto-mode setup, its usage-credits pause), not a
+# permission or a question about a tool call. Claude Code 2.1.337 writes "dialog open" for every such
+# screen, seen live with /config; a record without the field (an older Claude Code, another agent) reads as
+# before. Only a person answers one: bosun never does, and never copies what it shows (the auto-mode
+# setup's draft quotes local config).
+OWN_DIALOG = "dialog open"
+# The same for a screen before the agent's session (its folder trust, sign-in or first-run screens): no
+# agent writes a record before its session (Claude Code 2.1.337's trust screen, seen live, has none), so
+# `bosun sessions` stands in one (start_screen) for an agent that has run that long without one.
+START_SCREEN = "start screen"
+START_SCREEN_SECONDS = 30  # a ready agent writes its record within a few seconds of starting
+OWN_SCREENS = {
+    OWN_DIALOG: "a dialog of its agent's own (a setup or consent screen only you can answer)",
+    START_SCREEN: "its agent's start screen (folder trust, sign-in or first run; only you can answer it)",
+}
+PROMPT_WORDS = "a permission prompt or question"
+
+
+def at_own_dialog(record: Mapping[str, Any] | None) -> bool:
+    """Whether <record> (an agent's record, or its `bosun sessions --json` entry) waits at one of the
+    agent's own screens: a dialog, or a screen before its session."""
+    return (
+        record is not None and record.get("status") == "waiting" and record.get("waitingFor") in OWN_SCREENS
+    )
+
+
+def waits_at(record: Mapping[str, Any] | None) -> str:
+    """What a waiting <record> waits at, in words: one of its agent's own screens, or a permission prompt or
+    question."""
+    return OWN_SCREENS[record["waitingFor"]] if record is not None and at_own_dialog(record) else PROMPT_WORDS
+
+
+def start_screen(
+    harness: str, pid: int, started: float | None, now: float, settle: float = START_SCREEN_SECONDS
+) -> dict[str, Any] | None:
+    """What `bosun sessions` lists for agent <pid> of <harness>, running since <started> (epoch seconds)
+    with no record: waiting at its start screen once it has run <settle> seconds (START_SCREEN_SECONDS),
+    since then (statusUpdatedAt, epoch ms); None before, or with its start unknown. The fields of a
+    described record, with no session."""
+    if started is None or now - started < settle:
+        return None
+    return {
+        "pid": pid,
+        "sessionId": None,
+        "name": None,
+        "status": "waiting",
+        "statusUpdatedAt": int(started * 1000),
+        "waitingFor": START_SCREEN,
+        "version": None,
+        "cwd": None,
+        "transcript": None,
+        "harness": harness,
+    }
+
+
 def never_asks(_capture: str) -> bool:
     """For an agent whose questions never wait on its screen: it is not asking one."""
     return False

@@ -459,7 +459,16 @@ stops waiting once only such windows are left, and the next one takes them over 
    readable, and "Open Orchestrator" and "Attach to Session" items (these two built 2026-12-06: Terminal on `bosun
    attach`, `orchestrator` added to `bosun status --json`).
 6. [ ] The installer's look.
-7. [ ] Claude Code's own dialogs read as `waiting`.
+7. [x] Claude Code's own dialogs read as `waiting`, and as what they are. Auto mode's setup ("Teach auto mode about
+   your environment?") already set the record to `waiting`, but bosun called it "a permission prompt or question".
+   Claude Code records what it waits at (`waitingFor`; `dialog open` for its own screens, seen live on 2.1.337 with
+   `/config`): the watchdog's alert, the events' line and the menu now name a dialog of the agent's own and copy
+   nothing of it, and the phone shows it as "needs you at the Mac" with no buttons, whatever calls the turn left
+   pending. The screens before a session (folder trust, sign-in, first run) have no record (the trust screen's absence
+   checked live), so `bosun sessions` lists an agent that has run 30 seconds without one as `waiting` at its `start
+   screen`, and the menu, the console and the phone show it, before the watchdog's `stalled-start` at 5 minutes. bosun
+   never answers either kind. Not seen live: auto mode's setup itself (behind a server flag) and a signed-out start;
+   both rest on the dialog table and on there being no record before a session.
 **Done (2026-12-05): a reload waits for launchd to let go.** `bosun phone relay on` over a running relay printed
 "Bootstrap failed: 5: Input/output error" and left the relay off: `reload_job` loaded the job again right after
 `launchctl bootout`, which returns while launchd still stops the old process (the relay finishes its pass on

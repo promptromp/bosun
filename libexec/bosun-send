@@ -16,8 +16,8 @@
 #
 # Messages use bracketed paste, so multi-line text arrives as a single prompt. Delivery needs
 # the agent to be idle, busy (the message joins the running turn or waits for it) or "shell"; a
-# session waiting at a permission prompt or a question is refused, so a pasted Enter never answers
-# it. It also waits while someone typed in that window within BOSUN_SEND_TYPING_MINUTES or its
+# session waiting at a permission prompt, a question or a dialog of its own is refused, so a pasted
+# Enter never answers it. It also waits while someone typed in that window within BOSUN_SEND_TYPING_MINUTES or its
 # input line holds unsent text (up to BOSUN_SEND_WAIT_SECONDS), looking again each time and before
 # the Enter that the agent still runs there and takes input, and fails unless it took the prompt
 # (the line emptied, no "Unknown command"), so the caller can send it again. A busy Claude Code queues
@@ -109,7 +109,7 @@ refuse_unless_takes_input() { # <window> <pane_id> <pane_pid> <agent_pid> <agent
     die "window '$1' is asking something on its screen, and Enter would answer it; $6 (bosun attach $1)"
   status="$(agent_session_field "$4" status)"
   agent_takes_input "$status" ||
-    die "window '$1' is ${status:-in an unknown state} (a permission prompt or question waits for you there); $6"
+    die "window '$1' is ${status:-in an unknown state} (a permission prompt, a question or a dialog of its own waits for you there); $6"
 }
 
 # Reads a capture on stdin the way the window's agent shows its screen (lib/pane_input.py); with no agent

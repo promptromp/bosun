@@ -60,7 +60,10 @@ build guidance". The phone app is in [its design note](phone.md).
 - **Orchestrator proposals in the first version.** They came after it, in the section "Proposals on the phone":
   shown at the Mac first, answered from the phone next.
 - **The agent's own dialogs (Claude Code's, Codex's or agy's):** the auto-mode setup, sign-in and folder trust. The phone says the window needs you
-  at the Mac, with no buttons. These are consent choices, and bosun never answers them.
+  at the Mac, with no buttons. These are consent choices, and bosun never answers them. A Claude Code record that waits
+  with `waitingFor` `dialog open` is such a dialog whatever calls its turn left pending, and so is an agent that has run
+  30 seconds with no record, on its start screen (`bosun sessions` lists it `waiting` at `start screen`): a `dialog`,
+  whose body says only that (never the screen's text, which the auto-mode setup's draft fills from local config).
 - **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. agy's prompts show as
   "needs you at the Mac" until its module can read and answer them. Codex's never reach the phone at all: a Codex
   turn waiting at a prompt reads busy (`lib/codex_state.py`), so the report sees no ask.
