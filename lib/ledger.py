@@ -36,6 +36,7 @@ import event_model
 import events
 import ledger_changes
 import lineage
+import projects
 import redact
 import repo_mask
 import tickets
@@ -68,6 +69,7 @@ from journal import (
 )
 from ledger_changes import MAX_HISTORY as MAX_HISTORY, trim_history as trim_history  # noqa: PLC0414 re-exported
 from lineage import Index, LineageError, Link
+from projects import ProjectError
 from tickets import TicketError
 from validation import Finding, differing, finding, first_difference
 from workstreams import WorkstreamError
@@ -148,7 +150,7 @@ LEDGER_FORMAT = 2
 LEDGER_STREAM = "ledger"
 LEDGER_FILE = "ledger.json"
 LOCK_FILE = "ledger.lock"
-RULES_VERSION = 2
+RULES_VERSION = 3
 GENESIS = "genesis"
 
 
@@ -521,9 +523,27 @@ KINDS: dict[str, dict[str, Any]] = {
         "evidence_required": set(),
         "work_done": set(),
     },
+    "project": {
+        "description": (
+            "Something I work on that lasts: a name, the repos it lives in, and the windows that work on "
+            "it (docs/design/projects.md). Made with `ledger project add <slug> --title ...`, proposed until "
+            "I say yes (`ledger project set-state <p> active`, from a terminal or with --quote of my words). "
+            "An item belongs to the project its repo is in; one with no repo of its own: `ledger link <id> "
+            "in_project <p>`. Beside workstreams, not one of them."
+        ),
+        "id_format": "proj:<slug>",
+        "source_class": "project",
+        "initial": projects.PROPOSED,
+        "terminal": {projects.ARCHIVED},
+        "escape": projects.ARCHIVED,
+        "transitions": projects.TRANSITIONS,
+        "evidence_required": set(),
+        "work_done": set(),
+    },
 }
 OUTREACH_KIND = "outreach"
 WORKSTREAM_KIND = "workstream"
+PROJECT_KIND = "project"
 LEARNING_KIND = "learning"
 TASK_KIND = "task"
 TICKET_KIND = "ticket"
@@ -1276,9 +1296,19 @@ def new_item(args: argparse.Namespace, fields: dict[str, str]) -> Item:
             "create outreach with: bosun ledger reach-out [<parent-id>] --channel <channel> "
             "--to <who> --purpose <purpose> --subject <text>"
         )
+    refuse_project(args.kind)
     check_new_id(args.kind, args.id)
     check_repo_mask(args.id)
     return fresh_item(args.id, args.kind, args.title or "", args.url or "", fields)
+
+
+def refuse_project(kind: str | None) -> None:
+    """A project changes only through `ledger project`, which holds the rules of its repos and of my yes."""
+    if kind == PROJECT_KIND:
+        raise LedgerError(
+            "a project changes only with bosun ledger project add|set-state|alias|add-repo|remove-repo "
+            "(see bosun ledger project --help)"
+        )
 
 
 def check_new_id(kind: str, item_id: str) -> None:
@@ -1373,6 +1403,8 @@ def cmd_upsert(args: argparse.Namespace) -> str:
         elif is_outreach(item):
             outcome = update_item(item, args, outreach_upsert_fields(fields, args))
             hint = one_way_hint(item)
+        elif item["kind"] == PROJECT_KIND:
+            refuse_project(PROJECT_KIND)
         else:
             outcome = update_item(item, args, fields)
     return f"{outcome}: {args.id} [{item['kind']}] state={item['state']}{hint}"
@@ -1382,6 +1414,7 @@ def check_transition(item: Item, target: str, evidence: str | None, fields: dict
     """Refuse a state change the kind does not allow, or one missing its evidence, fields or
     pending proposal."""
     spec, current = KINDS[item["kind"]], item["state"]
+    refuse_project(item["kind"])
     if spec.get("mirror"):
         raise LedgerError(
             f"{item['id']} mirrors its tracker; its state changes only with what you read there: "
@@ -1634,6 +1667,8 @@ def cmd_report(args: argparse.Namespace) -> str:
     fields = parse_fields(args.field)
     with locked_ledger(write=True) as ledger:
         item = get_item(ledger, args.id)
+        if fields:
+            refuse_project(item.get("kind"))
         moved = ""
         if args.state:
             note = check_open_outreach(ledger, item, args.state, args.summary, args.force_open_outreach)
@@ -3615,8 +3650,10 @@ def cmd_list(args: argparse.Namespace) -> str:
     with locked_ledger(write=False) as ledger:
         view = View.of(ledger["items"])
     in_ws = ws_filter(view.items, args.ws)
+    in_project = project_filter(view.items, args.project)
     items = sorted(view.items.values(), key=lambda i: (i["kind"], *creation_key(i)))
-    return "\n".join(item_row(i, view) for i in items if listed(i, args) and in_ws(i["id"])) or "(no items)"
+    shown = (i for i in items if listed(i, args) and in_ws(i["id"]) and in_project(i["id"]))
+    return "\n".join(item_row(i, view) for i in shown) or "(no items)"
 
 
 def ws_filter(items: dict[str, Item], name: str | None) -> Callable[[str], bool]:
@@ -3648,6 +3685,7 @@ def derived_view(items: dict[str, Item], item_id: str) -> dict[str, Any]:
     tree = lineage.TreeView(items, index, item_id, delegation_marker).lines()
     derived: dict[str, Any] = {
         "workstream": workstream_view(items, index, item_id),
+        "project": project_view(items, index, item_id),
         "computed_links": [link.outward() for link in index.out(item_id) if link.computed],
         "linked_from": [link.inward() for link in index.into(item_id)],
         "lineage": tree if len(tree) >= MIN_TREE_LINES else [],
@@ -4608,6 +4646,326 @@ def cmd_ws(args: argparse.Namespace) -> str:
     return WS_ACTIONS[args.action](args)
 
 
+# ---- projects (lib/projects.py; docs/design/projects.md) ------------------------------------------
+
+
+def project_resolver(items: dict[str, Item], index: Index | None = None) -> projects.Resolver:
+    """Projects resolved over one snapshot; an item's workstream (with the site's rules) is the last
+    way in."""
+    ws = resolver_for(items, index)
+    return projects.Resolver(items, ws.index, lambda item_id: ws.resolve(item_id).ws or "")
+
+
+MY_YES_HOURS = 24  # a quote of my words counts from a prompt this recent (knowledge.QUOTE_MAX_AGE)
+
+
+def check_yes_session(session: agent_state.CallingSession, words: str, refusal: str) -> None:
+    """Refuse a quote that cannot be checked: an agent whose prompts bosun cannot read, no transcript,
+    or too few or too many characters."""
+    if not session.verifies_quotes:
+        raise LedgerError(
+            f"{refusal}: bosun cannot check my words in {session.agent_name}; run it at a terminal"
+        )
+    if session.transcript is None or not session.transcript.is_file():
+        raise LedgerError(f"{refusal}: this session's transcript is not there to check the quote in")
+    if len(words) > MAX_QUOTE_LENGTH:  # a short one only as all of a prompt: approval_quote_in
+        raise LedgerError(f"{refusal}: --quote takes 1 to {MAX_QUOTE_LENGTH} characters of my exact words")
+
+
+def my_yes(quote: str | None, what: str) -> dict[str, str]:
+    """My yes to <what> (a project becoming active, or an active one gaining a repo): the command typed
+    at a terminal (no agent session runs it, its input is a terminal and no agent's environment is set:
+    agent_state.at_terminal), or, from a session whose prompts bosun can read, --quote of my words in a
+    prompt I typed there, by the rule an approval's quote follows (approval_words.approval_quote_in),
+    never text bosun pasted into any window. Anything else is refused, and the project stays as it was.
+    Returns what the history keeps of it: the quote as evidence ('user: ...'), which stays on this Mac
+    (docs/design/sync.md)."""
+    refusal = f"{what} needs my yes, so nothing was changed"
+    session = agent_state.calling_session()
+    if session is None:
+        if agent_state.at_terminal():
+            return {"yes": "terminal"}
+        raise LedgerError(
+            f"{refusal}: no agent session runs this, but it was not typed at a terminal either (its input is "
+            "not one, or an agent's environment is set); run it at a terminal"
+        )
+    words = approvals.normalize(quote or "")
+    if not words:
+        raise LedgerError(
+            f"{refusal}: run it at a terminal, or pass --quote '<my exact words>' from the session where I "
+            "said it; until then the project stays as it is"
+        )
+    check_yes_session(session, words, refusal)
+    speaker = events.speaker(STORE.state_dir, None, STORE.drain_prompt)
+    prompts = approvals.transcript_prompts(str(session.transcript))(
+        datetime.now(UTC) - timedelta(hours=MY_YES_HOURS)
+    )
+    texts = [p.text for p in prompts if approvals.is_genuine(p.text, speaker)]
+    if not approval_words.approval_quote_in(words, texts):
+        raise LedgerError(
+            f"{refusal}: the quote {words!r} is not my own words in anything I typed in this session "
+            f"in the last {MY_YES_HOURS} hours"
+        )
+    return {"yes": "quote", "evidence": f"{USER_EVIDENCE} {words}"}
+
+
+def project_fields(args: argparse.Namespace) -> dict[str, Any]:
+    if args.title is not None:
+        check_line("--title", args.title)
+    if args.area is not None:
+        check_line("--area", args.area)
+    return {"area": args.area} if args.area else {}
+
+
+def project_add(args: argparse.Namespace) -> str:
+    """Make a project (proposed, in no scope until I say yes), or update its title and area; idempotent.
+    --repo adds repos as add-repo does; --active makes it active at once, by my yes (my_yes): what the
+    orchestrator does with my words as --quote when I named the repo or folder myself."""
+    project = projects.project_id(args.name or "")
+    fields = project_fields(args)
+    with locked_ledger(write=True) as ledger:
+        items = ledger["items"]
+        item, outcome = made_or_updated_project(items, project, args.title, fields)
+        added = add_project_aliases(items, project, args.alias or [])
+        repos = add_project_repos(items, project, args.repo or [], args.quote)
+        if (added or repos) and outcome == "unchanged":
+            outcome = "updated"
+        if args.active and item["state"] != projects.ACTIVE:
+            set_project_state(
+                items, project, projects.ACTIVE, args.note or "made active as it was made", args.quote
+            )
+    return f"{outcome}: {project} [project: {item['state']}] {item['title']}{project_repos_text(item)}"
+
+
+def made_or_updated_project(
+    items: dict[str, Item], project: str, title: str | None, fields: dict[str, Any]
+) -> tuple[Item, str]:
+    item = items.get(project)
+    if item is not None:
+        return item, update_project(item, title, fields)
+    if not title:
+        raise LedgerError(
+            f"a new project needs --title: bosun ledger project add '{project}' --title '<what>'"
+        )
+    fields.setdefault("area", projects.default_area(project))
+    items[project] = fresh_item(project, PROJECT_KIND, title, "", fields | {"repos": []})
+    return items[project], "created"
+
+
+def update_project(item: Item, title: str | None, fields: dict[str, Any]) -> str:
+    changed = {k: v for k, v in fields.items() if item["fields"].get(k) != v}
+    if title and title != item["title"]:
+        changed["title"] = title
+        item["title"] = title
+    item["fields"].update({k: v for k, v in changed.items() if k != "title"})
+    if not changed:
+        return "unchanged"
+    record(item, "updated", ", ".join(sorted(changed)))
+    return "updated"
+
+
+def project_repos_text(item: Item) -> str:
+    listed = projects.repos(item)
+    return f"; repos: {', '.join(listed)}" if listed else "; no repos yet"
+
+
+def add_project_aliases(items: dict[str, Item], project: str, names: Iterable[str]) -> list[str]:
+    item, added = items[project], []
+    for name in names:
+        check_line("--alias", name)
+        owner = projects.alias_owner(items, name)
+        if owner and owner != project:
+            raise LedgerError(f"{owner} already answers to {name!r}; an alias names one project")
+        if owner != project:
+            item["fields"].setdefault("aliases", []).append(name)
+            record(item, "updated", f"alias added: {name}")
+            added.append(name)
+    return added
+
+
+def add_project_repos(
+    items: dict[str, Item], project: str, repos: Iterable[str], quote: str | None
+) -> list[str]:
+    """Add repos to <project> (each in one project only); an active or paused project gains one only by my
+    yes (my_yes)."""
+    item = items[project]
+    wanted = [
+        projects.check_repo(r)
+        for r in repos
+        if r.casefold() not in {x.casefold() for x in projects.repos(item)}
+    ]
+    if not wanted:
+        return []
+    for repo in wanted:
+        projects.check_claim(items, project, repo)
+    yes = (
+        my_yes(quote, f"adding {', '.join(wanted)} to {project}, which is {item['state']},")
+        if (projects.needs_my_yes(item, adds_repo=True))
+        else {}
+    )
+    item["fields"]["repos"] = sorted([*projects.repos(item), *wanted], key=str.casefold)
+    covered = {"repos": wanted} if yes else {}
+    record(item, "updated", f"repos added: {', '.join(wanted)}", **yes, **covered)
+    return wanted
+
+
+def project_add_repo(args: argparse.Namespace) -> str:
+    if not args.value:
+        raise LedgerError(
+            "usage: bosun ledger project add-repo <project> <owner/repo> [--quote '<my words>']"
+        )
+    with locked_ledger(write=True) as ledger:
+        items = ledger["items"]
+        project = projects.find(items, args.name or "")
+        added = add_project_repos(items, project, [args.value], args.quote)
+        item = items[project]
+    if not added:
+        return f"unchanged: {project} already lists {args.value}"
+    return f"ok: {project} [{item['state']}]{project_repos_text(item)}"
+
+
+def project_remove_repo(args: argparse.Namespace) -> str:
+    if not args.value:
+        raise LedgerError("usage: bosun ledger project remove-repo <project> <owner/repo>")
+    with locked_ledger(write=True) as ledger:
+        items = ledger["items"]
+        project = projects.find(items, args.name or "")
+        item = items[project]
+        kept = [r for r in projects.repos(item) if r.casefold() != args.value.casefold()]
+        if len(kept) == len(projects.repos(item)):
+            return f"unchanged: {project} does not list {args.value}"
+        item["fields"]["repos"] = kept
+        record(item, "updated", f"repo removed: {args.value}")
+    return f"ok: {project} [{item['state']}]{project_repos_text(item)}"
+
+
+def project_set_state(args: argparse.Namespace) -> str:
+    """Activate, pause, archive or reopen a project; active only by my yes (my_yes)."""
+    if not args.value or not args.note:
+        raise LedgerError(
+            "usage: bosun ledger project set-state <project> proposed|active|paused|archived --note '<why>' "
+            "[--quote '<my words>']"
+        )
+    with locked_ledger(write=True) as ledger:
+        items = ledger["items"]
+        return set_project_state(
+            items, projects.find(items, args.name or ""), args.value, args.note, args.quote
+        )
+
+
+def set_project_state(items: dict[str, Item], project: str, state: str, note: str, quote: str | None) -> str:
+    item = items[project]
+    current = item["state"]
+    if state == current:
+        return f"unchanged: {project} already {current}"
+    projects.check_transition(item, state)
+    if state in projects.COUNTING:
+        for repo in projects.repos(item):
+            projects.check_claim(items, project, repo)
+    yes: dict[str, Any] = {}
+    if projects.needs_my_yes(item, state):
+        yes = {**my_yes(quote, f"making {project} active"), "repos": projects.repos(item)}
+    item["state"] = state
+    record(item, "transition", note, **{"from": current, "to": state}, **yes)
+    return f"ok: {project} {current} -> {state}"
+
+
+def project_alias(args: argparse.Namespace) -> str:
+    if not args.value:
+        raise LedgerError("usage: bosun ledger project alias <project> <alias> [--remove]")
+    with locked_ledger(write=True) as ledger:
+        items = ledger["items"]
+        project = projects.find(items, args.name or "")
+        item = items[project]
+        if args.remove:
+            kept = [a for a in projects.aliases(item) if a.casefold() != args.value.casefold()]
+            if len(kept) == len(projects.aliases(item)):
+                return f"unchanged: {project} has no alias {args.value!r}"
+            item["fields"]["aliases"] = kept
+            record(item, "updated", f"alias removed: {args.value}")
+            return f"ok: {project} no longer answers to {args.value!r}"
+        if not add_project_aliases(items, project, [args.value]):
+            return f"unchanged: {project} already answers to {args.value!r}"
+    return f"ok: {project} also answers to {args.value!r}"
+
+
+def project_counts(resolver: projects.Resolver, project: str) -> str:
+    members = resolver.members(project)
+    return f"{len(members)} item(s), {open_count(resolver.items, members)} open"
+
+
+def project_list(args: argparse.Namespace) -> str:
+    with locked_ledger(write=False) as ledger:
+        items = ledger["items"]
+        resolver = project_resolver(items)
+    lines = [
+        f"{p}  [{item['state']}] {item['title']} | {project_counts(resolver, p)}{project_repos_text(item)}"
+        for p, item in sorted(projects.projects(items).items())
+        if args.all or item["state"] != projects.ARCHIVED
+    ]
+    unassigned = resolver.unassigned()
+    lines.append(f"unassigned: {len(unassigned)} item(s), {open_count(items, unassigned)} open")
+    return "\n".join(lines)
+
+
+def project_show(args: argparse.Namespace) -> str:
+    with locked_ledger(write=False) as ledger:
+        items = ledger["items"]
+        project = projects.find(items, args.name or "")
+        resolver = project_resolver(items)
+    item = items[project]
+    shown = [
+        f"{k}: {', '.join(v) if isinstance(v, list) else v}" for k, v in sorted(item["fields"].items()) if v
+    ]
+    by_basis: dict[str, int] = {}
+    for member in resolver.members(project):
+        basis = resolver.resolve(member).basis
+        by_basis[basis] = by_basis.get(basis, 0) + 1
+    how = ", ".join(f"{basis} {n}" for basis, n in sorted(by_basis.items()))
+    return "\n".join(
+        [
+            f"{project}  [{item['state']}] {item['title']}",
+            *(f"  {line}" for line in shown),
+            f"  items: {project_counts(resolver, project)}{' (' + how + ')' if how else ''}",
+        ]
+    )
+
+
+PROJECT_ACTIONS: dict[str, Callable[[argparse.Namespace], str]] = {
+    "add": project_add,
+    "list": project_list,
+    "show": project_show,
+    "set-state": project_set_state,
+    "alias": project_alias,
+    "add-repo": project_add_repo,
+    "remove-repo": project_remove_repo,
+}
+
+
+def cmd_project(args: argparse.Namespace) -> str:
+    if args.action != "list" and not args.name:
+        raise LedgerError(f"usage: bosun ledger project {args.action} <project> ...")
+    return PROJECT_ACTIONS[args.action](args)
+
+
+def project_filter(items: dict[str, Item], name: str | None) -> Callable[[str], bool]:
+    """`list --project`: items resolved into the project; 'unassigned': in none (projects are in none)."""
+    if not name:
+        return lambda _item_id: True
+    resolver = project_resolver(items)
+    wanted = projects.UNASSIGNED_NAME if name == projects.UNASSIGNED_NAME else projects.find(items, name)
+    return lambda item_id: (
+        not projects.is_project(items[item_id]) and projects.matches(resolver.resolve(item_id), wanted)
+    )
+
+
+def project_view(items: dict[str, Item], index: Index, item_id: str) -> dict[str, Any]:
+    """`show`: the item's project and how it was found (none for a project itself)."""
+    if items[item_id]["kind"] == PROJECT_KIND:
+        return {}
+    return project_resolver(items, index).resolve(item_id).as_dict()
+
+
 def cmd_assign(args: argparse.Namespace) -> str:
     """Turn epic and rule resolutions into explicit part_of links on the topmost items (dry run
     unless --apply); uncertain cases are printed as proposals, never applied."""
@@ -4677,11 +5035,18 @@ def cmd_summary(args: argparse.Namespace) -> str:
     return ws_summary.render_all(found, args.markdown)
 
 
+def project_findings(items: dict[str, Item]) -> list[workstreams.Finding]:
+    """The projects' lint (projects.lint), as workstreams' findings so both print alike."""
+    found = projects.lint(project_resolver(items))
+    return [workstreams.Finding(code, workstreams.WARN, item, message) for code, item, message in found]
+
+
 def cmd_lint(args: argparse.Namespace) -> tuple[str, int]:
     """What is doubtful in the ledger's workstreams (findings; proposals never applied)."""
     with locked_ledger(write=False) as ledger:
         resolver = resolver_for(ledger["items"])
         findings = workstreams.lint(resolver, is_open, datetime.now(UTC))
+        findings += project_findings(ledger["items"])
     code = 1 if args.strict and findings else 0
     if args.json:
         return json.dumps([f.as_dict() for f in findings], indent=2), code
@@ -4799,6 +5164,8 @@ def rule_findings(ledger: Ledger) -> list[Finding]:
             *malformed_link_findings(item_id, ledger["items"][item_id]),
             *link_findings(items, item_id, item),
         )
+    ] + [
+        validation.finding(code, message, item_id) for code, item_id, message in projects.yes_findings(items)
     ]
 
 
@@ -4897,6 +5264,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
             (("--kind",), {}),
             (("--proposals",), {"action": "store_true"}),
             (("--ws",), {}),
+            (("--project",), {}),
         ],
     ),
     "show": (cmd_show, [(("id",), {})]),
@@ -5124,6 +5492,23 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
         cmd_tickets,
         [(("--all",), {"action": "store_true"}), (("--mismatch",), {"action": "store_true"})],
     ),
+    "project": (
+        cmd_project,
+        [
+            (("action",), {"choices": tuple(PROJECT_ACTIONS)}),
+            (("name",), {"nargs": "?"}),
+            (("value",), {"nargs": "?"}),
+            (("--title",), {}),
+            (("--repo",), {"action": "append"}),
+            (("--area",), {}),
+            (("--alias",), {"action": "append"}),
+            (("--note",), {}),
+            (("--quote",), {}),
+            (("--remove",), {"action": "store_true"}),
+            (("--all",), {"action": "store_true"}),
+            (("--active",), {"action": "store_true"}),
+        ],
+    ),
     "ws": (
         cmd_ws,
         [
@@ -5228,7 +5613,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         configure_from_environment(command=f"ledger {args.command}")
         result = handler(args)
-    except (LedgerError, LineageError, TicketError, WorkstreamError) as exc:
+    except (LedgerError, LineageError, TicketError, WorkstreamError, ProjectError) as exc:
         print(f"ledger: {exc}", file=sys.stderr)
         return 1
     output, code = result if isinstance(result, tuple) else (result, 0)

@@ -420,11 +420,15 @@ check_orchestrator() {
 }
 
 check_models() {
-  local name dir kind model effort saved login_env
+  local name dir kind model effort harness saved login_env pairing
   if [ "$SPECS_READ" = 1 ]; then
-    while IFS=$'\t' read -r name dir kind model effort _; do
+    while IFS=$'\t' read -r name dir kind model effort harness _; do
       [ "$kind" = "checkin" ] && continue
       if valid_effort "$effort"; then ok "$name: $model / $effort"; else fail "$name: effort '$effort' is not one of: $EFFORT_LEVELS"; fi
+      # The advisor (BOSUN_ADVISOR_MODEL, else the saved one) against the window's model, as its agent pairs them
+      # (Claude Code skips a less capable advisor without a word; an agent with no advisor has nothing to say).
+      pairing="$(agent_state advisor-pairing "${harness:-$BOSUN_HARNESS}" "$BOSUN_ADVISOR_MODEL" "$model" 2>/dev/null)"
+      [ -z "$pairing" ] || warn "$name: $pairing"
     done <<<"$SPECS"
   fi
   saved="$(jq -r '"\(.model // "account default") / \(.effortLevel // "model default")" + (if .modelSettings then " (per model: " + ([.modelSettings | to_entries[] | "\(.key)=\(.value.effortLevel // "-")"] | join(", ")) + ")" else "" end)' "$HOME/.claude/settings.json" 2>/dev/null)"
@@ -475,6 +479,29 @@ check_now_job() {
   else
     warn "launchd job $label not loaded, so bosun morning --now --background (the menu bar app's Start) cannot start bosun; run install.sh"
   fi
+}
+
+# The job that starts bosun's tmux server (start_tmux_server), and whose the running server is: one in an app's
+# coalition (launchctl print pid/<server>: application.<bundle id>...) ends with that app when it is quit or
+# force-quit, and every window with it (docs/design/tmux-server.md).
+check_tmux_job() {
+  local label pid name
+  label="$(tmux_label)"
+  if ! tmux_socket_plain "$BOSUN_TMUX_SOCKET"; then
+    warn "no launchd job starts the tmux server: BOSUN_TMUX_SOCKET='$BOSUN_TMUX_SOCKET' is not a plain name (letters, digits, . _ -), so bosun start starts it, and it ends with the terminal app that ran the start"
+  elif job_loaded "$label"; then
+    ok "launchd job $label loaded (starts bosun's tmux server, so that it is launchd's and not a terminal app's)"
+  else
+    warn "launchd job $label not loaded, so bosun start starts the tmux server itself, and it ends with the terminal app that ran the start; run install.sh"
+  fi
+  pid="$(tmux_cmd -N list-sessions -F '#{pid}' 2>/dev/null | head -n 1)"
+  [ -n "$pid" ] || return 0
+  name="$(launchctl print "pid/$pid" 2>/dev/null | awk '/jetsam coalition = \{/ { j = 1 } j && /name = / { sub(/.*name = /, ""); print; exit }')"
+  case "$name" in
+    application.*) warn "bosun's tmux server (pid $pid) belongs to the app that started it ($name): quitting or force-quitting that app ends the server and every window. bosun stop, then bosun start, starts it through $label" ;;
+    "") ;;
+    *) ok "bosun's tmux server (pid $pid) belongs to no app ($name)" ;;
+  esac
 }
 
 # The phone relay (lib/phone_relay.py doctor): not installed, off, running with its last good poll and last error,
@@ -537,6 +564,7 @@ check_schedule() {
     fail "launchd job $BOSUN_LAUNCHD_LABEL not loaded; run install.sh"
   fi
   check_now_job
+  check_tmux_job
   check_console_job
   check_watchdog
   check_learn_agent

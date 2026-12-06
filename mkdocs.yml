@@ -117,6 +117,7 @@ nav:
       - Agents: design/harnesses.md
       - Antigravity windows: design/antigravity.md
       - The menu bar app: design/menu-bar.md
+      - The tmux server, and the windows it loses: design/tmux-server.md
       - The phone app: design/phone.md
       - The phone's Waiting screen: design/phone-waiting.md
       - The phone relay: design/phone-relay.md

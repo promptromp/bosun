@@ -28,6 +28,7 @@ final class DemoDataTests: XCTestCase {
       case .dismissed: kinds.insert("dismissed")
       case .closedOnMac: kinds.insert("closedOnMac")
       case .expired: kinds.insert("expired")
+      case .ended: kinds.insert("ended")
       }
     }
     XCTAssertEqual(kinds, ["answered", "dismissed", "closedOnMac", "expired"])

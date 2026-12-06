@@ -296,7 +296,7 @@ slips past (what you typed is recorded on no
 item), the next chores run spawns a task for it and proposes accepting it as that window's work.
 
 **Links** are stored once, on the item they start from, and read both ways: `spawned_from`, `produces`,
-`blocked_by`, `duplicate_of`, `folded_into`, `tracks`, `part_of` and `relates_to`
+`blocked_by`, `duplicate_of`, `folded_into`, `tracks`, `part_of`, `in_project` and `relates_to`
 ([The ledger](ledger.md#links-where-work-came-from-and-what-came-of-it) says what each means). `ledger link` refuses
 unknown ids, links to the item itself and cycles; `ledger tree <id>` shows where an item came from and what came of
 it, with states. Design: [design/lineage.md](design/lineage.md).
@@ -381,6 +381,13 @@ is part of one). Design, research and examples: [design/workstreams.md](design/w
 - **`ledger validate`** checks every rule of the whole ledger: [The ledger](ledger.md#reference).
 
 </details>
+
+## Projects: where the work lives
+
+A **project** (`proj:<slug>`) is something you work on that lasts, and the repos it lives in. Beside workstreams, it
+answers where work belongs rather than what it is for: an item is in the project its repo is in. The commands,
+your yes, the order an item finds its project in, and lint: [The ledger](ledger.md#projects). A project becomes
+active only by your yes, from a terminal or with your own words as `--quote` (`ledger project add ... --active`).
 
 ## Your own MCP servers: a site settings file
 

@@ -32,6 +32,35 @@ final class RelayEngineCommandTests: XCTestCase {
     XCTAssertEqual(events.first?.detail, "\(message.0.commandId) ok")
   }
 
+  func testAMessageABusyAgentQueuedFinishesAsQueued() async throws {
+    let rig = RelayRig()
+    let stdout = "2026-12-06 11:11:25 [send] delivered to bosun:orch (queued: ...)\ndelivery: queued\n"
+    rig.bosun.reply("send", RunResult(exit: 0, stdout: Data(stdout.utf8), lastErrorLine: ""))
+    let message = command(.message, ["window": "orch", "text": "go with option b"])
+    await rig.store.setCommands([message])
+    await rig.engine.tick(watchFired: false)
+
+    let finishedList = await rig.store.finished
+    let finished = try XCTUnwrap(finishedList.first)
+    XCTAssertEqual(
+      finished.state, .done, "final as soon as bosun send returns, not when the agent's turn ends")
+    XCTAssertEqual(finished.result, "queued")
+    let events = await rig.store.events
+    XCTAssertEqual(events.first?.detail, "\(message.0.commandId) queued")
+  }
+
+  func testOnlyAMessagesOwnLastLineSaysQueued() {
+    func result(_ text: String) -> RunResult {
+      RunResult(exit: 0, stdout: Data(text.utf8), lastErrorLine: "")
+    }
+    XCTAssertEqual(CommandResult.success(.message, result("delivery: taken\n")), "ok")
+    XCTAssertEqual(CommandResult.success(.message, result("")), "ok", "an older bosun says nothing: ok")
+    XCTAssertEqual(
+      CommandResult.success(.message, result("delivery: queued\nsomething after\n")), "ok",
+      "only the last line")
+    XCTAssertEqual(CommandResult.success(.refresh, result("delivery: queued\n")), "ok", "only for a message")
+  }
+
   func testAFailedCommandSendsTheExitsMeaningNeverStandardError() async throws {
     let rig = RelayRig()
     let screen = "SCREEN-TEXT: the acme invoices draft"

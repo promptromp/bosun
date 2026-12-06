@@ -5,15 +5,20 @@
 # running-session record, a transcript at the id --session-id gives (bosun's record of it is what the next
 # launch resumes; a random id without one) and titled as --name says, the hooks its
 # --settings give it (SessionStart, UserPromptSubmit and Stop), and prompts from its command line and from
-# its input (bosun send). It answers bosun update's prompts as an agent does: the take-stock prompt by
-# saving the background command it runs (`bosun update note --stock`), the update prompt by starting again
-# each background command the prompt lists, then saying its status (`bosun update note --status`).
+# its input (bosun send): a line typed, or a whole paste, since it asks for bracketed paste as Claude Code
+# does, so a task `bosun send` pastes is one prompt. It answers bosun update's prompts as an agent does: the
+# take-stock prompt by saving the background command it runs (`bosun update note --stock`), the update
+# prompt by starting again each background command the prompt lists, then saying its status (`bosun update
+# note --status`). It runs what a prompt asks it to run, as a model would: a task bosun handed over (a
+# `Ledger id:` line) by its `Ask:` line alone, never the rules after it, and any other prompt by itself; in
+# either, only a line that begins `run ` (`--ask 'run bosun ledger report <id> --summary ...'` has the window
+# file its report), through sh, on the PATH it was started with.
 #
 # Files in ~/.sandbox/claude steer a window's session:
 #   <window>.mode   idle (the default) or busy, a turn that goes on; read again every second
 #   <window>.start  a background command (`sleep 3333`) the next session of the window starts, which keeps
 #                   it in shell; read once, and removed
-#   <window>.log    what it was started with and each prompt it got (it writes this one)
+#   <window>.log    what it was started with, each prompt it got and what it ran (it writes this one)
 # The Slack watcher's call (claude -p ... --json-schema ...) lists the messages in
 # ~/.sandbox/slack/messages.jsonl, one JSON object a line, as the watcher's schema has them.
 
@@ -27,7 +32,8 @@ if [ "$(tty 2>/dev/null)" = /dev/tty ]; then
 	echo "error: EINVAL: invalid argument, kqueue" >&2
 	exit 1
 fi
-BACKGROUND_COMMAND='sleep [0-9]+' # what it recognises in a prompt as its own background work
+BACKGROUND_COMMAND='sleep [0-9]+'           # what it recognises in a prompt as its own background work
+PASTE_START=$'\e[200~' PASTE_END=$'\e[201~' # the marks around a bracketed paste
 BOSUN="$HOME/.local/bin/bosun"
 [ -x "$BOSUN" ] || BOSUN="bosun"
 
@@ -64,7 +70,7 @@ print_mode() {
 # ---- a window's session --------------------------------------------------------------------------
 
 NAME="" WINDOW="" SESSION_ID="" SETTINGS="" PROMPT="" CWD="" TRANSCRIPT="" RECORD="" STATUS=""
-BACKGROUND_PIDS=""
+BACKGROUND_PIDS="" PASTING="" PASTED=""
 
 parse_session_args() {
 	local resume="" session_id=""
@@ -196,12 +202,34 @@ carry_on() { # <the update prompt>
 	fi
 }
 
+# What <prompt> asks it to run: a handed-over task's Ask line, else the prompt's first line, if it begins `run `.
+asked_to_run() { # <prompt>
+	local ask="$1"
+	grep -qE '^Ledger ids?: [^ ]' <<<"$1" && ask="$(sed -n 's/^Ask: //p' <<<"$1")"
+	ask="$(head -n 1 <<<"$ask")"
+	case "$ask" in
+	"run "?*) printf '%s\n' "${ask#run }" ;;
+	*) return 1 ;;
+	esac
+}
+
+run_asked() { # <prompt>: the command, then its output in its log, each line under it
+	local command output line code=0
+	command="$(asked_to_run "$1")" || return 0
+	output="$(sh -c "$command" </dev/null 2>&1)" || code=$?
+	say "ran: $command (exit $code)"
+	if [ -n "$WINDOW" ] && [ -n "$output" ]; then
+		while IFS= read -r line; do printf '  | %s\n' "$line"; done <<<"$output" >>"$SANDBOX/$WINDOW.log"
+	fi
+}
+
 turn() { # <prompt>
 	local tasks
-	say "prompt: $(head -c 300 <<<"$1" | tr '\n' ' ')"
+	say "prompt: $(printf '%s' "$1" | tr '\n' ' ')"
 	run_hooks UserPromptSubmit "$(hook_payload UserPromptSubmit "$(jq -cn --arg p "$1" '{prompt: $p}')")"
 	case "$1" in *"--window $WINDOW --stock"*) take_stock ;; esac
 	case "$1" in *"--window $WINDOW --status"*) carry_on "$1" ;; esac
+	run_asked "$1"
 	record
 	tasks="$(background_running | jq -Rcs 'split("\n") | map(select(. != "")) | to_entries
     | map({id: "bg\(.key)", type: "shell", status: "running", command: .value})')"
@@ -226,12 +254,30 @@ session() {
 	if [ ! -t 0 ]; then # no terminal to read prompts from: it stays up, as before
 		while sleep 1; do record; done
 	fi
+	printf '\e[?2004h' # bracketed paste on, as Claude Code asks for it
 	while :; do
 		if IFS= read -r -t 1 line; then
-			[ -n "$line" ] && turn "$line"
+			typed "$line"
 		fi
 		record
 	done
+}
+
+# A line of its input: a prompt of its own, or a line of a paste (between the bracketed paste's marks), which
+# is one prompt, its lines joined, submitted by the Enter after it.
+typed() { # <line>
+	local text
+	if [ -z "$PASTING" ] && [[ "$1" != *"$PASTE_START"* ]]; then
+		[ -n "$1" ] && turn "$1"
+		return 0
+	fi
+	PASTING=1
+	PASTED="$PASTED${1//"$PASTE_START"/}"$'\n'
+	[[ "$PASTED" == *"$PASTE_END"* ]] || return 0
+	text="$(printf '%s' "${PASTED//"$PASTE_END"/}")" # without the newlines it ends with
+	PASTING="" PASTED=""
+	[ -n "$text" ] && turn "$text"
+	return 0
 }
 
 case "$1" in

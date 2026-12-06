@@ -680,6 +680,97 @@ tmux_cmd() {
   fi
 }
 
+# Whether a tmux server answers on bosun's socket, with sessions or none. -N: asking never starts one.
+tmux_server_running() { tmux_cmd -N list-sessions >/dev/null 2>&1; }
+
+# Whether launchd's tmux job (templates/launchd-tmux.plist) starts the server bosun uses here: loaded, and its plist
+# names this socket. A command run with another BOSUN_TMUX_SOCKET (a test's, a second config's) starts its own.
+tmux_job_ours() {
+  [ -n "$BOSUN_TMUX_SOCKET" ] && grep -qF "start --server \"$BOSUN_TMUX_SOCKET\"" "$(tmux_plist)" 2>/dev/null &&
+    job_loaded "$(tmux_label)"
+}
+
+# bosun's tmux server, up before a session is made on it: one running already stays; else launchd's tmux job starts
+# it (a kickstart, then a wait of up to BOSUN_TMUX_JOB_SECONDS, 15 by default, for it to answer), so that the server
+# is in launchd's job's coalition and not in the one of the terminal app that ran this: macOS ends every process of an
+# app's coalition when the app is force-quit, and a server a terminal started took every window with it
+# (docs/design/tmux-server.md). Fails when the job is not there for this socket (a checkout, a test's socket) or did
+# not start it, saying so: the caller's new-session starts the server then, as before the job.
+start_tmux_server() {
+  local deadline seconds="${BOSUN_TMUX_JOB_SECONDS:-15}"
+  tmux_server_running && return 0
+  if ! tmux_job_ours; then
+    log "no launchd job starts the tmux server on socket '${BOSUN_TMUX_SOCKET:-default}' ($(tmux_label)): this command starts it, and it ends with the terminal app that ran it"
+    return 1
+  fi
+  # 9>&-: what the kickstart may leave running must not keep this command's one_at_a_time lock
+  if ! launchctl kickstart "gui/$(id -u)/$(tmux_label)" >/dev/null 2>&1 9>&-; then
+    log "WARNING: launchctl kickstart $(tmux_label) failed: this command starts the tmux server, and it ends with the terminal app that ran it"
+    return 1
+  fi
+  deadline=$((SECONDS + seconds))
+  until tmux_server_running; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      log "WARNING: launchd's $(tmux_label) did not start the tmux server in ${seconds}s (its log: $BOSUN_LOG_DIR/tmux.launchd.err): this command starts it, and it ends with the terminal app that ran it"
+      return 1
+    fi
+    sleep 0.2
+  done
+}
+
+# tmux new-session <arguments> on a server start_tmux_server brought up, never one this command would start (-N),
+# once more if that server was gone by then (a restart's old one, ending with its last session); without the job, a
+# plain new-session, which starts the server here. The job's server keeps running with no session until one is made
+# (exit-empty off); once there is one, it ends with its last session again, as `bosun stop` expects.
+tmux_new_session() { # <new-session arguments...>
+  local try
+  for try in 1 2; do
+    if ! start_tmux_server; then
+      tmux_cmd new-session "$@"
+      return
+    fi
+    if tmux_cmd -N new-session "$@"; then
+      tmux_cmd set-option -g exit-empty on
+      return 0
+    fi
+    tmux_server_running && break # the server is there: tmux refused the session itself
+    log "the tmux server went before the session was made on it; starting it again (try $try)"
+  done
+  tmux_server_running && tmux_cmd set-option -g exit-empty on
+  return 1
+}
+
+# tmux's window-unlinked hook on bosun's server: a window that closes while its session goes on is marked closed in
+# its launch record (`bosun hook window-closed`, lib/launch_record.py), so that `bosun start` opens again only the
+# windows lost with the server. Through the install link (BOSUN_CMD): the hook outlives this bosun. Set again by
+# each start, refresh and `send --new`, so that a server an older bosun started gets it too. The path goes in single
+# quotes inside tmux's double quotes, where tmux reads a backslash, a $, a # and a double quote itself: a path with
+# one of those or a single quote gets no hook, and says so.
+set_window_hooks() {
+  case "$BOSUN_CMD" in *[\'\"\\\$\#]*)
+    log "WARN: bosun's path ($BOSUN_CMD) has a character tmux's hook cannot carry: a window closed by hand may come back at the next bosun start"
+    return 0
+    ;;
+  esac
+  tmux_cmd set-hook -g window-unlinked "run-shell -b \"'$BOSUN_CMD' hook window-closed --socket #{q:socket_path} --session #{q:hook_session_name} --window #{q:hook_window_name} --server-pid #{pid}\"" ||
+    log "WARN: could not set tmux's window-unlinked hook: a window closed by hand may come back at the next bosun start"
+}
+
+# The windows outside the window list that were open when bosun's tmux server went (lib/launch_record.py reopen), a
+# name a line; <skip>: the window list's names, a line each, which start anyway.
+windows_to_reopen() { # <skip>
+  local name skip=()
+  while IFS= read -r name; do [ -z "$name" ] || skip+=(--skip "$name"); done <<<"$1"
+  python3 "$BOSUN_ROOT/lib/launch_record.py" reopen --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" \
+    ${skip[@]+"${skip[@]}"}
+}
+
+# Every window of the session marked closed (`bosun stop`): none of them comes back at the next start.
+close_recorded_windows() {
+  python3 "$BOSUN_ROOT/lib/launch_record.py" close-all --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" >/dev/null ||
+    log "WARN: could not mark the session's windows closed (lib/launch_record.py): the next start may open them again"
+}
+
 # One at a time: this shell holds lock <name> until it exits (lib/run_locked.py --take on LOCK_FD, 9), waiting
 # up to <wait> seconds for the one holding it, and what it starts holds it too (the lock belongs to the open file,
 # which children inherit), so a nested command finds it held and goes on, and a long-lived child gets 9>&- (tmux_cmd,
@@ -1805,6 +1896,13 @@ console_mark_wanted() {
 # decides whom macOS names in its privacy prompts.
 now_label() { echo "$BOSUN_LAUNCHD_LABEL.now"; }
 
+# The job that starts bosun's tmux server (templates/launchd-tmux.plist, start_tmux_server): always there, started by
+# nothing but the kickstart a start makes when it finds no server, so that the server is launchd's and not the
+# terminal app's that ran the start. Its plist names the socket; none for a socket it cannot carry plainly.
+tmux_label() { echo "$BOSUN_LAUNCHD_LABEL.tmux"; }
+tmux_plist() { echo "$HOME/Library/LaunchAgents/$(tmux_label).plist"; }
+tmux_socket_plain() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]]; } # <socket>
+
 # The job that runs `bosun morning --at-login` (templates/launchd-login.plist) at login, while
 # BOSUN_START_AT_LOGIN=1. launchd runs it at a reload too, so a reload leaves a marker the run tells it by.
 login_label() { echo "$BOSUN_LAUNCHD_LABEL.login"; }
@@ -1834,7 +1932,7 @@ relay_state_dir() { echo "$BOSUN_STATE_DIR/relay"; }
 # left to an older bosun says that bosun is too old (lib/update_facts.py, dropped_jobs).
 job_kinds() {
   local label
-  for label in "$BOSUN_LAUNCHD_LABEL" "$(watchdog_label)" "$(learn_label)" "$(console_label)" "$(now_label)" "$(login_label)" "$(waketest_label)"; do
+  for label in "$BOSUN_LAUNCHD_LABEL" "$(watchdog_label)" "$(learn_label)" "$(console_label)" "$(now_label)" "$(tmux_label)" "$(login_label)" "$(waketest_label)"; do
     printf '%s\tbosun\n' "$label"
   done
   printf '%s\tapp\n' "$(app_label)"
@@ -1856,6 +1954,16 @@ render_now_plist() {
       .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"])
       .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
     <"$BOSUN_ROOT/templates/launchd-now.plist"
+}
+
+# Nothing for a socket the plist cannot name plainly (tmux_socket_plain): start then starts the server itself.
+render_tmux_plist() {
+  tmux_socket_plain "$BOSUN_TMUX_SOCKET" || return 0
+  ENV_XML="$(launchd_env_xml)" LABEL="$(tmux_label)" ROOT="$BOSUN_INSTALL" LOGS="$BOSUN_LOG_DIR" SOCKET="$BOSUN_TMUX_SOCKET" \
+    ruby -e 'print STDIN.read
+      .gsub("__LABEL__", ENV["LABEL"]).gsub("__BOSUN_ROOT__", ENV["ROOT"]).gsub("__SOCKET__", ENV["SOCKET"])
+      .gsub("__ENV__", ENV["ENV_XML"]).gsub("__LOG_DIR__", ENV["LOGS"])' \
+    <"$BOSUN_ROOT/templates/launchd-tmux.plist"
 }
 
 render_login_plist() {
@@ -1919,7 +2027,8 @@ job_wanted() { # <label>
 
 # The plist of the launchd job <label> as this version renders it from the config: the morning job,
 # the watchdog, learning with BOSUN_LEARN_ENABLED=1, the console with BOSUN_CONSOLE_ALWAYS=1, the job
-# that runs the morning run now, the login job with BOSUN_START_AT_LOGIN=1 (job_setting), and the app's login
+# that runs the morning run now, the tmux server's (for a socket its plist can name), the login job with
+# BOSUN_START_AT_LOGIN=1 (job_setting), and the app's login
 # job and the phone relay's while each one's plist is there; nothing for a job not wanted.
 render_job() { # <label>
   case "$1" in
@@ -1928,6 +2037,7 @@ render_job() { # <label>
     "$(learn_label)") if job_wanted "$1"; then render_learn_plist; fi ;;
     "$(console_label)") if job_wanted "$1"; then render_console_plist; fi ;;
     "$(now_label)") render_now_plist ;;
+    "$(tmux_label)") render_tmux_plist ;;
     "$(login_label)") if job_wanted "$1"; then render_login_plist; fi ;;
     "$(app_label)") if [ -e "$(app_plist)" ]; then render_app_plist; fi ;;
     "$(relay_label)") if [ -e "$(relay_plist)" ]; then render_relay_plist; fi ;;
@@ -2060,7 +2170,7 @@ job_changed() { # <label> <rendered> <installed>
 reload_changed_jobs() { # [--dry-run]
   local label installed rendered status=0 changed
   rendered="$(mktemp)" || return 1
-  for label in "$BOSUN_LAUNCHD_LABEL" "$(watchdog_label)" "$(learn_label)" "$(console_label)" "$(now_label)" "$(login_label)" "$(app_label)" "$(relay_label)"; do
+  for label in "$BOSUN_LAUNCHD_LABEL" "$(watchdog_label)" "$(learn_label)" "$(console_label)" "$(now_label)" "$(tmux_label)" "$(login_label)" "$(app_label)" "$(relay_label)"; do
     installed="$HOME/Library/LaunchAgents/$label.plist"
     if ! render_job "$label" >"$rendered"; then
       log "ERROR: could not render the plist of $label" >&2

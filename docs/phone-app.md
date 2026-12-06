@@ -136,7 +136,7 @@ name, and a gear at the right that opens Settings.
 | Tab | What it shows |
 |---|---|
 | **Waiting** (a tray, with a count badge) | What needs you: every request of the last 24 hours that is still open, newest first, one card each, and below them what your agents are doing now |
-| **History** (a clock) | What left Waiting in the last 30 days (at most 500 entries), grouped by day, with the answer and how it was given |
+| **History** (a clock) | What left Waiting in the last year (at most 5,000 entries), grouped by day, with the answer and how it was given, and each request's text |
 | **Macs** (a computer) | One row per Mac that has reported, or sent a request in the last day, with a dot that is green when it reported in the last 15 minutes |
 | **Settings** (the gear in the header, not a tab) | The Lock Screen card, the permissions, Siri, and the version |
 
@@ -232,6 +232,11 @@ A request leaves Waiting for History when:
 - its Mac says it is no longer needed, for example because you answered it at the Mac ("closed on Home");
 - it is older than 24 hours ("expired").
 
+History also reads the older requests from iCloud itself, so a request that left Waiting while the app was closed
+still gets an entry, with its text: "not answered here" when the phone saw no answer to it (you may have answered it
+at the Mac, or it expired). It reads what is new each time it opens or you pull down, and **Show older** at the end of
+the list reads further back, a page at a time, a year at most.
+
 The badge, the Lock Screen card and Siri's "What does bosun need" all count the same requests. Answering a request
 anywhere also clears its notifications, at the Mac too ([the Lock Screen card](#the-lock-screen-card) says when). If
 iCloud cannot be reached, Waiting says "Couldn't reach iCloud. Try again." rather than "Nothing waiting".
@@ -252,7 +257,8 @@ controls each send one command to that Mac, after a sheet that names the command
 | Tell a window | `bosun send --no-item WINDOW -`, the text on its standard input |
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
-while that Mac sleeps. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
+while that Mac sleeps. A message to a busy window ends as "Delivered, it takes it when its turn ends": it is in the
+window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
 starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
 relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
 bosun ...". A field the Mac has not reported shows as "—", and its control is greyed.
@@ -381,6 +387,12 @@ $R status --json [--state DIR]                                # whether it runs,
   General > Login Items, read when you ask, so it is right while the relay is stopped: `on`, `off`, `not
   registered` or `not found`. Without a label it leaves `loginItem` out.
 - **The state folder** is `~/Library/Application Support/BosunRelay`, private to you.
+- **Its log of commands** is `relay.launchd.out` in bosun's log folder: for each command, one line when it was
+  claimed (with when the phone sent it, and how many seconds that took) and one when it finished (its result, and
+  how long bosun took), and one more if its outcome reached iCloud late. A command that expired or was refused gets
+  one line. When a sheet sat at "Sent" for
+  minutes, a long claim time means the Mac was slow to pick it up. A short one means the phone saw the answer late.
+  The lines carry ids, actions, times and results, never a message's text.
 
 ### The old stand-in commands
 

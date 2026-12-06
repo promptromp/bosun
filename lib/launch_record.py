@@ -7,6 +7,13 @@ the model and effort it ran with, its directory, and the --model or --effort lau
 for none; a window `send --new` opened keeps them). An update restarts a window on the agent it was
 launched on, with that model and effort when the configured agent is another one.
 
+A record also says whether its window is open (`open`): `bosun launch` writes it open when it runs
+in a pane of bosun's tmux server, tmux's window-unlinked hook marks it closed when the window closes
+while its session goes on (`bosun hook window-closed`), and `bosun stop` marks every window of the
+session closed. A record still open for a window the session does not have was lost with the tmux
+server, not closed, and `bosun start` opens it again (`reopen`): the windows `send --new` opened come
+back after a loss, never after a stop (docs/design/tmux-server.md).
+
 `bosun launch --fingerprint <window>` prints the fingerprint it would hand it now. Where the two
 differ, a session runs with launch inputs an update changed (its settings, its hooks, the launch
 command, the plugin), and only a restart gives it the new ones. Everything else it uses (a bosun
@@ -122,11 +129,15 @@ def record_path(state_dir: Path, session: str, window: str) -> Path:
     return state_dir / LAUNCHES_DIR / _file_name(session) / f"{_file_name(window)}.json"
 
 
-def record(state_dir: Path, session: str, window: str, launch: Launch) -> None:
-    """Record <window>'s launch, replacing its last one: written beside, then renamed over it."""
-    path = record_path(state_dir, session, window)
+def record(state_dir: Path, session: str, window: str, launch: Launch, *, is_open: bool = False) -> None:
+    """Record <window>'s launch, replacing its last one; <is_open>: it runs in a window of the session."""
+    data = {"session": session, "window": window, **dataclasses.asdict(launch), "open": is_open}
+    _write(record_path(state_dir, session, window), data)
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
+    """<data> as the record at <path>: written beside, then renamed over it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"session": session, "window": window, **dataclasses.asdict(launch)}
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as fh:
@@ -146,16 +157,56 @@ def recorded(state_dir: Path, session: str, window: str) -> dict[str, Any] | Non
     return data if isinstance(data, dict) else None
 
 
+def mark_closed(state_dir: Path, session: str, window: str) -> bool:
+    """<window>'s record marked closed; False if it has none, or none that says it is open."""
+    data = recorded(state_dir, session, window)
+    if data is None or data.get("open") is not True:
+        return False
+    _write(record_path(state_dir, session, window), {**data, "open": False})
+    return True
+
+
+def _open_windows(state_dir: Path, session: str) -> list[str]:
+    """The windows of <session> whose record says they are open, by name."""
+    folder = record_path(state_dir, session, "x").parent
+    names = []
+    for path in sorted(folder.glob("*.json")):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("open") is True and isinstance(data.get("window"), str):
+            names.append(data["window"])
+    return sorted(names)
+
+
+def close_all(state_dir: Path, session: str) -> list[str]:
+    """Every window of <session> marked closed (`bosun stop`): the windows it marked."""
+    return [name for name in _open_windows(state_dir, session) if mark_closed(state_dir, session, name)]
+
+
+def reopen(state_dir: Path, session: str, skip: Sequence[str]) -> list[str]:
+    """The windows of <session> to open again: recorded open, and not in <skip> (the window list, which starts
+    them anyway)."""
+    return [name for name in _open_windows(state_dir, session) if name not in set(skip)]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="launch_record.py", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     print_it = commands.add_parser("fingerprint", help="print the fingerprint of <args> as JSON")
     write_it = commands.add_parser("record", help="record a window's launch with <args>", allow_abbrev=False)
     show_it = commands.add_parser("show", help="print a window's record as JSON; exit 1 if it has none")
-    for sub in (write_it, show_it):
+    closed = commands.add_parser("closed", help="mark a window's record closed")
+    close_every = commands.add_parser("close-all", help="mark every window of the session closed; print them")
+    reopen_them = commands.add_parser("reopen", help="print the windows to open again, one a line")
+    for sub in (write_it, show_it, closed, close_every, reopen_them):
         sub.add_argument("--state-dir", type=Path, required=True)
         sub.add_argument("--session", required=True)
+    for sub in (write_it, show_it, closed):
         sub.add_argument("--window", required=True)
+    write_it.add_argument("--open", action="store_true", help="it runs in a window of the session")
+    reopen_them.add_argument("--skip", action="append", default=[], help="a window the window list starts")
     write_it.add_argument("--commit", required=True)
     write_it.add_argument("--harness", required=True)
     write_it.add_argument("--dir", required=True)
@@ -176,8 +227,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _windows_command(args: argparse.Namespace) -> int:
+    """closed, close-all and reopen."""
+    if args.command == "closed":
+        mark_closed(args.state_dir, args.session, args.window)
+        return 0
+    if args.command == "close-all":
+        names = close_all(args.state_dir, args.session)
+    else:
+        names = reopen(args.state_dir, args.session, args.skip)
+    print("\n".join(names), end="\n" if names else "")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
+    if args.command in ("closed", "close-all", "reopen"):
+        return _windows_command(args)
     if args.command == "show":
         shown = recorded(args.state_dir, args.session, args.window)
         if shown is None:
@@ -191,7 +257,7 @@ def main(argv: list[str]) -> int:
     ran_with = {"model": args.model, "effort": args.effort}
     overrides = {"model_override": args.model_override, "effort_override": args.effort_override}
     launch = Launch(args.commit, args.harness, fp, args.dir, **ran_with, **overrides)
-    record(args.state_dir, args.session, args.window, launch)
+    record(args.state_dir, args.session, args.window, launch, is_open=args.open)
     return 0
 
 

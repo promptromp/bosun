@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Rendered by bosun install.sh. Edit bosun.env and re-run install.sh instead. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>__LABEL__</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-lc</string>
+    <string>exec "__BOSUN_ROOT__/bin/bosun" start --server "__SOCKET__"</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+__ENV__
+  </dict>
+  <!-- Run only when bosun kickstarts it, as it starts the session and finds no tmux server on its socket
+       (start_tmux_server in lib/common.sh): the server is then launchd's, in this job's coalition, and never
+       in the one of the terminal app that ran `bosun start`. macOS ends every process of an app's coalition
+       when the app is force-quit, and a server a terminal started went with the terminal and took every window
+       with it. No schedule, no RunAtLoad and no KeepAlive: nothing else starts it. -->
+  <key>RunAtLoad</key>
+  <false/>
+  <!-- Interactive: the server and its windows run as if started from a terminal, never throttled as a
+       daemon's (as the morning job's). -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <!-- The tmux server outlives this job, which ends as soon as the server is up; without this launchd would
+       kill it when the job exits. -->
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>__LOG_DIR__/tmux.launchd.out</string>
+  <key>StandardErrorPath</key>
+  <string>__LOG_DIR__/tmux.launchd.err</string>
+</dict>
+</plist>

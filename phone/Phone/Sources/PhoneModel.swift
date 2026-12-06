@@ -20,7 +20,14 @@ final class PhoneModel: ObservableObject {
   @Published var working = WorkingList(rows: [], idle: 0, working: 0, reported: false)
   /// The phone's own History (newest first, from `HistoryStore`, seeded in demo mode) and the Macs' reports
   /// (`DemoData` in demo mode).
+  /// What History shows: its own store (`HistoryShelf`), a year and 5,000 entries. Waiting never reads it.
   @Published var history: [HistoryEntry] = []
+  /// Nothing older is left for History to read (or older than a year): no "Show older".
+  @Published var historyAtEnd = true
+  @Published var historyLoading = false
+  let historyShelf = HistoryShelf(url: GroupFiles.historyArchive)
+  /// The current read of the older requests, carried on by "Show older"; a refresh starts another from the top.
+  var historyRead: (pages: any HistoryPages, scan: HistoryScan)?
   @Published var macs: [MacRecord] = []
   @Published var macsError: String?
   /// When each Mac was forgotten (`MacForget`, `forgetMac`), kept in the App Group across launches.
@@ -244,10 +251,6 @@ final class PhoneModel: ObservableObject {
     recompute()
   }
 
-  func loadHistory() {
-    history = HistoryStore.load()
-  }
-
   /// Waiting from the asks, History and the Macs' closed lists. Requests that expired or were closed
   /// on their Mac go to History, and their notifications are removed.
   func recompute() {
@@ -257,28 +260,20 @@ final class PhoneModel: ObservableObject {
       HistoryStore.add(entry)
       Task { await DeliveredNotifications.remove(askId: entry.askId) }
     }
-    history = HistoryStore.load()
+    let lifecycle = HistoryStore.load()
+    loadHistory()
     let now = Date()
     // The snoozes are read once: the split and `snoozes` can never disagree.
     let entries = Snoozes.current(now: now)
     let split = WaitingSet.shown(asks, entries: entries, now: now)
     // A request whose phone answer missed is back, its answer in History notwithstanding.
-    let filed = { (ask: Ask) in ask.missed == nil && self.history.contains { $0.askId == ask.askId } }
+    // From the lifecycle file, as the split's: History's own store never takes a request off Waiting.
+    let filed = { (ask: Ask) in ask.missed == nil && lifecycle.contains { $0.askId == ask.askId } }
     waiting = split.shown.filter { !filed($0) }
     snoozed = split.snoozed.filter { !filed($0) }
     snoozes = entries
     working = WorkingRule.list(
       macs: macs, shown: waiting, snoozed: snoozed, now: now, asksRead: asksError == nil)
-  }
-
-  /// The owner swipes a request away: History says "dismissed" and its notifications go.
-  func dismiss(_ ask: Ask) {
-    HistoryStore.add(
-      HistoryEntry(
-        askId: ask.askId, deployment: ask.deployment, window: ask.window,
-        title: ask.title, at: Date(), outcome: .dismissed))
-    Task { await DeliveredNotifications.remove(askId: ask.askId) }
-    recompute()
   }
 
   /// The Macs' reports; what they closed is saved for Waiting (per Mac, from the newer of its Mac and Closes

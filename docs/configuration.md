@@ -86,9 +86,14 @@ for every session, as `advisorModel` in `~/.claude/settings.json`; subagents inh
 | `off` | no advisor, whatever you saved |
 
 `bosun init` asks. The advisor's effort cannot be chosen, only its model. The advisor must be at least as capable
-as the window's model, or Claude Code skips it silently; it needs the Anthropic API (or Claude Platform on AWS or
-Google Cloud) and is experimental. Codex and Antigravity have no advisor. A change applies from a window's next
-start: `bosun refresh`.
+as the window's model, or Claude Code skips it silently, so `bosun doctor` warns of a window whose advisor
+(`BOSUN_ADVISOR_MODEL`, else your saved one) is less capable than its model. It needs the Anthropic API (or Claude
+Platform on AWS or Google Cloud) and is experimental. Codex and Antigravity have no advisor. A change applies from a
+window's next start: `bosun refresh`.
+
+bosun's own headless calls: learning's analysis gets the windows' advisor (`BOSUN_ADVISOR_MODEL`, or your saved one
+when it is empty); the watchdog's Slack alert runs with no advisor, since a one-line message gains nothing from it;
+the Slack watcher and the login check read none of your settings, so they have none either.
 
 `bosun send --list` shows what each window was launched with, `bosun refresh` restarts idle windows whose launch
 settings no longer match your config, and `bosun doctor` shows the configured values and your saved default.
@@ -531,6 +536,7 @@ bosun's background work runs as launchd jobs in your login session, named after 
 | `<label>.learn` | The daily [learning](learning.md) run, with `BOSUN_LEARN_ENABLED=1` |
 | `<label>.console` | The [console](console.md), with `BOSUN_CONSOLE_ALWAYS=1`, from `bosun start` until `bosun quit` |
 | `<label>.login` | `bosun morning --at-login` when you log in ([Starting at login](menu-bar-app.md#starting-at-login)), with `BOSUN_START_AT_LOGIN=1` |
+| `<label>.tmux` | No schedule: `bosun start` kickstarts it when it finds no tmux server, so that the server and every window are launchd's, and do not end with the terminal app you started bosun from ([The tmux server](design/tmux-server.md)) |
 | `<label>.now` | No schedule: `bosun morning --now --background` (the menu bar app's Start) starts it, so that launchd, not the caller, is the parent of what the morning run starts |
 | `<label>.app` | Opens the menu bar app at login, while Open at Login is on (`bosun app login on`) |
 

@@ -25,6 +25,9 @@ Usage: agent_state.py registered <pid>...               the first of them that i
        agent_state.py trusted <harness> <dir>           exit 0 if that agent trusts <dir>
        agent_state.py set-trust <harness> <dir> <true|false>
        agent_state.py setup <harness>                   make that agent's one-time setup, if it needs one
+       agent_state.py advisor-pairing <harness> <advisor> <model>
+                                                        what is wrong with that advisor for a session of that
+                                                        model ("" or "-": the saved ones), nothing if it pairs
        agent_state.py profiles                          every agent's profile, a line each
        agent_state.py windows                           for each line <harness><TAB><dir><TAB><name> on
                                                         stdin: trusted<TAB>session<TAB>pid (what bosun
@@ -83,6 +86,7 @@ class Agent(Protocol):
     def set_trust(self, directory: str, trust: bool) -> None: ...
     def prompt_history(self, since: datetime) -> Iterator[tuple[str, datetime]]: ...
     def ready(self) -> bool: ...
+    def advisor_pairing(self, advisor: str, model: str) -> str: ...  # "": pairs, or the agent has no advisor
 
 
 AGENTS: dict[str, Agent] = {
@@ -163,6 +167,17 @@ def calling_session(pid: int | None = None) -> CallingSession | None:
             return session
         current = parent_pid(current) or 0
     return None
+
+
+def at_terminal() -> bool:
+    """Whether a person runs this command at a terminal, with calling_session None: its input is a
+    terminal, and no agent's session_env is set. A detached process an agent started (`&` in a subshell,
+    nohup, launchd) has no agent among its parents, but neither a terminal nor a clean environment. This
+    raises the bar, never more: an agent whose shell may run anything can give a command a terminal and
+    clear its environment."""
+    if not os.isatty(0):
+        return False
+    return not any(os.environ.get(name) for agent in AGENTS.values() for name in agent.PROFILE.session_env)
 
 
 def live_status(name: str) -> str | None:
@@ -306,6 +321,13 @@ def cmd_set_trust(harness: str, args: list[str]) -> int:
     return 0
 
 
+def cmd_advisor_pairing(harness: str, args: list[str]) -> int:
+    problem = AGENTS[harness].advisor_pairing(args[0], args[1])
+    if problem:
+        print(problem)
+    return 0
+
+
 def cmd_setup(harness: str, _args: list[str]) -> int:
     """Make the agent's one-time setup if it is still needed. It goes on record for uninstall first, so a
     setup that exists is always on record (one whose apply then failed only costs an undo that finds nothing).
@@ -382,6 +404,7 @@ PER_AGENT = {
     "trusted": (1, cmd_trusted),
     "set-trust": (2, cmd_set_trust),
     "setup": (0, cmd_setup),
+    "advisor-pairing": (2, cmd_advisor_pairing),
 }
 
 

@@ -254,7 +254,8 @@ outreach id, and never let someone else's message accept work.
 - Other links: `bosun ledger link '<id>' <relation> '<other id>' [--via '<...>']` with
   `spawned_from`, `produces`, `blocked_by` (the item stays open while the other is), `duplicate_of`
   (the same item twice), `folded_into` (its work goes on as part of the other), `tracks` (an
-  external ticket), `part_of` (its workstream, below) or `relates_to`. `bosun ledger tree
+  external ticket), `part_of` (its workstream, below), `in_project` (its project, when it names
+  no repo: `bosun ledger project list`) or `relates_to`. `bosun ledger tree
   '<id>'` shows where an item came from and what came of it.
 - When an item's work goes into another ("fold this into that", "do that in the same PR", a
   draft's questions added to another message): `bosun ledger fold '<id>' --into '<other id>'

@@ -131,6 +131,16 @@ workstream. Design and research: [docs/design/workstreams.md](docs/design/workst
 **Next:** the console's workstream filter and stats in the page; saved, dated status updates with
 a health rating; context packs per workstream once the ontology has them.
 
+**In progress (2026-12-06): projects** (the plan: `docs/design/projects.md`, in review). Stage C1 is the ledger:
+a `project` kind (`proj:<slug>`, proposed until my yes, then active, paused or archived, with its repos, one project
+per repo, aliases and an area), the `in_project` link (rules version 2), resolution on read (explicit, repo,
+inherited only for an item with no repo, the workstream's tie, else unassigned), `ledger project
+add|list|show|set-state|alias|add-repo|remove-repo`, `list --project`, `show`'s `derived.project` and lint. A project
+becomes active, or an active one gains a repo, only from a terminal or with a checked quote of my words; validate
+and doctor warn of a counted project with no yes on record (an outside edit, another Mac's journal), and
+`projects.scope_repos` is only what my yes covers. **Next:** C2 (scope: `scope_repos` plus the mask), C3 (windows know their project), C4 (the orchestrator's wording), then the
+console, the ontology and learning.
+
 **Next (Slack):** a real push instead of polling: a Slack app or a cloud trigger that receives
 Slack's events API and wakes the orchestrator, which needs a host that is always on (see the cloud
 watchdog), and the claude.ai Slack connector as a second source for the watcher.
@@ -484,10 +494,10 @@ Every reload goes through it: `bosun update`, `bosun settings set`, `install.sh`
 ### Model, effort and the advisor
 
 - Done (2026-12): the effort policy (`orchestrator/effort.md`, replaced by `~/.config/bosun/effort.md`) picks each
-  subagent's effort; `BOSUN_ADVISOR_MODEL` sets Claude Code's advisor for bosun's windows, asked by `bosun init`.
-- Open: bosun's headless calls (alerts, the Slack watcher, learning) still take the saved `/advisor` choice; a
-  `bosun doctor` warning for an advisor less capable than a window's model (Claude Code skips it silently); the
-  advisor's effort, once Claude Code offers one.
+  subagent's effort; `BOSUN_ADVISOR_MODEL` sets Claude Code's advisor for bosun's windows, asked by `bosun init`;
+  learning's analysis takes the same advisor, the Slack alert none, and `bosun doctor` warns of an advisor less
+  capable than a window's model (Claude Code skips it silently).
+- Open: the advisor's effort, once Claude Code offers one.
 
 ### Docs site
 
@@ -601,6 +611,13 @@ of the card reads the closes too. Before it is installed: the `Closes` record ty
 in [the next build](docs/design/phone.md#the-next-build). iOS's limits stay: a silent push comes when iOS chooses
 and never to an app swiped closed.
 
+**Done (2026-12-06): a message to a busy window says it was delivered.** Tell a window to a busy agent ended as a
+bare "Done", which read as if it waited on the agent's reply. Under the relay, `bosun send` now ends with how it
+delivered, and the phone shows "Delivered, it takes it when its turn ends". It never waited on the agent: the
+command is final as soon as `send` returns. The relay now also logs each command's request, claim and finish
+times in `relay.launchd.out`, so a slow "Sent" can be traced next time. It reaches the phone with a bosun update, a
+relay build and a TestFlight build.
+
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
 and Reject behind Face ID, in the app, the notification and the card, with its subtitle under the title; every other
@@ -698,7 +715,7 @@ build). Still to come: `DESIGN.md` with its generated tokens, and the Mac app (b
 2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
    there.
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):
-   - History's own source;
+   - History's own source checked on a device (built in D3);
    - the card at large text sizes;
    - card mode's quiet path on a device, the card coming back, and the closes push;
    - a lost reply when saving a command;
@@ -737,12 +754,24 @@ and the second never reached the phone. bosun's PreToolUse hook now writes when 
 (`askedAt`), and a dialog dates from the later of the two. Left for the live run: whether real `agy` fires the
 second command's PreToolUse only after the first dialog is answered, which this relies on.
 
+**Done (2026-12-06): what Codex does with a conversation bosun did not start** (stage A0 of adopting one). The live
+suite's `adopt-facts` part recorded it on Codex 0.174.0 (`tests/sandbox.sh mac live codex --only adopt-facts`), in
+[Agents](docs/design/harnesses.md#what-codex-0174-showed). Two of its facts are for the stages after it:
+
+- a second writer gets a lock screen (bosun reads it as a question, so `bosun send` types nothing into it);
+- a fork's turn-end reports list its parent's prompts.
+
+Still open: which order of two writers makes that screen, and whether the background server takes part in it.
+
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
 task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section
 `three-agents` and the Docker first day's `the_first_day_mixed`. It made the Codex stand-in read a paste as one
 prompt (bracketed paste, as Codex does) and the `agy` stand-in act on a hand-over's ask alone, and a task moved to a
-Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has.
+Codex or `agy` window no longer tells it to use a subagent, which only Claude Code has. Its follow-up made the Claude
+Code stand-in read a paste as one prompt too, and the Claude Code and Codex stand-ins run a hand-over's ask as the `agy`
+stand-in does, so each window files its own report; the section keeps only the restarts no other section makes (refresh's
+of the Codex window, Codex's and `agy`'s for an update), about half its time (158 s to 74 s, run back to back).
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
@@ -983,6 +1012,25 @@ the policy, nothing stops it.
 
 **Idea:** make `send --new` require a matching pending ledger proposal (and resolve it), or cap
 new windows per day in `bosun send`.
+
+### The tmux server outlives the terminal app (2026-12-06)
+
+**Why:** a force-quit terminal app took bosun's tmux server and every window with it: macOS ends every process
+of an app's coalition, and a server a terminal's shell started stays in it. `bosun start` then brought back only
+the window list's windows; the ones opened with `send --new` were opened again by hand.
+
+**Done:** launchd's job `<label>.tmux` starts the server, which `bosun start` kickstarts when it finds none; the
+launch records say which windows are open (tmux's `window-unlinked` hook marks a window closed, `bosun stop` all of
+them), and `bosun start` reopens the `--new` windows a loss took, never one closed or open at a stop. `bosun doctor`
+warns about a server that belongs to an app. Design: `docs/design/tmux-server.md`.
+
+**Open:**
+
+- An install already running keeps its server in the terminal's coalition until the server next starts (`bosun
+  stop`, then `bosun start`, or a restart of the Mac). `bosun update` could say so in its summary, or restart the
+  server itself when no window is busy.
+- Whether a SIGKILL of the whole coalition (rather than a SIGTERM) leaves anything the reopen needs: the launch
+  records are written before the loss, so it should not; no real force-quit has been tried against the new server.
 
 ### Watchdog follow-ups
 

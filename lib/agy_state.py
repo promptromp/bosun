@@ -1713,6 +1713,12 @@ def logged_in() -> bool:
     return keychain_item() and onboarded()
 
 
+def advisor_pairing(advisor: str, model: str) -> str:
+    """It has no advisor, so there is nothing to pair."""
+    del advisor, model
+    return ""
+
+
 def ready() -> bool:
     """Whether agy is installed and logged in."""
     return shutil.which(agy_bin()) is not None and logged_in()

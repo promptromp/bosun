@@ -580,6 +580,7 @@ restart_checkin_loop() {
 
 check_update_modes
 session_exists || die "no tmux session '$SESSION'; use: bosun start"
+[ "$DRY_RUN" = "1" ] || set_window_hooks # what a lost server took comes back, what you closed does not
 if [ "$CHECKIN_LOOP" = "1" ]; then
   restart_checkin_loop
   exit $?

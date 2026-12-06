@@ -57,7 +57,10 @@ result="$result_dir/last.json"
 # (lib/plugins_claude.py --headless). An installed_plugins.json that does not parse cannot say which: the
 # notification above has gone out, and the DM is still tried as before (its timeout bounds a plugin that holds
 # it up), with a line in the log saying which step failed, after every line the step said.
-plugin_settings=()
+# No advisor for a one-line DM (the call reads my settings, so my saved /advisor would apply): its cost and time,
+# under the alert's timeout, buy nothing here. Claude Code's switch, as advisor_settings in lib/launch/claude.sh.
+no_advisor='{"env":{"CLAUDE_CODE_DISABLE_ADVISOR_TOOL":"1"}}'
+plugin_settings=(--settings "$no_advisor")
 limit="$(python3 "$BOSUN_ROOT/lib/plugins_claude.py" --headless "bosun alert" --keep "$SLACK_PLUGIN" \
   --cwd "$BOSUN_STATE_DIR" 2>"$result_dir/plugins.err")"
 code=$?
@@ -67,7 +70,7 @@ if [ "$code" != 0 ]; then
 elif ! plugin_settings_valid "" "$limit"; then
   log "warning: the Slack DM loads your plugins: lib/plugins_claude.py printed settings that are not valid" >&2
 else
-  plugin_settings=(--settings "$limit")
+  plugin_settings=(--settings "$(jq -c --argjson off "$no_advisor" '. * $off' <<<"$limit")")
 fi
 prompt="Load a slack_send_message tool with ToolSearch, then call it once with channel_id \"$BOSUN_ALERT_SLACK_USER\" and this exact message text, unchanged (given here as a JSON string): $(jq -Rn --arg m "$TEXT" '$m'). Then reply with only the message link."
 # shellcheck disable=SC2086  # SLACK_SEND_TOOLS is a list of tool names

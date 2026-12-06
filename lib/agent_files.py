@@ -294,6 +294,10 @@ class Profile:
     # whether bosun can check a quote of my words in its sessions' transcripts (a genuine prompt I typed
     # there), so that a fact or a review in my words from one of its sessions can count as mine
     verifies_quotes: bool = False
+    # the environment variables it sets in the commands it runs, which the processes those start inherit
+    # (seen in a live session, never guessed): a command with one set was run by it, though no agent is among
+    # its parents, as at_terminal in lib/agent_state.py reads them
+    session_env: tuple[str, ...] = ()
     # the files it writes in bosun's log folder (fnmatch patterns), which the morning's pruning removes once
     # not written for its keep, and `bosun uninstall` knows as bosun's (lib/log_files.py's agent_logs)
     log_files: tuple[str, ...] = ()
