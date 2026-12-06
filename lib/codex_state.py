@@ -31,11 +31,14 @@ goes by, seen in Codex 0.166.0 and not a public API:
   - What servers a window reaches: `codex mcp list --json` lists the MCP servers Codex would start in a
     folder (configured, a trusted project's and plugin ones; not the built-ins `codex_apps`, ChatGPT's
     connectors, and `codex_worktrees`, which stay on), each with its name and, for a stdio server, its
-    environment in plain text, so `mcp_server_names` keeps the names only, each once. With
+    environment in plain text, so `mcp_listing` keeps the names only, each once, and whether each is a URL's
+    (a transport other than stdio). With
     `--disable plugins` it lists no plugin's server, so `mcp_servers` tells a plugin's servers from the
     configured ones by listing twice: nothing Codex prints names a server's plugin. A launch switches
-    configured servers off with one `-c mcp_servers={<key>={enabled=false},...}`, which merges into the
-    configuration, every plugin with `--disable plugins` (a plugin's server in that table stops Codex:
+    configured servers off with one `-c mcp_servers={<key>={enabled=false,<transport>},...}`, which merges
+    into the configuration (0.174.0's terminal reads it without a trusted project's `.codex/config.toml`, so
+    an entry needs a stand-in transport of the server's own kind, or the window stops: `invalid transport`),
+    every plugin with `--disable plugins` (a plugin's server in that table stops Codex:
     `invalid transport`), and the connectors with `--disable apps` (lib/connectors_codex.py): one table,
     because Codex splits a `-c` path at every dot, quotes included, so `mcp_servers."a.b".enabled=false`
     makes it exit at start. Seen in the Mac VM (`tests/sandbox.sh mac live codex`) for a user's, a

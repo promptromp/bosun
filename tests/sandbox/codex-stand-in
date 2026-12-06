@@ -6,7 +6,9 @@ Codex 0.174 does, so a task `bosun send` pastes is one prompt), and runs what no
 `mcp list --json` prints the file CODEX_STAND_IN_MCP_LIST names (a JSON list of {"name": ...}; no servers if
 the variable is not set) and fails if the file is not there, as a listing that fails does. `--disable plugins
 mcp list --json` prints CODEX_STAND_IN_MCP_LIST_NO_PLUGINS's instead, the listing without plugins' servers
-(the same file when it is not set: no plugins).
+(the same file when it is not set: no plugins). A window's `-c mcp_servers={...}` entry with no transport
+stops it ("invalid transport"), and one of the other kind than the listing gives the server, as 0.174 does
+for a trusted project's own server (docs/design/connectors.md, "What the VM showed").
 
 What Codex 0.174 was seen to do (the live suite's adopt-facts part, docs/design/harnesses.md), it does too:
 a new session's first line says source "cli", thread_source "user" and originator "codex-tui" (with
@@ -21,6 +23,7 @@ the parent in forked_from_id and leaves the parent's file alone, its turn-end re
 prompts before its own; and while ~/.sandbox/codex-key-expired exists, a turn fails as an expired key's does:
 task_complete with an error and no reply, and no turn-end report."""
 
+import itertools
 import json
 import os
 import re
@@ -253,6 +256,30 @@ def list_servers(plugins: bool = True) -> int:
     return 0
 
 
+def listed_kinds() -> dict[str, bool]:
+    """Each listed server's name, and whether it is reached by a URL (a transport other than stdio)."""
+    try:
+        listing = json.loads(Path(os.environ.get("CODEX_STAND_IN_MCP_LIST", "")).read_text())
+    except (OSError, ValueError):
+        return {}
+    return {e["name"]: (e.get("transport") or {}).get("type", "stdio") != "stdio" for e in listing}
+
+
+def transport_refusal(argv: list[str]) -> str:
+    """Why Codex 0.174 would stop at these overrides: an entry with no transport, or one of the wrong kind."""
+    kinds = listed_kinds()
+    for flag, value in itertools.pairwise(argv):
+        if flag != "-c" or not value.startswith("mcp_servers={"):
+            continue
+        for name, entry in tomllib.loads(value)["mcp_servers"].items():
+            if "command" not in entry and "url" not in entry:
+                return f"invalid transport in `mcp_servers.{name}`"
+            if name in kinds and ("url" in entry) != kinds[name]:
+                given = "url" if "url" in entry else "command"
+                return f"{given} is not supported for this server's transport"
+    return ""
+
+
 def main(argv: list[str]) -> int:
     if argv == ["--version"]:
         print(f"codex-cli {VERSION}")
@@ -265,6 +292,9 @@ def main(argv: list[str]) -> int:
         return list_servers()
     if argv[:5] == ["--disable", "plugins", "mcp", "list", "--json"]:
         return list_servers(plugins=False)
+    if refusal := transport_refusal(argv):
+        print(f"Error: failed to load configuration: {refusal}", file=sys.stderr)
+        return 1
     start = parse(argv)
     if not trusted():
         at_a_trust_screen()
