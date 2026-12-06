@@ -122,6 +122,12 @@ class CodexQuestionTest(unittest.TestCase):
         # the `.ansi` beside it is the same screen as `capture-pane -e` gives it.
         self.assertTrue(CODEX_SCREEN.question((CODEX_SCREENS / "trust-0.174.0.txt").read_text()))
 
+    def test_the_trust_screen_has_no_box_and_its_option_is_no_typed_text(self) -> None:
+        # The chosen option is drawn behind the input line's mark; with `capture-pane -e` only its reverse
+        # video tells it apart, so the question decides, as it does on the plain capture.
+        for name in ("trust-0.174.0.ansi", "trust-0.174.0.txt"):
+            self.assertIsNone(codex_typed((CODEX_SCREENS / name).read_text()), name)
+
     def test_a_normal_screen_is_not_one(self) -> None:
         self.assertFalse(CODEX_SCREEN.question(f"• OK\n\n{CODEX} Ask Codex to do anything\n{CODEX_STATUS}"))
 

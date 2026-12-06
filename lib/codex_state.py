@@ -98,7 +98,11 @@ CODEX_QUESTION_LINES = 6  # how far up from the bottom of the screen it can be
 
 
 def codex_typed_text(lines: list[str]) -> str | None:
-    """The text in Codex's box, if this screen has one."""
+    """The text in Codex's box, if this screen has one. A question (the trust screen, an approval) has none:
+    its chosen option is drawn behind the same mark (CODEX_MARK, then `1. Trust and continue`), and it is
+    no typed text."""
+    if codex_question("\n".join(SGR.sub("", line) for line in lines)):
+        return None
     start = next(
         (i for i in range(len(lines) - 1, -1, -1) if SGR.sub("", lines[i]).startswith(CODEX_MARK)),
         None,
