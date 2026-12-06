@@ -1,0 +1,21 @@
+#!/bin/bash
+# xattr's stand-in, for -p, -w and -d of one attribute: each kept in a file beside the one it marks
+# (<file>.xattr.<name>; empty once taken off), so a test can mark a file as Homebrew marks a download. -p of an attribute the file
+# does not carry says so on stderr and exits 1, as the real one does.
+mkdir -p "$HOME/.sandbox"
+echo "xattr $*" >>"$HOME/.sandbox/system.log"
+case "$1" in
+-p)
+	[ -s "$3.xattr.$2" ] || {
+		echo "xattr: $3: No such xattr: $2" >&2
+		exit 1
+	}
+	cat "$3.xattr.$2"
+	;;
+-w) printf '%s\n' "$3" >"$4.xattr.$2" ;;
+-d) [ ! -e "$3.xattr.$2" ] || : >"$3.xattr.$2" ;;
+*)
+	echo "xattr stand-in: only -p, -w and -d" >&2
+	exit 2
+	;;
+esac

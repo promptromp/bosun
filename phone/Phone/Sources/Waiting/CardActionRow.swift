@@ -1,7 +1,8 @@
 // The buttons of a Waiting row: the main answer as a teal pill, a second as a filled pill, and snooze and more
 // as bare icons. When they do not fit on one line (a long option, large type, a small phone)
-// snooze and more move to their own line under the answers.
+// snooze and more move to their own line under the answers; in a narrow iPad window the answers stack too.
 import SwiftUI
+import UIKit
 
 /// What a card's buttons do; the list builds one per request.
 struct CardHandlers {
@@ -70,20 +71,53 @@ struct CardActionRow: View {
     }
   }
 
-  private var fitting: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 8) {
-        answers
-        Spacer(minLength: 4)
-        circles
+  /// On an iPad the window can be narrower than any iPhone (320 points beside another app): there, when the answers
+  /// do not fit side by side whole, each takes its own line, rather than the main one being cut ("Use recomme…").
+  /// The iPhone keeps its two layouts, the last one cutting a long label.
+  private var stacksAnswersWhenCut: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+  @ViewBuilder private var fitting: some View {
+    if stacksAnswersWhenCut {
+      ViewThatFits(in: .horizontal) {
+        oneLine
+        answersThenCircles
+        answersStacked
       }
-      VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 8) { answers }
-        HStack(spacing: 0) {
-          Spacer(minLength: 0)
-          circles
-        }
+    } else {
+      ViewThatFits(in: .horizontal) {
+        oneLine
+        answersThenCircles
       }
+    }
+  }
+
+  private var oneLine: some View {
+    HStack(spacing: 8) {
+      answers
+      Spacer(minLength: 4)
+      circles
+    }
+  }
+
+  private var answersThenCircles: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 8) { answers }
+      circlesLine
+    }
+  }
+
+  /// Each answer on its own line, under the other; snooze and more under them.
+  private var answersStacked: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      answers
+      circlesLine
+    }
+  }
+
+  private var circlesLine: some View {
+    HStack(spacing: 0) {
+      Spacer(minLength: 0)
+      circles
     }
   }
 

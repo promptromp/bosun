@@ -964,8 +964,8 @@ not update), and `uv` for the icons.
 It exits 0 when done, 1 when a step failed (`test` and `uitest` exit with `swift`'s or `xcodebuild`'s own status),
 and 2 on a usage error, a missing xcodegen or a missing signing variable. `uitest` takes `DEVICE` (the Simulator's name, `iPhone 17` by default) or `DEVICE_ID` (one by its id),
 `TEST_ARGS` (more `xcodebuild` arguments), and `BOSUN_SHOTS_DIR`, an absolute folder where the screenshot tests
-write their images, with `BOSUN_SHOT_SUFFIX` in their names. The suite runs on an iPhone; the iPad's own tests (turning, a narrow window) run
-on an iPad Simulator and skip on an iPhone: `DEVICE='iPad Pro 13-inch (M5)' TEST_ARGS='-only-testing:BosunPhoneUITests/OrientationUITests' phone/build.sh uitest`.
+write their images, with `BOSUN_SHOT_SUFFIX` in their names. The suite runs on an iPhone and on an iPad (`DEVICE='iPad Pro 13-inch (M5)'`);
+the iPad's own tests (turning, a narrow window, `OrientationUITests`) skip on an iPhone.
 
 Unsigned builds cannot use iCloud, the App Group or notifications: they show that the code compiles, and the UI
 tests run on demo data. Everything that talks to iCloud needs a signed build on a device (and, for the relay, the

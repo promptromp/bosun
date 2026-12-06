@@ -46,10 +46,12 @@ final class MissedAnswerUITests: XCTestCase {
   func testHistorySaysTheAnswerMissed() {
     let app = launch()
     approveAndWaitForTheMiss(app)
-    app.tabBars.buttons.element(boundBy: 1).tap()
+    app.tab(.history).tap()
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.staticTexts["pill-ask-demo-approve"].label, "approve · the app")
-    let missed = app.descendants(matching: .any)["missed-ask-demo-approve"].firstMatch
+    // The words, not the warning icon beside them: the Label gives both its identifier, and an iPad lists the
+    // icon first.
+    let missed = app.staticTexts.matching(identifier: "missed-ask-demo-approve").firstMatch
     XCTAssertTrue(missed.waitForExistence(timeout: 5))
     XCTAssertEqual(missed.label, reason)
     XCTAssertFalse(app.descendants(matching: .any)["missed-ask-demo-h1"].firstMatch.exists, "only the miss")

@@ -31,6 +31,9 @@ Usage: agent_state.py registered <pid>...               the first of them that i
        agent_state.py advisor-pairing <harness> <advisor> <model>
                                                         what is wrong with that advisor for a session of that
                                                         model ("" or "-": the saved ones), nothing if it pairs
+       agent_state.py install-finding <harness> <agent-bin>
+                                                        what bosun doctor says of that agent's install:
+                                                        ok or warn, a tab, the line; nothing: nothing to say
        agent_state.py profiles                          every agent's profile, a line each
        agent_state.py windows                           for each line <harness><TAB><dir><TAB><name> on
                                                         stdin: trusted<TAB>session<TAB>pid (what bosun
@@ -103,6 +106,8 @@ class Agent(Protocol):
     def prompt_history(self, since: datetime) -> Iterator[tuple[str, datetime]]: ...
     def ready(self) -> bool: ...
     def advisor_pairing(self, advisor: str, model: str) -> str: ...  # "": pairs, or the agent has no advisor
+    # what bosun doctor says of its install: (ok or warn, the line), None: nothing
+    def install_finding(self, agent_bin: str) -> tuple[str, str] | None: ...
     # whose the conversation it keeps under <session_id> is: a person's, a helper's of its own, none, or not
     # known (an agent bosun cannot tell it for yet says so, UNSUPPORTED); bosun adopt's question
     def whose_conversation(self, session_id: str) -> Conversation: ...
@@ -373,6 +378,13 @@ def cmd_advisor_pairing(harness: str, args: list[str]) -> int:
     return 0
 
 
+def cmd_install_finding(harness: str, args: list[str]) -> int:
+    finding = AGENTS[harness].install_finding(args[0])
+    if finding:
+        print("\t".join(finding))
+    return 0
+
+
 def cmd_setup(harness: str, _args: list[str]) -> int:
     """Make the agent's one-time setup if it is still needed. It goes on record for uninstall first, so a
     setup that exists is always on record (one whose apply then failed only costs an undo that finds nothing).
@@ -451,6 +463,7 @@ PER_AGENT = {
     "set-trust": (2, cmd_set_trust),
     "setup": (0, cmd_setup),
     "advisor-pairing": (2, cmd_advisor_pairing),
+    "install-finding": (1, cmd_install_finding),
 }
 
 

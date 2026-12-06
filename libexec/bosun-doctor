@@ -63,6 +63,18 @@ check_tools() {
   done
 }
 
+# What each agent in use says of its install (agent_state.py install-finding: Codex's code-mode host, which macOS may
+# hold at its first launch from a window); an agent with nothing to say prints nothing.
+check_agent_installs() {
+  local harness answer level line
+  for harness in $(harnesses_in_use); do
+    answer="$(agent_state install-finding "$harness" "$(harness_bin "$harness")" </dev/null 2>/dev/null)" || continue
+    [ -n "$answer" ] || continue
+    level="${answer%%$'\t'*}" line="${answer#*$'\t'}"
+    if [ "$level" = ok ]; then ok "$line"; else warn "$line"; fi
+  done
+}
+
 # One window from the window list: its folder, trust, and which session it will resume. Its agent is the list's
 # (window_harness, read from the line in hand), and what that agent says of it was asked for every window at once
 # (check_config). A session that runs now is fine when it runs in bosun's own window of that name (<own pid>, the
@@ -696,6 +708,7 @@ report() {
   part check_preflight
   heading "Tools (as launchd sees them)"
   part check_tools
+  part check_agent_installs
   heading "Claude Code login"
   part check_claude_login
   part check_bypass_warning

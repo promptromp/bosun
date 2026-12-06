@@ -231,6 +231,71 @@ the reviewer's session file open beside the window's (opened first), and after e
 under an id with a file of its own and no prompts. It does not do `exec`, the server, the lock screen,
 `migrate-rollouts` or the writer lock.
 
+#### The code-mode host's first launch
+
+The whole live run on Codex 0.174 (2026-12-06) failed the hand-over and the update's Codex parts because every
+shell call of a Codex window failed. Each one waited about 40 s, then ended with `gRPC code-mode host timed out
+waiting for session opening response`.
+
+- **How 0.174 runs a command.** It goes through code mode: the model sends `exec` a script, and Codex runs it in a
+  second program, `codex-code-mode-host`, which sits beside `codex` in its Homebrew folder. Codex starts it at the
+  first command.
+- **Homebrew marks it as downloaded** (`com.apple.quarantine`, as it does for every cask).
+- **What holds it.** macOS holds the program's first launch when a window of bosun's tmux server starts it. That
+  server is a launchd job (`templates/launchd-tmux.plist`, since #192), and that held even when `bosun start` was
+  run over ssh. The process sits at `_dyld_start` with no CPU.
+- **Seen in the log, not on the screen.** syspolicyd's log shows a Gatekeeper scan (`GK evaluateScanResult: 2`),
+  then a `TCCAccessRequest`, and CoreServicesUIAgent, which shows such prompts, wakes. So it is most likely a prompt
+  waiting on the VM's screen, which nobody answers. The screen was not captured (`screencapture` over ssh could not
+  read it).
+- **While the prompt is open,** every launch of that file waits, from every context, the ssh shell included.
+- **What lets it through.** A first launch from an ssh shell goes through at once (about 1 s). After that, the
+  windows' launches go through too, in about 0.05 s, though the mark stays.
+- **A copy without the mark** starts at once, even from a window.
+- **Not the cause.** The window's nice value, Codex's launch flags, its environment and the first prompt were each
+  ruled out (`--no-daemon`, `--approve-for-me`, the sandbox settings, `notify`, `--disable apps`, resume).
+
+The VM image runs with Gatekeeper's assessments off (`spctl`: `override=security disabled`) and still showed the
+hold. **Not yet tried:**
+
+- a real Mac with assessments on;
+- a first launch from Terminal (only ssh was tried);
+- whether a person can answer the prompt on the screen.
+
+Expect the same hold at a Codex window's first command after Codex is installed. A window nobody watches then fails
+every command.
+
+What bosun does about it:
+
+- The live suite opens the host once from its ssh shell after `brew install codex`, as a person's first command in
+  Codex in a terminal would (`codex_host_opened_once` in `tests/sandbox/live.sh`).
+- The guide says to do the same ([Running repo sessions on Codex](../configuration.md#running-repo-sessions-on-codex)).
+- `bosun doctor` has a line for it, under the tools, from Codex's module (`install_finding` in
+  `lib/codex_state.py`, asked through the agent table as `agent_state.py install-finding`). It looks at the host
+  beside the `codex` the windows run, resolved through Homebrew's link. It only reads, and never starts the host or
+  changes its mark.
+  - **No download mark:** fine. Codex's own installer leaves only `com.apple.provenance`, which holds nothing; on
+    a Mac with that install, its hosts carry no other mark, and one had run for days.
+  - **A mark, and the host running now with some CPU time used:** fine, since macOS let it start. A launch macOS
+    holds sits before its first instruction with no CPU time, so it does not count.
+  - **Otherwise a warning**, with what to do: have Codex run one command in a terminal, or take the mark off.
+    Whether a marked host was ever let through is kept where only root reads it (syspolicyd's `ExecPolicy`), and a
+    launch over ssh left the mark as it was (a launch from Terminal was not tried). So the warning stays until a window's host runs or the mark
+    is off.
+- The stand-in has no code-mode host. This is macOS's behaviour, not Codex's screens. The smoke and Docker
+  sandboxes have an `xattr` stand-in (`tests/sandbox/macos/xattr`), and the VM's `app-tools` part reads a real
+  mark (`doctor_reads_marks` in `tests/install_e2e.sh`).
+
+**A new marked file is held again** (seen in the VM, 2026-12-06, without a model). After the Homebrew host had been let
+through, a new marked file was held again on its first launch from a window, for 60 s until killed. Two cases:
+
+- the same file copied to a new path, with a new mark of Homebrew's shape;
+- 0.173.0's host, from its release, marked the same way.
+
+Both marks were written by hand (`xattr -w`), in Homebrew's shape; a real `brew upgrade` was not run. So letting a
+host through covers that file only. A Homebrew upgrade puts a new marked file in a new version folder, so expect
+the hold at each upgrade. Codex's own installer marks nothing, so its upgrades never hold.
+
 ### Whose a session is
 
 One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose

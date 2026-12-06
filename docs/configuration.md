@@ -254,6 +254,13 @@ to the ledger.
     codex login
     ```
 
+    Then have Codex run one shell command in your terminal (`codex "run: echo ok"`), and answer macOS if it
+    asks. Codex 0.174 runs commands in a second program, its code-mode host, and macOS checks that program on its
+    first launch. Seen in a test Mac: when a bosun window started it first, the check held it, most likely for a
+    prompt on the screen, and every command of that window failed with `code-mode host timed out`. A first launch
+    outside bosun let it through. A new version's host is a new file, which macOS most likely checks again, and `bosun doctor` warns while the host may still
+    be held (more: [design/harnesses.md](design/harnesses.md#the-code-mode-hosts-first-launch)).
+
 2. Choose it. `bosun init` asks once Codex is installed and logged in (and recommends it if you use it more than
    Claude Code). Or in `bosun.env`, for every repo window:
 

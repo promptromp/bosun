@@ -41,6 +41,15 @@ final class AppearanceUITests: XCTestCase {
     XCTAssertTrue(picker.buttons[label].isSelected, "\(label) is not selected")
   }
 
+  /// The sheet's leading margin, beside the grouped rows, as a fraction of the screen's width: at the screen's edge
+  /// on an iPhone, where the sheet takes the whole width; inside the sheet an iPad centres over a dimmed backdrop.
+  private func sheetMargin(_ app: XCUIApplication) -> CGFloat {
+    let sheet = app.navigationBars["Settings"].frame
+    let width = app.windows.firstMatch.frame.width
+    guard sheet.minX > 1, width > 0 else { return 0.015 }
+    return (sheet.minX + 6) / width
+  }
+
   private func closeSettings(_ app: XCUIApplication) {
     app.buttons["settings-done"].firstMatch.tap()
     XCTAssertTrue(app.staticTexts["Nothing waiting"].waitForExistence(timeout: 10))
@@ -57,7 +66,7 @@ final class AppearanceUITests: XCTestCase {
     let app = launchSettings()
     choose(app, "Dark")
     // The sheet itself, at its leading margin beside the grouped rows.
-    assertGround(Ground.dark, "Settings, Dark on a light phone", across: 0.015, down: 0.6)
+    assertGround(Ground.dark, "Settings, Dark on a light phone", across: sheetMargin(app), down: 0.6)
     closeSettings(app)
     assertGround(Ground.dark, "Waiting, Dark on a light phone")
   }
@@ -66,9 +75,9 @@ final class AppearanceUITests: XCTestCase {
     XCUIDevice.shared.appearance = .dark
     let app = launchSettings()
     choose(app, "Light")
-    assertGround(Ground.light, "Settings, Light on a dark phone", across: 0.015, down: 0.6)
+    assertGround(Ground.light, "Settings, Light on a dark phone", across: sheetMargin(app), down: 0.6)
     choose(app, "System")
-    assertGround(Ground.dark, "Settings, System on a dark phone", across: 0.015, down: 0.6)
+    assertGround(Ground.dark, "Settings, System on a dark phone", across: sheetMargin(app), down: 0.6)
     closeSettings(app)
     assertGround(Ground.dark, "Waiting, System on a dark phone")
   }
