@@ -716,6 +716,15 @@ def bypass_accepted() -> bool:
     return (read_object(SETTINGS_FILE) or {}).get("skipDangerousModePermissionPrompt") is True
 
 
+def saved_model() -> tuple[str, str]:
+    """The model and effort Claude Code starts a session with when it is given neither: what /model and
+    /effort last saved in ~/.claude/settings.json (`model`, `effortLevel`); "" for one never saved, which
+    leaves Claude Code's own choice for the plan."""
+    saved = read_object(SETTINGS_FILE) or {}
+    model, effort = saved.get("model"), saved.get("effortLevel")
+    return (model if isinstance(model, str) else "", effort if isinstance(effort, str) else "")
+
+
 def settings_allow_list(path: Path) -> list[Any] | None:
     """The `allowedMcpServers` a settings file holds; None when the file is missing or unreadable, or
     holds no such list."""

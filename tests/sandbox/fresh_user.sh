@@ -98,7 +98,8 @@ set_up() {
   check "the schedule is in bosun.env" says 'BOSUN_START_TIME="08:30"' "$CONFIG/bosun.env"
   check "the mask is the repos' owner" says 'BOSUN_REPO_MASK="acme"' "$CONFIG/bosun.env"
   check "learning runs before the window ends" says 'BOSUN_LEARN_AT="17:30"' "$CONFIG/bosun.env"
-  check "bosun.env is short: only what differs" bash -c '[ "$(grep -c "^BOSUN_" "$1")" -lt 25 ]' _ "$CONFIG/bosun.env"
+  # Only the answers' settings (25 with the models' and efforts'), never the template's hundred and more.
+  check "bosun.env is short: only what differs" bash -c '[ "$(grep -c "^BOSUN_" "$1")" -lt 30 ]' _ "$CONFIG/bosun.env"
   check "the window is in sessions.yml" says "dir: ~/Development/api" "$CONFIG/sessions.yml"
   check "... and only that one" absent "web" "$CONFIG/sessions.yml"
   check "the orchestrator gets no connectors" says 'BOSUN_ORCHESTRATOR_CONNECTORS=""' "$CONFIG/bosun.env"
@@ -325,7 +326,7 @@ the_installer() {
     "Which repos" "<enter>" \
     "When should" "2" \
     "How proactive" "<enter>" \
-    "Which model" "2" \
+    "Which model" "3" \
     "handle permissions" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \

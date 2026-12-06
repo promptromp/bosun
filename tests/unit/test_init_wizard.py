@@ -458,15 +458,26 @@ class OtherQuestionsTest(unittest.TestCase):
             or answers.slack_watch
         )
 
-    def test_the_model_follows_the_plan_and_can_be_changed(self) -> None:
-        _, ui = run([ENTER, ENTER, ENTER, "q"], facts(claude_plan="pro"))
-        self.assertIn("sonnet (recommended)", ui.screens[3])
-        answers, _ = run([ENTER, ENTER, ENTER, "2", ENTER, ENTER, ENTER, ENTER, "y"])
+    def test_the_agent_s_default_comes_first_and_a_model_can_be_chosen(self) -> None:
+        _, ui = run([ENTER, ENTER, ENTER, "q"], facts(agent_default=("fable", "high")))
+        question = ui.screens[3]
+        self.assertIn("(1)  Claude Code's default (recommended)", question)
+        self.assertIn("Now fable, high effort, as /model and /effort last saved it.", question)
+        self.assertLess(question.index("(1)"), question.index("opus"))
+        answers, _ = run([ENTER, ENTER, ENTER, "3", ENTER, ENTER, ENTER, ENTER, "y"])
         assert answers is not None
         self.assertEqual(answers.model, "sonnet")
+        answers, _ = run(ALL_RECOMMENDED)
+        assert answers is not None
+        self.assertEqual(answers.model, init_plan.AGENT_DEFAULT)
+
+    def test_the_agent_s_default_says_so_when_nothing_was_saved(self) -> None:
+        (first, *_) = init_wizard.model_options(facts(), Answers(model="opus"))
+        self.assertEqual(first.preview[0], "Now Claude Code's own choice for your plan.")
+        self.assertFalse(first.recommended)
 
     def test_a_model_of_your_own_stays_on_offer(self) -> None:
-        options = init_wizard.model_options(Answers(model="haiku"))
+        options = init_wizard.model_options(facts(), Answers(model="haiku"))
         self.assertEqual(options[-1].label, "haiku, as now")
         self.assertTrue(options[-1].recommended)
 

@@ -529,6 +529,22 @@ class CommandTest(WorldTest):
         self.assertTrue(claude_state.onboarded())
         self.assertFalse(claude_state.bypass_accepted())
 
+    def test_setup_reads_the_model_and_effort_your_sessions_start_with(self) -> None:
+        self.assertEqual(claude_state.saved_model(), ("", ""))
+        settings = self.home / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"model": "fable", "effortLevel": "high"}')
+        self.assertEqual(init_detect.detect(self.config).agent_default, ("fable", "high"))
+        settings.write_text('{"model": 7}')
+        self.assertEqual(claude_state.saved_model(), ("", ""))
+
+    def test_a_new_install_runs_its_windows_on_the_agent_s_default(self) -> None:
+        self.bosun_init("--recommended")
+        env = init_plan.parse_env((self.config / "bosun.env").read_text())
+        self.assertEqual(
+            (env["BOSUN_MODEL"], env["BOSUN_EFFORT"], env["BOSUN_ORCHESTRATOR_MODEL"]), ("", "", "")
+        )
+
     def test_a_rerun_writes_nothing_and_backs_up_nothing(self) -> None:
         self.bosun_init("--recommended")
         before = {p.name: p.read_text() for p in self.config.iterdir()}
