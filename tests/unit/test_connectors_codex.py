@@ -26,8 +26,14 @@ from connectors_codex import codex_args  # noqa: E402
 MAIL = "claude.ai Acme Mail"
 
 
-def servers(*configured: str, plugins: tuple[str, ...] = ()) -> codex_state.McpServers:
-    return codex_state.McpServers(configured, plugins)
+def servers(
+    *configured: str, plugins: tuple[str, ...] = (), by_url: tuple[str, ...] = ()
+) -> codex_state.McpServers:
+    return codex_state.McpServers(configured, plugins, by_url)
+
+
+OFF = '{enabled=false,command="switched-off-by-bosun"}'  # a server reached by a command, switched off
+OFF_URL = '{enabled=false,url="http://switched-off-by-bosun.invalid/"}'  # ... and one reached by a URL
 
 
 def codex_listing(folder: Path, every: list[str], configured: list[str]) -> Path:
@@ -47,7 +53,7 @@ class PureTest(unittest.TestCase):
             codex_args(parse("acme-docs"), servers("acme-docs", "acme-tracker", "acme-wiki")),
             [
                 "-c",
-                "mcp_servers={acme-tracker={enabled=false},acme-wiki={enabled=false}}",
+                f"mcp_servers={{acme-tracker={OFF},acme-wiki={OFF}}}",
                 "--disable",
                 "apps",
             ],
@@ -62,16 +68,35 @@ class PureTest(unittest.TestCase):
         args = codex_args(parse(""), servers(*names))
         self.assertEqual(args[0], "-c")
         self.assertEqual(args[2:], ["--disable", "apps"])
-        self.assertEqual(
-            args[1],
-            'mcp_servers={"acme.mail"={enabled=false},"acme docs"={enabled=false},'
-            '"acme\\"q"={enabled=false},"acme\\\\b"={enabled=false},"acme\\u007F"={enabled=false},'
-            '"acme\\u000Aline"={enabled=false},"acmé"={enabled=false}}',
-        )
+        keys = [
+            '"acme.mail"',
+            '"acme docs"',
+            '"acme\\"q"',
+            '"acme\\\\b"',
+            '"acme\\u007F"',
+            '"acme\\u000Aline"',
+            '"acmé"',
+        ]
+        self.assertEqual(args[1], "mcp_servers={" + ",".join(f"{key}={OFF}" for key in keys) + "}")
         # What Codex's TOML parser reads it as: each server by its own name, switched off.
-        self.assertEqual(tomllib.loads(args[1])["mcp_servers"], {name: {"enabled": False} for name in names})
+        off = {"enabled": False, "command": "switched-off-by-bosun"}
+        self.assertEqual(tomllib.loads(args[1])["mcp_servers"], dict.fromkeys(names, off))
         self.assertNotIn("\n", args[1])  # one argument a line, for lib/launch/codex.sh
         self.assertEqual(connectors_codex.toml_key("acme_docs-2"), "acme_docs-2")
+
+    def test_a_server_switched_off_names_a_stand_in_transport_of_its_own_kind(self) -> None:
+        # Codex 0.174 refuses a window's launch over an entry with no transport ("invalid transport in
+        # mcp_servers.<name>") when the server is a trusted project's: it reads -c without the project's
+        # .codex/config.toml. The stand-in is of the server's own kind (a URL for a URL's: Codex refuses a
+        # command there), and never its real command or URL, which a launch would show to `ps`.
+        args = codex_args(
+            parse("acme-docs"), servers("acme-docs", "acme-wiki", "acme.web", by_url=("acme.web",))
+        )
+        self.assertEqual(args[1], f'mcp_servers={{acme-wiki={OFF},"acme.web"={OFF_URL}}}')
+        self.assertEqual(
+            tomllib.loads(args[1])["mcp_servers"]["acme.web"],
+            {"enabled": False, "url": "http://switched-off-by-bosun.invalid/"},
+        )
 
     def test_codex_all_keeps_apps(self) -> None:
         self.assertEqual(codex_args(parse("all"), servers("acme-docs", "acme.mail", plugins=("kit",))), [])
@@ -79,7 +104,7 @@ class PureTest(unittest.TestCase):
     def test_codex_a_named_plugin_server_keeps_plugins_on(self) -> None:
         self.assertEqual(
             codex_args(parse("acme-kit"), servers("acme-docs", plugins=("acme-kit",))),
-            ["-c", "mcp_servers={acme-docs={enabled=false}}", "--disable", "apps"],
+            ["-c", f"mcp_servers={{acme-docs={OFF}}}", "--disable", "apps"],
         )
 
     def test_codex_a_plugin_server_not_named_switches_every_plugin_off(self) -> None:
@@ -90,7 +115,7 @@ class PureTest(unittest.TestCase):
         )
         self.assertEqual(
             codex_args(parse(""), servers("acme-docs", plugins=("acme-kit",))),
-            ["-c", "mcp_servers={acme-docs={enabled=false}}", "--disable", "plugins", "--disable", "apps"],
+            ["-c", f"mcp_servers={{acme-docs={OFF}}}", "--disable", "plugins", "--disable", "apps"],
         )
 
     def test_codex_a_mix_of_plugin_servers_named_and_not(self) -> None:
@@ -99,13 +124,13 @@ class PureTest(unittest.TestCase):
         self.assertEqual(plan, connectors_codex.CodexPlan(("acme.mail",), ("acme-pad",), ("acme-kit",)))
         self.assertEqual(
             codex_args(parse("acme-docs, acme-kit"), listing),
-            ["-c", 'mcp_servers={"acme.mail"={enabled=false}}', "--disable", "plugins", "--disable", "apps"],
+            ["-c", f'mcp_servers={{"acme.mail"={OFF}}}', "--disable", "plugins", "--disable", "apps"],
         )
         self.assertEqual(
             codex_args(parse("acme-kit, acme-pad"), listing),
             [
                 "-c",
-                'mcp_servers={acme-docs={enabled=false},"acme.mail"={enabled=false}}',
+                f'mcp_servers={{acme-docs={OFF},"acme.mail"={OFF}}}',
                 "--disable",
                 "apps",
             ],
@@ -178,9 +203,7 @@ class CommandTest(connector_fakes.ScratchCase):
         )
         code, out, err = self.run_main("--list", "acme-docs", "--agent-bin", str(agent))
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(
-            out.splitlines(), ["-c", 'mcp_servers={"acme.mail"={enabled=false}}', "--disable", "apps"]
-        )
+        self.assertEqual(out.splitlines(), ["-c", f'mcp_servers={{"acme.mail"={OFF}}}', "--disable", "apps"])
 
     def test_codex_lists_with_plugins_and_without(self) -> None:
         agent = codex_listing(self.root, ["acme-docs", "acme-kit", "acme-kit"], ["acme-docs"])

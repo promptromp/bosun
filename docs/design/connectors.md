@@ -83,8 +83,9 @@ Codex, from its docs and source (0.167.0) and checked in the VM on 0.166.0 ([Wha
 showed](#what-the-vm-showed)): servers come from `[mcp_servers.<name>]` in `~/.codex/config.toml`, a
 trusted project's `.codex/config.toml`, profiles and plugins; ChatGPT's connectors are one built-in server,
 `codex_apps`, present with a ChatGPT login. A launch turns configured servers off with an inline table,
-`-c 'mcp_servers={<name>={enabled=false},...}'`, which merges into the configuration (so `-c
-mcp_servers={}` removes nothing), and the connectors with `--disable apps`. The form `-c
+`-c 'mcp_servers={<name>={enabled=false,command="switched-off-by-bosun"},...}'` (a stand-in transport of the
+server's own kind, below), which merges into the configuration (so `-c mcp_servers={}` removes nothing), and
+the connectors with `--disable apps`. The form `-c
 mcp_servers.<name>.enabled=false` only works for a bare name: Codex splits a `-c` path at every dot, quotes
 included (`config/src/overrides.rs`). A plugin's server is no `mcp_servers` table: naming one in that table
 makes a server without a command, and Codex stops (`invalid transport`). It switches off under
@@ -113,6 +114,8 @@ never from what its model says (a model leaves deferred tools out of a list):
 | the overrides after `codex resume` | confirmed: the resumed session started only the allowed server, and `/mcp` showed the same |
 | `-c mcp_servers."probe.dotted".enabled=false` (the name quoted as a TOML key) | **refuted**: Codex splits a `-c` key at every dot, quotes or not, so this makes a server named `"probe` with no command, and Codex exits at start with `Error: invalid transport in mcp_servers."probe`. The window does not start (fail closed), and since the launch switches off every server its list does not name, one such server in Codex's configuration keeps every Codex window from starting |
 | `-c 'mcp_servers={"probe.dotted"={enabled=false}}'` (an inline table) | merges into the configuration rather than replacing it: `codex mcp list --json` shows that server `enabled: false` with its command kept and the others as they were, and `codex exec` with it started all but that one. One inline table naming three servers, with `--disable apps`, started only the fourth |
+| 0.174.0: `-c 'mcp_servers={probe-project={enabled=false}}'`, a trusted project's server (seen in the live suite on 2026-12-06, then with a scratch `CODEX_HOME` and a placeholder key) | **refused** at start, in the table form and the dotted form alike: `Error: account/gatewayOAuth/read failed: failed to load configuration: invalid transport in mcp_servers.probe-project`. The terminal reads the overrides over the user's configuration without the project's `.codex/config.toml`, so the entry has no transport; `codex mcp list --json` takes the same arguments. A user's server switched off this way still starts |
+| 0.174.0: the entry with a transport, `{enabled=false,command="switched-off-by-bosun"}`, or `{enabled=false,url="http://switched-off-by-bosun.invalid/"}` for a URL's server | taken, for a project's server and a user's, stdio and URL alike, and `codex mcp list --json` shows each `enabled: false` with the project's own `args` and `env` kept (it merges). A transport of the other kind is refused (`url is not supported for stdio`) |
 | the launch's one inline table for every server not named, `probe.dotted` among them | confirmed: a new window and a resumed one started only the allowed server, and `/mcp` showed the others `disabled (0 tools)` |
 | a plugin's server (`probe-plugin`, of a local plugin added with `codex plugin marketplace add` and `codex plugin add`) | `codex mcp list --json` lists it, and does not with `--disable plugins`; with no limit `codex exec` started it. Named in the `mcp_servers` table, Codex stops (`invalid transport`, seen by the controller on 0.167.0) |
 | a list that does not name the plugin's server | the launch passes `--disable plugins`, with the server in no table: after a restart that resumed the session, only the allowed server started, and `/mcp` did not list `probe-plugin` |
@@ -224,10 +227,15 @@ it is.
 
 At launch, `lib/launch/codex.sh` lists the servers twice (`codex mcp list --json`, with plugins and with
 `--disable plugins`; names only, each once, never logged whole): a server only in the first is a plugin's.
-It adds one `-c mcp_servers={<name>={enabled=false},...}` for every configured server the list does not
-name (none when there are none), each name a bare TOML key when it can be and otherwise a TOML basic
+It adds one `-c mcp_servers={<name>={enabled=false,<transport>},...}` for every configured server the list
+does not name (none when there are none), each name a bare TOML key when it can be and otherwise a TOML basic
 string, its quote, backslash and control characters escaped; one table rather than a `-c` per server,
-because Codex splits a `-c` path at every dot. When the list does not name one of the plugins' servers, it
+because Codex splits a `-c` path at every dot. `<transport>` is a stand-in of the server's own kind,
+`command="switched-off-by-bosun"`, or `url="http://switched-off-by-bosun.invalid/"` for a server the listing
+gives a transport other than `stdio`: Codex 0.174.0 refuses an entry without one for a trusted project's
+server (the table above), and one of the other kind. Never the server's own command or URL, which `ps` would
+show and which can hold a key; the listing keeps only each server's name and whether it is a URL's. A server
+switched off never starts, so the stand-in is never run. When the list does not name one of the plugins' servers, it
 adds `--disable plugins`, which turns every plugin off: a plugin's server cannot go in that table, and
 nothing says which plugin it is from. That also drops every plugin's skills, and a plugin server the list
 does name, which doctor warns about. Then `--disable apps`; the list `all` adds nothing. Codex's built-in

@@ -199,6 +199,10 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
   gets no turn-end report for it.
 - **Bracketed paste.** Codex asks for it: two lines pasted the way `bosun send` pastes them (`paste-buffer -p`,
   then Enter) arrived as one prompt holding both lines, as the stand-in has done since #183.
+- **A repo's own MCP server switched off.** 0.174.0's terminal reads `-c` over the user's configuration without
+  a trusted project's `.codex/config.toml`, so `-c mcp_servers={<server>={enabled=false}}` for a server of that
+  file stopped the window ("invalid transport in mcp_servers.<server>"). Each entry the launch switches off now
+  carries a stand-in transport of the server's own kind (`docs/design/connectors.md`, "What the VM showed").
 - **Screens.** These are kept in `tests/fixtures/codex/screens/` (`<name>-0.174.0.txt` plain, `.ansi` as
   `capture-pane -e` gives it), and the question reader knows the first two:
   - The trust screen says "Folder access", "Trust this folder?", `› 1. Trust and continue`, `2. Back to Agent

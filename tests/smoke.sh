@@ -6576,7 +6576,7 @@ for line in sys.stdin:
   printf 'sessions:\n  - name: cx\n    dir: %s\n    harness: codex\n  - name: cl\n    dir: %s\n' "$CX_REPO" "$CX_REPO" >"$WORK/cx-sessions.yml"
   # Codex's stand-in lists the servers in $WORK/cx-servers.json (`codex mcp list --json`); its listing
   # fails when CODEX_STAND_IN_MCP_LIST names a file that is not there.
-  printf '[{"name":"acme-docs"},{"name":"acme.mail"}]' >"$WORK/cx-servers.json"
+  printf '[{"name":"acme-docs","transport":{"type":"streamable_http","url":"https://docs.example.com/mcp"}},{"name":"acme.mail"}]' >"$WORK/cx-servers.json"
   CX() { (cd "$CX_REPO" && BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in" CODEX_STAND_IN_MCP_LIST="${CODEX_STAND_IN_MCP_LIST:-$WORK/cx-servers.json}" CODEX_HOME="$CX_HOME" BOSUN_SESSIONS_FILE="$WORK/cx-sessions.yml" BOSUN_LAUNCH_DRY_RUN=1 BOSUN_EVENTS_ENABLED=0 "$BOSUN" "$@" 2>&1); }
   out="$(CX launch cx)"
   check "a new Codex session starts with what keeps it unattended" contains "$out" "--no-daemon --approve-for-me"
@@ -6634,14 +6634,18 @@ for line in sys.stdin:
     printf ' %s' "${args[@]}"
     echo
   }
+  # A server switched off names a stand-in transport of its own kind (Codex 0.174 refuses a repo's server without one).
+  CX_OFF='{enabled=false,command="switched-off-by-bosun"}'
+  CX_OFF_URL='{enabled=false,url="http://switched-off-by-bosun.invalid/"}'
   out="$(codex_launch_args "$(CX launch cx)")"
   check "with no list, every server is switched off by name, in one inline table, a name that is not a bare TOML key quoted" \
-    contains "$out" ' -c mcp_servers={acme-docs={enabled=false},"acme.mail"={enabled=false}} '
+    contains "$out" " -c mcp_servers={acme-docs=$CX_OFF_URL,\"acme.mail\"=$CX_OFF} "
+  check "... a URL's by a stand-in URL, never its own" bash -c '! grep -qF docs.example.com <<<"$1"' _ "$out"
   check "... and ChatGPT's connectors off" contains "$out" ' --disable apps'
   check "... and no update screen to stall at" contains "$out" ' -c check_for_update_on_startup=false '
   out="$(codex_launch_args "$(CX launch cx-docs)")"
   check "with connectors: [acme-docs], only the other server is switched off" bash -c '
-    grep -qF " -c mcp_servers={\"acme.mail\"={enabled=false}} --disable apps" <<<"$1"' _ "$out"
+    grep -qF " -c mcp_servers={\"acme.mail\"=$2} --disable apps" <<<"$1"' _ "$out" "$CX_OFF"
   out="$(codex_launch_args "$(CX launch cx-all)")"
   check "with connectors: all, nothing is switched off" bash -c '! grep -qF mcp_servers <<<"$1" && ! grep -qF -- --disable <<<"$1"' _ "$out"
   check "... and there is still no update screen" contains "$out" ' -c check_for_update_on_startup=false '
@@ -6650,10 +6654,10 @@ for line in sys.stdin:
   CXP() { CODEX_STAND_IN_MCP_LIST="$WORK/cx-servers-plugins.json" CODEX_STAND_IN_MCP_LIST_NO_PLUGINS="$WORK/cx-servers.json" CX "$@"; }
   out="$(codex_launch_args "$(CXP launch cx-docs)")"
   check "a plugin's server the list does not name switches every plugin off, and is not in the table" bash -c '
-    grep -qF " -c mcp_servers={\"acme.mail\"={enabled=false}} --disable plugins --disable apps" <<<"$1" && ! grep -qF acme-kit <<<"$1"' _ "$out"
+    grep -qF " -c mcp_servers={\"acme.mail\"=$2} --disable plugins --disable apps" <<<"$1" && ! grep -qF acme-kit <<<"$1"' _ "$out" "$CX_OFF"
   out="$(codex_launch_args "$(BOSUN_CONNECTORS=acme-kit CXP launch cx)")"
   check "... and a list that names it keeps plugins on" bash -c '
-    grep -qF " -c mcp_servers={acme-docs={enabled=false},\"acme.mail\"={enabled=false}} --disable apps" <<<"$1" && ! grep -qF -- "--disable plugins" <<<"$1"' _ "$out"
+    grep -qF " -c mcp_servers={acme-docs=$2,\"acme.mail\"=$3} --disable apps" <<<"$1" && ! grep -qF -- "--disable plugins" <<<"$1"' _ "$out" "$CX_OFF_URL" "$CX_OFF"
   # A window whose plugins: [] (its connectors all, its own), whose doctor line comes from the same run as cx's.
   printf '  - name: cx-noplugins\n    dir: %s\n    harness: codex\n    connectors: all\n    plugins: []\n' "$CX_REPO" >>"$WORK/cx-sessions.yml"
   out="$(BOSUN_CONNECTORS=acme-docs CXP doctor)"
