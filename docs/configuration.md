@@ -254,6 +254,12 @@ to the ledger.
     codex login
     ```
 
+    Then have Codex run one shell command in your terminal (`codex "run: echo ok"`), and answer macOS if it
+    asks. Codex 0.174 runs commands in a second program, its code-mode host. macOS checks it on its first launch,
+    and when a bosun window starts it first, the check waits for an answer on the screen. Until someone answers,
+    every command of that window fails with `code-mode host timed out` (more:
+    [design/harnesses.md](design/harnesses.md#the-code-mode-hosts-first-launch)).
+
 2. Choose it. `bosun init` asks once Codex is installed and logged in (and recommends it if you use it more than
    Claude Code). Or in `bosun.env`, for every repo window:
 
