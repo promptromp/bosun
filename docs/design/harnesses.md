@@ -116,7 +116,7 @@ where Enter exits, so `send` must never reach it (below).
 turn-end --harness codex`; `codex-turn-end` is the same, kept for windows started before). That report has two traps, both found only by running the real thing:
 
 - It also fires for Codex's hidden helpers, such as the one that writes a session's title, each under an
-  id of its own. A thread only counts if it has a session file that came from the terminal.
+  id of its own. A thread only counts if it has a session file that is a person's (below).
 - `input-messages` lists every prompt of the session so far, on every turn. So bosun counts what it has
   seen, per session, or old messages would come back as things you just said.
 
@@ -142,8 +142,10 @@ on `gpt-6-luna`, got replies. Both found the same for everything that needs no r
   - The automatic reviewer's: `source` `{"subagent": {"other": "guardian"}}`, `thread_source` `guardian_review`.
   - A subagent's (`spawn_agent`): `source` `{"subagent": {"thread_spawn": {"parent_thread_id": <id>, "depth":
     1, "agent_path": ..., "agent_nickname": ...}}}`, `thread_source` `subagent`.
-  - So only a person's sessions say `cli`, which is what `main_rollout` goes by.
-  - A file Codex 0.166.0 wrote reads the same (`cli`, `codex-tui`, `user`), with its own `cli_version`.
+  - So the reviewer's and a subagent's sources are objects, and `codex exec`'s is `exec`, but `codex exec`'s
+    `thread_source` is `user` too: that field alone does not tell a person's session.
+  - A file Codex 0.166.0 wrote reads the same (`cli`, `codex-tui`, `user`), with its own `cli_version`, so the
+    minimum version stays 0.166.0.
 - **Resume.**
   - `codex resume --no-daemon <id>` appends to the same file: same path and inode, its old bytes and first line
     kept, no new session file. That holds for a file 0.166.0 wrote too.
@@ -213,8 +215,31 @@ seen, while one with it held the conversation), whether a second `--no-daemon` w
 background server takes part in it at all (it never held the file).
 
 The stand-in (`tests/sandbox/codex-stand-in`) does the first lines, the settings event and a resume's flags
-replacing it, fork and its report, the failed turn, bracketed paste and the trust screen's words. It does not do
-`exec`, the reviewer, subagents, the server, the lock screen, `migrate-rollouts` or the writer lock.
+replacing it, fork and its report, the failed turn, bracketed paste and the trust screen's words. It also holds
+the reviewer's session file open beside the window's (opened first), and after each turn a subagent reports,
+under an id with a file of its own and no prompts. It does not do `exec`, the server, the lock screen,
+`migrate-rollouts` or the writer lock.
+
+### Whose a session is
+
+One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose
+<agent> <id>`): whose is the conversation the agent keeps under an id? The answer is a `Conversation`
+(`lib/agent_files.py`): a person's, a helper's of the agent's own (with what it is, in words a refusal can quote),
+none, or unsupported, which an agent says when bosun cannot tell yet. `bosun adopt` (stage A2 of
+[the projects plan](projects.md)) will ask it through the table, never an agent by name.
+
+- **Codex** goes by the session file's first line, in one function, `persons_conversation` (`lib/codex_state.py`):
+  a person's when `thread_source` is `user` and `source` is `cli` or `vscode`, or, in a file from before
+  `thread_source`, when `source` is `cli`. `vscode` is what a terminal session says on a Mac whose Codex runs
+  through its background server. Never `codex exec`'s, the reviewer's or a subagent's. Every reading of which
+  session is a window's goes through it: `main_rollout` (so `record`, `registered`, `running` and `live_pid`), the
+  turn-end report (`turn_report`, which logs a helper's as ignored and names it) and `prompt_history`. Tested over
+  the first lines A0 recorded, in `tests/fixtures/codex/first-lines/`.
+- **Claude Code** goes by the transcript's first entry that says where its messages came from: a script's when its
+  `entrypoint` starts with `sdk` (`claude -p`, the Agent SDK), a subagent's when it is a sidechain, else a person's.
+  A subagent's own transcript lies under its parent's folder, so its id names no conversation.
+- **`agy`** answers unsupported for a conversation it has (`conversations/<id>.db`), and none for an id it has
+  not: bosun has not yet seen what in it tells a person's from one `agy` ran for itself.
 
 ## What windows do not have yet
 
@@ -241,7 +266,8 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
 
 1. A profile in `lib/harnesses/<harness>.sh`, so preflight can check it (`tests/unit/test_preflight.py`
    checks it has every function).
-2. A `lib/<harness>_state.py` with the functions of `Agent` and a `PROFILE` (`Profile` in `lib/agent_files.py`:
+2. A `lib/<harness>_state.py` with the functions of `Agent` (among them `whose_conversation`, which may answer
+   `Whose.UNSUPPORTED` until the agent's files are understood; [Whose a session is](#whose-a-session-is)) and a `PROFILE` (`Profile` in `lib/agent_files.py`:
    say what the agent is and can do, with a `Screen` and, if it reports its turns, a `TurnEnd`), and a line in
    `AGENTS` (`lib/agent_state.py`). `mypy` checks it has them all. Then write the shell's table again,
    `python3 lib/agent_state.py profiles >lib/agent_profiles.tsv` (as after any change to a profile's columns).

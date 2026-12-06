@@ -1,8 +1,8 @@
 # Design note: projects, and repo windows on any mix of agents
 
 Status: a plan, written 2026-12-06 for `task:2026-12-06/m78hs0`, approved the same day with every decision as
-recommended, and the live-run budget (15) set the same day. Nothing here is built yet; each stage is its own pull
-request, handed out through the orchestrator.
+recommended, and the live-run budget (15) set the same day. Stages A0, A1 and B1 are built; each stage is its
+own pull request, handed out through the orchestrator.
 
 Read first: [Agents](harnesses.md), [Antigravity windows](antigravity.md),
 [Resuming only bosun's own conversations](own-conversations.md), [Workstreams](workstreams.md),
@@ -97,9 +97,10 @@ one bosun cannot use, because of what the conversation's own file says. Read on 
 - Its first line says `source: "vscode"`, `originator: "codex-tui"`, `thread_source: "user"`. Every terminal
   session on this Mac says the same, and none says `cli`. **Why is not established:** Codex's shared background
   server, which runs here, is the likely cause, and a change in Codex since 0.166 is the other (A0, item 1).
-- `lib/codex_state.py` takes a session for a person's only when `source == "cli"` (`TERMINAL_SOURCE`), which is what
-  Codex 0.166.0 wrote under `--no-daemon` in the VM. That one test feeds `record`, `registered`, `running`,
-  `live_pid`, `is_terminal_session` and `turn_report`.
+- `lib/codex_state.py` took a session for a person's only when `source == "cli"` (`TERMINAL_SOURCE`), which is what
+  Codex 0.166.0 wrote under `--no-daemon` in the VM. That one test fed `record`, `registered`, `running`,
+  `live_pid`, `is_terminal_session` and `turn_report`. (Stage A1 changed it: a `vscode` session with a `user` thread
+  is a person's too.)
 - So for this conversation, if a resume goes on writing the same file with the same first line (A0, item 2):
   `bosun sessions` shows no agent; `bosun send` and `bosun delegate` stop at "window is not running an agent"; every
   turn's report is logged as "one of Codex's helpers" and dropped, so no events and no table upkeep; the refusal of
@@ -143,6 +144,24 @@ QA: the run is the QA; about 30 to 45 minutes and about a dollar (an estimate; c
 (`tests/sandbox/codex-stand-in`) learns each one.
 
 ### Stage A1: recognising a person's Codex session, by what A0 found
+
+**Done (2026-12-06).** What was built, and where it departs from what was expected:
+
+- The rule is `persons_conversation` in `lib/codex_state.py`: `thread_source == "user"` and `source` either `cli`
+  or `vscode`, or `source == "cli"` in a file with no `thread_source`. "`thread_source == "user"`" alone, as
+  expected below, would have taken `codex exec`'s sessions too: A0 recorded `exec` with `thread_source` `user`.
+- `main_rollout` (and through it `record`, `registered`, `running`, `live_pid`), the turn-end report and
+  `prompt_history` go through it. `is_terminal_session` is gone.
+- The question is every agent's, not Codex's: `whose_conversation` in `Agent` (`lib/agent_state.py`), answered by
+  each agent's module, Claude Code's from its transcripts' `entrypoint` and `isSidechain`, and `agy`'s as
+  unsupported for now. A2 asks the table ([Agents](harnesses.md#whose-a-session-is)).
+- The minimum Codex version stays 0.166.0: A0 found that its files read the same.
+- QA as planned: unit tests over the recorded first lines (`tests/fixtures/codex/first-lines/`; the `vscode` line
+  and the line with neither field are made from a recorded one, since A0 recorded neither), the smoke sections
+  `codex-launch` and `three-agents` with the stand-in holding its reviewer's file open and a subagent reporting,
+  and `tests/sandbox.sh mac live codex` on 0.174.
+
+What was planned:
 
 `lib/codex_state.py`: one function says whether a session file is a person's terminal conversation, by what A0 found
 (expected: `thread_source == "user"`, or `source == "cli"` for older files; never a subagent's or the reviewer's).

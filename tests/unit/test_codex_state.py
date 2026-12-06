@@ -20,8 +20,10 @@ import agent_state
 import agy_state
 import claude_state
 import codex_state
+from agent_files import Whose
 
 
+FIRST_LINES = Path(__file__).resolve().parents[1] / "fixtures" / "codex" / "first-lines"
 SESSION_ID = "01a18dc6-0f72-7510-976b-71a3b7ade182"
 REVIEWER_ID = "01a18dca-a921-7832-a186-29add4831a6a"
 STARTED = "2026-10-30T17:05:30.180Z"
@@ -98,12 +100,29 @@ class CodexTest(unittest.TestCase):
         self.assertEqual(codex_state.main_rollout([reviewer, window]), window)
         self.assertIsNone(codex_state.main_rollout([reviewer]))
 
-    def test_only_a_session_in_the_terminal_counts(self) -> None:
+    def test_whose_a_conversation_is_by_its_id(self) -> None:
         self.rollout(meta())
         self.rollout(meta(REVIEWER_ID, {"subagent": {"other": "guardian"}}), session_id=REVIEWER_ID)
-        self.assertTrue(codex_state.is_terminal_session(SESSION_ID))
-        self.assertFalse(codex_state.is_terminal_session(REVIEWER_ID))
-        self.assertFalse(codex_state.is_terminal_session("a-helper-with-no-file"))
+        self.assertEqual(codex_state.whose_conversation(SESSION_ID), agent_files.Conversation(Whose.PERSON))
+        reviewer = codex_state.whose_conversation(REVIEWER_ID)
+        self.assertEqual(reviewer.whose, Whose.HELPER)
+        self.assertIn("reviewer", reviewer.what)
+        # The title-writing helper reports its turns under an id with no file at all.
+        self.assertEqual(codex_state.whose_conversation("a-helper-with-no-file").whose, Whose.MISSING)
+
+    def test_an_id_that_is_no_plain_id_names_no_conversation(self) -> None:
+        self.rollout(meta())
+        for odd in ("", "*", f"*{SESSION_ID[-4:]}", "../x", f"{SESSION_ID}/.."):
+            with self.subTest(session_id=odd):
+                self.assertEqual(codex_state.whose_conversation(odd).whose, Whose.MISSING)
+
+    def test_a_vscode_session_is_a_window_s_too(self) -> None:
+        # What a terminal session says on a Mac whose Codex runs through its background server (projects.md).
+        vscode = self.rollout(person_meta(source="vscode"))
+        reviewer = self.rollout(
+            meta(REVIEWER_ID, {"subagent": {"other": "guardian"}}), session_id=REVIEWER_ID
+        )
+        self.assertEqual(codex_state.main_rollout([reviewer, vscode]), vscode)
 
     def test_it_finds_what_a_process_holds_from_lsof(self) -> None:
         path = self.rollout(meta())
@@ -258,6 +277,20 @@ class CodexTest(unittest.TestCase):
         uses = list(codex_state.prompt_history(since))
         self.assertEqual([cwd for cwd, _ in uses], ["/work/api", "/work/api"])
 
+    def test_history_counts_a_vscode_session_and_never_exec_s(self) -> None:
+        since = datetime(2026, 10, 1, tzinfo=UTC)
+        self.rollout(person_meta(source="vscode", cwd="/work/api"), event("task_started", STARTED))
+        self.rollout(first_line("exec-0.174.0"), event("task_started", STARTED), session_id=REVIEWER_ID)
+        self.assertEqual([cwd for cwd, _ in codex_state.prompt_history(since)], ["/work/api"])
+
+    def test_a_subagent_s_turn_report_is_ignored_and_says_what_it_is(self) -> None:
+        # 0.174: a subagent's turn reports under its own id, with no input-messages
+        self.rollout(first_line("subagent-0.174.0"), session_id=REVIEWER_ID)
+        self.assertEqual(
+            codex_state.turn_report("api-2", {"thread-id": REVIEWER_ID, "cwd": "/work/api"}),
+            f"ignored: {REVIEWER_ID} is one of Codex's helpers (a subagent's), not api-2",
+        )
+
     def test_history_leaves_out_what_came_before(self) -> None:
         self.rollout(meta(), event("task_started", "2026-01-01T00:00:00.000Z"))
         self.assertEqual(list(codex_state.prompt_history(datetime(2026, 10, 1, tzinfo=UTC))), [])
@@ -276,6 +309,67 @@ class CodexTest(unittest.TestCase):
         self.assertEqual(codex_state.main(["trusted", str(self.root)]), agent_files.NOT_FOUND)
         self.assertEqual(codex_state.main(["set-trust", str(self.root), "true"]), 0)
         self.assertEqual(codex_state.main(["trusted", str(self.root)]), 0)
+
+
+def first_line(name: str) -> dict[str, Any]:
+    """A first line A0 recorded (tests/fixtures/codex/first-lines/<name>.json), parsed."""
+    entry = json.loads((FIRST_LINES / f"{name}.json").read_text())
+    assert isinstance(entry, dict)
+    return entry
+
+
+def person_meta(**fields: object) -> dict[str, Any]:
+    """The recorded first line of a new terminal session on 0.174, with <fields> changed in its payload: a
+    shape A0 did not record, made from one it did. None removes a field."""
+    entry = first_line("terminal-0.174.0")
+    payload = {**entry["payload"], **fields}
+    return {**entry, "payload": {key: value for key, value in payload.items() if value is not None}}
+
+
+class PersonsConversationTest(unittest.TestCase):
+    """The one rule for whose a Codex session is, over the first lines A0 recorded on Codex 0.174.0 (and one
+    0.166.0 wrote) and the shapes it did not record, made from them."""
+
+    def persons(self, entry: dict[str, Any]) -> bool:
+        return codex_state.persons_conversation(entry["payload"])
+
+    def test_a_person_s_sessions_as_recorded(self) -> None:
+        # a new terminal session, a fork of one, one started with the server running, one 0.166.0 wrote
+        for name in ("terminal-0.174.0", "fork-0.174.0", "server-0.174.0", "terminal-0.166.0"):
+            with self.subTest(first_line=name):
+                self.assertTrue(self.persons(first_line(name)))
+
+    def test_codex_s_own_sessions_as_recorded(self) -> None:
+        # `codex exec`'s says thread_source "user" too, so that field alone does not tell a person's
+        for name in ("exec-0.174.0", "reviewer-0.174.0", "subagent-0.174.0"):
+            with self.subTest(first_line=name):
+                self.assertFalse(self.persons(first_line(name)))
+
+    def test_a_vscode_session_with_a_user_thread_is_a_person_s(self) -> None:
+        self.assertTrue(self.persons(person_meta(source="vscode")))
+        self.assertFalse(self.persons(person_meta(source="vscode", thread_source=None)))
+
+    def test_an_older_file_with_no_thread_source_goes_by_its_source(self) -> None:
+        self.assertTrue(self.persons(person_meta(thread_source=None)))
+        self.assertFalse(self.persons(person_meta(source="exec", thread_source=None)))
+
+    def test_a_file_with_neither_field_is_no_one_s(self) -> None:
+        self.assertFalse(self.persons(person_meta(source=None, thread_source=None)))
+        self.assertFalse(codex_state.persons_conversation({}))
+
+    def test_a_subagent_s_thread_is_no_person_s_whatever_its_source(self) -> None:
+        for thread in ("subagent", "guardian_review", ""):
+            with self.subTest(thread_source=thread):
+                self.assertFalse(self.persons(person_meta(thread_source=thread)))
+
+    def test_what_a_helper_s_session_is_in_words(self) -> None:
+        for name, words in (
+            ("exec-0.174.0", "codex exec"),
+            ("reviewer-0.174.0", "automatic reviewer"),
+            ("subagent-0.174.0", "subagent"),
+        ):
+            with self.subTest(first_line=name):
+                self.assertIn(words, codex_state.helper_kind(first_line(name)["payload"]))
 
 
 class AgentStateTest(unittest.TestCase):
@@ -382,6 +476,34 @@ class AgentStateTest(unittest.TestCase):
             for name in wanted:
                 with self.subTest(agent=harness, function=name):
                     self.assertTrue(callable(getattr(agent, name, None)))
+
+    def test_every_agent_says_whose_a_conversation_is(self) -> None:
+        for harness, agent in agent_state.AGENTS.items():
+            with self.subTest(agent=harness):
+                answer = agent.whose_conversation("no-such-conversation")
+                self.assertIsInstance(answer, agent_files.Conversation)
+                self.assertEqual(answer.whose, Whose.MISSING)
+
+    def test_whose_asks_the_agent_named(self) -> None:
+        cases = (
+            (agent_files.Conversation(Whose.PERSON), 0, "person"),
+            (
+                agent_files.Conversation(Whose.HELPER, "the automatic reviewer's"),
+                1,
+                "helper\tthe automatic reviewer's",
+            ),
+            (agent_files.Conversation(Whose.UNSUPPORTED, "cannot tell"), 1, "unsupported\tcannot tell"),
+            (agent_files.Conversation(Whose.MISSING), agent_files.NOT_FOUND, "missing"),
+        )
+        for answer, code, printed in cases:
+            with (
+                self.subTest(whose=answer.whose),
+                mock.patch.object(codex_state, "whose_conversation", return_value=answer) as asked,
+                mock.patch("builtins.print") as shown,
+            ):
+                self.assertEqual(agent_state.main(["whose", "codex", "s1"]), code)
+                asked.assert_called_with("s1")
+                shown.assert_called_with(printed)
 
     def test_codex_and_agy_keep_and_adopt_nothing(self) -> None:
         for agent in (codex_state, agy_state):

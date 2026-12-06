@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -104,6 +106,37 @@ class Screen:
     typed: Callable[[list[str]], str | None]  # the text in its input box from a capture's lines; None: no box
     question: Callable[[str], bool]  # whether it is asking something that Enter would answer
     rejected: Callable[[str], list[str]]  # its replies saying a pasted prompt ran as an unknown command
+
+
+class Whose(StrEnum):
+    """Whose a conversation an agent keeps under an id is (Agent.whose_conversation)."""
+
+    PERSON = "person"  # a person's own: started at the agent's terminal or in an editor, or a fork of one
+    HELPER = "helper"  # the agent's own: a subagent's, a reviewer's, a script's or a headless run's
+    MISSING = "missing"  # the agent keeps no conversation under that id (or none with a message yet)
+    UNSUPPORTED = "unsupported"  # the agent has one, and bosun cannot tell whose it is yet
+
+
+@dataclass(frozen=True)
+class Conversation:
+    """The answer to whose a conversation is, and for any but a person's, what it is in words a refusal can
+    quote ("the automatic reviewer's", "a subagent's")."""
+
+    whose: Whose
+    what: str = ""
+
+    @property
+    def persons(self) -> bool:
+        return self.whose is Whose.PERSON
+
+
+PLAIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # a conversation id an agent's file can be looked up by
+
+
+def plain_id(text: str) -> bool:
+    """Whether <text> can be a conversation's id: letters, digits, `-` and `_`, so that it never reads as a
+    path or a pattern when a file is looked up by it."""
+    return PLAIN_ID.fullmatch(text) is not None
 
 
 @dataclass(frozen=True)

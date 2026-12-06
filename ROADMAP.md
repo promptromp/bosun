@@ -760,6 +760,15 @@ suite's `adopt-facts` part recorded it on Codex 0.174.0 (`tests/sandbox.sh mac l
 
 Still open: which order of two writers makes that screen, and whether the background server takes part in it.
 
+**Done (2026-12-06): recognising a person's Codex session** (stage A1). One rule, `persons_conversation` in
+`lib/codex_state.py`, says whether a session file is a person's (`thread_source` `user` with `source` `cli` or
+`vscode`; `cli` in a file from before `thread_source`), by the first lines A0 recorded. `vscode` is what a terminal
+session says on a Mac whose Codex runs through its background server, which bosun took for no one's before. Every
+reading of which session is a window's goes through it. The question is behind the agent table, `whose_conversation`
+in `Agent`: Claude Code answers from its transcripts, `agy` says unsupported for now, and `bosun adopt` (A2) asks the
+table ([Agents](docs/design/harnesses.md#whose-a-session-is)). Open: `agy`'s answer, once its conversation files are
+understood.
+
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
 task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section
