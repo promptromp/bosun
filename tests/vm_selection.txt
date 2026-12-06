@@ -200,6 +200,7 @@ minutes run/install 1.0
 minutes run/console-job 0.3
 minutes run/launchd 0.3
 minutes run/now-job 0.3
+minutes run/tmux-job 0.4
 minutes run/login-job 0.1
 minutes run/quit 0.4
 minutes run/releases 0.4

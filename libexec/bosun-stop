@@ -24,11 +24,15 @@ done
 
 # Everything but the session itself first: run in one of its windows (you, or an agent asked to stop
 # bosun for the day), killing the session ends this command too, so that comes last.
-# You stopped it on purpose: the watchdog does not alert about a missing session today.
+# You stopped it on purpose: the watchdog does not alert about a missing session today, and the next `bosun start`
+# does not open again the windows outside the window list (opened with `bosun send --new`) that were open.
 date '+%F %T' >"$(stop_marker)"
 
 [ "$keep_awake" = 0 ] && release_keep_awake
 
+# Its windows were open at a stop, on purpose: none comes back at the next start, the windows `send --new` opened
+# included (lib/launch_record.py). Before the kill, which can end this command.
+close_recorded_windows
 if session_exists; then
   reap_session_helpers
   log "killing tmux session '$BOSUN_SESSION_NAME'"

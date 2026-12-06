@@ -49,13 +49,17 @@ of truth, so don't copy rules into this file.
   (`window_specs`: orchestrator, sessions.yml entries, checkin), tmux, the one
   launch path (`build_launch_command`, used by `start`, `refresh` and `send`), and the launchd
   labels and plist rendering (from `templates/launchd.plist`, `launchd-watchdog.plist`,
-  `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist` and `launchd-app.plist`
+  `launchd-learn.plist`, `launchd-console.plist`, `launchd-now.plist`, `launchd-login.plist`, `launchd-tmux.plist` and `launchd-app.plist`
   (`ProcessType` `Interactive` on the app's and on the three that start bosun, the morning, `.now` and `.login` jobs,
   so the tmux server and its windows are never throttled as a daemon's; a repo window's own priority is
   `BOSUN_WINDOW_NICE`, set by `lower_window_priority` in `libexec/bosun-launch`):
   one label helper each, such as `now_label`, listed once in `job_labels`; the login job (`login_label`, rendered only
   with `BOSUN_START_AT_LOGIN=1`) runs `bosun morning --at-login`, whose decision is `lib/login_start.py`, and a reload
-  leaves it `login_reload_marker` so that the run knows it is no login), and `lock_here` (`lib/run_locked.py`: a lock
+  leaves it `login_reload_marker` so that the run knows it is no login; the tmux job (`tmux_label`) runs `bosun start
+  --server <socket>`, which `start_tmux_server` kickstarts so that the server is launchd's and never a terminal app's,
+  design `docs/design/tmux-server.md`, and the launch records' `open`, which tmux's `window-unlinked` hook
+  (`set_window_hooks`, `bosun hook window-closed`) and `bosun stop` clear, say which `--new` windows `bosun start`
+  reopens after a loss), and `lock_here` (`lib/run_locked.py`: a lock
   the shell itself holds on fd 9 until it exits, which what it starts inherits, so a nested command finds it held;
   `settings set` uses it, whose refusal under `--json` is an object) with `one_at_a_time` on top of it (the same, saying
   why and exiting 75 while another holds it; `start`, `refresh` and `init` use it). `lib/stop_marker.py` reads what

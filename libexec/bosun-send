@@ -216,6 +216,7 @@ new_window() { # <window> <workdir> <message> [model] [effort]
   build_launch_command "$window" "$message" "" "$model" "$effort"
   window_id="$(tmux_cmd new-window -d -P -F '#{window_id}' -t "=$SESSION:" -n "$window" -c "$workdir" "${launch_cmd[@]}")" ||
     die "tmux could not open window '$window'"
+  set_window_hooks
   confirm_started "$window" "$window_id" "opened $SESSION:$window in $workdir"
 }
 

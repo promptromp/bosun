@@ -164,6 +164,7 @@ class RecordTest(unittest.TestCase):
                 "effort": "medium",
                 "model_override": "sonnet",
                 "effort_override": "",
+                "open": False,
             },
         )
 
@@ -191,6 +192,73 @@ class RecordTest(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / "alpha.json").write_text("{cut sh")
         self.assertIsNone(launch_record.recorded(self.state, "acme", "alpha"))
+
+
+class OpenWindowsTest(unittest.TestCase):
+    """Which windows were open: what `bosun start` opens again after the tmux server was lost."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name) / "state"
+
+    def launch(self, window: str, *, is_open: bool = True, session: str = "acme") -> None:
+        launch_record.record(self.state, session, window, a_launch(), is_open=is_open)
+
+    def test_a_launch_in_a_window_of_the_session_is_open_and_one_outside_is_not(self) -> None:
+        self.launch("alpha")
+        self.launch("by-hand", is_open=False)
+        self.assertEqual(launch_record.reopen(self.state, "acme", []), ["alpha"])
+
+    def test_a_window_closed_while_its_session_went_on_is_not_opened_again(self) -> None:
+        self.launch("alpha")
+        self.launch("beta")
+        self.assertTrue(launch_record.mark_closed(self.state, "acme", "alpha"))
+        self.assertEqual(launch_record.reopen(self.state, "acme", []), ["beta"])
+        record = launch_record.recorded(self.state, "acme", "alpha")
+        assert record is not None
+        self.assertEqual((record["open"], record["dir"]), (False, "/Users/me/src/invoice-exporter"))
+
+    def test_closing_a_window_with_no_open_record_changes_nothing(self) -> None:
+        self.assertFalse(launch_record.mark_closed(self.state, "acme", "never-launched"))
+        self.launch("alpha", is_open=False)
+        self.assertFalse(launch_record.mark_closed(self.state, "acme", "alpha"))
+
+    def test_a_stop_closes_every_window_of_its_session_only(self) -> None:
+        self.launch("alpha")
+        self.launch("beta")
+        self.launch("alpha", session="acme-waketest")
+        self.assertEqual(launch_record.close_all(self.state, "acme"), ["alpha", "beta"])
+        self.assertEqual(launch_record.reopen(self.state, "acme", []), [])
+        self.assertEqual(launch_record.reopen(self.state, "acme-waketest", []), ["alpha"])
+
+    def test_the_window_list_s_windows_are_skipped(self) -> None:
+        for window in ("orch", "acme-api", "scratch"):
+            self.launch(window)
+        self.assertEqual(launch_record.reopen(self.state, "acme", ["orch", "acme-api"]), ["scratch"])
+
+    def test_a_launch_again_opens_a_closed_window(self) -> None:
+        self.launch("alpha")
+        launch_record.mark_closed(self.state, "acme", "alpha")
+        self.launch("alpha")
+        self.assertEqual(launch_record.reopen(self.state, "acme", []), ["alpha"])
+
+    def test_a_record_from_before_open_existed_is_not_opened_again(self) -> None:
+        folder = self.state / launch_record.LAUNCHES_DIR / "acme"
+        folder.mkdir(parents=True)
+        (folder / "old.json").write_text(json.dumps({"session": "acme", "window": "old", "dir": "/Users/me"}))
+        (folder / "cut.json").write_text("{cut sh")
+        (folder / "old.error").write_text("a launch's error")
+        self.assertEqual(launch_record.reopen(self.state, "acme", []), [])
+        self.assertEqual(launch_record.close_all(self.state, "acme"), [])
+
+    def test_a_window_name_with_a_slash_keeps_its_name(self) -> None:
+        self.launch("feature/x")
+        self.assertEqual(launch_record.reopen(self.state, "acme", []), ["feature/x"])
+        self.assertTrue(launch_record.mark_closed(self.state, "acme", "feature/x"))
+
+    def test_no_session_folder_has_nothing_to_reopen(self) -> None:
+        self.assertEqual(launch_record.reopen(self.state, "acme", []), [])
 
 
 class CliTest(unittest.TestCase):
@@ -237,6 +305,27 @@ class CliTest(unittest.TestCase):
             self.assertEqual(json.loads(shown.stdout), record)
             missing = self.run_cli("show", "--state-dir", str(state), "--session", "acme", "--window", "web")
             self.assertEqual((missing.returncode, missing.stdout), (1, ""))
+            self.assertIs(record["open"], False)
+
+    def test_open_closed_reopen_and_close_all(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "state"
+            for window in ("orch", "scratch", "notes"):
+                done = self.run_cli(
+                    "record", "--state-dir", str(state), "--session", "acme", "--window", window,
+                    "--commit", "0123abcd", "--harness", "claude", "--install", tmp, "--dir", tmp,
+                    "--model=-", "--effort=-", "--open", "--", "--name", window,
+                )  # fmt: skip
+                self.assertEqual(done.returncode, 0, done.stderr)
+            where = ("--state-dir", str(state), "--session", "acme")
+            closed = self.run_cli("closed", *where, "--window", "notes")
+            self.assertEqual((closed.returncode, closed.stdout), (0, ""))
+            again = self.run_cli("reopen", *where, "--skip", "orch")
+            self.assertEqual((again.returncode, again.stdout), (0, "scratch\n"))
+            stopped = self.run_cli("close-all", *where)
+            self.assertEqual((stopped.returncode, stopped.stdout), (0, "orch\nscratch\n"))
+            none = self.run_cli("reopen", *where)
+            self.assertEqual((none.returncode, none.stdout), (0, ""))
 
 
 @unittest.skipUnless(
