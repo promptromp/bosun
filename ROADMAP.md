@@ -625,7 +625,9 @@ relay build and a TestFlight build.
 **Done (2026-12-06): the app on an iPad** (task:2026-12-06/cnp2kj, branch `phone-ipad`). It ran as an iPhone app,
 always upright. It is now an iPhone and iPad app: on an iPad it turns to every orientation and resizes in Stage
 Manager and Split View, one window at a time; the iPhone stays upright. It needs a TestFlight build. Left: the
-check on the iPad ([the next build](docs/design/phone.md#the-next-build)).
+check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since then (task:2026-12-06/81qfq2 and task:2026-12-06/vye8dx,
+branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
+the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve

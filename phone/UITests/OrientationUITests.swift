@@ -106,7 +106,10 @@ final class OrientationUITests: XCTestCase {
     let use = app.buttons["recommended-ask-demo-choice-rec"]
     scrollTo(use, in: app)
     assertInColumn(use, app, "Use recommended")
-    assertInColumn(app.buttons["choose-ask-demo-choice-rec"], app, "Choose…")
+    let choose = app.buttons["choose-ask-demo-choice-rec"]
+    assertInColumn(choose, app, "Choose…")
+    // Side by side, Use recommended would be cut ("Use recomme…"): the answers stack instead, Choose… under it.
+    XCTAssertGreaterThanOrEqual(choose.frame.minY, use.frame.maxY - 1, "Choose… sits under Use recommended")
     shot("narrow-choice")
     turn(app, to: .landscapeLeft)
     XCTAssertTrue(use.isHittable, "the narrow window in landscape")
