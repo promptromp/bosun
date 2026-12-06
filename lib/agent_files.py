@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -147,10 +147,13 @@ class Found:
 
 @dataclass(frozen=True)
 class Recorded:
-    """The conversation an agent's table of names records under a name: its id and its folder (real path)."""
+    """The conversation an agent's table of names records under a name: its id and its folder (real path), and
+    the entry as the table has it, whatever else the agent keeps there (for `bosun adopt --forget` to put back
+    what --replace put aside)."""
 
     id: str
     folder: str
+    entry: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
 
 def recorded_in(table: Mapping[str, Any], name: str) -> Recorded | None:
@@ -159,7 +162,12 @@ def recorded_in(table: Mapping[str, Any], name: str) -> Recorded | None:
     entry = table.get(name)
     if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
         return None
-    return Recorded(entry["id"], str(entry.get("cwd") or ""))
+    return Recorded(entry["id"], str(entry.get("cwd") or ""), dict(entry))
+
+
+def names_recording(table: Mapping[str, Any], session_id: str) -> tuple[str, ...]:
+    """The names an agent's table of names records <session_id> under."""
+    return tuple(name for name in table if (found := recorded_in(table, name)) and found.id == session_id)
 
 
 class ClaimError(Exception):

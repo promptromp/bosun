@@ -135,6 +135,7 @@ from agent_files import (
     SetupError,
     Whose,
     emit,
+    names_recording,
     never_rejects,
     plain_id,
     read_object,
@@ -364,6 +365,17 @@ def claim(_name: str, _window: str, _conversation_id: str, _folder: str) -> None
 
 def on_record(name: str) -> Recorded | None:
     return recorded_in(known_names(), name)
+
+
+def names_of(conversation_id: str) -> tuple[str, ...]:
+    return names_recording(known_names(), conversation_id)
+
+
+def restore(name: str, entry: Mapping[str, Any]) -> None:
+    """<entry> back under <name>, as the table had it."""
+    names = known_names()
+    names[name] = dict(entry)
+    write_atomically(names_path(), json.dumps(names, indent=1))
 
 
 def unclaim(name: str, conversation_id: str) -> bool:

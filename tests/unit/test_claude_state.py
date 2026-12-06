@@ -221,6 +221,21 @@ class KeepAdoptTest(ResolveTestCase):
         self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
         self.assertEqual(resolve.known_names()["bosun"]["id"], "recorded")
 
+    def test_a_forgotten_adoption_is_not_taken_back_from_the_window_s_signals(self) -> None:
+        self.transcript("adopted", "bosun")  # it ran in the window, which titled it
+        self.signal("bosun", "adopted")
+        resolve.claim("bosun", "bosun", "adopted", WORKDIR)
+        self.assertTrue(resolve.unclaim("bosun", "adopted"))
+        self.assertIsNone(resolve.on_record("bosun"))
+        self.assertIsNone(resolve.resolve(WORKDIR, "bosun"))
+        self.assertIsNone(
+            resolve.adopt("bosun", WORKDIR, "bosun")
+        )  # the window's next start begins a new one
+        self.assertFalse(resolve.keep("bosun", WORKDIR, "bosun", "adopted"))
+        self.assertEqual(resolve.names_of("adopted"), ())
+        resolve.remember("bosun", "new", WORKDIR, "bosun")  # which its launch records as ever
+        self.assertEqual(resolve.known_names()["bosun"]["id"], "new")
+
     def test_keep_only_without_entry(self) -> None:
         self.transcript("running", "alpha")
         self.transcript("later", "alpha")
@@ -508,6 +523,18 @@ class WhoseTest(ResolveTestCase):
         self.assertEqual(
             resolve.find_conversation(str(uuid.uuid4())).conversation.whose, agent_files.Whose.MISSING
         )
+
+    def test_names_of_and_restore(self) -> None:
+        session_id = str(uuid.uuid4())
+        resolve.claim("acme-api", "acme-api", session_id, WORKDIR)
+        resolve.claim("acme-web", "acme-web", "another", WORKDIR)
+        self.assertEqual(resolve.names_of(session_id), ("acme-api",))
+        entry = dict(resolve.known_names()["acme-web"])
+        recorded = resolve.on_record("acme-web")
+        self.assertEqual(dict(recorded.entry) if recorded else None, entry)
+        resolve.unclaim("acme-web", "another")
+        resolve.restore("acme-web", entry)
+        self.assertEqual(resolve.known_names()["acme-web"], entry)
 
     def test_claim_records_it_under_its_lock_and_unclaim_takes_only_that_one_back(self) -> None:
         session_id = str(uuid.uuid4())

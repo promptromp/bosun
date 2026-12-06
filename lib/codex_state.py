@@ -92,6 +92,7 @@ from agent_files import (
     command_line,
     emit,
     holders_of,
+    names_recording,
     never_rejects,
     plain_id,
     read_object,
@@ -699,6 +700,20 @@ def busy() -> TimeoutError:
 
 def on_record(name: str) -> Recorded | None:
     return recorded_in(known_names(), name)
+
+
+def names_of(session_id: str) -> tuple[str, ...]:
+    return names_recording(known_names(), session_id)
+
+
+def restore(name: str, entry: Mapping[str, Any]) -> None:
+    """<entry> back under <name>, as the table had it (its `prompts` too: no earlier prompt reads as new)."""
+    with names_locked(LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            raise busy()
+        names = known_names()
+        names[name] = dict(entry)
+        write_names(names)
 
 
 def unclaim(name: str, session_id: str) -> bool:

@@ -751,6 +751,18 @@ class AdoptTest(CodexFiles):
         self.assertIsNone(codex_state.on_record("acme-api"))
         self.assertIn("acme-web-old", codex_state.known_names())
 
+    def test_names_of_and_restore_put_back_the_entry_with_its_prompts(self) -> None:
+        codex_state.remember("acme-api", "replaced", str(self.work), 7)
+        entry = dict(codex_state.known_names()["acme-api"])
+        recorded = codex_state.on_record("acme-api")
+        self.assertEqual(dict(recorded.entry) if recorded else None, entry)
+        codex_state.claim("acme-api", "acme-api", SESSION_ID, str(self.work))
+        self.assertEqual(codex_state.names_of(SESSION_ID), ("acme-api",))
+        self.assertEqual(codex_state.names_of("replaced"), ())
+        codex_state.unclaim("acme-api", SESSION_ID)
+        codex_state.restore("acme-api", entry)
+        self.assertEqual(codex_state.known_names()["acme-api"], entry)
+
     def hold_the_table(self) -> Any:
         """The table's lock, taken as another writer would."""
         self.state.mkdir(parents=True, exist_ok=True)

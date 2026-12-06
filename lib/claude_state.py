@@ -105,6 +105,7 @@ from agent_files import (
     at_own_dialog,
     command_line,
     emit,
+    names_recording,
     never_asks,
     plain_id,
     process_start,
@@ -309,7 +310,8 @@ def names_path() -> Path:
 
 
 def known_names() -> dict[str, Any]:
-    """The record: name -> {id, cwd, window}; a missing or garbled file reads as empty."""
+    """The record: name -> {id, cwd, window}, or {forgotten} once `bosun adopt --forget` took its adopted
+    conversation off (unclaim); a missing or garbled file reads as empty."""
     return read_object(names_path()) or {}
 
 
@@ -576,14 +578,30 @@ def on_record(name: str) -> Recorded | None:
     return recorded_in(known_names(), name)
 
 
+def names_of(session_id: str) -> tuple[str, ...]:
+    return names_recording(known_names(), session_id)
+
+
+def restore(name: str, entry: Mapping[str, Any]) -> None:
+    """<entry> back under <name>, as the record had it."""
+    with names_locked():
+        names = known_names()
+        names[name] = dict(entry)
+        write_atomically(names_path(), json.dumps(names, indent=1))
+
+
 def unclaim(name: str, session_id: str) -> bool:
-    """Take <name>'s entry out of the record, when it records <session_id>; False when it does not."""
+    """Take <name>'s conversation off the record, when it records <session_id>; False when it does not. What
+    stays under <name> is a mark with no id ({"forgotten": <session_id>}): no conversation resolves by it, and
+    since <name> has an entry, the launch's adopt (bosun's own signals of the window, the conversation titled
+    with its name) never takes the forgotten one back once the window has run it. The window's next start
+    begins a new conversation, which its launch records in its place."""
     with names_locked():
         names = known_names()
         found = recorded_in(names, name)
         if found is None or found.id != session_id:
             return False
-        del names[name]
+        names[name] = {"forgotten": session_id}
         write_atomically(names_path(), json.dumps(names, indent=1))
         return True
 

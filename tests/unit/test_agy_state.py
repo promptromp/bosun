@@ -250,6 +250,14 @@ class AdoptTest(AdapterCase):
         self.assertTrue(agy_state.unclaim("repo-a", "abc123"))
         self.assertIsNone(agy_state.on_record("repo-a"))
 
+    def test_names_of_and_restore(self) -> None:
+        agy_state.remember("repo-a", "abc123", str(self.root))
+        self.assertEqual(agy_state.names_of("abc123"), ("repo-a",))
+        entry = dict(agy_state.known_names()["repo-a"])
+        agy_state.unclaim("repo-a", "abc123")
+        agy_state.restore("repo-a", entry)
+        self.assertEqual(agy_state.known_names()["repo-a"], entry)
+
 
 class RecordTest(AdapterCase):
     def test_record_comes_from_the_status_file(self) -> None:
