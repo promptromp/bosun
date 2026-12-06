@@ -58,6 +58,32 @@ KIND=""
 NEW="" # the folder of the version this gets
 
 say() { printf '%s\n' "$*"; }
+# The installer's look (docs/design/init.md, "The look"), as lib/look.sh draws it: get.sh runs before any of
+# bosun is there, so it has its own copy, held to that one by tests/unit/test_term_look.py.
+look_init() {
+  LOOK_COLOUR=0 # decided here, at the top: inside a $(...) stdout is a pipe, never the terminal
+  if [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] && { [ -t 1 ] || [ "${BOSUN_COLOR:-}" = 1 ]; }; then
+    LOOK_COLOUR=1
+  fi
+}
+look_utf8() {
+  case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) return 0 ;;
+  esac
+  return 1
+}
+look_paint() { # <SGR code> <text>
+  if [ "${LOOK_COLOUR:-0}" = 1 ]; then printf '\033[%sm%s\033[0m' "$1" "$2"; else printf '%s' "$2"; fi
+}
+look_mark() { # <unicode> <ascii>
+  if look_utf8; then printf '%s' "$1"; else printf '%s' "$2"; fi
+}
+look_heading() { # <text> [note]
+  printf '%s %s' "$(look_paint '1;34' '==>')" "$(look_paint 1 "$1")"
+  [ -z "${2:-}" ] || printf ' %s' "$(look_paint 2 "$(look_mark '·' '-') $2")"
+  printf '\n'
+}
+look_detail() { printf '    %s\n' "$(look_paint 2 "$1")"; }
 die() {
   printf 'bosun: %s\n' "$*" >&2
   exit 1
@@ -90,9 +116,9 @@ shown() {
   printf '%s' "$url_text"
 }
 run() {
-  printf '  $'
-  for run_arg in "$@"; do printf ' %s' "$(shown "$run_arg")"; done
-  printf '\n'
+  run_line='$'
+  for run_arg in "$@"; do run_line="$run_line $(shown "$run_arg")"; done
+  look_detail "$run_line"
   [ "$DRY_RUN" = 1 ] || "$@"
 }
 # <name>=<value> and a space, for a setting of this run that is not empty, quoted for the shell it is pasted into
@@ -266,10 +292,11 @@ get_bosun() {
   pick_branch
   pick_release
   if [ -n "$RELEASE" ]; then
-    say "Getting bosun $RELEASE, the newest release, into $VERSIONS, with $DIR a link to the version in use"
+    look_heading "Getting bosun $RELEASE, the newest release"
   else
-    say "Getting bosun into $VERSIONS, with $DIR a link to the version in use"
+    look_heading "Getting bosun, the head of $BRANCH"
   fi
+  look_detail "into $VERSIONS, with $DIR a link to the version in use"
   if [ -d "$BARE" ]; then use_repo; else make_repo; fi
   if [ -n "$RELEASE" ]; then
     add_version "$RELEASE" "+refs/tags/$RELEASE:refs/remotes/origin/release" refs/remotes/origin/release "$RELEASE_COMMIT"
@@ -335,7 +362,7 @@ set_up() {
 }
 
 intro() {
-  say "bosun: turn your coding agents into proactive teammates."
+  say "$(look_paint 1 bosun) $(look_paint 2 "$(look_mark '·' '-') turn your coding agents into proactive teammates")"
   case "$KIND" in
     new | unfinished)
       say "First it checks what it needs and tells you what to do about anything missing. Then a few"
@@ -350,6 +377,7 @@ intro() {
 }
 
 main() {
+  look_init
   parse_args "$@"
   clean_env
   check_os

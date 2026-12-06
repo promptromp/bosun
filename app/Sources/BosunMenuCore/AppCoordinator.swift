@@ -206,12 +206,12 @@ public final class AppCoordinator {
     case .startBosun: await startBosun()
     case .showProblems: await showProblems()
     case .openConsole, .openOrchestrator, .attachSession: await open(id)
-    case .checkForUpdates: await checkForUpdates()
-    case .updateBosun: await updateBosun()
+    case .checkForUpdates, .updateBosun: await updateItem(id)
     case .settings: await openSettings()
     case .helpMenu, .help: await helpItem(id)
     case .stopBosun: await stopBosun()
     case .quitApp: await quitApp()
+    case .awakeMenu, .keepAwake, .letSleep, .changeHours: await awakeItem(id)
     }
   }
 

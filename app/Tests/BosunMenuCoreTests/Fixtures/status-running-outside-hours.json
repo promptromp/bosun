@@ -12,9 +12,12 @@
   },
   "contract": 1,
   "detail": [
-    "3 windows open",
-    "1 waiting for you: acme-web"
+    "3 windows are open",
+    "acme-web is waiting for you"
   ],
+  "keep_awake": {
+    "until": null
+  },
   "keep_awake_until": null,
   "level": "ok",
   "logs": "/Users/me/.local/state/bosun/logs",
@@ -25,7 +28,7 @@
     "in_hours": false,
     "next_start": "2026-11-16T08:00+00:00"
   },
-  "sentence": "bosun is running \u00b7 outside your hours",
+  "sentence": "bosun is running outside your hours",
   "starting": false,
   "stopped": null,
   "update": {

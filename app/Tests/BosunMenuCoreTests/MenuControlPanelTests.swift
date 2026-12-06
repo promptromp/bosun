@@ -36,7 +36,7 @@ private func model(_ status: StatusState) -> MenuModel {
 
   @Test func testRunningOutsideHours() throws {
     let menu = model(try loaded("status-running-outside-hours"))
-    #expect(menu.header.sentence == "bosun is running · outside your hours")
+    #expect(menu.header.sentence == "bosun is running outside your hours")
     #expect(menu.has(.stopBosun))
     #expect(menu.item(.stopBosun).title == "Stop bosun…")
     #expect(!menu.has(.startBosun))

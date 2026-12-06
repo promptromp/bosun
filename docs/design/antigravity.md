@@ -289,7 +289,9 @@ window on `agy`.
   run recorded, the session table, the resume guard, the status from hooks and screen, the connector refusal,
   the plugin's approval, and the screen readers against the run's captures.
 - **A stand-in** (`tests/sandbox/agy-stand-in`), taught each fact the run found, as `codex-stand-in` was taught
-  Codex's; a smoke section and a first-day section in `tests/sandbox/fresh_user.sh`.
+  Codex's; a smoke section and a first-day section in `tests/sandbox/fresh_user.sh`, and a window beside a Claude
+  Code and a Codex one in both (`three-agents`, `the_first_day_mixed`). Of a task bosun hands over, the stand-in
+  acts on the ask alone, never on a command named in the rules, which a model reads as rules.
 - **The real thing:** `tests/sandbox.sh mac live agy`, on a personal account's free quota. The login is
   `agy`'s own: I sign in inside the throwaway VM, whose clone is deleted after the run, and no image is saved
   with a login in it. The discovery run (2026-11-11) already showed: a prompt that starts with `-`; a bracketed

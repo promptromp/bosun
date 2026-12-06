@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Codex's stand-in, for the sandbox: logged in unless ~/.sandbox/codex-logged-out exists, stops at its trust
 screen in a folder its config does not trust, and a window's session holds a session file open the way the
-real one does, with a turn for each prompt, and runs what notify= says when a turn ends. `mcp list --json`
-prints the file CODEX_STAND_IN_MCP_LIST names (a JSON list of {"name": ...}; no servers if the variable is
-not set) and fails if the file is not there, as a listing that fails does. `--disable plugins mcp list
---json` prints CODEX_STAND_IN_MCP_LIST_NO_PLUGINS's instead, the listing without plugins' servers (the same
-file when it is not set: no plugins).
+real one does, with a turn for each prompt (a line typed, or a whole paste: it asks for bracketed paste, as
+Codex is taken to do, so a task `bosun send` pastes is one prompt; the 0.174.0 binary holds the code for it,
+and the live suite's adopt-facts part checks it), and runs what notify= says when a turn ends.
+`mcp list --json` prints the file CODEX_STAND_IN_MCP_LIST names (a JSON list of {"name": ...}; no servers if
+the variable is not set) and fails if the file is not there, as a listing that fails does. `--disable plugins
+mcp list --json` prints CODEX_STAND_IN_MCP_LIST_NO_PLUGINS's instead, the listing without plugins' servers
+(the same file when it is not set: no plugins).
 
 What Codex 0.174 was seen to do (the live suite's adopt-facts part, docs/design/harnesses.md), it does too:
 a new session's first line says source "cli", thread_source "user" and originator "codex-tui"; every turn
@@ -22,6 +24,7 @@ import sys
 import time
 import tomllib
 import uuid
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -29,6 +32,8 @@ from typing import NamedTuple
 
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 MARK = chr(0x203A)  # Codex's prompt mark
+PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
+BRACKETED_PASTE_ON = "\x1b[?2004h"
 VALUE_FLAGS = ("-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval")
 
 
@@ -156,6 +161,22 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
     print(f"• ok\n\n{MARK} ", end="", flush=True)
 
 
+def prompts(lines: Iterable[str]) -> Iterator[str]:
+    """The prompts in what is typed: each line, but a paste (between the bracketed paste's marks) is one, its
+    lines joined, submitted by the Enter after it."""
+    pasted: str | None = None
+    for line in lines:
+        if pasted is None and PASTE_START not in line:
+            if line.strip():
+                yield line.strip()
+            continue
+        pasted = (pasted or "") + line.replace(PASTE_START, "")
+        if PASTE_END in pasted:
+            text, pasted = pasted.replace(PASTE_END, "").strip(), None
+            if text:
+                yield text
+
+
 def list_servers(plugins: bool = True) -> int:
     listing = os.environ.get("CODEX_STAND_IN_MCP_LIST")
     if not plugins:
@@ -187,11 +208,11 @@ def main(argv: list[str]) -> int:
     if not trusted():
         at_a_trust_screen()
     session, file = open_session(start.session, start.fork)
+    print(BRACKETED_PASTE_ON, end="", flush=True)
     if start.prompt:
         turn(session, file, start.prompt, start)
-    for line in sys.stdin:
-        if line.strip():
-            turn(session, file, line.strip(), start)
+    for typed in prompts(sys.stdin):
+        turn(session, file, typed, start)
     time.sleep(86400)
     return 0
 

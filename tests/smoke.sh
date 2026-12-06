@@ -646,8 +646,9 @@ cleanup() {
   tmux -L "$SOCKET" kill-server 2>/dev/null
   tmux -L "$SOCKET-update" kill-server 2>/dev/null # the update's windows (bosun update)
   tmux -L "$SOCKET-agy" kill-server 2>/dev/null    # the windows on the agy stand-in
+  tmux -L "$SOCKET-mix" kill-server 2>/dev/null    # the windows on the three agents' stand-ins (three-agents)
   rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/${SOCKET:?}" "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/${SOCKET:?}-update" \
-    "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/${SOCKET:?}-agy"
+    "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/${SOCKET:?}-agy" "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/${SOCKET:?}-mix"
   rm -rf "${WORK:?}"
 }
 trap cleanup EXIT
@@ -4608,14 +4609,14 @@ section status-json "status --json (the menu bar app's one source of how bosun i
 said_has() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(not eval(sys.argv[2]))' "$1" "$2"; }
 status_out="$("$BOSUN" status --json </dev/null)"
 status_rc=$?
-check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until stopped schedule update console problems attention clearable orchestrator logs".split())'
+check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until keep_awake stopped schedule update console problems attention clearable orchestrator logs".split())'
 check "... exit 0" test "$status_rc" -eq 0
 check "... its console is not running and the address, which carries the token, is never in it" said_has "$status_out" 'd["console"] == {"running": False, "url": None} and "?t=" not in json.dumps(d)'
 away_from_midnight() {
   local now=$((10#$(date +%H%M)))
   [ "$now" -gt 30 ] && [ "$now" -lt 2359 ]
 }
-check "with no window open, outside the awake hours, it does not say bosun is running: it is resting, not stopped, and says the hours" awake_outside status_has 'd["windows"] == 0 and d["sentence"] != "bosun is running" and d["sentence"].startswith("Resting: outside your hours") and d["schedule"]["in_hours"] is False and d["starting"] is False and d["stopped"] is None and d["update"] == {"state": "none", "waiting_for": [], "last": None}'
+check "with no window open, outside the awake hours, it does not say bosun is running: it is resting, not stopped, and says the hours" awake_outside status_has 'd["windows"] == 0 and d["sentence"] != "bosun is running" and d["sentence"].startswith("Resting outside your hours") and d["schedule"]["in_hours"] is False and d["starting"] is False and d["stopped"] is None and d["update"] == {"state": "none", "waiting_for": [], "last": None}'
 if away_from_midnight; then
   check "... and inside them, a stop made today is stopped, the morning not paused, and nothing is wrong" awake_all_day status_has 'd["windows"] == 0 and d["level"] == "stopped" and d["sentence"].startswith("bosun is stopped (bosun stop at ") and d["stopped"]["morning_paused"] is False and d["problems"] == []'
 fi
@@ -4856,6 +4857,53 @@ rm -f "$BOSUN_STATE_DIR/quit.json" "$BOSUN_STATE_DIR/console/wanted" "$BOSUN_STA
 # current time, so these hold whatever time the suite runs at: a window ending in 20 minutes that began 2 minutes
 # ago is inside (an end earlier than the start runs past midnight, which the window rule handles), one that is 10
 # to 20 minutes ahead is outside, and with every day but today's and yesterday's scheduled, no window holds now.
+section awake "awake (the keep-awake for today: longer, sleep, and a Start that leaves a longer one alone)" covers 'libexec/bosun-awake,lib/keep_awake.py,libexec/bosun-morning,libexec/bosun-status,libexec/bosun-stop,lib/menu_status.py'
+# A caffeinate that writes down what it was asked and, for a keep-awake, lives as long as the real one: a sleep run
+# through a link named caffeinate (bosun ends only a process of that name; a link, as a copied system binary dies).
+AWAKE_BIN="$WORK/awake-bin"
+AWAKE_LOG="$WORK/awake-caffeinate.log"
+mkdir -p "$AWAKE_BIN"
+ln -sf /bin/sleep "$AWAKE_BIN/caffeinate"
+printf '#!/bin/sh\necho "$*" >>"%s"\ncase "$1" in -i) exec "%s" "$4" ;; esac\nexit 0\n' "$AWAKE_LOG" "$AWAKE_BIN/caffeinate" >"$HOME/.local/bin/caffeinate"
+chmod +x "$HOME/.local/bin/caffeinate"
+: >"$AWAKE_LOG"
+"$BOSUN" stop >/dev/null 2>&1
+awake_json() { # <python condition over d, what bosun awake <args> --json printed>; the args come after
+  local cond="$1"
+  shift
+  "$BOSUN" awake "$@" --json </dev/null 2>/dev/null | python3 -I -c 'import datetime, json, sys; d = json.load(sys.stdin); sys.exit(not eval(sys.argv[1]))' "$cond"
+}
+ends_in() { # <minutes>: what is left of d["until"], an ISO time, is that many minutes, give or take the run's seconds
+  echo "d['until'] is not None and $1 * 60 - 60 < (datetime.datetime.fromisoformat(d['until']) - datetime.datetime.now().astimezone()).total_seconds() <= $1 * 60 + 5"
+}
+awake_pid() { cat "$BOSUN_STATE_DIR/keep-awake-smoke.pid"; }
+awake_runs() { ps -p "$1" -o comm= 2>/dev/null | grep -q caffeinate; } # <pid>
+
+check "with none held it says the Mac may sleep, and --json's until is null" bash -c '"$1" awake </dev/null | grep -qx "The Mac may sleep: no keep-awake is held." && "$1" awake --json </dev/null | grep -qx "{\"contract\":1,\"until\":null}"' _ "$BOSUN"
+check "longer 60 with none held keeps the Mac awake an hour from now" awake_json "$(ends_in 60)" longer 60
+check "... with caffeinate asked for exactly that" grep -qx -- "-i -s -t 3600" "$AWAKE_LOG"
+awake_first="$(awake_pid)"
+check "... and the caffeinate runs" awake_runs "$awake_first"
+check "... the text says until when" bash -c '"$1" awake </dev/null | grep -Eqx "The Mac is kept awake until [0-9]{2}:[0-9]{2}\."' _ "$BOSUN"
+check "longer 30 moves the end half an hour later" awake_json "$(ends_in 90)" longer 30
+check "... in a new caffeinate, the old one ended" bash -c '[ "$(cat "$1")" != "$2" ] && ! ps -p "$2" -o comm= 2>/dev/null | grep -q caffeinate' _ "$BOSUN_STATE_DIR/keep-awake-smoke.pid" "$awake_first"
+check "status --json says the end in keep_awake, a full time" bash -c '"$1" status --json </dev/null | python3 -I -c "import datetime, json, sys; d = json.load(sys.stdin)[\"keep_awake\"]; sys.exit(not ($2))"' _ "$BOSUN" "$(ends_in 90)"
+awake_second="$(awake_pid)"
+awake_morning="$(env BOSUN_DAYS=MTWRFSU BOSUN_START_TIME="$(date -v-2M +%H:%M)" BOSUN_AWAKE_UNTIL="$(date -v+20M +%H:%M)" BOSUN_NETWORK_PROBE_URL=file:///dev/null "$BOSUN" morning --now --skip-setup </dev/null 2>&1)"
+check "a Start inside the hours, which would hold it 20 minutes, leaves the longer keep-awake as it is" bash -c 'grep -q "the keep-awake already runs longer" <<<"$1" && ! grep -q "holding keep-awake for " <<<"$1"' _ "$awake_morning"
+check "... the same caffeinate, the same end" bash -c '[ "$(cat "$1")" = "$2" ] && ps -p "$2" -o comm= | grep -q caffeinate' _ "$BOSUN_STATE_DIR/keep-awake-smoke.pid" "$awake_second"
+check "... and --json still says it" awake_json "$(ends_in 90)"
+check "sleep ends it: until null" awake_json "d['until'] is None" sleep
+check "... the caffeinate gone, with its files" bash -c '[ ! -e "$1/keep-awake-smoke.pid" ] && [ ! -e "$1/keep-awake-smoke.json" ]' _ "$BOSUN_STATE_DIR"
+check "... and the process" wait_for 30 bash -c '! ps -p "$1" -o comm= 2>/dev/null | grep -q caffeinate' _ "$awake_second"
+check "sleep with none held is no error" awake_json "d['until'] is None" sleep
+check "longer refuses 0 minutes as a usage error" fails_with_status 2 "longer takes the minutes to add, 1 to 720" "$BOSUN" awake longer 0
+check "... and more than 720" fails_with_status 2 "1 to 720" "$BOSUN" awake longer 721
+check "... and no minutes" fails_with_status 2 "1 to 720" "$BOSUN" awake longer
+check "an unknown word is a usage error" fails_with_status 2 "unknown argument: soon" "$BOSUN" awake soon
+"$BOSUN" stop >/dev/null 2>&1
+plain_fake caffeinate
+
 section morning-now "morning --now (the morning run at any hour or day)" needs quit covers 'libexec/bosun-morning,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
 today_letter="$(printf MTWRFSU | cut -c "$(date +%u)")"
 yesterday_letter="$(printf MTWRFSU | cut -c "$(date -v-1d +%u)")"
@@ -5658,7 +5706,7 @@ for path in sys.argv[1:]:
   [ ! -e "$BOSUN_STATE_DIR/console/wanted" ] || mv "$BOSUN_STATE_DIR/console/wanted" "$WORK/console-wanted.aside"
   out="$(BOSUN_CONSOLE_ALWAYS=1 BOSUN_CONFIG_DIR="$INSTALL_CFG" "$ROOT/install.sh" 2>&1)"
   check "... and removes the learning agent again once it is disabled" test ! -e "$LEARN_PLIST"
-  check "... saying the setting that is off" contains "$out" "removed launchd job $BOSUN_LAUNCHD_LABEL.learn (no longer wanted: BOSUN_LEARN_ENABLED is not 1)"
+  check "... saying the setting that is off" contains "$out" "Removed the launchd job $BOSUN_LAUNCHD_LABEL.learn (no longer wanted: BOSUN_LEARN_ENABLED is not 1)"
   check "with BOSUN_CONSOLE_ALWAYS=1 it writes and loads the console job" bash -c 'plutil -lint -s "$1" && grep -q "launchctl bootstrap gui/$(id -u) $1" "$2"' _ "$CONSOLE_PLIST" "$WORK/system.log"
   check "... named by the morning job's label plus .console, running bosun console --job (and no BOSUN_TRIGGER)" python3 -I -c '
 import plistlib, sys
@@ -6256,7 +6304,7 @@ for line in sys.stdin:
   printf '{"repos": [{"dir": "%s"}], "repos_dir": "%s", "days": "MWF", "start": "09:00", "until": "18:00", "wake": false}' \
     "$INIT_REPO" "$HOME/Development" >"$INIT_ANSWERS"
   INIT_PLAN="$(BOSUN_CONFIG_DIR="$INIT_CFG" "$BOSUN" init 2>&1)"
-  check "init on its own prints the plan" contains "$INIT_PLAN" "Nothing has changed yet"
+  check "init on its own prints the plan" contains "$INIT_PLAN" "nothing has changed yet"
   check "... and changes nothing" test ! -e "$INIT_CFG"
   check "init --dry-run changes nothing" env BOSUN_CONFIG_DIR="$INIT_CFG" bash -c '"$1" init --answers "$2" --dry-run >/dev/null && [ ! -e "$BOSUN_CONFIG_DIR" ]' _ "$BOSUN" "$INIT_ANSWERS"
   # (--print-answers takes --detect's way past the lock and the preflight: test_init.py holds its JSON.)
@@ -6712,19 +6760,20 @@ FAKE
   g_head="$(g_git rev-parse HEAD | cut -c1-12)"
   G_NOTHING="$(get_dry)"
   check "with nothing installed, a dry run would clone bosun.git bare beside the install, fetch the newest release into a remote ref, add its folder, link the install to it and start bosun init" says_lines "$G_NOTHING" \
-    "Getting bosun v2026.11.12, the newest release, into $G_VERSIONS, with $G_DIR a link to the version in use" \
-    "  \$ git -c core.hooksPath=/dev/null clone --quiet --bare --no-tags --single-branch --branch main $G/upstream $G_VERSIONS/bosun.git" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.managed true" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch main" \
-    "  \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/tags/v2026.11.12:refs/remotes/origin/release" \
-    "  \$ ln -s $G_VERSIONS/$g_release $G_DIR" \
+    "==> Getting bosun v2026.11.12, the newest release" \
+    "    into $G_VERSIONS, with $G_DIR a link to the version in use" \
+    "    \$ git -c core.hooksPath=/dev/null clone --quiet --bare --no-tags --single-branch --branch main $G/upstream $G_VERSIONS/bosun.git" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.managed true" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch main" \
+    "    \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/tags/v2026.11.12:refs/remotes/origin/release" \
+    "    \$ ln -s $G_VERSIONS/$g_release $G_DIR" \
     "Then it would start: $G_DIR/bin/bosun init"
   check "... and does none of it" test ! -e "$G/share"
   check "... and is not the head of main" not_contains "$G_NOTHING" "$g_head"
   check "with BOSUN_BRANCH it is that branch's head, and init is told the install follows it" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" BOSUN_BRANCH=main sh "$ROOT/get.sh" --dry-run 2>&1)" \
-    "  \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
-    "  \$ ln -s $G_VERSIONS/<commit> $G_DIR" \
+    "    \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
+    "    \$ ln -s $G_VERSIONS/<commit> $G_DIR" \
     "Then it would start: BOSUN_INIT_CHANNEL=main $G_DIR/bin/bosun init"
   check "... also unattended" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" BOSUN_BRANCH=main sh "$ROOT/get.sh" --dry-run --unattended 2>&1)" \
@@ -6736,7 +6785,7 @@ FAKE
   G_NO_RELEASE="$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/no-release" sh "$ROOT/get.sh" --dry-run 2>&1)"
   check "a repository with no release yet gets the head of main, and says so" says_lines "$G_NO_RELEASE" \
     "There is no release of bosun at $G/no-release yet: getting the head of main" \
-    "  \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
+    "    \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
     "Then it would start: $G_DIR/bin/bosun init"
   check "a repository that cannot be reached is not a repository with no release" fails_with "could not reach $G/nowhere" \
     env HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/nowhere" sh "$ROOT/get.sh" --dry-run
@@ -6749,7 +6798,7 @@ FAKE
   G_UNFINISHED_LINE="$G_DIR is there, but ~/.local/bin/bosun does not lead into it, as bosun init leaves it: starting bosun init again"
   check "with an install bosun init has not set up yet (it stopped at what bosun needs), it starts bosun init again, as it is" says_lines "$G_UNFINISHED" \
     "$G_UNFINISHED_LINE" "Then it would start: $G_DIR/bin/bosun init"
-  check "... getting nothing" not_contains "$G_UNFINISHED" "  \$ git"
+  check "... getting nothing" not_contains "$G_UNFINISHED" "    \$ git"
   check "... unattended, it would hand that over as a variable, which an older bosun ignores" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" sh "$ROOT/get.sh" --dry-run --unattended 2>&1)" \
     "Then it would start: BOSUN_INIT_UNATTENDED=1 $G_DIR/bin/bosun init --recommended"
@@ -6800,12 +6849,12 @@ FAKE
   printf '#!/bin/sh\n' >"$G_VERSION/bin/bosun" # as it was
   check "... a BOSUN_REPO or BOSUN_BRANCH given then is kept for the updates after it, as before" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" BOSUN_BRANCH=feature sh "$ROOT/get.sh" --dry-run 2>&1)" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git remote set-url origin $G/upstream" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch feature" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git remote set-url origin $G/upstream" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch feature" \
     "Then it would run: $G_DIR/bin/bosun update"
   out="$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="https://0000placeholder-token@example.com/acme/bosun.git" sh "$ROOT/get.sh" --dry-run 2>&1)" # gitleaks:allow
   check "... and never says the token in a BOSUN_REPO's URL" bash -c '
-    grep -qxF "  \$ git --git-dir=$2/bosun.git remote set-url origin https://***@example.com/acme/bosun.git" <<<"$1" &&
+    grep -qxF "    \$ git --git-dir=$2/bosun.git remote set-url origin https://***@example.com/acme/bosun.git" <<<"$1" &&
       ! grep -q 0000placeholder-token <<<"$1"' _ "$out" "$G_VERSIONS"
   # A checkout of bosun at the install path, as an older get.sh made one before versions side by side: set up
   # (~/.local/bin/bosun leads into it) or not, it is refused, saying how to install again, and nothing changes.
@@ -7629,6 +7678,125 @@ else
   fail_check "fake launchctl/pmset are not first on PATH; skipped install tests"
 fi
 unset BOSUN_LAUNCHD_LABEL
+
+section three-agents "Claude Code, Codex and agy windows in one sessions.yml (the three stand-ins)" covers 'libexec/bosun-start,libexec/bosun-stop,libexec/bosun-sessions,libexec/bosun-send,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-launch,libexec/bosun-trust,libexec/bosun-hook,tests/sandbox/claude-stand-in,tests/sandbox/codex-stand-in,tests/sandbox/agy-stand-in,agents/agy-plugin/**,lib/agent_state.py,lib/claude_state.py,lib/codex_state.py,lib/agy_state.py,lib/launch_record.py,lib/pane_input.py,lib/delegate.py'
+# One sessions.yml, a window on each agent, each on its stand-in, in a tmux server of their own: started, listed,
+# sent to, handed a task that is reported, refreshed and restarted for an update, side by side.
+MX_SOCKET="$SOCKET-mix"
+MX_CL="$WORK/mix/acme-api" MX_CX="$WORK/mix/acme-web" MX_AG="$WORK/mix/acme-toy"
+for repo in "$MX_CL" "$MX_CX" "$MX_AG"; do mkdir -p "$repo" && git -C "$repo" init -q; done
+MX_CL="$(cd "$MX_CL" && pwd -P)" MX_CX="$(cd "$MX_CX" && pwd -P)" MX_AG="$(cd "$MX_AG" && pwd -P)"
+mkdir -p "$WORK/mix/bin" "$WORK/mix/codex-home"
+# The windows' agents run `bosun` as a person's would, from PATH: this checkout's, never one installed on this Mac.
+ln -s "$ROOT/bin/bosun" "$WORK/mix/bin/bosun"
+printf 'sessions:\n  - name: mix-cl\n    dir: %s\n    harness: claude\n  - name: mix-cx\n    dir: %s\n    harness: codex\n  - name: mix-ag\n    dir: %s\n    harness: agy\n' \
+  "$MX_CL" "$MX_CX" "$MX_AG" >"$WORK/mix/sessions.yml"
+printf 'bosun-was-updated:check-in\n' >"$WORK/mix/update-prompt"
+MX=(env PATH="$WORK/mix/bin:$PATH" BOSUN_TMUX_SOCKET="$MX_SOCKET" BOSUN_SESSION_NAME=mix BOSUN_SESSIONS_FILE="$WORK/mix/sessions.yml"
+  BOSUN_CLAUDE_BIN="$ROOT/tests/sandbox/claude-stand-in" BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in"
+  BOSUN_AGY_BIN="$ROOT/tests/sandbox/agy-stand-in" CODEX_HOME="$WORK/mix/codex-home"
+  BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=0 BOSUN_ORCHESTRATOR="" BOSUN_AGENT_SETTLE_SECONDS=0.5)
+mx() { "${MX[@]}" "$BOSUN" "$@" 2>&1; }
+mx_tmux() { tmux -L "$MX_SOCKET" "$@"; }
+mx_json() { mx sessions --json | jq -c --arg w "$1" '.[] | select(.name == $w)'; }              # <window>
+mx_agent() { mx_json "$1" | jq -r '"\(.agent.harness // "none"):\(.agent.status // "none")"'; } # <window>
+mx_reads() { [ "$(mx_agent "$1")" = "$2" ]; }                                                   # <window> <harness:status>
+mx_session() { mx_json "$1" | jq -r '.agent.sessionId // empty'; }                              # <window>
+mx_pane() { mx_tmux display -p -t "=mix:=$1" '#{pane_pid}'; }                                   # <window>
+mx_screen() { mx_tmux capture-pane -p -J -S -300 -t "=mix:=$1"; }                               # <window>
+mx_shows() { mx_screen "$1" | grep -qF -- "$2"; }                                               # <window> <text>
+mx_said() { grep -qF -- "prompt: $2" "$HOME/.sandbox/claude/$1.log"; }                          # <claude window> <prompt>
+mx_codex_turns() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text'; }
+mx_codex_said() { mx_codex_turns | grep -qF -- "$1"; }
+mx_rollouts() { find "$WORK/mix/codex-home/sessions" -name '*.jsonl' | wc -l | tr -d ' '; }
+mx_conversations() { find "$HOME/.gemini/antigravity-cli/conversations" -name '*.db' 2>/dev/null | wc -l | tr -d ' '; }
+mx_all_idle() { mx_reads mix-cl claude:idle && mx_reads mix-cx codex:idle && mx_reads mix-ag agy:idle; }
+mx_restarted() { [ "$(mx_pane "$1")" != "$2" ] && mx_reads "$1" "$3:idle"; } # <window> <old pane pid> <harness>
+for repo in "$MX_CL" "$MX_CX" "$MX_AG"; do mx trust --any "$repo" >/dev/null; done
+check "bosun trust tells Codex its window's folder is trusted, so its stand-in starts past the trust screen" grep -qF "$MX_CX" "$WORK/mix/codex-home/config.toml"
+mx start >"$WORK/mix/start.out"
+check "start starts the three windows" contains "$(cat "$WORK/mix/start.out")" "started 'mix' with windows: mix-cl mix-cx mix-ag"
+check "... each on its own agent, idle once its first prompt is answered" wait_for 90 mx_all_idle
+check "sessions --json says which agent each window is configured for" bash -c '
+  for pair in mix-cl=claude mix-cx=codex mix-ag=agy; do
+    [ "$(jq -r --arg w "${pair%%=*}" ".[] | select(.name == \$w) | .harness" <<<"$1")" = "${pair#*=}" ] || exit 1
+  done' _ "$(mx sessions --json)"
+check "... and the session of each, as that agent keeps it" bash -c '
+  [ -n "$1" ] && [ "$2" = "$(jq -r ".\"mix-cx\".id" "$4/codex-sessions.json")" ] && [ "$3" = "$(jq -r ".\"mix-ag\".id" "$4/agy-sessions.json")" ] &&
+    [ "$1" != "$2" ] && [ "$2" != "$3" ]' _ "$(mx_session mix-cl)" "$(mx_session mix-cx)" "$(mx_session mix-ag)" "$BOSUN_STATE_DIR"
+check "the list says agent and status on each line" bash -c 'grep -q "^mix-cl .*claude:idle" <<<"$1" && grep -q "^mix-cx .*codex:idle" <<<"$1" && grep -q "^mix-ag .*agy:idle" <<<"$1"' _ "$(mx sessions)"
+mx_cl_session="$(mx_session mix-cl)" mx_cx_session="$(mx_session mix-cx)" mx_ag_session="$(mx_session mix-ag)"
+# agy's stand-in runs what it is told to run, as a model would, through bosun's plugin: first, which bosun it finds.
+mx send --no-item mix-ag "run command -v bosun >$WORK/mix/which-bosun" >/dev/null
+mx_safe=0
+wait_for 60 grep -qxF "$WORK/mix/bin/bosun" "$WORK/mix/which-bosun" && mx_safe=1
+check "a window's agent finds this checkout's bosun on its PATH, not one installed on this Mac" test "$mx_safe" = 1
+if [ "$mx_safe" = 1 ]; then
+  wait_for 60 mx_reads mix-ag agy:idle
+  check "send delivers to the Claude Code window" mx send --no-item mix-cl "please look at the failing test"
+  check "... which gets it as a prompt" wait_for 30 mx_said mix-cl "please look at the failing test"
+  check "send delivers to the Codex window" mx send --no-item mix-cx "please look at the failing test"
+  check "... which gets it as a turn" wait_for 30 mx_codex_said "please look at the failing test"
+  check "send delivers to the agy window" mx send --no-item mix-ag "please look at the failing test"
+  check "... which gets it, and answers" wait_for 30 bash -c 'tmux -L "$1" capture-pane -p -J -S -300 -t "=mix:=mix-ag" | grep -A3 -F "please look at the failing test" | grep -qF "[stand-in] ok"' _ "$MX_SOCKET"
+  check "... and all three read idle again" wait_for 60 mx_all_idle
+  # A hand-over to each: the same task type, each window its own item.
+  for n in 1 2 3; do L upsert "slack:C93/$n" --kind mention >/dev/null; done
+  ask='why the invoice export is late'
+  check "delegate hands a task to the Claude Code window" contains "$(mx delegate investigate --id slack:C93/1 --ask "$ask" --window mix-cl)" "delivered to mix:mix-cl"
+  check "... which gets the task" wait_for 30 mx_said mix-cl "Ledger id: slack:C93/1"
+  check "... told to run it in a subagent, which Claude Code has" mx_said mix-cl "Run this task in a subagent"
+  check "delegate hands a task to the Codex window" contains "$(mx delegate investigate --id slack:C93/2 --ask "$ask" --window mix-cx)" "delivered to mix:mix-cx"
+  check "... which gets the whole task as one turn" wait_for 30 mx_codex_said "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask")"
+  check "... with no subagent to run it in, which Codex has not" not_contains "$(mx_codex_turns)" "Run this task in a subagent"
+  # agy's window acts on its ask: here it files its own report, through bosun's plugin.
+  check "delegate hands a task to the agy window" contains "$(mx delegate investigate --id slack:C93/3 --ask "run bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed'" --window mix-ag)" "delivered to mix:mix-ag"
+  check "... whose report bosun's plugin lets past agy's sandbox" wait_for 60 grep -qF "PreToolUse bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed': auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-mix-ag.log"
+  check "... and the ledger has it, from that window" wait_for 30 bash -c '[ "$("$@" ledger show slack:C93/3 | jq -r ".report.window + \": \" + .report.summary")" = "mix-ag: the export waits on the rates feed" ]' _ "${MX[@]}" "$BOSUN"
+  check "the ledger records each hand-over on its window" bash -c '
+    for pair in 1=mix-cl 2=mix-cx 3=mix-ag; do [ "$("$1" ledger show "slack:C93/${pair%%=*}" | jq -r .delegation.window)" = "${pair#*=}" ] || exit 1; done' _ "$BOSUN"
+  check "the two not reported yet are in flight in their windows" bash -c '[ "$("$1" ledger in-flight mix-cl)" = slack:C93/1 ] && [ "$("$1" ledger in-flight mix-cx)" = slack:C93/2 ] && [ -z "$("$1" ledger in-flight mix-ag)" ]' _ "$BOSUN"
+  out="$(mx refresh --dry-run)"
+  check "so refresh would send the drain prompt to those two" bash -c 'grep -q "mix-cl: would send the drain prompt" <<<"$1" && grep -q "mix-cx: would send the drain prompt" <<<"$1"' _ "$out"
+  check "... and leaves the agy window, whose work is reported, idle" contains "$out" "mix-ag: left idle: nothing in flight"
+  # The two windows' reports, as the window's agent files them.
+  L report slack:C93/1 --summary 'the export runs after the rates job' >/dev/null
+  L report slack:C93/2 --summary 'the export runs after the rates job' >/dev/null
+  check "each report is from the window the task went to" bash -c '[ "$("$1" ledger show slack:C93/1 | jq -r .report.window)" = mix-cl ] && [ "$("$1" ledger show slack:C93/2 | jq -r .report.window)" = mix-cx ]' _ "$BOSUN"
+  check "... and leaves nothing in flight" bash -c 'for w in mix-cl mix-cx mix-ag; do [ -z "$("$1" ledger in-flight "$w")" ] || exit 1; done' _ "$BOSUN"
+  out="$(mx refresh --dry-run)"
+  check "so refresh would leave all three idle" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: left idle: nothing in flight" <<<"$1" || exit 1; done' _ "$out"
+  wait_for 60 mx_all_idle
+  # A restart of each, by refresh: on its own agent, in its own conversation.
+  mx_cl_pane="$(mx_pane mix-cl)" mx_cx_pane="$(mx_pane mix-cx)" mx_ag_pane="$(mx_pane mix-ag)"
+  mx_cx_rollouts="$(mx_rollouts)" mx_ag_conversations="$(mx_conversations)"
+  out="$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --restart-idle)"
+  check "refresh restarts each idle window" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: restart" <<<"$1" || exit 1; done' _ "$out"
+  check "... the Claude Code window on Claude Code" wait_for 60 mx_restarted mix-cl "$mx_cl_pane" claude
+  check "... the Codex window on Codex" wait_for 60 mx_restarted mix-cx "$mx_cx_pane" codex
+  check "... the agy window on agy" wait_for 60 mx_restarted mix-ag "$mx_ag_pane" agy
+  check "... each in the conversation it had" bash -c '[ "$1" = "$4" ] && [ "$2" = "$5" ] && [ "$3" = "$6" ]' _ \
+    "$(mx_session mix-cl)" "$(mx_session mix-cx)" "$(mx_session mix-ag)" "$mx_cl_session" "$mx_cx_session" "$mx_ag_session"
+  check "... with no new Codex session or agy conversation" bash -c '[ "$1" = "$3" ] && [ "$2" = "$4" ]' _ "$(mx_rollouts)" "$(mx_conversations)" "$mx_cx_rollouts" "$mx_ag_conversations"
+  # An update's restart of each: the update's prompt, in the conversation the window had, on its agent.
+  for w in mix-cl:claude mix-cx:codex mix-ag:agy; do
+    window="${w%%:*}" harness="${w#*:}"
+    wait_for 60 mx_reads "$window" "$harness:idle"
+    pane="$(mx_pane "$window")"
+    "${MX[@]}" "$BOSUN" refresh --update-restart "$WORK/mix/update-prompt" "$window" >"$WORK/mix/update-$window.out" 2>&1
+    check "an update's restart of the $harness window exits 0" test $? = 0
+    check "... starts it again on $harness" wait_for 60 mx_restarted "$window" "$pane" "$harness"
+  done
+  check "... the Claude Code window resumes its conversation with the update's prompt" wait_for 30 bash -c 'grep -q "started (pid [0-9]*, resume, session $2" "$1" && tail -n 3 "$1" | grep -qF "prompt: bosun-was-updated:check-in"' _ "$HOME/.sandbox/claude/mix-cl.log" "$mx_cl_session"
+  check "... the Codex window too" wait_for 30 mx_codex_said "bosun-was-updated:check-in"
+  check "... in the session it had" test "$(mx_session mix-cx)" = "$mx_cx_session"
+  check "... and the agy window too" wait_for 30 mx_shows mix-ag "bosun-was-updated:check-in"
+  check "... in the conversation it had" bash -c '[ "$1" = "$2" ] && grep -q "resumed conversation $2" "$3"' _ "$(mx_session mix-ag)" "$mx_ag_session" "$BOSUN_LOG_DIR/agy-mix-ag.log"
+  check "... with no new Codex session or agy conversation" bash -c '[ "$1" = "$3" ] && [ "$2" = "$4" ]' _ "$(mx_rollouts)" "$(mx_conversations)" "$mx_cx_rollouts" "$mx_ag_conversations"
+  mx stop >/dev/null
+  check "stop ends all three" wait_for 60 bash -c '! tmux -L "$1" has-session -t =mix 2>/dev/null' _ "$MX_SOCKET"
+fi
+mx_tmux kill-server 2>/dev/null
 
 # What this whole run left behind is the best list there is of what bosun writes: uninstall must know it all,
 # or the file stays on people's machines after they uninstall. A new file goes in the tables of lib/file_tables.py.

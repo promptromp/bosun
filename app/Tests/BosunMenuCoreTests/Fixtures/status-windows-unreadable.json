@@ -7,8 +7,11 @@
   },
   "contract": 1,
   "detail": [
-    "Mac kept awake until 20:00"
+    "Keeping your Mac awake: 10 h left, until 20:00"
   ],
+  "keep_awake": {
+    "until": "2026-11-11T20:00+00:00"
+  },
   "keep_awake_until": "20:00",
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",
