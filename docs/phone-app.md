@@ -19,7 +19,9 @@ development guide.
 | Its maintainer | TestFlight, as an internal tester of the publisher's App Store Connect team |
 | Anyone else | Not yet: there is no public TestFlight link and no App Store release. You can build it under your own Apple developer account ([A fork's own app](development.md#a-forks-own-app)) |
 
-The app needs iOS 18 or newer, and the iPhone signed in to the same iCloud account as the Mac that sends to it.
+The app needs iOS 18 or newer, and the iPhone signed in to the same iCloud account as the Mac that sends to it. It
+runs on an iPad too (iPadOS 18 or newer, the same iCloud account): there it turns with the iPad, in every
+orientation, and takes any size in Stage Manager and Split View. On an iPhone it stays upright.
 
 ## Where your requests go
 
