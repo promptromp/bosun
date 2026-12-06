@@ -241,10 +241,13 @@ waiting for session opening response`.
   second program, `codex-code-mode-host`, which sits beside `codex` in its Homebrew folder. Codex starts it at the
   first command.
 - **Homebrew marks it as downloaded** (`com.apple.quarantine`, as it does for every cask).
-- **What holds it.** macOS's first-launch check holds the program's first launch when a window of bosun's tmux
-  server starts it, because a launchd job in the person's login session starts that server. The process sits at
-  `_dyld_start` with no CPU. syspolicyd's log shows a Gatekeeper scan and then a request to CoreServicesUIAgent,
-  the agent that shows such prompts on the screen. Nobody answers it in the VM.
+- **What holds it.** macOS holds the program's first launch when a window of bosun's tmux server starts it. That
+  server is a launchd job (`templates/launchd-tmux.plist`, since #192), and that held even when `bosun start` was
+  run over ssh. The process sits at `_dyld_start` with no CPU.
+- **Seen in the log, not on the screen.** syspolicyd's log shows a Gatekeeper scan (`GK evaluateScanResult: 2`),
+  then a `TCCAccessRequest`, and CoreServicesUIAgent, which shows such prompts, wakes. So it is most likely a prompt
+  waiting on the VM's screen, which nobody answers. The screen was not captured (`screencapture` over ssh could not
+  read it).
 - **While the prompt is open,** every launch of that file waits, from every context, the ssh shell included.
 - **What lets it through.** A first launch from an ssh shell goes through at once (about 1 s). After that, the
   windows' launches go through too, in about 0.05 s, though the mark stays.
@@ -253,8 +256,14 @@ waiting for session opening response`.
   ruled out (`--no-daemon`, `--approve-for-me`, the sandbox settings, `notify`, `--disable apps`, resume).
 
 The VM image runs with Gatekeeper's assessments off (`spctl`: `override=security disabled`) and still showed the
-hold. On a Mac with them on, expect the same prompt at a Codex window's first command after Codex is installed. A
-person at the Mac answers it once. A window nobody watches fails every command until then.
+hold. **Not yet tried:**
+
+- a real Mac with assessments on;
+- a first launch from Terminal (only ssh was tried);
+- whether a person can answer the prompt on the screen.
+
+Expect the same hold at a Codex window's first command after Codex is installed. A window nobody watches then fails
+every command.
 
 What bosun does about it:
 

@@ -777,10 +777,12 @@ table ([Agents](docs/design/harnesses.md#whose-a-session-is)). The live run on 0
 input box ends at a rule (fixed with A1), and a repo's own MCP server switched off stopped the window (fixed in the
 pull request stacked on A1's). Open: `agy`'s answer, once its conversation files are understood. The whole run on both fixes (89 of 98 passed)
 failed the hand-over and the update's Codex parts because a Codex 0.174 window's shell tool timed out. The cause was
-macOS holding the first launch of Codex's code-mode host, marked as downloaded by Homebrew, for a prompt on the VM's
-screen. The live suite now opens the host once from its terminal, and the guide tells a person to do the same
+macOS holding the first launch of Codex's code-mode host, which Homebrew marks as downloaded, when a window started
+it (most likely for a prompt on the VM's screen). The live suite now opens the host once from its terminal, and the guide tells a person to do the same
 ([Agents](docs/design/harnesses.md#the-code-mode-hosts-first-launch)). Still open: `bosun doctor` saying so before a
-window's commands fail, and whether a Codex upgrade asks again.
+window's commands fail, whether a Codex upgrade asks again, and a real Mac. The update's Codex part has not passed
+live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
+waited out its 600 s.
 
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a

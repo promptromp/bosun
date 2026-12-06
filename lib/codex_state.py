@@ -56,13 +56,13 @@ own id; every turn records thread_settings_applied before its request, and a res
 settings (a read-only resume ran no command); a second writer (a resume without --no-daemon, the daemon
 running) gets a "This conversation is open in another app" screen and writes nothing; a turn that
 fails (a 401) still ends in task_complete, with an error and no reply, and runs no notify.
-Also seen in 0.174.0 (the live VM, 2026-12-06): a shell command runs through code mode, in a second program,
-codex-code-mode-host beside codex, started at the window's first command. Homebrew marks it as downloaded, and
-macOS holds its first launch from a window of bosun's tmux server for a prompt on the screen; until someone
-answers, every launch of the file waits and each shell call fails after about 40 s with "code-mode host timed
-out waiting for session opening response". Opened once from a terminal first, it is let through, from the
-windows too.
-Nothing bosun reads changes; the live suite opens it once (codex_host_opened_once in tests/sandbox/live.sh).
+Also seen in 0.174.0 (the live VM, 2026-12-06): a shell command runs through code mode, in a second
+program, codex-code-mode-host beside codex, started at the window's first command. Homebrew marks it as
+downloaded, and macOS holds its first launch from a window of bosun's tmux server (a launchd job), most
+likely for a prompt on the screen (seen in syspolicyd's log only). While it is held, every launch of the
+file waits, and each shell call fails after about 40 s with "code-mode host timed out waiting for session
+opening response". Opened once from an ssh shell first, it is let through, from the windows too. Nothing
+bosun reads changes; the live suite opens it once (codex_host_opened_once in tests/sandbox/live.sh).
 """
 
 from __future__ import annotations
