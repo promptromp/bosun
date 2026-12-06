@@ -766,8 +766,11 @@ Still open: which order of two writers makes that screen, and whether the backgr
 session says on a Mac whose Codex runs through its background server, which bosun took for no one's before. Every
 reading of which session is a window's goes through it. The question is behind the agent table, `whose_conversation`
 in `Agent`: Claude Code answers from its transcripts, `agy` says unsupported for now, and `bosun adopt` (A2) asks the
-table ([Agents](docs/design/harnesses.md#whose-a-session-is)). Open: `agy`'s answer, once its conversation files are
-understood.
+table ([Agents](docs/design/harnesses.md#whose-a-session-is)). The live run on 0.174 found two more 0.174 facts: the
+input box ends at a rule (fixed with A1), and a repo's own MCP server switched off stopped the window (fixed in the
+pull request stacked on A1's). Open: `agy`'s answer, once its conversation files are understood; the hand-over and
+update parts of `tests/sandbox.sh mac live codex` on the box fix (the stage's budget ran out first); and the Codex
+stand-in drawing 0.174's box between rules, so the smoke suite would catch such a change.
 
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
