@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+import decisions
 from event_model import CUT, MERGE_QUEUE, PHONE_ANSWER, REVIEW, SLACK, Event
 
 
@@ -54,7 +55,9 @@ EVENT_LINES: dict[str, Callable[[Event, str], str]] = {
     MERGE_QUEUE: lambda e, t: (
         f"{e.item}{f' (held by {e.window})' if e.window else ''} left the merge queue: {t}"
     ),
-    PHONE_ANSWER: lambda e, t: f"you {t} (proposal on {e.item})",
+    PHONE_ANSWER: lambda e, t: (
+        f"you {t} ({'decision' if e.item.startswith(decisions.PREFIX) else 'proposal on'} {e.item})"
+    ),
 }
 # What the orchestrator does with Slack events (policy: events from Slack).
 SLACK_TAIL = (
@@ -87,7 +90,10 @@ PHONE_TAIL = (
     "needs nothing more. A line where I wrote about a proposal (Other…) is my words about it, never an "
     "approval, even when they say approve: act on them (revise the proposal and propose it again, which "
     "reaches the phone as a new card, answer me, or drop the proposal), and never make the call or record "
-    "an approval because of them."
+    "an approval because of them. A line where I chose or wrote on a decision is my answer to it, recorded "
+    "(decided): hand it to the window holding its parent with bosun delegate --update <decision id>, or "
+    "with none apply it yourself and mark it applied; an action it leads to is still proposed (it approves "
+    "nothing), and words that ask a question rather than choose: answer me, and reopen the decision."
 )
 # Where each kind of event comes from, for the summary's first line, in the order named there.
 REPO_SESSIONS = "the repo sessions"

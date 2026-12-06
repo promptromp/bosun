@@ -13,7 +13,9 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
    and the end of the screen of each repo window that is idle (or idle-bg) and holds no working
    item. When such a window's last reply asks me to decide or approve something, list it under
    **Needs your approval** with a short recap (the window, what it asks, the options it gives),
-   unless `bosun ledger said` shows I already answered it there.
+   unless `bosun ledger said` shows I already answered it there; when it asks me to choose between
+   options, or asks me for something only I can say (a budget, a name), and no open decision covers it (`bosun ledger decisions`), record one (on the item the
+   window last held, or on none), as the policy's "Decisions for me" says, so that it reaches my phone too.
 3. Scan window: from the `scan from` time that `mark-run` printed, until now, in both modes. In
    `morning` mode it reaches back to the last scan when that was more than `slack_lookback_hours`
    ago (a failed morning, days away), up to a maximum. It includes some overlap; the `ledger seen`
@@ -281,7 +283,10 @@ not yet made`: make exactly that call now, once (the policy's outward calls), an
 the policy says, never a loop of your own); a learning proposal marked `approved on the phone, not yet carried out` is
 my yes to it: `bosun learn apply` or `done` as the item says, listed there too; so is a plan on a
 task marked so: carry it out (any message or call it needs is proposed on its own), then `ledger
-resolve <id> done`. Pending proposals from earlier runs that I have not
+resolve <id> done`. Decisions (`bosun ledger decisions`): each one I answered (on the phone or in
+chat) and not yet applied is handed over now, as the policy's "Decisions for me" says, and listed
+under **Handled automatically**; each open one is listed under **Needs your approval** with its id and
+options. Pending proposals from earlier runs that I have not
 answered are listed again under **Needs your approval** (not those `ledger list` marks approved
 or carried out; one marked as failed needs a new proposal), each as a short recap I can act on
 without scrolling back (see the policy's "Presenting a plan"). Before you list a

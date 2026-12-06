@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import agent_state
+import decisions
 import knowledge_query
 import knowledge_store
 import workstreams
@@ -58,6 +59,8 @@ MAX_ASK_LENGTH = 300
 # `--update <out-id>` hands an outreach reply to the window holding the outreach's parent item.
 OUTREACH_PREFIX = "out:"
 OUTREACH_KIND = "outreach"
+# ... and `--update <decision id>` my answer to a decision, the same way.
+ANSWERED_PREFIXES = (OUTREACH_PREFIX, decisions.PREFIX)
 # Tasks (ledger kind task) are handed over once I accepted them; record-delegation moves them on.
 TASK_KIND = "task"
 DIRECT_TASK = "direct"  # lib/ledger.py's: the task of an item a window took on itself (ledger working)
@@ -217,6 +220,11 @@ def ledger_item(item_id: str) -> dict[str, Any]:
 def check_work_item(item: dict[str, Any]) -> None:
     """Outreach is never the work itself, and a task is handed over only once I accepted it."""
     item_id, state = item["id"], item["state"]
+    if decisions.is_decision(item):
+        raise DelegateError(
+            f"{item_id} is a decision, not a work item: my answer goes to the window holding its parent with "
+            f"bosun delegate --update '{item_id}'"
+        )
     if item["kind"] == OUTREACH_KIND:
         raise DelegateError(
             f"{item_id} is outreach, not a work item. The work its reply asks for is a task: "
@@ -588,7 +596,7 @@ def check_update_request(args: argparse.Namespace) -> None:
             "--update takes only --details, --window (to move the item there) and --print; "
             "the item's window comes from the ledger"
         )
-    if not args.details and not args.update.startswith(OUTREACH_PREFIX):
+    if not args.details and not args.update.startswith(ANSWERED_PREFIXES):
         raise DelegateError("--update needs the update text: --details '<text>' or --details - <<'EOF'")
 
 
@@ -654,7 +662,7 @@ def send_update(args: argparse.Namespace) -> int:
     """Deliver an update to the window the item was delegated to (or move the item to --window),
     and record it."""
     check_update_request(args)
-    if args.update.startswith(OUTREACH_PREFIX):
+    if args.update.startswith(ANSWERED_PREFIXES):
         return send_reply(args)
     found = ledger("delegation", args.update)
     if found.returncode != 0:
@@ -679,12 +687,18 @@ def send_update(args: argparse.Namespace) -> int:
 
 
 def replied_outreach(outreach_id: str) -> dict[str, Any]:
-    """The outreach item, which must have a reply and a parent work item."""
+    """The outreach item, which must have a reply, or the decision, which must have my answer; and a parent
+    work item."""
     shown = ledger("show", outreach_id)
     if shown.returncode != 0:
         raise DelegateError(f"no ledger item {outreach_id}")
     item: dict[str, Any] = json.loads(shown.stdout)
-    if item["state"] != "replied":
+    if decisions.is_decision(item) and item["state"] != decisions.DECIDED:
+        raise DelegateError(
+            f"{outreach_id} is {item['state']}; only a decision I answered is handed over (record my answer "
+            f"first: bosun ledger decided '{outreach_id}' --choice ... --evidence 'user: ...')"
+        )
+    if not decisions.is_decision(item) and item["state"] != "replied":
         raise DelegateError(
             f"{outreach_id} is {item['state']}; only outreach with a reply is handed over "
             f"(record it first: bosun ledger replied '{outreach_id}' --evidence ... --summary ...)"
@@ -695,7 +709,9 @@ def replied_outreach(outreach_id: str) -> dict[str, Any]:
 
 
 def render_reply(item: dict[str, Any]) -> str:
-    """The reply, from the ledger, for the window working on the parent."""
+    """The reply (or my answer to a decision), from the ledger, for the window working on the parent."""
+    if decisions.is_decision(item):
+        return decisions.reply_text(item)
     fields = item["fields"]
     options = f"\nOptions were: {' | '.join(fields['options'])}" if fields.get("options") else ""
     return (
@@ -726,7 +742,8 @@ def send_reply(args: argparse.Namespace) -> int:
         return 0
     if send(delegation["window"], message) != 0:
         raise DelegateError(
-            f"the reply was not delivered to {delegation['window']} (see above); {args.update} stays replied"
+            f"the reply was not delivered to {delegation['window']} (see above); "
+            f"{args.update} stays {item['state']}"
         )
     note = f"reply handed to window {delegation['window']} (update to {parent})"
     for done in (

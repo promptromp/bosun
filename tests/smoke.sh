@@ -2661,7 +2661,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2739,6 +2739,20 @@ check "... Reject from the phone closes it as bosun learn reject does, noted fro
     jq -e ".items[\"learn:2026-12-05/cccccc\"] | .state == \"rejected\" and .proposal == null
       and any(.history[]; (.note // \"\") | contains(\"rejected from the phone\"))" "$2/ledger.json" >/dev/null' \
   _ "$BOSUN" "$WORK/phone-proposal-state" "$learn_ask"
+# A decision for me (bosun ledger decide): a question on the phone with its options, answered there by an option.
+decision_id="$(pp ledger decide --subject "Round per line or once?" --option "6a: per line" --option "6b: once" | head -n 1)"
+pp phone report --json </dev/null >"$WORK/phone-decision.json"
+check "an open decision is a question ask with its options, no recommendation, in the orchestrator's window" jq -e --arg d "$decision_id" '
+  [.asks[] | select(.item == $d)] | length == 1 and (.[0] | .kind == "question" and .window == "orch"
+    and .options == ["6a: per line", "6b: once"] and .recommended == null and .category == "ASK_CHOICE_NOREC"
+    and (.id | startswith("decision:")))' "$WORK/phone-decision.json"
+decision_ask="$(jq -r --arg d "$decision_id" '[.asks[] | select(.item == $d)][0].id' "$WORK/phone-decision.json")"
+check "... an option from the phone decides it, the phone's record as its evidence" bash -c '
+  BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone answer "$3" --choice "6b: once" --answer answer-rec-7 --json </dev/null >/dev/null &&
+    jq -e --arg d "$4" ".items[\$d] | .state == \"decided\" and .fields.answer == \"6b: once\" and .fields.reply_ref == \"phone: answer-rec-7\"" "$2/ledger.json" >/dev/null' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_ask" "$decision_id"
+pp phone report --json </dev/null >"$WORK/phone-decision-2.json"
+check "... and leaves the report" jq -e --arg d "$decision_id" '[.asks[] | select(.item == $d)] == []' "$WORK/phone-decision-2.json"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
@@ -7601,7 +7615,7 @@ HAND
   b_backups="$(find "$B_STATE/backups" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
   out="$(bb update --back --dry-run 2>&1)"
   check "--back over it keeps both stores, with what was written since" bash -c '
-    grep -q "ledger: kept, with what was written since (format 2, rules 1 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
+    grep -q "ledger: kept, with what was written since (format 2, rules 2 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
   bb update --back --yes >"$B/back2.out" 2>&1
   rc=$?
   check "--back --yes (exit 0): the link at v2, nothing frozen, no backup taken" bash -c '
@@ -7615,7 +7629,7 @@ HAND
 
   section update-branch "bosun update --branch: following a branch of the origin, and main again (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,libexec/bosun-update,libexec/bosun-settings,lib/update_back*.py,lib/update_facts.py,lib/update_lookup.py,lib/update_check.py,lib/settings.py,libexec/bosun-ledger'
   # An install of its own at v2, on the releases channel (bosun.env says so), its data v2's (the ledger at
-  # format 2, rules 1). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
+  # format 2, rules 2). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
   # data). (A branch older than the data in a store's rules goes through the same target-check as old-x does:
   # tests/unit/test_update_back.py reads the rules from a version's source, test_update_back_plan.py judges them.)
   mkdir -p "$WORK/r/share" "$WORK/r/state" "$WORK/r/config"
