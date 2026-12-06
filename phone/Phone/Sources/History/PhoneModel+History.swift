@@ -4,8 +4,12 @@ import Foundation
 extension PhoneModel {
   func loadHistory() {
     history = historyShelf.update(adding: HistoryKeep.withText(HistoryStore.load(), asks: asks))
-    historyAtEnd = historyShelf.coverage.atEnd
+    // With nothing to read from (no container, an empty demo), what is stored is all there is.
+    historyAtEnd = historyShelf.coverage.atEnd || !historyHasSource
   }
+
+  /// Whether History has records to read: iCloud's (a container), or the demo's older requests.
+  private var historyHasSource: Bool { demo ? !DemoLaunch.empty : !BosunConfig.containerID.isEmpty }
 
   /// History's own source: what is new among the older requests since the last read (pull to refresh, History shown).
   func refreshHistory() async { await readHistory(.catchUp, fresh: true) }

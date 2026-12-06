@@ -131,6 +131,27 @@ final class HistoryReadTests: XCTestCase {
     XCTAssertFalse(scan.caughtUp(before))
   }
 
+  func testOneZoneReadingFarDeeperCoversOnlyDownToTheOther() {
+    // The plain zone's first page reached a record from long ago; the Asks zone's only three days back.
+    var scan = HistoryScan()
+    let through = now.addingTimeInterval(-3 * day)
+    scan.add(
+      HistoryPage(asks: [ask("a", daysAgo: 2), ask("ancient", daysAgo: 400)], through: through, more: true),
+      now: now)
+    let coverage = scan.covering(HistoryCoverage(), now: now)
+    XCTAssertEqual(
+      coverage.oldest, through, "not down to the ancient one: the other zone may hold more above it")
+    XCTAssertFalse(coverage.atEnd, "an old record in one zone never ends History")
+    XCTAssertFalse(scan.reachedOlder(HistoryCoverage(newest: now, oldest: through)))
+  }
+
+  func testAPageWithAZoneThatReadNothingYetCoversNothing() {
+    var scan = HistoryScan()
+    scan.add(HistoryPage(asks: [ask("a", daysAgo: 2)], through: nil, more: true), now: now)
+    XCTAssertEqual(scan.covering(HistoryCoverage(), now: now), HistoryCoverage(), "nothing joined: read on")
+    XCTAssertFalse(scan.caughtUp(HistoryCoverage()))
+  }
+
   func testAFailedReadKeepsWhatItReadAndSaysWhy() async {
     let asks = (1...6).map { ask("a\($0)", daysAgo: Double($0) + 1) }
     let before = HistoryCoverage(newest: asks[5].sentAt, oldest: asks[5].sentAt)
