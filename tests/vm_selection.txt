@@ -170,6 +170,8 @@ docker lib/login.py
 docker lib/common.sh
 docker lib/agents.sh
 docker lib/preflight.sh
+docker lib/look.sh
+docker lib/term_look.py
 docker lib/platforms/**
 docker lib/harnesses/**
 docker lib/launch/**

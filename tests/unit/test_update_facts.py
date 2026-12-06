@@ -647,6 +647,24 @@ class PreflightBlockersTest(unittest.TestCase):
         )
         self.assertFalse([b for b in blockers if "to do" in b])
 
+    def test_the_marks_are_dropped_as_the_label_was(self) -> None:
+        """What a preflight with the installer's look prints (lib/look.sh), in UTF-8 and in ASCII."""
+        said = (
+            "    ! Claude Code: first-run screens not done\n"
+            "    ✗ missing: tmux\n"
+            "    x outdated: Python 3.9, and bosun needs 3.13 or newer\n"
+            "\n==> What to do next\n    1. brew install tmux\n"
+        )
+        lacks = "the new version needs what this Mac lacks:"
+        self.assertEqual(
+            update_facts.preflight_blockers(said),
+            [
+                f"{lacks} Claude Code: first-run screens not done (bosun preflight says how)",
+                f"{lacks} missing: tmux (bosun preflight says how)",
+                f"{lacks} outdated: Python 3.9, and bosun needs 3.13 or newer (bosun preflight says how)",
+            ],
+        )
+
     def test_nothing_printed_is_no_blocker(self) -> None:
         self.assertEqual(update_facts.preflight_blockers("\nWhat to do next:\n  1. x\n"), [])
 

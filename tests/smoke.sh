@@ -5658,7 +5658,7 @@ for path in sys.argv[1:]:
   [ ! -e "$BOSUN_STATE_DIR/console/wanted" ] || mv "$BOSUN_STATE_DIR/console/wanted" "$WORK/console-wanted.aside"
   out="$(BOSUN_CONSOLE_ALWAYS=1 BOSUN_CONFIG_DIR="$INSTALL_CFG" "$ROOT/install.sh" 2>&1)"
   check "... and removes the learning agent again once it is disabled" test ! -e "$LEARN_PLIST"
-  check "... saying the setting that is off" contains "$out" "removed launchd job $BOSUN_LAUNCHD_LABEL.learn (no longer wanted: BOSUN_LEARN_ENABLED is not 1)"
+  check "... saying the setting that is off" contains "$out" "Removed the launchd job $BOSUN_LAUNCHD_LABEL.learn (no longer wanted: BOSUN_LEARN_ENABLED is not 1)"
   check "with BOSUN_CONSOLE_ALWAYS=1 it writes and loads the console job" bash -c 'plutil -lint -s "$1" && grep -q "launchctl bootstrap gui/$(id -u) $1" "$2"' _ "$CONSOLE_PLIST" "$WORK/system.log"
   check "... named by the morning job's label plus .console, running bosun console --job (and no BOSUN_TRIGGER)" python3 -I -c '
 import plistlib, sys
@@ -6256,7 +6256,7 @@ for line in sys.stdin:
   printf '{"repos": [{"dir": "%s"}], "repos_dir": "%s", "days": "MWF", "start": "09:00", "until": "18:00", "wake": false}' \
     "$INIT_REPO" "$HOME/Development" >"$INIT_ANSWERS"
   INIT_PLAN="$(BOSUN_CONFIG_DIR="$INIT_CFG" "$BOSUN" init 2>&1)"
-  check "init on its own prints the plan" contains "$INIT_PLAN" "Nothing has changed yet"
+  check "init on its own prints the plan" contains "$INIT_PLAN" "nothing has changed yet"
   check "... and changes nothing" test ! -e "$INIT_CFG"
   check "init --dry-run changes nothing" env BOSUN_CONFIG_DIR="$INIT_CFG" bash -c '"$1" init --answers "$2" --dry-run >/dev/null && [ ! -e "$BOSUN_CONFIG_DIR" ]' _ "$BOSUN" "$INIT_ANSWERS"
   # (--print-answers takes --detect's way past the lock and the preflight: test_init.py holds its JSON.)
@@ -6712,19 +6712,20 @@ FAKE
   g_head="$(g_git rev-parse HEAD | cut -c1-12)"
   G_NOTHING="$(get_dry)"
   check "with nothing installed, a dry run would clone bosun.git bare beside the install, fetch the newest release into a remote ref, add its folder, link the install to it and start bosun init" says_lines "$G_NOTHING" \
-    "Getting bosun v2026.11.12, the newest release, into $G_VERSIONS, with $G_DIR a link to the version in use" \
-    "  \$ git -c core.hooksPath=/dev/null clone --quiet --bare --no-tags --single-branch --branch main $G/upstream $G_VERSIONS/bosun.git" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.managed true" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch main" \
-    "  \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/tags/v2026.11.12:refs/remotes/origin/release" \
-    "  \$ ln -s $G_VERSIONS/$g_release $G_DIR" \
+    "==> Getting bosun v2026.11.12, the newest release" \
+    "    into $G_VERSIONS, with $G_DIR a link to the version in use" \
+    "    \$ git -c core.hooksPath=/dev/null clone --quiet --bare --no-tags --single-branch --branch main $G/upstream $G_VERSIONS/bosun.git" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.managed true" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch main" \
+    "    \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/tags/v2026.11.12:refs/remotes/origin/release" \
+    "    \$ ln -s $G_VERSIONS/$g_release $G_DIR" \
     "Then it would start: $G_DIR/bin/bosun init"
   check "... and does none of it" test ! -e "$G/share"
   check "... and is not the head of main" not_contains "$G_NOTHING" "$g_head"
   check "with BOSUN_BRANCH it is that branch's head, and init is told the install follows it" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" BOSUN_BRANCH=main sh "$ROOT/get.sh" --dry-run 2>&1)" \
-    "  \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
-    "  \$ ln -s $G_VERSIONS/<commit> $G_DIR" \
+    "    \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
+    "    \$ ln -s $G_VERSIONS/<commit> $G_DIR" \
     "Then it would start: BOSUN_INIT_CHANNEL=main $G_DIR/bin/bosun init"
   check "... also unattended" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" BOSUN_BRANCH=main sh "$ROOT/get.sh" --dry-run --unattended 2>&1)" \
@@ -6736,7 +6737,7 @@ FAKE
   G_NO_RELEASE="$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/no-release" sh "$ROOT/get.sh" --dry-run 2>&1)"
   check "a repository with no release yet gets the head of main, and says so" says_lines "$G_NO_RELEASE" \
     "There is no release of bosun at $G/no-release yet: getting the head of main" \
-    "  \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
+    "    \$ git -c core.hooksPath=/dev/null --git-dir=$G_VERSIONS/bosun.git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main" \
     "Then it would start: $G_DIR/bin/bosun init"
   check "a repository that cannot be reached is not a repository with no release" fails_with "could not reach $G/nowhere" \
     env HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/nowhere" sh "$ROOT/get.sh" --dry-run
@@ -6749,7 +6750,7 @@ FAKE
   G_UNFINISHED_LINE="$G_DIR is there, but ~/.local/bin/bosun does not lead into it, as bosun init leaves it: starting bosun init again"
   check "with an install bosun init has not set up yet (it stopped at what bosun needs), it starts bosun init again, as it is" says_lines "$G_UNFINISHED" \
     "$G_UNFINISHED_LINE" "Then it would start: $G_DIR/bin/bosun init"
-  check "... getting nothing" not_contains "$G_UNFINISHED" "  \$ git"
+  check "... getting nothing" not_contains "$G_UNFINISHED" "    \$ git"
   check "... unattended, it would hand that over as a variable, which an older bosun ignores" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" sh "$ROOT/get.sh" --dry-run --unattended 2>&1)" \
     "Then it would start: BOSUN_INIT_UNATTENDED=1 $G_DIR/bin/bosun init --recommended"
@@ -6800,12 +6801,12 @@ FAKE
   printf '#!/bin/sh\n' >"$G_VERSION/bin/bosun" # as it was
   check "... a BOSUN_REPO or BOSUN_BRANCH given then is kept for the updates after it, as before" says_lines \
     "$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="$G/upstream" BOSUN_BRANCH=feature sh "$ROOT/get.sh" --dry-run 2>&1)" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git remote set-url origin $G/upstream" \
-    "  \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch feature" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git remote set-url origin $G/upstream" \
+    "    \$ git --git-dir=$G_VERSIONS/bosun.git config bosun.branch feature" \
     "Then it would run: $G_DIR/bin/bosun update"
   out="$(HOME="$G/home" BOSUN_DIR="$G_DIR" BOSUN_REPO="https://0000placeholder-token@example.com/acme/bosun.git" sh "$ROOT/get.sh" --dry-run 2>&1)" # gitleaks:allow
   check "... and never says the token in a BOSUN_REPO's URL" bash -c '
-    grep -qxF "  \$ git --git-dir=$2/bosun.git remote set-url origin https://***@example.com/acme/bosun.git" <<<"$1" &&
+    grep -qxF "    \$ git --git-dir=$2/bosun.git remote set-url origin https://***@example.com/acme/bosun.git" <<<"$1" &&
       ! grep -q 0000placeholder-token <<<"$1"' _ "$out" "$G_VERSIONS"
   # A checkout of bosun at the install path, as an older get.sh made one before versions side by side: set up
   # (~/.local/bin/bosun leads into it) or not, it is refused, saying how to install again, and nothing changes.
