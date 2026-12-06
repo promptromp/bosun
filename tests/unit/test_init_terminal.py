@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import init_terminal
+import term_look
 from init_terminal import TerminalUi
 from init_wizard import ENTER, bold
 
@@ -108,10 +109,10 @@ class OutputTest(unittest.TestCase):
 
     def test_color_is_only_where_it_can_show(self) -> None:
         tty_out = mock.Mock(isatty=lambda: True)
-        self.assertTrue(init_terminal.wants_color(tty_out, {"TERM": "xterm"}))
-        self.assertFalse(init_terminal.wants_color(tty_out, {"TERM": "xterm", "NO_COLOR": "1"}))
-        self.assertFalse(init_terminal.wants_color(tty_out, {"TERM": "dumb"}))
-        self.assertFalse(init_terminal.wants_color(mock.Mock(isatty=lambda: False), {"TERM": "xterm"}))
+        self.assertTrue(term_look.wants_color(tty_out, {"TERM": "xterm"}))
+        self.assertFalse(term_look.wants_color(tty_out, {"TERM": "xterm", "NO_COLOR": "1"}))
+        self.assertFalse(term_look.wants_color(tty_out, {"TERM": "dumb"}))
+        self.assertFalse(term_look.wants_color(mock.Mock(isatty=lambda: False), {"TERM": "xterm"}))
 
     def test_a_new_screen_clears_the_old_one_in_a_terminal(self) -> None:
         out = io.StringIO()

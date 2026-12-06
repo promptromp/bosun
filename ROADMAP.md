@@ -458,7 +458,11 @@ stops waiting once only such windows are left, and the next one takes them over 
 5. [ ] The menu bar app: the hours and keep-awake lines with controls to change them, its status lines made
    readable, and "Open Orchestrator" and "Attach to Session" items (these two built 2026-12-06: Terminal on `bosun
    attach`, `orchestrator` added to `bosun status --json`).
-6. [ ] The installer's look.
+6. [x] The installer's look. One look from the install line to the end, as Homebrew and bun print theirs: a
+   `==>` heading per phase (getting bosun, the check, the plan, setting up, `bosun doctor`, starting), a mark per
+   line (✓ there or done, ! for you to do, - later, ✗ missing), the detail dimmed, the questions' header with a
+   progress bar, and a closing line with the commands to know. Colour only on a terminal (`NO_COLOR` turns it
+   off), ASCII marks where the locale is not UTF-8. Design note: [docs/design/init.md](docs/design/init.md#the-look).
 7. [x] Claude Code's own dialogs read as `waiting`, and as what they are. Auto mode's setup ("Teach auto mode about
    your environment?") already set the record to `waiting`, but bosun called it "a permission prompt or question".
    Claude Code records what it waits at (`waitingFor`; `dialog open` for its own screens, seen live on 2.1.337 with

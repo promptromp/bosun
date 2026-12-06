@@ -22,6 +22,7 @@ from typing import Any
 import agent_state
 import connectors
 import phone_ids
+import term_look
 import update_check
 from agent_files import Profile
 from awake import DAY_LETTERS
@@ -1291,13 +1292,22 @@ def describe_features(answers: Answers) -> str:
     )
 
 
+PLAN_INDENT = "    "  # under the plan's heading, as the installer's lines are (lib/term_look.py)
+KEY_WIDTH = 10
+
+
+def row(key: str, value: str) -> str:
+    """A line of the plan's summary: its name dimmed, in a column."""
+    return f"{PLAN_INDENT}{term_look.paint(term_look.DIM, f'{key:<{KEY_WIDTH}}')} {value}"
+
+
 def summary_lines(answers: Answers) -> list[str]:
     windows = ", ".join(r.name for r in answers.repos) or "none yet (add them to sessions.yml)"
     return [
-        f"  Windows    {windows} (plus the orchestrator and its check-in loop)",
-        f"  Connectors {answers.orchestrator_connectors or 'none'}, for the orchestrator",
-        f"  Schedule   {describe_days(answers.days)}, {answers.start} to {answers.until}",
-        f"  Features   {describe_features(answers)}",
+        row("Windows", f"{windows} (plus the orchestrator and its check-in loop)"),
+        row("Connectors", f"{answers.orchestrator_connectors or 'none'}, for the orchestrator"),
+        row("Schedule", f"{describe_days(answers.days)}, {answers.start} to {answers.until}"),
+        row("Features", describe_features(answers)),
         *model_lines(answers),
         f"  Advisor    {describe_advisor(answers.advisor)}",
     ]
@@ -1306,35 +1316,44 @@ def summary_lines(answers: Answers) -> list[str]:
 def step_lines(plan: Plan, home: str) -> list[str]:
     lines = []
     if plan.trust:
-        lines.append(f"  bosun trust --any {' '.join(tilde(d, home) for d in plan.trust)}")
+        lines.append(f"{PLAN_INDENT}bosun trust --any {' '.join(tilde(d, home) for d in plan.trust)}")
     cancel = f" --cancel-wake {shlex.quote(plan.cancel_event)}" if plan.cancel_wake else ""
     flag = " --with-wake" if plan.wake_command else cancel
-    lines.append(f"  ./install.sh{flag}   links `bosun`, loads its launchd jobs, runs `bosun doctor`")
+    lines.append(
+        f"{PLAN_INDENT}./install.sh{flag}   links `bosun`, loads its launchd jobs, runs `bosun doctor`"
+    )
     if plan.wake_command:
-        lines.append(f"  {plan.wake_command}   wakes the Mac on schedule; pmset needs admin rights")
+        lines.append(
+            f"{PLAN_INDENT}{plan.wake_command}   wakes the Mac on schedule; pmset needs admin rights"
+        )
     if plan.cancel_wake:
         lines.append(
-            f"  {plan.cancel_wake}   cancels bosun's repeating wake, said no to; pmset needs admin rights"
+            f"{PLAN_INDENT}{plan.cancel_wake}   cancels bosun's repeating wake, said no to; pmset needs "
+            "admin rights"
         )
     if plan.menu_app:
         adds = {
             "install": "adds bosun.app to ~/Applications",
             "update": "brings the bosun.app that is there to the version this bosun wants",
         }
-        lines.append(f"  bosun app {plan.app_verb}   {adds[plan.app_verb]}")
-        lines.append("  bosun app login on   opens it when you log in (as it is, if it already does)")
+        lines.append(f"{PLAN_INDENT}bosun app {plan.app_verb}   {adds[plan.app_verb]}")
+        lines.append(
+            f"{PLAN_INDENT}bosun app login on   opens it when you log in (as it is, if it already does)"
+        )
     return lines
 
 
 def section(title: str, lines: Sequence[str]) -> list[str]:
-    return ["", title, *lines] if lines else []
+    return ["", f"{PLAN_INDENT}{term_look.paint(term_look.BOLD, title)}", *lines] if lines else []
 
 
 def bullets(items: Sequence[str]) -> list[str]:
     return [
         line
         for item in items
-        for line in textwrap.wrap(item, LINE_WIDTH, initial_indent="  - ", subsequent_indent="    ")
+        for line in textwrap.wrap(
+            item, LINE_WIDTH, initial_indent=f"{PLAN_INDENT}- ", subsequent_indent=f"{PLAN_INDENT}  "
+        )
     ]
 
 
@@ -1359,16 +1378,15 @@ def model_lines(answers: Answers) -> list[str]:
     other = other_agent(answers)
     model = answers.model or "your agent's own default (as /model and /effort set it)"
     if other:
-        return [f"  Model      {model} for the orchestrator", f"  Sessions   {other.setup_sessions}"]
+        return [row("Model", f"{model} for the orchestrator"), row("Sessions", other.setup_sessions)]
     how = "auto mode" if answers.permissions == AUTO else "bypass mode, no permission checks"
-    return [f"  Model      {model}", f"  Sessions   {how}"]
+    return [row("Model", model), row("Sessions", how)]
 
 
 def render_plan(plan: Plan, answers: Answers, facts: Facts, config_dir: str) -> str:
-    files = [f"  {c.action:<8} {c.name:<13} {c.detail}" for c in plan.files]
+    files = [f"{PLAN_INDENT}{c.action:<8} {c.name:<13} {c.detail}" for c in plan.files]
     lines = [
-        "bosun init: the plan. Nothing has changed yet.",
-        "",
+        term_look.heading("The plan", "nothing has changed yet"),
         *summary_lines(answers),
         *effort_policy_lines(tilde(config_dir, facts.home)),
         *section("Why", bullets(plan.reasons)),

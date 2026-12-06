@@ -112,7 +112,7 @@ class FlowTest(unittest.TestCase):
         the_facts = facts()
         answers, ui = run(ALL_RECOMMENDED, the_facts)
         self.assertEqual(answers, init_plan.recommend(the_facts))
-        self.assertIn("Nothing has changed yet", ui.screens[-1])
+        self.assertIn("nothing has changed yet", ui.screens[-1])
 
     def test_each_question_gets_a_screen_and_says_which(self) -> None:
         _, ui = run(ALL_RECOMMENDED)
@@ -621,7 +621,7 @@ class OtherQuestionsTest(unittest.TestCase):
         answers, ui = run([*[ENTER] * 9, "y"], gone)
         assert answers is not None
         self.assertFalse(answers.menu_app)
-        self.assertFalse(any("menu bar" in screen.split("Nothing has changed")[0] for screen in ui.screens))
+        self.assertFalse(any("menu bar" in screen.split("nothing has changed")[0] for screen in ui.screens))
         self.assertEqual(len(ui.screens), 10)
         self.assertIn("step 1 of 9", ui.screens[0])
         self.assertIn("step 7 of 9", ui.screens[6])

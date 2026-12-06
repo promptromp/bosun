@@ -97,7 +97,7 @@ esac""",
         self.claude("2.1.308", LOGGED_IN, first=REFUSES_A_TERMINAL)
         result = self.run_on_a_terminal()
         self.assertIn("version 2.1.308", result.stdout)
-        self.assertIn("ok         logged in", result.stdout)
+        self.assertIn("+ Claude Code: logged in", result.stdout)
         self.assertNotIn("not logged in", result.stdout)
 
     def test_each_profile_asks_its_version_without_the_terminal(self) -> None:
@@ -194,8 +194,9 @@ esac""",
     def test_on_a_terminal_each_line_s_word_is_coloured_unless_no_color(self) -> None:
         self.claude("2.1.308", LOGGED_OUT)
         shown = self.run_to_a_terminal()
-        self.assertIn("\x1b[32mok", shown)
-        self.assertIn("\x1b[33mto do", shown)
+        self.assertIn("\x1b[32m+\x1b[0m Homebrew", shown)  # the mark coloured; ASCII, the locale not UTF-8
+        self.assertIn("\x1b[33m!\x1b[0m Claude Code: not logged in", shown)
+        self.assertIn("\x1b[32m\u2713", self.run_to_a_terminal(LANG="en_US.UTF-8"))
         self.assertNotIn("\x1b[", self.run_to_a_terminal(NO_COLOR="1"))
         self.assertNotIn("\x1b[", self.run_to_a_terminal(TERM="dumb"))
         self.assertNotIn("\x1b[", self.run_it().stdout)  # not a terminal
@@ -205,7 +206,7 @@ esac""",
         window that does stop at it is the watchdog's stalled-start."""
         (self.home / ".claude.json").write_text('{"hasCompletedOnboarding": true}')
         result = self.run_it()  # no flags given: bosun's defaults, which have --chrome
-        self.assertIn("later      Claude in Chrome's screen not seen", result.stdout)
+        self.assertIn("- Claude Code: Claude in Chrome's screen not seen", result.stdout)
         self.assertIn("bosun attach <window>", result.stdout)
         self.assertEqual(result.returncode, 0)
         without = self.run_it(BOSUN_CLAUDE_FLAGS="--permission-mode auto", BOSUN_ORCHESTRATOR_FLAGS="")
@@ -214,7 +215,7 @@ esac""",
         self.assertIn("Claude in Chrome's screen not seen", orchestrator_only.stdout)
 
     def test_claude_in_chrome_s_screen_done(self) -> None:
-        self.assertIn("ok         Claude in Chrome's screen done", self.run_it().stdout)
+        self.assertIn("+ Claude Code: Claude in Chrome's screen done", self.run_it().stdout)
 
     def test_quiet_says_nothing_when_all_is_well(self) -> None:
         result = self.run_it("--quiet")
@@ -224,7 +225,7 @@ esac""",
         self.remove("tmux", "jq")
         result = self.run_it()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("missing    tmux", result.stdout)
+        self.assertIn("x missing: tmux", result.stdout)
         self.assertIn("1. brew install tmux jq", result.stdout)
 
     def test_everything_is_listed_at_once_with_what_to_do(self) -> None:
@@ -244,7 +245,7 @@ esac""",
         self.remove("brew")
         result = self.run_it()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("missing    Homebrew", result.stdout)
+        self.assertIn("x missing: Homebrew", result.stdout)
         self.assertIn("https://brew.sh", result.stdout)
 
     def test_without_apple_s_tools_it_stops_before_touching_a_stub(self) -> None:
@@ -269,13 +270,13 @@ esac""",
     def test_no_python_at_all(self) -> None:
         self.remove("python3")
         result = self.run_it()
-        self.assertIn("missing    Python 3.13", result.stdout)
+        self.assertIn("x missing: Python 3.13", result.stdout)
         self.assertIn("brew install python", result.stdout)
 
     def test_the_harness_is_missing(self) -> None:
         self.remove("claude")
         result = self.run_it()
-        self.assertIn("missing    Claude Code", result.stdout)
+        self.assertIn("x missing: Claude Code", result.stdout)
         self.assertIn("https://claude.com/claude-code", result.stdout)
 
     def test_the_harness_is_too_old(self) -> None:
@@ -335,7 +336,7 @@ esac""",
     def test_codex_missing_says_where_to_get_it(self) -> None:
         result = self.run_it(BOSUN_HARNESSES="claude codex")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("missing    Codex", result.stdout)
+        self.assertIn("x missing: Codex", result.stdout)
         self.assertIn("https://developers.openai.com/codex/cli", result.stdout)
 
     def test_codex_logged_out_says_how_to_log_in(self) -> None:
@@ -353,7 +354,7 @@ esac""",
 
     def test_each_agent_is_checked_once(self) -> None:
         result = self.run_it(BOSUN_HARNESSES="claude claude")
-        self.assertEqual(result.stdout.count("Claude Code\n"), 1)
+        self.assertEqual(result.stdout.count("Claude Code: version"), 1)
 
     def test_an_os_without_a_profile_says_so(self) -> None:
         result = self.run_it(BOSUN_PLATFORM="plan9")

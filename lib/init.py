@@ -30,6 +30,7 @@ import init_detect
 import init_plan
 import init_terminal
 import init_wizard
+import term_look
 from init_plan import Answers, AnswersError, DirState, Facts, Plan, RepoUse
 from install_paths import install_bin, install_path
 
@@ -113,6 +114,11 @@ def dir_state(answers: Answers) -> DirState:
     return DirState(tuple(missing), tuple(untrusted))
 
 
+def show(text: str) -> None:
+    """A line of the installer's own, in its look (lib/term_look.py) as this terminal can show it."""
+    term_look.say(text, sys.stdout)
+
+
 def write_file(path: Path, text: str) -> None:
     """Atomically, so a reader never sees half a config: bosun.env is read by every command."""
     with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", delete=False) as temp:
@@ -131,7 +137,7 @@ def apply_files(plan: Plan, config_dir: Path, stamp: str) -> None:
             continue
         path = config_dir / change.name
         write_with_backup(path, change.text, stamp)
-        print(f"wrote {path}")
+        show(term_look.ok(f"Wrote {path}"))
 
 
 def write_with_backup(path: Path, text: str, stamp: str, *, found: bool = True) -> Path | None:
@@ -144,7 +150,7 @@ def write_with_backup(path: Path, text: str, stamp: str, *, found: bool = True) 
         backup = path.with_name(f"{path.name}.pre-init-{stamp}")
         if not backup.exists():
             shutil.copy2(path, backup)
-            print(f"backed up {path.name} as {backup.name}")
+            show(term_look.detail(f"backed up {path.name} as {backup.name}"))
     write_file(path, text)
     return backup
 
@@ -192,12 +198,17 @@ def last_error(lines: Sequence[str]) -> str:
     return said[-1].strip() if said else ""
 
 
-def run_shown(command: Sequence[str]) -> tuple[int, list[str]]:
+def run_shown(command: Sequence[str], env: Mapping[str, str] | None = None) -> tuple[int, list[str]]:
     """<command> run, each line it prints (its stderr with it) shown as it comes, and kept: its exit status
     and its lines."""
     lines = []
     with subprocess.Popen(
-        list(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        list(command),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        env=None if env is None else dict(env),
     ) as process:
         for line in process.stdout or ():
             print(line, end="", flush=True)
@@ -229,11 +240,20 @@ def run_steps(plan: Plan) -> Installed:
             flags += flag
         else:
             print(f"No terminal to ask for your password, so run this once yourself: {by_hand}", flush=True)
-    status, lines = run_shown([str(ROOT / "install.sh"), *flags])
+    status, lines = run_shown([str(ROOT / "install.sh"), *flags], install_environment(os.environ))
     if status == EXIT_DOCTOR:
         said = tuple(line for line in lines if line.strip())[-LAST_LINES:]
         return Installed(status, problems=doctor_problems(lines), last_lines=said)
     return Installed(status, error="" if status == 0 else last_error(lines))
+
+
+def install_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """install.sh's environment: init's, with its heading said already (carry_out says it), and colour as
+    init's own terminal takes it, since install.sh and bosun doctor write into init's pipe."""
+    env = {**environ, "BOSUN_SETUP_HEADED": "1"}
+    if term_look.wants_color(sys.stdout, environ):
+        env[term_look.COLOR_ENV] = "1"
+    return env
 
 
 def bosun_app(*argv: str) -> bool:
@@ -329,6 +349,7 @@ def carry_out(plan: Plan, config_dir: Path) -> Installed:
     if plan.blockers:
         print("\nNothing was changed: fix what is under Blocked first.", file=sys.stderr)
         return Installed(EXIT_BLOCKED)
+    show("\n" + term_look.heading("Setting up"))
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     env_found = (config_dir / init_plan.ENV_FILE).exists()  # before this run writes it
     apply_files(plan, config_dir, stamp)
@@ -375,8 +396,28 @@ def windows_environment(environ: Mapping[str, str]) -> dict[str, str]:
 
 
 def start_windows() -> None:
+    show("\n" + term_look.heading("Starting bosun"))
+    sys.stdout.flush()
     subprocess.run([str(ROOT / "bin" / "bosun"), "start"], check=False, env=windows_environment(os.environ))
-    print("\nThe windows are up. `bosun attach` opens them, and `bosun console` shows what they are doing.")
+
+
+CLOSING_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("Watch it", "bosun attach"),
+    ("Its web console", "bosun console"),
+    ("Its health", "bosun doctor"),
+)
+
+
+def closing(answers: Answers, started: bool) -> str:
+    """The run's last words once bosun is set up: when it starts by itself, and the commands to know."""
+    when = f"at {answers.start} on {init_plan.describe_days(answers.days)}"
+    if started:
+        first, rest = "bosun is set up and running.", f"From now on it starts by itself {when}."
+        rows = CLOSING_COMMANDS
+    else:
+        first, rest = "bosun is set up.", f"It starts by itself {when}."
+        rows = (("Start it now", "bosun start"), *CLOSING_COMMANDS)
+    return "\n".join(["", term_look.done(first, rest), "", *term_look.commands(rows)])
 
 
 def run_wizard(facts: Facts, config_dir: Path) -> int:
@@ -399,14 +440,17 @@ def run_wizard(facts: Facts, config_dir: Path) -> int:
         print("\nNothing was changed. `bosun init` starts again whenever you like.")
         return 0
     installed = carry_out(plan_for(answers), config_dir)
-    if installed.set_up and init_wizard.ask_start(ui):
-        start_windows()
+    if installed.set_up:
+        started = init_wizard.ask_start(ui)
+        if started:
+            start_windows()
+        show(closing(answers, started))
     return finished(installed)
 
 
 def show_plan(facts: Facts, answers: Answers, args: argparse.Namespace, config_dir: Path) -> int:
     plan = init_plan.build_plan(facts, answers, dir_state(answers), args.force)
-    print(init_plan.render_plan(plan, answers, facts, str(config_dir)), end="")
+    show(init_plan.render_plan(plan, answers, facts, str(config_dir)).rstrip("\n"))
     if args.dry_run:
         return EXIT_BLOCKED if plan.blockers else 0
     if not args.recommended and args.answers is None:
@@ -414,7 +458,7 @@ def show_plan(facts: Facts, answers: Answers, args: argparse.Namespace, config_d
         return 0
     installed = carry_out(plan, config_dir)
     if installed.set_up:
-        print("\nbosun is set up. `bosun start` brings the windows up now; `bosun console` shows them.")
+        show(closing(answers, started=False))
         note = init_plan.unattended_note(facts, answers) if args.unattended else ""
         print(note, end="\n" if note else "")
     return finished(installed)
