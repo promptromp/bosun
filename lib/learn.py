@@ -733,6 +733,23 @@ def action_text(learn_id: str, finding: Finding, change: dict[str, Any]) -> str:
     )
 
 
+def recap_text(finding: Finding, change: Mapping[str, Any]) -> str:
+    """The proposal's recap (ledger propose --recap), from the finding alone: what it saw and how often, why,
+    and what each answer leads to; each line cut so that the whole fits ledger.RECAP_MAX."""
+    proposal = finding.proposal or {}
+    seen = f" (seen {finding.seen_before + 1} times)" if finding.seen_before else ""
+    yes = (
+        "it is made by hand, then marked done" if change["target"] in APPLIED_BY_HAND else "bosun applies it"
+    )
+    lines = [
+        f"What: {finding.title}{seen}",
+        f"Why: {proposal.get('rationale', '')}",
+        f"Yes: {yes}. No: nothing changes, and it is never proposed again.",
+    ]
+    room = (ledger.RECAP_MAX - len(lines) + 1) // len(lines)
+    return "\n".join(line if len(line) <= room else line[: room - 1] + "\u2026" for line in lines)
+
+
 class IdTaken(LearnError):
     """A learn id that already names another finding's item: a hash collision."""
 
@@ -757,7 +774,7 @@ def record_proposal(
     pairs = [f"{name}={value}" for name, value in fields.items() if value]
     ledger_call("upsert", learn_id, "--kind", KIND, "--title", finding.title, *field_args(pairs))
     action = action_text(learn_id, finding, change)
-    ledger_call("propose", learn_id, action)
+    ledger_call("propose", learn_id, action, "--recap", recap_text(finding, change))
     return learn_id, recorded({"key": finding.key, "title": finding.title, **change}, action)
 
 

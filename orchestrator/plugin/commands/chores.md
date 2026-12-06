@@ -289,7 +289,8 @@ under **Handled automatically**; each open one is listed under **Needs your appr
 options. Pending proposals from earlier runs that I have not
 answered are listed again under **Needs your approval** (not those `ledger list` marks approved
 or carried out; one marked as failed needs a new proposal), each as a short recap I can act on
-without scrolling back (see the policy's "Presenting a plan"). Before you list a
+without scrolling back: the recap stored with it, which `ledger list` prints under it (see the policy's
+"Presenting a plan"). Before you list a
 decision for me, check `bosun ledger said '<id>'`: never ask what I already answered in a
 repo window. Learning proposals
 (`learn:` items, which `bosun learn` records with the exact change) are listed there too, with

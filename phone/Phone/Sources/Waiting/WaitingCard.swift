@@ -21,6 +21,7 @@ struct WaitingCard: View {
     let now = Date()
     let happens = WhatHappens.of(ask)
     let recommendation = Recommendation.of(ask)
+    let recap = CardRecap.line(ask)
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         Text(who)
@@ -44,6 +45,13 @@ struct WaitingCard: View {
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("note-\(ask.askId)")
       }
+      if let recap {
+        // What it is and why it came up (the recap's first line); the page shows the rest.
+        Text(recap).font(.subheadline).foregroundStyle(Palette.inkSoft).lineLimit(2)
+          .padding(.top, 4)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("recap-\(ask.askId)")
+      }
       if let recommendation {
         RecommendationBlock(recommendation: recommendation, askId: ask.askId, expanded: $expanded)
           .padding(.top, 6)
@@ -56,7 +64,7 @@ struct WaitingCard: View {
     .contentShape(Rectangle())
     .onTapGesture(perform: handlers.open)
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(spoken(happens, recommendation, now: now))
+    .accessibilityLabel(spoken(happens, recommendation, recap, now: now))
     .accessibilityIdentifier("row-\(ask.askId)")
   }
 
@@ -68,14 +76,16 @@ struct WaitingCard: View {
   }
 
   /// "work, invoice-exporter, 4 minutes ago. Push the fix? Pushes 3 commits…": the card read as one element.
-  private func spoken(_ happens: WhatHappens?, _ recommendation: Recommendation?, now: Date) -> String {
+  private func spoken(
+    _ happens: WhatHappens?, _ recommendation: Recommendation?, _ recap: String?, now: Date
+  ) -> String {
     let mac = MacName.text(ask.deployment, macs: macs)
     let age = Ages.spoken(ask.sentAt, now: now)
     let head = "\(mac), \(WindowLabel.text(ask.window)), \(age)."
     let subtitle = ask.subtitle.isEmpty ? nil : "\(ask.subtitle)."
     let recommended = recommendation.map { "\($0.spoken)." }
     let wrote = note.map { "\(ProposalNote.wroteLine($0))." }
-    return [head, ask.title, subtitle, wrote, recommended, happens?.text].compactMap { $0 }.joined(
+    return [head, ask.title, subtitle, wrote, recap, recommended, happens?.text].compactMap { $0 }.joined(
       separator: " ")
   }
 }

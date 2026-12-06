@@ -6931,7 +6931,7 @@ FAKE
   # before the connector keys and the update channel: its lib/common.sh has no default line for them (what the plan
   # reads a version's keys from), though it still sets them, to every connector and to main as such an install
   # had, so that v1 runs. Then, from v1: a v2 whose migration fails while writes are paused, off main; v2
-  # (tests/sandbox/update_patch.sh: the ledger's format 2, with a migration that sleeps UPDATE_PATCH_SLEEP seconds
+  # (tests/sandbox/update_patch.sh: the ledger's format one up, with a migration that sleeps UPDATE_PATCH_SLEEP seconds
   # while writes are paused, a changed line of policy.md, and the connector keys' defaults back, so the update adds
   # them and writes the kept values to bosun.env: migrations.CONFIG_ADDED); v3, a line of the readme (nothing a
   # version reads the data by, nor anything a window was launched with); v4, its launchd templates broken. main is
@@ -6941,6 +6941,9 @@ FAKE
   U_UP="$U/upstream"
   mkdir -p "$U"
   copy_tree "$U_UP"
+  # the ledger's format in v1 (this tree) and in v2 on (update_patch.sh takes it up by one)
+  U_LF="$(sed -n 's/^LEDGER_FORMAT = //p' "$U_UP/lib/ledger.py")"
+  U_LN=$((U_LF + 1))
   cp "$U_UP/lib/common.sh" "$U/common.sh.with-connectors"
   python3 - "$U_UP/lib/common.sh" <<'PY'
 import sys
@@ -7041,7 +7044,7 @@ PY
 
   before="$(u_files)"
   out="$(ub update --dry-run 2>&1)"
-  check "update --dry-run fetches the branch and shows the plan: the ledger's migration" contains "$out" "ledger: format 1 -> 2"
+  check "update --dry-run fetches the branch and shows the plan: the ledger's migration" contains "$out" "ledger: format $U_LF -> $U_LN"
   check "... and the one prompt that changed" bash -c 'grep -q "Prompts changed (1):" <<<"$1" && grep -q "orchestrator/policy.md" <<<"$1"' _ "$out"
   check "... and changes nothing in the state or the config" test "$(u_files)" = "$before"
   check "... and that the update writes to bosun.env the value that keeps what this install did" bash -c '
@@ -7096,7 +7099,7 @@ PY
     .latest.notes == "- v2, whose migration fails while writes are paused"' <<<"$json"
   check "a channel that is neither is refused, naming the key" fails_with 'BOSUN_UPDATE_CHANNEL is "nightly": it is releases or main' uc nightly update --dry-run
   out="$(uc releases update --dry-run 2>&1)"
-  check "update --dry-run on the releases channel plans the newest release: the ledger's migration" contains "$out" "ledger: format 1 -> 2"
+  check "update --dry-run on the releases channel plans the newest release: the ledger's migration" contains "$out" "ledger: format $U_LF -> $U_LN"
   check "... and the install is still v1" u_at "$U_V1"
   # An install past the newest release: the link on the failing v2 (a descendant of the first release, once
   # the next one is gone) for the one dry run, and back.
@@ -7110,7 +7113,7 @@ PY
   check "with no release at all, the releases channel says so, in one line" fails_with "no release at" uc releases update --dry-run
   check "an update refuses to run inside bosun's tmux, whose windows it restarts" fails_with "runs inside one of them" env TMUX="/tmp/tmux-0/$SOCKET,1,0" "${U_ENV[@]}" "$U_LINK/bin/bosun" update --yes
   out="$(ub update </dev/null 2>&1)"
-  check "without --yes and no terminal, it shows the plan and stops" bash -c 'grep -q "ledger: format 1 -> 2" <<<"$1" && grep -q "Nothing has changed" <<<"$1"' _ "$out"
+  check "without --yes and no terminal, it shows the plan and stops" bash -c 'grep -q "ledger: format '"$U_LF -> $U_LN"'" <<<"$1" && grep -q "Nothing has changed" <<<"$1"' _ "$out"
   check "... changing nothing" bash -c '[ "$1" = "$2" ]' _ "$(u_files)" "$before"
 
   data_before="$(u_data_list)"
@@ -7118,7 +7121,7 @@ PY
   rc=$?
   out="$(cat "$U/failing.err")"
   check "a migration that fails while writes are paused fails the update (exit 1), which says it put everything back" bash -c '[ "$1" = 1 ] && grep -q "Everything is as it was" <<<"$2"' _ "$rc" "$out"
-  check "... with --json, what it says goes to stderr and stdout is one object: the plan and the record" jq -e '.plan.migrations == [["ledger", 1, 2]] and .update.step == "failed"' <<<"$json"
+  check "... with --json, what it says goes to stderr and stdout is one object: the plan and the record" jq -e --argjson f "$U_LF" '.plan.migrations == [["ledger", $f, $f + 1]] and .update.step == "failed"' <<<"$json"
   check "... the link still at v1" u_at "$U_V1"
   check "... the data as it was" u_data_is "$data_before"
   check "... and the record says failed, with the error" jq -e '.step == "failed" and (.error | contains("failed on purpose"))' "$U_STATE/update.json"
@@ -7148,7 +7151,7 @@ PY
   sed -n '/^bosun updated: /,$p' "$U/update.out" >"$U/summary.txt"
   u_summary_is() { # the summary the update ended with, as the design lays it out
     grep -qE "^bosun updated: ${U_V1_COMMIT:0:7} -> ${U_V2_COMMIT:0:7} \(1 commit\) in [0-9]+(m [0-9]+)?s$" "$1" &&
-      grep -qE "^  ledger      format 1 -> 2 \([0-9]+ items migrated\)$" "$1" && grep -qx "  knowledge   format 1, unchanged" "$1" &&
+      grep -qE "^  ledger      format $U_LF -> $U_LN \([0-9]+ items migrated\)$" "$1" && grep -qx "  knowledge   format 1, unchanged" "$1" &&
       grep -qx "Prompts changed: 1 (policy.md)" "$1" && grep -qx "Jobs reloaded: morning, watchdog, now, login" "$1" &&
       ! grep -q "^  FAIL: " "$1" && grep -qE "^  [0-9]+ already failing before the update$" "$1" &&
       grep -qE "^  [0-9]+ warnings?: run bosun doctor$" "$1" &&
@@ -7163,7 +7166,7 @@ PY
   writer_rc=$?
   wait "$guarding"
   check "... the link leads to v2" u_at "$U_V2"
-  check "... the ledger is in format 2, migrated" test "$(jq -r '"\(.version) \(.update_patch)"' "$U_STATE/ledger.json")" = "2 migrated"
+  check "... the ledger is in format $U_LN, migrated" test "$(jq -r '"\(.version) \(.update_patch)"' "$U_STATE/ledger.json")" = "$U_LN migrated"
   check "... and passes its check against its journal" test "$(ub ledger validate --journal 2>&1)" = "ledger is valid"
   check "... a backup from v1 to v2 with its manifest" bash -c 'grep -lq "\"to\": \"$2\"" "$1"/backups/*/manifest.json' _ "$U_STATE" "$U_V2_COMMIT"
   check "... the record says done, with how long writes were paused ($(jq .freeze_ms "$U_STATE/update.json") ms, 8 s of them the patch's sleep)" jq -e '.step == "done" and .freeze_ms > 0' "$U_STATE/update.json"
@@ -7219,9 +7222,9 @@ migrations.run(migrations.Context(pathlib.Path(sys.argv[2]), pathlib.Path(sys.ar
     case "$1" in switched | checked) ln -sfn "bosun-versions/${U_V2_COMMIT:0:12}" "$U_LINK" ;; esac
     u_record "$1" "$backup"
   }
-  u_as_before() { # <item written since>: the ledger as before the update but for it, in format 1, and it there
+  u_as_before() { # <item written since>: the ledger as before the update but for it, in v1's format, and it there
     [ "$(jq -cS --arg id "$1" 'del(.items[$id]) | .items' "$U_STATE/ledger.json")" = "$(jq -cS .items "$U/state-v1/ledger.json")" ] &&
-      [ "$(jq .version "$U_STATE/ledger.json")" = 1 ] && jq -e --arg id "$1" '.items[$id]' "$U_STATE/ledger.json" >/dev/null
+      [ "$(jq .version "$U_STATE/ledger.json")" = "$U_LF" ] && jq -e --arg id "$1" '.items[$id]' "$U_STATE/ledger.json" >/dev/null
   }
   n=10
   for step in marked switched; do
@@ -7230,7 +7233,7 @@ migrations.run(migrations.Context(pathlib.Path(sys.argv[2]), pathlib.Path(sys.ar
     out="$(ub ledger upsert "review:acme/api#$n" --kind review-request --title "after a cut at $step" 2>&1)"
     check "an update cut short at $step: the next ledger write says so and puts it back" contains "$out" "was cut short while writes were paused; putting back its backup and ${U_V1_COMMIT:0:7}"
     check "... the link at v1 again" u_at "$U_V1"
-    check "... the ledger as it was, in format 1, and the write landed" u_as_before "review:acme/api#$n"
+    check "... the ledger as it was, in v1's format, and the write landed" u_as_before "review:acme/api#$n"
   done
 
   u_reset
@@ -7244,7 +7247,7 @@ migrations.run(migrations.Context(pathlib.Path(sys.argv[2]), pathlib.Path(sys.ar
   out="$(ub ledger upsert 'review:acme/api#20' --kind review-request --title "after a kill" 2>&1)"
   check "... is put back by the next ledger write, which says so" contains "$out" "was cut short while writes were paused"
   check "... the link at v1 again" u_at "$U_V1"
-  check "... the ledger as it was, in format 1, and the write landed" u_as_before 'review:acme/api#20'
+  check "... the ledger as it was, in v1's format, and the write landed" u_as_before 'review:acme/api#20'
 
   # A kg forget cut short before view.json was saved: the next kg write finishes it, so no backup or
   # rehearsal copy may hold the person until then.
@@ -7523,8 +7526,8 @@ HAND
     _ "$rc" "$u_jobs" "$U" "$bootouts" "$(u_bootouts)"
 
   section update-back "bosun update --back: one step back, what it restores and what it keeps (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,lib/update_back*.py,lib/update.py,lib/update_state.py,lib/update_backups.py,lib/update_summary.py,lib/update_lookup.py,lib/migrations.py,libexec/bosun-update,libexec/bosun-ledger,libexec/bosun-kg'
-  # An install of its own at the origin's v1 (its ledger at format 1, its common.sh without the
-  # connector keys), following upstream's branch b-main: at v2 first (the ledger's format 2, and the kept keys
+  # An install of its own at the origin's v1 (its ledger at format U_LF, its common.sh without the
+  # connector keys), following upstream's branch b-main: at v2 first (the ledger's format U_LN, and the kept keys
   # the update writes to bosun.env), then at v3 (a line of the readme: nothing a version reads the data by).
   mkdir -p "$WORK/b/share" "$WORK/b/state" "$WORK/b/config"
   B="$(cd "$WORK/b" && pwd -P)" # as the update names its folders
@@ -7556,7 +7559,7 @@ HAND
   bb update --yes >"$B/forward.out" 2>&1
   rc=$?
   check "an update to v2 first (exit 0): the ledger migrated, the kept keys written to bosun.env" bash -c '
-    [ "$1" = 0 ] && [ "$(jq -r .version "$2/ledger.json")" = 2 ] && grep -q "^BOSUN_ORCHESTRATOR_CONNECTORS=\"all\"" "$3/bosun.env"' _ "$rc" "$B_STATE" "$B_CONFIG"
+    [ "$1" = 0 ] && [ "$(jq -r .version "$2/ledger.json")" = "$4" ] && grep -q "^BOSUN_ORCHESTRATOR_CONNECTORS=\"all\"" "$3/bosun.env"' _ "$rc" "$B_STATE" "$B_CONFIG" "$U_LN"
   B_V1="$(cd "$B_V1" && pwd -P)"
   B_V2="$(cd "$B_V2" && pwd -P)"
   b_over_id="$(jq -r .id "$B_STATE/update.json")"
@@ -7568,9 +7571,9 @@ HAND
   check "--back --dry-run with v1's folder gone adds no folder, and reads v1 from bosun.git: what it cannot tell yet, said" bash -c '
     [ ! -e "$2" ] && grep -qF "$2 is not there: going back adds it again from bosun.git, at ${3:0:7}" <<<"$1" &&
       grep -q "^Not known in this dry run:" <<<"$1"' _ "$out" "$B_V1" "$U_V1_COMMIT"
-  check "--back --dry-run: its plan goes back over that update, restores the ledger (format 2 -> 1) and says what that loses" bash -c '
+  check "--back --dry-run: its plan goes back over that update, restores the ledger (format $U_LN -> $U_LF) and says what that loses" bash -c '
     grep -q "^Go back ${2:0:7} -> ${3:0:7}, over the update of " <<<"$1" &&
-      grep -q "ledger: format 2 -> 1: restored from that update.s backup; loses 1 change written since (the last at .*), to review:acme/api#32" <<<"$1"' _ "$out" "$U_V2_COMMIT" "$U_V1_COMMIT"
+      grep -q "ledger: format '"$U_LN -> $U_LF"': restored from that update.s backup; loses 1 change written since (the last at .*), to review:acme/api#32" <<<"$1"' _ "$out" "$U_V2_COMMIT" "$U_V1_COMMIT"
   check "... keeps the knowledge base, which both versions read alike" contains "$out" "knowledge: kept, with what was written since (format 1, rules 1 in both)"
   check "... takes back what the update wrote to bosun.env" contains "$out" 'bosun.env: BOSUN_ORCHESTRATOR_CONNECTORS="all" removed'
   check "... and changes nothing" bash -c '[ "$(cd "$1" && pwd -P)" = "$2" ] && jq -e ".kind == \"\" and .step == \"done\"" "$3/update.json" >/dev/null' _ "$B_LINK" "$B_V2" "$B_STATE"
@@ -7579,8 +7582,8 @@ HAND
   check "--back --yes goes back (exit 0): the link at v1" bash -c '[ "$1" = 0 ] && [ "$(cd "$2" && pwd -P)" = "$3" ] || { tail -15 "$4"; exit 1; }' _ "$rc" "$B_LINK" "$B_V1" "$B/back.out"
   check "... v1's folder added again from bosun.git, at its commit, said" bash -c '
     [ "$(git -C "$2" rev-parse HEAD)" = "$3" ] && grep -qF "Added $2 again, the version the last update came from" "$1"' _ "$B/back.out" "$B_V1" "$U_V1_COMMIT"
-  check "... the ledger restored from that update's backup: format 1, without what was written since" bash -c '
-    [ "$(jq -r .version "$1/ledger.json")" = 1 ] && jq -e ".items | has(\"review:acme/api#31\") and (has(\"review:acme/api#32\") | not)" "$1/ledger.json" >/dev/null' _ "$B_STATE"
+  check "... the ledger restored from that update's backup: v1's format, without what was written since" bash -c '
+    [ "$(jq -r .version "$1/ledger.json")" = '"$U_LF"' ] && jq -e ".items | has(\"review:acme/api#31\") and (has(\"review:acme/api#32\") | not)" "$1/ledger.json" >/dev/null' _ "$B_STATE"
   check "... and valid against its journal, as v1 reads it" test "$(bb ledger validate --journal 2>&1)" = "ledger is valid"
   check "... what was written since kept in the backup going back took first" bash -c '
     own="$(jq -r .backup "$1/update.json")" && [ "$own" != "$2" ] && jq -e ".items | has(\"review:acme/api#32\")" "$own/state/ledger.json" >/dev/null' _ "$B_STATE" "$b_over_backup"
@@ -7598,10 +7601,10 @@ HAND
     grep -q "^Update $3 -> $2" <<<"$1" && grep -q "^bosun update --back left this version on " <<<"$1"' _ "$out" "$U_V2_COMMIT" "$U_V1_COMMIT"
   bb update --yes >"$B/forward2.out" 2>&1
   rc=$?
-  check "... and does (exit 0), migrating the ledger again" bash -c '[ "$1" = 0 ] && [ "$(jq -r .version "$2/ledger.json")" = 2 ] || { tail -15 "$3"; exit 1; }' _ "$rc" "$B_STATE" "$B/forward2.out"
+  check "... and does (exit 0), migrating the ledger again" bash -c '[ "$1" = 0 ] && [ "$(jq -r .version "$2/ledger.json")" = "$4" ] || { tail -15 "$3"; exit 1; }' _ "$rc" "$B_STATE" "$B/forward2.out" "$U_LN"
   mv "$B_STATE/backups" "$B/backups.aside"
   check "with the backup a restore needs gone (a kg forget deletes them all), --back is blocked, saying so" \
-    fails_with "the ledger needs the backup that update took (format 2 -> 1), which is gone" bb update --back --dry-run
+    fails_with "the ledger needs the backup that update took (format $U_LN -> $U_LF), which is gone" bb update --back --dry-run
   mv "$B/backups.aside" "$B_STATE/backups"
 
   # Over an update that changes nothing a version reads the data by: everything written since is kept.
@@ -7615,7 +7618,7 @@ HAND
   b_backups="$(find "$B_STATE/backups" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
   out="$(bb update --back --dry-run 2>&1)"
   check "--back over it keeps both stores, with what was written since" bash -c '
-    grep -q "ledger: kept, with what was written since (format 2, rules 2 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
+    grep -q "ledger: kept, with what was written since (format '"$U_LN"', rules 2 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
   bb update --back --yes >"$B/back2.out" 2>&1
   rc=$?
   check "--back --yes (exit 0): the link at v2, nothing frozen, no backup taken" bash -c '
@@ -7629,7 +7632,7 @@ HAND
 
   section update-branch "bosun update --branch: following a branch of the origin, and main again (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,libexec/bosun-update,libexec/bosun-settings,lib/update_back*.py,lib/update_facts.py,lib/update_lookup.py,lib/update_check.py,lib/settings.py,libexec/bosun-ledger'
   # An install of its own at v2, on the releases channel (bosun.env says so), its data v2's (the ledger at
-  # format 2, rules 2). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
+  # format U_LN, rules 2). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format U_LF, older than the
   # data). (A branch older than the data in a store's rules goes through the same target-check as old-x does:
   # tests/unit/test_update_back.py reads the rules from a version's source, test_update_back_plan.py judges them.)
   mkdir -p "$WORK/r/share" "$WORK/r/state" "$WORK/r/config"
@@ -7697,7 +7700,7 @@ HAND
   check "... so bosun update moves to the branch's head (exit 0)" bash -c '[ "$1" = 0 ] && [ "$(cd "$2" && pwd -P)" = "$3" ] || { tail -15 "$4"; exit 1; }' \
     _ "$rc" "$R_LINK" "$(cd "$R_VERSIONS/${U_V3_COMMIT:0:12}" 2>/dev/null && pwd -P)" "$R/try.out"
   check "--branch to a branch whose code is older in a store's format than the data is refused, pointing at --back" bash -c '
-    out="$("$@" update --branch old-x 2>&1)"; [ $? = 1 ] && grep -q "has the ledger at format 1, and the data is at format 2" <<<"$out" &&
+    out="$("$@" update --branch old-x 2>&1)"; [ $? = 1 ] && grep -q "has the ledger at format '"$U_LF"', and the data is at format '"$U_LN"'" <<<"$out" &&
       grep -q "bosun update --back" <<<"$out"' _ "${R_ENV[@]}" "$R_LINK/bin/bosun"
   check "... nothing changed: still following try-x, bosun.env as it was, the version as it was" bash -c '
     [ "$(git --git-dir="$1/bosun.git" config bosun.branch)" = try-x ] && [ "$(cat "$2/bosun.env")" = "$3" ] && [ "$(cd "$4" && pwd -P)" = "$5" ]' \

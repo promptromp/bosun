@@ -116,8 +116,25 @@ class Applied:
         return cls(found["store"], int(found["from"]), int(found["to"]), found["line"])
 
 
-# Every migration, in order (see the module's docstring for what each must do). None yet.
-REGISTRY: tuple[Migration, ...] = ()
+def ledger_2_recommended(_ctx: Context) -> int:
+    """The ledger from format 1 to 2, whose field table syncs a decision's recommended option
+    (`fields.recommended`, `ledger decide --recommend`) and a proposal's recap (`proposal.recap`, `ledger
+    propose --recap`). No ledger of format 1 holds either, as no command wrote them, so nothing on disk
+    changes: `ledger.json` keeps its items and its journal position, and `_apply` records the new format
+    (write_format stamps a saved file again)."""
+    return 0
+
+
+# Every migration, in order (see the module's docstring for what each must do).
+REGISTRY: tuple[Migration, ...] = (
+    Migration(
+        "ledger",
+        1,
+        2,
+        ledger_2_recommended,
+        "{n} items changed (a decision can now carry a recommended option, a proposal a recap)",
+    ),
+)
 # Each store's format in this code, in the order they are migrated (the lock order).
 FORMATS: Mapping[str, int] = {"ledger": ledger.LEDGER_FORMAT, "knowledge": knowledge_store.KNOWLEDGE_FORMAT}
 # Each config key renamed (old, new) or removed (old, ""), in bosun.env; one row per old key, and a

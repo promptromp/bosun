@@ -10,6 +10,7 @@ from the phone, and the guard keeps `bosun phone answer` to the relay."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -154,7 +155,15 @@ def _task_card(item: Mapping[str, Any], action: str) -> Card:
 
 
 def describe(item: Mapping[str, Any]) -> Card:
-    """The card for <item>'s pending proposal (unredacted: facts_of redacts it)."""
+    """The card for <item>'s pending proposal (unredacted: facts_of redacts it): its recap first, when the
+    proposal has one (ledger propose --recap), then what Approve does, so the card's first line says what it
+    is and why it came up."""
+    card = _describe(item)
+    recap = str((item.get("proposal") or {}).get("recap") or "").strip()
+    return dataclasses.replace(card, body=f"{recap}\n\n{card.body}") if recap else card
+
+
+def _describe(item: Mapping[str, Any]) -> Card:
     proposal = item.get("proposal") or {}
     action = str(proposal.get("action") or "")
     spec = proposal.get("spec")

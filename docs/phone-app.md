@@ -151,6 +151,8 @@ Working rows, the screen says "Nothing waiting" and when you last answered.
 
 - the Mac and the window that ask ("Work · invoice-exporter"), and how long ago;
 - the title, in bold;
+- for an orchestrator proposal or a decision, a line saying what it is and why it came up: the first line of the
+  recap the orchestrator stored with it (the page shows the whole recap);
 - for a choice with a recommendation, the recommended answer itself under a small "★ Recommended", cut to two lines.
   **More** opens the card in place: the whole answer, the request's own text, and the other options. **Less** folds
   it again;

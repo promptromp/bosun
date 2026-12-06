@@ -794,7 +794,10 @@ The console's "needs you" lists the open decisions, and the work a decision belo
 applied: `ledger list` and the console say so, and the ledger refuses to finish the work before (unless forced, the
 note naming it); a dropped item takes its open decisions with it.
 
-**Not yet:** a recommended option (the phone's ★; the ledger would need a field, so a format change), a follow-up.
+**Recommended option:** `ledger decide --recommend '<option>'` keeps it on the decision (`recommended`, ledger
+format 2), and the report sends it as the ask's 1-based `recommended` with the category `ASK_CHOICE`, so the phone
+stars it. The decision's `--details` is its recap, and the card shows its first line, as it does a proposal's
+`--recap` (`proposal.recap`, put first in the proposal ask's body). **Not yet:** a follow-up.
 
 **Tests.** bosun: `tests/unit/test_decisions.py` (the commands, the option checks, the states, my words only),
 `tests/unit/test_phone_decisions.py` (the report's ask, a new ask when reopened, the answer by option and in words,

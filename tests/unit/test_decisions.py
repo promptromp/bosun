@@ -206,3 +206,36 @@ def test_finishing_anyway_names_the_decision_left(state: Path) -> None:
     run("transition", TASK, "done", "--note", "finished", "--force-open-outreach")
     note = items(state)[TASK]["history"][-1]["note"]
     assert f"[finished while waiting on: {decision_id}]" in note
+
+
+def test_a_recommended_option_is_kept_and_marked(state: Path) -> None:
+    """sx1z9e: the option I am advised to take (the phone's star), one of the options as written."""
+    output: str = run("decide", TASK, "--subject", "Layout?", "--option", OPTIONS[0], "--option", OPTIONS[1],
+                      "--recommend", f" {OPTIONS[1]} ")  # fmt: skip
+    decision_id = output.splitlines()[0]
+    item = items(state)[decision_id]
+    assert item["fields"]["recommended"] == OPTIONS[1]
+    assert decisions.recommended_index(item["fields"]) == 2
+    assert f"{OPTIONS[1]} (recommended)" in run("decisions")
+    assert run("validate", "--journal") == ("ledger is valid", 0)
+
+
+@pytest.mark.parametrize(
+    ("options", "recommend", "why"),
+    [(OPTIONS, "6c: neither", "not one of the options"), ((), "6a", "has none")],
+)
+def test_a_recommendation_that_is_no_option_is_refused(
+    state: Path, options: tuple[str, ...], recommend: str, why: str
+) -> None:
+    before = items(state)
+    argv = ["decide", TASK, "--subject", "Layout?", "--recommend", recommend]
+    for option in options:
+        argv += ["--option", option]
+    with pytest.raises(ledger.LedgerError, match=why):
+        run(*argv)
+    assert items(state) == before
+
+
+def test_without_a_recommendation_there_is_no_index() -> None:
+    assert decisions.recommended_index({"options": list(OPTIONS)}) is None
+    assert decisions.recommended_index({"options": list(OPTIONS), "recommended": "gone"}) is None

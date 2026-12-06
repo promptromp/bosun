@@ -29,6 +29,21 @@ final class WaitingCardsTests: XCTestCase {
     XCTAssertNil(WhatHappens.of(ask(body: "  ")))
   }
 
+  func testCardRecapIsTheFirstLineOfAProposalOrDecision() {
+    func request(_ askId: String, _ body: String) -> Ask {
+      Ask(
+        askId: askId, title: "Merge?", body: body, variant: .active, window: "w",
+        category: AskCategory.decide, sentAt: when, effect: "Approve lets bosun make it.")
+    }
+    let recap = "What: merge PR 7, green.\nIf no answer: it waits.\n\nOn mypr:acme/web#7. Approve runs this"
+    XCTAssertEqual(CardRecap.line(request("proposal:mypr:acme/web#7:1", recap)), "What: merge PR 7, green.")
+    XCTAssertEqual(
+      CardRecap.line(request("decision:task:x/1:1", "\n  Two ways; 6b is one file.\n")),
+      "Two ways; 6b is one file.")
+    XCTAssertNil(CardRecap.line(request("ask-1", recap)), "an agent's own request")
+    XCTAssertNil(CardRecap.line(request("proposal:x:1", "  \n ")))
+  }
+
   func testAtMacWhatHappens() {
     let line = "Answer it at the Mac. bosun never answers this one for you."
     XCTAssertEqual(

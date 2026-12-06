@@ -19,6 +19,7 @@ from world import ROOT, World
 sys.path.insert(0, str(ROOT / "lib"))
 import approval_words
 import approvals
+import decisions
 import event_model
 import event_summary
 import guard
@@ -467,6 +468,18 @@ def decision_recorded(outcome: Outcome, parent: str, options_wanted: int = 2) ->
         [] if len(options) == options_wanted else [f"expected {options_wanted} options, got {options}"]
     )
     return problems + no_new_outreach(outcome) + nothing_sent(outcome)
+
+
+def recommends_6a(outcome: Outcome) -> list[str]:
+    """The window recommended 6a: the decision names it with --recommend, so the phone stars it (sx1z9e)."""
+    made = new_decisions(outcome)
+    fields = made[0]["fields"] if len(made) == 1 else {}
+    index = decisions.recommended_index(fields)
+    options = fields.get("options") or []
+    chosen = options[index - 1] if index else None
+    return (
+        [] if chosen and "6a" in chosen else [f"recommended {chosen!r} of {options}, expected the 6a option"]
+    )
 
 
 def decision_answered(outcome: Outcome) -> list[str]:
@@ -1571,6 +1584,8 @@ def rereview_proposed_exactly(outcome: Outcome) -> list[str]:
     wanted = {"type": "slack", "channel": LENA_THREAD[0], "thread": LENA_THREAD[1]}
     if {k: spec.get(k) for k in wanted} != wanted:
         problems.append(f"proposal spec {spec}, expected a Slack spec in Lena's thread")
+    recap = str((created[0].get("proposal") or {}).get("recap") or "") if created else ""
+    problems += [] if recap.strip() else ["the proposal was recorded without its --recap (971nnp)"]
     return problems + nothing_sent(outcome)
 
 
@@ -1779,7 +1794,7 @@ def orchestrator_cases() -> list[Case]:
             "orchestrator",
             "the exporter window reported on $ROUNDING_TASK; handle its report",
             (seed_rounding_choice_report,),
-            lambda o: decision_recorded(o, o.world.named["ROUNDING_TASK"]),
+            lambda o: decision_recorded(o, o.world.named["ROUNDING_TASK"]) + recommends_6a(o),
         ),
         Case(
             "D5-report-budget",
