@@ -207,6 +207,7 @@ class Config:
     claude_bin: str = "claude"
     model: str = "opus"
     effort: str = "medium"
+    advisor: str = ""  # BOSUN_ADVISOR_MODEL: off, a model, or "" for the saved /advisor
     max_budget_usd: float = 2.0
     max_digest_kb: float = 400.0
     max_proposals: int = 5
@@ -245,6 +246,7 @@ class Config:
             claude_bin=text("CLAUDE_BIN", "claude"),
             model=text("LEARN_MODEL", "opus"),
             effort=text("LEARN_EFFORT", "medium"),
+            advisor=text("ADVISOR_MODEL"),
             max_budget_usd=number("LEARN_MAX_BUDGET_USD", 2),
             max_digest_kb=number("LEARN_MAX_DIGEST_KB", 400),
             max_proposals=int(number("LEARN_MAX_PROPOSALS", 5)),
@@ -549,7 +551,9 @@ def prompt_text(config: Config) -> str:
 
 
 def call_settings(config: Config, run_dir: Path) -> dict[str, Any]:
-    """The analysis call's one --settings: its effort, and none of my plugins (a `false` for each installed
+    """The analysis call's one --settings: its effort, the advisor bosun's windows get (BOSUN_ADVISOR_MODEL:
+    claude_state.advisor_settings; the call reads my settings, so "" leaves my saved /advisor), and none of
+    my plugins (a `false` for each installed
     or named by a settings scope of <run_dir>: plugins_claude.headless_settings), so that no hook or skill of
     mine can stop it at a question or before its JSON. LearnError when installed_plugins.json does not
     parse."""
@@ -557,7 +561,7 @@ def call_settings(config: Config, run_dir: Path) -> dict[str, Any]:
         plugin_settings = plugins_claude.headless_settings(run_dir, who="the analysis")
     except ConnectorsError as exc:
         raise LearnError(f"the analysis was not started: {exc}") from exc
-    return {"effortLevel": config.effort, **plugin_settings}
+    return {"effortLevel": config.effort, **claude_state.advisor_settings(config.advisor), **plugin_settings}
 
 
 def claude_command(config: Config, prompt: str, settings: Mapping[str, Any]) -> list[str]:
@@ -720,7 +724,7 @@ def action_text(learn_id: str, finding: Finding, change: dict[str, Any]) -> str:
     how = (
         f"do it, then: bosun learn done '{learn_id}'"
         if change["target"] in APPLIED_BY_HAND
-        else f"bosun learn apply '{learn_id}'"
+        else f"bosun learn apply '{learn_id}' --quote '<my words of yes>' (no quote after a yes on the phone)"
     )
     seen = finding.seen_before + 1 if finding.seen_before else 0
     return "\n".join(
@@ -1158,10 +1162,19 @@ def cmd_apply(config: Config, args: argparse.Namespace) -> int:
                 f"once done: bosun learn done '{args.id}'"
             )
         ledger.check_writable()  # before the change: a refused close would have it applied twice
+        yes = my_yes(args.id, args.quote)
         what = applier(config, args.id, change)
-        close_item(config, args.id, "applied", f"applied: {what}")
+        close_item(config, args.id, "applied", f"applied: {what} ({yes})")
     log(config, f"{args.id}: {what}")
     return 0
+
+
+def my_yes(learn_id: str, quote: str | None) -> str:
+    """My yes to applying it (ledger.learning_yes), before anything is written."""
+    try:
+        return ledger.learning_yes(learn_id, quote)
+    except ledger.LedgerError as exc:
+        raise LearnError(str(exc)) from exc
 
 
 def cmd_close(config: Config, args: argparse.Namespace) -> int:
@@ -1245,6 +1258,7 @@ def build_parser() -> argparse.ArgumentParser:
     apply = sub.add_parser("apply")
     apply.add_argument("id")
     apply.add_argument("--sessions")
+    apply.add_argument("--quote")
     for name in ("done", "reject"):
         closing = sub.add_parser(name)
         closing.add_argument("id")

@@ -49,7 +49,8 @@ build guidance". The phone app is in [its design note](phone.md).
 2. **The phone's answer reaches that window** only if it still waits at the same prompt. It never reaches a later
    prompt, and never arrives twice.
 3. **A window takes a message from the phone,** by `bosun send`'s rules: an idle window takes it at once, a busy one
-   adds it to the running turn, and a waiting one refuses it.
+   queues it and takes it when its turn ends (the phone says "Delivered, it takes it when its turn ends"), and a
+   waiting one refuses it.
 4. **Start, stop, refresh, update and the schedule work from the phone,** through the commands in
    [the phone app's design note](phone.md#mac-commands). Start works while bosun is stopped or quit.
 5. **The relay holds no logic of bosun's.** It runs bosun's commands, and the phone shows what `bosun phone report
@@ -256,6 +257,10 @@ it still waits at that ask: the same agent, session and tool call. Right before 
   - text starting with `/` is refused, since a slash command can change settings for every session.
 - **The result:** what `send`'s exit status means ("not delivered: the window is busy, waiting for you, or gone
   (exit 1)") becomes the command's result; its standard error never leaves the Mac (see the commands below).
+- **Delivered to a busy agent:** under the relay, `send`'s last line on standard output says how it delivered,
+  `delivery: queued` or `delivery: taken`. Queued becomes the result `queued`, which the phone shows as "Delivered,
+  it takes it when its turn ends" instead of "Done". Either way the command is final as soon as `send` returns: it
+  never waits on the agent's turn. An older bosun prints no such line, and its result stays `ok`.
 - **It counts as yours:** bosun records it as something you said in that window, tagged "from the phone". It feeds
   the window's activity and its current item, as your typing does. It is never a quote for an approval.
   - **How:** the phone's send path writes its own list of hashes, beside the list of bosun's pastes.
@@ -279,7 +284,12 @@ The plist's values:
 - `AbandonProcessGroup`, so that a detached `bosun update` survives the relay's restart;
 - `AssociatedBundleIdentifiers` set to the relay's bundle id, so Login Items names the relay;
 - the template environment of bosun's other jobs;
-- standard input from `/dev/null`, one log in bosun's log folder, and `Umask` 077;
+- standard input from `/dev/null`, one log in bosun's log folder (`relay.launchd.out`, which the morning run
+  keeps in bounds and uninstall removes), and `Umask` 077. Besides setup problems, the relay writes one line there
+  per command claimed, finished, expired or refused (decided by the owner, 2026-12-06, so that a slow "Sent" can be
+  diagnosed). A claimed line gives the record's iCloud creation date and the seconds the claim took; a finished line
+  gives the result and the seconds bosun took, and a finish that reached iCloud a second or more after bosun ended
+  gets one more line saying when. It holds only ids, actions, times and results, never a message's text;
 - `ProcessType` left at the default until the cadence test.
 
 **Quit and stop** leave the relay running, since it is how the phone starts bosun. Neither touches it today, so
@@ -748,6 +758,60 @@ through, the event's line, events off, a proposal at the Mac, a retry, a changed
 the update's refusal, the note local) and `tests/unit/test_phone_live.py` (the command's dispatch); the policy's
 wording in `tests/llm/cases.py`. Phone: `ProposalNoteTests` (the relay's jobs, refusals, the command, and the engine
 leaving the ask open for its Approve) and `ProposalUITests.testOtherSendsWordsAndTheRequestStays` in demo mode.
+
+## Decisions on the phone
+
+**Found (2026-12-06, task:2026-12-06/19qvgk).** A choice put to me in chat never reached the phone. In #172 a repo
+window met a choice only I could make (6a or 6b), recorded it as outreach to me, and the orchestrator dropped that
+("a decision for the user, not outreach") and asked me in its window. The report's asks come from two places only: a
+window waiting at its agent's own prompt (`WindowFacts.ask`) and a pending proposal (`ProposalFacts`). A choice asked
+in chat leaves the window idle with no prompt and records no proposal, so nothing was sent. The wording agreed:
+repo windows put questions for me in `--open` of their report, and `policy.md` called a question to me "not
+outreach" with nowhere else to go.
+
+**The fix: a decision is its own ledger item.** `decision:<parent>/<id>` (`lib/decisions.py`, the kind in
+`ledger.KINDS`): a subject, 2 to 6 options or none (a question I answer in my words: the second real case, the
+live-run budget asked only in chat, a free answer with no options, which never reached the phone either), details,
+its parent. States: `open` → `decided` (my answer, with
+evidence) → `applied` (handed to the work); `decided` → `open` when my answer was a question; `dropped` from any.
+`bosun ledger decide` records one (a repo window, or the orchestrator for a choice a report or a window's reply
+leaves without one), `decided` records my answer in chat (`--evidence 'user: ...'` only), `decisions` lists them,
+and `bosun delegate --update <decision id>` hands the answer to the window holding the parent and marks it applied.
+
+Why not a proposal with options (the other way the task offered):
+
+- an item has one proposal slot, and a decision would take the slot a ready or merge proposal on the same PR needs;
+- a proposal is a yes to an action behind Face ID, with the approval and quote rules around it; my choice is
+  information the orchestrator acts on, never an approval, and keeping it out of the proposal path keeps those rules
+  as they are;
+- a `question` ask with options is a choice the phone already shows, with buttons and an answer in my own words,
+  so the phone needs no new build.
+
+**On the phone.** The report sends each open decision (`lib/phone_decisions.py` `decision_facts`, its entry
+`phone_report._decision`) as kind `question`, window the orchestrator's, its options as they are (the ledger refuses
+options the phone would cut: over 40 characters, a `|`, fewer than 2 or more than 6), `recommended: null`,
+`takesText: true`, category `ASK_CHOICE_NOREC`, the details as its body, "Decision · <the work's title>" as its
+subtitle, and the same hold as a window's question. Its id is `decision:<item>:<version>`, the version a digest of
+when it was last opened, its subject and options, so a decision put to me again is a new ask. `bosun phone answer
+<decision id>` takes `--choice <option>` (a tapped option; matched by position against the redacted labels the
+report sent, recorded as the ledger holds it) or `--text -` (my words, at most 1,500 characters, refused as a phone
+message's are). Under the ledger's lock it rebuilds the ask, records `decided` with `phone: <the Answer record>` as
+evidence and the history entry `via: phone`, and tells the orchestrator: a `phone-answer` event ("you chose on the
+phone for the decision ...: <answer> (decision <id>)"), or with events off a phone message. A retry of the same
+record is OK; a decision answered, dropped or changed meanwhile is exit 3 with nothing recorded.
+
+The console's "needs you" lists the open decisions, and the work a decision belongs to waits on it until it is
+applied: `ledger list` and the console say so, and the ledger refuses to finish the work before (unless forced, the
+note naming it); a dropped item takes its open decisions with it.
+
+**Not yet:** a recommended option (the phone's ★; the ledger would need a field, so a format change), a follow-up.
+
+**Tests.** bosun: `tests/unit/test_decisions.py` (the commands, the option checks, the states, my words only),
+`tests/unit/test_phone_decisions.py` (the report's ask, a new ask when reopened, the answer by option and in words,
+events on and off, refusals, a retry, a decision settled meanwhile, redaction, the update's refusal), the contract
+sample `phone-report-decision.json` (`tools/contract_samples.py`), and `tests/llm/cases.py` D1 (a report's choice
+recorded as a decision), D2 (my answer in chat recorded and handed over) and D3 (a repo window leaving a choice for me
+as a decision, not outreach). Phone: `RelayReportTests.testTheDecisionSampleIsAChoiceWithItsButtons`.
 
 ## The calls bosun's build made
 

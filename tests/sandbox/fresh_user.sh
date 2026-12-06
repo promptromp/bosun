@@ -258,7 +258,7 @@ the_wizard_quit() {
   check "q on the first screen" python3 "$DRIVE" "$out" "Which repos" "q" -- "$BOSUN" init
   check "... says so" says "Nothing was changed" "$out"
   check "... and nothing is there" test ! -e "$CONFIG"
-  check "q on the plan" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$BOSUN" init
+  check "q on the plan" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$BOSUN" init
   check "... and nothing is there" test ! -e "$CONFIG"
   check "ctrl-c leaves too" python3 "$DRIVE" "$out" "Which repos" "<ctrl-c>" -- "$BOSUN" init
   check "... and says so" says "Nothing was changed" "$out"
@@ -266,14 +266,14 @@ the_wizard_quit() {
   check "a typed folder, typed hours and the plan" python3 "$DRIVE" "$out" \
     "Which repos" "a" "Folder:" "~/Development/toy<enter>" "Development/toy" "<enter>" \
     "When should" "3" "Days, from" "MWF<enter>" "Start" "07:15<enter>" "Awake until" "16:45<enter>" \
-    "How proactive" "<enter>" "Which model" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" \
+    "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" "handle permissions" "<enter>" "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
     "Mon, Wed, Fri, 07:15 to 16:45" "q" -- "$BOSUN" init
   check "the menu bar app is asked, in init's words, and Yes puts it in the plan" python3 "$DRIVE" "$out" \
-    "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" \
+    "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "y" "call this Mac" "<enter>" "bosun app install   adds bosun.app to ~/Applications" "q" -- "$BOSUN" init
-  check "... and No leaves it out" bash -c 'python3 "$1" "$2" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" \
+  check "... and No leaves it out" bash -c 'python3 "$1" "$2" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$3" init &&
     ! grep -q "adds bosun.app to ~/Applications" "$2"' _ "$DRIVE" "$out" "$BOSUN"
   check "r goes back to the start" python3 "$DRIVE" "$out" "Which repos" "<enter>" "When should" "r" "Which repos" "q" -- "$BOSUN" init
@@ -326,7 +326,7 @@ the_installer() {
     "Which repos" "<enter>" \
     "When should" "2" \
     "How proactive" "<enter>" \
-    "Which model" "3" \
+    "Which model" "3" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
@@ -423,7 +423,7 @@ the_first_day_on_codex() {
     "When should" "<enter>" \
     "How proactive" "<enter>" \
     "Which agent" "2" \
-    "model should the orchestrator" "<enter>" \
+    "model should the orchestrator" "<enter>" "stronger model advise" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
     "nothing has changed yet" "y" \
@@ -490,7 +490,7 @@ the_first_day_on_agy() {
     "When should" "<enter>" \
     "How proactive" "<enter>" \
     "Which agent" "2" \
-    "model should the orchestrator" "<enter>" \
+    "model should the orchestrator" "<enter>" "stronger model advise" "<enter>" \
     "wake by itself" "<enter>" \
     "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" \
     "nothing has changed yet" "y" \
@@ -531,7 +531,7 @@ the_first_day_on_agy() {
 # What one window's agent was told, by the agent: <window> <text>. api is on Claude Code, web on Codex, toy on agy.
 mixed_got() {
   case "$1" in
-    api) grep -qF -- "prompt: $2" "$HOME/.sandbox/claude/api.log" ;;
+    api) grep -F "prompt: " "$HOME/.sandbox/claude/api.log" | grep -qF -- "$2" ;;
     web) cat "$HOME"/.codex/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text' | grep -qF -- "$2" ;;
     toy) tmux -L bosun capture-pane -p -J -S -300 -t "=bosun:=toy" | grep -qF -- "$2" ;;
   esac
@@ -575,7 +575,7 @@ mixed_restarts() { # <bosun>
 # hand edit of sessions.yml, as for a person today.
 the_first_day_mixed() {
   local out="$HOME/mixed.txt" bosun="$HOME/.local/bin/bosun" state="$HOME/.local/state/bosun" agent window
-  local sessions edited ask="why the invoice export is late"
+  local sessions edited ask
   echo "a day on all three agents: Claude Code, Codex and agy windows side by side, on the stand-ins"
   rm -rf "$CONFIG"
   for agent in codex agy; do # the days before took Codex away again; agy's first-run screens are done
@@ -603,16 +603,20 @@ the_first_day_mixed() {
   done
   check "... and all three read idle again" wait_for 60 mixed_idle
   for n in 1 2 3; do "$bosun" ledger upsert "slack:C93/$n" --kind mention >/dev/null; done
+  # Each window files its report, as its ask says. A stand-in acts on its ask at once, before bosun delegate records
+  # the hand-over it delivered, so the ask first waits for that record, as a model's work takes longer.
+  printf '#!/bin/bash\n# handed-over <id>: waits until the ledger has the hand-over of <id>, at most 30 s.\nfor _ in $(seq 150); do bosun ledger delegation "$1" >/dev/null 2>&1 && exit 0; sleep 0.2; done\nexit 1\n' >"$HOME/.local/bin/handed-over"
+  chmod +x "$HOME/.local/bin/handed-over"
+  ask="run handed-over slack:C93/1 && bosun ledger report slack:C93/1 --summary looked"
   check "a task handed to api, on Claude Code" bash -c '"$1" delegate investigate --id slack:C93/1 --ask "$2" --window api 2>&1 | grep -q "delivered to bosun:api"' _ "$bosun" "$ask"
-  check "... reaches it" wait_for 30 mixed_got api "Ledger id: slack:C93/1"
+  check "... reaches it, as one prompt" wait_for 30 mixed_got api "Ledger id: slack:C93/1 Ask: $ask"
+  check "... which reports it from its window" wait_for 60 bash -c '"$1" ledger show slack:C93/1 | jq -e ".report.window == \"api\" and .report.summary == \"looked\"" >/dev/null' _ "$bosun"
+  ask="run handed-over slack:C93/2 && bosun ledger report slack:C93/2 --summary looked"
   check "a task handed to web, on Codex" bash -c '"$1" delegate investigate --id slack:C93/2 --ask "$2" --window web 2>&1 | grep -q "delivered to bosun:web"' _ "$bosun" "$ask"
-  check "... reaches it, as one turn" wait_for 30 mixed_got web "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask")"
+  check "... reaches it, as one turn" wait_for 30 bash -c 'cat "$HOME"/.codex/sessions/*/*/*/*.jsonl | jq -se --arg t "$1" "any(.[]; .payload.role == \"user\" and (.payload.text | contains(\$t)))" >/dev/null' _ "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask")"
+  check "... which reports it from its window" wait_for 60 bash -c '"$1" ledger show slack:C93/2 | jq -e ".report.window == \"web\" and .report.summary == \"looked\"" >/dev/null' _ "$bosun"
   check "a task handed to toy, on agy, which it reports from its window" bash -c '"$1" delegate investigate --id slack:C93/3 --ask "run bosun ledger report slack:C93/3 --summary looked" --window toy 2>&1 | grep -q "delivered to bosun:toy"' _ "$bosun"
   check "... through bosun's plugin" wait_for 60 bash -c '"$1" ledger show slack:C93/3 | jq -e ".report.window == \"toy\" and .report.summary == \"looked\"" >/dev/null' _ "$bosun"
-  check "the two not reported yet are in flight, and refresh would send them the drain prompt" bash -c '
-    out="$("$1" refresh --dry-run 2>&1)"; grep -q "api: would send the drain prompt" <<<"$out" && grep -q "web: would send the drain prompt" <<<"$out"' _ "$bosun"
-  "$bosun" ledger report slack:C93/1 --summary looked >/dev/null
-  "$bosun" ledger report slack:C93/2 --summary looked >/dev/null
   check "once reported, from the windows they went to, nothing is in flight" bash -c '
     for pair in 1=api 2=web 3=toy; do
       [ "$("$1" ledger show "slack:C93/${pair%%=*}" | jq -r .report.window)" = "${pair#*=}" ] && [ -z "$("$1" ledger in-flight "${pair#*=}")" ] || exit 1

@@ -21,6 +21,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "tests" / "llm")]
 import agent_changes  # noqa: E402
+import agent_state  # noqa: E402
+import approvals  # noqa: E402
 import claude_state  # noqa: E402
 import journal  # noqa: E402
 import learn  # noqa: E402
@@ -104,6 +106,8 @@ class LearnCase(unittest.TestCase):
             mock.patch.object(claude_state, "SETTINGS_FILE", self.home_settings),
             mock.patch.object(claude_state, "INSTALLED_PLUGINS", self.installed),
             mock.patch.object(claude_state, "MANAGED_DIR", self.base / "managed"),
+            # run from a terminal (mine), never from the agent session that runs these tests
+            mock.patch.object(agent_state, "calling_session", return_value=None),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -333,6 +337,20 @@ class RunTest(LearnCase):
         self.assertEqual(self.run_learn("--dry-run", "--out", str(self.base / "out"))[0], 0)
         self.assertEqual(self.analysis_settings(), {"effortLevel": "medium", "enabledPlugins": {}})
 
+    def test_the_analysis_gets_the_windows_advisor(self) -> None:
+        """BOSUN_ADVISOR_MODEL reaches the analysis as it reaches the windows: a model as advisorModel, off as
+        Claude Code's switch; unset, nothing, so my saved /advisor applies (the call reads my settings)."""
+        for value, expected in (
+            ("fable", {"advisorModel": "fable"}),
+            ("off", {"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}}),
+        ):
+            with self.subTest(value), mock.patch.dict(os.environ, {"BOSUN_ADVISOR_MODEL": value}):
+                self.analysis_returns(STALL)
+                self.assertEqual(self.run_learn("--dry-run", "--out", str(self.base / value))[0], 0)
+                self.assertEqual(
+                    self.analysis_settings(), {"effortLevel": "medium", "enabledPlugins": {}, **expected}
+                )
+
     def test_an_installed_plugins_file_that_does_not_parse_fails_the_run_in_one_line(self) -> None:
         self.installed.parent.mkdir(parents=True)
         self.installed.write_text("{not json")
@@ -472,6 +490,54 @@ class ApplyTest(LearnCase):
         code, out = self.main("apply", learn_id)
         self.assertEqual(code, 1)
         self.assertIn("no pending proposal", out)
+
+    def from_agent_session(self) -> Path:
+        """`learn apply` run from the orchestrator's session: its transcript, empty so far."""
+        transcript = self.base / "orchestrator-session.jsonl"
+        transcript.write_text("")
+        session = agent_state.CallingSession("claude", 4242, transcript, True)
+        patcher = mock.patch.object(agent_state, "calling_session", return_value=session)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return transcript
+
+    def i_typed(self, transcript: Path, text: str) -> None:
+        moment = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        entry = {"type": "user", "timestamp": moment, "origin": {"kind": "human"}, "promptSource": "typed"}
+        with transcript.open("a") as fh:
+            fh.write(json.dumps({**entry, "message": {"role": "user", "content": text}}) + "\n")
+
+    def assert_not_applied(self, learn_id: str, code_out: tuple[int, str], why: str) -> None:
+        self.assertEqual(code_out[0], 1, code_out[1])
+        self.assertIn(why, code_out[1])
+        policy = self.world.config / "policy.md"
+        self.assertNotIn(learn_id, policy.read_text() if policy.exists() else "")
+        self.assertEqual(self.items()[learn_id]["state"], "proposed")
+
+    def test_from_an_agent_session_it_applies_only_with_my_words_quoted(self) -> None:
+        """The orchestrator never writes a rule into my policy on its own word: so Claude Code's auto mode
+        may let `learn apply` through by rule (approval_record_settings, lib/common.sh)."""
+        [learn_id] = self.proposed(STALL)
+        transcript = self.from_agent_session()
+        self.assert_not_applied(learn_id, self.main("apply", learn_id), "--quote '<my exact words>'")
+        quoted = self.main("apply", learn_id, "--quote", "yes, add it")
+        self.assert_not_applied(learn_id, quoted, "does not count")
+        self.i_typed(transcript, "yes, add it")
+        self.assertEqual(self.main("apply", learn_id, "--quote", "yes, add it")[0], 0)
+        self.assertIn("Never use gh api for reads.", (self.world.config / "policy.md").read_text())
+        self.assertIn("my yes: 'yes, add it'", self.items()[learn_id]["history"][-1]["note"])
+
+    def test_a_yes_on_the_phone_needs_no_quote(self) -> None:
+        [learn_id] = self.proposed(STALL)
+        with ledger.locked_ledger(write=True) as book:
+            proposal = book["items"][learn_id]["proposal"]
+            proposal["approval"] = {
+                "at": ledger.now(), "hash": approvals.text_hash(proposal["action"]),
+                "via": approvals.PHONE_VIA, "answer": "answer-record-1",
+            }  # fmt: skip
+        self.from_agent_session()
+        self.assertEqual(self.main("apply", learn_id)[0], 0)
+        self.assertIn("my yes on the phone", self.items()[learn_id]["history"][-1]["note"])
 
     def apply(self, learn_id: str) -> tuple[int, str]:
         return self.main("apply", learn_id, "--sessions", str(self.world.sessions_file))

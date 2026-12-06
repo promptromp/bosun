@@ -61,6 +61,10 @@ struct RootView: View {
       await model.loadAsks()
       await model.loadMacs()
     }
+    // A link to a page of Waiting (the Lock Screen card's or the Live Activity's Other… or long command) shows it,
+    // whichever tab was in front.
+    .onChange(of: router.otherAskId) { _, id in if id != nil { selection = .waiting } }
+    .onChange(of: router.reviewAskId) { _, id in if id != nil { selection = .waiting } }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
         Task {

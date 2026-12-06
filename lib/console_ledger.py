@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity
 import approvals
+import decisions
 import ledger
 import lineage
 import tickets
@@ -84,6 +85,7 @@ class LedgerView:
     sources: dict[str, Any]
     resolver: workstreams.Resolver  # each item's workstream (explicit, inherited, epic, rule)
     fyi: dict[str, list[str]]  # another team's ticket id -> its mismatches, as FYI (never needs me)
+    decisions: dict[str, list[Item]] = dataclasses.field(default_factory=dict)  # by parent, oldest first
 
     @classmethod
     def of(
@@ -107,6 +109,7 @@ class LedgerView:
             dict(data.get("sources") or {}),
             workstreams.Resolver(items, rules, index),
             not_ours(found, mismatches),
+            decision_children(items.values()),
         )
 
 
@@ -115,6 +118,16 @@ def not_ours(found: Mapping[str, list[str]], ours: Mapping[str, list[str]]) -> d
     return {
         key: [tickets.NOT_OURS + hint for hint in hints] for key, hints in found.items() if key not in ours
     }
+
+
+def decision_children(items: Iterable[Item]) -> dict[str, list[Item]]:
+    """Every decision (lib/decisions.py) by the item it belongs to, oldest first."""
+    grouped: dict[str, list[Item]] = {}
+    for item in sorted(items, key=lambda i: str(i.get("created_at", ""))):
+        parent = (item.get("fields") or {}).get("parent")
+        if decisions.is_decision(item) and parent:
+            grouped.setdefault(str(parent), []).append(item)
+    return grouped
 
 
 def outreach_children(items: Iterable[Item]) -> dict[str, list[Item]]:
@@ -159,7 +172,8 @@ def flagged_items(
 
 def waiting_on(item: Item, view: LedgerView) -> list[dict[str, str]]:
     """Who or what the item waits on: an outreach's recipient once sent; for other items, their open
-    outreach (with its recipient) and the open items they are blocked_by."""
+    outreach (with its recipient), their decisions not yet applied (mine while open, then the window's
+    that holds the item), and the open items they are blocked_by."""
     fields = item.get("fields") or {}
     if item.get("kind") == ledger.OUTREACH_KIND:
         sent = item.get("state") in WAITING_STATES[ledger.OUTREACH_KIND]
@@ -169,10 +183,21 @@ def waiting_on(item: Item, view: LedgerView) -> list[dict[str, str]]:
         for o in view.outreach.get(item["id"], [])
         if item_open(o)
     ]
+    found += decision_waits(item, view)
     found += [
         {"id": b["id"], "who": "", "state": b["state"]}
         for b in lineage.open_blockers(view.items, view.index, item["id"], item_open)
     ]
+    return found
+
+
+def decision_waits(item: Item, view: LedgerView) -> list[dict[str, str]]:
+    """<item>'s decisions not yet applied: mine to answer while open, then the window's to apply."""
+    found = []
+    for decision in view.decisions.get(item["id"], []):
+        if item_open(decision):
+            who = f"your decision: {decision.get('title') or ''}" if waits_on_me(decision) else ""
+            found.append({"id": decision["id"], "who": who, "state": decision["state"]})
     return found
 
 
@@ -182,7 +207,7 @@ def waits_on_me(item: Item) -> bool:
     makes the call) or carried out (closing): an outreach message approved or sent no longer
     waits on me."""
     proposal = item.get("proposal")
-    if approvals.needs_you_now(item):
+    if approvals.needs_you_now(item) or (decisions.is_decision(item) and item.get("state") == decisions.OPEN):
         return True
     handed_off = approvals.proposal_status(proposal) in (approvals.APPROVED_UNUSED, approvals.USED) or (
         approvals.needs_you(proposal)  # covered by a pre-approval: bosun makes the call once ready
@@ -802,6 +827,31 @@ def in_flight_entries(view: LedgerView) -> list[dict[str, Any]]:
     ]
 
 
+def _text(value: Any) -> str:
+    return str(value or "")
+
+
+def decision_entry(view: LedgerView, item: Item) -> dict[str, Any]:
+    """An open decision as needs-you lists it: the choice, its options (none: my words) and its parent."""
+    fields = item.get("fields") or {}
+    parent = _text(fields.get("parent"))
+    return {
+        "id": item["id"],
+        "subject": _text(fields.get("subject")) or _text(item.get("title")),
+        "options": [str(option) for option in fields.get("options") or []],
+        "details": _text(fields.get("details")),
+        "parent": parent,
+        "parent_title": _text((view.items.get(parent) or {}).get("title")),
+        "opened": _text(item.get("created_at")),
+    }
+
+
+def decision_entries(view: LedgerView) -> list[dict[str, Any]]:
+    """The open decisions, oldest first: each a choice only I can make."""
+    found = [i for i in view.items.values() if decisions.is_decision(i) and i.get("state") == decisions.OPEN]
+    return [decision_entry(view, i) for i in sorted(found, key=lambda i: str(i.get("created_at", "")))]
+
+
 def needs_you_model(
     data: Mapping[str, Any],
     windows: list[dict[str, Any]] | None = None,
@@ -810,20 +860,23 @@ def needs_you_model(
     """/api/needs-you: what waits on me. Proposals awaiting my approval with the exact action
     (oldest first; one whose approved call failed too, it needs a new approval), outreach whose
     message awaits my approval, the items a mismatch of a ticket we own (<owned>) asks me to decide
-    on (one entry per item, as the list's "needs me" group counts them), and the windows waiting at
+    on (one entry per item, as the list's "needs me" group counts them), the open decisions (a choice
+    only I can make, lib/decisions.py, oldest first), and the windows waiting at
     a prompt (lib/console_sessions.py; None when the live readers could not say). The count is of
     distinct items, plus the windows. Approved proposals (the call not made yet, or made and
     closing) are listed under in_flight, not counted."""
     view = LedgerView.of(data, owned=owned)
     proposals, outreach = pending_entries(view)
     mismatches = [mismatch_entry(view, item_id, view.flagged[item_id]) for item_id in sorted(view.flagged)]
-    items = {entry["id"] for entry in [*proposals, *outreach, *mismatches]}
+    open_decisions = decision_entries(view)
+    items = {entry["id"] for entry in [*proposals, *outreach, *mismatches, *open_decisions]}
     return {
         "count": len(items) + len(windows or []),
         "items": len(items),
         "proposals": proposals,
         "outreach": outreach,
         "mismatches": mismatches,
+        "decisions": open_decisions,
         "in_flight": in_flight_entries(view),
         "windows": windows,
     }

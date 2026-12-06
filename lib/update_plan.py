@@ -20,6 +20,7 @@ import migrations
 
 PROMPTS = (
     "orchestrator/policy.md",
+    "orchestrator/effort.md",
     "orchestrator/knowledge.md",
     "orchestrator/repo-window.md",
     "orchestrator/plugin/commands/chores.md",
@@ -29,7 +30,7 @@ PROMPTS = (
 )
 # What the orchestrator re-reads when it changed (reread_patterns); a repo window whose prompt holds the
 # ontology's rules is restarted instead (launch_record counts their file).
-REREAD = ("orchestrator/policy.md", "orchestrator/tasks/*.md")
+REREAD = ("orchestrator/policy.md", "orchestrator/effort.md", "orchestrator/tasks/*.md")
 # The ontology's rules, which the orchestrator's policy ends with only with BOSUN_KNOWLEDGE_ENABLED=1.
 KNOWLEDGE_RULES = "orchestrator/knowledge.md"
 TASK = "orchestrator/tasks/{}.md"  # a task type's built-in text

@@ -321,6 +321,10 @@ final class MacControlsTests: XCTestCase {
     XCTAssertEqual(
       CommandText.stateLine(.done, result: "would run: bosun refresh", mac: "Home", macFresh: true), "Done")
     XCTAssertEqual(
+      CommandText.stateLine(.done, result: "queued", mac: "Home", macFresh: true),
+      "Delivered, it takes it when its turn ends", "a message a busy agent queued: final, not a bare Done")
+    XCTAssertEqual(CommandText.stateLine(.done, result: "ok", mac: "Home", macFresh: true), "Done")
+    XCTAssertEqual(
       CommandText.stateLine(.failed, result: "exit 1", mac: "Home", macFresh: true), "Failed: exit 1")
     XCTAssertEqual(CommandText.stateLine(.failed, result: "", mac: "Home", macFresh: true), "Failed")
     XCTAssertEqual(CommandText.stateLine(.expired, result: "", mac: "Home", macFresh: true), "Expired")

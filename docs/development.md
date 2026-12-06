@@ -540,7 +540,8 @@ windows' hook settings), pushed to the install's origin, on a year of data that
 `tests/sandbox/acme_year.py` writes through the installed bosun's own commands (30 days in a selection that does not
 reach the update's freeze: see [Running part of a suite](#running-part-of-a-suite)). The Claude stand-in
 (`tests/sandbox/claude-stand-in`) behaves where bosun can see it as Claude Code does: its session record,
-a transcript a restart resumes, its hooks, and the update's prompts answered with `bosun update note`.
+a transcript a restart resumes, its hooks, a paste read as one prompt, and the update's prompts answered with
+`bosun update note`.
 One window is idle, one waits on a background `sleep` (`shell`), one is in a long turn (busy), and a shell
 I opened sits beside them. While the update runs, a ledger write, a knowledge write, a prompt I type (the
 UserPromptSubmit hook) and a Stop hook arrive every second, one of each the moment writes are paused, and

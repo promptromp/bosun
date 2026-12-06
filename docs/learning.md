@@ -39,7 +39,9 @@ The run's report is in `learn/runs/<time>/report.md` in the state folder, and th
 
 ## Approving what it proposes
 
-Say yes to a proposal, and the orchestrator runs `bosun learn apply <id>`, which makes the change:
+Say yes to a proposal, and the orchestrator runs `bosun learn apply <id> --quote '<your words>'`, which makes the
+change. It applies nothing unless the quote is your own words in its session, checked as an approval of an outward
+call is; a yes on the phone needs no quote, and from a terminal the command is yours. The change is:
 
 - **a memory note** for a window's folder (as `bosun sessions` shows it now), which a Claude Code window reads; or
 - **a rule** appended to your `policy.md` or `tasks/_common.md` in the config folder (the file before is kept in
@@ -69,7 +71,7 @@ edit, it refuses, and you reject the proposal instead.
 | `BOSUN_LEARN_ENABLED` | `0` | The daily run, and the watchdog's `learn` check |
 | `BOSUN_LEARN_AT` | `18:30` | When it runs, on `BOSUN_DAYS` |
 | `BOSUN_LEARN_HOURS` | `24` | How far back a run looks, at most |
-| `BOSUN_LEARN_MODEL`, `BOSUN_LEARN_EFFORT` | `opus`, `medium` | The analysis's model and effort |
+| `BOSUN_LEARN_MODEL`, `BOSUN_LEARN_EFFORT` | `opus`, `medium` | The analysis's model and effort; its advisor is the windows' (`BOSUN_ADVISOR_MODEL`) |
 | `BOSUN_LEARN_MAX_BUDGET_USD` | `2` | A run estimated over it is not started |
 | `BOSUN_LEARN_MAX_PROPOSALS` | `5` | Proposals per run, at most |
 | `BOSUN_LEARN_MAX_DIGEST_KB` | `400` | The digest's size; over it, the least telling parts are left out, and the digest says which |

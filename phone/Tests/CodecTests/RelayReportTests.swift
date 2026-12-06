@@ -82,6 +82,23 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(report.asks.filter { $0.id.hasPrefix("proposal:") }.count, 3)
   }
 
+  /// A decision (Fixtures/phone-report-decision.json, from tools/contract_samples.py) is a question with its
+  /// options as buttons, no recommendation and my own words: a choice this build already shows, answered with
+  /// `bosun phone answer <decision id> --choice <label>` like a window's question.
+  func testTheDecisionSampleIsAChoiceWithItsButtons() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(forResource: "Fixtures/phone-report-decision", withExtension: "json"))
+    let report = try RelayReport.decode(Data(contentsOf: url))
+    let decision = try XCTUnwrap(report.asks.first)
+    XCTAssertTrue(decision.id.hasPrefix("decision:"))
+    XCTAssertTrue(decision.takesText)
+    let record = decision.record(deployment: "acme-laptop")
+    XCTAssertEqual(record.category, AskCategory.choiceNoRecommendation)
+    XCTAssertEqual(record.options, ["6a: per line, then total", "6b: total first, round once"])
+    XCTAssertNil(record.recommended)
+    XCTAssertEqual(record.window, "orchestrator")
+  }
+
   func testDialogRecordHasNoButtons() throws {
     let dialog = try ask(
       ["kind": "dialog", "options": ["A", "B"], "category": "ASK_CHOICE", "recommended": 1])

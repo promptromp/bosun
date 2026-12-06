@@ -455,9 +455,43 @@ def ask_model(ui: Ui, facts: Facts, answers: Answers, top: Sequence[str]) -> Ans
     return replace(answers, **picked.changes)
 
 
-ALWAYS_ASKED = (
-    6  # repos, schedule, features, model, wake, the Mac's name; the menu bar question is added in total_steps
+ADVISORS = (
+    ("", "Leave it to Claude Code", ("Your own /advisor choice applies, if you made one (it may be on).",)),
+    (
+        "fable",
+        "Fable",
+        (
+            "Each Claude window consults Fable at key moments, and their subagents too.",
+            "It uses more of your plan; on some plans Fable needs your consent first (/advisor).",
+        ),
+    ),
+    ("opus", "Opus", ("Consulted at key moments; it advises Opus and Sonnet windows, not Fable ones.",)),
+    ("off", "Off", ("No advisor in bosun's windows, whatever /advisor says.",)),
 )
+ADVISOR_INTRO = (
+    "Claude Code's advisor: a stronger model a session consults before hard steps.",
+    "Its effort cannot be chosen; only the model.",
+)
+
+
+def advisor_options(answers: Answers) -> list[Option]:
+    options = [
+        Option(str(n), label, {"advisor": value}, preview, recommended=value == answers.advisor)
+        for n, (value, label, preview) in enumerate(ADVISORS, 1)
+    ]
+    if answers.advisor not in [value for value, _, _ in ADVISORS]:
+        changes = {"advisor": answers.advisor}
+        options.append(Option(str(len(options) + 1), f"{answers.advisor}, as now", changes, recommended=True))
+    return options
+
+
+def ask_advisor(ui: Ui, answers: Answers, top: Sequence[str]) -> Answers:
+    picked = choose(ui, top, advisor_options(answers))
+    return replace(answers, **picked.changes)
+
+
+# repos, schedule, features, model, advisor, wake, the Mac's name (the menu bar question: total_steps)
+ALWAYS_ASKED = 7
 AUTO_PREVIEW = (
     "A safety check reviews each action and blocks risky ones.",
     "Nothing to accept first, and it uses slightly more tokens.",
@@ -689,6 +723,7 @@ def ask_all(ui: Ui, facts: Facts, answers: Answers, machine: Machine) -> Answers
     on_claude = answers.harness == agent_state.ORCHESTRATOR_HARNESS
     who = "sessions" if on_claude else "orchestrator"
     answers = ask_model(ui, facts, answers, top(f"Which model should the {who} use?"))
+    answers = ask_advisor(ui, answers, top("Should a stronger model advise Claude's windows?", ADVISOR_INTRO))
     if on_claude:
         answers = ask_permissions(ui, answers, top("How should repo sessions handle permissions?"))
     answers = ask_wake(ui, facts, answers, top("Should the Mac wake by itself?"))

@@ -165,8 +165,8 @@ this order:
 | Group | When | Derived from |
 |---|---|---|
 | closed | the state is terminal for its kind | `KINDS[kind]["terminal"]` |
-| needs me | a pending proposal awaiting my approval (none yet, or its approved call failed: `approvals.needs_you`); a state only I move on (outreach `proposed`: `requires_proposal`; a task in `proposed`: leaving it needs evidence from me, `evidence_from_me`), unless its proposal is approved and not used yet or carried out (bosun makes or made the call: `approvals.proposal_status`); a mismatch of a ticket in a project I own (`BOSUN_TICKET_OWNED_PROJECTS`; empty: all) | `KINDS`, `approvals`, `tickets.mismatch_hints`, `tickets.owned` |
-| waiting on someone | review-request `reviewed` and td-review `commented` (the author), my-pr `awaiting-review` (reviewers), outreach `sent` (the recipient); or the item has open outreach or open items it is `blocked_by` (as `ledger list` shows "waiting on") | `WAITING_STATES` in `console_ledger.py` |
+| needs me | a pending proposal awaiting my approval (none yet, or its approved call failed: `approvals.needs_you`); an open decision (`decisions.OPEN`); a state only I move on (outreach `proposed`: `requires_proposal`; a task in `proposed`: leaving it needs evidence from me, `evidence_from_me`), unless its proposal is approved and not used yet or carried out (bosun makes or made the call: `approvals.proposal_status`); a mismatch of a ticket in a project I own (`BOSUN_TICKET_OWNED_PROJECTS`; empty: all) | `KINDS`, `approvals`, `tickets.mismatch_hints`, `tickets.owned` |
+| waiting on someone | review-request `reviewed` and td-review `commented` (the author), my-pr `awaiting-review` (reviewers), outreach `sent` (the recipient); or the item has open outreach, a decision not yet applied (mine while open, then the window's that holds the item), or open items it is `blocked_by` (as `ledger list` shows "waiting on") | `WAITING_STATES` in `console_ledger.py` |
 | open | any other open state: with me or with bosun | |
 
 - A ticket mismatch flags the side to change: an open ticket (move it on), or the open work that
@@ -183,7 +183,8 @@ this order:
 
 **"Needs you" strip** at the top: windows waiting at a prompt, and the items of the *needs me*
 group: proposals awaiting my approval (with the exact proposed action), outreach in `proposed`
-whose message is not approved yet, and the items a mismatch of a ticket I own asks me to decide on.
+whose message is not approved yet, the open decisions (`lib/decisions.py`: a choice only I can make, with its
+options and the item it is for), and the items a mismatch of a ticket I own asks me to decide on.
 This answers "what am I holding up" at a glance.
 
 - Mismatches count per item, as the *needs me* group does: one entry per flagged item (the open
@@ -582,7 +583,7 @@ prompting time, cost, cost per task, overhead, and what learning has produced. P
 | `/api/version` | the ledger's stamp (the file's inode, mtime and size), its mtime, version and item count, and the knowledge base's own stamp (for polling) |
 | `/api/items?kind=&group=&window=&person=&q=&since=&sort=&ws=` | list rows |
 | `/api/items/<id>` | item detail view model (lineage, anchors, outreach, said) |
-| `/api/needs-you` | pending proposals, proposed outreach, waiting windows, mismatches |
+| `/api/needs-you` | pending proposals, proposed outreach, open decisions, waiting windows, mismatches |
 | `/api/sessions` | a card per window: status and for how long, held and active items, working, last report, login, attach command |
 | `/api/health` | watchdog checks, morning and chores runs, events, slack-watch, login, flags, what is left out |
 | `/api/stats?days=` | the metrics above |

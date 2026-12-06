@@ -125,6 +125,11 @@ class SiteOverlayTest(unittest.TestCase):
 
 class RenderTest(unittest.TestCase):
     def setUp(self) -> None:
+        # No site's rules: a bosun window passes its BOSUN_CONFIG_DIR on, whose tasks/_common.md is real.
+        clean = {k: v for k, v in os.environ.items() if k != "BOSUN_CONFIG_DIR"}
+        patch = mock.patch.dict("os.environ", clean, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.types = delegate.load_task_types()
 
     def test_header_then_blocks_then_shared_rules(self) -> None:
@@ -418,7 +423,7 @@ class ModelEffortTest(unittest.TestCase):
 
     def test_type_defaults(self) -> None:
         self.assertEqual(
-            delegate.task_model_effort([self.types["review"]], None, None), ("session", "medium")
+            delegate.task_model_effort([self.types["review"]], None, None), ("session", "policy")
         )
         self.assertEqual(
             delegate.task_model_effort([self.types["fix-my-pr"]], None, None), ("session", "session")
@@ -496,11 +501,17 @@ class ModelEffortTest(unittest.TestCase):
         run, _ = self.run_main(["fix-my-pr", "--id", "mypr:a/b#1", "--ask", "a", "--window", "w"])
         self.assertTrue(run.call_args_list[0].args[0][3].startswith("Ledger id: mypr:a/b#1"))
 
-    def test_a_new_window_starts_at_the_task_effort(self) -> None:
+    def test_a_new_window_starts_at_its_own_effort_unless_one_is_given(self) -> None:
         run, _ = self.run_main(["review", "--id", "review:a/b#1", "--ask", "a", "--new", "w", "/d"])
         sent = run.call_args_list[0].args[0]
-        self.assertEqual(sent[:5], [delegate.BOSUN, "send", "--new", "--effort", "medium"])
+        self.assertEqual(sent[:5], [delegate.BOSUN, "send", "--new", "w", "/d"])
         self.assertTrue(sent[-1].startswith("Ledger id:"))
+        run, _ = self.run_main(
+            ["review", "--id", "review:a/b#1", "--ask", "a", "--effort", "high", "--new", "w", "/d"]
+        )
+        self.assertEqual(
+            run.call_args_list[0].args[0][:5], [delegate.BOSUN, "send", "--new", "--effort", "high"]
+        )
 
     def test_print_shows_what_a_running_window_would_get(self) -> None:
         _, out = self.run_main(
@@ -699,7 +710,8 @@ REPLIED: dict[str, Any] = {
 class ReplyHandoverTest(unittest.TestCase):
     """`delegate --update <out-id>` hands an outreach reply to the window holding its parent."""
 
-    def ledger_answers(self, item: dict[str, Any], delegation: mock.Mock) -> mock.Mock:
+    @staticmethod
+    def ledger_answers(item: dict[str, Any], delegation: mock.Mock) -> mock.Mock:
         def answer(*arguments: str) -> mock.Mock:
             if arguments[0] == "show":
                 return completed(stdout=json.dumps(item))
@@ -766,6 +778,56 @@ class ReplyHandoverTest(unittest.TestCase):
         ):
             delegate.main(["--update", REPLIED["id"]])
         self.assertEqual([c.args[0] for c in ledger.call_args_list], ["show", "delegation"])
+
+
+DECIDED = {
+    "id": "decision:slack:C1/1/k2p9wd",
+    "kind": "decision",
+    "state": "decided",
+    "title": "Round per line or once?",
+    "fields": {
+        "parent": "slack:C1/1",
+        "subject": "Round per line or once?",
+        "options": ["6a: per line", "6b: once"],
+        "answer": "6b: once",
+        "reply_ref": "phone: answer-record-1",
+    },
+}
+
+
+class DecisionHandoverTest(unittest.TestCase):
+    """`delegate --update <decision id>` hands my answer to the window holding its parent, as a reply."""
+
+    ledger_answers = staticmethod(ReplyHandoverTest.ledger_answers)
+
+    def decide(self, item: dict[str, Any], argv: list[str] | None = None) -> tuple[int, mock.Mock, mock.Mock]:
+        ledger = self.ledger_answers(item, completed(stdout=json.dumps(DELEGATION)))
+        with (
+            mock.patch.object(delegate, "ledger", ledger),
+            mock.patch.object(delegate, "send", return_value=0) as send,
+            mock.patch("sys.stdout", io.StringIO()),
+        ):
+            code = delegate.main(["--update", item["id"], *(argv or [])])
+        return code, send, ledger
+
+    def test_my_answer_goes_to_the_parents_window_and_the_decision_is_applied(self) -> None:
+        code, send, ledger = self.decide(DECIDED)
+        self.assertEqual(code, 0)
+        window, text = send.call_args.args
+        self.assertEqual(window, "exports")
+        self.assertIn("Decision decision:slack:C1/1/k2p9wd (Round per line or once?)", text)
+        self.assertIn("My choice: 6b: once (from phone: answer-record-1)", text)
+        calls = [c.args for c in ledger.call_args_list]
+        self.assertEqual(calls[2][:2], ("record-update", "slack:C1/1"))
+        self.assertEqual(calls[3][:3], ("transition", DECIDED["id"], "applied"))
+
+    def test_an_open_decision_is_not_handed_over(self) -> None:
+        with self.assertRaisesRegex(delegate.DelegateError, "only a decision I answered"):
+            self.decide({**DECIDED, "state": "open"})
+
+    def test_a_decision_is_never_the_work_itself(self) -> None:
+        with self.assertRaisesRegex(delegate.DelegateError, "is a decision, not a work item"):
+            delegate.check_work_item(DECIDED)
 
 
 class RedelegateTest(unittest.TestCase):
@@ -966,3 +1028,50 @@ class MainTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PolicyEffortTest(unittest.TestCase):
+    """`effort: policy`: the session picks the subagent's effort by its effort policy; a level wins."""
+
+    def setUp(self) -> None:
+        self.types = delegate.load_task_types()
+
+    def test_reviews_and_investigations_leave_it_to_the_policy(self) -> None:
+        for name in ("review", "investigate"):
+            with self.subTest(name=name):
+                self.assertEqual(self.types[name]["effort"], "policy")
+                self.assertEqual(
+                    delegate.task_model_effort([self.types[name]], None, None), ("session", "policy")
+                )
+
+    def test_the_preamble_carries_the_policy_not_a_level(self) -> None:
+        text = delegate.subagent_preamble("session", "policy")
+        self.assertIn("one Agent tool call with the effort the effort policy below picks for this task", text)
+        self.assertNotIn('effort "', text)
+        self.assertIn("Routine work:", text)
+        self.assertNotIn("effort policy below", delegate.subagent_preamble("session", "high"))
+
+    def test_a_site_effort_policy_replaces_bosuns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(delegate.effort_policy_file().name, "effort.md")
+            Path(tmp, "effort.md").write_text("Always pass effort low.\n")
+            with mock.patch.dict(os.environ, {"BOSUN_CONFIG_DIR": tmp}):
+                self.assertEqual(delegate.effort_policy_file(), Path(tmp, "effort.md"))
+                text = delegate.subagent_preamble("session", "policy")
+            self.assertIn("Always pass effort low.", text)
+            self.assertNotIn("Routine work:", text)
+
+    def test_an_override_or_a_named_level_wins(self) -> None:
+        review = self.types["review"]
+        self.assertEqual(delegate.task_model_effort([review], None, "high"), ("session", "high"))
+        fixed = {**review, "effort": "low"}
+        self.assertEqual(delegate.task_model_effort([review, fixed], None, None), ("session", "low"))
+
+    def test_a_level_that_is_none_of_them_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "odd.md")
+            path.write_text(
+                "---\ntitle: t\nkinds: any\nmay: m\nnever: n\nfollowup: f\neffort: hard\n---\nbody\n"
+            )
+            with self.assertRaisesRegex(delegate.DelegateError, "policy"):
+                delegate.parse_task_file(path)

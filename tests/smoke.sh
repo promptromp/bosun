@@ -1283,9 +1283,19 @@ out="$(cd "$REPO_B" && "$BOSUN" launch --model haiku --effort low gamma 2>&1)"
 check "launch --model/--effort override the entry" bash -c 'grep -q -- "--model haiku" <<<"$1" && grep -q "effortLevel\\\\\":\\\\\"low" <<<"$1"' _ "$out"
 # Three settings left empty are independent of each other: one launch shows each one's default.
 out="$(cd "$REPO_A" && BOSUN_MODEL='' BOSUN_EFFORT='' BOSUN_AUTOCOMPACT_TOKENS=0 "$BOSUN" launch alpha 2>&1)"
-check "empty settings leave Claude Code's defaults" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -qE -- "--model|effortLevel" <<<"$1"' _ "$out"
+check "empty settings leave Claude Code's defaults" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -qE -- "--model|effortLevel" <<<"${1%%--append-system-prompt*}"' _ "$out"
 check "an empty auto-compact setting leaves Claude Code's default" bash -c 'grep -q "dry-run: would run" <<<"$1" && ! grep -q -- "--autocompact" <<<"$1"' _ "$out"
 check "an unknown effort is refused" fails_with "effort must be one of" "$BOSUN" launch --effort huge alpha
+check "a repo window's prompt ends with bosun's effort policy" bash -c 'grep -q "# Effort for subagents" <<<"$1" && grep -q "Routine work: searching" <<<"$1"' _ "$alpha_default"
+mkdir -p "$WORK/effort-site" && printf 'Always pass effort low.\n' >"$WORK/effort-site/effort.md"
+out="$(cd "$REPO_A" && BOSUN_CONFIG_DIR="$WORK/effort-site" "$BOSUN" launch alpha 2>&1)"
+check "... and a site's effort.md replaces it" bash -c 'grep -q "Always pass effort low." <<<"$1" && ! grep -q "Routine work: searching" <<<"$1"' _ "$out"
+check "no advisor setting by default: Claude Code's own /advisor choice applies" bash -c '! grep -qE "advisorModel|DISABLE_ADVISOR" <<<"$1"' _ "$alpha_default"
+out="$(cd "$REPO_A" && BOSUN_ADVISOR_MODEL=claude-fable-5-2 "$BOSUN" launch alpha 2>&1)"
+check "BOSUN_ADVISOR_MODEL turns the advisor on with that model, as a session setting" contains "$out" 'advisorModel\":\"claude-fable-5-2'
+out="$(cd "$REPO_A" && BOSUN_ADVISOR_MODEL=off "$BOSUN" launch alpha 2>&1)"
+check "... off is Claude Code's switch, not an empty model" bash -c 'grep -q "CLAUDE_CODE_DISABLE_ADVISOR_TOOL" <<<"$1" && ! grep -q advisorModel <<<"$1"' _ "$out"
+check "... and a value that is no model is refused before the launch" fails_with "BOSUN_ADVISOR_MODEL must be off" env "BOSUN_ADVISOR_MODEL=fable 5" "$BOSUN" launch alpha
 check "repo sessions launch with the default auto-compact window" contains "$alpha_default" "--autocompact 300000 --name alpha"
 check "an auto-compact window out of range is refused" fails_with "must be auto or 100000-1000000" env BOSUN_AUTOCOMPACT_TOKENS=5000 "$BOSUN" launch alpha
 check "repo sessions get the compaction hook" bash -c 'grep -q "SessionStart" <<<"$1" && grep -qE "compact-context.{0,2} --window.{0,2} alpha" <<<"$1"' _ "$alpha_default"
@@ -1304,7 +1314,9 @@ policy_off="$WORK/policy-ontology-off.txt"
 policy_on="$WORK/policy-ontology-on.txt"
 bash -c 'source "$1/lib/common.sh"; BOSUN_CONFIG_DIR="$2"; load_config; orchestrator_policy' _ "$ROOT" "$WORK/no-site-config" >"$policy_off"
 BOSUN_KNOWLEDGE_ENABLED=1 bash -c 'source "$1/lib/common.sh"; BOSUN_CONFIG_DIR="$2"; load_config; orchestrator_policy' _ "$ROOT" "$WORK/no-site-config" >"$policy_on"
-check "with the ontology off, the orchestrator's policy is policy.md and nothing else" cmp -s "$policy_off" "$ROOT/orchestrator/policy.md"
+check "with the ontology off, the orchestrator's policy is policy.md, then the effort policy" bash -c '
+  head -c "$(wc -c <"$2")" "$1" | cmp -s - "$2" && tail -c "$(wc -c <"$3")" "$1" | cmp -s - "$3" && grep -q "^# Effort for subagents$" "$1"' _ \
+  "$policy_off" "$ROOT/orchestrator/policy.md" "$ROOT/orchestrator/effort.md"
 check "... and on, it ends with the ontology's rules" bash -c '
   head -c "$(wc -c <"$2")" "$1" | cmp -s - "$2" && tail -c "$(wc -c <"$3")" "$1" | cmp -s - "$3" && grep -q "^# The ontology$" "$1"' _ \
   "$policy_on" "$policy_off" "$ROOT/orchestrator/knowledge.md"
@@ -1866,6 +1878,11 @@ check "orchestrator starts a dated conversation" contains "$out" "--name orch-$(
 check "orchestrator runs in auto mode, with its model and effort before the long policy" contains "$out" "--permission-mode auto --model opus --settings"
 check "its settings keep the permission rules and guard, plus the effort" bash -c 'grep -q "PreToolUse" <<<"$1" && grep -q "effortLevel" <<<"$1"' _ "$out"
 check "orchestrator loads the plugin" contains "$out" "--plugin-dir $ROOT/orchestrator/plugin"
+out="$(cd "$REPO_A" && BOSUN_ORCHESTRATOR=orch BOSUN_ADVISOR_MODEL=fable "$BOSUN" launch orch 2>&1)"
+check "the orchestrator gets the advisor too" contains "$out" 'advisorModel\":\"fable'
+check "the orchestrator's policy ends with the effort policy" contains "$orch_default" "# Effort for subagents"
+check "... beside its permission rules and guard" contains "$out" "PreToolUse"
+out="$orch_default"
 # An update's prompt asks the orchestrator to re-read files of the install (policy.md), and Claude Code asks
 # before a read outside its working directories, which would stop the update's wait at a prompt. So it may
 # read the install, and only read it: rules added to a settings file's own lists, never in their place.
@@ -1897,6 +1914,20 @@ check "... its stock settings' denies of Edit, Write and NotebookEdit kept" bash
 jq '.permissions.allow += ["Bash(acme-tool:*)"] | .permissions.deny += ["Bash(rm -rf:*)"]' "$ROOT/orchestrator/settings.json" >"$WORK/site-settings.json"
 check "... a site's settings keep their own allow and deny rules, the read rule added once" \
   reads_install_only "$(orchestrator_settings "$WORK/site-settings.json")" "Bash(acme-tool:*)" "Bash(rm -rf:*)"
+# My approvals are recorded whatever the site's settings file allows: in auto mode a call every rule allows
+# skips Claude Code's classifier, which once refused `bosun ledger approve` joined with other commands.
+printf '%s\n' '{"permissions": {"allow": ["Bash(acme-tool:*)"]}, "autoMode": {"environment": ["$defaults", "acme: the site"]}}' >"$WORK/site-automode.json"
+records_approvals() { # <settings JSON>: the approval commands allowed, the classifier told what they are, the site's kept
+  jq -e '(.permissions.allow | index("Bash(bosun ledger approve:*)") and index("Bash(bosun ledger pre-approve:*)")
+      and index("Bash(bosun learn done:*)") and index("Bash(bosun learn apply:*)"))
+    and (.autoMode.environment | .[0] == "$defaults" and (map(select(. == "$defaults")) | length) == 1
+      and index("acme: the site") and any(.[]; test("bosun ledger approve")))' <<<"$1" >/dev/null || {
+    echo "$1" | jq -c '{allow: .permissions.allow, environment: .autoMode.environment}'
+    return 1
+  }
+}
+check "the orchestrator may record my approvals by rule, a site's settings file or not, and the classifier is told what they are" \
+  records_approvals "$(orchestrator_settings "$WORK/site-automode.json")"
 prompt_hook='[.hooks.UserPromptSubmit[]?.hooks[].command | select(test("events.{0,2} --prompt"))] | length'
 check "with events off the orchestrator has no prompt hook" \
   bash -c '[ "$(jq "$2" <<<"$1")" = 0 ]' _ "$(orchestrator_settings "$ROOT/orchestrator/settings.json")" "$prompt_hook"
@@ -2180,7 +2211,11 @@ check "... and looks nothing up" test ! -s "$WORK/mcp-claude.calls"
 UNSET_LINE="warn  BOSUN_ORCHESTRATOR_CONNECTORS is not set in bosun.env: before this version the orchestrator had every connector, and now it starts with none"
 out="$(env -u BOSUN_PLAIN_FSYNC "${ORCH[@]}" "$BOSUN" doctor 2>&1)"
 check "doctor warns while there is no bosun.env to set the orchestrator's list" contains "$out" "$UNSET_LINE"
+check "doctor names the effort policy in use, and where mine would go" contains "$out" "effort policy: bosun's orchestrator/effort.md (put your own in"
+check "... and no advisor warning while the advisor pairs" bash -c '! grep -q "less capable than its model" <<<"$1"' _ "$out"
 check "... and is quiet about BOSUN_PLAIN_FSYNC when it is not set" bash -c 'grep -qF "$2" <<<"$1" && ! grep -qF "BOSUN_PLAIN_FSYNC" <<<"$1"' _ "$out" "$UNSET_LINE"
+out="$("${ORCH[@]}" BOSUN_ORCHESTRATOR_MODEL=opus BOSUN_ADVISOR_MODEL=sonnet "$BOSUN" doctor 2>&1)"
+check "doctor warns of an advisor less capable than a window's model" contains "$out" "warn  orch: its advisor (sonnet) is less capable than its model (opus)"
 echo 'BOSUN_ORCHESTRATOR_CONNECTORS=""' >"$BOSUN_CONFIG_DIR/bosun.env"
 # The window list is read once, its stdout only: what it says on stderr while it works (here the orchestrator's
 # check-in loop reading a word where the minutes go) is no window of the connectors' or the models' lines. The same
@@ -2643,7 +2678,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2721,6 +2756,20 @@ check "... Reject from the phone closes it as bosun learn reject does, noted fro
     jq -e ".items[\"learn:2026-12-05/cccccc\"] | .state == \"rejected\" and .proposal == null
       and any(.history[]; (.note // \"\") | contains(\"rejected from the phone\"))" "$2/ledger.json" >/dev/null' \
   _ "$BOSUN" "$WORK/phone-proposal-state" "$learn_ask"
+# A decision for me (bosun ledger decide): a question on the phone with its options, answered there by an option.
+decision_id="$(pp ledger decide --subject "Round per line or once?" --option "6a: per line" --option "6b: once" | head -n 1)"
+pp phone report --json </dev/null >"$WORK/phone-decision.json"
+check "an open decision is a question ask with its options, no recommendation, in the orchestrator's window" jq -e --arg d "$decision_id" '
+  [.asks[] | select(.item == $d)] | length == 1 and (.[0] | .kind == "question" and .window == "orch"
+    and .options == ["6a: per line", "6b: once"] and .recommended == null and .category == "ASK_CHOICE_NOREC"
+    and (.id | startswith("decision:")))' "$WORK/phone-decision.json"
+decision_ask="$(jq -r --arg d "$decision_id" '[.asks[] | select(.item == $d)][0].id' "$WORK/phone-decision.json")"
+check "... an option from the phone decides it, the phone's record as its evidence" bash -c '
+  BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone answer "$3" --choice "6b: once" --answer answer-rec-7 --json </dev/null >/dev/null &&
+    jq -e --arg d "$4" ".items[\$d] | .state == \"decided\" and .fields.answer == \"6b: once\" and .fields.reply_ref == \"phone: answer-rec-7\"" "$2/ledger.json" >/dev/null' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_ask" "$decision_id"
+pp phone report --json </dev/null >"$WORK/phone-decision-2.json"
+check "... and leaves the report" jq -e --arg d "$decision_id" '[.asks[] | select(.item == $d)] == []' "$WORK/phone-decision-2.json"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
@@ -3347,9 +3396,9 @@ mkdir -p "$HOME/.claude/plugins"
 echo '{"enabledPlugins": {"probe@local": true, "slack@acme-market": true}}' >"$HOME/.claude/settings.json"
 echo '{"plugins": {"slack@acme-market": [{"scope": "user"}], "acme-helper@acme-market": [{"scope": "user"}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
 BOSUN_CLAUDE_BIN="$WORK/alert-claude" "$BOSUN" alert "plugins check" >/dev/null 2>&1
-check "the DM switches off each plugin of mine but the Slack plugin, in one --settings" bash -c '
+check "the DM switches off each plugin of mine but the Slack plugin, and the advisor, in one --settings" bash -c '
   [ "$(grep -cx -- --settings "$1")" = 1 ] &&
-    [ "$(grep -m1 -A1 -x -- --settings "$1" | tail -1 | jq -c .)" = "{\"enabledPlugins\":{\"acme-helper@acme-market\":false,\"probe@local\":false}}" ]' \
+    [ "$(grep -m1 -A1 -x -- --settings "$1" | tail -1 | jq -c -S .)" = "{\"enabledPlugins\":{\"acme-helper@acme-market\":false,\"probe@local\":false},\"env\":{\"CLAUDE_CODE_DISABLE_ADVISOR_TOOL\":\"1\"}}" ]' \
   _ "$WORK/alert-claude.args"
 echo '[not an object]' >"$HOME/.claude/plugins/installed_plugins.json"
 out="$(BOSUN_CLAUDE_BIN="$WORK/alert-claude" "$BOSUN" alert "plugins check" 2>&1)"
@@ -3358,7 +3407,12 @@ check "... logging what the plugins step said, and which step failed" bash -c '
   grep -qF "[alert] plugins: $2 does not parse, so bosun cannot tell which plugins to switch off" <<<"$1" &&
     grep -qF "[alert] warning: the Slack DM loads your plugins: lib/plugins_claude.py exited 2 (its lines above)" <<<"$1"' \
   _ "$out" "$HOME/.claude/plugins/installed_plugins.json"
-check "... and without a --settings" bash -c '! grep -qx -- --settings "$1"' _ "$WORK/alert-claude.args"
+# With the plugins unknown, the DM's one --settings is the advisor's switch alone (no plugin table).
+ADVISOR_OFF_ONLY='{"env":{"CLAUDE_CODE_DISABLE_ADVISOR_TOOL":"1"}}'
+only_advisor_off() { # <args file>
+  [ "$(grep -cx -- --settings "$1")" = 1 ] && [ "$(grep -m1 -A1 -x -- --settings "$1" | tail -1 | jq -c .)" = "$ADVISOR_OFF_ONLY" ]
+}
+check "... and with only the advisor's switch as its --settings" only_advisor_off "$WORK/alert-claude.args"
 # Settings that are not what the step should print (a plugin left on): said so, every line of the step logged, sent.
 # A python3 stand-in answers for lib/plugins_claude.py only, in the fixture HOME's ~/.local/bin, which bosun puts
 # first on its PATH; it goes again right after the one run.
@@ -3376,7 +3430,8 @@ rm -f "$HOME/.local/bin/python3"
 check "settings that are not valid are said, with the step's lines, and the DM still sent" bash -c '
   grep -qF "[alert] plugins: a line of the step" <<<"$1" &&
     grep -qF "[alert] warning: the Slack DM loads your plugins: lib/plugins_claude.py printed settings that are not valid" <<<"$1" &&
-    grep -qF "alert sent as a Slack DM" <<<"$1" && ! grep -qx -- --settings "$2" || { echo "$1"; exit 1; }' _ "$out" "$WORK/alert-claude.args"
+    grep -qF "alert sent as a Slack DM" <<<"$1" || { echo "$1"; exit 1; }' _ "$out"
+check "... with only the advisor's switch as its --settings" only_advisor_off "$WORK/alert-claude.args"
 rm -rf "$HOME/.claude/settings.json" "$HOME/.claude/plugins"
 check "a bad member id is refused" fails_with "must be a Slack member id" env BOSUN_ALERT_SLACK_USER='U1"; x' "$BOSUN" alert hi
 check "without a member id, only a notification" contains "$(BOSUN_ALERT_SLACK_USER='' "$BOSUN" alert hi 2>&1)" "notification only"
@@ -3451,7 +3506,12 @@ check "... as a pending proposal" contains "$("$BOSUN" ledger list --proposals)"
 learn_status="$(LEARN --status)"
 check "status lists it as waiting for you" contains "$learn_status" "$LEARNED: Smoke rule"
 check "... and so do learn status and learn list" bash -c '[ "$("$1" learn status 2>&1)" = "$2" ] && [ "$("$1" learn list 2>&1)" = "$2" ]' _ "$BOSUN" "$learn_status"
+# This run's own process is a running Claude's record (above): from it, learn apply checks my words there and
+# applies nothing it cannot check; set aside, the apply runs from a terminal, mine.
+check "from an agent's session, apply writes nothing it cannot check my words for" fails_with "transcript is not there to check the quote in" "$BOSUN" learn apply "$LEARNED" --quote "yes, add it"
+mv "$HOME/.claude/sessions/$$.json" "$WORK/own-session.json"
 check "apply appends the rule to the site policy" bash -c '"$1" learn apply "$2" >/dev/null 2>&1 && grep -q "Smoke rule text." "$3/policy.md"' _ "$BOSUN" "$LEARNED" "$BOSUN_CONFIG_DIR"
+mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
 check "... and closes the item" contains "$("$BOSUN" ledger show "$LEARNED")" '"state": "applied"'
 check "a second run does not propose it again" contains "$(LEARN --since 2h)" "new proposals: none"
 check "the watchdog checks the learning run once it is enabled" contains "$(BOSUN_LEARN_ENABLED=1 "$BOSUN" watchdog --status 2>&1)" "learn            "
@@ -3719,8 +3779,16 @@ FAKE
 chmod +x "$WORK/queue-claude"
 tmux -L "$SOCKET" new-window -d -t "=smoke:" -n queuing "$WORK/queue-claude; sleep 1"
 wait_for 30 claude_in queuing
+queue_out="$("$BOSUN" send --no-item queuing "rebase on main" 2>&1)"
 check "send counts a message a busy Claude queued as delivered, though its input line still shows it" contains \
-  "$("$BOSUN" send --no-item queuing "rebase on main" 2>&1)" "delivered to smoke:queuing (queued:"
+  "$queue_out" "delivered to smoke:queuing (queued:"
+check "... and, not sent for the relay, prints no delivery line" bash -c '! grep -q "^delivery:" <<<"$1"' _ "$queue_out"
+tmux -L "$SOCKET" new-window -d -t "=smoke:" -n relayqueue "$WORK/queue-claude; sleep 1"
+wait_for 30 claude_in relayqueue
+check "... and for the relay (the phone), ends with how: queued, which the phone shows as delivered" bash -c '
+  out="$(BOSUN_VIA_RELAY=1 "$1" send --no-item relayqueue - <<<"rebase on main" 2>/dev/null)" &&
+  [ "$(printf "%s\n" "$out" | tail -1)" = "delivery: queued" ]' _ "$BOSUN"
+tmux -L "$SOCKET" kill-window -t "=smoke:relayqueue"
 tmux -L "$SOCKET" new-window -d -t "=smoke:" -n stuck "$WORK/queue-claude no; sleep 1"
 wait_for 30 claude_in stuck
 check "... and still fails when the transcript has no such message" fails_with "is still in window 'stuck''s input line" \
@@ -3850,8 +3918,9 @@ phone_echo_in_orch() { # the orchestrator's pane runs the echo fake, recorded as
 }
 check "the orchestrator's window runs the echo fake" wait_for 30 phone_echo_in_orch
 phone_hash="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import activity; print(activity.prompt_hash(sys.argv[2]))' "$ROOT/lib" "go with option b")"
-check "via relay delivers my message" bash -c '
-  BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"go with option b" >/dev/null 2>&1' _ "$BOSUN"
+check "via relay delivers my message, and ends with how: taken" bash -c '
+  out="$(BOSUN_VIA_RELAY=1 "$1" send --no-item orch - <<<"go with option b" 2>/dev/null)" &&
+  [ "$(printf "%s\n" "$out" | tail -1)" = "delivery: taken" ]' _ "$BOSUN"
 check "... into the window" wait_for 30 grep -qx "go with option b" "$WORK/phone-received.txt"
 check "via relay notes the phone" grep -q "\"window\": \"orch\".*\"hash\": \"$phone_hash\"" "$BOSUN_STATE_DIR/events/phone.jsonl"
 check "... and not as bosun's paste" bash -c '! grep -qs "$1" "$2"' _ "$phone_hash" "$BOSUN_STATE_DIR/events/pasted.jsonl"
@@ -4122,8 +4191,10 @@ section delegate "delegate (task types)" covers 'libexec/bosun-delegate,libexec/
 L upsert 'review:acme/api#5' --kind review-request --title 'Add X' >/dev/null
 L upsert 'slack:C7/1' --kind mention >/dev/null
 check "--list shows every task type" bash -c 'for t in review fix-my-pr new-work investigate; do grep -q "^$t: " <<<"$1" || exit 1; done' _ "$("$BOSUN" delegate --list)"
+check "reviews and investigations leave their effort to the effort policy" bash -c 'grep -q "^review: .*effort: policy" <<<"$1" && grep -q "^investigate: .*effort: policy" <<<"$1"' _ "$("$BOSUN" delegate --list)"
 task="$("$BOSUN" delegate review --id 'review:acme/api#5' --link https://github.com/acme/api/pull/5 --requester Priya --ask "review the PR" --details "my main point: add a backfill" --print)"
-check "a review for a running window runs in a subagent at medium effort" contains "$(head -1 <<<"$task")" 'one Agent tool call with effort "medium"'
+check "a review for a running window runs in a subagent at the effort the policy picks" contains "$(head -1 <<<"$task")" 'one Agent tool call with the effort the effort policy below picks'
+check "... which the task carries" contains "$task" "Routine work: searching"
 check "the task has the facts" contains "$task" "Ask: review the PR"
 check "the task carries my details" contains "$task" "Details: my main point: add a backfill"
 check "the task has its type's rules" contains "$task" "submit it as APPROVE"
@@ -7581,7 +7652,7 @@ HAND
   b_backups="$(find "$B_STATE/backups" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
   out="$(bb update --back --dry-run 2>&1)"
   check "--back over it keeps both stores, with what was written since" bash -c '
-    grep -q "ledger: kept, with what was written since (format 2, rules 1 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
+    grep -q "ledger: kept, with what was written since (format 2, rules 2 in both)" <<<"$1" && grep -q "knowledge: kept" <<<"$1" && ! grep -q "restored" <<<"$1"' _ "$out"
   bb update --back --yes >"$B/back2.out" 2>&1
   rc=$?
   check "--back --yes (exit 0): the link at v2, nothing frozen, no backup taken" bash -c '
@@ -7595,7 +7666,7 @@ HAND
 
   section update-branch "bosun update --branch: following a branch of the origin, and main again (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,libexec/bosun-update,libexec/bosun-settings,lib/update_back*.py,lib/update_facts.py,lib/update_lookup.py,lib/update_check.py,lib/settings.py,libexec/bosun-ledger'
   # An install of its own at v2, on the releases channel (bosun.env says so), its data v2's (the ledger at
-  # format 2, rules 1). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
+  # format 2, rules 2). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format 1, older than the
   # data). (A branch older than the data in a store's rules goes through the same target-check as old-x does:
   # tests/unit/test_update_back.py reads the rules from a version's source, test_update_back_plan.py judges them.)
   mkdir -p "$WORK/r/share" "$WORK/r/state" "$WORK/r/config"
@@ -7681,7 +7752,9 @@ unset BOSUN_LAUNCHD_LABEL
 
 section three-agents "Claude Code, Codex and agy windows in one sessions.yml (the three stand-ins)" covers 'libexec/bosun-start,libexec/bosun-stop,libexec/bosun-sessions,libexec/bosun-send,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-launch,libexec/bosun-trust,libexec/bosun-hook,tests/sandbox/claude-stand-in,tests/sandbox/codex-stand-in,tests/sandbox/agy-stand-in,agents/agy-plugin/**,lib/agent_state.py,lib/claude_state.py,lib/codex_state.py,lib/agy_state.py,lib/launch_record.py,lib/pane_input.py,lib/delegate.py'
 # One sessions.yml, a window on each agent, each on its stand-in, in a tmux server of their own: started, listed,
-# sent to, handed a task that is reported, refreshed and restarted for an update, side by side.
+# sent to, handed a task whose window files its report, refreshed, and restarted, side by side. The restarts here are
+# the ones no other section makes: refresh's of the Codex window, and Codex's and agy's for an update (Claude Code's are
+# the refresh, update-restart and send-new-start sections', agy's with no prompt agy-windows').
 MX_SOCKET="$SOCKET-mix"
 MX_CL="$WORK/mix/acme-api" MX_CX="$WORK/mix/acme-web" MX_AG="$WORK/mix/acme-toy"
 for repo in "$MX_CL" "$MX_CX" "$MX_AG"; do mkdir -p "$repo" && git -C "$repo" init -q; done
@@ -7689,6 +7762,10 @@ MX_CL="$(cd "$MX_CL" && pwd -P)" MX_CX="$(cd "$MX_CX" && pwd -P)" MX_AG="$(cd "$
 mkdir -p "$WORK/mix/bin" "$WORK/mix/codex-home"
 # The windows' agents run `bosun` as a person's would, from PATH: this checkout's, never one installed on this Mac.
 ln -s "$ROOT/bin/bosun" "$WORK/mix/bin/bosun"
+# A stand-in acts on its ask at once, before bosun delegate records the hand-over it delivered (a report then would have
+# no window, and leave the hand-over awaiting one): its ask first waits for that record, as a model's work takes longer.
+printf '#!/bin/bash\n# handed-over <id>: waits until the ledger has the hand-over of <id>, at most 30 s.\nfor _ in $(seq 150); do bosun ledger delegation "$1" >/dev/null 2>&1 && exit 0; sleep 0.2; done\nexit 1\n' >"$WORK/mix/bin/handed-over"
+chmod +x "$WORK/mix/bin/handed-over"
 printf 'sessions:\n  - name: mix-cl\n    dir: %s\n    harness: claude\n  - name: mix-cx\n    dir: %s\n    harness: codex\n  - name: mix-ag\n    dir: %s\n    harness: agy\n' \
   "$MX_CL" "$MX_CX" "$MX_AG" >"$WORK/mix/sessions.yml"
 printf 'bosun-was-updated:check-in\n' >"$WORK/mix/update-prompt"
@@ -7705,81 +7782,90 @@ mx_session() { mx_json "$1" | jq -r '.agent.sessionId // empty'; }              
 mx_pane() { mx_tmux display -p -t "=mix:=$1" '#{pane_pid}'; }                                   # <window>
 mx_screen() { mx_tmux capture-pane -p -J -S -300 -t "=mix:=$1"; }                               # <window>
 mx_shows() { mx_screen "$1" | grep -qF -- "$2"; }                                               # <window> <text>
-mx_said() { grep -qF -- "prompt: $2" "$HOME/.sandbox/claude/$1.log"; }                          # <claude window> <prompt>
+mx_said() { grep -F "prompt: " "$HOME/.sandbox/claude/$1.log" | grep -qF -- "$2"; }             # <claude window> <text>: in a prompt it got
 mx_codex_turns() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text'; }
 mx_codex_said() { mx_codex_turns | grep -qF -- "$1"; }
 mx_rollouts() { find "$WORK/mix/codex-home/sessions" -name '*.jsonl' | wc -l | tr -d ' '; }
 mx_conversations() { find "$HOME/.gemini/antigravity-cli/conversations" -name '*.db' 2>/dev/null | wc -l | tr -d ' '; }
-mx_all_idle() { mx_reads mix-cl claude:idle && mx_reads mix-cx codex:idle && mx_reads mix-ag agy:idle; }
 mx_restarted() { [ "$(mx_pane "$1")" != "$2" ] && mx_reads "$1" "$3:idle"; } # <window> <old pane pid> <harness>
+# mx_codex_turn <text>: a turn of the Codex window holds all of it.
+mx_codex_turn() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -se --arg t "$1" 'any(.[]; .payload.role == "user" and (.payload.text | contains($t)))' >/dev/null; }
+# mx_all_idle: the three windows idle, from one listing (each costs a second or more), not one a window.
+mx_agents() { mx sessions --json | jq -r '[.[] | select(.name | startswith("mix-")) | "\(.name)=\(.agent.harness // "none"):\(.agent.status // "none")"] | sort | join(" ")'; }
+mx_all_idle() { [ "$(mx_agents)" = "mix-ag=agy:idle mix-cl=claude:idle mix-cx=codex:idle" ]; }
+# mx_reported <n> <window> <summary>: the ledger has that report on slack:C93/<n>, from that window.
+mx_reported() { [ "$("${MX[@]}" "$BOSUN" ledger show "slack:C93/$1" | jq -r '.report.window + ": " + .report.summary')" = "$2: $3" ]; }
+# mx_ran <window>: what its agent ran, as it says (the Claude Code stand-in in its log, Codex's on its screen).
+mx_ran() {
+  case "$1" in
+    mix-cl) sed -n 's/^[^ ]* ran: \(.*\) (exit 0)$/\1/p' "$HOME/.sandbox/claude/$1.log" ;;
+    mix-cx) mx_tmux capture-pane -p -J -S - -t "=mix:=$1" | sed -n 's/^• Ran //p' ;;
+  esac
+}
+# mx_ran_only <window> <the ask>: it ran the probe of its bosun, then the ask, and nothing else.
+mx_ran_only() { [ "$(mx_ran "$1")" = "$(printf '%s\n%s' "$(mx_which "$1" | sed 's/^run //')" "${2#run }")" ]; }
 for repo in "$MX_CL" "$MX_CX" "$MX_AG"; do mx trust --any "$repo" >/dev/null; done
 check "bosun trust tells Codex its window's folder is trusted, so its stand-in starts past the trust screen" grep -qF "$MX_CX" "$WORK/mix/codex-home/config.toml"
 mx start >"$WORK/mix/start.out"
 check "start starts the three windows" contains "$(cat "$WORK/mix/start.out")" "started 'mix' with windows: mix-cl mix-cx mix-ag"
 check "... each on its own agent, idle once its first prompt is answered" wait_for 90 mx_all_idle
+mx_listed="$(mx sessions --json)"
 check "sessions --json says which agent each window is configured for" bash -c '
   for pair in mix-cl=claude mix-cx=codex mix-ag=agy; do
     [ "$(jq -r --arg w "${pair%%=*}" ".[] | select(.name == \$w) | .harness" <<<"$1")" = "${pair#*=}" ] || exit 1
-  done' _ "$(mx sessions --json)"
+  done' _ "$mx_listed"
+mx_session_in() { jq -r --arg w "$1" '.[] | select(.name == $w) | .agent.sessionId // empty' <<<"$mx_listed"; } # <window>
+mx_cx_session="$(mx_session_in mix-cx)" mx_ag_session="$(mx_session_in mix-ag)"
 check "... and the session of each, as that agent keeps it" bash -c '
   [ -n "$1" ] && [ "$2" = "$(jq -r ".\"mix-cx\".id" "$4/codex-sessions.json")" ] && [ "$3" = "$(jq -r ".\"mix-ag\".id" "$4/agy-sessions.json")" ] &&
-    [ "$1" != "$2" ] && [ "$2" != "$3" ]' _ "$(mx_session mix-cl)" "$(mx_session mix-cx)" "$(mx_session mix-ag)" "$BOSUN_STATE_DIR"
+    [ "$1" != "$2" ] && [ "$2" != "$3" ]' _ "$(mx_session_in mix-cl)" "$mx_cx_session" "$mx_ag_session" "$BOSUN_STATE_DIR"
 check "the list says agent and status on each line" bash -c 'grep -q "^mix-cl .*claude:idle" <<<"$1" && grep -q "^mix-cx .*codex:idle" <<<"$1" && grep -q "^mix-ag .*agy:idle" <<<"$1"' _ "$(mx sessions)"
-mx_cl_session="$(mx_session mix-cl)" mx_cx_session="$(mx_session mix-cx)" mx_ag_session="$(mx_session mix-ag)"
-# agy's stand-in runs what it is told to run, as a model would, through bosun's plugin: first, which bosun it finds.
-mx send --no-item mix-ag "run command -v bosun >$WORK/mix/which-bosun" >/dev/null
+# Each window's agent runs what it is told to run, as a model would (agy's through bosun's plugin): first, which
+# bosun it finds, before anything has it run bosun.
+mx_which() { printf 'run command -v bosun >%s/mix/which-bosun-%s' "$WORK" "$1"; } # <window>
+check "send delivers to the Claude Code window" mx send --no-item mix-cl "$(mx_which mix-cl)"
+check "... which gets it as a prompt" wait_for 30 mx_said mix-cl "$(mx_which mix-cl)"
+check "send delivers to the Codex window" mx send --no-item mix-cx "$(mx_which mix-cx)"
+check "... which gets it as a turn" wait_for 30 mx_codex_said "$(mx_which mix-cx)"
+check "send delivers to the agy window" mx send --no-item mix-ag "$(mx_which mix-ag)"
+check "... which gets it, and runs it" wait_for 30 grep -qF "PreToolUse command -v bosun >$WORK/mix/which-bosun-mix-ag:" "$BOSUN_LOG_DIR/agy-mix-ag.log"
 mx_safe=0
-wait_for 60 grep -qxF "$WORK/mix/bin/bosun" "$WORK/mix/which-bosun" && mx_safe=1
-check "a window's agent finds this checkout's bosun on its PATH, not one installed on this Mac" test "$mx_safe" = 1
+wait_for 60 bash -c 'for w in mix-cl mix-cx mix-ag; do grep -qxF "$1/bin/bosun" "$1/which-bosun-$w" 2>/dev/null || exit 1; done' _ "$WORK/mix" && mx_safe=1
+check "each window's agent finds this checkout's bosun on its PATH, not one installed on this Mac" test "$mx_safe" = 1
 if [ "$mx_safe" = 1 ]; then
-  wait_for 60 mx_reads mix-ag agy:idle
-  check "send delivers to the Claude Code window" mx send --no-item mix-cl "please look at the failing test"
-  check "... which gets it as a prompt" wait_for 30 mx_said mix-cl "please look at the failing test"
-  check "send delivers to the Codex window" mx send --no-item mix-cx "please look at the failing test"
-  check "... which gets it as a turn" wait_for 30 mx_codex_said "please look at the failing test"
-  check "send delivers to the agy window" mx send --no-item mix-ag "please look at the failing test"
-  check "... which gets it, and answers" wait_for 30 bash -c 'tmux -L "$1" capture-pane -p -J -S -300 -t "=mix:=mix-ag" | grep -A3 -F "please look at the failing test" | grep -qF "[stand-in] ok"' _ "$MX_SOCKET"
   check "... and all three read idle again" wait_for 60 mx_all_idle
-  # A hand-over to each: the same task type, each window its own item.
+  # A hand-over to each: the same task type, each window its own item, whose ask has the window file its report.
+  # Each acts on its ask alone, never on a command the task's rules name (`bosun ledger working ...`).
   for n in 1 2 3; do L upsert "slack:C93/$n" --kind mention >/dev/null; done
-  ask='why the invoice export is late'
-  check "delegate hands a task to the Claude Code window" contains "$(mx delegate investigate --id slack:C93/1 --ask "$ask" --window mix-cl)" "delivered to mix:mix-cl"
-  check "... which gets the task" wait_for 30 mx_said mix-cl "Ledger id: slack:C93/1"
+  ask_cl="run handed-over slack:C93/1 && bosun ledger report slack:C93/1 --summary 'the export runs after the rates job'"
+  check "delegate hands a task to the Claude Code window" contains "$(mx delegate investigate --id slack:C93/1 --ask "$ask_cl" --window mix-cl)" "delivered to mix:mix-cl"
+  check "... which gets the whole task as one prompt" wait_for 30 mx_said mix-cl "Ledger id: slack:C93/1 Ask: $ask_cl"
   check "... told to run it in a subagent, which Claude Code has" mx_said mix-cl "Run this task in a subagent"
-  check "delegate hands a task to the Codex window" contains "$(mx delegate investigate --id slack:C93/2 --ask "$ask" --window mix-cx)" "delivered to mix:mix-cx"
-  check "... which gets the whole task as one turn" wait_for 30 mx_codex_said "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask")"
+  check "... and files its report, as its ask says, which the ledger has from that window" wait_for 30 mx_reported 1 mix-cl 'the export runs after the rates job'
+  check "... having run its ask and nothing else of the task" wait_for 30 mx_ran_only mix-cl "$ask_cl"
+  ask_cx="run handed-over slack:C93/2 && bosun ledger report slack:C93/2 --summary 'the export starts before the rates land'"
+  check "delegate hands a task to the Codex window" contains "$(mx delegate investigate --id slack:C93/2 --ask "$ask_cx" --window mix-cx)" "delivered to mix:mix-cx"
+  check "... which gets the whole task as one turn" wait_for 30 mx_codex_turn "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask_cx")"
   check "... with no subagent to run it in, which Codex has not" not_contains "$(mx_codex_turns)" "Run this task in a subagent"
-  # agy's window acts on its ask: here it files its own report, through bosun's plugin.
+  check "... and files its report, as its ask says, which the ledger has from that window" wait_for 30 mx_reported 2 mix-cx 'the export starts before the rates land'
+  check "... having run its ask and nothing else of the task" wait_for 30 mx_ran_only mix-cx "$ask_cx"
+  # agy's window the same, through bosun's plugin.
   check "delegate hands a task to the agy window" contains "$(mx delegate investigate --id slack:C93/3 --ask "run bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed'" --window mix-ag)" "delivered to mix:mix-ag"
   check "... whose report bosun's plugin lets past agy's sandbox" wait_for 60 grep -qF "PreToolUse bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed': auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-mix-ag.log"
-  check "... and the ledger has it, from that window" wait_for 30 bash -c '[ "$("$@" ledger show slack:C93/3 | jq -r ".report.window + \": \" + .report.summary")" = "mix-ag: the export waits on the rates feed" ]' _ "${MX[@]}" "$BOSUN"
+  check "... and the ledger has it, from that window" wait_for 30 mx_reported 3 mix-ag 'the export waits on the rates feed'
   check "the ledger records each hand-over on its window" bash -c '
     for pair in 1=mix-cl 2=mix-cx 3=mix-ag; do [ "$("$1" ledger show "slack:C93/${pair%%=*}" | jq -r .delegation.window)" = "${pair#*=}" ] || exit 1; done' _ "$BOSUN"
-  check "the two not reported yet are in flight in their windows" bash -c '[ "$("$1" ledger in-flight mix-cl)" = slack:C93/1 ] && [ "$("$1" ledger in-flight mix-cx)" = slack:C93/2 ] && [ -z "$("$1" ledger in-flight mix-ag)" ]' _ "$BOSUN"
-  out="$(mx refresh --dry-run)"
-  check "so refresh would send the drain prompt to those two" bash -c 'grep -q "mix-cl: would send the drain prompt" <<<"$1" && grep -q "mix-cx: would send the drain prompt" <<<"$1"' _ "$out"
-  check "... and leaves the agy window, whose work is reported, idle" contains "$out" "mix-ag: left idle: nothing in flight"
-  # The two windows' reports, as the window's agent files them.
-  L report slack:C93/1 --summary 'the export runs after the rates job' >/dev/null
-  L report slack:C93/2 --summary 'the export runs after the rates job' >/dev/null
-  check "each report is from the window the task went to" bash -c '[ "$("$1" ledger show slack:C93/1 | jq -r .report.window)" = mix-cl ] && [ "$("$1" ledger show slack:C93/2 | jq -r .report.window)" = mix-cx ]' _ "$BOSUN"
-  check "... and leaves nothing in flight" bash -c 'for w in mix-cl mix-cx mix-ag; do [ -z "$("$1" ledger in-flight "$w")" ] || exit 1; done' _ "$BOSUN"
-  out="$(mx refresh --dry-run)"
-  check "so refresh would leave all three idle" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: left idle: nothing in flight" <<<"$1" || exit 1; done' _ "$out"
+  check "... and nothing is left in flight" bash -c 'for w in mix-cl mix-cx mix-ag; do [ -z "$("$1" ledger in-flight "$w")" ] || exit 1; done' _ "$BOSUN"
   wait_for 60 mx_all_idle
-  # A restart of each, by refresh: on its own agent, in its own conversation.
-  mx_cl_pane="$(mx_pane mix-cl)" mx_cx_pane="$(mx_pane mix-cx)" mx_ag_pane="$(mx_pane mix-ag)"
-  mx_cx_rollouts="$(mx_rollouts)" mx_ag_conversations="$(mx_conversations)"
-  out="$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --restart-idle)"
-  check "refresh restarts each idle window" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: restart" <<<"$1" || exit 1; done' _ "$out"
-  check "... the Claude Code window on Claude Code" wait_for 60 mx_restarted mix-cl "$mx_cl_pane" claude
-  check "... the Codex window on Codex" wait_for 60 mx_restarted mix-cx "$mx_cx_pane" codex
-  check "... the agy window on agy" wait_for 60 mx_restarted mix-ag "$mx_ag_pane" agy
-  check "... each in the conversation it had" bash -c '[ "$1" = "$4" ] && [ "$2" = "$5" ] && [ "$3" = "$6" ]' _ \
-    "$(mx_session mix-cl)" "$(mx_session mix-cx)" "$(mx_session mix-ag)" "$mx_cl_session" "$mx_cx_session" "$mx_ag_session"
-  check "... with no new Codex session or agy conversation" bash -c '[ "$1" = "$3" ] && [ "$2" = "$4" ]' _ "$(mx_rollouts)" "$(mx_conversations)" "$mx_cx_rollouts" "$mx_ag_conversations"
-  # An update's restart of each: the update's prompt, in the conversation the window had, on its agent.
-  for w in mix-cl:claude mix-cx:codex mix-ag:agy; do
+  out="$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --dry-run --restart-idle)"
+  check "refresh --restart-idle would restart each window, idle and up to date as its own agent says" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: would restart (--restart-idle" <<<"$1" || exit 1; done' _ "$out"
+  # refresh's own restart of the Codex window, with no prompt (agy's resume with none is agy-windows', Claude Code's refresh's).
+  mx_cx_rollouts="$(mx_rollouts)" mx_ag_conversations="$(mx_conversations)" pane="$(mx_pane mix-cx)"
+  check "refresh --restart-idle restarts the Codex window" contains "$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --restart-idle mix-cx)" "mix-cx: restart"
+  check "... on Codex" wait_for 60 mx_restarted mix-cx "$pane" codex
+  check "... in the session it had, with no new one" bash -c '[ "$1" = "$2" ] && [ "$3" = "$4" ]' _ "$(mx_session mix-cx)" "$mx_cx_session" "$(mx_rollouts)" "$mx_cx_rollouts"
+  # An update's restart of the Codex and agy windows: the update's prompt, in the conversation the window had, on its agent.
+  for w in mix-cx:codex mix-ag:agy; do
     window="${w%%:*}" harness="${w#*:}"
     wait_for 60 mx_reads "$window" "$harness:idle"
     pane="$(mx_pane "$window")"
@@ -7787,9 +7873,8 @@ if [ "$mx_safe" = 1 ]; then
     check "an update's restart of the $harness window exits 0" test $? = 0
     check "... starts it again on $harness" wait_for 60 mx_restarted "$window" "$pane" "$harness"
   done
-  check "... the Claude Code window resumes its conversation with the update's prompt" wait_for 30 bash -c 'grep -q "started (pid [0-9]*, resume, session $2" "$1" && tail -n 3 "$1" | grep -qF "prompt: bosun-was-updated:check-in"' _ "$HOME/.sandbox/claude/mix-cl.log" "$mx_cl_session"
-  check "... the Codex window too" wait_for 30 mx_codex_said "bosun-was-updated:check-in"
-  check "... in the session it had" test "$(mx_session mix-cx)" = "$mx_cx_session"
+  check "... the Codex window resumes its session with the update's prompt" wait_for 30 mx_codex_said "bosun-was-updated:check-in"
+  check "... the session it had" test "$(mx_session mix-cx)" = "$mx_cx_session"
   check "... and the agy window too" wait_for 30 mx_shows mix-ag "bosun-was-updated:check-in"
   check "... in the conversation it had" bash -c '[ "$1" = "$2" ] && grep -q "resumed conversation $2" "$3"' _ "$(mx_session mix-ag)" "$mx_ag_session" "$BOSUN_LOG_DIR/agy-mix-ag.log"
   check "... with no new Codex session or agy conversation" bash -c '[ "$1" = "$3" ] && [ "$2" = "$4" ]' _ "$(mx_rollouts)" "$(mx_conversations)" "$mx_cx_rollouts" "$mx_ag_conversations"
