@@ -33,6 +33,7 @@ import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 FILE = "adopted.json"
@@ -58,6 +59,9 @@ class Adoption:
     at: str  # when it was adopted (ISO 8601, UTC)
     greet: bool  # its first start, with the adoption prompt, is still to come
     listed: Mapping[str, str] | None = None  # the window's sessions.yml entry, if bosun adopt --add wrote it
+    # what --replace put aside, for --forget to put back: "entry", the agent's table entry under the name as
+    # it was (whatever the agent keeps in it), and "adoption", the adoption it replaced, if it was one
+    replaced: Mapping[str, Any] | None = None
 
     def as_json(self) -> dict[str, object]:
         found: dict[str, object] = {
@@ -68,7 +72,8 @@ class Adoption:
             "at": self.at,
             "greet": self.greet,
         }
-        return found | ({"listed": dict(self.listed)} if self.listed else {})
+        found |= {"listed": dict(self.listed)} if self.listed else {}
+        return found | ({"replaced": dict(self.replaced)} if self.replaced else {})
 
 
 def path(state_dir: Path) -> Path:
@@ -89,20 +94,53 @@ def _parse(name: str, entry: object) -> Adoption | None:
         return None
     window, harness, conversation, folder, at = (str(value or "") for value in fields)
     greet = entry.get("greet") is True
-    return Adoption(name, window, harness, conversation, folder, at, greet, _entry(entry.get("listed")))
+    replaced = entry.get("replaced")
+    return Adoption(
+        name,
+        window,
+        harness,
+        conversation,
+        folder,
+        at,
+        greet,
+        _entry(entry.get("listed")),
+        dict(replaced) if isinstance(replaced, dict) else None,
+    )
+
+
+class Unreadable(OSError):
+    """adopted.json is there but cannot be read as the record: it is never written over."""
+
+
+def _raw(state_dir: Path) -> dict[str, Any]:
+    """The file's entries as they are, {} when there is none; Unreadable for one that is there but does not
+    parse as an object."""
+    file = path(state_dir)
+    try:
+        raw = json.loads(file.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as err:
+        raise Unreadable(
+            f"{file} cannot be read ({err}), so bosun leaves it as it is: move it aside"
+        ) from err
+    if not isinstance(raw, dict):
+        raise Unreadable(f"{file} holds no object, so bosun leaves it as it is: move it aside")
+    return raw
+
+
+def _parsed(raw: Mapping[str, Any]) -> dict[str, Adoption]:
+    found = {str(name): _parse(str(name), entry) for name, entry in raw.items()}
+    return {name: adoption for name, adoption in found.items() if adoption is not None}
 
 
 def read(state_dir: Path) -> dict[str, Adoption]:
     """Every adoption on record, by name; a missing or garbled file reads as none, an entry it cannot read is
     left out."""
     try:
-        raw = json.loads(path(state_dir).read_text())
-    except (OSError, ValueError):
+        return _parsed(_raw(state_dir))
+    except Unreadable:
         return {}
-    if not isinstance(raw, dict):
-        return {}
-    found = {name: _parse(str(name), entry) for name, entry in raw.items()}
-    return {name: adoption for name, adoption in found.items() if adoption is not None}
 
 
 def find(state_dir: Path, name: str) -> Adoption | None:
@@ -111,20 +149,44 @@ def find(state_dir: Path, name: str) -> Adoption | None:
 
 @contextlib.contextmanager
 def _locked(state_dir: Path) -> Iterator[dict[str, Adoption]]:
-    """The record, read and written again once the block ends, its lock held all along."""
+    """The record, its lock held all along, written again once the block ends only if the block changed it:
+    an entry this cannot read (a later bosun's) is kept as it is, and a file that does not parse is never
+    written over (Unreadable, before the block runs)."""
     state_dir.mkdir(parents=True, exist_ok=True)
     with (state_dir / LOCK).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        adoptions = read(state_dir)
+        raw = _raw(state_dir)
+        adoptions = _parsed(raw)
+        before = dict(adoptions)
         yield adoptions
-        _write(state_dir, adoptions)
+        if adoptions != before:
+            kept = {
+                name: entry for name, entry in raw.items() if name not in before and name not in adoptions
+            }
+            _write(state_dir, kept | {name: adoption.as_json() for name, adoption in adoptions.items()})
 
 
-def _write(state_dir: Path, adoptions: dict[str, Adoption]) -> None:
-    text = json.dumps({name: adoption.as_json() for name, adoption in adoptions.items()}, indent=1) + "\n"
+def _flush(fd: int) -> None:
+    """<fd>'s bytes on the disk itself, as both stores flush theirs (lib/journal.py)."""
+    import journal  # noqa: PLC0415  (only a write needs it; the turn-end hook, which imports this, mostly reads)
+
+    journal.flush_to_disk(fd)
+
+
+def _write(state_dir: Path, record: Mapping[str, object]) -> None:
+    """<record> as the file, whole or not at all, and surviving a power cut: a file of its own, flushed,
+    renamed over it, then the folder flushed."""
+    text = json.dumps(record, indent=1) + "\n"
     with tempfile.NamedTemporaryFile("w", dir=state_dir, prefix=f".{FILE}.", delete=False) as temp:
         temp.write(text)
+        temp.flush()
+        _flush(temp.fileno())
     os.replace(temp.name, path(state_dir))
+    folder = os.open(state_dir, os.O_RDONLY)
+    try:
+        _flush(folder)
+    finally:
+        os.close(folder)
 
 
 def put(state_dir: Path, adoption: Adoption) -> None:
@@ -145,12 +207,16 @@ def greeted(state_dir: Path, name: str, session_id: str = "") -> bool:
     it."""
     if not path(state_dir).exists():  # every turn end of every window asks: no lock, no file, for none
         return False
-    with _locked(state_dir) as adoptions:
-        adoption = adoptions.get(name)
-        if adoption is None or not adoption.greet or (session_id and session_id != adoption.id):
-            return False
-        adoptions[name] = dataclasses.replace(adoption, greet=False)
-        return True
+    try:
+        with _locked(state_dir) as adoptions:
+            adoption = adoptions.get(name)
+            if adoption is None or not adoption.greet or (session_id and session_id != adoption.id):
+                return False
+            adoptions[name] = dataclasses.replace(adoption, greet=False)
+            return True
+    except Unreadable as err:  # a turn's end goes on; the hook's log says why
+        print(f"ERROR: {name}'s adoption prompt was not marked as sent: {err}", file=sys.stderr)
+        return False
 
 
 def handed(state_dir: Path, name: str) -> bool:

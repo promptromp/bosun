@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
@@ -62,6 +63,47 @@ class RecordTest(unittest.TestCase):
             json.dumps({"a": {"window": "a"}, "b": [], "c": adopted("c").as_json()})
         )
         self.assertEqual(list(adoption.read(self.state)), ["c"])
+
+    def test_nothing_changed_writes_nothing(self) -> None:
+        adoption.put(self.state, adopted(greet=False))
+        before = adoption.path(self.state).stat()
+        self.assertFalse(adoption.greeted(self.state, "acme-api", "01a1-0000"))  # greeted already
+        self.assertIsNone(adoption.drop(self.state, "acme-web"))  # none to drop
+        adoption.put(self.state, adopted(greet=False))  # the same again
+        after = adoption.path(self.state).stat()
+        self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
+
+    def test_a_file_that_does_not_parse_is_never_written_over(self) -> None:
+        self.state.mkdir()
+        adoption.path(self.state).write_text("{not json")
+        with self.assertRaises(adoption.Unreadable):
+            adoption.put(self.state, adopted())
+        with self.assertRaises(adoption.Unreadable):
+            adoption.drop(self.state, "acme-api")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertFalse(adoption.greeted(self.state, "acme-api", "01a1-0000"))  # a turn's end goes on
+        self.assertIn("adopted.json", err.getvalue())
+        self.assertEqual(adoption.path(self.state).read_text(), "{not json")
+
+    def test_an_entry_it_cannot_read_is_kept_as_it_is(self) -> None:
+        self.state.mkdir()
+        adoption.path(self.state).write_text(json.dumps({"odd": {"window": "odd", "from": "a later bosun"}}))
+        adoption.put(self.state, adopted())
+        raw = json.loads(adoption.path(self.state).read_text())
+        self.assertEqual(raw["odd"], {"window": "odd", "from": "a later bosun"})
+        self.assertEqual(list(adoption.read(self.state)), ["acme-api"])
+
+    def test_the_replace_is_flushed_with_its_folder(self) -> None:
+        with mock.patch.object(adoption, "_flush") as flush:
+            adoption.put(self.state, adopted())
+        self.assertEqual(flush.call_count, 2)  # the new file's bytes, then the folder's rename
+
+    def test_a_replaced_entry_is_kept_with_the_adoption(self) -> None:
+        replaced = {"entry": {"id": "01a1-9999", "cwd": "/work/acme-api", "prompts": 4}}
+        adoption.put(self.state, Adoption(**{**adopted().__dict__, "replaced": replaced}))
+        found = adoption.find(self.state, "acme-api")
+        self.assertEqual(found.replaced if found else None, replaced)
 
     def test_a_turn_s_end_greets_only_its_own_conversation(self) -> None:
         adoption.put(self.state, adopted())
