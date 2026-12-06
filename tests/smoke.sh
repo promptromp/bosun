@@ -7658,7 +7658,8 @@ mx_pane() { mx_tmux display -p -t "=mix:=$1" '#{pane_pid}'; }                   
 mx_screen() { mx_tmux capture-pane -p -J -S -300 -t "=mix:=$1"; }                               # <window>
 mx_shows() { mx_screen "$1" | grep -qF -- "$2"; }                                               # <window> <text>
 mx_said() { grep -qF -- "prompt: $2" "$HOME/.sandbox/claude/$1.log"; }                          # <claude window> <prompt>
-mx_codex_said() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text' | grep -qF -- "$1"; }
+mx_codex_turns() { cat "$WORK"/mix/codex-home/sessions/*/*/*/*.jsonl | jq -r 'select(.payload.role == "user") | .payload.text'; }
+mx_codex_said() { mx_codex_turns | grep -qF -- "$1"; }
 mx_rollouts() { find "$WORK/mix/codex-home/sessions" -name '*.jsonl' | wc -l | tr -d ' '; }
 mx_conversations() { find "$HOME/.gemini/antigravity-cli/conversations" -name '*.db' 2>/dev/null | wc -l | tr -d ' '; }
 mx_all_idle() { mx_reads mix-cl claude:idle && mx_reads mix-cx codex:idle && mx_reads mix-ag agy:idle; }
@@ -7699,7 +7700,7 @@ if [ "$mx_safe" = 1 ]; then
   check "... told to run it in a subagent, which Claude Code has" mx_said mix-cl "Run this task in a subagent"
   check "delegate hands a task to the Codex window" contains "$(mx delegate investigate --id slack:C93/2 --ask "$ask" --window mix-cx)" "delivered to mix:mix-cx"
   check "... which gets the whole task as one turn" wait_for 30 mx_codex_said "$(printf 'Ledger id: slack:C93/2\nAsk: %s' "$ask")"
-  check "... with no subagent to run it in, which Codex has not" bash -c '! "$@"' _ mx_codex_said "Run this task in a subagent"
+  check "... with no subagent to run it in, which Codex has not" not_contains "$(mx_codex_turns)" "Run this task in a subagent"
   # agy's window acts on its ask: here it files its own report, through bosun's plugin.
   check "delegate hands a task to the agy window" contains "$(mx delegate investigate --id slack:C93/3 --ask "run bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed'" --window mix-ag)" "delivered to mix:mix-ag"
   check "... whose report bosun's plugin lets past agy's sandbox" wait_for 60 grep -qF "PreToolUse bosun ledger report slack:C93/3 --summary 'the export waits on the rates feed': auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-mix-ag.log"
