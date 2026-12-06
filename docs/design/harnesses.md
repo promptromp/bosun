@@ -239,11 +239,14 @@ One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_st
 none, or unsupported, which an agent says when bosun cannot tell yet. `bosun adopt` (stage A2 of
 [the projects plan](projects.md)) asks it through the table, never an agent by name.
 
-`bosun adopt` asks each agent four more things (`lib/adopt.py`): `find_conversation` (a `Found`: whose it is, the
+`bosun adopt` asks each agent six more things (`lib/adopt.py`): `find_conversation` (a `Found`: whose it is, the
 folder it was started in, its file, the processes that hold that file now, how to close it where it is open, and a
 problem of the agent's own that stops it being adopted), `claim` (record it under the window's conversation name in
-the agent's table, raising `ClaimError` when the agent cannot), `on_record` (what the table has under a name) and
-`unclaim` (take that entry out, only when it records that id). Codex reads the session file's first line alone,
+the agent's table, raising `ClaimError` when the agent cannot), `on_record` (what the table has under a name, its
+raw entry too), `names_of` (the names the table records an id under, so that one conversation never runs in two
+windows), `restore` (an entry put back as it was, for `--forget` after `--replace`) and `unclaim` (take that entry
+out, only when it records that id; Claude Code leaves a `{"forgotten": <id>}` mark, so that its launch's adoption
+from signals never takes the conversation back). Codex reads the session file's first line alone,
 bounded at 4 MB, and asks `lsof` for the processes holding the file, whatever their command line (an editor's
 Codex too); `claim` writes `codex-sessions.json` with no `prompts`, so the first turn's report takes only its last
 prompt as new. Claude Code gets its holder from its running-session records and claims under its table's lock.

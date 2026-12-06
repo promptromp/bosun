@@ -571,15 +571,18 @@ bosun refresh my-synth                                                   # opens
   `BOSUN_REPO_MASK` covers the repository, and if not the `bosun settings set` that adds it; what the window has on
   record; and what it would write. It reads only the head of the agent's file: a Codex session file grows to
   hundreds of MB.
-- **Refused**, one line each on stderr, with nothing written: a window that cannot be one, the orchestrator or
-  check-in window, a window open in bosun's tmux session (close it first: its conversation changes only while it is
+- **Refused**, one line each on stderr, with nothing written: a window that cannot be one (letters, digits, `_` and
+  `-`, as `bosun init` asks), the orchestrator or check-in window, a window open in bosun's tmux session (close it first: its conversation changes only while it is
   closed), an agent other than the window's in `sessions.yml`, an agent not installed, a conversation that is
-  missing, not a person's or held open, a folder that is not the window's or no git repository, a window with
-  another conversation on record (without `--replace`; with it, while that one runs), and while `bosun update` runs.
+  missing, not a person's or held open, a conversation another window has on record (in its agent's table or
+  adopted: a conversation runs in one window only), a folder that is not the window's or no git repository, a
+  window with another conversation on record (without `--replace`; with it, while that one runs), an `--effort`
+  that `bosun launch` would refuse, and while `bosun update` runs.
   `agy`'s conversations cannot be adopted yet.
 - **What it writes**, holding the windows lock (as `start` and `refresh` do) and `bosun init`'s lock: the
-  conversation under the window's name in its agent's table in the state folder (`codex-sessions.json`,
-  `claude-sessions.json`) and the adoption record (`adopted.json`). With `--add`, the window's entry at the end of
+  adoption record (`adopted.json`), then the conversation under the window's name in its agent's table in the state
+  folder (`codex-sessions.json`, `claude-sessions.json`); a table write that fails takes the record back. With
+  `--replace`, the adoption keeps what it put aside (the table's entry as it was, and the adoption it replaced). With `--add`, the window's entry at the end of
   `sessions.yml` (name, folder, agent, and `--model` / `--effort` if given), after a backup
   (`sessions.yml.pre-init-<stamp>`); only when the file read back as bosun reads it is what it was plus that entry,
   every other line and comment kept, and otherwise it refuses and leaves the file as it is (a list in flow style, an
@@ -590,8 +593,12 @@ bosun refresh my-synth                                                   # opens
   window from starting, with the reason in its error file and in `bosun doctor`, rather than a blank conversation
   taking its place. A fresh conversation (`BOSUN_FRESH_CONVERSATIONS`) never puts it aside.
 - **`--forget`** takes back the record, the agent's table entry and the `sessions.yml` entry `--add` wrote, while
-  that entry is still as written (one changed since is refused: take it out yourself first). The conversation stays
-  the agent's own and resumes by hand as before. It is refused while the window is open or the conversation held.
+  that entry is still as written (one changed since is refused: take it out yourself first). What `--replace` put
+  aside goes back on record (Codex's count of prompts too, so no earlier prompt reads as new), and the undo line it
+  prints says `--replace`. With nothing replaced, the window's next start begins a new conversation, never the
+  forgotten one: on Claude Code a mark stays under the window's name, so the launch does not take the conversation
+  back from the window's own signals once the window has run it. The conversation stays the agent's own and resumes
+  by hand as before. It is refused while the window is open or the conversation held.
 
 Exit status: 0 done (with `--dry-run`: would be done), 1 refused, 2 usage, 75 the windows lock stayed taken or
 `bosun init` or `bosun settings set` was running.

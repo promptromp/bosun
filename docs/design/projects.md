@@ -199,8 +199,18 @@ away from the design below:
   takes the claim back. `--forget` takes the entry out again while it is as written. So "adopt first, then add the
   window" still holds, with no hand edit between.
 - **The mark is a record of its own**, `adopted.json`, not a field in the agents' tables: those are rewritten whole
-  by every turn-end hook (Codex's `remember` takes no lock), and by older versions that would drop a field they did
-  not know.
+  by every turn-end hook, and by older versions that would drop a field they did not know. It is written before the
+  agent's table (a claim that fails takes it back), only when it changes, durably, and never over a file it cannot
+  read. Codex's table now has a lock (`codex-sessions.lock`) that `claim`, `unclaim` and `restore` wait for and
+  refuse without; the turn-end hook's `remember` waits two seconds and, when it stays taken, says so and writes as
+  before, since a turn's end must never fail.
+- **One window per conversation**: an id another name has on record, in its agent's table or `adopted.json`, is
+  refused.
+- **`--forget` undoes what it did**: `--replace` keeps what it put aside in the adoption (the table's entry, Codex's
+  `prompts` with it, and the adoption it replaced), which `--forget` puts back, its undo line then saying
+  `--replace`. Claude Code's `unclaim` leaves `{"forgotten": <id>}` under the name, so that the launch's older
+  `adopt` (bosun's SessionStart signals, the transcript titled with the window's name) never takes a forgotten
+  conversation back; the launch records the window's next conversation over it.
 - **Refused while the window is open in bosun's session**, not only with `--replace` while its agent runs: a running
   window's next turn end would write over the claim.
 - **`agy` refuses** (`ClaimError`) until B5, since it cannot tell whose a conversation is.
