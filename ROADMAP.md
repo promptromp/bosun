@@ -484,10 +484,10 @@ Every reload goes through it: `bosun update`, `bosun settings set`, `install.sh`
 ### Model, effort and the advisor
 
 - Done (2026-12): the effort policy (`orchestrator/effort.md`, replaced by `~/.config/bosun/effort.md`) picks each
-  subagent's effort; `BOSUN_ADVISOR_MODEL` sets Claude Code's advisor for bosun's windows, asked by `bosun init`.
-- Open: bosun's headless calls (alerts, the Slack watcher, learning) still take the saved `/advisor` choice; a
-  `bosun doctor` warning for an advisor less capable than a window's model (Claude Code skips it silently); the
-  advisor's effort, once Claude Code offers one.
+  subagent's effort; `BOSUN_ADVISOR_MODEL` sets Claude Code's advisor for bosun's windows, asked by `bosun init`;
+  learning's analysis takes the same advisor, the Slack alert none, and `bosun doctor` warns of an advisor less
+  capable than a window's model (Claude Code skips it silently).
+- Open: the advisor's effort, once Claude Code offers one.
 
 ### Docs site
 

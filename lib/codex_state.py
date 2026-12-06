@@ -445,6 +445,12 @@ def listed_names(text: str) -> list[str]:
     return [str(name) for name in names]
 
 
+def advisor_pairing(advisor: str, model: str) -> str:
+    """It has no advisor, so there is nothing to pair."""
+    del advisor, model
+    return ""
+
+
 def ready() -> bool:
     """Whether Codex is installed and logged in."""
     return shutil.which(codex_bin()) is not None and logged_in()

@@ -337,6 +337,20 @@ class RunTest(LearnCase):
         self.assertEqual(self.run_learn("--dry-run", "--out", str(self.base / "out"))[0], 0)
         self.assertEqual(self.analysis_settings(), {"effortLevel": "medium", "enabledPlugins": {}})
 
+    def test_the_analysis_gets_the_windows_advisor(self) -> None:
+        """BOSUN_ADVISOR_MODEL reaches the analysis as it reaches the windows: a model as advisorModel, off as
+        Claude Code's switch; unset, nothing, so my saved /advisor applies (the call reads my settings)."""
+        for value, expected in (
+            ("fable", {"advisorModel": "fable"}),
+            ("off", {"env": {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}}),
+        ):
+            with self.subTest(value), mock.patch.dict(os.environ, {"BOSUN_ADVISOR_MODEL": value}):
+                self.analysis_returns(STALL)
+                self.assertEqual(self.run_learn("--dry-run", "--out", str(self.base / value))[0], 0)
+                self.assertEqual(
+                    self.analysis_settings(), {"effortLevel": "medium", "enabledPlugins": {}, **expected}
+                )
+
     def test_an_installed_plugins_file_that_does_not_parse_fails_the_run_in_one_line(self) -> None:
         self.installed.parent.mkdir(parents=True)
         self.installed.write_text("{not json")

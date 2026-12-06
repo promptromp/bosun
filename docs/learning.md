@@ -71,7 +71,7 @@ edit, it refuses, and you reject the proposal instead.
 | `BOSUN_LEARN_ENABLED` | `0` | The daily run, and the watchdog's `learn` check |
 | `BOSUN_LEARN_AT` | `18:30` | When it runs, on `BOSUN_DAYS` |
 | `BOSUN_LEARN_HOURS` | `24` | How far back a run looks, at most |
-| `BOSUN_LEARN_MODEL`, `BOSUN_LEARN_EFFORT` | `opus`, `medium` | The analysis's model and effort |
+| `BOSUN_LEARN_MODEL`, `BOSUN_LEARN_EFFORT` | `opus`, `medium` | The analysis's model and effort; its advisor is the windows' (`BOSUN_ADVISOR_MODEL`) |
 | `BOSUN_LEARN_MAX_BUDGET_USD` | `2` | A run estimated over it is not started |
 | `BOSUN_LEARN_MAX_PROPOSALS` | `5` | Proposals per run, at most |
 | `BOSUN_LEARN_MAX_DIGEST_KB` | `400` | The digest's size; over it, the least telling parts are left out, and the digest says which |
