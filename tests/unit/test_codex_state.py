@@ -687,7 +687,7 @@ class TestCodeModeHost(unittest.TestCase):
 
     def test_a_marked_host_that_runs_was_let_through(self) -> None:
         self.host.write_text("")
-        commands = f"/usr/bin/tmux -L bosun\n{self.host} --listen grpc+stdio://\n"
+        commands = f"   0:01.20 /usr/bin/tmux -L bosun\n   0:00.06 {self.host} --listen grpc+stdio://\n"
         level, line = self.finding("0181;6b15a9d2;Homebrew Cask;369ED02E", commands) or ("", "")
         self.assertEqual(level, "ok")
         self.assertIn("runs", line)
@@ -695,7 +695,11 @@ class TestCodeModeHost(unittest.TestCase):
     def test_a_marked_host_not_seen_running_warns_with_what_to_do(self) -> None:
         self.host.write_text("")
         # a command that only names the host's path inside it is not the host running
-        commands = f"zsh -c timeout 60 '{self.host}' --help\n{self.host}-old --listen x\n"
+        commands = (
+            f"   0:00.01 zsh -c timeout 60 '{self.host}' --help\n   0:00.02 {self.host}-old --listen x\n"
+            # held by macOS before its first instruction: no CPU time yet
+            f"   0:00.00 {self.host} --listen grpc+stdio://\n"
+        )
         level, line = self.finding("0181;6b15a9d2;Homebrew Cask;369ED02E", commands) or ("", "")
         self.assertEqual(level, "warn")
         self.assertIn("code-mode host timed out", line)

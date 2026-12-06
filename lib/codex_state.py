@@ -614,15 +614,22 @@ def download_marked(path: Path) -> bool:
 
 
 def host_running(path: Path) -> bool:
-    """Whether a process runs <path> itself (its command line starts with it), not one that only names it."""
+    """Whether a process runs <path> itself (its command line starts with it, not one that only names it)
+    and has used some CPU: a launch macOS holds sits before its first instruction (_dyld_start), at no CPU
+    time."""
     result = subprocess.run(
-        ["ps", "-axww", "-o", "command="],
+        ["ps", "-axww", "-o", "time=,command="],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=False,
     )
-    return any(line == str(path) or line.startswith(f"{path} ") for line in result.stdout.splitlines())
+    for line in result.stdout.splitlines():
+        cpu, _, command = line.strip().partition(" ")
+        command = command.lstrip()
+        if (command == str(path) or command.startswith(f"{path} ")) and cpu.strip("0:.") != "":
+            return True
+    return False
 
 
 def ready() -> bool:

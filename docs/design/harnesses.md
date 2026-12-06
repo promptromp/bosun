@@ -276,7 +276,8 @@ What bosun does about it:
   changes its mark.
   - **No download mark:** fine. Codex's own installer leaves only `com.apple.provenance`, which holds nothing; on
     a Mac with that install, its hosts carry no other mark, and one had run for days.
-  - **A mark, and the host running now:** fine, since macOS let it start.
+  - **A mark, and the host running now with some CPU time used:** fine, since macOS let it start. A launch macOS
+    holds sits before its first instruction with no CPU time, so it does not count.
   - **Otherwise a warning**, with what to do: have Codex run one command in a terminal, or take the mark off.
     Whether a marked host was ever let through is kept where only root reads it (syspolicyd's `ExecPolicy`), and a
     launch from a terminal leaves the mark as it was. So the warning stays until a window's host runs or the mark
