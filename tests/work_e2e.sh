@@ -656,7 +656,7 @@ backup_valid_before() { # <backup>
   rm -rf "$OUT/scratch"
   mkdir -p "$OUT/scratch/state" "$OUT/scratch/config"
   cp -Rp "$1/state/." "$OUT/scratch/state/" && cp -Rp "$1/config/." "$OUT/scratch/config/" &&
-    [ "$(jq .version "$OUT/scratch/state/ledger.json")" = 1 ] && [ "$(scratch_bosun "$OUT/scratch" ledger validate --journal)" = "ledger is valid" ]
+    [ "$(jq .version "$OUT/scratch/state/ledger.json")" = "$LF" ] && [ "$(scratch_bosun "$OUT/scratch" ledger validate --journal)" = "ledger is valid" ]
 }
 # Each hook of the launch settings of the version updated from (A), approvals on: its event, matcher and
 # command, apart by the unit separator (a tab is whitespace to read, which merges an empty matcher away).
