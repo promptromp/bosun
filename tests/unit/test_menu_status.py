@@ -414,6 +414,15 @@ class StateTestCase(unittest.TestCase):
         self.assertIsNone(out["keep_awake_until"])
         self.assertEqual(out["keep_awake"], {"until": None})
 
+    def test_the_orchestrator_is_named_only_while_its_window_is_open(self) -> None:
+        orchestrator = {**window("orch"), "kind": "orchestrator"}
+        self.assertEqual(snap(windows=[orchestrator, window("exporter")])["orchestrator"], "orch")
+        closed = {**orchestrator, "window": False}
+        self.assertIsNone(snap(windows=[closed, window("exporter")])["orchestrator"])
+        self.assertIsNone(snap()["orchestrator"])  # no window of kind orchestrator
+        self.assertIsNone(snap(windows=None, errors={"sessions": "boom"})["orchestrator"])
+        self.assertIsNone(menu_status.failure("boom")["orchestrator"])
+
     def test_the_console_running_and_its_url_never_there(self) -> None:
         self.assertEqual(snap(console_running=True)["console"], {"running": True, "url": None})
 
@@ -547,6 +556,7 @@ KEYS = [
     "detail",
     "windows",
     "running",
+    "orchestrator",
     "starting",
     "waiting",
     "keep_awake_until",

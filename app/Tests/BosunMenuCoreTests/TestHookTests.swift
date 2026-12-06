@@ -61,9 +61,8 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
     let ids = sections.flatMap { $0 }.compactMap { $0["id"] as? String }
     #expect(
       ids == [
-        "awakeMenu", "letSleep", "changeHours", "openConsole", "checkForUpdates", "settings", "helpMenu",
-        "stopBosun",
-        "quitApp",
+        "awakeMenu", "letSleep", "changeHours", "openConsole", "openOrchestrator", "attachSession",
+        "checkForUpdates", "settings", "helpMenu", "stopBosun", "quitApp",
       ])
   }
 

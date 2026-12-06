@@ -46,12 +46,18 @@ as the items:
 - **Yellow** with a warning, and **red** with an error. "Show What's Wrong..." lists what is wrong.
 
 The items, in order: Start bosun (only while bosun is not running; "Start bosun now" outside your hours), Show
-What's Wrong... (yellow and red only), the keep-awake items (below), Open Console, Check for Updates..., Settings...
-(⌘,), Help, Stop bosun... (while bosun runs) and Quit bosun.app (⌘Q).
+What's Wrong... (yellow and red only), the keep-awake items (below), Open Console, Open Orchestrator, Attach to
+Session, Check for Updates..., Settings... (⌘,), Help, Stop bosun... (while bosun runs) and Quit bosun.app (⌘Q).
 
 - **Show What's Wrong...** also names a window that needs you (at a first-run or trust screen, a question of your
   shell's startup files, or a prompt) and offers "Open <window>": Terminal running `bosun attach <window>`, where
   you answer it. Closing that Terminal window leaves the window running.
+
+- **Open Orchestrator** opens Terminal on `bosun attach orchestrator` (your orchestrator window's name): bosun's
+  tmux session with the orchestrator's window shown. It is greyed while that window is not open. **Attach to
+  Session** opens Terminal on `bosun attach`: the session as it is, with whatever window was shown last. It is greyed
+  while bosun has no window open. In both, `tmux` keys move between the windows, and closing the Terminal window only
+  detaches: the windows run on. The app always uses Terminal; to use another terminal app, run `bosun attach` there.
 
   Copy, under the list, puts its text on the clipboard and leaves the dialog open.
 

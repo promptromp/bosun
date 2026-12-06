@@ -45,7 +45,11 @@ private func withoutKeepAwake(_ name: String) throws -> StatusSnapshot {
 
   @Test func theSectionComesAfterTheActionsAndBeforeTheConsole() throws {
     let sections = try menuOf("status-warning").sections.map { $0.map(\.id) }
-    #expect(sections.prefix(3) == [[.showProblems], [.awakeMenu, .letSleep, .changeHours], [.openConsole]])
+    #expect(
+      sections.prefix(3) == [
+        [.showProblems], [.awakeMenu, .letSleep, .changeHours],
+        [.openConsole, .openOrchestrator, .attachSession],
+      ])
   }
 
   @Test func anOlderBosunWithoutBosunAwakeGetsNoKeepAwakeItems() throws {

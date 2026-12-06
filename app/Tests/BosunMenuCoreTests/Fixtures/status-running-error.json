@@ -22,6 +22,7 @@
   "keep_awake_until": "20:00",
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": "acme-orchestrator",
   "problems": [
     "The orchestrator has been down for 16 min (since Wed 09:44): its Claude exited. Events, check-ins and reports wait meanwhile; start it with: bosun refresh acme-orchestrator."
   ],

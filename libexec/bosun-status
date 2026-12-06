@@ -46,6 +46,8 @@
 #                               one window, in the order of the problems, then a window waiting at a
 #                               prompt that no finding names yet (what `bosun attach <window>` opens)
 #             clearable         how many of the problems `--clear` would hide now (0: offer no Clear)
+#             orchestrator      the orchestrator's window name while that window is open, else null
+#                               (what the app's Open Orchestrator attaches to)
 #             logs              the log folder
 #   --clear   clear (acknowledge) the warnings listed now: a watchdog finding at warning level, until it goes
 #             away (when it is found again, it shows again), and the ERROR lines logged so far (a new one

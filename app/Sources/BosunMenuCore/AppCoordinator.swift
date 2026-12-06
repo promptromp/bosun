@@ -205,7 +205,7 @@ public final class AppCoordinator {
     switch id {
     case .startBosun: await startBosun()
     case .showProblems: await showProblems()
-    case .openConsole: await openConsole()
+    case .openConsole, .openOrchestrator, .attachSession: await open(id)
     case .checkForUpdates, .updateBosun: await updateItem(id)
     case .settings: await openSettings()
     case .helpMenu, .help: await helpItem(id)
@@ -252,7 +252,7 @@ public final class AppCoordinator {
     await refresh(.afterAction)
   }
 
-  private func openConsole() async {
+  func openConsole() async {
     switch consoleURL(from: await cli.run(Bosun.consoleURL)) {
     case .success(let url): ui.open(url)
     case .failure(let error): await fail("Cannot open the console", error.message)

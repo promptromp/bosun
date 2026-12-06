@@ -4,7 +4,8 @@ import Foundation
 // only renders it. Titles and states are the design notes': the status line's dot per level, "Show What's Wrong…"
 // only on a warning or an error, Start first only when bosun is not running and is to be (stopped, red with no
 // window open, or resting outside your hours: `StatusSnapshot.offersStart`), "Start bosun now" outside your hours,
-// Open Console enabled while the console runs, "Settings…" (⌘,), "Stop bosun…" while the session runs
+// Open Console enabled while the console runs, Open Orchestrator while its window is open and Attach to Session while
+// a window is (both open Terminal on `bosun attach`), "Settings…" (⌘,), "Stop bosun…" while the session runs
 // (`showsStop`), and "Quit bosun.app" (⌘Q), always last.
 
 public enum Dot: Equatable, Sendable {
@@ -22,6 +23,10 @@ public enum HelpTopic: Hashable, Sendable {
 
 public enum ItemID: Hashable, Sendable {
   case startBosun, showProblems, openConsole, checkForUpdates
+  /// "Open Orchestrator": Terminal on `bosun attach <orchestrator>`, while its window is open.
+  case openOrchestrator
+  /// "Attach to Session": Terminal on `bosun attach`, while the session has a window open.
+  case attachSession
   /// "Settings…" (⌘,): the Settings window.
   case settings
   /// "Update bosun…", when bosun speaks a contract this app does not.
@@ -177,6 +182,8 @@ private enum Title {
   static let startNow = "Start bosun now"
   static let problems = "Show What's Wrong…"
   static let console = "Open Console"
+  static let orchestrator = "Open Orchestrator"
+  static let attach = "Attach to Session"
   static let settings = "Settings…"
   static let help = "Help"
   static let stop = "Stop bosun…"
@@ -197,6 +204,10 @@ private func loadedMenu(
     actions.append(MenuItem(id: .showProblems, title: Title.problems))
   }
   let console = MenuItem(id: .openConsole, title: Title.console, enabled: status.console.running, key: "o")
+  let windows = [
+    MenuItem(id: .openOrchestrator, title: Title.orchestrator, enabled: status.orchestrator != nil),
+    MenuItem(id: .attachSession, title: Title.attach, enabled: status.running == true),
+  ]
   let own = [
     updateItem(update, enabled: idle),
     MenuItem(id: .settings, title: Title.settings, key: ","),
@@ -210,7 +221,7 @@ private func loadedMenu(
     detail: status.detail + [flow.detail].compactMap { $0 })
   return MenuModel(
     header: header,
-    sections: [actions, awake, [console], own, stop + [quitAppItem(flow)]].filter { !$0.isEmpty },
+    sections: [actions, awake, [console] + windows, own, stop + [quitAppItem(flow)]].filter { !$0.isEmpty },
     iconBadge: badge(status.level, update))
 }
 

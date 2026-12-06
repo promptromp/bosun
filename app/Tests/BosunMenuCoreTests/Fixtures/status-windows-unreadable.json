@@ -15,6 +15,7 @@
   "keep_awake_until": "20:00",
   "level": "error",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": null,
   "problems": [
     "Today's morning run reported problems: setup.sh exited 1",
     "could not read the windows: sessions --json did not answer: tmux did not answer"

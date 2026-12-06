@@ -39,7 +39,7 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
             "3 windows are open", "acme-web is waiting for you",
             "Keeping your Mac awake: 10 h left, until 20:00",
           ]))
-    #expect(menu.topIDs == held + [.openConsole] + tail)
+    #expect(menu.topIDs == held + [.openConsole, .openOrchestrator, .attachSession] + tail)
     #expect(!menu.has(.showProblems))
     #expect(!menu.has(.startBosun))
     // the fixture's console is not running
@@ -56,7 +56,7 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     let menu = model(try loaded("status-warning"))
     #expect(menu.header.dot == .yellow)
     #expect(menu.header.sentence == "bosun is running, with a warning")
-    #expect(menu.topIDs == [.showProblems] + held + [.openConsole] + tail)
+    #expect(menu.topIDs == [.showProblems] + held + [.openConsole, .openOrchestrator, .attachSession] + tail)
     #expect(menu.item(.showProblems).title == "Show What's Wrong…")
     #expect(menu.iconBadge == .warning)
   }
@@ -65,7 +65,9 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     let menu = model(try loaded("status-error"))
     #expect(menu.header.dot == .red)
     #expect(menu.header.sentence == "bosun is not running")
-    #expect(menu.topIDs == [.startBosun, .showProblems] + none + [.openConsole] + stoppedTail)
+    #expect(
+      menu.topIDs == [.startBosun, .showProblems] + none + [.openConsole, .openOrchestrator, .attachSession]
+        + stoppedTail)
     #expect(menu.item(.startBosun).title == "Start bosun")
     #expect(menu.item(.startBosun).enabled)
     #expect(menu.iconBadge == .error)
@@ -77,7 +79,7 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     #expect(menu.header.dot == .red)
     #expect(menu.header.sentence == "bosun is running, with an error")
     #expect(!menu.has(.startBosun))
-    #expect(menu.topIDs == [.showProblems] + held + [.openConsole] + tail)
+    #expect(menu.topIDs == [.showProblems] + held + [.openConsole, .openOrchestrator, .attachSession] + tail)
     #expect(menu.iconBadge == .error)
   }
 
@@ -121,7 +123,8 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     let menu = model(try loaded("status-stopped"))
     #expect(menu.header.dot == .grey)
     #expect(menu.header.sentence == "bosun is stopped")
-    #expect(menu.topIDs == [.startBosun, .openConsole] + stoppedTail)  // no keep-awake items: the quit chose
+    // no keep-awake items: the quit chose
+    #expect(menu.topIDs == [.startBosun] + [.openConsole, .openOrchestrator, .attachSession] + stoppedTail)
     #expect(!menu.item(.openConsole).enabled)
     #expect(menu.item(.quitApp).title == "Quit bosun.app")
     #expect(menu.item(.quitApp).enabled)
@@ -134,7 +137,8 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     let menu = model(try loaded("status-resting"))
     #expect(menu.header.dot == .grey)
     #expect(menu.header.sentence == "Resting outside your hours until Wed 08:00")
-    #expect(menu.topIDs == [.startBosun] + none + [.openConsole] + stoppedTail)
+    #expect(
+      menu.topIDs == [.startBosun] + none + [.openConsole, .openOrchestrator, .attachSession] + stoppedTail)
     #expect(!menu.item(.openConsole).enabled)
   }
 
@@ -165,8 +169,8 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     let menu = model(try loaded("status-error"))
     #expect(
       menu.sections.map { $0.map(\.id) } == [
-        [.startBosun, .showProblems], none, [.openConsole], [.checkForUpdates, .settings, .helpMenu],
-        [.quitApp],
+        [.startBosun, .showProblems], none, [.openConsole, .openOrchestrator, .attachSession],
+        [.checkForUpdates, .settings, .helpMenu], [.quitApp],
       ])
   }
 
@@ -180,7 +184,7 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     let menu = model(try loaded("status-warning", current: false))
     #expect(menu.header.sentence == "bosun is running, with a warning (not current)")
     #expect(menu.header.dot == .yellow)
-    #expect(menu.topIDs == [.showProblems] + held + [.openConsole] + tail)
+    #expect(menu.topIDs == [.showProblems] + held + [.openConsole, .openOrchestrator, .attachSession] + tail)
   }
 
   /// Open at Login moved into the Settings window.

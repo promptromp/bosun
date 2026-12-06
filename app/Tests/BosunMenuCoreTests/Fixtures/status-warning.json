@@ -22,6 +22,7 @@
   "keep_awake_until": "20:00",
   "level": "warning",
   "logs": "/Users/me/.local/state/bosun/logs",
+  "orchestrator": "acme-orchestrator",
   "problems": [
     "The acme-web window has waited at a prompt for 45 min."
   ],

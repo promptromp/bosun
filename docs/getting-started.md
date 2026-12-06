@@ -152,7 +152,8 @@ You don't have to prompt the orchestrator for it to work:
 - **The menu bar app:** a small dot on its icon when something needs a look (yellow or red) or an update is ready
   (blue). The menu's first line says how bosun is, with a coloured dot: green while it runs, grey while it rests
   outside your hours or after you stopped it, yellow or red with a warning or an error, which Show What's Wrong
-  lists. The menu also has Open Console, Settings and Check for Updates.
+  lists. The menu also has Open Console, Open Orchestrator and Attach to Session (Terminal on `bosun attach`),
+  Settings and Check for Updates.
 - **The console:** Open Console in the menu, or `bosun console --open`. A page in your browser with the ledger, the
   windows, what needs you, what learning proposed, and the ontology.
 - **`bosun status`:** how bosun is, in the terminal.

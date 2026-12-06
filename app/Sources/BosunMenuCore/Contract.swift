@@ -188,6 +188,9 @@ public struct StatusSnapshot: Decodable, Equatable, Sendable {
   /// Whether bosun's windows are open: false when none is, nil when they could not be read (or a bosun that
   /// does not say).
   public let running: Bool?
+  /// The orchestrator's window name while that window is open (Open Orchestrator attaches to it); nil when it is
+  /// not open, when the windows could not be read, or from a bosun before it.
+  public let orchestrator: String?
   /// Whether the morning run is setting bosun up (its sentence says "bosun is starting"): no window is open yet,
   /// and none of its problems is an error; nil from a bosun before it, which counts as false.
   public let starting: Bool?
