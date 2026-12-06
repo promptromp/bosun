@@ -7701,9 +7701,9 @@ unset BOSUN_LAUNCHD_LABEL
 
 section three-agents "Claude Code, Codex and agy windows in one sessions.yml (the three stand-ins)" covers 'libexec/bosun-start,libexec/bosun-stop,libexec/bosun-sessions,libexec/bosun-send,libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-launch,libexec/bosun-trust,libexec/bosun-hook,tests/sandbox/claude-stand-in,tests/sandbox/codex-stand-in,tests/sandbox/agy-stand-in,agents/agy-plugin/**,lib/agent_state.py,lib/claude_state.py,lib/codex_state.py,lib/agy_state.py,lib/launch_record.py,lib/pane_input.py,lib/delegate.py'
 # One sessions.yml, a window on each agent, each on its stand-in, in a tmux server of their own: started, listed,
-# sent to, handed a task whose window files its report, refreshed, and restarted for an update, side by side. The
-# restarts here are the ones no other section makes: Codex's and agy's for an update (Claude Code's are update-restart's
-# and send-new-start's, and refresh's own restart of an idle window is the refresh section's).
+# sent to, handed a task whose window files its report, refreshed, and restarted, side by side. The restarts here are
+# the ones no other section makes: refresh's of the Codex window, and Codex's and agy's for an update (Claude Code's are
+# the refresh, update-restart and send-new-start sections', agy's with no prompt agy-windows').
 MX_SOCKET="$SOCKET-mix"
 MX_CL="$WORK/mix/acme-api" MX_CX="$WORK/mix/acme-web" MX_AG="$WORK/mix/acme-toy"
 for repo in "$MX_CL" "$MX_CX" "$MX_AG"; do mkdir -p "$repo" && git -C "$repo" init -q; done
@@ -7808,8 +7808,12 @@ if [ "$mx_safe" = 1 ]; then
   wait_for 60 mx_all_idle
   out="$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --dry-run --restart-idle)"
   check "refresh --restart-idle would restart each window, idle and up to date as its own agent says" bash -c 'for w in mix-cl mix-cx mix-ag; do grep -q "$w: would restart (--restart-idle" <<<"$1" || exit 1; done' _ "$out"
+  # refresh's own restart of the Codex window, with no prompt (agy's resume with none is agy-windows', Claude Code's refresh's).
+  mx_cx_rollouts="$(mx_rollouts)" mx_ag_conversations="$(mx_conversations)" pane="$(mx_pane mix-cx)"
+  check "refresh --restart-idle restarts the Codex window" contains "$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --restart-idle mix-cx)" "mix-cx: restart"
+  check "... on Codex" wait_for 60 mx_restarted mix-cx "$pane" codex
+  check "... in the session it had, with no new one" bash -c '[ "$1" = "$2" ] && [ "$3" = "$4" ]' _ "$(mx_session mix-cx)" "$mx_cx_session" "$(mx_rollouts)" "$mx_cx_rollouts"
   # An update's restart of the Codex and agy windows: the update's prompt, in the conversation the window had, on its agent.
-  mx_cx_rollouts="$(mx_rollouts)" mx_ag_conversations="$(mx_conversations)"
   for w in mix-cx:codex mix-ag:agy; do
     window="${w%%:*}" harness="${w#*:}"
     wait_for 60 mx_reads "$window" "$harness:idle"
