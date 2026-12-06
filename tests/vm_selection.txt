@@ -123,6 +123,7 @@ none lib/pr_wait.py
 none lib/review_watch.py
 none lib/workstreams.py
 none lib/ws_summary.py
+none lib/projects.py
 none lib/lineage.py
 none lib/tickets.py
 none lib/similar.py

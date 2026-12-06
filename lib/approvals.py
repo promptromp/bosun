@@ -394,6 +394,7 @@ TERMINAL_STATES = {
     "task": ("done", "declined", "dropped"),
     "ticket": ("done", "cancelled"),
     "workstream": ("done",),
+    "project": ("archived",),
 }
 MERGED = "merged"
 PRODUCES = "produces"

@@ -37,6 +37,7 @@ class Relation:
 LINEAGE = "lineage"  # the family of spawned_from and produces (and outreach under its parent)
 DUPLICATE = "duplicate"  # the family of duplicate_of and folded_into: what carries an item on
 WORKSTREAM = "workstream"  # the family of part_of: a workstream's parent workstreams
+PROJECT = "project"  # the family of in_project: the project an item or a workstream belongs to
 # A new relation is one more row here, plus its line in docs/orchestrator.md's lineage section.
 RELATIONS: dict[str, Relation] = {
     "spawned_from": Relation(
@@ -58,6 +59,11 @@ RELATIONS: dict[str, Relation] = {
         "this item belongs to workstream <other> (at most one; a workstream: its parent workstream)",
         WORKSTREAM,
     ),
+    "in_project": Relation(
+        "has_work",
+        "this item belongs to project <other> (at most one; needed only when its repo does not say)",
+        PROJECT,
+    ),
     "relates_to": Relation("relates_to", "loosely related"),
 }
 TRACKS = "tracks"
@@ -68,14 +74,16 @@ DUPLICATE_OF = "duplicate_of"
 FOLDED_INTO = "folded_into"
 PART_OF = "part_of"
 RELATES_TO = "relates_to"
+IN_PROJECT = "in_project"
 # How listings word a relation, where its name reads badly in a sentence (default: the name).
-PHRASES = {FOLDED_INTO: "folded into", PART_OF: "part of"}
+PHRASES = {FOLDED_INTO: "folded into", PART_OF: "part of", IN_PROJECT: "in project"}
 TICKET_KIND = "ticket"
 WORKSTREAM_KIND = "workstream"
 # A workstream and its parent: at most this many levels (an item may belong to either).
 MAX_WORKSTREAM_DEPTH = 2
 # What a workstream may be linked with: it is a container, not work.
-WORKSTREAM_RELATIONS = (PART_OF, RELATES_TO)
+WORKSTREAM_RELATIONS = (PART_OF, IN_PROJECT, RELATES_TO)
+PROJECT_KIND = "project"
 OUTREACH_KIND = "outreach"
 TASK_KIND = "task"
 # Lineage edges, as (relation, direction): "down" points from an item to what came from it.
@@ -237,6 +245,36 @@ def check_workstream_kinds(source: Item, rel: str, target: Item) -> None:
         )
 
 
+def check_project_kinds(source: Item, rel: str, target: Item) -> None:
+    """in_project points at a project; a project is the target of in_project and otherwise takes only
+    relates_to: it is where work lives, not work."""
+    if rel == IN_PROJECT and target.get("kind") != PROJECT_KIND:
+        raise LineageError(
+            f"{IN_PROJECT} takes a project id (proj:<slug>); {target['id']} is a {target.get('kind')}"
+        )
+    if source.get("kind") == PROJECT_KIND and rel != RELATES_TO:
+        raise LineageError(
+            f"{source['id']} is a project; link the item to it instead "
+            f"(link '<item id>' {IN_PROJECT} '{source['id']}')"
+        )
+    if target.get("kind") == PROJECT_KIND and rel not in (IN_PROJECT, RELATES_TO):
+        raise LineageError(f"{target['id']} is a project; it takes only {IN_PROJECT} and {RELATES_TO}")
+
+
+def check_in_project(items: Items, new: Link) -> None:
+    """One project per item: a second is refused, saying how to move it."""
+    current = [
+        str(entry["id"])
+        for entry in items[new.source].get("links") or []
+        if entry.get("rel") == IN_PROJECT and entry.get("id") != new.target
+    ]
+    if current:
+        raise LineageError(
+            f"{new.source} is already {IN_PROJECT} {current[0]}; an item belongs to one project. To move it: "
+            f"bosun ledger unlink '{new.source}' {IN_PROJECT} '{current[0]}', then link it again"
+        )
+
+
 def stored_part_of(item: Item) -> list[str]:
     """The workstream(s) an item is stored part_of (at most one, once validated)."""
     return [str(entry["id"]) for entry in item.get("links") or [] if entry.get("rel") == PART_OF]
@@ -295,6 +333,7 @@ def check_link(items: Items, new: Link) -> bool:
             raise LineageError(f"no item {end!r}; links join items that exist (upsert or spawn it first)")
     check_kinds(items[new.source], new.rel, items[new.target])
     check_workstream_kinds(items[new.source], new.rel, items[new.target])
+    check_project_kinds(items[new.source], new.rel, items[new.target])
     if any(
         link.rel == new.rel and link.target == new.target
         for link in item_links(new.source, items[new.source])
@@ -303,6 +342,8 @@ def check_link(items: Items, new: Link) -> bool:
     check_cycle(items, new)
     if new.rel == PART_OF:
         check_part_of(items, new)
+    if new.rel == IN_PROJECT:
+        check_in_project(items, new)
     return True
 
 

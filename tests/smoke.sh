@@ -1765,6 +1765,23 @@ L ws set-state widgets active --note reopened >/dev/null
 check "ws list counts by how items were assigned" contains "$(L ws list)" "ws:widget-gen  [active] Automated widget generation | 4 item(s) (explicit 3, inherited 1), 4 open"
 rm "$BOSUN_CONFIG_DIR/workstreams.json"
 
+section projects "projects" covers 'libexec/bosun-ledger,lib/projects.py'
+# Run from a terminal, as I would: this run's own Claude session record set aside (put back at the end).
+mv "$HOME/.claude/sessions/$$.json" "$WORK/own-session.json"
+check "project add makes a proposed project" contains "$(L project add gadgets --title 'Gadget catalogue' --repo acme/gadgets --alias gc)" "created: proj:gadgets [project: proposed] Gadget catalogue; repos: acme/gadgets"
+check "a repo is in one project" fails_with "acme/gadgets is already in proj:gadgets" "$BOSUN" ledger project add other --title Other --repo acme/gadgets
+check "upsert never changes a project" fails_with "a project changes only with bosun ledger project" "$BOSUN" ledger transition proj:gadgets active --note sneak
+L upsert 'mypr:acme/gadgets#7' --kind my-pr --title 'Gadget prices' >/dev/null
+check "a proposed project claims no items" contains "$(L list --project unassigned)" "mypr:acme/gadgets#7"
+check "set-state active from a terminal is my yes" contains "$(L project set-state gc active --note 'I said yes')" "ok: proj:gadgets proposed -> active"
+check "list --project lists the repo's items" contains "$(L list --project gadgets)" "mypr:acme/gadgets#7"
+check "show derives the project" contains "$(L show 'mypr:acme/gadgets#7')" '"basis": "repo"'
+check "project list counts its items" contains "$(L project list)" "proj:gadgets  [active] Gadget catalogue | 1 item(s), 1 open; repos: acme/gadgets"
+check "lint --json is still JSON with projects" bash -c '"$1" ledger lint --json | python3 -c "import json, sys; json.load(sys.stdin)"' _ "$BOSUN"
+check "archiving frees the repo" contains "$(L project set-state gadgets archived --note 'all done')" "ok: proj:gadgets active -> archived"
+mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
+check "from a Claude session, making it active again needs my words" fails_with "needs my yes" "$BOSUN" ledger project set-state gadgets active --note again
+
 section repo-window-prompts "what I say in a repo window, and what a window works on" needs tasks-links-tickets covers 'libexec/bosun-launch,libexec/bosun-ledger,libexec/bosun-hook'
 said_payload='{"hook_event_name":"UserPromptSubmit","session_id":"s-1","prompt":"go with option b for the suites"}'
 check "the prompt hook does nothing while events are off" bash -c '"$1" hook user-prompt --window exporter <<<"$2" && [ "$("$1" ledger said)" = "(nothing I said in a repo window matches)" ]' _ "$BOSUN" "$said_payload"

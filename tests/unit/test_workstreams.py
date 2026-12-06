@@ -102,7 +102,7 @@ class PartOfTest(WorkstreamTestCase):
         run("upsert", PR2, "--kind", "my-pr", "--title", "Preview")
         with self.assertRaises(WorkstreamError):
             run("link", PR, "part_of", PR2)
-        with self.assertRaisesRegex(LineageError, "takes only part_of and relates_to"):
+        with self.assertRaisesRegex(LineageError, "takes only part_of and in_project and relates_to"):
             run("link", PR, "spawned_from", WS)
 
     def test_move_is_only_for_part_of(self) -> None:

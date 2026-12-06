@@ -33,6 +33,7 @@ Every item has a kind, and its id says what it is:
 | Outreach | `out:<parent-id>/<id>` | Something we asked someone, and wait on |
 | Ticket | `jira:<KEY>-<n>`, `ghissue:<owner>/<repo>#<n>` | An issue in your tracker, mirrored read-only |
 | Workstream | `ws:<slug>` | A time-bound effort that groups items, such as "Widget search" |
+| Project | `proj:<slug>` | Something you work on that lasts, and the repos it lives in |
 | Learning | `learn:<YYYY-MM-DD>/<id>` | A fix the evening learning run proposes |
 
 The `<id>` in a task, outreach or learning id is six characters such as `7k2m9q`, made so that two Macs
@@ -111,6 +112,7 @@ ways:
 | `duplicate_of` | The same item twice; the other carries it on |
 | `folded_into` | This item's work goes on as part of that one, for example in its pull request |
 | `part_of` | This item belongs to that workstream |
+| `in_project` | This item belongs to that project (needed only when it names no repo) |
 | `relates_to` | Loosely related |
 
 Here is one ask and everything that came of it, from the example on the [home page](index.md):
@@ -168,6 +170,29 @@ it, and what came from that item follows. `bosun ledger summary --ws <ws>` draft
 shipped, what is in review and with whom, what waits on others, and what is next.
 [Workstreams](orchestrator.md#workstreams-what-an-item-is-for) has the details.
 
+## Projects
+
+A project is something you work on that lasts, such as "Widgets", and the repos it lives in. An item belongs to the
+project its repo is in, so most items need nothing: a pull request or a task for `acme/widgets` is in the project
+that lists that repo. Projects sit beside workstreams, and neither changes the other.
+
+- **Make one:** `bosun ledger project add widgets --title Widgets --repo acme/widgets [--alias ...]`. It starts
+  `proposed` and claims nothing until you say yes: `bosun ledger project set-state widgets active --note '<why>'`.
+  `list`, `show`, `alias`, `add-repo`, `remove-repo` and `set-state ... paused|archived` do the rest. A repo is in one
+  project at a time; an archived project lets go of its repos.
+- **Your yes:** a project becomes active, and an active one gains a repo, only from a terminal, or from a Claude Code
+  session with `--quote` and your own words from that session, which bosun checks as it checks an approval. From
+  anywhere else it stays as it was. So the orchestrator makes a project active only when you named the repo or folder
+  yourself, and otherwise proposes one.
+- **How an item finds its project,** in this order: its own `in_project` link; a repo of the item that an active or
+  paused project lists; for an item with no repo of its own, where it came from (as for workstreams); its
+  workstream's `in_project`; else unassigned. An item whose repos are in two projects is unassigned, with both
+  named. `bosun ledger show <id>` says which project and how (`derived.project`), and
+  `bosun ledger list --project <p|unassigned>` filters.
+- **Lint** (`bosun ledger lint`) reports a repo two projects list, an item tied to one project while its repo is in
+  another, an item a conflict leaves unassigned, and a workstream whose repos are all one project's, with the link
+  that ties it.
+
 ## How it is kept
 
 Every change is first written to a journal, and `ledger.json` is rebuilt from it. Writes take a lock,
@@ -188,6 +213,7 @@ You rarely type these. The orchestrator and the agents use them, and they are ha
 | `bosun ledger kinds` | Every kind, with its states and rules |
 | `bosun ledger tickets --mismatch` | Where tickets and the work disagree |
 | `bosun ledger summary --ws <ws>` | A stand-up draft for one workstream |
+| `bosun ledger project list` | Projects, with their repos and how many items each holds |
 | `bosun ledger validate` | Every rule checked, with what to do about a finding |
 
 [Commands](commands.md#bosun-ledger) lists every subcommand, the [Orchestrator guide](orchestrator.md) says how
@@ -200,7 +226,8 @@ the links.
 
 - **Items** with stable ids: `review:<owner>/<repo>#<n>`, `td:<page-id>`, `mypr:<owner>/<repo>#<n>`,
   `slack:<channel>/<ts>`, outreach `out:<parent-id>/<id>`, learning proposals `learn:<YYYY-MM-DD>/<id>`, tasks
-  `task:<YYYY-MM-DD>/<id>`, tickets `jira:<KEY>-<n>` or `ghissue:<owner>/<repo>#<n>`, and workstreams `ws:<slug>`.
+  `task:<YYYY-MM-DD>/<id>`, tickets `jira:<KEY>-<n>` or `ghissue:<owner>/<repo>#<n>`, workstreams `ws:<slug>`, and
+  projects `proj:<slug>`.
   Each kind has a state machine (`bosun ledger kinds`), and a move it does not allow is refused. The date in a task,
   outreach or learning id is the UTC day it was made, and `<id>` is six characters such as `7k2m9q`, hashed from this
   Mac's replica id and where the ledger's journal is (for learning, from the finding and the run), so two Macs never
@@ -208,7 +235,7 @@ the links.
   ending in a number (`task:2026-10-15/1`), stay valid. Each item keeps its last 200 history entries; the journal
   keeps all of them.
 - **Links** between items (`spawned_from`, `produces`, `blocked_by`, `duplicate_of`, `folded_into`, `tracks`,
-  `part_of`, `relates_to`), stored once and read both ways.
+  `part_of`, `in_project`, `relates_to`), stored once and read both ways.
 - **Sources:** every processed Slack message, by its link. A message still in tomorrow's scan window is recognised
   and skipped.
 - **Proposals:** actions waiting for your approval, which survive the daily restart.
