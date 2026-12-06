@@ -44,6 +44,38 @@ enum DemoData {
     ]
   }
 
+  /// History's own source in demo mode (`DemoHistoryPages`): two pages of older requests, newest first. The first
+  /// (days old) is read when History shows, the second (past History's old 30 days, one past half a year) by "Show
+  /// older"; each has its text, which the request's page shows from History alone.
+  static func olderAsks(now: Date) -> [[Ask]] {
+    func ask(_ id: String, _ title: String, _ body: String, window: String, days: Double) -> Ask {
+      Ask(
+        askId: id, title: title, body: body, variant: .active, window: window, category: AskCategory.decide,
+        sentAt: now.addingTimeInterval(-days * 86_400), deployment: "Home")
+    }
+    return [
+      [
+        ask(
+          "ask-demo-old-1", "Bump the exporter's minor version?",
+          "The changelog lists two fixes and one feature.",
+          window: "api", days: 3),
+        ask(
+          "ask-demo-old-2", "Close the stale design issue?", "No comment on it for six weeks.", window: "web",
+          days: 9),
+      ],
+      [
+        ask(
+          "ask-demo-old-3", "Archive last quarter's exports?",
+          "About 4 GB in the bucket, none read since March.",
+          window: "orchestrator", days: 45),
+        ask(
+          "ask-demo-old-4", "Drop the legacy CSV format?", "Nobody has downloaded it this year.",
+          window: "api",
+          days: 200),
+      ],
+    ]
+  }
+
   static func history(now: Date) -> [HistoryEntry] {
     let calendar = Calendar.current
     let startOfToday = calendar.startOfDay(for: now)

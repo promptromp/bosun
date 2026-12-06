@@ -124,13 +124,16 @@ enum CloudAsks {
       return Leg(asks: [], capped: false)
     } catch let first {
       do {
-        let page = try await read(db, query(NSPredicate(value: true)), zone: zone, cutoff: cutoff)
+        let page = try await read(db, newestFirst(), zone: zone, cutoff: cutoff)
         return Leg(asks: page.asks, capped: page.capped, fallback: String(describing: first))
       } catch let ckError as CKError where ckError.code == .zoneNotFound && zone != nil {
         return Leg(asks: [], capped: false)
       }
     }
   }
+
+  /// Every Ask, newest first: the query proven on Production (Waiting's fallback, and History's own source).
+  static func newestFirst() -> CKQuery { query(NSPredicate(value: true)) }
 
   private static func query(_ predicate: NSPredicate) -> CKQuery {
     let ckQuery = CKQuery(recordType: RecordType.ask, predicate: predicate)

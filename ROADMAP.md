@@ -712,7 +712,7 @@ build). Still to come: `DESIGN.md` with its generated tokens, and the Mac app (b
 2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
    there.
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):
-   - History's own source;
+   - History's own source checked on a device (built in D3);
    - the card at large text sizes;
    - card mode's quiet path on a device, the card coming back, and the closes push;
    - a lost reply when saving a command;
