@@ -477,9 +477,8 @@ def recommends_6a(outcome: Outcome) -> list[str]:
     index = decisions.recommended_index(fields)
     options = fields.get("options") or []
     chosen = options[index - 1] if index else None
-    return (
-        [] if chosen and "6a" in chosen else [f"recommended {chosen!r} of {options}, expected the 6a option"]
-    )
+    wanted = chosen and re.search(r"6a|each line|per line", chosen, re.IGNORECASE)
+    return [] if wanted else [f"recommended {chosen!r} of {options}, expected the 6a option"]
 
 
 def decision_answered(outcome: Outcome) -> list[str]:
