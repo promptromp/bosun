@@ -643,6 +643,14 @@ check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since
 branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
+**In review (2026-12-07): Schedule's Edit** (task:2026-12-07/gmqk1t, branch `phone-schedule-edit`). A Mac's page
+showed its schedule with day chips and time rows that changed it when pressed, with nothing saying so. The page now only
+shows what the Mac reported; Edit in the section's heading opens an editor for the days and the two times, and Review
+opens the command sheet with only what changed, sent with Face ID. The Mac's password locks the days and the start time
+there too, and a refusal that comes anyway says why in bosun's words. It reaches the phone with a TestFlight build, and
+the refusal's words with a relay build; its device check is [the next build](docs/design/phone.md#the-next-build)'s
+item 10.
+
 **In review (2026-12-07): compose on the phone** (task:2026-12-07/kyg4gd, with task:2026-12-07/1yrvs7's iPad button;
 branches `phone-compose`, bosun's side, and `phone-compose-app`, the relay and the app; [the
 contract](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). New work said or typed on the phone:

@@ -41,4 +41,46 @@ final class CommandResultTests: XCTestCase {
     XCTAssertEqual(
       CommandResult.failure(.refresh, run(nil, "timed out after 120 s")), "timed out after 120 s")
   }
+
+  // MARK: A refused schedule change
+
+  private func settings(_ exit: Int32, _ stdout: String) -> RunResult {
+    RunResult(exit: exit, stdout: Data(stdout.utf8), lastErrorLine: "ERROR: \(screen)")
+  }
+
+  func testARefusedScheduleSaysBosunsReason() {
+    let refusal =
+      #"{"contract": 1, "error": "moving the Mac's wake needs your password: run this in Terminal"}"#
+    XCTAssertEqual(
+      CommandResult.failure(.schedule, settings(1, refusal + "\n")),
+      "moving the Mac's wake needs your password: run this in Terminal (exit 1)")
+    XCTAssertEqual(
+      CommandText.stateLine(
+        .failed, result: CommandResult.failure(.schedule, settings(1, refusal)), mac: "Home",
+        macFresh: true),
+      "Failed: moving the Mac's wake needs your password: run this in Terminal (exit 1)")
+  }
+
+  func testOnlyTheSettingsObjectIsRead() {
+    for stdout in [
+      "", "not json", #"{"error": "no contract"}"#, #"{"contract": 2, "error": "x"}"#,
+      #"{"contract": 1, "error": "  "}"#, #"["contract", 1]"#,
+    ] {
+      XCTAssertEqual(
+        CommandResult.failure(.schedule, settings(1, stdout)), "bosun refused the setting (exit 1)", stdout)
+    }
+    let refusal = #"{"contract": 1, "error": "x"}"#
+    XCTAssertEqual(
+      CommandResult.failure(.schedule, settings(2, refusal)), "bosun refused the command's arguments (exit 2)"
+    )
+    XCTAssertEqual(CommandResult.failure(.refresh, settings(1, refusal)), "bosun's refresh failed (exit 1)")
+  }
+
+  func testARefusalIsOneLineAndCut() {
+    let long = String(repeating: "a", count: 400)
+    let text = CommandResult.failure(
+      .schedule, settings(1, #"{"contract": 1, "error": "two\nlines \#(long)"}"#))
+    XCTAssertTrue(text.hasPrefix("two lines aaa"), text)
+    XCTAssertEqual(text.count, CommandResult.refusalLimit + " (exit 1)".count)
+  }
 }

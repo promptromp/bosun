@@ -2,18 +2,17 @@
 // disabled control readable.
 import SwiftUI
 
-/// Day buttons' accessibility: the day's name, on or off, and the id the tests use.
+/// A day's accessibility: the day's name, on or off, and the id the tests use (`<prefix>-<letter>`).
 struct DayAccess: ViewModifier {
   let letter: Character
   let on: Bool
-  let enabled: Bool
+  var prefix = "day"
 
   func body(content: Content) -> some View {
     content
-      .disabled(!enabled)
       .accessibilityLabel(MacDays.fullNames[String(letter)] ?? String(letter))
       .accessibilityValue(on ? "on" : "off")
-      .accessibilityIdentifier("day-\(letter)")
+      .accessibilityIdentifier("\(prefix)-\(letter)")
   }
 }
 
@@ -63,9 +62,9 @@ struct ValueRow: View {
   }
 }
 
-/// A button drawn as its label says, disabled or not: a disabled day or time on a Mac's page keeps its colours and
-/// stays readable (the system's styles grey a disabled button's fill and text alike), and why it is held back
-/// is the lock and the section's footer. Dimmed only while pressed.
+/// A button drawn as its label says, disabled or not: a day the Mac's password holds back in the Schedule editor keeps
+/// its colours and stays readable (the system's styles grey a disabled button's fill and text alike), and why it is
+/// held back is the lock and the section's footer. Dimmed only while pressed.
 struct ReadableButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label

@@ -144,7 +144,7 @@ final class MacsUITests: XCTestCase {
   func testScheduleRowsDefault() {
     let app = launch(["-bosunOpenMac", "Home"])
     XCTAssertTrue(element(app, "mac-state").waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["day-M"].exists)
+    XCTAssertTrue(element(app, "day-M").exists)
     shot("schedule-1", "default")
     app.swipeUp(velocity: .slow)
     shot("schedule-2", "default")
@@ -162,43 +162,42 @@ final class MacsUITests: XCTestCase {
   func testAccessibilityDaysAreFullNamesWithACheck() {
     let app = launch(["-bosunOpenMac", "Home"] + Self.big)
     XCTAssertTrue(element(app, "mac-state").waitForExistence(timeout: 10))
-    reveal(app, app.buttons["day-M"])
-    XCTAssertEqual(app.buttons["day-M"].label, "Monday")
-    XCTAssertEqual(app.buttons["day-M"].value as? String, "on")
-    XCTAssertGreaterThanOrEqual(app.buttons["day-M"].frame.height, 44)
+    reveal(app, element(app, "day-M"))
+    XCTAssertEqual(element(app, "day-M").label, "Monday")
+    XCTAssertEqual(element(app, "day-M").value as? String, "on")
+    XCTAssertGreaterThanOrEqual(element(app, "day-M").frame.height, 44)
   }
 
-  func testStandardDaysAreAtLeast44Points() {
+  /// The page shows the schedule; only Edit changes it (`ScheduleEditUITests`).
+  func testTheScheduleIsShownNotPressed() {
     let app = launch(["-bosunOpenMac", "Home"])
-    XCTAssertTrue(app.buttons["day-W"].waitForExistence(timeout: 10))
-    XCTAssertGreaterThanOrEqual(app.buttons["day-W"].frame.height, 44)
-    XCTAssertGreaterThanOrEqual(app.buttons["day-W"].frame.width, 44)
-    XCTAssertEqual(app.buttons["day-W"].label, "Wednesday")
+    XCTAssertTrue(element(app, "day-W").waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["day-W"].exists, "a day on the page is not a button")
+    XCTAssertEqual(element(app, "day-W").label, "Wednesday")
+    XCTAssertFalse(app.buttons["schedule-BOSUN_START_TIME"].exists)
+    XCTAssertTrue(element(app, "schedule-BOSUN_START_TIME").label.contains("8:30"))
+    XCTAssertTrue(app.buttons["schedule-edit"].isEnabled)
   }
 
-  func testPasswordDisablesDaysAndStartButNotAwakeOrLogin() {
+  func testPasswordLocksTheWakeButStillOffersEditAndLogin() {
     let app = launch(["-bosunOpenMac", "Studio"])
     XCTAssertTrue(element(app, "password-note").waitForExistence(timeout: 10))
     XCTAssertTrue(element(app, "password-note").label.hasPrefix("Needs your Mac's password"))
-    XCTAssertFalse(app.buttons["day-M"].isEnabled)
-    XCTAssertFalse(app.buttons["schedule-BOSUN_START_TIME"].isEnabled)
-    XCTAssertTrue(app.buttons["schedule-BOSUN_AWAKE_UNTIL"].isEnabled)
+    XCTAssertTrue(app.buttons["schedule-edit"].isEnabled, "Awake until can still change")
     XCTAssertTrue(app.switches["schedule-login"].isEnabled)
   }
 
   func testUnknownFieldsAreDashesAndDisabled() {
     let app = launch(["-bosunOpenMac", "Attic"])
     XCTAssertTrue(element(app, "mac-state").waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["day-M"].isEnabled)
-    XCTAssertFalse(app.buttons["schedule-BOSUN_START_TIME"].isEnabled)
-    XCTAssertFalse(app.buttons["schedule-BOSUN_AWAKE_UNTIL"].isEnabled)
+    XCTAssertFalse(app.buttons["schedule-edit"].exists, "nothing reported, nothing to edit")
     XCTAssertFalse(app.buttons["schedule-login"].isEnabled)
     XCTAssertTrue(app.buttons["schedule-login"].label.contains("—"), app.buttons["schedule-login"].label)
     XCTAssertFalse(app.switches["schedule-login"].exists, "no toggle showing a made-up off")
     reveal(app, app.buttons["action-stop"])
     XCTAssertFalse(app.buttons["action-refresh"].isEnabled)
     XCTAssertFalse(app.buttons["action-stop"].isEnabled)
-    XCTAssertTrue(app.buttons["schedule-BOSUN_START_TIME"].label.contains("—"))
+    XCTAssertTrue(element(app, "schedule-BOSUN_START_TIME").label.contains("—"))
   }
 
   func testOutdatedPageOffersTheRestart() {
@@ -216,17 +215,6 @@ final class MacsUITests: XCTestCase {
     XCTAssertTrue(element(cabin, "mac-state").waitForExistence(timeout: 10))
     reveal(cabin, cabin.buttons["action-start"])
     XCTAssertFalse(cabin.buttons["action-stop"].exists)
-  }
-
-  func testChangingDaysOffersTheChange() {
-    let app = launch(["-bosunOpenMac", "Home"])
-    XCTAssertTrue(app.buttons["day-S"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["days-review"].exists)
-    app.buttons["day-S"].tap()
-    XCTAssertTrue(element(app, "days-review").waitForExistence(timeout: 3), app.debugDescription)
-    element(app, "days-review").tap()
-    XCTAssertTrue(element(app, "command-sentence").waitForExistence(timeout: 5))
-    XCTAssertEqual(element(app, "command-sentence").label, "Home will change its schedule: days Mon–Sat.")
   }
 
   // MARK: The command sheet
