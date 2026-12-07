@@ -297,11 +297,14 @@ def _ask_of(
     def hook_waits() -> bool:
         return decide is not None and ask is not None and decide.waiting(state_dir, window, ask.key, session)
 
-    return ask if reader.answerable(ask, hook_waits) else _at_the_mac(ask)
+    if reader.answerable(ask, hook_waits):
+        return ask
+    return _at_the_mac(ask, reader.why_at_mac(ask) if reader.why_at_mac else AT_THE_MAC)
 
 
-def _at_the_mac(ask: Ask) -> Ask:
-    """<ask> as a dialog: what it asks, and no way to answer it from the phone."""
+def _at_the_mac(ask: Ask, why: str = AT_THE_MAC) -> Ask:
+    """<ask> as a dialog: what it asks, why only the Mac answers it (<why>, the agent's reader's words, in
+    place of what answering does), and no way to answer it from the phone."""
     return replace(
         ask,
         kind="dialog",
@@ -310,7 +313,7 @@ def _at_the_mac(ask: Ask) -> Ask:
         no=None,
         recommended=None,
         takes_text=False,
-        effect=AT_THE_MAC,
+        effect=why or AT_THE_MAC,
         command="",
     )
 

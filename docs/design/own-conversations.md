@@ -12,8 +12,8 @@ said who had started it, so a conversation the person titled the same way (`--na
 Codex and agy never had this: their `resolve` reads only a table bosun writes itself (`codex-sessions.json`,
 `agy-sessions.json`). This brings Claude Code to the same rule.
 
-Goals: a window resumes a Claude conversation only when bosun started it, or adopted it once on the update that
-brings this rule; a window keeps its conversation across restarts, `/clear` and an update; the refusal when
+Goals: a window resumes a Claude conversation only when bosun started it, adopted it once on the update that
+brings this rule, or was handed it by `bosun adopt` (an id you give, never a title; [commands](../commands.md#adopting-a-conversation-of-yours)); a window keeps its conversation across restarts, `/clear` and an update; the refusal when
 bosun's own conversation is open elsewhere stays. Non-goals: changing Codex's or agy's tables (they already hold:
 checked against Codex 0.174 and agy 1.5.24); naming conversations differently. Anti-goal: a window that starts
 blank where it had a conversation of its own.

@@ -518,6 +518,17 @@ class WorktreeFolders(unittest.TestCase):
         self.assertLess(kinds.index(up.STOP), kinds.index(up.WORKTREES))
         self.assertLess(kinds.index(up.WORKTREES), kinds.index(up.FILE))
 
+    def test_attachments_go_first_whether_the_folder_goes_or_stays(self) -> None:
+        copies = (f"{self.EMPTY}/.bosun-attachments", f"{self.FULL}/.bosun-attachments")
+        plan = self.plan((self.EMPTY, 0), (self.FULL, 1), attachments=copies)
+        kinds = [step.kind for step in plan.steps]
+        self.assertEqual(targets(plan, up.ATTACHMENTS), set(copies))
+        self.assertLess(kinds.index(up.STOP), kinds.index(up.ATTACHMENTS))
+        self.assertLess(kinds.index(up.ATTACHMENTS), kinds.index(up.WORKTREES))
+        self.assertIn(Step(up.ATTACHMENTS, copies[0], by_hand=f"rm -r {copies[0]}"), plan.steps)
+        text = up.render_plan(plan, facts(worktree_folders=((self.EMPTY, 0),), attachments=copies))
+        self.assertIn("the files bosun delegate --attach copied for a window, ~/Development/", text)
+
     def test_the_record_stays_while_an_empty_one_is_there_to_remove(self) -> None:
         entries = ("agent-changes.json", "agent-changes.lock", "logs")
         bare = {"state_entries": entries, "trust": (), "notes": ()}

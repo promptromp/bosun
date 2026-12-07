@@ -230,6 +230,35 @@ class WhoseTest(AdapterCase):
                 self.assertEqual(agy_state.whose_conversation(missing).whose, agent_files.Whose.MISSING)
 
 
+class AdoptTest(AdapterCase):
+    def test_an_agy_conversation_cannot_be_adopted_yet(self) -> None:
+        self.conversation("abc123")
+        found = agy_state.find_conversation("abc123")
+        self.assertEqual(found.conversation.whose, agent_files.Whose.UNSUPPORTED)
+        self.assertEqual(found.problem, agy_state.CANNOT_ADOPT)
+        self.assertEqual(agy_state.find_conversation("def456").conversation.whose, agent_files.Whose.MISSING)
+        with self.assertRaisesRegex(agent_files.ClaimError, "cannot adopt an agy conversation"):
+            agy_state.claim("repo-a", "repo-a", "abc123", str(self.root))
+        self.assertEqual(agy_state.known_names(), {})
+
+    def test_its_table_is_read_and_an_entry_taken_out_only_by_its_id(self) -> None:
+        agy_state.remember("repo-a", "abc123", str(self.root))
+        self.assertEqual(
+            agy_state.on_record("repo-a"), agent_files.Recorded("abc123", str(self.root.resolve()))
+        )
+        self.assertFalse(agy_state.unclaim("repo-a", "def456"))
+        self.assertTrue(agy_state.unclaim("repo-a", "abc123"))
+        self.assertIsNone(agy_state.on_record("repo-a"))
+
+    def test_names_of_and_restore(self) -> None:
+        agy_state.remember("repo-a", "abc123", str(self.root))
+        self.assertEqual(agy_state.names_of("abc123"), ("repo-a",))
+        entry = dict(agy_state.known_names()["repo-a"])
+        agy_state.unclaim("repo-a", "abc123")
+        agy_state.restore("repo-a", entry)
+        self.assertEqual(agy_state.known_names()["repo-a"], entry)
+
+
 class RecordTest(AdapterCase):
     def test_record_comes_from_the_status_file(self) -> None:
         self.window(11, "repo-a", "idle")

@@ -287,10 +287,24 @@ adopt_conversation() {
 }
 adopt_conversation
 
+# The adoption record's line for this window's conversation (lib/adoption.py: `bosun adopt`), if it was adopted:
+# greet|adopted, its agent, its id and its window, tab-separated.
+adoption_found="$(python3 "$BOSUN_ROOT/lib/adoption.py" state --state-dir "$BOSUN_STATE_DIR" "$session_name" 2>/dev/null)"
+
+# An adopted conversation that does not resolve (its file gone, its folder moved) is never replaced by a blank one
+# under its name: the window does not start, saying how to go on.
+refuse_lost_adoption() {
+  local adopted_id
+  [ -n "$adoption_found" ] || return 0
+  IFS=$'\t' read -r _ _ adopted_id _ <<<"$adoption_found"
+  launch_refused "$name" "its adopted conversation $adopted_id does not resolve in $PWD, and a blank one never takes its place: bosun adopt --forget $name (then it starts a new one), or bosun adopt $name <id> --replace"
+}
+
 session_id="$(agent_state resolve "$harness" "$PWD" "$session_name" 2>/dev/null)"
 case $? in
   0) ;;
   "$RESOLVE_NOT_FOUND")
+    refuse_lost_adoption
     log "no session named '$session_name' in $PWD; starting a new one"
     new_session_prompt="$(first_prompt "$name" "$initial_prompt")"
     note_bosun_prompt "$name" "$new_session_prompt"
@@ -312,6 +326,22 @@ case $? in
   *) die "could not check whether '$session_name' is already running" ;;
 esac
 
+# An adopted conversation's first start here says so, with the adoption prompt (lib/adoption.py): in place of the
+# drain prompt, and also when the window would start idle, since it was a conversation of yours until now. A launch
+# given a prompt of its own (an update's restart) sends that one instead.
+# Once a turn has ended in it the prompt is not sent again; for an agent that reports no turns, once it is handed
+# over (`adoption.py handed`). Never marked in a dry run.
+greet_adopted() {
+  [ -z "$initial_prompt" ] && [ "${adoption_found%%$'\t'*}" = greet ] || return 0
+  log "resuming adopted '$session_name' ($session_id), with the adoption prompt"
+  prompt="$(python3 "$BOSUN_ROOT/lib/adoption.py" prompt "$name")"
+  note_bosun_prompt "$name" "$prompt"
+  [ "$BOSUN_LAUNCH_DRY_RUN" = "1" ] || python3 "$BOSUN_ROOT/lib/adoption.py" handed --state-dir "$BOSUN_STATE_DIR" "$session_name" ||
+    log "warning: '$name': could not note that the adoption prompt was handed over"
+  run_resumed "$session_id" "$prompt"
+  exit $?
+}
+greet_adopted
 if [ "$no_prompt" = "1" ] && [ -z "$initial_prompt" ]; then
   log "resuming '$session_name' ($session_id), idle: no prompt"
   run_resumed "$session_id"

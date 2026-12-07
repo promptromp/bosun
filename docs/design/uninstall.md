@@ -49,7 +49,11 @@ this note is why.
 - **A folder bosun made is removed only while it is empty.** The worktrees folder goes with `rmdir`, never
   more, and only while `lstat` right before it shows a folder, not a link to one: one with a worktree in it
   stays, and the plan says why, since a worktree may hold work that is not committed or pushed anywhere. One
-  that a worktree went into between the plan and its step stays too, with a line and no error. A folder entry
+  that a worktree went into between the plan and its step stays too, with a line and no error. The copies
+  `bosun delegate --attach` made in it (`.bosun-attachments/`, a folder and not a link) are bosun's own: they
+  go first, and do not count as its content (`uninstall_detect.attachment_folders`). So do those in a worktrees
+  folder that was there before bosun, which stays: the record names each folder an attachments folder was made
+  in (`agent_changes.ATTACHED`). A folder entry
   counts only as a full path named `<something>.worktrees`, written one way only (no trailing slash, which
   would reach through a link), and neither your home folder, `/`, nor at or under bosun's state, config, log or
   install folders; bosun never makes or records one of those. Its record goes with the state folder, so the

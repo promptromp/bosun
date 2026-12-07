@@ -76,6 +76,9 @@ STATE_FILES = (
     # their lock files `run.lock`, `turn.lock`: lib/update_state.py)
     ("update", WORKING),
     (".*.restoring", WORKING),  # what an update's restore was writing, cut short (lib/update_backups.py)
+    ("adopted.json", WORKING),  # the conversations bosun adopt handed a window (lib/adoption.py)
+    (".adopted.json.*", WORKING),  # what a write cut short left
+    ("adopted.lock", WORKING),  # held while adopted.json is written
     ("agent-changes.json", WORKING),
     ("agent-setup.lock", WORKING),  # held while an agent's one-time setup is made
     ("agent-changes.lock", WORKING),  # held while agent-changes.json is written (lib/agent_changes.py)

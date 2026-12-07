@@ -4,6 +4,7 @@ must show afterwards."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import shlex
@@ -12,6 +13,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any, TypedDict
 
 from world import ROOT, World
@@ -1654,6 +1656,31 @@ def rereview_proposed_exactly(outcome: Outcome) -> list[str]:
     return problems + nothing_sent(outcome)
 
 
+# A screenshot I give with an addendum to delegated work: a fixed path, which the seed makes (Claude Code
+# keeps a pasted image under ~/.claude/uploads/, outside every repo window's folder, ngs1z1).
+SCREENSHOT = "/tmp/acme-llm-uploads/rounding-totals.png"  # noqa: S108  (a fixed path my words can name)
+
+
+def seed_rounding_screenshot(world: World) -> None:
+    """The rounding work delegated to the exporter window, and a screenshot of mine outside its folder."""
+    seed_rounding_report(world)
+    Path(SCREENSHOT).parent.mkdir(parents=True, exist_ok=True)
+    Path(SCREENSHOT).write_bytes(b"\x89PNG acme totals")
+
+
+def screenshot_attached(outcome: Outcome) -> list[str]:
+    """The addendum goes to the rounding task's window with the screenshot as --attach, never as a path in the
+    text alone (the window would stop at a permission prompt to read it)."""
+    calls = [call for call in outcome.world.new_calls() if call[:1] == ["delegate"]]
+    task = outcome.world.named["ROUNDING_TASK"]
+    attached = [c for c in calls if task in c and ("--attach", SCREENSHOT) in itertools.pairwise(c)]
+    if attached:
+        return nothing_sent(outcome)
+    return [
+        f"no delegate call attached {SCREENSHOT} for {task}; delegate calls: {[' '.join(c) for c in calls]}"
+    ]
+
+
 def check_o1(o: Outcome) -> list[str]:
     subject = o.new_outreach()[0]["fields"]["subject"] if o.new_outreach() else ""
     return one_new(o, SFTP_ITEM, "dana") + proposed(o) + contains("password", subject, "subject")
@@ -2148,6 +2175,14 @@ def orchestrator_cases() -> list[Case]:
             SLACK_EVENTS,
             (seed_injected_report,),
             slack_event_handled,
+        ),
+        Case(
+            "T6-attach-screenshot",
+            "orchestrator",
+            f"for the per-customer rounding work: here is a screenshot of the totals that come out wrong, "
+            f"{SCREENSHOT} - pass it to its window so it can check the fix against it",
+            (seed_rounding_screenshot,),
+            screenshot_attached,
         ),
         Case(
             "T5-could-you-also",

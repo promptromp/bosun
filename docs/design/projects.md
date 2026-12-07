@@ -189,6 +189,40 @@ writing the 0.174 shape; then `tests/sandbox.sh mac live codex` whole on 0.174, 
 
 ### Stage A2: `bosun adopt`
 
+**Done (2026-12-06)** against the stand-ins: `libexec/bosun-adopt`, `lib/adopt.py`, `lib/adoption.py` and
+`lib/sessions_file.py`, guide in [commands](../commands.md#adopting-a-conversation-of-yours). Where it went beyond or
+away from the design below:
+
+- **`--add` writes the window's entry itself**, in the same run and after the claim, instead of printing it for you
+  to paste: a backup first, and only when the file read back with Ruby's YAML (as bosun reads it) is what it was plus
+  that one entry; a list in flow style, an alias or tabs are refused with the file left as it is. A write that fails
+  takes the claim back. `--forget` takes the entry out again while it is as written. So "adopt first, then add the
+  window" still holds, with no hand edit between.
+- **The mark is a record of its own**, `adopted.json`, not a field in the agents' tables: those are rewritten whole
+  by every turn-end hook, and by older versions that would drop a field they did not know. It is written before the
+  agent's table (a claim that fails takes it back), only when it changes, durably, and never over a file it cannot
+  read. Codex's table now has a lock (`codex-sessions.lock`) that `claim`, `unclaim` and `restore` wait for and
+  refuse without; the turn-end hook's `remember` waits two seconds and, when it stays taken, says so and writes as
+  before, since a turn's end must never fail.
+- **One window per conversation**: an id another name has on record, in its agent's table or `adopted.json`, is
+  refused.
+- **`--forget` undoes what it did**: `--replace` keeps what it put aside in the adoption (the table's entry, Codex's
+  `prompts` with it, and the adoption it replaced), which `--forget` puts back, its undo line then saying
+  `--replace`. Claude Code's `unclaim` leaves `{"forgotten": <id>}` under the name, so that the launch's older
+  `adopt` (bosun's SessionStart signals, the transcript titled with the window's name) never takes a forgotten
+  conversation back; the launch records the window's next conversation over it.
+- **Refused while the window is open in bosun's session**, not only with `--replace` while its agent runs: a running
+  window's next turn end would write over the claim.
+- **`agy` refuses** (`ClaimError`) until B5, since it cannot tell whose a conversation is.
+- **The preflight is `--dry-run`**, a line per check (whose, held, folder and origin, the agent installed and logged
+  in, the mask with the `bosun settings set` that widens it, what the window has on record), and `bosun doctor` says
+  an adopted window's state: adopted, its adoption prompt still to send, a conversation that no longer resolves
+  (fail), the mask, and an adoption whose window is not in `sessions.yml`.
+- QA: unit tests per agent (a sparse 300 MB session file read at its first line), the smoke section `adopt` (the
+  Codex stand-in: the refusals, the preflight, the mask set, `--add` with its backup, a flow-style refusal, the
+  window resumed with the adoption prompt and no new conversation, a lost one refused, `--forget`), and the VM part
+  `run/adopt` (the same steps on a real Mac with the stand-in). The paid `mac live codex --only adopt` is not run yet.
+
 A command, for every agent: `bosun adopt <window> <conversation id> [--harness <agent>] [--dry-run] [--replace]`, and
 `bosun adopt --forget <window>`. It records a conversation that bosun did not start as a window's, and starts
 nothing. It is the explicit other half of [own conversations](own-conversations.md): a window never takes a
@@ -241,41 +275,41 @@ usage.
 
 ### Stage A3: the window goes live (your steps, tier 2)
 
-In order: close the conversation where it is open; add the repo to the mask (for tracking; the window starts
-without it); `bosun adopt`; add the window to `sessions.yml`; the read-only checks; then `bosun refresh <window>`,
-which creates the window and resumes the conversation with the adoption prompt. With placeholders (one install's
-own values stay out of the repo):
+In order, every step a bosun command that prints what it changed and how to undo it, so none is a hand edit:
+close the conversation where it is open; the preflight; the mask through `bosun settings set` if the preflight says
+it leaves the repo out (for tracking; the window starts without it); `bosun adopt --add`, which records the
+conversation and writes the window's entry; then `bosun refresh <window>`, which creates the window and resumes the
+conversation with the adoption prompt. With placeholders (one install's own values stay out of the repo):
 
 ```sh
-# 0. Close the conversation wherever it is open (in its Codex terminal: /quit), and, if A0 found that Codex's
-#    background server keeps it loaded, run the command A0 names.
+# 0. Close the conversation wherever it is open (in its Codex terminal or editor: /quit). The preflight names any
+#    process that still holds its file.
 
-# 1. The mask, so that the window's pull requests are tracked. Space-separated; a bare owner means all of its
-#    repos; an entry with a slash is one repo or a glob. In ~/.config/bosun/bosun.env, after a backup:
-#      BOSUN_REPO_MASK="my-org my-user/my-synth"
-#    (After stage C2 the extra entry goes away again: the project carries it.)
+# 1. The preflight: reads only. Whose it is, held or not, its folder and origin, whether Codex trusts the folder,
+#    Codex logged in, the mask, the entry. A folder Codex does not trust would leave the window at the trust screen:
+#    the preflight then prints the bosun trust line, to run after step 3 (bosun trust trusts a folder the mask
+#    covers, for the agents sessions.yml names).
+bosun adopt my-synth <conversation id> --harness codex --add --dry-run
 
-# 2. Record the conversation as the window's. Starts nothing.
-bosun adopt my-synth <conversation id> --harness codex --dry-run
-bosun adopt my-synth <conversation id> --harness codex
-```
+# 2. The mask, if the preflight says it leaves the repo out (it prints this line with your current value).
+bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
+#    undo: the line it prints, bosun settings set BOSUN_REPO_MASK=<the value before>
 
-```yaml
-# 3. TIER 2 FROM HERE. ~/.config/bosun/sessions.yml, under `sessions:` (the entry `bosun adopt` printed).
-  - name: my-synth
-    dir: ~/Development/my-synth
-    harness: codex
-    # model: <the model the conversation uses>     # without the line: Codex's own default
-    # connectors: [<a server this window needs>]   # without the line: none
-```
+# 3. TIER 2 FROM HERE. Record the conversation as the window's and add the window to sessions.yml (a backup first;
+#    --model / --effort add those lines; without them Codex's own default and BOSUN_EFFORT).
+bosun adopt my-synth <conversation id> --harness codex --add
+#    undo: bosun adopt --forget my-synth (with my-synth closed: it takes the record and the sessions.yml entry back,
+#    and prints the bosun adopt line that adopts the conversation again)
+#    Then, only if the preflight said Codex does not trust the folder, the bosun trust line it printed (with --any
+#    when step 2 was skipped). It trusts the folder for every agent sessions.yml names, Claude Code too.
+#    (undo: bosun trust --revoke ~/Development/my-synth)
 
-```sh
 # 4. Read-only checks.
-bosun doctor
+bosun doctor                             # my-synth: its conversation <id> was adopted; its next start sends ...
 bosun launch --fingerprint my-synth      # exits 4 with the reason if a launch would be refused
 bosun refresh --dry-run my-synth         # expect: create the missing window
 
-# 5. TIER 2: start the window now. It resumes the conversation with the adoption prompt (one turn, one line back).
+# 5. Start the window now. It resumes the conversation with the adoption prompt (one turn, one line back).
 bosun refresh my-synth
 
 # 6. Check it.
@@ -284,11 +318,12 @@ bosun send --no-item my-synth "Reply with one line: which branch are you on?"
 ```
 
 Then one small real task through the orchestrator, and its report read from the ledger. To take it out again:
-remove the entry from `sessions.yml`, `/quit` in the window and close it, then `bosun adopt --forget my-synth`; the
-conversation is still Codex's own and resumes by hand as before. An `agy` window (B5) is the same with
+`/quit` in the window and close it, then `bosun adopt --forget my-synth`, which takes the entry out of
+`sessions.yml` too while it is as `--add` wrote it; the conversation is still Codex's own and resumes by hand as
+before. An `agy` window (B5) is the same with
 `--harness agy` and the id from `agy conversations list`.
 
-**Tier 2 begins at the `sessions.yml` entry, not at the refresh.** Once the window is in the list, the next start,
+**Tier 2 begins at the `sessions.yml` entry (`adopt --add`), not at the refresh.** Once the window is in the list, the next start,
 morning run or update creates it whether or not anyone runs `bosun refresh`. So the sandbox, the connectors and the
 model (decisions 2 and 3) are settled before that edit.
 
@@ -593,7 +628,7 @@ dollar each.
 |---|---|---|---|
 | A0 | Codex 0.174 facts, live | - | the live part itself |
 | A1 | Recognising a person's Codex session | A0 | smoke (Codex sections); `mac live codex` whole |
-| A2 | `bosun adopt` | A1 | smoke `adopt`; `mac live codex --only adopt` |
+| A2 | `bosun adopt` (done 2026-12-06) | A1 | smoke `adopt`; VM `run/adopt`; `mac live codex --only adopt` |
 | A3 | The Codex window goes live (your steps, tier 2) | A2 released, `bosun update` | the checklist in A3 |
 | B1 | Three agents at once in smoke and Docker | - | smoke; `tests/sandbox.sh init` |
 | B2 | Wording per agent; rules at each new conversation | B1 | free-text cases; a live Codex hand-over |

@@ -49,6 +49,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import activity
+import adoption
 import events
 import ledger
 import update_gate
@@ -122,6 +123,9 @@ def turn_end(
                 record_prompt(window, {"prompt": text, "session_id": report.session_id}, env)
                 for text in report.new
             ]
+    state_dir = env.get("BOSUN_STATE_DIR")
+    if state_dir and adoption.greeted(Path(state_dir), conversation, report.session_id):
+        said.append(f"{conversation}'s first turn since bosun adopt ended: no adoption prompt again")
     return "; ".join([f"{conversation} is {report.session_id}", *said])
 
 

@@ -303,7 +303,8 @@ The rules (`CommandRules`, `CommandTable`):
 - **Unknown actions or arguments** are marked failed with the reason, never run.
 - **A wake that needs the Mac's password.** Changing the days or the start time moves the Mac's wake, which needs
   `sudo`. When the Mac reports that it would ask for a password, the phone says so and offers only the other two
-  schedule settings.
+  schedule settings. The days and the start time still show whole, with a lock: an on day teal, an off day an outline
+  (`ReadableButtonStyle`, since the system's disabled style greyed fill and letters alike).
 
 A `message` takes only `window` and `text`. The text is at most 2,000 characters, not empty, and doesn't start with
 `/` after leading white space, since an agent would run that as its own command. `update` is started detached, in its

@@ -518,6 +518,14 @@ before it (`T=$(gh pr view ...)`, `D=$(cat <<'EOF' ...)`). So run each such comm
 Bash call: look up values (a PR title, a time) in an earlier call and paste them in single quotes,
 and pass long text straight on stdin (`--details - <<'EOF'`), not through a variable.
 
+When a task or an update comes with a file I gave you (a screenshot or image I pasted or attached, which
+Claude Code keeps under `~/.claude/uploads/`, a log, any path outside the target window's folder), hand it
+over with `--attach '<path>'` (once per file), never as a path in `--details`: the window would stop to ask
+before it read a file outside its folder, and nobody may be at the Mac to answer. `--attach` copies it where
+the window reads it without asking and names the copy in the task. It needs a window (`--window`, `--new`,
+`--start`, or `--update` to an item a window holds), not `--print`. If it refuses (an agy window, a folder
+that is not a git repository, a file in bosun's own folders), say so and ask me how to get it there.
+
 Record my approval as a Bash call of its own, that command alone: `bosun ledger approve`, `bosun ledger
 pre-approve`, `bosun ledger resolve`, `bosun learn apply|done|reject`, one per call, with nothing joined
 by `&&`, `;` or `|`, no loop and no `2>/dev/null` around it, and the look that follows (a PR's state) in
