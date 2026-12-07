@@ -150,6 +150,11 @@ running, `bosun launch` (or, for an update, `bosun refresh` just before it) take
 session-start signals of the window name, in its folder and still titled as the window's ("adopted <id> from its
 signals"). Otherwise it starts a new conversation. `bosun refresh --dry-run` says what it would keep or adopt.
 
+A conversation you started yourself becomes a window's only when you say so, with
+[`bosun adopt`](commands.md#adopting-a-conversation-of-yours): its first start then resumes it with the adoption
+prompt instead of the drain prompt, and if it ever stops resolving the window does not start rather than begin a
+blank conversation under its name.
+
 Every repo window on Claude Code gets `--name <name> --remote-control <name>` (the name is for display), plus
 `BOSUN_CLAUDE_FLAGS`. A [Codex window](configuration.md#running-repo-sessions-on-codex) resumes from bosun's own
 table in the same way, `codex-sessions.json`, and an Antigravity window from `agy-sessions.json`.

@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import activity
+import adoption
 import agent_state
 import claude_state
 import codex_state
@@ -121,6 +122,20 @@ class HookTest(unittest.TestCase):
             hook.main(["turn-end", "--harness", "nope", "--window", WINDOW, "{}"], self.env)
         self.assertEqual(raised.exception.code, 2)
         self.assertIn("no agent 'nope': bosun knows claude, codex, agy", stderr.getvalue())
+
+    def test_the_first_turn_of_an_adopted_conversation_ends_its_adoption_prompt(self) -> None:
+        def adopted(session_id: str) -> adoption.Adoption:
+            return adoption.Adoption(f"{WINDOW}-2", WINDOW, "codex", session_id, "/repo", "2026-12-06", True)
+
+        adoption.put(self.state_dir, adopted("another"))
+        self.codex_turn("ready")
+        found = adoption.find(self.state_dir, f"{WINDOW}-2")
+        self.assertTrue(found and found.greet)  # a turn of another conversation leaves it
+        adoption.put(self.state_dir, adopted("t-1"))
+        self.codex_turn("ready")
+        found = adoption.find(self.state_dir, f"{WINDOW}-2")
+        self.assertFalse(found.greet if found else True)
+        self.assertIn("no adoption prompt again", self.log())
 
     def test_a_codex_turn_says_which_session_a_window_s_name_stands_for(self) -> None:
         self.assertEqual(self.codex_turn("go with option b"), 0)

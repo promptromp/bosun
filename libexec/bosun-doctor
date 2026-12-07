@@ -80,8 +80,10 @@ check_agent_installs() {
 # (check_config). A session that runs now is fine when it runs in bosun's own window of that name (<own pid>, the
 # agent in it, empty for none): that is every window on a working day. Only one open elsewhere (another terminal)
 # warns, since launch then refuses to start a second copy of it.
-check_window() { # <name> <dir> <kind> <harness> <session name> <trusted<TAB>session<TAB>pid, from agent_state windows> <own pid>
-  local name="$1" dir="$2" kind="$3" harness="$4" session_name="$5" own_pid="${7:-}" trusted id pid
+# A conversation `bosun adopt` handed the window (<adoption>, its line of `adoption.py list`) is one a start never
+# replaces with a blank one: one that does not resolve fails, since the window then does not start.
+check_window() { # <name> <dir> <kind> <harness> <session name> <trusted<TAB>session<TAB>pid, from agent_state windows> <own pid> [adoption]
+  local name="$1" dir="$2" kind="$3" harness="$4" session_name="$5" own_pid="${7:-}" adoption="${8:-}" trusted id pid
   IFS=$'\t' read -r trusted id pid <<<"$6"
   [ "$kind" = "checkin" ] && return
   if [ ! -d "$dir" ]; then
@@ -90,6 +92,7 @@ check_window() { # <name> <dir> <kind> <harness> <session name> <trusted<TAB>ses
   fi
   [ "$trusted" = yes ] ||
     fail "$name: $(agent_display_name "$harness") does not trust $dir yet, so an unattended start would stall at the trust prompt: run 'bosun trust $dir'"
+  [ -z "$adoption" ] || check_adopted "$name" "$dir" "$id" "$adoption" || return
   if [ "$id" != - ]; then
     if [ "$pid" != - ] && [ "$pid" = "$own_pid" ]; then
       ok "$name: running $session_name ($id) in its window (pid $pid)"
@@ -103,6 +106,32 @@ check_window() { # <name> <dir> <kind> <harness> <session name> <trusted<TAB>ses
   else
     ok "$name: will start a new conversation '$session_name' in $dir (none by that name yet)"
   fi
+}
+
+# Window <name>'s adopted conversation (`bosun adopt`): that it resolves (else a start refuses; returns 1 then), that
+# its first start is still to send the adoption prompt, and whether BOSUN_REPO_MASK covers its repository.
+check_adopted() { # <name> <dir> <resolved id, or -> <adoption line: name window harness id folder greet|adopted>
+  local adopted_id said slug first=""
+  IFS=$'\t' read -r _ _ _ adopted_id _ said <<<"$4"
+  if [ "$3" = - ]; then
+    fail "$1: its adopted conversation $adopted_id does not resolve in $2, so the window does not start (never a blank one in its place): bosun adopt --forget $1, or bosun adopt $1 <id> --replace"
+    return 1
+  fi
+  [ "$said" = greet ] && first="; its next start sends the adoption prompt"
+  ok "$1: its conversation $adopted_id was adopted (bosun adopt)$first"
+  slug="$(repo_slug_of_dir "$2")" || return 0
+  repo_in_mask "$slug" ||
+    warn "$1: BOSUN_REPO_MASK does not cover $slug, so bosun does not follow its pull requests: bosun settings set 'BOSUN_REPO_MASK=${BOSUN_REPO_MASK:+$BOSUN_REPO_MASK }$slug'"
+}
+
+# Conversations `bosun adopt` handed a window that sessions.yml does not list (<adoptions>, `adoption.py list`'s
+# lines; <names>, the listed windows' conversation names, a line each): they wait for the window's entry.
+check_unlisted_adoptions() { # <adoptions> <names>
+  local name window harness id
+  while IFS=$'\t' read -r name window harness id _; do
+    if [ -z "$name" ] || grep -qxF -- "$name" <<<"$2"; then continue; fi
+    warn "$window: conversation $id was adopted for it, but sessions.yml does not list it, so nothing starts it: bosun adopt $window $id --harness $harness --add"
+  done <<<"$1"
 }
 
 # The config keys bosun has a default for (set_defaults), and those whose default is a whole number:
@@ -132,7 +161,7 @@ check_config_keys() {
 }
 
 check_config() {
-  local name dir kind harness queries="" fact answer answered=0 reason own i=0
+  local name dir kind harness queries="" fact answer answered=0 reason own adoptions i=0
   local -a names=() facts=()
   if [ -f "$BOSUN_CONFIG_DIR/bosun.env" ]; then ok "bosun.env"; else warn "no bosun.env; using defaults"; fi
   check_config_keys
@@ -161,12 +190,15 @@ check_config() {
   fi
   # The agent running in each of bosun's own windows, by name (none while bosun is stopped).
   own="$(window_agent_pids 2>/dev/null)" || own=""
+  adoptions="$(python3 "$BOSUN_ROOT/lib/adoption.py" list --state-dir "$BOSUN_STATE_DIR" 2>/dev/null)" || adoptions=""
   i=0
   while IFS=$'\t' read -r name dir kind _ _ harness; do
     check_window "$name" "$dir" "$kind" "$harness" "${names[$i]}" "${facts[$i]}" \
-      "$(awk -F'\t' -v name="$name" '$1 == name { print $2; exit }' <<<"$own")"
+      "$(awk -F'\t' -v name="$name" '$1 == name { print $2; exit }' <<<"$own")" \
+      "$(awk -F'\t' -v name="${names[$i]}" '$1 == name { print; exit }' <<<"$adoptions")"
     i=$((i + 1))
   done <<<"$SPECS"
+  [ -z "$adoptions" ] || check_unlisted_adoptions "$adoptions" "$(printf '%s\n' "${names[@]}")"
 }
 
 # BOSUN_PLAIN_FSYNC=1 (lib/journal.py) is for the test suite only: with it set, a write to either store is not

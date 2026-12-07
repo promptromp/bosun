@@ -45,8 +45,8 @@ private func state(_ view: SettingsView?) -> SettingsState {
       Set(read.settings.keys) == [
         SettingKey.startAtLogin, SettingKey.updateChannel, SettingKey.days, SettingKey.startTime,
         SettingKey.awakeUntil,
-        // listed by bosun (the contract only grows), and not one the window shows yet
-        "BOSUN_MAC_NAME",
+        // listed by bosun (the contract only grows), and not ones the window shows yet
+        "BOSUN_MAC_NAME", "BOSUN_REPO_MASK",
       ])
   }
 

@@ -69,6 +69,7 @@ tests/sandbox/live.sh).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -84,21 +85,27 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_locked
 from agent_files import (
     NOT_FOUND,
     Command,
     Conversation,
+    Found,
     LaunchSettings,
     Profile,
+    Recorded,
     Screen,
     TurnEnd,
     TurnReport,
     Whose,
     command_line,
     emit,
+    holders_of,
+    names_recording,
     never_rejects,
     plain_id,
     read_object,
+    recorded_in,
     reversed_lines,
     run_command,
     write_atomically,
@@ -158,6 +165,11 @@ CONFIG_FILE = CODEX_HOME / "config.toml"
 SESSIONS_DIR = CODEX_HOME / "sessions"
 BIN_KEY = "BOSUN_CODEX_BIN"  # the setting that names its command
 NAMES_FILE = "codex-sessions.json"  # in bosun's state dir
+NAMES_LOCK = "codex-sessions.lock"  # held while one writer reads and replaces it
+LOCK_WAIT_SECONDS = 10.0  # how long bosun adopt's claim or --forget's unclaim waits for it
+TURN_END_LOCK_WAIT_SECONDS = (
+    2.0  # how long a turn's end waits, before it writes without it, as before the lock
+)
 # Whose a session is, by its first line (persons_conversation; harnesses.md, "What Codex 0.174 showed"):
 PERSON_THREAD = "user"  # thread_source of a person's session; also `codex exec`'s, so never alone
 PERSON_SOURCES = ("cli", "vscode")  # source of a person's: the terminal, or the background server's sessions
@@ -177,6 +189,10 @@ BOSUN_LAUNCHED = re.compile(
 )  # in bosun's notify= at launch (`codex-turn-end` before it was `turn-end`)
 NAME_ARGUMENT = re.compile(r'"--conversation","([^"]+)"')  # in bosun's notify= at launch
 LOGIN_TIMEOUT_SECONDS = 30
+# The most of a session file's first line read: its session_meta, some tens of KB. A file grows to hundreds of
+# MB, and nothing here reads it whole (a line past this is no session_meta bosun can use).
+META_LIMIT_BYTES = 4 << 20
+WRITER_LOCKS = "thread-writer-locks"  # in CODEX_HOME: <id>.lock while a process writes that session (0.174.0)
 IDLE, BUSY = "idle", "busy"
 
 
@@ -213,8 +229,8 @@ def held_rollouts(pids: Iterable[int | str]) -> dict[int, list[Path]]:
 def session_meta(rollout: Path) -> dict[str, Any]:
     """The first line of a session file, which says what the session is."""
     try:
-        with rollout.open() as file:
-            entry = json.loads(file.readline())
+        with rollout.open(errors="replace") as file:
+            entry = json.loads(file.readline(META_LIMIT_BYTES))
     except (OSError, ValueError):
         return {}
     payload = entry.get("payload") if isinstance(entry, dict) else None
@@ -660,11 +676,35 @@ def new_prompts(name: str, session_id: str, prompts: list[str]) -> list[str]:
     return prompts[seen:]
 
 
-def remember(name: str, session_id: str, workdir: str, prompts: int) -> None:
-    """A lost race here only loses a name until the next turn ends, so no lock."""
-    names = known_names()
-    names[name] = {"id": session_id, "cwd": os.path.realpath(workdir), "prompts": prompts}
+def take_lock(fd: int, wait: float) -> bool:
+    """Whether <fd>'s file is locked, waiting up to <wait> seconds for the one holding it."""
+    return run_locked.lock(fd, wait)
+
+
+@contextlib.contextmanager
+def names_locked(wait: float) -> Iterator[bool]:
+    """The table's lock, waited for up to <wait> seconds: whether it was had. Every writer reads the table
+    under it, so that a claim and another window's turn end never lose each other's entry."""
+    path = names_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(NAMES_LOCK).open("a") as lock:
+        yield take_lock(lock.fileno(), wait)
+
+
+def write_names(names: Mapping[str, Any]) -> None:
     write_atomically(names_path(), json.dumps(names, indent=1))
+
+
+def remember(name: str, session_id: str, workdir: str, prompts: int) -> None:
+    """Record <name> as <session_id> with <prompts> seen, at a turn's end: under the table's lock, but never
+    failing for it: past TURN_END_LOCK_WAIT_SECONDS it writes without it, as before the lock, and says so
+    (the hook's log)."""
+    with names_locked(TURN_END_LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            print(f"warning: {NAMES_LOCK} stayed taken; {name} recorded without it", file=sys.stderr)
+        names = known_names()
+        names[name] = {"id": session_id, "cwd": os.path.realpath(workdir), "prompts": prompts}
+        write_names(names)
 
 
 def rollout_of(session_id: str) -> Path | None:
@@ -683,14 +723,89 @@ def whose_conversation(session_id: str) -> Conversation:
     a turn for its helpers from the same process: the one that writes a session's title has no file at all,
     the reviewer's and a subagent's say what they are."""
     rollout = rollout_of(session_id)
+    return whose_by(session_meta(rollout)) if rollout else Conversation(Whose.MISSING)
+
+
+def whose_by(meta: Mapping[str, Any]) -> Conversation:
+    """Whose a session whose file's first line says <meta> is (persons_conversation), and what it is if not a
+    person's."""
+    if persons_conversation(meta):
+        return Conversation(Whose.PERSON)
+    return Conversation(Whose.HELPER, helper_kind(meta))
+
+
+CLOSE = "/quit in the Codex that has it open (a terminal, or an editor's Codex)"
+
+
+def find_conversation(session_id: str) -> Found:
+    """What `bosun adopt` asks of a conversation: whose it is and the folder it was started in (both from its
+    file's first line alone), and the processes holding its file now (lsof on the file, so also a process
+    whose command line does not say codex). Its file is never read further: it grows to hundreds of MB."""
+    rollout = rollout_of(session_id)
     if rollout is None:
-        return Conversation(Whose.MISSING)
+        return Found(Conversation(Whose.MISSING))
     meta = session_meta(rollout)
-    return (
-        Conversation(Whose.PERSON)
-        if persons_conversation(meta)
-        else Conversation(Whose.HELPER, helper_kind(meta))
+    notes = []
+    if (CODEX_HOME / WRITER_LOCKS / f"{session_id}.lock").exists():
+        notes.append(f"Codex marks it as being written ({WRITER_LOCKS}/{session_id}.lock is there)")
+    if meta.get("forked_from_id"):
+        notes.append(f"a fork of {meta['forked_from_id']}")
+    return Found(
+        whose_by(meta),
+        folder=str(meta.get("cwd") or ""),
+        file=str(rollout),
+        holders=holders_of(rollout),
+        close=CLOSE,
+        notes=tuple(notes),
     )
+
+
+def claim(name: str, _window: str, session_id: str, folder: str) -> None:
+    """Record <session_id> as the conversation bosun knows by <name> in <folder>, for `bosun adopt`: with no
+    `prompts`, so that the first turn's report takes only its last prompt for new (new_prompts), never the
+    conversation's earlier ones as things just said. Its turn-end hook keeps the entry from then on."""
+    with names_locked(LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            raise busy()
+        names = known_names()
+        names[name] = {"id": session_id, "cwd": os.path.realpath(folder)}
+        write_names(names)
+
+
+def busy() -> TimeoutError:
+    return TimeoutError(f"{NAMES_LOCK} stayed taken for {LOCK_WAIT_SECONDS:g} s (a turn ending): try again")
+
+
+def on_record(name: str) -> Recorded | None:
+    return recorded_in(known_names(), name)
+
+
+def names_of(session_id: str) -> tuple[str, ...]:
+    return names_recording(known_names(), session_id)
+
+
+def restore(name: str, entry: Mapping[str, Any]) -> None:
+    """<entry> back under <name>, as the table had it (its `prompts` too: no earlier prompt reads as new)."""
+    with names_locked(LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            raise busy()
+        names = known_names()
+        names[name] = dict(entry)
+        write_names(names)
+
+
+def unclaim(name: str, session_id: str) -> bool:
+    """Take <name>'s entry out of the table, when it records <session_id>; False when it does not."""
+    with names_locked(LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            raise busy()
+        names = known_names()
+        found = recorded_in(names, name)
+        if found is None or found.id != session_id:
+            return False
+        del names[name]
+        write_names(names)
+        return True
 
 
 def resolve(workdir: str, name: str) -> str | None:
@@ -734,7 +849,7 @@ PROFILE = Profile(
     remote_control=False,
     autocompact=False,
     subagents=False,
-    state_files=(NAMES_FILE,),
+    state_files=(NAMES_FILE, NAMES_LOCK),
     display_name="Codex",
     setup_preview=(
         (
