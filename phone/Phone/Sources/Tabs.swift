@@ -26,10 +26,27 @@ struct RootView: View {
 
   init() {
     // Waiting's count is something that waits on you: amber, never the system's red (which means a failure).
-    let badge = UITabBarItem.appearance()
-    badge.badgeColor = UIColor(Palette.amber)
-    badge.setBadgeTextAttributes([.foregroundColor: UIColor(Palette.Card.onAmber)], for: .normal)
+    UITabBar.appearance().standardAppearance = Self.tabBar { $0.configureWithDefaultBackground() }
+    UITabBar.appearance().scrollEdgeAppearance = Self.tabBar { $0.configureWithTransparentBackground() }
     BosunType.applyToNavigationBars()
+  }
+
+  /// The tab bar's look with Waiting's badge in amber. Through each item appearance's badge colours, which iOS 26's
+  /// floating tab bar reads, where it ignores `UITabBarItem.appearance().badgeColor`; the background as the system's
+  /// own (iOS 18: a bar at rest, clear at the scroll edge; iOS 26 draws its glass either way).
+  private static func tabBar(_ background: (UITabBarAppearance) -> Void) -> UITabBarAppearance {
+    let tabs = UITabBarAppearance()
+    background(tabs)
+    let layouts = [
+      tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance,
+    ]
+    for item in layouts {
+      for state in [item.normal, item.selected] {
+        state.badgeBackgroundColor = UIColor(Palette.amber)
+        state.badgeTextAttributes = [.foregroundColor: UIColor(Palette.Card.onAmber)]
+      }
+    }
+    return tabs
   }
 
   /// `-bosunTab diagnostics` shows the tab for that launch without changing the setting.

@@ -88,7 +88,9 @@ in a fresh `bosun pr-threads --awaiting-author`, any round.
 **The repo mask.** `BOSUN_REPO_MASK` limits the orchestrator to matching repositories: a space-separated list of
 `owner/repo` glob patterns, such as `my-org/*` or `my-org other-org/one-repo` (a bare owner means all its repos;
 empty means every repo). It is enforced in code, not just the prompt: `bosun my-prs` filters by it, the ledger
-refuses `review:`, `mypr:` and `ghissue:` items outside it, and `bosun context` only maps matching repos.
+refuses `review:`, `mypr:` and `ghissue:` items outside it, and `bosun context` only maps matching repos. Change it
+with `bosun settings set 'BOSUN_REPO_MASK=my-org my-user/one-repo'`, which checks the words, backs `bosun.env` up
+first and prints the line that puts the old value back.
 
 **Your pull requests.** `bosun my-prs` finds your open pull requests with activity within `BOSUN_MY_PR_WINDOW`
 (default `48h`). Pass `--since 7d`, `--since 2w` or `--since 2026-09-01` for a wider sweep, and `--by created` to go

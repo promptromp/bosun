@@ -30,6 +30,33 @@ enum Ground {
     return drawn ? pixel.prefix(3).map(Int.init) : []
   }
 
+  /// Every pixel of a rectangle given in points (`frame`, within `screen`), in sRGB 0-255; [] without a screenshot.
+  @MainActor static func pixels(in frame: CGRect, screen: CGRect) -> [[Int]] {
+    guard let cgImage = XCUIScreen.main.screenshot().image.cgImage, screen.width > 0 else { return [] }
+    let scale = CGFloat(cgImage.width) / screen.width
+    let area = CGRect(
+      x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale
+    ).integral.intersection(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+    guard let cropped = cgImage.cropping(to: area) else { return [] }
+    let width = cropped.width
+    let height = cropped.height
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: height))
+      return true
+    }
+    guard drawn else { return [] }
+    return stride(from: 0, to: bytes.count, by: 4).map { index in
+      [Int(bytes[index]), Int(bytes[index + 1]), Int(bytes[index + 2])]
+    }
+  }
+
   /// Whether a sample is the expected colour, within the screenshot's rounding.
   static func matches(_ sample: [Int], _ expected: [Int]) -> Bool {
     sample.count == 3 && zip(sample, expected).allSatisfy { abs($0 - $1) <= 6 }

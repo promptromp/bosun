@@ -806,6 +806,17 @@ Still open: a real Mac, and a real upgrade. The update's Codex part has not pass
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**Done (2026-12-06), against the stand-ins: `bosun adopt`** (stage A2, and A3's config steps as bosun commands).
+`bosun adopt <window> <id> [--harness <agent>] [--add] [--replace] [--dry-run]` and `adopt --forget` hand a
+conversation you started yourself to a repo window: the read-only preflight (`--dry-run`: whose it is, no process
+holding it, its folder and origin, the agent logged in, the mask), the claim through the agent table (Codex and
+Claude Code; `agy` refuses until B5), `--add` writing the window's `sessions.yml` entry after a backup and only when
+nothing else in the file changes, the adoption prompt at the window's first start, and a lost conversation refused
+rather than started blank. `bosun settings set` takes `BOSUN_REPO_MASK`, and every set says its backup and its undo.
+So A3 is commands only ([projects.md](docs/design/projects.md#stage-a3-the-window-goes-live-your-steps-tier-2)).
+Open: the paid live check (`mac live codex --only adopt`); how to close one window remotely before an adopt
+(`bosun adopt` refuses while the window is open in bosun's session, and there is no `bosun close <window>`).
+
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
 task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section

@@ -270,7 +270,7 @@ copy_checkout() { # [<name of the bundle in the VM>]
   bundle_checkout "$WORK/repo.bundle" || die "could not bundle this checkout"
   to_vm "$CLONE" "$WORK/repo.bundle" "${1:-repo.bundle}" || die "could not copy the checkout"
   COPYFILE_DISABLE=1 tar -C "$ROOT" -czf "$WORK/e2e.tgz" get.sh tests/install_e2e.sh tests/work_e2e.sh tests/app_e2e.sh \
-    tests/sandbox/e2e_lib.sh tests/sandbox/e2e_parts.sh tests/sandbox/update_quit_probe.sh tests/sandbox/acme_week.sh tests/sandbox/claude-stand-in \
+    tests/sandbox/e2e_lib.sh tests/sandbox/e2e_parts.sh tests/sandbox/update_quit_probe.sh tests/sandbox/acme_week.sh tests/sandbox/claude-stand-in tests/sandbox/codex-stand-in \
     tests/sandbox/gh-stand-in tests/sandbox/drive.py tests/sandbox/live.sh tests/sandbox/live_agy.sh tests/sandbox/live \
     tests/sandbox/mcp_probe_server.py \
     tests/sandbox/acme_year.py tests/fixtures/knowledge/acme-import.jsonl lib/ledger.py

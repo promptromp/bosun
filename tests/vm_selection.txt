@@ -209,6 +209,7 @@ minutes run/branch 0.3
 minutes run/rerun 0.2
 minutes run/app-tools 0.6
 minutes run/relay 0.3
+minutes run/adopt 0.3
 minutes run/uninstall 0.5
 minutes work 1.0
 minutes work/install 1.0

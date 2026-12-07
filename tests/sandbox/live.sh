@@ -2332,6 +2332,9 @@ fx_defaults() { # the part's settings and what its steps hand on, set when it st
   SRV_TOKEN=""
   RESUME_WID=""
   FX_LAST_PROMPT='(.payload["input-messages"]? // []) | last // "" | tostring | contains($t)'
+  # A turn-end report of a person's session ($ids: fx_main_ids) whose last prompt holds $t. Codex reports its
+  # helpers' turns too (a subagent's, the title it generates for a session), and their last input can quote the prompt.
+  FX_MAIN_REPORT="($FX_LAST_PROMPT)"' and ((.payload["thread-id"]? // "") as $id | $ids | index($id) != null)'
   # Prompts are response_item messages of role user (0.174.0; a session's environment_context is one too), not events.
   FX_PROMPTS='select(.type == "response_item" and .payload.type? == "message" and .payload.role? == "user")
     | .payload.content[]? | select(.type? == "input_text") | .text'
@@ -2587,13 +2590,22 @@ fx_ended_in_file() { # <token>: a session file has the token's prompt and a turn
   done < <(fx_terminal_rollouts)
   return 1
 }
-fx_said() { # <token>: the turn whose prompt holds <token> has ended, by its turn-end report or a session file
-  jq -e -s --arg t "$1" "any(.[]; $FX_LAST_PROMPT)" "$FX_REC/notify.jsonl" >/dev/null 2>&1 || fx_ended_in_file "$1"
+fx_main_ids() { # the ids of the person's sessions (fx_terminal_rollouts), as a JSON list
+  fx_terminal_rollouts | while IFS= read -r file; do fx_id_of "$file"; done | jq -Rn '[inputs]'
 }
-fx_session_of() { # <token>: the session the turn-end report for <token> names; else the first session file with it
+# <token>: the turn whose prompt holds <token> has ended, by the person's own session file, which fx_how reads. Not by
+# a turn-end report: a helper's report (a subagent's, the title generator's) can quote the prompt while the person's
+# turn still runs.
+fx_said() {
+  fx_ended_in_file "$1"
+}
+fx_reported() { # <token>: the person's session has reported the end of the turn whose prompt holds <token>
+  jq -e -s --arg t "$1" --argjson ids "$(fx_main_ids)" "any(.[]; $FX_MAIN_REPORT)" "$FX_REC/notify.jsonl" >/dev/null 2>&1
+}
+fx_session_of() { # <token>: the session the person's turn-end report for <token> names; else the first file with it
   local id file
-  id="$(jq -r -s --arg t "$1" "[.[] | select($FX_LAST_PROMPT) | .payload[\"thread-id\"]? // empty] | first // empty" \
-    "$FX_REC/notify.jsonl" 2>/dev/null)"
+  id="$(jq -r -s --arg t "$1" --argjson ids "$(fx_main_ids)" \
+    "[.[] | select($FX_MAIN_REPORT) | .payload[\"thread-id\"]? // empty] | first // empty" "$FX_REC/notify.jsonl" 2>/dev/null)"
   if [ -z "$id" ]; then
     file="$(fx_rollouts | while IFS= read -r f; do grep -q -F -- "$1" "$f" && echo "$f" && break; done)"
     id="$(fx_id_of "$file")"
@@ -2617,6 +2629,7 @@ fx_how() { # <token>: how the turn whose prompt holds <token> ended, from its se
 fx_turn() { # <description> <window> <token> <seconds>: the turn ends with a reply in time; else its screen (a question: Esc)
   local how
   if wait_for "$4" fx_said "$3"; then
+    wait_for 10 fx_reported "$3" || true # its report, for the facts that read them; a session file can come first
     how="$(fx_how "$3")"
     fx_fact "turn.$3" "$how"
     fx_check "$1" test "$how" = reply && return 0

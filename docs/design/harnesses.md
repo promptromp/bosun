@@ -302,7 +302,22 @@ One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_st
 <agent> <id>`): whose is the conversation the agent keeps under an id? The answer is a `Conversation`
 (`lib/agent_files.py`): a person's, a helper's of the agent's own (with what it is, in words a refusal can quote),
 none, or unsupported, which an agent says when bosun cannot tell yet. `bosun adopt` (stage A2 of
-[the projects plan](projects.md)) will ask it through the table, never an agent by name.
+[the projects plan](projects.md)) asks it through the table, never an agent by name.
+
+`bosun adopt` asks each agent six more things (`lib/adopt.py`): `find_conversation` (a `Found`: whose it is, the
+folder it was started in, its file, the processes that hold that file now, how to close it where it is open, and a
+problem of the agent's own that stops it being adopted), `claim` (record it under the window's conversation name in
+the agent's table, raising `ClaimError` when the agent cannot), `on_record` (what the table has under a name, its
+raw entry too), `names_of` (the names the table records an id under, so that one conversation never runs in two
+windows), `restore` (an entry put back as it was, for `--forget` after `--replace`) and `unclaim` (take that entry
+out, only when it records that id; Claude Code leaves a `{"forgotten": <id>}` mark, so that its launch's adoption
+from signals never takes the conversation back). Codex reads the session file's first line alone,
+bounded at 4 MB, and asks `lsof` for the processes holding the file, whatever their command line (an editor's
+Codex too); `claim` writes `codex-sessions.json` with no `prompts`, so the first turn's report takes only its last
+prompt as new. Claude Code gets its holder from its running-session records and claims under its table's lock.
+`agy` cannot be adopted yet: its `claim` refuses (stage B5). What bosun adopted is also in its own record,
+`adopted.json` (`lib/adoption.py`), which the launch reads for the adoption prompt and the refusal to start a blank
+conversation in place of an adopted one that no longer resolves.
 
 - **Codex** goes by the session file's first line, in one function, `persons_conversation` (`lib/codex_state.py`):
   a person's when `thread_source` is `user` and `source` is `cli` or `vscode`, or, in a file from before
@@ -343,7 +358,8 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
 1. A profile in `lib/harnesses/<harness>.sh`, so preflight can check it (`tests/unit/test_preflight.py`
    checks it has every function).
 2. A `lib/<harness>_state.py` with the functions of `Agent` (among them `whose_conversation`, which may answer
-   `Whose.UNSUPPORTED` until the agent's files are understood; [Whose a session is](#whose-a-session-is)) and a `PROFILE` (`Profile` in `lib/agent_files.py`:
+   `Whose.UNSUPPORTED` until the agent's files are understood, and `find_conversation` and `claim`, which may
+   refuse in the same case; [Whose a session is](#whose-a-session-is)) and a `PROFILE` (`Profile` in `lib/agent_files.py`:
    say what the agent is and can do, with a `Screen` and, if it reports its turns, a `TurnEnd`), and a line in
    `AGENTS` (`lib/agent_state.py`). `mypy` checks it has them all. Then write the shell's table again,
    `python3 lib/agent_state.py profiles >lib/agent_profiles.tsv` (as after any change to a profile's columns).
