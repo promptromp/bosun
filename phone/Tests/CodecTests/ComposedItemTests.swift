@@ -94,6 +94,22 @@ final class ComposedItemTests: XCTestCase {
     XCTAssertEqual(item.shownTitle, "task:2026-12-07/abcdef", "no title or text: the id")
   }
 
+  /// A newer bosun's words for a hint, a state or a child's kind are kept as words: the item still shows, and reads
+  /// by its state.
+  func testUnknownWordsAreKept() {
+    let status = MacStatus.decode(
+      """
+      {"items":[{"id":"task:2026-12-07/abcdef","hint":"errand","state":"on hold","open":true,
+        "children":[{"id":"deploy:acme/web#3","kind":"deploy","state":"rolling"}]},
+        {"id":"task:2026-12-07/ghjkmn","state":"done","open":false}]}
+      """)
+    XCTAssertEqual(status.items.map(\.id), ["task:2026-12-07/abcdef", "task:2026-12-07/ghjkmn"])
+    let item = status.items[0]
+    XCTAssertEqual(item.hint, "errand")
+    XCTAssertEqual(item.children.map(\.kind), ["deploy"])
+    XCTAssertEqual(ItemReading.of(item, seen: nil).words, "on hold")
+  }
+
   func testTextsAreBoundedAndLinksAreHttps() {
     let long = String(repeating: "x", count: 900)
     let status = MacStatus.decode(

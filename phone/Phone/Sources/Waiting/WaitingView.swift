@@ -39,6 +39,8 @@ struct WaitingView: View {
   @State private var path = NavigationPath()
   @State private var unfolded = false
   @State private var snoozedShown = false
+  /// DEBUG's `-bosunOpen` page opened once, so that going back stays back.
+  @State private var launchOpened = false
 
   /// Cards, snoozed requests, composes or working windows to show; else the error, else "Nothing waiting".
   private var showsList: Bool {
@@ -110,7 +112,7 @@ struct WaitingView: View {
         openReview()
         openOther()
       }
-      .onChange(of: model.macs) { _, macs in openComposedIfAsked(macs) }
+      .onChange(of: model.macs, initial: true) { _, macs in openComposedIfAsked(macs) }
       .onChange(of: router.reviewAskId, initial: true) { _, _ in openReview() }
       .onChange(of: router.otherAskId, initial: true) { _, _ in openOther() }
     }
@@ -188,12 +190,14 @@ struct WaitingView: View {
   /// on its way, for screenshots.
   private func openComposedIfAsked(_ macs: [MacRecord]) {
     #if DEBUG
-      guard path.isEmpty, let target = Self.launchOpen else { return }
+      guard !launchOpened, path.isEmpty, let target = Self.launchOpen else { return }
       if target == "pending", let first = compose.pending.first {
+        launchOpened = true
         path.append(PendingComposeRoute(id: first.id))
         return
       }
       for mac in macs where mac.status.items.contains(where: { $0.id == target }) {
+        launchOpened = true
         path.append(ComposedItemRoute(deployment: mac.deployment, itemId: target))
         return
       }

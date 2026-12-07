@@ -117,6 +117,16 @@ final class ComposeUITests: XCTestCase {
     shot("entry-diagnostics")
   }
 
+  /// Compose from an item's page: the page is still there after the sheet.
+  func testTheButtonKeepsAPushedPage() {
+    let app = launch(["-bosunOpen", "task:2026-12-07/kyg4gd"])
+    XCTAssertTrue(app.staticTexts["item-pill"].waitForExistence(timeout: 10))
+    composeButton(app).tap()
+    XCTAssertTrue(app.descendants(matching: .any)["compose-text"].waitForExistence(timeout: 5))
+    app.buttons["compose-cancel"].tap()
+    XCTAssertTrue(app.staticTexts["item-pill"].waitForExistence(timeout: 3), "the item's page stayed")
+  }
+
   /// The entry alone: on an iPad, the toolbar's button.
   func testEntryShot() {
     let app = launch()
