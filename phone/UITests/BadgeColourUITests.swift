@@ -1,6 +1,7 @@
 // Waiting's badge counts what waits on you: amber (`Palette.amber`), never the system's red, which means a failure.
 // iOS 26's floating tab bar ignores `UITabBarItem.appearance().badgeColor` (it reads the tab bar appearance's badge
-// colours), so this samples the screen around the Waiting tab, in light and dark.
+// colours), and the iPad's full-width bar at the top reads no badge colour at all (the app draws the count into the
+// tab's icon there, `WaitingTabIcon`), so this samples the screen around the Waiting tab, in light and dark.
 import XCTest
 
 @MainActor
@@ -30,13 +31,15 @@ final class BadgeColourUITests: XCTestCase {
     pixel[0] > 200 && (140...200).contains(pixel[1]) && pixel[2] < 110
   }
 
-  private func assertAmberBadge(_ mode: String) throws {
+  private func assertAmberBadge(_ mode: String) {
     let app = XCUIApplication()
     app.launchArguments = ["-bosunDemo", "-bosunTab", "waiting"]
     app.launch()
     XCTAssertTrue(app.buttons["approve-ask-demo-approve"].waitForExistence(timeout: 10))
-    // The iPad's full-width bar at the top is not a tab bar: it reads neither badge colour (task:2026-12-07/c3xwe8).
-    try XCTSkipUnless(app.hasTabBar, "the iPad's top bar keeps the system's badge colour for now")
+    if !app.hasTabBar {
+      // The drawn count has no badge to say it to VoiceOver: the tab's label does.
+      XCTAssertEqual(app.tab(.waiting).label, "Waiting, 5 waiting")
+    }
     let pixels = badgeArea(app)
     let red = pixels.filter(isRed).count
     let amber = pixels.filter(isAmber).count
@@ -44,10 +47,10 @@ final class BadgeColourUITests: XCTestCase {
     XCTAssertEqual(red, 0, "\(mode): the badge is the system's red (\(red) pixels), not amber")
   }
 
-  func testTheBadgeIsAmberInLight() throws { try assertAmberBadge("light") }
+  func testTheBadgeIsAmberInLight() { assertAmberBadge("light") }
 
-  func testTheBadgeIsAmberInDark() throws {
+  func testTheBadgeIsAmberInDark() {
     XCUIDevice.shared.appearance = .dark
-    try assertAmberBadge("dark")
+    assertAmberBadge("dark")
   }
 }

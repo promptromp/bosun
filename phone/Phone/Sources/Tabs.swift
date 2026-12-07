@@ -22,6 +22,8 @@ struct RootView: View {
   @ObservedObject private var router = AppRouter.shared
   @AppStorage("diagnosticsShown") private var storedDiagnosticsShown = false
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  @Environment(\.colorScheme) private var colorScheme
   @State private var selection = AppTab.launchChoice.flatMap { $0 == .settings ? nil : $0 } ?? .waiting
 
   init() {
@@ -49,14 +51,40 @@ struct RootView: View {
     return tabs
   }
 
+  /// The iPad's full-width bar at the top (a regular width): its badge is the system's red whatever the appearance
+  /// says, so the count goes into the icon there (`WaitingTabIcon`). A narrow iPad window and the iPhone have a tab
+  /// bar, whose badge is amber through `tabBar(_:)`.
+  private var drawsCountInIcon: Bool {
+    UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular && !model.waiting.isEmpty
+  }
+
+  @ViewBuilder private var waitingTabLabel: some View {
+    let count = model.waiting.count
+    let icon = WaitingTabIcon.image(
+      count: count, selected: selection == .waiting,
+      traits: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
+    if drawsCountInIcon, let icon {
+      // The system's badge says the count to VoiceOver; the drawn one does it through the label.
+      Label {
+        Text("Waiting, \(count) waiting")
+      } icon: {
+        Image(uiImage: icon).renderingMode(.original)
+      }
+      .labelStyle(.iconOnly)
+      .accessibilityIdentifier(WaitingTabIcon.identifier)
+    } else {
+      Label("Waiting", systemImage: "tray").labelStyle(.iconOnly)
+    }
+  }
+
   /// `-bosunTab diagnostics` shows the tab for that launch without changing the setting.
   private var diagnosticsShown: Bool { storedDiagnosticsShown || AppTab.launchChoice == .diagnostics }
 
   var body: some View {
     TabView(selection: $selection) {
       WaitingView()
-        .tabItem { Label("Waiting", systemImage: "tray").labelStyle(.iconOnly) }
-        .badge(model.waiting.count)
+        .tabItem { waitingTabLabel }
+        .badge(drawsCountInIcon ? 0 : model.waiting.count)
         .tag(AppTab.waiting)
       HistoryView()
         .tabItem { Label("History", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly) }
