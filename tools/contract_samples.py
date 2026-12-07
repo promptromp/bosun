@@ -50,7 +50,15 @@ import update_plan
 import watchdog
 from agent_files import Ask, PendingCall
 from menu_status import SessionGate, StatusFacts
-from phone_report import DecisionFacts, PhoneFacts, ProposalFacts, WindowFacts
+from phone_report import (
+    ChildFacts,
+    ComposedFacts,
+    DecisionFacts,
+    PhoneFacts,
+    ProposalFacts,
+    ThreadFacts,
+    WindowFacts,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -663,6 +671,60 @@ DECISION_FACTS = replace(
 )
 
 
+# The sample's Mac with what I composed on the phone: an item handed to a window, with its PR and a thread,
+# and one that reached the Mac late, waiting on my Approve (docs/design/phone-relay.md, "Compose on the
+# phone").
+COMPOSE_FACTS = replace(
+    SAMPLE_FACTS,
+    window="orchestrator",
+    windows=(),
+    projects=("acme-exporter", "acme-web"),
+    composed=(
+        ComposedFacts(
+            item_id="task:2026-12-04/k5m2qa",
+            command="cmd-1796380200-0a1b2c",
+            title="Add the VAT column to the CSV export",
+            text="Did the nightly export ever get its VAT column? If not, add it.",
+            state="proposed",
+            open=True,
+            since=_at("09:10:00"),
+            updated=_at("09:10:00"),
+            needs_you=True,
+        ),
+        ComposedFacts(
+            item_id="task:2026-12-04/r7t3wx",
+            command="cmd-1796376600-3d4e5f",
+            title="Stream large files in the invoice exporter",
+            text="The nightly export fails on large files since Friday's release. Find out why and fix it.",
+            state="delegated",
+            open=True,
+            since=_at("08:10:00"),
+            updated=_at("09:20:00"),
+            hint="task",
+            project="acme-exporter",
+            window="acme-api",
+            working_in="acme-api",
+            summary="Streams the file in chunks; the tests pass, CI pending.",
+            children=(
+                ChildFacts(
+                    item_id="mypr:acme/exporter#12",
+                    kind="my-pr",
+                    title="Stream large files in chunks",
+                    state="open",
+                    needs_you=False,
+                    url="https://github.com/acme/exporter/pull/12",
+                ),
+            ),
+            thread=(
+                ThreadFacts(_at("08:12:00"), "bosun", "Handed to acme-api; it reproduces the failure first."),
+                ThreadFacts(_at("08:30:00"), "you", "Keep the old format for the March files."),
+                ThreadFacts(_at("09:20:00"), "bosun", "PR #12 is up; CI is running."),
+            ),
+        ),
+    ),
+)
+
+
 # The sample's Mac with a long command waiting in acme-api, its hook waiting at it: the `command` kind, whole
 # (docs/design/phone-relay.md, "Long commands"). A phone that does not know the kind shows it at the Mac.
 def _command_facts() -> PhoneFacts:
@@ -694,6 +756,7 @@ def phone_samples() -> dict[str, Any]:
         "phone-report-proposal.json": phone_report.report(PROPOSAL_FACTS),
         "phone-report-command.json": phone_report.report(_command_facts()),
         "phone-report-decision.json": phone_report.report(DECISION_FACTS),
+        "phone-report-compose.json": phone_report.report(COMPOSE_FACTS),
     }
 
 
