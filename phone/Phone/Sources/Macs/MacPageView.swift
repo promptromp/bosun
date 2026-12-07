@@ -124,10 +124,15 @@ struct MacPageView: View {
     }
   }
 
+  /// A wake setting (days, start time) the Mac holds back until its password is given: shown whole, with a lock.
+  private var wakeLocked: Bool { status.wakeNeedsPassword == true }
+
   private var daysRow: some View {
     let shown = daysDraft ?? status.schedule?.days ?? ""
     return VStack(alignment: .leading, spacing: 8) {
-      ValueRow(title: "Days", value: shown.isEmpty ? "—" : MacDays.summary(shown))
+      ValueRow(
+        title: "Days", value: shown.isEmpty ? "—" : MacDays.summary(shown),
+        locked: wakeLocked && !shown.isEmpty)
       if typeSize.isAccessibilitySize {
         // One full-width row per day, the name and a check mark: nothing sits against an edge.
         VStack(spacing: 6) {
@@ -154,9 +159,15 @@ struct MacPageView: View {
     if let next = MacDays.toggled(shown, letter) { daysDraft = next }
   }
 
+  /// On: teal, as a switch that is on, with its text; off: an outline with readable text. The same whether or not
+  /// the days can be changed: a day held back by the Mac's password still says whether it is on.
   private func dayFill(_ on: Bool) -> some View {
-    RoundedRectangle(cornerRadius: 8).fill(on ? Palette.action : Color.secondary.opacity(0.15))
+    RoundedRectangle(cornerRadius: 8)
+      .fill(on ? Palette.switchOn : Color.clear)
+      .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.clear : Palette.muted, lineWidth: 1))
   }
+
+  private func dayText(_ on: Bool) -> Color { on ? Palette.onTeal : Palette.muted }
 
   private func dayButton(_ letter: Character, shown: String) -> some View {
     let on = MacDays.selected(shown).contains(letter)
@@ -167,9 +178,9 @@ struct MacPageView: View {
         .font(.body.weight(.semibold))
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(dayFill(on))
-        .foregroundStyle(on ? Palette.onAction : Color.primary)
+        .foregroundStyle(dayText(on))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(ReadableButtonStyle())
     .modifier(DayAccess(letter: letter, on: on, enabled: controls.days))
   }
 
@@ -188,9 +199,9 @@ struct MacPageView: View {
       .padding(.horizontal, 14)
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .background(dayFill(on))
-      .foregroundStyle(on ? Palette.onAction : Color.primary)
+      .foregroundStyle(dayText(on))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(ReadableButtonStyle())
     .modifier(DayAccess(letter: letter, on: on, enabled: controls.days))
   }
 
@@ -200,8 +211,11 @@ struct MacPageView: View {
         picker = SchedulePicker(key: key, title: title, hour: parsed.hour, minute: parsed.minute)
       }
     } label: {
-      ValueRow(title: title, value: value.flatMap { $0.isEmpty ? nil : $0 } ?? "—")
+      let shown = value.flatMap { $0.isEmpty ? nil : $0 }
+      // Held back by the Mac's password (the start time; not Awake until, which moves no wake): a lock.
+      ValueRow(title: title, value: shown ?? "—", locked: !enabled && shown != nil && wakeLocked)
     }
+    .buttonStyle(ReadableButtonStyle())
     .disabled(!enabled || value.flatMap(ClockTime.parse) == nil)
     .accessibilityIdentifier("schedule-\(key)")
   }
@@ -342,54 +356,5 @@ struct TimePickerSheet: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
     .navigationDestination(item: $next) { CommandSheet(command: $0, updateVersion: nil) }
-  }
-}
-
-/// Day buttons' accessibility: the day's name, on or off, and the id the tests use.
-private struct DayAccess: ViewModifier {
-  let letter: Character
-  let on: Bool
-  let enabled: Bool
-
-  func body(content: Content) -> some View {
-    content
-      .disabled(!enabled)
-      .opacity(enabled ? 1 : 0.4)
-      .accessibilityLabel(MacDays.fullNames[String(letter)] ?? String(letter))
-      .accessibilityValue(on ? "on" : "off")
-      .accessibilityIdentifier("day-\(letter)")
-  }
-}
-
-/// A label and its value: side by side, or at the accessibility sizes the label over the value, so that no
-/// word or version is broken across lines.
-struct ValueRow: View {
-  let title: String
-  let value: String
-  var oneLine = false
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    if typeSize.isAccessibilitySize {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).foregroundStyle(Color.primary)
-        valueText
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-    } else {
-      HStack {
-        Text(title).foregroundStyle(Color.primary)
-        Spacer()
-        valueText
-      }
-    }
-  }
-
-  @ViewBuilder private var valueText: some View {
-    if oneLine {
-      Text(value).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
-    } else {
-      Text(value).foregroundStyle(.secondary)
-    }
   }
 }

@@ -263,7 +263,9 @@ while that Mac sleeps. A message to a busy window ends as "Delivered, it takes i
 window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
 starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
 relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
-bosun ...". A field the Mac has not reported shows as "—", and its control is greyed.
+bosun ...". A field the Mac has not reported shows as "—", and its control does nothing. In Schedule, an on day is
+teal and an off day an outline, whether or not you can change them; while a change to the wake needs the Mac's password,
+Days and Starts at keep their values with a lock beside them, and the note under the section says what to do.
 
 "Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
 and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and
