@@ -106,7 +106,7 @@ final class CommandsTests: XCTestCase {
     XCTAssertEqual(
       CommandRules.decide(command, createdAt: now.addingTimeInterval(-3600), now: now),
       .run(["bosun", "refresh"]))
-    for state in [CommandState.running, .done, .failed, .expired] {
+    for state in [CommandState.running, .done, .failed, .expired, .cancelled] {
       XCTAssertEqual(CommandRules.decide(cmd(.refresh, state: state), createdAt: made, now: now), .ignore)
       XCTAssertEqual(
         CommandRules.decide(cmd(.refresh, state: state), createdAt: now.addingTimeInterval(-7200), now: now),
@@ -195,7 +195,7 @@ final class CommandsTests: XCTestCase {
   }
 
   func testOtherActionsHaveNoInput() {
-    for action in CommandAction.allCases where action != .message {
+    for action in CommandAction.allCases where action != .message && action != .compose {
       XCTAssertNil(CommandTable.input(cmd(action, ["text": "hi"])), action.rawValue)
     }
   }

@@ -3,11 +3,13 @@
 import Foundation
 
 enum CommandAction: String, Codable, CaseIterable, Sendable {
-  case schedule, refresh, update, start, stop, message
+  case schedule, refresh, update, start, stop, message, compose
 }
 
+/// `cancelled`: the phone took back a command the Mac had not claimed (a conditional save that loses to the claim);
+/// the relay passes it over as it does a finished one.
 enum CommandState: String, Codable, Sendable {
-  case requested, running, done, failed, expired
+  case requested, running, done, failed, expired, cancelled
 }
 
 /// Codable for the relay's state file, which keeps a claimed command until its finish lands.
@@ -58,7 +60,9 @@ enum CommandTable {
   static let scheduleKeys = ["BOSUN_DAYS", "BOSUN_START_TIME", "BOSUN_AWAKE_UNTIL", "BOSUN_START_AT_LOGIN"]
   private static let weekdays = Set("MTWRFSU")
 
-  static func argv(_ command: Command) -> Result<[String], CommandRefusal> {
+  /// `late`: a compose the relay claimed more than an hour after its record was made (`CommandRules`), run with
+  /// `--late`; every other action ignores it.
+  static func argv(_ command: Command, late: Bool = false) -> Result<[String], CommandRefusal> {
     switch command.action {
     case .schedule: return schedule(command.args)
     case .refresh: return fixed(command, ["bosun", "refresh"])
@@ -66,6 +70,7 @@ enum CommandTable {
     case .start: return fixed(command, ["bosun", "morning", "--now", "--background"])
     case .stop: return stop(command.args)
     case .message: return message(command.args)
+    case .compose: return compose(command, late: late)
     }
   }
 
@@ -78,13 +83,18 @@ enum CommandTable {
     switch command.action {
     case .update: true
     case .stop: command.args["letFinish"] == "true"
-    case .schedule, .refresh, .start, .message: false
+    case .schedule, .refresh, .start, .message, .compose: false
     }
   }
 
-  /// What goes to the command's standard input: a message's text exactly as given, nil for every other action.
+  /// What goes to the command's standard input: a message's text exactly as given, a compose's args as the record
+  /// carries them (JSON, sorted keys), nil for every other action.
   static func input(_ command: Command) -> String? {
-    command.action == .message ? command.args["text"] : nil
+    switch command.action {
+    case .message: command.args["text"]
+    case .compose: command.argsJSON
+    case .schedule, .refresh, .update, .start, .stop: nil
+    }
   }
 
   private static func message(_ args: [String: String]) -> Result<[String], CommandRefusal> {
@@ -102,7 +112,7 @@ enum CommandTable {
     return .success(["bosun", "send", "--no-item", window, "-"])
   }
 
-  private static func refuse(_ reason: String) -> Result<[String], CommandRefusal> {
+  static func refuse(_ reason: String) -> Result<[String], CommandRefusal> {
     .failure(CommandRefusal(reason: reason))
   }
 
@@ -166,8 +176,10 @@ enum CommandTable {
 }
 
 enum CommandRules {
-  /// A command older than this when the Mac sees it is expired, never run.
+  /// A command older than this when the Mac sees it is expired, never run (a compose: `composeMaxAge`).
   static let maxAge: TimeInterval = 3600
+  /// A compose lands as sent within `maxAge`, late (proposed, `--late`) up to this, and expires after it.
+  static let composeMaxAge: TimeInterval = 86_400
 
   enum Decision: Equatable, Sendable {
     case run([String])
@@ -176,11 +188,23 @@ enum CommandRules {
     case ignore
   }
 
-  /// `createdAt` is when CloudKit created the record (not the phone's clock). Order: state, age, table.
+  /// How old a command of `action` may be when the Mac claims it.
+  static func maxAge(_ action: CommandAction) -> TimeInterval {
+    action == .compose ? composeMaxAge : maxAge
+  }
+
+  /// What the phone shows for a command that expired: "older than an hour", or a day for a compose.
+  static func expiredResult(_ action: CommandAction) -> String {
+    action == .compose ? "older than a day" : "older than an hour"
+  }
+
+  /// `createdAt` is when CloudKit created the record (not the phone's clock). Order: state, age, table. A compose
+  /// between an hour and a day old runs late (`--late` in its argv); exactly an hour is still on time.
   static func decide(_ command: Command, createdAt: Date, now: Date) -> Decision {
     guard command.state == .requested else { return .ignore }
-    if now.timeIntervalSince(createdAt) > maxAge { return .expire }
-    switch CommandTable.argv(command) {
+    let age = now.timeIntervalSince(createdAt)
+    if age > maxAge(command.action) { return .expire }
+    switch CommandTable.argv(command, late: age > maxAge) {
     case .success(let argv): return .run(argv)
     case .failure(let failure): return .refuse(failure.reason)
     }

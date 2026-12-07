@@ -8,7 +8,7 @@ extension CloudStore {
   /// The most records one delete request holds.
   static let deleteBatch = 200
   /// The states of a command that is over.
-  private static let finishedStates = [CommandState.done, .failed, .expired].map(\.rawValue)
+  private static let finishedStates = [CommandState.done, .failed, .expired, .cancelled].map(\.rawValue)
 
   /// Deletes at most `limit` Answers and Events (by `at`) and finished Commands (by `requestedAt`) older than
   /// `cutoff`, in that order, and returns how many went.

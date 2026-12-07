@@ -44,9 +44,9 @@ extension RelayEngine {
     case .ignore:
       return
     case .expire:
-      log.line(
-        CommandLog.unclaimed(command, (.expired, Self.expiredResult), requested: createdAt, at: clock.now()))
-      await finish(command, .expired, Self.expiredResult)
+      let result = CommandRules.expiredResult(command.action)
+      log.line(CommandLog.unclaimed(command, (.expired, result), requested: createdAt, at: clock.now()))
+      await finish(command, .expired, result)
     case .refuse(let reason):
       log.line(CommandLog.unclaimed(command, (.failed, reason), requested: createdAt, at: clock.now()))
       await finish(command, .failed, reason)
@@ -58,8 +58,6 @@ extension RelayEngine {
       await run(command, args: argv.first == "bosun" ? Array(argv.dropFirst()) : argv, claimedAt: claimedAt)
     }
   }
-
-  static let expiredResult = "older than an hour"
 
   /// Runs a claimed command, then records its outcome and finishes it.
   private func run(_ command: Command, args: [String], claimedAt: Date) async {
