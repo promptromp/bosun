@@ -235,8 +235,9 @@ bosun's palette, the console's tokens (`console/app.css`), kept as one set of na
 
 - **Headings** ("Needs you", "Working") in ink, semibold, with their counts in soft pills; amber marks only a card's
   edge, the "waits on you" pill and the Waiting tab's badge (never the system's red, which means a failure: set through
-  the tab bar appearance's badge colours, which iOS 26's floating bar reads; the iPad's full-width top bar still shows
-  red, task:2026-12-07/c3xwe8).
+  the tab bar appearance's badge colours, which iOS 26's floating bar reads; the iPad's full-width bar at the top reads
+  no badge colour, neither the appearance's nor the item's own, so there the count is drawn into the tab's icon, an
+  amber disc on the tray, and the tab's label says it to VoiceOver: `WaitingTabIcon`).
 - **Spacing** (points): screen margins 20; card padding 16 top, 18 sides; 14 between cards; the "what happens" box
   10 by 12, 11 under the title; the actions 15 under it; 28 above Working; Working's rows 13 by 16. Corners: cards
   and the Working group 18, the box 12, buttons fully round.
