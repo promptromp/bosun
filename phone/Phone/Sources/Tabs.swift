@@ -22,7 +22,7 @@ enum AppTab: String {
 
 struct RootView: View {
   @StateObject private var model = PhoneModel()
-  @StateObject private var compose = ComposeModel()
+  @StateObject private var compose = ComposeModel.shared
   @Environment(\.horizontalSizeClass) private var sizeClass
   /// `-bosunTab compose` opened the sheet once the Macs were read.
   @State private var composeOpenedAtLaunch = false

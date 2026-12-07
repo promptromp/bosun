@@ -361,6 +361,23 @@ never an approval**, whatever it says: what waits on you comes as a Needs-you ca
 After a send the app reads the Macs again a few times over the next minute or two, so that the row moves on without a pull
 to refresh.
 
+### Compose by voice
+
+Say **"Tell bosun"** (or "New task for bosun", "Send bosun a task"), and Siri asks "What should bosun do?". Say it,
+and bosun sends your words as the sheet's Send does: to the Mac that reported most recently of those that take
+compose, after Face ID, filed as a task you sent and accepted. Siri then says "Sent to Home. bosun files it as a
+task.", or "Saved on this phone" when there is no network, and it shows in From you like any compose. The same
+action is in Spotlight and Shortcuts as **New for bosun**, where you type the words instead.
+
+Siri asks for the words after the phrase: an App Shortcut's phrase can't carry free text, so "Tell bosun to fix the
+export" in one breath does not send "fix the export". Say "Tell bosun", then the task.
+
+It needs the phone unlocked, as "Answer in bosun" does, and Face ID every time on top, as the sheet does, since bosun
+files what it sends as accepted. If Face ID can't ask from Siri, bosun opens to ask there; where it can't open
+either, nothing is sent and Siri says to send it from compose. It sends nothing, and says why, when the words are
+empty, over 2,000 characters or start with `/`, `!` or `#`, when none of your Macs takes compose yet ("Update bosun
+on the Mac"), or when iCloud doesn't answer.
+
 ## The Lock Screen card
 
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
@@ -409,6 +426,7 @@ the phone stays in your pocket. You can also say:
 | "Approve in bosun" | Approves the newest request |
 | "Securely approve in bosun" | The same as "Approve in bosun", which also needs the phone unlocked |
 | "Show bosun card" | Starts the Lock Screen card |
+| "Tell bosun" (or "New task for bosun", "Send bosun a task") | Siri asks what bosun should do, then sends it as new work after Face ID ([Compose by voice](#compose-by-voice)) |
 
 When iCloud can't be reached and the phone has nothing saved to read, "What does bosun need" says "There was a problem getting bosun's latest activity" instead of saying nothing waits. "Approve in bosun" and "Answer in bosun" then do nothing and say so ("There was a problem getting bosun's latest activity, so nothing was approved", "..., so your answer wasn't sent"), rather than acting on a guess.
 

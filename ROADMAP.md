@@ -652,7 +652,14 @@ phone, or proposed when it reaches the Mac an hour or more late; the orchestrato
 a question in its thread (`bosun ledger reply`) or files a note. Waiting's "From you" lists what I sent with what it
 started and its thread, where a reply is a note, never an approval. It reaches the phone with a bosun update, a relay
 build and a TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 9.
-Not in it: the Siri shortcut (task:2026-12-07/z6kxgm) and the badge colour (task:2026-12-07/k5kakx).
+Not in it: the Siri shortcut (task:2026-12-07/z6kxgm, below) and the badge colour (task:2026-12-07/k5kakx).
+
+**In review (2026-12-07): compose by voice** (task:2026-12-07/z6kxgm, branch `phone-siri-compose`, [the
+guide](docs/phone-app.md#compose-by-voice)). "Tell bosun" (or "New task for bosun"), Siri asks what bosun should do,
+then Face ID, and the words go as the compose sheet's Send sends them, to the Mac that reported last of those that
+take compose; Siri says "Sent to Home" or why not. Also in Spotlight and Shortcuts as "New for bosun". It needs a
+TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 10 (whether Face
+ID shows over Siri, and whether Messages claims "Tell bosun").
 
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve

@@ -33,18 +33,26 @@ struct CommandSheet: View {
 enum FaceID {
   /// nil when the owner is confirmed; else the one line to show (empty when they cancelled).
   static func confirm(reason: String) async -> String? {
+    await check(reason: reason).sheetLine
+  }
+
+  /// Face ID, else the passcode, and what it answered (`FaceIDOutcome`).
+  static func check(reason: String) async -> FaceIDOutcome {
     let context = LAContext()
     var problem: NSError?
-    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &problem) else {
-      return "This phone can't ask for Face ID or a passcode, so it won't send the command."
-    }
+    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &problem) else { return .unavailable }
     do {
       let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
-      return ok ? nil : "Face ID didn't confirm it."
-    } catch let laError as LAError where [.userCancel, .systemCancel, .appCancel].contains(laError.code) {
-      return ""
+      return ok ? .confirmed : .refused
+    } catch let laError as LAError {
+      switch laError.code {
+      case .userCancel: return .cancelled
+      case .systemCancel, .appCancel: return .interrupted
+      case .notInteractive: return .cannotAskHere
+      default: return .refused
+      }
     } catch {
-      return "Face ID didn't confirm it."
+      return .refused
     }
   }
 }

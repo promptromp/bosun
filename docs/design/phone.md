@@ -320,6 +320,13 @@ The relay ([design](phone-relay.md)) applies these rules and runs the command li
   Intents and Siri's message reply. Reading what waits, and hearing it, still work while locked. The Siri setting
   "Approve by voice needs Face ID" therefore behaves like a plain approve, since iOS unlocks first; it is kept in
   the app for now.
+- **Compose by voice asks for Face ID every time** ("Tell bosun", `ComposeBosunIntent`), on top of the unlock, as
+  the compose sheet's Send does: bosun files a composed task as accepted on the strength of it. Nothing is sent
+  without Face ID confirming in that run (`VoiceCompose.next`). If Face ID can't show from Siri's background run
+  (`LAError.notInteractive`, or the system ends it), the intent asks once more with the app in front
+  (`continueInForeground`, iOS 26 and later, where Siri can bring the app there); otherwise it sends nothing and says
+  to send it from compose. It sends through the app's one `ComposeModel`, so a compose said to Siri while the app
+  runs is the same From you row, and neither writes `composes.json` over the other.
 - **`ASK_AT_MAC`** is the category of a request that only the Mac can answer, the agent's own dialog: Claude Code's,
   Codex's or agy's, and for now an orchestrator proposal that waits for your approval ([phone
   relay](phone-relay.md#proposals-on-the-phone)). A request whose phone answer missed (`Ask.missed`,
@@ -455,6 +462,19 @@ From the TestFlight builds' reviews, in order:
    - **A reply** on an item: the faded bubble, then the Mac's thread with it; it never answers a Needs-you card.
    - **An older relay** (before `actions` carries `compose`): no button; **an older phone** skips compose records
      and a `cancelled` state, which its codec does not know.
+10. **Compose by voice on a device** ([the guide](../phone-app.md#compose-by-voice)). Nothing in the Simulator runs
+    Siri or Face ID; on the phone, from the `compose-voice` lines in `watch` (`result=`, and `faceid=`, the path
+    Face ID took):
+    - **Face ID from Siri:** "Tell bosun", a task, then whether Face ID shows over Siri (`faceid=confirmed`) or the
+      app comes forward to ask (`faceid=cannotAskHere,foreground:confirmed`, or `interrupted`). Locked first: iOS asks
+      for the unlock, then Face ID again.
+    - **"Tell bosun" and Messages:** the phrases for answers left out "Tell X" because Messages claimed it (build 8),
+      and the app's own message handler takes "Send a message to bosun" as an answer to the newest request. Check
+      that "Tell bosun" runs the shortcut, not a message; if it does not, drop the phrase and keep "New task for
+      bosun".
+    - **Spotlight and Shortcuts:** "New for bosun" asks for the words in a text field and sends them the same way.
+    - **The errors:** no Mac that takes compose ("Update bosun on the Mac"), Airplane Mode ("Saved on this phone",
+      then sent when the network is back), and words starting with `/`.
 
 Smaller items left for later, each to check again since some may be moot:
 

@@ -13,6 +13,10 @@ private struct ComposeFile: Codable {
 
 @MainActor
 final class ComposeModel: ObservableObject {
+  /// The one per process: the app's screens and the voice shortcut (`ComposeBosunIntent`) both send through it, so
+  /// that neither writes the file over what the other kept.
+  static let shared = ComposeModel()
+
   @Published private(set) var pending: [PendingCompose] = []
   @Published private(set) var seen: [String: Date] = [:]
   /// The line that shows for a few seconds after a send: "Sent to Home".
@@ -57,13 +61,19 @@ final class ComposeModel: ObservableObject {
   // MARK: Sending
 
   /// After Face ID: kept first (a send that fails waits for the network), then saved in iCloud, then watched until its
-  /// Mac lists the item. The toast says where it went.
-  func send(_ command: Command, macName: String, model: PhoneModel) async {
+  /// Mac lists the item when the app's screens sent it (`model`). The toast says where it went: shown in the app, or
+  /// returned for Siri to say (`announce` false).
+  @discardableResult
+  func send(
+    _ command: Command, macName: String, model: PhoneModel?, announce: Bool = true
+  ) async -> ComposeToast {
     pending.insert(PendingCompose(command: command, saved: false), at: 0)
     save()
     let landed = demo ? markSavedInDemo(command.commandId) : await upload(command.commandId)
-    toast = ComposeToast(mac: macName, reply: command.args["item"] != nil, waiting: !landed)
-    if landed { watch(command.commandId, model: model) }
+    let sent = ComposeToast(mac: macName, reply: command.args["item"] != nil, waiting: !landed)
+    if announce { toast = sent }
+    if landed, let model { watch(command.commandId, model: model) }
+    return sent
   }
 
   /// A compose that ended without an item, sent again as a new command with the same words: the old one taken back
@@ -208,19 +218,4 @@ struct ComposeDraft: Identifiable {
   var args: [String: String] = [:]
   var replacing: String?
   let id = UUID()
-}
-
-/// The toast after a send.
-struct ComposeToast: Equatable, Identifiable {
-  let mac: String
-  let reply: Bool
-  /// Not in iCloud yet: it goes when the network is back.
-  let waiting: Bool
-  let id = UUID()
-
-  var title: String { waiting ? "Saved on this phone" : "Sent to \(mac)" }
-  var detail: String {
-    if waiting { return "It goes to \(mac) when the network is back" }
-    return reply ? "bosun adds it to the thread" : "bosun files it as a task"
-  }
 }
