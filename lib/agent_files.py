@@ -339,6 +339,10 @@ class Profile:
     log_files: tuple[str, ...] = ()
     # how what its waiting windows ask is read (bosun phone report) and answered; None: every ask is a dialog
     asks: AskReader | None = None
+    # whether its repo windows read in their worktrees folder (worktrees_folder, lib/common.sh) without
+    # asking, as the launch grants it: where `bosun delegate --attach` copies a file for them, as
+    # lib/delegate_attach.py does
+    reads_worktrees_folder: bool = False
 
 
 def command_line(pid: int | str) -> str:

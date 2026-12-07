@@ -20,6 +20,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_state
 import delegate
+import delegate_attach
 import knowledge
 import knowledge_query
 import ledger
@@ -703,6 +704,17 @@ class UpdateTest(unittest.TestCase):
             ledger.call_args.args, ("record-update", "slack:C1/1", "--text", "match the ERP connector fields")
         )
 
+    def test_an_attachment_goes_to_the_items_window_and_into_the_update(self) -> None:
+        ledger = self.ledger_answers(completed(stdout=json.dumps(DELEGATION)))
+        lines = "Attached (...):\n- /Users/me/Development/exporter.worktrees/.bosun-attachments/x/shot.png"
+        with mock.patch.object(delegate, "attach_files", return_value=lines) as attach:
+            send, _ = self.update(
+                ["--details", "check it against this", "--attach", "/Users/me/shot.png"], ledger
+            )
+        attach.assert_called_once_with(["/Users/me/shot.png"], ["slack:C1/1"], "exports")
+        self.assertIn(f"\n\ncheck it against this\n\n{lines}", send.call_args.args[1])
+        self.assertEqual(ledger.call_args.args[-1], f"check it against this\n\n{lines}")
+
     def test_print_shows_the_update_without_sending_or_recording(self) -> None:
         ledger = self.ledger_answers(completed(stdout=json.dumps(DELEGATION)))
         send, out = self.update(["--details", "more", "--print"], ledger)
@@ -1123,3 +1135,79 @@ class PolicyEffortTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(delegate.DelegateError, "policy"):
                 delegate.parse_task_file(path)
+
+
+class AttachTest(unittest.TestCase):
+    """--attach: the file copied where the window reads it, and the task names the copy."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))  # as git names the repository (/private/var on macOS)
+        self.repo = self.root / "Development" / "acme-api"
+        self.repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, stdin=subprocess.DEVNULL)
+        self.shot = self.root / "shot.png"
+        self.shot.write_bytes(b"png")
+        state = self.root / "state"
+        state.mkdir()
+        env = mock.patch.dict(
+            "os.environ",
+            {"BOSUN_STATE_DIR": str(state), "BOSUN_CONFIG_DIR": str(self.root / "config")},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+    def entry(self, harness: str) -> dict[str, Any]:
+        return {"name": "acme-api", "dir": str(self.repo), "harness": harness, "agent": {"harness": harness}}
+
+    def test_profiles_say_which_agents_read_their_worktrees_folder(self) -> None:
+        reads = {name: module.PROFILE.reads_worktrees_folder for name, module in agent_state.AGENTS.items()}
+        self.assertEqual(reads, {"claude": True, "codex": True, "agy": False})
+
+    def test_a_claude_window_gets_the_path_of_the_copy(self) -> None:
+        with mock.patch.object(delegate, "window_entry", return_value=self.entry("claude")):
+            text = delegate.attach_files([str(self.shot)], ["task:2026-12-07/ab12cd"], "acme-api")
+        copy = (
+            self.repo.with_name("acme-api.worktrees")
+            / ".bosun-attachments"
+            / "task-2026-12-07-ab12cd"
+            / "shot.png"
+        )
+        self.assertEqual(text, f"{delegate_attach.HEADER}\n- {copy}")
+        self.assertEqual(copy.read_bytes(), b"png")
+        rendered = delegate.render(args(attached=text), [])
+        self.assertIn(f"Ask: the ask\n{delegate_attach.HEADER}\n- {copy}", rendered)
+
+    def test_an_agy_window_or_an_unknown_window_is_refused_and_nothing_is_copied(self) -> None:
+        for entry, why in (
+            (self.entry("agy"), "Antigravity windows are not given their worktrees folder"),
+            ({}, "lists no window acme-api"),
+        ):
+            with (
+                self.subTest(why=why),
+                mock.patch.object(delegate, "window_entry", return_value=entry),
+                self.assertRaisesRegex(delegate.DelegateError, why),
+            ):
+                delegate.attach_files([str(self.shot)], ["task:x"], "acme-api")
+        self.assertFalse(self.repo.with_name("acme-api.worktrees").exists())
+
+    def test_an_attach_error_is_a_delegate_error(self) -> None:
+        with (
+            mock.patch.object(delegate, "window_entry", return_value=self.entry("codex")),
+            self.assertRaisesRegex(delegate.DelegateError, "cannot attach .*nothing.png"),
+        ):
+            delegate.attach_files([str(self.root / "nothing.png")], ["task:x"], "acme-api")
+
+    def test_attach_needs_a_window(self) -> None:
+        for argv in (
+            ["review", "--id", "task:x", "--ask", "a", "--print", "--attach", str(self.shot)],
+            ["--update", "task:x", "--details", "d", "--print", "--attach", str(self.shot)],
+            ["--update", "out:x", "--attach", str(self.shot)],
+        ):
+            with self.subTest(argv=argv), self.assertRaisesRegex(delegate.DelegateError, "needs the window"):
+                parsed = delegate.build_parser().parse_args(argv)
+                if parsed.update:
+                    delegate.check_update_request(parsed)
+                else:
+                    delegate.check_request(parsed)

@@ -43,6 +43,9 @@ SETUPS = "setups"  # the agents bosun made a one-time setup in (AgentSetup in li
 FOLDERS = "folders"  # the worktrees folders bosun made beside a window's repository, absolute paths
 KNOWN = (TRUST, NOTES, SETUPS, FOLDERS)  # another key, a newer bosun's, is written back as it was
 SUFFIX = ".worktrees"
+# In a worktrees folder: the copies `bosun delegate --attach` made for the window (lib/delegate_attach.py),
+# which bosun uninstall removes before the folder itself
+ATTACHMENTS = ".bosun-attachments"
 ROOT = Path(__file__).resolve().parents[1]  # this bosun's own folder
 USAGE = 2
 

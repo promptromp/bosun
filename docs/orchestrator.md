@@ -152,6 +152,15 @@ or posts in Slack, Jira or Confluence. The orchestrator hands over `review` and 
 work (a Slack ask for a code change, say) only once you ask or approve, and so does handing an item over again
 before its window reported, or moving it to another window. Each window reports with `bosun ledger report`.
 
+**A file with a task.** When you give the orchestrator a screenshot or a file for a task (a pasted image, which
+Claude Code keeps under `~/.claude/uploads/`, or any path outside the window's folder), it hands it over with
+`bosun delegate ... --attach <path>`, or `--update <id> --attach <path>` for work already handed over. The file
+is copied into the window's worktrees folder (`<repository>.worktrees/.bosun-attachments/<item>/`), beside the
+repository and never in it, so it is never committed with the work, and the window reads it there without
+stopping at a permission prompt that nobody may be at the Mac to answer. Only a regular file of at most 25 MB,
+outside bosun's own folders, is copied, and the task goes only once every file is. An `agy` window gets no grant
+to that folder, so `--attach` refuses it. `bosun uninstall` removes the copies.
+
 These rules live in the task's text: a repo window follows them, but neither auto mode nor
 `--dangerously-skip-permissions` technically stops it from doing more. To change a rule, edit the task file;
 the unit tests check that its ledger steps are valid (`tests/unit/test_delegate.py`) and that this table matches

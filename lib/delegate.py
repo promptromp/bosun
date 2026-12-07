@@ -19,6 +19,7 @@ from typing import Any
 
 import agent_state
 import decisions
+import delegate_attach
 import knowledge_query
 import knowledge_store
 import workstreams
@@ -45,6 +46,10 @@ def effort_policy_file() -> Path:
 
 
 BOSUN = str(ROOT / "bin" / "bosun")
+ATTACH_NEEDS_WINDOW = (
+    "--attach copies the file where the window reads it, so it needs the window: --window, --new or --start, "
+    "or an --update to an item a window holds"
+)
 FRONT_MATTER_FIELDS = ("title", "kinds", "may", "never", "followup")
 ANY_KIND = "any"
 # Front-matter `model` and `effort`: a model or effort level for the task, or "session" (the
@@ -431,12 +436,8 @@ def check_not_awaiting(ids: list[str]) -> None:
             )
 
 
-def render(
-    args: argparse.Namespace, chosen: list[Task], preamble: str = "", lead: str = "", pack: str = ""
-) -> str:
-    """The task: the subagent preamble, a lead paragraph (for a moved task), the header (ledger
-    ids, link, requester, ask, details), each type's rules, what the ontology says (<pack>, if any),
-    then the shared rules; for a subagent (a <preamble>), its own rules from them last (subagent_rules)."""
+def header_lines(args: argparse.Namespace) -> list[str]:
+    """The task's header: ledger ids, link, requester, ask, details, and the attachments' copies."""
     header = [f"Ledger id{'s' if len(args.id) > 1 else ''}: {', '.join(args.id)}"]
     if args.link:
         header.append(f"Link: {args.link}")
@@ -445,10 +446,21 @@ def render(
     header.append(f"Ask: {args.ask}")
     if args.details:
         header.append(f"Details: {args.details}")
+    if getattr(args, "attached", ""):
+        header.append(args.attached)
+    return header
+
+
+def render(
+    args: argparse.Namespace, chosen: list[Task], preamble: str = "", lead: str = "", pack: str = ""
+) -> str:
+    """The task: the subagent preamble, a lead paragraph (for a moved task), the header (ledger
+    ids, link, requester, ask, details), each type's rules, what the ontology says (<pack>, if any),
+    then the shared rules; for a subagent (a <preamble>), its own rules from them last (subagent_rules)."""
     parts = (
         ([preamble] if preamble else [])
         + ([lead] if lead else [])
-        + ["\n".join(header)]
+        + ["\n".join(header_lines(args))]
         + [task["body"] for task in chosen]
         + ([pack] if pack else [])
         + [common_rules()]
@@ -476,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--link")
     parser.add_argument("--requester")
     parser.add_argument("--details")
+    parser.add_argument(
+        "--attach", action="append", default=[], metavar="PATH", help="copy a file where the window reads it"
+    )
     parser.add_argument("--model", help="override the task type's model (only when the user asks)")
     parser.add_argument(
         "--effort", choices=EFFORT_LEVELS, help="override the task type's effort (only when the user asks)"
@@ -504,25 +519,62 @@ def check_request(args: argparse.Namespace) -> None:
         raise DelegateError("give at least one --id")
     if not args.ask or "\n" in args.ask or len(args.ask) > MAX_ASK_LENGTH:
         raise DelegateError(f"--ask must be one line of at most {MAX_ASK_LENGTH} characters")
+    check_target(args)
+
+
+def check_target(args: argparse.Namespace) -> None:
     if not (args.print or args.window or args.new or args.start):
         raise DelegateError("say where: --print, --window, --new or --start")
+    if args.attach and args.print:
+        raise DelegateError(ATTACH_NEEDS_WINDOW)
 
 
 def send(*arguments: str) -> int:
     return subprocess.run([BOSUN, "send", *arguments], env=os.environ, check=False).returncode
 
 
-def window_harness(window: str) -> str:
-    """Which agent runs <window>: the one running there, else the one configured for it."""
+def window_entry(window: str) -> dict[str, Any]:
+    """<window>'s `bosun sessions --json` entry, {} when it lists none."""
     result = subprocess.run([BOSUN, "sessions", "--json"], check=False, capture_output=True, text=True)
     try:
         windows = json.loads(result.stdout)
     except ValueError:
-        return agent_state.DEFAULT_HARNESS
+        return {}
     entry: dict[str, Any] = next((w for w in windows if w.get("name") == window), {})
+    return entry
+
+
+def window_harness(window: str, entry: Mapping[str, Any] | None = None) -> str:
+    """Which agent runs <window>: the one running there, else the one configured for it."""
+    found = window_entry(window) if entry is None else entry
     return str(
-        (entry.get("agent") or {}).get("harness") or entry.get("harness") or agent_state.DEFAULT_HARNESS
+        (found.get("agent") or {}).get("harness") or found.get("harness") or agent_state.DEFAULT_HARNESS
     )
+
+
+def attach_files(paths: list[str], ids: list[str], window: str, directory: str | None = None) -> str:
+    """The task's lines naming the copies of <paths> made where <window> reads them without asking (in
+    <directory>, else the folder bosun sessions lists for it): its worktrees folder (lib/delegate_attach.py).
+    Refused for a window whose agent is not given that folder, which would stop to ask before it read one."""
+    entry = window_entry(window)
+    folder = directory or str(entry.get("dir") or "")
+    if not folder:
+        raise DelegateError(
+            f"--attach: bosun sessions lists no window {window}, so there is nowhere to copy to"
+        )
+    agent = agent_state.AGENTS.get(window_harness(window, entry))
+    if agent is None or not agent.PROFILE.reads_worktrees_folder:
+        name = agent.PROFILE.display_name if agent else "its agent's"
+        raise DelegateError(
+            f"--attach: {name} windows are not given their worktrees folder, so {window} would stop to ask "
+            "before it read the file; say where it is in the task's text instead"
+        )
+    state_dir = Path(os.environ.get("BOSUN_STATE_DIR") or Path.home() / ".local" / "state" / "bosun")
+    try:
+        copies = delegate_attach.attach(paths, folder, ids, state_dir, os.environ)
+    except delegate_attach.AttachError as error:
+        raise DelegateError(str(error)) from error
+    return delegate_attach.lines(copies)
 
 
 def can_use_subagents(args: argparse.Namespace) -> bool:
@@ -629,9 +681,11 @@ def check_update_request(args: argparse.Namespace) -> None:
     others = [args.types, args.id, args.ask, args.link, args.requester, args.model, args.effort, args.again]
     if any(others) or args.new or args.start:
         raise DelegateError(
-            "--update takes only --details, --window (to move the item there) and --print; "
+            "--update takes only --details, --attach, --window (to move the item there) and --print; "
             "the item's window comes from the ledger"
         )
+    if args.attach and (args.print or args.update.startswith(ANSWERED_PREFIXES)):
+        raise DelegateError(ATTACH_NEEDS_WINDOW)
     if not args.details and not args.update.startswith(ANSWERED_PREFIXES):
         raise DelegateError("--update needs the update text: --details '<text>' or --details - <<'EOF'")
 
@@ -705,6 +759,9 @@ def send_update(args: argparse.Namespace) -> int:
         raise DelegateError(found.stderr.strip().removeprefix("ledger: ") or f"no ledger item {args.update}")
     delegation = json.loads(found.stdout)
     details = read_details(args.details)
+    if args.attach:
+        target = args.window or delegation["window"]
+        details = f"{details}\n\n{attach_files(args.attach, [args.update], target)}"
     if args.window:
         return move(args, delegation, details)
     text = render_update(args.update, delegation, details)
@@ -815,6 +872,9 @@ def main(argv: list[str]) -> int:
     items = check_ids(args.id, chosen)
     if target_window(args) and not args.again:
         check_not_awaiting(args.id)
+    window = target_window(args)
+    if args.attach and window:
+        args.attached = attach_files(args.attach, args.id, window, args.new[1] if args.new else None)
     code = hand_over(args, chosen, brief_pack(items))
     if code == 0:
         record_delegation(args)

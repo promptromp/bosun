@@ -183,6 +183,14 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done (2026-12-07): a permission prompt on the phone says what it is, and a task can carry a file.** A
+screenshot path handed to the phone window made it stop at Claude Code's "read outside the working
+directories" prompt, which the phone showed as "Read in phone", a bare path and "Needs you at the Mac", read
+as a stray task. Such a card now says what the window wants ("phone wants to read a file outside its folder")
+and why only the Mac can answer it, from every phone build. `bosun delegate --attach <path>` copies a file
+into the window's worktrees folder, which it reads without asking, and the task names the copy; the policy
+tells the orchestrator to use it for any file I give with a task.
+
 **Done (2026-12-07): an update never waits without end on a busy window.** One update waited on the busy bosun
 window until I pressed Ctrl-C. Its own wait now lasts 10 minutes at most: it brings along the windows that are
 ready meanwhile, then leaves the busy ones to the check-in loop, which restarts each at its first tick idle. It

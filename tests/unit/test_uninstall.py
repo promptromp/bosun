@@ -1372,6 +1372,28 @@ class WorktreeFolders(World):
         self.assertEqual(status, 0)
         self.assertIn("~/Development/exporter.worktrees", done.split("Still here, and yours:")[1])
 
+    def test_attachments_go_and_a_folder_holding_only_them_goes_too(self) -> None:
+        (self.empty / ".bosun-attachments" / "task-1").mkdir(parents=True)
+        (self.empty / ".bosun-attachments" / "task-1" / "shot.png").write_bytes(b"png")
+        (self.full / ".bosun-attachments").mkdir()
+        (self.full / ".bosun-attachments" / "log.txt").write_text("log")
+        status, output = self.run_it("--yes")
+        self.assertEqual(status, 0)
+        self.assertFalse(self.empty.exists())
+        self.assertFalse((self.full / ".bosun-attachments").exists())
+        self.assertTrue((self.full / "fix-qty").is_dir())  # a worktree stays, and so does its folder
+        self.assertIn("removed the files bosun delegate --attach copied for a window", output)
+
+    def test_an_attachments_link_is_not_followed(self) -> None:
+        target = self.home / "Development" / "keep-me"
+        target.mkdir()
+        (target / "precious.txt").write_text("mine")
+        (self.empty / ".bosun-attachments").symlink_to(target)
+        status, _output = self.run_it("--yes")
+        self.assertEqual(status, 0)
+        self.assertEqual((target / "precious.txt").read_text(), "mine")
+        self.assertTrue((self.empty / ".bosun-attachments").is_symlink())  # a link counts: the folder stays
+
     def test_one_gone_or_a_link_now_is_left_alone(self) -> None:
         self.empty.rmdir()
         target = self.home / "Development" / "elsewhere"

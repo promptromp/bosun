@@ -105,6 +105,7 @@ impacted_map = [
     "bin/bosun=tests/unit/test_claude_state.py",
     "bin/bosun=tests/unit/test_corpus.py",
     "bin/bosun=tests/unit/test_delegate.py",
+    "bin/bosun=tests/unit/test_delegate_attach.py",
     "bin/bosun=tests/unit/test_launch_record.py",
     "bin/bosun=tests/unit/test_learn_digest.py",
     "bin/bosun=tests/unit/test_migrations.py",

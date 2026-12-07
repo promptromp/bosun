@@ -214,6 +214,7 @@ PROFILE = Profile(
     connectors="connectors_claude",
     plugins="plugins_claude",
     verifies_quotes=True,
+    reads_worktrees_folder=True,  # additionalDirectories (worktrees_folder_settings)
     session_env=("CLAUDECODE",),
     asks=AskReader(
         read=read_ask,
