@@ -93,7 +93,7 @@ of truth, so don't copy rules into this file.
   `headless_settings`, every headless call bosun makes, which loads none; Codex's
   and agy's in their connectors modules); the shell side is `window_list` (both lists' reader), `window_plugins`,
   `set_plugin_settings` and `require_plugin_limit` (`lib/common.sh`).
-  `lib/delegate.py`: task rendering. `lib/guard.py`: the orchestrator's PreToolUse permission hook
+  `lib/delegate.py`: task rendering; `lib/delegate_attach.py`: `--attach`'s copies into the window's worktrees folder. `lib/guard.py`: the orchestrator's PreToolUse permission hook
   (which `guard_hook_settings` in `lib/common.sh` adds to the orchestrator's launch and to `chores
   --dry-run`), and with `BOSUN_APPROVALS_ENABLED` its approval hooks (`--approvals`, `--permission-request`,
   `--post-tool-use`, and `--stop`, the plan check over `lib/plan_check.py` (pure: the outward entries under Needs

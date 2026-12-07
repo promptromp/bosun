@@ -50,7 +50,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -69,8 +69,10 @@ from agent_files import (
     USAGE,
     Command,
     Conversation,
+    Found,
     LaunchSettings,
     Profile,
+    Recorded,
     SetupError,
     Whose,
     emit,
@@ -109,6 +111,22 @@ class Agent(Protocol):
     # whose the conversation it keeps under <session_id> is: a person's, a helper's of its own, none, or not
     # known (an agent bosun cannot tell it for yet says so, UNSUPPORTED); bosun adopt's question
     def whose_conversation(self, session_id: str) -> Conversation: ...
+    # bosun adopt (lib/adopt.py), read-only: what it keeps under <session_id>: whose, its folder, its holders
+    def find_conversation(self, session_id: str) -> Found: ...
+    # record <session_id> in <folder> as the conversation bosun knows by <name>, for <window>; ClaimError if
+    # it cannot (an agent bosun cannot adopt for yet says why)
+    def claim(self, name: str, window: str, session_id: str, folder: str) -> None: ...
+    # what its table records under <name>, whether or not it resolves
+    def on_record(self, name: str) -> Recorded | None: ...
+    # <name>'s conversation taken off its table, if it is <session_id> (an agent whose launch could take it
+    # back by itself, Claude Code's from its signals, leaves a mark that stops that)
+    def unclaim(self, name: str, session_id: str) -> bool: ...
+    def names_of(
+        self, session_id: str
+    ) -> tuple[str, ...]: ...  # the names its table records <session_id> under
+    def restore(
+        self, name: str, entry: Mapping[str, Any]
+    ) -> None: ...  # <entry> (a Recorded's) back under <name>
 
 
 AGENTS: dict[str, Agent] = {

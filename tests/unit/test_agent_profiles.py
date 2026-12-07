@@ -59,7 +59,7 @@ class AgentProfileTest(unittest.TestCase):
         assert not codex.names_sessions
         assert codex.statuses == {"idle", "busy"}
         assert not (codex.remote_control or codex.autocompact or codex.subagents)
-        assert codex.state_files == ("codex-sessions.json",)
+        assert codex.state_files == ("codex-sessions.json", "codex-sessions.lock")
         assert codex.setup_sessions == "Codex, with its automatic reviewer"
         assert codex.setup_note.startswith("Repo sessions run on Codex")
 

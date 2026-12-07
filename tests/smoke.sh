@@ -4328,7 +4328,7 @@ check "with events alone the loop keeps running and sends no check-in" bash -c '
   [ "$1" = "2 1" ] && ! grep -q "chores check-in" "$2" || { echo "ticks, running: $1"; cat "$2"; exit 1; }' \
   _ "$(loop_ticks 2 "$WORK/events-loop.out" BOSUN_CHECKIN_MINUTES=0 BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_WITHOUT_CHECKINS=1 BOSUN_EVENTS_INTERVAL_SECONDS=1)" "$WORK/events-loop.out"
 
-section delegate "delegate (task types)" covers 'libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-kg'
+section delegate "delegate (task types)" covers 'libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-kg,lib/delegate_attach.py'
 L upsert 'review:acme/api#5' --kind review-request --title 'Add X' >/dev/null
 L upsert 'slack:C7/1' --kind mention >/dev/null
 check "--list shows every task type" bash -c 'for t in review fix-my-pr new-work investigate; do grep -q "^$t: " <<<"$1" || exit 1; done' _ "$("$BOSUN" delegate --list)"
@@ -4349,6 +4349,17 @@ check "unknown types are rejected" fails_with "unknown task type" "$BOSUN" deleg
 check "the ask must be one line" bash -c '! "$1" delegate investigate --id slack:C7/1 --ask "$(printf "a\nb")" --print 2>/dev/null' _ "$BOSUN"
 check "a target is required" fails_with "say where" "$BOSUN" delegate investigate --id slack:C7/1 --ask x
 check "--new goes through send" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" delegate investigate --id slack:C7/1 --ask x --new probe "$REPO_A" 2>&1)" "dry-run: would open window smoke:probe"
+# --attach: a file copied into the window's worktrees folder beside its repository, which the window reads without
+# a permission prompt (lib/delegate_attach.py; what it refuses: test_delegate_attach.py).
+attach_repo="$WORK/repos/attach-exporter"
+git init -q "$attach_repo" </dev/null
+attach_repo="$(cd "$attach_repo" && pwd -P)"
+printf 'png' >"$WORK/shot.png"
+attached="$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" delegate investigate --id slack:C7/1 --ask x --new attach-probe "$attach_repo" --again --attach "$WORK/shot.png" 2>&1)"
+check "--attach copies the file, then the task goes" contains "$attached" "dry-run: would open window smoke:attach-probe"
+check "... into the window's worktrees folder, never into the repository" bash -c 'cmp -s "$1" "$2.worktrees/.bosun-attachments/slack-C7-1/shot.png" && [ ! -e "$2/.bosun-attachments" ]' _ "$WORK/shot.png" "$attach_repo"
+check "--attach needs a window" fails_with "needs the window" "$BOSUN" delegate investigate --id slack:C7/1 --ask x --print --attach "$WORK/shot.png"
+check "--attach refuses a window outside a git repository" fails_with "not in a git repository" env BOSUN_SEND_DRY_RUN=1 "$BOSUN" delegate investigate --id slack:C7/1 --ask x --new attach-probe "$WORK" --again --attach "$WORK/shot.png"
 # That every ledger step in a task file is a valid transition, and that docs/orchestrator.md's task table is the task
 # files' rows: tests/unit/test_delegate.py and test_task_table.py.
 # What the ontology says about the work: its own knowledge base (the fixture's six facts that confirm
@@ -8141,6 +8152,137 @@ if [ "$mx_safe" = 1 ]; then
   check "stop ends all three" wait_for 60 bash -c '! tmux -L "$1" has-session -t =mix 2>/dev/null' _ "$MX_SOCKET"
 fi
 mx_tmux kill-server 2>/dev/null
+
+section adopt "bosun adopt: a conversation of mine handed to a Codex window (the Codex stand-in)" covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-settings,lib/settings.py,libexec/bosun-doctor,libexec/bosun-launch,libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-sessions,libexec/bosun-hook,lib/hook.py,lib/codex_state.py,lib/agent_files.py,tests/sandbox/codex-stand-in'
+# A Codex conversation I started myself, in an editor (source vscode), handed to a window with bosun adopt and none of
+# my files edited by hand: the preflight, the repository mask widened with bosun settings set, the window's entry
+# written into sessions.yml, the window resuming it with the adoption prompt, and adopt --forget. Its own config,
+# state and tmux server, so nothing it writes reaches the other sections.
+AD="$WORK/adopt"
+AD_REPO="$AD/acme-lantern" AD_DOCS="$AD/acme-docs"
+for repo in "$AD_REPO" "$AD_DOCS"; do mkdir -p "$repo" && git -C "$repo" init -q; done
+git -C "$AD_REPO" remote add origin git@github.com:other-org/lantern.git
+AD_REPO="$(cd "$AD_REPO" && pwd -P)" AD_DOCS="$(cd "$AD_DOCS" && pwd -P)"
+mkdir -p "$AD/config" "$AD/state" "$AD/codex-home/sessions/2026/10/12"
+printf 'BOSUN_REPO_MASK=my-org\n' >"$AD/config/bosun.env"
+printf '# my windows\nsessions:\n  - name: ad-docs\n    dir: %s\n    harness: codex # kept\n' "$AD_DOCS" >"$AD/config/sessions.yml"
+cp "$AD/config/sessions.yml" "$AD/sessions-before.yml"
+AD_ID="01a1aaaa-0000-7000-8000-000000000001" AD_HELPER="01a1aaaa-0000-7000-8000-000000000002"
+AD_FILE="$AD/codex-home/sessions/2026/10/12/rollout-2026-10-12T09-12-33-$AD_ID.jsonl"
+ad_meta() { # <id> <source json> <thread source>: a session file's first line, in my repository
+  jq -cn --arg id "$1" --arg cwd "$AD_REPO" --argjson source "$2" --arg thread "$3" \
+    '{timestamp: "2026-10-12T09:12:33.000Z", type: "session_meta", payload: {id: $id, cwd: $cwd, originator: "codex-tui", cli_version: "0.174.0", source: $source, thread_source: $thread}}'
+}
+{
+  ad_meta "$AD_ID" '"vscode"' user
+  printf '%s\n' '{"timestamp":"2026-10-12T09:13:00.000Z","type":"response_item","payload":{"type":"message","role":"user","text":"an earlier ask of mine"}}'
+  printf '%s\n' '{"timestamp":"2026-10-12T09:14:00.000Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"done"}}'
+} >"$AD_FILE"
+ad_meta "$AD_HELPER" '{"subagent":{"thread_spawn":{"parent_thread_id":"x","depth":1}}}' subagent \
+  >"$AD/codex-home/sessions/2026/10/12/rollout-2026-10-12T09-20-00-$AD_HELPER.jsonl"
+AD_SOCKET="$SOCKET-adopt"
+AD_ENV=(env BOSUN_CONFIG_DIR="$AD/config" BOSUN_STATE_DIR="$AD/state" BOSUN_LOG_DIR="$AD/state/logs"
+  BOSUN_TMUX_SOCKET="$AD_SOCKET" BOSUN_SESSION_NAME=adopt BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in"
+  CODEX_HOME="$AD/codex-home" BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=0 BOSUN_ORCHESTRATOR="" BOSUN_AGENT_SETTLE_SECONDS=0.5)
+ad() { "${AD_ENV[@]}" "$BOSUN" "$@" </dev/null 2>&1; }
+ad_adopted() { [ "$(python3 "$ROOT/lib/adoption.py" state --state-dir "$AD/state" ad-cx | cut -f1)" = adopted ]; }
+ad_resumes() { [ "$(ad sessions --json | jq -r '.[] | select(.name == "ad-cx") | .agent.sessionId // empty')" = "$AD_ID" ]; }
+ad_down() { wait_for 60 bash -c '! tmux -L "$1" has-session -t =adopt 2>/dev/null' _ "$AD_SOCKET"; }
+# ad_mine: the session files that are people's conversations in my repository (a resume adds none).
+ad_mine() { find "$AD/codex-home/sessions" -name '*.jsonl' -exec head -1 {} \; | jq -s --arg cwd "$AD_REPO" '[.[] | select(.payload.thread_source == "user" and .payload.cwd == $cwd)] | length'; }
+ad_unchanged() { cmp -s "$AD/config/sessions.yml" "$AD/sessions-before.yml" && [ ! -e "$AD/state/adopted.json" ]; }
+for repo in "$AD_REPO" "$AD_DOCS"; do ad trust --any "$repo" >/dev/null; done
+
+# Refused, with nothing written.
+check "adopt of a window sessions.yml does not list needs its agent" fails_with "say its agent with --harness" ad adopt ad-cx "$AD_ID"
+check "adopt of a subagent's conversation is refused" fails_with "not a person's" ad adopt ad-cx "$AD_HELPER" --harness codex
+check "adopt of a conversation Codex does not have is refused" fails_with "has no conversation" ad adopt ad-cx 01a1aaaa-0000-7000-8000-00000000ffff --harness codex
+check "adopt of another agent than the window's is refused" fails_with "not claude" ad adopt ad-docs "$AD_ID" --harness claude
+check "adopt --add refuses an effort a launch would refuse, as bosun launch does" fails_with "effort must be one of: low medium high xhigh max (got 'huge')" ad adopt ad-cx "$AD_ID" --harness codex --add --effort huge
+bash -c 'exec 3<"$1"; exec sleep 300' _ "$AD_FILE" &
+ad_holder=$!
+wait_for 10 bash -c 'lsof -t -- "$1" | grep -q .' _ "$AD_FILE"
+check "adopt of a conversation a process holds open is refused, naming it and how to close it" fails_with "open in pid $ad_holder: close it there first (/quit" ad adopt ad-cx "$AD_ID" --harness codex
+kill "$ad_holder" 2>/dev/null
+wait "$ad_holder" 2>/dev/null
+check "... and none of these wrote anything" ad_unchanged
+hold_lock "$AD/state/init.lock" adopt-init
+check "adopt is refused while bosun init or settings set runs (exit 75)" fails_with_status 75 "bosun init or bosun settings set is running" ad adopt ad-cx "$AD_ID" --harness codex
+release_lock adopt-init
+hold_lock "$AD/state/windows.lock" adopt-windows
+check "... and while start or refresh sets up the windows (exit 75)" fails_with_status 75 "setting up the windows" env BOSUN_WINDOWS_LOCK_WAIT_SECONDS=0 "${AD_ENV[@]}" "$BOSUN" adopt ad-cx "$AD_ID" --harness codex
+release_lock adopt-windows
+check "... writing nothing either" ad_unchanged
+
+# The preflight: read-only, a line for each thing it checks.
+ad_dry="$(ad adopt ad-cx "$AD_ID" --harness codex --add --dry-run)"
+check "adopt --dry-run says whose the conversation is and its file" contains "$ad_dry" "conversation  $AD_ID: a person's Codex conversation ($AD_FILE)"
+check "... that no process holds it" contains "$ad_dry" "held by       no process"
+check "... its folder and the repository there" contains "$ad_dry" "folder        $AD_REPO (a git repository; origin other-org/lantern)"
+check "... that the mask leaves it out, with the bosun settings set that takes it in" contains "$ad_dry" "bosun settings set 'BOSUN_REPO_MASK=my-org other-org/lantern'"
+check "... that Codex is installed and logged in" contains "$ad_dry" "logged in"
+check "... and trusts the folder, so its window does not stall at the trust screen" contains "$ad_dry" "trust         Codex trusts $AD_REPO"
+check "... the entry it would add to sessions.yml" contains "$ad_dry" "sessions.yml  would add ad-cx's entry"
+check "... and how to undo it" contains "$ad_dry" "undo          bosun adopt --forget ad-cx"
+check "... and writes nothing" ad_unchanged
+
+# The mask, with bosun settings set: checked, a backup first, and how to undo it.
+check "settings set refuses a mask that is not owner or owner/repo words" fails_with "BOSUN_REPO_MASK" ad settings set 'BOSUN_REPO_MASK=my-org a/b/c'
+ad_set="$(ad settings set 'BOSUN_REPO_MASK=my-org other-org/lantern')"
+check "settings set widens the mask" bash -c 'source "$1" && [ "$BOSUN_REPO_MASK" = "my-org other-org/lantern" ]' _ "$AD/config/bosun.env"
+check "... says the backup it made first" bash -c 'b="$(sed -n "s/^backup: //p" <<<"$1")"; [ -n "$b" ] && grep -qxF BOSUN_REPO_MASK=my-org "$b"' _ "$ad_set"
+check "... and how to undo it" contains "$ad_set" "undo: bosun settings set BOSUN_REPO_MASK=my-org"
+check "the preflight now says the mask covers the repository" contains "$(ad adopt ad-cx "$AD_ID" --harness codex --dry-run)" "covers other-org/lantern"
+
+# A sessions.yml bosun cannot prove it would change by that one entry alone is left as it is.
+printf 'sessions: [{name: ad-docs, dir: %s, harness: codex}]\n' "$AD_DOCS" >"$AD/flow.yml"
+cp "$AD/flow.yml" "$AD/flow-before.yml"
+check "adopt --add refuses a sessions.yml written in flow style" fails_with "sessions.yml is left as it is" env BOSUN_SESSIONS_FILE="$AD/flow.yml" "${AD_ENV[@]}" "$BOSUN" adopt ad-cx "$AD_ID" --harness codex --add
+check "... leaves it as it was, and records nothing" bash -c 'cmp -s "$1" "$2" && [ ! -e "$3" ]' _ "$AD/flow.yml" "$AD/flow-before.yml" "$AD/state/adopted.json"
+
+# The adoption: the window's entry and its conversation, while bosun runs the other window.
+ad start >/dev/null
+check "start starts the window sessions.yml lists" wait_for 60 bash -c 'tmux -L "$1" list-windows -t =adopt -F "#{window_name}" | grep -qx ad-docs' _ "$AD_SOCKET"
+ad_out="$(ad adopt ad-cx "$AD_ID" --harness codex --add)"
+check "adopt --add exits 0, saying each change" contains "$ad_out" "sessions.yml  added ad-cx's entry"
+check "... records the conversation as the window's, with no prompts of it as new" bash -c 'jq -e --arg id "$2" --arg cwd "$3" "$4" "$1" >/dev/null' _ "$AD/state/codex-sessions.json" "$AD_ID" "$AD_REPO" '."ad-cx" == {id: $id, cwd: $cwd}'
+ad_backup="$(find "$AD/config" -name "sessions.yml.pre-init-*" | head -1)"
+check "... backs sessions.yml up first" cmp -s "$ad_backup" "$AD/sessions-before.yml"
+check "... keeps every line it had, the comments too, and adds the entry after them" bash -c '
+  [ "$(head -c "$(wc -c <"$2")" "$1")" = "$(cat "$2")" ] && tail -n +6 "$1" | grep -qxF "  - name: ad-cx"' _ "$AD/config/sessions.yml" "$AD/sessions-before.yml"
+check "... and says how to undo it" contains "$ad_out" "undo          bosun adopt --forget ad-cx"
+check "doctor says the window's conversation was adopted, and that its next start sends the adoption prompt" contains "$(ad doctor)" "ad-cx: its conversation $AD_ID was adopted (bosun adopt); its next start sends the adoption prompt"
+
+# The window's first start resumes it, with the adoption prompt and no new conversation.
+check "refresh starts the adopted window" contains "$(ad refresh ad-cx)" "ad-cx"
+check "... on Codex, in the conversation I had" wait_for 60 ad_resumes
+check "... whose first turn is the adoption prompt" wait_for 30 bash -c 'jq -se "any(.[]; .payload.role == \"user\" and (.payload.text | contains(\"bosun now runs this conversation, in its window ad-cx\")))" "$1" >/dev/null' _ "$AD_FILE"
+check "... with no new conversation of mine in the repository" test "$(ad_mine)" = 1
+check "... and once that turn ended, no adoption prompt again" wait_for 30 ad_adopted
+check "adopt of a window open in bosun's session is refused" fails_with "open in bosun's tmux session" ad adopt ad-cx "$AD_ID" --harness codex --replace
+
+# A conversation that no longer resolves is never replaced by a blank one.
+ad stop >/dev/null
+ad_down
+mv "$AD_FILE" "$AD/moved-aside.jsonl"
+check "doctor fails a window whose adopted conversation does not resolve" contains "$(ad doctor)" "ad-cx: its adopted conversation $AD_ID does not resolve in $AD_REPO"
+ad start >/dev/null
+check "... and its start refuses, saying so" wait_for 60 bash -c 'grep -qF "its adopted conversation $2 does not resolve" "$1"' _ "$AD/state/launches/adopt/ad-cx.error" "$AD_ID"
+check "... with no blank conversation in its place" test "$(ad_mine)" = 0
+ad stop >/dev/null
+ad_down
+mv "$AD/moved-aside.jsonl" "$AD_FILE"
+
+# adopt --forget takes back all it did, and the conversation stays mine.
+ad_forget_dry() { contains "$(ad adopt --forget ad-cx --dry-run)" "would take" && grep -qF "name: ad-cx" "$AD/config/sessions.yml"; }
+check "adopt --forget --dry-run says what it would take back, and writes nothing" ad_forget_dry
+ad_forgot="$(ad adopt --forget ad-cx)"
+check "adopt --forget takes the entry it added out of sessions.yml, as the file was" cmp -s "$AD/config/sessions.yml" "$AD/sessions-before.yml"
+check "... the conversation out of Codex's table and the adoption record" bash -c '[ "$(jq -r ".\"ad-cx\" // \"gone\"" "$1")" = gone ] && [ "$(jq -r ".\"ad-cx\" // \"gone\"" "$2")" = gone ]' _ "$AD/state/codex-sessions.json" "$AD/state/adopted.json"
+check "... says how to adopt it again" contains "$ad_forgot" "undo          bosun adopt ad-cx $AD_ID --harness codex --add"
+check "... and that the window's next start begins a new conversation, never this one" contains "$ad_forgot" "ad-cx's next start begins a new conversation, never this one again"
+check "... and leaves the conversation's file as it was" test -s "$AD_FILE"
+tmux -L "$AD_SOCKET" kill-server 2>/dev/null
 
 # What this whole run left behind is the best list there is of what bosun writes: uninstall must know it all,
 # or the file stays on people's machines after they uninstall. A new file goes in the tables of lib/file_tables.py.

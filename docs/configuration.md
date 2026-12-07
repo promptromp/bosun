@@ -520,7 +520,7 @@ twice. On a disk without them (exFAT, some network shares), writes stop and say 
 | `claude-sessions.json` (and its lock) | Which Claude Code conversation each window's conversation name stands for: only the ones bosun started, or kept once from an older bosun ([How sessions are resumed](day.md#how-sessions-are-resumed)) |
 | `codex-sessions.json` | Which Codex session each window's name stands for |
 | `connectors.json` | What `claude mcp list` last showed for the connectors a list names, for a launch whose lookup fails |
-| `agent-changes.json` (and its locks) | What bosun changed in the agents' own files and the worktrees folders it made, so that `bosun uninstall` takes back only that |
+| `agent-changes.json` (and its locks) | What bosun changed in the agents' own files, the worktrees folders it made and those it copied `delegate --attach` files into, so that `bosun uninstall` takes back only that |
 | `signals/` | What Claude Code's hooks reported per window ([Signals](design/signals.md)) |
 | `conversations/`, `prompts/`, `launches/` | A repo window's current conversation after a fresh start, each start's first prompt, and what each window was last launched with (so an update can tell which need a restart) |
 | `console/token`, `console/running.lock` | The console's access token, and a lock held while a console runs |

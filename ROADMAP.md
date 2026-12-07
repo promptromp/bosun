@@ -183,6 +183,14 @@ ask's body). `bosun pr-wait <url>... [--until ready]` waits instead, read-only o
 verdict, and ends at the first PR that needs action; the orchestrator's settings allow it, and the
 policy says to use it, never a loop of its own.
 
+**Done (2026-12-07): a permission prompt on the phone says what it is, and a task can carry a file.** A
+screenshot path handed to the phone window made it stop at Claude Code's "read outside the working
+directories" prompt, which the phone showed as "Read in phone", a bare path and "Needs you at the Mac", read
+as a stray task. Such a card now says what the window wants ("phone wants to read a file outside its folder")
+and why only the Mac can answer it, from every phone build. `bosun delegate --attach <path>` copies a file
+into the window's worktrees folder, which it reads without asking, and the task names the copy; the policy
+tells the orchestrator to use it for any file I give with a task.
+
 **Done (2026-12-07): an update never waits without end on a busy window.** One update waited on the busy bosun
 window until I pressed Ctrl-C. Its own wait now lasts 10 minutes at most: it brings along the windows that are
 ready meanwhile, then leaves the busy ones to the check-in loop, which restarts each at its first tick idle. It
@@ -807,6 +815,17 @@ again in the VM (marked by hand; a real `brew upgrade` was not run), so expect a
 Still open: a real Mac, and a real upgrade. The update's Codex part has not passed
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
+
+**Done (2026-12-06), against the stand-ins: `bosun adopt`** (stage A2, and A3's config steps as bosun commands).
+`bosun adopt <window> <id> [--harness <agent>] [--add] [--replace] [--dry-run]` and `adopt --forget` hand a
+conversation you started yourself to a repo window: the read-only preflight (`--dry-run`: whose it is, no process
+holding it, its folder and origin, the agent logged in, the mask), the claim through the agent table (Codex and
+Claude Code; `agy` refuses until B5), `--add` writing the window's `sessions.yml` entry after a backup and only when
+nothing else in the file changes, the adoption prompt at the window's first start, and a lost conversation refused
+rather than started blank. `bosun settings set` takes `BOSUN_REPO_MASK`, and every set says its backup and its undo.
+So A3 is commands only ([projects.md](docs/design/projects.md#stage-a3-the-window-goes-live-your-steps-tier-2)).
+Open: the paid live check (`mac live codex --only adopt`); how to close one window remotely before an adopt
+(`bosun adopt` refuses while the window is open in bosun's session, and there is no `bosun close <window>`).
 
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a

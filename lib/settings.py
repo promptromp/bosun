@@ -36,6 +36,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import re
+import shlex
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -57,6 +59,7 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "generic" / "bosun.
 DAYS, START, UNTIL, LEARN_AT = "BOSUN_DAYS", "BOSUN_START_TIME", "BOSUN_AWAKE_UNTIL", "BOSUN_LEARN_AT"
 SCHEDULE_KEYS = {"days": DAYS, "start": START, "until": UNTIL}  # init_plan.schedule_problems' names for them
 WAKE_DELAY = "BOSUN_WAKE_DELAY_MINUTES"
+MASK = "BOSUN_REPO_MASK"
 WAKE_OURS = init_plan.WAKE_KEY  # whether the Mac's repeating wake is bosun's to set: 1 once `set` sets it
 WRITER = "bosun settings"  # the comment over a setting it adds: "# Added by `bosun settings`"
 WAKE_LEFT = (
@@ -101,6 +104,17 @@ def _mac_name(value: str) -> str | None:
     return init_plan.mac_name_problem(value)
 
 
+MASK_WORD = re.compile(r"[A-Za-z0-9*?\[][A-Za-z0-9._*?\[\]-]*(/[A-Za-z0-9._*?\[\]-]+)?")
+
+
+def _repo_mask(value: str) -> str | None:
+    """BOSUN_REPO_MASK: owner or owner/repo words, globs allowed (lib/repo_mask.py), apart by spaces; empty
+    is every repository."""
+    if all(MASK_WORD.fullmatch(word) for word in value.split(" ") if word):
+        return None
+    return "must be owner or owner/repo words (globs allowed), apart by spaces; empty for every repository"
+
+
 @dataclass(frozen=True)
 class Setting:
     key: str
@@ -141,6 +155,13 @@ SETTINGS: tuple[Setting, ...] = (
         frozenset({JOBS, KEEP_AWAKE}),
     ),
     Setting("BOSUN_MAC_NAME", "This Mac's name on the phone", _mac_name, frozenset()),
+    Setting(
+        MASK,
+        "The GitHub repositories bosun follows pull requests in and trusts folders of: owner or owner/repo "
+        "words (globs allowed); empty for every one",
+        _repo_mask,
+        frozenset(),
+    ),
 )
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
@@ -307,10 +328,17 @@ def failure(error: str) -> dict[str, Any]:
     return {"contract": CONTRACT, "error": error}
 
 
-def lines(changed: Mapping[str, tuple[str, str]], notes: Sequence[str]) -> list[str]:
-    """What `bosun settings set` says: a line a change, then the notes."""
+def lines(
+    changed: Mapping[str, tuple[str, str]], notes: Sequence[str], backup: str | None = None
+) -> list[str]:
+    """What `bosun settings set` says: a line a change, then the notes; and for a change, the backup the
+    write made (<backup>) and how to undo it: the settings it changed set back (what moved along with them
+    moves back with them)."""
     said = [f"{key}: {before} → {after}" for key, (before, after) in changed.items()]
-    return (said or ["nothing changed: bosun.env says so already"]) + list(notes)
+    undo = [shlex.quote(f"{key}={before}") for key, (before, _) in changed.items() if key in BY_KEY]
+    after = [f"backup: {backup}"] if backup else []
+    after += [f"undo: bosun settings set {' '.join(undo)}"] if undo else []
+    return (said or ["nothing changed: bosun.env says so already"]) + list(notes) + after
 
 
 WAKE_WORDS = {
@@ -465,7 +493,7 @@ def _say(args: argparse.Namespace, stdin: TextIO) -> int:
     if args.json:
         print(json.dumps(result(changed, notes)))
     else:
-        print("\n".join(lines(changed, notes)))
+        print("\n".join(lines(changed, notes, written.get("backup"))))
     return 0
 
 
