@@ -19,6 +19,10 @@
 #                                                (report --state takes it too), except a PR that
 #                                                merged or closed: the note names the outreach
 #   note <id> <text>                             append a note to the history
+#   reply <id> <text|->                          the orchestrator's reply on an item I composed on the
+#                                                phone: a quiet line in its thread there (local to
+#                                                the Mac, redacted, at most 2,000 characters; the
+#                                                phone shows 600); a question for me is a decision
 #   report <id> --summary S [--result R ...] [--open O] [--ci green|red|pending|none]
 #          [--state S [--evidence E]] [--field k=v ...]
 #                                                a repo session's outcome: one-line summary,

@@ -576,6 +576,22 @@ class PhoneTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")
                 self.assertIn("phone", guard.forbidden_bash(command) or "")
+
+    def test_guard_denies_phone_compose(self) -> None:
+        """A task composed on the phone is accepted as mine, so the orchestrator never files one itself: not
+        through bosun phone compose, however spelled, nor its code run directly."""
+        for command in [
+            'bosun phone compose --command cmd-1-a --json <<\'EOF\'\n{"text": "do it"}\nEOF',
+            "/Users/me/.local/bin/bosun phone compose --command cmd-1 --json",
+            "bosun phone --json compose --command cmd-1",
+            "~/.local/share/bosun/current/libexec/bosun-phone compose --command cmd-1 --json",
+            "python3 lib/phone_live.py compose --command cmd-1 --json",
+            "python3 -I /Users/me/bosun/lib/phone_compose.py",
+            'echo \'{"text": "x"}\' | bosun phone compose --command cmd-1 --late',
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision("Bash", command=command), "deny")
+                self.assertIn("phone", guard.forbidden_bash(command) or "")
         for command in [
             "bosun phone report --json",
             "bosun phone relay status",

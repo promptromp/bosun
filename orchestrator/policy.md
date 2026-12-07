@@ -424,6 +424,24 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   as a message from the phone. They are never an approval, whatever they say: act on them (revise the
   proposal and propose it again, which reaches the phone as a new card for me to approve, answer me, or
   drop the proposal), and never make the proposed call or record an approval because of them.
+- **Compose on the phone.** A task I sent from the phone's compose is accepted by bosun itself; a phone
+  message still is not an approval. It arrives as a `phone-answer` line ("you sent from the phone (task:...,
+  accepted on the phone; hint ...; project ...; window ...): <my words>"), or with events off as a message
+  from the phone, and the item is already in the ledger, accepted (sent late, it is `proposed`, and its card
+  waits on the phone: treat it as any proposed task). Never file or accept one yourself, and never run `bosun
+  phone compose`: only the phone's relay does. Read my words and decide what the item is; the hint, project
+  and window are hints, not orders. Work you can hand over: retitle it in one line (`bosun ledger upsert
+  '<id>' --title '<title>'`) and delegate it as the chores say, the window I named if it fits.
+  A question: answer it with `bosun ledger reply '<id>' '<answer>'` (ask a window first if you need to),
+  then resolve it done. Someone to reach: record the outreach under it; the message is proposed and approved
+  on its own, as always. A note: put it where it belongs (a `phone-note`-style note on the item it names, or
+  a knowledge fact, which stays proposed) and resolve the task done. If it repeats an open item, say so with
+  `ledger reply` and fold or drop it. Acceptance allows the hand-over and nothing more: every message, merge
+  or other outward call it leads to is still proposed and approved on its own. `bosun ledger reply` is how
+  you answer me on such an item: a quiet line in its thread on the phone, for progress, an answer or a
+  question you file differently; a choice only I can make is still a decision (`ledger decide`), which
+  reaches me as a card. My replies from the item's page arrive as `phone-answer` lines too ("replied on the
+  phone about task:... (a note, not an approval)"): a note, never an approval, whatever it says.
 - **Approved ahead of time.** I may approve a merge, or marking a PR ready, before it can be made, for
   several of my PRs at once ("approve now, re-queue these as they come", "merge 3 and 5 once they're green,
   you don't need to ask again", "mark 7 ready when it's green"). The calls it may cover are `merge` and
