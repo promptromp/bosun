@@ -1,9 +1,13 @@
 // The header on Waiting, History and Macs (docs/design/apps-look.md): the knot in its colours and the wordmark
-// at the navigation bar's leading edge, a gear at its trailing edge that opens Settings as a sheet. Below it each
+// at the navigation bar's leading edge, a gear at its trailing edge that opens Settings as a sheet, and beside it the
+// compose button where the tab bar has no place for it (`ComposePlacement`). Below it each
 // screen keeps the system's large title, which still collapses on scroll.
 import SwiftUI
 
 struct AppHeader: ViewModifier {
+  @EnvironmentObject var model: PhoneModel
+  @Environment(\.horizontalSizeClass) private var sizeClass
+
   func body(content: Content) -> some View {
     content.toolbar {
       if #available(iOS 26, *) {
@@ -11,6 +15,9 @@ struct AppHeader: ViewModifier {
           .sharedBackgroundVisibility(.hidden)
       } else {
         ToolbarItem(placement: .topBarLeading) { HeaderMark() }
+      }
+      if ComposePlacement.inToolbar(sizeClass, macs: model.macs) {
+        ToolbarItem(placement: .topBarTrailing) { ComposeToolbarButton() }
       }
       ToolbarItem(placement: .topBarTrailing) {
         Button {

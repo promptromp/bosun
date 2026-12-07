@@ -99,4 +99,27 @@ final class DemoDataTests: XCTestCase {
     XCTAssertEqual(activity("Lab").map(\.window), ["orchestrator"])
     for name in ["Cabin", "Studio", "Attic"] { XCTAssertEqual(activity(name), [], name) }
   }
+
+  /// `-bosunDemoCompose`: Home is the default To; From you shows the queued compose, then Home's items newest first;
+  /// the item that waits on you has its Needs-you card.
+  func testTheComposeDemo() {
+    let macs = DemoData.withCompose(DemoData.macs(now: now), now: now)
+    XCTAssertEqual(FromYou.targets(macs).map(\.deployment), ["Home", "Work", "Lab"])
+    let pending = DemoData.pendingCompose(now: now)
+    let lab = FromYou.mac("Lab", in: macs)
+    XCTAssertEqual(
+      pending.words(mac: lab, macName: "Lab", now: now), "queued \u{00B7} Lab last reported 20 min ago")
+    // The closed question's answer counts as unread until its page is seen.
+    let rows = FromYou.rows(pending: [pending], macs: macs, now: now).map(\.id)
+    XCTAssertEqual(
+      rows,
+      [
+        "pending-1789998500-9f8e7d", "item-Home-task:2026-12-07/kyg4gd", "item-Home-task:2026-12-07/m3pq7r",
+        "item-Home-task:2026-12-07/w8xz2b",
+      ])
+    let items = DemoData.composedItems(now: now)
+    XCTAssertEqual(items.map { ItemReading.of($0, seen: nil).words }, ["1 reply", "waits on you", "1 reply"])
+    XCTAssertEqual(DemoData.composeProposal(now: now).deployment, "Home")
+    XCTAssertTrue(DemoData.composeProposal(now: now).subtitle.contains(items[1].id))
+  }
 }

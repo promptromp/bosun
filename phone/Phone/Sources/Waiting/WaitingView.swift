@@ -32,16 +32,20 @@ struct OtherRoute: Hashable {
 
 struct WaitingView: View {
   @EnvironmentObject var model: PhoneModel
+  @EnvironmentObject var compose: ComposeModel
   @ObservedObject private var router = AppRouter.shared
   @State private var chooseAsk: Ask?
   @State private var voiceAsk: Ask?
   @State private var path = NavigationPath()
   @State private var unfolded = false
   @State private var snoozedShown = false
+  /// DEBUG's `-bosunOpen` page opened once, so that going back stays back.
+  @State private var launchOpened = false
 
-  /// Cards, snoozed requests or working windows to show; else the error, else "Nothing waiting".
+  /// Cards, snoozed requests, composes or working windows to show; else the error, else "Nothing waiting".
   private var showsList: Bool {
     !model.waiting.isEmpty || !model.snoozed.isEmpty || !model.working.rows.isEmpty
+      || !FromYou.rows(pending: compose.pending, macs: model.macs, now: Date()).isEmpty
   }
 
   var body: some View {
@@ -53,7 +57,7 @@ struct WaitingView: View {
             onOpen: { path.append($0.askId) }, onOther: { path.append(OtherRoute(askId: $0.askId)) },
             onChoose: { chooseAsk = $0 }, onVoice: { voiceAsk = $0 },
             onShowSnoozed: { snoozedShown = true },
-            onOpenMac: { path.append(MacPageRoute(deployment: $0)) })
+            onOpenMac: { path.append(MacPageRoute(deployment: $0)) }, onOpenFromYou: openFromYou)
         } else if model.asksError != nil {
           failed
         } else {
@@ -86,10 +90,15 @@ struct WaitingView: View {
         if let ask = request(route.askId) { RequestView(ask: ask, startsOther: true) }
       }
       .navigationDestination(for: MacPageRoute.self) { MacPageView(deployment: $0.deployment) }
+      .navigationDestination(for: PendingComposeRoute.self) { PendingComposeView(id: $0.id) }
+      .navigationDestination(for: ComposedItemRoute.self) {
+        ComposedItemView(deployment: $0.deployment, itemId: $0.itemId)
+      }
       .refreshable {
         async let macs: Void = model.loadMacs()
         await model.loadAsks()
         await macs
+        await compose.refresh(macs: model.macs)
       }
       .sheet(item: $chooseAsk, onDismiss: model.recompute) { ask in
         NavigationStack { ChoiceView(ask: ask) }.environmentObject(model)
@@ -103,8 +112,17 @@ struct WaitingView: View {
         openReview()
         openOther()
       }
+      .onChange(of: model.macs, initial: true) { _, macs in openComposedIfAsked(macs) }
       .onChange(of: router.reviewAskId, initial: true) { _, _ in openReview() }
       .onChange(of: router.otherAskId, initial: true) { _, _ in openOther() }
+    }
+  }
+
+  private func openFromYou(_ row: FromYouRow) {
+    switch row {
+    case .pending(let pending): path.append(PendingComposeRoute(id: pending.id))
+    case .item(let deployment, let item):
+      path.append(ComposedItemRoute(deployment: deployment, itemId: item.id))
     }
   }
 
@@ -165,6 +183,24 @@ struct WaitingView: View {
       guard path.isEmpty, let target = Self.launchOpen else { return }
       let ask = target == "first" ? model.waiting.first : waiting.first { $0.askId == target }
       if let ask { path.append(ask.askId) }
+    #endif
+  }
+
+  /// DEBUG only: `-bosunOpen <task id>` opens that composed item's page, `-bosunOpen pending` the first compose still
+  /// on its way, for screenshots.
+  private func openComposedIfAsked(_ macs: [MacRecord]) {
+    #if DEBUG
+      guard !launchOpened, path.isEmpty, let target = Self.launchOpen else { return }
+      if target == "pending", let first = compose.pending.first {
+        launchOpened = true
+        path.append(PendingComposeRoute(id: first.id))
+        return
+      }
+      for mac in macs where mac.status.items.contains(where: { $0.id == target }) {
+        launchOpened = true
+        path.append(ComposedItemRoute(deployment: mac.deployment, itemId: target))
+        return
+      }
     #endif
   }
 

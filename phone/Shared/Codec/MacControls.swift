@@ -180,7 +180,7 @@ enum CommandText {
     case .update: return "Update"
     case .start: return "Start"
     case .stop: return "Stop"
-    case .message: return "Send"
+    case .message, .compose: return "Send"
     }
   }
 
@@ -201,6 +201,9 @@ enum CommandText {
         ? "\(mac) will stop bosun for today once its windows finish what they are doing."
         : "\(mac) will stop bosun for today now, windows included."
     case .message: return "Send your message to “\(command.args["window"] ?? "")” on \(mac)."
+    case .compose:
+      return command.args["item"] == nil
+        ? "Send this to \(mac): bosun files it as yours." : "Send your reply to \(mac)."
     }
   }
 
@@ -252,7 +255,7 @@ enum CommandText {
   static func isFinal(_ state: CommandState) -> Bool {
     switch state {
     case .requested, .running: return false
-    case .done, .failed, .expired: return true
+    case .done, .failed, .expired, .cancelled: return true
     }
   }
 
@@ -268,6 +271,7 @@ enum CommandText {
     case .done: return result == CommandResult.queued ? deliveredQueued : "Done"
     case .failed: return result.isEmpty ? "Failed" : "Failed: \(result)"
     case .expired: return "Expired"
+    case .cancelled: return "Cancelled"
     }
   }
 }

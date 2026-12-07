@@ -644,14 +644,15 @@ branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack r
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
 **In review (2026-12-07): compose on the phone** (task:2026-12-07/kyg4gd, with task:2026-12-07/1yrvs7's iPad button;
-branches `phone-compose`, bosun's side, and `phone-compose-app`, the relay and the app;
-[the contract](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). New work said or typed on the
-phone: a circle beside the tab bar (a toolbar button on the iPad) opens a sheet, and Send behind Face ID files it.
-bosun files it itself, `bosun phone compose` (which only the relay runs), as a task accepted on the phone, or proposed
-when it reaches the Mac an hour or more late; the orchestrator retitles it, hands it over, answers a question in its
-thread (`bosun ledger reply`) or files a note. Waiting's "From you" lists what I sent with what it started and its
-thread, where a reply is a note, never an approval. It reaches the phone with a bosun update, a relay build and a
-TestFlight build. Not in it: the Siri shortcut (task:2026-12-07/z6kxgm) and the badge colour (task:2026-12-07/k5kakx).
+branches `phone-compose`, bosun's side, and `phone-compose-app`, the relay and the app; [the
+contract](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). New work said or typed on the phone:
+a button at the end of the tab bar (the system's slot, decided 2026-12-07; a toolbar button on the iPad) opens a sheet, and Send behind
+Face ID files it. bosun files it itself, `bosun phone compose` (which only the relay runs), as a task accepted on the
+phone, or proposed when it reaches the Mac an hour or more late; the orchestrator retitles it, hands it over, answers
+a question in its thread (`bosun ledger reply`) or files a note. Waiting's "From you" lists what I sent with what it
+started and its thread, where a reply is a note, never an approval. It reaches the phone with a bosun update, a relay
+build and a TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 9.
+Not in it: the Siri shortcut (task:2026-12-07/z6kxgm) and the badge colour (task:2026-12-07/k5kakx).
 
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve

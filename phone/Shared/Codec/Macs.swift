@@ -129,6 +129,17 @@ struct MacStatus: Codable, Equatable, Sendable {
   /// Phone answers the relay ran that typed nothing, or may not have, by request id: gone, refused, nothingTyped
   /// or unknown (`RelayAsks.missed`). Written by the relay, never by bosun.
   var missed: [String: String] = [:]
+  /// 1 when this bosun takes `compose` (docs/design/phone-relay.md, "Compose on the phone"); nil from an older one.
+  var compose: Int?
+  /// The project names a compose may hint at, sorted.
+  var projects: [String] = []
+  /// The items composed on the phone, open or closed in the last 24 hours, newest first.
+  var items: [ComposedItem] = []
+  /// The command actions this Mac's relay knows (written by the relay, never by bosun); empty from an older relay.
+  var actions: [String] = []
+
+  /// Whether the phone may offer compose to this Mac: its bosun takes it and its relay knows the action.
+  var takesCompose: Bool { (compose ?? 0) >= 1 && actions.contains(CommandAction.compose.rawValue) }
 
   /// Never throws: unknown keys are ignored, and a missing or malformed field (at any depth) reads as
   /// unreported while the rest is kept; only JSON that is not an object gives an empty status. Dates are
@@ -158,7 +169,7 @@ struct MacStatus: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case version, bosunVersion, name, updateAvailable, running, since, schedule, wakeNeedsPassword, windows,
       agents,
-      closed, activity, missed
+      closed, activity, missed, compose, projects, items, actions
   }
 
   init() {}
@@ -200,6 +211,10 @@ struct MacStatus: Codable, Equatable, Sendable {
     closed = container.lenientArray(String.self, .closed)
     activity = container.lenientArray(WindowActivity.self, .activity)
     missed = container.lenient([String: String].self, .missed) ?? [:]
+    compose = container.lenient(Int.self, .compose)
+    projects = container.lenientArray(String.self, .projects)
+    items = container.lenientArray(ComposedItem.self, .items)
+    actions = container.lenientArray(String.self, .actions)
   }
 }
 

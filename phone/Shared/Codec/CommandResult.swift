@@ -10,8 +10,10 @@ enum CommandResult {
   static let ok = "ok"
 
   /// The result for a run that exited 0: for a message, whether its window took it or queued it (the last line of
-  /// `bosun send`'s standard output under the relay); "ok" for everything else, and for a send that does not say.
+  /// `bosun send`'s standard output under the relay); for a compose, what bosun filed (`ComposeAnswer`); "ok" for
+  /// everything else, and for a send or a compose whose output does not say.
   static func success(_ action: CommandAction, _ result: RunResult) -> String {
+    if action == .compose { return ComposeAnswer.parse(result.stdout)?.result ?? ok }
     guard action == .message else { return ok }
     let lines = (String(bytes: result.stdout, encoding: .utf8) ?? "").split(whereSeparator: \.isNewline)
     return lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } == "delivery: queued" ? queued : ok
@@ -26,6 +28,7 @@ enum CommandResult {
   /// What exit `code` means for `action`'s bosun command; the commands' own `# Usage:` headers are the source.
   static func meaning(_ action: CommandAction, _ code: Int32) -> String {
     if code == 2 { return "bosun refused the command's arguments" }
+    if action == .compose { return composeMeaning(code) }
     switch (action, code) {
     case (.message, 1): return "not delivered: the window is busy, waiting for you, or gone"
     case (.refresh, 3): return "a window is waiting for you or being typed in; try again later"
@@ -36,6 +39,16 @@ enum CommandResult {
     case (.start, 1): return "the morning start's job is not loaded, or launchd would not start it"
     case (.schedule, 1): return "bosun refused the setting"
     default: return "bosun's \(action.rawValue) failed"
+    }
+  }
+
+  /// `bosun phone compose`'s exits (docs/design/phone-relay.md, "Compose on the phone").
+  private static func composeMeaning(_ code: Int32) -> String {
+    switch code {
+    case 1: "the Mac's ledger takes no writes right now (an update); send it again in a minute"
+    case 3: "the item is gone, or was not sent from the phone"
+    case 4: "bosun refused the text"
+    default: "bosun's compose failed"
     }
   }
 }
