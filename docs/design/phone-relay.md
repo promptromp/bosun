@@ -816,6 +816,87 @@ sample `phone-report-decision.json` (`tools/contract_samples.py`), and `tests/ll
 recorded as a decision), D2 (my answer in chat recorded and handed over) and D3 (a repo window leaving a choice for me
 as a decision, not outreach). Phone: `RelayReportTests.testTheDecisionSampleIsAChoiceWithItsButtons`.
 
+## Compose on the phone (task:2026-12-07/kyg4gd)
+
+**What it is.** The phone files new work for bosun: a compose button beside the tab bar (a toolbar button on an iPad,
+where the bar floats at the top) opens a sheet with one text box, the Mac, an optional hint (bosun decides, Task,
+Question, Reach out, Note) and an optional project and window, then **Send with Face ID**. The design, its mocks
+and the choices taken (all on 2026-12-07) are task:2026-12-07/n7ahsg's write-up: entry point A, Send with Face ID
+accepts the task, bosun decides the type (chips are hints), a late compose lands proposed, no priority in v1, the
+orchestrator files a Note, and the thread and the items travel in the Mac status JSON (no CloudKit deploy).
+
+**The command.** A `Command` record with action `compose` (`action` and `args` are already strings in the schema, so
+no deploy). Its args, each a string:
+
+| Key | | Rule (the phone's `CommandTable` and bosun both check) |
+|---|---|---|
+| `text` | required | 1 to 2,000 characters, not starting (after blanks) with `/`, `!` or `#`, as a phone message |
+| `hint` | optional | `task`, `question`, `reach-out` or `note`; absent: bosun decides |
+| `project` | optional | one of the status's `projects` (a name, at most 100 characters, no leading `-`) |
+| `window` | optional | one of the status's `windows` (`WindowName.clean`, no leading `-`) |
+| `item` | optional | a reply on an item the phone composed (`task:<day>/<id>`): then `text` is the only other key |
+
+The relay runs it as `bosun phone compose --command cmd-<commandId> --json [--late]`, the args JSON (sorted keys) on
+standard input, with the usual 120 s timeout. A compose expires after **24 hours**, not the others' hour: claimed
+within an hour of its record's `createdAt` it runs as sent; between an hour and 24 hours it runs with `--late`; after
+24 hours it is expired, never run. Only the relay says late, from iCloud's `createdAt`; bosun never reads a time from
+the phone. The phone may cancel a compose the Mac has not claimed: a save of state `cancelled` that fails when the
+Mac's claim landed first (the relay ignores a `cancelled` record as it ignores a finished one).
+
+**`bosun phone compose`** (`lib/phone_compose.py`; only the relay runs it, as `bosun phone answer`: the
+orchestrator's guard refuses it, `PHONE_ONLY`). Under `update_gate.guarded` and the ledger's write lock:
+
+- a new item: a `task:` item, its title the text's first line cut at a word to 80 characters, its `ask` the whole
+  text, its `via` `user: Sent from the phone (Face ID)`, and a `phone-compose` history entry (local, as `phone-note`:
+  the words, `via: phone`, `command`, and the hint, project and window when given). On time it is moved to
+  `accepted` in the same write, evidence `user: Sent from the phone (Face ID)` (`ledger.PHONE_COMPOSE_NOTE`); with
+  `--late` it stays `proposed` with a proposal to accept it, which reaches the phone as a task card to Approve.
+- a reply (`item`): a `phone-note` entry on that item (my words, never an approval), refused (exit 3) when the item
+  is gone or was not composed on the phone.
+- a retry of the same command record files nothing again and answers as the first time did.
+- then the orchestrator hears of it: a `phone-answer` event ("you sent from the phone: ..." with the item, the hint,
+  project and window), or with events off the same line as a phone message to its window.
+
+It prints one JSON object on every exit: `{"exit", "item", "state", "repeat", "error"}`, `state` being `accepted`,
+`proposed` or `noted`. Exits: 0 filed or noted (`repeat: true` for a retry); 1 the ledger takes no writes now (an
+update; the relay's next try may land); 2 usage (input that is no JSON object, an unknown key, a bad hint); 3 the
+reply's item is gone or not one the phone composed; 4 the text refused. The relay's result for the phone is `filed
+<item> accepted`, `filed <item> proposed` or `noted <item>`; a failure says what the exit means, never bosun's text.
+
+**The report.** `mac.status` grows, so older phones ignore it:
+
+- `compose: 1`: this bosun takes `compose` (the phone offers the button only when the status says so and the relay's
+  `actions`, which the relay adds to the status it saves, name `compose`);
+- `projects`: the names a compose may hint at (each repo window's folder name), sorted;
+- `items`: the items composed on the phone, open or closed in the last 24 hours, newest first, at most 20, each:
+
+  | Key | |
+  |---|---|
+  | `id`, `command` | the item, and the command record it came from (the phone matches its pending row by it) |
+  | `title`, `text` | the item's title; my words, at most 600 characters |
+  | `state`, `open` | the ledger's state, and whether it is still open |
+  | `hint`, `project`, `window` | what I gave, when I gave it |
+  | `workingIn` | the window it was handed to, while it is delegated |
+  | `summary` | the last report's summary, at most 300 characters |
+  | `needsYou` | a proposal or an open decision on it or one of its children waits on me |
+  | `since`, `updated` | when it was filed, and last changed |
+  | `children` | at most 10: `id`, `kind`, `title`, `state`, `needsYou`, and `url` for one that has a link (a PR) |
+  | `thread` | the last 10 entries, oldest first: `at`, `from` (`bosun` or `you`), `text` (at most 600, redacted) |
+
+**The thread.** The orchestrator writes back with `bosun ledger reply <id> '<text>'`: a `reply` history entry, local
+to the Mac as `user-said` is, a quiet FYI shown on the item's page. A question that needs my answer is still a
+decision (`ledger decide`), with its push and its card. My reply from the item's page is a compose with `item`: a
+`phone-note`, never an approval.
+
+**Trust.** A composed task is accepted without a second yes: I wrote the words, behind Face ID. That is a new path
+(today a phone Approve accepts what the Mac proposed; here the content starts on the phone), and a record proves the
+iCloud account, not the app. It adds little to what a forged `message` record can do already, and acceptance makes no
+outward call: it allows a hand-over under the task rules, and every outward step is still proposed and approved on
+its own. It holds only while `bosun phone compose` is the relay's: the guard refuses it to the orchestrator
+(`phone compose`, and `lib/phone_compose.py` in `PHONE_ANSWER_CODE`), and a repo session, which has no guard, is the
+same gap as `BOSUN_VIA_RELAY` above. The words are never a quote of mine: the genuine-prompt test still refuses
+phone text, and the note stays local.
+
 ## The calls bosun's build made
 
 What the sections above left open, as bosun's side settled it (accepted by the owner, 2026-12-04):
