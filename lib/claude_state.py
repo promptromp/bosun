@@ -181,7 +181,10 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime |
         found,
         since,
         now or datetime.now(UTC),
-        own_screen=str(agent["waitingFor"]) if at_own_dialog(agent) else None,
+        claude_prompts.Record(
+            own_screen=str(agent["waitingFor"]) if at_own_dialog(agent) else None,
+            folder=str(agent.get("cwd") or ""),
+        ),
     )
 
 
@@ -226,6 +229,7 @@ PROFILE = Profile(
         shows=claude_prompts.screen_shows,
         verifiable=claude_prompts.ask_verifiable,
         decidable=claude_prompts.ask_decidable,
+        why_at_mac=claude_prompts.why_at_mac,
         decide=prompt_bridge.DECIDER,  # the PermissionRequest hook `bosun hook decide` (lib/claude_bridge.py)
     ),
 )

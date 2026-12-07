@@ -13,7 +13,7 @@
       "recommended": null,
       "since": "2026-12-04T09:15:00Z",
       "takesText": true,
-      "title": "Run a command in acme-api",
+      "title": "acme-api wants to run a command",
       "variant": "timeSensitive",
       "window": "acme-api",
       "yes": "Yes"
@@ -140,7 +140,7 @@
           "window": "orchestrator"
         },
         {
-          "doing": "Run a command in acme-api",
+          "doing": "acme-api wants to run a command",
           "since": "2026-12-04T09:15:00Z",
           "state": "waiting",
           "window": "acme-api"

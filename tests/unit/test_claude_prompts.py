@@ -175,7 +175,7 @@ class TestPermission(unittest.TestCase):
         assert ask is not None
         self.assertEqual(ask.kind, "permission")
         self.assertEqual(ask.key, "toolu_010000000000000000000024")
-        self.assertEqual(ask.title, "Run a command in acme-api")
+        self.assertEqual(ask.title, "acme-api wants to run a command")
         self.assertEqual(ask.body, "touch probe-digit")
         self.assertEqual(ask.effect, "Runs this command in acme-api's folder, once.")
         self.assertEqual((ask.yes, ask.no, ask.options), ("Yes", "No", ()))
@@ -295,23 +295,30 @@ class TestPermission(unittest.TestCase):
             (
                 "Edit",
                 {"file_path": "src/export.py"},
-                "Change a file in acme-api",
+                "acme-api wants to change a file",
                 "Changes src/export.py, once.",
             ),
-            ("Write", {"file_path": "README.md"}, "Change a file in acme-api", "Changes README.md, once."),
+            (
+                "Write",
+                {"file_path": "README.md"},
+                "acme-api wants to change a file",
+                "Changes README.md, once.",
+            ),
             (
                 "WebFetch",
                 {"url": "https://example.com/doc", "prompt": "summarize"},
-                "Fetch a page in acme-api",
+                "acme-api wants to fetch a page",
                 "Fetches https://example.com/doc, once.",
             ),
             (
                 "mcp__acme-tracker__create_issue",
                 {"description": "a ticket"},
-                "Use acme-tracker in acme-api",
+                "acme-api wants to use acme-tracker",
                 "Calls create_issue on acme-tracker, once.",
             ),
-            ("NotebookEdit", {"notebook_path": "a.ipynb"}, "NotebookEdit in acme-api", ""),
+            ("NotebookEdit", {"notebook_path": "a.ipynb"}, "acme-api wants to change a notebook", ""),
+            ("Read", {"file_path": "/Users/me/notes.md"}, "acme-api wants to read a file", ""),
+            ("acme_tool", {}, "acme-api wants to use acme_tool", ""),
         ]
         for tool, tool_input, title, effect in cases:
             with self.subTest(tool=tool):
@@ -319,6 +326,62 @@ class TestPermission(unittest.TestCase):
                 ask = ask_of([pending], [request(tool, signals.asked(tool_input), at)], at)
                 assert ask is not None
                 self.assertEqual((ask.kind, ask.title, ask.effect), ("permission", title, effect))
+
+    def test_a_title_says_outside_its_folder_only_when_known(self) -> None:
+        folder = "/Users/me/acme/phone"
+        cases = [
+            ("Read", {"file_path": "/Users/me/.claude/uploads/s/shot.png"}, None, " outside its folder"),
+            ("Read", {"file_path": "/Users/me/acme/phone/src/a.py"}, None, ""),
+            (
+                "Read",
+                {"file_path": "/Users/me/acme/phone.worktrees/fix/a.py"},
+                None,
+                "",
+            ),  # its worktrees folder
+            ("Read", {"file_path": "/Users/me/acme/phone/../secrets.txt"}, None, " outside its folder"),
+            ("Read", {"file_path": "/Users/me/acme/phone-old/a.py"}, None, " outside its folder"),
+            ("Read", {"file_path": "src/a.py"}, None, ""),  # relative: nothing either way
+            ("Read", {}, "/Users/me/elsewhere/a.py", ""),  # a hook's short line: never judged
+            ("Grep", {"pattern": "TODO", "path": "/Users/me/other"}, None, " outside its folder"),
+            ("Edit", {"file_path": "/Users/me/acme.txt"}, None, " outside its folder"),
+        ]
+        for tool, tool_input, detail, where in cases:
+            with self.subTest(tool=tool, tool_input=tool_input):
+                pending = PendingCall("toolu_x", tool, tool_input, T0, detail)
+                self.assertEqual(claude_prompts.file_where(pending, folder), where)
+        self.assertEqual(claude_prompts.file_where(call("t", "Read", {"file_path": "/x"}, T0), ""), "")
+        ask = claude_prompts.permission_ask(
+            "phone", call("t", "Read", {"file_path": "/Users/me/.claude/uploads/s/shot.png"}, T0), T0, folder
+        )
+        self.assertEqual(ask.title, "phone wants to read a file outside its folder")
+        self.assertEqual(ask.body, "/Users/me/.claude/uploads/s/shot.png")
+
+    def test_why_at_mac_says_why_by_the_tests_that_decided_it(self) -> None:
+        reader = claude_state.PROFILE.asks
+        assert reader is not None and reader.why_at_mac is claude_prompts.why_at_mac
+        cases = [
+            ("Bash", {"command": "touch probe"}, None),  # answerable: no reason
+            ("Read", {"file_path": "/Users/me/a.png"}, claude_prompts.WHY_TOOL.format(tool="Read")),
+            ("Edit", {"file_path": "a.py"}, claude_prompts.WHY_TOOL.format(tool="Edit")),
+            ("Bash", {"command": "echo " + "x" * 2000}, claude_prompts.WHY_LONG_COMMAND),
+            ("Bash", {"command": "echo " + "x" * 20_000}, claude_prompts.WHY_COMMAND),  # cut, too long whole
+            (
+                "Bash",
+                {"command": "curl -H 'Authorization: Bearer " + "a" * 40 + "'"},
+                claude_prompts.WHY_COMMAND,
+            ),
+        ]
+        for tool, tool_input, why in cases:
+            with self.subTest(tool=tool, why=why):
+                ask = claude_prompts.permission_ask(WINDOW, call("t", tool, tool_input, T0), T0)
+                answerable = reader.answerable(ask)  # no hook waits
+                self.assertEqual(answerable, why is None)
+                if why is not None:
+                    self.assertEqual(claude_prompts.why_at_mac(ask), why)
+                    self.assertLessEqual(len(why), claude_prompts.EFFECT_CHARS)
+                    self.assertIn("Claude Code asks your permission", why)
+        dialog = claude_prompts.dialog_ask(WINDOW, "wait-1", "a setup screen", T0)
+        self.assertEqual(claude_prompts.why_at_mac(dialog), claude_prompts.WHY_DIALOG)
 
     def test_body_is_redacted_and_cut(self) -> None:
         command = "curl -H 'Authorization: Bearer " + "acme" * 8 + "' " + "x" * 900
@@ -494,7 +557,12 @@ class TestDialog(unittest.TestCase):
         unresolved, lines, since = perm_digit()
         after = since + timedelta(seconds=20)
         ask = read_ask(
-            WINDOW, unresolved, signals_of(*lines), since, after, own_screen=agent_files.OWN_DIALOG
+            WINDOW,
+            unresolved,
+            signals_of(*lines),
+            since,
+            after,
+            claude_prompts.Record(own_screen=agent_files.OWN_DIALOG),
         )
         assert ask is not None
         self.assertEqual((ask.kind, ask.key, ask.started), ("dialog", f"wait-{ms(since)}", since))
@@ -503,7 +571,14 @@ class TestDialog(unittest.TestCase):
         self.assertFalse(claude_prompts.ask_verifiable(ask))
         # Under 5 s it waits like any other dialog with no call.
         self.assertIsNone(
-            read_ask(WINDOW, unresolved, signals_of(*lines), since, since, own_screen=agent_files.OWN_DIALOG)
+            read_ask(
+                WINDOW,
+                unresolved,
+                signals_of(*lines),
+                since,
+                since,
+                claude_prompts.Record(own_screen=agent_files.OWN_DIALOG),
+            )
         )
 
     def test_fresh_wait_without_call_is_left_out(self) -> None:
@@ -570,7 +645,9 @@ class TestPreToolUse(unittest.TestCase):
                 ask = read_ask(WINDOW, calls, found, since, since + after)
                 assert ask is not None
                 self.assertEqual((ask.kind, ask.key), ("permission", "toolu_010000000000000000000013"))
-                self.assertEqual((ask.title, ask.body), ("Run a command in acme-api", "touch probe-enter"))
+                self.assertEqual(
+                    (ask.title, ask.body), ("acme-api wants to run a command", "touch probe-enter")
+                )
         # Once the transcript has caught up, the same call and key, with its input from the transcript.
         caught_up = pending_calls([use_entry("perm-enter")], found)
         self.assertEqual([(c.id, c.detail) for c in caught_up], [("toolu_010000000000000000000013", None)])

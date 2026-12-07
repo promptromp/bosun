@@ -266,6 +266,9 @@ class AskReader:
     # (an ask) -> whether the phone may answer it through `decide` alone, never by keys (a long command, shown
     # whole on the phone); None: no such scope
     decidable: Callable[[Ask], bool] | None = None
+    # (an ask the phone may not answer) -> why only the Mac answers it, in a line the phone shows in place of
+    # what answering does (at most 300 characters); None: the plain "Answer it at the Mac."
+    why_at_mac: Callable[[Ask], str] | None = None
 
     def answerable(self, ask: Ask, hook_waits: Callable[[], bool] = lambda: False) -> bool:
         """Whether the phone may answer <ask>: keys to type it and a screen check that can verify it, or, in
