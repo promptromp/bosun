@@ -1384,6 +1384,17 @@ class WorktreeFolders(World):
         self.assertTrue((self.full / "fix-qty").is_dir())  # a worktree stays, and so does its folder
         self.assertIn("removed the files bosun delegate --attach copied for a window", output)
 
+    def test_attachments_in_a_folder_there_before_bosun_go_and_the_folder_stays(self) -> None:
+        (self.yours / "my-branch").mkdir()
+        self.assertTrue(agent_changes.record_attachments(self.state, str(self.yours)))
+        (self.yours / ".bosun-attachments" / "task-1").mkdir(parents=True)
+        (self.yours / ".bosun-attachments" / "task-1" / "shot.png").write_bytes(b"png")
+        status, output = self.run_it("--yes")
+        self.assertEqual(status, 0)
+        self.assertFalse((self.yours / ".bosun-attachments").exists())
+        self.assertTrue((self.yours / "my-branch").is_dir())  # the folder is yours: only the copies go
+        self.assertIn("~/Development/mine.worktrees/.bosun-attachments", output)
+
     def test_an_attachments_link_is_not_followed(self) -> None:
         target = self.home / "Development" / "keep-me"
         target.mkdir()

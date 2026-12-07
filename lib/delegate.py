@@ -12,7 +12,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -552,8 +552,8 @@ def window_harness(window: str, entry: Mapping[str, Any] | None = None) -> str:
     )
 
 
-def attach_files(paths: list[str], ids: list[str], window: str, directory: str | None = None) -> str:
-    """The task's lines naming the copies of <paths> made where <window> reads them without asking (in
+def attach_files(paths: list[str], ids: list[str], window: str, directory: str | None = None) -> list[Path]:
+    """The copies of <paths> made where <window> reads them without asking (in
     <directory>, else the folder bosun sessions lists for it): its worktrees folder (lib/delegate_attach.py).
     Refused for a window whose agent is not given that folder, which would stop to ask before it read one."""
     entry = window_entry(window)
@@ -574,7 +574,19 @@ def attach_files(paths: list[str], ids: list[str], window: str, directory: str |
         copies = delegate_attach.attach(paths, folder, ids, state_dir, os.environ)
     except delegate_attach.AttachError as error:
         raise DelegateError(str(error)) from error
-    return delegate_attach.lines(copies)
+    return copies
+
+
+def delivered(copies: list[Path], deliver: Callable[[], int]) -> int:
+    """<deliver>'s exit code; the attachments' <copies> are removed again unless it delivered (0), so that a
+    retry neither leaves them behind nor numbers its own (shot-2.png)."""
+    code = 1
+    try:
+        code = deliver()
+    finally:
+        if code != 0:
+            delegate_attach.remove(copies)
+    return code
 
 
 def can_use_subagents(args: argparse.Namespace) -> bool:
@@ -759,11 +771,18 @@ def send_update(args: argparse.Namespace) -> int:
         raise DelegateError(found.stderr.strip().removeprefix("ledger: ") or f"no ledger item {args.update}")
     delegation = json.loads(found.stdout)
     details = read_details(args.details)
-    if args.attach:
-        target = args.window or delegation["window"]
-        details = f"{details}\n\n{attach_files(args.attach, [args.update], target)}"
+    copies = (
+        attach_files(args.attach, [args.update], args.window or delegation["window"]) if args.attach else []
+    )
+    if copies:
+        details = f"{details}\n\n{delegate_attach.lines(copies)}"
     if args.window:
-        return move(args, delegation, details)
+        return delivered(copies, lambda: move(args, delegation, details))
+    return delivered(copies, lambda: deliver_update(args, delegation, details))
+
+
+def deliver_update(args: argparse.Namespace, delegation: dict[str, str], details: str) -> int:
+    """Send the update to the item's window and record it."""
     text = render_update(args.update, delegation, details)
     if args.print:
         print(text)
@@ -857,6 +876,14 @@ def read_details(details: str) -> str:
     return text
 
 
+def attach_for(args: argparse.Namespace) -> list[Path]:
+    """The copies of --attach's files for a hand-over, where its window reads them (none for --print)."""
+    window = target_window(args)
+    if not (args.attach and window):
+        return []
+    return attach_files(args.attach, args.id, window, args.new[1] if args.new else None)
+
+
 def main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
     types = load_task_types()
@@ -872,10 +899,9 @@ def main(argv: list[str]) -> int:
     items = check_ids(args.id, chosen)
     if target_window(args) and not args.again:
         check_not_awaiting(args.id)
-    window = target_window(args)
-    if args.attach and window:
-        args.attached = attach_files(args.attach, args.id, window, args.new[1] if args.new else None)
-    code = hand_over(args, chosen, brief_pack(items))
+    copies = attach_for(args)
+    args.attached = delegate_attach.lines(copies) if copies else ""
+    code = delivered(copies, lambda: hand_over(args, chosen, brief_pack(items)))
     if code == 0:
         record_delegation(args)
     return code

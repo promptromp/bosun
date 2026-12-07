@@ -222,10 +222,14 @@ def is_attachments(path: Path) -> bool:
 
 
 def attachment_folders(state_dir: Path) -> tuple[str, ...]:
-    """The attachments folder (`bosun delegate --attach`'s copies) in each worktrees folder bosun made."""
+    """The attachments folder (`bosun delegate --attach`'s copies) in each worktrees folder bosun made, or
+    made one in (agent_changes.attachments_made: a worktrees folder that was there before bosun)."""
+    folders = dict.fromkeys(
+        (*agent_changes.folders_made(state_dir), *agent_changes.attachments_made(state_dir))
+    )
     return tuple(
         str(Path(folder) / agent_changes.ATTACHMENTS)
-        for folder in agent_changes.folders_made(state_dir)
+        for folder in folders
         if not Path(folder).is_symlink() and is_attachments(Path(folder) / agent_changes.ATTACHMENTS)
     )
 

@@ -706,14 +706,26 @@ class UpdateTest(unittest.TestCase):
 
     def test_an_attachment_goes_to_the_items_window_and_into_the_update(self) -> None:
         ledger = self.ledger_answers(completed(stdout=json.dumps(DELEGATION)))
-        lines = "Attached (...):\n- /Users/me/Development/exporter.worktrees/.bosun-attachments/x/shot.png"
-        with mock.patch.object(delegate, "attach_files", return_value=lines) as attach:
+        copy = Path("/Users/me/Development/exporter.worktrees/.bosun-attachments/x/shot.png")
+        lines = delegate_attach.lines([copy])
+        with mock.patch.object(delegate, "attach_files", return_value=[copy]) as attach:
             send, _ = self.update(
                 ["--details", "check it against this", "--attach", "/Users/me/shot.png"], ledger
             )
         attach.assert_called_once_with(["/Users/me/shot.png"], ["slack:C1/1"], "exports")
         self.assertIn(f"\n\ncheck it against this\n\n{lines}", send.call_args.args[1])
         self.assertEqual(ledger.call_args.args[-1], f"check it against this\n\n{lines}")
+
+    def test_an_update_not_delivered_takes_its_copies_back(self) -> None:
+        ledger = self.ledger_answers(completed(stdout=json.dumps(DELEGATION)))
+        copy = Path("/Users/me/x.png")
+        with (
+            mock.patch.object(delegate, "attach_files", return_value=[copy]),
+            mock.patch.object(delegate_attach, "remove") as remove,
+            self.assertRaisesRegex(delegate.DelegateError, "not delivered"),
+        ):
+            self.update(["--details", "x", "--attach", "/Users/me/shot.png"], ledger, sent=1)
+        remove.assert_called_once_with([copy])
 
     def test_print_shows_the_update_without_sending_or_recording(self) -> None:
         ledger = self.ledger_answers(completed(stdout=json.dumps(DELEGATION)))
@@ -1167,7 +1179,8 @@ class AttachTest(unittest.TestCase):
 
     def test_a_claude_window_gets_the_path_of_the_copy(self) -> None:
         with mock.patch.object(delegate, "window_entry", return_value=self.entry("claude")):
-            text = delegate.attach_files([str(self.shot)], ["task:2026-12-07/ab12cd"], "acme-api")
+            copies = delegate.attach_files([str(self.shot)], ["task:2026-12-07/ab12cd"], "acme-api")
+        text = delegate_attach.lines(copies)
         copy = (
             self.repo.with_name("acme-api.worktrees")
             / ".bosun-attachments"
@@ -1178,6 +1191,34 @@ class AttachTest(unittest.TestCase):
         self.assertEqual(copy.read_bytes(), b"png")
         rendered = delegate.render(args(attached=text), [])
         self.assertIn(f"Ask: the ask\n{delegate_attach.HEADER}\n- {copy}", rendered)
+
+    def test_a_hand_over_not_delivered_takes_its_copies_back(self) -> None:
+        argv = ["investigate", "--id", "slack:C1/1", "--ask", "a", "--window", "acme-api"]
+        folder = self.repo.with_name("acme-api.worktrees") / ".bosun-attachments" / "slack-C1-1"
+        for sent, outcome in ((1, None), (OSError("tmux gone"), OSError)):
+            with (
+                self.subTest(sent=sent),
+                mock.patch.object(delegate, "window_entry", return_value=self.entry("claude")),
+                mock.patch.object(delegate, "check_ids", return_value=[]),
+                mock.patch.object(delegate, "check_not_awaiting"),
+                mock.patch.object(delegate, "brief_pack", return_value=""),
+                mock.patch.object(delegate, "send", side_effect=[sent]) as send,
+                mock.patch.object(delegate, "record_delegation") as record,
+            ):
+                if outcome is None:
+                    self.assertEqual(delegate.main([*argv, "--attach", str(self.shot)]), 1)
+                else:
+                    with self.assertRaises(outcome):
+                        delegate.main([*argv, "--attach", str(self.shot)])
+                self.assertIn(str(folder / "shot.png"), send.call_args.args[1])  # the task named the copy
+                record.assert_not_called()
+            self.assertFalse(folder.exists())  # a retry gets shot.png again, not shot-2.png
+
+    def test_a_delivered_hand_over_keeps_its_copies(self) -> None:
+        copy = self.root / "kept.png"
+        copy.write_bytes(b"x")
+        self.assertEqual(delegate.delivered([copy], lambda: 0), 0)
+        self.assertTrue(copy.exists())
 
     def test_an_agy_window_or_an_unknown_window_is_refused_and_nothing_is_copied(self) -> None:
         for entry, why in (

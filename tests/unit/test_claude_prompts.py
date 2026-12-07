@@ -382,6 +382,9 @@ class TestPermission(unittest.TestCase):
                     self.assertIn("Claude Code asks your permission", why)
         dialog = claude_prompts.dialog_ask(WINDOW, "wait-1", "a setup screen", T0)
         self.assertEqual(claude_prompts.why_at_mac(dialog), claude_prompts.WHY_DIALOG)
+        long_tool = "mcp__" + "acme_ledger_exporter_" * 20 + "export_invoices"
+        ask = claude_prompts.permission_ask(WINDOW, call("t", long_tool, {"q": "x"}, T0), T0)
+        self.assertLessEqual(len(claude_prompts.why_at_mac(ask)), claude_prompts.EFFECT_CHARS)
 
     def test_body_is_redacted_and_cut(self) -> None:
         command = "curl -H 'Authorization: Bearer " + "acme" * 8 + "' " + "x" * 900

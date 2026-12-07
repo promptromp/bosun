@@ -158,7 +158,10 @@ Claude Code keeps under `~/.claude/uploads/`, or any path outside the window's f
 is copied into the window's worktrees folder (`<repository>.worktrees/.bosun-attachments/<item>/`), beside the
 repository and never in it, so it is never committed with the work, and the window reads it there without
 stopping at a permission prompt that nobody may be at the Mac to answer. Only a regular file of at most 25 MB,
-outside bosun's own folders, is copied, and the task goes only once every file is. An `agy` window gets no grant
+outside bosun's own folders and on no hidden path (a dot folder or file such as `~/.ssh`, `~/.aws` or a `.env`,
+as given or where a link leads; `~/.claude/uploads/` is the one exception), is copied. These checks stand in for
+the permission prompt, since the orchestrator runs `bosun delegate` without asking. The task goes only once every
+file is copied, and a hand-over that is not delivered takes its copies back. An `agy` window gets no grant
 to that folder, so `--attach` refuses it. `bosun uninstall` removes the copies.
 
 These rules live in the task's text: a repo window follows them, but neither auto mode nor

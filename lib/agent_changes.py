@@ -41,7 +41,10 @@ TRUST = "trust"
 NOTES = "memory_notes"
 SETUPS = "setups"  # the agents bosun made a one-time setup in (AgentSetup in lib/agent_files.py)
 FOLDERS = "folders"  # the worktrees folders bosun made beside a window's repository, absolute paths
-KNOWN = (TRUST, NOTES, SETUPS, FOLDERS)  # another key, a newer bosun's, is written back as it was
+ATTACHED = (
+    "attachments"  # the worktrees folders bosun made ATTACHMENTS in (bosun delegate --attach), made or not
+)
+KNOWN = (TRUST, NOTES, SETUPS, FOLDERS, ATTACHED)  # another key, a newer bosun's, is written back as it was
 SUFFIX = ".worktrees"
 # In a worktrees folder: the copies `bosun delegate --attach` made for the window (lib/delegate_attach.py),
 # which bosun uninstall removes before the folder itself
@@ -114,11 +117,13 @@ def folder_allowed(path: str, state_dir: Path, env: Mapping[str, str] = os.envir
 def well_formed(found: Mapping[str, Any], state_dir: Path) -> dict[str, Any]:
     notes = found.get(NOTES)
     folders = well_formed_names(found.get(FOLDERS))
+    attached = well_formed_names(found.get(ATTACHED))
     return {
         TRUST: well_formed_pairs(found.get(TRUST)),
         NOTES: [note for note in notes if isinstance(note, str)] if isinstance(notes, list) else [],
         SETUPS: well_formed_names(found.get(SETUPS)),
         FOLDERS: [folder for folder in folders if folder_allowed(folder, state_dir)],
+        ATTACHED: [folder for folder in attached if folder_allowed(folder, state_dir)],
     }
 
 
@@ -231,6 +236,21 @@ def record_folder(state_dir: Path, folder: str) -> bool:
 
 def forget_folder(state_dir: Path, folder: str) -> None:
     remove(state_dir, FOLDERS, folder)
+
+
+def attachments_made(state_dir: Path) -> tuple[str, ...]:
+    """The worktrees folders bosun made an attachments folder in: also one that was there before bosun, which
+    bosun uninstall leaves but for its attachments."""
+    return tuple(read(state_dir)[ATTACHED])
+
+
+def record_attachments(state_dir: Path, folder: str) -> bool:
+    """Whether <folder>'s attachments folder is on record now: never in one that is not folder_allowed."""
+    return folder_allowed(folder, state_dir) and add(state_dir, ATTACHED, folder)
+
+
+def forget_attachments(state_dir: Path, folder: str) -> None:
+    remove(state_dir, ATTACHED, folder)
 
 
 def failed(line: str) -> int:

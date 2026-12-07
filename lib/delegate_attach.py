@@ -8,14 +8,22 @@ under ~/.claude/uploads) made the window stop at Claude Code's "read outside the
 (2026-12-07).
 
 Every file is checked before any is copied, and the task is sent only once all are: a regular file (a link is
-followed to one), at most MAX_BYTES, readable, and not in one of bosun's own folders (its config, state, logs
-and install hold its settings and records, which are not a task's to hand around). A copy never overwrites or
+followed to one), at most MAX_BYTES, readable, not in one of bosun's own folders (its config, state, logs
+and install hold its settings and records, which are not a task's to hand around), and on no hidden path, as
+given or as its links lead (`~/.ssh`, `~/.aws`, `~/.config`, a repository's `.env`: where keys and settings
+live), but for the folder Claude Code keeps a pasted image in (UPLOADS). The orchestrator may run `bosun
+delegate` without asking, and a copy is read by the window without asking, so these checks are the guard the
+permission prompt was. A copy never overwrites or
 follows what is there: the window's agent may write in that folder, so each file is created exclusively, and
-a name taken gets a number.
+a name taken gets a number. A hand-over that is not delivered takes its copies back (remove), so a retry
+neither leaves them behind nor numbers its own. The worktrees folder an attachments folder is made in goes
+on record (agent_changes.record_attachments), also one that was there before bosun, so bosun uninstall
+removes the copies there too.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import stat
@@ -37,6 +45,7 @@ MAX_NAME = 120
 FALLBACK_NAME = "attachment"
 CHUNK = 1024 * 1024
 MAX_TRIES = 100  # names tried for one file before giving up (name, name-2, ...)
+UPLOADS = Path(".claude") / "uploads"  # under the home folder: where Claude Code keeps a pasted image
 HEADER = "Attached (copied where this window reads it without a permission prompt; read it there):"
 
 
@@ -75,7 +84,15 @@ def in_any(path: Path, folders: Iterable[Path]) -> bool:
     return any(folder == c or folder in c.parents for c in candidates for folder in own)
 
 
-def check_source(raw: str, own_folders: Sequence[Path]) -> Path:
+def hidden(path: Path, home: Path) -> bool:
+    """Whether <path> (absolute) is a hidden file or in a hidden folder, but for those in <home>/UPLOADS."""
+    uploads = home / UPLOADS
+    if path == uploads or uploads in path.parents:
+        return any(part.startswith(".") for part in path.relative_to(uploads).parts)
+    return any(part.startswith(".") for part in path.parts[1:])
+
+
+def check_source(raw: str, own_folders: Sequence[Path], home: Path) -> Path:
     """<raw> as a file that may be attached: its absolute path, or AttachError saying why not."""
     path = Path(os.path.abspath(os.path.expanduser(raw)))
     try:
@@ -88,6 +105,11 @@ def check_source(raw: str, own_folders: Sequence[Path]) -> Path:
         raise AttachError(f"cannot attach {raw}: it is over {MAX_BYTES // (1024 * 1024)} MB")
     if in_any(path, own_folders):
         raise AttachError(f"cannot attach {raw}: it is in one of bosun's own folders")
+    if hidden(path, home) or hidden(Path(os.path.realpath(path)), Path(os.path.realpath(home))):
+        raise AttachError(
+            f"cannot attach {raw}: it is on a hidden path (a dot folder or file, where keys and settings "
+            "live); copy what the task needs somewhere plain first"
+        )
     if not os.access(path, os.R_OK):
         raise AttachError(f"cannot attach {raw}: it cannot be read")
     return path
@@ -170,9 +192,26 @@ def attach(
     """Copy <paths> for the item <ids> into the worktrees folder of the window in <directory>: every one is
     checked first, then each is copied; the copies' paths, in order."""
     own = agent_changes.bosuns_folders(state_dir, env)
-    sources = [check_source(raw, own) for raw in paths]
-    folder = own_dir(own_dir(destination(directory, state_dir) / FOLDER) / item_folder_name(ids))
+    home = Path(env.get("HOME") or os.path.expanduser("~"))
+    sources = [check_source(raw, own, home) for raw in paths]
+    worktrees = destination(directory, state_dir)
+    attachments = worktrees / FOLDER
+    if not attachments.exists() and not attachments.is_symlink():
+        agent_changes.record_attachments(state_dir, str(worktrees))  # first, so bosun uninstall finds it
+    folder = own_dir(own_dir(attachments) / item_folder_name(ids))
     return [copy_into(source, folder) for source in sources]
+
+
+def remove(copies: Sequence[Path]) -> None:
+    """Take back <copies> (a hand-over that was not delivered): each file, then its item's folder if that is
+    left empty. Only what this run made, never through a link."""
+    for copy in copies:
+        with contextlib.suppress(FileNotFoundError):
+            if not copy.is_symlink():
+                copy.unlink()
+    for folder in {copy.parent for copy in copies}:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
 
 
 def lines(copies: Sequence[Path]) -> str:

@@ -44,6 +44,7 @@ def env_for(world: dict[str, Path]) -> dict[str, str]:
         "BOSUN_CONFIG_DIR": str(world["home"] / ".config" / "bosun"),
         "BOSUN_LOG_DIR": str(world["state"] / "logs"),
         "BOSUN_INSTALL": str(world["home"] / ".local" / "share" / "bosun"),
+        "HOME": str(world["home"]),
     }
 
 
@@ -71,6 +72,14 @@ def test_a_file_is_copied_into_the_items_folder_there(world: dict[str, Path]) ->
     # the window had not made its folder yet: made now, and on record for bosun uninstall
     assert str(folder) in agent_changes.folders_made(world["state"])
     assert delegate_attach.lines([copy]) == f"{delegate_attach.HEADER}\n- {copy}"
+
+
+def test_attachments_in_a_folder_there_before_are_on_record_for_uninstall(world: dict[str, Path]) -> None:
+    folder = world["repo"].with_name("acme-api.worktrees")
+    folder.mkdir()  # the person's own: not bosun's, so not in folders_made
+    attach(world, world["shot"])
+    assert str(folder) not in agent_changes.folders_made(world["state"])
+    assert agent_changes.attachments_made(world["state"]) == (str(folder),)
 
 
 def test_a_name_taken_gets_a_number_and_nothing_is_overwritten(world: dict[str, Path]) -> None:
@@ -127,6 +136,37 @@ def test_what_is_refused(world: dict[str, Path], make: object, why: str) -> None
         attach(world, path)
 
 
+@pytest.mark.parametrize(
+    "where",
+    [".ssh/id_ed25519", ".aws/credentials", "Development/acme-api/.env", ".config/gh/hosts.yml", ".netrc"],
+)
+def test_a_hidden_path_is_refused_where_keys_and_settings_live(world: dict[str, Path], where: str) -> None:
+    secret = world["home"] / where
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("KEY=1")
+    with pytest.raises(AttachError, match="hidden path"):
+        attach(world, secret)
+    plain = world["home"] / "Desktop" / "innocent.png"  # nor through a link that leads there
+    plain.symlink_to(secret)
+    with pytest.raises(AttachError, match="hidden path"):
+        attach(world, plain)
+
+
+def test_a_pasted_image_under_claudes_uploads_is_attached(world: dict[str, Path]) -> None:
+    upload = world["home"] / ".claude" / "uploads" / "0f3a" / "image.png"
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(b"\x89PNG pasted")
+    (copy,) = attach(world, upload)
+    assert copy.read_bytes() == upload.read_bytes()
+    hidden_there = upload.parent / ".secret"
+    hidden_there.write_text("x")
+    with pytest.raises(AttachError, match="hidden path"):
+        attach(world, hidden_there)
+    with pytest.raises(AttachError, match="hidden path"):  # the rest of ~/.claude is not uploads
+        (world["home"] / ".claude" / "settings.json").write_text("{}")
+        attach(world, world["home"] / ".claude" / "settings.json")
+
+
 def test_too_large_is_refused(world: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(delegate_attach, "MAX_BYTES", 4)
     with pytest.raises(AttachError, match="over"):
@@ -144,6 +184,21 @@ def test_a_link_is_followed_to_the_file_it_leads_to(world: dict[str, Path]) -> N
 def test_a_window_outside_a_repository_has_nowhere_to_copy_to(world: dict[str, Path]) -> None:
     with pytest.raises(AttachError, match="not in a git repository"):
         attach(world, world["shot"], directory=world["home"] / "Desktop")
+
+
+def test_remove_takes_back_only_the_copies_and_their_emptied_folder(world: dict[str, Path]) -> None:
+    first, second = attach(world, world["shot"], world["shot"])
+    delegate_attach.remove([second])
+    assert first.exists() and not second.exists()  # the folder still holds one: it stays
+    victim = world["home"] / "victim.txt"
+    victim.write_text("mine")
+    first.unlink()
+    first.symlink_to(victim)  # a link the window put there is left, and what it leads to
+    delegate_attach.remove([first, second])
+    assert first.is_symlink() and victim.read_text() == "mine"
+    first.unlink()
+    delegate_attach.remove([first])
+    assert not first.parent.exists()
 
 
 def test_names_are_kept_plain() -> None:
