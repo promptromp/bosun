@@ -137,8 +137,8 @@ question, until then. Reject declines it. A merge a pre-approval covers sends yo
 ## The tabs
 
 The app has three tabs, shown as icons: Waiting, History and Macs. Above each, the header shows bosun's knot and
-name, and a gear at the right that opens Settings. When a Mac takes new work from the phone, a pencil-and-square
-button opens [Compose](#compose): at the end of the tab bar on an iPhone, beside the gear on an iPad.
+name, and a gear at the right that opens Settings. When a Mac takes new work from the phone, a round pencil button
+floats in the bottom right corner and opens [Compose](#compose).
 
 | Tab | What it shows |
 |---|---|
@@ -312,10 +312,12 @@ Compose sends bosun new work in your own words, typed or said: a task, a questio
 bosun files it in the ledger as yours, and the orchestrator works out what it is and hands it on. Whatever goes
 outward still comes back to you: a message to someone, a merge or a push is a Needs-you card with its own Approve.
 
-**Where it is.** The pencil-and-square button at the end of the tab bar, on Waiting, History and Macs (on an iPad,
-and on an iPhone before iOS 26, it sits in the header beside the gear). It shows only when a Mac takes compose: one
-whose bosun and relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on
-the tab you were on.
+**Where it is.** A round button with a pencil, floating in the bottom right corner of Waiting, History and Macs:
+above the tab bar on an iPhone and in a narrow iPad window, and above the bottom edge on a full-width iPad, whose tabs
+are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. A
+page you open from a list (a request, an item) has none. It shows only when a Mac takes compose: one whose bosun and
+relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on the tab you were
+on. VoiceOver calls it "Compose".
 
 **The sheet.**
 

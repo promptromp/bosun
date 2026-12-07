@@ -442,10 +442,11 @@ From the TestFlight builds' reviews, in order:
    [the contract](phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd), [the guide](../phone-app.md#compose)).
    The UI tests run it in demo mode only, which skips Face ID, the CloudKit save, the conditional cancel and the
    flush when the network comes back. On the phone, from the Mac's `watch` and `relay.launchd.out`:
-   - **The button:** on iOS 26 and later it is a `Tab(role: .search)`, the system's slot at the end of the bar. In
-     the iOS 27 Simulator that slot draws inside the bar, as a fourth icon, rather than as the separate glass circle
-     the mock showed beside it (the mock overlaid its own; an overlay leaves about 3 points beside a three-tab bar
-     and none with Diagnostics). Check how a device draws it, and that it is gone while no Mac takes compose.
+   - **The button:** a 56-point circle floating above the tab bar in the bottom trailing corner (task:2026-12-07/8xwv2n,
+     which replaced the system's search slot of decision v1yekb: that slot drew as a fourth tab). On iOS 26 and
+     later its ground is glass tinted navy (near-white in dark mode); before, a plain circle, which no Simulator here
+     has shown (only an iOS 27 runtime is installed). Check its lift and legibility over the cards, light and dark,
+     and that it is gone while no Mac takes compose.
    - **Send:** Face ID, the sheet closes, the row reads "filing", then the item with its pill; a compose sent with the
      Mac asleep reads "queued", and lands proposed when the Mac reads it more than an hour later.
    - **Offline:** in Airplane Mode the row reads "waiting for network"; turning the network on sends it without

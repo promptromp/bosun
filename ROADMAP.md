@@ -646,7 +646,8 @@ the whole UI suite runs on an iPad too. The stacked answers need a TestFlight bu
 **In review (2026-12-07): compose on the phone** (task:2026-12-07/kyg4gd, with task:2026-12-07/1yrvs7's iPad button;
 branches `phone-compose`, bosun's side, and `phone-compose-app`, the relay and the app; [the
 contract](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). New work said or typed on the phone:
-a button at the end of the tab bar (the system's slot, decided 2026-12-07; a toolbar button on the iPad) opens a sheet, and Send behind
+a round button floating above the tab bar (task:2026-12-07/8xwv2n, in review, which replaced the tab bar's slot; on the iPad, in the
+content's bottom corner) opens a sheet, and Send behind
 Face ID files it. bosun files it itself, `bosun phone compose` (which only the relay runs), as a task accepted on the
 phone, or proposed when it reaches the Mac an hour or more late; the orchestrator retitles it, hands it over, answers
 a question in its thread (`bosun ledger reply`) or files a note. Waiting's "From you" lists what I sent with what it

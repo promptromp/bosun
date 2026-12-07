@@ -113,7 +113,9 @@ adjusts a value in `DESIGN.md` if one fails.
 - **Forms with controls** (Settings, a Mac's page) keep iOS's grouped sections, filled with `fill`, no border, no
   shadow, because controls read better grouped. (A call: the owner saw the open list, not a form.)
 - Buttons are fully round pills, 40 to 44 points tall; icon-only buttons are 44-point circles with no ground in a
-  list and glass in a toolbar.
+  list and glass in a toolbar. The one floating button, Compose, is a 56-point circle in the bottom trailing corner
+  above the tab bar, on the action colour (glass tinted with it on iOS 26) with a soft shadow: a circle and not a
+  pill, so that it never reads as a navy answer pill or as a tab.
 - Margins 20 points; corners, where something is rounded, follow iOS 26's concentric shapes.
 
 ### The phone's frame
