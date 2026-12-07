@@ -161,6 +161,41 @@ SUBAGENT_WAITS = (
 )
 
 
+# The rules of _common.md a subagent keeps as its own, by their first words. The shared rules speak to a
+# window ("tell your subagents"), and their background wait is the wrong one for a subagent, so a task run
+# in a subagent ends with these again, word for word from the file, addressed to it.
+SUBAGENT_RULE_OPENINGS = ("- A subagent waits differently:", "- Deleting files stops unattended work:")
+SUBAGENT_CLOSING = (
+    "You are that subagent. These rules from the shared rules above are yours as written, and the "
+    "first takes the place of the background wait there: wait in the foreground, never in the "
+    "background, and never chain `sleep N; <command>` (Claude Code blocks it)."
+)
+
+
+def common_rule(text: str, opening: str) -> str | None:
+    """The bullet of <text> that starts with <opening>, with its indented lines; None if there is none."""
+    lines = text.splitlines()
+    for at, line in enumerate(lines):
+        if line.startswith(opening):
+            rest = lines[at + 1 :]
+            more = next((n for n, follow in enumerate(rest) if not follow.startswith("  ")), len(rest))
+            return "\n".join([line, *rest[:more]])
+    return None
+
+
+def subagent_rules() -> str:
+    """The end of a task run in a subagent: SUBAGENT_CLOSING, then the rules SUBAGENT_RULE_OPENINGS name,
+    from the repo's _common.md. A rule no longer there is an error, never a task sent without it."""
+    text = COMMON_FILE.read_text()
+    rules = [(opening, common_rule(text, opening)) for opening in SUBAGENT_RULE_OPENINGS]
+    missing = [opening for opening, rule in rules if rule is None]
+    if missing:
+        raise DelegateError(
+            f"{COMMON_FILE}: no rule starts with {missing[0]!r} (delegate.SUBAGENT_RULE_OPENINGS)"
+        )
+    return "\n".join([SUBAGENT_CLOSING, "", *(rule for _, rule in rules if rule)])
+
+
 def task_files(directories: Iterable[Path | None]) -> dict[str, Path]:
     """Each task type's file, by name: a later directory's file replaces an earlier one's of the same
     name (the site's replaces the repo's). Files starting with `_` (shared rules) are no types.
@@ -401,7 +436,7 @@ def render(
 ) -> str:
     """The task: the subagent preamble, a lead paragraph (for a moved task), the header (ledger
     ids, link, requester, ask, details), each type's rules, what the ontology says (<pack>, if any),
-    then the shared rules."""
+    then the shared rules; for a subagent (a <preamble>), its own rules from them last (subagent_rules)."""
     header = [f"Ledger id{'s' if len(args.id) > 1 else ''}: {', '.join(args.id)}"]
     if args.link:
         header.append(f"Link: {args.link}")
@@ -417,6 +452,7 @@ def render(
         + [task["body"] for task in chosen]
         + ([pack] if pack else [])
         + [common_rules()]
+        + ([subagent_rules()] if preamble else [])
     )
     return "\n\n".join(parts)
 

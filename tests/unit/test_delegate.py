@@ -543,6 +543,54 @@ class ModelEffortTest(unittest.TestCase):
         self.assertIn("never ends its turn while waiting", rules)
 
 
+class SubagentRulesTest(unittest.TestCase):
+    """A task run in a subagent ends with the subagent's own rules, word for word from _common.md."""
+
+    def setUp(self) -> None:
+        self.task = [delegate.load_task_types()["investigate"]]
+        self.preamble = delegate.subagent_preamble("sonnet", "high")
+
+    def test_a_task_in_a_subagent_ends_with_its_rules_from_the_file(self) -> None:
+        text = delegate.render(args(), self.task, preamble=self.preamble)
+        self.assertTrue(text.endswith(delegate.subagent_rules()))
+        tail = text[text.rindex(delegate.SUBAGENT_CLOSING) :]
+        common = delegate.COMMON_FILE.read_text().splitlines()
+        for opening in delegate.SUBAGENT_RULE_OPENINGS:
+            (line,) = [line for line in common if line.startswith(opening)]
+            self.assertIn(f"\n{line}", tail)  # the file's line, as it is written there
+        self.assertIn("timeout 540 bash -c 'until <check>; do sleep 60; done'", tail)
+        self.assertIn("never chain `sleep N; <command>`", tail)
+        self.assertLess(text.index(delegate.common_rules()), text.index(delegate.SUBAGENT_CLOSING))
+
+    def test_a_moved_task_in_a_subagent_ends_with_them_too(self) -> None:
+        delegation = {"task": "investigate", "window": "old", "at": "T0"}
+        with mock.patch.object(delegate, "window_has_subagents", return_value=True):
+            text = delegate.render_moved_task("task:2026-03-03/1", delegation, "more", "new")
+        self.assertTrue(text.startswith("Run this task in a subagent"))
+        self.assertTrue(text.endswith(delegate.subagent_rules()))
+
+    def test_a_task_for_the_window_itself_has_no_subagent_part(self) -> None:
+        text = delegate.render(args(), self.task)
+        self.assertNotIn(delegate.SUBAGENT_CLOSING, text)
+        self.assertTrue(text.endswith(delegate.common_rules()))
+
+    def test_a_rule_gone_from_the_file_is_an_error_not_a_task_without_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            common = Path(tmp) / "_common.md"
+            common.write_text("- Deleting files stops unattended work: move them aside.\n")
+            with (
+                mock.patch.object(delegate, "COMMON_FILE", common),
+                self.assertRaisesRegex(delegate.DelegateError, "A subagent waits differently"),
+            ):
+                delegate.render(args(), self.task, preamble=self.preamble)
+
+    def test_a_rule_keeps_its_indented_lines(self) -> None:
+        text = "- One: first\n  second\n- Two: other\n"
+        self.assertEqual(delegate.common_rule(text, "- One:"), "- One: first\n  second")
+        self.assertEqual(delegate.common_rule(text, "- Two:"), "- Two: other")
+        self.assertIsNone(delegate.common_rule(text, "- Three:"))
+
+
 DELEGATION = {
     "id": "slack:C1/1",
     "state": "new",

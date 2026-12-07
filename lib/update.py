@@ -1080,8 +1080,9 @@ def agents_command(argv: Sequence[str]) -> int:
 def after_update_command(argv: Sequence[str]) -> int:
     """`after-update --state-dir <dir> --config-dir <dir>`, which bosun doctor runs: what the last update
     left me (update_summary.left_to_me, from its record and bosun.env), a line each, its kind and a tab
-    first, and for a key its note after another tab when it has one (update_summary.key_note); nothing
-    when there is none."""
+    first, and for a key its note after another tab when it has one (update_summary.key_note); then each
+    window it handed over that is still owed its restart, re-read or answer (kind `window`, as the status
+    says it: update_agents.owed_windows); nothing when there is none."""
     parser = argparse.ArgumentParser(prog=f"update.py {AFTER_UPDATE}", allow_abbrev=False)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--config-dir", type=Path, required=True)
@@ -1090,6 +1091,8 @@ def after_update_command(argv: Sequence[str]) -> int:
     for kind, what in update_summary.left_to_me(state, migrations.assigned_keys(args.config_dir)):
         note = update_summary.key_note(what) if kind == "key" else ""
         print("\t".join(" ".join(part.split()) for part in (kind, what, note) if part))
+    for window, owed in update_agents.owed_windows(args.state_dir):
+        print(f"window\t{window} {update_agents.OWED_WHAT[owed]}")
     return 0
 
 

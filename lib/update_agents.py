@@ -420,6 +420,27 @@ def owed(state: UpdateState, window: str) -> Owed:
     return Owed.REREAD if planned == Treatment.REREAD.value else Owed.RESTART
 
 
+# What a window an update handed over still gets (by what it is owed), as the status and doctor say it.
+OWED_WHAT: dict[str, str] = {
+    Owed.RESTART: "restarts for the update",
+    Owed.REREAD: "re-reads its prompts for the update",
+    Owed.ANSWER: "carries on with the update",
+}
+
+
+def owed_windows(state_dir: Path) -> tuple[tuple[str, Owed], ...]:
+    """The windows an update whose own run is over still waits for (handed to the check-in loop, or to
+    the next update), each with what it is owed: none while the update the record names runs, whatever
+    the record's handed_over says."""
+    record = update_state.read(state_dir)
+    if update_state.record_runs(state_dir, record):
+        return ()
+    last = update_state.owing(record, abandoned=update_state.abandoned(state_dir))
+    if last is None:
+        return ()
+    return tuple((window, owed(last, window)) for window in last.pending)
+
+
 def only_waiting_for_me(statuses: Mapping[str, str]) -> bool:
     """Whether every window still waited for (<statuses>: each one's status as listed) waits for me, at
     a permission prompt or a question: none ends its wait by itself, so the update's own wait ends."""

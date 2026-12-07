@@ -4302,7 +4302,9 @@ check "... which the task carries" contains "$task" "Routine work: searching"
 check "the task has the facts" contains "$task" "Ask: review the PR"
 check "the task carries my details" contains "$task" "Details: my main point: add a backfill"
 check "the task has its type's rules" contains "$task" "submit it as APPROVE"
-check "the task ends with the shared rules" contains "$(tail -4 <<<"$task")" "AWS:"
+check "the task ends with the shared rules, then (run in a subagent) the subagent's own from them" bash -c '
+  shared="$(grep -n "AWS:" <<<"$1" | tail -1 | cut -d: -f1)" && own="$(grep -n "^You are that subagent" <<<"$1" | cut -d: -f1)" &&
+    [ -n "$shared" ] && [ -n "$own" ] && [ "$shared" -lt "$own" ] && tail -1 <<<"$1" | grep -q "^- Deleting files stops unattended work:"' _ "$task"
 task="$("$BOSUN" delegate investigate,new-work --id 'slack:C7/1' --ask "triage and fix" --print)"
 check "types combine in order" bash -c 'grep -n "^Investigate" <<<"$1" | cut -d: -f1 | { read a; [ "$a" -lt "$(grep -n "^New work" <<<"$1" | cut -d: -f1)" ]; }' _ "$task"
 # (A type takes ids of its kinds, in the ledger: test_delegate.py.)
@@ -7657,6 +7659,10 @@ HAND
   check "Ctrl-C stops the wait (exit 0), the record at agents; with no check-in loop running, it says bosun update advance finishes the windows" bash -c '
     [ "$1" = 0 ] && grep -q "Stopped waiting: no check-in loop runs here: bosun update advance, run by hand, takes a turn at u-busy, u-waiting" "$2" &&
       jq -e ".step == \"agents\" and .pending == [\"u-busy\", \"u-waiting\"] and (.handed_over | length > 0)" "$3/update.json" >/dev/null' _ "$rc" "$U/agents.out" "$U_STATE"
+  check "... the update's day log says so too" bash -c 'grep -q "\[update\] Stopped waiting: no check-in loop runs here" "$1"/logs/update-*.log' _ "$U_STATE"
+  check "... and bosun doctor names each window still owed its turn" bash -c '
+    out="$("$@" 2>&1)"; grep -q "pending: u-busy restarts for the update once it is idle or answered" <<<"$out" &&
+      grep -q "pending: u-waiting restarts for the update once it is idle or answered" <<<"$out"' _ "${U_ENV[@]}" "${U_LIVE[@]}" "$U_LINK/bin/bosun" doctor
   check "... then the summary, the busy window and the one at a prompt still waited for, the shell one's restart after taking stock" bash -c '
     grep -qE "^  u-busy +nothing yet; still waited for$" "$1" && grep -qE "^  u-waiting +nothing yet; still waited for$" "$1" &&
       grep -qE "^  u-shell +asked to take stock, restarted; resumed after the update$" "$1" &&
