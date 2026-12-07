@@ -844,6 +844,7 @@ PROFILE = Profile(
     bin_key=BIN_KEY,
     flags_key="BOSUN_CODEX_FLAGS",
     model_key="BOSUN_CODEX_MODEL",
+    reads_worktrees_folder=True,  # a writable root (codex_args, lib/launch/codex.sh)
     names_sessions=False,
     statuses=frozenset({"idle", "busy"}),
     remote_control=False,

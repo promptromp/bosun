@@ -201,17 +201,37 @@ def setups_made(state_dir: Path) -> tuple[tuple[str, str], ...]:
 
 def worktree_folders(state_dir: Path) -> tuple[tuple[str, int], ...]:
     """(folder, how many entries it holds, or UNREADABLE) for each worktrees folder bosun recorded making
-    beside a window's repository that is still a folder there: one gone, or a link now, is not bosun's."""
+    beside a window's repository that is still a folder there: one gone, or a link now, is not bosun's. Its
+    attachments folder (attachment_folders) is not counted: uninstall removes it first."""
     found = []
     for folder in agent_changes.folders_made(state_dir):
         path = Path(folder)
         if path.is_symlink() or not path.is_dir():
             continue
         try:
-            found.append((folder, len(os.listdir(path))))
+            names = [name for name in os.listdir(path) if not is_attachments(path / name)]
+            found.append((folder, len(names)))
         except OSError:
             found.append((folder, UNREADABLE))
     return tuple(found)
+
+
+def is_attachments(path: Path) -> bool:
+    """Whether <path> is a worktrees folder's attachments folder: named so, and a folder, not a link."""
+    return path.name == agent_changes.ATTACHMENTS and path.is_dir() and not path.is_symlink()
+
+
+def attachment_folders(state_dir: Path) -> tuple[str, ...]:
+    """The attachments folder (`bosun delegate --attach`'s copies) in each worktrees folder bosun made, or
+    made one in (agent_changes.attachments_made: a worktrees folder that was there before bosun)."""
+    folders = dict.fromkeys(
+        (*agent_changes.folders_made(state_dir), *agent_changes.attachments_made(state_dir))
+    )
+    return tuple(
+        str(Path(folder) / agent_changes.ATTACHMENTS)
+        for folder in folders
+        if not Path(folder).is_symlink() and is_attachments(Path(folder) / agent_changes.ATTACHMENTS)
+    )
 
 
 def same(one: Path, other: Path) -> bool:
@@ -301,6 +321,7 @@ def detect(env: Mapping[str, str], root: Path) -> Facts:
         setups=setups_made(state_dir),
         notes=tuple(note for note in agent_changes.notes(state_dir) if Path(note).exists()),
         worktree_folders=worktree_folders(state_dir),
+        attachments=attachment_folders(state_dir),
         state_entries=entries(state_dir),
         config_entries=entries(config_dir),
         log_entries=entries(log_dir),

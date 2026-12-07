@@ -200,6 +200,7 @@ class Carrying:
             up.TRUST: self.revoke_trust,
             up.SETUP: self.undo_setup,
             up.NOTE: self.remove_note,
+            up.ATTACHMENTS: lambda step: remove_path(Path(step.target)),
             up.WORKTREES: self.remove_worktrees_folder,
             up.LINK: lambda step: remove_path(Path(step.target)),
             up.FILE: lambda step: remove_path(Path(step.target)),

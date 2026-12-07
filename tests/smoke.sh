@@ -4291,7 +4291,7 @@ check "with events alone the loop keeps running and sends no check-in" bash -c '
   [ "$1" = "2 1" ] && ! grep -q "chores check-in" "$2" || { echo "ticks, running: $1"; cat "$2"; exit 1; }' \
   _ "$(loop_ticks 2 "$WORK/events-loop.out" BOSUN_CHECKIN_MINUTES=0 BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_WITHOUT_CHECKINS=1 BOSUN_EVENTS_INTERVAL_SECONDS=1)" "$WORK/events-loop.out"
 
-section delegate "delegate (task types)" covers 'libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-kg'
+section delegate "delegate (task types)" covers 'libexec/bosun-delegate,libexec/bosun-ledger,libexec/bosun-kg,lib/delegate_attach.py'
 L upsert 'review:acme/api#5' --kind review-request --title 'Add X' >/dev/null
 L upsert 'slack:C7/1' --kind mention >/dev/null
 check "--list shows every task type" bash -c 'for t in review fix-my-pr new-work investigate; do grep -q "^$t: " <<<"$1" || exit 1; done' _ "$("$BOSUN" delegate --list)"
@@ -4312,6 +4312,17 @@ check "unknown types are rejected" fails_with "unknown task type" "$BOSUN" deleg
 check "the ask must be one line" bash -c '! "$1" delegate investigate --id slack:C7/1 --ask "$(printf "a\nb")" --print 2>/dev/null' _ "$BOSUN"
 check "a target is required" fails_with "say where" "$BOSUN" delegate investigate --id slack:C7/1 --ask x
 check "--new goes through send" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" delegate investigate --id slack:C7/1 --ask x --new probe "$REPO_A" 2>&1)" "dry-run: would open window smoke:probe"
+# --attach: a file copied into the window's worktrees folder beside its repository, which the window reads without
+# a permission prompt (lib/delegate_attach.py; what it refuses: test_delegate_attach.py).
+attach_repo="$WORK/repos/attach-exporter"
+git init -q "$attach_repo" </dev/null
+attach_repo="$(cd "$attach_repo" && pwd -P)"
+printf 'png' >"$WORK/shot.png"
+attached="$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" delegate investigate --id slack:C7/1 --ask x --new attach-probe "$attach_repo" --again --attach "$WORK/shot.png" 2>&1)"
+check "--attach copies the file, then the task goes" contains "$attached" "dry-run: would open window smoke:attach-probe"
+check "... into the window's worktrees folder, never into the repository" bash -c 'cmp -s "$1" "$2.worktrees/.bosun-attachments/slack-C7-1/shot.png" && [ ! -e "$2/.bosun-attachments" ]' _ "$WORK/shot.png" "$attach_repo"
+check "--attach needs a window" fails_with "needs the window" "$BOSUN" delegate investigate --id slack:C7/1 --ask x --print --attach "$WORK/shot.png"
+check "--attach refuses a window outside a git repository" fails_with "not in a git repository" env BOSUN_SEND_DRY_RUN=1 "$BOSUN" delegate investigate --id slack:C7/1 --ask x --new attach-probe "$WORK" --again --attach "$WORK/shot.png"
 # That every ledger step in a task file is a valid transition, and that docs/orchestrator.md's task table is the task
 # files' rows: tests/unit/test_delegate.py and test_task_table.py.
 # What the ontology says about the work: its own knowledge base (the fixture's six facts that confirm

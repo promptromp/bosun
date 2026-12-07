@@ -310,6 +310,9 @@ class AskReader:
     # (an ask) -> whether the phone may answer it through `decide` alone, never by keys (a long command, shown
     # whole on the phone); None: no such scope
     decidable: Callable[[Ask], bool] | None = None
+    # (an ask the phone may not answer) -> why only the Mac answers it, in a line the phone shows in place of
+    # what answering does (at most 300 characters); None: the plain "Answer it at the Mac."
+    why_at_mac: Callable[[Ask], str] | None = None
 
     def answerable(self, ask: Ask, hook_waits: Callable[[], bool] = lambda: False) -> bool:
         """Whether the phone may answer <ask>: keys to type it and a screen check that can verify it, or, in
@@ -380,6 +383,10 @@ class Profile:
     log_files: tuple[str, ...] = ()
     # how what its waiting windows ask is read (bosun phone report) and answered; None: every ask is a dialog
     asks: AskReader | None = None
+    # whether its repo windows read in their worktrees folder (worktrees_folder, lib/common.sh) without
+    # asking, as the launch grants it: where `bosun delegate --attach` copies a file for them, as
+    # lib/delegate_attach.py does
+    reads_worktrees_folder: bool = False
 
 
 def command_line(pid: int | str) -> str:

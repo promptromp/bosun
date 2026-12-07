@@ -77,7 +77,13 @@ build guidance". The phone app is in [its design note](phone.md).
   answer to the call is the ask's id (the call's own id, pid and session), read again just before the first key.
   A command too long for the body is the one exception, answered through the agent's hook alone, and only while
   that hook waits (`BOSUN_PHONE_BRIDGE` on); one known only from the hook's short line, over 10,000 characters or
-  with no hook waiting is still a dialog ([Long commands](#long-commands)).
+  with no hook waiting is still a dialog ([Long commands](#long-commands)). Such a dialog keeps its title and body,
+  and says plainly that it is a permission: the title names the window and what it wants to do ("phone wants to
+  read a file outside its folder", `claude_prompts.PERMISSION_TEXTS`; "outside its folder" only when the
+  transcript's absolute path is outside the window's folder and its worktrees folder), and its `effect` is the
+  agent reader's reason why only the Mac answers it (`AskReader.why_at_mac`, `claude_prompts.why_at_mac`, from the
+  same tests that made it a dialog), which every phone build shows in place of what answering does. A card that
+  read "Read in phone", a bare path and "Answer it at the Mac" was taken for a stray task (2026-12-07).
 - **Pushes to the Mac.** They are reported broken on macOS, so the relay polls.
 - **Other people's Macs.** Release, notarization and an install from a download come after the owner has used the
   relay for a while. The first version is built and installed from a checkout.

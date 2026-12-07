@@ -4,8 +4,9 @@
 #                           [--link <url>] [--requester <who>] [--details "<text>" | --details -]
 #                           (--print | --window <window> | --new <window> <dir> | --start <window>)
 #                           [--again]
+#                           [--attach <path> ...]
 #        bosun delegate --update <ledger id> (--details "<text>" | --details -)
-#                           [--window <window> | --print]
+#                           [--window <window> | --print] [--attach <path> ...]
 #        bosun delegate --update <out-id> [--details ...] [--print]
 #
 # Hand a task to a repo session, built from the task-type files in orchestrator/tasks/.
@@ -21,6 +22,15 @@
 #                hand-over ends with the session's report, or once the item reaches a state that
 #                shows the work done (`bosun ledger kinds`: e.g. reviewed, awaiting-review), so
 #                a re-review or the next fix round after a push needs no --again.
+#   --attach <path>
+#                hand a file over with the task (a screenshot, a log): it is copied into the target
+#                window's worktrees folder (<repo>.worktrees/.bosun-attachments/<item>/, beside its
+#                repository, never in it), which the window reads without a permission prompt, and the
+#                task names the copy. Repeatable. Every file is checked first (a regular file of at most
+#                25 MB, not in bosun's own folders) and the task goes only once all are copied. Needs a
+#                window (not --print) in a git repository whose agent is given that folder (Claude Code,
+#                Codex; not agy). With --update, the copy goes to the item's window, or to --window's on a
+#                move; a moved task does not carry earlier attachments, so attach them again there.
 #   --update     add to or correct a task already handed over: the text goes to the window the
 #                ledger recorded for the item, framed as "Update to ledger item <id>", and is kept
 #                in the item's history. Refused if the item was never delegated or is finished;
@@ -62,5 +72,5 @@ set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 load_config
 BOSUN_CONFIG_DIR="$BOSUN_CONFIG_DIR" BOSUN_KNOWLEDGE_ENABLED="$BOSUN_KNOWLEDGE_ENABLED" \
-  BOSUN_LOG_DIR="$BOSUN_LOG_DIR" \
+  BOSUN_LOG_DIR="$BOSUN_LOG_DIR" BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_INSTALL="$BOSUN_INSTALL" \
   exec python3 "$BOSUN_ROOT/lib/delegate.py" "$@"

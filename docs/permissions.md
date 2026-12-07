@@ -54,7 +54,8 @@ makes there, as every task's rules say to, does not stop the window with a quest
 working directories. An `agy` window gets the folder but no grant: its trusted folders do not cover the folders
 under them. Claude Code drops a working directory that is not there when the session starts, so `bosun launch`
 makes the folder before the agent starts; `bosun uninstall` removes one it made while it is empty, and leaves one
-with a worktree in it.
+with a worktree in it. `bosun delegate --attach` copies a file for the window into `.bosun-attachments/` there,
+which `bosun uninstall` removes first.
 
 </details>
 
