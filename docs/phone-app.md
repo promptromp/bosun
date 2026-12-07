@@ -92,6 +92,10 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 **What can't be answered from the phone** shows as "Needs you at the Mac", with no buttons:
 
 - the agent's own dialogs: signing in, trusting a folder, Claude Code's auto-mode setup;
+- a Claude Code permission prompt for anything but a command: reading or changing a file (such as a read outside
+  the window's folder), fetching a page, an MCP tool. bosun answers a prompt by pressing keys in the window only
+  once it has checked on the Mac's screen that the prompt is the one asked about, and it can check only a
+  command's;
 - a prompt from a subagent, and anything bosun can't read exactly (a prompt it doesn't know fails closed);
 - prompts in Codex and agy windows: bosun reads that they wait, but answers only Claude Code's;
 - the "Type something." row of a question, which takes no text from the phone yet;
@@ -178,6 +182,11 @@ The buttons depend on the request:
 - **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
   answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
   on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
+- **A permission prompt only the Mac can answer** (a read outside the window's folder, a file change, a command
+  with a secret in it): the title says what the window wants to do ("phone wants to read a file outside its
+  folder", "acme-api wants to change a file"), the text is the file or command, and the line says it is Claude
+  Code's permission prompt and why only the Mac can answer it. "Needs you at the Mac" in place of the answers, as
+  for a dialog.
 - **A request whose answer didn't reach its window:** the same "Needs you at the Mac", with the line saying why
   ("Didn't reach the window: …") and whether to check or answer it at the Mac.
 
@@ -263,7 +272,9 @@ while that Mac sleeps. A message to a busy window ends as "Delivered, it takes i
 window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
 starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
 relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
-bosun ...". A field the Mac has not reported shows as "—", and its control is greyed.
+bosun ...". A field the Mac has not reported shows as "—", and its control does nothing. In Schedule, an on day is
+teal and an off day an outline, whether or not you can change them; while a change to the wake needs the Mac's password,
+Days and Starts at keep their values with a lock beside them, and the note under the section says what to do.
 
 "Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
 and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and

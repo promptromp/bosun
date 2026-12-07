@@ -25,6 +25,13 @@
       "valid": false,
       "value": null
     },
+    "BOSUN_REPO_MASK": {
+      "default": "",
+      "meaning": "The GitHub repositories bosun follows pull requests in and trusts folders of: owner or owner/repo words (globs allowed); empty for every one",
+      "set": false,
+      "valid": false,
+      "value": null
+    },
     "BOSUN_START_AT_LOGIN": {
       "default": "1",
       "meaning": "Start bosun when you log in, during your hours (1), or only at the start time and from Start (0)",

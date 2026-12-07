@@ -51,6 +51,7 @@ STOP = "stop"
 TRUST = "trust"
 SETUP = "setup"
 NOTE = "note"
+ATTACHMENTS = "attachments"  # the copies `bosun delegate --attach` made in a worktrees folder bosun made
 WORKTREES = "worktrees"  # an empty worktrees folder bosun made beside a window's repository
 LINK = "link"
 FILE = "file"
@@ -103,6 +104,7 @@ class Facts:
     notes: tuple[str, ...] = ()  # memory notes bosun wrote that are still there
     # (folder, how many entries it holds, or UNREADABLE) of each worktrees folder bosun made, still there
     worktree_folders: tuple[tuple[str, int], ...] = ()
+    attachments: tuple[str, ...] = ()  # the attachments folder in each of them, if it is there
     state_entries: tuple[str, ...] = ()  # the names directly in each folder
     config_entries: tuple[str, ...] = ()
     log_entries: tuple[str, ...] = ()  # only for a log folder outside the state folder
@@ -305,11 +307,15 @@ def agent_steps(facts: Facts) -> list[Step]:
 
 
 def worktrees_steps(facts: Facts) -> list[Step]:
-    """A worktrees folder bosun made goes while it is empty, and only then (rmdir, never more)."""
+    """The copies `bosun delegate --attach` made in a worktrees folder bosun made go first (bosun's own); then
+    the folder goes while it is empty, and only then (rmdir, never more)."""
     return [
-        Step(WORKTREES, folder, by_hand=f"rmdir {quoted(folder)}")
-        for folder, held in facts.worktree_folders
-        if held == 0
+        *(Step(ATTACHMENTS, folder, by_hand=f"rm -r {quoted(folder)}") for folder in facts.attachments),
+        *(
+            Step(WORKTREES, folder, by_hand=f"rmdir {quoted(folder)}")
+            for folder, held in facts.worktree_folders
+            if held == 0
+        ),
     ]
 
 
@@ -522,6 +528,7 @@ def describe(step: Step, home: str) -> str:
         TRUST: f"the trust bosun gave {target} ({step.harness})",
         SETUP: f"{step.target} ({step.harness})",
         NOTE: f"the memory note bosun learned, {target}",
+        ATTACHMENTS: f"the files bosun delegate --attach copied for a window, {target}",
         WORKTREES: f"the empty worktrees folder bosun made, {target}",
     }.get(step.kind, target)
 

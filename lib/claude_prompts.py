@@ -28,9 +28,11 @@ line itself lands more than 5 s after the prompt and the transcript still lags, 
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -80,15 +82,43 @@ COMMAND_RULE = "\u254c"  # the dashed rule above and below a permission's comman
 REDACTED = re.compile(r"<(?:redacted|key|aws-key|token|jwt|email)>")  # lib/redact.py's placeholders
 SELECTED = "\u276f"  # the mark before the selected row
 
-# A permission's title and effect by tool: (title, effect), with {window}, {path} and {url} filled in.
+# A permission's title and effect by tool: (title, effect), with {window}, {path}, {url} and {where} filled
+# in. The title says plainly that the window asks to do something, and what: a card that read "Read in phone"
+# and a bare path was taken for a stray task. {where} is WHERE_OUTSIDE when the file is known to be outside
+# the window's folder (file_where), which is why Claude Code asks before a read.
 PERMISSION_TEXTS = {
-    "Bash": ("Run a command in {window}", "Runs this command in {window}'s folder, once."),
-    "Edit": ("Change a file in {window}", "Changes {path}, once."),
-    "Write": ("Change a file in {window}", "Changes {path}, once."),
-    "WebFetch": ("Fetch a page in {window}", "Fetches {url}, once."),
+    "Bash": ("{window} wants to run a command", "Runs this command in {window}'s folder, once."),
+    "Edit": ("{window} wants to change a file{where}", "Changes {path}, once."),
+    "Write": ("{window} wants to change a file{where}", "Changes {path}, once."),
+    "NotebookEdit": ("{window} wants to change a notebook{where}", ""),
+    "Read": ("{window} wants to read a file{where}", ""),
+    "Glob": ("{window} wants to list files{where}", ""),
+    "Grep": ("{window} wants to search files{where}", ""),
+    "WebFetch": ("{window} wants to fetch a page", "Fetches {url}, once."),
+    "WebSearch": ("{window} wants to search the web", ""),
 }
-MCP_TEXTS = ("Use {server} in {window}", "Calls {tool} on {server}, once.")
-OTHER_TEXTS = ("{tool} in {window}", "")
+MCP_TEXTS = ("{window} wants to use {server}", "Calls {tool} on {server}, once.")
+OTHER_TEXTS = ("{window} wants to use {tool}", "")
+WHERE_OUTSIDE = " outside its folder"
+PATH_FIELDS = ("file_path", "notebook_path", "path")  # where a file tool's input names its file or folder
+WORKTREES_SUFFIX = ".worktrees"  # the window's worktrees folder beside it (worktrees_folder, lib/common.sh)
+
+# Why only the Mac answers a permission the phone may not (AskReader.why_at_mac): the phone's card shows it in
+# place of what answering does, so that it reads as a permission and says why it waits for the Mac.
+WHY_TOOL = (
+    "Claude Code asks your permission for this {tool}. Only the Mac can answer it: the phone answers only a"
+    " command's prompt, which bosun checks on the Mac's screen before it presses a key, and it cannot check"
+    " this kind."
+)
+WHY_COMMAND = (
+    "Claude Code asks your permission to run this command. Only the Mac can answer it: part of it is cut or"
+    " hidden here, so bosun cannot check on the Mac's screen that the prompt is this one."
+)
+WHY_LONG_COMMAND = (
+    "Claude Code asks your permission to run this command. Only the Mac can answer it now: a command this"
+    " long is answered from the phone only while bosun's hook waits at its prompt, and it does not."
+)
+WHY_DIALOG = "Answer it at the Mac."
 
 
 def cut(text: str, limit: int) -> str:
@@ -278,7 +308,24 @@ def call_field(call: PendingCall, name: str) -> str:
     return redact(str(call.input.get(name) or "")) if call.detail is None else call.detail
 
 
-def permission_texts(window: str, call: PendingCall) -> tuple[str, str]:
+def inside(path: str, folder: str) -> bool:
+    """Whether <path> is <folder>, in it, or in its worktrees folder, by path components (normalized, never
+    resolved: this module reads no files)."""
+    here, root = Path(os.path.normpath(path)), Path(os.path.normpath(folder))
+    return here.is_relative_to(root) or here.is_relative_to(root.with_name(root.name + WORKTREES_SUFFIX))
+
+
+def file_where(call: PendingCall, folder: str) -> str:
+    """WHERE_OUTSIDE when the file or folder <call> names is known to be outside the window's <folder> (its
+    own working directory): an absolute path read from the transcript, never a hook's short redacted line;
+    else "", which says nothing either way."""
+    raw = next((call.input[f] for f in PATH_FIELDS if call.input.get(f)), None)
+    if call.detail is not None or not folder or not isinstance(raw, str) or not os.path.isabs(raw):
+        return ""
+    return "" if inside(raw, folder) else WHERE_OUTSIDE
+
+
+def permission_texts(window: str, call: PendingCall, folder: str = "") -> tuple[str, str]:
     parts = call.tool.split("__", 2)  # mcp__<server>__<tool>
     mcp = len(parts) == len(("mcp", "server", "tool")) and parts[0] == "mcp" and all(parts)
     title, effect = MCP_TEXTS if mcp else PERMISSION_TEXTS.get(call.tool, OTHER_TEXTS)
@@ -288,6 +335,7 @@ def permission_texts(window: str, call: PendingCall) -> tuple[str, str]:
         "server": parts[1] if mcp else "",
         "path": call_field(call, "file_path"),
         "url": call_field(call, "url"),
+        "where": file_where(call, folder),
     }
     return title.format(**fields), cut(effect.format(**fields), EFFECT_CHARS)
 
@@ -308,8 +356,8 @@ def whole_command(call: PendingCall) -> str:
     return raw
 
 
-def permission_ask(window: str, call: PendingCall, started: datetime) -> Ask:
-    title, effect = permission_texts(window, call)
+def permission_ask(window: str, call: PendingCall, started: datetime, folder: str = "") -> Ask:
+    title, effect = permission_texts(window, call, folder)
     return Ask(
         key=call.id,
         kind="permission",
@@ -522,6 +570,17 @@ def ask_decidable(ask: Ask) -> bool:
     return ask.kind == "permission" and ask.tool in VERIFIED_TOOLS and bool(ask.command)
 
 
+def why_at_mac(ask: Ask) -> str:
+    """Why only the Mac answers <ask>, one the phone may not (AskReader.answerable said no), by the same
+    tests that decided it: a permission of a tool whose prompt bosun cannot check on the screen, a command
+    whose body is cut or redacted, or a long command whose hook does not wait at it now."""
+    if ask.kind != "permission":
+        return WHY_DIALOG
+    if ask.tool not in VERIFIED_TOOLS:
+        return cut(WHY_TOOL.format(tool=ask.tool), EFFECT_CHARS)
+    return WHY_LONG_COMMAND if ask_decidable(ask) else WHY_COMMAND
+
+
 def screen_shows(ask: Ask, screen_text: str) -> bool:
     """Whether the pane (<screen_text>, a capture of it) still shows <ask>, by the recorded markers: for a
     permission its command, question, first row and the "No" row that 4 picks, for a question its title, each
@@ -561,6 +620,19 @@ OWN_SCREEN_BODIES = {
 }
 
 
+@dataclass(frozen=True)
+class Record:
+    """What a waiting window's session record says besides when the wait began."""
+
+    # its waitingFor when it waits at one of Claude Code's own screens, which is a dialog whatever calls are
+    # pending; None otherwise
+    own_screen: str | None = None
+    folder: str = ""  # its working directory (cwd), "" when unknown
+
+
+NO_RECORD = Record()
+
+
 def dialog_ask(window: str, key: str, body: str, started: datetime) -> Ask:
     return Ask(
         key=key,
@@ -584,12 +656,12 @@ def read_ask(
     found: signals.Signals,
     waiting_since: datetime | None,
     now: datetime,
-    own_screen: str | None = None,
+    record: Record = NO_RECORD,
 ) -> Ask | None:
     """What <window> asks while it waits (<unresolved>: its pending calls, oldest first; <waiting_since>:
-    when its record says the wait began; <own_screen>: the record's waitingFor when it waits at one of
-    Claude Code's own screens, which is a dialog whatever calls are pending), or None to leave it out of
+    when its record says the wait began; <record>: what else its record says), or None to leave it out of
     this report: no call yet and under 5 s of waiting."""
+    own_screen, folder = record.own_screen, record.folder
     asking = wait_signals(found, waiting_since)
     began = waiting_since or (signal_at(asking[-1]) if asking else None)
     if too_fresh([] if own_screen else unresolved, began, now):
@@ -599,7 +671,7 @@ def read_ask(
         body = OWN_SCREEN_BODIES[own_screen]
         return dialog_ask(window, f"wait-{int(started.timestamp() * 1000)}", body, started)
     started = began if began is not None else unresolved[-1].at
-    ask = call_ask(window, asked_call(unresolved, asking), started)
+    ask = call_ask(window, asked_call(unresolved, asking), started, folder)
     key = unresolved[-1].id if unresolved else f"wait-{int(started.timestamp() * 1000)}"
     return ask or dialog_ask(window, key, dialog_body(asking), started)
 
@@ -611,10 +683,10 @@ def too_fresh(unresolved: Sequence[PendingCall], began: datetime | None, now: da
     return lagging and (began is None or now - began < FRESH_WAIT)
 
 
-def call_ask(window: str, call: PendingCall | None, started: datetime) -> Ask | None:
+def call_ask(window: str, call: PendingCall | None, started: datetime, folder: str = "") -> Ask | None:
     """The question or permission about <call>, or None when it makes neither (a dialog)."""
     if call is None:
         return None
     if call.tool == ASK_USER_TOOL:
         return question_ask(window, call, started)  # it fires a PermissionRequest too, but is never one
-    return permission_ask(window, call, started)
+    return permission_ask(window, call, started, folder)

@@ -221,6 +221,21 @@ class KeepAdoptTest(ResolveTestCase):
         self.assertIsNone(resolve.adopt("bosun", WORKDIR, "bosun"))
         self.assertEqual(resolve.known_names()["bosun"]["id"], "recorded")
 
+    def test_a_forgotten_adoption_is_not_taken_back_from_the_window_s_signals(self) -> None:
+        self.transcript("adopted", "bosun")  # it ran in the window, which titled it
+        self.signal("bosun", "adopted")
+        resolve.claim("bosun", "bosun", "adopted", WORKDIR)
+        self.assertTrue(resolve.unclaim("bosun", "adopted"))
+        self.assertIsNone(resolve.on_record("bosun"))
+        self.assertIsNone(resolve.resolve(WORKDIR, "bosun"))
+        self.assertIsNone(
+            resolve.adopt("bosun", WORKDIR, "bosun")
+        )  # the window's next start begins a new one
+        self.assertFalse(resolve.keep("bosun", WORKDIR, "bosun", "adopted"))
+        self.assertEqual(resolve.names_of("adopted"), ())
+        resolve.remember("bosun", "new", WORKDIR, "bosun")  # which its launch records as ever
+        self.assertEqual(resolve.known_names()["bosun"]["id"], "new")
+
     def test_keep_only_without_entry(self) -> None:
         self.transcript("running", "alpha")
         self.transcript("later", "alpha")
@@ -490,6 +505,46 @@ class WhoseTest(ResolveTestCase):
         self.assertEqual(
             resolve.whose_conversation(session_id), agent_files.Conversation(agent_files.Whose.PERSON)
         )
+
+    def test_adopt_finds_a_person_s_conversation_with_its_folder_and_holder(self) -> None:
+        session_id = str(uuid.uuid4())
+        self.write(session_id, self.recorded(cwd=WORKDIR))
+        found = resolve.find_conversation(session_id)
+        self.assertEqual(found.conversation.whose, agent_files.Whose.PERSON)
+        self.assertEqual((found.folder, found.file), (WORKDIR, str(self.project / f"{session_id}.jsonl")))
+        self.assertEqual((found.holders, found.problem), ((), ""))
+        with mock.patch.object(resolve, "live_pid", return_value=4242):  # its running-session record
+            self.assertEqual(resolve.find_conversation(session_id).holders, (4242,))
+
+    def test_adopt_says_a_transcript_outside_its_folder_s_project_cannot_be_resumed_there(self) -> None:
+        session_id = str(uuid.uuid4())
+        self.write(session_id, self.recorded(cwd="/work/elsewhere"))
+        self.assertIn("project folder", resolve.find_conversation(session_id).problem)
+        self.assertEqual(
+            resolve.find_conversation(str(uuid.uuid4())).conversation.whose, agent_files.Whose.MISSING
+        )
+
+    def test_names_of_and_restore(self) -> None:
+        session_id = str(uuid.uuid4())
+        resolve.claim("acme-api", "acme-api", session_id, WORKDIR)
+        resolve.claim("acme-web", "acme-web", "another", WORKDIR)
+        self.assertEqual(resolve.names_of(session_id), ("acme-api",))
+        entry = dict(resolve.known_names()["acme-web"])
+        recorded = resolve.on_record("acme-web")
+        self.assertEqual(dict(recorded.entry) if recorded else None, entry)
+        resolve.unclaim("acme-web", "another")
+        resolve.restore("acme-web", entry)
+        self.assertEqual(resolve.known_names()["acme-web"], entry)
+
+    def test_claim_records_it_under_its_lock_and_unclaim_takes_only_that_one_back(self) -> None:
+        session_id = str(uuid.uuid4())
+        resolve.claim("acme-api", "acme-api", session_id, WORKDIR)
+        recorded = resolve.on_record("acme-api")
+        self.assertEqual(recorded.id if recorded else None, session_id)
+        self.assertEqual(resolve.known_names()["acme-api"]["window"], "acme-api")
+        self.assertFalse(resolve.unclaim("acme-api", str(uuid.uuid4())))
+        self.assertTrue(resolve.unclaim("acme-api", session_id))
+        self.assertIsNone(resolve.on_record("acme-api"))
 
     def test_a_script_s_or_a_subagent_s_is_a_helper_s(self) -> None:
         for changed, words in (({"entrypoint": "sdk-cli"}, "claude -p"), ({"isSidechain": True}, "subagent")):

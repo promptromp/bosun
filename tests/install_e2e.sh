@@ -432,6 +432,16 @@ uninstall() {
   check "... the jobs" launchctl print "$DOMAIN/$LABEL"
   check "... the wake" bash -c 'pmset -g sched | grep -i -A3 "repeating" | grep -iq wake'
 
+  echo "a file handed over with a task (delegate --attach), which the final uninstall takes away"
+  local worktrees="$HOME/Development/acme-api.worktrees"
+  printf 'png' >"$HOME/Desktop/shot.png"
+  "$bosun" ledger upsert 'slack:C0000000001/1700000001.000001' --kind mention --title 'Look at the totals' >/dev/null
+  check "--attach copies it into the window's worktrees folder, beside the repository" bash -c '
+    BOSUN_SEND_DRY_RUN=1 "$1" delegate investigate --id "slack:C0000000001/1700000001.000001" --ask "check the totals" \
+      --window acme-api --attach "$2" >/dev/null 2>&1 && cmp -s "$2" "$3/.bosun-attachments/slack-C0000000001-1700000001.000001/shot.png"' \
+    _ "$bosun" "$HOME/Desktop/shot.png" "$worktrees"
+  check "... and never into the repository" test ! -e "$HOME/Development/acme-api/.bosun-attachments"
+
   echo "a wake that is not bosun's"
   sudo pmset repeat wakeorpoweron MTWRFSU 03:17:00
   check "uninstall leaves it" bash -c '"$1" uninstall --yes --purge >"$2" 2>&1; pmset -g sched | grep -i -A3 "repeating" | grep -q "3:17AM"' _ "$bosun" "$out"
@@ -440,10 +450,72 @@ uninstall() {
   sudo pmset repeat cancel
   jobs_are_gone
   check "the job that runs --now is unloaded and its plist gone too" bash -c '! launchctl print "$1" && [ ! -e "$2" ]' _ "$DOMAIN/$LABEL.now" "$HOME/Library/LaunchAgents/$LABEL.now.plist"
+  check "the copies delegate --attach made are gone, and the worktrees folder with them" test ! -e "$worktrees"
   check "the state folder is gone" test ! -e "$state"
   check "the config folder is gone" test ! -e "$CONFIG"
   check "nothing named bosun is left in this home folder" bash -c '[ -z "$1" ] || { echo "$1"; exit 1; }' _ "$(named_bosun)"
   check "the agent's own config is still there" jq -e '.hasCompletedOnboarding == true' "$HOME/.claude.json"
+}
+
+# bosun adopt for real (docs/design/projects.md, "Stage A2"), as a person goes live with it, every step a bosun
+# command: a Codex conversation of mine (the Codex stand-in's file, started in an editor) checked by the preflight,
+# the repository mask widened with bosun settings set, the window added by adopt --add, and bosun start resuming it
+# in its window with the adoption prompt; then each step undone as it says.
+adopt_session() { "$HOME/.local/bin/bosun" sessions --json | jq -r '.[] | select(.name == "acme-lantern") | .agent.sessionId // empty'; }
+adopt_resumes() { [ "$(adopt_session)" = "$1" ]; }
+# adopt_greeted <session file>: a turn in it is the adoption prompt
+adopt_greeted() { jq -se 'any(.[]; .payload.role == "user" and (.payload.text | contains("bosun now runs this conversation, in its window acme-lantern")))' "$1" >/dev/null; }
+# adopt_turn_ended: the adoption prompt's turn has ended (its record no longer greets)
+adopt_turn_ended() { python3 "$HOME/.local/share/bosun/lib/adoption.py" state --state-dir "$HOME/.local/state/bosun" acme-lantern | grep -q '^adopted'; }
+adopt_for_real() {
+  local bosun="$HOME/.local/bin/bosun" repo="$HOME/Development/acme-lantern" id="01a1bbbb-0000-7000-8000-000000000001"
+  local file mask out line widened=0 before
+  before="$(mktemp -d)/sessions.yml"
+  echo "bosun adopt: a Codex conversation of mine handed to a window, no file edited by hand"
+  "$bosun" stop >/dev/null 2>&1
+  cp "$ROOT/tests/sandbox/codex-stand-in" "$HOME/.local/bin/codex"
+  a_repo_by_hand acme-lantern git@github.com:other-org/lantern.git
+  repo="$(cd "$repo" && pwd -P)"
+  file="$HOME/.codex/sessions/2026/10/12/rollout-2026-10-12T09-12-33-$id.jsonl"
+  mkdir -p "$(dirname "$file")"
+  {
+    jq -cn --arg id "$id" --arg cwd "$repo" '{timestamp: "2026-10-12T09:12:33.000Z", type: "session_meta", payload: {id: $id, cwd: $cwd, originator: "codex-tui", cli_version: "0.174.0", source: "vscode", thread_source: "user"}}'
+    printf '%s\n' '{"timestamp":"2026-10-12T09:13:00.000Z","type":"response_item","payload":{"type":"message","role":"user","text":"an earlier ask of mine"}}'
+  } >"$file"
+  cp "$CONFIG/sessions.yml" "$before"
+  out="$("$bosun" adopt acme-lantern "$id" --harness codex --add --dry-run 2>&1)"
+  while IFS= read -r line; do echo "  note  $line"; done <<<"$out"
+  check "the preflight finds the conversation, a person's" grep -qF "conversation  $id: a person's Codex conversation" <<<"$out"
+  check "... held by no process" grep -qF "held by       no process" <<<"$out"
+  check "... in its folder, a repository with an origin" grep -qF "folder        $repo (a git repository; origin other-org/lantern)" <<<"$out"
+  check "... Codex installed and logged in" grep -q "agent .*Codex: .*, logged in" <<<"$out"
+  check "... and that Codex does not trust the folder yet, with the bosun trust to run" grep -qF "does NOT trust $repo yet, so its window would stall at the trust screen" <<<"$out"
+  mask="$("$bosun" settings get --json | jq -r '.settings.BOSUN_REPO_MASK.value // ""')"
+  if grep -qF "covers other-org/lantern" <<<"$out"; then
+    echo "  note  the mask '$mask' covers other-org/lantern already"
+  else
+    check "... and says the settings set that widens the mask" grep -qF "bosun settings set 'BOSUN_REPO_MASK=${mask:+$mask }other-org/lantern'" <<<"$out"
+    out="$("$bosun" settings set "BOSUN_REPO_MASK=${mask:+$mask }other-org/lantern" 2>&1)"
+    check "settings set widens the mask, saying how to undo it" grep -q "^undo: bosun settings set " <<<"$out"
+    widened=1
+  fi
+  check "the preflight then says the mask covers it" bash -c '"$1" adopt acme-lantern "$2" --harness codex --dry-run 2>&1 | grep -qF "covers other-org/lantern"' _ "$bosun" "$id"
+  check "the preflight wrote nothing" bash -c 'cmp -s "$1" "$2" && ! jq -e ".\"acme-lantern\"" "$3" >/dev/null 2>&1' _ "$CONFIG/sessions.yml" "$before" "$HOME/.local/state/bosun/codex-sessions.json"
+  out="$("$bosun" adopt acme-lantern "$id" --harness codex --add 2>&1)"
+  check "adopt --add exits 0, adding the window's entry after a backup" grep -qF "sessions.yml  added acme-lantern's entry at the end of its list (backup: " <<<"$out"
+  check "... every line of sessions.yml kept" bash -c '[ "$(head -c "$(wc -c <"$2")" "$1")" = "$(cat "$2")" ]' _ "$CONFIG/sessions.yml" "$before"
+  check "bosun trust then trusts the folder for Codex, which sessions.yml now names" bash -c '"$1" trust "$2" >/dev/null 2>&1 && "$1" trust --check "$2" >/dev/null 2>&1' _ "$bosun" "$repo"
+  check "bosun start opens the adopted window" bash -c '"$1" start >/dev/null 2>&1' _ "$bosun"
+  check "... which resumes my conversation on Codex" wait_for 90 adopt_resumes "$id"
+  check "... with the adoption prompt" wait_for 30 adopt_greeted "$file"
+  check "... and no new conversation in its folder" bash -c '[ "$(find "$HOME/.codex/sessions" -name "*.jsonl" -exec head -1 {} \; | jq -s --arg cwd "$1" "[.[] | select(.payload.thread_source == \"user\" and .payload.cwd == \$cwd)] | length")" = 1 ]' _ "$repo"
+  check "... whose turn then ends" wait_for 60 adopt_turn_ended
+  check "doctor says the window's conversation was adopted, its adoption prompt sent" bash -c '"$1" doctor 2>&1 | grep -q "acme-lantern: its conversation $2 was adopted (bosun adopt)$"' _ "$bosun" "$id"
+  "$bosun" stop >/dev/null 2>&1
+  out="$("$bosun" adopt --forget acme-lantern 2>&1)"
+  check "adopt --forget takes it all back: sessions.yml as it was" cmp -s "$CONFIG/sessions.yml" "$before"
+  check "... and says how to adopt it again" grep -qF "bosun adopt acme-lantern $id --harness codex --add" <<<"$out"
+  [ "$widened" = 0 ] || check "settings set puts the mask back" bash -c '"$1" settings set "BOSUN_REPO_MASK=$2" >/dev/null 2>&1' _ "$bosun" "$mask"
 }
 
 # ---- the parts (tests/sandbox/e2e_parts.sh): each a group of the steps above ----
@@ -489,6 +561,7 @@ part_app_tools() {
   doctor_reads_marks
 }
 part_relay() { relay_for_real; }
+part_adopt() { adopt_for_real; }
 part_uninstall() { uninstall; }
 
 part install "a new machine: the piped installer says what is missing, then installs unattended" covers 'get.sh,install.sh,bin/bosun,lib/preflight.sh,lib/look.sh,lib/term_look.py,lib/platforms/**,lib/harnesses/claude.sh,lib/init*.py,lib/phone_ids.py,lib/claude_state.py,lib/agent_state.py,lib/agent_files.py,lib/run_locked.py,lib/versions.py,lib/install_paths.py,lib/agent_changes.py,libexec/bosun-init,libexec/bosun-preflight,libexec/bosun-doctor,libexec/bosun-trust,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in,lib/common.sh#set_defaults,lib/common.sh#set_*_defaults,lib/common.sh#read_config,lib/common.sh#env_file_stops,lib/common.sh#load_config,lib/common.sh#is_env_override,lib/common.sh#log,lib/common.sh#log_to_file,lib/common.sh#die,lib/common.sh#refuse,lib/common.sh#usage*,lib/common.sh#die_usage,lib/common.sh#lock_here,lib/common.sh#one_at_a_time'
@@ -503,5 +576,6 @@ part branch "--branch: a branch of the origin followed, main again, then the rel
 part rerun "get.sh again: the same answers change nothing" needs install covers 'get.sh,lib/init.py,lib/init_plan.py'
 part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac; xattr as doctor reads a download mark" needs install covers 'lib/codex_state.py,app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
 part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
-part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
+part adopt "bosun adopt for real: a Codex conversation of mine checked, the mask widened, the window added and resumed, then undone" needs install covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-settings,lib/settings.py,lib/codex_state.py,tests/sandbox/codex-stand-in'
+part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
 parts_end

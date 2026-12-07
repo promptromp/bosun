@@ -13,7 +13,8 @@ commands print JSON for it, as described there.
 | `bosun setup [--dry-run]` | Run (or just check) the morning's setup steps from `setup.sh` |
 | `bosun trust [--check\|--revoke] [--any] <dir>...` | Mark repo folders inside the repo mask as trusted by each agent in use, so an unattended start does not stop at its trust prompt (Antigravity has nothing to record: each launch passes its folder as trusted for that session) |
 | `bosun app install [--build]` / `app update` / `app remove` / `app login on\|off` / `app status [--json]` | The menu bar app, `bosun.app` in `~/Applications`: install the publisher's notarized build, keep it current, remove it, turn Open at Login on or off, say what is installed. See [The menu bar app](menu-bar-app.md) and [details](#bosun-app) |
-| `bosun settings get [--json]` / `settings set KEY=VALUE... [--replace-wake] [--json]` | Show or change the settings the menu bar app's Settings window shows: the days, start time, "awake until", starting at login and the update channel. See [Changing settings](#changing-settings) |
+| `bosun settings get [--json]` / `settings set KEY=VALUE... [--replace-wake] [--json]` | Show or change the settings the menu bar app's Settings window shows: the days, start time, "awake until", starting at login and the update channel; also the Mac's name on the phone and the repository mask. Each change says its backup and the `settings set` that undoes it. See [Changing settings](#changing-settings) |
+| `bosun adopt <window> <id> [--harness <agent>] [--add [--model M] [--effort E]] [--replace] [--dry-run]` / `adopt --forget <window> [--dry-run]` | Hand a conversation you started yourself (Claude Code or Codex) to a repo window: its next start resumes it with the adoption prompt instead of starting a new one. `--dry-run` is the read-only preflight; `--add` also writes the window's `sessions.yml` entry, after a backup. Starts nothing. See [Adopting a conversation of yours](#adopting-a-conversation-of-yours) |
 | `bosun phone report [--json]` | The report the phone relay sends the phone, as one JSON object: this Mac's status (running or stopped, the schedule, each window's activity and agent version, whether a newer bosun exists, whether the wake needs a password) and what each waiting window asks (a permission, a question or a dialog), with each orchestrator proposal that waits for your approval (kind `proposal`: at the Mac, or `answerable` for a task's acceptance, a learning change that messages no one, or `gh pr ready|merge` on your own PR, which you approve or reject on the phone behind Face ID; each card says what Approve does). It only reads, also while bosun is stopped. Whether a newer bosun exists and whether the wake needs a password take a moment to learn, so a detached refresh finds them out (cached in `phone-slow.json`) and the first report leaves them out; the wake's password only with `BOSUN_WAKE=1`. Without `--json` it prints the same object, indented. Design: [the phone relay](design/phone-relay.md) |
 | `bosun phone relay on [--bundle <path>] \| off \| status [--json]` | The phone relay as a launchd job. `on` checks the relay's bundle (its bundle id is the publisher's plus `.probe`, its signature whole; a warning, not a refusal, when it is not the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app` (without `--bundle`, the one placed already), writes `BOSUN_DEPLOYMENT` to `bosun.env` if it is unset, then loads the job and checks it is loaded; exit 1 refused. `off` unloads the job and removes its plist, keeping the bundle and the relay's state; quit and stop leave the relay running. `status` shows the job, the Login Items switch (`unknown` until the relay reports it) and the relay's own status, or `relay: null` with why; always exit 0. `bosun uninstall` removes the job, the bundle and the state |
 | `bosun phone answer <ask id> (--choice <label> \| --text -) [--answer <record>] [--json]` | Types the phone's answer into the window that waits at that ask (the report's id), only while it still does: it reads the ask again just before the first key and checks the screen before every key. `--choice` is exactly one of the ask's own labels; `--text -` (stdin) is for a prompt that takes text, on Claude Code's permission No and then the text as a new prompt of its own. Text is noted as bosun's paste, never as the phone's. On a Claude Code window launched with `BOSUN_PHONE_BRIDGE` (on while the relay is), a question or a Bash command is answered through the window's own PermissionRequest hook instead, with no keys (`bosun hook decide`). Exit 0 answered, 1 another answer held the lock, 2 usage, 3 gone or changed (`partial` once a key was pressed; never retried), 4 refused (a dialog, a proposal the phone may not answer, a label not among the ask's, text where none is taken). A proposal's id takes `--choice Approve` or `Reject`, which bosun records in the ledger itself (a task accepted or declined; a call approved for the orchestrator to make once, or dropped; a learning change approved for the orchestrator to apply, or rejected as `bosun learn reject` does), with `--answer`, the phone's record, when given; for it 1 is the ledger refusing writes during an update and 3 changed or settled meanwhile. With `--json`, one object on every exit, with a fixed `reason` on 3 and 4 (`gone`, `changed`, `unverifiable`, `text-not-sent`, `error`, `kind-not-answered`, `label-unknown`, `text-refused`), never screen text; its `confirmed` means the window stopped waiting within 5 s, or for a text answer that the prompt was sent |
@@ -40,7 +41,7 @@ commands print JSON for it, as described there.
 
 | Command | What it does |
 |---|---|
-| `bosun delegate <type>[,<type>] --id <ledger id> --ask "<one line>" [--details ...] [--model M] [--effort E] (--print\|--window W\|--new W DIR\|--start W) [--again]` / `--update <ledger id> --details ... [--window W]` / `--list` | Hand a task to a repo window, with the rules for its task type from `orchestrator/tasks/`, and record the window on each item. Refused while the item's last hand-over waits for a report, unless `--again`. With `BOSUN_KNOWLEDGE_ENABLED=1` the task also carries what the ontology says about its repo and area. `--update` sends an addendum to that window, framed with the item's id and kept in its history; with `--window` it moves the item: the new window gets the whole task, the old one is told to stop. `--update <out-id>` hands an outreach reply to the window holding its parent, and marks it applied. See [Orchestrator](orchestrator.md) |
+| `bosun delegate <type>[,<type>] --id <ledger id> --ask "<one line>" [--details ...] [--model M] [--effort E] (--print\|--window W\|--new W DIR\|--start W) [--again] [--attach PATH ...]` / `--update <ledger id> --details ... [--window W] [--attach PATH ...]` / `--list` | Hand a task to a repo window, with the rules for its task type from `orchestrator/tasks/`, and record the window on each item. Refused while the item's last hand-over waits for a report, unless `--again`. With `BOSUN_KNOWLEDGE_ENABLED=1` the task also carries what the ontology says about its repo and area. `--update` sends an addendum to that window, framed with the item's id and kept in its history; with `--window` it moves the item: the new window gets the whole task, the old one is told to stop. `--update <out-id>` hands an outreach reply to the window holding its parent, and marks it applied. `--attach` hands a file over with the task or update (a screenshot, a log): it is copied into the window's worktrees folder, in `.bosun-attachments/<item>/`, which the window reads without a permission prompt, and the task names the copy; it needs a window, not `--print`, and refuses an `agy` window, a folder outside a git repository, a file over 25 MB, one in bosun's own folders, or one on a hidden path (`~/.ssh`, a `.env`; `~/.claude/uploads/` is fine). A hand-over not delivered takes its copies back. See [Orchestrator](orchestrator.md) |
 | `bosun chores [morning\|check-in] [--dry-run [--fresh\|--continue]]` | Tell the orchestrator to run its chores now, or rehearse them headless with no side effects |
 | `bosun checkin [--loop] [--dry-run]` | Send `/bosun:chores check-in` if the orchestrator is idle and you are not typing (the `checkin` window loops this) |
 | `bosun ledger <command>` | The work ledger: list, show, record and move items, reports, outreach, tasks and links, tickets, workstreams, approvals, checks. See [The ledger](ledger.md) and [the subcommands](#bosun-ledger) |
@@ -547,20 +548,81 @@ proposals whose approved call ran before the PostToolUse hook, by the transcript
 
 See [Ontology](knowledge.md#ontology).
 
+## Adopting a conversation of yours
+
+`bosun adopt` hands a conversation you started yourself, in Claude Code or Codex, to a repo window, so that the
+window resumes it instead of starting a new one. It is the explicit half of
+[your own conversations](design/own-conversations.md): a window never takes a conversation by its title, and takes
+one by its id only through this command. It starts nothing itself; `bosun refresh <window>` opens the window.
+
+```sh
+bosun adopt my-synth <conversation id> --harness codex --add --dry-run   # the preflight: reads only
+bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'               # if the preflight says the mask leaves it out
+bosun adopt my-synth <conversation id> --harness codex --add             # undo: bosun adopt --forget my-synth
+bosun trust ~/Development/my-synth                                       # if it said the agent does not trust the folder (--any if the mask leaves it out)
+bosun refresh my-synth                                                   # opens the window, resuming it
+```
+
+- **The preflight** (`--dry-run`) says a line for each thing it checks: whose the conversation is (a person's, never
+  a script's, a subagent's or a reviewer's) and its file; that no process holds it open (an editor's Codex, a
+  terminal); its folder and that folder's git origin; whether the agent trusts that folder (one it does not would
+  leave the window at the agent's trust screen: it prints the `bosun trust` to run once the window is in
+  `sessions.yml`, since `bosun trust` trusts a folder for the agents it names, and with `--any` when the mask leaves
+  the repository out, since it trusts only what the mask covers otherwise); that the agent is installed and
+  logged in; whether
+  `BOSUN_REPO_MASK` covers the repository, and if not the `bosun settings set` that adds it; what the window has on
+  record; and what it would write. It reads only the head of the agent's file: a Codex session file grows to
+  hundreds of MB.
+- **Refused**, one line each on stderr, with nothing written: a window that cannot be one (letters, digits, `_` and
+  `-`, as `bosun init` asks), the orchestrator or check-in window, a window open in bosun's tmux session (close it first: its conversation changes only while it is
+  closed), an agent other than the window's in `sessions.yml`, an agent not installed, a conversation that is
+  missing, not a person's or held open, a conversation another window has on record (in its agent's table or
+  adopted: a conversation runs in one window only), a folder that is not the window's or no git repository, a
+  window with another conversation on record (without `--replace`; with it, while that one runs), an `--effort`
+  that `bosun launch` would refuse, and while `bosun update` runs.
+  `agy`'s conversations cannot be adopted yet.
+- **What it writes**, holding the windows lock (as `start` and `refresh` do) and `bosun init`'s lock: the
+  adoption record (`adopted.json`), then the conversation under the window's name in its agent's table in the state
+  folder (`codex-sessions.json`, `claude-sessions.json`); a table write that fails takes the record back. With
+  `--replace`, the adoption keeps what it put aside (the table's entry as it was, and the adoption it replaced). With `--add`, the window's entry at the end of
+  `sessions.yml` (name, folder, agent, and `--model` / `--effort` if given), after a backup
+  (`sessions.yml.pre-init-<stamp>`); only when the file read back as bosun reads it is what it was plus that entry,
+  every other line and comment kept, and otherwise it refuses and leaves the file as it is (a list in flow style, an
+  alias, tabs). Each change is printed with how to undo it.
+- **In the window**: its first start resumes the conversation with the adoption prompt (bosun runs it now, nothing
+  is asked yet, nothing from earlier is to be resumed; reply with one line) instead of the drain prompt, and not
+  again once a turn has ended. A conversation that no longer resolves (its file gone, its folder moved) stops the
+  window from starting, with the reason in its error file and in `bosun doctor`, rather than a blank conversation
+  taking its place. A fresh conversation (`BOSUN_FRESH_CONVERSATIONS`) never puts it aside.
+- **`--forget`** takes back the record, the agent's table entry and the `sessions.yml` entry `--add` wrote, while
+  that entry is still as written (one changed since is refused: take it out yourself first). What `--replace` put
+  aside goes back on record (Codex's count of prompts too, so no earlier prompt reads as new), and the undo line it
+  prints says `--replace`. With nothing replaced, the window's next start begins a new conversation, never the
+  forgotten one: on Claude Code a mark stays under the window's name, so the launch does not take the conversation
+  back from the window's own signals once the window has run it. The conversation stays the agent's own and resumes
+  by hand as before. It is refused while the window is open or the conversation held.
+
+Exit status: 0 done (with `--dry-run`: would be done), 1 refused, 2 usage, 75 the windows lock stayed taken or
+`bosun init` or `bosun settings set` was running.
+
 ## Changing settings
 
 `bosun settings` is the one way the menu bar app, and you at a terminal, change bosun's settings without `bosun
 init`. The app never writes `bosun.env`: `set` writes it through `bosun init`'s own writer, with a backup
 (`bosun.env.pre-init-<stamp>` beside it) and every other line and comment kept, and only for the keys it offers:
 `BOSUN_DAYS`, `BOSUN_START_TIME`, `BOSUN_AWAKE_UNTIL`, `BOSUN_START_AT_LOGIN` (`0` or `1`),
-`BOSUN_UPDATE_CHANNEL` (`releases` or `main`) and `BOSUN_MAC_NAME` (this Mac's name on the phone: at most 40
-characters, no `|`, no white space at either end). Anything else (the windows, connectors, agents, models) is `bosun
-init`'s.
+`BOSUN_UPDATE_CHANNEL` (`releases` or `main`), `BOSUN_MAC_NAME` (this Mac's name on the phone: at most 40
+characters, no `|`, no white space at either end) and `BOSUN_REPO_MASK` (the
+[repo mask](orchestrator.md#which-repositories-and-pull-requests): `owner` or `owner/repo` words, globs allowed,
+space-separated; empty for every repository). Each change it prints ends with the backup and the `settings set`
+that puts the old values back (`undo: bosun settings set BOSUN_REPO_MASK=my-org`). Anything else (the windows,
+connectors, agents, models) is `bosun init`'s, or for one window `bosun adopt --add`.
 
 ```sh
 bosun settings get
 bosun settings set BOSUN_START_TIME=09:00 BOSUN_AWAKE_UNTIL=18:00
 bosun settings set BOSUN_UPDATE_CHANNEL=main --json
+bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
 ```
 
 - **`get`** shows each setting's value (what `bosun.env` sets, else the default; none, never the default, when

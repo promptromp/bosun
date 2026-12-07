@@ -88,7 +88,9 @@ in a fresh `bosun pr-threads --awaiting-author`, any round.
 **The repo mask.** `BOSUN_REPO_MASK` limits the orchestrator to matching repositories: a space-separated list of
 `owner/repo` glob patterns, such as `my-org/*` or `my-org other-org/one-repo` (a bare owner means all its repos;
 empty means every repo). It is enforced in code, not just the prompt: `bosun my-prs` filters by it, the ledger
-refuses `review:`, `mypr:` and `ghissue:` items outside it, and `bosun context` only maps matching repos.
+refuses `review:`, `mypr:` and `ghissue:` items outside it, and `bosun context` only maps matching repos. Change it
+with `bosun settings set 'BOSUN_REPO_MASK=my-org my-user/one-repo'`, which checks the words, backs `bosun.env` up
+first and prints the line that puts the old value back.
 
 **Your pull requests.** `bosun my-prs` finds your open pull requests with activity within `BOSUN_MY_PR_WINDOW`
 (default `48h`). Pass `--since 7d`, `--since 2w` or `--since 2026-09-01` for a wider sweep, and `--by created` to go
@@ -151,6 +153,18 @@ text, and marking the pull request ready when the window left it a draft. No tas
 or posts in Slack, Jira or Confluence. The orchestrator hands over `review` and `fix-my-pr` tasks on its own; other
 work (a Slack ask for a code change, say) only once you ask or approve, and so does handing an item over again
 before its window reported, or moving it to another window. Each window reports with `bosun ledger report`.
+
+**A file with a task.** When you give the orchestrator a screenshot or a file for a task (a pasted image, which
+Claude Code keeps under `~/.claude/uploads/`, or any path outside the window's folder), it hands it over with
+`bosun delegate ... --attach <path>`, or `--update <id> --attach <path>` for work already handed over. The file
+is copied into the window's worktrees folder (`<repository>.worktrees/.bosun-attachments/<item>/`), beside the
+repository and never in it, so it is never committed with the work, and the window reads it there without
+stopping at a permission prompt that nobody may be at the Mac to answer. Only a regular file of at most 25 MB,
+outside bosun's own folders and on no hidden path (a dot folder or file such as `~/.ssh`, `~/.aws` or a `.env`,
+as given or where a link leads; `~/.claude/uploads/` is the one exception), is copied. These checks stand in for
+the permission prompt, since the orchestrator runs `bosun delegate` without asking. The task goes only once every
+file is copied, and a hand-over that is not delivered takes its copies back. An `agy` window gets no grant
+to that folder, so `--attach` refuses it. `bosun uninstall` removes the copies.
 
 These rules live in the task's text: a repo window follows them, but neither auto mode nor
 `--dangerously-skip-permissions` technically stops it from doing more. To change a rule, edit the task file;

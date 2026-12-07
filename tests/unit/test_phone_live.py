@@ -247,7 +247,8 @@ def test_watch_names_each_in_use_readers_folders_once_sorted(tmp_path: Path) -> 
 
 
 def test_a_permission_the_answer_cannot_verify_is_a_dialog(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An Edit permission, or a Bash one whose body was cut: the phone gets no buttons, its words kept."""
+    """An Edit or a Read permission, or a Bash one whose body was cut: the phone gets no buttons, its words
+    kept, a title that says it is a permission and a line that says why only the Mac answers it."""
     import types
     from dataclasses import replace
 
@@ -260,25 +261,38 @@ def test_a_permission_the_answer_cannot_verify_is_a_dialog(monkeypatch: pytest.M
     assert reader is not None
     asked: dict[str, Any] = {}
 
-    def read(_agent: Any, _state: Path, window: str) -> Any:
-        return claude_prompts.permission_ask(
-            window, PendingCall("toolu_1", asked["tool"], asked["input"], NOW), NOW
-        )
+    def read(agent: Any, _state: Path, window: str) -> Any:
+        call = PendingCall("toolu_1", asked["tool"], asked["input"], NOW)
+        return claude_prompts.permission_ask(window, call, NOW, folder=agent["cwd"])
 
     profile = replace(claude_state.PROFILE, asks=replace(reader, read=read))
     monkeypatch.setitem(agent_state.AGENTS, "claude", types.SimpleNamespace(PROFILE=profile))
-    entries = [_claude_window(status="waiting")]
-    for tool, tool_input, kind in (
-        ("Bash", {"command": "touch probe-digit"}, "permission"),
-        ("Edit", {"file_path": "/Users/me/acme/a.py"}, "dialog"),
-        ("Bash", {"command": "echo " + "x" * 2000}, "dialog"),
+    window = _claude_window(name="phone", status="waiting")
+    window["agent"]["cwd"] = "/Users/me/acme/phone"
+    long_command = "echo " + "x" * 2000
+    for tool, tool_input, title, why in (
+        ("Bash", {"command": "touch probe-digit"}, "phone wants to run a command", None),
+        (
+            "Edit",
+            {"file_path": "/Users/me/acme/phone/a.py"},
+            "phone wants to change a file",
+            claude_prompts.WHY_TOOL.format(tool="Edit"),
+        ),
+        (
+            "Read",
+            {"file_path": "/Users/me/.claude/uploads/s/shot.png"},
+            "phone wants to read a file outside its folder",
+            claude_prompts.WHY_TOOL.format(tool="Read"),
+        ),
+        ("Bash", {"command": long_command}, "phone wants to run a command", claude_prompts.WHY_LONG_COMMAND),
     ):
         asked.update(tool=tool, input=tool_input)
-        ask = phone_live.window_facts(entries, Path("."), lambda _w: None, NOW)[0].ask
-        assert ask is not None and ask.kind == kind, (tool, ask)
-        if kind == "dialog":
-            assert ask.key == "toolu_1" and ask.yes is None and ask.effect == phone_live.AT_THE_MAC
-            assert ask.title  # what it asks, kept
+        ask = phone_live.window_facts([window], Path("."), lambda _w: None, NOW)[0].ask
+        assert ask is not None and ask.title == title, (tool, ask)
+        assert ask.kind == ("permission" if why is None else "dialog"), (tool, ask)
+        if why is not None:
+            assert ask.key == "toolu_1" and ask.yes is None and ask.effect == why
+            assert "Only the Mac can answer it" in why and len(why) <= claude_prompts.EFFECT_CHARS
 
 
 def test_refresh_slow_writes_the_wake_before_the_update_look(
@@ -397,7 +411,7 @@ def test_a_long_command_is_answerable_only_while_the_agent_s_hook_waits(
     assert (ask.kind, ask.command, ask.yes) == ("permission", command, "Yes")
     asked["waits"] = False
     ask = ask_now()
-    assert (ask.kind, ask.command, ask.effect) == ("dialog", "", phone_live.AT_THE_MAC)
+    assert (ask.kind, ask.command, ask.effect) == ("dialog", "", claude_prompts.WHY_LONG_COMMAND)
     looked, asked["command"], asked["waits"] = asked["looked"], "touch probe-digit", True
     assert ask_now().kind == "permission" and asked["looked"] == looked  # a short one never asks the hook
 
