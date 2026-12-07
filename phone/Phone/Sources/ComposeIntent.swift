@@ -21,8 +21,8 @@ struct ComposeBosunIntent: AppIntent {
 
   /// iCloud's Mac records within this, as the other phrases wait for the asks.
   private static let macsTimeout = 4.0
-  /// The upload within this; past it the phone keeps the compose and From you follows it.
-  private static let sendTimeout = 10.0
+  /// The upload within this; past it the send goes on, the phone keeps the compose and From you follows it.
+  private static let sendTimeout = 8.0
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
     let (_, started) = await IntentSupport.begin("ComposeBosunIntent")
@@ -34,16 +34,17 @@ struct ComposeBosunIntent: AppIntent {
     switch VoiceCompose.plan(text: text, macs: macs) {
     case .refuse(let line):
       events.append(Self.event("refused", line))
-      await Recorder.upload(events, source: Source.app)
+      Self.upload(events)
       return .result(dialog: IntentDialog(stringLiteral: line))
     case .send(let planned, let name):
       (command, mac) = (planned, name)
     }
     let reason = CommandText.sentence(command, mac: mac, updateVersion: nil)
     let (step, path) = try await confirm(reason: reason)
-    if case .stop(let line) = step {
+    guard step == .send else {
+      let line = if case .stop(let said) = step { said } else { VoiceCompose.openTheApp }
       events.append(Self.event("not-sent", "faceid=\(path) \(line)"))
-      await Recorder.upload(events, source: Source.app)
+      Self.upload(events)
       return .result(dialog: IntentDialog(stringLiteral: line))
     }
     // Confirmed: sent last, as the sheet sends, and waited for only so long; the send goes on past the wait.
@@ -53,7 +54,7 @@ struct ComposeBosunIntent: AppIntent {
     let toast = await withTimeout(Self.sendTimeout) { await sending.value }
     let state = toast.map { $0.waiting ? "held" : "sent" } ?? "slow"
     events.append(Self.event(state, "faceid=\(path) command=\(command.commandId) mac=\(command.deployment)"))
-    await Recorder.upload(events, source: Source.app)
+    Self.upload(events)
     return .result(dialog: IntentDialog(stringLiteral: VoiceCompose.said(toast, mac: mac)))
   }
 
@@ -83,6 +84,11 @@ struct ComposeBosunIntent: AppIntent {
     }
     let fetched: [MacRecord]? = await withTimeout(macsTimeout) { try? await PhoneCloud.fetchMacs() }
     return fetched.map { MacForget.visible($0, forgotten: forgotten) }
+  }
+
+  /// The log's upload not waited for, so that Siri speaks at once (the outbox keeps what does not go now).
+  private static func upload(_ events: [Outgoing]) {
+    Task.detached { await Recorder.upload(events, source: Source.app) }
   }
 
   private static func event(_ result: String, _ detail: String) -> Outgoing {

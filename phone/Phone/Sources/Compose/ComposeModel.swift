@@ -21,6 +21,9 @@ final class ComposeModel: ObservableObject {
   @Published private(set) var seen: [String: Date] = [:]
   /// The line that shows for a few seconds after a send: "Sent to Home".
   @Published var toast: ComposeToast?
+  /// The composes being saved in iCloud now: a flush (the network monitor's first report, a refresh) skips them while
+  /// a send's own upload runs.
+  private var uploading: Set<String> = []
   let demo = BosunConfig.demo
   private let monitor = NWPathMonitor()
 
@@ -89,7 +92,10 @@ final class ComposeModel: ObservableObject {
   /// Saves one held compose; `requestedAt` becomes the time of the save, as iCloud's `createdAt` will be.
   @discardableResult
   private func upload(_ id: String) async -> Bool {
-    guard var command = pending.first(where: { $0.id == id && !$0.saved })?.command else { return false }
+    guard !uploading.contains(id), var command = pending.first(where: { $0.id == id && !$0.saved })?.command
+    else { return false }
+    uploading.insert(id)
+    defer { uploading.remove(id) }
     command.requestedAt = Date()
     do {
       let sent = try await PhoneCloud.send(command)
