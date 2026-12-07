@@ -193,6 +193,12 @@ class AdvanceTest(Agents):
         self.advance()
         self.assertEqual([w for w, _ in self.act.made("restart")], ["api"])
 
+    def test_a_busy_window_never_holds_back_a_ready_one(self) -> None:
+        """Each window is decided on its own in a turn: the ready one restarts while the busy one waits."""
+        self.bring({"api": ("repo", Treatment.WAIT), "web": ("repo", Treatment.WAIT)}, api="busy", web="idle")
+        self.assertEqual(self.advance(), ["api", "web"])  # web was started, and has yet to answer
+        self.assertEqual([w for w, _ in self.act.made("restart")], ["web"])
+
     def test_a_window_busy_again_is_not_restarted(self) -> None:
         """Review Focus 5: the plan said restart, but by now it is busy: it is never killed."""
         self.bring({"api": ("repo", Treatment.RESTART)}, api="busy")

@@ -319,6 +319,88 @@ class BringAlongTest(Folder):
             "restarts it for the update",
         )
 
+    @contextlib.contextmanager
+    def clock(self, *at: float) -> Iterator[None]:
+        """time.monotonic() gives each of <at> in turn: the first when the wait begins, then one after
+        each turn."""
+        with mock.patch.object(time, "monotonic", side_effect=list(at)):
+            yield
+
+    def test_a_window_busy_past_the_limit_is_left_to_the_check_in_loop(self) -> None:
+        """The update's own wait never outlasts WAIT_LIMIT_SECONDS: the windows that were ready were brought
+        along in its turns, and the busy one is handed over, named with its status, in the day log too."""
+        logs = self.tmp / "logs"
+        limit = update_windows.WAIT_LIMIT_SECONDS
+        with (
+            mock.patch.dict(os.environ, {"BOSUN_LOG_DIR": str(logs)}),
+            self.clock(0, 1, limit),
+            self.turns(["orchestrator", "api"], ["api"]),
+        ):
+            stopped = self.bring_along()
+        self.assertEqual(self.turned.call_count, 2)
+        self.assertEqual((stopped.step, stopped.pending), ("agents", ("api",)))
+        self.assertTrue(stopped.handed_over)  # the status tells it as owed, no longer running
+        lines = [
+            (
+                "Stopped waiting after 10 min: the check-in loop brings along api, each once its turn is "
+                "over (bosun update advance takes a turn by hand)."
+            ),
+            "  left api: still busy",
+        ]
+        self.assertEqual(self.said[-2:], lines)
+        [log] = logs.glob("update-*.log")
+        self.assertRegex(log.name, r"^update-\d{4}-\d{2}-\d{2}\.log$")
+        logged = [line.split(" [update] ", 1)[1] for line in log.read_text().splitlines()]
+        self.assertEqual(logged, [line.strip() for line in lines])
+
+    def test_before_the_limit_the_wait_goes_on(self) -> None:
+        limit = update_windows.WAIT_LIMIT_SECONDS
+        with self.clock(0, limit - 1, limit - 1), self.turns(["api"], ["api"], []):
+            done = self.bring_along()
+        self.assertEqual((done.step, self.turned.call_count), ("done", 3))
+        self.assertFalse(any(line.startswith("Stopped waiting") for line in self.said))
+
+    def test_at_the_limit_a_window_waiting_for_you_is_named_as_such(self) -> None:
+        with self.clock(0, 5), self.turns({"orchestrator": "waiting", "api": "shell"}):
+            mock.patch.dict(os.environ, {"BOSUN_UPDATE_WAIT_LIMIT_SECONDS": "5"}).start()
+            self.addCleanup(mock.patch.stopall)
+            stopped = self.bring_along()
+        self.assertEqual(stopped.pending, ("orchestrator", "api"))
+        self.assertEqual(
+            self.said[-3:],
+            [
+                (
+                    "Stopped waiting after 5 s: the check-in loop brings along orchestrator, api, each once "
+                    "its turn is over (bosun update advance takes a turn by hand)."
+                ),
+                "  left api: still shell",
+                (
+                    "  orchestrator waits for your answer at its prompt; once you answer, the check-in loop "
+                    "asks it to re-read its prompts for the update"
+                ),
+            ],
+        )
+
+    def test_without_a_log_folder_or_with_one_that_cannot_be_written_nothing_fails(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BOSUN_LOG_DIR", None)
+            update_windows.log_lines(["a line"])
+        blocked = self.tmp / "a-file"
+        blocked.write_text("")
+        with mock.patch.dict(os.environ, {"BOSUN_LOG_DIR": str(blocked / "logs")}):
+            update_windows.log_lines(["a line"])
+
+    def test_the_limit_is_wait_limit_seconds_unless_the_tests_knob_says(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BOSUN_UPDATE_WAIT_LIMIT_SECONDS", None)
+            self.assertEqual(update_windows.wait_limit_seconds(), 600)
+        for value, seconds in (("2", 2.0), ("soon", 600), ("0", 600), ("-3", 600)):
+            with (
+                self.subTest(value=value),
+                mock.patch.dict(os.environ, {"BOSUN_UPDATE_WAIT_LIMIT_SECONDS": value}),
+            ):
+                self.assertEqual(update_windows.wait_limit_seconds(), seconds)
+
     def test_a_ctrl_c_hands_the_windows_over_too(self) -> None:
         with self.turns(["api"]) as slept:
             slept.side_effect = lambda _: os.kill(os.getpid(), signal.SIGINT)

@@ -1557,6 +1557,30 @@ class AgentsCommandTest(World):
         (self.state / update_state.STATE_FILE).unlink()
         self.assertEqual(self.main(*argv), (0, "", ""))
 
+    def test_after_update_names_each_window_still_owed_its_turn_for_bosun_doctor(self) -> None:
+        """A busy window the update's wait handed over: a `window` line each, until the check-in loop
+        brought it along; none while the update's own run still waits for it."""
+        record = self.record(
+            "agents",
+            pending=("api", "orchestrator"),
+            windows={"api": ("repo", "restart"), "orchestrator": ("orchestrator", "re-read")},
+        )
+        argv = ("after-update", "--state-dir", str(self.state), "--config-dir", str(self.config))
+        with mock.patch.object(update_state, "record_runs", return_value=False):
+            self.assertEqual(
+                self.main(*argv),
+                (
+                    0,
+                    "window\tapi restarts for the update\n"  # noqa: ISC004 - one output, two lines
+                    "window\torchestrator re-reads its prompts for the update\n",
+                    "",
+                ),
+            )
+        with mock.patch.object(update_state, "record_runs", return_value=True):
+            self.assertEqual(self.main(*argv), (0, "", ""))
+        update_state.write(self.state, update_state.advanced(record, "done", pending=()))
+        self.assertEqual(self.main(*argv), (0, "", ""))
+
     def test_after_update_gives_a_new_key_s_note_where_it_holds(self) -> None:
         """A third column: the note of a key at its default. A kept key bosun.env does not set (no
         bosun.env to write it to) is at its default too, so its note ("keeps every connector") would be

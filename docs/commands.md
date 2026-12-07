@@ -344,8 +344,10 @@ or an update holds it, and a watchdog job that never ran warns three intervals a
   plugin managed settings force on and a settings file that does not parse (what it says of plugins is not read),
   and says a window with a list does not start while `installed_plugins.json` does not parse. See
   [Plugins](configuration.md#plugins-which-of-yours-each-window-loads).
-- **What the last `bosun update` left to you**: what to change by hand in your own files (warns), and the config keys
-  it added that `bosun.env` does not set, with the value each has now and what it means.
+- **What the last `bosun update` left to you**: what to change by hand in your own files (warns), the config keys
+  it added that `bosun.env` does not set, with the value each has now and what it means, and each window it left to
+  the check-in loop that is still owed its restart (warns: a window busy past the update's 10-minute wait, or
+  waiting for your answer), until the loop has brought it along.
 - **The phone relay**: "not installed", "off" (its bundle placed, its job not loaded), or running with its last
   good poll and last error. A job that is loaded but not running warns. A relay that cannot give its own status
   (none, a failure, no answer within 10 seconds) is said with why, not as an error.

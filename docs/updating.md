@@ -45,13 +45,23 @@ How it works: [design note](design/update.md).
 | Nothing it was started with changed (most updates) | Leaves it alone: its next `bosun` command runs the new version |
 | Only the orchestrator's prompts changed (`policy.md`, the task files) | Asks the orchestrator to re-read them once it is idle |
 | Something it was started with changed (its settings, hooks, plugin) | Restarts it on the new version once it is idle, in the same conversation. If only background work runs there, it first asks the window to list that work, and passes the list back after the restart, as a restart ends it |
-| Busy, or someone typing in it | Waits until it is done |
+| Busy, or someone typing in it | Waits until it is done, for 10 minutes at most; then leaves it to the check-in loop (below), which restarts it once it is idle |
 | Waiting for your answer (a permission prompt or a question, or one of the agent's own screens: a dialog, or folder trust or sign-in) | Never touches it until you answer. If only such windows are left, the update stops waiting and leaves them to the check-in loop (below) |
 | One bosun did not start (a shell or a Claude you opened in its tmux session, outside `sessions.yml`) | Leaves it as it is, and says so in the plan |
 
 Each window gets a prompt to check for anything it missed and carry on, and answers with its status. The update
 waits for every answer and says which windows it is waiting for. Ctrl-C stops that wait, and the check-in loop
-brings the rest along once each is idle. A window opened while you answer, or during the update, is brought
+brings the rest along once each is idle. A busy window never ends the wait by itself either: the windows that are
+ready are brought along meanwhile, and after 10 minutes the update stops waiting on its own and names each window
+it left and why, in its day log too (`update-YYYY-MM-DD.log` in the log folder), so nobody has to press Ctrl-C:
+
+```text
+Stopped waiting after 10 min: the check-in loop brings along api, each once its turn is over (bosun update advance takes a turn by hand).
+  left api: still busy
+```
+
+`bosun status` and `bosun doctor` list each window still owed its restart until the check-in loop has brought it
+along. A window opened while you answer, or during the update, is brought
 along too; one opened after it runs the new version from its next `bosun` command, and keeps what it was started
 with.
 

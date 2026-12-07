@@ -74,6 +74,7 @@ import agent_files
 import awake
 import console_sessions
 import quit_state
+import update_agents
 import watchdog
 
 
@@ -494,11 +495,7 @@ def state_lines(facts: StatusFacts, count: int, waiting: list[str], now: datetim
 
 
 # What a window an update handed over still gets, and when (OWED_WHEN: by its status now).
-OWED_WHAT = {
-    "restart": "restarts for the update",
-    "re-read": "re-reads its prompts for the update",
-    "answer": "carries on with the update",
-}
+OWED_WHAT = update_agents.OWED_WHAT
 OWED_WHEN = {"waiting": "once you answer it"}
 OWED_LATER = "once its turn is over"
 
