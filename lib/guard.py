@@ -165,11 +165,12 @@ WRITE_VERBS = {
 }
 COMMAND_SEPARATORS = {"&&", "||", ";", "|", "&", "\n", "(", ")"}
 TEXT_COMMANDS = {"delegate", "send"}
-# Ledger subcommands whose text often quotes other people (a reply, an outgoing message, a task's
-# title and ask, a decision's question, options and my answer, a link's via, a fold's note, a ticket's status
-# and title as the tracker shows them).
+# Ledger subcommands whose text often quotes other people (a reply, a reply on the phone, an outgoing message,
+# a task's title and ask, a decision's question, options and my answer, a link's via, a fold's note, a
+# ticket's status and title as the tracker shows them).
 LEDGER_TEXT_COMMANDS = {
     "reach-out",
+    "reply",
     "ask",
     "replied",
     "decide",
@@ -206,12 +207,14 @@ VIA_RELAY = "BOSUN_VIA_RELAY"
 RELAY_SWITCHES = frozenset({"on", "off"})
 PHONE_ONLY = (
     "only the phone relay answers a window's prompt or approves or rejects a proposal for the phone (bosun "
-    "phone answer, which records my approval from the phone), turns the relay on or off (bosun phone relay "
+    "phone answer, which records my approval from the phone), files a task I composed there (bosun phone "
+    "compose, which accepts it as mine), turns the relay on or off (bosun phone relay "
     "on|off; I do that at the Mac) or sends as the relay (BOSUN_VIA_RELAY): a message so sent would count "
     "as mine, from the phone. Ask me instead"
 )
-# bosun phone answer's code, which no command but `bosun phone answer` runs (the relay's, as PHONE_ONLY).
-PHONE_ANSWER_CODE = frozenset({"bosun-phone", "phone_live.py", "phone_proposals.py"})
+# bosun phone answer's and compose's code, which no command but those two runs (the relay's, as PHONE_ONLY).
+PHONE_ANSWER_CODE = frozenset({"bosun-phone", "phone_live.py", "phone_proposals.py", "phone_compose.py"})
+PHONE_ONLY_COMMANDS = frozenset({"answer", "compose"})
 MIN_COMMAND_WORDS = 2
 MCP_NAME_PARTS = 3  # mcp__<server>__<tool>
 # Where a tool's name breaks into words: "_", "-", and before an upper-case letter that follows a lower-case
@@ -1212,22 +1215,25 @@ def names_via_relay(parsed: Parsed) -> bool:
 
 
 def phone_only(words: list[str]) -> str | None:
-    """What only the phone relay may run: bosun phone answer, bosun phone relay on|off, and bosun phone's
-    code run directly (PHONE_ANSWER_CODE; a command naming BOSUN_VIA_RELAY is forbidden_bash's, whole)."""
+    """What only the phone relay may run: bosun phone answer and compose, bosun phone relay on|off, and bosun
+    phone's code run directly (PHONE_ANSWER_CODE; a command naming BOSUN_VIA_RELAY is forbidden_bash's,
+    whole)."""
     if any(command_name(word) in PHONE_ANSWER_CODE for word in words):
         return PHONE_ONLY  # bosun phone's own code run directly: the libexec script or its Python
     return PHONE_ONLY if _phone_subcommand_only(words) else None
 
 
 def _phone_subcommand_only(words: list[str]) -> bool:
-    """`bosun phone answer` or `bosun phone relay on|off`, the subcommand being the first word that is no
-    option: `bosun phone --json answer ...` answers too."""
+    """`bosun phone answer`, `bosun phone compose` or `bosun phone relay on|off`, the subcommand being the
+    first word that is no option: `bosun phone --json answer ...` answers too."""
     if not is_bosun(words, "phone") or len(words) <= MIN_COMMAND_WORDS:
         return False
     at = next((n for n in range(MIN_COMMAND_WORDS, len(words)) if not words[n].startswith("-")), None)
     if at is None:
         return False
-    return words[at] == "answer" or (words[at] == "relay" and bool(RELAY_SWITCHES & set(words[at + 1 :])))
+    return words[at] in PHONE_ONLY_COMMANDS or (
+        words[at] == "relay" and bool(RELAY_SWITCHES & set(words[at + 1 :]))
+    )
 
 
 def carries_text(words: list[str]) -> bool:

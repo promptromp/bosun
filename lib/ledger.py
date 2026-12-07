@@ -2043,6 +2043,31 @@ def cmd_note(args: argparse.Namespace) -> str:
     return f"ok: noted on {args.id}"
 
 
+# The orchestrator's reply on an item I composed on the phone (`ledger reply`): a quiet line in the item's
+# thread on the phone, local to the Mac (ledger_changes.LOCAL_HISTORY_EVENTS), never a question (that is a
+# decision).
+COMPOSE_EVENT = "phone-compose"
+REPLY_EVENT = "reply"
+REPLY_MAX = 2000
+
+
+def cmd_reply(args: argparse.Namespace) -> str:
+    text = read_stdin("reply") if args.text == STDIN else args.text.strip()
+    if not text:
+        raise LedgerError("a reply needs its text")
+    if len(text) > REPLY_MAX:
+        raise LedgerError(f"a reply is at most {REPLY_MAX:,} characters ({len(text):,}); the phone shows 600")
+    with locked_ledger(write=True) as ledger:
+        item = get_item(ledger, args.id)
+        if not any(entry.get("event") == COMPOSE_EVENT for entry in item["history"]):
+            raise LedgerError(
+                f"{args.id} was not composed on the phone; "
+                "a reply goes to the thread of an item I sent from it"
+            )
+        record(item, REPLY_EVENT, redact.redact(text))
+    return f"ok: replied on {args.id} (the phone shows it in the item's thread)"
+
+
 STDIN = "-"
 SPEC_OPTIONS = ("send", "run", "tool")
 SPEC_PARTS = ("channel", "thread", "text", "args_json")
@@ -2506,6 +2531,9 @@ def approval_note(approval: dict[str, Any]) -> str:
 
 
 PHONE_APPROVAL_NOTE = "Approve, on the phone (Face ID)"
+# The acceptance of a task I composed on the phone and sent behind Face ID (lib/phone_compose.py): my yes,
+# never my words, which stay in its local `phone-compose` entry.
+PHONE_COMPOSE_NOTE = "Sent from the phone (Face ID)"
 
 
 def use_approval(
@@ -5293,6 +5321,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
         ],
     ),
     "note": (cmd_note, [(("id",), {}), (("text",), {})]),
+    "reply": (cmd_reply, [(("id",), {}), (("text",), {})]),
     "report": (
         cmd_report,
         [

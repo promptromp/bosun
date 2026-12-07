@@ -20,6 +20,12 @@ STATUS_VERSION = 1
 # A window's activity line: the phone clamps a Working row to two lines itself, so this only bounds it; a
 # longer line is cut at a word boundary and ends with an ellipsis (doing_line), never inside a word.
 DOING_MAX = 120
+COMPOSE_VERSION = 1  # status.compose: this bosun takes the phone's compose command (lib/phone_compose.py)
+COMPOSED_MAX = 20  # the items composed on the phone the status sends, newest first
+COMPOSED_TEXT_MAX = 600  # my words, and each thread line
+COMPOSED_SUMMARY_MAX = 300
+COMPOSED_CHILDREN_MAX = 10
+COMPOSED_THREAD_MAX = 10  # the last lines, oldest first
 ELLIPSIS = "\u2026"
 HOLD_IDLE_SECONDS = 60  # an ask is sent once the Mac has been idle this long...
 HOLD_WAIT_SECONDS = (
@@ -120,6 +126,50 @@ class DecisionFacts:
 
 
 @dataclass(frozen=True)
+class ThreadFacts:
+    """One line of a composed item's thread: the orchestrator's reply, or mine from the phone (redacted)."""
+
+    at: datetime
+    sender: str  # bosun | you
+    text: str
+
+
+@dataclass(frozen=True)
+class ChildFacts:
+    """What a composed item started: a spawned task, a PR it produces, its outreach, a decision."""
+
+    item_id: str
+    kind: str
+    title: str
+    state: str
+    needs_you: bool
+    url: str = ""
+
+
+@dataclass(frozen=True)
+class ComposedFacts:
+    """An item I composed on the phone (lib/phone_compose.py), open or closed lately. The texts are already
+    redacted; every datetime is tz-aware (a naive one is taken as UTC)."""
+
+    item_id: str
+    command: str  # the phone's Command record it came from
+    title: str
+    text: str  # my words
+    state: str
+    open: bool
+    since: datetime
+    updated: datetime
+    hint: str = ""
+    project: str = ""
+    window: str = ""  # the window I hinted at
+    working_in: str = ""  # the window it is delegated to, while it is
+    summary: str = ""  # the last report's summary
+    needs_you: bool = False
+    children: tuple[ChildFacts, ...] = ()
+    thread: tuple[ThreadFacts, ...] = ()
+
+
+@dataclass(frozen=True)
 class PhoneFacts:
     """The Mac's facts; every datetime is tz-aware (a naive one is taken as UTC)."""
 
@@ -138,6 +188,8 @@ class PhoneFacts:
     window: str = ""  # the orchestrator's window (BOSUN_ORCHESTRATOR), where a proposal is approved
     proposals: tuple[ProposalFacts, ...] = field(default=())
     decisions: tuple[DecisionFacts, ...] = field(default=())
+    composed: tuple[ComposedFacts, ...] | None = None  # None: not read (the report leaves compose out)
+    projects: tuple[str, ...] = ()  # what a compose may hint at: each repo window's folder name
 
 
 def _aware(moment: datetime) -> datetime:
@@ -210,7 +262,65 @@ def _status(facts: PhoneFacts) -> dict[str, Any]:
         status["updateAvailable"] = facts.update_available
     if facts.wake_locked is not None:
         status["wakeNeedsPassword"] = facts.wake_locked
+    status.update(_compose_status(facts))
     return status
+
+
+def _compose_status(facts: PhoneFacts) -> dict[str, Any]:
+    """What a compose needs: that this bosun takes one, what it may hint at, and what I composed."""
+    if facts.composed is None:
+        return {}
+    return {
+        "compose": COMPOSE_VERSION,
+        "projects": sorted(set(facts.projects)),
+        "items": [_composed(item) for item in facts.composed[:COMPOSED_MAX]],
+    }
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + ELLIPSIS
+
+
+def _child(child: ChildFacts) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "id": child.item_id,
+        "kind": child.kind,
+        "title": _cut(child.title, COMPOSED_SUMMARY_MAX),
+        "state": child.state,
+        "needsYou": child.needs_you,
+    }
+    if child.url:
+        entry["url"] = child.url
+    return entry
+
+
+def _composed(item: ComposedFacts) -> dict[str, Any]:
+    """An item I composed on the phone, as the phone's From you shows it (docs/design/phone-relay.md)."""
+    entry: dict[str, Any] = {
+        "id": item.item_id,
+        "command": item.command,
+        "title": _cut(item.title, COMPOSED_SUMMARY_MAX),
+        "text": _cut(item.text, COMPOSED_TEXT_MAX),
+        "state": item.state,
+        "open": item.open,
+        "needsYou": item.needs_you,
+        "since": _time(item.since),
+        "updated": _time(item.updated),
+        "children": [_child(child) for child in item.children[:COMPOSED_CHILDREN_MAX]],
+        "thread": [
+            {"at": _time(line.at), "from": line.sender, "text": _cut(line.text, COMPOSED_TEXT_MAX)}
+            for line in item.thread[-COMPOSED_THREAD_MAX:]
+        ],
+    }
+    given = {
+        "hint": item.hint,
+        "project": item.project,
+        "window": item.window,
+        "workingIn": item.working_in,
+        "summary": _cut(item.summary, COMPOSED_SUMMARY_MAX),
+    }
+    entry.update({key: value for key, value in given.items() if value})
+    return entry
 
 
 def _category(ask: Ask) -> str:

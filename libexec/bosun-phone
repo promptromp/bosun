@@ -1,6 +1,7 @@
 #!/bin/bash
 # Usage: bosun phone report [--json]
 #        bosun phone answer <ask id> (--choice <label> | --text -) [--answer <record>] [--json]
+#        bosun phone compose --command <record> [--late] [--json]   (the relay's: new work from the phone, on stdin)
 #        bosun phone relay on [--bundle <path>] | off | status [--json]
 #
 # What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
@@ -37,6 +38,17 @@
 #           proposal the phone may not answer). For a proposal or a decision, 3 is "changed or settled
 #           meanwhile", 1 the ledger refusing writes during an update.
 #           With --json it prints one object on every exit.
+#   compose new work I composed on the phone (docs/design/phone-relay.md, "Compose on the phone"), run only by the
+#           relay: the phone's arguments as a JSON object on stdin (text; hint task|question|reach-out|note, project,
+#           window; or item, a reply on an item I composed), --command the phone's Command record. It files a task:
+#           item with my words as its ask, accepted in the same write (Send behind Face ID is my yes; evidence
+#           "user: Sent from the phone (Face ID)", never the words), or with --late (the relay's: claimed an hour or
+#           more after I sent it) left proposed, with a proposal to accept it that reaches the phone as a card. A
+#           reply is a phone-note on the item, never an approval. A retry of the same record files nothing again.
+#           Then the orchestrator is told (a phone-answer event, or with events off a phone message). Always one
+#           JSON object: {exit, item, state (accepted, proposed or noted), repeat, error}. Exit 0: filed or noted;
+#           1: the ledger takes no writes now; 2: usage; 3: the reply's item is gone or was not composed on the
+#           phone; 4: the words refused (empty, over 2,000 characters, starting with /, ! or #).
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
 #           signature whole) and placed at ~/.local/share/bosun-relay/BosunRelay.app, a warning when it is not
@@ -201,6 +213,11 @@ case "${1:-}" in
   answer)
     shift
     answer "$@"
+    ;;
+  compose)
+    shift
+    unset BOSUN_VIA_RELAY # what it records is bosun's own, never a message sent as the relay
+    phone_live compose "$@"
     ;;
   relay)
     shift

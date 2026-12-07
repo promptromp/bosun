@@ -1,0 +1,90 @@
+{
+  "asks": [],
+  "contract": 1,
+  "mac": {
+    "id": "acme-laptop",
+    "name": "acme-laptop",
+    "status": {
+      "activity": [],
+      "agents": [],
+      "bosunVersion": "2026.12.1",
+      "compose": 1,
+      "items": [
+        {
+          "children": [],
+          "command": "cmd-1796380200-0a1b2c",
+          "id": "task:2026-12-04/k5m2qa",
+          "needsYou": true,
+          "open": true,
+          "since": "2026-12-04T09:10:00Z",
+          "state": "proposed",
+          "text": "Did the nightly export ever get its VAT column? If not, add it.",
+          "thread": [],
+          "title": "Add the VAT column to the CSV export",
+          "updated": "2026-12-04T09:10:00Z"
+        },
+        {
+          "children": [
+            {
+              "id": "mypr:acme/exporter#12",
+              "kind": "my-pr",
+              "needsYou": false,
+              "state": "open",
+              "title": "Stream large files in chunks",
+              "url": "https://github.com/acme/exporter/pull/12"
+            }
+          ],
+          "command": "cmd-1796376600-3d4e5f",
+          "hint": "task",
+          "id": "task:2026-12-04/r7t3wx",
+          "needsYou": false,
+          "open": true,
+          "project": "acme-exporter",
+          "since": "2026-12-04T08:10:00Z",
+          "state": "delegated",
+          "summary": "Streams the file in chunks; the tests pass, CI pending.",
+          "text": "The nightly export fails on large files since Friday's release. Find out why and fix it.",
+          "thread": [
+            {
+              "at": "2026-12-04T08:12:00Z",
+              "from": "bosun",
+              "text": "Handed to acme-api; it reproduces the failure first."
+            },
+            {
+              "at": "2026-12-04T08:30:00Z",
+              "from": "you",
+              "text": "Keep the old format for the March files."
+            },
+            {
+              "at": "2026-12-04T09:20:00Z",
+              "from": "bosun",
+              "text": "PR #12 is up; CI is running."
+            }
+          ],
+          "title": "Stream large files in the invoice exporter",
+          "updated": "2026-12-04T09:20:00Z",
+          "window": "acme-api",
+          "workingIn": "acme-api"
+        }
+      ],
+      "name": "Acme laptop",
+      "projects": [
+        "acme-exporter",
+        "acme-web"
+      ],
+      "running": true,
+      "schedule": {
+        "awakeUntil": "18:00",
+        "days": "MTWRF",
+        "start": "09:00",
+        "startAtLogin": true
+      },
+      "since": "2026-12-04T08:00:00Z",
+      "version": 1,
+      "windows": []
+    }
+  },
+  "watch": [
+    "/Users/me/.local/state/bosun/signals"
+  ]
+}

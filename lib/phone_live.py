@@ -46,6 +46,7 @@ import events
 import install_paths
 import pane_input
 import phone_answer
+import phone_compose
 import phone_decisions
 import phone_notes
 import phone_proposals
@@ -405,6 +406,15 @@ def sessions(run: Run, bosun: str) -> list[Mapping[str, Any]]:
     return [entry for entry in found if isinstance(entry, Mapping)] if isinstance(found, list) else []
 
 
+REPO_WINDOW_KINDS = frozenset({"session", "extra"})  # `bosun sessions --json`'s kinds of a repo window
+
+
+def projects(entries: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
+    """What a compose may hint at: each repo window's folder name, sorted (the orchestrator resolves it)."""
+    names = {Path(str(e.get("dir") or "")).name for e in entries if e.get("kind") in REPO_WINDOW_KINDS}
+    return tuple(sorted(name for name in names if name))
+
+
 def facts(
     env: Mapping[str, str],
     now: datetime,
@@ -437,6 +447,8 @@ def facts(
         window=env.get("BOSUN_ORCHESTRATOR") or "",
         proposals=phone_proposals.proposal_facts(items),
         decisions=phone_decisions.decision_facts(items),
+        composed=phone_compose.composed_facts(items, now),
+        projects=projects(entries),
     )
 
 
@@ -710,7 +722,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def compose_command(env: Mapping[str, str], argv: Sequence[str]) -> int:
+    """`bosun phone compose` (the relay's): its own arguments, so that every exit prints one JSON object."""
+    result = phone_compose.main(argv, sys.stdin.read(), env, send_from_phone)
+    print(json.dumps(result.json()))
+    return result.exit
+
+
 def main(argv: Sequence[str]) -> int:
+    if argv[:1] == ["compose"]:
+        return compose_command(os.environ, argv[1:])
     args = build_parser().parse_args(list(argv))
     now = datetime.now(UTC)
     if args.command == "report":
