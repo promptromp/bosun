@@ -432,6 +432,16 @@ uninstall() {
   check "... the jobs" launchctl print "$DOMAIN/$LABEL"
   check "... the wake" bash -c 'pmset -g sched | grep -i -A3 "repeating" | grep -iq wake'
 
+  echo "a file handed over with a task (delegate --attach), which the final uninstall takes away"
+  local worktrees="$HOME/Development/acme-api.worktrees"
+  printf 'png' >"$HOME/Desktop/shot.png"
+  "$bosun" ledger upsert 'slack:C0000000001/1700000001.000001' --kind mention --title 'Look at the totals' >/dev/null
+  check "--attach copies it into the window's worktrees folder, beside the repository" bash -c '
+    BOSUN_SEND_DRY_RUN=1 "$1" delegate investigate --id "slack:C0000000001/1700000001.000001" --ask "check the totals" \
+      --window acme-api --attach "$2" >/dev/null 2>&1 && cmp -s "$2" "$3/.bosun-attachments/slack-C0000000001-1700000001.000001/shot.png"' \
+    _ "$bosun" "$HOME/Desktop/shot.png" "$worktrees"
+  check "... and never into the repository" test ! -e "$HOME/Development/acme-api/.bosun-attachments"
+
   echo "a wake that is not bosun's"
   sudo pmset repeat wakeorpoweron MTWRFSU 03:17:00
   check "uninstall leaves it" bash -c '"$1" uninstall --yes --purge >"$2" 2>&1; pmset -g sched | grep -i -A3 "repeating" | grep -q "3:17AM"' _ "$bosun" "$out"
@@ -440,6 +450,7 @@ uninstall() {
   sudo pmset repeat cancel
   jobs_are_gone
   check "the job that runs --now is unloaded and its plist gone too" bash -c '! launchctl print "$1" && [ ! -e "$2" ]' _ "$DOMAIN/$LABEL.now" "$HOME/Library/LaunchAgents/$LABEL.now.plist"
+  check "the copies delegate --attach made are gone, and the worktrees folder with them" test ! -e "$worktrees"
   check "the state folder is gone" test ! -e "$state"
   check "the config folder is gone" test ! -e "$CONFIG"
   check "nothing named bosun is left in this home folder" bash -c '[ -z "$1" ] || { echo "$1"; exit 1; }' _ "$(named_bosun)"
@@ -503,5 +514,5 @@ part branch "--branch: a branch of the origin followed, main again, then the rel
 part rerun "get.sh again: the same answers change nothing" needs install covers 'get.sh,lib/init.py,lib/init_plan.py'
 part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac; xattr as doctor reads a download mark" needs install covers 'lib/codex_state.py,app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
 part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
-part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
+part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
 parts_end
