@@ -8191,7 +8191,7 @@ ad start >/dev/null
 check "start starts the window sessions.yml lists" wait_for 60 bash -c 'tmux -L "$1" list-windows -t =adopt -F "#{window_name}" | grep -qx ad-docs' _ "$AD_SOCKET"
 ad_out="$(ad adopt ad-cx "$AD_ID" --harness codex --add)"
 check "adopt --add exits 0, saying each change" contains "$ad_out" "sessions.yml  added ad-cx's entry"
-check "... records the conversation as the window's, with no prompts of it as new" bash -c '[ "$(jq -c ".\"ad-cx\"" "$1")" = "$(jq -cn --arg id "$2" --arg cwd "$3" "{id: \$id, cwd: \$cwd}")" ]' _ "$AD/state/codex-sessions.json" "$AD_ID" "$AD_REPO"
+check "... records the conversation as the window's, with no prompts of it as new" bash -c 'jq -e --arg id "$2" --arg cwd "$3" "$4" "$1" >/dev/null' _ "$AD/state/codex-sessions.json" "$AD_ID" "$AD_REPO" '."ad-cx" == {id: $id, cwd: $cwd}'
 ad_backup="$(find "$AD/config" -name "sessions.yml.pre-init-*" | head -1)"
 check "... backs sessions.yml up first" cmp -s "$ad_backup" "$AD/sessions-before.yml"
 check "... keeps every line it had, the comments too, and adds the entry after them" bash -c '
