@@ -2700,7 +2700,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2792,6 +2792,43 @@ check "... an option from the phone decides it, the phone's record as its eviden
   _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_ask" "$decision_id"
 pp phone report --json </dev/null >"$WORK/phone-decision-2.json"
 check "... and leaves the report" jq -e --arg d "$decision_id" '[.asks[] | select(.item == $d)] == []' "$WORK/phone-decision-2.json"
+# Compose on the phone (bosun phone compose, the relay's): a task filed and accepted by bosun, a reply, the thread.
+check "compose files a task accepted on the phone, its words the ask, in one JSON object" bash -c '
+  out="$(printf "%s" "{\"text\":\"Find why the nightly export fails on large files.\",\"hint\":\"task\",\"project\":\"acme-web\"}" |
+    BOSUN_STATE_DIR="$2" "$1" phone compose --command cmd-smoke-1 --json)" &&
+    jq -e ".exit == 0 and .state == \"accepted\" and .repeat == false and (.item | startswith(\"task:\"))" <<<"$out" >/dev/null &&
+    jq -e --arg i "$(jq -r .item <<<"$out")" ".items[\$i] | .state == \"accepted\" and .fields.ask == \"Find why the nightly export fails on large files.\"
+      and .fields.via == \"user: Sent from the phone (Face ID)\"" "$2/ledger.json" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state"
+compose_item="$(jq -r '[.items[] | select(.fields.ask == "Find why the nightly export fails on large files.")][0].id' "$WORK/phone-proposal-state/ledger.json")"
+check "... a retry of the same record files nothing again" bash -c '
+  out="$(printf "%s" "{\"text\":\"Find why the nightly export fails on large files.\"}" | BOSUN_STATE_DIR="$2" "$1" phone compose --command cmd-smoke-1 --json)" &&
+    jq -e --arg i "$3" ".exit == 0 and .repeat == true and .item == \$i" <<<"$out" >/dev/null &&
+    [ "$(jq "[.items[] | select(.fields.ask == \"Find why the nightly export fails on large files.\")] | length" "$2/ledger.json")" = 1 ]' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$compose_item"
+check "... late, it stays proposed, a card to approve on the phone" bash -c '
+  out="$(printf "%s" "{\"text\":\"Add the VAT column to the CSV export.\"}" | BOSUN_STATE_DIR="$2" "$1" phone compose --command cmd-smoke-2 --late --json)" &&
+    jq -e ".exit == 0 and .state == \"proposed\"" <<<"$out" >/dev/null &&
+    BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone report --json </dev/null |
+      jq -e --arg i "$(jq -r .item <<<"$out")" "[.asks[] | select(.item == \$i and .kind == \"proposal\" and .answerable)] | length == 1" >/dev/null' \
+  _ "$BOSUN" "$WORK/phone-proposal-state"
+check "... a reply is a note on the item, never its approval" bash -c '
+  out="$(printf "%s" "{\"text\":\"Keep the old format for March.\",\"item\":\"$3\"}" | BOSUN_STATE_DIR="$2" "$1" phone compose --command cmd-smoke-3 --json)" &&
+    jq -e --arg i "$3" ".exit == 0 and .state == \"noted\" and .item == \$i" <<<"$out" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$compose_item"
+pp ledger upsert 'task:2026-12-07/abcdef' --kind task --title "Filed at the Mac" >/dev/null
+check "... a reply on a task not composed on the phone is gone (3)" bash -c '
+  printf "%s" "{\"text\":\"hello\",\"item\":\"task:2026-12-07/abcdef\"}" | BOSUN_STATE_DIR="$2" "$1" phone compose --command cmd-smoke-4 --json >/dev/null; [ $? -eq 3 ]' \
+  _ "$BOSUN" "$WORK/phone-proposal-state"
+check "... and an unknown hint is usage (2)" bash -c '
+  printf "%s" "{\"text\":\"hello\",\"hint\":\"order\"}" | BOSUN_STATE_DIR="$2" "$1" phone compose --command cmd-smoke-5 --json >/dev/null; [ $? -eq 2 ]' \
+  _ "$BOSUN" "$WORK/phone-proposal-state"
+pp ledger reply "$compose_item" "Handed to acme-web; it reproduces the failure first." >/dev/null
+check "ledger reply refuses an item not composed on the phone" fails_with "was not composed on the phone" \
+  env BOSUN_STATE_DIR="$WORK/phone-proposal-state" "$BOSUN" ledger reply 'task:2026-12-07/abcdef' "hello"
+check "the report says compose is taken, and carries the item with its thread" bash -c '
+  BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone report --json </dev/null | jq -e --arg i "$3" "
+    .mac.status.compose == 1 and (.mac.status.items | map(.id) | index(\$i) != null) and
+    ([.mac.status.items[] | select(.id == \$i)][0] | .hint == \"task\" and .project == \"acme-web\"
+      and ([.thread[] | .from] == [\"you\", \"bosun\"]))" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$compose_item"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
