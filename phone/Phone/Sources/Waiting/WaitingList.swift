@@ -1,8 +1,9 @@
-// The Waiting list: the headline, the "Needs you" cards with their fold, and the snoozed row.
+// The Waiting list: the headline, the "Needs you" cards with their fold, the snoozed row, From you and Working.
 import SwiftUI
 
 struct WaitingList: View {
   @EnvironmentObject var model: PhoneModel
+  @EnvironmentObject var compose: ComposeModel
   @Binding var unfolded: Bool
   let onOpen: (Ask) -> Void
   /// A proposal's page with the Other… box open.
@@ -11,6 +12,8 @@ struct WaitingList: View {
   let onVoice: (Ask) -> Void
   let onShowSnoozed: () -> Void
   let onOpenMac: (String) -> Void
+  /// A From you row's page.
+  let onOpenFromYou: (FromYouRow) -> Void
   /// The card a Working row asked to scroll to, once the fold is open.
   @State private var scrollTarget: String?
   /// The window a Working row's menu is telling something.
@@ -45,12 +48,17 @@ struct WaitingList: View {
         if model.waiting.count > WaitingFold.shown + 1 { foldButton }
       }
       if !model.snoozed.isEmpty { snoozedRow }
+      FromYouSection(hasAbove: !model.waiting.isEmpty || !model.snoozed.isEmpty, onOpen: onOpenFromYou)
       WorkingSection(
-        list: model.working, hasAbove: !model.waiting.isEmpty || !model.snoozed.isEmpty,
+        list: model.working, hasAbove: !model.waiting.isEmpty || !model.snoozed.isEmpty || hasFromYou,
         onTap: openWorking, canTell: { tellTarget($0) != nil }, onTell: { tell = tellTarget($0) })
     }
     .listStyle(.plain)
     .bosunGround()
+  }
+
+  private var hasFromYou: Bool {
+    !FromYou.rows(pending: compose.pending, macs: model.macs, now: Date()).isEmpty
   }
 
   // MARK: Lines and headings

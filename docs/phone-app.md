@@ -133,7 +133,8 @@ question, until then. Reject declines it. A merge a pre-approval covers sends yo
 ## The tabs
 
 The app has three tabs, shown as icons: Waiting, History and Macs. Above each, the header shows bosun's knot and
-name, and a gear at the right that opens Settings.
+name, and a gear at the right that opens Settings. When a Mac takes new work from the phone, a pencil-and-square
+button opens [Compose](#compose): at the end of the tab bar on an iPhone, beside the gear on an iPad.
 
 | Tab | What it shows |
 |---|---|
@@ -293,6 +294,61 @@ relay off on that Mac (`bosun phone relay off`).
 
 For debugging, tapping Version seven times shows a fifth tab, Diagnostics, with the screens the app was first
 tested with; seven more taps hide it again.
+
+## Compose
+
+Compose sends bosun new work in your own words, typed or said: a task, a question, someone to reach out to, a note.
+bosun files it in the ledger as yours, and the orchestrator works out what it is and hands it on. Whatever goes
+outward still comes back to you: a message to someone, a merge or a push is a Needs-you card with its own Approve.
+
+**Where it is.** The pencil-and-square button at the end of the tab bar, on Waiting, History and Macs (on an iPad,
+and on an iPhone before iOS 26, it sits in the header beside the gear). It shows only when a Mac takes compose: one
+whose bosun and relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on
+the tab you were on.
+
+**The sheet.**
+
+- **To:** the Mac that reported most recently, with how long ago ("reported 2m ago"), teal when that is within 15
+  minutes and amber when older. With several Macs it is a menu; with one it is a label.
+- **The text,** up to 2,000 characters, with a count and **Dictate**, which adds what you say to what is there. A
+  text that starts with `/` (an agent would run it as its own command) is refused, and Send stays off.
+- **What is it?** bosun decides (the default), Task, Question, Reach out or Note. A hint only says what you mean;
+  the orchestrator still decides, and the line under the chips says what each one leads to.
+- **Details, optional:** the Project and the Window, from what that Mac reported. "bosun picks" leaves them to the
+  orchestrator.
+- **Send,** after Face ID. The sheet closes at once and a note at the top says "Sent to Home · bosun files it as a
+  task". With no network it says "Saved on this phone": the phone keeps it and sends it when the network is back.
+
+**When it lands.** The Mac reads it the next time it reads iCloud. Within an hour of sending it is filed as a task
+you sent and accepted, as a phone Approve is. Later than that it is filed proposed, and waits for your Approve
+like any proposal. After 24 hours it is not sent at all.
+
+**From you,** on Waiting between Needs you and Working, lists what you sent. First the composes still on their way:
+
+| Row | Pill |
+|---|---|
+| "waiting for network": kept on this phone | grey, offline |
+| "filing": the Mac reported in the last 15 minutes, so it files it soon, or it is filing it now | grey |
+| "queued · Lab last reported 20 min ago": the Mac has not reported for a while (asleep or offline) | grey |
+| "not filed: ..." or "not sent after 24 h" | amber |
+
+Then the items themselves, open ones and those closed in the last day, each with its Mac and what it is doing. The
+pill is teal while a window works on it ("with api"), navy for a reply you have not read ("1 reply"), amber when
+something in it waits on you ("waits on you"), grey otherwise.
+
+A compose the Mac has not taken yet can be cancelled: swipe its row left, or open it and tap **Cancel it**. If the
+Mac took it in the meantime, the cancel loses and says "Too late to cancel: the Mac took it." Its page also has
+**Edit**, which opens the sheet with its words and takes the old one back as it sends the new one, and, once it ended
+without an item, **Send again**.
+
+**An item's page** shows a pill and where it stands ("Home · accepted · with api · filed 25m ago", and what the
+window is doing), **What it started** (a pull request, a message waiting on your Approve; tap one with a link to
+open it), and the **thread**: the orchestrator's lines on the left, yours on the right. The reply box at the bottom
+sends a note on the item, after Face ID; it shows in the thread, faded, until the Mac has it. **A reply is a note,
+never an approval**, whatever it says: what waits on you comes as a Needs-you card.
+
+After a send the app reads the Macs again a few times over the next minute or two, so that the row moves on without a pull
+to refresh.
 
 ## The Lock Screen card
 

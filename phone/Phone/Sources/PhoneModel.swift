@@ -237,6 +237,7 @@ final class PhoneModel: ObservableObject {
         ? []
         : DemoData.asks(now: now) + (DemoLaunch.proposal ? [DemoData.proposal(now: now)] : [])
           + (DemoLaunch.command ? [DemoData.command(now: now)] : [])
+          + (DemoLaunch.compose ? [DemoData.composeProposal(now: now)] : [])
       asksError = nil
       recompute()
       return
@@ -286,6 +287,7 @@ final class PhoneModel: ObservableObject {
       if let askId = DemoLaunch.miss, AnsweredAsks.ids().contains(askId) {
         demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
       }
+      if DemoLaunch.compose { demoMacs = DemoData.withCompose(demoMacs, now: now) }
       macs = MacForget.visible(demoMacs, forgotten: forgotten)
       macsError = nil
       MissedAsksStore.save(MacRows.missedMap(demoMacs))

@@ -437,6 +437,23 @@ From the TestFlight builds' reviews, in order:
 7. **A recent-commands query** for a Mac's page, so that Done shows the command's result.
 8. **A to-do style Waiting panel.** Built: see [the Waiting screen's design note](phone-waiting.md). It brings
    cards with what answering does, the fold, snooze and the Working list.
+9. **Compose on a device** (with the bosun, relay and TestFlight builds that bring it;
+   [the contract](phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd), [the guide](../phone-app.md#compose)).
+   The UI tests run it in demo mode only, which skips Face ID, the CloudKit save, the conditional cancel and the
+   flush when the network comes back. On the phone, from the Mac's `watch` and `relay.launchd.out`:
+   - **The button:** on iOS 26 and later it is a `Tab(role: .search)`, the system's slot at the end of the bar. In
+     the iOS 27 Simulator that slot draws inside the bar, as a fourth icon, rather than as the separate glass circle
+     the mock showed beside it (the mock overlaid its own; an overlay leaves about 3 points beside a three-tab bar
+     and none with Diagnostics). Check how a device draws it, and that it is gone while no Mac takes compose.
+   - **Send:** Face ID, the sheet closes, the row reads "filing", then the item with its pill; a compose sent with the
+     Mac asleep reads "queued", and lands proposed when the Mac reads it more than an hour later.
+   - **Offline:** in Airplane Mode the row reads "waiting for network"; turning the network on sends it without
+     opening the sheet again (a `compose-flush` line in `watch`).
+   - **Cancel** on a queued compose, then once racing the relay's claim: the loser shows "Too late to cancel: the
+     Mac took it." (`compose-cancel-lost`), and nothing runs twice.
+   - **A reply** on an item: the faded bubble, then the Mac's thread with it; it never answers a Needs-you card.
+   - **An older relay** (before `actions` carries `compose`): no button; **an older phone** skips compose records
+     and a `cancelled` state, which its codec does not know.
 
 Smaller items left for later, each to check again since some may be moot:
 

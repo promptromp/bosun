@@ -9,6 +9,10 @@ enum DemoLaunch {
   /// `-bosunDemoCommand`: a long command joins the requests (`DemoData.command`).
   static var command: Bool { arguments.contains("-bosunDemoCommand") }
 
+  /// `-bosunDemoCompose`: three demo Macs take compose, Home lists the items the phone sent, and a compose waits for
+  /// Lab (`DemoData.withCompose`, `DemoData.pendingCompose`), with the Needs-you card of the item that waits on you.
+  static var compose: Bool { arguments.contains("-bosunDemoCompose") }
+
   /// `-bosunDemoEmpty`: nothing at all: no requests, no Macs, no History (the empty screens).
   static var empty: Bool { arguments.contains("-bosunDemoEmpty") }
 
