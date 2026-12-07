@@ -5101,7 +5101,8 @@ awake_json() { # <python condition over d, what bosun awake <args> --json printe
   "$BOSUN" awake "$@" --json </dev/null 2>/dev/null | python3 -I -c 'import datetime, json, sys; d = json.load(sys.stdin); sys.exit(not eval(sys.argv[1]))' "$cond"
 }
 ends_in() { # <minutes>: what is left of d["until"], an ISO time, is that many minutes, give or take the run's seconds
-  echo "d['until'] is not None and $1 * 60 - 60 < (datetime.datetime.fromisoformat(d['until']) - datetime.datetime.now().astimezone()).total_seconds() <= $1 * 60 + 5"
+  # d["until"] is to the minute (keep_awake.py until), up to 59 s short of the end itself, and the checks take seconds
+  echo "d['until'] is not None and $1 * 60 - 120 < (datetime.datetime.fromisoformat(d['until']) - datetime.datetime.now().astimezone()).total_seconds() <= $1 * 60 + 5"
 }
 awake_pid() { cat "$BOSUN_STATE_DIR/keep-awake-smoke.pid"; }
 awake_runs() { ps -p "$1" -o comm= 2>/dev/null | grep -q caffeinate; } # <pid>
