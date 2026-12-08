@@ -803,7 +803,7 @@ when it was last opened, its subject and options, so a decision put to me again 
 report sent, recorded as the ledger holds it) or `--text -` (my words, at most 1,500 characters, refused as a phone
 message's are). Under the ledger's lock it rebuilds the ask, records `decided` with `phone: <the Answer record>` as
 evidence and the history entry `via: phone`, and tells the orchestrator: a `phone-answer` event ("you chose on the
-phone for the decision ...: <answer> (decision <id>)"), or with events off a phone message. A retry of the same
+phone for the decision ...: <answer> (<decision id>)"), or with events off a phone message. A retry of the same
 record is OK; a decision answered, dropped or changed meanwhile is exit 3 with nothing recorded.
 
 The console's "needs you" lists the open decisions, and the work a decision belongs to waits on it until it is
@@ -861,8 +861,9 @@ orchestrator's guard refuses it, `PHONE_ONLY`). Under `update_gate.guarded` and 
 - a reply (`item`): a `phone-note` entry on that item (my words, never an approval), refused (exit 3) when the item
   is gone or was not composed on the phone.
 - a retry of the same command record files nothing again and answers as the first time did.
-- then the orchestrator hears of it: a `phone-answer` event ("you sent from the phone: ..." with the item, the hint,
-  project and window), or with events off the same line as a phone message to its window.
+- then the orchestrator hears of it: a `phone-answer` event ("you sent from the phone (<item>, accepted on the phone;
+  hint ...; project ...; window ...): <the words>", and for a reply "you replied on the phone about <item> (a note, not
+  an approval): <the words>"), or with events off the same line as a phone message to its window.
 
 It prints one JSON object on every exit: `{"exit", "item", "state", "repeat", "error"}`, `state` being `accepted`,
 `proposed` or `noted`. Exits: 0 filed or noted (`repeat: true` for a retry); 1 the ledger takes no writes now (an
