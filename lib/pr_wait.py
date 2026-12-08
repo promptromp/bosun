@@ -16,7 +16,9 @@ changes. It ends with one last line, as soon as one of these happens:
   mergeable and with every check passed, or already merged.
 - **action** (exit 3): a PR needs something done, and the line says what. A PR closed unmerged. A conflict
   with its base (`mergeable` CONFLICTING or `mergeStateStatus` DIRTY), which takes a PR out of the merge
-  queue. A failed merge-queue run with auto-merge off (`merged`). A failed check (`ready`).
+  queue. A failed merge-queue run with auto-merge off (`merged`). A failed check (`ready`); a cancelled check
+  counts only while its run is its workflow's newest on the PR's head (a newer run of the workflow, from a
+  push, a re-run or a concurrency group, supersedes it), read from the run id in the check's `detailsUrl`.
 - **time limit** (exit 4): <for> seconds passed (7200, the most).
 
 Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. `autoMergeRequest` is
@@ -36,6 +38,7 @@ is read again on the next round.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -58,6 +61,7 @@ DONE, USAGE, ACTION, TIME_LIMIT = 0, 2, 3, 4
 CHECK_FIELDS = "statusCheckRollup"
 PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 FAILED = frozenset({"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"})
+RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")  # a check run's workflow run, in its detailsUrl
 
 
 @dataclass(frozen=True)
@@ -97,10 +101,39 @@ def check_name(entry: dict[str, Any]) -> str:
     return str(entry.get("name") or entry.get("context") or "a check")
 
 
+def run_of(entry: dict[str, Any]) -> tuple[str, int] | None:
+    """A check run's workflow and its run's id (ids rise with each run), None when it names neither (a commit
+    status, a check from an app other than Actions)."""
+    found = RUN_ID.search(str(entry.get("detailsUrl") or ""))
+    workflow = str(entry.get("workflowName") or "")
+    return (workflow, int(found.group(1))) if found and workflow else None
+
+
+def current(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checks without the cancelled runs a newer run of the same workflow replaced: a push, a re-run or a
+    concurrency group cancels the older run of a workflow on the same head commit (the rollup is the head's),
+    and its cancelled jobs say nothing about the newer run's. A cancelled check of the newest run still
+    counts."""
+    newest: dict[str, int] = {}
+    for workflow, run in filter(None, map(run_of, entries)):
+        newest[workflow] = max(run, newest.get(workflow, run))
+
+    def stale(entry: dict[str, Any]) -> bool:
+        found = run_of(entry)
+        if found is None or check_result(entry) != "CANCELLED":
+            return False
+        workflow, run = found
+        return run < newest[workflow]
+
+    return [e for e in entries if not stale(e)]
+
+
 def checks_of(data: Any) -> Checks:
-    """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state)."""
+    """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state),
+    without the cancelled ones a newer run of their workflow superseded."""
     rollup = data.get(CHECK_FIELDS) if isinstance(data, dict) else None
-    results = [(check_name(e), check_result(e)) for e in rollup or [] if isinstance(e, dict)]
+    entries = current([e for e in rollup or [] if isinstance(e, dict)])
+    results = [(check_name(e), check_result(e)) for e in entries]
     failed = tuple(name for name, result in results if result in FAILED)
     pending = any(result not in PASSED | FAILED for _, result in results)
     return Checks(not failed and not pending, failed)
