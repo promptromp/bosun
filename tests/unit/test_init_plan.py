@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import codex_state
 import init_plan
 import phone_ids
+import term_look
 from init_plan import Answers, AnswersError, DayUse, DirState, Facts, Repo, RepoUse
 
 
@@ -1246,3 +1247,17 @@ class EffortPolicyTest(unittest.TestCase):
         self.assertIn("orchestrator/effort.md", lines[0])
         self.assertIn("~/.config/bosun/effort.md", lines[1])
         self.assertTrue(all(len(ANSI.sub("", line)) <= init_plan.LINE_WIDTH for line in lines))
+
+    def test_its_rows_line_up_and_dim_as_the_other_rows_do(self) -> None:
+        dim_key = init_plan.PLAN_INDENT + term_look.DIM
+        lines = [*init_plan.summary_lines(Answers(advisor="fable")), *init_plan.effort_policy_lines("~/c")]
+        keys = [line for line in lines if not line.startswith(" " * (len(init_plan.PLAN_INDENT) + 1))]
+        self.assertEqual([line[len(dim_key) :].split()[0] for line in keys][-2:], ["Advisor", "Effort"])
+        for line in keys:
+            with self.subTest(line=line):
+                self.assertTrue(line.startswith(dim_key))
+        value_column = len(init_plan.PLAN_INDENT) + init_plan.KEY_WIDTH + 1
+        effort_value = init_plan.effort_policy_lines("~/c")[0].split(term_look.RESET + " ", 1)[1]
+        follow = init_plan.effort_policy_lines("~/c")[1]
+        self.assertEqual(len(follow) - len(follow.lstrip()), value_column)
+        self.assertTrue(effort_value.startswith("per subagent"))
