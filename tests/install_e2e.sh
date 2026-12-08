@@ -554,7 +554,17 @@ SCREENS="${E2E_SCREENS:-$HOME/e2e-screens}"
 
 # <log> <screens>: the installer's lines and the wizard's screens as a person's terminal shows them, in colour (the
 # wizard's titles in bold cyan) and with the UTF-8 marks (the step bar), as lib/term_look.py decides for a terminal.
-wizard_look() { grep -q "bosun · turn your coding agents" "$1" && grep -qF "━" "$1" && cat "$2"/*.ansi | grep -qF $'\x1b[1;36m'; }
+# Says what is missing. (grep reads the files itself: `cat ... | grep -q` fails under pipefail once grep stops early.)
+wizard_look() {
+  local missing=""
+  grep -q "bosun · turn your coding agents" "$1" || missing="$missing the installer's header with its '·';"
+  grep -qF "━" "$1" || missing="$missing the step bar's '━';"
+  grep -qF $'\x1b[1;36m' "$2"/*.ansi || missing="$missing the titles in bold cyan;"
+  [ -z "$missing" ] || {
+    echo "missing:$missing"
+    return 1
+  }
+}
 
 # The walk, on a Mac bosun was taken off, with what a person's terminal has (Terminal.app's UTF-8 locale), then what it
 # set up: the files as answered, the jobs, the wake and the windows. It leaves what the install part leaves for the
