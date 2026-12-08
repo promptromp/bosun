@@ -95,7 +95,10 @@ final class ComposerUITests: XCTestCase {
       XCTAssertEqual(app.staticTexts["reply-note"].label, "A reply is a note, never an approval.")
     }
     run(Case(state: "thread-lines", thread: true, text: Self.lines), appearances: ["light", "dark"])
-    run(Case(state: "thread-largest", thread: true, text: Self.long, extra: Self.largest))
+    run(Case(state: "thread-largest", thread: true, text: Self.long, extra: Self.largest)) { app, _ in
+      let count = app.staticTexts["reply-count"]
+      XCTAssertLessThan(count.frame.height, 60, "the count stays on one line")
+    }
   }
 
   func testTheSheet() {

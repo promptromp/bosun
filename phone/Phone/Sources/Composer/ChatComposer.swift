@@ -100,7 +100,9 @@ struct ChatComposer: View {
   }
 
   private func countText(_ count: String) -> some View {
+    // One line at every size, shrunk to the room the buttons leave: "1,701 /" over "2,000" read as two numbers.
     Text(verbatim: count).font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
+      .lineLimit(1).minimumScaleFactor(0.5)
       .accessibilityIdentifier("\(identifier)-count")
   }
 }
