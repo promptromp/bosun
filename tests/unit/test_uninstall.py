@@ -64,6 +64,7 @@ class FakeMac:
         self.left_for: int | None = 0
         # How `bosun stop` fails once it has ended the session: "timeout" (its 120 s) or "exit".
         self.stop_fails: str | None = None
+        self.on_stop: Callable[[], None] | None = None  # what else happens while the windows stop
 
     def done(self, code: int = 0, out: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess([], code, out, "")
@@ -130,6 +131,8 @@ class FakeMac:
         """What `bosun stop` does: ends the session, and leaves a file saying so."""
         self.calls.append("bosun stop")
         self.windows.clear()
+        if self.on_stop:
+            self.on_stop()
         self.state_dir.mkdir(parents=True, exist_ok=True)
         (self.state_dir / "stopped-bosun").write_text("today")
         if self.stop_fails == "timeout":  # as subprocess.run raises it
@@ -654,6 +657,24 @@ class Uninstalls(World):
         self.assertIn("Some of it could not be removed", said)
         self.assertNotIn("bosun is uninstalled.", said)
         self.assertTrue(self.running.exists(), "the install stays, for the run again")
+
+    def test_what_a_window_s_launch_leaves_as_the_windows_stop_is_undone_too(self) -> None:
+        """A window's launch that `bosun start` began a moment before still runs at the first look, and
+        makes its worktrees folder, on record, after it: that goes too, and the install with it, not one
+        step left that keeps the install for a run again (the sandbox's first day, under load)."""
+        folder = self.home / "Development" / "exporter.worktrees"
+        folder.parent.mkdir()
+        self.mac.windows = ["api"]
+        self.mac.on_stop = lambda: self.assertEqual(
+            agent_changes.main(["make-folder", str(self.state), str(folder)]), 0
+        )
+        status, said = self.run_it("--yes")
+        self.assertEqual(status, 0, said)
+        self.assertIn("removed the empty worktrees folder bosun made, ~/Development/exporter.worktrees", said)
+        self.assertFalse(folder.exists())
+        self.assertIn("bosun is uninstalled.", said)
+        self.assertFalse(self.root.exists(), "the install is gone")
+        self.assertFalse((self.state / "agent-changes.json").exists(), "and the record with it")
 
     def test_a_helper_left_in_a_windows_session_is_not_waited_for(self) -> None:
         """Claude Code starts `caffeinate -i -t 300` as it ends, in its window's session, and it outlives

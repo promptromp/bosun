@@ -17,9 +17,7 @@ struct CountHeading: View {
   var body: some View {
     HStack(spacing: 10) {
       Text(title).font(font).foregroundStyle(color)
-      Text(verbatim: "\(count)").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(text)
-        .padding(.horizontal, 9).padding(.vertical, 2)
-        .background(Capsule().fill(ground))
+      CountBadge(count: count, text: text, ground: ground, auditId: "\(identifier)-count")
       Spacer()
     }
     .accessibilityElement(children: .ignore)
@@ -106,29 +104,30 @@ struct WorkingSection: View {
   private var separator: some View { Palette.line.frame(height: 1) }
 }
 
-/// One window: its name, the Mac and what it is doing under it, and how long in a pill.
+/// One window: its name, the Mac and what it is doing under it, and how long in a pill: beside the words, or under
+/// them where it would leave them too little room (`PillBeside`: a long name, the accessibility sizes).
 struct WorkingRowView: View {
   let row: WorkingRow
   let now: Date
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  /// Beside the text; under it at the accessibility sizes, where the pill would leave the words no room.
-  private var layout: AnyLayout {
-    typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-  }
+  private var auditId: String { "working-\(row.deployment)-\(row.window)" }
 
   var body: some View {
-    layout {
+    PillBeside {
       VStack(alignment: .leading, spacing: 2) {
         Text(WindowLabel.text(row.window)).font(.body.weight(.semibold))
           .foregroundStyle(Palette.ink)
-        // The same style as a request's description; two lines at most, ending in "…" when cut.
-        Text(WorkingText.second(row, now: now)).font(.body).foregroundStyle(Palette.inkSoft)
-          .lineLimit(2).truncationMode(.tail)
+        // The same style as a request's description; two lines at most, ending in "…" when cut (six at the
+        // accessibility sizes, where two lines of a narrow column held only the start of the Mac's name).
+        let second = WorkingText.second(row, now: now)
+        Text(second).font(.body).foregroundStyle(Palette.inkSoft)
+          .lineLimit(typeSize.isAccessibilitySize ? 6 : 2).truncationMode(.tail)
+          .layoutAudit("\(auditId)-second", .title, text: second, font: .body)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .fixedSize(horizontal: false, vertical: true)
+    } pill: {
       pill
     }
     .padding(.vertical, 12)
@@ -139,12 +138,9 @@ struct WorkingRowView: View {
 
   private var pill: some View {
     let colors = WorkingText.pillColors(row.reading)
-    return Text(ShortDuration.text(since: row.since, now: now))
-      .font(.caption.weight(.semibold)).monospacedDigit()
-      .foregroundStyle(colors.text)
-      .padding(.horizontal, 9).padding(.vertical, 3)
-      .background(Capsule().fill(colors.ground))
-      .fixedSize()
+    return Pill(
+      words: ShortDuration.text(since: row.since, now: now), text: colors.text, ground: colors.ground,
+      auditId: "\(auditId)-pill", digits: true)
   }
 }
 

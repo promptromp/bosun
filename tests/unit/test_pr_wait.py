@@ -75,6 +75,18 @@ def number_of(args: list[str]) -> int:
     return int(args[1].split("/issues/", 1)[1].split("/", 1)[0])
 
 
+def check(name: str, run: int, conclusion: str, workflow: str = "CI") -> dict[str, Any]:
+    """A check run of an Actions workflow run, as the rollup lists it (no conclusion while it runs)."""
+    return {
+        "__typename": "CheckRun",
+        "name": name,
+        "workflowName": workflow,
+        "status": "COMPLETED" if conclusion else "IN_PROGRESS",
+        "conclusion": conclusion,
+        "detailsUrl": f"https://github.com/acme/invoice-exporter/actions/runs/{run}/job/{run * 10}",
+    }
+
+
 class FakeGitHub:
     """Rounds of GitHub: each round's PRs (by number), merge-group runs and checks (by number)."""
 
@@ -218,6 +230,56 @@ class ReadyTest(unittest.TestCase):
         self.assertEqual(
             (code, lines[-1]), (pr_wait.ACTION, f"action: {URL}: checks failed: lint: its window fixes them")
         )
+
+    def test_a_cancelled_run_followed_by_a_newer_one_is_not_judged(self) -> None:
+        old = [check("test", 7, "CANCELLED"), check("lint", 7, "CANCELLED")]
+        running = [*old, check("test", 8, ""), check("lint", 8, "")]
+        passed = [*old, check("test", 8, "SUCCESS"), check("lint", 8, "SUCCESS")]
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "checks": {102: running}},
+            {"prs": {102: pr()}, "checks": {102: passed}},
+        ]
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(lines[0], f"{URL}: checks running")
+
+    def test_a_cancelled_check_of_the_newest_run_needs_action(self) -> None:
+        cancelled = [check("test", 7, "SUCCESS"), check("test", 8, "CANCELLED"), check("lint", 8, "SUCCESS")]
+        code, lines, _ = wait([{"prs": {102: pr()}, "checks": {102: cancelled}}], URL, "--until", "ready")
+        self.assertEqual(
+            (code, lines[-1]), (pr_wait.ACTION, f"action: {URL}: checks failed: test: its window fixes them")
+        )
+
+    def test_another_workflows_newer_run_supersedes_nothing(self) -> None:
+        checks = [check("test", 7, "CANCELLED"), check("docs", 9, "SUCCESS", workflow="Docs")]
+        code, lines, _ = wait([{"prs": {102: pr()}, "checks": {102: checks}}], URL, "--until", "ready")
+        self.assertEqual(
+            (code, lines[-1]), (pr_wait.ACTION, f"action: {URL}: checks failed: test: its window fixes them")
+        )
+
+    def test_an_older_runs_failure_beside_a_newer_run_is_not_judged(self) -> None:
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "checks": {102: [check("test", 7, "FAILURE"), check("test", 8, "")]}},
+            {"prs": {102: pr()}, "checks": {102: [check("test", 7, "FAILURE"), check("test", 8, "SUCCESS")]}},
+        ]
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(lines[0], f"{URL}: checks running")
+
+    def test_a_failure_of_the_newest_run_needs_action(self) -> None:
+        checks = [check("test", 7, "SUCCESS"), check("test", 8, "FAILURE")]
+        code, lines, _ = wait([{"prs": {102: pr()}, "checks": {102: checks}}], URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("checks failed: test", lines[-1])
+
+    def test_a_check_without_a_run_is_judged_as_before(self) -> None:
+        checks = [
+            {"name": "app", "conclusion": "CANCELLED", "workflowName": "CI"},
+            check("test", 8, "SUCCESS"),
+        ]
+        code, lines, _ = wait([{"prs": {102: pr()}, "checks": {102: checks}}], URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("checks failed: app", lines[-1])
 
     def test_unknown_mergeable_waits(self) -> None:
         passed = [{"name": "test", "conclusion": "SUCCESS"}]

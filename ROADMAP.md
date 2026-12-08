@@ -197,6 +197,11 @@ ready meanwhile, then leaves the busy ones to the check-in loop, which restarts 
 names each window it left and why, in the update's day log too, and `bosun status` and `bosun doctor` list each
 window still owed its restart until then.
 
+**In review (2026-12-08): a superseded run does not end `pr-wait --until ready`** (task:2026-12-08/7dnm4e). A
+second run of a workflow on the same head cancels the first through its concurrency group, and `pr-wait` took the
+cancelled jobs for failed checks and stopped at once (#207). It now judges only each workflow's newest run on the
+head (the run id in a check's `detailsUrl`); a cancelled or failed check of the newest run still needs action.
+
 **Done (2026-12-06): only the current queue entry counts.** A PR re-queued after a failed queue run got new runs
 on the same queue branch, and `pr-wait` ended on the old failure. Both commands now read the PR's queue entry
 from its issue events (in the queue now, and its latest enqueue) and judge only the runs created after that enqueue.
@@ -403,7 +408,9 @@ watchdog's `stalled-start` check reports an agent stopped at a screen.
 stays and asks before anything changes (Enter is no, and keeps the ledger and the knowledge base);
 it deletes only files it lists as bosun's, takes back only the folder trust and memory notes bosun
 added (`lib/agent_changes.py`), cancels the wake only when it is bosun's alone, and reports what is
-left at the end. Design note: [docs/design/uninstall.md](docs/design/uninstall.md).
+left at the end. Design note: [docs/design/uninstall.md](docs/design/uninstall.md). Since 2026-12-08 it also
+undoes what the windows left as they stopped (a worktrees folder a launch still running made on record), which
+under load kept the whole install in the sandbox's first day.
 
 **Done (2026-11-08): `bosun update`.** Running `get.sh` again pulled the new code into the folder
 everything ran from, backed nothing up and said nothing. Now each version has a folder of its own beside
@@ -650,6 +657,13 @@ check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since
 branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
+**In review (2026-12-08): an item's thread follows while it is open** (task:2026-12-08/2mr6nc, branch
+`phone-thread-fixes`). Seen on TestFlight 20261208.434: a reply sent on an item vanished for a while and came back,
+bosun's answers and the reply's "filing" did not move until you left the page, and an item read "waits on you" with
+nothing waiting. All on the phone: the faded reply now stays until the thread lists it, and an open item page reads
+its Mac on its own ([the design](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). It reaches
+the phone with a TestFlight build; bosun and the relay are unchanged.
+
 **In review (2026-12-07): Schedule's Edit** (task:2026-12-07/gmqk1t, branch `phone-schedule-edit`). A Mac's page
 showed its schedule with day chips and time rows that changed it when pressed, with nothing saying so. The page now only
 shows what the Mac reported; Edit in the section's heading opens an editor for the days and the two times, and Review
@@ -657,6 +671,12 @@ opens the command sheet with only what changed, sent with Face ID. The Mac's pas
 there too, and a refusal that comes anyway says why in bosun's words. It reaches the phone with a TestFlight build, and
 the refusal's words with a relay build; its device check is [the next build](docs/design/phone.md#the-next-build)'s
 item 10.
+
+**In review (2026-12-08): the phone's lines say "you" once** (task:2026-12-08/j56fv8). A task composed on the phone
+reached the orchestrator as "you you sent from the phone (task:..., accepted on the phone): ... (proposal on
+task:...)". Compose's summary now starts at its verb, as every other phone answer's does, the line names no proposal
+when it names the item already, a reply sent with events off says "you", and a decision's line ends "(decision:...)"
+instead of "(decision decision:...)".
 
 **In review (2026-12-07): compose on the phone** (task:2026-12-07/kyg4gd, with task:2026-12-07/1yrvs7's iPad button;
 branches `phone-compose`, bosun's side, and `phone-compose-app`, the relay and the app; [the
@@ -676,6 +696,16 @@ then Face ID, and the words go as the compose sheet's Send sends them, to the Ma
 take compose; Siri says "Sent to Home" or why not. Also in Spotlight and Shortcuts as "New for bosun". It needs a
 TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 11 (whether Face
 ID shows over Siri, and whether Messages claims "Tell bosun").
+
+**In review (2026-12-08): the phone's layout checks** (task:2026-12-08/xwtm96, branch `phone-layout-stress`,
+[design](docs/design/phone-layout.md)). Overflowing pills and cut text reached TestFlight because the demo's names
+are short and nobody looked at the largest text size. Now: a stress fixture of the longest names bosun sends; the
+app's DEBUG measuring and the UI tests' column and overlap rules, `phone/build.sh layout`, on the iPhone SE and the
+iPad's narrow column; `phone/build.sh gallery`, one page of every screen to send; shared one-line `Pill`,
+`CountBadge`, `PillBeside` and `oneLineControl`; and the rule that a phone UI pull request is ready once the checks
+pass and the gallery was sent. Left: the faults other tasks fix (task:2026-12-08/0mtq9a the From you pill, the To
+picker and the circle; task:2026-12-08/kpgg7q the Dictate button; task:2026-12-08/2mr6nc the reply field), each
+removing its line from `LayoutScreens.known` with its fix. It needs a TestFlight build for History's pill.
 
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve

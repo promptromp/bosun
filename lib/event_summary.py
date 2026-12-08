@@ -44,6 +44,15 @@ def inline(event: Event, chars: int) -> str:
     return text[: max(0, chars - len(pointer))].rstrip() + pointer
 
 
+def phone_item(event: Event) -> str:
+    """What a phone answer was about, after its line: the decision (its id says so: "decision:...") or the
+    proposal, unless its summary names the item already (a compose: "sent from the phone (task:...)",
+    "replied on the phone about task:...")."""
+    if event.item in event.summary:
+        return ""
+    return f" ({event.item})" if event.item.startswith(decisions.PREFIX) else f" (proposal on {event.item})"
+
+
 EVENT_LINES: dict[str, Callable[[Event, str], str]] = {
     "report": lambda e, t: f"{e.window or e.origin or 'a repo session'} reported on {e.item}: {t}",
     "user-said": lambda e, t: f"you said in {e.window} about {e.item or '(no item it holds)'}: {t}",
@@ -55,9 +64,7 @@ EVENT_LINES: dict[str, Callable[[Event, str], str]] = {
     MERGE_QUEUE: lambda e, t: (
         f"{e.item}{f' (held by {e.window})' if e.window else ''} left the merge queue: {t}"
     ),
-    PHONE_ANSWER: lambda e, t: (
-        f"you {t} ({'decision' if e.item.startswith(decisions.PREFIX) else 'proposal on'} {e.item})"
-    ),
+    PHONE_ANSWER: lambda e, t: f"you {t}{phone_item(e)}",
 }
 # What the orchestrator does with Slack events (policy: events from Slack).
 SLACK_TAIL = (

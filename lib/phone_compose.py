@@ -260,12 +260,13 @@ def _write(book: ledger.Ledger, compose: Compose) -> Result:
 
 
 def summary(compose: Compose, result: Result) -> str:
-    """The event's summary: what I sent and what bosun made of it."""
+    """The event's summary: what I sent and what bosun made of it, starting at its verb as every phone
+    answer's does (the event's line, and the message with events off, say "you" before it)."""
     if compose.item:
         return f"replied on the phone about {compose.item} ({NOT_APPROVAL}):"
     hints = "; ".join(f"{key} {value}" for key, value in _extras(compose).items())
     accepted = "accepted on the phone" if result.state == ACCEPTED else "proposed: it reached the Mac late"
-    return f"you sent from the phone ({result.item}, {accepted}{'; ' + hints if hints else ''}):"
+    return f"sent from the phone ({result.item}, {accepted}{'; ' + hints if hints else ''}):"
 
 
 def message(compose: Compose, result: Result, text: str) -> str:
@@ -273,7 +274,7 @@ def message(compose: Compose, result: Result, text: str) -> str:
     (the whole of them are the task's ask)."""
     room = MESSAGE_MAX - LINE_ROOM
     shown = text if len(text) <= room else text[: room - 1] + ELLIPSIS
-    return f"From the phone, {summary(compose, result)} {shown}"
+    return f"From the phone, you {summary(compose, result)} {shown}"
 
 
 def _tell(compose: Compose, result: Result, env: Mapping[str, str], deliver: Deliver) -> None:

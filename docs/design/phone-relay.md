@@ -803,7 +803,7 @@ when it was last opened, its subject and options, so a decision put to me again 
 report sent, recorded as the ledger holds it) or `--text -` (my words, at most 1,500 characters, refused as a phone
 message's are). Under the ledger's lock it rebuilds the ask, records `decided` with `phone: <the Answer record>` as
 evidence and the history entry `via: phone`, and tells the orchestrator: a `phone-answer` event ("you chose on the
-phone for the decision ...: <answer> (decision <id>)"), or with events off a phone message. A retry of the same
+phone for the decision ...: <answer> (<decision id>)"), or with events off a phone message. A retry of the same
 record is OK; a decision answered, dropped or changed meanwhile is exit 3 with nothing recorded.
 
 The console's "needs you" lists the open decisions, and the work a decision belongs to waits on it until it is
@@ -861,8 +861,9 @@ orchestrator's guard refuses it, `PHONE_ONLY`). Under `update_gate.guarded` and 
 - a reply (`item`): a `phone-note` entry on that item (my words, never an approval), refused (exit 3) when the item
   is gone or was not composed on the phone.
 - a retry of the same command record files nothing again and answers as the first time did.
-- then the orchestrator hears of it: a `phone-answer` event ("you sent from the phone: ..." with the item, the hint,
-  project and window), or with events off the same line as a phone message to its window.
+- then the orchestrator hears of it: a `phone-answer` event ("you sent from the phone (<item>, accepted on the phone;
+  hint ...; project ...; window ...): <the words>", and for a reply "you replied on the phone about <item> (a note, not
+  an approval): <the words>"), or with events off the same line as a phone message to its window.
 
 It prints one JSON object on every exit: `{"exit", "item", "state", "repeat", "error"}`, `state` being `accepted`,
 `proposed` or `noted`. Exits: 0 filed or noted (`repeat: true` for a retry); 1 the ledger takes no writes now (an
@@ -894,6 +895,18 @@ reply's item is gone or not one the phone composed; 4 the text refused. The rela
 to the Mac as `user-said` is, a quiet FYI shown on the item's page. A question that needs my answer is still a
 decision (`ledger decide`), with its push and its card. My reply from the item's page is a compose with `item`: a
 `phone-note`, never an approval.
+
+**On the phone** (task:2026-12-08/2mr6nc). The Mac record has no push, so an open item page reads it again on its own
+(`ThreadWatch`: every 5 s while a reply is on its way, 10 s for five minutes after a change, then 30 s, only while
+the app is in front; a reply on its way, failed or expired ones aside). A reply's faded bubble ("sending", then
+"sent") stays until the thread lists it (`FromYou.landed`): its record done, and then a Mac report saved after the
+record's `finishedAt`. Each relay pass runs the report before the commands, one pass at a time, both times from the
+Mac's clock, so a report saved after `finishedAt` was made after bosun wrote the note, and one saved before cannot
+hold it, whatever earlier lines say the same words. A record without `finishedAt` lands on a `you` line with its words
+since the send; a Mac the phone could not read lands nothing. Dropping the reply as soon as its record read done had hid it until the next report, and the reads after a send
+stopped there too. A wrong "waits on you" seen on 2026-12-08 matched no proposal or decision on the ledger: a stale
+copy of the Mac record, which the open page now reads again; bosun's `needsYou` was right (its test:
+`test_a_spawned_follow_up_waits_on_me_only_while_its_proposal_does`).
 
 **Trust.** A composed task is accepted without a second yes: I wrote the words, behind Face ID. That is a new path
 (today a phone Approve accepts what the Mac proposed; here the content starts on the phone), and a record proves the

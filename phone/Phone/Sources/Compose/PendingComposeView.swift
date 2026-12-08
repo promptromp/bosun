@@ -38,12 +38,12 @@ struct PendingComposeView: View {
       }
       Section {
         let pill = FromYouPill.pendingPill(pending.stage(mac: mac, now: now))
-        HStack {
+        PillBeside {
           Text(pending.words(mac: mac, macName: name, now: now)).foregroundStyle(Palette.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("pending-words")
-          Spacer()
-          Text(pill.words).font(.caption.weight(.semibold)).foregroundStyle(pill.text)
-            .padding(.horizontal, 9).padding(.vertical, 3).background(Capsule().fill(pill.ground))
+        } pill: {
+          Pill(words: pill.words, text: pill.text, ground: pill.ground, auditId: "pending-pill")
         }
         LabeledContent("To", value: name)
         LabeledContent("Sent", value: Ages.text(pending.command.requestedAt, now: now))

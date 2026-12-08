@@ -227,7 +227,11 @@ the_uninstall() { # <what the machine held before it was installed>
   check "your settings are as you left them" test "$settings" = "$(cat "$CONFIG"/bosun.env "$CONFIG"/sessions.yml "$CONFIG"/setup.sh | cksum)"
   check "your ledger is as you left it" test "$ledger" = "$(cksum <"$state/ledger.json")"
   check "your ontology is there" test -s "$CONFIG/knowledge/facts.jsonl"
-  check "only your records are left of the state" bash -c '[ "$(ls -A "$1" | tr "\n" " ")" = "ledger.json ledger.json.bak ledger.md " ] || ls -A "$1"' _ "$state"
+  # Your ledger's files (lib/file_tables.py, LEDGER) and nothing else: a record of bosun's own left here (the
+  # agents' record, for a worktrees folder a window's launch made as the windows stopped) is a step not done.
+  check "only your records are left of the state" bash -c 'for name in $(ls -A "$1"); do
+    case "$name" in journal | replica.json | ledger.json | ledger.json.bak | ledger.md | learn) ;; *) echo "not yours: $name"; exit 1 ;; esac
+  done' _ "$state"
   check "it says where they are" says ".config/bosun" "$out"
   check "... and how to come back" says "get.sh | sh" "$out"
   check "nothing else on the machine changed" same_files other_files "$before_install"

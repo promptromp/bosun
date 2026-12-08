@@ -22,17 +22,16 @@ enum HistoryText {
 struct OutcomePill: View {
   let outcome: Outcome
   let macs: [MacRecord]
+  /// Names the pill in the layout checks' report: the request's id.
+  let auditId: String
 
   var body: some View {
     let answered = outcome.isAnswered
-    Text(HistoryText.pill(outcome, macs: macs))
-      .font(.caption.weight(.medium))
-      .lineLimit(1)
-      .truncationMode(.tail)
-      .foregroundStyle(answered ? Color.accentColor : Color.secondary)
-      .padding(.horizontal, 10)
-      .padding(.vertical, 4)
-      .background(Capsule().fill(answered ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.15)))
+    let words = HistoryText.pill(outcome, macs: macs)
+    Pill(
+      words: words, text: answered ? Color.accentColor : Color.secondary,
+      ground: answered ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.15),
+      auditId: "history-pill-\(auditId)", font: .caption.weight(.medium))
   }
 }
 
@@ -102,7 +101,8 @@ struct HistoryView: View {
       Text(HistoryText.sender(entry, macs: model.macs)).font(.subheadline.weight(.semibold))
       Text(entry.at, style: .time).font(.caption).foregroundStyle(.secondary)
       Text(entry.title).font(.body)
-      OutcomePill(outcome: entry.outcome, macs: model.macs).accessibilityIdentifier("pill-\(entry.askId)")
+      OutcomePill(outcome: entry.outcome, macs: model.macs, auditId: entry.askId).accessibilityIdentifier(
+        "pill-\(entry.askId)")
       if let missed {
         Label(missed, systemImage: "exclamationmark.triangle")
           .font(.footnote).foregroundStyle(.orange)
@@ -134,7 +134,8 @@ struct ReadOnlyRequestView: View {
         }
       }
       Section("Outcome") {
-        OutcomePill(outcome: entry.outcome, macs: macs).accessibilityIdentifier("page-pill")
+        OutcomePill(outcome: entry.outcome, macs: macs, auditId: "page-\(entry.askId)")
+          .accessibilityIdentifier("page-pill")
         if case .answered(let text, let via) = entry.outcome {
           LabeledContent("Answer", value: text)
           LabeledContent("Sent from", value: ViaLabel.text(via))

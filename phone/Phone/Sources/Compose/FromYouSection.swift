@@ -72,6 +72,7 @@ struct FromYouRowView: View {
     HStack(spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+          .layoutAudit("from-you-title-\(row.id)", .besidePill, text: title, font: .body.weight(.semibold))
         Text(second).font(.body).foregroundStyle(Palette.inkSoft).lineLimit(2)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,6 +83,7 @@ struct FromYouRowView: View {
         .background(Capsule().fill(pill.ground))
         .fixedSize()
     }
+    .layoutAuditRow()
     .padding(.vertical, 12)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)

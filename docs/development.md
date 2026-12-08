@@ -990,6 +990,8 @@ not update), and `uv` for the icons.
 | `mac` | `gen`, then the relay for macOS (Debug, unsigned) |
 | `test` | The shared code's tests (`swift test`; no Xcode project needed) |
 | `uitest` | `gen`, then the UI tests in the Simulator, in demo mode, unsigned |
+| `layout` | `gen`, then [the layout checks](#the-layout-checks) on an iPhone SE and in an iPad's narrow column (about 20 minutes) |
+| `gallery` | `gen`, then a picture of every screen in the stress fixture, and one page of them to send (about 25 minutes) |
 | `icons` | The app icons, the card's knot glyph and the launch screen's picture and colour again, from `docs/assets/logo.png` and `Palette.swift` (`tools/phone_icons.py`, through `uv`) |
 | `ci` | `gen`, `sim` and `mac`: what CI builds |
 | `build-number` | Prints the build number the signed commands would use |
@@ -1013,6 +1015,26 @@ touches `phone/` (or the format and lint configs it shares with `app/`: `phone/.
 `app/.swift-format`, and phone's SwiftLint config inherits `app/.swiftlint.yml`), through
 `tools/swift_hook.sh <check> phone`. CI's `phone` job runs the same and `phone/build.sh ci` on a macOS runner,
 only when `phone/` or what it is built from changes. The UI tests are a local run.
+
+### The layout checks
+
+A phone pull request that changes what a screen shows is marked ready once `phone/build.sh layout` passes and the
+gallery from `phone/build.sh gallery` was sent to the owner; it does not wait for the owner to look at it. Design:
+[the phone's layout checks](design/phone-layout.md).
+
+- `layout` runs `LayoutStressUITests` on the simulators "bosun Layout iPhone SE" and "bosun Layout iPad" (made the
+  first time): every screen of `phone/UITests/LayoutScreens.swift` in the stress fixture (`-bosunDemoStress`: the
+  longest names bosun sends), at the default and the largest text size, scrolled to its foot. It fails on a text the
+  app's measuring reports cut or wrapped, a button squeezed into a column, and an overlap at rest. A fault that
+  another task fixes is an expected failure naming that task (`LayoutScreens.known`); that task's pull request
+  removes its line.
+- `gallery` takes the pictures (the iPhone SE at both sizes, light and dark; the iPad full screen and in its narrow
+  column; the clock at 9:41) and `tools/phone_gallery.py` makes them one page, the pictures inside it, at
+  `phone/.build/gallery/<UTC time>/gallery.html`. Send that file to the owner (a Claude Code window: its send-file
+  tool) and say in the pull request that it was sent.
+- A new screen goes in `LayoutScreens.all`, and a new pill, badge or button label uses the shared components in
+  `phone/Phone/Sources/Layout/` (`Pill`, `CountBadge`, `PillBeside`, `oneLineControl`), which the checks measure.
+  Any other text is measured once marked: `.layoutAudit(id, .title, text:font:)`.
 
 ### Uploading to TestFlight
 
