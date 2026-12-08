@@ -67,7 +67,8 @@ final class MacsUITests: XCTestCase {
 
   private func listShots(_ variant: String, extra: [String]) {
     let app = launch(extra)
-    XCTAssertTrue(element(app, "mac-Home").waitForExistence(timeout: 10))
+    // The first row: at the largest text size an iPhone SE shows only two, and Home is not among them.
+    XCTAssertTrue(element(app, "mac-Attic").waitForExistence(timeout: 10))
     shot("macs", variant)
     scrollShots(app, "macs", variant, pages: extra.isEmpty ? 1 : 3)
   }
@@ -194,10 +195,12 @@ final class MacsUITests: XCTestCase {
     XCTAssertFalse(app.buttons["schedule-login"].isEnabled)
     XCTAssertTrue(app.buttons["schedule-login"].label.contains("—"), app.buttons["schedule-login"].label)
     XCTAssertFalse(app.switches["schedule-login"].exists, "no toggle showing a made-up off")
+    // Before the actions: on an iPhone SE, scrolling down to them takes the schedule off the screen.
+    reveal(app, element(app, "schedule-BOSUN_START_TIME"))
+    XCTAssertTrue(element(app, "schedule-BOSUN_START_TIME").label.contains("—"))
     reveal(app, app.buttons["action-stop"])
     XCTAssertFalse(app.buttons["action-refresh"].isEnabled)
     XCTAssertFalse(app.buttons["action-stop"].isEnabled)
-    XCTAssertTrue(element(app, "schedule-BOSUN_START_TIME").label.contains("—"))
   }
 
   func testOutdatedPageOffersTheRestart() {
@@ -208,7 +211,8 @@ final class MacsUITests: XCTestCase {
 
   func testUpdateAndStartButtonsFollowTheStatus() {
     let work = launch(["-bosunOpenMac", "Work"])
-    XCTAssertTrue(work.buttons["action-update"].waitForExistence(timeout: 10))
+    XCTAssertTrue(element(work, "mac-state").waitForExistence(timeout: 10))
+    reveal(work, work.buttons["action-update"])
     XCTAssertEqual(work.buttons["action-update"].label, "Update to v2026.12.02")
     work.terminate()
     let cabin = launch(["-bosunOpenMac", "Cabin"])

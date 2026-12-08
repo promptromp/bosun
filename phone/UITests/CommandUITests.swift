@@ -47,7 +47,14 @@ final class CommandUITests: XCTestCase {
     let command = app.staticTexts["request-command"]
     XCTAssertTrue(command.exists)
     XCTAssertTrue(command.label.hasSuffix("| sort -n | head -20"), "the whole command, not the cut body")
-    XCTAssertTrue(app.buttons["request-deny"].label.contains("Reject"))
+    // Under the command: below the screen on an iPhone SE.
+    let deny = app.buttons["request-deny"]
+    var swipes = 0
+    while !(deny.exists && deny.isHittable), swipes < 6 {
+      app.swipeUp(velocity: .slow)
+      swipes += 1
+    }
+    XCTAssertTrue(deny.label.contains("Reject"))
     XCTAssertFalse(app.buttons["request-voice"].exists)
     XCTAssertFalse(app.textFields["request-text"].exists || app.textViews["request-text"].exists)
     shot("request")

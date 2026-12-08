@@ -52,9 +52,10 @@ final class ComposeUITests: XCTestCase {
     let text = app.descendants(matching: .any)["compose-text"]
     XCTAssertTrue(text.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["compose-send"].isEnabled, "nothing to send yet")
+    // The hint before the text: on a small iPhone the keyboard puts the chips behind the Send bar.
+    app.buttons["compose-hint-task"].tap()
     text.tap()
     text.typeText("Add a grand-total row to the invoice CSV export")
-    app.buttons["compose-hint-task"].tap()
     XCTAssertEqual(
       app.staticTexts["compose-hint-note"].label, "A task: bosun files it and hands it to a window.")
     app.buttons["compose-send"].tap()
@@ -81,7 +82,7 @@ final class ComposeUITests: XCTestCase {
   func testAnItemsPageAndAReply() {
     let app = launch(["-bosunOpen", "task:2026-12-07/kyg4gd"])
     XCTAssertTrue(app.staticTexts["item-pill"].waitForExistence(timeout: 10))
-    XCTAssertEqual(app.staticTexts["item-summary"].label, "handed to api \u{00B7} running the tests")
+    XCTAssertEqual(app.staticTexts["item-summary"].label, "running the tests")
     XCTAssertTrue(app.descendants(matching: .any)["item-child-pr:acme/exporter#108"].exists)
     let reply = app.descendants(matching: .any)["reply-text"]
     reply.tap()
@@ -146,11 +147,11 @@ final class ComposeUITests: XCTestCase {
     let text = app.descendants(matching: .any)["compose-text"]
     XCTAssertTrue(text.waitForExistence(timeout: 5))
     shot("sheet-empty")
+    app.buttons["compose-hint-task"].tap()
     text.tap()
     text.typeText(
       "Add a grand-total row to the invoice CSV export, and make sure the API tests cover a month with no invoices."
     )
-    app.buttons["compose-hint-task"].tap()
     _ = app.staticTexts["compose-hint-note"].waitForExistence(timeout: 2)
     shot("sheet-filled")
     app.buttons["compose-send"].tap()

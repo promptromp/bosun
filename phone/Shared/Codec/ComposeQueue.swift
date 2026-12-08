@@ -195,12 +195,13 @@ enum ItemReading: Equatable, Sendable {
     return item.open ? .open(state: item.state) : .closed(state: item.state)
   }
 
-  /// The words after the Mac and the hint: "waits on you", "1 reply", "with api", "done".
+  /// The pill's words: "waits on you", "1 reply", "working", "done". The window an item is with is shown beside the
+  /// Mac's name, not in the pill, where a long window name took the title's space.
   var words: String {
     switch self {
     case .needsYou: "waits on you"
     case .unread(let count): count == 1 ? "1 reply" : "\(count) replies"
-    case .working(let window): "with \(window)"
+    case .working: "working"
     case .closed(let state), .open(let state): state.isEmpty ? "filed" : state
     }
   }

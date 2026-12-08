@@ -652,6 +652,12 @@ check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since
 branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
+**In review (2026-12-08): the phone's UI tests pass on an iPhone SE** (task:2026-12-08/5dxkmq, branch
+`phone-small-screen`). On main with #221 (Waiting's fold), eleven tests failed on the SE. Eight assumed a big screen
+and are fixed in the tests: they scroll to what the SE puts off screen, both ways, and wait for its first row. One was
+a real fault: the Schedule editor's days were 42 points wide, below Apple's 44-point tap minimum; on a small iPhone
+they now sit in two rows (four and three). The two compose tests are #217's (task:2026-12-08/0mtq9a).
+
 **In review (2026-12-08): an item's thread follows while it is open** (task:2026-12-08/2mr6nc, branch
 `phone-thread-fixes`). Seen on TestFlight 20261208.434: a reply sent on an item vanished for a while and came back,
 bosun's answers and the reply's "filing" did not move until you left the page, and an item read "waits on you" with
