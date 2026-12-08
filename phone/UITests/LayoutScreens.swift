@@ -24,7 +24,13 @@ enum LayoutScreens {
       name: "proposal", args: ["-bosunTab", "waiting", "-bosunOpen", "proposal:demo:compose00000000kim"]),
     LayoutScreen(name: "compose", args: ["-bosunTab", "compose"], pages: 2),
     LayoutScreen(
+      name: "compose-photos", args: ["-bosunTab", "compose", "-bosunComposerPhotos", "4"], pages: 2),
+    LayoutScreen(
       name: "item", args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd"], reply: true),
+    LayoutScreen(
+      name: "item-photos",
+      args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd", "-bosunComposerPhotos", "2"],
+      reply: true),
     LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
     LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
     LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),
@@ -39,11 +45,15 @@ enum LayoutScreens {
   /// that task's pull request removes its line here.
   static let known: [(prefix: String, owner: String)] = []
 
-  /// Buttons that float over the content (the compose circle, the chat composer's mic and Send, pinned at the foot
-  /// of the compose sheet and of an item's thread): checked at the foot of the list, where the content must clear them.
-  static let floating: Set<String> = [
-    "compose-open", "compose-send", "compose-mic", "reply-send", "reply-mic",
-  ]
+  /// Buttons that float over the content (the compose circle, the chat composer's mic, Send, + and its photos with
+  /// their remove buttons, pinned at the foot of the compose sheet and of an item's thread): checked at the foot of the
+  /// list, where the content must clear them.
+  static let floating: Set<String> = Set(
+    ["compose-open"]
+      + ["compose", "reply"].flatMap { prefix in
+        ["send", "mic", "attach"].map { "\(prefix)-\($0)" }
+          + (1...4).flatMap { ["\(prefix)-photo-\($0)", "\(prefix)-photo-\($0)-remove"] }
+      })
 
   static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
   static let standard = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]

@@ -23,8 +23,11 @@ protocol RecordStore: Sendable {
   func requestedCommands(deployment: String) async throws(StoreError) -> [(Command, createdAt: Date)]
   /// Sets `running` with a save that fails if the record changed; false when another poller took it.
   func claim(_ command: Command) async throws(StoreError) -> Bool
-  /// Saves the command's state, result and finishedAt.
+  /// Saves the command's state, result and finishedAt; for a command with photos, also takes them out of iCloud
+  /// (the owner's choice, decision:task:2026-12-08/1amcsr/69hs22: they leave once bosun has them).
   func finish(_ command: Command) async throws(StoreError)
+  /// Downloads a claimed command's photos into `folder` as 1.jpg, 2.jpg, ..., each checked (`PhotoRules`); how many.
+  func fetchPhotos(_ command: Command, into folder: URL) async throws(StoreError) -> Int
   func saveEvent(_ event: Event) async throws(StoreError)
   /// Deletes at most `limit` Answers, Events and finished Commands older than the cutoff; never an Ask.
   func sweep(olderThan: Date, limit: Int) async throws(StoreError) -> Int

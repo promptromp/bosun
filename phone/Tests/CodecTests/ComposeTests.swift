@@ -84,8 +84,9 @@ final class ComposeTests: XCTestCase {
 
   func testAReply() {
     XCTAssertNil(reason(["text": "keep the column order", "item": item]))
-    XCTAssertEqual(reason(["text": "x", "item": item, "hint": "task"]), "a reply takes only item and text")
-    XCTAssertEqual(reason(["text": "x", "item": item, "window": "api"]), "a reply takes only item and text")
+    let onlyThose = "a reply takes only item, text and photos"
+    XCTAssertEqual(reason(["text": "x", "item": item, "hint": "task"]), onlyThose)
+    XCTAssertEqual(reason(["text": "x", "item": item, "window": "api"]), onlyThose)
     let bad = ["task:2026-12-07", "out:task/abcdef", "task:2026-1-07/abcdef", "task:2026-12-07/abcdeu", "x"]
     for bad in bad {
       XCTAssertEqual(reason(["text": "x", "item": bad]), "a reply needs an item like task:<day>/<id>", bad)
@@ -96,7 +97,8 @@ final class ComposeTests: XCTestCase {
 
   func testUnknownKeysAreRefused() {
     XCTAssertEqual(
-      reason(["text": "x", "when": "today"]), "compose takes text, hint, project, window and item, not when")
+      reason(["text": "x", "when": "today"]),
+      "compose takes text, hint, project, window, item and photos, not when")
   }
 
   func testTaskIds() {

@@ -35,7 +35,8 @@ extension CloudStore {
     try await perform(.utility) { database in
       let predicate = NSPredicate(format: "state IN %@", Self.finishedStates)
       let finished = try await CloudOps.records(
-        database, RecordType.command, predicate, sortKey: "requestedAt", ascending: true, limit: limit)
+        database, RecordType.command, predicate, sortKey: "requestedAt", ascending: true, limit: limit,
+        keys: ["requestedAt"])
       return finished.filter { ($0["requestedAt"] as? Date).map { $0 < cutoff } ?? false }.map(\.recordID)
     }
   }

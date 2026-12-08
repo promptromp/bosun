@@ -17,9 +17,13 @@ struct ComposeSheet: View {
   @State private var window: String?
   @State private var busy = false
   @State private var error: String?
+  @StateObject private var photos: ComposerPhotos
+  @State private var photoSource: ComposerSource?
 
   init(draft: ComposeDraft) {
     self.draft = draft
+    let jpegs = draft.photos.isEmpty ? ComposerDemo.photos : draft.photos
+    _photos = StateObject(wrappedValue: ComposerPhotos(jpegs: jpegs))
     _deployment = State(initialValue: draft.deployment ?? "")
     _text = State(initialValue: draft.args["text"] ?? ComposerDemo.text)
     _hint = State(initialValue: draft.args["hint"].flatMap(ComposeHint.init(rawValue:)))
@@ -39,11 +43,20 @@ struct ComposeSheet: View {
     if let hint { args["hint"] = hint.rawValue }
     if let project { args["project"] = project }
     if let window { args["window"] = window }
+    if let count = ComposerRules.photosArg(photos.photos.count) { args["photos"] = count }
     return Command.draft(deployment: mac.deployment, action: .compose, args: args)
   }
 
-  /// The codec's refusal, once there is something to refuse (an empty box only leaves Send off).
-  private var refusal: String? { blank ? nil : mac.flatMap { CommandText.problem(command(to: $0)) } }
+  private var takesPhotos: Bool { mac?.status.takesPhotos ?? false }
+
+  /// Photos to a Mac that doesn't take them, then the codec's refusal once there is something to refuse (an empty box
+  /// only leaves Send off).
+  private var refusal: String? {
+    if let refused = ComposerRules.photosRefusal(count: photos.photos.count, takesPhotos: takesPhotos) {
+      return refused
+    }
+    return blank ? nil : mac.flatMap { CommandText.problem(command(to: $0)) }
+  }
 
   var body: some View {
     NavigationStack {
@@ -88,13 +101,18 @@ struct ComposeSheet: View {
       sendEnabled: sendable, busy: busy,
       sendLabel: "Send with Face ID",
       count: ComposerRules.count(ComposeRules.length(text), limit: ComposeRules.textLimit),
-      note: [refusal, dictation.problem, error].compactMap { $0 }.first { !$0.isEmpty }, noteIsProblem: true,
+      note: [refusal, photos.problem, dictation.problem, error].compactMap { $0 }.first { !$0.isEmpty },
+      noteIsProblem: true,
+      photos: photos.photos, canAttach: takesPhotos || !photos.photos.isEmpty, attachRoom: photos.room > 0,
       identifier: "compose",
       mic: { Task { await toggleDictation() } },
-      send: { Task { await send() } }
+      send: { Task { await send() } },
+      attach: { photoSource = $0 },
+      removePhoto: { photos.remove($0) }
     )
     .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
     .background(Palette.ground)
+    .modifier(ComposerPhotoPickers(photos: photos, source: $photoSource))
   }
 
   private func toggleDictation() async {
@@ -107,7 +125,9 @@ struct ComposeSheet: View {
 
   // MARK: Send
 
-  private var sendable: Bool { mac != nil && ComposerRules.canSend(text: text, refusal: refusal, busy: busy) }
+  private var sendable: Bool {
+    mac != nil && ComposerRules.canSend(text: text, refusal: refusal, busy: busy || photos.adding)
+  }
 
   /// Face ID (demo mode skips it), the compose it replaces taken back (Edit), then the sheet closes and the send goes
   /// on behind it.
@@ -129,6 +149,10 @@ struct ComposeSheet: View {
       return
     }
     if let old = draft.replacing, let refused = await compose.cancel(old) {
+      error = refused
+      return
+    }
+    if let refused = compose.hold(photos.jpegs, for: command.commandId) {
       error = refused
       return
     }

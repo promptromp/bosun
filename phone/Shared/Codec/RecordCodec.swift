@@ -154,7 +154,16 @@ enum RecordCodec {
       closed: MacCloses.decodeClosed((record["closed"] as? String) ?? ""))
   }
 
-  static func record(_ command: Command) -> CKRecord {
+  /// A Command's field of photos (`LIST<ASSET>`), the one place its name is written.
+  static let photosKey = "photos"
+  /// Every other field of a Command: what a read that does not need the photos asks for, so that it never downloads
+  /// them (the relay's poll, claim and finish, the phone's re-read and cancel).
+  static let commandKeys = [
+    "commandId", "deployment", "action", "args", "requestedAt", "state", "result", "finishedAt",
+  ]
+
+  /// The record of `command`, with `photos` (files of JPEGs) as its assets when there are any.
+  static func record(_ command: Command, photos: [URL] = []) -> CKRecord {
     let ckRecord = CKRecord(
       recordType: RecordType.command, recordID: CKRecord.ID(recordName: Command.recordName(command.commandId))
     )
@@ -166,7 +175,14 @@ enum RecordCodec {
     ckRecord["state"] = command.state.rawValue
     ckRecord["result"] = command.result
     ckRecord["finishedAt"] = command.finishedAt
+    if !photos.isEmpty { ckRecord[photosKey] = photos.map(CKAsset.init(fileURL:)) }
     return ckRecord
+  }
+
+  /// Takes a Command's photos out of its record (set only on a command that had some: a save naming a field the
+  /// schema lacks would fail).
+  static func clearPhotos(_ record: CKRecord) {
+    record[photosKey] = nil
   }
 
   /// Sets a Command record's outcome fields, the one place their names are written for an update. Used on a
