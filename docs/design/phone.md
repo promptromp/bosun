@@ -469,7 +469,8 @@ From the TestFlight builds' reviews, in order:
    - **Offline:** in Airplane Mode the row reads "waiting for network"; turning the network on sends it without
      opening the sheet again (a `compose-flush` line in `watch`).
    - **Long names** (task:2026-12-08/0mtq9a): the sheet's To chip shows the Mac's own long name on one line, cut in
-     the middle; From you's pill says "working" with the window under the title; both at the largest text size.
+     the middle; From you's pill says "working" with the window under the title; both at the largest text size. The
+     compose circle goes while a list scrolls down and comes back when it stops or turns back (decision trmhas).
    - **Cancel** on a queued compose, then once racing the relay's claim: the loser shows "Too late to cancel: the
      Mac took it." (`compose-cancel-lost`), and nothing runs twice.
    - **A reply** on an item: the faded bubble, then the Mac's thread with it; it never answers a Needs-you card.

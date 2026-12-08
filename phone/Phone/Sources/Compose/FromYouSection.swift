@@ -69,13 +69,16 @@ struct FromYouRowView: View {
   let now: Date
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  /// Two lines each; more at the accessibility sizes, where a line holds a word or two.
-  private var lines: Int { typeSize.isAccessibilitySize ? 4 : 2 }
+  /// Two lines each; six at the accessibility sizes, where a line holds a word or two (as the Working row's).
+  private var lines: Int { typeSize.isAccessibilitySize ? 6 : 2 }
 
   var body: some View {
     PillBeside {
       VStack(alignment: .leading, spacing: 2) {
+        // Its column's whole width before the measuring: a title wrapped at a long word is narrower than its column,
+        // which would read as a pill taking its room.
         Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(lines)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .layoutAudit("from-you-title-\(row.id)", .besidePill, text: title, font: .body.weight(.semibold))
         Text(second).font(.body).foregroundStyle(Palette.inkSoft).lineLimit(lines)
       }
