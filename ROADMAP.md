@@ -656,6 +656,12 @@ there too, and a refusal that comes anyway says why in bosun's words. It reaches
 the refusal's words with a relay build; its device check is [the next build](docs/design/phone.md#the-next-build)'s
 item 10.
 
+**In review (2026-12-08): the phone's lines say "you" once** (task:2026-12-08/j56fv8). A task composed on the phone
+reached the orchestrator as "you you sent from the phone (task:..., accepted on the phone): ... (proposal on
+task:...)". Compose's summary now starts at its verb, as every other phone answer's does, the line names no proposal
+when it names the item already, a reply sent with events off says "you", and a decision's line ends "(decision:...)"
+instead of "(decision decision:...)".
+
 **In review (2026-12-07): compose on the phone** (task:2026-12-07/kyg4gd, with task:2026-12-07/1yrvs7's iPad button;
 branches `phone-compose`, bosun's side, and `phone-compose-app`, the relay and the app; [the
 contract](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). New work said or typed on the phone:

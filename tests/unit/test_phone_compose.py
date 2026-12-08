@@ -218,8 +218,12 @@ def test_the_orchestrator_hears_of_it_as_a_phone_answer(state: Path) -> None:
         flat,
     )
     text = event_summary.compose([event], event_summary.Render(inline_chars=600, max_lines=10))
-    assert f"you sent from the phone ({result.item}, accepted on the phone; hint question" in text, text
-    assert "project acme-exporter" in text
+    (line,) = [line for line in text.splitlines() if line.startswith("- ")]
+    # One "you", and no "(proposal on ...)" after: the line names its task already.
+    assert line.split(" ", 2)[2] == (
+        f"you sent from the phone ({result.item}, accepted on the phone; hint question; "
+        f"project acme-exporter): {flat}"
+    ), line
 
 
 def test_with_events_off_it_goes_to_the_orchestrator_as_a_phone_message(state: Path) -> None:
@@ -258,7 +262,19 @@ def test_a_reply_is_a_note_on_the_item_and_approves_nothing(state: Path) -> None
     text = event_summary.compose(
         events.read_queue(events.events_dir(state)), event_summary.Render(inline_chars=600, max_lines=10)
     )
-    assert f"replied on the phone about {item_id} (a note, not an approval)" in text
+    (line,) = [line for line in text.splitlines() if line.startswith("- ")][-1:]
+    assert line.split(" ", 2)[2] == (
+        f"you replied on the phone about {item_id} (a note, not an approval): yes, go ahead"
+    ), line
+
+
+def test_with_events_off_a_reply_says_you_once(state: Path) -> None:
+    item_id = send(state).item or ""
+    sent = Sent()
+    send(state, text="yes, go ahead", command="cmd-2", item=item_id, env=OFF, sent=sent)
+    ((_, text),) = sent.messages
+    note = "(a note, not an approval)"
+    assert text == f"From the phone, you replied on the phone about {item_id} {note}: yes, go ahead"
 
 
 def test_a_reply_on_an_item_not_composed_on_the_phone_is_refused(state: Path) -> None:
