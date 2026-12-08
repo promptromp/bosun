@@ -48,15 +48,19 @@ The host owns the text, the photos and what Send does; the component only draws.
 | Photos | thumbnails inside the card, above the text | thumbnails inside the field, above the text |
 | Familiar from | ChatGPT, Claude, Gemini | Messages, WhatsApp |
 
-**Recommendation: the card.** At the largest text size on an iPhone SE the row leaves the field about half the
-width, and a long message wraps every two or three words; the card gives the text the full width and keeps every
-button in reach of the thumb. It is also the one that holds a thumbnail row without making the field taller than
+**Recommendation: the card.** At the largest text size on an iPhone SE the row leaves the field about three fifths
+of the width, and a message wraps every word or two, a long word hyphenated ("ex-port's"); the card gives the text
+the whole width (two or three words a line) and keeps every button in reach of the thumb. It is also the one that holds a thumbnail row without making the field taller than
 the screen allows.
 
 Screenshots: the pull request's body, both looks, both hosts, light and dark, iPhone, iPhone SE (with the keyboard
 up) and iPad, the largest text size, with the line cap, listening and the + menu. They come from
 `ComposerMockUITests`, which runs the mocks through `-bosunComposer card|row` (DEBUG and demo only; values with
 spaces come in `BOSUN_COMPOSER_TEXT` and `BOSUN_COMPOSER_PHOTOS`).
+
+What the mocks show still to settle when it is built: at the largest size a thumbnail's remove button covers most of
+the thumbnail, and eight lines of text fill an iPhone SE's screen in either look, so the cap there is the screen's
+height less the bar above, not eight lines.
 
 ## In the compose sheet
 
