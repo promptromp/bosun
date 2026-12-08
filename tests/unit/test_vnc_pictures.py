@@ -139,6 +139,31 @@ class TestScreen(unittest.TestCase):
             self.assertIn(vnc_pictures.EXTENDED_DESKTOP_SIZE, server.encodings)
             self.assertEqual(unpng(out.read_bytes())[:2], (WIDTH, HEIGHT))
 
+    def test_a_blank_screen_is_taken_again_on_a_new_connection(self) -> None:
+        frames = iter([bytes(4) * (WIDTH * HEIGHT), PIXELS])
+        fake = mock.Mock(width=WIDTH, height=HEIGHT, steady=lambda: next(frames))
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(vnc_pictures, "Screen", return_value=fake) as screen,
+            mock.patch.object(vnc_pictures, "BLANK_PAUSE_SECONDS", 0),
+        ):
+            out = Path(tmp) / "screen.png"
+            vnc_pictures.snap("vnc://:x@127.0.0.1:5900", out)
+            self.assertEqual(screen.call_count, 2)
+            self.assertEqual(unpng(out.read_bytes())[2][:3], bytes([255, 0, 0]))
+
+    def test_a_screen_that_stays_blank_is_no_picture(self) -> None:
+        fake = mock.Mock(width=WIDTH, height=HEIGHT, steady=lambda: bytes(4) * (WIDTH * HEIGHT))
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(vnc_pictures, "Screen", return_value=fake),
+            mock.patch.object(vnc_pictures, "BLANK_PAUSE_SECONDS", 0),
+        ):
+            out = Path(tmp) / "screen.png"
+            with self.assertRaisesRegex(ValueError, "stayed blank"):
+                vnc_pictures.snap("vnc://:x@127.0.0.1:5900", out)
+            self.assertFalse(out.exists())
+
     def test_follow_answers_every_name_also_one_whose_picture_failed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()

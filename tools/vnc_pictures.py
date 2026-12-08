@@ -31,6 +31,9 @@ from urllib.parse import urlsplit
 QUIET_SECONDS = 0.6
 STEADY_SECONDS = 5.0
 CONNECT_SECONDS = 10.0
+# A blank screen (one colour) is taken again on a new connection, this many times in all, this long apart.
+BLANK_TRIES = 3
+BLANK_PAUSE_SECONDS = 1.0
 
 # DES (FIPS 46-3): the tables, 1-based bit positions as the standard gives them.
 _IP = [
@@ -306,13 +309,27 @@ class Screen:
         self.sock.close()
 
 
+def blank(pixels: bytes) -> bool:
+    """Every pixel the same: a screen not painted yet (Virtualization.framework's first frame on a new
+    connection can be all black, at the display's first size), or nothing on it worth a picture."""
+    return pixels == pixels[:4] * (len(pixels) // 4)
+
+
 def snap(url: str, out: Path) -> None:
-    screen = Screen(server_of(url))
-    try:
-        pixels = screen.steady()  # first: an update may change the size
-        out.write_bytes(png(screen.width, screen.height, pixels))
-    finally:
-        screen.close()
+    """One picture of the screen, on a new connection each try until one is not blank."""
+    for attempt in range(BLANK_TRIES):
+        if attempt:
+            time.sleep(BLANK_PAUSE_SECONDS)
+        screen = Screen(server_of(url))
+        try:
+            pixels = screen.steady()  # first: an update may change the size
+            width, height = screen.width, screen.height
+        finally:
+            screen.close()
+        if not blank(pixels):
+            out.write_bytes(png(width, height, pixels))
+            return
+    raise ValueError(f"the screen stayed blank ({width}x{height}, one colour) over {BLANK_TRIES} tries")
 
 
 def follow(url: str, folder: Path) -> None:
