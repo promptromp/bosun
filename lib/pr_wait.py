@@ -16,9 +16,10 @@ changes. It ends with one last line, as soon as one of these happens:
   mergeable and with every check passed, or already merged.
 - **action** (exit 3): a PR needs something done, and the line says what. A PR closed unmerged. A conflict
   with its base (`mergeable` CONFLICTING or `mergeStateStatus` DIRTY), which takes a PR out of the merge
-  queue. A failed merge-queue run with auto-merge off (`merged`). A failed check (`ready`); a cancelled check
-  counts only while its run is its workflow's newest on the PR's head (a newer run of the workflow, from a
-  push, a re-run or a concurrency group, supersedes it), read from the run id in the check's `detailsUrl`.
+  queue. A failed merge-queue run with auto-merge off (`merged`). A failed check (`ready`), of each workflow's
+  newest run on the PR's head only: a second run of a workflow on the same head replaces the first (its
+  concurrency group cancels it), so the older run's cancelled or failed jobs are not judged. The run is the id
+  in the check's `detailsUrl`; a check that names none is judged as it is.
 - **time limit** (exit 4): <for> seconds passed (7200, the most).
 
 Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. `autoMergeRequest` is
@@ -110,27 +111,24 @@ def run_of(entry: dict[str, Any]) -> tuple[str, int] | None:
 
 
 def current(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The checks without the cancelled runs a newer run of the same workflow replaced: a push, a re-run or a
-    concurrency group cancels the older run of a workflow on the same head commit (the rollup is the head's),
-    and its cancelled jobs say nothing about the newer run's. A cancelled check of the newest run still
-    counts."""
+    """The checks of each workflow's newest run only. The rollup is the PR head's, and a second run of a
+    workflow on the same head (a second event for the same commit, a run by hand) replaces the first: its
+    concurrency group cancels the older run, and what the older run's jobs ended as says nothing about the
+    newer's. A cancelled or failed check of the newest run still counts; one that names no run, as before."""
     newest: dict[str, int] = {}
     for workflow, run in filter(None, map(run_of, entries)):
         newest[workflow] = max(run, newest.get(workflow, run))
 
-    def stale(entry: dict[str, Any]) -> bool:
+    def judged(entry: dict[str, Any]) -> bool:
         found = run_of(entry)
-        if found is None or check_result(entry) != "CANCELLED":
-            return False
-        workflow, run = found
-        return run < newest[workflow]
+        return found is None or found[1] == newest[found[0]]
 
-    return [e for e in entries if not stale(e)]
+    return [e for e in entries if judged(e)]
 
 
 def checks_of(data: Any) -> Checks:
-    """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state),
-    without the cancelled ones a newer run of their workflow superseded."""
+    """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state), of
+    each workflow's newest run only."""
     rollup = data.get(CHECK_FIELDS) if isinstance(data, dict) else None
     entries = current([e for e in rollup or [] if isinstance(e, dict)])
     results = [(check_name(e), check_result(e)) for e in entries]

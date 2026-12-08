@@ -257,8 +257,17 @@ class ReadyTest(unittest.TestCase):
             (code, lines[-1]), (pr_wait.ACTION, f"action: {URL}: checks failed: test: its window fixes them")
         )
 
-    def test_only_a_cancelled_older_run_is_dropped(self) -> None:
-        checks = [check("test", 7, "FAILURE"), check("test", 8, "")]
+    def test_an_older_runs_failure_beside_a_newer_run_is_not_judged(self) -> None:
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "checks": {102: [check("test", 7, "FAILURE"), check("test", 8, "")]}},
+            {"prs": {102: pr()}, "checks": {102: [check("test", 7, "FAILURE"), check("test", 8, "SUCCESS")]}},
+        ]
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(lines[0], f"{URL}: checks running")
+
+    def test_a_failure_of_the_newest_run_needs_action(self) -> None:
+        checks = [check("test", 7, "SUCCESS"), check("test", 8, "FAILURE")]
         code, lines, _ = wait([{"prs": {102: pr()}, "checks": {102: checks}}], URL, "--until", "ready")
         self.assertEqual(code, pr_wait.ACTION)
         self.assertIn("checks failed: test", lines[-1])
