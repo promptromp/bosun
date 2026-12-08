@@ -7,7 +7,8 @@ struct ComposeReplyBox: View {
   @EnvironmentObject var compose: ComposeModel
   let deployment: String
   let itemId: String
-  @State private var text = ""
+  @State private var text = ComposerMock.look == nil ? "" : ComposerMock.text
+  @State private var photos = ComposerMock.look == nil ? [] : ComposerMock.photos
   @State private var busy = false
   @State private var error: String?
 
@@ -18,6 +19,29 @@ struct ComposeReplyBox: View {
   private var refusal: String? { blank ? nil : CommandText.problem(command) }
 
   var body: some View {
+    Group {
+      if let look = ComposerMock.look { mock(look) } else { box }
+    }
+    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
+    .background(Palette.ground)
+  }
+
+  /// The composer's mock in place of the box (task:2026-12-08/kpgg7q): `-bosunComposer card|row`, demo only.
+  private func mock(_ look: ComposerLook) -> some View {
+    ChatComposer(
+      look: look, placeholder: "Reply to bosun", text: $text, attachments: photos,
+      listening: ComposerMock.listening,
+      sendEnabled: ComposerRules.canSend(text: text, attachments: photos.count, refusal: refusal, busy: busy),
+      sendLabel: "Send the reply",
+      count: ComposerRules.count(ComposeRules.length(text), limit: ComposeRules.textLimit),
+      note: refusal ?? error ?? "A reply is a note, never an approval.",
+      noteIsProblem: refusal != nil || error != nil,
+      identifier: "reply",
+      actions: ComposerActions(
+        remove: { id in photos.removeAll { $0.id == id } }, send: { Task { await send() } }))
+  }
+
+  private var box: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .bottom, spacing: 8) {
         TextField("Reply to bosun", text: $text, axis: .vertical)
@@ -43,8 +67,6 @@ struct ComposeReplyBox: View {
         .font(.caption).foregroundStyle(refusal != nil || error != nil ? Palette.problem : Palette.muted)
         .accessibilityIdentifier("reply-note")
     }
-    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
-    .background(Palette.ground)
   }
 
   private func send() async {

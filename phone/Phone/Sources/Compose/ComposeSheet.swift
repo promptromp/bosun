@@ -14,13 +14,14 @@ struct ComposeSheet: View {
   @State private var hint: ComposeHint?
   @State private var project: String?
   @State private var window: String?
+  @State private var photos = ComposerMock.look == nil ? [] : ComposerMock.photos
   @State private var busy = false
   @State private var error: String?
 
   init(draft: ComposeDraft) {
     self.draft = draft
     _deployment = State(initialValue: draft.deployment ?? "")
-    _text = State(initialValue: draft.args["text"] ?? "")
+    _text = State(initialValue: draft.args["text"] ?? (ComposerMock.look == nil ? "" : ComposerMock.text))
     _hint = State(initialValue: draft.args["hint"].flatMap(ComposeHint.init(rawValue:)))
     _project = State(initialValue: draft.args["project"])
     _window = State(initialValue: draft.args["window"])
@@ -49,7 +50,7 @@ struct ComposeSheet: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if let mac { ComposeToRow(mac: mac, targets: targets, macs: model.macs, deployment: $deployment) }
-          editor
+          if ComposerMock.look == nil { editor }
           ComposeHintChips(hint: $hint)
           if let mac { ComposeDetails(status: mac.status, project: $project, window: $window) }
           Text(
@@ -62,7 +63,9 @@ struct ComposeSheet: View {
         .disabled(busy)
       }
       .background(Palette.ground)
-      .safeAreaInset(edge: .bottom) { sendBar }
+      .safeAreaInset(edge: .bottom) {
+        if let look = ComposerMock.look { mockComposer(look) } else { sendBar }
+      }
       .navigationTitle("New for bosun")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -122,6 +125,34 @@ struct ComposeSheet: View {
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("compose-dictate")
+  }
+
+  /// The composer's mock at the sheet's foot in place of the editor and the Send bar (task:2026-12-08/kpgg7q):
+  /// `-bosunComposer card|row`, demo only.
+  private func mockComposer(_ look: ComposerLook) -> some View {
+    ChatComposer(
+      look: look, placeholder: "What should bosun do?", text: $text, attachments: photos,
+      listening: ComposerMock.listening || dictation.listening,
+      sendEnabled: sendable || (!busy && !photos.isEmpty && refusal == nil && mac != nil),
+      sendLabel: "Send with Face ID",
+      count: ComposerRules.count(ComposeRules.length(text), limit: ComposeRules.textLimit),
+      note: refusal ?? dictation.problem ?? error, noteIsProblem: true,
+      identifier: "compose",
+      actions: ComposerActions(
+        remove: { id in photos.removeAll { $0.id == id } },
+        mic: {
+          Task {
+            if dictation.listening {
+              await dictation.stop()
+            } else {
+              await dictation.start(before: text) { text = $0 }
+            }
+          }
+        },
+        send: { Task { await send() } })
+    )
+    .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+    .background(Palette.ground)
   }
 
   // MARK: Send
