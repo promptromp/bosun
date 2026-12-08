@@ -24,6 +24,7 @@ struct ComposedItemView: View {
       }
     }
     .background(Palette.ground)
+    .modifier(ThreadRefresh(deployment: deployment, itemId: itemId))
     .navigationTitle("From you")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -151,6 +152,7 @@ struct ComposedThread: View {
       }
       ForEach(Array(item.thread.enumerated()), id: \.offset) { _, entry in
         bubble(entry.text, mine: entry.from == .you, note: Ages.text(entry.at))
+          .accessibilityIdentifier(entry.from == .you ? "thread-you" : "thread-bosun")
       }
       ForEach(replies) { reply in
         let mac = FromYou.mac(reply.deployment, in: macs)
@@ -159,6 +161,7 @@ struct ComposedThread: View {
           note: reply.words(mac: mac, macName: MacName.text(reply.deployment, macs: macs), now: Date())
         )
         .opacity(0.6)
+        .accessibilityIdentifier("thread-on-its-way")
       }
     }
   }
