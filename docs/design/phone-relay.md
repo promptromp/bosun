@@ -841,10 +841,13 @@ no deploy). Its args, each a string:
 | `hint` | optional | `task`, `question`, `reach-out` or `note`; absent: bosun decides |
 | `project` | optional | one of the status's `projects` (a name, at most 100 characters, no leading `-`) |
 | `window` | optional | one of the status's `windows` (`WindowName.clean`, no leading `-`) |
-| `item` | optional | a reply on an item the phone composed (`task:<day>/<id>`): then `text` is the only other key |
+| `item` | optional | a reply on an item the phone composed (`task:<day>/<id>`): then `text` and `photos` are the only other keys |
+| `photos` | optional | how many photos the record's `photos` assets hold, 1 to 4 (task:2026-12-08/1amcsr) |
 
 The relay runs it as `bosun phone compose --command cmd-<commandId> --json [--late]`, the args JSON (sorted keys) on
-standard input, with the usual 120 s timeout. A compose expires after **24 hours**, not the others' hour: claimed
+standard input, with the usual 120 s timeout. With `photos` it first downloads the record's `photos` (`LIST<ASSET>`,
+a schema deploy) into `<relay state>/inbox/cmd-<id>/`, adds `--photos <that folder>`, and takes them out of iCloud in
+the finish's save ([the composer's design](phone-composer.md#photos-transport-and-how-a-window-reads-them-built)). A compose expires after **24 hours**, not the others' hour: claimed
 within an hour of its record's `createdAt` it runs as sent; between an hour and 24 hours it runs with `--late`; after
 24 hours it is expired, never run. Only the relay says late, from iCloud's `createdAt`; bosun never reads a time from
 the phone. The phone may cancel a compose the Mac has not claimed: a save of state `cancelled` that fails when the
@@ -868,7 +871,8 @@ orchestrator's guard refuses it, `PHONE_ONLY`). Under `update_gate.guarded` and 
 It prints one JSON object on every exit: `{"exit", "item", "state", "repeat", "error"}`, `state` being `accepted`,
 `proposed` or `noted`. Exits: 0 filed or noted (`repeat: true` for a retry); 1 the ledger takes no writes now (an
 update; the relay's next try may land); 2 usage (input that is no JSON object, an unknown key, a bad hint); 3 the
-reply's item is gone or not one the phone composed; 4 the text refused. The relay's result for the phone is `filed
+reply's item is gone or not one the phone composed; 4 the text refused; 5 the photos could not be kept (a wrong
+count, an empty, oversized or non-JPEG file). The relay's result for the phone is `filed
 <item> accepted`, `filed <item> proposed` or `noted <item>`; a failure says what the exit means, never bosun's text.
 
 **The report.** `mac.status` grows, so older phones ignore it:

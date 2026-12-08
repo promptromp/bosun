@@ -1,7 +1,7 @@
 # The phone's chat composer
 
-Status: **built, the card without photos** (task:2026-12-08/kpgg7q, which folds in task:2026-12-08/vn6f8c). The
-owner chose the card and photos later (the decisions at the end); the photos' plan below is not built.
+Status: **built: the card** (task:2026-12-08/kpgg7q, which folds in task:2026-12-08/vn6f8c), **and its photos**
+(task:2026-12-08/1amcsr). The decisions are at the end.
 
 ## What it replaced
 
@@ -74,10 +74,34 @@ details and the Face ID line stay above it and scroll; the field and Send sit ri
 loses its tallest part, so on a small iPhone with the keyboard up the chips stay visible above the composer (today
 they hid behind the Send bar, and a test once tapped Send when it meant a chip).
 
-## Photos: transport and how a window reads them (not built)
+## Photos: transport and how a window reads them (built)
 
-Later, by the owner's choice (decision:task:2026-12-08/kpgg7q/enmy3d); the follow-up is task:2026-12-08/1amcsr, which
-answers the open questions below first. Read-only research at `c22aeb4`; points marked *(external)* are CloudKit's or the agents' behaviour, to check live.
+Built in task:2026-12-08/1amcsr, as the design below says, with the owner's answers to its open questions (under
+Decisions). What the build added to it:
+
+- **Phone:** + is at the tool row's left end, a menu of Photo Library (`PhotosPicker`) and Camera (shown only where
+  a camera is). Each photo is made ready when it is added (`PhotoEncoder`: ImageIO, 2048 px, upright, a JPEG written
+  without any of the original's metadata; its tests check a camera JPEG with GPS and EXIF), so the thumbnail is what
+  goes. The thumbnails sit above the text; a remove button's side is a third of the thumbnail at most
+  (`ComposerRules.removeSide`; the mock's scaled glyph covered the photo at the largest text size). + shows only when
+  the Mac takes photos (`MacStatus.takesPhotos`), and photos to a Mac that doesn't are refused under the composer. A
+  compose's photos are kept in the App Group (`compose-photos/<command id>/`) until it leaves the queue, so the
+  offline queue, Edit and Send again keep them; the record carries them as `photos` assets in the same save.
+- **Relay:** after its claim it downloads only the `photos` field, checks each (`PhotoRules`), runs bosun with
+  `--photos <inbox folder>`, removes the folder, and takes the photos out of iCloud in the same save as the finish
+  (the claim's state entry keeps the `photos` marker, so a finish after a restart still does). A photo that is
+  missing, too big or not a JPEG fails the compose ("the Mac couldn't fetch the photos; send it again"), never runs it
+  without them. Every other read names the fields it needs (`RecordCodec.commandKeys`).
+- **iCloud's copy ends** with the finish, a cancel from the phone, or the phone's own expiry of a compose with photos
+  that no Mac took within the day (`expired`, as the relay would), so a Mac that never comes back leaves none behind.
+- **bosun:** `phone compose --photos <folder>` checks the count (the args' `photos`), each file's size and that it is
+  a JPEG, and keeps them in `phone-attachments/<item>/` as `cmd-<id>-<n>.jpg` (a retry finds them; a reply's join
+  the item's); exit 5 when they can't be kept. The orchestrator's settings allow reading that folder, and the event
+  names it. `bosun delegate` copies an item's photos into the window's attachments folder (only new ones on an
+  update) and refuses an `agy` window before copying anything. `bosun morning` prunes them 14 days after their item
+  ends, with their copies in the windows' folders and what the relay left in its inbox.
+
+The research the design came from: Read-only research at `c22aeb4`; points marked *(external)* are CloudKit's or the agents' behaviour, to check live.
 
 **What is there today.** Commands are records in the owner's private CloudKit database (every caller uses
 `privateCloudDatabase`), so photo bytes would be readable only by the owner's iCloud account and count against its
@@ -124,3 +148,13 @@ photo compose to a Mac that never comes back expires.
 - **The look: the card** (decided 2026-12-08, decision:task:2026-12-08/kpgg7q/szqyv0), over the row.
 - **Photos: later** (decided 2026-12-08, decision:task:2026-12-08/kpgg7q/enmy3d): the composer now without +, room
   kept for it at the tool row's left end; photos end to end as above in task:2026-12-08/1amcsr.
+- **Photos leave iCloud once bosun has them** (decided 2026-12-08, decision:task:2026-12-08/1amcsr/69hs22): the
+  relay clears them in the finish's save.
+- **4 photos, 2048 px, no originals** (decided 2026-12-08, decision:task:2026-12-08/1amcsr/bmrgej).
+- **The orchestrator reads them to route** (decided 2026-12-08, decision:task:2026-12-08/1amcsr/f7krmk): its
+  settings allow reading `phone-attachments/`, and the event names the folder. No policy line yet: wording the
+  orchestrator acts on needs the paid free-text tests first.
+- **agy refused; pick Claude or Codex** (decided 2026-12-08, decision:task:2026-12-08/1amcsr/hv7645): `bosun
+  delegate` refuses an item with photos for an `agy` window.
+- **Kept until 14 days after the item ends** (decided 2026-12-08, decision:task:2026-12-08/1amcsr/en84fd): the
+  morning's prune.
