@@ -115,6 +115,8 @@ struct ChatComposer: View {
     .accessibilityIdentifier("\(identifier)-send")
   }
 
+  /// A horizontal scroll view takes any height it is offered, which squeezed the field to one line under the tools
+  /// at the largest text size: the row is held to the thumbnails' height.
   private var thumbnails: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
@@ -123,6 +125,7 @@ struct ChatComposer: View {
         }
       }
     }
+    .frame(height: thumbnail)
   }
 
   /// The photo with its remove button in the corner: the button stays a third of the photo at most, whatever the
