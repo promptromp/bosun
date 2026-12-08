@@ -35,6 +35,7 @@ import os
 import pty
 import re
 import select
+import signal
 import sys
 import termios
 import time
@@ -365,14 +366,17 @@ def main(argv: list[str]) -> int:
     Path(log).write_text(ANSI.sub("", terminal.raw))
     if chosen.screens:
         keep_screens(terminal.raw, chosen.screens)
+    if mirror:  # the last screen's picture too: on a problem, the screen it went wrong on
+        mirror.end()
     if problem:
         # the screen, then what went wrong, last: a caller may show only the end of this
         report = sys.stderr if mirror else sys.stdout
         print(ANSI.sub("", terminal.raw)[-1500:], file=report)
         print(problem, file=report)
-        os.kill(pid, 9)
-    elif mirror:
-        mirror.end()
+        # the command's whole process group (the session pty.fork made: a pipeline's processes too), then the
+        # terminal closed: an exiting process waits for its unread output to drain, which nobody reads now
+        os.killpg(pid, signal.SIGKILL)
+        os.close(fd)
     _, wait_status = os.waitpid(pid, 0)
     return 1 if problem else os.waitstatus_to_exitcode(wait_status)
 

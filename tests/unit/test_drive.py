@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,29 @@ class TestWalk(unittest.TestCase):
         self.assertIn("Other?", "\n".join(lines[:-1]))
         self.assertTrue(lines[-1].startswith("the walk is off: "), lines[-1])
 
+    def test_a_walk_that_fails_ends_while_the_wizard_still_writes(self) -> None:
+        # a pipeline, as `cat get.sh | sh`, whose wizard draws a question the walk does not know and then
+        # more than a terminal holds: killing only the first process left the rest waiting for their output
+        # to drain
+        wizard = (
+            "import sys; sys.stdout.write('\\x1b[H\\x1b[2Jbosun setup \\u00b7 step 1 of 1\\n\\nOther?\\n\\n'"
+            " + 'more words ' * 50000); sys.stdout.flush(); sys.stdin.readline()"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "wizard.sh"
+            script.write_text(f"{sys.executable} -c {shlex.quote(wizard)}\n")
+            piped = ["sh", "-c", f"cat {script} | sh"]
+            result = subprocess.run(
+                [sys.executable, str(DRIVE), f"{tmp}/log", "?One?", "<enter>", "--", *piped],
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=60,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the wizard asked 'Other?'", result.stdout.strip().splitlines()[-1])
+
 
 class TestScreens(unittest.TestCase):
     def test_each_screen_is_kept_as_the_terminal_got_it_and_in_one_page(self) -> None:
@@ -183,6 +207,20 @@ class TestPictures(unittest.TestCase):
             self.assertEqual(asked, [path.stem for path in sorted(screens.glob("*.ansi"))])
             self.assertIn("Two?", result.stdout)  # mirrored
             self.assertFalse((folder / "missed").exists())
+
+    def test_a_walk_that_fails_has_a_picture_of_the_screen_it_failed_on(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, screens = Path(tmp) / "pictures", Path(tmp) / "screens"
+            folder.mkdir()
+            host = Host(folder)
+            host.start()
+            pictures = ("--pictures", str(folder))
+            result = walked(answered(["One?", "Two?"]), ["One?", "New?"], screens, pictures)
+            host.stopped.set()
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("the wizard asked 'New?'", result.stderr)  # mirrored: the report goes to stderr
+            asked = (folder / "want").read_text().split()
+            self.assertEqual(asked, [path.stem for path in sorted(screens.glob("*.ansi"))])
 
 
 if __name__ == "__main__":

@@ -580,16 +580,17 @@ walk_the_wizard() { # <log>
   in_terminal_app "${drive[@]:0:1}" "${drive[1]}" --pictures "$E2E_PICTURES" "${drive[@]:2}"
 }
 
-# <command...> in a window of Terminal.app on the desktop, as big as the screen lets it be, with this script's
-# environment and Terminal.app's own TERM and locale, until it ends: no permission is needed to open a .command
-# file. What it writes to stderr goes to $OUT/wizard-walk.txt; it returns the command's status.
+# <command...> in a window of Terminal.app on the desktop, with this script's environment and Terminal.app's own TERM
+# and locale, until it ends: no permission is needed to open a .command file. The window is 80 columns wide, as a new
+# Terminal.app's is, and tall, at the top left, clear of the notices macOS shows at the top right (the jobs bosun
+# loads bring one). What it writes to stderr goes to $OUT/wizard-walk.txt; it returns the command's status.
 in_terminal_app() {
   local script="$OUT/wizard.command" status="$OUT/wizard.status"
   {
     echo '#!/bin/bash'
     export -p | grep -v -E '^declare -x (TERM|TERM_PROGRAM|LANG|LC_[A-Z]+|PWD|OLDPWD|SHLVL|SSH_[A-Z_]+)='
     # shellcheck disable=SC2016 # expands in Terminal.app
-    printf '%s\n' "printf '\\033[8;50;110t'; clear" 'for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(stty size)" != "24 80" ] && break; sleep 0.5; done'
+    printf '%s\n' "printf '\\033[3;0;0t\\033[8;45;80t'; clear" 'for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(stty size)" != "24 80" ] && break; sleep 0.5; done'
     printf 'cd ~ && %s 2>%q; echo $? >%q\n' "$(printf '%q ' "$@")" "$OUT/wizard-walk.txt" "$status"
   } >"$script"
   chmod +x "$script"

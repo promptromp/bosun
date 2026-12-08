@@ -485,7 +485,7 @@ is gone:
 
 ```text
 ~/Library/Logs/bosun-sandbox/run-<YYYYmmdd-HHMMSS>/     # BOSUN_SANDBOX_KEEP moves the folder
-  pictures/00.png ... NN.png                            # 00: the installer, then one per question, the last: the end
+  pictures/00.png ... NN.png                            # 00: the installer, then one per question, the last: the end, or where a walk went wrong
   pictures/errors.txt                                   # only if a picture could not be taken, and why
   e2e-screens/wizard/screens.html, NN.ansi
 ```
