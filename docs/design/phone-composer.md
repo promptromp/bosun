@@ -27,7 +27,10 @@ mic and Send. It replaces the capsule and the Dictate pill.
   on the right. Its left end is kept for + when photos come.
 - **Lines:** the field grows from one line to eight, then scrolls inside itself (`lines`). At the accessibility
   sizes it grows to four, and from the third of them to two: there a line of body text is about 50 points, and eight
-  lines filled an iPhone SE's screen, the thread or the sheet's To gone above it.
+  lines filled an iPhone SE's screen, the thread or the sheet's To gone above it. The composer always takes its whole
+  height, card and note (`fixedSize` vertically), so the line cap is the one thing that bounds it: a stack offered a
+  height shares it out, and where the note wraps to three lines (an iPad's narrow column at the largest size) it gave
+  the card half, which cut the field's second line under the tools (task:2026-12-08/yfqvb4).
 - **Send** is on with words, when nothing is refused and nothing is on its way (`canSend`), and the sheet's only
   with a Mac to send to. Its VoiceOver label is the host's ("Send the reply", "Send with Face ID"); Face ID stays
   where it was. While a send is on its way the field and the mic take no input.
@@ -64,7 +67,8 @@ pull request that built it. Two things they showed: at the largest size a thumbn
 the thumbnail (for the photos' build), and eight lines filled an iPhone SE's screen (hence the fewer lines above).
 
 `ComposerUITests` covers the built composer in both hosts: empty, several lines, the count, listening, the keyboard up
-and the largest size, light and dark, with no + and Send and Cancel in reach. In demo mode `BOSUN_COMPOSER_TEXT` gives
+and the largest size, light and dark, with no + and Send and Cancel in reach, and the field's two lines in the iPad's
+narrow column at the largest size. In demo mode `BOSUN_COMPOSER_TEXT` gives
 it a text to start with and `-bosunComposerListening` shows the mic listening (`ComposerDemo`).
 
 ## In the compose sheet

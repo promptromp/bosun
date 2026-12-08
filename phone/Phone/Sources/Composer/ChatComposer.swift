@@ -44,6 +44,12 @@ struct ChatComposer: View {
           .accessibilityIdentifier("\(identifier)-note")
       }
     }
+    // Always its whole height, the field's line cap being what bounds it. Offered a height, a stack shares it out:
+    // where the note under the card wraps to three lines (the iPad's narrow column at the largest text size) it is
+    // the more flexible of the two, so the card was offered half of what was left, the field gave way and its second
+    // line was cut by the tool row (task:2026-12-08/yfqvb4). The bottom inset holding the composer offers its ideal
+    // height back as a finite one, so this happened on every pass.
+    .fixedSize(horizontal: false, vertical: true)
   }
 
   private var card: some View {
