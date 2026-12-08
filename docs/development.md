@@ -440,10 +440,47 @@ If Homebrew refuses the tap, it wants to be told you trust it. These two are eno
   `gui/<uid>` domain and `launchctl bootstrap` fails with error 125. `mac.sh` waits for it; do the same
   if you script a VM by hand.
 
+### The wizard in a real terminal
+
+`run`'s `wizard` part walks `bosun init` as a person on a new Mac meets it: it takes the install off
+(`bosun uninstall --yes --purge`), then runs `cat get.sh | sh` in a real terminal (a pty on macOS, with Terminal.app's
+UTF-8 locale), so that `get.sh` starts `bosun init` on `/dev/tty`, and answers each question, Enter for the
+recommendation or a real choice: a typed schedule, a model, an advisor, no menu bar app, a typed name for the
+phone. Then it checks what the answers set up: `bosun.env` and `sessions.yml` as answered, the folder trusted, the
+jobs, the wake and the windows. It leaves bosun installed with the window `acme-api`, as `install` does, for the parts
+after it.
+
+```bash
+tests/sandbox.sh mac run --only wizard     # install, then the walk: about 2 minutes after the clone boots
+```
+
+The walk is `WIZARD_WALK` in `tests/install_e2e.sh`. A step whose text starts with `?` is a question's title, whole
+(`tests/sandbox/drive.py`): the wizard's next screen must be that question, at the step the walk counts for it, and the
+last question must be the wizard's last step. So a question added, taken away, moved or reworded fails the part at
+once, with the screen and one line that says which question is new to the walk or which one it expected:
+
+```text
+the walk is off: the wizard asked 'Should a stronger model advise Claude's windows?' (step 5 of 9), where the walk
+expected 'How should repo sessions handle permissions?': 'Should a stronger model advise Claude's windows?' is a
+question the walk does not know
+```
+
+Change the walk with the wizard, in the same pull request. It names only the questions this Mac is asked: no MCP
+server, no agent but Claude Code and no AWS SSO profile here, so not the connectors, the agent or the AWS questions,
+and the part checks first that this is still so (`adopt`, which adds a Codex, runs after it).
+
+The look: `drive.py --screens <dir>` keeps every screen as the terminal got it, colours and all: `NN.ansi` (`cat`
+one in a terminal) and all of them in `screens.html`. The part writes them to `~/e2e-screens/wizard` (`E2E_SCREENS`), and
+CI's install job uploads that folder as the `wizard-screens` artifact, also when the part failed. In the VM they go
+with the clone. There are no pictures of Terminal.app itself: a script in the VM may not capture the screen (macOS's
+Screen Recording permission, which ssh does not have and System Integrity Protection keeps from being granted by a
+script), and Terminal.app cannot be typed into without the Accessibility permission, with the same problem. A
+Terminal.app that only showed a tmux session driven from outside would add nothing a pty does not show.
+
 ### Running part of a suite
 
 Each Mac suite is in parts: `run` (`tests/install_e2e.sh`: install, the console's job, launchd, the job that runs
-`--now`, the login job, quit, releases, branch, a re-run, the app's tools, uninstall), `work` (`tests/work_e2e.sh`:
+`--now`, the login job, quit, releases, branch, a re-run, the app's tools, the relay, the wizard, adopt, uninstall), `work` (`tests/work_e2e.sh`:
 install, tokens, launchd, the week, the afternoon update, the ways back, a forget, writers, the clock, power cuts,
 outside edits, launchd again, the console's knowledge view, uninstall, a year on), `app` (`tests/app_e2e.sh`: install,
 status, update, quit, Open at Login and Automation, settings, the restart) and `live` (`tests/sandbox/live.sh`: install,

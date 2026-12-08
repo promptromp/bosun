@@ -518,6 +518,83 @@ adopt_for_real() {
   [ "$widened" = 0 ] || check "settings set puts the mask back" bash -c '"$1" settings set "BOSUN_REPO_MASK=$2" >/dev/null 2>&1' _ "$bosun" "$mask"
 }
 
+# bosun init's questions, one at a time, in a real terminal (a pty on this Mac, tests/sandbox/drive.py), from the piped
+# installer as a person on a new Mac starts it (get.sh starts bosun init on /dev/tty): each question by its title at
+# its step (drive.py's `?` steps), answered with Enter for the recommendation or a real choice. The walk names every
+# question this Mac is asked, so a question added, taken away or moved fails it at once, with the screen: change the
+# walk here with the wizard (lib/init_wizard.py). Not asked on this Mac, so not in the walk: the orchestrator's
+# connectors (no MCP server here), which agent runs the repo sessions (Claude Code is the only one ready) and the AWS
+# SSO profiles (none). The schedule's choices are the recommended one, which is bosun's default with no history of
+# prompts here, and (2) Something else. The menu bar app is offered (app/publisher.json has a Team ID) and answered
+# No (Yes downloads a release of the app, which this origin has not), which asks the start at login on its own.
+WIZARD_WALK=(
+  "?Which repos should get a window?" ""
+  "[x] (1)  ~/Development/acme-api" "<enter>"
+  "?When should bosun run?" "2"
+  "Days, from" "MTWRFSU<enter>"
+  "Start, HH:MM" "07:15<enter>"
+  "Awake until" "18:45<enter>"
+  "?How proactive should it be?" "<enter>"
+  "?Which model should the sessions use?" "3"
+  "?Should a stronger model advise Claude's windows?" "3"
+  "?How should repo sessions handle permissions?" "<enter>"
+  "?Should the Mac wake by itself?" "<enter>"
+  "?Add bosun to the menu bar, and start it when you log in?" "n"
+  "?Start bosun when you log in?" "<enter>"
+  "?What should the phone call this Mac?" "c"
+  "Name [" "Acme test Mac<enter>"
+  "nothing has changed yet" "y"
+  "Start the windows now?" "<enter>"
+  "bosun is set up and running" ""
+)
+# Where the walk's screens go, as the terminal got them (drive.py --screens: NN.ansi, screens.html): beside the run,
+# not in $OUT, which the summary removes, and with no "bosun" in any name, which uninstall's last check looks for.
+# CI's install job uploads the folder.
+SCREENS="${E2E_SCREENS:-$HOME/e2e-screens}"
+
+# <log> <screens>: the installer's lines and the wizard's screens as a person's terminal shows them, in colour (the
+# wizard's titles in bold cyan) and with the UTF-8 marks (the step bar), as lib/term_look.py decides for a terminal.
+wizard_look() { grep -q "bosun · turn your coding agents" "$1" && grep -qF "━" "$1" && cat "$2"/*.ansi | grep -qF $'\x1b[1;36m'; }
+
+# The walk, on a Mac bosun was taken off, with what a person's terminal has (Terminal.app's UTF-8 locale), then what it
+# set up: the files as answered, the jobs, the wake and the windows. It leaves what the install part leaves for the
+# parts after it: bosun installed, with the window acme-api.
+wizard_for_real() {
+  local bosun="$HOME/.local/bin/bosun" out="$OUT/wizard.txt" walked
+  echo "bosun init's questions, one at a time, in a real terminal, from the piped installer"
+  check "uninstall --yes --purge takes the install off first (exit 0)" bash -c '"$1" uninstall --yes --purge >"$2" 2>&1 || { tail -15 "$2"; exit 1; }' _ "$bosun" "$OUT/wizard-uninstall.txt"
+  check "nothing of bosun is here" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ] && [ ! -e "$3" ]' _ "$DIR" "$VERSIONS" "$CONFIG"
+  # What the walk knows of this Mac, which a part before this one could change: adopt adds a Codex and a repo, so it
+  # comes after.
+  check "this Mac has one repo in ~/Development, acme-api, as the walk knows" bash -c '[ "$(ls "$1")" = acme-api ] || { ls "$1"; exit 1; }' _ "$HOME/Development"
+  check "... and no agent but Claude Code" bash -c '! command -v codex && ! command -v agy'
+  env LANG=en_US.UTF-8 python3 "$ROOT/tests/sandbox/drive.py" --screens "$SCREENS/wizard" "$out" "${WIZARD_WALK[@]}" \
+    -- sh -c "cat '$GET_SH' | sh" >"$OUT/wizard-walk.txt" 2>&1
+  walked=$?
+  check "the piped installer hands over to the wizard, which asks the walk's questions, in its order, and finishes" test "$walked" = 0
+  [ "$walked" = 0 ] || {
+    sed 's/^/          /' "$OUT/wizard-walk.txt"
+    echo "  note  a change to the wizard's questions? The walk is WIZARD_WALK in tests/install_e2e.sh: change it with them"
+  }
+  echo "  note  the walk's screens: $SCREENS/wizard (screens.html, and NN.ansi to cat in a terminal)"
+  check "... the installer and the wizard in colour, with their UTF-8 marks" wizard_look "$out" "$SCREENS/wizard"
+  check "... bosun doctor passing at the end of the install" grep -q "all checks passed" "$out"
+  check "... versions side by side, the install path a link to the version in use" side_by_side
+  check "... following the releases" grep -qx 'BOSUN_UPDATE_CHANNEL="releases"' "$CONFIG/bosun.env"
+  check "the window it was given, and no other" bash -c 'grep -q "name: acme-api" "$1" && [ "$(grep -c "^  - name:" "$1")" = 1 ]' _ "$CONFIG/sessions.yml"
+  check "... its folder trusted" trusted "$HOME/Development/acme-api"
+  check "the schedule typed: every day, 07:15 to 18:45" bash -c 'grep -qx "BOSUN_DAYS=\"MTWRFSU\"" "$1" && grep -qx "BOSUN_START_TIME=\"07:15\"" "$1" && grep -qx "BOSUN_AWAKE_UNTIL=\"18:45\"" "$1"' _ "$CONFIG/bosun.env"
+  check "the model chosen, sonnet" grep -qx 'BOSUN_MODEL="sonnet"' "$CONFIG/bosun.env"
+  check "the advisor chosen, opus" grep -qx 'BOSUN_ADVISOR_MODEL="opus"' "$CONFIG/bosun.env"
+  check "repo sessions in auto mode, as recommended" grep -q -- "--permission-mode auto" "$CONFIG/bosun.env"
+  check "no menu bar app, as answered: no app, nor its login job" bash -c 'grep -qx "BOSUN_MENU_APP=\"0\"" "$1" && [ ! -e "$2/Applications/bosun.app" ] && ! launchctl print "$3.app"' _ "$CONFIG/bosun.env" "$HOME" "$DOMAIN/$LABEL"
+  check "bosun starts at login, as recommended: its job loaded" bash -c 'grep -qx "BOSUN_START_AT_LOGIN=\"1\"" "$1" && launchctl print "$2.login"' _ "$CONFIG/bosun.env" "$DOMAIN/$LABEL"
+  check "the name typed for the phone" grep -qx 'BOSUN_MAC_NAME="Acme test Mac"' "$CONFIG/bosun.env"
+  check "the morning job loaded, at the start typed" bash -c 'launchctl print "$1" >/dev/null && grep -q "launchd job $2 loaded (runs at 07:15 on MTWRFSU)" "$3"' _ "$DOMAIN/$LABEL" "$LABEL" "$out"
+  check "the Mac wakes by itself, a minute after the start: pmset's repeating wake at 7:16AM" bash -c 'pmset -g sched | grep -i -A3 "repeating" | grep -q "7:16AM"'
+  check "the windows started, as answered" bash -c '[ "$1" = "acme-api checkin orchestrator " ] || { echo "windows: $1"; exit 1; }' _ "$(windows)"
+}
+
 # ---- the parts (tests/sandbox/e2e_parts.sh): each a group of the steps above ----
 
 part_install() {
@@ -561,6 +638,7 @@ part_app_tools() {
   doctor_reads_marks
 }
 part_relay() { relay_for_real; }
+part_wizard() { wizard_for_real; }
 part_adopt() { adopt_for_real; }
 part_uninstall() { uninstall; }
 
@@ -576,6 +654,7 @@ part branch "--branch: a branch of the origin followed, main again, then the rel
 part rerun "get.sh again: the same answers change nothing" needs install covers 'get.sh,lib/init.py,lib/init_plan.py'
 part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac; xattr as doctor reads a download mark" needs install covers 'lib/codex_state.py,app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
 part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_compose.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
+part wizard "bosun init's questions, one at a time, in a real terminal from the piped installer: each known, then what they set up" needs install covers 'get.sh,libexec/bosun-init,lib/init*.py,lib/term_look.py,lib/look.sh,lib/preflight.sh,install.sh,tests/sandbox/drive.py'
 part adopt "bosun adopt for real: a Codex conversation of mine checked, the mask widened, the window added and resumed, then undone" needs install covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-settings,lib/settings.py,lib/codex_state.py,tests/sandbox/codex-stand-in'
 part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
 parts_end
