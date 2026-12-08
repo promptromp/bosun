@@ -304,7 +304,17 @@ The rules (`CommandRules`, `CommandTable`):
 - **A wake that needs the Mac's password.** Changing the days or the start time moves the Mac's wake, which needs
   `sudo`. When the Mac reports that it would ask for a password, the phone says so and offers only the other two
   schedule settings. The days and the start time still show whole, with a lock: an on day teal, an off day an outline
-  (`ReadableButtonStyle`, since the system's disabled style greyed fill and letters alike).
+  (`ReadableButtonStyle`, since the system's disabled style greyed fill and letters alike). A refusal that comes anyway
+  (a report older than the Mac's settings) says why: for a `schedule` that exits 1, the relay keeps the reason from
+  `bosun settings set --json`'s error object on standard output (`{"contract": 1, "error": ...}`, bosun's own words,
+  one line, at most 300 characters) instead of "bosun refused the setting"; never its standard error.
+- **Schedule's Edit** (task:2026-12-07/gmqk1t). The page shows the schedule as reported, never a draft. Edit, in the
+  section's heading, opens an editor (`ScheduleEditSheet`) over a pure draft (`ScheduleDraft`, in the codec): the days
+  and the two times, starting from the report, with what the Mac's report lets change. Review sends one `schedule`
+  command with only the keys that changed and may change, so a key the password locks is never sent, and opens the
+  command sheet as every other control does: the sentence, the command line, Face ID, then where it stands. Close there
+  closes the editor too. There is no Edit while the Mac has reported no schedule. Start at login stays a switch on the
+  page, as before.
 
 A `message` takes only `window` and `text`. The text is at most 2,000 characters, not empty, and doesn't start with
 `/` after leading white space, since an agent would run that as its own command. `update` is started detached, in its
@@ -449,10 +459,11 @@ From the TestFlight builds' reviews, in order:
    [the contract](phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd), [the guide](../phone-app.md#compose)).
    The UI tests run it in demo mode only, which skips Face ID, the CloudKit save, the conditional cancel and the
    flush when the network comes back. On the phone, from the Mac's `watch` and `relay.launchd.out`:
-   - **The button:** on iOS 26 and later it is a `Tab(role: .search)`, the system's slot at the end of the bar. In
-     the iOS 27 Simulator that slot draws inside the bar, as a fourth icon, rather than as the separate glass circle
-     the mock showed beside it (the mock overlaid its own; an overlay leaves about 3 points beside a three-tab bar
-     and none with Diagnostics). Check how a device draws it, and that it is gone while no Mac takes compose.
+   - **The button:** a 56-point circle floating above the tab bar in the bottom trailing corner (task:2026-12-07/8xwv2n,
+     which replaced the system's search slot of decision v1yekb: that slot drew as a fourth tab). On iOS 26 and
+     later its ground is glass tinted navy (near-white in dark mode); before, a plain circle, which no Simulator here
+     has shown (only an iOS 27 runtime is installed). Check its lift and legibility over the cards, light and dark,
+     and that it is gone while no Mac takes compose.
    - **Send:** Face ID, the sheet closes, the row reads "filing", then the item with its pill; a compose sent with the
      Mac asleep reads "queued", and lands proposed when the Mac reads it more than an hour later.
    - **Offline:** in Airplane Mode the row reads "waiting for network"; turning the network on sends it without
@@ -462,7 +473,12 @@ From the TestFlight builds' reviews, in order:
    - **A reply** on an item: the faded bubble, then the Mac's thread with it; it never answers a Needs-you card.
    - **An older relay** (before `actions` carries `compose`): no button; **an older phone** skips compose records
      and a `cancelled` state, which its codec does not know.
-10. **Compose by voice on a device** ([the guide](../phone-app.md#compose-by-voice)). Nothing in the Simulator runs
+10. **Schedule's Edit on a device** (with the TestFlight and relay builds that bring it): change a day and the start
+    time of a Mac from its page's Edit, confirm with Face ID, and the page shows the new values once the Mac reports
+    them. On a Mac whose wake needs its password, the editor offers only Awake until. A refusal the Mac makes anyway
+    reads "Failed: moving the Mac's wake needs your password: run this in Terminal" with the relay of this build;
+    an older relay still says "bosun refused the setting".
+11. **Compose by voice on a device** ([the guide](../phone-app.md#compose-by-voice)). Nothing in the Simulator runs
     Siri or Face ID; on the phone, from the `compose-voice` lines in `watch` (`result=`, and `faceid=`, the path
     Face ID took):
     - **Face ID from Siri:** "Tell bosun", a task, then whether Face ID shows over Siri (`faceid=confirmed`) or the

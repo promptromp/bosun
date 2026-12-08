@@ -137,8 +137,8 @@ question, until then. Reject declines it. A merge a pre-approval covers sends yo
 ## The tabs
 
 The app has three tabs, shown as icons: Waiting, History and Macs. Above each, the header shows bosun's knot and
-name, and a gear at the right that opens Settings. When a Mac takes new work from the phone, a pencil-and-square
-button opens [Compose](#compose): at the end of the tab bar on an iPhone, beside the gear on an iPad.
+name, and a gear at the right that opens Settings. When a Mac takes new work from the phone, a round pencil button
+floats in the bottom right corner and opens [Compose](#compose).
 
 | Tab | What it shows |
 |---|---|
@@ -261,7 +261,7 @@ controls each send one command to that Mac, after a sheet that names the command
 
 | Control | What the Mac would run |
 |---|---|
-| A change to the schedule | `bosun settings set KEY=VALUE... --json` |
+| Schedule's Edit, or Start at login | `bosun settings set KEY=VALUE... --json` |
 | Restart idle windows on the new version | `bosun refresh` |
 | Update to the new version | `bosun update --yes` |
 | Start bosun | `bosun morning --now --background` |
@@ -273,9 +273,18 @@ while that Mac sleeps. A message to a busy window ends as "Delivered, it takes i
 window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
 starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
 relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
-bosun ...". A field the Mac has not reported shows as "—", and its control does nothing. In Schedule, an on day is
-teal and an off day an outline, whether or not you can change them; while a change to the wake needs the Mac's password,
-Days and Starts at keep their values with a lock beside them, and the note under the section says what to do.
+bosun ...". A field the Mac has not reported shows as "—", and its control does nothing.
+
+Schedule shows what the Mac last reported: an on day teal, an off day an outline, then Starts at and Awake until. The
+page always shows the Mac's own values, never a change you have not sent or that the Mac has not reported back yet. To
+change them, press **Edit** in the section's heading. The editor has the seven days, which you press to turn on or off
+(at least one stays on), and the two times. **Review** stays off until something differs from what the Mac reported. It
+opens the command sheet, which names only what you changed ("Home will change its schedule: days Mon–Sat, starts at
+09:05.") and sends it with Face ID. Back returns to the editor; Close closes both. While a change to the wake needs the
+Mac's password, Days and Starts at keep their values with a lock beside them, on the page and in the editor, and the
+note under them says what to do; Awake until can still change. If the Mac refuses a change anyway (its report was
+older than its settings), the sheet says why in bosun's words, such as "Failed: moving the Mac's wake needs your
+password: run this in Terminal". Start at login stays a switch on the page.
 
 "Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
 and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and
@@ -312,10 +321,12 @@ Compose sends bosun new work in your own words, typed or said: a task, a questio
 bosun files it in the ledger as yours, and the orchestrator works out what it is and hands it on. Whatever goes
 outward still comes back to you: a message to someone, a merge or a push is a Needs-you card with its own Approve.
 
-**Where it is.** The pencil-and-square button at the end of the tab bar, on Waiting, History and Macs (on an iPad,
-and on an iPhone before iOS 26, it sits in the header beside the gear). It shows only when a Mac takes compose: one
-whose bosun and relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on
-the tab you were on.
+**Where it is.** A round button with a pencil, floating in the bottom right corner of Waiting, History and Macs:
+above the tab bar on an iPhone and in a narrow iPad window, and above the bottom edge on a full-width iPad, whose tabs
+are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. A
+page you open from a list (a request, an item) has none. It shows only when a Mac takes compose: one whose bosun and
+relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on the tab you were
+on. VoiceOver calls it "Compose".
 
 **The sheet.**
 

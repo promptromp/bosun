@@ -19,10 +19,30 @@ enum CommandResult {
     return lines.last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } == "delivery: queued" ? queued : ok
   }
 
-  /// The result for a run that did not exit 0.
+  /// The result for a run that did not exit 0. A schedule change bosun refused says why in bosun's own words
+  /// (`bosun settings set --json`'s error object on standard output, such as the Mac's password), so that the
+  /// phone can say it.
   static func failure(_ action: CommandAction, _ result: RunResult) -> String {
     guard let code = result.exit else { return result.lastErrorLine }
+    if action == .schedule, code == 1, let reason = settingsRefusal(result.stdout) {
+      return "\(reason) (exit \(code))"
+    }
     return "\(meaning(action, code)) (exit \(code))"
+  }
+
+  /// The longest refusal kept, as the runner keeps a line of its own.
+  static let refusalLimit = 300
+
+  /// `{"contract": 1, "error": "<why>"}`, the object `bosun settings set --json` prints when it refuses: the reason
+  /// on one line, cut at `refusalLimit`; nil for anything else.
+  static func settingsRefusal(_ stdout: Data) -> String? {
+    guard
+      let object = (try? JSONSerialization.jsonObject(with: stdout)) as? [String: Any],
+      object["contract"] as? Int == 1, let error = object["error"] as? String
+    else { return nil }
+    let line = error.split(whereSeparator: \.isNewline).joined(separator: " ")
+      .trimmingCharacters(in: .whitespaces)
+    return line.isEmpty ? nil : String(line.prefix(refusalLimit))
   }
 
   /// What exit `code` means for `action`'s bosun command; the commands' own `# Usage:` headers are the source.

@@ -8,6 +8,8 @@ struct CommandSheet: View {
   @Environment(\.dismiss) private var dismiss
   let command: Command
   let updateVersion: String?
+  /// What Close does instead of closing this sheet: the Schedule editor, which pushed it, closes itself whole.
+  var onClose: (() -> Void)?
   @State private var sent: Command?
   @State private var busy = false
 
@@ -26,7 +28,9 @@ struct CommandSheet: View {
     }
     .navigationTitle("Run on \(mac)")
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) { Button("Close") { (onClose ?? { dismiss() })() } }
+    }
   }
 }
 

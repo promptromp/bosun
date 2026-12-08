@@ -20,11 +20,8 @@ final class ComposeUITests: XCTestCase {
     return app
   }
 
-  /// The compose button: the tab bar's trailing item on an iPhone, else the toolbar's.
-  private func composeButton(_ app: XCUIApplication) -> XCUIElement {
-    let inBar = app.tabBars.buttons["New for bosun"]
-    return inBar.waitForExistence(timeout: 5) ? inBar : app.buttons["compose-open"]
-  }
+  /// The compose circle, over a tab's root screen.
+  private func composeButton(_ app: XCUIApplication) -> XCUIElement { app.buttons["compose-open"] }
 
   private func scroll(_ app: XCUIApplication, to element: XCUIElement) {
     _ = element.waitForExistence(timeout: 3)
@@ -106,7 +103,7 @@ final class ComposeUITests: XCTestCase {
     XCTAssertEqual(heading.label, "From you, 3")
   }
 
-  /// The compose tab opens the sheet and leaves you on the tab you were on, with Diagnostics showing too.
+  /// The circle opens the sheet and leaves you on the tab you were on, with Diagnostics showing too.
   func testTheButtonKeepsTheTab() {
     let app = launch(tab: "diagnostics")
     app.tab(.history).tap()
@@ -117,17 +114,16 @@ final class ComposeUITests: XCTestCase {
     shot("entry-diagnostics")
   }
 
-  /// Compose from an item's page: the page is still there after the sheet.
-  func testTheButtonKeepsAPushedPage() {
+  /// An item's page has no circle: it would cover the reply box, and compose belongs to the tabs' own screens.
+  func testAnItemsPageHasNoButton() {
     let app = launch(["-bosunOpen", "task:2026-12-07/kyg4gd"])
     XCTAssertTrue(app.staticTexts["item-pill"].waitForExistence(timeout: 10))
-    composeButton(app).tap()
-    XCTAssertTrue(app.descendants(matching: .any)["compose-text"].waitForExistence(timeout: 5))
-    app.buttons["compose-cancel"].tap()
-    XCTAssertTrue(app.staticTexts["item-pill"].waitForExistence(timeout: 3), "the item's page stayed")
+    XCTAssertFalse(composeButton(app).exists)
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(composeButton(app).waitForExistence(timeout: 5), "back on Waiting, the circle is there")
   }
 
-  /// The entry alone: on an iPad, the toolbar's button.
+  /// The entry alone: Waiting with the circle.
   func testEntryShot() {
     let app = launch()
     XCTAssertTrue(composeButton(app).waitForExistence(timeout: 10))

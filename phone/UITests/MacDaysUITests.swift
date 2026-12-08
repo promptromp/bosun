@@ -22,29 +22,32 @@ final class MacDaysUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["-bosunDemo", "-bosunTab", "macs", "-bosunOpenMac", "Studio"]
     app.launch()
-    XCTAssertTrue(app.buttons["day-M"].waitForExistence(timeout: 10))
+    XCTAssertTrue(day(app, "M").waitForExistence(timeout: 10))
     return app
+  }
+
+  private func day(_ app: XCUIApplication, _ letter: String) -> XCUIElement {
+    app.descendants(matching: .any)["day-\(letter)"].firstMatch
   }
 
   /// The chip's fill, beside its letter: a few points in from its leading edge, at mid height.
   private func fill(_ app: XCUIApplication, _ letter: String) -> [Int] {
-    let chip = app.buttons["day-\(letter)"].frame
+    let chip = day(app, letter).frame
     let screen = app.windows.firstMatch.frame
     return Ground.sample(across: (chip.minX + 6) / screen.width, down: chip.midY / screen.height)
   }
 
   private func assertDays(onColour: [Int], offColour: [Int], _ mode: String) {
     let app = openStudio()
-    XCTAssertFalse(app.buttons["day-M"].isEnabled, "the password holds the days back")
     for letter in ["M", "T", "W", "R", "F"] {
       let sample = fill(app, letter)
       XCTAssertTrue(Ground.matches(sample, onColour), "\(mode): \(letter) is on but \(sample), not teal")
-      XCTAssertEqual(app.buttons["day-\(letter)"].value as? String, "on")
+      XCTAssertEqual(day(app, letter).value as? String, "on")
     }
     for letter in ["S", "U"] {
       let sample = fill(app, letter)
       XCTAssertTrue(Ground.matches(sample, offColour), "\(mode): \(letter) is off but \(sample)")
-      XCTAssertEqual(app.buttons["day-\(letter)"].value as? String, "off")
+      XCTAssertEqual(day(app, letter).value as? String, "off")
     }
   }
 

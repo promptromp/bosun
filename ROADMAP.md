@@ -643,10 +643,19 @@ check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since
 branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
+**In review (2026-12-07): Schedule's Edit** (task:2026-12-07/gmqk1t, branch `phone-schedule-edit`). A Mac's page
+showed its schedule with day chips and time rows that changed it when pressed, with nothing saying so. The page now only
+shows what the Mac reported; Edit in the section's heading opens an editor for the days and the two times, and Review
+opens the command sheet with only what changed, sent with Face ID. The Mac's password locks the days and the start time
+there too, and a refusal that comes anyway says why in bosun's words. It reaches the phone with a TestFlight build, and
+the refusal's words with a relay build; its device check is [the next build](docs/design/phone.md#the-next-build)'s
+item 10.
+
 **In review (2026-12-07): compose on the phone** (task:2026-12-07/kyg4gd, with task:2026-12-07/1yrvs7's iPad button;
 branches `phone-compose`, bosun's side, and `phone-compose-app`, the relay and the app; [the
 contract](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). New work said or typed on the phone:
-a button at the end of the tab bar (the system's slot, decided 2026-12-07; a toolbar button on the iPad) opens a sheet, and Send behind
+a round button floating above the tab bar (task:2026-12-07/8xwv2n, in review, which replaced the tab bar's slot; on the iPad, in the
+content's bottom corner) opens a sheet, and Send behind
 Face ID files it. bosun files it itself, `bosun phone compose` (which only the relay runs), as a task accepted on the
 phone, or proposed when it reaches the Mac an hour or more late; the orchestrator retitles it, hands it over, answers
 a question in its thread (`bosun ledger reply`) or files a note. Waiting's "From you" lists what I sent with what it
@@ -658,7 +667,7 @@ Not in it: the Siri shortcut (task:2026-12-07/z6kxgm, below) and the badge colou
 guide](docs/phone-app.md#compose-by-voice)). "Tell bosun" (or "New task for bosun"), Siri asks what bosun should do,
 then Face ID, and the words go as the compose sheet's Send sends them, to the Mac that reported last of those that
 take compose; Siri says "Sent to Home" or why not. Also in Spotlight and Shortcuts as "New for bosun". It needs a
-TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 10 (whether Face
+TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 11 (whether Face
 ID shows over Siri, and whether Messages claims "Tell bosun").
 
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind

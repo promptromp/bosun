@@ -52,6 +52,7 @@ struct HistoryView: View {
       .bosunGround()
       .navigationTitle("History")
       .appHeader()
+      .composeButton()
       // History's own source: what is new among the older requests (and the first page of them, the first time).
       .task { await model.refreshHistory() }
       .refreshable { await model.refreshHistory() }
