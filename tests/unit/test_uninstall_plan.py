@@ -544,6 +544,32 @@ class WorktreeFolders(unittest.TestCase):
     def test_the_lock_is_bosuns_own(self) -> None:
         self.assertIn(("agent-changes.lock", ft.WORKING), ft.STATE_FILES)
 
+    def test_one_a_launch_made_as_the_windows_stopped_is_left_by_the_stop(self) -> None:
+        """The first look saw no folder (the window's launch had not made it yet); the look after the
+        stop does, and it is done then, but neither the stop again nor the files, which have a look of
+        their own."""
+        first = self.plan()
+        after = self.plan((self.EMPTY, 0), windows=(), state_entries=("ledger.json", "stopped-bosun"))
+        made = Step(up.WORKTREES, self.EMPTY, by_hand=f"rmdir {self.EMPTY}")
+        self.assertEqual(up.left_by_the_stop(first, after), (made,))
+        self.assertEqual(up.left_by_the_stop(first, self.plan(windows=("orchestrator", "late"))), ())
+
+    def test_a_step_the_first_look_had_is_not_tried_again(self) -> None:
+        """A step that failed (a wake whose sudo said no) is in both looks: the final look says it, and
+        sudo is not asked twice."""
+        first = self.plan((self.EMPTY, 0))
+        self.assertEqual(up.left_by_the_stop(first, self.plan((self.EMPTY, 0), windows=())), ())
+
+    def test_only_what_a_window_records_as_it_starts(self) -> None:
+        """The trust, setup, note, attachments and worktrees folder a launch records; a job or a wake that
+        shows up after the stop is not done mid-run (sudo would ask again): the final look says it."""
+        first = self.plan(trust=(), notes=(), jobs=(), repeating=())
+        later = Job("com.bosun.morning", f"{HOME}/Library/LaunchAgents/com.bosun.morning.plist", True)
+        after = self.plan(trust=(), notes=(), jobs=(later,), repeating=(WAKE_LINE,))
+        self.assertEqual(up.left_by_the_stop(first, after), ())
+        trusted = self.plan(notes=(), jobs=(), repeating=())
+        self.assertEqual([step.kind for step in up.left_by_the_stop(first, trusted)], [up.TRUST])
+
 
 class CheckoutRules(unittest.TestCase):
     def test_only_what_the_installer_made_with_no_work_in_it(self) -> None:

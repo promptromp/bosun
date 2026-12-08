@@ -401,7 +401,9 @@ watchdog's `stalled-start` check reports an agent stopped at a screen.
 stays and asks before anything changes (Enter is no, and keeps the ledger and the knowledge base);
 it deletes only files it lists as bosun's, takes back only the folder trust and memory notes bosun
 added (`lib/agent_changes.py`), cancels the wake only when it is bosun's alone, and reports what is
-left at the end. Design note: [docs/design/uninstall.md](docs/design/uninstall.md).
+left at the end. Design note: [docs/design/uninstall.md](docs/design/uninstall.md). Since 2026-12-08 it also
+undoes what the windows left as they stopped (a worktrees folder a launch still running made on record), which
+under load kept the whole install in the sandbox's first day.
 
 **Done (2026-11-08): `bosun update`.** Running `get.sh` again pulled the new code into the folder
 everything ran from, backed nothing up and said nothing. Now each version has a folder of its own beside
