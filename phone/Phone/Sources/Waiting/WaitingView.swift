@@ -68,6 +68,7 @@ struct WaitingView: View {
       .bosunGround()
       .navigationTitle("Waiting")
       .appHeader()
+      .composeButton()
       // A refused second answer says so briefly in the default UI (the details are in Diagnostics).
       .task(id: model.notice) {
         guard model.notice != nil else { return }

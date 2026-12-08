@@ -3,7 +3,7 @@ import UIKit
 
 enum AppTab: String {
   case waiting, history, macs, settings, diagnostics
-  /// The compose circle's slot (iOS 26's search place): choosing it opens the compose sheet, never a screen.
+  /// Never a tab: only `-bosunTab compose`, which opens the compose sheet over Waiting.
   case compose
 
   /// DEBUG builds only: `-bosunTab <name>` picks the first tab (for screenshots); `settings` opens Waiting with
@@ -38,11 +38,6 @@ struct RootView: View {
     UITabBar.appearance().standardAppearance = Self.tabBar { $0.configureWithDefaultBackground() }
     UITabBar.appearance().scrollEdgeAppearance = Self.tabBar { $0.configureWithTransparentBackground() }
     BosunType.applyToNavigationBars()
-  }
-
-  /// The compose circle in the tab bar: while a Mac takes compose, where the bar has its place (`ComposePlacement`).
-  private var composeInTabBar: Bool {
-    ComposePlacement.inTabBar(sizeClass) && !FromYou.targets(model.macs).isEmpty
   }
 
   /// The requests, the Macs, then the composes still on their way read again against what the Macs list.
@@ -124,19 +119,6 @@ struct RootView: View {
           Label("Diagnostics", systemImage: "stethoscope").labelStyle(.iconOnly)
         }
       }
-      if composeInTabBar {
-        Tab(value: AppTab.compose, role: .search) {
-          Color.clear
-        } label: {
-          Label(ComposePlacement.label, systemImage: ComposePlacement.symbol).labelStyle(.iconOnly)
-        }
-      }
-    }
-    // The compose slot opens the sheet over the tab that was in front.
-    .onChange(of: selection) { previous, chosen in
-      guard chosen == .compose else { return }
-      selection = previous
-      compose.draft = ComposeDraft()
     }
     .sheet(item: $compose.draft) { draft in
       ComposeSheet(draft: draft).environmentObject(model).environmentObject(compose).tint(Palette.action)

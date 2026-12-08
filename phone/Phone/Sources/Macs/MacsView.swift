@@ -23,6 +23,7 @@ struct MacsView: View {
       .bosunGround()
       .navigationTitle("Macs")
       .appHeader()
+      .composeButton()
       .navigationDestination(for: String.self) { MacPageView(deployment: $0) }
       .refreshable { await model.loadMacs() }
       .onChange(of: model.macs) { _, _ in openIfAsked() }

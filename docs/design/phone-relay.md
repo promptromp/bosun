@@ -824,8 +824,9 @@ as a decision, not outreach). Phone: `RelayReportTests.testTheDecisionSampleIsAC
 
 ## Compose on the phone (task:2026-12-07/kyg4gd)
 
-**What it is.** The phone files new work for bosun: a compose button beside the tab bar (a toolbar button on an iPad,
-where the bar floats at the top) opens a sheet with one text box, the Mac, an optional hint (bosun decides, Task,
+**What it is.** The phone files new work for bosun: a round compose button floating above the tab bar, in the
+bottom trailing corner of each tab's screen (task:2026-12-07/8xwv2n; on an iPad's full width, above the bottom edge)
+opens a sheet with one text box, the Mac, an optional hint (bosun decides, Task,
 Question, Reach out, Note) and an optional project and window, then **Send with Face ID**. The design, its mocks
 and the choices taken (all on 2026-12-07) are task:2026-12-07/n7ahsg's write-up: entry point A, Send with Face ID
 accepts the task, bosun decides the type (chips are hints), a late compose lands proposed, no priority in v1, the
