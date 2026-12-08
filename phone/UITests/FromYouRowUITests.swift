@@ -44,7 +44,12 @@ final class FromYouRowUITests: XCTestCase {
   private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
     let circle = app.buttons["compose-open"]
     var attempts = 0
-    while !(element.exists && element.isHittable && element.frame.maxY < circle.frame.minY), attempts < 20 {
+    // The circle goes while the list scrolls: wait for it back before measuring against it.
+    func clear() -> Bool {
+      element.exists && element.isHittable && circle.waitForExistence(timeout: 3)
+        && element.frame.maxY < circle.frame.minY
+    }
+    while !clear(), attempts < 20 {
       app.collectionViews.firstMatch.swipeUp(velocity: .slow)
       attempts += 1
     }
@@ -71,6 +76,7 @@ final class FromYouRowUITests: XCTestCase {
     XCTAssertTrue(circle.waitForExistence(timeout: 5))
     let list = app.collectionViews.firstMatch
     for _ in 0..<15 { list.swipeUp(velocity: .fast) }
+    XCTAssertTrue(circle.waitForExistence(timeout: 5), "\(mode): back once the list stops")
     let rows = list.cells.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
     let last = rows.max { $0.frame.maxY < $1.frame.maxY }
     XCTAssertNotNil(last, "\(mode): Waiting lists rows")

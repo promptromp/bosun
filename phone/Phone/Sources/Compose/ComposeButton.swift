@@ -2,6 +2,8 @@
 // History and Macs, above the tab bar (on an iPad's wide window, whose tabs are at the top, above the home indicator),
 // never one of the tabs. It shows only while some Mac takes compose. It is each tab root's bottom safe-area inset, so a
 // list scrolls its last row clear of it, and a page pushed over the root (an item's page with its reply box) has none.
+// It goes while the list scrolls toward its end, and comes back when the scrolling stops or turns back
+// (`CircleOnScroll`).
 import SwiftUI
 
 enum ComposeButton {
@@ -65,15 +67,42 @@ private struct ComposeCircleStyle: ButtonStyle {
 
 private struct ComposeButtonInset: ViewModifier {
   @EnvironmentObject var model: PhoneModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var shown = true
+  @State private var moving = false
+  /// How often it went away (demo mode only, as its accessibility value): the UI tests' proof that it hid mid-scroll.
+  @State private var hides = 0
 
   func body(content: Content) -> some View {
-    content.safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-      if !FromYou.targets(model.macs).isEmpty {
-        ComposeFloatingButton()
-          .padding(.trailing, ComposeButton.margin)
-          .padding(.bottom, ComposeButton.margin)
+    content
+      .onScrollPhaseChange { _, phase in
+        moving = phase.isScrolling
+        show(CircleOnScroll.shown(shown, moving: moving, delta: 0))
       }
-    }
+      .onScrollGeometryChange(
+        for: Double.self, of: { Double($0.contentOffset.y) },
+        action: { old, new in show(CircleOnScroll.shown(shown, moving: moving, delta: new - old)) }
+      )
+      // The inset stays while the circle is away, so the list's end does not jump as it goes and comes back.
+      .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+        if !FromYou.targets(model.macs).isEmpty {
+          ComposeFloatingButton()
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : ComposeButton.margin * 2)
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!shown)
+            .accessibilityValue(AppMode.demo ? "hid \(hides)" : "")
+            .animation(.snappy(duration: 0.2), value: shown)
+            .padding(.trailing, ComposeButton.margin)
+            .padding(.bottom, ComposeButton.margin)
+        }
+      }
+  }
+
+  private func show(_ next: Bool) {
+    guard next != shown else { return }
+    if !next { hides += 1 }
+    shown = next
   }
 }
 

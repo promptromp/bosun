@@ -323,7 +323,9 @@ outward still comes back to you: a message to someone, a merge or a push is a Ne
 
 **Where it is.** A round button with a pencil, floating in the bottom right corner of Waiting, History and Macs:
 above the tab bar on an iPhone and in a narrow iPad window, and above the bottom edge on a full-width iPad, whose tabs
-are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. A
+are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. It
+goes while you scroll down a list, so it never sits over a row you are reading, and comes back as soon as the list
+stops or you scroll back up. A
 page you open from a list (a request, an item) has none. It shows only when a Mac takes compose: one whose bosun and
 relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on the tab you were
 on. VoiceOver calls it "Compose".
