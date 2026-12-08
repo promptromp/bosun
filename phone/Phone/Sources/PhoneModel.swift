@@ -287,7 +287,10 @@ final class PhoneModel: ObservableObject {
       if let askId = DemoLaunch.miss, AnsweredAsks.ids().contains(askId) {
         demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
       }
-      if DemoLaunch.compose { demoMacs = DemoData.withCompose(demoMacs, now: now) }
+      if DemoLaunch.compose {
+        demoMacs = DemoData.withReplies(
+          DemoData.withCompose(demoMacs, now: now), sent: ComposeModel.shared.demoReplies, now: now)
+      }
       macs = MacForget.visible(demoMacs, forgotten: forgotten)
       macsError = nil
       MissedAsksStore.save(MacRows.missedMap(demoMacs))

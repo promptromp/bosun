@@ -648,6 +648,13 @@ check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since
 branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
+**In review (2026-12-08): an item's thread follows while it is open** (task:2026-12-08/2mr6nc, branch
+`phone-thread-fixes`). Seen on TestFlight 20261208.434: a reply sent on an item vanished for a while and came back,
+bosun's answers and the reply's "filing" did not move until you left the page, and an item read "waits on you" with
+nothing waiting. All on the phone: the faded reply now stays until the thread lists it, and an open item page reads
+its Mac on its own ([the design](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). It reaches
+the phone with a TestFlight build; bosun and the relay are unchanged.
+
 **In review (2026-12-07): Schedule's Edit** (task:2026-12-07/gmqk1t, branch `phone-schedule-edit`). A Mac's page
 showed its schedule with day chips and time rows that changed it when pressed, with nothing saying so. The page now only
 shows what the Mac reported; Edit in the section's heading opens an editor for the days and the two times, and Review

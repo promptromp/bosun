@@ -135,6 +135,12 @@ struct ComposedEntry: Codable, Equatable, Sendable {
     self.text = text
   }
 
+  /// Words as the thread compares them: trimmed and cut as an entry is, so that a reply on its way and its line in
+  /// the thread match.
+  static func comparable(_ text: String) -> String {
+    String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ComposedItem.textLimit))
+  }
+
   /// Without a time, a known sender or any text the entry is dropped.
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)

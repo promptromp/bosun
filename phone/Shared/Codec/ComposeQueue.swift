@@ -128,12 +128,27 @@ enum FromYou {
     return now.timeIntervalSince(last) <= closedShown
   }
 
-  /// The list to keep: without composes a Mac now lists, cancelled ones, replies that landed, and ones that ended
-  /// (filed but never listed, not filed, not sent) over a week ago.
+  /// Whether a reply now shows in its item's thread, so that its faded bubble can go without the reply vanishing
+  /// in between: bosun took it (done), and its Mac reported since, or already lists your words. The Mac's report
+  /// runs before its commands in each relay pass, one pass at a time, so a report saved after the command finished
+  /// was made after bosun recorded the reply (task:2026-12-08/2mr6nc). A Mac or an item no longer listed has nowhere
+  /// to show it: it goes too.
+  static func landed(_ reply: PendingCompose, macs: [MacRecord]) -> Bool {
+    guard let itemId = reply.item, reply.command.state == .done else { return false }
+    guard let mac = mac(reply.deployment, in: macs),
+      let item = mac.status.items.first(where: { $0.id == itemId })
+    else { return true }
+    if let finished = reply.command.finishedAt, mac.reportedAt > finished { return true }
+    let words = ComposedEntry.comparable(reply.text)
+    return item.thread.contains { $0.from == .you && ComposedEntry.comparable($0.text) == words }
+  }
+
+  /// The list to keep: without composes a Mac now lists, cancelled ones, replies in their item's thread, and ones
+  /// that ended (filed but never listed, not filed, not sent) over a week ago.
   static func kept(_ pending: [PendingCompose], macs: [MacRecord], now: Date) -> [PendingCompose] {
     pending.filter { compose in
       if item(for: compose, macs: macs) != nil || compose.command.state == .cancelled { return false }
-      if compose.item != nil, compose.command.state == .done { return false }
+      if landed(compose, macs: macs) { return false }
       let ended = [CommandState.done, .failed, .expired].contains(compose.command.state)
       return !(ended && now.timeIntervalSince(compose.command.requestedAt) > endedKept)
     }

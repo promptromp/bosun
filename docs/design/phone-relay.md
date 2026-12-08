@@ -895,6 +895,16 @@ to the Mac as `user-said` is, a quiet FYI shown on the item's page. A question t
 decision (`ledger decide`), with its push and its card. My reply from the item's page is a compose with `item`: a
 `phone-note`, never an approval.
 
+**On the phone** (task:2026-12-08/2mr6nc). The Mac record has no push, so an open item page reads it again on its own
+(`ThreadWatch`: every 5 s while a reply is on its way, 10 s for five minutes after a change, then 30 s, only while
+the app is in front). A reply's faded bubble stays until the thread lists it (`FromYou.landed`): its record done, and
+then either a Mac report saved after the record's `finishedAt` or a `you` line with its words. Each relay pass runs
+the report before the commands, one pass at a time, so a report saved after `finishedAt` was made after bosun wrote the
+note. Dropping the reply as soon as its record read done had hid it until the next report, and the reads after a send
+stopped there too. A wrong "waits on you" seen on 2026-12-08 matched no proposal or decision on the ledger: a stale
+copy of the Mac record, which the open page now reads again; bosun's `needsYou` was right (its test:
+`test_a_spawned_follow_up_waits_on_me_only_while_its_proposal_does`).
+
 **Trust.** A composed task is accepted without a second yes: I wrote the words, behind Face ID. That is a new path
 (today a phone Approve accepts what the Mac proposed; here the content starts on the phone), and a record proves the
 iCloud account, not the app. It adds little to what a forged `message` record can do already, and acceptance makes no
