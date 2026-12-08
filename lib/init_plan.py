@@ -60,7 +60,7 @@ LEARN_BEFORE_END = 90  # the learning run is this long before the window ends (1
 MAX_REPOS = 6  # each is a window, so a Claude that resumes and a context to keep small
 MAX_UNUSED_REPOS = 3  # when there is no history to go by
 MIN_PROMPTS = 20
-LINE_WIDTH = 78
+LINE_WIDTH = 78  # within Terminal.app's 80 columns, its default, with room for the cursor
 AUTO, BYPASS = "auto", "bypass"
 PERMISSION_FLAGS = {
     AUTO: "--permission-mode auto --chrome",
@@ -1294,52 +1294,89 @@ def describe_features(answers: Answers) -> str:
 
 PLAN_INDENT = "    "  # under the plan's heading, as the installer's lines are (lib/term_look.py)
 KEY_WIDTH = 10
+UNDER_VALUE = " " * (len(PLAN_INDENT) + KEY_WIDTH + 1)  # a summary line's next lines, under its value
 
 
-def row(key: str, value: str) -> str:
-    """A line of the plan's summary: its name dimmed, in a column."""
-    return f"{PLAN_INDENT}{term_look.paint(term_look.DIM, f'{key:<{KEY_WIDTH}}')} {value}"
+def row(key: str, value: str) -> list[str]:
+    """A line of the plan's summary: its name dimmed, in a column, and the value under its own column
+    when it takes more than one line."""
+    first, *rest = wrap(value, UNDER_VALUE)
+    return [f"{PLAN_INDENT}{term_look.paint(term_look.DIM, f'{key:<{KEY_WIDTH}}')} {first.lstrip()}", *rest]
 
 
 def summary_lines(answers: Answers) -> list[str]:
     windows = ", ".join(r.name for r in answers.repos) or "none yet (add them to sessions.yml)"
     return [
-        row("Windows", f"{windows} (plus the orchestrator and its check-in loop)"),
-        row("Connectors", f"{answers.orchestrator_connectors or 'none'}, for the orchestrator"),
-        row("Schedule", f"{describe_days(answers.days)}, {answers.start} to {answers.until}"),
-        row("Features", describe_features(answers)),
+        *row("Windows", f"{windows} (plus the orchestrator and its check-in loop)"),
+        *row("Connectors", f"{answers.orchestrator_connectors or 'none'}, for the orchestrator"),
+        *row("Schedule", f"{describe_days(answers.days)}, {answers.start} to {answers.until}"),
+        *row("Features", describe_features(answers)),
         *model_lines(answers),
-        row("Advisor", describe_advisor(answers.advisor)),
+        *row("Advisor", describe_advisor(answers.advisor)),
+    ]
+
+
+def steps_said(steps: Sequence[tuple[str, str]]) -> list[str]:
+    """The commands the plan runs, each with what it does: beside it, or, when one of them
+    would not fit a line so, each under its command. A command itself is never broken: it is to be copied."""
+    beside = [f"{PLAN_INDENT}{command}   {what}" for command, what in steps]
+    if all(len(line) <= LINE_WIDTH for line in beside):
+        return beside
+    return [
+        line for command, what in steps for line in [f"{PLAN_INDENT}{command}", *wrap(what, PLAN_INDENT * 2)]
     ]
 
 
 def step_lines(plan: Plan, home: str) -> list[str]:
-    lines = []
-    if plan.trust:
-        lines.append(f"{PLAN_INDENT}bosun trust --any {' '.join(tilde(d, home) for d in plan.trust)}")
+    trust = (
+        [f"{PLAN_INDENT}bosun trust --any {' '.join(tilde(d, home) for d in plan.trust)}"]
+        if plan.trust
+        else []
+    )
     cancel = f" --cancel-wake {shlex.quote(plan.cancel_event)}" if plan.cancel_wake else ""
     flag = " --with-wake" if plan.wake_command else cancel
-    lines.append(
-        f"{PLAN_INDENT}./install.sh{flag}   links `bosun`, loads its launchd jobs, runs `bosun doctor`"
-    )
+    steps = [(f"./install.sh{flag}", "links `bosun`, loads its launchd jobs, runs `bosun doctor`")]
     if plan.wake_command:
-        lines.append(
-            f"{PLAN_INDENT}{plan.wake_command}   wakes the Mac on schedule; pmset needs admin rights"
-        )
+        steps.append((plan.wake_command, "wakes the Mac on schedule; pmset needs admin rights"))
     if plan.cancel_wake:
-        lines.append(
-            f"{PLAN_INDENT}{plan.cancel_wake}   cancels bosun's repeating wake, said no to; pmset needs "
-            "admin rights"
+        steps.append(
+            (plan.cancel_wake, "cancels bosun's repeating wake, said no to; pmset needs admin rights")
         )
     if plan.menu_app:
         adds = {
             "install": "adds bosun.app to ~/Applications",
             "update": "brings the bosun.app that is there to the version this bosun wants",
         }
-        lines.append(f"{PLAN_INDENT}bosun app {plan.app_verb}   {adds[plan.app_verb]}")
-        lines.append(
-            f"{PLAN_INDENT}bosun app login on   opens it when you log in (as it is, if it already does)"
+        steps.append((f"bosun app {plan.app_verb}", adds[plan.app_verb]))
+        steps.append(("bosun app login on", "opens it when you log in (as it is, if it already does)"))
+    return [*trust, *steps_said(steps)]
+
+
+def wrap(text: str, indent: str = "", first: str | None = None, width: int = LINE_WIDTH) -> list[str]:
+    """<text> in lines of at most <width> columns, <indent> included (<first> on the first line, if given),
+    broken between words. A paragraph never ends on a word alone ("...and their subagents" / "too."): it
+    is broken a little earlier instead, in as many lines."""
+    lead = indent if first is None else first
+
+    def lines_at(columns: int) -> list[str]:
+        return textwrap.wrap(
+            text,
+            columns,
+            initial_indent=lead,
+            subsequent_indent=indent,
+            break_long_words=False,  # a path or a command stays whole, past the width if it must
+            break_on_hyphens=False,  # and so does a flag: --with-wake
         )
+
+    lines = lines_at(width)
+    if len(lines) <= 1 or len(lines[-1].split()) > 1:
+        return lines
+    for columns in range(width - 1, width // 2, -1):
+        narrower = lines_at(columns)
+        if len(narrower) > len(lines):
+            break
+        if len(narrower[-1].split()) > 1:
+            return narrower
     return lines
 
 
@@ -1348,13 +1385,7 @@ def section(title: str, lines: Sequence[str]) -> list[str]:
 
 
 def bullets(items: Sequence[str]) -> list[str]:
-    return [
-        line
-        for item in items
-        for line in textwrap.wrap(
-            item, LINE_WIDTH, initial_indent=f"{PLAN_INDENT}- ", subsequent_indent=f"{PLAN_INDENT}  "
-        )
-    ]
+    return [line for item in items for line in wrap(item, f"{PLAN_INDENT}  ", first=f"{PLAN_INDENT}- ")]
 
 
 def describe_advisor(advisor: str) -> str:
@@ -1369,8 +1400,8 @@ def effort_policy_lines(config_dir: str) -> list[str]:
     """The effort policy (orchestrator/effort.md): how the sessions pick each subagent's effort, and the
     file of mine that replaces it."""
     return [
-        row("Effort", "each subagent's, picked by bosun's effort policy (orchestrator/effort.md);"),
-        f"{PLAN_INDENT}{' ' * KEY_WIDTH} to change how, put your own in {config_dir}/effort.md",
+        *row("Effort", "per subagent, by bosun's policy (orchestrator/effort.md);"),
+        *wrap(f"to change how, put your own in {config_dir}/effort.md", UNDER_VALUE),
     ]
 
 
@@ -1378,13 +1409,19 @@ def model_lines(answers: Answers) -> list[str]:
     other = other_agent(answers)
     model = answers.model or "your agent's own default (as /model and /effort set it)"
     if other:
-        return [row("Model", f"{model} for the orchestrator"), row("Sessions", other.setup_sessions)]
+        return [*row("Model", f"{model} for the orchestrator"), *row("Sessions", other.setup_sessions)]
     how = "auto mode" if answers.permissions == AUTO else "bypass mode, no permission checks"
-    return [row("Model", model), row("Sessions", how)]
+    return [*row("Model", model), *row("Sessions", how)]
+
+
+def file_lines(change: FileChange) -> list[str]:
+    """A config file the plan writes: what happens to it, its name, and why, under its own column."""
+    lead = f"{PLAN_INDENT}{change.action:<8} {change.name:<13} "
+    return wrap(change.detail, " " * len(lead), first=lead)
 
 
 def render_plan(plan: Plan, answers: Answers, facts: Facts, config_dir: str) -> str:
-    files = [f"{PLAN_INDENT}{c.action:<8} {c.name:<13} {c.detail}" for c in plan.files]
+    files = [line for change in plan.files for line in file_lines(change)]
     lines = [
         term_look.heading("The plan", "nothing has changed yet"),
         *summary_lines(answers),

@@ -8,7 +8,6 @@ of keys to test. Design: docs/design/init.md.
 
 from __future__ import annotations
 
-import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
@@ -87,20 +86,18 @@ def toggle(mark: bool, number: int) -> str:
     return f"[{good('x') if mark else ' '}] {accent(f'({number})')}"
 
 
+def paragraphs(texts: Sequence[str], indent: str = "") -> list[str]:
+    """Each of <texts> in lines that fit the screen (init_plan.wrap), broken between words."""
+    return [line for text in texts for line in init_plan.wrap(text, indent)]
+
+
 def header(step: int, steps: int, title: str, intro: Sequence[str] = ()) -> list[str]:
     where = f"{dim(f'bosun setup {term_look.DOT} step {step} of {steps}')}  {term_look.step_bar(step, steps)}"
-    return [where, "", accent(title), *intro, ""]
+    return [where, "", accent(title), *paragraphs(intro), ""]
 
 
 def preview_lines(option: Option) -> list[str]:
-    indent = "     "
-    return [
-        wrapped
-        for line in option.preview
-        for wrapped in textwrap.wrap(
-            line, init_plan.LINE_WIDTH, initial_indent=indent, subsequent_indent=indent, drop_whitespace=False
-        )
-    ]
+    return paragraphs(option.preview, "     ")
 
 
 def option_lines(option: Option) -> list[str]:
@@ -109,7 +106,11 @@ def option_lines(option: Option) -> list[str]:
 
 
 def footer(*keys: str) -> list[str]:
-    return [dim("   ".join((*keys, "(r) restart", "(q) quit and change nothing")))]
+    """The keys this screen takes, then the way out, on a line of their own when one would not fit."""
+    way_out = ("(r) restart", "(q) quit and change nothing")
+    if len("   ".join((*keys, *way_out))) <= init_plan.LINE_WIDTH:
+        return [dim("   ".join((*keys, *way_out)))]
+    return [dim("   ".join(keys)), dim("   ".join(way_out))]
 
 
 def pressed(ui: Ui, allowed: Sequence[str]) -> str:
@@ -229,13 +230,12 @@ def ask_repos(ui: Ui, facts: Facts, answers: Answers, machine: Machine, top: Seq
 # ---- the orchestrator's connectors ---------------------------------------------------------------
 
 EVERY_SERVER = connectors.EVERYTHING
-CONNECTORS_INTRO = tuple(
-    textwrap.wrap(
+CONNECTORS_INTRO = (
+    (
         "The orchestrator reads Slack, your tracker and the like through these: tick the ones it needs. "
         "Repo windows get none (BOSUN_CONNECTORS in bosun.env, or connectors: in sessions.yml, gives them "
-        "some).",
-        init_plan.LINE_WIDTH,
-    )
+        "some)."
+    ),
 )
 
 
@@ -355,7 +355,7 @@ def typed_schedule(ui: Ui, answers: Answers) -> Answers:
 
 def ask_schedule(ui: Ui, facts: Facts, answers: Answers, top: Sequence[str]) -> Answers:
     hours = init_plan.usual_hours(facts)
-    said = textwrap.wrap(hours[:1].upper() + hours[1:], init_plan.LINE_WIDTH)
+    said = init_plan.wrap(hours[:1].upper() + hours[1:])
     picked = choose(ui, [*top[:-1], *(dim(line) for line in said), ""], schedule_options(answers))
     if picked.changes.get(CUSTOM):
         return typed_schedule(ui, answers)
@@ -410,9 +410,8 @@ def feature_options(facts: Facts) -> list[Option]:
 def ask_features(ui: Ui, facts: Facts, answers: Answers, top: Sequence[str]) -> Answers:
     intro = [*top[:-1]]
     if not facts.slack_plugin:
-        intro.append(
-            dim("The Slack watcher is not offered: the Slack plugin for Claude Code is not installed.")
-        )
+        note = "The Slack watcher is not offered: the Slack plugin for Claude Code is not installed."
+        intro += [dim(line) for line in init_plan.wrap(note)]
     picked = choose(ui, [*intro, ""], feature_options(facts))
     return replace(answers, **picked.changes)
 

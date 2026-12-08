@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import posixpath
+import re
 import subprocess
 import sys
 import unittest
@@ -26,6 +27,7 @@ from init_plan import Answers, AnswersError, DayUse, DirState, Facts, Repo, Repo
 ROOT = Path(__file__).resolve().parents[2]
 HOME = "/Users/me"
 TODAY = "2026-11-02"  # a Monday
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def facts(**changes: Any) -> Facts:
@@ -782,7 +784,7 @@ class PlanTest(unittest.TestCase):
         )
         steps = "\n".join(init_plan.step_lines(plan, "/Users/me"))
         self.assertIn("./install.sh --cancel-wake", steps)
-        self.assertIn("sudo pmset repeat cancel   cancels bosun's repeating wake", steps)
+        self.assertIn("    sudo pmset repeat cancel\n        cancels bosun's repeating wake", steps)
         self.assertIn("is cancelled, since the answer is no", " ".join(plan.notes))
         for changed, why in (
             ({"repeating": (ours, "shutdown at 11:00PM every day")}, "another event would go with it"),
@@ -1234,8 +1236,8 @@ class AdvisorTest(unittest.TestCase):
                 self.assertEqual(init_plan.validate(Answers(advisor=advisor)), [])
 
     def test_the_plan_says_it(self) -> None:
-        lines = "\n".join(init_plan.summary_lines(Answers(advisor="fable")))
-        self.assertIn("Advisor   \x1b[0m fable, for bosun's Claude windows", lines)
+        lines = ANSI.sub("", "\n".join(init_plan.summary_lines(Answers(advisor="fable"))))
+        self.assertIn("    Advisor    fable, for bosun's Claude windows", lines.splitlines())
         self.assertIn("Claude Code's own choice (/advisor)", "\n".join(init_plan.summary_lines(Answers())))
 
 
@@ -1244,8 +1246,7 @@ class EffortPolicyTest(unittest.TestCase):
         lines = init_plan.effort_policy_lines("~/.config/bosun")
         self.assertIn("orchestrator/effort.md", lines[0])
         self.assertIn("~/.config/bosun/effort.md", lines[1])
-        shown = [line.replace(term_look.DIM, "").replace(term_look.RESET, "") for line in lines]
-        self.assertTrue(all(len(line) <= 90 for line in shown))
+        self.assertTrue(all(len(ANSI.sub("", line)) <= init_plan.LINE_WIDTH for line in lines))
 
     def test_its_rows_line_up_and_dim_as_the_other_rows_do(self) -> None:
         dim_key = init_plan.PLAN_INDENT + term_look.DIM
@@ -1259,4 +1260,4 @@ class EffortPolicyTest(unittest.TestCase):
         effort_value = init_plan.effort_policy_lines("~/c")[0].split(term_look.RESET + " ", 1)[1]
         follow = init_plan.effort_policy_lines("~/c")[1]
         self.assertEqual(len(follow) - len(follow.lstrip()), value_column)
-        self.assertTrue(effort_value.startswith("each subagent's"))
+        self.assertTrue(effort_value.startswith("per subagent"))

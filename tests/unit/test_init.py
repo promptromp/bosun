@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -1029,6 +1030,31 @@ class CommandTest(WorldTest):
         status, _, _ = self.bosun_init("--recommended")
         self.assertEqual(status, init.EXIT_BLOCKED)
         self.assertEqual(self.app_calls(), [])
+
+
+class ClosingTest(unittest.TestCase):
+    """The run's last words fit Terminal.app's 80 columns: the sentence after "bosun is set up and running."
+    goes on a line of its own when both would not fit one, never broken by the terminal."""
+
+    ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+    def said(self, days: str, started: bool) -> list[str]:
+        answers = init_plan.Answers(days=days, start="07:15")
+        return self.ANSI.sub("", init.closing(answers, started)).splitlines()
+
+    def test_each_line_fits_and_the_sentence_is_whole(self) -> None:
+        for days in ("MTWRF", "MTWRFSU", "MTWRFU"):
+            for started in (True, False):
+                with self.subTest(days=days, started=started):
+                    lines = self.said(days, started)
+                    self.assertTrue(all(len(line) <= init_plan.LINE_WIDTH for line in lines), lines)
+                    when = f"at 07:15 on {init_plan.describe_days(days)}."
+                    self.assertTrue(any(line.endswith(when) for line in lines), lines)
+
+    def test_one_line_when_it_fits_else_the_sentence_on_the_next(self) -> None:
+        self.assertIn("bosun is set up. It starts by itself at 07:15 on Mon-Fri.", self.said("MTWRF", False))
+        self.assertIn("bosun is set up and running.", self.said("MTWRFSU", True))
+        self.assertIn("From now on it starts by itself at 07:15 on Mon-Sun.", self.said("MTWRFSU", True))
 
 
 if __name__ == "__main__":
