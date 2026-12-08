@@ -366,8 +366,8 @@ without an item, **Send again**.
 **An item's page** shows a pill and where it stands ("Home · accepted · with api · filed 25m ago", and what the
 window is doing), **What it started** (a pull request, a message waiting on your Approve; tap one with a link to
 open it), and the **thread**: the orchestrator's lines on the left, yours on the right. The reply box at the bottom
-sends a note on the item, after Face ID; it shows in the thread, faded, with where it stands ("filing", then
-"filed"), until the Mac lists it in the thread, so it never disappears in between. **A reply is a note, never an
+sends a note on the item, after Face ID; it shows in the thread, faded, with where it stands ("sending", then
+"sent"), until the Mac lists it in the thread, so it never disappears in between. **A reply is a note, never an
 approval**, whatever it says: what waits on you comes as a Needs-you card.
 
 After a send the app reads the Macs again a few times over the next minute or two, so that the row moves on without a pull

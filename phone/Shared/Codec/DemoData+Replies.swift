@@ -32,6 +32,8 @@ extension DemoData {
         else { continue }
         let saved = command.requestedAt
         if now.timeIntervalSince(saved) >= replyListed {
+          // The report that lists it, saved after the record's finish, as a real Mac's is.
+          mac.reportedAt = max(mac.reportedAt, saved.addingTimeInterval(replyListed))
           mac.status.items[index].thread.append(
             ComposedEntry(
               at: saved.addingTimeInterval(replyTaken), from: .you, text: command.args["text"] ?? ""))

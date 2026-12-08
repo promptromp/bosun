@@ -897,10 +897,12 @@ decision (`ledger decide`), with its push and its card. My reply from the item's
 
 **On the phone** (task:2026-12-08/2mr6nc). The Mac record has no push, so an open item page reads it again on its own
 (`ThreadWatch`: every 5 s while a reply is on its way, 10 s for five minutes after a change, then 30 s, only while
-the app is in front). A reply's faded bubble stays until the thread lists it (`FromYou.landed`): its record done, and
-then either a Mac report saved after the record's `finishedAt` or a `you` line with its words. Each relay pass runs
-the report before the commands, one pass at a time, so a report saved after `finishedAt` was made after bosun wrote the
-note. Dropping the reply as soon as its record read done had hid it until the next report, and the reads after a send
+the app is in front; a reply on its way, failed or expired ones aside). A reply's faded bubble ("sending", then
+"sent") stays until the thread lists it (`FromYou.landed`): its record done, and then a Mac report saved after the
+record's `finishedAt`. Each relay pass runs the report before the commands, one pass at a time, both times from the
+Mac's clock, so a report saved after `finishedAt` was made after bosun wrote the note, and one saved before cannot
+hold it, whatever earlier lines say the same words. A record without `finishedAt` lands on a `you` line with its words
+since the send; a Mac the phone could not read lands nothing. Dropping the reply as soon as its record read done had hid it until the next report, and the reads after a send
 stopped there too. A wrong "waits on you" seen on 2026-12-08 matched no proposal or decision on the ledger: a stale
 copy of the Mac record, which the open page now reads again; bosun's `needsYou` was right (its test:
 `test_a_spawned_follow_up_waits_on_me_only_while_its_proposal_does`).

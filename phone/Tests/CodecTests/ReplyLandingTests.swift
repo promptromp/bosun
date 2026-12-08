@@ -42,16 +42,29 @@ final class ReplyLandingTests: XCTestCase {
     XCTAssertTrue(FromYou.kept([done], macs: [home(reported: now.addingTimeInterval(-5))], now: now).isEmpty)
   }
 
-  func testYourWordsInTheThreadHaveIt() {
+  func testTheSameWordsEarlierAreNotThisReply() {
+    // A second "ok" on an item: its record done, the Mac's last report from before the finish, the first "ok"
+    // already in the thread. The faded bubble stays until a report after the finish.
+    let second = reply("ok", finished: now.addingTimeInterval(-10))
+    let earlier = home(
+      reported: now.addingTimeInterval(-20),
+      thread: [ComposedEntry(at: now.addingTimeInterval(-3_600), from: .you, text: "ok")])
+    XCTAssertFalse(FromYou.landed(second, macs: [earlier]))
+  }
+
+  func testWithoutAFinishYourWordsSinceTheSendHaveIt() {
     let done = reply(" Add a test for an empty month\n", finished: nil)
-    let listed = home(
-      reported: now.addingTimeInterval(-60),
-      thread: [ComposedEntry(at: now, from: .you, text: "Add a test for an empty month")])
-    XCTAssertTrue(FromYou.landed(done, macs: [listed]))
-    let bosunsWords = home(
-      reported: now.addingTimeInterval(-60),
-      thread: [ComposedEntry(at: now, from: .bosun, text: "Add a test for an empty month")])
-    XCTAssertFalse(FromYou.landed(done, macs: [bosunsWords]), "only your lines count")
+    func listed(_ from: ComposedEntry.From, at: Date) -> MacRecord {
+      home(reported: now.addingTimeInterval(-60), thread: [ComposedEntry(at: at, from: from, text: words)])
+    }
+    XCTAssertTrue(FromYou.landed(done, macs: [listed(.you, at: now)]))
+    XCTAssertTrue(
+      FromYou.landed(done, macs: [listed(.you, at: now.addingTimeInterval(-300))]),
+      "the Mac's clock a bit behind")
+    XCTAssertFalse(
+      FromYou.landed(done, macs: [listed(.you, at: now.addingTimeInterval(-3_600))]), "an older line of yours"
+    )
+    XCTAssertFalse(FromYou.landed(done, macs: [listed(.bosun, at: now)]), "only your lines count")
   }
 
   func testNotDoneNeverLands() {
@@ -61,11 +74,29 @@ final class ReplyLandingTests: XCTestCase {
     }
   }
 
-  func testNowhereToShowItLetsItGo() {
+  func testAnItemNoLongerListedLetsItGoAMacNotReadDoesNot() {
     let done = reply(finished: now)
-    XCTAssertTrue(FromYou.landed(done, macs: []), "its Mac forgotten")
-    XCTAssertTrue(
-      FromYou.landed(done, macs: [home(reported: now, listed: false)]), "its item no longer listed")
+    XCTAssertTrue(FromYou.landed(done, macs: [home(reported: now, listed: false)]), "nowhere to show it")
+    XCTAssertFalse(FromYou.landed(done, macs: []), "a failed read or a forgotten Mac proves nothing")
+    XCTAssertEqual(FromYou.kept([done], macs: [], now: now).map(\.id), [done.id])
+    XCTAssertTrue(FromYou.kept([done], macs: [], now: now.addingTimeInterval(FromYou.endedKept + 60)).isEmpty)
+  }
+
+  func testAReplyIsSendingThenSent() {
+    let mac = home(reported: now)
+    XCTAssertEqual(
+      reply(state: .requested, finished: nil).words(mac: mac, macName: "Home", now: now), "sending")
+    XCTAssertEqual(
+      reply(state: .running, finished: nil).words(mac: mac, macName: "Home", now: now), "sending")
+    XCTAssertEqual(reply(finished: now).words(mac: mac, macName: "Home", now: now), "sent")
+  }
+
+  func testOnlyRepliesStillMovingKeepThePageReadingOften() {
+    XCTAssertTrue(FromYou.moving(reply(state: .requested, finished: nil)))
+    XCTAssertTrue(FromYou.moving(reply(state: .running, finished: nil)))
+    XCTAssertTrue(FromYou.moving(reply(finished: now)), "taken, not yet in the thread")
+    XCTAssertFalse(FromYou.moving(reply(state: .failed, finished: now)))
+    XCTAssertFalse(FromYou.moving(reply(state: .expired, finished: now)))
   }
 
   /// The demo Mac's steps, read every half second: the reply is always on the page, faded or in the thread, and

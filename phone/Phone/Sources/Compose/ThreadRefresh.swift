@@ -25,7 +25,7 @@ struct ThreadRefresh: ViewModifier {
     var shown = item
     var changed = Date()
     while !Task.isCancelled {
-      let onItsWay = !compose.replies(on: itemId).isEmpty
+      let onItsWay = compose.replies(on: itemId).contains(where: FromYou.moving)
       let delay =
         compose.demo
         ? 1 : ThreadWatch.delay(replyOnItsWay: onItsWay, sinceChange: Date().timeIntervalSince(changed))
