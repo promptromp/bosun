@@ -17,12 +17,27 @@ struct ScheduleDays: View {
       VStack(spacing: 6) {
         ForEach(MacDays.letters, id: \.self) { day($0, wide: true) }
       }
+    } else if toggle != nil {
+      // Each day a button of at least 44 points (Apple's tap minimum): one row where seven fit, else two rows,
+      // four and three (an iPhone SE's sheet has about 41 points for each of seven).
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: Self.gap) { ForEach(MacDays.letters, id: \.self) { day($0, wide: false) } }
+        Grid(horizontalSpacing: Self.gap, verticalSpacing: 6) {
+          GridRow { ForEach(MacDays.letters.prefix(4), id: \.self) { day($0, wide: false) } }
+          GridRow {
+            ForEach(MacDays.letters.dropFirst(4), id: \.self) { day($0, wide: false) }
+            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+          }
+        }
+      }
     } else {
-      HStack(spacing: 3) {
+      HStack(spacing: Self.gap) {
         ForEach(MacDays.letters, id: \.self) { day($0, wide: false) }
       }
     }
   }
+
+  private static let gap: CGFloat = 3
 
   @ViewBuilder private func day(_ letter: Character, wide: Bool) -> some View {
     let on = MacDays.selected(days).contains(letter)
@@ -58,7 +73,7 @@ struct ScheduleDays: View {
     } else {
       Text(String(letter))
         .font(.body.weight(.semibold))
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(minWidth: toggle == nil ? nil : 44, maxWidth: .infinity, minHeight: 44)
         .background(fill(on))
         .foregroundStyle(text(on))
     }

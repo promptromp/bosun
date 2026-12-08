@@ -278,7 +278,8 @@ bosun ...". A field the Mac has not reported shows as "—", and its control doe
 Schedule shows what the Mac last reported: an on day teal, an off day an outline, then Starts at and Awake until. The
 page always shows the Mac's own values, never a change you have not sent or that the Mac has not reported back yet. To
 change them, press **Edit** in the section's heading. The editor has the seven days, which you press to turn on or off
-(at least one stays on), and the two times. **Review** stays off until something differs from what the Mac reported. It
+(at least one stays on; on a small iPhone such as the SE they sit in two rows, so that each is a full-size button),
+and the two times. **Review** stays off until something differs from what the Mac reported. It
 opens the command sheet, which names only what you changed ("Home will change its schedule: days Mon–Sat, starts at
 09:05.") and sends it with Face ID. Back returns to the editor; Close closes both. While a change to the wake needs the
 Mac's password, Days and Starts at keep their values with a lock beside them, on the page and in the editor, and the

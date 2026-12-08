@@ -28,12 +28,13 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(condition(), what, line: line)
   }
 
-  /// A list builds its rows lazily and the cards are tall: swipe until the element is on screen.
+  /// A list builds its rows lazily and the cards are tall: swipe until the element is on screen, down the list
+  /// first and then back up, since on a small screen (the iPhone SE) it may be above the screen as well.
   private func scroll(_ app: XCUIApplication, to element: XCUIElement, line: UInt = #line) {
     _ = element.waitForExistence(timeout: 3)
     var attempts = 0
-    while !(element.exists && element.isHittable), attempts < 15 {
-      app.swipeUp(velocity: .slow)
+    while !(element.exists && element.isHittable), attempts < 25 {
+      if attempts < 10 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
       attempts += 1
     }
     XCTAssertTrue(element.exists && element.isHittable, "could not scroll to \(element)", line: line)
@@ -116,7 +117,7 @@ final class WaitingUITests: XCTestCase {
     scroll(app, to: fold)
     XCTAssertEqual(fold.label, "Show 3 more")
     fold.tap()
-    XCTAssertTrue(row(app, "ask-demo-choice-plain").waitForExistence(timeout: 10))
+    scroll(app, to: row(app, "ask-demo-choice-plain"))
     scroll(app, to: row(app, "ask-demo-long"))
     let again = app.buttons["waiting-fold"]
     scroll(app, to: again)
@@ -312,9 +313,11 @@ final class WaitingUITests: XCTestCase {
     XCTAssertTrue(pill.waitForExistence(timeout: 5))
     XCTAssertEqual(pill.label, "approve · the app")
     XCTAssertTrue(app.staticTexts["Today"].exists)
-    XCTAssertTrue(app.staticTexts["Yesterday"].exists)
-    // The seeded outcomes read as specified.
+    // The seeded outcomes read as specified (below the screen on an iPhone SE).
+    scroll(app, to: app.staticTexts["Yesterday"])
+    scroll(app, to: app.staticTexts["pill-ask-demo-h2"])
     XCTAssertEqual(app.staticTexts["pill-ask-demo-h2"].label, "dismissed")
+    scroll(app, to: app.staticTexts["pill-ask-demo-h3"])
     XCTAssertEqual(app.staticTexts["pill-ask-demo-h3"].label, "closed on Home")
   }
 
