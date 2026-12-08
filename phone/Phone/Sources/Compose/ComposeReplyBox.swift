@@ -44,12 +44,13 @@ struct ComposeReplyBox: View {
   private var box: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .bottom, spacing: 8) {
+        // A rounded rectangle, the composer's field (docs/design/phone-composer.md), never a capsule: a capsule's
+        // round ends cut into a second line, and a reply runs to five.
         TextField("Reply to bosun", text: $text, axis: .vertical)
           .lineLimit(1...5)
-          .layoutAudit("reply-text", .capsuleField, text: text, font: .body)
           .padding(.horizontal, 16).padding(.vertical, 12)
-          .background(Capsule().fill(Palette.section))
-          .overlay(Capsule().stroke(Palette.line))
+          .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.section))
+          .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Palette.line))
           .disabled(busy)
           .accessibilityIdentifier("reply-text")
         Button {

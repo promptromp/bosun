@@ -10,7 +10,7 @@ showed:
 | The Mac's name wrapping in the compose sheet's To picker | the compose sheet | the in-app measuring (`control`) at the default size, the column rule at the largest |
 | The Dictate button wrapping letter by letter at the largest text size | the compose sheet | the in-app measuring (`control`) and the column rule |
 | The compose circle covering the last row | Waiting | the overlap check, at the foot of the list (the stress fixture's foot clears it today; the check holds it there) |
-| A long reply running past the reply field's rounded ends | a composed item's page | the in-app measuring (`capsuleField`) |
+| A long reply running past the reply field's rounded ends | a composed item's page | the in-app measuring (`capsuleField`), until the field became a rounded rectangle (task:2026-12-08/kpgg7q) |
 
 Their first run found one more, nobody's yet: History's outcome pills cut to a word at the largest size, which
 the shared `Pill` fixes here.

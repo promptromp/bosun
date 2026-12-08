@@ -43,7 +43,6 @@ enum LayoutScreens {
     ("compose-to:", "task 0mtq9a: the Mac's name in the To picker"),
     ("compose-open covers", "task 0mtq9a: the compose circle over the last row"),
     ("compose-dictate", "task kpgg7q: the composer's redesign"),
-    ("reply-text", "task 2mr6nc: the thread's reply field"),
   ]
 
   /// Buttons that float over the content (the compose circle, the compose sheet's pinned Send): checked at the
