@@ -462,12 +462,19 @@ def wake_stays(facts: Facts) -> list[Stay]:
     return [Stay(event, f"{why}. {CANCEL_WAKE} cancels every one of them") for event in facts.repeating]
 
 
+# What a window records as it starts (its launch's folder trust, setup, memory note, worktrees folder), so
+# what the windows can leave as they stop: done after the stop when the first look had not seen it
+# (left_by_the_stop).
+LEFT_BY_WINDOWS = frozenset({TRUST, SETUP, NOTE, ATTACHMENTS, WORKTREES})
+
+
 def left_by_the_stop(before: Plan, after: Plan) -> tuple[Step, ...]:
-    """What the look once the windows stopped (<after>) finds to do that the first look (<before>) did not,
-    but stopping and the files, which have their own look: what the windows left as they ended (a worktrees
-    folder a window's launch, still running at the first look, made on record after it). A step of <before>
-    that failed is not tried again here: the final look says it."""
-    return tuple(step for step in after.steps if step.kind not in (STOP, FILE) and step not in before.steps)
+    """What the windows left as they stopped: the steps of the look once they stopped (<after>) of the kinds a
+    window records as it starts (LEFT_BY_WINDOWS) that the first look (<before>) did not have, such as the
+    worktrees folder a window's launch, still running at the first look, made on record after it. A step of
+    <before> that failed is not tried again, and anything else new (a job, the wake) not done at all: the
+    final look says them."""
+    return tuple(step for step in after.steps if step.kind in LEFT_BY_WINDOWS and step not in before.steps)
 
 
 def build_plan(facts: Facts, choices: Choices) -> Plan:

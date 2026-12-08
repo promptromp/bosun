@@ -126,11 +126,13 @@ matching processes by their command line. The windows are gone by then, so what 
 is said, with its window ("still running, started in the exporter window: sleep 300 (pid 16856); bosun did
 not stop it."), and the uninstall goes on. A stop that fails, or runs past its two minutes, is waited after
 too, as it may have ended the windows first; it is then left to do, so the install stays for the run again
-it names and the uninstall ends non-zero. What the look after the stop finds that the first look did not (a
-window's launch, which `bosun start` began a moment before, still running at the first look, made its worktrees
-folder on record after it) is done then too, before the files that record it go; once, and never the stop or a
-step that already failed, which the final look says. Without that, the folder was a step left and kept the
-install. The checkout last,
+it names and the uninstall ends non-zero. What the look after the stop finds that the first look did not, of
+what a window records as it starts (folder trust, a setup, a memory note, its worktrees folder), is done then
+too, before the files that record it go: a window's launch that `bosun start` began a moment before can still
+run at the first look and make its worktrees folder on record after it, which was otherwise a step left that
+kept the install. Once, and never a step that already failed, nor anything else new (a job, the wake: sudo
+would ask again), which the final look says. A launch that outlives the wait for the stopped windows can
+still record after that second look; the final look then says it. The checkout last,
 since this runs from it: it is all in memory by then. With versions side by side that is the versions folder,
 then the link, so that the line it gives to run again works until the end.
 
