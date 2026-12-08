@@ -10,38 +10,88 @@ struct ComposeToRow: View {
 
   private var fresh: Bool { MacFreshness.fresh(reportedAt: mac.reportedAt, now: Date()) }
 
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var name: String { MacName.text(mac.deployment, macs: macs) }
+
+  /// One row while the Mac's whole name and its report's age fit; else the age goes under the chip; at the
+  /// accessibility text sizes, "To" goes above it too, so the name has the whole width. The name keeps to one line, cut
+  /// in the middle (the end of a computer name, "Pro M2", tells two Macs apart more often than its start), so the chip
+  /// stays its height whatever the name and the text size.
   var body: some View {
-    HStack(spacing: 8) {
-      Text("To").font(.subheadline).foregroundStyle(Palette.muted)
-      if targets.count > 1 {
-        Menu {
-          Picker("To", selection: $deployment) {
-            ForEach(targets, id: \.deployment) {
-              Text(MacName.text($0.deployment, macs: macs)).tag($0.deployment)
-            }
-          }
-        } label: {
-          chip(menu: true)
-        }
-        .accessibilityIdentifier("compose-to")
-      } else {
-        chip(menu: false).accessibilityIdentifier("compose-to")
+    if typeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: 4) {
+        toLabel
+        picker
+        reported
       }
-      Text("reported \(Ages.text(mac.reportedAt))").font(.footnote)
-        .foregroundStyle(fresh ? Palette.tealText : Palette.amberText)
-        .lineLimit(1)
-      Spacer(minLength: 0)
+    } else {
+      rows
     }
+  }
+
+  private var rows: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        toLabel
+        picker
+        reported
+        Spacer(minLength: 0)
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
+          toLabel
+          picker
+        }
+        reported
+      }
+    }
+  }
+
+  private var toLabel: some View {
+    Text("To").font(.subheadline).foregroundStyle(Palette.muted).fixedSize()
+  }
+
+  @ViewBuilder private var picker: some View {
+    if targets.count > 1 {
+      Menu {
+        Picker("To", selection: $deployment) {
+          ForEach(targets, id: \.deployment) {
+            Text(MacName.text($0.deployment, macs: macs)).tag($0.deployment)
+          }
+        }
+      } label: {
+        chip(menu: true)
+      }
+      .accessibilityLabel("To \(name)")
+      .accessibilityIdentifier("compose-to")
+    } else {
+      chip(menu: false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("To \(name)")
+        .accessibilityIdentifier("compose-to")
+    }
+  }
+
+  private var reported: some View {
+    Text("reported \(Ages.text(mac.reportedAt))").font(.footnote)
+      .foregroundStyle(fresh ? Palette.tealText : Palette.amberText)
+      .lineLimit(1)
   }
 
   private func chip(menu: Bool) -> some View {
     HStack(spacing: 6) {
       Circle().fill(fresh ? Palette.teal : Palette.amber).frame(width: 8, height: 8).accessibilityHidden(true)
-      Image(systemName: "desktopcomputer").font(.footnote).accessibilityHidden(true)
-      let name = MacName.text(mac.deployment, macs: macs)
+      // Decorative: left out at the accessibility sizes, where the name needs its width.
+      if !typeSize.isAccessibilitySize {
+        Image(systemName: "desktopcomputer").font(.footnote).accessibilityHidden(true)
+      }
+      // Cut in the middle (inside `oneLineControl`'s tail, which it would otherwise take), and capped at the first
+      // accessibility size: at the largest, a small iPhone held seven characters of a name.
       Text(name).font(.subheadline.weight(.semibold))
-        .layoutAudit(
-          "compose-to-\(mac.deployment)", .control, text: name, font: .subheadline.weight(.semibold))
+        .truncationMode(.middle)
+        .oneLineControl("compose-to-\(mac.deployment)", text: name, font: .subheadline.weight(.semibold))
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       if menu { Image(systemName: "chevron.up.chevron.down").font(.caption2).accessibilityHidden(true) }
     }
     .foregroundStyle(Palette.ink)
