@@ -462,6 +462,8 @@ handled and tested:
 - `bosun refresh` opened a window whose folder was gone in another folder;
 - a window whose agent was not installed became a plain shell with nothing to say why;
 - two `start` or `refresh` runs at once (the morning job and one you typed) could add windows twice;
+- a `start` or `refresh` right after another (a second morning run) counted a window still starting as one
+  that could not be relaunched, and the run ended "needs attention" (fixed 2026-12-08: left alone);
 - two `bosun init` runs at once wrote over each other;
 - a `bosun.env` that did not parse was read up to the error, and `bosun doctor` said nothing of a key
   bosun does not read or a word in a number;
