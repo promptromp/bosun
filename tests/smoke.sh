@@ -3091,6 +3091,38 @@ while read -r pid; do
   kill "$pid" 2>/dev/null
 done <"$FAKE_PIDS"
 
+section refresh-starting "a start or refresh leaves a window still starting alone (its launch runs, no session yet)" covers 'libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-morning'
+no_session
+"$BOSUN" start >/dev/null 2>&1
+wait_for 30 has_windows "alpha beta gamma "
+launch_ended() { # <window>: its (dry-run) launch has run, and its pane is the plain shell after it
+  local pid
+  pid="$(tmux -L "$SOCKET" display -p -t "=smoke:$1" '#{pane_pid}')" &&
+    tmux -L "$SOCKET" capture-pane -p -S -200 -t "=smoke:$1" | grep -q "dry-run: would run" &&
+    ! ps -o command= -p "$pid" | grep -q " launch "
+}
+wait_for 30 launch_ended beta
+wait_for 30 launch_ended gamma
+# alpha's launch, as a start a moment before left it under load: the pane still runs its launch command, which
+# runs a process of its own (the launch's, or its agent's before a session), and no agent has a session yet. It
+# stays so until the server goes (the next section's no_session).
+tmux -L "$SOCKET" respawn-pane -k -t "=smoke:alpha" bash -c 'exec -a "bash -lic bosun launch alpha ; exec bash -l" bash -c "sleep 600; :"'
+starting_pane() { # alpha's pane pid, once it runs the launch above
+  local pid
+  pid="$(tmux -L "$SOCKET" display -p -t "=smoke:alpha" '#{pane_pid}')" &&
+    ps -o command= -p "$pid" | grep -q " launch alpha " && echo "$pid"
+}
+wait_for 30 starting_pane
+starting_pid="$(starting_pane)"
+# What the second morning run of a day runs (bosun morning: start --unless-active, then refresh). The settle
+# wait is short so that a relaunch that would wait for the pane fails at once instead of in 8 seconds.
+out="$(BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" start --unless-active 2>&1)"
+status=$?
+check "a start while a window still starts succeeds" bash -c '[ "$1" = 0 ] || { echo "exit $1: $2"; exit 1; }' _ "$status" "$out"
+check "... and says it leaves that window alone" contains "$out" "alpha: still starting (its launch runs, no session yet); leaving alone"
+check "... which runs its launch still, not replaced" test "$(starting_pane)" = "$starting_pid"
+check "... while a window with no agent and no launch is relaunched as before" contains "$out" "beta: relaunch Claude (not running)"
+
 # From here on the session has an orchestrator window.
 always_run
 export BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_DIR="$REPO_A"
