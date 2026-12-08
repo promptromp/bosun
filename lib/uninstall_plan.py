@@ -462,6 +462,14 @@ def wake_stays(facts: Facts) -> list[Stay]:
     return [Stay(event, f"{why}. {CANCEL_WAKE} cancels every one of them") for event in facts.repeating]
 
 
+def left_by_the_stop(before: Plan, after: Plan) -> tuple[Step, ...]:
+    """What the look once the windows stopped (<after>) finds to do that the first look (<before>) did not,
+    but stopping and the files, which have their own look: what the windows left as they ended (a worktrees
+    folder a window's launch, still running at the first look, made on record after it). A step of <before>
+    that failed is not tried again here: the final look says it."""
+    return tuple(step for step in after.steps if step.kind not in (STOP, FILE) and step not in before.steps)
+
+
 def build_plan(facts: Facts, choices: Choices) -> Plan:
     return Plan(
         (

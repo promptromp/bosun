@@ -322,24 +322,36 @@ def with_folders_left(plan: Plan, stays: list[up.Stay]) -> Plan:
     return dataclasses.replace(plan, stays=(*plan.stays, *left))
 
 
+def look(env: Mapping[str, str], choices: Choices) -> tuple[Facts, Plan]:
+    facts = uninstall_detect.detect(env, ROOT)
+    return facts, up.build_plan(facts, choices)
+
+
+def after_the_stop(
+    env: Mapping[str, str], choices: Choices, before: Plan, *, can_ask: bool
+) -> tuple[Facts, Plan]:
+    """The look once the windows stopped, what it finds that <before> did not (what the windows left as they
+    stopped, up.left_by_the_stop) done first, before the files that record it go, and looked at again."""
+    facts, after = look(env, choices)
+    if new := up.left_by_the_stop(before, after):
+        Carrying(facts, can_ask=can_ask).run(new)
+        facts, after = look(env, choices)
+    return facts, after
+
+
 def carry_out(env: Mapping[str, str], choices: Choices, *, can_ask: bool) -> int:
-    """In goes, looking again before each: stopping the windows writes a file of its own, and only a look at
-    the end says what is really gone."""
-
-    def plan_now() -> tuple[Facts, Plan]:
-        facts = uninstall_detect.detect(env, ROOT)
-        return facts, up.build_plan(facts, choices)
-
-    facts, plan = plan_now()
+    """In goes, looking again before each: stopping the windows writes a file of its own (and a window's
+    launch still running may leave more), and only a look at the end says what is really gone."""
+    facts, plan = look(env, choices)
     first = Carrying(facts, can_ask=can_ask, env=env)
     first.run(tuple(step for step in plan.steps if step.kind != up.FILE))
-    facts, plan = plan_now()
+    facts, plan = after_the_stop(env, choices, plan, can_ask=can_ask)
     # The worktrees folders bosun leaves are named by the record that goes with the state folder now, so the
     # end says them again from here, those still there.
     worktrees = up.worktrees_stays(facts)
     Carrying(facts, can_ask=can_ask).run(tuple(step for step in plan.steps if step.kind == up.FILE))
     remove_empty_folders(facts)
-    facts, plan = plan_now()
+    facts, plan = look(env, choices)
     plan = with_folders_left(plan, worktrees)
     # A failed stop is left to do though the final look finds no window: the session may be gone while
     # what failed is not (bosun stop's timeout). The install stays, for the run again it names.
