@@ -365,12 +365,13 @@ intro() {
   say "$(look_paint 1 bosun) $(look_paint 2 "$(look_mark '·' '-') turn your coding agents into proactive teammates")"
   case "$KIND" in
     new | unfinished)
-      say "First it checks what it needs and tells you what to do about anything missing. Then a few"
-      say "questions, and a plan to accept. Nothing changes until you do."
+      say "First it checks what it needs and tells you what to do about anything missing."
+      say "Then a few questions, and a plan to accept. Nothing changes until you do."
       ;;
     link)
-      say "It hands over to the bosun you run: its bosun update looks for what its channel says is newest,"
-      say "shows its plan and asks first. Nothing changes until you accept it."
+      say "It hands over to the bosun you run: its bosun update looks for what its"
+      say "channel says is newest, shows its plan and asks first. Nothing changes"
+      say "until you accept it."
       ;;
   esac
   [ "$DRY_RUN" = 0 ] || say "(a dry run: nothing changes)"

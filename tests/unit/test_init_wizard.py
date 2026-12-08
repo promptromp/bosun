@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 import sys
 import unittest
@@ -90,6 +91,27 @@ def run(
 ALL_RECOMMENDED = [ENTER] * 9 + ["y"]
 
 
+PLAN_COMMANDS = ("./install.sh", "sudo ", "bosun trust", "bosun app")  # the plan's, to be copied whole
+
+
+def widows(lines: list[str]) -> list[str]:
+    """The lines that are one word alone, carried over from the line above it: the same indent, in the same
+    paragraph. A drawing (the schedule's day bar) is no word, and a command of the plan's no paragraph."""
+
+    def indent(line: str) -> int:
+        return len(line) - len(line.lstrip())
+
+    return [
+        line
+        for above, line in itertools.pairwise(lines)
+        if above.strip()
+        and len(line.split()) == 1
+        and any(c.isalpha() for c in line)
+        and not line.lstrip().startswith(PLAN_COMMANDS)
+        and indent(line) == indent(above)
+    ]
+
+
 class ColourTest(unittest.TestCase):
     """The terminal strips these where colour is not wanted (test_init_terminal.py)."""
 
@@ -157,14 +179,57 @@ class FlowTest(unittest.TestCase):
         for screen in ui.screens[1:7]:
             self.assertIn("(recommended)", screen)
 
-    def test_lines_fit_a_normal_terminal(self) -> None:
-        _, ui = run(ALL_RECOMMENDED, facts(days=TEN_DAYS, has_battery=True))
-        for screen in ui.screens[1:]:
-            for line in screen.splitlines():
-                if not line.lstrip().startswith(
-                    ("(enter)", "(y)", "(r)", "./install.sh", "sudo", "bosun trust")
-                ):
-                    self.assertLessEqual(len(line), 90, line)
+    def test_lines_fit_terminal_app_s_80_columns_and_no_paragraph_ends_on_a_word_alone(self) -> None:
+        """Every screen of every question, for the Macs that ask more of them, and the plan: what the wizard
+        writes fits 80 columns (Terminal.app's default), broken between words, and a paragraph never leaves
+        its last word alone on a line ("...and their subagents" / "too."). The plan's commands are left
+        whole, as they are to be copied: a line that starts with one may be longer."""
+        ours = "wakepoweron at 8:01AM weekdays only"
+        walks = {
+            "recommended": facts(days=TEN_DAYS, has_battery=True),
+            "slack": facts(slack_plugin=True, repeating_wake="wake at 6:00AM"),
+            "agents": facts(ready_agents=("claude", "codex", "agy"), agent_default=("opus", "high")),
+            "connectors and aws": facts(connectors=("acme-tracker",), aws_sso_profiles=("acme-dev",)),
+            "rerun": facts(
+                env={"BOSUN_DAYS": "MTWRF", "BOSUN_START_TIME": "08:00"},
+                repeating_wake=ours,
+                repeating=(ours,),
+                app_present=True,
+            ),
+        }
+        for name, the_facts in walks.items():
+            for keys in ([ENTER] * 14, [ENTER] * 6 + ["n"] * 3 + [ENTER] * 6):
+                _, ui = run(keys, the_facts)
+                with self.subTest(walk=name, keys=keys):
+                    for screen in ui.screens:
+                        lines = screen.splitlines()
+                        for line in lines:
+                            if not line.lstrip().startswith(PLAN_COMMANDS):
+                                self.assertLessEqual(len(line), 80, line)
+                        self.assertEqual(widows(lines), [], screen)
+        ui = FakeUi([ENTER])
+        init_wizard.ask_start(ui)
+        self.assertTrue(all(len(line) <= 80 for line in ui.said[0].splitlines()), ui.said[0])
+        self.assertEqual(widows(ui.said[0].splitlines()), [], ui.said[0])
+
+    def test_the_advisor_s_choices_are_broken_evenly(self) -> None:
+        """What PR #215's pictures showed at 80 columns: each of these ended on a word alone."""
+        screen = "\n".join(
+            line
+            for option in init_wizard.advisor_options(Answers())
+            for line in init_wizard.option_lines(option)
+        )
+        for alone in ("too.", "ones.", "(/advisor)."):
+            self.assertNotIn(f"\n     {alone}\n", ANSI.sub("", screen) + "\n")
+
+    def test_a_paragraph_is_broken_earlier_rather_than_end_on_a_word_alone(self) -> None:
+        text = "Each Claude window consults Fable at key moments, and their subagents too."
+        self.assertEqual(
+            init_plan.wrap(text, "     "),
+            ["     Each Claude window consults Fable at key moments, and their", "     subagents too."],
+        )
+        self.assertEqual(init_plan.wrap("short enough", "  "), ["  short enough"])
+        self.assertEqual(init_plan.wrap("one " + "x" * 90), ["one", "x" * 90])  # a word too long stays whole
 
     def test_a_blocked_plan_cannot_be_accepted(self) -> None:
         answers, ui = run([*[ENTER] * 9, "y", "y", "q"], missing=("~/gone",))
