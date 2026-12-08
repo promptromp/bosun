@@ -43,22 +43,24 @@ enum LayoutScreens {
 
   /// Faults that another task fixes, by the start of the fault's line: an expected failure that names it, until
   /// that task's pull request removes its line here.
-  static let known: [(prefix: String, owner: String)] = []
+  static let known: [(prefix: String, owner: String)] = [
+    "attach", "mic", "send",
+  ].map { ("item-photos (largest): reply-\($0) covers reply-text", "task:2026-12-08/yfqvb4") }
 
-  /// What floats over the content (the compose circle, and the chat composer pinned at the foot of the compose sheet
-  /// and of an item's thread: its field, mic, Send, + and its photos with their remove buttons): checked at the foot of
-  /// the list, where the content must clear them. The composer's parts are one card, so they are not checked against
-  /// each other.
+  /// Buttons that float over the content (the compose circle, the chat composer's mic, Send, + and its photos with
+  /// their remove buttons, pinned at the foot of the compose sheet and of an item's thread): checked at the foot of the
+  /// list, where the content must clear them.
   static let floating: Set<String> = Set(
     ["compose-open"]
       + ["compose", "reply"].flatMap { prefix in
-        ["text", "send", "mic", "attach"].map { "\(prefix)-\($0)" }
+        ["send", "mic", "attach"].map { "\(prefix)-\($0)" }
           + (1...4).flatMap { ["\(prefix)-photo-\($0)", "\(prefix)-photo-\($0)-remove"] }
       })
 
   /// The chat composer's parts, pinned at the foot of the compose sheet and of an item's thread: the page swipes
   /// start above them.
   static let pinned: Set<String> = floating.subtracting(["compose-open"])
+    .union(["compose-text", "reply-text"])
 
   static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
   static let standard = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
