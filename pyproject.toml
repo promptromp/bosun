@@ -243,6 +243,7 @@ impacted_map = [
     # The commit hook's unit-test run and its pass record, and the hooks' order around it (CI's lint
     # job runs them all to the end).
     "tools/unit_hook.py=tests/unit/test_unit_hook.py",
+    "tools/sandbox_keep.py=tests/unit/test_sandbox_keep.py",
     ".pre-commit-config.yaml=tests/unit/test_unit_hook.py",
     ".github/workflows/ci.yml=tests/unit/test_unit_hook.py",
     "tests/llm/*.py=tests/unit/test_learn.py",

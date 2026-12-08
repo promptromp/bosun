@@ -498,6 +498,13 @@ names the part looks whatever the version.
 To add a check to a suite, put it in the part it belongs to (or a new one: a `part` line, its `part_<id>`, and a
 `minutes` line in `tests/vm_selection.txt`), and name in that part's `covers` the files it rests on.
 
+A suite that keeps a run's screens or pictures on this Mac puts them in a folder of its own,
+`<suite>-<YYYYMMDD>-<HHMMSS>` under `BOSUN_SANDBOX_KEEP` (`~/Library/Logs/bosun-sandbox`), about 18 MB a run with
+pictures. Before each suite run, `tests/sandbox/mac.sh` deletes all but the newest five of them, newest by the time in
+their names across the suites (`tools/sandbox_keep.py`; `BOSUN_SANDBOX_KEEP_RUNS=<n>` keeps another number, and
+`--list` deletes nothing). Only folders whose whole name has that shape are touched, so `BOSUN_SANDBOX_KEEP` may name
+a folder that holds other things; to keep a run's pictures for longer, copy them out.
+
 ### The menu bar app: `tests/sandbox.sh mac app [--from build|release]`
 
 `tests/app_e2e.sh` in a clone with its desktop session (the status item needs one; a clone started with
