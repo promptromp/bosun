@@ -327,8 +327,11 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   answers and commands between iCloud and bosun) and a Swift package of the shared codec (`phone/Package.swift`,
   over `phone/Shared/Codec`, the pure core and its tests; the relay's AppKit, CloudKit and launchd side is
   `phone/Relay/`, and its pure engine `phone/Shared/Codec/Relay*.swift`, tested in `phone/Tests/CodecTests`). `phone/build.sh` (its `# Usage:` header: gen, sim, mac,
-  test, uitest, icons, ci, build-number, archive, upload, relay, clean) replaces a Makefile, as `app/build.sh`
-  does. Every id derives from `$(BUNDLE_PREFIX)` in `phone/Config/Base.xcconfig`, which `tools/phone_identity.py
+  test, uitest, layout, gallery, icons, ci, build-number, archive, upload, relay, clean) replaces a Makefile, as
+  `app/build.sh` does. The layout checks (design `docs/design/phone-layout.md`): the codec's pure rules and stress
+  fixture (`LayoutRules.swift`, `DemoData+Stress.swift`), the app's DEBUG measuring and the shared one-line
+  components (`phone/Phone/Sources/Layout/`), the UI tests over one screen list (`phone/UITests/LayoutScreens.swift`,
+  `LayoutStressUITests`, `GalleryUITests`) and the gallery page (`tools/phone_gallery.py`). Every id derives from `$(BUNDLE_PREFIX)` in `phone/Config/Base.xcconfig`, which `tools/phone_identity.py
   xcconfig` writes with the team into the git-ignored `phone/Config/Publisher.xcconfig` from `app/publisher.json` (and
   `export-options` the export plists); a git-ignored `phone/Config/Local.xcconfig` overrides them for a fork;
   `tests/unit/test_publisher_values.py` fails on the publisher's values in any other tracked file. Signing reads the
@@ -467,6 +470,11 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   in `impacted_map` (`bin/bosun=<test>`, `mkdocs.yml=<test>`, ...); `tests/unit/impacted_guard.py`
   fails the test until it is there and says which. A test importing a helper or another test file of
   `tests/unit` needs nothing: the plugin follows it.
+- **A phone screen change** (what a screen of the iPhone app shows): pills, badges and button labels from the shared
+  components in `phone/Phone/Sources/Layout/`, a new screen in `phone/UITests/LayoutScreens.swift`, and the pull
+  request is marked ready once `phone/build.sh layout` passes and the gallery from `phone/build.sh gallery` was sent
+  to the owner (it does not wait for the owner to look at it); say in the pull request that it was sent. A fix of a
+  fault in `LayoutScreens.known` removes its line there. Design: `docs/design/phone-layout.md`.
 - **A menu item** (bosun.app): the item and its state in `MenuModel.swift` (and its dialog in `DialogSpecs.swift`, if it
   opens one), the `bosun` command it runs in `BosunCLI.swift` (a new command is a command first: `libexec/`, its
   `# Usage:` header, `docs/commands.md`, and a `--json` output if the app reads it, with its `CONTRACT` grown, never

@@ -688,6 +688,16 @@ take compose; Siri says "Sent to Home" or why not. Also in Spotlight and Shortcu
 TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 11 (whether Face
 ID shows over Siri, and whether Messages claims "Tell bosun").
 
+**In review (2026-12-08): the phone's layout checks** (task:2026-12-08/xwtm96, branch `phone-layout-stress`,
+[design](docs/design/phone-layout.md)). Overflowing pills and cut text reached TestFlight because the demo's names
+are short and nobody looked at the largest text size. Now: a stress fixture of the longest names bosun sends; the
+app's DEBUG measuring and the UI tests' column and overlap rules, `phone/build.sh layout`, on the iPhone SE and the
+iPad's narrow column; `phone/build.sh gallery`, one page of every screen to send; shared one-line `Pill`,
+`CountBadge`, `PillBeside` and `oneLineControl`; and the rule that a phone UI pull request is ready once the checks
+pass and the gallery was sent. Left: the faults other tasks fix (task:2026-12-08/0mtq9a the From you pill, the To
+picker and the circle; task:2026-12-08/kpgg7q the Dictate button; task:2026-12-08/2mr6nc the reply field), each
+removing its line from `LayoutScreens.known` with its fix. It needs a TestFlight build for History's pill.
+
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve
 and Reject behind Face ID, in the app, the notification and the card, with its subtitle under the title; every other

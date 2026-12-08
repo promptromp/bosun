@@ -38,7 +38,10 @@ struct ComposeToRow: View {
     HStack(spacing: 6) {
       Circle().fill(fresh ? Palette.teal : Palette.amber).frame(width: 8, height: 8).accessibilityHidden(true)
       Image(systemName: "desktopcomputer").font(.footnote).accessibilityHidden(true)
-      Text(MacName.text(mac.deployment, macs: macs)).font(.subheadline.weight(.semibold))
+      let name = MacName.text(mac.deployment, macs: macs)
+      Text(name).font(.subheadline.weight(.semibold))
+        .layoutAudit(
+          "compose-to-\(mac.deployment)", .control, text: name, font: .subheadline.weight(.semibold))
       if menu { Image(systemName: "chevron.up.chevron.down").font(.caption2).accessibilityHidden(true) }
     }
     .foregroundStyle(Palette.ink)

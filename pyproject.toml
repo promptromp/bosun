@@ -157,6 +157,7 @@ impacted_map = [
     "tools/app_icons.py=tests/unit/test_app_icons.py",
     "tools/phone_identity.py=tests/unit/test_phone_identity.py",
     "tools/phone_icons.py=tests/unit/test_phone_icons.py",
+    "tools/phone_gallery.py=tests/unit/test_phone_gallery.py",
     "tools/phone_icons.py=tests/unit/test_phone_logo_options.py",
     "tools/phone_logo_options.py=tests/unit/test_phone_logo_options.py",
     "docs/assets/logo.png=tests/unit/test_phone_logo_options.py",

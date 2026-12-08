@@ -238,6 +238,7 @@ final class PhoneModel: ObservableObject {
         : DemoData.asks(now: now) + (DemoLaunch.proposal ? [DemoData.proposal(now: now)] : [])
           + (DemoLaunch.command ? [DemoData.command(now: now)] : [])
           + (DemoLaunch.compose ? [DemoData.composeProposal(now: now)] : [])
+      if DemoLaunch.stress { asks = DemoData.stressed(asks) }
       asksError = nil
       recompute()
       return
@@ -281,16 +282,7 @@ final class PhoneModel: ObservableObject {
   /// records, `ClosedSources`, as the closes push writes it), then Waiting is worked out again.
   func loadMacs() async {
     if demo {
-      let now = Date()
-      var demoMacs = DemoLaunch.empty ? [] : DemoData.macs(now: now)
-      // As for real: the Mac lists the miss once the phone has answered.
-      if let askId = DemoLaunch.miss, AnsweredAsks.ids().contains(askId) {
-        demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
-      }
-      if DemoLaunch.compose {
-        demoMacs = DemoData.withReplies(
-          DemoData.withCompose(demoMacs, now: now), sent: ComposeModel.shared.demoReplies, now: now)
-      }
+      let demoMacs = Self.demoMacs(now: Date())
       macs = MacForget.visible(demoMacs, forgotten: forgotten)
       macsError = nil
       MissedAsksStore.save(MacRows.missedMap(demoMacs))

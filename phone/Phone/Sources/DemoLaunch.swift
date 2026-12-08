@@ -13,6 +13,10 @@ enum DemoLaunch {
   /// Lab (`DemoData.withCompose`, `DemoData.pendingCompose`), with the Needs-you card of the item that waits on you.
   static var compose: Bool { arguments.contains("-bosunDemoCompose") }
 
+  /// `-bosunDemoStress`: the demo with the longest names bosun sends (`DemoData.stressed`), for the layout checks and
+  /// the gallery (docs/design/phone-layout.md).
+  static var stress: Bool { arguments.contains("-bosunDemoStress") }
+
   /// `-bosunDemoEmpty`: nothing at all: no requests, no Macs, no History (the empty screens).
   static var empty: Bool { arguments.contains("-bosunDemoEmpty") }
 
