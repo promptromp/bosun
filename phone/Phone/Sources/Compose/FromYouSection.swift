@@ -67,14 +67,21 @@ struct FromYouRowView: View {
   let macs: [MacRecord]
   let seen: [String: Date]
   let now: Date
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  /// Two lines each; more at the accessibility sizes, where a line holds a word or two.
+  private var lines: Int { typeSize.isAccessibilitySize ? 4 : 2 }
+
+  private var layout: AnyLayout { StatusPill.rowLayout(typeSize) }
 
   var body: some View {
-    HStack(spacing: 12) {
+    layout {
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
-        Text(second).font(.body).foregroundStyle(Palette.inkSoft).lineLimit(2)
+        Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(lines)
+        Text(second).font(.body).foregroundStyle(Palette.inkSoft).lineLimit(lines)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
       let pill = FromYouPill.of(row, macs: macs, seen: seen, now: now)
       StatusPill(words: pill.words, ground: pill.ground, text: pill.text)
     }

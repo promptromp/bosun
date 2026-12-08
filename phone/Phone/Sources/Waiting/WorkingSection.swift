@@ -112,11 +112,7 @@ struct WorkingRowView: View {
   let now: Date
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  /// Beside the text; under it at the accessibility sizes, where the pill would leave the words no room.
-  private var layout: AnyLayout {
-    typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-  }
+  private var layout: AnyLayout { StatusPill.rowLayout(typeSize) }
 
   var body: some View {
     layout {

@@ -21,6 +21,15 @@ struct StatusPill: View {
   }
 }
 
+extension StatusPill {
+  /// A row's text and its pill: beside each other, the pill under the text at the accessibility sizes, where beside it
+  /// would leave the words no room.
+  static func rowLayout(_ typeSize: DynamicTypeSize) -> AnyLayout {
+    typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+  }
+}
+
 /// Its one view at its own width, up to `cap` and what it is offered: `.frame(maxWidth:)` would take the whole cap
 /// for a short pill and leave a gap beside it.
 struct CappedWidth: Layout {
