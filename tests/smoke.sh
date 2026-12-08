@@ -2831,9 +2831,9 @@ check "... and an unknown hint is usage (2)" bash -c '
 pp ledger reply "$compose_item" "Handed to acme-web; it reproduces the failure first." >/dev/null
 check "ledger reply refuses an item not composed on the phone" fails_with "was not composed on the phone" \
   env BOSUN_STATE_DIR="$WORK/phone-proposal-state" "$BOSUN" ledger reply 'task:2026-12-07/abcdef' "hello"
-check "the report says compose is taken, and carries the item with its thread" bash -c '
+check "the report says compose with photos is taken (2), and carries the item with its thread" bash -c '
   BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone report --json </dev/null | jq -e --arg i "$3" "
-    .mac.status.compose == 1 and (.mac.status.items | map(.id) | index(\$i) != null) and
+    .mac.status.compose == 2 and (.mac.status.items | map(.id) | index(\$i) != null) and
     ([.mac.status.items[] | select(.id == \$i)][0] | .hint == \"task\" and .project == \"acme-web\"
       and ([.thread[] | .from] == [\"you\", \"bosun\"]))" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$compose_item"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.

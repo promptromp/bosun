@@ -877,7 +877,8 @@ count, an empty, oversized or non-JPEG file). The relay's result for the phone i
 
 **The report.** `mac.status` grows, so older phones ignore it:
 
-- `compose: 1`: this bosun takes `compose` (the phone offers the button only when the status says so and the relay's
+- `compose: 1`: this bosun takes `compose`, `2` with its photos (`--photos`; the phone offers them only with the
+  relay's `composePhotos: 1` too) (the phone offers the button only when the status says so and the relay's
   `actions`, which the relay adds to the status it saves, name `compose`);
 - `projects`: the names a compose may hint at (each repo window's folder name), sorted;
 - `items`: the items composed on the phone, open or closed in the last 24 hours, newest first, at most 20, each:
