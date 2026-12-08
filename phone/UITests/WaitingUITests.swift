@@ -44,7 +44,15 @@ final class WaitingUITests: XCTestCase {
     let fold = app.buttons["waiting-fold"]
     scroll(app, to: fold)
     fold.tap()
-    XCTAssertTrue(row(app, "ask-demo-choice-plain").waitForExistence(timeout: 10))
+    // The cards it shows come in above the fold; on a small screen (the iPhone SE) the fold was scrolled near the
+    // top, so they are above the screen and the lazy list has not made them yet: back up to the third.
+    let third = row(app, "ask-demo-choice-plain")
+    var attempts = 0
+    while !third.waitForExistence(timeout: 2), attempts < 6 {
+      app.swipeDown(velocity: .slow)
+      attempts += 1
+    }
+    XCTAssertTrue(third.exists, "the fold did not show the third card")
   }
 
   func testApproveRemovesTheRowAndLowersTheBadge() {
