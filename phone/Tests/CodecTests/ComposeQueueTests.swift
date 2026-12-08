@@ -143,8 +143,9 @@ final class ComposeQueueTests: XCTestCase {
     let home = mac(items: [item("task:2026-12-07/kyg4gd", command: "cmd-1790000000-aaaaaa")])
     let waiting = pending("1790000000-bbbbbb")
     let cancelled = pending("1790000000-cccccc", state: .cancelled)
-    let landedReply = pending(
+    var landedReply = pending(
       "1790000000-dddddd", args: ["text": "x", "item": "task:2026-12-07/kyg4gd"], state: .done)
+    landedReply.command.finishedAt = now.addingTimeInterval(-120)  // Home reported since
     let failedRecently = pending("1790000000-eeeeee", state: .failed, age: 3600)
     let failedLongAgo = pending("1790000000-ffffff", state: .failed, age: 8 * 86_400)
     let offline = pending("1790000000-gggggg", saved: false, age: 8 * 86_400)

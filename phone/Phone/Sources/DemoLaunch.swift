@@ -21,6 +21,10 @@ enum DemoLaunch {
   /// From you).
   static var windowName: String? { ProcessInfo.processInfo.environment["BOSUN_DEMO_WINDOW"] }
 
+  /// `-bosunDemoStress`: the demo with the longest names bosun sends (`DemoData.stressed`), for the layout checks and
+  /// the gallery (docs/design/phone-layout.md).
+  static var stress: Bool { arguments.contains("-bosunDemoStress") }
+
   /// `-bosunDemoEmpty`: nothing at all: no requests, no Macs, no History (the empty screens).
   static var empty: Bool { arguments.contains("-bosunDemoEmpty") }
 

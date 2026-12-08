@@ -72,19 +72,20 @@ struct FromYouRowView: View {
   /// Two lines each; more at the accessibility sizes, where a line holds a word or two.
   private var lines: Int { typeSize.isAccessibilitySize ? 4 : 2 }
 
-  private var layout: AnyLayout { StatusPill.rowLayout(typeSize) }
-
   var body: some View {
-    layout {
+    PillBeside {
       VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(lines)
+          .layoutAudit("from-you-title-\(row.id)", .besidePill, text: title, font: .body.weight(.semibold))
         Text(second).font(.body).foregroundStyle(Palette.inkSoft).lineLimit(lines)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .fixedSize(horizontal: false, vertical: true)
+    } pill: {
       let pill = FromYouPill.of(row, macs: macs, seen: seen, now: now)
-      StatusPill(words: pill.words, ground: pill.ground, text: pill.text)
+      Pill(words: pill.words, text: pill.text, ground: pill.ground, auditId: "from-you-pill-\(row.id)")
     }
+    .layoutAuditRow()
     .padding(.vertical, 12)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)

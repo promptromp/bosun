@@ -1,0 +1,19 @@
+// The demo's data for PhoneModel (a DEBUG build's `-bosunDemo` and its launch arguments).
+import Foundation
+
+extension PhoneModel {
+  /// The demo's Macs as the launch arguments shape them.
+  static func demoMacs(now: Date) -> [MacRecord] {
+    var demoMacs = DemoLaunch.empty ? [] : DemoData.macs(now: now)
+    // As for real: the Mac lists the miss once the phone has answered.
+    if let askId = DemoLaunch.miss, AnsweredAsks.ids().contains(askId) {
+      demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
+    }
+    if DemoLaunch.compose {
+      demoMacs = DemoData.withReplies(
+        DemoData.withCompose(demoMacs, now: now), sent: ComposeModel.shared.demoReplies, now: now)
+    }
+    demoMacs = DemoData.renamed(demoMacs, macName: DemoLaunch.macName, window: DemoLaunch.windowName)
+    return DemoLaunch.stress ? DemoData.stressed(demoMacs) : demoMacs
+  }
+}

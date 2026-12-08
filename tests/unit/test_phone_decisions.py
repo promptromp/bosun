@@ -170,7 +170,8 @@ def test_choosing_on_the_phone_decides_it_and_tells_the_orchestrator(state: Path
     (event,) = events.read_queue(events.events_dir(state))
     assert (event.type, event.item, event.detail) == ("phone-answer", decision_id, OPTIONS[1])
     text = event_summary.compose([event], event_summary.Render(inline_chars=600, max_lines=10))
-    assert "you chose on the phone for the decision" in text and f"(decision {decision_id})" in text, text
+    assert "you chose on the phone for the decision" in text, text
+    assert f"{OPTIONS[1]} ({decision_id})" in text and "(decision decision:" not in text, text
     assert "delegate --update <decision id>" in event_summary.PHONE_TAIL
 
 

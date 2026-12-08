@@ -24,6 +24,7 @@ struct ComposedItemView: View {
       }
     }
     .background(Palette.ground)
+    .modifier(ThreadRefresh(deployment: deployment, itemId: itemId))
     .navigationTitle("From you")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -56,7 +57,7 @@ struct ComposedItemHeader: View {
     VStack(alignment: .leading, spacing: 10) {
       let pill = FromYouPill.itemPill(ItemReading.of(item, seen: compose.seen[item.id]))
       HStack(spacing: 8) {
-        StatusPill(words: pill.words, ground: pill.ground, text: pill.text)
+        Pill(words: pill.words, text: pill.text, ground: pill.ground, auditId: "item-pill")
           .accessibilityIdentifier("item-pill")
         Text(verbatim: item.id).font(.caption).foregroundStyle(Palette.muted).textSelection(.enabled)
       }
@@ -150,6 +151,7 @@ struct ComposedThread: View {
       }
       ForEach(Array(item.thread.enumerated()), id: \.offset) { _, entry in
         bubble(entry.text, mine: entry.from == .you, note: Ages.text(entry.at))
+          .accessibilityIdentifier(entry.from == .you ? "thread-you" : "thread-bosun")
       }
       ForEach(replies) { reply in
         let mac = FromYou.mac(reply.deployment, in: macs)
@@ -158,6 +160,7 @@ struct ComposedThread: View {
           note: reply.words(mac: mac, macName: MacName.text(reply.deployment, macs: macs), now: Date())
         )
         .opacity(0.6)
+        .accessibilityIdentifier("thread-on-its-way")
       }
     }
   }

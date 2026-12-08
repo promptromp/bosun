@@ -57,6 +57,16 @@ enum Ground {
     }
   }
 
+  /// A sample taken again until it is the expected colour, for up to `timeout` seconds; the last one taken. A switch of
+  /// the phone's appearance (`XCUIDevice.shared.appearance`) reaches the app a moment after the test makes it, later
+  /// on an iPad, so a screen sampled at once could still show the old one. The timeout is only a failsafe.
+  @MainActor static func awaited(_ expected: [Int], timeout: TimeInterval = 5, _ take: () -> [Int]) -> [Int] {
+    let deadline = Date().addingTimeInterval(timeout)
+    var sample = take()
+    while !matches(sample, expected), Date() < deadline { sample = take() }
+    return sample
+  }
+
   /// Whether a sample is the expected colour, within the screenshot's rounding.
   static func matches(_ sample: [Int], _ expected: [Int]) -> Bool {
     sample.count == 3 && zip(sample, expected).allSatisfy { abs($0 - $1) <= 6 }
@@ -68,7 +78,7 @@ extension XCTestCase {
     _ expected: [Int], _ screen: String, across: CGFloat = 0.9, down: CGFloat = 0.72,
     file: StaticString = #filePath, line: UInt = #line
   ) {
-    let sample = Ground.sample(across: across, down: down)
+    let sample = Ground.awaited(expected) { Ground.sample(across: across, down: down) }
     XCTAssertTrue(
       Ground.matches(sample, expected),
       "\(screen): the background is \(sample), not bosun's ground \(expected)", file: file, line: line)

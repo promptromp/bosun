@@ -58,11 +58,13 @@ struct PendingCompose: Codable, Equatable, Sendable, Identifiable {
     }
   }
 
-  /// The words under its title: "filing", "queued · Home last reported 2 h ago", "waiting for network".
+  /// The words under its title: "filing", "queued · Home last reported 2 h ago", "waiting for network". A reply
+  /// on an item is sent, not filed: "sending", then "sent" until its thread lists it.
   func words(mac: MacRecord?, macName: String, now: Date) -> String {
     switch stage(mac: mac, now: now) {
     case .waitingForNetwork: return "waiting for network"
-    case .filing: return "filing"
+    case .filing: return item == nil ? "filing" : "sending"
+    case .filed where item != nil: return "sent"
     case .queued(let last):
       return last.map {
         "queued \u{00B7} \(macName) last reported \(ShortDuration.text(since: $0, now: now)) ago"
@@ -128,12 +130,40 @@ enum FromYou {
     return now.timeIntervalSince(last) <= closedShown
   }
 
-  /// The list to keep: without composes a Mac now lists, cancelled ones, replies that landed, and ones that ended
-  /// (filed but never listed, not filed, not sent) over a week ago.
+  /// Whether a reply now shows in its item's thread, so that its faded bubble can go without the reply vanishing
+  /// in between (task:2026-12-08/2mr6nc): bosun took it (done), and its Mac saved a report after the record's
+  /// `finishedAt`. Each relay pass runs the report before the commands, one pass at a time, and takes both times
+  /// from the Mac's clock, so a report saved after the finish was made after bosun wrote the note, and one saved
+  /// before cannot hold it (whatever earlier lines say the same words). A record without `finishedAt` lands once a
+  /// line of yours since it was sent has its words. An item its Mac no longer lists has nowhere to show it; a Mac
+  /// not read (a failed read, a Mac forgotten) proves nothing, and the reply waits out `endedKept`.
+  static func landed(_ reply: PendingCompose, macs: [MacRecord]) -> Bool {
+    guard let itemId = reply.item, reply.command.state == .done, let mac = mac(reply.deployment, in: macs)
+    else { return false }
+    guard let item = mac.status.items.first(where: { $0.id == itemId }) else { return true }
+    if let finished = reply.command.finishedAt { return mac.reportedAt > finished }
+    let words = ComposedEntry.comparable(reply.text)
+    let since = reply.command.requestedAt.addingTimeInterval(-clockSkew)
+    return item.thread.contains {
+      $0.from == .you && $0.at >= since && ComposedEntry.comparable($0.text) == words
+    }
+  }
+
+  /// How far the Mac's clock may run behind the phone's, for a thread line's time against a send's.
+  static let clockSkew: TimeInterval = 300
+
+  /// Whether a reply on an item still moves: on its way to the Mac, or taken and not yet in the thread. One that
+  /// failed or expired stays faded until it is dropped, and needs no reading.
+  static func moving(_ reply: PendingCompose) -> Bool {
+    !CommandText.isFinal(reply.command.state) || reply.command.state == .done
+  }
+
+  /// The list to keep: without composes a Mac now lists, cancelled ones, replies in their item's thread, and ones
+  /// that ended (filed but never listed, not filed, not sent) over a week ago.
   static func kept(_ pending: [PendingCompose], macs: [MacRecord], now: Date) -> [PendingCompose] {
     pending.filter { compose in
       if item(for: compose, macs: macs) != nil || compose.command.state == .cancelled { return false }
-      if compose.item != nil, compose.command.state == .done { return false }
+      if landed(compose, macs: macs) { return false }
       let ended = [CommandState.done, .failed, .expired].contains(compose.command.state)
       return !(ended && now.timeIntervalSince(compose.command.requestedAt) > endedKept)
     }

@@ -86,9 +86,11 @@ struct ComposeToRow: View {
       if !typeSize.isAccessibilitySize {
         Image(systemName: "desktopcomputer").font(.footnote).accessibilityHidden(true)
       }
-      // Capped at the first accessibility size: at the largest, a small iPhone held seven characters of a name.
+      // Cut in the middle (inside `oneLineControl`'s tail, which it would otherwise take), and capped at the first
+      // accessibility size: at the largest, a small iPhone held seven characters of a name.
       Text(name).font(.subheadline.weight(.semibold))
-        .lineLimit(1).truncationMode(.middle)
+        .truncationMode(.middle)
+        .oneLineControl("compose-to-\(mac.deployment)", text: name, font: .subheadline.weight(.semibold))
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       if menu { Image(systemName: "chevron.up.chevron.down").font(.caption2).accessibilityHidden(true) }
     }
