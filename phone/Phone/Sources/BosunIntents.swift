@@ -209,8 +209,9 @@ struct ShowCardIntent: LiveActivityIntent {
 
 struct BosunShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
-    // Not "Answer bosun" (build 8: Siri asked "bosun or Messages?") and no "Tell X ...",
-    // which Messages also claims; "Reply to bosun" is gone with it.
+    // Not "Answer bosun" (build 8: Siri asked "bosun or Messages?") and no "Tell X ..." for answers,
+    // which Messages also claims; "Reply to bosun" is gone with it. Compose by voice has "Tell bosun"
+    // because the owner asked for it, with "New task for bosun" beside it in case Messages takes it.
     AppShortcut(
       intent: AnswerBosunIntent(),
       phrases: [
@@ -218,6 +219,14 @@ struct BosunShortcuts: AppShortcutsProvider {
         "Give \(.applicationName) an answer",
       ],
       shortTitle: "Answer in bosun", systemImageName: "text.bubble")
+    // A spoken free text can't ride in a phrase (only entities and enums can): Siri asks for the words.
+    AppShortcut(
+      intent: ComposeBosunIntent(),
+      phrases: [
+        "Tell \(.applicationName)", "New task for \(.applicationName)",
+        "Send \(.applicationName) a task",
+      ],
+      shortTitle: "New for bosun", systemImageName: "square.and.pencil")
     AppShortcut(
       intent: ReadLatestIntent(),
       phrases: ["What does \(.applicationName) need"],
