@@ -7,7 +7,7 @@ struct LayoutScreen: Sendable {
   let args: [String]
   /// How many pages down the gallery shows at most (the checks go to the foot).
   var pages = 3
-  /// Types a long reply into the reply field first (a composed item's page).
+  /// A long reply in the reply field (a composed item's page).
   var reply = false
 }
 
@@ -37,14 +37,13 @@ enum LayoutScreens {
 
   /// Faults that another task fixes, by the start of the fault's line: an expected failure that names it, until
   /// that task's pull request removes its line here.
-  static let known: [(prefix: String, owner: String)] = [
-    ("compose-dictate", "task kpgg7q: the composer's redesign"),
-    ("reply-text", "task 2mr6nc: the thread's reply field"),
-  ]
+  static let known: [(prefix: String, owner: String)] = []
 
-  /// Buttons that float over the content (the compose circle, the compose sheet's pinned Send): checked at the
-  /// foot of the list, where the content must clear them.
-  static let floating: Set<String> = ["compose-open", "compose-send"]
+  /// Buttons that float over the content (the compose circle, the chat composer's mic and Send, pinned at the foot
+  /// of the compose sheet and of an item's thread): checked at the foot of the list, where the content must clear them.
+  static let floating: Set<String> = [
+    "compose-open", "compose-send", "compose-mic", "reply-send", "reply-mic",
+  ]
 
   static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
   static let standard = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
@@ -70,18 +69,15 @@ struct LayoutRun {
   static func launch(_ screen: LayoutScreen, size: [String]) -> LayoutRun {
     let app = XCUIApplication()
     app.launchArguments = LayoutScreens.base + screen.args + size + LayoutScreens.width
+    // The reply already in the field (`ComposerDemo.text`), never typed: typing leaves the keyboard up, which a swipe
+    // does not take down on an iPad, and a page read under it scrolls too little and seems to end mid-list.
+    if screen.reply { app.launchEnvironment["BOSUN_COMPOSER_TEXT"] = LayoutScreens.reply }
     app.launch()
     let run = LayoutRun(app: app)
     XCTAssertTrue(run.report.waitForExistence(timeout: 15), "\(screen.name): no layout report")
     if screen.reply {
-      let field =
-        app.textFields["reply-text"].exists ? app.textFields["reply-text"] : app.textViews["reply-text"]
-      if field.waitForExistence(timeout: 5) {
-        field.tap()
-        field.typeText(LayoutScreens.reply)
-        // The keyboard down again, so that the page is seen as it reads.
-        app.swipeDown()
-      }
+      let field = app.descendants(matching: .any)["reply-text"]
+      XCTAssertTrue(field.waitForExistence(timeout: 5), "\(screen.name): the reply")
     }
     run.settle()
     return run

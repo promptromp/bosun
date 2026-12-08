@@ -335,14 +335,21 @@ on. VoiceOver calls it "Compose".
 
 - **To:** the Mac that reported most recently, with how long ago ("reported 2m ago"), teal when that is within 15
   minutes and amber when older. With several Macs it is a menu; with one it is a label.
-- **The text,** up to 2,000 characters, with a count and **Dictate**, which adds what you say to what is there. A
-  text that starts with `/` (an agent would run it as its own command) is refused, and Send stays off.
 - **What is it?** bosun decides (the default), Task, Question, Reach out or Note. A hint only says what you mean;
   the orchestrator still decides, and the line under the chips says what each one leads to.
 - **Details, optional:** the Project and the Window, from what that Mac reported. "bosun picks" leaves them to the
   orchestrator.
-- **Send,** after Face ID. The sheet closes at once and a note at the top says "Sent to Home · bosun files it as a
-  task". With no network it says "Saved on this phone": the phone keeps it and sends it when the network is back.
+- **The composer,** at the foot of the sheet, right above the keyboard: the text, up to 2,000 characters, the mic and
+  Send. A text that starts with `/` (an agent would run it as its own command) is refused under it, and Send stays
+  off.
+- **Send,** the round arrow, after Face ID. The sheet closes at once and a note at the top says "Sent to Home · bosun
+  files it as a task". With no network it says "Saved on this phone": the phone keeps it and sends it when the
+  network is back.
+
+**The composer** is the same in the sheet and on an item's page: a card whose field takes its whole width and grows
+as you type, to eight lines, then scrolls inside itself (fewer lines at the largest text sizes, so the page above it
+stays in sight). Under the text, the mic adds what you say to what is there (tap it again to stop) and Send sends it.
+A count ("1,650 / 2,000") shows once the text nears the limit. Photos come later.
 
 **When it lands.** The Mac reads it the next time it reads iCloud. Within an hour of sending it is filed as a task
 you sent and accepted, as a phone Approve is. Later than that it is filed proposed, and waits for your Approve
@@ -370,7 +377,7 @@ without an item, **Send again**.
 
 **An item's page** shows a pill and where it stands ("Home · accepted · with api · filed 25m ago", and what the
 window is doing), **What it started** (a pull request, a message waiting on your Approve; tap one with a link to
-open it), and the **thread**: the orchestrator's lines on the left, yours on the right. The reply box at the bottom
+open it), and the **thread**: the orchestrator's lines on the left, yours on the right. The composer at the bottom
 sends a note on the item, after Face ID; it shows in the thread, faded, with where it stands ("sending", then
 "sent"), until the Mac lists it in the thread, so it never disappears in between. **A reply is a note, never an
 approval**, whatever it says: what waits on you comes as a Needs-you card.

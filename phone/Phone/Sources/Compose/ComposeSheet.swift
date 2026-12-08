@@ -1,6 +1,7 @@
 // The compose sheet (docs/phone-app.md, "Compose"): new work for bosun in your own words. To (the Mac that reported
-// last, or one you pick), the text with Dictate, an optional hint of what it is (bosun decides by default), optional
-// project and window, then Send behind Face ID. The sheet closes at once; the toast and From you say the rest.
+// last, or one you pick), an optional hint of what it is (bosun decides by default), optional project and window, and
+// at the foot the chat composer (docs/design/phone-composer.md): the text, the mic and Send behind Face ID. The sheet
+// closes at once; the toast and From you say the rest.
 import SwiftUI
 
 struct ComposeSheet: View {
@@ -20,7 +21,7 @@ struct ComposeSheet: View {
   init(draft: ComposeDraft) {
     self.draft = draft
     _deployment = State(initialValue: draft.deployment ?? "")
-    _text = State(initialValue: draft.args["text"] ?? "")
+    _text = State(initialValue: draft.args["text"] ?? ComposerDemo.text)
     _hint = State(initialValue: draft.args["hint"].flatMap(ComposeHint.init(rawValue:)))
     _project = State(initialValue: draft.args["project"])
     _window = State(initialValue: draft.args["window"])
@@ -49,7 +50,6 @@ struct ComposeSheet: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if let mac { ComposeToRow(mac: mac, targets: targets, macs: model.macs, deployment: $deployment) }
-          editor
           ComposeHintChips(hint: $hint)
           if let mac { ComposeDetails(status: mac.status, project: $project, window: $window) }
           Text(
@@ -62,7 +62,7 @@ struct ComposeSheet: View {
         .disabled(busy)
       }
       .background(Palette.ground)
-      .safeAreaInset(edge: .bottom) { sendBar }
+      .safeAreaInset(edge: .bottom) { composer }
       .navigationTitle("New for bosun")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -78,83 +78,36 @@ struct ComposeSheet: View {
     }
   }
 
-  // MARK: The text
+  // MARK: The composer
 
-  private var editor: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      TextField("What should bosun do?", text: $text, axis: .vertical)
-        .font(.title3).foregroundStyle(Palette.ink)
-        .lineLimit(4...12)
-        .accessibilityIdentifier("compose-text")
-      HStack(alignment: .center) {
-        let length = ComposeRules.length(text)
-        Text(verbatim: "\(length.formatted()) / \(ComposeRules.textLimit.formatted())")
-          .font(.caption).monospacedDigit()
-          .foregroundStyle(length > ComposeRules.textLimit ? Palette.problem : Palette.muted)
-          .accessibilityIdentifier("compose-count")
-        Spacer()
-        dictateButton
-      }
-      if let note = refusal ?? dictation.problem {
-        Text(note).font(.footnote).foregroundStyle(Palette.problem).accessibilityIdentifier("compose-refusal")
-      }
-    }
-    .padding(16)
-    .background(RoundedRectangle(cornerRadius: 18).fill(Palette.section))
+  /// The chat composer at the sheet's foot, right above the keyboard: To, the hint and the details scroll above it.
+  private var composer: some View {
+    ChatComposer(
+      placeholder: "What should bosun do?", text: $text,
+      listening: ComposerDemo.listening || dictation.listening,
+      sendEnabled: sendable, busy: busy,
+      sendLabel: "Send with Face ID",
+      count: ComposerRules.count(ComposeRules.length(text), limit: ComposeRules.textLimit),
+      note: [refusal, dictation.problem, error].compactMap { $0 }.first { !$0.isEmpty }, noteIsProblem: true,
+      identifier: "compose",
+      mic: { Task { await toggleDictation() } },
+      send: { Task { await send() } }
+    )
+    .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+    .background(Palette.ground)
   }
 
-  private var dictateButton: some View {
-    Button {
-      Task {
-        if dictation.listening {
-          await dictation.stop()
-        } else {
-          await dictation.start(before: text) { text = $0 }
-        }
-      }
-    } label: {
-      let words = dictation.listening ? "Stop" : "Dictate"
-      Label {
-        Text(words).layoutAudit(
-          "compose-dictate", .control, text: words, font: .subheadline.weight(.semibold))
-      } icon: {
-        Image(systemName: dictation.listening ? "stop.fill" : "mic.fill")
-      }
-      .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onAction)
-      .padding(.horizontal, 14).frame(minHeight: 38)
-      .background(Capsule().fill(Palette.action))
+  private func toggleDictation() async {
+    if dictation.listening {
+      await dictation.stop()
+    } else {
+      await dictation.start(before: text) { text = $0 }
     }
-    .buttonStyle(.plain)
-    .accessibilityIdentifier("compose-dictate")
   }
 
   // MARK: Send
 
-  private var sendBar: some View {
-    VStack(spacing: 6) {
-      Button {
-        Task { await send() }
-      } label: {
-        HStack(spacing: 8) {
-          Image(systemName: "faceid").accessibilityHidden(true)
-          Text("Send")
-        }
-        .font(.body.weight(.semibold)).foregroundStyle(Palette.onAction)
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .background(Capsule().fill(Palette.action.opacity(sendable ? 1 : 0.3)))
-      }
-      .buttonStyle(.plain)
-      .disabled(!sendable)
-      .accessibilityIdentifier("compose-send")
-      if let error, !error.isEmpty {
-        Text(error).font(.footnote).foregroundStyle(Palette.problem).accessibilityIdentifier("compose-error")
-      }
-    }
-    .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
-    .background(Palette.ground)
-  }
-
-  private var sendable: Bool { !busy && !blank && refusal == nil && mac != nil }
+  private var sendable: Bool { mac != nil && ComposerRules.canSend(text: text, refusal: refusal, busy: busy) }
 
   /// Face ID (demo mode skips it), the compose it replaces taken back (Edit), then the sheet closes and the send goes
   /// on behind it.

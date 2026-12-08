@@ -1,13 +1,15 @@
-// The item page's reply box: a compose with `item`, behind Face ID. bosun adds it to the item's thread as your note
-// and tells the orchestrator; it is never an approval, whatever it says.
+// The item page's reply box: the chat composer (docs/design/phone-composer.md) at the foot of the thread, a compose
+// with `item`, behind Face ID. bosun adds it to the item's thread as your note and tells the orchestrator; it is never
+// an approval, whatever it says.
 import SwiftUI
 
 struct ComposeReplyBox: View {
   @EnvironmentObject var model: PhoneModel
   @EnvironmentObject var compose: ComposeModel
+  @StateObject private var dictation = ComposeDictation()
   let deployment: String
   let itemId: String
-  @State private var text = ""
+  @State private var text = ComposerDemo.text
   @State private var busy = false
   @State private var error: String?
 
@@ -16,42 +18,40 @@ struct ComposeReplyBox: View {
   }
   private var blank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   private var refusal: String? { blank ? nil : CommandText.problem(command) }
+  private var problem: String? {
+    [refusal, dictation.problem, error].compactMap { $0 }.first { !$0.isEmpty }
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(alignment: .bottom, spacing: 8) {
-        TextField("Reply to bosun", text: $text, axis: .vertical)
-          .lineLimit(1...5)
-          .layoutAudit("reply-text", .capsuleField, text: text, font: .body)
-          .padding(.horizontal, 16).padding(.vertical, 12)
-          .background(Capsule().fill(Palette.section))
-          .overlay(Capsule().stroke(Palette.line))
-          .disabled(busy)
-          .accessibilityIdentifier("reply-text")
-        Button {
-          Task { await send() }
-        } label: {
-          Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Palette.onAction)
-            .frame(width: 44, height: 44)
-            .background(Circle().fill(Palette.action.opacity(blank || refusal != nil ? 0.3 : 1)))
-        }
-        .buttonStyle(.plain)
-        .disabled(busy || blank || refusal != nil)
-        .accessibilityLabel("Send the reply")
-        .accessibilityIdentifier("reply-send")
-      }
-      Text(refusal ?? error ?? "A reply is a note, never an approval.")
-        .font(.caption).foregroundStyle(refusal != nil || error != nil ? Palette.problem : Palette.muted)
-        .accessibilityIdentifier("reply-note")
-    }
+    ChatComposer(
+      placeholder: "Reply to bosun", text: $text,
+      listening: ComposerDemo.listening || dictation.listening,
+      sendEnabled: ComposerRules.canSend(text: text, refusal: refusal, busy: busy), busy: busy,
+      sendLabel: "Send the reply",
+      count: ComposerRules.count(ComposeRules.length(text), limit: ComposeRules.textLimit),
+      note: problem ?? "A reply is a note, never an approval.", noteIsProblem: problem != nil,
+      identifier: "reply",
+      mic: { Task { await toggleDictation() } },
+      send: { Task { await send() } }
+    )
     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
     .background(Palette.ground)
+    .onDisappear { Task { await dictation.stop() } }
+  }
+
+  private func toggleDictation() async {
+    if dictation.listening {
+      await dictation.stop()
+    } else {
+      await dictation.start(before: text) { text = $0 }
+    }
   }
 
   private func send() async {
     busy = true
     defer { busy = false }
     error = nil
+    await dictation.stop()
     let command = command
     if let problem = CommandText.problem(command) {
       error = problem

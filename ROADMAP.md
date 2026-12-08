@@ -701,6 +701,13 @@ take compose; Siri says "Sent to Home" or why not. Also in Spotlight and Shortcu
 TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 11 (whether Face
 ID shows over Siri, and whether Messages claims "Tell bosun").
 
+**In review (2026-12-08): one chat composer** (task:2026-12-08/kpgg7q, branch `phone-composer`,
+[design](docs/design/phone-composer.md)). The item thread's reply box and the compose sheet's editor, Dictate pill
+and Send bar became one `ChatComposer`, the card the owner chose: the field across the whole width, growing to eight
+lines (fewer at the largest sizes), the mic and Send under it, at the foot of both. Left: photos, by the owner's
+choice later (task:2026-12-08/1amcsr: + at the tool row's left end, CloudKit assets, the relay's inbox, the window's
+copy; its open questions first). It needs a TestFlight build.
+
 **In review (2026-12-08): the phone's layout checks** (task:2026-12-08/xwtm96, branch `phone-layout-stress`,
 [design](docs/design/phone-layout.md)). Overflowing pills and cut text reached TestFlight because the demo's names
 are short and nobody looked at the largest text size. Now: a stress fixture of the longest names bosun sends; the

@@ -1,5 +1,6 @@
-// Dictate in the compose sheet: what is said is added after what the box already holds, through the same listener as
-// Answer by voice (`VoiceListener`, its engine as Settings chose). Nothing is sent by it.
+// Dictate in the chat composer (the compose sheet and an item's reply box): what is said is added after what the box
+// already holds, through the same listener as Answer by voice (`VoiceListener`, its engine as Settings chose).
+// Nothing is sent by it.
 import SwiftUI
 
 @MainActor
