@@ -152,8 +152,9 @@ NARROW=320
 # layout_sim <name> <device type>: the simulator's id, made the first time on the newest iOS runtime.
 layout_sim() {
   local name="$1" type="$2" id
-  id="$(xcrun simctl list devices available | awk -v name="$name" '
-    index($0, "    " name " (") == 1 { sub(/.*\(/, "", $0); sub(/\).*/, "", $0); print; exit }')"
+  # The line is "    <name> (<id>) (<state>)": the id is the first UUID on it.
+  id="$(xcrun simctl list devices available | grep -F "    $name (" |
+    grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -n 1)" || true
   if [ -z "$id" ]; then
     id="$(xcrun simctl create "$name" "com.apple.CoreSimulator.SimDeviceType.$type")" ||
       die "cannot make the simulator $name"

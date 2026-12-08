@@ -109,6 +109,7 @@ struct WorkingSection: View {
 struct WorkingRowView: View {
   let row: WorkingRow
   let now: Date
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   private var auditId: String { "working-\(row.deployment)-\(row.window)" }
 
@@ -117,10 +118,11 @@ struct WorkingRowView: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(WindowLabel.text(row.window)).font(.body.weight(.semibold))
           .foregroundStyle(Palette.ink)
-        // The same style as a request's description; two lines at most, ending in "…" when cut.
+        // The same style as a request's description; two lines at most, ending in "…" when cut (six at the
+        // accessibility sizes, where two lines of a narrow column held only the start of the Mac's name).
         let second = WorkingText.second(row, now: now)
         Text(second).font(.body).foregroundStyle(Palette.inkSoft)
-          .lineLimit(2).truncationMode(.tail)
+          .lineLimit(typeSize.isAccessibilitySize ? 6 : 2).truncationMode(.tail)
           .layoutAudit("\(auditId)-second", .title, text: second, font: .body)
       }
       .frame(maxWidth: .infinity, alignment: .leading)

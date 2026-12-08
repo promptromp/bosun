@@ -24,7 +24,8 @@ final class LayoutStressUITests: XCTestCase {
         let (all, area) = run.elements()
         faults.formUnion(
           LayoutRules.overlapFaults(all, area: area, floating: LayoutScreens.floating, atFoot: atFoot))
-        faults.formUnion(LayoutRules.columnFaults(all, screenWidth: Double(area.width)))
+        let width = LayoutScreens.contentWidth ?? Double(area.width)
+        faults.formUnion(LayoutRules.columnFaults(all, screenWidth: width))
         if page == 0 { attach(run.app, "\(label)-\(screen.name)") }
       }
       for fault in faults.sorted() { report("\(screen.name) (\(label)): \(fault)", fault: fault) }

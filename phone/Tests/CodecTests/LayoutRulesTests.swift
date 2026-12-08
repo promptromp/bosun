@@ -119,9 +119,16 @@ final class LayoutRulesTests: XCTestCase {
       id: "send", frame: CGRect(x: 300, y: 0, width: 60, height: 44), isButton: true)
     let text = LayoutRules.Element(
       id: "text", frame: CGRect(x: 0, y: 0, width: 40, height: 400), isButton: false)
+    // A keyboard's icon button is narrow and taller than wide, but no label wraps in it.
+    let icon = LayoutRules.Element(
+      id: "assistantUndo", frame: CGRect(x: 0, y: 0, width: 22, height: 49), isButton: true)
     XCTAssertEqual(
-      LayoutRules.columnFaults([tall, row, send, text], screenWidth: 375),
+      LayoutRules.columnFaults([tall, row, send, text, icon], screenWidth: 375),
       ["compose-to: a button 148 points wide and 1856 tall, its label wrapping"])
+    // In a narrow column the rule measures against the column, not the screen.
+    let narrowRow = LayoutRules.Element(
+      id: "row", frame: CGRect(x: 0, y: 0, width: 288, height: 855), isButton: true)
+    XCTAssertEqual(LayoutRules.columnFaults([narrowRow], screenWidth: 320), [])
   }
 
   func testTheReportIsSortedAndEmptyWhenClear() {

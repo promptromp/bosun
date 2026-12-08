@@ -42,6 +42,8 @@ enum LayoutRules {
   static let slack = 1.0
   /// The least of a row a title beside a pill keeps; the pill takes at most the rest (`PillBesideLayout`).
   static let titleShare = 0.65
+  /// The least height of a label wrapped into a column (about three lines of body text).
+  static let columnHeight = 100.0
 
   /// The fault in a measured text, nil when it fits by its kind's rule.
   static func fault(_ fit: TextFit) -> String? {
@@ -141,11 +143,13 @@ enum LayoutRules {
   /// Buttons squeezed into a column: narrower than half the screen and half as tall again as wide, the shape of
   /// a label wrapping word by word or letter by letter (a row, however tall, is wider than that). This catches a
   /// wrapped label the in-app measuring cannot reach, such as a Menu's, which UIKit draws.
+  /// `screenWidth` is the content's width (the narrow column's, when the app runs in one). A button shorter than
+  /// `columnHeight` is an icon, not a wrapped label.
   static func columnFaults(_ elements: [Element], screenWidth: Double) -> [String] {
     elements.filter { element in
       let size = element.frame.size
       return element.isButton && size.width > 0 && Double(size.width) < screenWidth / 2
-        && Double(size.height) > Double(size.width) * 1.5
+        && Double(size.height) > Double(size.width) * 1.5 && Double(size.height) >= columnHeight
     }
     .map {
       "\($0.id): a button \(Int($0.frame.width)) points wide and \(Int($0.frame.height)) tall, its label wrapping"

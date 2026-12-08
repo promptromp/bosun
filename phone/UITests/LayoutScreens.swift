@@ -57,8 +57,12 @@ enum LayoutScreens {
 
   /// `BOSUN_LAYOUT_WIDTH` (TEST_RUNNER_ prefix, `phone/build.sh`): the narrow iPad column, as `-bosunWidth`.
   static var width: [String] {
-    let width = ProcessInfo.processInfo.environment["BOSUN_LAYOUT_WIDTH"] ?? ""
-    return width.isEmpty ? [] : ["-bosunWidth", width]
+    contentWidth.map { ["-bosunWidth", String(Int($0))] } ?? []
+  }
+
+  /// The narrow column's width in points, nil when the app has the whole screen.
+  static var contentWidth: Double? {
+    Double(ProcessInfo.processInfo.environment["BOSUN_LAYOUT_WIDTH"] ?? "")
   }
 }
 
