@@ -1309,7 +1309,7 @@ def summary_lines(answers: Answers) -> list[str]:
         row("Schedule", f"{describe_days(answers.days)}, {answers.start} to {answers.until}"),
         row("Features", describe_features(answers)),
         *model_lines(answers),
-        f"  Advisor    {describe_advisor(answers.advisor)}",
+        row("Advisor", describe_advisor(answers.advisor)),
     ]
 
 
@@ -1369,8 +1369,8 @@ def effort_policy_lines(config_dir: str) -> list[str]:
     """The effort policy (orchestrator/effort.md): how the sessions pick each subagent's effort, and the
     file of mine that replaces it."""
     return [
-        "  Effort     each subagent's, picked by bosun's effort policy (orchestrator/effort.md);",
-        f"             to change how, put your own in {config_dir}/effort.md",
+        row("Effort", "each subagent's, picked by bosun's effort policy (orchestrator/effort.md);"),
+        f"{PLAN_INDENT}{' ' * KEY_WIDTH} to change how, put your own in {config_dir}/effort.md",
     ]
 
 
