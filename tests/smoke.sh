@@ -799,6 +799,13 @@ console_started() {
   return 1
 }
 has_windows() { [ "$(tmux -L "$SOCKET" list-windows -t =smoke -F '#{window_name}' 2>/dev/null | tr '\n' ' ')" = "$1" ]; }
+# launch_ended <window>: its (dry-run) launch has run, and its pane's first process is the plain shell it execs after
+# it. Until then refresh leaves the window alone as still starting, so a check of what refresh does to it waits.
+launch_ended() {
+  local pid
+  pid="$(tmux -L "$SOCKET" display -p -t "=smoke:$1" '#{pane_pid}')" && [ -n "$pid" ] &&
+    ! ps -o command= -p "$pid" | grep -q " launch "
+}
 # no_session: no tmux server on this run's socket, so no bosun session and nothing its windows ran. A section that
 # starts bosun's session (or needs none) begins with it: in a whole run the section before has stopped its session,
 # but a partial run (--only) or a shard may follow a section whose session a later section would have stopped,
@@ -2863,6 +2870,7 @@ tmux -L "$SOCKET" send-keys -t "=smoke:alpha" "cd /" Enter
 wait_for 30 bash -c '[ "$(tmux -L "$1" display -p -t =smoke:alpha "#{pane_current_path}")" = / ]' _ "$SOCKET"
 "$BOSUN" refresh alpha >/dev/null 2>&1
 check "relaunch starts in the manifest directory" wait_for 30 bash -c '[ "$(tmux -L "$1" display -p -t "=smoke:alpha" "#{pane_current_path}")" = "$2" ]' _ "$SOCKET" "$REPO_A"
+wait_for 30 launch_ended alpha
 tmux -L "$SOCKET" split-window -d -t "=smoke:alpha" "sleep 600"
 check "refresh refuses to relaunch into a split window and fails" bash -c '! "$1" refresh alpha >"$2" 2>&1 && grep -q "split into several panes" "$2"' _ "$BOSUN" "$WORK/split.out"
 check "... and the other pane keeps running" bash -c 'tmux -L "$1" list-panes -t =smoke:alpha -F "#{pane_current_command}" | grep -qx sleep' _ "$SOCKET"
@@ -3095,12 +3103,6 @@ section refresh-starting "a start or refresh leaves a window still starting alon
 no_session
 "$BOSUN" start >/dev/null 2>&1
 wait_for 30 has_windows "alpha beta gamma "
-launch_ended() { # <window>: its (dry-run) launch has run, and its pane is the plain shell after it
-  local pid
-  pid="$(tmux -L "$SOCKET" display -p -t "=smoke:$1" '#{pane_pid}')" &&
-    tmux -L "$SOCKET" capture-pane -p -S -200 -t "=smoke:$1" | grep -q "dry-run: would run" &&
-    ! ps -o command= -p "$pid" | grep -q " launch "
-}
 wait_for 30 launch_ended beta
 wait_for 30 launch_ended gamma
 # alpha's launch, as a start a moment before left it under load: the pane still runs its launch command, which
