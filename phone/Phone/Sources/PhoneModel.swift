@@ -288,6 +288,7 @@ final class PhoneModel: ObservableObject {
         demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
       }
       if DemoLaunch.compose { demoMacs = DemoData.withCompose(demoMacs, now: now) }
+      demoMacs = DemoData.renamed(demoMacs, macName: DemoLaunch.macName, window: DemoLaunch.windowName)
       macs = MacForget.visible(demoMacs, forgotten: forgotten)
       macsError = nil
       MissedAsksStore.save(MacRows.missedMap(demoMacs))

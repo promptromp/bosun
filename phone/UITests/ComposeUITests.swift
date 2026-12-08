@@ -33,6 +33,19 @@ final class ComposeUITests: XCTestCase {
     XCTAssertTrue(element.exists && element.isHittable, "could not scroll to \(element)")
   }
 
+  /// Taps a hint chip once it is above the Send bar: on a small iPhone with the keyboard up, the bar covers the chips,
+  /// and a tap at a covered chip's place lands on Send.
+  private func tapHint(_ app: XCUIApplication, _ id: String) {
+    let chip = app.buttons[id]
+    let send = app.buttons["compose-send"]
+    var attempts = 0
+    while chip.frame.maxY > send.frame.minY - 4, attempts < 6 {
+      app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+      attempts += 1
+    }
+    chip.tap()
+  }
+
   private func shot(_ name: String) {
     let screenshot = XCUIScreen.main.screenshot()
     let suffix = appearance
@@ -54,7 +67,7 @@ final class ComposeUITests: XCTestCase {
     XCTAssertFalse(app.buttons["compose-send"].isEnabled, "nothing to send yet")
     text.tap()
     text.typeText("Add a grand-total row to the invoice CSV export")
-    app.buttons["compose-hint-task"].tap()
+    tapHint(app, "compose-hint-task")
     XCTAssertEqual(
       app.staticTexts["compose-hint-note"].label, "A task: bosun files it and hands it to a window.")
     app.buttons["compose-send"].tap()
@@ -150,7 +163,7 @@ final class ComposeUITests: XCTestCase {
     text.typeText(
       "Add a grand-total row to the invoice CSV export, and make sure the API tests cover a month with no invoices."
     )
-    app.buttons["compose-hint-task"].tap()
+    tapHint(app, "compose-hint-task")
     _ = app.staticTexts["compose-hint-note"].waitForExistence(timeout: 2)
     shot("sheet-filled")
     app.buttons["compose-send"].tap()

@@ -56,8 +56,7 @@ struct ComposedItemHeader: View {
     VStack(alignment: .leading, spacing: 10) {
       let pill = FromYouPill.itemPill(ItemReading.of(item, seen: compose.seen[item.id]))
       HStack(spacing: 8) {
-        Text(pill.words).font(.caption.weight(.semibold)).foregroundStyle(pill.text)
-          .padding(.horizontal, 9).padding(.vertical, 3).background(Capsule().fill(pill.ground))
+        StatusPill(words: pill.words, ground: pill.ground, text: pill.text)
           .accessibilityIdentifier("item-pill")
         Text(verbatim: item.id).font(.caption).foregroundStyle(Palette.muted).textSelection(.enabled)
       }

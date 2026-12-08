@@ -76,11 +76,7 @@ struct FromYouRowView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       let pill = FromYouPill.of(row, macs: macs, seen: seen, now: now)
-      Text(pill.words)
-        .font(.caption.weight(.semibold)).foregroundStyle(pill.text)
-        .padding(.horizontal, 9).padding(.vertical, 3)
-        .background(Capsule().fill(pill.ground))
-        .fixedSize()
+      StatusPill(words: pill.words, ground: pill.ground, text: pill.text)
     }
     .padding(.vertical, 12)
     .contentShape(Rectangle())
@@ -100,8 +96,11 @@ struct FromYouRowView: View {
       let mac = FromYou.mac(pending.deployment, in: macs)
       return pending.words(mac: mac, macName: MacName.text(pending.deployment, macs: macs), now: now)
     case .item(let deployment, let item):
+      // The window an item is with goes here, beside the Mac: the pill says only "working".
       let name = MacName.text(deployment, macs: macs)
-      return "\(name) \u{00B7} \(item.summary ?? (item.state.isEmpty ? "filed" : item.state))"
+      let window = item.open ? item.workingIn.map { "with \(WindowLabel.text($0))" } : nil
+      let state = item.summary ?? (item.state.isEmpty ? "filed" : item.state)
+      return ([name] + (window.map { [$0] } ?? []) + [state]).joined(separator: " \u{00B7} ")
     }
   }
 }

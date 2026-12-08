@@ -42,8 +42,7 @@ struct PendingComposeView: View {
           Text(pending.words(mac: mac, macName: name, now: now)).foregroundStyle(Palette.ink)
             .accessibilityIdentifier("pending-words")
           Spacer()
-          Text(pill.words).font(.caption.weight(.semibold)).foregroundStyle(pill.text)
-            .padding(.horizontal, 9).padding(.vertical, 3).background(Capsule().fill(pill.ground))
+          StatusPill(words: pill.words, ground: pill.ground, text: pill.text)
         }
         LabeledContent("To", value: name)
         LabeledContent("Sent", value: Ages.text(pending.command.requestedAt, now: now))

@@ -354,9 +354,10 @@ like any proposal. After 24 hours it is not sent at all.
 | "queued · Lab last reported 20 min ago": the Mac has not reported for a while (asleep or offline) | grey |
 | "not filed: ..." or "not sent after 24 h" | amber |
 
-Then the items themselves, open ones and those closed in the last day, each with its Mac and what it is doing. The
-pill is teal while a window works on it ("with api"), navy for a reply you have not read ("1 reply"), amber when
-something in it waits on you ("waits on you"), grey otherwise.
+Then the items themselves, open ones and those closed in the last day, each with its Mac, the window it is with and
+what it is doing under its title ("Home · with api · delegated"). The pill is teal while a window works on it
+("working"), navy for a reply you have not read ("1 reply"), amber when something in it waits on you ("waits on
+you"), grey otherwise; it stays on one line and gives way to the title, cut at its end when it is long.
 
 A compose the Mac has not taken yet can be cancelled: swipe its row left, or open it and tap **Cancel it**. If the
 Mac took it in the meantime, the cancel loses and says "Too late to cancel: the Mac took it." Its page also has

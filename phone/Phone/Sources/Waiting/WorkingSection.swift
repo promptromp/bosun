@@ -139,12 +139,10 @@ struct WorkingRowView: View {
 
   private var pill: some View {
     let colors = WorkingText.pillColors(row.reading)
-    return Text(ShortDuration.text(since: row.since, now: now))
-      .font(.caption.weight(.semibold)).monospacedDigit()
-      .foregroundStyle(colors.text)
-      .padding(.horizontal, 9).padding(.vertical, 3)
-      .background(Capsule().fill(colors.ground))
-      .fixedSize()
+    return StatusPill(
+      words: ShortDuration.text(since: row.since, now: now), ground: colors.ground, text: colors.text
+    )
+    .fixedSize()
   }
 }
 

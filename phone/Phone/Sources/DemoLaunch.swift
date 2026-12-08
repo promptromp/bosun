@@ -13,6 +13,14 @@ enum DemoLaunch {
   /// Lab (`DemoData.withCompose`, `DemoData.pendingCompose`), with the Needs-you card of the item that waits on you.
   static var compose: Bool { arguments.contains("-bosunDemoCompose") }
 
+  /// `BOSUN_DEMO_MAC_NAME` in the environment: Home reports that name (`MacStatus.name`), as a Mac with a long computer
+  /// name does. An environment variable, not an argument: the UI tests' launch escapes spaces in an argument's value.
+  static var macName: String? { ProcessInfo.processInfo.environment["BOSUN_DEMO_MAC_NAME"] }
+
+  /// `BOSUN_DEMO_WINDOW`: Home's first composed item is with that window, its reply read (a long window name in
+  /// From you).
+  static var windowName: String? { ProcessInfo.processInfo.environment["BOSUN_DEMO_WINDOW"] }
+
   /// `-bosunDemoEmpty`: nothing at all: no requests, no Macs, no History (the empty screens).
   static var empty: Bool { arguments.contains("-bosunDemoEmpty") }
 

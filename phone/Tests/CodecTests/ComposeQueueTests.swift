@@ -193,6 +193,6 @@ final class ComposeQueueTests: XCTestCase {
         .open(state: ""),
       ]
       .map(\.words),
-      ["waits on you", "1 reply", "3 replies", "with api", "done", "filed"])
+      ["waits on you", "1 reply", "3 replies", "working", "done", "filed"])
   }
 }
