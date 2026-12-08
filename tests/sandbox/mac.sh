@@ -11,7 +11,9 @@
 #           Homebrew, no Apple tools), and bosun-mac-dev, a developer's Mac (the same with Homebrew)
 #   run     on a clone of the developer's Mac: this checkout's installer on the default releases (its origin
 #           has a release tag), real launchd, the console's job, `bosun quit`, an update to the next release,
-#           a real wake schedule and uninstall (tests/install_e2e.sh). --from-nothing: on the new Mac instead
+#           a real wake schedule and uninstall (tests/install_e2e.sh). --from-nothing: on the new Mac instead.
+#           Its wizard part walks bosun init in Terminal.app; pictures of it, taken here through tart's VNC
+#           server, and its screens are kept in ~/Library/Logs/bosun-sandbox/run-<when> (BOSUN_SANDBOX_KEEP)
 #   work    on a clone of the developer's Mac: a week of real work on this checkout, installed by its
 #           get.sh with its versions side by side, an update mid-afternoon to the next version on a year of
 #           data, back and forward again, then the clock moved, writers racing, writes cut short and the
@@ -75,6 +77,11 @@ OLDER_BOSUN="95545b0ba6a0e3729e980aa9468876e1228c1874" # pragma: allowlist secre
 # The release `run` makes in its origin (the next one, v2026.11.02, is tests/install_e2e.sh's).
 RUN_RELEASE="v2026.11.01"
 VM_PID=""
+# Where a run's screens and pictures are kept on this Mac, a folder per run (keep_folder).
+KEEP_ROOT="${BOSUN_SANDBOX_KEEP:-$HOME/Library/Logs/bosun-sandbox}"
+KEEP=""
+PICTURES_PIDS=""
+PICTURES_ENV=""
 ANTHROPIC_ITEM="${BOSUN_SANDBOX_ANTHROPIC_ITEM:-bosun-sandbox-anthropic}"
 OPENAI_ITEM="${BOSUN_SANDBOX_OPENAI_ITEM:-bosun-sandbox-openai}"
 KEY_SHAPE='s/sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_*-]+/[KEY]/g'
@@ -83,6 +90,7 @@ KEY_SHAPE='s/sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_*-]+/[KEY]/g'
 TOKEN_SHAPE='s/(ya29\.|1\/\/|AIza|GOCSPX-)[A-Za-z0-9_.\/-]+/[TOKEN]/g; s/(https?:\/\/[^ ?"<>]+)\?[^ "<>]*/\1?[QUERY]/g'
 
 cleanup() {
+  pictures_stop
   [ -n "$VM_PID" ] && {
     tart stop "$CLONE" >/dev/null 2>&1
     wait "$VM_PID" 2>/dev/null
@@ -295,7 +303,7 @@ copy_release_origin() {
 }
 
 run() { # [--from-nothing]
-  local base="$DEV_MAC"
+  local base="$DEV_MAC" status=0
   case "$#:${1:-}" in
     0:) ;;
     1:--from-nothing) base="$NEW_MAC" ;;
@@ -304,11 +312,69 @@ run() { # [--from-nothing]
   chosen_parts run
   prepare_clone "$base"
   say "booting a clone of $base"
-  boot "$CLONE" --no-graphics
+  if part_runs wizard; then # its walk in Terminal.app, pictured through tart's VNC server
+    boot "$CLONE" --no-graphics --vnc-experimental
+  else
+    boot "$CLONE" --no-graphics
+  fi
   copy_checkout
   copy_release_origin
+  part_runs wizard && pictures_start
   # shellcheck disable=SC2016 # expands in the VM
-  in_vm "$CLONE" "$(vm_env) "'BOSUN_REPO="$HOME/origin.git" BOSUN_E2E_RELEASE='"$RUN_RELEASE"' e2e/tests/install_e2e.sh'
+  in_vm "$CLONE" "$(vm_env)$PICTURES_ENV "'BOSUN_REPO="$HOME/origin.git" BOSUN_E2E_RELEASE='"$RUN_RELEASE"' e2e/tests/install_e2e.sh' || status=1
+  pictures_stop
+  bring_back run
+  return "$status"
+}
+
+# The folder this run keeps its screens and pictures in, made once: <KEEP_ROOT>/<suite>-<when>.
+keep_folder() { # <suite>
+  [ -n "$KEEP" ] && return 0
+  KEEP="$KEEP_ROOT/$1-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$KEEP" || die "could not make $KEEP"
+}
+
+# Pictures of the clone's screen for a part that asks for them (run's wizard: tests/sandbox/drive.py's --pictures,
+# through ~/e2e-pictures in the clone), taken here through tart's VNC server (--vnc-experimental, which reads the VM's
+# display, so nothing in the guest needs a permission) by tools/vnc_pictures.py, into $KEEP/pictures. Three
+# processes joined by two pipes: the requests read in the clone, the pictures taken, the answers written back.
+pictures_start() {
+  local url ip
+  url="$(grep -o 'vnc://[^ ]*' "$WORK/run.log" | head -1)"
+  [ -n "$url" ] || { say "tart printed no VNC address: no pictures" && return 0; }
+  in_vm "$CLONE" 'mkdir -p ~/e2e-pictures && : >>~/e2e-pictures/want' || { say "no pictures: ~/e2e-pictures" && return 0; }
+  keep_folder run
+  { mkdir -p "$KEEP/pictures" && mkfifo "$WORK/wanted" "$WORK/taken"; } || die "could not set up the pictures"
+  ip="$(tart ip "$CLONE")"
+  SSH_ASKPASS="$WORK/askpass" SSH_ASKPASS_REQUIRE=force ssh "${ssh_options[@]}" "admin@$ip" \
+    'tail -n +1 -F ~/e2e-pictures/want' >"$WORK/wanted" 2>/dev/null &
+  PICTURES_PIDS="$!"
+  python3 "$ROOT/tools/vnc_pictures.py" follow "$url" "$KEEP/pictures" <"$WORK/wanted" >"$WORK/taken" 2>"$KEEP/pictures/follow.log" &
+  PICTURES_PIDS="$PICTURES_PIDS $!"
+  # shellcheck disable=SC2016 # expands in the VM
+  SSH_ASKPASS="$WORK/askpass" SSH_ASKPASS_REQUIRE=force ssh "${ssh_options[@]}" "admin@$ip" \
+    'while read -r name result; do echo "$result" >~/e2e-pictures/"$name".done; done' <"$WORK/taken" >/dev/null 2>&1 &
+  PICTURES_PIDS="$PICTURES_PIDS $!"
+  # shellcheck disable=SC2016 # expands in the VM
+  PICTURES_ENV=' E2E_PICTURES=$HOME/e2e-pictures'
+}
+pictures_stop() {
+  [ -n "$PICTURES_PIDS" ] || return 0
+  # shellcheck disable=SC2086 # the process ids, one word each
+  kill $PICTURES_PIDS 2>/dev/null
+  # shellcheck disable=SC2086
+  wait $PICTURES_PIDS 2>/dev/null
+  PICTURES_PIDS=""
+}
+
+# What the run's screens (~/e2e-screens in the clone: tests/install_e2e.sh's wizard part) and pictures are, kept
+# beside each other on this Mac, and where.
+bring_back() { # <suite>
+  in_vm "$CLONE" 'test -d ~/e2e-screens' 2>/dev/null || [ -n "$KEEP" ] || return 0
+  keep_folder "$1"
+  in_vm "$CLONE" 'test -d ~/e2e-screens && tar -C ~ -czf - e2e-screens' >"$WORK/screens.tgz" 2>/dev/null &&
+    tar -xzf "$WORK/screens.tgz" -C "$KEEP"
+  say "kept in $KEEP: $(find "$KEEP" -name '*.png' | wc -l | tr -d ' ') pictures (pictures/NN.png), the screens as text (e2e-screens/wizard/screens.html)"
 }
 
 # Waits until the clone is back at its desktop (the auto-login), with a boot time other than <before> when one is

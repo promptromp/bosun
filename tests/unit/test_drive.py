@@ -5,11 +5,16 @@ it, gone, or the last of more; and --screens keeps each screen as the terminal g
 
 from __future__ import annotations
 
+import importlib.util
+import io
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import init_terminal
 import init_wizard
@@ -18,6 +23,10 @@ import init_wizard
 ROOT = Path(__file__).resolve().parents[2]
 DRIVE = ROOT / "tests" / "sandbox" / "drive.py"
 LIB = Path(init_wizard.__file__).parent
+_SPEC = importlib.util.spec_from_file_location("drive", DRIVE)
+assert _SPEC and _SPEC.loader
+drive = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(drive)
 # Asks each title given as an argument, one screen each with the wizard's header, a key each, then the plan.
 WIZARD = f"""
 import sys
@@ -47,11 +56,11 @@ def answered(walk: list[str]) -> list[str]:
 
 
 def walked(
-    steps: list[str], asked: list[str], screens: Path | None = None
+    steps: list[str], asked: list[str], screens: Path | None = None, options: tuple[str, ...] = ()
 ) -> subprocess.CompletedProcess[str]:
     """drive.py taking <steps> through a wizard that asks <asked>."""
     with tempfile.TemporaryDirectory() as tmp:
-        kept = ["--screens", str(screens)] if screens else []
+        kept = [*options, *(["--screens", str(screens)] if screens else [])]
         command = [sys.executable, "-c", WIZARD, *asked]
         return subprocess.run(
             [sys.executable, str(DRIVE), *kept, f"{tmp}/log", *steps, "--", *command],
@@ -112,6 +121,68 @@ class TestScreens(unittest.TestCase):
             self.assertIn("step 1 of 2: One?", page)
             self.assertIn('<span style="font-weight:bold;color:#00a6b2">Two?</span>', page)
             self.assertNotIn("\x1b", page)
+
+
+class Host(threading.Thread):
+    """What tests/sandbox/mac.sh does for --pictures: each name in <folder>/want answered with <name>.done."""
+
+    def __init__(self, folder: Path) -> None:
+        super().__init__(daemon=True)
+        self.folder = folder
+        self.stopped = threading.Event()
+
+    def run(self) -> None:
+        while not self.stopped.is_set():
+            want = self.folder / "want"
+            for name in want.read_text().split() if want.exists() else []:
+                (self.folder / f"{name}.done").write_text("ok\n")
+            time.sleep(0.05)
+
+
+class TestPictures(unittest.TestCase):
+    def test_cut_holds_back_what_could_start_a_clear(self) -> None:
+        clear = drive.CLEAR
+        self.assertEqual(drive.cut(f"a{clear}b{clear[:2]}"), (["a", "b"], clear[:2]))
+        self.assertEqual(drive.cut("no screen yet"), (["no screen yet"], ""))
+        self.assertEqual(drive.cut(f"a{clear}"), (["a", ""], ""))
+
+    def test_a_picture_before_each_screen_is_replaced_and_at_the_end(self) -> None:
+        taken: list[str] = []
+        out = io.StringIO()
+        pictures = mock.Mock(take=lambda name: taken.append(f"{name}:{out.getvalue()}"))
+        mirror = drive.Mirror(out, pictures)
+        clear = drive.CLEAR
+        for part in ["install", f"ed{clear[:2]}", f"{clear[2:]}one", f"{clear}two"]:
+            mirror.pass_on(part)
+        mirror.end()
+        self.assertEqual(
+            taken, ["00:installed", f"01:installed{clear}one", f"02:installed{clear}one{clear}two"]
+        )
+        self.assertEqual(out.getvalue(), f"installed{clear}one{clear}two")
+
+    def test_one_not_answered_is_written_down_and_no_more_are_asked_for(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(drive, "PICTURE_SECONDS", 0.2):
+            pictures = drive.Pictures(Path(tmp))
+            pictures.take("00")
+            pictures.take("01")
+            self.assertEqual((Path(tmp) / "missed").read_text(), "00\n")
+            self.assertEqual((Path(tmp) / "want").read_text(), "00\n")
+
+    def test_a_walk_asks_for_one_picture_a_screen_numbered_as_the_screens(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, screens = Path(tmp) / "pictures", Path(tmp) / "screens"
+            folder.mkdir()
+            host = Host(folder)
+            host.start()
+            result = walked(
+                answered(["One?", "Two?"]), ["One?", "Two?"], screens, ("--pictures", str(folder))
+            )
+            host.stopped.set()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            asked = (folder / "want").read_text().split()
+            self.assertEqual(asked, [path.stem for path in sorted(screens.glob("*.ansi"))])
+            self.assertIn("Two?", result.stdout)  # mirrored
+            self.assertFalse((folder / "missed").exists())
 
 
 if __name__ == "__main__":

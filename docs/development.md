@@ -443,8 +443,9 @@ If Homebrew refuses the tap, it wants to be told you trust it. These two are eno
 ### The wizard in a real terminal
 
 `run`'s `wizard` part walks `bosun init` as a person on a new Mac meets it: it takes the install off
-(`bosun uninstall --yes --purge`), then runs `cat get.sh | sh` in a real terminal (a pty on macOS, with Terminal.app's
-UTF-8 locale), so that `get.sh` starts `bosun init` on `/dev/tty`, and answers each question, Enter for the
+(`bosun uninstall --yes --purge`), then runs `cat get.sh | sh` in a real terminal (in the VM, a Terminal.app window on
+the clone's desktop; on CI's runner, which has no one to take pictures, a pty with Terminal.app's UTF-8 locale), so
+that `get.sh` starts `bosun init` on `/dev/tty`, and answers each question, Enter for the
 recommendation or a real choice: a typed schedule, a model, an advisor, no menu bar app, a typed name for the
 phone. Then it checks what the answers set up: `bosun.env` and `sessions.yml` as answered, the folder trusted, the
 jobs, the wake and the windows. It leaves bosun installed with the window `acme-api`, as `install` does, for the parts
@@ -471,11 +472,31 @@ and the part checks first that this is still so (`adopt`, which adds a Codex, ru
 
 The look: `drive.py --screens <dir>` keeps every screen as the terminal got it, colours and all: `NN.ansi` (`cat`
 one in a terminal) and all of them in `screens.html`. The part writes them to `~/e2e-screens/wizard` (`E2E_SCREENS`), and
-CI's install job uploads that folder as the `wizard-screens` artifact, also when the part failed. In the VM they go
-with the clone. There are no pictures of Terminal.app itself: a script in the VM may not capture the screen (macOS's
-Screen Recording permission, which ssh does not have and System Integrity Protection keeps from being granted by a
-script), and Terminal.app cannot be typed into without the Accessibility permission, with the same problem. A
-Terminal.app that only showed a tmux session driven from outside would add nothing a pty does not show.
+CI's install job uploads that folder as the `wizard-screens` artifact, also when the part failed.
+
+In the VM there are pictures of Terminal.app too, real pixels of the clone's screen at each of those screens, numbered
+as they are (`NN.png` is `NN.ansi`). `tests/sandbox/mac.sh` boots the clone with tart's VNC server
+(`--vnc-experimental`: Virtualization.framework's, which reads the VM's display, so nothing in the guest needs the
+Screen Recording or Accessibility permission) when the run includes `wizard`. The part opens the walk as a `.command`
+file in Terminal.app; before it passes on each new screen, `drive.py --pictures` asks for a picture through
+`~/e2e-pictures` and waits for the answer, and on the host `tools/vnc_pictures.py follow` takes it. After the suite,
+`mac.sh` brings `~/e2e-screens` back beside the pictures, says where in its last line, and keeps them after the clone
+is gone:
+
+```text
+~/Library/Logs/bosun-sandbox/run-<YYYYmmdd-HHMMSS>/     # BOSUN_SANDBOX_KEEP moves the folder
+  pictures/00.png ... NN.png                            # 00: the installer, then one per question, the last: the end
+  pictures/errors.txt                                   # only if a picture could not be taken, and why
+  e2e-screens/wizard/screens.html, NN.ansi
+```
+
+```bash
+open ~/Library/Logs/bosun-sandbox/run-*/pictures/02.png    # or Quick Look the folder in Finder
+```
+
+A picture not taken fails the part's own check (`... in Terminal.app, a picture of each screen`), never the walk,
+which goes on after 20 seconds without it. Without the VNC server (CI's runner, or a run of `install_e2e.sh` by hand)
+the part says in one line that there are no pictures and walks in a pty.
 
 ### Running part of a suite
 

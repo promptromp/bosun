@@ -566,6 +566,57 @@ wizard_look() {
   }
 }
 
+# The walk: in Terminal.app on the clone's desktop when tests/sandbox/mac.sh takes pictures of it from the host
+# (E2E_PICTURES: the folder its requests and answers go through, tests/sandbox/drive.py's --pictures), else in a
+# terminal of drive.py's own (a pty), as on CI's runner, where no host can take pictures. Its report goes to
+# $OUT/wizard-walk.txt; it returns drive.py's status.
+walk_the_wizard() { # <log>
+  local drive=(python3 "$ROOT/tests/sandbox/drive.py" --screens "$SCREENS/wizard" "$1" "${WIZARD_WALK[@]}" -- sh -c "cat '$GET_SH' | sh")
+  if [ -z "${E2E_PICTURES:-}" ]; then
+    echo "  note  no pictures of Terminal.app: no host takes them here (E2E_PICTURES), so the walk runs in a terminal of its own"
+    env LANG=en_US.UTF-8 "${drive[@]}" >"$OUT/wizard-walk.txt" 2>&1
+    return
+  fi
+  in_terminal_app "${drive[@]:0:1}" "${drive[1]}" --pictures "$E2E_PICTURES" "${drive[@]:2}"
+}
+
+# <command...> in a window of Terminal.app on the desktop, as big as the screen lets it be, with this script's
+# environment and Terminal.app's own TERM and locale, until it ends: no permission is needed to open a .command
+# file. What it writes to stderr goes to $OUT/wizard-walk.txt; it returns the command's status.
+in_terminal_app() {
+  local script="$OUT/wizard.command" status="$OUT/wizard.status"
+  {
+    echo '#!/bin/bash'
+    export -p | grep -v -E '^declare -x (TERM|TERM_PROGRAM|LANG|LC_[A-Z]+|PWD|OLDPWD|SHLVL|SSH_[A-Z_]+)='
+    # shellcheck disable=SC2016 # expands in Terminal.app
+    printf '%s\n' "printf '\\033[8;50;110t'; clear" 'for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(stty size)" != "24 80" ] && break; sleep 0.5; done'
+    printf 'cd ~ && %s 2>%q; echo $? >%q\n' "$(printf '%q ' "$@")" "$OUT/wizard-walk.txt" "$status"
+  } >"$script"
+  chmod +x "$script"
+  open -a Terminal "$script" || return 1
+  wait_for 900 test -s "$status" || {
+    echo "the walk in Terminal.app did not end within 15 minutes" >>"$OUT/wizard-walk.txt"
+    return 1
+  }
+  return "$(cat "$status")"
+}
+
+# Every picture the walk asked for answered "ok" by the host (tools/vnc_pictures.py, through tests/sandbox/mac.sh).
+pictures_taken() {
+  local name missing=""
+  [ ! -e "$E2E_PICTURES/missed" ] || {
+    echo "not answered in time: $(tr '\n' ' ' <"$E2E_PICTURES/missed")"
+    return 1
+  }
+  while read -r name; do
+    grep -qx ok "$E2E_PICTURES/$name.done" 2>/dev/null || missing="$missing $name"
+  done <"$E2E_PICTURES/want"
+  [ -z "$missing" ] || {
+    echo "no picture of screen$missing (why: errors.txt beside the pictures on the host)"
+    return 1
+  }
+}
+
 # The walk, on a Mac bosun was taken off, with what a person's terminal has (Terminal.app's UTF-8 locale), then what it
 # set up: the files as answered, the jobs, the wake and the windows. It leaves what the install part leaves for the
 # parts after it: bosun installed, with the window acme-api.
@@ -578,8 +629,7 @@ wizard_for_real() {
   # comes after.
   check "this Mac has one repo in ~/Development, acme-api, as the walk knows" bash -c '[ "$(ls "$1")" = acme-api ] || { ls "$1"; exit 1; }' _ "$HOME/Development"
   check "... and no agent but Claude Code" bash -c '! command -v codex && ! command -v agy'
-  env LANG=en_US.UTF-8 python3 "$ROOT/tests/sandbox/drive.py" --screens "$SCREENS/wizard" "$out" "${WIZARD_WALK[@]}" \
-    -- sh -c "cat '$GET_SH' | sh" >"$OUT/wizard-walk.txt" 2>&1
+  walk_the_wizard "$out"
   walked=$?
   check "the piped installer hands over to the wizard, which asks the walk's questions, in its order, and finishes" test "$walked" = 0
   [ "$walked" = 0 ] || {
@@ -587,6 +637,7 @@ wizard_for_real() {
     echo "  note  a change to the wizard's questions? The walk is WIZARD_WALK in tests/install_e2e.sh: change it with them"
   }
   echo "  note  the walk's screens: $SCREENS/wizard (screens.html, and NN.ansi to cat in a terminal)"
+  [ -z "${E2E_PICTURES:-}" ] || check "... in Terminal.app, a picture of each screen taken from the host" pictures_taken
   check "... the installer and the wizard in colour, with their UTF-8 marks" wizard_look "$out" "$SCREENS/wizard"
   check "... bosun doctor passing at the end of the install" grep -q "all checks passed" "$out"
   check "... versions side by side, the install path a link to the version in use" side_by_side
@@ -664,7 +715,7 @@ part branch "--branch: a branch of the origin followed, main again, then the rel
 part rerun "get.sh again: the same answers change nothing" needs install covers 'get.sh,lib/init.py,lib/init_plan.py'
 part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac; xattr as doctor reads a download mark" needs install covers 'lib/codex_state.py,app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
 part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_compose.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
-part wizard "bosun init's questions, one at a time, in a real terminal from the piped installer: each known, then what they set up" needs install covers 'get.sh,libexec/bosun-init,lib/init*.py,lib/term_look.py,lib/look.sh,lib/preflight.sh,install.sh,tests/sandbox/drive.py'
+part wizard "bosun init's questions, one at a time, in a real terminal from the piped installer: each known, then what they set up" needs install covers 'get.sh,libexec/bosun-init,lib/init*.py,lib/term_look.py,lib/look.sh,lib/preflight.sh,install.sh,tests/sandbox/drive.py,tools/vnc_pictures.py'
 part adopt "bosun adopt for real: a Codex conversation of mine checked, the mask widened, the window added and resumed, then undone" needs install covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-settings,lib/settings.py,lib/codex_state.py,tests/sandbox/codex-stand-in'
 part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
 parts_end

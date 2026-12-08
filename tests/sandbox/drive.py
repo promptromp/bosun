@@ -18,18 +18,29 @@ expects elsewhere (one gone or moved), with the screen: how a change to the wiza
 --screens <dir>: every screen the command drew, as the terminal got it (colours and all), one file each
 in <dir> (NN.ansi, the text before the first screen as 00.ansi: `cat` one in a terminal to see it), and
 all of them in <dir>/screens.html.
+
+--mirror: what the command writes is passed on to drive.py's own terminal as well (its size given to the
+command's), so a real terminal app shows it; what went wrong then goes to stderr. --pictures <dir> (implies
+--mirror): before each screen is replaced by the next, and once the command has ended, a picture of that
+terminal is asked for, by the screen's number as in --screens: the number appended to <dir>/want, and the
+picture taken once <dir>/<number>.done is there (tests/sandbox/mac.sh answers, from the host, with
+tools/vnc_pictures.py). One not answered within PICTURE_SECONDS is written to <dir>/missed, and no more are
+asked for.
 """
 
 import codecs
+import fcntl
 import html
 import os
 import pty
 import re
 import select
 import sys
+import termios
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -50,6 +61,8 @@ CTRL_C_SETTLE_SECONDS = 0.5
 # of what it waits for may still be on its way.
 SETTLE_SECONDS = 0.5
 CHUNK = 65536
+# How long a picture may take to be answered (the host waits for the screen to stop changing first).
+PICTURE_SECONDS = 20
 # The colours of Terminal.app's Basic profile, for screens.html.
 COLOURS = {
     "30": "#000000",
@@ -74,11 +87,75 @@ class Asked:
     title: str
 
 
+class Pictures:
+    """Pictures of the terminal drive.py mirrors into, asked for by name in <folder> and taken by the host."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.on = True
+
+    def take(self, name: str) -> None:
+        if not self.on:
+            return
+        with (self.folder / "want").open("a") as want:
+            want.write(f"{name}\n")
+        done = self.folder / f"{name}.done"
+        deadline = time.monotonic() + PICTURE_SECONDS
+        while not done.exists():
+            if time.monotonic() >= deadline:
+                self.on = False
+                with (self.folder / "missed").open("a") as missed:
+                    missed.write(f"{name}\n")
+                return
+            time.sleep(0.1)
+
+
+def cut(text: str) -> tuple[list[str], str]:
+    """<text> as the screens it ends (each followed by CLEAR, the last not yet), and the end held back
+    because it could be the start of a CLEAR still on its way."""
+    parts = text.split(CLEAR)
+    last = parts[-1]
+    held = next((last[-n:] for n in range(len(CLEAR) - 1, 0, -1) if last.endswith(CLEAR[:n])), "")
+    parts[-1] = last[: len(last) - len(held)]
+    return parts, held
+
+
+class Mirror:
+    """What the command writes, passed on to <out>, with a picture of each screen before the next one
+    replaces it."""
+
+    def __init__(self, out: TextIO, pictures: Pictures | None) -> None:
+        self.out = out
+        self.pictures = pictures
+        self.held = ""
+        self.screen = 0
+
+    def pass_on(self, text: str) -> None:
+        parts, self.held = cut(self.held + text)
+        for number, part in enumerate(parts):
+            if number:
+                self._picture()
+                self.screen += 1
+                self.out.write(CLEAR)
+            self.out.write(part)
+        self.out.flush()
+
+    def end(self) -> None:
+        self.out.write(self.held)
+        self.out.flush()
+        self._picture()
+
+    def _picture(self) -> None:
+        if self.pictures:
+            self.pictures.take(f"{self.screen:02d}")
+
+
 class Terminal:
     """The command's side of the terminal: all it wrote, and where the last keys were typed."""
 
-    def __init__(self, fd: int) -> None:
+    def __init__(self, fd: int, mirror: Mirror | None = None) -> None:
         self.fd = fd
+        self.mirror = mirror
         self.raw = ""
         self.mark = 0
         self.gone = False
@@ -96,7 +173,10 @@ class Terminal:
         if not data:
             self.gone = True
             return
-        self.raw += self.decoder.decode(data)
+        text = self.decoder.decode(data)
+        self.raw += text
+        if self.mirror:
+            self.mirror.pass_on(text)
         self.quiet_since = time.monotonic()
 
     def since_keys(self) -> str:
@@ -240,26 +320,59 @@ def keep_screens(raw: str, folder: Path) -> None:
     (folder / "screens.html").write_text(page)
 
 
-def main(argv: list[str]) -> int:
-    screens = None
-    if argv[:1] == ["--screens"]:
-        screens, argv = Path(argv[1]), argv[2:]
-    split = argv.index("--")
-    log, steps, command = argv[0], argv[1:split], argv[split + 1 :]
+@dataclass
+class Options:
+    screens: Path | None = None
+    pictures: Path | None = None
+    mirror: bool = False
+
+
+def options(argv: list[str]) -> tuple[Options, list[str]]:
+    """The leading options, and the rest of <argv>."""
+    chosen = Options()
+    while argv[:1] and argv[0] in ("--screens", "--pictures", "--mirror"):
+        flag = argv.pop(0)
+        if flag == "--mirror":
+            chosen.mirror = True
+        elif flag == "--screens":
+            chosen.screens = Path(argv.pop(0))
+        else:
+            chosen.pictures, chosen.mirror = Path(argv.pop(0)), True
+    return chosen, argv
+
+
+def start(command: list[str], chosen: Options) -> tuple[int, int]:
+    """<command> in a terminal of its own: its process and that terminal's side of drive.py."""
     pid, fd = pty.fork()
     if pid == 0:
-        os.environ["TERM"] = "xterm"
+        if not chosen.mirror or "TERM" not in os.environ:  # mirrored, it is the terminal app's own
+            os.environ["TERM"] = "xterm"
         os.execvp(command[0], command)  # noqa: S606 (the command under test)
-    terminal = Terminal(fd)
+    if chosen.mirror and sys.stdout.isatty():  # as big as the terminal it shows in
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, b"\0" * 8))
+    return pid, fd
+
+
+def main(argv: list[str]) -> int:
+    chosen, argv = options(list(argv))
+    split = argv.index("--")
+    log, steps, command = argv[0], argv[1:split], argv[split + 1 :]
+    pid, fd = start(command, chosen)
+    pictures = Pictures(chosen.pictures) if chosen.pictures else None
+    mirror = Mirror(sys.stdout, pictures) if chosen.mirror else None
+    terminal = Terminal(fd, mirror)
     problem = walk(terminal, list(zip(steps[::2], steps[1::2], strict=True))) or finish(terminal)
     Path(log).write_text(ANSI.sub("", terminal.raw))
-    if screens:
-        keep_screens(terminal.raw, screens)
+    if chosen.screens:
+        keep_screens(terminal.raw, chosen.screens)
     if problem:
         # the screen, then what went wrong, last: a caller may show only the end of this
-        print(ANSI.sub("", terminal.raw)[-1500:])
-        print(problem)
+        report = sys.stderr if mirror else sys.stdout
+        print(ANSI.sub("", terminal.raw)[-1500:], file=report)
+        print(problem, file=report)
         os.kill(pid, 9)
+    elif mirror:
+        mirror.end()
     _, wait_status = os.waitpid(pid, 0)
     return 1 if problem else os.waitstatus_to_exitcode(wait_status)
 
