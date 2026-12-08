@@ -73,8 +73,8 @@ final class ComposeUITests: XCTestCase {
     XCTAssertTrue(text.waitForExistence(timeout: 5))
     text.tap()
     text.typeText("/clear")
-    XCTAssertTrue(app.staticTexts["compose-refusal"].waitForExistence(timeout: 3))
-    XCTAssertEqual(app.staticTexts["compose-refusal"].label, "it can't start with /")
+    XCTAssertTrue(app.staticTexts["compose-note"].waitForExistence(timeout: 3))
+    XCTAssertEqual(app.staticTexts["compose-note"].label, "it can't start with /")
     XCTAssertFalse(app.buttons["compose-send"].isEnabled)
   }
 

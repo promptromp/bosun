@@ -42,12 +42,13 @@ enum LayoutScreens {
     ("compose-to-", "task 0mtq9a: the Mac's name in the To picker"),
     ("compose-to:", "task 0mtq9a: the Mac's name in the To picker"),
     ("compose-open covers", "task 0mtq9a: the compose circle over the last row"),
-    ("compose-dictate", "task kpgg7q: the composer's redesign"),
   ]
 
-  /// Buttons that float over the content (the compose circle, the compose sheet's pinned Send): checked at the
-  /// foot of the list, where the content must clear them.
-  static let floating: Set<String> = ["compose-open", "compose-send"]
+  /// Buttons that float over the content (the compose circle, the chat composer's mic and Send, pinned at the foot
+  /// of the compose sheet and of an item's thread): checked at the foot of the list, where the content must clear them.
+  static let floating: Set<String> = [
+    "compose-open", "compose-send", "compose-mic", "reply-send", "reply-mic",
+  ]
 
   static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
   static let standard = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]

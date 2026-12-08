@@ -1,11 +1,11 @@
 # The phone's chat composer
 
-Status: **mocks, waiting on the owner's choice** (task:2026-12-08/kpgg7q, which folds in task:2026-12-08/vn6f8c).
-Nothing here is built past the mocks. The decisions are recorded on the ledger (ids at the end).
+Status: **built, the card without photos** (task:2026-12-08/kpgg7q, which folds in task:2026-12-08/vn6f8c). The
+owner chose the card and photos later (the decisions at the end); the photos' plan below is not built.
 
-## What it replaces
+## What it replaced
 
-Two text boxes today, each its own:
+Two text boxes, each its own:
 
 - the item page's reply box (`ComposeReplyBox`): a capsule field, `lineLimit(1...5)`, and a round Send. Past one
   line, the capsule's round ends cut into the first and last lines;
@@ -22,23 +22,29 @@ mic and Send. It replaces the capsule and the Dictate pill.
 `ChatComposer` (`phone/Phone/Sources/Composer/ChatComposer.swift`), with its pure rules in `ComposerRules`
 (`phone/Shared/Codec/ComposerRules.swift`, unit tested):
 
-- **Field:** a rounded rectangle (radius 20, continuous), never a capsule, so a fourth line keeps clear of the
-  corners. It grows from one line to eight, then scrolls inside itself.
-- **Send** is on with words or a photo, when nothing is refused and nothing is on its way (`canSend`). Its
-  VoiceOver label is the host's ("Send the reply", "Send with Face ID"); Face ID stays where it is today.
+- **The card:** the field across the card's whole width, a rounded rectangle (radius 20, continuous), never a
+  capsule, so a fourth line keeps clear of the corners; under the text a row of tools, the count, the mic and Send
+  on the right. Its left end is kept for + when photos come.
+- **Lines:** the field grows from one line to eight, then scrolls inside itself (`lines`). At the accessibility
+  sizes it grows to four, and from the third of them to two: there a line of body text is about 50 points, and eight
+  lines filled an iPhone SE's screen, the thread or the sheet's To gone above it.
+- **Send** is on with words, when nothing is refused and nothing is on its way (`canSend`), and the sheet's only
+  with a Mac to send to. Its VoiceOver label is the host's ("Send the reply", "Send with Face ID"); Face ID stays
+  where it was. While a send is on its way the field and the mic take no input.
 - **Count:** none for a short message; "1,650 / 2,000" from 80% of the limit (`count`), so the limit shows before
   the refusal does.
-- **Mic:** dictation, the sheet's `ComposeDictation` as today; while listening it turns teal with a stop square.
-- **+:** a menu, Photo Library and Camera. It shows only when the Mac takes photos (see Gating), so a Mac that
-  cannot never shows a + that fails.
-- **Photos waiting:** a row of thumbnails above the text, each with a remove button.
-- **The note under it:** the refusal in red, else the host's line ("A reply is a note, never an approval.").
+- **Mic:** dictation, `ComposeDictation`, in both hosts (the reply box had none); while listening it turns teal
+  with a stop square. A host stops it when it sends or goes away.
+- **The note under it:** the refusal or a failure in red, else the host's line ("A reply is a note, never an
+  approval."); none when there is nothing to say.
 - **Sizes:** the buttons grow with the text size, from 36 to 52 points, so at the largest size the field keeps
   most of the width.
 
-The host owns the text, the photos and what Send does; the component only draws. The same view goes in both hosts.
+The host owns the text, the dictation and what Send does; the component only draws. The same view goes in both
+hosts. The identifiers are the host's prefix: `reply-text`, `-mic`, `-send`, `-note`, `-count`, and `compose-` the
+same.
 
-## The two looks (the decision)
+## The two looks (decided: the card)
 
 | | Card (recommended) | Row |
 |---|---|---|
@@ -48,30 +54,30 @@ The host owns the text, the photos and what Send does; the component only draws.
 | Photos | thumbnails inside the card, above the text | thumbnails inside the field, above the text |
 | Familiar from | ChatGPT, Claude, Gemini | Messages, WhatsApp |
 
-**Recommendation: the card.** At the largest text size on an iPhone SE the row leaves the field about three fifths
+**The card, as recommended and chosen** (decision:task:2026-12-08/kpgg7q/szqyv0). At the largest text size on an iPhone SE the row leaves the field about three fifths
 of the width, and a message wraps every word or two, a long word hyphenated ("ex-port's"); the card gives the text
-the whole width (two or three words a line) and keeps every button in reach of the thumb. It is also the one that holds a thumbnail row without making the field taller than
-the screen allows.
+the whole width (two or three words a line) and keeps every button in reach of the thumb. It is also the one that
+holds a thumbnail row without making the field taller than the screen allows.
 
-Screenshots: the pull request's body, both looks, both hosts, light and dark, iPhone, iPhone SE (with the keyboard
-up) and iPad, the largest text size, with the line cap, listening and the + menu. They come from
-`ComposerMockUITests`, which runs the mocks through `-bosunComposer card|row` (DEBUG and demo only; values with
-spaces come in `BOSUN_COMPOSER_TEXT` and `BOSUN_COMPOSER_PHOTOS`).
+The mocks of both looks (with photos, the + menu, both hosts, light and dark, iPhone, iPhone SE and iPad) are in the
+pull request that built it. Two things they showed: at the largest size a thumbnail's remove button covered most of
+the thumbnail (for the photos' build), and eight lines filled an iPhone SE's screen (hence the fewer lines above).
 
-What the mocks show still to settle when it is built: at the largest size a thumbnail's remove button covers most of
-the thumbnail, and eight lines of text fill an iPhone SE's screen in either look, so the cap there is the screen's
-height less the bar above, not eight lines.
+`ComposerUITests` covers the built composer in both hosts: empty, several lines, the count, listening, the keyboard up
+and the largest size, light and dark, with no + and Send and Cancel in reach. In demo mode `BOSUN_COMPOSER_TEXT` gives
+it a text to start with and `-bosunComposerListening` shows the mic listening (`ComposerDemo`).
 
 ## In the compose sheet
 
-The composer moves to the sheet's foot, in place of both the editor card and the Send bar: To, the hint chips, the
+The composer is at the sheet's foot, in place of both the editor card and the Send bar: To, the hint chips, the
 details and the Face ID line stay above it and scroll; the field and Send sit right above the keyboard. The sheet
 loses its tallest part, so on a small iPhone with the keyboard up the chips stay visible above the composer (today
 they hid behind the Send bar, and a test once tapped Send when it meant a chip).
 
 ## Photos: transport and how a window reads them (not built)
 
-Read-only research at `c22aeb4`; points marked *(external)* are CloudKit's or the agents' behaviour, to check live.
+Later, by the owner's choice (decision:task:2026-12-08/kpgg7q/enmy3d); the follow-up is task:2026-12-08/1amcsr, which
+answers the open questions below first. Read-only research at `c22aeb4`; points marked *(external)* are CloudKit's or the agents' behaviour, to check live.
 
 **What is there today.** Commands are records in the owner's private CloudKit database (every caller uses
 `privateCloudDatabase`), so photo bytes would be readable only by the owner's iCloud account and count against its
@@ -107,7 +113,7 @@ remembering them, and need an exemption, a policy line and free-text tests); a s
 `composePhotos: 1` to the status it saves; the phone shows + only when both say yes. The contract fixtures follow
 (`tools/contract_samples.py`).
 
-**Open questions for the owner** (in the attachments decision): whether the orchestrator itself should see the
+**Open questions for the owner** (for task:2026-12-08/1amcsr): whether the orchestrator itself should see the
 photos (today it would stop at a Read prompt); how long `phone-attachments/` is kept and what prunes it (a forget
 of a person does not reach photos); the limits (count, size, quality) and whether originals are ever sent; what an
 item handed to an agy window gets; whether the relay clears the photos from iCloud once bosun has them, and how a
@@ -115,6 +121,6 @@ photo compose to a Mac that never comes back expires.
 
 ## Decisions
 
-- The look: card (recommended) or row (decision:task:2026-12-08/kpgg7q/szqyv0).
-- The photos' scope: the composer now without + (photos later, recommended), or with photos end to end as above
-  (decision:task:2026-12-08/kpgg7q/enmy3d).
+- **The look: the card** (decided 2026-12-08, decision:task:2026-12-08/kpgg7q/szqyv0), over the row.
+- **Photos: later** (decided 2026-12-08, decision:task:2026-12-08/kpgg7q/enmy3d): the composer now without +, room
+  kept for it at the tool row's left end; photos end to end as above in task:2026-12-08/1amcsr.
