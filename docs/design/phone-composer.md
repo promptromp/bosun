@@ -115,7 +115,6 @@ photo compose to a Mac that never comes back expires.
 
 ## Decisions
 
-- The look: card (recommended) or row.
-- The photos' scope: the composer now without + (photos later), or with photos end to end as above.
-
-Ids: in the pull request and on task:2026-12-08/kpgg7q.
+- The look: card (recommended) or row (decision:task:2026-12-08/kpgg7q/szqyv0).
+- The photos' scope: the composer now without + (photos later, recommended), or with photos end to end as above
+  (decision:task:2026-12-08/kpgg7q/enmy3d).
