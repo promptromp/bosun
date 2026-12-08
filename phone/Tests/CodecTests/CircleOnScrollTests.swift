@@ -19,4 +19,12 @@ final class CircleOnScrollTests: XCTestCase {
     XCTAssertFalse(CircleOnScroll.shown(false, moving: true, delta: 0.5))
     XCTAssertTrue(CircleOnScroll.shown(true, moving: true, delta: -0.5))
   }
+
+  func testAPullPastEitherEndMovesNothing() {
+    XCTAssertEqual(CircleOnScroll.offset(-140, top: -100, bottom: 900), -100, "pulled past the top")
+    XCTAssertEqual(CircleOnScroll.offset(960, top: -100, bottom: 900), 900, "pulled past the end")
+    XCTAssertEqual(CircleOnScroll.offset(300, top: -100, bottom: 900), 300)
+    XCTAssertEqual(
+      CircleOnScroll.offset(-120, top: -100, bottom: -300), -100, "content shorter than its view")
+  }
 }

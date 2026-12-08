@@ -80,7 +80,13 @@ private struct ComposeButtonInset: ViewModifier {
         show(CircleOnScroll.shown(shown, moving: moving, delta: 0))
       }
       .onScrollGeometryChange(
-        for: Double.self, of: { Double($0.contentOffset.y) },
+        for: Double.self,
+        of: { geometry in
+          let top = -Double(geometry.contentInsets.top)
+          let end = geometry.contentSize.height + geometry.contentInsets.bottom
+          let bottom = Double(end - geometry.containerSize.height)
+          return CircleOnScroll.offset(Double(geometry.contentOffset.y), top: top, bottom: bottom)
+        },
         action: { old, new in show(CircleOnScroll.shown(shown, moving: moving, delta: new - old)) }
       )
       // The inset stays while the circle is away, so the list's end does not jump as it goes and comes back.

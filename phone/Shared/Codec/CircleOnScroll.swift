@@ -15,4 +15,11 @@ enum CircleOnScroll {
     if delta < -threshold { return true }
     return shown
   }
+
+  /// The content's offset held to the range it rests in: from `top` (the negative top inset) to `bottom` (where the
+  /// end rests). A list pulled past its top springs back toward the end; read raw, that is a move toward the end and
+  /// the circle would go on the way up. Held, the spring moves nothing.
+  static func offset(_ raw: Double, top: Double, bottom: Double) -> Double {
+    min(max(raw, top), max(bottom, top))
+  }
 }
