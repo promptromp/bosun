@@ -46,7 +46,7 @@ extension DemoData {
     total.hint = "task"
     total.project = "acme-exporter"
     total.workingIn = "api"
-    total.summary = "handed to api \u{00B7} running the tests"
+    total.summary = "running the tests"
     total.since = ago(1_500)
     total.updated = ago(240)
     total.children = [

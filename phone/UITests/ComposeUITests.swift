@@ -82,7 +82,7 @@ final class ComposeUITests: XCTestCase {
   func testAnItemsPageAndAReply() {
     let app = launch(["-bosunOpen", "task:2026-12-07/kyg4gd"])
     XCTAssertTrue(app.staticTexts["item-pill"].waitForExistence(timeout: 10))
-    XCTAssertEqual(app.staticTexts["item-summary"].label, "handed to api \u{00B7} running the tests")
+    XCTAssertEqual(app.staticTexts["item-summary"].label, "running the tests")
     XCTAssertTrue(app.descendants(matching: .any)["item-child-pr:acme/exporter#108"].exists)
     let reply = app.descendants(matching: .any)["reply-text"]
     reply.tap()
