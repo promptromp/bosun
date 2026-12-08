@@ -197,6 +197,11 @@ ready meanwhile, then leaves the busy ones to the check-in loop, which restarts 
 names each window it left and why, in the update's day log too, and `bosun status` and `bosun doctor` list each
 window still owed its restart until then.
 
+**In review (2026-12-08): a superseded run does not end `pr-wait --until ready`** (task:2026-12-08/7dnm4e). A
+second run of a workflow on the same head cancels the first through its concurrency group, and `pr-wait` took the
+cancelled jobs for failed checks and stopped at once (#207). It now judges only each workflow's newest run on the
+head (the run id in a check's `detailsUrl`); a cancelled or failed check of the newest run still needs action.
+
 **Done (2026-12-06): only the current queue entry counts.** A PR re-queued after a failed queue run got new runs
 on the same queue branch, and `pr-wait` ended on the old failure. Both commands now read the PR's queue entry
 from its issue events (in the queue now, and its latest enqueue) and judge only the runs created after that enqueue.
