@@ -171,6 +171,7 @@ struct CardActionRow: View {
     Button(action: action) {
       Text(title).font(BosunType.button).lineLimit(stacked ? nil : 1)
         .truncationMode(.tail)
+        .layoutAudit("\(id)-\(ask.askId)", stacked ? .title : .control, text: title, font: BosunType.button)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: stacked)
         .frame(maxWidth: stacked ? .infinity : nil)
@@ -199,7 +200,8 @@ struct CardActionRow: View {
 
   private func secondButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Text(title).font(BosunType.button).lineLimit(1)
+      Text(title).font(BosunType.button)
+        .oneLineControl("\(id)-\(ask.askId)", text: title, font: BosunType.button)
         .foregroundStyle(Palette.ink)
         .padding(.horizontal, 16)
         .frame(minHeight: 40)

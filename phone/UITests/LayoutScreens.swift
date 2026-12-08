@@ -1,0 +1,149 @@
+// The screens the layout checks and the gallery go through (docs/design/phone-layout.md), each in the stress
+// fixture with the measuring on, and what both share: launching one, reading the report, scrolling it through.
+import XCTest
+
+struct LayoutScreen: Sendable {
+  let name: String
+  let args: [String]
+  /// How many pages down the gallery shows at most (the checks go to the foot).
+  var pages = 3
+  /// Types a long reply into the reply field first (a composed item's page).
+  var reply = false
+}
+
+enum LayoutScreens {
+  static let base = [
+    "-bosunDemo", "-bosunDemoCompose", "-bosunDemoProposal", "-bosunDemoCommand", "-bosunDemoStress",
+    "-bosunLayoutAudit",
+  ]
+
+  static let all: [LayoutScreen] = [
+    LayoutScreen(name: "waiting", args: ["-bosunTab", "waiting"], pages: 10),
+    LayoutScreen(name: "request", args: ["-bosunTab", "waiting", "-bosunOpen", "first"]),
+    LayoutScreen(
+      name: "proposal", args: ["-bosunTab", "waiting", "-bosunOpen", "proposal:demo:compose00000000kim"]),
+    LayoutScreen(name: "compose", args: ["-bosunTab", "compose"], pages: 2),
+    LayoutScreen(
+      name: "item", args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd"], reply: true),
+    LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
+    LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
+    LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),
+    LayoutScreen(name: "mac", args: ["-bosunTab", "macs", "-bosunOpenMac", "Home"], pages: 4),
+    LayoutScreen(
+      name: "schedule", args: ["-bosunTab", "macs", "-bosunOpenMac", "Home", "-bosunOpenScheduleEdit"]),
+    LayoutScreen(name: "settings", args: ["-bosunTab", "settings"], pages: 4),
+    LayoutScreen(name: "diagnostics", args: ["-bosunTab", "diagnostics"]),
+  ]
+
+  /// Faults that another task fixes, by the start of the fault's line: an expected failure that names it, until
+  /// that task's pull request removes its line here.
+  static let known: [(prefix: String, owner: String)] = [
+    ("from-you-title-", "task 0mtq9a: the From you pill"),
+    ("compose-to-", "task 0mtq9a: the Mac's name in the To picker"),
+    ("compose-to:", "task 0mtq9a: the Mac's name in the To picker"),
+    ("compose-open covers", "task 0mtq9a: the compose circle over the last row"),
+    ("compose-dictate", "task kpgg7q: the composer's redesign"),
+    ("reply-text", "task 2mr6nc: the thread's reply field"),
+  ]
+
+  /// Buttons that float over the content (the compose circle, the compose sheet's pinned Send): checked at the
+  /// foot of the list, where the content must clear them.
+  static let floating: Set<String> = ["compose-open", "compose-send"]
+
+  static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+  static let standard = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+  static let reply =
+    "Keep the column order as it is, and add the grand total under the March invoices before the export runs."
+
+  /// `BOSUN_LAYOUT_WIDTH` (TEST_RUNNER_ prefix, `phone/build.sh`): the narrow iPad column, as `-bosunWidth`.
+  static var width: [String] {
+    let width = ProcessInfo.processInfo.environment["BOSUN_LAYOUT_WIDTH"] ?? ""
+    return width.isEmpty ? [] : ["-bosunWidth", width]
+  }
+}
+
+@MainActor
+struct LayoutRun {
+  let app: XCUIApplication
+
+  /// Launches the screen and waits for its report to settle.
+  static func launch(_ screen: LayoutScreen, size: [String]) -> LayoutRun {
+    let app = XCUIApplication()
+    app.launchArguments = LayoutScreens.base + screen.args + size + LayoutScreens.width
+    app.launch()
+    let run = LayoutRun(app: app)
+    XCTAssertTrue(run.report.waitForExistence(timeout: 15), "\(screen.name): no layout report")
+    if screen.reply {
+      let field =
+        app.textFields["reply-text"].exists ? app.textFields["reply-text"] : app.textViews["reply-text"]
+      if field.waitForExistence(timeout: 5) {
+        field.tap()
+        field.typeText(LayoutScreens.reply)
+        // The keyboard down again, so that the page is seen as it reads.
+        app.swipeDown()
+      }
+    }
+    run.settle()
+    return run
+  }
+
+  var report: XCUIElement { app.descendants(matching: .any)["layout-faults"] }
+
+  /// The report once two readings half a second apart agree (the measuring reports as layout ends).
+  @discardableResult func settle() -> [String] {
+    var last = faults
+    for _ in 0..<8 {
+      Thread.sleep(forTimeInterval: 0.5)
+      let now = faults
+      if now == last { return now }
+      last = now
+    }
+    return last
+  }
+
+  var faults: [String] {
+    let label = report.label
+    return label == "none" ? [] : label.split(separator: "\n").map(String.init)
+  }
+
+  /// The screen's elements as the overlap check reads them, and the content's area between its bars.
+  func elements() -> (all: [LayoutRules.Element], area: CGRect) {
+    guard let root = try? app.snapshot() else { return ([], .zero) }
+    var found: [LayoutRules.Element] = []
+    var top = root.frame.minY
+    var bottom = root.frame.maxY
+    func walk(_ node: XCUIElementSnapshot) {
+      switch node.elementType {
+      case .navigationBar: top = max(top, node.frame.maxY)
+      case .tabBar: bottom = min(bottom, node.frame.minY)
+      default: break
+      }
+      if !node.identifier.isEmpty, node.identifier != "layout-faults", !node.frame.isEmpty {
+        found.append(
+          LayoutRules.Element(id: node.identifier, frame: node.frame, isButton: node.elementType == .button))
+      }
+      node.children.forEach(walk)
+    }
+    walk(root)
+    let area = CGRect(x: root.frame.minX, y: top, width: root.frame.width, height: max(bottom - top, 0))
+    return (found, area)
+  }
+
+  /// Goes down the screen a page at a time to its foot (at most `limit` pages), `visit` at each new page with its
+  /// number, and once more at the foot with `atFoot` (a swipe that moved nothing: the page `visit` last saw).
+  func pages(limit: Int = 16, visit: (_ page: Int, _ atFoot: Bool) -> Void) {
+    var before = elements().all.map(\.frame)
+    visit(0, false)
+    for page in 1..<max(limit, 1) {
+      app.swipeUp(velocity: .slow)
+      settle()
+      let now = elements().all.map(\.frame)
+      if now == before {
+        visit(page, true)
+        return
+      }
+      visit(page, false)
+      before = now
+    }
+  }
+}

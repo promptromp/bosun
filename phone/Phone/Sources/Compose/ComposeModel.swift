@@ -36,6 +36,7 @@ final class ComposeModel: ObservableObject {
     if demo {
       // The demo starts the same each launch and keeps nothing.
       pending = DemoLaunch.compose ? [DemoData.pendingCompose(now: Date())] : []
+      if DemoLaunch.stress { pending = pending.map(DemoData.stressed) }
     } else {
       let stored = (try? Data(contentsOf: Self.file)).flatMap {
         try? JSONLines.decoder().decode(ComposeFile.self, from: $0)

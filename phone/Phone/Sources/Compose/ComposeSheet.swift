@@ -113,9 +113,13 @@ struct ComposeSheet: View {
         }
       }
     } label: {
-      Label(
-        dictation.listening ? "Stop" : "Dictate", systemImage: dictation.listening ? "stop.fill" : "mic.fill"
-      )
+      let words = dictation.listening ? "Stop" : "Dictate"
+      Label {
+        Text(words).layoutAudit(
+          "compose-dictate", .control, text: words, font: .subheadline.weight(.semibold))
+      } icon: {
+        Image(systemName: dictation.listening ? "stop.fill" : "mic.fill")
+      }
       .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onAction)
       .padding(.horizontal, 14).frame(minHeight: 38)
       .background(Capsule().fill(Palette.action))

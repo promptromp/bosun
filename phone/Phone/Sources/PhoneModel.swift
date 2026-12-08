@@ -238,6 +238,7 @@ final class PhoneModel: ObservableObject {
         : DemoData.asks(now: now) + (DemoLaunch.proposal ? [DemoData.proposal(now: now)] : [])
           + (DemoLaunch.command ? [DemoData.command(now: now)] : [])
           + (DemoLaunch.compose ? [DemoData.composeProposal(now: now)] : [])
+      if DemoLaunch.stress { asks = DemoData.stressed(asks) }
       asksError = nil
       recompute()
       return
@@ -288,6 +289,7 @@ final class PhoneModel: ObservableObject {
         demoMacs = DemoData.withMiss(demoMacs, askId: askId, asks: DemoData.asks(now: now))
       }
       if DemoLaunch.compose { demoMacs = DemoData.withCompose(demoMacs, now: now) }
+      if DemoLaunch.stress { demoMacs = DemoData.stressed(demoMacs) }
       macs = MacForget.visible(demoMacs, forgotten: forgotten)
       macsError = nil
       MissedAsksStore.save(MacRows.missedMap(demoMacs))

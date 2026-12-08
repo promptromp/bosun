@@ -22,6 +22,7 @@ struct ComposeReplyBox: View {
       HStack(alignment: .bottom, spacing: 8) {
         TextField("Reply to bosun", text: $text, axis: .vertical)
           .lineLimit(1...5)
+          .layoutAudit("reply-text", .capsuleField, text: text, font: .body)
           .padding(.horizontal, 16).padding(.vertical, 12)
           .background(Capsule().fill(Palette.section))
           .overlay(Capsule().stroke(Palette.line))

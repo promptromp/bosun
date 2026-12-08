@@ -22,6 +22,7 @@ struct BosunPhoneApp: App {
     WindowGroup {
       RootView()
         .narrowWindowForTests()
+        .layoutAuditReporter()
         .onOpenURL { url in AppRouter.shared.openCardLink(url) }
     }
     .onChange(of: scenePhase) { _, phase in

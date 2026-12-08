@@ -120,6 +120,7 @@ nav:
       - The tmux server, and the windows it loses: design/tmux-server.md
       - The phone app: design/phone.md
       - The phone's Waiting screen: design/phone-waiting.md
+      - The phone's layout checks: design/phone-layout.md
       - The phone relay: design/phone-relay.md
       - Answering a window's prompts from the phone: design/prompt-answers.md
       - The apps' look: design/apps-look.md

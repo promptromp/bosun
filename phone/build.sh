@@ -16,6 +16,15 @@
 #            (default "iPhone 17"), DEVICE_ID picks one by id instead, TEST_ARGS adds xcodebuild arguments,
 #            BOSUN_SHOTS_DIR (an absolute folder) has the screenshot tests write their images there, with
 #            BOSUN_SHOT_SUFFIX in their names
+#   layout   gen, then the layout checks (LayoutStressUITests, docs/design/phone-layout.md): every screen in the
+#            stress fixture at the default and the largest text size, on an iPhone SE and in an iPad's narrow
+#            column (simulators "bosun Layout iPhone SE" and "bosun Layout iPad", made the first time). About 20
+#            minutes; exit 1 on a fault. A phone pull request that changes what a screen shows is ready once this
+#            passed and the gallery was sent
+#   gallery  gen, then a picture of every screen in the stress fixture (GalleryUITests): the iPhone SE at both
+#            text sizes, light and dark, the iPad full screen and in its narrow column, the clock at 9:41; then
+#            one page of them (tools/phone_gallery.py) at .build/gallery/<UTC time>/gallery.html, whose path it
+#            prints last. About 25 minutes
 #   icons    the app icons, the knot glyph and the launch screen again from docs/assets/logo.png (tools/phone_icons.py)
 #   ci       gen, then the app and its UI tests compiled for the Simulator (build-for-testing, not run), checked
 #            to name no iCloud container (sim, uitest and ci build without one), then mac
@@ -60,7 +69,7 @@ die() {
 
 die_usage() {
   echo "phone/build.sh: $*" >&2
-  echo "Usage: phone/build.sh gen|sim|mac|test|uitest|icons|ci|build-number|archive|upload|relay|clean" >&2
+  echo "Usage: phone/build.sh gen|sim|mac|test|uitest|layout|gallery|icons|ci|build-number|archive|upload|relay|clean" >&2
   exit 2
 }
 
@@ -132,6 +141,79 @@ uitest() {
   TEST_RUNNER_BOSUN_SHOTS_DIR="${BOSUN_SHOTS_DIR:-}" TEST_RUNNER_BOSUN_SHOT_SUFFIX="${BOSUN_SHOT_SUFFIX:-}" \
     xcodebuild test -project "$PROJECT" -scheme BosunPhone -configuration Debug -destination "$destination" \
     -derivedDataPath "$UITEST_DERIVED" "${UNSIGNED[@]}" ${extra[@]+"${extra[@]}"}
+}
+
+LAYOUT_PHONE="bosun Layout iPhone SE"
+LAYOUT_PAD="bosun Layout iPad"
+# The iPad's narrow Split View column, in points (the app's -bosunWidth stand-in for a window the Simulator cannot
+# resize).
+NARROW=320
+
+# layout_sim <name> <device type>: the simulator's id, made the first time on the newest iOS runtime.
+layout_sim() {
+  local name="$1" type="$2" id
+  id="$(xcrun simctl list devices available | awk -v name="$name" '
+    index($0, "    " name " (") == 1 { sub(/.*\(/, "", $0); sub(/\).*/, "", $0); print; exit }')"
+  if [ -z "$id" ]; then
+    id="$(xcrun simctl create "$name" "com.apple.CoreSimulator.SimDeviceType.$type")" ||
+      die "cannot make the simulator $name"
+  fi
+  echo "$id"
+}
+
+# layout_build: the app and its UI tests once, for test-without-building on each simulator.
+layout_build() {
+  gen
+  xcodebuild build-for-testing -quiet -project "$PROJECT" -scheme BosunPhone -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$UITEST_DERIVED" "${UNSIGNED[@]}" ||
+    die "xcodebuild could not build the UI tests"
+}
+
+# layout_run <simulator id> <width or empty> <label or empty> <gallery folder or empty> <tests...>
+layout_run() {
+  local id="$1" width="$2" label="$3" folder="$4" only=() test
+  shift 4
+  for test in "$@"; do only+=("-only-testing:BosunPhoneUITests/$test"); done
+  TEST_RUNNER_BOSUN_LAYOUT_WIDTH="$width" TEST_RUNNER_BOSUN_GALLERY_LABEL="$label" \
+    TEST_RUNNER_BOSUN_GALLERY_DIR="$folder" \
+    xcodebuild test-without-building -project "$PROJECT" -scheme BosunPhone -configuration Debug \
+    -destination "id=$id" -derivedDataPath "$UITEST_DERIVED" "${only[@]}"
+}
+
+layout() {
+  local phone pad status=0
+  phone="$(layout_sim "$LAYOUT_PHONE" iPhone-SE-3rd-generation)"
+  pad="$(layout_sim "$LAYOUT_PAD" iPad-mini-A17-Pro)"
+  layout_build
+  layout_run "$phone" "" "" "" LayoutStressUITests || status=1
+  layout_run "$pad" "$NARROW" "" "" LayoutStressUITests || status=1
+  [ "$status" -eq 0 ] || die "the layout checks found faults (above, and in the result bundles under $UITEST_DERIVED)"
+  echo "the layout checks passed on $LAYOUT_PHONE and in $LAYOUT_PAD's $NARROW-point column"
+}
+
+# clock_at_941 <simulator id>: booted, with the status bar a picture shows the same every time.
+clock_at_941() {
+  xcrun simctl boot "$1" 2>/dev/null || true
+  xcrun simctl bootstatus "$1" >/dev/null || die "the simulator $1 did not boot"
+  xcrun simctl status_bar "$1" override --time 9:41 --batteryState charged --batteryLevel 100 \
+    --cellularBars 4 --wifiBars 3 || die "cannot set the status bar of $1"
+}
+
+gallery() {
+  local phone pad folder status=0
+  phone="$(layout_sim "$LAYOUT_PHONE" iPhone-SE-3rd-generation)"
+  pad="$(layout_sim "$LAYOUT_PAD" iPad-mini-A17-Pro)"
+  folder="$PHONE_DIR/.build/gallery/$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "$folder"
+  layout_build
+  clock_at_941 "$phone"
+  clock_at_941 "$pad"
+  layout_run "$phone" "" iphone "$folder" GalleryUITests || status=1
+  layout_run "$pad" "" ipad "$folder" GalleryUITests/testDefaultLight GalleryUITests/testDefaultDark || status=1
+  layout_run "$pad" "$NARROW" ipad-narrow "$folder" GalleryUITests/testDefaultLight \
+    GalleryUITests/testLargestLight || status=1
+  [ "$status" -eq 0 ] || echo "phone/build.sh: some pictures failed; the page has the others" >&2
+  (cd "$PHONE_DIR/.." && uv run python tools/phone_gallery.py "$folder") || die "cannot make the gallery page"
 }
 
 build_number() {
@@ -277,6 +359,7 @@ main() {
       ;;
     test) unit_tests ;;
     uitest) uitest ;;
+    layout | gallery) "$1" ;;
     icons) icons ;;
     ci)
       gen
