@@ -304,7 +304,17 @@ The rules (`CommandRules`, `CommandTable`):
 - **A wake that needs the Mac's password.** Changing the days or the start time moves the Mac's wake, which needs
   `sudo`. When the Mac reports that it would ask for a password, the phone says so and offers only the other two
   schedule settings. The days and the start time still show whole, with a lock: an on day teal, an off day an outline
-  (`ReadableButtonStyle`, since the system's disabled style greyed fill and letters alike).
+  (`ReadableButtonStyle`, since the system's disabled style greyed fill and letters alike). A refusal that comes anyway
+  (a report older than the Mac's settings) says why: for a `schedule` that exits 1, the relay keeps the reason from
+  `bosun settings set --json`'s error object on standard output (`{"contract": 1, "error": ...}`, bosun's own words,
+  one line, at most 300 characters) instead of "bosun refused the setting"; never its standard error.
+- **Schedule's Edit** (task:2026-12-07/gmqk1t). The page shows the schedule as reported, never a draft. Edit, in the
+  section's heading, opens an editor (`ScheduleEditSheet`) over a pure draft (`ScheduleDraft`, in the codec): the days
+  and the two times, starting from the report, with what the Mac's report lets change. Review sends one `schedule`
+  command with only the keys that changed and may change, so a key the password locks is never sent, and opens the
+  command sheet as every other control does: the sentence, the command line, Face ID, then where it stands. Close there
+  closes the editor too. There is no Edit while the Mac has reported no schedule. Start at login stays a switch on the
+  page, as before.
 
 A `message` takes only `window` and `text`. The text is at most 2,000 characters, not empty, and doesn't start with
 `/` after leading white space, since an agent would run that as its own command. `update` is started detached, in its
@@ -455,6 +465,11 @@ From the TestFlight builds' reviews, in order:
    - **A reply** on an item: the faded bubble, then the Mac's thread with it; it never answers a Needs-you card.
    - **An older relay** (before `actions` carries `compose`): no button; **an older phone** skips compose records
      and a `cancelled` state, which its codec does not know.
+10. **Schedule's Edit on a device** (with the TestFlight and relay builds that bring it): change a day and the start
+    time of a Mac from its page's Edit, confirm with Face ID, and the page shows the new values once the Mac reports
+    them. On a Mac whose wake needs its password, the editor offers only Awake until. A refusal the Mac makes anyway
+    reads "Failed: moving the Mac's wake needs your password: run this in Terminal" with the relay of this build;
+    an older relay still says "bosun refused the setting".
 
 Smaller items left for later, each to check again since some may be moot:
 

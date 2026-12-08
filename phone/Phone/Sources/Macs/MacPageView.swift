@@ -1,5 +1,6 @@
 // A Mac's page: its state, schedule, agents, bosun's version and Stop or Start. A control opens the
-// command sheet; nothing here runs anything.
+// command sheet; nothing here runs anything. The schedule shows what the Mac reported; its Edit opens
+// `ScheduleEditSheet`.
 import SwiftUI
 
 extension Command: Identifiable, Hashable {
@@ -11,9 +12,8 @@ struct MacPageView: View {
   @EnvironmentObject var model: PhoneModel
   let deployment: String
   @State private var command: Command?
-  @State private var picker: SchedulePicker?
   @State private var tell: TellTarget?
-  @State private var daysDraft: String?
+  @State private var editing: ScheduleDraft?
   /// The version an update sheet names, taken when the sheet opens so it cannot change under it.
   @State private var sheetVersion: String?
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -51,10 +51,10 @@ struct MacPageView: View {
         .environmentObject(model)
         .presentationDetents([.large])
     }
-    .sheet(item: $picker) { schedulePicker in
-      NavigationStack { TimePickerSheet(picker: schedulePicker, deployment: deployment, status: status) }
+    .sheet(item: $editing) { draft in
+      NavigationStack { ScheduleEditSheet(deployment: deployment, draft: draft) }
         .environmentObject(model)
-        .presentationDetents(detents)
+        .presentationDetents([.large])
     }
     .onAppear { openCommandIfAsked() }
   }
@@ -89,13 +89,20 @@ struct MacPageView: View {
   private var scheduleSection: some View {
     Section {
       daysRow
-      timeRow("Starts at", value: status.schedule?.start, enabled: controls.start, key: "BOSUN_START_TIME")
-      timeRow(
-        "Awake until", value: status.schedule?.awakeUntil, enabled: controls.awakeUntil,
-        key: "BOSUN_AWAKE_UNTIL")
+      timeRow("Starts at", value: status.schedule?.start, locked: wakeLocked, key: "BOSUN_START_TIME")
+      timeRow("Awake until", value: status.schedule?.awakeUntil, locked: false, key: "BOSUN_AWAKE_UNTIL")
       loginRow
     } header: {
-      Text("Schedule")
+      HStack {
+        Text("Schedule")
+        Spacer()
+        if let draft = ScheduleDraft(status) {
+          Button("Edit") { editing = draft }
+            .font(.subheadline.weight(.semibold))
+            .textCase(nil)
+            .accessibilityIdentifier("schedule-edit")
+        }
+      }
     } footer: {
       if controls.showPasswordNote {
         Text(MacControls.passwordNote).accessibilityIdentifier("password-note")
@@ -128,96 +135,19 @@ struct MacPageView: View {
   private var wakeLocked: Bool { status.wakeNeedsPassword == true }
 
   private var daysRow: some View {
-    let shown = daysDraft ?? status.schedule?.days ?? ""
+    let days = status.schedule?.days ?? ""
     return VStack(alignment: .leading, spacing: 8) {
       ValueRow(
-        title: "Days", value: shown.isEmpty ? "—" : MacDays.summary(shown),
-        locked: wakeLocked && !shown.isEmpty)
-      if typeSize.isAccessibilitySize {
-        // One full-width row per day, the name and a check mark: nothing sits against an edge.
-        VStack(spacing: 6) {
-          ForEach(MacDays.letters, id: \.self) { dayRow($0, shown: shown) }
-        }
-      } else {
-        HStack(spacing: 3) {
-          ForEach(MacDays.letters, id: \.self) { dayButton($0, shown: shown) }
-        }
-      }
-      if let draft = daysDraft, draft != status.schedule?.days {
-        Button {
-          send(.schedule, ["BOSUN_DAYS": draft])
-        } label: {
-          Text("Change days").foregroundStyle(Palette.onAction)
-        }
-        .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("days-review")
-      }
+        title: "Days", value: days.isEmpty ? "—" : MacDays.summary(days), locked: wakeLocked && !days.isEmpty)
+      ScheduleDays(days: days)
     }
   }
 
-  private func toggleDay(_ letter: Character, shown: String) {
-    if let next = MacDays.toggled(shown, letter) { daysDraft = next }
-  }
-
-  /// On: teal, as a switch that is on, with its text; off: an outline with readable text. The same whether or not
-  /// the days can be changed: a day held back by the Mac's password still says whether it is on.
-  private func dayFill(_ on: Bool) -> some View {
-    RoundedRectangle(cornerRadius: 8)
-      .fill(on ? Palette.switchOn : Color.clear)
-      .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.clear : Palette.muted, lineWidth: 1))
-  }
-
-  private func dayText(_ on: Bool) -> Color { on ? Palette.onTeal : Palette.muted }
-
-  private func dayButton(_ letter: Character, shown: String) -> some View {
-    let on = MacDays.selected(shown).contains(letter)
-    return Button {
-      toggleDay(letter, shown: shown)
-    } label: {
-      Text(String(letter))
-        .font(.body.weight(.semibold))
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .background(dayFill(on))
-        .foregroundStyle(dayText(on))
-    }
-    .buttonStyle(ReadableButtonStyle())
-    .modifier(DayAccess(letter: letter, on: on, enabled: controls.days))
-  }
-
-  private func dayRow(_ letter: Character, shown: String) -> some View {
-    let on = MacDays.selected(shown).contains(letter)
-    return Button {
-      toggleDay(letter, shown: shown)
-    } label: {
-      HStack {
-        // One line, scaled down rather than broken ("Wednes-day").
-        Text(MacDays.fullNames[String(letter)] ?? String(letter)).lineLimit(1).minimumScaleFactor(0.6)
-        Spacer()
-        if on { Image(systemName: "checkmark") }
-      }
-      .font(.body.weight(.semibold))
-      .padding(.horizontal, 14)
-      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-      .background(dayFill(on))
-      .foregroundStyle(dayText(on))
-    }
-    .buttonStyle(ReadableButtonStyle())
-    .modifier(DayAccess(letter: letter, on: on, enabled: controls.days))
-  }
-
-  private func timeRow(_ title: String, value: String?, enabled: Bool, key: String) -> some View {
-    Button {
-      if let value, let parsed = ClockTime.parse(value) {
-        picker = SchedulePicker(key: key, title: title, hour: parsed.hour, minute: parsed.minute)
-      }
-    } label: {
-      let shown = value.flatMap { $0.isEmpty ? nil : $0 }
-      // Held back by the Mac's password (the start time; not Awake until, which moves no wake): a lock.
-      ValueRow(title: title, value: shown ?? "—", locked: !enabled && shown != nil && wakeLocked)
-    }
-    .buttonStyle(ReadableButtonStyle())
-    .disabled(!enabled || value.flatMap(ClockTime.parse) == nil)
-    .accessibilityIdentifier("schedule-\(key)")
+  /// A time the Mac reported, on this phone's clock ("—" when it did not); a lock while its password holds it back.
+  private func timeRow(_ title: String, value: String?, locked: Bool, key: String) -> some View {
+    ValueRow(title: title, value: ScheduleTime.shown(value), locked: locked && !(value ?? "").isEmpty)
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("schedule-\(key)")
   }
 
   private var agentsSection: some View {
@@ -283,17 +213,21 @@ struct MacPageView: View {
   private func send(_ action: CommandAction, _ args: [String: String]) {
     sheetVersion = status.updateAvailable.flatMap { $0.isEmpty ? nil : $0 }
     command = Command.draft(deployment: deployment, action: action, args: args)
-    daysDraft = nil
   }
 
   private static func time(_ date: Date) -> String {
     date.formatted(date: .omitted, time: .shortened)
   }
 
-  /// DEBUG only: `-bosunOpenCommand <action>` opens the sheet of that action at launch, for screenshots.
+  /// DEBUG only: `-bosunOpenCommand <action>` opens the sheet of that action at launch, and `-bosunOpenScheduleEdit`
+  /// the Schedule editor, for screenshots.
   private func openCommandIfAsked() {
     #if DEBUG
       let args = ProcessInfo.processInfo.arguments
+      if editing == nil, args.contains("-bosunOpenScheduleEdit") {
+        editing = ScheduleDraft(status)
+        return
+      }
       guard command == nil, let index = args.firstIndex(of: "-bosunOpenCommand"), index + 1 < args.count,
         let action = CommandAction(rawValue: args[index + 1])
       else { return }
@@ -303,58 +237,5 @@ struct MacPageView: View {
       default: send(action, [:])
       }
     #endif
-  }
-}
-
-/// A time to change: the schedule key it sets and where the wheel starts.
-struct SchedulePicker: Identifiable {
-  var key: String
-  var title: String
-  var hour: Int
-  var minute: Int
-  var id: String { key }
-}
-
-/// A wheel for a time of day; Review change goes on to the command sheet.
-struct TimePickerSheet: View {
-  let picker: SchedulePicker
-  let deployment: String
-  let status: MacStatus
-  @Environment(\.dismiss) private var dismiss
-  @State private var time: Date
-  @State private var next: Command?
-
-  init(picker: SchedulePicker, deployment: String, status: MacStatus) {
-    self.picker = picker
-    self.deployment = deployment
-    self.status = status
-    var components = DateComponents()
-    components.hour = picker.hour
-    components.minute = picker.minute
-    _time = State(initialValue: Calendar.current.date(from: components) ?? Date())
-  }
-
-  private var value: String {
-    let components = Calendar.current.dateComponents([.hour, .minute], from: time)
-    return ClockTime.format(hour: components.hour ?? 0, minute: components.minute ?? 0)
-  }
-
-  private var unchanged: Bool { ClockTime.parse(value).map { $0 == (picker.hour, picker.minute) } ?? true }
-
-  var body: some View {
-    BosunForm {
-      DatePicker(picker.title, selection: $time, displayedComponents: .hourAndMinute)
-        .datePickerStyle(.wheel)
-        .accessibilityIdentifier("time-picker")
-      Button("Review change") {
-        next = Command.draft(deployment: deployment, action: .schedule, args: [picker.key: value])
-      }
-      .disabled(unchanged)
-      .accessibilityIdentifier("time-review")
-    }
-    .navigationTitle(picker.title)
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-    .navigationDestination(item: $next) { CommandSheet(command: $0, updateVersion: nil) }
   }
 }
