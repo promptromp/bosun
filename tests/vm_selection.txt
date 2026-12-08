@@ -21,6 +21,7 @@
 # --- all: a change here reaches a whole suite --------------------------------------------------------------------
 # The VM itself, and what every part runs through. live is paid: a selection prints it, and runs it with --paid.
 all * tests/sandbox/mac.sh
+all * tools/sandbox_keep.py
 all * tests/sandbox.sh
 all * tests/sandbox/e2e_parts.sh
 all run,work,app tests/sandbox/e2e_lib.sh

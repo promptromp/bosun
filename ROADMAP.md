@@ -389,7 +389,10 @@ throwaway container. Design note: [docs/design/init.md](docs/design/init.md).
 
 **Done (2026-10-30): one-line install.** `curl ... get.sh | sh` puts bosun in
 `~/.local/share/bosun` and starts `bosun init`; run again, it updates. `tests/sandbox.sh mac` runs
-the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean GitHub macOS runner.
+the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean GitHub macOS runner. Since
+2026-12-08 the folders a VM suite keeps on this Mac for a run's screens and pictures
+(`~/Library/Logs/bosun-sandbox/<suite>-<when>`, about 18 MB a run) are pruned to the newest five before each run
+(`tools/sandbox_keep.py`).
 
 **Done (2026-10-30): the installer's checks.** A fresh install stalled on first-run screens while
 `bosun doctor` said all was well. Now `lib/preflight.sh` lists everything missing and what to do

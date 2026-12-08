@@ -56,6 +56,9 @@
 # is asked for by name). On work, --changed gives the afternoon update a year of data only when the update's freeze
 # is in the change (else 30 days; --only always 30), BOSUN_SANDBOX_YEAR_DAYS=<days> another. -x stops at the
 # first failed part. live agy runs whole.
+# A run's screens and pictures, where a suite keeps them, are in a folder per run under BOSUN_SANDBOX_KEEP
+# (~/Library/Logs/bosun-sandbox); before each suite run all but the newest BOSUN_SANDBOX_KEEP_RUNS (5) are
+# deleted (tools/sandbox_keep.py; not by --list).
 # Needs Tart: brew install openai/tools/tart. Guide: docs/development.md.
 set -uo pipefail
 
@@ -584,6 +587,13 @@ try() { # [--from release|checkout] [--run <script>] [claude|codex]
   person_shell "$(welcome_text "$from" "$model")"
 }
 
+# The kept run folders (a suite's screens and pictures, about 18 MB a run with pictures) down to the newest
+# BOSUN_SANDBOX_KEEP_RUNS, so that they never fill the disk; a failure to delete one is said, and the run goes on.
+prune_kept() {
+  python3 "$ROOT/tools/sandbox_keep.py" prune "${BOSUN_SANDBOX_KEEP:-$HOME/Library/Logs/bosun-sandbox}" \
+    --keep "${BOSUN_SANDBOX_KEEP_RUNS:-5}" || say "some kept run folders could not be deleted (above)"
+}
+
 clean() {
   need_tart
   tart list --source local --format json 2>/dev/null | python3 -c '
@@ -602,6 +612,7 @@ case "${1:-}" in
     suite="$1"
     shift
     selection_args "$@"
+    [ "$LIST" = 1 ] || prune_kept
     "$suite" ${SUITE_ARGS[@]+"${SUITE_ARGS[@]}"}
     ;;
   --changed) # every suite's choice; it runs nothing
