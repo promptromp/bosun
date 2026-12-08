@@ -13,6 +13,7 @@ extension PhoneModel {
       demoMacs = DemoData.withReplies(
         DemoData.withCompose(demoMacs, now: now), sent: ComposeModel.shared.demoReplies, now: now)
     }
+    demoMacs = DemoData.renamed(demoMacs, macName: DemoLaunch.macName, window: DemoLaunch.windowName)
     return DemoLaunch.stress ? DemoData.stressed(demoMacs) : demoMacs
   }
 }

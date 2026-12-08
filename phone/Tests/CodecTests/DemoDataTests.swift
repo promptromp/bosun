@@ -122,4 +122,16 @@ final class DemoDataTests: XCTestCase {
     XCTAssertEqual(DemoData.composeProposal(now: now).deployment, "Home")
     XCTAssertTrue(DemoData.composeProposal(now: now).subtitle.contains(items[1].id))
   }
+
+  /// The UI tests' long names: Home alone takes them, and its first item reads as working in the long window.
+  func testRenamedGivesHomeTheLongNames() {
+    let macs = DemoData.withCompose(DemoData.macs(now: now), now: now)
+    let renamed = DemoData.renamed(macs, macName: "Sam's MacBook Pro", window: "bosun-phone-asks")
+    let home = FromYou.mac("Home", in: renamed)
+    XCTAssertEqual(home?.status.name, "Sam's MacBook Pro")
+    XCTAssertEqual(
+      home.map { ItemReading.of($0.status.items[0], seen: nil) }, .working(window: "bosun-phone-asks"))
+    XCTAssertEqual(FromYou.mac("Work", in: renamed)?.status.name, FromYou.mac("Work", in: macs)?.status.name)
+    XCTAssertEqual(DemoData.renamed(macs, macName: nil, window: nil), macs, "nothing asked, nothing changed")
+  }
 }

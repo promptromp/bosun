@@ -19,6 +19,22 @@ extension DemoData {
     }
   }
 
+  /// The UI tests' long names: Home reports `macName`, and its first item is with `window`, with no reply unread, so
+  /// From you shows it working.
+  static func renamed(_ macs: [MacRecord], macName: String?, window: String?) -> [MacRecord] {
+    macs.map { mac in
+      guard mac.deployment == "Home" else { return mac }
+      var named = mac
+      if let macName { named.status.name = macName }
+      if let window, !named.status.items.isEmpty {
+        named.status.items[0].workingIn = window
+        named.status.items[0].summary = nil
+        named.status.items[0].thread = named.status.items[0].thread.filter { $0.from == .you }
+      }
+      return named
+    }
+  }
+
   static func composedItems(now: Date) -> [ComposedItem] {
     func ago(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
     var total = ComposedItem(id: "task:2026-12-07/kyg4gd")
@@ -30,7 +46,7 @@ extension DemoData {
     total.hint = "task"
     total.project = "acme-exporter"
     total.workingIn = "api"
-    total.summary = "handed to api \u{00B7} running the tests"
+    total.summary = "running the tests"
     total.since = ago(1_500)
     total.updated = ago(240)
     total.children = [

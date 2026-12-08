@@ -18,7 +18,8 @@
 #            BOSUN_SHOT_SUFFIX in their names
 #   layout   gen, then the layout checks (LayoutStressUITests, docs/design/phone-layout.md): every screen in the
 #            stress fixture at the default and the largest text size, on an iPhone SE and in an iPad's narrow
-#            column (simulators "bosun Layout iPhone SE" and "bosun Layout iPad", made the first time). About 20
+#            column (simulators "bosun Layout iPhone SE" and "bosun Layout iPad", made the first time; LAYOUT_PHONE
+#            and LAYOUT_PAD name others, for a second worktree's run beside the first). About 20
 #            minutes; exit 1 on a fault. A phone pull request that changes what a screen shows is ready once this
 #            passed and the gallery was sent
 #   gallery  gen, then a picture of every screen in the stress fixture (GalleryUITests): the iPhone SE at both
@@ -143,8 +144,9 @@ uitest() {
     -derivedDataPath "$UITEST_DERIVED" "${UNSIGNED[@]}" ${extra[@]+"${extra[@]}"}
 }
 
-LAYOUT_PHONE="bosun Layout iPhone SE"
-LAYOUT_PAD="bosun Layout iPad"
+# LAYOUT_PHONE and LAYOUT_PAD name other simulators, so that two worktrees' checks can run side by side.
+LAYOUT_PHONE="${LAYOUT_PHONE:-bosun Layout iPhone SE}"
+LAYOUT_PAD="${LAYOUT_PAD:-bosun Layout iPad}"
 # The iPad's narrow Split View column, in points (the app's -bosunWidth stand-in for a window the Simulator cannot
 # resize).
 NARROW=320

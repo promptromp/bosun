@@ -78,11 +78,30 @@ final class ComposeButtonUITests: XCTestCase {
     XCTAssertTrue(circle.waitForExistence(timeout: 10))
     let list = app.collectionViews.firstMatch
     for _ in 0..<12 { list.swipeUp(velocity: .fast) }
+    XCTAssertTrue(circle.waitForExistence(timeout: 5), "back once the list stops")
     let rows = list.cells.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
     let last = rows.max { $0.frame.maxY < $1.frame.maxY }
     XCTAssertNotNil(last, "Waiting lists rows")
     if let last { XCTAssertLessThanOrEqual(last.frame.maxY, circle.frame.minY + 1, "the last row clears it") }
     shot("scrolled-end-light")
+  }
+
+  /// The circle goes while the list scrolls toward its end and is back once it stops; it shows again on the way back
+  /// up (decision trmhas). Demo mode counts its hides in its accessibility value, since a test cannot look mid-scroll.
+  func testTheCircleGoesWhileTheListScrolls() {
+    let app = launch()
+    let circle = button(app)
+    XCTAssertTrue(circle.waitForExistence(timeout: 10))
+    XCTAssertEqual(circle.value as? String, "hid 0", "shown at rest")
+    let list = app.collectionViews.firstMatch
+    list.swipeUp(velocity: .slow)
+    XCTAssertTrue(circle.waitForExistence(timeout: 5), "back once the list stops")
+    XCTAssertTrue(circle.isHittable)
+    let afterDown = circle.value as? String
+    XCTAssertNotEqual(afterDown, "hid 0", "it went away while the list scrolled toward its end")
+    list.swipeDown(velocity: .slow)
+    XCTAssertTrue(circle.waitForExistence(timeout: 5))
+    XCTAssertEqual(circle.value as? String, afterDown, "scrolling back up never hides it")
   }
 
   /// The iPad: the circle in the content's bottom trailing corner, in the full-width window and in a narrow one.

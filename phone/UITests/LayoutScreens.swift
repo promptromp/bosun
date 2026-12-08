@@ -38,10 +38,6 @@ enum LayoutScreens {
   /// Faults that another task fixes, by the start of the fault's line: an expected failure that names it, until
   /// that task's pull request removes its line here.
   static let known: [(prefix: String, owner: String)] = [
-    ("from-you-title-", "task 0mtq9a: the From you pill"),
-    ("compose-to-", "task 0mtq9a: the Mac's name in the To picker"),
-    ("compose-to:", "task 0mtq9a: the Mac's name in the To picker"),
-    ("compose-open covers", "task 0mtq9a: the compose circle over the last row"),
     ("compose-dictate", "task kpgg7q: the composer's redesign"),
     ("reply-text", "task 2mr6nc: the thread's reply field"),
   ]

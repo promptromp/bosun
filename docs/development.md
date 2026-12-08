@@ -986,7 +986,7 @@ gallery from `phone/build.sh gallery` was sent to the owner; it does not wait fo
 [the phone's layout checks](design/phone-layout.md).
 
 - `layout` runs `LayoutStressUITests` on the simulators "bosun Layout iPhone SE" and "bosun Layout iPad" (made the
-  first time): every screen of `phone/UITests/LayoutScreens.swift` in the stress fixture (`-bosunDemoStress`: the
+  first time; `LAYOUT_PHONE` and `LAYOUT_PAD` name others, so that a second worktree's run does not share them): every screen of `phone/UITests/LayoutScreens.swift` in the stress fixture (`-bosunDemoStress`: the
   longest names bosun sends), at the default and the largest text size, scrolled to its foot. It fails on a text the
   app's measuring reports cut or wrapped, a button squeezed into a column, and an overlap at rest. A fault that
   another task fixes is an expected failure naming that task (`LayoutScreens.known`); that task's pull request

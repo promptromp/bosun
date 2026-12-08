@@ -323,7 +323,9 @@ outward still comes back to you: a message to someone, a merge or a push is a Ne
 
 **Where it is.** A round button with a pencil, floating in the bottom right corner of Waiting, History and Macs:
 above the tab bar on an iPhone and in a narrow iPad window, and above the bottom edge on a full-width iPad, whose tabs
-are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. A
+are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. It
+goes while you scroll down a list, so it never sits over a row you are reading, and comes back as soon as the list
+stops or you scroll back up. A
 page you open from a list (a request, an item) has none. It shows only when a Mac takes compose: one whose bosun and
 relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on the tab you were
 on. VoiceOver calls it "Compose".
@@ -354,9 +356,11 @@ like any proposal. After 24 hours it is not sent at all.
 | "queued · Lab last reported 20 min ago": the Mac has not reported for a while (asleep or offline) | grey |
 | "not filed: ..." or "not sent after 24 h" | amber |
 
-Then the items themselves, open ones and those closed in the last day, each with its Mac and what it is doing. The
-pill is teal while a window works on it ("with api"), navy for a reply you have not read ("1 reply"), amber when
-something in it waits on you ("waits on you"), grey otherwise.
+Then the items themselves, open ones and those closed in the last day, each with its Mac, the window it is with and
+what it is doing under its title ("Home · with api · delegated"). The pill is teal while a window works on it
+("working"), navy for a reply you have not read ("1 reply"), amber when something in it waits on you ("waits on
+you"), grey otherwise. It stays on one line: beside the title when it fits in what the title leaves, else under it,
+so it never takes the title's room.
 
 A compose the Mac has not taken yet can be cancelled: swipe its row left, or open it and tap **Cancel it**. If the
 Mac took it in the meantime, the cancel loses and says "Too late to cancel: the Mac took it." Its page also has
