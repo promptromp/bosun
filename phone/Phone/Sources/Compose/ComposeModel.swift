@@ -25,6 +25,8 @@ final class ComposeModel: ObservableObject {
   /// a send's own upload runs.
   private var uploading: Set<String> = []
   let demo = BosunConfig.demo
+  /// The demo's replies sent this launch, which its Mac lists in their items' threads (`DemoData.withReplies`).
+  private(set) var demoReplies: [Command] = []
   private let monitor = NWPathMonitor()
 
   private static var file: URL { GroupFiles.root.appendingPathComponent("composes.json") }
@@ -36,6 +38,7 @@ final class ComposeModel: ObservableObject {
     if demo {
       // The demo starts the same each launch and keeps nothing.
       pending = DemoLaunch.compose ? [DemoData.pendingCompose(now: Date())] : []
+      if DemoLaunch.stress { pending = pending.map(DemoData.stressed) }
     } else {
       let stored = (try? Data(contentsOf: Self.file)).flatMap {
         try? JSONLines.decoder().decode(ComposeFile.self, from: $0)
@@ -115,6 +118,9 @@ final class ComposeModel: ObservableObject {
       $0.saved = true
       $0.command.requestedAt = Date()
     }
+    if let saved = pending.first(where: { $0.id == id }), saved.item != nil {
+      demoReplies.append(saved.command)
+    }
     return true
   }
 
@@ -131,7 +137,14 @@ final class ComposeModel: ObservableObject {
   /// The records of the composes still on their way read again, then the list kept to what is still pending.
   func refresh(macs: [MacRecord]) async {
     await flush()
-    if !demo {
+    if demo {
+      let now = Date()
+      pending = pending.map { compose in
+        var taken = compose
+        taken.command = DemoData.taken(compose.command, now: now)
+        return taken
+      }
+    } else {
       for compose in pending where compose.saved && !CommandText.isFinal(compose.command.state) {
         await reread(compose.id)
       }
@@ -154,15 +167,16 @@ final class ComposeModel: ObservableObject {
   }
 
   /// The Macs read again a few times after a send (`AnswerWatch.delays`), as after an answer: the Mac record has no
-  /// push. Ends once the Mac lists the item or the command ended.
+  /// push. Ends once the compose leaves the list: its Mac lists its item, or a reply shows in its item's thread
+  /// (`FromYou.landed`; ending when its record was done hid the reply until the next read, task:2026-12-08/2mr6nc).
+  /// An open item page reads on its own as well (`ThreadRefresh`).
   private func watch(_ id: String, model: PhoneModel) {
     Task {
-      for delay in demo ? [1] : AnswerWatch.delays {
+      for delay in demo ? [1, 1, 1] : AnswerWatch.delays {
         try? await Task.sleep(for: .seconds(delay))
         await model.loadMacs()
         await refresh(macs: model.macs)
-        guard let compose = pending.first(where: { $0.id == id }) else { return }
-        if CommandText.isFinal(compose.command.state) { return }
+        guard pending.contains(where: { $0.id == id }) else { return }
       }
     }
   }

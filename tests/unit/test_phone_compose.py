@@ -349,6 +349,27 @@ def test_the_report_sends_my_composed_items_with_their_thread_and_children(state
     assert found.needs_you  # its PR's merge waits on me
 
 
+def test_a_spawned_follow_up_waits_on_me_only_while_its_proposal_does(state: Path) -> None:
+    # task:2026-12-08/2mr6nc: once the follow-up's acceptance is approved and it is handed over, the item I
+    # sent waits on nothing of mine, whatever else its follow-ups and thread hold.
+    item_id = send(state).item or ""
+
+    def waits() -> tuple[bool, bool]:
+        (found,) = phone_compose.composed_facts(listed(state), datetime.now(UTC))
+        (child,) = found.children
+        return found.needs_you, child.needs_you
+
+    run("spawn", item_id, "--title", "Fix the doubled word", "--ask", "fix it")
+    (child_id,) = [i for i in items(state) if i != item_id]
+    assert waits() == (False, False)  # proposed, but nothing put to me yet
+    run("propose", child_id, "accept it, then delegate it")
+    assert waits() == (True, True)
+    run("transition", child_id, "accepted", "--note", "approved", "--evidence", "user: yes")
+    assert waits() == (False, False)
+    run("reply", item_id, "Handed over.")
+    assert waits() == (False, False)
+
+
 def test_a_closed_item_stays_a_day_then_leaves(state: Path) -> None:
     item_id = send(state).item or ""
     run("transition", item_id, "done", "--note", "answered")

@@ -401,7 +401,9 @@ watchdog's `stalled-start` check reports an agent stopped at a screen.
 stays and asks before anything changes (Enter is no, and keeps the ledger and the knowledge base);
 it deletes only files it lists as bosun's, takes back only the folder trust and memory notes bosun
 added (`lib/agent_changes.py`), cancels the wake only when it is bosun's alone, and reports what is
-left at the end. Design note: [docs/design/uninstall.md](docs/design/uninstall.md).
+left at the end. Design note: [docs/design/uninstall.md](docs/design/uninstall.md). Since 2026-12-08 it also
+undoes what the windows left as they stopped (a worktrees folder a launch still running made on record), which
+under load kept the whole install in the sandbox's first day.
 
 **Done (2026-11-08): `bosun update`.** Running `get.sh` again pulled the new code into the folder
 everything ran from, backed nothing up and said nothing. Now each version has a folder of its own beside
@@ -648,6 +650,13 @@ check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since
 branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
+**In review (2026-12-08): an item's thread follows while it is open** (task:2026-12-08/2mr6nc, branch
+`phone-thread-fixes`). Seen on TestFlight 20261208.434: a reply sent on an item vanished for a while and came back,
+bosun's answers and the reply's "filing" did not move until you left the page, and an item read "waits on you" with
+nothing waiting. All on the phone: the faded reply now stays until the thread lists it, and an open item page reads
+its Mac on its own ([the design](docs/design/phone-relay.md#compose-on-the-phone-task2026-12-07kyg4gd)). It reaches
+the phone with a TestFlight build; bosun and the relay are unchanged.
+
 **In review (2026-12-07): Schedule's Edit** (task:2026-12-07/gmqk1t, branch `phone-schedule-edit`). A Mac's page
 showed its schedule with day chips and time rows that changed it when pressed, with nothing saying so. The page now only
 shows what the Mac reported; Edit in the section's heading opens an editor for the days and the two times, and Review
@@ -680,6 +689,16 @@ then Face ID, and the words go as the compose sheet's Send sends them, to the Ma
 take compose; Siri says "Sent to Home" or why not. Also in Spotlight and Shortcuts as "New for bosun". It needs a
 TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 11 (whether Face
 ID shows over Siri, and whether Messages claims "Tell bosun").
+
+**In review (2026-12-08): the phone's layout checks** (task:2026-12-08/xwtm96, branch `phone-layout-stress`,
+[design](docs/design/phone-layout.md)). Overflowing pills and cut text reached TestFlight because the demo's names
+are short and nobody looked at the largest text size. Now: a stress fixture of the longest names bosun sends; the
+app's DEBUG measuring and the UI tests' column and overlap rules, `phone/build.sh layout`, on the iPhone SE and the
+iPad's narrow column; `phone/build.sh gallery`, one page of every screen to send; shared one-line `Pill`,
+`CountBadge`, `PillBeside` and `oneLineControl`; and the rule that a phone UI pull request is ready once the checks
+pass and the gallery was sent. Left: the faults other tasks fix (task:2026-12-08/0mtq9a the From you pill, the To
+picker and the circle; task:2026-12-08/kpgg7q the Dictate button; task:2026-12-08/2mr6nc the reply field), each
+removing its line from `LayoutScreens.known` with its fix. It needs a TestFlight build for History's pill.
 
 **Done (2026-12-05): proposals answered from the phone** (branch `phone-proposals`). The relay knows the kind
 `proposal`: an answerable one (a task to accept, a plan on a task already accepted, a learning change, `gh pr ready` or `merge` on my own PR) is Approve

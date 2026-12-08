@@ -366,11 +366,14 @@ without an item, **Send again**.
 **An item's page** shows a pill and where it stands ("Home · accepted · with api · filed 25m ago", and what the
 window is doing), **What it started** (a pull request, a message waiting on your Approve; tap one with a link to
 open it), and the **thread**: the orchestrator's lines on the left, yours on the right. The reply box at the bottom
-sends a note on the item, after Face ID; it shows in the thread, faded, until the Mac has it. **A reply is a note,
-never an approval**, whatever it says: what waits on you comes as a Needs-you card.
+sends a note on the item, after Face ID; it shows in the thread, faded, with where it stands ("sending", then
+"sent"), until the Mac lists it in the thread, so it never disappears in between. **A reply is a note, never an
+approval**, whatever it says: what waits on you comes as a Needs-you card.
 
 After a send the app reads the Macs again a few times over the next minute or two, so that the row moves on without a pull
-to refresh.
+to refresh. While an item's page is open, it also reads its Mac on its own: every 5 seconds while a reply of yours is
+on its way, every 10 for five minutes after the item last changed, then every 30. bosun's answers, your reply's
+progress and the pill show without leaving the page.
 
 ### Compose by voice
 

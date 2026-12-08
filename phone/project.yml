@@ -67,6 +67,8 @@ targets:
     platform: iOS
     sources:
       - path: UITests
+      # The layout checks' pure rules, which the app's measuring uses too (docs/design/phone-layout.md).
+      - path: Shared/Codec/LayoutRules.swift
     dependencies:
       - target: BosunPhone
     settings:
