@@ -71,6 +71,7 @@ none .gitleaks.toml
 none .editorconfig
 none .shellcheckrc
 none _typos.toml
+none .claude/settings.json
 # The other suites and their files: the unit tests, the smoke suite, the real-Claude tests, the Docker sandbox, the
 # fixtures (the knowledge base's import is in the covers that read it), the tools (the selection's are above).
 none tests/unit/**

@@ -255,6 +255,7 @@ impacted_map = [
     ".github/**=tests/unit/test_impacted_rules.py",
     ".*=tests/unit/test_impacted_rules.py",
     "_typos.toml=tests/unit/test_impacted_rules.py",
+    ".claude/settings.json=tests/unit/test_impacted_rules.py",
     "tests/*.sh=tests/unit/test_impacted_rules.py",
     "tests/js/*=tests/unit/test_impacted_rules.py",
     "tests/sandbox/**=tests/unit/test_impacted_rules.py",

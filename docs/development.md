@@ -504,6 +504,9 @@ pictures. Before each suite run, `tests/sandbox/mac.sh` deletes all but the newe
 their names across the suites (`tools/sandbox_keep.py`; `BOSUN_SANDBOX_KEEP_RUNS=<n>` keeps another number, and
 `--list` deletes nothing). Only folders whose whole name has that shape are touched, so `BOSUN_SANDBOX_KEEP` may name
 a folder that holds other things; to keep a run's pictures for longer, copy them out.
+The repository's Claude Code settings (`.claude/settings.json`) let a window started in this checkout read that
+default folder (a read rule only), so a window looking at a run's pictures does not stop at a permission question;
+with `BOSUN_SANDBOX_KEEP` set elsewhere, add a read rule for that folder to your own `.claude/settings.local.json`.
 
 ### The menu bar app: `tests/sandbox.sh mac app [--from build|release]`
 
