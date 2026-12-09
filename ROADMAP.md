@@ -887,7 +887,8 @@ itself, as a Homebrew upgrade leaves it. **Now `bosun launch` takes the mark off
 them**, each only once `codesign` confirms Apple notarized it for the team that signed `codex`; in the VM a host
 with the mark taken off first started in 1 s, from a window ([Agents](docs/design/harnesses.md#the-code-mode-hosts-first-launch)).
 `BOSUN_CLEAR_DOWNLOAD_MARKS=0` leaves the marks, and `bosun doctor` warns of one bosun cannot take off. The live suite
-no longer opens the host first. Still open: a real Mac with Gatekeeper's assessments on, a real `brew upgrade`, and
+no longer opens the host first. In the VM a fresh install's windows and a window restarted after `brew reinstall`
+ran their first commands at once. Still open: a real Mac with Gatekeeper's assessments on, a real `brew upgrade`, and
 whether a cask-installed Claude Code is held the same way after an upgrade. The update's Codex part has not passed
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.

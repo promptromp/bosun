@@ -322,8 +322,21 @@ What bosun does about it:
   a bare program, so there the launch leaves the mark and says so. The VM's `app-tools` part runs the real tools
   (`doctor_reads_marks` in `tests/install_e2e.sh`).
 
-Not yet tried: a real Mac with Gatekeeper's assessments on; a real `brew upgrade`; whether a host held before
-this step (a prompt left open by a window that failed) is let through once its held launches end.
+**This branch's launch, in the VM** (2026-12-09, `tests/sandbox.sh mac try --from checkout codex`, a fresh Homebrew
+Codex and nothing opened from ssh first; Gatekeeper's assessments off there, as in every probe):
+
+| Probe | What happened |
+|---|---|
+| 17 and 18: the windows' first start | the launch took the three marks off; the window's first shell command answered in 15 to 28 s |
+| 17: windows launching side by side | the ones that lost the race logged "could not take ... No such xattr"; a mark another launch took off meanwhile is now no line (18: one window's lines only) |
+| 19: `brew reinstall --cask codex` (all three new and marked, the old host still running), then `bosun refresh --restart-idle` with `BOSUN_RESTART_MIN_IDLE_SECONDS=0` | the restart's launch took the three marks off the new files; a new host process started and the first command answered in 17 s |
+
+A plain `bosun refresh` leaves an idle, up-to-date window running, so after an upgrade a window keeps the old
+programs until its next restart (the morning's, an update's or one by hand), which takes the marks off then.
+
+Not yet tried: a real Mac with Gatekeeper's assessments on; a real `brew upgrade` to a new version folder (the
+reinstall replaced the files in the same one); whether a host held before this step (a prompt left open by a window
+that failed) is let through once its held launches end.
 
 **A new marked file is held again** (seen in the VM, 2026-12-06, without a model). After the Homebrew host had been let
 through, a new marked file was held again on its first launch from a window, for 60 s until killed. Two cases:
