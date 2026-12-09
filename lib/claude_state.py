@@ -86,6 +86,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_prompts
+import download_marks
 import prompt_bridge
 import signals
 from agent_files import (
@@ -887,16 +888,36 @@ def model_rank(model: str) -> int | None:
     return next((rank for family, rank in MODEL_RANK.items() if name.split("-")[0] == family), None)
 
 
+# Claude Code from Homebrew's cask carries macOS's download mark (com.apple.quarantine), as Codex's programs
+# do, and a marked copy of it was held at its first launch from a window of bosun's tmux server (the Mac VM,
+# 2026-12-09, probe 20: killed at 60 s; unmarked, it started in 6 s). A brew upgrade brings a new file with a
+# new mark, so a window restarted after one would not start Claude Code until someone answered macOS. bosun
+# launch takes the mark off where codesign confirms Apple notarized it for its own team
+# (lib/download_marks.py). Its native installer, which updates itself, downloads with no mark.
+CLAUDE_WORDS = download_marks.Wording(
+    program="Claude Code",
+    window="Claude window",
+    signer="claude",
+    held="if it was never opened, a Claude window's start waits for a prompt on the screen and Claude Code "
+    "never starts. Run claude once in your terminal and answer macOS if it asks, or take the mark off "
+    f"yourself: xattr -d {download_marks.QUARANTINE} {{path}}",
+)
+
+
 def install_finding(agent_bin: str) -> tuple[str, str] | None:
-    """Nothing in its install for bosun doctor to say."""
-    del agent_bin
-    return None
+    """What bosun doctor says of the claude program <agent_bin> runs (resolved through its links), as
+    download_marks.finding has it. None: not installed."""
+    claude = download_marks.installed(agent_bin)
+    return None if claude is None else download_marks.finding(claude, claude, CLAUDE_WORDS)
 
 
 def let_through(agent_bin: str, dry_run: bool = False) -> list[str]:
-    """No download mark to take off: no first launch of its programs from a window was seen held."""
-    del agent_bin, dry_run
-    return []
+    """What bosun launch does before a Claude window starts: the download mark taken off the claude program
+    <agent_bin> runs where codesign confirms Apple notarized it for the team that signed it, so that it does
+    not wait at its first launch from the window (a cask install, and every Homebrew upgrade). A line if it
+    is marked, saying what came of it; nothing otherwise. <dry_run>: what it would do, changing nothing."""
+    claude = download_marks.installed(agent_bin)
+    return [] if claude is None else download_marks.let_through(claude, [claude], dry_run=dry_run)
 
 
 def advisor_pairing(advisor: str, model: str) -> str:

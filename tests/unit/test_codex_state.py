@@ -918,10 +918,8 @@ class TestCodeModeHost(unittest.TestCase):
             level, _line = codex_state.install_finding(str(self.link)) or ("", "")
         self.assertEqual(level, "ok")
 
-    def test_the_other_agents_have_nothing_to_say(self) -> None:
-        self.assertIsNone(claude_state.install_finding("claude"))
+    def test_agy_has_nothing_to_say(self) -> None:
         self.assertIsNone(agy_state.install_finding("agy"))
-        self.assertEqual(claude_state.let_through("claude"), [])
         self.assertEqual(agy_state.let_through("agy"), [])
 
     def test_codexs_programs_are_codex_and_the_codex_programs_beside_it(self) -> None:

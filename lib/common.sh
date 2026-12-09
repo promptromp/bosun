@@ -39,7 +39,8 @@ set_harness_defaults() {
   BOSUN_WINDOW_NICE="10"
   # 1: before a window starts, bosun launch takes macOS's download mark off its agent's own programs where codesign
   # confirms Apple notarized them for the agent's team (a Homebrew cask marks them, and macOS then holds their first
-  # launch from a window for a prompt nobody answers: Codex's code-mode host). 0: leave the marks; bosun doctor warns.
+  # launch from a window for a prompt nobody answers: Codex's programs, Claude Code). 0: leave the marks; bosun
+  # doctor warns.
   BOSUN_CLEAR_DOWNLOAD_MARKS="1"
 }
 

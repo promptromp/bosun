@@ -302,7 +302,9 @@ What bosun does about it:
     each restart are covered. A window already running when Codex is upgraded keeps the programs it started with.
   - `BOSUN_CLEAR_DOWNLOAD_MARKS=0` leaves the marks.
   - Uninstall does not put the marks back: that would bring the hold back, and an upgrade replaces the files anyway.
-  - Claude Code's and `agy`'s modules take nothing off: no launch of theirs was seen held.
+  - **Claude Code does the same** (`let_through` in `lib/claude_state.py`): a cask install carries the mark too, and
+    a marked copy of it was held (probe 20, below). Its own program is the only one, with its own team. `agy`'s module
+    takes nothing off: no launch of its was seen held.
 - `bosun doctor` has a line for it, under the tools, from Codex's module (`install_finding` in
   `lib/codex_state.py`, asked through the agent table as `agent_state.py install-finding`). It looks at the host
   beside the `codex` the windows run. It never starts the host or changes its mark.
@@ -334,8 +336,26 @@ Codex and nothing opened from ssh first; Gatekeeper's assessments off there, as 
 A plain `bosun refresh` leaves an idle, up-to-date window running, so after an upgrade a window keeps the old
 programs until its next restart (the morning's, an update's or one by hand), which takes the marks off then.
 
-Not yet tried: a real Mac with Gatekeeper's assessments on; a real `brew upgrade` to a new version folder (the
-reinstall replaced the files in the same one); whether a host held before this step (a prompt left open by a window
+`brew reinstall` writes back the mark it had before, the same quarantine event (Homebrew's cached download), and
+probe 20 below shows a file with that mark was not held again. So probe 19's reinstall did not bring a fresh mark;
+a real upgrade downloads anew, and its fresh mark stands in a copy marked anew (probes 16 and 20), which was held.
+
+**Claude Code from Homebrew's cask is held the same way** (probe 20, the VM, 2026-12-09, Claude Code 2.1.332 by
+`brew install --cask claude-code`, no model calls):
+
+| Case | Result |
+|---|---|
+| A copy of the cask's `claude` with a fresh mark, `claude --version` from a new window of bosun's tmux server | held, killed at 60 s |
+| The same with no mark | started in 6.3 s |
+| The check on a marked copy (team of `claude` itself) | confirmed, in 1.4 s |
+| `brew reinstall --cask claude-code` (the same mark back), then a restart of a Claude window | started: no fresh mark |
+
+The installed `claude` kept its mark and still ran from the windows: something launched it outside a window first
+(the setup's ssh runs, as with Codex's host). On a Mac, a person installs it and runs it in a terminal first; a
+`brew upgrade` brings a new file with a fresh mark, which the windows restarted afterwards (the morning's, an
+update's) would start first. Claude Code's native installer, which updates itself, downloads with no mark.
+
+Not yet tried: a real Mac with Gatekeeper's assessments on; a real `brew upgrade` to a new version folder; whether a host held before this step (a prompt left open by a window
 that failed) is let through once its held launches end.
 
 **A new marked file is held again** (seen in the VM, 2026-12-06, without a model). After the Homebrew host had been let

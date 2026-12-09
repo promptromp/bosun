@@ -10,13 +10,17 @@ codesign confirms what Gatekeeper checks first: a valid signature, notarized by 
 the team that signed the agent's own command. Whatever is not confirmed keeps its mark, and the launch goes
 on.
 
-Shared by the agent modules (lib/codex_state.py), which say which programs are theirs; neither imports the
-other. Every tool runs with no terminal as its input, and none of them ever starts a program it looks at."""
+Shared by the agent modules (lib/codex_state.py, lib/claude_state.py), which say which programs are
+theirs; neither imports the other. Every tool runs with no terminal as its input, and none of them ever
+starts a program it looks at."""
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -123,3 +127,76 @@ def would_let_through(signer: Path, path: Path, runner: Run = run) -> bool:
     """Whether let_through would take <path>'s mark off, changing nothing: what bosun doctor asks."""
     team = signing_team(signer, runner)
     return team is not None and notarized_for(path, team, runner)
+
+
+def installed(agent_bin: str) -> Path | None:
+    """The program <agent_bin> runs, through its links (Homebrew's bin links to the cask's); None: none."""
+    found = shutil.which(agent_bin)
+    return None if found is None else Path(os.path.realpath(found))
+
+
+def clears() -> bool:
+    """Whether bosun launch takes the marks off (BOSUN_CLEAR_DOWNLOAD_MARKS, passed by the caller; 1 unless
+    0)."""
+    return os.environ.get("BOSUN_CLEAR_DOWNLOAD_MARKS", "1") != "0"
+
+
+def running(path: Path) -> bool:
+    """Whether a process runs <path> itself (its command line starts with it, not one that only names it)
+    and has used some CPU: a launch macOS holds sits before its first instruction (_dyld_start), at no CPU
+    time."""
+    result = subprocess.run(
+        ["ps", "-axww", "-o", "time=,command="],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    for line in result.stdout.splitlines():
+        cpu, _, command = line.strip().partition(" ")
+        command = command.lstrip()
+        if (command == str(path) or command.startswith(f"{path} ")) and cpu.strip("0:.") != "":
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class Wording:
+    """How bosun doctor names an agent's program in its line: <program> ("Codex's code-mode host"), <window>
+    ("Codex window"), <signer> (the command whose team counts, "codex"), and <held>: what a held first
+    launch does, then what a person can do about it, with the program's path at {path}."""
+
+    program: str
+    window: str
+    signer: str
+    held: str
+
+
+def finding(program: Path, signer: Path, words: Wording) -> tuple[str, str]:
+    """What bosun doctor says of <program>: fine with no download mark, or once it is seen running (macOS
+    let it start), or when the next window's launch will take the mark off (let_through would); a warning
+    otherwise, since whether it was ever let through is kept where only root reads it (syspolicyd's
+    ExecPolicy), and a launch over ssh left the mark as it was. Changes nothing: it never launches the
+    program or touches its mark."""
+    if not marked(program):
+        return (
+            "ok",
+            f"{words.program} has no download mark, so macOS does not hold its first launch ({program})",
+        )
+    if running(program):
+        return "ok", f"{words.program} runs, so macOS let it start ({program})"
+    if clears() and would_let_through(signer, program):
+        return "ok", (
+            f"{words.program} ({program}) carries macOS's download mark, which bosun takes off when it "
+            f"starts the next {words.window}: Apple notarized it for the team that signed {words.signer}"
+        )
+    why = (
+        "BOSUN_CLEAR_DOWNLOAD_MARKS is 0, so bosun leaves it"
+        if not clears()
+        else f"codesign did not confirm that Apple notarized it for the team that signed {words.signer}, so "
+        "bosun leaves it"
+    )
+    return "warn", (
+        f"{words.program} ({program}) carries macOS's download mark and is not running now ({why}): "
+        + words.held.format(path=program)
+    )
