@@ -181,6 +181,7 @@ prepare() {
   # shellcheck disable=SC2086 # the words of the line it printed
   check "that line works" $line
   check "Claude Code installs" brew install --cask claude-code
+  claude_marked
   [ "$AGENT" = "codex" ] && check "Codex installs" brew install codex
   [ "$AGENT" = "codex" ] && codex_host_marked
 }
@@ -205,6 +206,23 @@ codex_marks_taken_off() {
   check "the Codex window's launch took macOS's download mark off Codex's code-mode host" \
     bash -c '! xattr -p com.apple.quarantine "$1" >/dev/null 2>&1' _ "$host"
   check "... and said so in its log" bash -c 'grep -qF "took macOS'"'"'s download mark off $1" "$2"/launch-*.log' _ "$host" "$STATE/logs"
+}
+
+# Claude Code from Homebrew's cask carries the same mark, and a marked copy of it was held at its first launch from a
+# window (probe 20, 2026-12-09): bosun launch takes it off where codesign confirms Apple notarized it for its team.
+claude_program() {
+  readlink -f "$(command -v claude)"
+}
+claude_marked() {
+  check "Claude Code is marked as downloaded by Homebrew" \
+    bash -c 'xattr -p com.apple.quarantine "$1" >/dev/null' _ "$(claude_program)"
+}
+claude_mark_taken_off() {
+  local claude
+  claude="$(claude_program)"
+  check "a Claude window's launch took macOS's download mark off Claude Code" \
+    bash -c '! xattr -p com.apple.quarantine "$1" >/dev/null 2>&1' _ "$claude"
+  check "... and said so in its log" bash -c 'grep -qF "took macOS'"'"'s download mark off $1" "$2"/launch-*.log' _ "$claude" "$STATE/logs"
 }
 
 onboarded() { jq -e ".$1 == true" "$HOME/.claude.json" >/dev/null 2>&1; } # <flag in ~/.claude.json>
@@ -351,6 +369,7 @@ real_windows() {
   check "the repo window reaches a session" wait_for 120 idle exporter
   check "the repo window runs $AGENT" test "$(repo_agent)" = "$AGENT"
   if [ "$AGENT" = "codex" ]; then codex_marks_taken_off; fi
+  claude_mark_taken_off
   check "the orchestrator runs Claude Code" test "$(window orchestrator harness)" = claude
   check "doctor passes with them up" bosun doctor
   check "the watchdog sees no window stalled" bash -c '! bosun watchdog --dry-run --only stalled-start 2>&1 | grep -q "alerts now"'
@@ -3097,7 +3116,7 @@ other_steps() {
 }
 other_steps "$@"
 part install "the first-run screens, the install by what it says, the world's windows named and its ontology seeded" covers 'get.sh,bin/bosun,install.sh,lib/preflight.sh,lib/harnesses/claude.sh,lib/harnesses/codex.sh,lib/init*.py,lib/claude_state.py,lib/codex_state.py,libexec/bosun-init,libexec/bosun-doctor,tests/sandbox/live/**,tests/fixtures/knowledge/acme-import.jsonl'
-part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#valid_advisor_model,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#photos_read_settings,lib/common.sh#approval_record_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#events_prompt_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line,orchestrator/repo-window.md,lib/common.sh#repo_window_rules,orchestrator/effort.md,lib/common.sh#effort_policy_file,lib/common.sh#effort_rules'
+part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/download_marks.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#valid_advisor_model,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#photos_read_settings,lib/common.sh#approval_record_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#events_prompt_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line,orchestrator/repo-window.md,lib/common.sh#repo_window_rules,orchestrator/effort.md,lib/common.sh#effort_policy_file,lib/common.sh#effort_rules'
 part prompts "Claude Code's prompts recorded: screens, keys, transcript timing" needs install paid covers 'lib/claude_state.py,lib/claude_prompts.py,lib/signals.py,lib/common.sh#signal_hook_settings,lib/pane_input.py,lib/screen_text.py,tests/fixtures/claude/prompts/**'
 part phone-answer "the phone's answers (bosun phone answer, as the relay runs it) to a real Claude's prompts, through its hook and by keys" needs install paid covers 'lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/prompt_bridge.py,lib/claude_bridge.py,libexec/bosun-phone,libexec/bosun-hook,lib/common.sh#bridge_*'
 part hand-over "a real task, from the orchestrator to the repo window, reported and a pull request opened" needs windows paid covers 'orchestrator/policy.md,orchestrator/plugin/**,orchestrator/tasks/**,lib/delegate.py,lib/delegate_attach.py,libexec/bosun-delegate,lib/hook.py,lib/ledger.py,lib/guard.py,libexec/bosun-guard,lib/common.sh#repo_slug_of_dir'

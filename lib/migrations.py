@@ -225,8 +225,9 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "BOSUN_CLEAR_DOWNLOAD_MARKS",
         None,
         "a window's start now takes macOS's download mark off its agent's own programs where codesign "
-        "confirms Apple notarized them for the agent's team, so that a Homebrew Codex's code-mode host is "
-        "not held at its first launch; BOSUN_CLEAR_DOWNLOAD_MARKS=0 leaves the marks",
+        "confirms Apple notarized them for the agent's team, so that a Homebrew Codex's programs and a "
+        "Homebrew Claude Code are not held at their first launch; BOSUN_CLEAR_DOWNLOAD_MARKS=0 leaves the "
+        "marks",
     ),
     AddedKey(
         "BOSUN_CONNECTORS",

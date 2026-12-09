@@ -1148,7 +1148,7 @@ check "answers from bosun's record, not a newer or longer title" test "$("$BOSUN
 check "--live finds a running holder" test "$("$BOSUN" resolve --live 22222222-0000-0000-0000-000000000001)" = "$$"
 check "unknown names exit 3, distinct from failures" bash -c '"$1" resolve "$2" gamma 2>/dev/null; [ $? -eq 3 ]' _ "$BOSUN" "$REPO_B"
 
-section launch-dry-run "launch (dry run)" covers 'libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send,lib/claude_state.py,lib/signals.py'
+section launch-dry-run "launch (dry run)" covers 'libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send,lib/claude_state.py,lib/signals.py,lib/download_marks.py,libexec/bosun-doctor,tests/sandbox/macos/codesign,tests/sandbox/macos/xattr'
 # alpha's and gamma's launches with the defaults, each made once and read by every check of what it holds.
 alpha_default="$(cd "$REPO_A" && "$BOSUN" launch alpha 2>&1)"
 out="$alpha_default"
@@ -1174,6 +1174,27 @@ printf '#!/bin/sh\ntouch "%s"\n' "$WORK/fingerprint-started-claude" >"$WORK/mark
 chmod +x "$WORK/marker-claude"
 out="$(BOSUN_LAUNCH_DRY_RUN=0 BOSUN_CLAUDE_BIN="$WORK/marker-claude" BOSUN_STATE_DIR="$WORK/fingerprint-state" "$BOSUN" launch --fingerprint alpha 2>&1)"
 check "... and starts nothing, records nothing" bash -c '[ ! -e "$1/fingerprint-started-claude" ] && [ ! -e "$1/fingerprint-state/launches" ] && jq -e .args <<<"$2"' _ "$WORK" "$out"
+# A Claude Code that a link names and that carries Homebrew's download mark, as a cask's does: the launch takes the
+# mark off only where codesign confirms Apple notarized it for its own team. The stand-ins confirm nothing of a bare
+# program, so here it is left on, said, and the window starts (the real codesign: the VM suite). Doctor says why.
+ccask="$WORK/claude-cask/2.1.332"
+mkdir -p "$ccask" "$WORK/claude-cask/bin"
+ccask="$(cd "$ccask" && pwd -P)" # named by its resolved path
+printf '#!/bin/sh\nexit 0\n' >"$ccask/claude"
+chmod +x "$ccask/claude"
+ln -sf "$ccask/claude" "$WORK/claude-cask/bin/claude"
+xattr -w com.apple.quarantine "0181;00000000;Homebrew Cask;00000000-0000-0000-0000-000000000000" "$ccask/claude"
+out="$(cd "$REPO_A" && BOSUN_CLAUDE_BIN="$WORK/claude-cask/bin/claude" "$BOSUN" launch alpha 2>&1)"
+check "a Claude window's launch leaves the mark on a claude no Developer ID signed, says so, and still starts" bash -c '
+  grep -qF "alpha'"'"': left macOS'"'"'s download mark on $2/claude: $2/claude is not signed with a Developer ID" <<<"$1" &&
+    grep -q "^dry-run: would run:" <<<"$1"' _ "$out" "$ccask"
+check "... and the mark stays" xattr -p com.apple.quarantine "$ccask/claude"
+out="$(BOSUN_CLAUDE_BIN="$WORK/claude-cask/bin/claude" "$BOSUN" doctor 2>&1)"
+check "doctor warns of a marked Claude Code that is not running" contains "$out" \
+  "warn  Claude Code ($ccask/claude) carries macOS's download mark and is not running now (codesign did not confirm"
+xattr -d com.apple.quarantine "$ccask/claude"
+out="$(BOSUN_CLAUDE_BIN="$WORK/claude-cask/bin/claude" "$BOSUN" doctor 2>&1)"
+check "... and is fine once the mark is off" contains "$out" "ok    Claude Code has no download mark"
 # A repo window's worktrees folder, beside its git repository: made by a real launch only, of an agent that says
 # whether the folder was there when it started.
 WT_STATE="$WORK/worktrees-state"

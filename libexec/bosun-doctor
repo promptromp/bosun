@@ -63,8 +63,9 @@ check_tools() {
   done
 }
 
-# What each agent in use says of its install (agent_state.py install-finding: Codex's code-mode host, which macOS may
-# hold at its first launch from a window); an agent with nothing to say prints nothing.
+# What each agent in use says of its install (agent_state.py install-finding: Codex's code-mode host, and Claude Code
+# itself, which macOS may hold at their first launch from a window while they carry Homebrew's download mark); an
+# agent with nothing to say prints nothing.
 check_agent_installs() {
   local harness answer level line
   for harness in $(harnesses_in_use); do
