@@ -835,6 +835,9 @@ export BOSUN_PLAIN_FSYNC=1
 # between turns at the windows it brings along (5 s), short here; their defaults are held by the unit tests.
 export BOSUN_QUIT_POLL_SECONDS=0.5 BOSUN_UPDATE_POLL_SECONDS=0.5
 export BOSUN_ORCHESTRATOR="" # orchestrator tests below enable it explicitly
+# The watchdog's disk checks off: they read this machine's free space, which no check here may rest on. The
+# watchdog section turns one on with a threshold no disk meets.
+export BOSUN_DISK_WARN_GB=0 BOSUN_DISK_CRITICAL_GB=0
 REPO_A="$WORK/repos/svc-a"
 REPO_B="$WORK/repos/svc-b"
 mkdir -p "$REPO_A/.git" "$REPO_B/.git" "$HOME/.claude/sessions" "$HOME/.local/bin" "$BOSUN_CONFIG_DIR"
@@ -3531,7 +3534,7 @@ check "without a member id, only a notification" contains "$(BOSUN_ALERT_SLACK_U
 check "send dry-run only logs" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" send orch hello 2>&1)" "dry-run: would deliver to smoke:orch: hello"
 check "send --new dry-run opens nothing" bash -c 'BOSUN_SEND_DRY_RUN=1 "$1" send --new extra "$2" hi >/dev/null && ! tmux -L "$3" list-windows -t =smoke -F "#{window_name}" | grep -qx extra' _ "$BOSUN" "$REPO_A" "$SOCKET"
 
-section watchdog "watchdog (pinned clock, fake alert Claude)" needs alerts covers 'libexec/bosun-status,libexec/bosun-stop,libexec/bosun-watchdog'
+section watchdog "watchdog (pinned clock, fake alert Claude)" needs alerts covers 'libexec/bosun-status,libexec/bosun-stop,libexec/bosun-watchdog,lib/disk_space.py'
 # A label with no launchd job, so `launchctl print` (read-only) finds nothing.
 export BOSUN_LAUNCHD_LABEL="com.bosun.smoke-watchdog"
 TODAY="$(date +%F)"
@@ -3571,6 +3574,13 @@ BOSUN_WATCHDOG_NOW="$(at_minute 25)" WD >/dev/null
 check "... then alerts" contains "$(BOSUN_WATCHDOG_NOW="$(at_minute 30)" WD)" "tmux session 'smoke' is not running"
 # (Once, and nothing sent outside the awake window: test_watchdog.py.)
 check "status reports the watchdog" contains "$("$BOSUN" status 2>&1)" "Watchdog (com.bosun.smoke-watchdog.watchdog)"
+mkdir -p "$HOME/Library/Logs/bosun-sandbox/run-1" && head -c 2000000 /dev/zero >"$HOME/Library/Logs/bosun-sandbox/run-1/disk.img"
+out="$(BOSUN_DISK_WARN_GB=100000000 WD --dry-run --only disk-low)"
+check "free space below BOSUN_DISK_WARN_GB: the dry run would warn" contains "$out" "disk-low: alerts now: Only"
+check "... naming bosun's biggest folders, with their sizes" contains "$out" "bosun's biggest folders: ~/Library/Logs/bosun-sandbox (2 MB)."
+check "... and saying how to see the worktrees that may go" contains "$out" "lists the finished worktrees it may remove"
+check "with the thresholds 0, the disk checks are off" contains "$(WD --status --only disk-low)" "off (BOSUN_DISK_WARN_GB is 0)"
+rm -rf "$HOME/Library/Logs/bosun-sandbox"
 unset BOSUN_WATCHDOG_NOW BOSUN_DAYS BOSUN_ALERT_SLACK_USER BOSUN_LAUNCHD_LABEL
 
 section sessions-learn "sessions and learn (fake analysis Claude)" covers 'libexec/bosun-learn,libexec/bosun-ledger,libexec/bosun-sessions,libexec/bosun-watchdog'
@@ -4614,6 +4624,61 @@ check "impact collect writes the snapshot" bash -c 'jq -e ".prs[0].url == \"http
 check "... with the guardrails and the overhead fix date" bash -c 'jq -e "(.guardrails | type == \"array\") and .settings.overhead_fixed_at == \"2025-12-15\"" "$1" >/dev/null' _ "$BOSUN_STATE_DIR/impact/snapshot.json"
 check "impact collect refuses a bad --since" fails_with "--since takes a date" "$BOSUN" impact collect --since yesterday
 rm "$HOME/.local/bin/gh"
+
+section worktrees "worktrees: which may go, the offer as one decision, the answer carried out (real git, fake gh and lsof)" covers 'libexec/bosun-worktrees,lib/worktree_prune.py,lib/worktree_prune_live.py,libexec/bosun-checkin,libexec/bosun-ledger'
+WTP="$WORK/wt-prune"
+mkdir -p "$WTP"
+git init -q --bare -b main "$WTP/origin.git"
+git clone -q "$WTP/origin.git" "$WTP/acme" 2>/dev/null
+WTP_REPO="$(cd "$WTP/acme" && pwd -P)"
+wtp_git() { git -C "$1" -c user.name=Test -c user.email=test@example.com "${@:2}"; }
+wtp_git "$WTP_REPO" commit -q --allow-empty -m first
+wtp_git "$WTP_REPO" push -q origin HEAD:main
+for branch in landed open; do
+  wtp_git "$WTP_REPO" worktree add -q -b "$branch" "$WTP_REPO.worktrees/$branch"
+  wtp_git "$WTP_REPO.worktrees/$branch" commit -q --allow-empty -m "$branch"
+  wtp_git "$WTP_REPO.worktrees/$branch" push -q origin "HEAD:$branch"
+done
+wtp_pr() { # <number> <state> <branch>
+  printf '{"number":%s,"state":"%s","headRefName":"%s","headRefOid":"%s","isCrossRepository":false,"updatedAt":"2026-01-02T00:00:00Z"}' \
+    "$1" "$2" "$3" "$(git -C "$WTP_REPO.worktrees/$3" rev-parse HEAD)"
+}
+printf '[%s,%s]' "$(wtp_pr 7 MERGED landed)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+cat >"$HOME/.local/bin/gh" <<FAKE
+#!/bin/sh
+case "\$1 \$2" in
+  "pr list") cat "$WTP/prs.json" ;;
+  *) exit 1 ;;
+esac
+FAKE
+# Every process's folder: one outside the worktrees, so nothing in them is busy.
+printf '#!/bin/sh\nprintf "p1\\nfcwd\\nn/\\n"\n' >"$HOME/.local/bin/lsof"
+chmod +x "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
+printf 'sessions:\n  - name: acme\n    dir: %s\n' "$WTP_REPO" >"$WTP/sessions.yml"
+WTPS() { BOSUN_SESSIONS_FILE="$WTP/sessions.yml" "$BOSUN" worktrees "$@" 2>&1; }
+out="$(WTPS)"
+check "worktrees lists the merged one as one that may go, and says why" contains "$out" "acme.worktrees/landed: pull request #7 merged"
+check "... and the open one as one that stays" contains "$out" "acme.worktrees/open: open pull request #8"
+check "--json says the same" bash -c 'jq -e "map(select(.removable)) | map(.branch) == [\"landed\"]" <<<"$1" >/dev/null' _ "$(WTPS --json)"
+check "worktrees refuses --dry-run without offer" fails_with "--dry-run goes with offer" env BOSUN_SESSIONS_FILE="$WTP/sessions.yml" "$BOSUN" worktrees --dry-run
+check "offer --dry-run says what it would offer" contains "$(WTPS offer --dry-run)" "dry-run: would offer to remove 1 worktree(s)"
+check "... and records nothing" test ! -e "$BOSUN_STATE_DIR/worktree-prune.json"
+check "offer with BOSUN_WORKTREE_PRUNE=0 offers nothing" contains "$(BOSUN_WORKTREE_PRUNE=0 WTPS offer)" "no offer: BOSUN_WORKTREE_PRUNE is not 1"
+out="$(WTPS offer)"
+wtp_decision="$(jq -r '.offer.decision' "$BOSUN_STATE_DIR/worktree-prune.json")"
+check "offer records one decision for me" contains "$out" "$wtp_decision: offered to remove 1 worktree(s)"
+check "... with its two answers, removing them recommended" bash -c '"$1" ledger show "$2" | jq -e ".fields.options == [\"Remove them\", \"Keep them for now\"] and .fields.recommended == \"Remove them\"" >/dev/null' _ "$BOSUN" "$wtp_decision"
+check "a second offer while it is open records none" contains "$(WTPS offer)" "$wtp_decision is still open: no new offer"
+check "apply waits for my answer" contains "$(WTPS apply)" "$wtp_decision waits for your answer"
+check "the check-in loop would carry it out while it waits" contains "$("$BOSUN" checkin --dry-run 2>&1)" "would carry out an answered worktree offer"
+"$BOSUN" ledger decided "$wtp_decision" --choice "Remove them" --evidence "user: remove them" >/dev/null
+out="$(WTPS apply)"
+check "once answered, apply removes the offered worktree" bash -c '[ ! -e "$1/landed" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
+check "... keeps its branch" bash -c 'git -C "$1" rev-parse --verify -q refs/heads/landed >/dev/null' _ "$WTP_REPO"
+check "... says what it did" contains "$out" "bosun removed 1 worktree"
+check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"applied\"" >/dev/null' _ "$BOSUN" "$wtp_decision"
+check "nothing waits afterwards" contains "$(WTPS apply)" "no offer waits"
+rm "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 
 section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,lib/setup-helpers.sh,examples/generic/setup.sh'
 SETUP_CFG="$WORK/setup-config"

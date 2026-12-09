@@ -1,0 +1,63 @@
+#!/bin/bash
+# Usage: bosun worktrees [--json]
+#        bosun worktrees offer [--dry-run]
+#        bosun worktrees apply
+#
+# The worktrees in your windows' worktrees folders (<repo>.worktrees beside each window's repository), and which
+# are done and may go. Read-only without a command: each one, whether it may go and why, or why it stays (--json:
+# path, repo, branch, head, removable, why). One may go when nothing in it would be lost and nobody works in it:
+#   on a branch  its newest pull request is merged or closed, nothing uncommitted or untracked, no commit beyond
+#                the pull request's last push, no process running in it and no window set to start there
+#   detached     named like one of BOSUN_WORKTREE_PRUNE_DETACHED's globs, untouched for
+#                BOSUN_WORKTREE_PRUNE_DETACHED_DAYS days, its commit on a remote branch, clean, nothing running
+# A locked worktree stays, and so does one whose state, pull request or processes could not be read.
+#
+#   offer    what the morning run runs (with BOSUN_WORKTREE_PRUNE=1, in the background): first carries out an
+#            answered offer, then, when none is open and you did not keep them in the last 7 days, records one
+#            decision for you ("Remove them" / "Keep them for now"), which reaches your phone, for those that may
+#            go; nothing when none may. --dry-run says what it would offer and records nothing
+#   apply    what the check-in loop runs while an offer waits: once you answered "Remove them", each offered
+#            worktree is checked again and removed with `git worktree remove` (never --force: its branch stays),
+#            then `git worktree prune`; one that changed since the offer stays. The decision is then applied
+#
+# Its state is $BOSUN_STATE_DIR/worktree-prune.json. Exit 2 for a usage error.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+
+command=list
+flags=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    offer | apply) command="$1" ;;
+    --json) flags+=("$1") ;;
+    --dry-run)
+      [ "$command" = offer ] || die_usage "--dry-run goes with offer"
+      flags+=("$1")
+      ;;
+    *) die_usage "unknown argument $1" ;;
+  esac
+  shift
+done
+[ "$command" = list ] || [ "${flags[*]-}" != "--json" ] || die_usage "--json goes with the listing"
+load_config
+
+if [ "$command" = offer ] && [ "$BOSUN_WORKTREE_PRUNE" != "1" ]; then
+  echo "no offer: BOSUN_WORKTREE_PRUNE is not 1"
+  exit 0
+fi
+
+args=()
+while IFS=$'\t' read -r top folder; do
+  args+=(--repo "$top=$folder")
+done < <(window_repos)
+while IFS=$'\t' read -r name dir _; do
+  args+=(--window "$name=$dir")
+done < <(window_specs 2>/dev/null)
+
+exec python3 "$BOSUN_ROOT/lib/worktree_prune_live.py" "$command" ${flags[@]+"${flags[@]}"} ${args[@]+"${args[@]}"} \
+  --state-dir "$BOSUN_STATE_DIR" --bosun "$BOSUN" \
+  --detached "$BOSUN_WORKTREE_PRUNE_DETACHED" --detached-days "$BOSUN_WORKTREE_PRUNE_DETACHED_DAYS"

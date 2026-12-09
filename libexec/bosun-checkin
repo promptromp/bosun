@@ -19,7 +19,9 @@
 # It also alerts you (`bosun alert`: macOS notification, Slack DM) once per prompt when a Claude
 # window has waited BOSUN_ALERT_WAITING_MINUTES at a permission prompt, a question or a dialog of its own (check-ins
 # skip the orchestrator until you answer): it runs `bosun watchdog --only waiting`, every few
-# minutes with --loop. Once the watchdog's own launchd agent is installed, it leaves that to it.
+# minutes with --loop. Once the watchdog's own launchd agent is installed, it leaves that to it. As often, while
+# the morning's offer to remove the worktrees that are done waits, it carries out your answer once you gave it
+# (`bosun worktrees apply`).
 #
 # With BOSUN_EVENTS_ENABLED=1 (read when the loop starts), the loop also runs `bosun events` as it
 # starts and every BOSUN_EVENTS_INTERVAL_SECONDS, which pushes events from the repo sessions to an idle
@@ -331,6 +333,17 @@ update_windows_once() {
   "$BOSUN" update advance 2>&1 | while IFS= read -r line; do log "$line"; done | tee -a "$(checkin_log)"
 }
 
+# Your answer to the morning's offer to remove the worktrees that are done, carried out (`bosun worktrees
+# apply`), while one waits: with the stuck-window look, every few minutes.
+worktrees_once() {
+  jq -e '.offer.decision' "$BOSUN_STATE_DIR/worktree-prune.json" >/dev/null 2>&1 || return 0
+  if [ "$DRY_RUN" = "1" ]; then
+    log "dry-run: would carry out an answered worktree offer (bosun worktrees apply)" | tee -a "$(checkin_log)"
+    return 0
+  fi
+  "$BOSUN" worktrees apply 2>&1 | while IFS= read -r line; do log "worktrees: $line"; done | tee -a "$(checkin_log)"
+}
+
 # The loop starts alongside the orchestrator, which runs the morning chores first, so the first
 # check-in comes one interval later. In between it looks for a stuck orchestrator every
 # ALERT_CHECK_MINUTES (or every interval, if that is shorter), and with events on it dispatches
@@ -380,6 +393,7 @@ while true; do
   if [ "$LOOP" = "0" ] || [ "$since_alert" -ge "$alert_every" ]; then
     since_alert=0
     alert_if_stuck 2>&1 | tee -a "$(checkin_log)"
+    worktrees_once
   fi
   # Events wait for the next tick after a check-in that went out: the orchestrator may just have
   # started it.

@@ -42,6 +42,7 @@ import agent_state
 import app_release
 import awake
 import claude_state
+import disk_space
 import event_model
 import events
 import impact
@@ -132,6 +133,15 @@ def parse_hhmm(value: str, name: str) -> time:
         raise ConfigError(f"{name} must be HH:MM, got {value!r}") from exc
 
 
+def optional_number(env: Mapping[str, str], name: str, default: float) -> float:
+    """BOSUN_<name> as a number, <default> when unset or empty."""
+    value = env.get(f"BOSUN_{name}") or ""
+    try:
+        return float(value) if value else default
+    except ValueError as exc:
+        raise ConfigError(f"BOSUN_{name} must be a number, got {value!r}") from exc
+
+
 @dataclass(frozen=True)
 class Config:
     state_dir: Path
@@ -163,6 +173,9 @@ class Config:
     orchestrator_restart: bool = True
     hook_signals: bool = True
     menu_app: bool = False
+    # The disk checks' thresholds, in GB; 0 (unset: a test, a reader that passes no settings) is off.
+    disk_warn_gb: float = 0
+    disk_critical_gb: float = 0
 
     @property
     def loop_wanted(self) -> bool:
@@ -220,6 +233,8 @@ class Config:
             orchestrator_restart=env.get("BOSUN_WATCHDOG_ORCHESTRATOR_RESTART", "1") == "1",
             hook_signals=env.get("BOSUN_HOOK_SIGNALS", "1") == "1",
             menu_app=env.get("BOSUN_MENU_APP") == "1",
+            disk_warn_gb=optional_number(env, "DISK_WARN_GB", 0),
+            disk_critical_gb=optional_number(env, "DISK_CRITICAL_GB", 0),
         )
 
 
@@ -245,6 +260,8 @@ class Facts:
     checkin_loop: bool = False
     morning_job_state: str = ""  # launchctl's "state" of the morning job; "" if not loaded
     morning_job_exit: str = ""  # its "last exit code"
+    # bosun's own big folders, which a disk alert names: the windows' worktrees folders, the VM runs' keep
+    bosun_folders: tuple[str, ...] = ()
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Facts:
@@ -264,6 +281,7 @@ class Facts:
             checkin_loop=bool(data.get("checkin_loop")),
             morning_job_state=str(job.get("state") or ""),
             morning_job_exit=str(job.get("last_exit_code") or ""),
+            bosun_folders=tuple(str(f) for f in data.get("bosun_folders") or [] if f),
         )
 
 
@@ -493,6 +511,9 @@ class Context:
     record: Callable[[int], dict[str, Any] | None] = agent_state.record
     alive: Callable[[int], bool] = pid_alive
     auth_status: Callable[[str], claude_state.AuthStatus] = claude_state.auth_status
+    disk_free: Callable[[Path], int] = disk_space.free_bytes
+    # How big a folder is, for a disk alert about to go out; None (a status read, the console): not measured.
+    measure: disk_space.Measure | None = None
     morning_run: MorningRun | None = field(init=False)
     # Each Claude window's login verdict, read once a run by the first check that asks (window_verdicts).
     login_verdicts: dict[str, login.Verdict] | None = field(default=None, init=False)
@@ -1531,6 +1552,38 @@ def check_update_stuck(ctx: Context) -> Result:
     )
 
 
+DISK_LOW = "disk-low"
+DISK_CRITICAL = "disk-critical"
+
+
+def disk_result(ctx: Context, name: str, threshold_gb: float, setting: str) -> Result:
+    """Free space on the home folder's disk below <threshold_gb>: one alert, naming bosun's biggest folders,
+    measured only when the alert is new; it holds until the space is well above the threshold again."""
+    if threshold_gb <= 0:
+        return Result(f"off ({setting} is 0)")
+    home = Path.home()
+    try:
+        free = ctx.disk_free(home)
+    except OSError as exc:
+        return Result(f"could not read the free space: {exc}")
+    alerted = name in ctx.state.alerted
+    if not disk_space.below(free, threshold_gb, alerted):
+        return Result(f"{disk_space.size_text(free)} free (alerts below {threshold_gb:g} GB)")
+    measure = None if alerted else ctx.measure
+    folders = disk_space.biggest(disk_space.existing(ctx.facts.bosun_folders), measure, home)
+    critical = name == DISK_CRITICAL
+    text = disk_space.message(free, threshold_gb, setting, folders, critical)
+    return Result(findings=[Finding(name, text)])
+
+
+def check_disk_low(ctx: Context) -> Result:
+    return disk_result(ctx, DISK_LOW, ctx.config.disk_warn_gb, "BOSUN_DISK_WARN_GB")
+
+
+def check_disk_critical(ctx: Context) -> Result:
+    return disk_result(ctx, DISK_CRITICAL, ctx.config.disk_critical_gb, "BOSUN_DISK_CRITICAL_GB")
+
+
 APP_MISSING = "app-missing"
 APP_MISSING_TEXT = (
     "bosun.app is not in ~/Applications (moved to the Trash?); bosun still runs. "
@@ -1693,6 +1746,22 @@ CHECKS: tuple[Check, ...] = (
         "with BOSUN_MENU_APP=1: bosun.app is not in ~/Applications (moved to the Trash?); bosun still "
         "runs; once, and again after the app came back and went",
         check_app_missing,
+        rearms=True,
+    ),
+    Check(
+        DISK_LOW,
+        "warn",
+        "free space on the home folder's disk is below BOSUN_DISK_WARN_GB (20 GB), naming bosun's biggest "
+        "folders; once, and again after it rose a quarter above it",
+        check_disk_low,
+        rearms=True,
+    ),
+    Check(
+        DISK_CRITICAL,
+        "error",
+        "free space on the home folder's disk is below BOSUN_DISK_CRITICAL_GB (5 GB), naming bosun's biggest "
+        "folders; once, and again after it rose a quarter above it",
+        check_disk_critical,
         rearms=True,
     ),
 )
@@ -1919,9 +1988,21 @@ class Inputs:
     probe: Callable[[str], claude_state.ProbeResult] = login.probe
     send: Callable[[str, str], bool] = bosun_send
     restart: Callable[[str], bool] = bosun_restart
+    disk_free: Callable[[Path], int] = disk_space.free_bytes
+    measure: disk_space.Measure | None = None
 
     def context(self, state: State) -> Context:
-        return Context(self.config, self.facts, self.now, state, self.record, self.alive, self.auth_status)
+        return Context(
+            self.config,
+            self.facts,
+            self.now,
+            state,
+            self.record,
+            self.alive,
+            self.auth_status,
+            self.disk_free,
+            self.measure,
+        )
 
 
 # ---- resuming after a usage limit ----------------------------------------------------------------
@@ -2172,6 +2253,7 @@ def main(argv: list[str]) -> int:
     if args.status:
         print(render_status(inputs, checks))
         return 0
+    inputs = replace(inputs, measure=disk_space.folder_bytes)  # an alert names the folders with their sizes
     if args.dry_run:
         return run_dry(inputs, checks)
     return run_once(inputs, checks, full_run=args.only is None)

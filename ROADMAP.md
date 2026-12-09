@@ -1169,6 +1169,27 @@ warns about a server that belongs to an app. Design: `docs/design/tmux-server.md
 - Whether a SIGKILL of the whole coalition (rather than a SIGTERM) leaves anything the reopen needs: the launch
   records are written before the loss, so it should not; no real force-quit has been tried against the new server.
 
+### Disk space and finished worktrees (2026-12-09)
+
+**Why:** the worktrees folders and the Mac VM suites' kept runs filled the disk with nothing to say so; a cleanup by
+hand found dozens of finished worktrees, each a full checkout.
+
+**Done:** the watchdog's `disk-low` (below `BOSUN_DISK_WARN_GB`, 20 GB) and `disk-critical` (below
+`BOSUN_DISK_CRITICAL_GB`, 5 GB), naming bosun's biggest folders; `bosun worktrees`, which lists the windows'
+worktrees and which are done (merged or closed, clean, nothing beyond the pull request, no process or window in it;
+detached builds named like `BOSUN_WORKTREE_PRUNE_DETACHED` after 2 days); the morning run's one decision to remove
+them, carried out by the check-in loop only after you answer, each worktree checked again, never `--force`.
+
+**Open:**
+
+- The decision has no parent item, so the orchestrator's policy reads it as one for it to carry out; the details say
+  bosun does it, and `worktrees apply` carries it out even when the orchestrator marked it applied first. A line in
+  `policy.md` ("Decisions for me") naming decisions bosun applies itself would say it where the orchestrator looks
+  (wording the orchestrator acts on: a free-text test case with it; task:2026-12-09/jkf839).
+- Worktrees beside repositories no window names (an old repo window's) are not looked at.
+- The VM suites' kept runs are pruned to the newest five by `tests/sandbox/mac.sh`; the disk alert names their
+  folder but nothing offers to remove more.
+
 ### Watchdog follow-ups
 
 **Why:** the watchdog (`lib/watchdog.py`) started deliberately narrow, to keep false alarms out.

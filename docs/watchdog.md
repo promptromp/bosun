@@ -48,6 +48,8 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `overhead-share` | The turns bosun started itself cost more than `BOSUN_OVERHEAD_WARN_SHARE` (0.5) of the last 7 days, from the Impact snapshot | week |
 | `update-stuck` | An update stopped and left its hold with nothing running it, or a running update's hold outlived its hour | update |
 | `app-missing` | With `BOSUN_MENU_APP=1`: `bosun.app` is not in `~/Applications` (moved to the Trash, say). bosun still runs, and the alert says so | outage |
+| `disk-low` | Free space on your home folder's disk is below `BOSUN_DISK_WARN_GB` (20 GB). The alert names bosun's biggest folders: the windows' worktrees folders, and the Mac VM suites' kept runs | episode (until a quarter above the threshold) |
+| `disk-critical` | The same below `BOSUN_DISK_CRITICAL_GB` (5 GB), as an error: windows and builds start failing to write soon | episode (until a quarter above the threshold) |
 | `login-expired` | Claude Code is logged out, the last login check got a login error, or a Claude window's latest replies are all login errors ([Claude Code login](configuration.md#claude-code-login)) | outage |
 | `no-credit` | A Claude window's latest replies are all "Credit balance too low": it is signed in with an API key whose organization has no credit that covers Claude Code ([With an API key](configuration.md#with-an-api-key-instead-of-a-login)) | window and since when |
 
@@ -107,6 +109,11 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   and the check-in loop. It alerts again for the next update.
 - **`app-missing`**: the alert says that `bosun uninstall` removes bosun and `bosun app install` brings the app back.
   It alerts again if the app came back and went.
+- **`disk-low`** and **`disk-critical`**: the folders are measured (`du`) only for an alert about to go out, and
+  shown biggest first, at most five. Once alerted, a check holds until the free space rose a quarter above its
+  threshold, so space hovering around it alerts once. The alert points at `bosun worktrees`, which lists the
+  finished worktrees bosun may remove and why it keeps the others ([Worktrees that are done](day.md#worktrees-that-are-done)).
+  `0` turns a check off.
 - **`login-expired`**: logged out per `claude auth status`. Not when a login check that worked, or a normal reply in
   any window, came after every window's last login error: the login is the Mac's, so an idle window clears with the
   rest. It alerts at once, but like every check only inside your hours, and again after it recovered.
