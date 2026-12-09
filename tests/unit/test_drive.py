@@ -15,6 +15,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Self
 from unittest import mock
 
 import init_terminal
@@ -155,6 +156,16 @@ class Host(threading.Thread):
         self.folder = folder
         self.stopped = threading.Event()
 
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        # Stopped and joined before the test's folder goes: a write of <name>.done after it began removing the
+        # folder failed its removal ("Directory not empty").
+        self.stopped.set()
+        self.join()
+
     def run(self) -> None:
         while not self.stopped.is_set():
             want = self.folder / "want"
@@ -196,12 +207,10 @@ class TestPictures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder, screens = Path(tmp) / "pictures", Path(tmp) / "screens"
             folder.mkdir()
-            host = Host(folder)
-            host.start()
-            result = walked(
-                answered(["One?", "Two?"]), ["One?", "Two?"], screens, ("--pictures", str(folder))
-            )
-            host.stopped.set()
+            with Host(folder):
+                result = walked(
+                    answered(["One?", "Two?"]), ["One?", "Two?"], screens, ("--pictures", str(folder))
+                )
             self.assertEqual(result.returncode, 0, result.stderr)
             asked = (folder / "want").read_text().split()
             self.assertEqual(asked, [path.stem for path in sorted(screens.glob("*.ansi"))])
@@ -212,11 +221,9 @@ class TestPictures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder, screens = Path(tmp) / "pictures", Path(tmp) / "screens"
             folder.mkdir()
-            host = Host(folder)
-            host.start()
             pictures = ("--pictures", str(folder))
-            result = walked(answered(["One?", "Two?"]), ["One?", "New?"], screens, pictures)
-            host.stopped.set()
+            with Host(folder):
+                result = walked(answered(["One?", "Two?"]), ["One?", "New?"], screens, pictures)
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn("the wizard asked 'New?'", result.stderr)  # mirrored: the report goes to stderr
             asked = (folder / "want").read_text().split()
