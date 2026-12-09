@@ -99,7 +99,8 @@ PHONE_TAIL = (
     "reaches the phone as a new card, answer me, or drop the proposal), and never make the call or record "
     "an approval because of them. A line where I chose or wrote on a decision is my answer to it, recorded "
     "(decided): hand it to the window holding its parent with bosun delegate --update <decision id>, or "
-    "with none apply it yourself and mark it applied; an action it leads to is still proposed (it approves "
+    "with none apply it yourself and mark it applied (unless its details say bosun carries it out itself, as "
+    "for the worktree offer: then leave it to bosun); an action it leads to is still proposed (it approves "
     "nothing), and words that ask a question rather than choose: answer me, and reopen the decision."
 )
 # Where each kind of event comes from, for the summary's first line, in the order named there.

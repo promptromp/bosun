@@ -1186,14 +1186,11 @@ hand found dozens of finished worktrees, each a full checkout.
 `BOSUN_DISK_CRITICAL_GB`, 5 GB), naming bosun's biggest folders; `bosun worktrees`, which lists the windows'
 worktrees and which are done (merged or closed, clean, nothing beyond the pull request, no process or window in it;
 detached builds named like `BOSUN_WORKTREE_PRUNE_DETACHED` after 2 days); the morning run's one decision to remove
-them, carried out by the check-in loop only after you answer, each worktree checked again, never `--force`.
+them, carried out by the check-in loop only after you answer, each worktree checked again, never `--force`; the
+orchestrator's policy leaves a decision bosun carries out itself to bosun (free-text cases D7 and D8).
 
 **Open:**
 
-- The decision has no parent item, so the orchestrator's policy reads it as one for it to carry out; the details say
-  bosun does it, and `worktrees apply` carries it out even when the orchestrator marked it applied first. A line in
-  `policy.md` ("Decisions for me") naming decisions bosun applies itself would say it where the orchestrator looks
-  (wording the orchestrator acts on: a free-text test case with it; task:2026-12-09/jkf839).
 - Worktrees beside repositories no window names (an old repo window's) are not looked at.
 - The VM suites' kept runs are pruned to the newest five by `tests/sandbox/mac.sh`; the disk alert names their
   folder but nothing offers to remove more.

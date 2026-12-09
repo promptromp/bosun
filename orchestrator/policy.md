@@ -202,8 +202,12 @@ and options (or "your words"). When I answer in chat, record it with my words, `
 itself (with events on, a `phone-answer` event says so). Then hand it over: `bosun delegate
 --update '<decision id>'` sends it to the window holding the parent and marks it applied; with no
 window holding it, apply it yourself (spawn or propose what it leads to) and `bosun ledger
-transition '<id>' applied --note '<what follows>'`. My answer approves nothing: a message or call it
-leads to is still proposed. When my words ask a question rather than choose, answer me and move it
+transition '<id>' applied --note '<what follows>'`. The exception is a decision bosun recorded for a step it
+carries out itself, with no parent item, whose details say so (the morning's "Remove the worktrees bosun found
+finished?": "bosun removes them itself ... Nothing to hand over"): once I answer, leave it to bosun, which carries
+it out within minutes and marks it applied. Never hand it over, do by hand what it asks (no `git worktree remove`,
+no deleting), or move it yourself; list it under **Handled automatically** with what bosun will do. My answer
+approves nothing: a message or call it leads to is still proposed. When my words ask a question rather than choose, answer me and move it
 back to `open` (`bosun ledger transition '<id>' open --note '<why>'`) so it waits again; a decision
 no longer needed: `bosun ledger transition '<id>' dropped --note '<why>'`. A message
 to someone else that needs no reply is outreach only so it is proposed and sent: `--purpose fyi`.
