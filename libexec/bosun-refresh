@@ -6,6 +6,7 @@
 # Bring every Claude window in the tmux session up to date (default: all manifest sessions):
 #   window missing             -> create it and launch Claude
 #   Claude not running         -> relaunch (resumes the session, sends the drain prompt)
+#   still starting             -> leave alone (its launch runs, its agent has no session yet)
 #   Claude busy                -> leave alone
 #   Claude idle, outdated      -> restart on the installed version, or with the configured model
 #                                 and effort when they changed (SIGTERM, then relaunch),
@@ -457,6 +458,15 @@ update_restart_agent() { # <name> <dir> <window_id> <agent_pid>
   act "$1" "restart for the update ($status), $start" restart_in "$3" "$2" "$1" "$4" "$(update_restart_prompt "$1" "$2" "$4")"
 }
 
+# Whether window <name>, whose pane is <pane_pid> and runs no agent with a session yet, is still starting: its
+# launch runs (a start a moment before, or its agent at a screen before its session), so there is nothing to
+# relaunch, and relaunching would only find the pane busy and count the window as failed (a second morning run
+# right after the first, under load). Left alone, saying so; not for an update, whose restart must reach it.
+still_starting() { # <name> <pane_pid>
+  [ -z "$UPDATE_PROMPT" ] && launch_running "$2" || return 1
+  log "$1: still starting (its launch runs, no session yet); leaving alone"
+}
+
 # A window's start gets UPDATE_PROMPT: the update's prompt with --update-restart (unless the start
 # begins a new conversation: choose_start_prompt), else none (launch then sends the drain prompt, or
 # nothing when quiet).
@@ -476,6 +486,7 @@ refresh_window() { # <name> <dir> <kind> <model> <effort>
   fi
   [ "$kind" = "checkin" ] && return 0 # runs the check-in loop, not Claude
   if ! agent_pid="$(agent_pid_under "$pane_pid")"; then
+    still_starting "$name" "$pane_pid" && return 0
     choose_start_prompt "$name" "${dir:-$(tmux_cmd display-message -p -t "$window_id" '#{pane_current_path}')}"
     act "$name" "relaunch Claude (not running)" relaunch_in_window "$window_id" "$name" "$start_prompt" "$dir" "$(launch_mode "$name")" \
       "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"

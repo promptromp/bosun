@@ -278,7 +278,8 @@ bosun ...". A field the Mac has not reported shows as "—", and its control doe
 Schedule shows what the Mac last reported: an on day teal, an off day an outline, then Starts at and Awake until. The
 page always shows the Mac's own values, never a change you have not sent or that the Mac has not reported back yet. To
 change them, press **Edit** in the section's heading. The editor has the seven days, which you press to turn on or off
-(at least one stays on), and the two times. **Review** stays off until something differs from what the Mac reported. It
+(at least one stays on; on a small iPhone such as the SE they sit in two rows, so that each is a full-size button),
+and the two times. **Review** stays off until something differs from what the Mac reported. It
 opens the command sheet, which names only what you changed ("Home will change its schedule: days Mon–Sat, starts at
 09:05.") and sends it with Face ID. Back returns to the editor; Close closes both. While a change to the wake needs the
 Mac's password, Days and Starts at keep their values with a lock beside them, on the page and in the editor, and the
@@ -323,7 +324,9 @@ outward still comes back to you: a message to someone, a merge or a push is a Ne
 
 **Where it is.** A round button with a pencil, floating in the bottom right corner of Waiting, History and Macs:
 above the tab bar on an iPhone and in a narrow iPad window, and above the bottom edge on a full-width iPad, whose tabs
-are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. A
+are at the top. It is a button of its own, never one of the tabs, and a list scrolls its last row clear of it. It
+goes while you scroll down a list, so it never sits over a row you are reading, and comes back as soon as the list
+stops or you scroll back up. A
 page you open from a list (a request, an item) has none. It shows only when a Mac takes compose: one whose bosun and
 relay are new enough, which the Mac says in its report. Tapping it opens the sheet and leaves you on the tab you were
 on. VoiceOver calls it "Compose".
@@ -332,14 +335,30 @@ on. VoiceOver calls it "Compose".
 
 - **To:** the Mac that reported most recently, with how long ago ("reported 2m ago"), teal when that is within 15
   minutes and amber when older. With several Macs it is a menu; with one it is a label.
-- **The text,** up to 2,000 characters, with a count and **Dictate**, which adds what you say to what is there. A
-  text that starts with `/` (an agent would run it as its own command) is refused, and Send stays off.
 - **What is it?** bosun decides (the default), Task, Question, Reach out or Note. A hint only says what you mean;
   the orchestrator still decides, and the line under the chips says what each one leads to.
 - **Details, optional:** the Project and the Window, from what that Mac reported. "bosun picks" leaves them to the
   orchestrator.
-- **Send,** after Face ID. The sheet closes at once and a note at the top says "Sent to Home · bosun files it as a
-  task". With no network it says "Saved on this phone": the phone keeps it and sends it when the network is back.
+- **The composer,** at the foot of the sheet, right above the keyboard: the text, up to 2,000 characters, the mic and
+  Send. A text that starts with `/` (an agent would run it as its own command) is refused under it, and Send stays
+  off.
+- **Send,** the round arrow, after Face ID. The sheet closes at once and a note at the top says "Sent to Home · bosun
+  files it as a task". With no network it says "Saved on this phone": the phone keeps it and sends it when the
+  network is back.
+
+**The composer** is the same in the sheet and on an item's page: a card whose field takes its whole width and grows
+as you type, to eight lines, then scrolls inside itself (fewer lines at the largest text sizes, so the page above it
+stays in sight). Under the text, the mic adds what you say to what is there (tap it again to stop) and Send sends it.
+A count ("1,650 / 2,000") shows once the text nears the limit.
+
+**Photos.** + at the left end of the tool row adds a photo from your library or the camera, up to four, when the
+Mac's bosun and relay take them (otherwise there is no +). Each photo goes scaled to 2048 pixels and without its
+metadata (no location, no camera details), never the original. They wait as thumbnails above the text; the x on one
+removes it. The words are still needed: photos go with a message, not instead of one. The phone keeps them with the
+message until it is filed, so a message waiting for the network, edited or sent again keeps its photos. On the Mac
+the orchestrator sees them when it routes the item, a Claude Code or Codex window it hands the item to gets a copy
+(never an agy window), and bosun deletes them 14 days after the item ends. iCloud's copy goes as soon as the Mac has
+them.
 
 **When it lands.** The Mac reads it the next time it reads iCloud. Within an hour of sending it is filed as a task
 you sent and accepted, as a phone Approve is. Later than that it is filed proposed, and waits for your Approve
@@ -354,9 +373,11 @@ like any proposal. After 24 hours it is not sent at all.
 | "queued · Lab last reported 20 min ago": the Mac has not reported for a while (asleep or offline) | grey |
 | "not filed: ..." or "not sent after 24 h" | amber |
 
-Then the items themselves, open ones and those closed in the last day, each with its Mac and what it is doing. The
-pill is teal while a window works on it ("with api"), navy for a reply you have not read ("1 reply"), amber when
-something in it waits on you ("waits on you"), grey otherwise.
+Then the items themselves, open ones and those closed in the last day, each with its Mac, the window it is with and
+what it is doing under its title ("Home · with api · delegated"). The pill is teal while a window works on it
+("working"), navy for a reply you have not read ("1 reply"), amber when something in it waits on you ("waits on
+you"), grey otherwise. It stays on one line: beside the title when it fits in what the title leaves, else under it,
+so it never takes the title's room.
 
 A compose the Mac has not taken yet can be cancelled: swipe its row left, or open it and tap **Cancel it**. If the
 Mac took it in the meantime, the cancel loses and says "Too late to cancel: the Mac took it." Its page also has
@@ -365,7 +386,7 @@ without an item, **Send again**.
 
 **An item's page** shows a pill and where it stands ("Home · accepted · with api · filed 25m ago", and what the
 window is doing), **What it started** (a pull request, a message waiting on your Approve; tap one with a link to
-open it), and the **thread**: the orchestrator's lines on the left, yours on the right. The reply box at the bottom
+open it), and the **thread**: the orchestrator's lines on the left, yours on the right. The composer at the bottom
 sends a note on the item, after Face ID; it shows in the thread, faded, with where it stands ("sending", then
 "sent"), until the Mac lists it in the thread, so it never disappears in between. **A reply is a note, never an
 approval**, whatever it says: what waits on you comes as a Needs-you card.

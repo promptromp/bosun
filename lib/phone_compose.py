@@ -1,27 +1,31 @@
 """Compose on the phone: new work I send bosun from the phone, filed in the ledger by bosun itself (design:
 docs/design/phone-relay.md, "Compose on the phone").
 
-Only the relay runs it, as `bosun phone compose --command <record> --json [--late]`, the phone's arguments as
-a JSON object on standard input (the orchestrator's guard refuses it: PHONE_ONLY, lib/guard.py). Under the
-ledger's write lock it files a `task:` item with my words as its ask and a `phone-compose` history entry
-(local, as a `phone-note`: the words, `via: phone`, the command record, and the hint, project and window I
-gave). On time the task is accepted in the same write: Send behind Face ID is my yes, its evidence the fixed
-PHONE_COMPOSE_NOTE, never the words. With --late (the relay's, from iCloud's own time: claimed an hour or more
-after I sent it) it stays proposed, with a proposal to accept it that reaches the phone as a task card. A
-compose with `item` is a reply on an item I composed: a `phone-note` there, never an approval. A retry of the
-same command record files nothing again. Then the orchestrator hears of it: a `phone-answer` event, or with
-events off a phone message to its window.
+Only the relay runs it, as `bosun phone compose --command <record> --json [--late] [--photos <folder>]`, the
+phone's arguments as a JSON object on standard input (the orchestrator's guard refuses it: PHONE_ONLY,
+lib/guard.py). Under the ledger's write lock it files a `task:` item with my words as its ask and a
+`phone-compose` history entry (local, as a `phone-note`: the words, `via: phone`, the command record, and the
+hint, project and window I gave). On time the task is accepted in the same write: Send behind Face ID is my
+yes, its evidence the fixed PHONE_COMPOSE_NOTE, never the words. With --late (the relay's, from iCloud's own
+time: claimed an hour or more after I sent it) it stays proposed, with a proposal to accept it that reaches
+the phone as a task card. A compose with `item` is a reply on an item I composed: a `phone-note` there, never
+an approval. A retry of the same command record files nothing again. A compose with photos says how many
+(`photos` in the arguments) and the relay passes the folder it fetched them into: they are kept with the item
+(lib/phone_photos.py) and counted on its history entry, and an item or reply whose photos cannot be kept files
+nothing. Then the orchestrator hears of it: a `phone-answer` event, or with events off a phone message to its
+window.
 
 Exits: 0 filed or noted (also a retry: "repeat"); 1 the ledger takes no writes now; 2 usage (no JSON object,
 an unknown key, a bad hint or name); 3 the reply's item is gone or was not composed on the phone; 4 the words
-refused. It prints one JSON object on every exit."""
+refused; 5 the photos are not right (another number than the arguments say, not a JPEG, too big) or cannot be
+kept. It prints one JSON object on every exit."""
 
 from __future__ import annotations
 
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +34,7 @@ import approvals
 import decisions
 import ledger
 import lineage
+import phone_photos
 import redact
 from activity import phone_message_problem
 from phone_proposals import EVENT
@@ -40,7 +45,7 @@ from update_gate import WriteRefused
 COMPOSE_EVENT = ledger.COMPOSE_EVENT  # a composed task's entry: local (ledger_changes.LOCAL_HISTORY_EVENTS)
 NOTE_EVENT = "phone-note"  # a reply on it, as Other… on a proposal is (lib/phone_notes.py)
 HINTS = ("task", "question", "reach-out", "note")
-KEYS = frozenset({"text", "hint", "project", "window", "item"})
+KEYS = frozenset({"text", "hint", "project", "window", "item", "photos"})
 NAME_MAX = 100
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/@+-]*")
 TASK_ID = re.compile(r"task:\d{4}-\d{2}-\d{2}/[a-z0-9]+")
@@ -50,9 +55,8 @@ ELLIPSIS = "…"
 # A phone message's limit (`bosun send`), so that the line sent with events off fits too: the words cut to
 # this, the whole of them being the task's ask.
 MESSAGE_MAX = 2000
-LINE_ROOM = 300
 ACCEPTED, PROPOSED, NOTED = "accepted", "proposed", "noted"
-OK, NOT_LOCKED, USAGE, GONE, REFUSED = 0, 1, 2, 3, 4
+OK, NOT_LOCKED, USAGE, GONE, REFUSED, PHOTOS = 0, 1, 2, 3, 4, 5
 NOT_APPROVAL = "a note, not an approval"
 
 # Runs `bosun send --no-item <window> -` with the text as the relay's; whether send took it.
@@ -70,6 +74,8 @@ class Compose:
     window: str = ""
     item: str = ""  # a reply on this item
     late: bool = False
+    photos: int = 0  # how many photos came with it
+    photos_dir: str = ""  # the relay's folder they are in
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,7 @@ class Result:
     state: str | None = None
     repeat: bool = False
     error: str | None = None
+    photos: str | None = None  # the folder the compose's photos are kept in, when it brought any
 
     def json(self) -> dict[str, Any]:
         return {
@@ -87,6 +94,7 @@ class Result:
             "state": self.state,
             "repeat": self.repeat,
             "error": self.error,
+            "photos": self.photos,
         }
 
 
@@ -105,20 +113,29 @@ def usage(error: str) -> Result:
 # ---- the arguments -----------------------------------------------------------------------------------------
 
 
-def _options(argv: Sequence[str]) -> tuple[str, bool] | Result:
-    """--command <record> and --late (--json is accepted: the output is always JSON)."""
-    command, late, rest = "", False, list(argv)
+@dataclass(frozen=True)
+class _Options:
+    command: str
+    late: bool = False
+    photos_dir: str = ""
+
+
+def _options(argv: Sequence[str]) -> _Options | Result:
+    """--command <record>, --late and --photos <folder> (--json is accepted: the output is always JSON)."""
+    found: dict[str, str] = {}
+    late, rest = False, list(argv)
     while rest:
         arg = rest.pop(0)
-        if arg == "--command" and rest:
-            command = rest.pop(0)
+        if arg in ("--command", "--photos") and rest:
+            found[arg] = rest.pop(0)
         elif arg == "--late":
             late = True
         elif arg != "--json":
             return usage(f"unknown argument {arg}")
+    command = found.get("--command", "")
     if not COMMAND.fullmatch(command):
         return usage("--command needs the phone's command record (cmd-<id>)")
-    return command, late
+    return _Options(command, late, found.get("--photos", ""))
 
 
 def _name_problem(key: str, value: str) -> str | None:
@@ -133,11 +150,16 @@ def _field_problem(given: Mapping[str, str]) -> str | None:
     for key in ("project", "window"):
         if given.get(key) and (why := _name_problem(key, given[key])):
             return why
-    if given.get("item"):
-        if not TASK_ID.fullmatch(given["item"]):
-            return "item must be a task id (task:<day>/<id>)"
-        if extra := sorted(set(given) - {"item", "text"}):
-            return f"a reply takes only item and text, not {extra[0]}"
+    if "photos" in given and (why := phone_photos.count_problem(given["photos"])):
+        return why
+    return _reply_problem(given) if given.get("item") else None
+
+
+def _reply_problem(given: Mapping[str, str]) -> str | None:
+    if not TASK_ID.fullmatch(given["item"]):
+        return "item must be a task id (task:<day>/<id>)"
+    if extra := sorted(set(given) - {"item", "text", "photos"}):
+        return f"a reply takes only item, text and photos, not {extra[0]}"
     return None
 
 
@@ -149,7 +171,7 @@ def _given(raw: str) -> dict[str, str] | Result:
     if not isinstance(given, dict) or not all(isinstance(v, str) for v in given.values()):
         return usage("the input must be a JSON object of strings")
     if unknown := sorted(set(given) - KEYS):
-        return usage(f"compose takes text, hint, project, window and item, not {unknown[0]}")
+        return usage(f"compose takes text, hint, project, window, item and photos, not {unknown[0]}")
     if why := _field_problem(given):
         return usage(why)
     return given
@@ -163,9 +185,18 @@ def parse(argv: Sequence[str], raw: str) -> Compose | Result:
     given = _given(raw)
     if isinstance(given, Result):
         return given
-    command, late = options
+    photos = int(given.get("photos") or 0)
+    if bool(photos) != bool(options.photos_dir):
+        return usage("photos in the arguments and --photos <folder> go together")
     fields = {key: given.get(key, "") for key in ("hint", "project", "window", "item")}
-    return Compose(text=given.get("text", ""), command=command, late=late, **fields)
+    return Compose(
+        text=given.get("text", ""),
+        command=options.command,
+        late=options.late,
+        photos=photos,
+        photos_dir=options.photos_dir,
+        **fields,
+    )
 
 
 # ---- the item ----------------------------------------------------------------------------------------------
@@ -209,9 +240,30 @@ def _late_action(title: str) -> str:
     return f"Accept the task you sent from the phone (it reached the Mac late): {title}"
 
 
-def _file(book: ledger.Ledger, compose: Compose) -> Result:
+@dataclass
+class _Photos:
+    """A compose's photos: read from the relay's folder only once the compose is known not to be a retry
+    (whose folder may be gone), and the files keeping them made (taken back unless its write lands)."""
+
+    state_dir: Path
+    compose: Compose
+    made: list[Path] = field(default_factory=list)
+
+    def keep(self, item_id: str) -> None:
+        compose = self.compose
+        if not compose.photos:
+            return
+        try:
+            sources = phone_photos.inbox(Path(compose.photos_dir), compose.photos)
+            self.made += phone_photos.keep(self.state_dir, item_id, compose.command, sources)
+        except phone_photos.PhotoError as error:
+            raise _Done(Result(PHOTOS, item=compose.item or None, error=str(error))) from error
+
+
+def _file(book: ledger.Ledger, compose: Compose, photos: _Photos) -> Result:
     items = book["items"]
     task_id = ledger.next_task_id(items)
+    photos.keep(task_id)
     title = title_of(compose.text)
     via = f"{ledger.USER_EVIDENCE} {ledger.PHONE_COMPOSE_NOTE}"
     item = ledger.fresh_item(task_id, ledger.TASK_KIND, title, "", {"ask": compose.text, "via": via})
@@ -224,6 +276,7 @@ def _file(book: ledger.Ledger, compose: Compose) -> Result:
         via=approvals.PHONE_VIA,
         command=compose.command,
         filed=state,
+        photos=compose.photos,
         **_extras(compose),
     )
     if compose.late:
@@ -233,11 +286,12 @@ def _file(book: ledger.Ledger, compose: Compose) -> Result:
     return Result(OK, item=task_id, state=state)
 
 
-def _reply(book: ledger.Ledger, compose: Compose) -> Result:
+def _reply(book: ledger.Ledger, compose: Compose, photos: _Photos) -> Result:
     item = book["items"].get(compose.item)
     if not isinstance(item, dict) or composed(item) is None:
         why = f"{compose.item} is gone, or is not an item you sent from the phone"
         raise _Done(Result(GONE, item=compose.item, error=why))
+    photos.keep(compose.item)
     ledger.record(
         item,
         NOTE_EVENT,
@@ -245,36 +299,47 @@ def _reply(book: ledger.Ledger, compose: Compose) -> Result:
         via=approvals.PHONE_VIA,
         command=compose.command,
         about="reply",
+        photos=compose.photos,
     )
     return Result(OK, item=compose.item, state=NOTED)
 
 
-def _write(book: ledger.Ledger, compose: Compose) -> Result:
+def _write(book: ledger.Ledger, compose: Compose, photos: _Photos) -> Result:
     earlier = _earlier(book["items"], compose.command)
     if earlier is not None:
         raise _Done(earlier)
-    return _reply(book, compose) if compose.item else _file(book, compose)
+    return _reply(book, compose, photos) if compose.item else _file(book, compose, photos)
 
 
 # ---- telling the orchestrator ------------------------------------------------------------------------------
+
+
+def _with_photos(compose: Compose, result: Result) -> str:
+    """ "with 2 photos (in <folder>)" for a compose that brought any, which the orchestrator reads to route it
+    and bosun delegate copies where the window reads them; else ""."""
+    if not (compose.photos and result.photos):
+        return ""
+    return f" with {compose.photos} photo{'s' if compose.photos > 1 else ''} (in {result.photos})"
 
 
 def summary(compose: Compose, result: Result) -> str:
     """The event's summary: what I sent and what bosun made of it, starting at its verb as every phone
     answer's does (the event's line, and the message with events off, say "you" before it)."""
     if compose.item:
-        return f"replied on the phone about {compose.item} ({NOT_APPROVAL}):"
+        return f"replied on the phone about {compose.item}{_with_photos(compose, result)} ({NOT_APPROVAL}):"
     hints = "; ".join(f"{key} {value}" for key, value in _extras(compose).items())
     accepted = "accepted on the phone" if result.state == ACCEPTED else "proposed: it reached the Mac late"
-    return f"sent from the phone ({result.item}, {accepted}{'; ' + hints if hints else ''}):"
+    sent = f"sent from the phone{_with_photos(compose, result)}"
+    return f"{sent} ({result.item}, {accepted}{'; ' + hints if hints else ''}):"
 
 
 def message(compose: Compose, result: Result, text: str) -> str:
     """The phone message the orchestrator gets with events off: the event's line, the words cut to fit
     (the whole of them are the task's ask)."""
-    room = MESSAGE_MAX - LINE_ROOM
+    line = f"From the phone, you {summary(compose, result)} "
+    room = MESSAGE_MAX - len(line)
     shown = text if len(text) <= room else text[: room - 1] + ELLIPSIS
-    return f"From the phone, you {summary(compose, result)} {shown}"
+    return line + shown
 
 
 def _tell(compose: Compose, result: Result, env: Mapping[str, str], deliver: Deliver) -> None:
@@ -290,15 +355,23 @@ def write(state_dir: Path, compose: Compose, env: Mapping[str, str], deliver: De
     """The compose recorded in the ledger at <state_dir>, then the orchestrator told of it."""
     if why := phone_message_problem(compose.text):
         return Result(REFUSED, item=compose.item or None, error=why)
+    photos = _Photos(state_dir, compose)
     ledger.configure(state_dir, events_enabled=env.get("BOSUN_EVENTS_ENABLED") == "1")
     ledger.configure_command("phone compose")
+    landed = False
     try:
         with ledger.locked_ledger(write=True) as book:
-            result = _write(book, compose)
+            result = _write(book, compose, photos)
+        landed = True
+        if compose.photos and result.item:
+            result = replace(result, photos=str(phone_photos.folder_of(state_dir, result.item)))
     except _Done as done:
         return done.result
     except WriteRefused as refused:
         return Result(NOT_LOCKED, error=f"the ledger takes no writes now ({refused})")
+    finally:
+        if not landed:
+            phone_photos.forget(photos.made)
     _tell(compose, result, env, deliver)
     return result
 

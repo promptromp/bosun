@@ -105,7 +105,8 @@ one bosun cannot use, because of what the conversation's own file says. Read on 
   `bosun sessions` shows no agent; `bosun send` and `bosun delegate` stop at "window is not running an agent"; every
   turn's report is logged as "one of Codex's helpers" and dropped, so no events and no table upkeep; the refusal of
   a second copy cannot see it; `bosun refresh` says "relaunch (not running)" and then leaves the pane alone because
-  it runs a command (`relaunch_in_window`), so nothing is killed. Degraded to useless, not dangerous.
+  it runs a command (`relaunch_in_window`), so nothing is killed (since 2026-12-08 it says the window is still
+  starting, as its launch runs, and leaves it alone without counting a failure). Degraded to useless, not dangerous.
 - The same test makes `bosun init` count no Codex prompts on a Mac whose Codex runs through the server
   (`prompt_history`).
 

@@ -85,7 +85,8 @@ first_look() {
   check "... says why" says "your usual first prompt is 09:10" "$out"
   check "... says how sessions handle permissions" says "auto mode" "$out"
   check "... says what sudo is for" says "sudo pmset repeat wakeorpoweron MTWRF 08:31:00" "$out"
-  check "... the menu bar app, which has a publisher here, is in it" says "bosun app install   adds bosun.app to ~/Applications" "$out"
+  check "... the menu bar app, which has a publisher here, is in it" says "    bosun app install" "$out"
+  check "... with what it does" says "adds bosun.app to ~/Applications" "$out"
   check "... and nothing says there is no build to install" absent "no signed build to install" "$out"
   check "... and changed nothing" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ]' _ "$HOME/.local/bin/bosun" "$CONFIG"
 }
@@ -123,7 +124,10 @@ a_morning() {
   echo "a morning: the windows come up"
   check "the morning run succeeds" bash -c '"$HOME/.local/bin/bosun" morning --awake-minutes 1 >"$1" 2>&1 || { tail -8 "$1"; exit 1; }' _ "$out"
   check "the windows are up" bash -c '[ "$1" = "api checkin orchestrator " ] || { echo "windows: $1"; exit 1; }' _ "$(windows)"
-  check "a morning is idempotent" bash -c '"$HOME/.local/bin/bosun" morning --awake-minutes 1 >/dev/null 2>&1 && [ "$1" = "api checkin orchestrator " ]' _ "$(windows)"
+  # Right after the first, whose windows may still be starting (bosun refresh leaves those alone); its output
+  # shown when it fails, and the windows read after it.
+  check "a morning is idempotent" bash -c '"$HOME/.local/bin/bosun" morning --awake-minutes 1 >"$1" 2>&1 || { tail -8 "$1"; exit 1; }' _ "$HOME/morning-again.txt"
+  check "... and the same windows are up" bash -c '[ "$1" = "api checkin orchestrator " ] || { echo "windows: $1"; exit 1; }' _ "$(windows)"
   check "bosun stop ends the session" bash -c '"$HOME/.local/bin/bosun" stop >/dev/null 2>&1; ! tmux -L bosun has-session -t "=bosun" 2>/dev/null'
 }
 
@@ -276,7 +280,7 @@ the_wizard_quit() {
   check "the menu bar app is asked, in init's words, and Yes puts it in the plan" python3 "$DRIVE" "$out" \
     "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" "wake by itself" "<enter>" \
-    "Add bosun to the menu bar, and start it when you log in?" "y" "call this Mac" "<enter>" "bosun app install   adds bosun.app to ~/Applications" "q" -- "$BOSUN" init
+    "Add bosun to the menu bar, and start it when you log in?" "y" "call this Mac" "<enter>" "adds bosun.app to ~/Applications" "q" -- "$BOSUN" init
   check "... and No leaves it out" bash -c 'python3 "$1" "$2" "Which repos" "<enter>" "When should" "<enter>" "How proactive" "<enter>" "Which model" "<enter>" "stronger model advise" "<enter>" \
     "handle permissions" "<enter>" "wake by itself" "<enter>" "Add bosun to the menu bar, and start it when you log in?" "n" "Start bosun when you log in?" "n" "call this Mac" "<enter>" "nothing has changed yet" "q" -- "$3" init &&
     ! grep -q "adds bosun.app to ~/Applications" "$2"' _ "$DRIVE" "$out" "$BOSUN"

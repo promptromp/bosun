@@ -22,6 +22,7 @@ import decisions
 import delegate_attach
 import knowledge_query
 import knowledge_store
+import phone_photos
 import workstreams
 
 
@@ -552,29 +553,76 @@ def window_harness(window: str, entry: Mapping[str, Any] | None = None) -> str:
     )
 
 
+def state_dir() -> Path:
+    return Path(os.environ.get("BOSUN_STATE_DIR") or Path.home() / ".local" / "state" / "bosun")
+
+
+def readable_folder(window: str, directory: str | None, refusal: Callable[[str], str]) -> str:
+    """The folder of <window> (<directory>, else the one bosun sessions lists for it), whose worktrees folder
+    its agent reads without asking; refused (<refusal> given the agent's name) for an agent not given it."""
+    entry = window_entry(window)
+    folder = directory or str(entry.get("dir") or "")
+    if not folder:
+        raise DelegateError(f"bosun sessions lists no window {window}, so there is nowhere to copy to")
+    agent = agent_state.AGENTS.get(window_harness(window, entry))
+    if agent is None or not agent.PROFILE.reads_worktrees_folder:
+        raise DelegateError(refusal(agent.PROFILE.display_name if agent else "its agent's"))
+    return folder
+
+
+def readers() -> str:
+    """The agents whose windows read their worktrees folder, by name: "Claude Code or Codex"."""
+    names = [a.PROFILE.display_name for a in agent_state.AGENTS.values() if a.PROFILE.reads_worktrees_folder]
+    return " or ".join(names)
+
+
 def attach_files(paths: list[str], ids: list[str], window: str, directory: str | None = None) -> list[Path]:
     """The copies of <paths> made where <window> reads them without asking (in
     <directory>, else the folder bosun sessions lists for it): its worktrees folder (lib/delegate_attach.py).
     Refused for a window whose agent is not given that folder, which would stop to ask before it read one."""
-    entry = window_entry(window)
-    folder = directory or str(entry.get("dir") or "")
-    if not folder:
-        raise DelegateError(
-            f"--attach: bosun sessions lists no window {window}, so there is nowhere to copy to"
-        )
-    agent = agent_state.AGENTS.get(window_harness(window, entry))
-    if agent is None or not agent.PROFILE.reads_worktrees_folder:
-        name = agent.PROFILE.display_name if agent else "its agent's"
-        raise DelegateError(
+    folder = readable_folder(
+        window,
+        directory,
+        lambda name: (
             f"--attach: {name} windows are not given their worktrees folder, so {window} would stop to ask "
             "before it read the file; say where it is in the task's text instead"
-        )
-    state_dir = Path(os.environ.get("BOSUN_STATE_DIR") or Path.home() / ".local" / "state" / "bosun")
+        ),
+    )
     try:
-        copies = delegate_attach.attach(paths, folder, ids, state_dir, os.environ)
+        return delegate_attach.attach(paths, folder, ids, state_dir(), os.environ)
     except delegate_attach.AttachError as error:
         raise DelegateError(str(error)) from error
-    return copies
+
+
+def copies_for(
+    ids: list[str], window: str, directory: str | None, paths: list[str], *, update: bool = False
+) -> tuple[list[Path], list[Path]]:
+    """What a hand-over (or with <update> an update) to <window> takes along: --attach's <paths>, and the
+    photos sent from the phone with the items <ids> (lib/phone_photos.py). An item with photos is refused,
+    before anything is copied, for a window whose agent cannot read them (the owner's choice,
+    decision:task:2026-12-08/1amcsr/hv7645). The copies the task lists (a hand-over: every photo; an update:
+    only those new to the window), and the copies this run made, which a hand-over not delivered takes
+    back."""
+    photos = phone_photos.of(state_dir(), ids)
+    folder = ""
+    if photos:
+        folder = readable_folder(
+            window,
+            directory,
+            lambda name: (
+                f"{' '.join(ids)} has photos from the phone, and {name} windows are not given their "
+                f"worktrees folder, so {window} could not read them; hand it to a {readers()} window"
+            ),
+        )
+    made = attach_files(paths, ids, window, directory) if paths else []
+    if not photos:
+        return made, made
+    try:
+        placed = delegate_attach.place_photos(photos, folder, ids, state_dir())
+    except delegate_attach.AttachError as error:
+        delegate_attach.remove(made)
+        raise DelegateError(str(error)) from error
+    return made + (placed.made if update else placed.all), made + placed.made
 
 
 def delivered(copies: list[Path], deliver: Callable[[], int]) -> int:
@@ -771,11 +819,13 @@ def send_update(args: argparse.Namespace) -> int:
         raise DelegateError(found.stderr.strip().removeprefix("ledger: ") or f"no ledger item {args.update}")
     delegation = json.loads(found.stdout)
     details = read_details(args.details)
-    copies = (
-        attach_files(args.attach, [args.update], args.window or delegation["window"]) if args.attach else []
+    listed, copies = (
+        ([], [])
+        if args.print
+        else copies_for([args.update], args.window or delegation["window"], None, args.attach, update=True)
     )
-    if copies:
-        details = f"{details}\n\n{delegate_attach.lines(copies)}"
+    if listed:
+        details = f"{details}\n\n{delegate_attach.lines(listed)}"
     if args.window:
         return delivered(copies, lambda: move(args, delegation, details))
     return delivered(copies, lambda: deliver_update(args, delegation, details))
@@ -876,12 +926,13 @@ def read_details(details: str) -> str:
     return text
 
 
-def attach_for(args: argparse.Namespace) -> list[Path]:
-    """The copies of --attach's files for a hand-over, where its window reads them (none for --print)."""
+def attach_for(args: argparse.Namespace) -> tuple[list[Path], list[Path]]:
+    """The copies of --attach's files and the items' photos for a hand-over, where its window reads them (none
+    for --print): those the task lists, and those this run made."""
     window = target_window(args)
-    if not (args.attach and window):
-        return []
-    return attach_files(args.attach, args.id, window, args.new[1] if args.new else None)
+    if window is None or args.print:
+        return [], []
+    return copies_for(args.id, window, args.new[1] if args.new else None, args.attach)
 
 
 def main(argv: list[str]) -> int:
@@ -899,8 +950,8 @@ def main(argv: list[str]) -> int:
     items = check_ids(args.id, chosen)
     if target_window(args) and not args.again:
         check_not_awaiting(args.id)
-    copies = attach_for(args)
-    args.attached = delegate_attach.lines(copies) if copies else ""
+    listed, copies = attach_for(args)
+    args.attached = delegate_attach.lines(listed) if listed else ""
     code = delivered(copies, lambda: hand_over(args, chosen, brief_pack(items)))
     if code == 0:
         record_delegation(args)

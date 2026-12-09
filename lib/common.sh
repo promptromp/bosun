@@ -1216,6 +1216,7 @@ orchestrator_extra_settings() { # [<conversation>]
     bridge_hook_settings "$BOSUN_ORCHESTRATOR"
     events_prompt_hook_settings
     install_read_settings
+    photos_read_settings
     approval_record_settings
   } | merge_settings
 }
@@ -1258,6 +1259,14 @@ install_read_settings() {
   [ -d "$BOSUN_INSTALL-versions" ] && dirs+=("$BOSUN_INSTALL-versions")
   # An absolute path is written //<path> in a permission rule.
   jq -cn '{permissions: {allow: [$ARGS.positional[] | "Read(/\(.)/**)"]}}' --args "${dirs[@]}"
+}
+
+# The orchestrator may read the photos sent from the phone (lib/phone_photos.py), to route their item (the
+# owner's choice, decision:task:2026-12-08/1amcsr/f7krmk): a Read rule for that folder only, as for the install.
+# A repo window gets its copies in its own worktrees folder from bosun delegate instead.
+photos_read_settings() {
+  # An absolute path is written //<path> in a permission rule.
+  jq -cn --arg dir "$BOSUN_STATE_DIR/phone-attachments" '{permissions: {allow: ["Read(/\($dir)/**)"]}}'
 }
 
 # The orchestrator's PreToolUse guard (`bosun guard`, lib/guard.py), from the bosun that launches the window

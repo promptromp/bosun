@@ -417,7 +417,9 @@ def closing(answers: Answers, started: bool) -> str:
     else:
         first, rest = "bosun is set up.", f"It starts by itself {when}."
         rows = (("Start it now", "bosun start"), *CLOSING_COMMANDS)
-    return "\n".join(["", term_look.done(first, rest), "", *term_look.commands(rows)])
+    fits = len(f"{first} {rest}") <= init_plan.LINE_WIDTH
+    said = term_look.done(first, rest) if fits else f"{term_look.done(first)}\n{rest}"
+    return "\n".join(["", said, "", *term_look.commands(rows)])
 
 
 def run_wizard(facts: Facts, config_dir: Path) -> int:

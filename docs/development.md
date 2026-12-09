@@ -556,6 +556,13 @@ names the part looks whatever the version.
 To add a check to a suite, put it in the part it belongs to (or a new one: a `part` line, its `part_<id>`, and a
 `minutes` line in `tests/vm_selection.txt`), and name in that part's `covers` the files it rests on.
 
+A suite that keeps a run's screens or pictures on this Mac puts them in a folder of its own,
+`<suite>-<YYYYMMDD>-<HHMMSS>` under `BOSUN_SANDBOX_KEEP` (`~/Library/Logs/bosun-sandbox`), about 18 MB a run with
+pictures. Before each suite run, `tests/sandbox/mac.sh` deletes all but the newest five of them, newest by the time in
+their names across the suites (`tools/sandbox_keep.py`; `BOSUN_SANDBOX_KEEP_RUNS=<n>` keeps another number, and
+`--list` deletes nothing). Only folders whose whole name has that shape are touched, so `BOSUN_SANDBOX_KEEP` may name
+a folder that holds other things; to keep a run's pictures for longer, copy them out.
+
 ### The menu bar app: `tests/sandbox.sh mac app [--from build|release]`
 
 `tests/app_e2e.sh` in a clone with its desktop session (the status item needs one; a clone started with
@@ -1044,7 +1051,7 @@ gallery from `phone/build.sh gallery` was sent to the owner; it does not wait fo
 [the phone's layout checks](design/phone-layout.md).
 
 - `layout` runs `LayoutStressUITests` on the simulators "bosun Layout iPhone SE" and "bosun Layout iPad" (made the
-  first time): every screen of `phone/UITests/LayoutScreens.swift` in the stress fixture (`-bosunDemoStress`: the
+  first time; `LAYOUT_PHONE` and `LAYOUT_PAD` name others, so that a second worktree's run does not share them): every screen of `phone/UITests/LayoutScreens.swift` in the stress fixture (`-bosunDemoStress`: the
   longest names bosun sends), at the default and the largest text size, scrolled to its foot. It fails on a text the
   app's measuring reports cut or wrapped, a button squeezed into a column, and an overlap at rest. A fault that
   another task fixes is an expected failure naming that task (`LayoutScreens.known`); that task's pull request

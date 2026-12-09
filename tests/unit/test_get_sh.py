@@ -238,6 +238,31 @@ CREDENTIAL_FORMS = [
 ]
 
 
+class Intro(Source):
+    """The installer's opening words: fixed lines (get.sh is plain sh, with no wrapping of its own), so each
+    must fit Terminal.app's 80 columns, its default, and the paragraph must not end on a word alone."""
+
+    def intro(self, kind: str) -> list[str]:
+        done = subprocess.run(
+            ["sh", "-c", '. "$1"; KIND="$2"; DRY_RUN=0; intro', "_", str(self.source), kind],
+            env={**clean_env(), "NO_COLOR": "1", "LANG": "en_US.UTF-8"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    def test_each_line_fits_80_columns_and_the_last_is_more_than_a_word(self) -> None:
+        for kind in ("new", "unfinished", "link"):
+            with self.subTest(kind=kind):
+                lines = self.intro(kind)
+                self.assertGreater(len(lines), 2, lines)  # the header, then the paragraph
+                for line in lines:
+                    self.assertLessEqual(len(line), 78, line)
+                self.assertGreater(len(lines[-1].split()), 1, lines)
+
+
 class Shown(Source):
     """`shown`: a repository address as get.sh prints it, with no secret in it."""
 

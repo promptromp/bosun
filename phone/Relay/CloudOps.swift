@@ -21,19 +21,22 @@ enum CloudOps {
   }
 
   /// The records of `type` matching `predicate` in the default zone, following cursors; a record that fails to
-  /// read is left out. `limit`: at most that many, and no more pages than needed for them.
+  /// read is left out. `limit`: at most that many, and no more pages than needed for them. `keys`: only those
+  /// fields (a Command's read never downloads its photos).
   static func records(
     _ database: CKDatabase, _ type: String, _ predicate: NSPredicate, sortKey: String? = nil,
-    ascending: Bool = true, limit: Int? = nil
+    ascending: Bool = true, limit: Int? = nil, keys: [String]? = nil
   ) async throws -> [CKRecord] {
     let ckQuery = CKQuery(recordType: type, predicate: predicate)
     if let sortKey { ckQuery.sortDescriptors = [NSSortDescriptor(key: sortKey, ascending: ascending)] }
     let pageSize = limit ?? CKQueryOperation.maximumResults
     var found: [CKRecord] = []
-    var (results, cursor) = try await database.records(matching: ckQuery, resultsLimit: pageSize)
+    var (results, cursor) = try await database.records(
+      matching: ckQuery, desiredKeys: keys, resultsLimit: pageSize)
     found += results.compactMap { try? $0.1.get() }
     while let pageCursor = cursor, limit.map({ found.count < $0 }) ?? true {
-      (results, cursor) = try await database.records(continuingMatchFrom: pageCursor, resultsLimit: pageSize)
+      (results, cursor) = try await database.records(
+        continuingMatchFrom: pageCursor, desiredKeys: keys, resultsLimit: pageSize)
       found += results.compactMap { try? $0.1.get() }
     }
     return limit.map { Array(found.prefix($0)) } ?? found
@@ -43,7 +46,20 @@ enum CloudOps {
   static func requestedCommandRecords(_ database: CKDatabase, deployment: String) async throws -> [CKRecord] {
     let predicate = NSPredicate(
       format: "deployment == %@ AND state == %@", deployment, CommandState.requested.rawValue)
-    return try await records(database, RecordType.command, predicate, sortKey: "requestedAt", ascending: true)
+    return try await records(
+      database, RecordType.command, predicate, sortKey: "requestedAt", ascending: true,
+      keys: RecordCodec.commandKeys)
+  }
+
+  /// One record by name with only the fields `keys` names; nil when it is gone.
+  static func record(_ database: CKDatabase, named name: String, keys: [String]) async throws -> CKRecord? {
+    let id = CKRecord.ID(recordName: name)
+    guard let result = try await database.records(for: [id], desiredKeys: keys)[id] else { return nil }
+    do {
+      return try result.get()
+    } catch let ckError as CKError where ckError.code == .unknownItem {
+      return nil
+    }
   }
 
   /// Saves one record and returns the server's copy. The call throws only for the whole request; the record's
@@ -66,11 +82,14 @@ enum CloudOps {
     }
   }
 
-  /// Sets a command's outcome on its record and saves it (fails if the record changed since it was read).
+  /// Sets a command's outcome on its record and saves it (fails if the record changed since it was read); with
+  /// `clearPhotos`, the same save takes its photos out of iCloud.
   static func finish(
-    _ database: CKDatabase, _ record: CKRecord, state: CommandState, result: String, at finishedAt: Date
+    _ database: CKDatabase, _ record: CKRecord, state: CommandState, result: String, at finishedAt: Date,
+    clearPhotos: Bool = false
   ) async throws {
     RecordCodec.setOutcome(record, state: state, result: result, at: finishedAt)
+    if clearPhotos { RecordCodec.clearPhotos(record) }
     _ = try await database.save(record)
   }
 }

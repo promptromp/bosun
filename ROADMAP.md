@@ -389,7 +389,10 @@ throwaway container. Design note: [docs/design/init.md](docs/design/init.md).
 
 **Done (2026-10-30): one-line install.** `curl ... get.sh | sh` puts bosun in
 `~/.local/share/bosun` and starts `bosun init`; run again, it updates. `tests/sandbox.sh mac` runs
-the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean GitHub macOS runner.
+the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean GitHub macOS runner. Since
+2026-12-08 the folders a VM suite keeps on this Mac for a run's screens and pictures
+(`~/Library/Logs/bosun-sandbox/<suite>-<when>`, about 18 MB a run) are pruned to the newest five before each run
+(`tools/sandbox_keep.py`).
 
 **Done (2026-12-08): the wizard walked on a real Mac.** The `run` suite's `wizard` part takes bosun off, then
 walks `curl | sh`'s `bosun init` in a real terminal (in the VM, Terminal.app on the clone's desktop; on CI's runner a
@@ -470,6 +473,8 @@ handled and tested:
 - `bosun refresh` opened a window whose folder was gone in another folder;
 - a window whose agent was not installed became a plain shell with nothing to say why;
 - two `start` or `refresh` runs at once (the morning job and one you typed) could add windows twice;
+- a `start` or `refresh` right after another (a second morning run) counted a window still starting as one
+  that could not be relaunched, and the run ended "needs attention" (fixed 2026-12-08: left alone);
 - two `bosun init` runs at once wrote over each other;
 - a `bosun.env` that did not parse was read up to the error, and `bosun doctor` said nothing of a key
   bosun does not read or a word in a number;
@@ -658,6 +663,12 @@ check on the iPad ([the next build](docs/design/phone.md#the-next-build)). Since
 branch `phone-ipad-followups`): in a narrow iPad window a card's answers stack rather than cut "Use recommended", and
 the whole UI suite runs on an iPad too. The stacked answers need a TestFlight build.
 
+**In review (2026-12-08): the phone's UI tests pass on an iPhone SE** (task:2026-12-08/5dxkmq, branch
+`phone-small-screen`). On main with #221 (Waiting's fold), eleven tests failed on the SE. Eight assumed a big screen
+and are fixed in the tests: they scroll to what the SE puts off screen, both ways, and wait for its first row. One was
+a real fault: the Schedule editor's days were 42 points wide, below Apple's 44-point tap minimum; on a small iPhone
+they now sit in two rows (four and three). The two compose tests are #217's (task:2026-12-08/0mtq9a).
+
 **In review (2026-12-08): an item's thread follows while it is open** (task:2026-12-08/2mr6nc, branch
 `phone-thread-fixes`). Seen on TestFlight 20261208.434: a reply sent on an item vanished for a while and came back,
 bosun's answers and the reply's "filing" did not move until you left the page, and an item read "waits on you" with
@@ -697,6 +708,21 @@ then Face ID, and the words go as the compose sheet's Send sends them, to the Ma
 take compose; Siri says "Sent to Home" or why not. Also in Spotlight and Shortcuts as "New for bosun". It needs a
 TestFlight build; its device checks are [the next build](docs/design/phone.md#the-next-build)'s item 11 (whether Face
 ID shows over Siri, and whether Messages claims "Tell bosun").
+
+**In review (2026-12-08): one chat composer** (task:2026-12-08/kpgg7q, branch `phone-composer`,
+[design](docs/design/phone-composer.md)). The item thread's reply box and the compose sheet's editor, Dictate pill
+and Send bar became one `ChatComposer`, the card the owner chose: the field across the whole width, growing to eight
+lines (fewer at the largest sizes), the mic and Send under it, at the foot of both. Left: photos, by the owner's
+choice later (task:2026-12-08/1amcsr: + at the tool row's left end, CloudKit assets, the relay's inbox, the window's
+copy; its open questions first). It needs a TestFlight build.
+
+**In review (2026-12-08): photos in the composer** (task:2026-12-08/1amcsr, branch `phone-photos`,
+[design](docs/design/phone-composer.md#photos-transport-and-how-a-window-reads-them-built)). + in the composer (library
+or camera), up to four photos, 2048 px without metadata; the relay fetches them after its claim and clears them from
+iCloud in the finish; bosun keeps them with the item, the orchestrator reads them, `bosun delegate` copies them to a
+Claude Code or Codex window (agy refused), and the morning prunes them 14 days after the item ends. Needs a CloudKit
+schema deploy (`Command.photos`), `bosun update`, a relay build and TestFlight; device checks are
+[the next build](docs/design/phone.md#the-next-build)'s item 12.
 
 **In review (2026-12-08): the phone's layout checks** (task:2026-12-08/xwtm96, branch `phone-layout-stress`,
 [design](docs/design/phone-layout.md)). Overflowing pills and cut text reached TestFlight because the demo's names

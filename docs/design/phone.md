@@ -468,6 +468,9 @@ From the TestFlight builds' reviews, in order:
      Mac asleep reads "queued", and lands proposed when the Mac reads it more than an hour later.
    - **Offline:** in Airplane Mode the row reads "waiting for network"; turning the network on sends it without
      opening the sheet again (a `compose-flush` line in `watch`).
+   - **Long names** (task:2026-12-08/0mtq9a): the sheet's To chip shows the Mac's own long name on one line, cut in
+     the middle; From you's pill says "working" with the window under the title; both at the largest text size. The
+     compose circle goes while a list scrolls down and comes back when it stops or turns back (decision trmhas).
    - **Cancel** on a queued compose, then once racing the relay's claim: the loser shows "Too late to cancel: the
      Mac took it." (`compose-cancel-lost`), and nothing runs twice.
    - **A reply** on an item: the faded bubble, then the Mac's thread with it; it never answers a Needs-you card.
@@ -491,6 +494,13 @@ From the TestFlight builds' reviews, in order:
     - **Spotlight and Shortcuts:** "New for bosun" asks for the words in a text field and sends them the same way.
     - **The errors:** no Mac that takes compose ("Update bosun on the Mac"), Airplane Mode ("Saved on this phone",
       then sent when the network is back), and words starting with `/`.
+12. **Photos on a device** (task:2026-12-08/1amcsr; after the schema deploy of `Command.photos`, the bosun, relay
+    and TestFlight builds that bring it): + to Home, none to a Mac with an older relay; four photos from the library
+    and one from the camera (the camera's permission prompt); a reply with a photo; Airplane Mode, then the network
+    back, sends them; Edit and Send again keep them; Cancel and a compose expired after a day leave no photos in
+    iCloud (the record in the CloudKit console). On the Mac: the files in `phone-attachments/<item>/`, the
+    orchestrator reading one without a prompt, a Claude Code and a Codex window reading their copy without a prompt
+    (a live VM run), an agy window refused.
 
 Smaller items left for later, each to check again since some may be moot:
 

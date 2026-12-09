@@ -8,9 +8,9 @@ showed:
 | --- | --- | --- |
 | The "waits on you" pill squeezing the From you title to a few words | Waiting, From you | the in-app measuring (`besidePill`) |
 | The Mac's name wrapping in the compose sheet's To picker | the compose sheet | the in-app measuring (`control`) at the default size, the column rule at the largest |
-| The Dictate button wrapping letter by letter at the largest text size | the compose sheet | the in-app measuring (`control`) and the column rule |
+| The Dictate button wrapping letter by letter at the largest text size | the compose sheet | the in-app measuring (`control`) and the column rule, until the chat composer replaced it with a mic button (task:2026-12-08/kpgg7q) |
 | The compose circle covering the last row | Waiting | the overlap check, at the foot of the list (the stress fixture's foot clears it today; the check holds it there) |
-| A long reply running past the reply field's rounded ends | a composed item's page | the in-app measuring (`capsuleField`) |
+| A long reply running past the reply field's rounded ends | a composed item's page | the in-app measuring (`capsuleField`), until the field became a rounded rectangle (task:2026-12-08/kpgg7q) |
 
 Their first run found one more, nobody's yet: History's outcome pills cut to a word at the largest size, which
 the shared `Pill` fixes here.
@@ -71,12 +71,15 @@ The rules (`LayoutRules.fault`), by kind:
 
 **Overlap** is checked by the UI test from the accessibility tree, at rest: no two buttons in the screen's
 content (between the navigation bar and the tab bar) overlap, and at the foot of a scrolled list a floating
-button (the compose circle, the compose sheet's pinned Send: `LayoutScreens.floating`) covers nothing. Mid-list
+button (the compose circle; the chat composer's Send, mic, + and photos, pinned at the foot of the compose sheet and
+of an item's thread: `LayoutScreens.floating`) covers nothing. Mid-list
 a floating button over a row is the pattern (Mail's is the same); the last row must clear it, or it can never be
 tapped. The geometry is `LayoutRules.overlaps` and `LayoutRules.overlapFaults`.
 
 `LayoutStressUITests` runs every screen of the gallery's list (`LayoutScreens.swift`) with the stress fixture at
-the default and the largest text size, scrolls each to its foot and fails on a fault (`phone/build.sh layout`:
+the default and the largest text size, scrolls each to its foot (each swipe starts in the content above the pinned
+composer, `LayoutScreens.pinned`: from the screen's centre it can land on a composer made tall by photos, move
+nothing and read as the foot) and fails on a fault (`phone/build.sh layout`:
 the iPhone SE and the iPad's narrow column, about 20 minutes). A fault another task owns is an expected
 failure that names it (`LayoutScreens.known`), so that the check is green while that task's fix is pending, and
 reports the fix by passing; the task that fixes it removes its line.

@@ -117,6 +117,11 @@ set up and running." (or "bosun is set up.", with `bosun start` first) over a ta
   and a step of yours (!) is told from one that only says (-) by its mark, as "to do" was from "later".
   `bosun update` reads the check's lines for its blockers (`update_facts.preflight_blockers`), and leaves the
   mark out as it left the label.
+- **80 columns, Terminal.app's default.** The wizard's text and the plan break at 78 columns, between words,
+  through one helper (`init_plan.wrap`), and a paragraph never ends on a word alone: it breaks a little earlier,
+  in as many lines. A command of the plan's stays whole, for copying, with what it does under it when both do not
+  fit one line. `get.sh` cannot wrap, so its opening lines are fixed at 78 or fewer
+  (`tests/unit/test_init_wizard.py` and `test_get_sh.py` hold both to it).
 - **Colour only for a person at a terminal** ([no-color.org](https://no-color.org): `NO_COLOR`, `TERM=dumb`, not
   a terminal). `bosun init` shows `install.sh` and doctor through a pipe, so it passes `BOSUN_COLOR=1` to them
   when its own output is a terminal; `NO_COLOR` still wins. The sh copies decide it once, as they are sourced,

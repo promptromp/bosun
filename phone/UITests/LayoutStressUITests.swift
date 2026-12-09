@@ -28,13 +28,13 @@ final class LayoutStressUITests: XCTestCase {
         faults.formUnion(LayoutRules.columnFaults(all, screenWidth: width))
         if page == 0 { attach(run.app, "\(label)-\(screen.name)") }
       }
-      for fault in faults.sorted() { report("\(screen.name) (\(label)): \(fault)", fault: fault) }
+      for fault in faults.sorted() { report("\(screen.name) (\(label)): \(fault)") }
       run.app.terminate()
     }
   }
 
-  private func report(_ line: String, fault: String) {
-    if let known = LayoutScreens.known.first(where: { fault.hasPrefix($0.prefix) }) {
+  private func report(_ line: String) {
+    if let known = LayoutScreens.known.first(where: { line.hasPrefix($0.prefix) }) {
       let options = XCTExpectedFailure.Options()
       options.isStrict = false
       XCTExpectFailure("fixed by \(known.owner)", options: options) { XCTFail(line) }

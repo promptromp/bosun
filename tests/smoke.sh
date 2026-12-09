@@ -799,6 +799,13 @@ console_started() {
   return 1
 }
 has_windows() { [ "$(tmux -L "$SOCKET" list-windows -t =smoke -F '#{window_name}' 2>/dev/null | tr '\n' ' ')" = "$1" ]; }
+# launch_ended <window>: its (dry-run) launch has run, and its pane's first process is the plain shell it execs after
+# it. Until then refresh leaves the window alone as still starting, so a check of what refresh does to it waits.
+launch_ended() {
+  local pid
+  pid="$(tmux -L "$SOCKET" display -p -t "=smoke:$1" '#{pane_pid}')" && [ -n "$pid" ] &&
+    ! ps -o command= -p "$pid" | grep -q " launch "
+}
 # no_session: no tmux server on this run's socket, so no bosun session and nothing its windows ran. A section that
 # starts bosun's session (or needs none) begins with it: in a whole run the section before has stopped its session,
 # but a partial run (--only) or a shard may follow a section whose session a later section would have stopped,
@@ -2700,7 +2707,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2824,9 +2831,9 @@ check "... and an unknown hint is usage (2)" bash -c '
 pp ledger reply "$compose_item" "Handed to acme-web; it reproduces the failure first." >/dev/null
 check "ledger reply refuses an item not composed on the phone" fails_with "was not composed on the phone" \
   env BOSUN_STATE_DIR="$WORK/phone-proposal-state" "$BOSUN" ledger reply 'task:2026-12-07/abcdef' "hello"
-check "the report says compose is taken, and carries the item with its thread" bash -c '
+check "the report says compose with photos is taken (2), and carries the item with its thread" bash -c '
   BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone report --json </dev/null | jq -e --arg i "$3" "
-    .mac.status.compose == 1 and (.mac.status.items | map(.id) | index(\$i) != null) and
+    .mac.status.compose == 2 and (.mac.status.items | map(.id) | index(\$i) != null) and
     ([.mac.status.items[] | select(.id == \$i)][0] | .hint == \"task\" and .project == \"acme-web\"
       and ([.thread[] | .from] == [\"you\", \"bosun\"]))" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$compose_item"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
@@ -2863,6 +2870,7 @@ tmux -L "$SOCKET" send-keys -t "=smoke:alpha" "cd /" Enter
 wait_for 30 bash -c '[ "$(tmux -L "$1" display -p -t =smoke:alpha "#{pane_current_path}")" = / ]' _ "$SOCKET"
 "$BOSUN" refresh alpha >/dev/null 2>&1
 check "relaunch starts in the manifest directory" wait_for 30 bash -c '[ "$(tmux -L "$1" display -p -t "=smoke:alpha" "#{pane_current_path}")" = "$2" ]' _ "$SOCKET" "$REPO_A"
+wait_for 30 launch_ended alpha
 tmux -L "$SOCKET" split-window -d -t "=smoke:alpha" "sleep 600"
 check "refresh refuses to relaunch into a split window and fails" bash -c '! "$1" refresh alpha >"$2" 2>&1 && grep -q "split into several panes" "$2"' _ "$BOSUN" "$WORK/split.out"
 check "... and the other pane keeps running" bash -c 'tmux -L "$1" list-panes -t =smoke:alpha -F "#{pane_current_command}" | grep -qx sleep' _ "$SOCKET"
@@ -3090,6 +3098,32 @@ while read -r pid; do
   pkill -P "$pid" 2>/dev/null
   kill "$pid" 2>/dev/null
 done <"$FAKE_PIDS"
+
+section refresh-starting "a start or refresh leaves a window still starting alone (its launch runs, no session yet)" covers 'libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-morning'
+no_session
+"$BOSUN" start >/dev/null 2>&1
+wait_for 30 has_windows "alpha beta gamma "
+wait_for 30 launch_ended beta
+wait_for 30 launch_ended gamma
+# alpha's launch, as a start a moment before left it under load: the pane still runs its launch command, which
+# runs a process of its own (the launch's, or its agent's before a session), and no agent has a session yet. It
+# stays so until the server goes (the next section's no_session).
+tmux -L "$SOCKET" respawn-pane -k -t "=smoke:alpha" bash -c 'exec -a "bash -lic bosun launch alpha ; exec bash -l" bash -c "sleep 600; :"'
+starting_pane() { # alpha's pane pid, once it runs the launch above
+  local pid
+  pid="$(tmux -L "$SOCKET" display -p -t "=smoke:alpha" '#{pane_pid}')" &&
+    ps -o command= -p "$pid" | grep -q " launch alpha " && echo "$pid"
+}
+wait_for 30 starting_pane
+starting_pid="$(starting_pane)"
+# What the second morning run of a day runs (bosun morning: start --unless-active, then refresh). The settle
+# wait is short so that a relaunch that would wait for the pane fails at once instead of in 8 seconds.
+out="$(BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" start --unless-active 2>&1)"
+status=$?
+check "a start while a window still starts succeeds" bash -c '[ "$1" = 0 ] || { echo "exit $1: $2"; exit 1; }' _ "$status" "$out"
+check "... and says it leaves that window alone" contains "$out" "alpha: still starting (its launch runs, no session yet); leaving alone"
+check "... which runs its launch still, not replaced" test "$(starting_pane)" = "$starting_pid"
+check "... while a window with no agent and no launch is relaunched as before" contains "$out" "beta: relaunch Claude (not running)"
 
 # From here on the session has an orchestrator window.
 always_run

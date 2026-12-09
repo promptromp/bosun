@@ -67,21 +67,26 @@ struct FromYouRowView: View {
   let macs: [MacRecord]
   let seen: [String: Date]
   let now: Date
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  /// Two lines each; six at the accessibility sizes, where a line holds a word or two (as the Working row's).
+  private var lines: Int { typeSize.isAccessibilitySize ? 6 : 2 }
 
   var body: some View {
-    HStack(spacing: 12) {
+    PillBeside {
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+        // Its column's whole width before the measuring: a title wrapped at a long word is narrower than its column,
+        // which would read as a pill taking its room.
+        Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(lines)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .layoutAudit("from-you-title-\(row.id)", .besidePill, text: title, font: .body.weight(.semibold))
-        Text(second).font(.body).foregroundStyle(Palette.inkSoft).lineLimit(2)
+        Text(second).font(.body).foregroundStyle(Palette.inkSoft).lineLimit(lines)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
+    } pill: {
       let pill = FromYouPill.of(row, macs: macs, seen: seen, now: now)
-      Text(pill.words)
-        .font(.caption.weight(.semibold)).foregroundStyle(pill.text)
-        .padding(.horizontal, 9).padding(.vertical, 3)
-        .background(Capsule().fill(pill.ground))
-        .fixedSize()
+      Pill(words: pill.words, text: pill.text, ground: pill.ground, auditId: "from-you-pill-\(row.id)")
     }
     .layoutAuditRow()
     .padding(.vertical, 12)
@@ -102,8 +107,11 @@ struct FromYouRowView: View {
       let mac = FromYou.mac(pending.deployment, in: macs)
       return pending.words(mac: mac, macName: MacName.text(pending.deployment, macs: macs), now: now)
     case .item(let deployment, let item):
+      // The window an item is with goes here, beside the Mac: the pill says only "working".
       let name = MacName.text(deployment, macs: macs)
-      return "\(name) \u{00B7} \(item.summary ?? (item.state.isEmpty ? "filed" : item.state))"
+      let window = item.open ? item.workingIn.map { "with \(WindowLabel.text($0))" } : nil
+      let state = item.summary ?? (item.state.isEmpty ? "filed" : item.state)
+      return ([name] + (window.map { [$0] } ?? []) + [state]).joined(separator: " \u{00B7} ")
     }
   }
 }

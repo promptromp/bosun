@@ -7,7 +7,7 @@ struct LayoutScreen: Sendable {
   let args: [String]
   /// How many pages down the gallery shows at most (the checks go to the foot).
   var pages = 3
-  /// Types a long reply into the reply field first (a composed item's page).
+  /// A long reply in the reply field (a composed item's page).
   var reply = false
 }
 
@@ -24,7 +24,13 @@ enum LayoutScreens {
       name: "proposal", args: ["-bosunTab", "waiting", "-bosunOpen", "proposal:demo:compose00000000kim"]),
     LayoutScreen(name: "compose", args: ["-bosunTab", "compose"], pages: 2),
     LayoutScreen(
+      name: "compose-photos", args: ["-bosunTab", "compose", "-bosunComposerPhotos", "4"], pages: 2),
+    LayoutScreen(
       name: "item", args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd"], reply: true),
+    LayoutScreen(
+      name: "item-photos",
+      args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd", "-bosunComposerPhotos", "2"],
+      reply: true),
     LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
     LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
     LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),
@@ -38,17 +44,23 @@ enum LayoutScreens {
   /// Faults that another task fixes, by the start of the fault's line: an expected failure that names it, until
   /// that task's pull request removes its line here.
   static let known: [(prefix: String, owner: String)] = [
-    ("from-you-title-", "task 0mtq9a: the From you pill"),
-    ("compose-to-", "task 0mtq9a: the Mac's name in the To picker"),
-    ("compose-to:", "task 0mtq9a: the Mac's name in the To picker"),
-    ("compose-open covers", "task 0mtq9a: the compose circle over the last row"),
-    ("compose-dictate", "task kpgg7q: the composer's redesign"),
-    ("reply-text", "task 2mr6nc: the thread's reply field"),
-  ]
+    "attach", "mic", "send",
+  ].map { ("item-photos (largest): reply-\($0) covers reply-text", "task:2026-12-08/yfqvb4") }
 
-  /// Buttons that float over the content (the compose circle, the compose sheet's pinned Send): checked at the
-  /// foot of the list, where the content must clear them.
-  static let floating: Set<String> = ["compose-open", "compose-send"]
+  /// Buttons that float over the content (the compose circle, the chat composer's mic, Send, + and its photos with
+  /// their remove buttons, pinned at the foot of the compose sheet and of an item's thread): checked at the foot of the
+  /// list, where the content must clear them.
+  static let floating: Set<String> = Set(
+    ["compose-open"]
+      + ["compose", "reply"].flatMap { prefix in
+        ["send", "mic", "attach"].map { "\(prefix)-\($0)" }
+          + (1...4).flatMap { ["\(prefix)-photo-\($0)", "\(prefix)-photo-\($0)-remove"] }
+      })
+
+  /// The chat composer's parts, pinned at the foot of the compose sheet and of an item's thread: the page swipes
+  /// start above them.
+  static let pinned: Set<String> = floating.subtracting(["compose-open"])
+    .union(["compose-text", "reply-text"])
 
   static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
   static let standard = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
@@ -74,18 +86,15 @@ struct LayoutRun {
   static func launch(_ screen: LayoutScreen, size: [String]) -> LayoutRun {
     let app = XCUIApplication()
     app.launchArguments = LayoutScreens.base + screen.args + size + LayoutScreens.width
+    // The reply already in the field (`ComposerDemo.text`), never typed: typing leaves the keyboard up, which a swipe
+    // does not take down on an iPad, and a page read under it scrolls too little and seems to end mid-list.
+    if screen.reply { app.launchEnvironment["BOSUN_COMPOSER_TEXT"] = LayoutScreens.reply }
     app.launch()
     let run = LayoutRun(app: app)
     XCTAssertTrue(run.report.waitForExistence(timeout: 15), "\(screen.name): no layout report")
     if screen.reply {
-      let field =
-        app.textFields["reply-text"].exists ? app.textFields["reply-text"] : app.textViews["reply-text"]
-      if field.waitForExistence(timeout: 5) {
-        field.tap()
-        field.typeText(LayoutScreens.reply)
-        // The keyboard down again, so that the page is seen as it reads.
-        app.swipeDown()
-      }
+      let field = app.descendants(matching: .any)["reply-text"]
+      XCTAssertTrue(field.waitForExistence(timeout: 5), "\(screen.name): the reply")
     }
     run.settle()
     return run
@@ -139,7 +148,7 @@ struct LayoutRun {
     var before = elements().all.map(\.frame)
     visit(0, false)
     for page in 1..<max(limit, 1) {
-      app.swipeUp(velocity: .slow)
+      swipeContent()
       settle()
       let now = elements().all.map(\.frame)
       if now == before {
@@ -149,5 +158,24 @@ struct LayoutRun {
       visit(page, false)
       before = now
     }
+  }
+
+  /// A slow swipe up in the content above the chat composer pinned at the foot. The screen's centre, where
+  /// `swipeUp` starts, lies on the composer once photos make it tall (the SE, the iPad's column at the largest size),
+  /// and a swipe there moves nothing, which would read as the foot of a list never scrolled.
+  func swipeContent() {
+    let (all, area) = elements()
+    let composerTop = all.filter { LayoutScreens.pinned.contains($0.id) && area.intersects($0.frame) }
+      .map(\.frame.minY).min()
+    let bottom = min(composerTop ?? area.maxY, area.maxY)
+    let height = bottom - area.minY
+    guard height > 60 else {
+      app.swipeUp(velocity: .slow)
+      return
+    }
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    let start = origin.withOffset(CGVector(dx: area.midX, dy: area.minY + height * 0.85))
+    let end = origin.withOffset(CGVector(dx: area.midX, dy: area.minY + height * 0.1))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
   }
 }

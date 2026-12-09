@@ -1,4 +1,5 @@
-// The demo's composes (`-bosunDemoCompose`): Home, Work and Lab take compose; Home lists three items the phone sent
+// The demo's composes (`-bosunDemoCompose`): Home, Work and Lab take compose, and Home and Work photos too (Lab's relay
+// is older); Home lists three items the phone sent
 // (one a window works on with a reply unread, one whose message to someone waits on your Approve, one answered and
 // closed), and the phone holds one compose queued for Lab, whose last report is 20 minutes old.
 import Foundation
@@ -11,11 +12,29 @@ extension DemoData {
     macs.map { mac in
       guard ["Home", "Work", "Lab"].contains(mac.deployment) else { return mac }
       var taking = mac
-      taking.status.compose = 1
+      let photos = mac.deployment != "Lab"
+      taking.status.compose = photos ? 2 : 1
+      taking.status.composePhotos = photos ? 1 : nil
       taking.status.actions = CommandAction.allCases.map(\.rawValue)
       taking.status.projects = composeProjects
       if mac.deployment == "Home" { taking.status.items = composedItems(now: now) }
       return taking
+    }
+  }
+
+  /// The UI tests' long names: Home reports `macName`, and its first item is with `window`, with no reply unread, so
+  /// From you shows it working.
+  static func renamed(_ macs: [MacRecord], macName: String?, window: String?) -> [MacRecord] {
+    macs.map { mac in
+      guard mac.deployment == "Home" else { return mac }
+      var named = mac
+      if let macName { named.status.name = macName }
+      if let window, !named.status.items.isEmpty {
+        named.status.items[0].workingIn = window
+        named.status.items[0].summary = nil
+        named.status.items[0].thread = named.status.items[0].thread.filter { $0.from == .you }
+      }
+      return named
     }
   }
 
@@ -30,7 +49,7 @@ extension DemoData {
     total.hint = "task"
     total.project = "acme-exporter"
     total.workingIn = "api"
-    total.summary = "handed to api \u{00B7} running the tests"
+    total.summary = "running the tests"
     total.since = ago(1_500)
     total.updated = ago(240)
     total.children = [

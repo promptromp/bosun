@@ -115,10 +115,11 @@ enum PhoneCloud {
   /// was lost is not sent again (which could run the command twice): a record already there
   /// (`serverRecordChanged`, as `Outbox.send` takes it) counts as sent, and after any other error one read
   /// by its record ID decides; found, it is sent and the sheet polls it. Refused in demo mode.
-  static func send(_ command: Command) async throws -> Command {
+  /// `photos`: the files of a compose's photos, saved as the record's assets in the same save.
+  static func send(_ command: Command, photos: [URL] = []) async throws -> Command {
     guard let db else { throw CommandUnavailable(reason: AppMode.demo ? "Demo mode" : noContainer) }
     do {
-      _ = try await db.save(RecordCodec.record(command))
+      _ = try await db.save(RecordCodec.record(command, photos: photos))
       return command
     } catch let ckError as CKError where ckError.code == .serverRecordChanged {
       Recorder.note(
@@ -138,9 +139,18 @@ enum PhoneCloud {
 
   /// The command's current record, fetched by its record ID (no query); nil once it is not there.
   static func fetchCommand(id: String) async throws -> Command? {
+    try await commandRecord(id: id).flatMap(RecordCodec.command)
+  }
+
+  /// A command's record without its photos (`RecordCodec.commandKeys`: a re-read never downloads them); nil once
+  /// it is not there.
+  static func commandRecord(id: String) async throws -> CKRecord? {
     guard let db else { throw CloudUnavailable() }
+    let recordID = CKRecord.ID(recordName: Command.recordName(id))
+    let found = try await db.records(for: [recordID], desiredKeys: RecordCodec.commandKeys)
+    guard let result = found[recordID] else { return nil }
     do {
-      return RecordCodec.command(try await db.record(for: CKRecord.ID(recordName: Command.recordName(id))))
+      return try result.get()
     } catch let ckError as CKError where ckError.code == .unknownItem {
       return nil
     }

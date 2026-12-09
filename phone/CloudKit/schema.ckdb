@@ -69,6 +69,7 @@ DEFINE SCHEMA
         commandId       STRING,
         deployment      STRING QUERYABLE,
         finishedAt      TIMESTAMP,
+        photos          LIST<ASSET>,
         requestedAt     TIMESTAMP SORTABLE,
         result          STRING,
         state           STRING QUERYABLE,
