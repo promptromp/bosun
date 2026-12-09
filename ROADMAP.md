@@ -1175,8 +1175,9 @@ them, carried out by the check-in loop only after you answer, each worktree chec
 **Open:**
 
 - The decision has no parent item, so the orchestrator's policy reads it as one for it to carry out; the details say
-  bosun does it. A line in `policy.md` ("Decisions for me") naming decisions bosun applies itself would say it
-  where the orchestrator looks (wording the orchestrator acts on: a free-text test case with it).
+  bosun does it, and `worktrees apply` carries it out even when the orchestrator marked it applied first. A line in
+  `policy.md` ("Decisions for me") naming decisions bosun applies itself would say it where the orchestrator looks
+  (wording the orchestrator acts on: a free-text test case with it; task:2026-12-09/jkf839).
 - Worktrees beside repositories no window names (an old repo window's) are not looked at.
 - The VM suites' kept runs are pruned to the newest five by `tests/sandbox/mac.sh`; the disk alert names their
   folder but nothing offers to remove more.
