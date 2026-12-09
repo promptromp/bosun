@@ -33,6 +33,9 @@ Every morning on your days, bosun:
    records what it finds in the [ledger](ledger.md), hands review and fix tasks to the repo windows, and asks you
    about anything that would go out under your name.
 
+It also looks for [worktrees that are done](#worktrees-that-are-done) and, when any may go, asks you once whether
+to remove them.
+
 On later days the tmux session is usually still there, since the Mac only slept. The morning run then refreshes
 it window by window instead: it restarts idle windows whose agent was updated or whose model or effort changed,
 and leaves busy ones alone ([Steady state](#steady-state-the-session-already-exists) has the rules).
@@ -69,6 +72,30 @@ this safe to run again across runs and days. Repo windows may run on Claude Code
 preview); see [Configuration](configuration.md#running-repo-sessions-on-codex).
 
 </details>
+
+### Worktrees that are done
+
+Repo windows work in worktrees beside their repository (`<repo>.worktrees/<branch>`), which pile up: each is a full
+checkout, often with its build. With `BOSUN_WORKTREE_PRUNE=1` (the default), the morning run lists those that are
+done and, when any are, records one decision for you, "Remove the worktrees bosun found finished?", which reaches
+your phone. Nothing is removed before you answer.
+
+A worktree may go when nothing in it would be lost and nobody works in it:
+
+- **On a branch:** its newest pull request is merged or closed; nothing is uncommitted or untracked; it has no
+  commit beyond the pull request's last push; and no process runs in it and no window is set to start there.
+- **Detached** (a build's checkout): its name matches one of `BOSUN_WORKTREE_PRUNE_DETACHED`'s globs (`testflight-*
+  tf-*`; `*` for any); it was untouched for `BOSUN_WORKTREE_PRUNE_DETACHED_DAYS` (2) days; its commit is on a remote
+  branch; and it is clean, with nothing running in it.
+
+A locked worktree (`git worktree lock`) stays, and so does one whose state, pull request or processes could not be
+read. `bosun worktrees` lists them all, each with why it may go or why it stays.
+
+**Remove them:** the check-in loop carries it out within minutes. It checks each worktree again and removes it with
+`git worktree remove` (never `--force`, and the branch stays), then `git worktree prune`. A worktree that changed
+since the offer stays, and the decision's note says which. **Keep them for now:** nothing goes, and no offer comes
+for 7 days. An answer in words, or a dropped decision, removes nothing; the next morning offers again. The
+watchdog's [disk checks](watchdog.md) point here when the disk runs full.
 
 ## During the day
 

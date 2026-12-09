@@ -393,6 +393,12 @@ launchd_for_real() {
   check "... which brings up the repo's window" wait_for 60 has_window acme-api
   check "... and the orchestrator's" wait_for 60 has_window orchestrator
   check "... and ended well" grep -q "morning run complete" "$HOME"/.local/state/bosun/logs/morning-*.log
+  check "... and, in the background, looked for worktrees that are done (bosun worktrees offer)" wait_for 180 bash -c \
+    'grep -q "\[morning\] worktrees: " "$HOME"/.local/state/bosun/logs/morning-*.log'
+  grep -h "\[morning\] worktrees: " "$HOME"/.local/state/bosun/logs/morning-*.log | sed 's/^/  note  /'
+  check "the watchdog's disk check reads the free space of this Mac's disk" bash -c \
+    '"$1" watchdog --status --only disk-low 2>&1 | grep -qE "disk-low +.* free|Only .* free"' _ "$HOME/.local/bin/bosun"
+  "$HOME/.local/bin/bosun" watchdog --status --only disk-low 2>&1 | grep disk-low | sed 's/^/  note  /'
   check "the morning job runs as launchd's Interactive class, never throttled as a daemon (its tmux server keeps the class)" bash -c 'launchctl print "$1" | grep -q "spawn type = interactive"' _ "$DOMAIN/$LABEL"
   check "the repo window's agent runs at the lower priority, BOSUN_WINDOW_NICE (10)" wait_for 30 agent_nice_is acme-api 10
   check "... and the orchestrator's at normal priority" wait_for 30 agent_nice_is orchestrator 0

@@ -112,6 +112,10 @@ STATE_FILES = (
     ("watchdog.json.tmp", WORKING),
     ("watchdog.lock", WORKING),
     ("windows.lock", WORKING),
+    # the morning's offer to remove the worktrees that are done, and what your answer did (bosun worktrees)
+    ("worktree-prune.json", WORKING),
+    ("worktree-prune.json.tmp", WORKING),
+    ("worktree-prune.lock", WORKING),
     ("init.lock", WORKING),
     (".DS_Store", WORKING),  # Finder's, if you ever looked in the folder
     *agent_state_rows(),  # the files each agent keeps here (its profile)
