@@ -24,6 +24,7 @@ import agent_state
 import agy_state
 import claude_state
 import codex_state
+import download_marks
 from agent_files import Whose
 
 
@@ -830,17 +831,30 @@ class TestCodeModeHost(unittest.TestCase):
         self.link.symlink_to(self.codex)
         self.host = self.bin / codex_state.CODE_MODE_HOST
 
-    def finding(self, mark: str | None, commands: str = "") -> tuple[str, str] | None:
+    def finding(
+        self, mark: str | None, commands: str = "", notarized: bool = False, clears: str = "1"
+    ) -> tuple[str, str] | None:
         def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
             self.assertIs(kwargs.get("stdin"), subprocess.DEVNULL)
             if argv[0] == "xattr":
                 self.assertEqual(argv[1:], ["-p", "com.apple.quarantine", str(self.host)])
                 return subprocess.CompletedProcess(argv, 0 if mark else 1, mark or "", "")
+            if argv[:2] == ["codesign", "-dv"]:
+                self.assertEqual(argv[-1], str(self.codex))  # the team is codex's own
+                return subprocess.CompletedProcess(argv, 0, "", "TeamIdentifier=TEAM000000\n")
+            if argv[:2] == ["codesign", "--verify"]:
+                self.assertEqual(argv[-1], str(self.host))
+                return subprocess.CompletedProcess(argv, 0 if notarized else 3, "", "")
             self.assertEqual(argv[0], "ps")
             return subprocess.CompletedProcess(argv, 0, commands, "")
 
-        with mock.patch("subprocess.run", side_effect=run):
-            return codex_state.install_finding(str(self.link))
+        with (
+            mock.patch("subprocess.run", side_effect=run) as ran,
+            mock.patch.dict(os.environ, {"BOSUN_CLEAR_DOWNLOAD_MARKS": clears}),
+        ):
+            found = codex_state.install_finding(str(self.link))
+        self.ran = [call.args[0][0] for call in ran.call_args_list]
+        return found
 
     def test_no_host_beside_it_says_nothing(self) -> None:
         self.assertIsNone(self.finding(None))
@@ -873,9 +887,26 @@ class TestCodeModeHost(unittest.TestCase):
         )
         level, line = self.finding("0181;6b15a9d2;Homebrew Cask;369ED02E", commands) or ("", "")
         self.assertEqual(level, "warn")
+        self.assertIn("did not confirm that Apple notarized it", line)
         self.assertIn("code-mode host timed out", line)
         self.assertIn('codex "run: echo ok"', line)
         self.assertIn(f"xattr -d com.apple.quarantine {self.host}", line)
+
+    def test_a_marked_host_the_next_window_lets_through_is_fine(self) -> None:
+        self.host.write_text("")
+        level, line = self.finding("0181;6b15a9d2;Homebrew Cask;369ED02E", notarized=True) or ("", "")
+        self.assertEqual(level, "ok")
+        self.assertIn("bosun takes off when it starts the next Codex window", line)
+
+    def test_with_the_switch_off_a_marked_host_warns_without_asking_codesign(self) -> None:
+        self.host.write_text("")
+        level, line = self.finding("0181;6b15a9d2;Homebrew Cask;369ED02E", notarized=True, clears="0") or (
+            "",
+            "",
+        )
+        self.assertEqual(level, "warn")
+        self.assertIn("BOSUN_CLEAR_DOWNLOAD_MARKS is 0", line)
+        self.assertNotIn("codesign", self.ran)
 
     def test_no_xattr_tool_counts_as_no_mark(self) -> None:
         self.host.write_text("")
@@ -890,6 +921,35 @@ class TestCodeModeHost(unittest.TestCase):
     def test_the_other_agents_have_nothing_to_say(self) -> None:
         self.assertIsNone(claude_state.install_finding("claude"))
         self.assertIsNone(agy_state.install_finding("agy"))
+        self.assertEqual(claude_state.let_through("claude"), [])
+        self.assertEqual(agy_state.let_through("agy"), [])
+
+    def test_codexs_programs_are_codex_and_the_codex_programs_beside_it(self) -> None:
+        for name in (codex_state.CODE_MODE_HOST, "codex-exec-server", "other-tool", "codex-notes.txt"):
+            (self.bin / name).write_text("")
+        for name in (codex_state.CODE_MODE_HOST, "codex-exec-server", "other-tool"):
+            (self.bin / name).chmod(0o755)
+        (self.bin / "codex-linked").symlink_to(self.bin / "other-tool")
+        self.assertEqual(
+            [path.name for path in codex_state.codex_programs(self.codex)],
+            ["codex", codex_state.CODE_MODE_HOST, "codex-exec-server"],
+        )
+
+    def test_let_through_hands_codexs_programs_to_the_check(self) -> None:
+        self.host.write_text("")
+        self.host.chmod(0o755)
+        with mock.patch.object(download_marks, "let_through", return_value=["a line"]) as check:
+            self.assertEqual(codex_state.let_through(str(self.link)), ["a line"])
+        check.assert_called_once_with(self.codex, [self.codex, self.host], dry_run=False)
+        self.assertEqual(codex_state.let_through(str(Path(self.tmp.name) / "missing")), [])
+
+    def test_the_agent_table_prints_what_let_through_did_and_always_exits_0(self) -> None:
+        with (
+            mock.patch.object(codex_state, "let_through", return_value=["left it", "took it off"]),
+            mock.patch("sys.stdout") as out,
+        ):
+            self.assertEqual(agent_state.main(["let-through", "codex", "codex"]), 0)
+        self.assertEqual("".join(call.args[0] for call in out.write.call_args_list), "left it\ntook it off\n")
 
     def test_the_agent_table_prints_it_for_doctor(self) -> None:
         finding = ("warn", "the line")

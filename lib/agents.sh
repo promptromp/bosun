@@ -72,7 +72,8 @@ agent_bin_env() {
 agent_state() {
   local agent_bin_assignments
   agent_bin_env
-  env BOSUN_STATE_DIR="$BOSUN_STATE_DIR" "${agent_bin_assignments[@]}" python3 "$BOSUN_ROOT/lib/agent_state.py" "$@"
+  env BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_CLEAR_DOWNLOAD_MARKS="${BOSUN_CLEAR_DOWNLOAD_MARKS:-1}" \
+    "${agent_bin_assignments[@]}" python3 "$BOSUN_ROOT/lib/agent_state.py" "$@"
 }
 
 # What only Claude Code has, such as its bypass warning.

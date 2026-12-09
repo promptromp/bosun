@@ -34,6 +34,12 @@ Usage: agent_state.py registered <pid>...               the first of them that i
        agent_state.py install-finding <harness> <agent-bin>
                                                         what bosun doctor says of that agent's install:
                                                         ok or warn, a tab, the line; nothing: nothing to say
+       agent_state.py let-through|would-let-through <harness> <agent-bin>
+                                                        before a window of that agent starts: macOS's
+                                                        download mark taken off its own programs where
+                                                        codesign confirms Apple notarized them for its team
+                                                        (would-: only says so); a line per marked program on
+                                                        what came of it (always exit 0)
        agent_state.py profiles                          every agent's profile, a line each
        agent_state.py windows                           for each line <harness><TAB><dir><TAB><name> on
                                                         stdin: trusted<TAB>session<TAB>pid (what bosun
@@ -108,6 +114,9 @@ class Agent(Protocol):
     def advisor_pairing(self, advisor: str, model: str) -> str: ...  # "": pairs, or the agent has no advisor
     # what bosun doctor says of its install: (ok or warn, the line), None: nothing
     def install_finding(self, agent_bin: str) -> tuple[str, str] | None: ...
+    # before a window starts: macOS's download mark taken off its own programs that Apple notarized for its
+    # team (lib/download_marks.py), a line per marked one on what came of it; [] for nothing to do
+    def let_through(self, agent_bin: str, dry_run: bool = False) -> list[str]: ...
     # whose the conversation it keeps under <session_id> is: a person's, a helper's of its own, none, or not
     # known (an agent bosun cannot tell it for yet says so, UNSUPPORTED); bosun adopt's question
     def whose_conversation(self, session_id: str) -> Conversation: ...
@@ -385,6 +394,13 @@ def cmd_install_finding(harness: str, args: list[str]) -> int:
     return 0
 
 
+def cmd_let_through(harness: str, args: list[str], dry_run: bool = False) -> int:
+    """Always 0: a mark left on is said, and the window starts anyway (doctor keeps warning of it)."""
+    for line in AGENTS[harness].let_through(args[0], dry_run):
+        print(line)
+    return 0
+
+
 def cmd_setup(harness: str, _args: list[str]) -> int:
     """Make the agent's one-time setup if it is still needed. It goes on record for uninstall first, so a
     setup that exists is always on record (one whose apply then failed only costs an undo that finds nothing).
@@ -464,6 +480,8 @@ PER_AGENT = {
     "setup": (0, cmd_setup),
     "advisor-pairing": (2, cmd_advisor_pairing),
     "install-finding": (1, cmd_install_finding),
+    "let-through": (1, cmd_let_through),
+    "would-let-through": (1, lambda harness, args: cmd_let_through(harness, args, dry_run=True)),
 }
 
 

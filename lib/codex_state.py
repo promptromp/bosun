@@ -63,8 +63,11 @@ likely for a prompt on the screen (seen in syspolicyd's log only). While it is h
 file waits, and each shell call fails after about 40 s with "code-mode host timed out waiting for session
 opening response". Opened once from an ssh shell first, it is let through, from the windows too. A new file
 with a new mark is held again (a real brew upgrade not run); Codex's own installer marks nothing.
-bosun doctor says so (install_finding); the live suite opens it once (codex_host_opened_once in
-tests/sandbox/live.sh).
+Seen in the VM, 2026-12-09 (probe 16): with the mark taken off first, a window's first launch of it starts at
+once; taken off while a launch is held, too late; a marked codex itself, as a brew upgrade leaves it, is held
+too, and so is codex-exec-server. So bosun launch takes the mark off Codex's programs before the window
+starts, where codesign confirms Apple notarized them for codex's team (let_through, lib/download_marks.py),
+and bosun doctor says when it cannot (install_finding).
 """
 
 from __future__ import annotations
@@ -85,6 +88,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import download_marks
 import run_locked
 from agent_files import (
     NOT_FOUND,
@@ -579,54 +583,93 @@ def advisor_pairing(advisor: str, model: str) -> str:
     return ""
 
 
-# Codex 0.174 runs a window's shell commands in this program beside codex, started at its first command.
-# A download mark (Homebrew's cask sets it) makes macOS hold that first launch when a window of bosun's
-# tmux server makes it, most likely for a prompt on the screen, and every command then fails
+# Codex 0.174 runs a window's shell commands in this program beside codex, started at its first command. A
+# download mark (Homebrew's cask sets it on every file) makes macOS hold the first launch of a program when a
+# window of bosun's tmux server makes it, most likely for a prompt on the screen, and every command then fails
 # (docs/design/harnesses.md#the-code-mode-hosts-first-launch). Codex's own installer leaves only
-# com.apple.provenance, which holds nothing.
+# com.apple.provenance, which holds nothing. bosun launch takes the mark off where codesign confirms Apple
+# notarized the program for codex's own team (let_through, lib/download_marks.py), unless
+# BOSUN_CLEAR_DOWNLOAD_MARKS is 0.
 CODE_MODE_HOST = "codex-code-mode-host"
-QUARANTINE = "com.apple.quarantine"
+QUARANTINE = download_marks.QUARANTINE
+
+
+def installed_codex(agent_bin: str) -> Path | None:
+    """The codex program <agent_bin> runs, through its links (Homebrew's bin links to the cask's); None:
+    none."""
+    found = shutil.which(agent_bin)
+    return None if found is None else Path(os.path.realpath(found))
+
+
+def codex_programs(codex: Path) -> list[Path]:
+    """Codex's own programs: <codex> and the codex-* programs beside it (0.174: codex-code-mode-host and
+    codex-exec-server), never anything else in its folder."""
+    return sorted(
+        path
+        for path in codex.parent.iterdir()
+        if (path.name == codex.name or path.name.startswith("codex-"))
+        and path.is_file()
+        and not path.is_symlink()
+        and os.access(path, os.X_OK)
+    )
+
+
+def let_through(agent_bin: str, dry_run: bool = False) -> list[str]:
+    """What bosun launch does before a Codex window starts: the download mark taken off each of Codex's
+    programs that codesign confirms Apple notarized for the team that signed codex, so that neither codex nor
+    its code-mode host waits at its first launch from the window (a fresh install, and every Homebrew upgrade,
+    whose files are new). A line per marked program, saying what came of it; nothing when none is marked.
+    <dry_run>: what it would do, changing nothing."""
+    codex = installed_codex(agent_bin)
+    if codex is None:
+        return []
+    return download_marks.let_through(codex, codex_programs(codex), dry_run=dry_run)
+
+
+def clears_marks() -> bool:
+    """Whether bosun launch takes the marks off (BOSUN_CLEAR_DOWNLOAD_MARKS, passed by the caller; 1 unless
+    0)."""
+    return os.environ.get("BOSUN_CLEAR_DOWNLOAD_MARKS", "1") != "0"
 
 
 def install_finding(agent_bin: str) -> tuple[str, str] | None:
-    """What bosun doctor says of the code-mode host beside <agent_bin> (resolved through its links, as
-    Homebrew's bin links to the cask's): fine with no download mark, or once it is seen running (macOS let
-    it start); a warning otherwise, since whether it was ever let through is kept where only root reads it
-    (syspolicyd's ExecPolicy), and a launch over ssh left the mark as it was. None: no host there
-    (Codex before 0.174, or not installed). Reads only: it never launches the host or touches its mark."""
-    found = shutil.which(agent_bin)
-    if found is None:
+    """What bosun doctor says of the code-mode host beside <agent_bin> (resolved through its links): fine with
+    no download mark, or once it is seen running (macOS let it start), or when the next window's launch will
+    take the mark off (let_through would); a warning otherwise, since whether it was ever let through is kept
+    where only root reads it (syspolicyd's ExecPolicy), and a launch over ssh left the mark as it was. None:
+    no host there (Codex before 0.174, or not installed). Changes nothing: it never launches the host or
+    touches its mark."""
+    codex = installed_codex(agent_bin)
+    if codex is None:
         return None
-    host = Path(os.path.realpath(found)).parent / CODE_MODE_HOST
+    host = codex.parent / CODE_MODE_HOST
     if not host.is_file():
         return None
-    if not download_marked(host):
+    if not download_marks.marked(host):
         return (
             "ok",
             f"Codex's code-mode host has no download mark, so macOS does not hold its first launch ({host})",
         )
     if host_running(host):
         return "ok", f"Codex's code-mode host runs, so macOS let it start ({host})"
-    return "warn", (
-        f"Codex's code-mode host ({host}) carries macOS's download mark and is not running now: if it was "
-        "never opened, a Codex window's first command waits for a prompt on the screen, and every command "
-        "fails with 'code-mode host timed out'. Have Codex run one command in your terminal (codex \"run: "
-        f'echo ok") and answer macOS if it asks, or take the mark off yourself: xattr -d {QUARANTINE} {host}'
-    )
-
-
-def download_marked(path: Path) -> bool:
-    try:
-        result = subprocess.run(
-            ["xattr", "-p", QUARANTINE, str(path)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
+    if clears_marks() and download_marks.would_let_through(codex, host):
+        return "ok", (
+            f"Codex's code-mode host ({host}) carries macOS's download mark, which bosun takes off when it "
+            "starts the next Codex window: Apple notarized it for the team that signed codex"
         )
-    except OSError:  # no xattr (not macOS): nothing marks it
-        return False
-    return result.returncode == 0
+    why = (
+        "BOSUN_CLEAR_DOWNLOAD_MARKS is 0, so bosun leaves it"
+        if not clears_marks()
+        else "codesign did not confirm that Apple notarized it for the team that signed codex, so bosun "
+        "leaves it"
+    )
+    return "warn", (
+        f"Codex's code-mode host ({host}) carries macOS's download mark and is not running now ({why}): "
+        "if it was never opened, a Codex window's first command waits for a prompt on the screen, and "
+        "every command fails with 'code-mode host timed out'. Have Codex run one command in your terminal "
+        '(codex "run: echo ok") and answer macOS if it asks, or take the mark off yourself: '
+        f"xattr -d {QUARANTINE} {host}"
+    )
 
 
 def host_running(path: Path) -> bool:

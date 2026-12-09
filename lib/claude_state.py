@@ -893,6 +893,12 @@ def install_finding(agent_bin: str) -> tuple[str, str] | None:
     return None
 
 
+def let_through(agent_bin: str, dry_run: bool = False) -> list[str]:
+    """No download mark to take off: no first launch of its programs from a window was seen held."""
+    del agent_bin, dry_run
+    return []
+
+
 def advisor_pairing(advisor: str, model: str) -> str:
     """What is wrong with <advisor> for a session of <model>, as BOSUN_ADVISOR_MODEL and the window's model
     say ("" or "-": the saved choices): an advisor less capable than the model, which Claude Code skips

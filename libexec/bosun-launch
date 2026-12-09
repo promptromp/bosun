@@ -223,6 +223,22 @@ set_up_agent() {
 }
 set_up_agent
 
+# macOS's download mark taken off the agent's own programs where codesign confirms Apple notarized them for its
+# team (agent_state.py let-through, lib/download_marks.py), before it starts: a program a Homebrew cask installed
+# is otherwise held at its first launch from a window, for a prompt on the screen that nobody answers (Codex's
+# code-mode host, after an install and after each upgrade). Each line it says is logged; a mark it leaves never
+# stops the window, and bosun doctor warns of it. A dry run only says what it would take off; nothing with
+# BOSUN_CLEAR_DOWNLOAD_MARKS=0.
+let_agent_through() {
+  local line command=let-through
+  [ "$BOSUN_CLEAR_DOWNLOAD_MARKS" != 0 ] || return 0
+  [ "$BOSUN_LAUNCH_DRY_RUN" != "1" ] || command=would-let-through
+  while IFS= read -r line; do
+    [ -z "$line" ] || log "'$name': $line"
+  done < <(agent_state "$command" "$harness" "$AGENT_BIN" </dev/null 2>&1)
+}
+let_agent_through
+
 # A repo window's worktrees folder (worktrees_folder, lib/common.sh), made here, whatever the agent, once it is
 # about to start: Claude Code drops a working directory that is not there when the session starts. Never for
 # the orchestrator. On record when this launch made it, never when it was there (lib/agent_changes.py), so

@@ -6707,7 +6707,7 @@ for line in sys.stdin:
   check "... and can take it back" bash -c 'cd "$1" && CODEX_HOME="$2" BOSUN_SESSIONS_FILE="$3" "$4" trust --revoke "$1" >/dev/null 2>&1 && ! grep -q trust_level "$2/config.toml"' _ "$CX_REPO" "$CX_HOME" "$WORK/cx-sessions.yml" "$BOSUN"
   check "preflight checks each agent in use" contains "$(CX preflight)" "Codex"
 
-  section codex-connectors "a window on Codex reaches only the servers its config names" needs codex-launch covers 'libexec/bosun-doctor,libexec/bosun-launch,tests/sandbox/codex-stand-in,lib/connectors_codex.py,lib/codex_state.py'
+  section codex-connectors "a window on Codex reaches only the servers its config names" needs codex-launch covers 'libexec/bosun-doctor,libexec/bosun-launch,tests/sandbox/codex-stand-in,lib/connectors_codex.py,lib/codex_state.py,lib/download_marks.py,tests/sandbox/macos/codesign,tests/sandbox/macos/xattr'
   printf '  - name: cx-docs\n    dir: %s\n    harness: codex\n    connectors: [acme-docs]\n  - name: cx-all\n    dir: %s\n    harness: codex\n    connectors: all\n' "$CX_REPO" "$CX_REPO" >>"$WORK/cx-sessions.yml"
   # codex_launch_args <launch output>: the arguments its dry-run line hands Codex, on one line.
   codex_launch_args() {
@@ -6759,7 +6759,9 @@ for line in sys.stdin:
   check "... and that a URL means nothing to Codex" contains "$out" \
     "warn  cx: reaches acme-docs (switches off acme.mail and ChatGPT's connectors); mean nothing to Codex: https://mcp.example.com/*"
   # Codex's code-mode host beside a codex that a link names, as Homebrew's bin does the cask's: doctor warns while it
-  # carries the download mark and does not run, and is fine once the mark is off. It never starts the host.
+  # carries the download mark and does not run, and is fine once the mark is off. It never starts the host. A launch
+  # takes the mark off only where codesign confirms Apple notarized it for codex's team: the stand-ins confirm
+  # nothing of a bare program, so here it is left on, said, and the window starts (the real codesign: the VM suite).
   cask="$WORK/cx-cask/0.174.0/bin"
   mkdir -p "$cask" "$WORK/cx-cask/bin"
   cask="$(cd "$cask" && pwd -P)" # doctor names the host by its resolved path
@@ -6770,6 +6772,18 @@ for line in sys.stdin:
   out="$(CX_BIN="$WORK/cx-cask/bin/codex" CX doctor)"
   check "doctor warns of Codex's code-mode host while it carries the download mark and does not run" contains "$out" \
     "warn  Codex's code-mode host ($cask/codex-code-mode-host) carries macOS's download mark"
+  check "... saying why bosun leaves the mark: codesign did not confirm Apple notarized it" contains "$out" \
+    "codesign did not confirm that Apple notarized it for the team that signed codex, so bosun leaves it"
+  chmod +x "$cask/codex-code-mode-host"
+  out="$(CX_BIN="$WORK/cx-cask/bin/codex" CX launch cx)"
+  check "a Codex window's launch leaves the mark on a host no Developer ID signed, says so, and still starts" bash -c '
+    grep -qF "cx'"'"': left macOS'"'"'s download mark on $2/codex-code-mode-host: $2/codex is not signed with a Developer ID" <<<"$1" &&
+      grep -q "^dry-run: would run:" <<<"$1"' _ "$out" "$cask"
+  check "... and the mark stays" xattr -p com.apple.quarantine "$cask/codex-code-mode-host"
+  out="$(CX_BIN="$WORK/cx-cask/bin/codex" BOSUN_CLEAR_DOWNLOAD_MARKS=0 CX launch cx)"
+  check "with BOSUN_CLEAR_DOWNLOAD_MARKS=0 the launch says nothing of the mark" not_contains "$out" "download mark"
+  out="$(CX_BIN="$WORK/cx-cask/bin/codex" BOSUN_CLEAR_DOWNLOAD_MARKS=0 CX doctor)"
+  check "... and doctor says that is why it stays" contains "$out" "BOSUN_CLEAR_DOWNLOAD_MARKS is 0, so bosun leaves it"
   xattr -d com.apple.quarantine "$cask/codex-code-mode-host"
   out="$(CX_BIN="$WORK/cx-cask/bin/codex" CX doctor)"
   check "... and is fine once the mark is off" contains "$out" "ok    Codex's code-mode host has no download mark"

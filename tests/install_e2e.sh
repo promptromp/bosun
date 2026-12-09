@@ -183,7 +183,8 @@ wait $!
 # this Mac, so it is signed ad hoc: the two things macOS says of such an app (no team, not notarized) are the
 # refusals bosun's checks rest on. The notarized case is the real release, which needs the publisher's Team ID.
 # xattr, as bosun doctor reads the download mark on Codex's code-mode host (codex_state.install_finding): a stand-in
-# Codex beside a host file that is never run, marked as Homebrew marks a cask, then with the mark taken off.
+# Codex beside a host file that is never run, marked as Homebrew marks a cask, then with the mark taken off; and
+# codesign, as bosun launch checks a marked program before it takes the mark off (lib/download_marks.py).
 code_mode_finding() { # <codex>: with the PATH bosun runs it with (lib/common.sh), whose python3 is Homebrew's
   env PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" python3 "$HOME/.local/share/bosun/lib/agent_state.py" \
     install-finding codex "$1" </dev/null
@@ -200,6 +201,19 @@ doctor_reads_marks() {
     bash -c 'grep -q "^warn.*download mark" <<<"$1"' _ "$(code_mode_finding "$work/bin/codex")"
   xattr -d com.apple.quarantine "$work/bin/codex-code-mode-host"
   check "... and says it is fine once the mark is off" bash -c 'grep -q "^ok.*no download mark" <<<"$1"' _ "$(code_mode_finding "$work/bin/codex")"
+  # The launch's step with the real codesign: Apple's own programs are signed with no Developer ID team, so a codex
+  # that is one of them gets no mark taken off beside it (a notarized Codex: probe 16, and the live suite).
+  cp /usr/bin/true "$work/bin/codex"
+  cp /usr/bin/true "$work/bin/codex-code-mode-host"
+  xattr -w com.apple.quarantine "0181;$(printf '%x' "$(date +%s)");Homebrew Cask;$(uuidgen)" "$work/bin/codex-code-mode-host"
+  check "a window's launch leaves the mark on a program codesign does not confirm, and says why" \
+    bash -c 'grep -q "^left macOS.s download mark on .*codex-code-mode-host: .* is not signed with a Developer ID" <<<"$1"' _ \
+    "$(code_mode_step let-through "$work/bin/codex")"
+  check "... and the mark stays" xattr -p com.apple.quarantine "$work/bin/codex-code-mode-host"
+}
+code_mode_step() { # <let-through|would-let-through> <codex>, as bosun launch runs it
+  env PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" python3 "$HOME/.local/share/bosun/lib/agent_state.py" \
+    "$1" codex "$2" </dev/null
 }
 
 app_tools() {
@@ -574,7 +588,7 @@ part quit "bosun quit for real, then what the watchdog and the morning job do, a
 part releases "the releases: bosun update --check, --skip, and an update to the next release, its migration and jobs" needs console-job covers 'libexec/bosun-update,lib/update.py,lib/update_backups.py,lib/update_check.py,lib/update_facts.py,lib/update_gate.py,lib/update_lookup.py,lib/update_plan.py,lib/update_state.py,lib/update_summary.py,lib/versions.py,lib/migrations.py,lib/install_paths.py,lib/checkout_work.py,lib/file_tables.py,tests/sandbox/update_patch.sh,lib/common.sh#reload_changed_jobs,lib/common.sh#unload_jobs,lib/common.sh#update_hold_active,lib/common.sh#update_windows_pending,lib/common.sh#url_without_credentials'
 part branch "--branch: a branch of the origin followed, main again, then the releases" needs releases covers 'lib/update_lookup.py,lib/update_check.py,lib/update_back.py,libexec/bosun-settings,lib/settings.py'
 part rerun "get.sh again: the same answers change nothing" needs install covers 'get.sh,lib/init.py,lib/init_plan.py'
-part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac; xattr as doctor reads a download mark" needs install covers 'lib/codex_state.py,app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
+part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac; xattr as doctor reads a download mark, codesign as launch checks one" needs install covers 'lib/codex_state.py,lib/download_marks.py,app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
 part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_compose.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
 part adopt "bosun adopt for real: a Codex conversation of mine checked, the mask widened, the window added and resumed, then undone" needs install covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-settings,lib/settings.py,lib/codex_state.py,tests/sandbox/codex-stand-in'
 part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
