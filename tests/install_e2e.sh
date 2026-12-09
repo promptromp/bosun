@@ -203,8 +203,10 @@ doctor_reads_marks() {
   check "... and says it is fine once the mark is off" bash -c 'grep -q "^ok.*no download mark" <<<"$1"' _ "$(code_mode_finding "$work/bin/codex")"
   # The launch's step with the real codesign: Apple's own programs are signed with no Developer ID team, so a codex
   # that is one of them gets no mark taken off beside it (a notarized Codex: probe 16, and the live suite).
+  # Executable, as Codex's own are (cp keeps the mode of the empty host above, which only its program list skips)
   cp /usr/bin/true "$work/bin/codex"
   cp /usr/bin/true "$work/bin/codex-code-mode-host"
+  chmod +x "$work/bin/codex-code-mode-host"
   xattr -w com.apple.quarantine "0181;$(printf '%x' "$(date +%s)");Homebrew Cask;$(uuidgen)" "$work/bin/codex-code-mode-host"
   check "a window's launch leaves the mark on a program codesign does not confirm, and says why" \
     bash -c 'grep -q "^left macOS.s download mark on .*codex-code-mode-host: .* is not signed with a Developer ID" <<<"$1"' _ \
