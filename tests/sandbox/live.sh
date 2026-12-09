@@ -182,22 +182,29 @@ prepare() {
   check "that line works" $line
   check "Claude Code installs" brew install --cask claude-code
   [ "$AGENT" = "codex" ] && check "Codex installs" brew install codex
-  [ "$AGENT" = "codex" ] && codex_host_opened_once
+  [ "$AGENT" = "codex" ] && codex_host_marked
 }
 
 # Codex 0.174 runs a window's shell commands through its code-mode host, a second program beside codex that it starts
 # at the first command. Homebrew marks it as downloaded (quarantine), and macOS holds that program's first launch for a
 # prompt on the screen when a window of bosun's tmux server starts it: nobody answers it in the VM, every launch of the
 # file then waits, and every shell call fails with "code-mode host timed out" (seen 2026-12-06, the timeout of the
-# hand-over and update parts). A first launch from this ssh shell is let through at once, and later launches from the
-# windows then are too: as a person's first command in Codex in a terminal, or their answer to the prompt.
-codex_host_opened_once() {
-  local host
-  host="$(dirname "$(readlink -f "$(command -v codex)")")/codex-code-mode-host"
+# hand-over and update parts). bosun launch takes the mark off Codex's programs where codesign confirms Apple notarized
+# them for codex's team (lib/download_marks.py): nothing here opens the host first, so the windows' commands working is
+# that step's proof, and codex_marks_taken_off checks it directly.
+codex_host() {
+  echo "$(dirname "$(readlink -f "$(command -v codex)")")/codex-code-mode-host"
+}
+codex_host_marked() {
   check "Codex has its code-mode host beside it, marked as downloaded by Homebrew" \
-    bash -c '[ -x "$1" ] && xattr -p com.apple.quarantine "$1" >/dev/null' _ "$host"
-  check "... which opens once from this terminal, so that the windows' first command does not wait on a prompt" \
-    timeout 60 "$host" --help
+    bash -c '[ -x "$1" ] && xattr -p com.apple.quarantine "$1" >/dev/null' _ "$(codex_host)"
+}
+codex_marks_taken_off() {
+  local host
+  host="$(codex_host)"
+  check "the Codex window's launch took macOS's download mark off Codex's code-mode host" \
+    bash -c '! xattr -p com.apple.quarantine "$1" >/dev/null 2>&1' _ "$host"
+  check "... and said so in its log" bash -c 'grep -qF "took macOS'"'"'s download mark off $1" "$2"/launch-*.log' _ "$host" "$STATE/logs"
 }
 
 onboarded() { jq -e ".$1 == true" "$HOME/.claude.json" >/dev/null 2>&1; } # <flag in ~/.claude.json>
@@ -343,6 +350,7 @@ real_windows() {
   check "the orchestrator reaches a session" wait_for 120 idle orchestrator
   check "the repo window reaches a session" wait_for 120 idle exporter
   check "the repo window runs $AGENT" test "$(repo_agent)" = "$AGENT"
+  if [ "$AGENT" = "codex" ]; then codex_marks_taken_off; fi
   check "the orchestrator runs Claude Code" test "$(window orchestrator harness)" = claude
   check "doctor passes with them up" bosun doctor
   check "the watchdog sees no window stalled" bash -c '! bosun watchdog --dry-run --only stalled-start 2>&1 | grep -q "alerts now"'

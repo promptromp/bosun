@@ -265,26 +265,78 @@ hold. **Not yet tried:**
 Expect the same hold at a Codex window's first command after Codex is installed. A window nobody watches then fails
 every command.
 
+**Taking the mark off first lets it through** (probe 16, the VM, 2026-12-09, without a model). Each case was a fresh
+copy of one of Homebrew's Codex 0.174.0 programs with a new mark of Homebrew's shape, launched from a new window of
+bosun's tmux server:
+
+| Case | Result |
+| --- | --- |
+| A marked host, its first launch | held, killed at 60 s |
+| The same, with the mark taken off in place first | started in 1 s |
+| The mark taken off while a launch is already held, then a second launch | both held (60 s and 120 s): too late |
+| `codex` itself, marked, as a `brew upgrade` leaves it | held, 60 s |
+| `codex` itself with the mark taken off first | started in 4 s |
+| `codex-exec-server`, marked | held, 60 s |
+
+So after a Homebrew upgrade a window would not even start Codex until someone answered macOS. The mark has to come
+off before the first launch from a window.
+
 What bosun does about it:
 
-- The live suite opens the host once from its ssh shell after `brew install codex`, as a person's first command in
-  Codex in a terminal would (`codex_host_opened_once` in `tests/sandbox/live.sh`).
-- The guide says to do the same ([Running repo sessions on Codex](../configuration.md#running-repo-sessions-on-codex)).
+- **`bosun launch` takes the mark off Codex's programs before the window starts Codex** (`let_agent_through` in
+  `libexec/bosun-launch`; `let_through` in `lib/codex_state.py`, asked through the agent table as `agent_state.py
+  let-through`; the check in `lib/download_marks.py`). Codex's programs are `codex` and the `codex-*` programs beside
+  it (0.174: the code-mode host and `codex-exec-server`), resolved through Homebrew's link. For each one that
+  carries the mark:
+  - **The check.** codesign must confirm a valid signature that meets `notarized and anchor apple generic and
+    certificate leaf[subject.OU] = "<team>"`, where the team is the one that signed `codex` itself: Apple notarized
+    it, and it comes from Codex's own publisher. It is codesign's own check of a requirement; nothing is read from its
+    text but the team the requirement names. Gatekeeper's `spctl --assess --type execute` refuses a bare program ("does
+    not seem to be an app"), so it cannot do this. The check asks Apple over the network and took 0.3 to 1.3 s in the
+    VM; it gives up after 30 s.
+  - **Confirmed:** the mark comes off (`xattr -d`), which is what a person's answer to the prompt would allow.
+  - **Not confirmed,** or the mark cannot be taken off: it stays, and the launch goes on. The window's first
+    command may then wait as before, and doctor warns.
+  - **Each line it says goes to the launch log.** A dry run only says what it would take off.
+  - Every window launch does this, so a fresh install, each Homebrew upgrade (new files in a new version folder) and
+    each restart are covered. A window already running when Codex is upgraded keeps the programs it started with.
+  - `BOSUN_CLEAR_DOWNLOAD_MARKS=0` leaves the marks.
+  - Uninstall does not put the marks back: that would bring the hold back, and an upgrade replaces the files anyway.
+  - Claude Code's and `agy`'s modules take nothing off: no launch of theirs was seen held.
 - `bosun doctor` has a line for it, under the tools, from Codex's module (`install_finding` in
   `lib/codex_state.py`, asked through the agent table as `agent_state.py install-finding`). It looks at the host
-  beside the `codex` the windows run, resolved through Homebrew's link. It only reads, and never starts the host or
-  changes its mark.
+  beside the `codex` the windows run. It never starts the host or changes its mark.
   - **No download mark:** fine. Codex's own installer leaves only `com.apple.provenance`, which holds nothing; on
     a Mac with that install, its hosts carry no other mark, and one had run for days.
   - **A mark, and the host running now with some CPU time used:** fine, since macOS let it start. A launch macOS
     holds sits before its first instruction with no CPU time, so it does not count.
-  - **Otherwise a warning**, with what to do: have Codex run one command in a terminal, or take the mark off.
-    Whether a marked host was ever let through is kept where only root reads it (syspolicyd's `ExecPolicy`), and a
-    launch over ssh left the mark as it was (a launch from Terminal was not tried). So the warning stays until a window's host runs or the mark
-    is off.
+  - **A mark the next window's launch will take off** (the same check, run without changing anything): fine.
+  - **Otherwise a warning**, saying why bosun leaves the mark (the check failed, or `BOSUN_CLEAR_DOWNLOAD_MARKS=0`)
+    and what to do: have Codex run one command in a terminal, or take the mark off. Whether a marked host was ever
+    let through is kept where only root reads it (syspolicyd's `ExecPolicy`), and a launch over ssh left the mark
+    as it was.
+- The live suite no longer opens the host first: it checks that the window's launch took the mark off and said so
+  (`codex_marks_taken_off` in `tests/sandbox/live.sh`), and the windows' commands working is the rest of the proof.
 - The stand-in has no code-mode host. This is macOS's behaviour, not Codex's screens. The smoke and Docker
-  sandboxes have an `xattr` stand-in (`tests/sandbox/macos/xattr`), and the VM's `app-tools` part reads a real
-  mark (`doctor_reads_marks` in `tests/install_e2e.sh`).
+  sandboxes have `xattr` and `codesign` stand-ins (`tests/sandbox/macos/`); the codesign stand-in confirms nothing of
+  a bare program, so there the launch leaves the mark and says so. The VM's `app-tools` part runs the real tools
+  (`doctor_reads_marks` in `tests/install_e2e.sh`).
+
+**This branch's launch, in the VM** (2026-12-09, `tests/sandbox.sh mac try --from checkout codex`, a fresh Homebrew
+Codex and nothing opened from ssh first; Gatekeeper's assessments off there, as in every probe):
+
+| Probe | What happened |
+|---|---|
+| 17 and 18: the windows' first start | the launch took the three marks off; the window's first shell command answered in 15 to 28 s |
+| 17: windows launching side by side | the ones that lost the race logged "could not take ... No such xattr"; a mark another launch took off meanwhile is now no line (18: one window's lines only) |
+| 19: `brew reinstall --cask codex` (all three new and marked, the old host still running), then `bosun refresh --restart-idle` with `BOSUN_RESTART_MIN_IDLE_SECONDS=0` | the restart's launch took the three marks off the new files; a new host process started and the first command answered in 17 s |
+
+A plain `bosun refresh` leaves an idle, up-to-date window running, so after an upgrade a window keeps the old
+programs until its next restart (the morning's, an update's or one by hand), which takes the marks off then.
+
+Not yet tried: a real Mac with Gatekeeper's assessments on; a real `brew upgrade` to a new version folder (the
+reinstall replaced the files in the same one); whether a host held before this step (a prompt left open by a window
+that failed) is let through once its held launches end.
 
 **A new marked file is held again** (seen in the VM, 2026-12-06, without a model). After the Homebrew host had been let
 through, a new marked file was held again on its first launch from a window, for 60 s until killed. Two cases:

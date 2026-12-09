@@ -890,10 +890,14 @@ input box ends at a rule (fixed with A1), and a repo's own MCP server switched o
 pull request stacked on A1's). Open: `agy`'s answer, once its conversation files are understood. The whole run on both fixes (89 of 98 passed)
 failed the hand-over and the update's Codex parts because a Codex 0.174 window's shell tool timed out. The cause was
 macOS holding the first launch of Codex's code-mode host, which Homebrew marks as downloaded, when a window started
-it (most likely for a prompt on the VM's screen). The live suite now opens the host once from its terminal, and the guide tells a person to do the same
-([Agents](docs/design/harnesses.md#the-code-mode-hosts-first-launch)). `bosun doctor` warns of a host that is marked and not running; it only reads. A new marked file was held
-again in the VM (marked by hand; a real `brew upgrade` was not run), so expect a Homebrew upgrade to ask again.
-Still open: a real Mac, and a real upgrade. The update's Codex part has not passed
+it (most likely for a prompt on the VM's screen). A new marked file was held again, and so was a marked `codex`
+itself, as a Homebrew upgrade leaves it. **Now `bosun launch` takes the mark off Codex's programs before a window starts
+them**, each only once `codesign` confirms Apple notarized it for the team that signed `codex`; in the VM a host
+with the mark taken off first started in 1 s, from a window ([Agents](docs/design/harnesses.md#the-code-mode-hosts-first-launch)).
+`BOSUN_CLEAR_DOWNLOAD_MARKS=0` leaves the marks, and `bosun doctor` warns of one bosun cannot take off. The live suite
+no longer opens the host first. In the VM a fresh install's windows and a window restarted after `brew reinstall`
+ran their first commands at once. Still open: a real Mac with Gatekeeper's assessments on, a real `brew upgrade`, and
+whether a cask-installed Claude Code is held the same way after an upgrade. The update's Codex part has not passed
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 

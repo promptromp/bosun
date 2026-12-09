@@ -222,6 +222,13 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "keeps them at normal priority",
     ),
     AddedKey(
+        "BOSUN_CLEAR_DOWNLOAD_MARKS",
+        None,
+        "a window's start now takes macOS's download mark off its agent's own programs where codesign "
+        "confirms Apple notarized them for the agent's team, so that a Homebrew Codex's code-mode host is "
+        "not held at its first launch; BOSUN_CLEAR_DOWNLOAD_MARKS=0 leaves the marks",
+    ),
+    AddedKey(
         "BOSUN_CONNECTORS",
         None,
         "repo windows now start without connectors, a repo's own .mcp.json servers included; give one "
