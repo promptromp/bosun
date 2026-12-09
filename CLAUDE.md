@@ -132,7 +132,11 @@ of truth, so don't copy rules into this file.
   the helpers a pane's shell leaves behind (`bosun orphans`). `lib/repo_mask.py`:
   the one repo-mask implementation. `lib/watchdog.py`: the watchdog's table of checks (`CHECKS`),
   awake window, de-dup state and alert sinks; `libexec/bosun-watchdog` only collects the live
-  facts (tmux windows, the Claude in each, the check-in loop, launchd) for it.
+  facts (tmux windows, the Claude in each, the check-in loop, launchd) for it; `lib/disk_space.py` is its disk
+  checks' side (the free space, bosun's biggest folders, `du` only for an alert about to go out).
+  `bosun worktrees` (`libexec/bosun-worktrees`): `lib/worktree_prune.py` (pure: which worktrees may go and
+  why, the offer's decision and what each answer does) and `lib/worktree_prune_live.py` (git, gh, lsof, the
+  ledger and `worktree-prune.json`; `offer`, which the morning run starts, and `apply`, which the check-in loop runs).
 - Quit (design: `docs/design/menu-bar.md`): `lib/quit.py` (pure: the plan over the windows, its texts, and the run over
   `Ports`: the wait, the second look under the lock, the order of the steps) and `lib/quit_live.py` (the world the
   ports touch: `bosun sessions --json`, the `windows` lock, launchctl and the console job, `bosun stop`; the

@@ -394,8 +394,8 @@ launchd_for_real() {
   check "... and the orchestrator's" wait_for 60 has_window orchestrator
   check "... and ended well" grep -q "morning run complete" "$HOME"/.local/state/bosun/logs/morning-*.log
   check "... and, in the background, looked for worktrees that are done (bosun worktrees offer)" wait_for 180 bash -c \
-    'grep -q "\[morning\] worktrees: " "$HOME"/.local/state/bosun/logs/morning-*.log'
-  grep -h "\[morning\] worktrees: " "$HOME"/.local/state/bosun/logs/morning-*.log | sed 's/^/  note  /'
+    'grep -q . "$HOME"/.local/state/bosun/logs/worktrees-*.log'
+  sed 's/^/  note  /' "$HOME"/.local/state/bosun/logs/worktrees-*.log
   check "the watchdog's disk check reads the free space of this Mac's disk" bash -c \
     '"$1" watchdog --status --only disk-low 2>&1 | grep -qE "disk-low +.* free|Only .* free"' _ "$HOME/.local/bin/bosun"
   "$HOME/.local/bin/bosun" watchdog --status --only disk-low 2>&1 | grep disk-low | sed 's/^/  note  /'

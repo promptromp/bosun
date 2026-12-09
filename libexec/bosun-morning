@@ -294,7 +294,7 @@ start_windows() {
   # The offer to remove the worktrees that are done, as one decision for you: in the background too (gh and du
   # take a while over a big worktrees folder), and never a problem of the run's. Nothing goes before you answer.
   if [ "$quit_during" = 0 ] && [ "$BOSUN_WORKTREE_PRUNE" = "1" ]; then
-    "$BOSUN" worktrees offer 2>&1 | while IFS= read -r line; do log "worktrees: $line"; done &
+    "$BOSUN" worktrees offer >>"$BOSUN_LOG_DIR/worktrees-$(date +%F).log" 2>&1 &
   fi
 }
 

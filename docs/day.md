@@ -89,7 +89,8 @@ A worktree may go when nothing in it would be lost and nobody works in it:
   branch; and it is clean, with nothing running in it.
 
 A locked worktree (`git worktree lock`) stays, and so does one whose state, pull request or processes could not be
-read. `bosun worktrees` lists them all, each with why it may go or why it stays.
+read. `bosun worktrees` lists them all, each with why it may go or why it stays; what the morning's look found is in
+the day's `worktrees-<date>.log` in bosun's logs folder.
 
 **Remove them:** the check-in loop carries it out within minutes. It checks each worktree again and removes it with
 `git worktree remove` (never `--force`, and the branch stays), then `git worktree prune`. A worktree that changed

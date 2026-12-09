@@ -211,6 +211,15 @@ class OfferAndApplyTest(WorktreesCase):
         self.assertIn("done", git(self.repo, "branch", "--list", "done"))  # the branch stays
         self.assertEqual(self.apply(), "no offer waits")
 
+    def test_a_decision_the_orchestrator_already_applied_is_still_carried_out_once(self) -> None:
+        done = self.branch("done")
+        self.offer()
+        self.fakes.decision.update(state="applied", fields={"answer": wp.REMOVE})
+        self.assertIn("bosun removed 1 worktree", self.apply())
+        self.assertFalse(done.exists())
+        transitions = [call for call in self.fakes.calls if call[:3] == ["bosun", "ledger", "transition"]]
+        self.assertEqual(transitions, [])  # applied already: not moved again
+
     def test_keep_holds_the_next_offer_for_a_week(self) -> None:
         self.branch("done")
         self.offer()
