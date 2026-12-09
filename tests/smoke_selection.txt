@@ -59,6 +59,7 @@ ignore .gitleaks.toml
 ignore .editorconfig
 ignore .shellcheckrc
 ignore _typos.toml
+ignore .claude/settings.json
 ignore tests/unit/**
 ignore tests/llm/**
 ignore tests/fixtures/corpus/**
