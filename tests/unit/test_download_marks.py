@@ -55,6 +55,8 @@ class FakeTools:
         return self.done(argv, 0 if path in self.marked else 1)
 
     def delete_mark(self, argv: list[str], path: Path) -> subprocess.CompletedProcess[str]:
+        if path not in self.marked:
+            return self.done(argv, 1, f"xattr: {path}: No such xattr: {download_marks.QUARANTINE}")
         if path in self.undeletable:
             return self.done(argv, 1, f"xattr: [Errno 13] Permission denied: '{path}'")
         self.marked.discard(path)
@@ -149,6 +151,19 @@ class TestLetThrough(unittest.TestCase):
         tools = FakeTools(marked={HOST}, notarized={HOST}, undeletable={HOST})
         lines = download_marks.let_through(SIGNER, [HOST], tools)
         self.assertIn(f"could not take macOS's download mark off {HOST}: xattr: [Errno 13]", lines[0])
+
+    def test_a_mark_another_launch_took_off_meanwhile_says_nothing(self) -> None:
+        # Seen in the VM (probe 17): windows launch side by side, and one takes the mark off while another
+        # waits on codesign; that one's xattr -d then finds no mark, which is no failure.
+        tools = FakeTools(marked={HOST}, notarized={HOST})
+        verify = tools.verify
+
+        def raced(argv: list[str], path: Path) -> subprocess.CompletedProcess[str]:
+            tools.marked.discard(path)
+            return verify(argv, path)
+
+        tools.verify = raced  # type: ignore[method-assign]
+        self.assertEqual(download_marks.let_through(SIGNER, [HOST], tools), [])
 
     def test_no_xattr_tool_means_nothing_is_marked(self) -> None:
         def missing(argv: Sequence[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:

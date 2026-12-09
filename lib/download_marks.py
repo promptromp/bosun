@@ -59,8 +59,7 @@ def signing_team(path: Path, runner: Run = run) -> str | None:
 
 def requirement(team: str) -> str:
     """What a program must meet to be let through: notarized by Apple, and signed by a certificate Apple
-    issued
-    (anchor apple generic) to <team>."""
+    issued (anchor apple generic) to <team>."""
     return f'notarized and anchor apple generic and certificate leaf[subject.OU] = "{team}"'
 
 
@@ -87,10 +86,9 @@ def let_through(
     signer: Path, programs: Iterable[Path], runner: Run = run, dry_run: bool = False
 ) -> list[str]:
     """Takes the download mark off each of <programs> that carries it and that codesign confirms Apple
-    notarized
-    for the team that signed <signer> (the agent's own command, which may be among them). A line per marked
-    program, saying what came of it; nothing when none is marked. <dry_run>: says what it would take off, and
-    takes nothing off."""
+    notarized for the team that signed <signer> (the agent's own command, which may be among them). A line per
+    marked program, saying what came of it; nothing when none is marked, or for a mark another launch took
+    off meanwhile. <dry_run>: says what it would take off, and takes nothing off."""
     held = [path for path in programs if marked(path, runner)]
     if not held:
         return []
@@ -98,27 +96,27 @@ def let_through(
     if team is None:
         names = ", ".join(str(path) for path in held)
         return [f"left macOS's download mark on {names}: {signer} is not signed with a Developer ID"]
-    lines = []
-    for path in held:
-        if not notarized_for(path, team, runner):
-            lines.append(
-                f"left macOS's download mark on {path}: codesign did not confirm that Apple notarized it for "
-                f"team {team}, which signed {signer.name}"
-            )
-            continue
-        if dry_run:
-            lines.append(
-                f"would take macOS's download mark off {path} (notarized by Apple, signed by team {team})"
-            )
-            continue
-        why = take_off(path, runner)
-        lines.append(
+    lines = [one_through(signer, team, path, runner, dry_run) for path in held]
+    return [line for line in lines if line]
+
+
+def one_through(signer: Path, team: str, path: Path, runner: Run, dry_run: bool) -> str:
+    """let_through for one marked program: what came of it; empty when another window's launch took the mark
+    off while this one checked (xattr -d then finds none, which is no failure)."""
+    if not notarized_for(path, team, runner):
+        return (
+            f"left macOS's download mark on {path}: codesign did not confirm that Apple notarized it for "
+            f"team {team}, which signed {signer.name}"
+        )
+    if dry_run:
+        return f"would take macOS's download mark off {path} (notarized by Apple, signed by team {team})"
+    why = take_off(path, runner)
+    if why is None:
+        return (
             f"took macOS's download mark off {path} (notarized by Apple, signed by team {team}, as "
             f"{signer.name} is)"
-            if why is None
-            else f"could not take macOS's download mark off {path}: {why}"
         )
-    return lines
+    return "" if not marked(path, runner) else f"could not take macOS's download mark off {path}: {why}"
 
 
 def would_let_through(signer: Path, path: Path, runner: Run = run) -> bool:
