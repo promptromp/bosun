@@ -250,6 +250,7 @@ something nobody saw.
 | Smoke suite | The real command on macOS: plists through the real `plutil`, config that loads | `tests/smoke.sh`, in CI on macOS |
 | Docker sandbox | A new user's first day from nothing, through a real terminal, with no network | `tests/sandbox.sh` |
 | Real Mac | The real installer, launchd jobs that really fire, `pmset`, `plutil` | `tests/sandbox.sh mac`, and a GitHub macOS runner in CI |
+| Real Mac, the wizard | Every question of `bosun init`, walked one at a time in a real terminal from the piped installer, then what the answers set up | `tests/sandbox.sh mac run --only wizard` (with pictures of Terminal.app), and the runner |
 | Real hardware | A real sleep and a real wake | `bosun wake-test` |
 
 Docker on a Mac runs Linux, so `tests/sandbox/macos/` holds stand-ins that record what they are asked

@@ -440,10 +440,68 @@ If Homebrew refuses the tap, it wants to be told you trust it. These two are eno
   `gui/<uid>` domain and `launchctl bootstrap` fails with error 125. `mac.sh` waits for it; do the same
   if you script a VM by hand.
 
+### The wizard in a real terminal
+
+`run`'s `wizard` part walks `bosun init` as a person on a new Mac meets it: it takes the install off
+(`bosun uninstall --yes --purge`), then runs `cat get.sh | sh` in a real terminal (in the VM, a Terminal.app window on
+the clone's desktop; on CI's runner, which has no one to take pictures, a pty with Terminal.app's UTF-8 locale), so
+that `get.sh` starts `bosun init` on `/dev/tty`, and answers each question, Enter for the
+recommendation or a real choice: a typed schedule, a model, an advisor, no menu bar app, a typed name for the
+phone. Then it checks what the answers set up: `bosun.env` and `sessions.yml` as answered, the folder trusted, the
+jobs, the wake and the windows. It leaves bosun installed with the window `acme-api`, as `install` does, for the parts
+after it.
+
+```bash
+tests/sandbox.sh mac run --only wizard     # install, then the walk: about 2 minutes after the clone boots
+```
+
+The walk is `WIZARD_WALK` in `tests/install_e2e.sh`. A step whose text starts with `?` is a question's title, whole
+(`tests/sandbox/drive.py`): the wizard's next screen must be that question, at the step the walk counts for it, and the
+last question must be the wizard's last step. So a question added, taken away, moved or reworded fails the part at
+once, with the screen and one line that says which question is new to the walk or which one it expected:
+
+```text
+the walk is off: the wizard asked 'Should a stronger model advise Claude's windows?' (step 5 of 9), where the walk
+expected 'How should repo sessions handle permissions?': 'Should a stronger model advise Claude's windows?' is a
+question the walk does not know
+```
+
+Change the walk with the wizard, in the same pull request. It names only the questions this Mac is asked: no MCP
+server, no agent but Claude Code and no AWS SSO profile here, so not the connectors, the agent or the AWS questions,
+and the part checks first that this is still so (`adopt`, which adds a Codex, runs after it).
+
+The look: `drive.py --screens <dir>` keeps every screen as the terminal got it, colours and all: `NN.ansi` (`cat`
+one in a terminal) and all of them in `screens.html`. The part writes them to `~/e2e-screens/wizard` (`E2E_SCREENS`), and
+CI's install job uploads that folder as the `wizard-screens` artifact, also when the part failed.
+
+In the VM there are pictures of Terminal.app too, real pixels of the clone's screen at each of those screens, numbered
+as they are (`NN.png` is `NN.ansi`). `tests/sandbox/mac.sh` boots the clone with tart's VNC server
+(`--vnc-experimental`: Virtualization.framework's, which reads the VM's display, so nothing in the guest needs the
+Screen Recording or Accessibility permission) when the run includes `wizard`. The part opens the walk as a `.command`
+file in Terminal.app; before it passes on each new screen, `drive.py --pictures` asks for a picture through
+`~/e2e-pictures` and waits for the answer, and on the host `tools/vnc_pictures.py follow` takes it. After the suite,
+`mac.sh` brings `~/e2e-screens` back beside the pictures, says where in its last line, and keeps them after the clone
+is gone:
+
+```text
+~/Library/Logs/bosun-sandbox/run-<YYYYmmdd-HHMMSS>/     # BOSUN_SANDBOX_KEEP moves the folder
+  pictures/00.png ... NN.png                            # 00: the installer, then one per question, the last: the end, or where a walk went wrong
+  pictures/errors.txt                                   # only if a picture could not be taken, and why
+  e2e-screens/wizard/screens.html, NN.ansi
+```
+
+```bash
+open ~/Library/Logs/bosun-sandbox/run-*/pictures/02.png    # or Quick Look the folder in Finder
+```
+
+A picture not taken fails the part's own check (`... in Terminal.app, a picture of each screen`), never the walk,
+which goes on after 20 seconds without it. Without the VNC server (CI's runner, or a run of `install_e2e.sh` by hand)
+the part says in one line that there are no pictures and walks in a pty.
+
 ### Running part of a suite
 
 Each Mac suite is in parts: `run` (`tests/install_e2e.sh`: install, the console's job, launchd, the job that runs
-`--now`, the login job, quit, releases, branch, a re-run, the app's tools, uninstall), `work` (`tests/work_e2e.sh`:
+`--now`, the login job, quit, releases, branch, a re-run, the app's tools, the relay, the wizard, adopt, uninstall), `work` (`tests/work_e2e.sh`:
 install, tokens, launchd, the week, the afternoon update, the ways back, a forget, writers, the clock, power cuts,
 outside edits, launchd again, the console's knowledge view, uninstall, a year on), `app` (`tests/app_e2e.sh`: install,
 status, update, quit, Open at Login and Automation, settings, the restart) and `live` (`tests/sandbox/live.sh`: install,

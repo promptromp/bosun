@@ -394,6 +394,14 @@ the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean
 (`~/Library/Logs/bosun-sandbox/<suite>-<when>`, about 18 MB a run) are pruned to the newest five before each run
 (`tools/sandbox_keep.py`).
 
+**Done (2026-12-08): the wizard walked on a real Mac.** The `run` suite's `wizard` part takes bosun off, then
+walks `curl | sh`'s `bosun init` in a real terminal (in the VM, Terminal.app on the clone's desktop; on CI's runner a
+pty), every question by its title and step, answered with Enter or a real choice, and checks what the answers set up.
+A question added, taken away or moved fails it at once with the screen (`tests/sandbox/drive.py`'s `?` steps), as the
+advisor question of #175 would have. It keeps each screen in colour (CI's install job uploads them as
+`wizard-screens`), and in the VM a picture of Terminal.app at each screen, taken from the host through tart's VNC
+server (`tools/vnc_pictures.py`) and brought back with the screens ([docs/development.md](docs/development.md#the-wizard-in-a-real-terminal)).
+
 **Done (2026-10-30): the installer's checks.** A fresh install stalled on first-run screens while
 `bosun doctor` said all was well. Now `lib/preflight.sh` lists everything missing and what to do
 about it, installs nothing and stops early, with a profile per OS (`lib/platforms/`) and per agent

@@ -107,6 +107,16 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           E2E_PARTS: ${{ needs.install-select.outputs.parts }} # empty: the whole suite
+      # The screens of the suite's `wizard` part, as the terminal got them (screens.html, NN.ansi): how the installer
+      # and bosun init look on this Mac, also when a step failed. None when the part did not run.
+      - name: The wizard's screens
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wizard-screens
+          path: ~/e2e-screens
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The first day in the Docker sandbox walks the same install (the wizard, a morning, re-runs, an uninstall): it
   # runs when the install suite does, or when its own files changed.
