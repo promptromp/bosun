@@ -1,7 +1,8 @@
 # The phone's chat composer
 
 Status: **built: the card** (task:2026-12-08/kpgg7q, which folds in task:2026-12-08/vn6f8c), **and its photos**
-(task:2026-12-08/1amcsr). The decisions are at the end.
+(task:2026-12-08/1amcsr, live since 2026-12-09, checked on a device:
+[the next build](phone.md#the-next-build)'s item 12). The decisions are at the end.
 
 ## What it replaced
 
