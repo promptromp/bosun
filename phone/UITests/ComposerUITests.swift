@@ -116,6 +116,26 @@ final class ComposerUITests: XCTestCase {
     run(Case(state: "sheet-largest", text: Self.long, extra: Self.largest))
   }
 
+  /// In an iPad's narrow column at the largest text size the note under the card wraps to three lines; the field
+  /// still shows its two lines, not one and a part cut by the tool row (task:2026-12-08/yfqvb4). `-bosunWidth` is the
+  /// narrow column's stand-in, so this runs on an iPhone too.
+  func testTheFieldKeepsItsLinesInANarrowColumn() {
+    let narrow = Self.largest + ["-bosunWidth", "320"]
+    var heights: [String: CGFloat] = [:]
+    for (state, text) in [("narrow-one-line", "Yes"), ("narrow-lines", Self.lines)] {
+      run(Case(state: state, thread: true, text: text, extra: narrow)) { app, prefix in
+        XCTAssertGreaterThan(app.staticTexts["\(prefix)-note"].frame.height, 100, "\(state): the note wraps")
+        let field = app.descendants(matching: .any)["\(prefix)-text"].firstMatch.frame
+        let mic = app.descendants(matching: .any)["\(prefix)-mic"].firstMatch.frame
+        XCTAssertLessThanOrEqual(field.maxY, mic.minY + 1, "\(state): the tools stay under the field")
+        heights[state] = field.height
+      }
+    }
+    let one = heights["narrow-one-line"] ?? 0
+    let two = heights["narrow-lines"] ?? 0
+    XCTAssertGreaterThan(two, one * 1.8, "the field grew to two lines (\(one) for one, \(two) for two)")
+  }
+
   /// Four photos in the sheet and two in the reply, at the default and the largest text size: each thumbnail in the
   /// card, its remove button in its corner and a third of it at most, + off at four.
   func testPhotos() {
