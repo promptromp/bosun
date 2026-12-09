@@ -15,10 +15,26 @@ final class ComposeReportTests: XCTestCase {
 
   func testTheStatusTakesCompose() throws {
     let status = try status()
-    XCTAssertEqual(status.compose, 1)
+    XCTAssertEqual(status.compose, 2)
     XCTAssertEqual(status.projects, ["acme-exporter", "acme-web"])
-    XCTAssertTrue(status.takesCompose, "bosun says compose 1 and the relay lists the action")
+    XCTAssertTrue(status.takesCompose, "bosun says compose 2 and the relay lists the action")
+    XCTAssertTrue(status.takesPhotos, "bosun keeps photos and the relay fetches them")
     XCTAssertEqual(status.items.count, 2)
+  }
+
+  func testPhotosNeedBothBosunAndTheRelay() {
+    func status(compose: Int?, relay: Int?) -> MacStatus {
+      var status = MacStatus()
+      status.compose = compose
+      status.composePhotos = relay
+      status.actions = MacStatusPatch.actions
+      return status
+    }
+    XCTAssertTrue(status(compose: 2, relay: 1).takesPhotos)
+    XCTAssertFalse(status(compose: 1, relay: 1).takesPhotos, "an older bosun")
+    XCTAssertTrue(status(compose: 1, relay: 1).takesCompose, "which still takes words")
+    XCTAssertFalse(status(compose: 2, relay: nil).takesPhotos, "an older relay")
+    XCTAssertFalse(MacStatus.decode(#"{"compose": 2, "composePhotos": "yes"}"#).takesPhotos)
   }
 
   func testAProposedItemWithNoOptionalKeys() throws {

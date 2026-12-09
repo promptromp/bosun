@@ -494,6 +494,13 @@ From the TestFlight builds' reviews, in order:
     - **Spotlight and Shortcuts:** "New for bosun" asks for the words in a text field and sends them the same way.
     - **The errors:** no Mac that takes compose ("Update bosun on the Mac"), Airplane Mode ("Saved on this phone",
       then sent when the network is back), and words starting with `/`.
+12. **Photos on a device** (task:2026-12-08/1amcsr; after the schema deploy of `Command.photos`, the bosun, relay
+    and TestFlight builds that bring it): + to Home, none to a Mac with an older relay; four photos from the library
+    and one from the camera (the camera's permission prompt); a reply with a photo; Airplane Mode, then the network
+    back, sends them; Edit and Send again keep them; Cancel and a compose expired after a day leave no photos in
+    iCloud (the record in the CloudKit console). On the Mac: the files in `phone-attachments/<item>/`, the
+    orchestrator reading one without a prompt, a Claude Code and a Codex window reading their copy without a prompt
+    (a live VM run), an agy window refused.
 
 Smaller items left for later, each to check again since some may be moot:
 

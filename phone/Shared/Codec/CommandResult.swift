@@ -68,6 +68,7 @@ enum CommandResult {
     case 1: "the Mac's ledger takes no writes right now (an update); send it again in a minute"
     case 3: "the item is gone, or was not sent from the phone"
     case 4: "bosun refused the text"
+    case 5: "bosun couldn't keep the photos; send it again"
     default: "bosun's compose failed"
     }
   }

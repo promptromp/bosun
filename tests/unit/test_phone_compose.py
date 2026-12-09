@@ -390,7 +390,7 @@ def test_the_status_carries_compose_projects_and_items_within_their_limits(state
         run("reply", item_id, f"line {n} " + "r" * 900)
     composed = phone_compose.composed_facts(listed(state), datetime.now(UTC))
     status = phone_report.report(phone_facts(composed, ("api", "acme-exporter", "api")))["mac"]["status"]
-    assert (status["compose"], status["projects"]) == (1, ["acme-exporter", "api"])
+    assert (status["compose"], status["projects"]) == (phone_report.COMPOSE_VERSION, ["acme-exporter", "api"])
     assert len(status["items"]) == phone_report.COMPOSED_MAX
     first = status["items"][0]
     assert first["id"] == item_id and first["command"] == "cmd-last"
@@ -453,4 +453,119 @@ def test_bosun_phone_compose_prints_one_object_on_every_exit(
         "state": None,
         "repeat": False,
         "error": "the input is not JSON",
+        "photos": None,
     }
+
+
+# ---- photos ------------------------------------------------------------------------------------------------
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+def photo_inbox(tmp: Path, count: int, name: str = "inbox") -> str:
+    folder = tmp / name
+    folder.mkdir()
+    for number in range(1, count + 1):
+        (folder / f"{number}.jpg").write_bytes(JPEG + bytes([number]))
+    return str(folder)
+
+
+def test_the_relay_s_photos_count_and_folder_make_the_compose() -> None:
+    raw = json.dumps({"text": "look", "photos": "2"})
+    found = phone_compose.parse(["--command", "cmd-1", "--photos", "/in/cmd-1"], raw)
+    assert found == Compose(text="look", command="cmd-1", photos=2, photos_dir="/in/cmd-1")
+    reply = phone_compose.parse(
+        ["--command", "cmd-2", "--photos", "/in"],
+        json.dumps({"text": "ok", "item": "task:2026-12-07/ab12cd", "photos": "1"}),
+    )
+    assert isinstance(reply, Compose) and (reply.item, reply.photos) == ("task:2026-12-07/ab12cd", 1)
+
+
+@pytest.mark.parametrize(
+    ("argv", "given", "error"),
+    [
+        (["--command", "cmd-1"], {"text": "x", "photos": "1"}, "go together"),
+        (["--command", "cmd-1", "--photos", "/in"], {"text": "x"}, "go together"),
+        (["--command", "cmd-1", "--photos", "/in"], {"text": "x", "photos": "5"}, "at most 4 photos"),
+        (["--command", "cmd-1", "--photos", "/in"], {"text": "x", "photos": "0"}, "count from 1 to 4"),
+    ],
+)
+def test_photos_the_relay_never_sends_are_a_usage_error(
+    argv: list[str], given: dict[str, str], error: str
+) -> None:
+    found = phone_compose.parse(argv, json.dumps(given))
+    assert isinstance(found, Result) and found.exit == phone_compose.USAGE
+    assert error in (found.error or ""), found.error
+
+
+def test_a_compose_with_photos_keeps_them_with_its_task(state: Path, tmp_path: Path) -> None:
+    result = send(state, photos=2, photos_dir=photo_inbox(tmp_path, 2))
+    assert result.exit == phone_compose.OK and result.item
+    folder = state / "phone-attachments" / result.item.replace(":", "-").replace("/", "-")
+    assert result.photos == str(folder)
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "cmd-1765100000-abc123-1.jpg",
+        "cmd-1765100000-abc123-2.jpg",
+    ]
+    entry = next(e for e in items(state)[result.item]["history"] if e["event"] == "phone-compose")
+    assert entry["photos"] == 2
+    assert ledger.validate_unlocked(state) == []  # the journal's rebuild, an int extra and all, matches
+
+
+def test_a_compose_without_photos_records_no_count(state: Path) -> None:
+    result = send(state)
+    entry = next(e for e in items(state)[result.item or ""]["history"] if e["event"] == "phone-compose")
+    assert "photos" not in entry and result.photos is None
+
+
+def test_photos_that_are_not_right_file_nothing(state: Path, tmp_path: Path) -> None:
+    result = send(state, photos=2, photos_dir=photo_inbox(tmp_path, 1))
+    assert result.exit == phone_compose.PHOTOS and "holds 1 files" in (result.error or "")
+    assert not items(state) if (state / "ledger.json").exists() else True
+    assert not (state / "phone-attachments").exists() or not any((state / "phone-attachments").iterdir())
+
+
+def test_a_retry_whose_inbox_is_gone_is_still_a_repeat(state: Path, tmp_path: Path) -> None:
+    first = send(state, photos=1, photos_dir=photo_inbox(tmp_path, 1))
+    again = send(state, photos=1, photos_dir=str(tmp_path / "gone"))
+    assert (again.exit, again.item, again.repeat) == (phone_compose.OK, first.item, True)
+
+
+def test_photos_kept_before_a_write_that_failed_are_taken_back(state: Path, tmp_path: Path) -> None:
+    def failing(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("the disk went away")
+
+    with mock.patch.object(phone_compose, "_extras", failing), pytest.raises(RuntimeError):
+        send(state, photos=1, photos_dir=photo_inbox(tmp_path, 1))
+    attachments = state / "phone-attachments"
+    assert not attachments.exists() or not any(attachments.iterdir())
+
+
+def test_a_reply_s_photos_join_its_item_and_the_orchestrator_hears_where(state: Path, tmp_path: Path) -> None:
+    filed = send(state, photos=1, photos_dir=photo_inbox(tmp_path, 1, "first"))
+    item_id = filed.item or ""
+    reply = send(
+        state,
+        text="and this one",
+        command="cmd-2",
+        item=item_id,
+        photos=1,
+        photos_dir=photo_inbox(tmp_path, 1, "second"),
+    )
+    assert (reply.exit, reply.state, reply.photos) == (phone_compose.OK, "noted", filed.photos)
+    folder = Path(filed.photos or "")
+    assert sorted(path.name for path in folder.iterdir()) == ["cmd-1765100000-abc123-1.jpg", "cmd-2-1.jpg"]
+    assert items(state)[item_id]["history"][-1]["photos"] == 1
+    lines = [event.summary for event in events.read_queue(events.events_dir(state))]
+    assert lines[0].startswith(f"sent from the phone with 1 photo (in {folder}) ("), lines[0]
+    assert (
+        lines[1]
+        == f"replied on the phone about {item_id} with 1 photo (in {folder}) (a note, not an approval):"
+    )
+
+
+def test_with_events_off_the_message_names_the_photos_and_still_fits(state: Path, tmp_path: Path) -> None:
+    sent = Sent()
+    result = send(state, text="z" * 2000, env=OFF, sent=sent, photos=4, photos_dir=photo_inbox(tmp_path, 4))
+    ((_, text),) = sent.messages
+    assert f"with 4 photos (in {result.photos})" in text and len(text) <= phone_compose.MESSAGE_MAX

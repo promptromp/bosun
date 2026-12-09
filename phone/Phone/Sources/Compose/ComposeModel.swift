@@ -30,6 +30,11 @@ final class ComposeModel: ObservableObject {
   private let monitor = NWPathMonitor()
 
   private static var file: URL { GroupFiles.root.appendingPathComponent("composes.json") }
+  /// The photos of the composes held here, one folder per compose, kept until it leaves the list.
+  let photoFiles = ComposePhotoFiles(
+    root: GroupFiles.root.appendingPathComponent("compose-photos", isDirectory: true))
+  /// Composes whose photos are kept (`hold`) and whose send has not put them in the list yet: the tidy keeps them.
+  private var holding: Set<String> = []
 
   /// The sheet, when open: a new compose, or one that replaces a compose not yet taken (Edit).
   @Published var draft: ComposeDraft?
@@ -57,6 +62,7 @@ final class ComposeModel: ObservableObject {
   deinit { monitor.cancel() }
 
   private func save() {
+    photoFiles.tidy(keeping: Set(pending.map(\.id)).union(holding).union(uploading))
     guard !demo else { return }
     let file = ComposeFile(pending: pending, seen: seen)
     guard let data = try? JSONLines.encoder().encode(file) else { return }
@@ -66,6 +72,20 @@ final class ComposeModel: ObservableObject {
 
   // MARK: Sending
 
+  /// Keeps a compose's photos on this phone before its send (Face ID done, the sheet still open): nil when kept, else
+  /// what the composer shows, and nothing is sent.
+  func hold(_ photos: [Data], for id: String) -> String? {
+    guard !photos.isEmpty else { return nil }
+    do {
+      try photoFiles.write(photos, for: id)
+      holding.insert(id)
+      return nil
+    } catch {
+      Recorder.note("compose-photos-not-kept", String(describing: error), source: Source.app)
+      return "The photos couldn't be kept on this phone, so nothing was sent."
+    }
+  }
+
   /// After Face ID: kept first (a send that fails waits for the network), then saved in iCloud, then watched until its
   /// Mac lists the item when the app's screens sent it (`model`). The toast says where it went: shown in the app, or
   /// returned for Siri to say (`announce` false).
@@ -74,6 +94,7 @@ final class ComposeModel: ObservableObject {
     _ command: Command, macName: String, model: PhoneModel?, announce: Bool = true
   ) async -> ComposeToast {
     pending.insert(PendingCompose(command: command, saved: false), at: 0)
+    holding.remove(command.commandId)
     save()
     let landed = demo ? markSavedInDemo(command.commandId) : await upload(command.commandId)
     let sent = ComposeToast(mac: macName, reply: command.args["item"] != nil, waiting: !landed)
@@ -86,8 +107,11 @@ final class ComposeModel: ObservableObject {
   /// first (cancelled if it still waits). nil when sent; else why not (its Mac took it meanwhile).
   func resend(_ id: String, macName: String, model: PhoneModel) async -> String? {
     guard let old = pending.first(where: { $0.id == id }) else { return nil }
+    // Read before the cancel, which removes the old compose and so its photos.
+    let photos = photoFiles.read(id)
     if let refused = await cancel(id) { return refused }
     let fresh = Command.draft(deployment: old.deployment, action: .compose, args: old.command.args)
+    if let refused = hold(photos, for: fresh.commandId) { return refused }
     await send(fresh, macName: macName, model: model)
     return nil
   }
@@ -101,7 +125,7 @@ final class ComposeModel: ObservableObject {
     defer { uploading.remove(id) }
     command.requestedAt = Date()
     do {
-      let sent = try await PhoneCloud.send(command)
+      let sent = try await PhoneCloud.send(command, photos: photoFiles.files(id))
       update(id) {
         $0.command = sent
         $0.saved = true
@@ -148,9 +172,28 @@ final class ComposeModel: ObservableObject {
       for compose in pending where compose.saved && !CommandText.isFinal(compose.command.state) {
         await reread(compose.id)
       }
+      await expireUntakenPhotos()
     }
     pending = FromYou.kept(pending, macs: macs, now: Date())
     save()
+  }
+
+  /// A compose with photos that no Mac took within its day is ended here, so that its photos leave iCloud even if its
+  /// Mac never comes back (its relay would expire it the same way).
+  private func expireUntakenPhotos() async {
+    let now = Date()
+    let stale = pending.filter {
+      $0.saved && $0.command.state == .requested && PhotoRules.count($0.command.args) > 0
+        && now.timeIntervalSince($0.command.requestedAt) > CommandRules.composeMaxAge
+    }
+    for compose in stale {
+      do {
+        guard let after = try await PhoneCloud.expireCommand(id: compose.id) else { continue }
+        update(compose.id) { $0.command = after }
+      } catch {
+        Recorder.note("compose-expire-failed", PhoneCloud.short(error), source: Source.app)
+      }
+    }
   }
 
   private func reread(_ id: String) async {
@@ -237,5 +280,7 @@ struct ComposeDraft: Identifiable {
   var deployment: String?
   var args: [String: String] = [:]
   var replacing: String?
+  /// The photos of the compose it replaces (JPEGs as they were sent).
+  var photos: [Data] = []
   let id = UUID()
 }

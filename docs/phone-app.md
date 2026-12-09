@@ -349,7 +349,16 @@ on. VoiceOver calls it "Compose".
 **The composer** is the same in the sheet and on an item's page: a card whose field takes its whole width and grows
 as you type, to eight lines, then scrolls inside itself (fewer lines at the largest text sizes, so the page above it
 stays in sight). Under the text, the mic adds what you say to what is there (tap it again to stop) and Send sends it.
-A count ("1,650 / 2,000") shows once the text nears the limit. Photos come later.
+A count ("1,650 / 2,000") shows once the text nears the limit.
+
+**Photos.** + at the left end of the tool row adds a photo from your library or the camera, up to four, when the
+Mac's bosun and relay take them (otherwise there is no +). Each photo goes scaled to 2048 pixels and without its
+metadata (no location, no camera details), never the original. They wait as thumbnails above the text; the x on one
+removes it. The words are still needed: photos go with a message, not instead of one. The phone keeps them with the
+message until it is filed, so a message waiting for the network, edited or sent again keeps its photos. On the Mac
+the orchestrator sees them when it routes the item, a Claude Code or Codex window it hands the item to gets a copy
+(never an agy window), and bosun deletes them 14 days after the item ends. iCloud's copy goes as soon as the Mac has
+them.
 
 **When it lands.** The Mac reads it the next time it reads iCloud. Within an hour of sending it is filed as a task
 you sent and accepted, as a phone Approve is. Later than that it is filed proposed, and waits for your Approve

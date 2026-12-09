@@ -154,6 +154,8 @@ final class CloudStore: RecordStore {
 
   /// A record that is gone has nothing left to finish, so that counts as finished. The kept record is dropped
   /// whatever happens, so a retry reads the server's copy rather than saving a stale one again.
+  /// A command that carried photos (its args' `photos`, which the claim's state entry keeps) has them taken out of
+  /// iCloud in the same save; any other is saved without naming the field.
   func finish(_ command: Command) async throws(StoreError) {
     let name = Command.recordName(command.commandId)
     defer { commandRecords.withLock { $0[name] = nil } }
@@ -161,21 +163,39 @@ final class CloudStore: RecordStore {
       guard let record = try await self.record(named: name, database) else { return }
       do {
         try await CloudOps.finish(
-          database, record, state: command.state, result: command.result, at: command.finishedAt ?? Date())
+          database, record, state: command.state, result: command.result, at: command.finishedAt ?? Date(),
+          clearPhotos: command.args["photos"] != nil)
       } catch let ckError as CKError where ckError.code == .serverRecordChanged {
         throw StoreError.changed
       }
     }
   }
 
-  /// The record the last read or claim kept, or the server's; nil when there is none.
+  /// The record the last read or claim kept, or the server's without its photos; nil when there is none.
   private func record(named name: String, _ database: CKDatabase) async throws -> CKRecord? {
     if let kept = commandRecords.withLock({ $0[name] }) { return kept }
     try Self.nameable(name)
-    do {
-      return try await database.record(for: CKRecord.ID(recordName: name))
-    } catch let ckError as CKError where ckError.code == .unknownItem {
-      return nil
+    return try await CloudOps.record(database, named: name, keys: RecordCodec.commandKeys)
+  }
+
+  /// Downloads only the claimed command's photos (CloudKit puts each asset in a file of its own) and places each,
+  /// checked, in `folder`. A photo that is missing, too big or not a JPEG fails the whole command.
+  func fetchPhotos(_ command: Command, into folder: URL) async throws(StoreError) -> Int {
+    let name = Command.recordName(command.commandId)
+    try Self.nameable(name)
+    return try await perform(.userInitiated) { database in
+      let keys = [RecordCodec.photosKey]
+      guard let record = try await CloudOps.record(database, named: name, keys: keys) else { return 0 }
+      let assets = (record[RecordCodec.photosKey] as? [CKAsset]) ?? []
+      for (index, asset) in assets.enumerated() {
+        guard let url = asset.fileURL else { throw StoreError.other("a photo didn't download") }
+        do {
+          try FolderPhotoInbox.place(url, in: folder, number: index + 1)
+        } catch let problem as PhotoProblem {
+          throw StoreError.other(problem.reason)
+        }
+      }
+      return assets.count
     }
   }
 
