@@ -94,7 +94,8 @@ the day's `worktrees-<date>.log` in bosun's logs folder.
 
 **Remove them:** the check-in loop carries it out within minutes. It checks each worktree again and removes it with
 `git worktree remove` (never `--force`, and the branch stays), then `git worktree prune`. A worktree that changed
-since the offer stays, and the decision's note says which. **Keep them for now:** nothing goes, and no offer comes
+since the offer stays, and the decision's note says which. The orchestrator leaves this decision to bosun: it
+hands nothing over and removes nothing itself. **Keep them for now:** nothing goes, and no offer comes
 for 7 days. An answer in words, or a dropped decision, removes nothing; the next morning offers again. The
 watchdog's [disk checks](watchdog.md) point here when the disk runs full.
 
