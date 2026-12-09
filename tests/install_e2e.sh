@@ -534,6 +534,145 @@ adopt_for_real() {
   [ "$widened" = 0 ] || check "settings set puts the mask back" bash -c '"$1" settings set "BOSUN_REPO_MASK=$2" >/dev/null 2>&1' _ "$bosun" "$mask"
 }
 
+# bosun init's questions, one at a time, in a real terminal (a pty on this Mac, tests/sandbox/drive.py), from the piped
+# installer as a person on a new Mac starts it (get.sh starts bosun init on /dev/tty): each question by its title at
+# its step (drive.py's `?` steps), answered with Enter for the recommendation or a real choice. The walk names every
+# question this Mac is asked, so a question added, taken away or moved fails it at once, with the screen: change the
+# walk here with the wizard (lib/init_wizard.py). Not asked on this Mac, so not in the walk: the orchestrator's
+# connectors (no MCP server here), which agent runs the repo sessions (Claude Code is the only one ready) and the AWS
+# SSO profiles (none). The schedule's choices are the recommended one, which is bosun's default with no history of
+# prompts here, and (2) Something else. The menu bar app is offered (app/publisher.json has a Team ID) and answered
+# No (Yes downloads a release of the app, which this origin has not), which asks the start at login on its own.
+WIZARD_WALK=(
+  "?Which repos should get a window?" ""
+  "[x] (1)  ~/Development/acme-api" "<enter>"
+  "?When should bosun run?" "2"
+  "Days, from" "MTWRFSU<enter>"
+  "Start, HH:MM" "07:15<enter>"
+  "Awake until" "18:45<enter>"
+  "?How proactive should it be?" "<enter>"
+  "?Which model should the sessions use?" "3"
+  "?Should a stronger model advise Claude's windows?" "3"
+  "?How should repo sessions handle permissions?" "<enter>"
+  "?Should the Mac wake by itself?" "<enter>"
+  "?Add bosun to the menu bar, and start it when you log in?" "n"
+  "?Start bosun when you log in?" "<enter>"
+  "?What should the phone call this Mac?" "c"
+  "Name [" "Acme test Mac<enter>"
+  "nothing has changed yet" "y"
+  "Start the windows now?" "<enter>"
+  "bosun is set up and running" ""
+)
+# Where the walk's screens go, as the terminal got them (drive.py --screens: NN.ansi, screens.html): beside the run,
+# not in $OUT, which the summary removes, and with no "bosun" in any name, which uninstall's last check looks for.
+# CI's install job uploads the folder.
+SCREENS="${E2E_SCREENS:-$HOME/e2e-screens}"
+
+# <log> <screens>: the installer's lines and the wizard's screens as a person's terminal shows them, in colour (the
+# wizard's titles in bold cyan) and with the UTF-8 marks (the step bar), as lib/term_look.py decides for a terminal.
+# Says what is missing. (grep reads the files itself: `cat ... | grep -q` fails under pipefail once grep stops early.)
+wizard_look() {
+  local missing=""
+  grep -q "bosun · turn your coding agents" "$1" || missing="$missing the installer's header with its '·';"
+  grep -qF "━" "$1" || missing="$missing the step bar's '━';"
+  grep -qF $'\x1b[1;36m' "$2"/*.ansi || missing="$missing the titles in bold cyan;"
+  [ -z "$missing" ] || {
+    echo "missing:$missing"
+    return 1
+  }
+}
+
+# The walk: in Terminal.app on the clone's desktop when tests/sandbox/mac.sh takes pictures of it from the host
+# (E2E_PICTURES: the folder its requests and answers go through, tests/sandbox/drive.py's --pictures), else in a
+# terminal of drive.py's own (a pty), as on CI's runner, where no host can take pictures. Its report goes to
+# $OUT/wizard-walk.txt; it returns drive.py's status.
+walk_the_wizard() { # <log>
+  local drive=(python3 "$ROOT/tests/sandbox/drive.py" --screens "$SCREENS/wizard" "$1" "${WIZARD_WALK[@]}" -- sh -c "cat '$GET_SH' | sh")
+  if [ -z "${E2E_PICTURES:-}" ]; then
+    echo "  note  no pictures of Terminal.app: no host takes them here (E2E_PICTURES), so the walk runs in a terminal of its own"
+    env LANG=en_US.UTF-8 "${drive[@]}" >"$OUT/wizard-walk.txt" 2>&1
+    return
+  fi
+  in_terminal_app "${drive[@]:0:1}" "${drive[1]}" --pictures "$E2E_PICTURES" "${drive[@]:2}"
+}
+
+# <command...> in a window of Terminal.app on the desktop, with this script's environment and Terminal.app's own TERM
+# and locale, until it ends: no permission is needed to open a .command file. The window is 80 columns wide, as a new
+# Terminal.app's is, and tall, at the top left, clear of the notices macOS shows at the top right (the jobs bosun
+# loads bring one). What it writes to stderr goes to $OUT/wizard-walk.txt; it returns the command's status.
+in_terminal_app() {
+  local script="$OUT/wizard.command" status="$OUT/wizard.status"
+  {
+    echo '#!/bin/bash'
+    export -p | grep -v -E '^declare -x (TERM|TERM_PROGRAM|LANG|LC_[A-Z]+|PWD|OLDPWD|SHLVL|SSH_[A-Z_]+)='
+    # shellcheck disable=SC2016 # expands in Terminal.app
+    printf '%s\n' "printf '\\033[3;0;0t\\033[8;45;80t'; clear" 'for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(stty size)" != "24 80" ] && break; sleep 0.5; done'
+    printf 'cd ~ && %s 2>%q; echo $? >%q\n' "$(printf '%q ' "$@")" "$OUT/wizard-walk.txt" "$status"
+  } >"$script"
+  chmod +x "$script"
+  open -a Terminal "$script" || return 1
+  wait_for 900 test -s "$status" || {
+    echo "the walk in Terminal.app did not end within 15 minutes" >>"$OUT/wizard-walk.txt"
+    return 1
+  }
+  return "$(cat "$status")"
+}
+
+# Every picture the walk asked for answered "ok" by the host (tools/vnc_pictures.py, through tests/sandbox/mac.sh).
+pictures_taken() {
+  local name missing=""
+  [ ! -e "$E2E_PICTURES/missed" ] || {
+    echo "not answered in time: $(tr '\n' ' ' <"$E2E_PICTURES/missed")"
+    return 1
+  }
+  while read -r name; do
+    grep -qx ok "$E2E_PICTURES/$name.done" 2>/dev/null || missing="$missing $name"
+  done <"$E2E_PICTURES/want"
+  [ -z "$missing" ] || {
+    echo "no picture of screen$missing (why: errors.txt beside the pictures on the host)"
+    return 1
+  }
+}
+
+# The walk, on a Mac bosun was taken off, with what a person's terminal has (Terminal.app's UTF-8 locale), then what it
+# set up: the files as answered, the jobs, the wake and the windows. It leaves what the install part leaves for the
+# parts after it: bosun installed, with the window acme-api.
+wizard_for_real() {
+  local bosun="$HOME/.local/bin/bosun" out="$OUT/wizard.txt" walked
+  echo "bosun init's questions, one at a time, in a real terminal, from the piped installer"
+  check "uninstall --yes --purge takes the install off first (exit 0)" bash -c '"$1" uninstall --yes --purge >"$2" 2>&1 || { tail -15 "$2"; exit 1; }' _ "$bosun" "$OUT/wizard-uninstall.txt"
+  check "nothing of bosun is here" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ] && [ ! -e "$3" ]' _ "$DIR" "$VERSIONS" "$CONFIG"
+  # What the walk knows of this Mac, which a part before this one could change: adopt adds a Codex and a repo, so it
+  # comes after.
+  check "this Mac has one repo in ~/Development, acme-api, as the walk knows" bash -c '[ "$(ls "$1")" = acme-api ] || { ls "$1"; exit 1; }' _ "$HOME/Development"
+  check "... and no agent but Claude Code" bash -c '! command -v codex && ! command -v agy'
+  walk_the_wizard "$out"
+  walked=$?
+  check "the piped installer hands over to the wizard, which asks the walk's questions, in its order, and finishes" test "$walked" = 0
+  [ "$walked" = 0 ] || {
+    sed 's/^/          /' "$OUT/wizard-walk.txt"
+    echo "  note  a change to the wizard's questions? The walk is WIZARD_WALK in tests/install_e2e.sh: change it with them"
+  }
+  echo "  note  the walk's screens: $SCREENS/wizard (screens.html, and NN.ansi to cat in a terminal)"
+  [ -z "${E2E_PICTURES:-}" ] || check "... in Terminal.app, a picture of each screen taken from the host" pictures_taken
+  check "... the installer and the wizard in colour, with their UTF-8 marks" wizard_look "$out" "$SCREENS/wizard"
+  check "... bosun doctor passing at the end of the install" grep -q "all checks passed" "$out"
+  check "... versions side by side, the install path a link to the version in use" side_by_side
+  check "... following the releases" grep -qx 'BOSUN_UPDATE_CHANNEL="releases"' "$CONFIG/bosun.env"
+  check "the window it was given, and no other" bash -c 'grep -q "name: acme-api" "$1" && [ "$(grep -c "^  - name:" "$1")" = 1 ]' _ "$CONFIG/sessions.yml"
+  check "... its folder trusted" trusted "$HOME/Development/acme-api"
+  check "the schedule typed: every day, 07:15 to 18:45" bash -c 'grep -qx "BOSUN_DAYS=\"MTWRFSU\"" "$1" && grep -qx "BOSUN_START_TIME=\"07:15\"" "$1" && grep -qx "BOSUN_AWAKE_UNTIL=\"18:45\"" "$1"' _ "$CONFIG/bosun.env"
+  check "the model chosen, sonnet" grep -qx 'BOSUN_MODEL="sonnet"' "$CONFIG/bosun.env"
+  check "the advisor chosen, opus" grep -qx 'BOSUN_ADVISOR_MODEL="opus"' "$CONFIG/bosun.env"
+  check "repo sessions in auto mode, as recommended" grep -q -- "--permission-mode auto" "$CONFIG/bosun.env"
+  check "no menu bar app, as answered: no app, nor its login job" bash -c 'grep -qx "BOSUN_MENU_APP=\"0\"" "$1" && [ ! -e "$2/Applications/bosun.app" ] && ! launchctl print "$3.app"' _ "$CONFIG/bosun.env" "$HOME" "$DOMAIN/$LABEL"
+  check "bosun starts at login, as recommended: its job loaded" bash -c 'grep -qx "BOSUN_START_AT_LOGIN=\"1\"" "$1" && launchctl print "$2.login"' _ "$CONFIG/bosun.env" "$DOMAIN/$LABEL"
+  check "the name typed for the phone" grep -qx 'BOSUN_MAC_NAME="Acme test Mac"' "$CONFIG/bosun.env"
+  check "the morning job loaded, at the start typed" bash -c 'launchctl print "$1" >/dev/null && grep -q "launchd job $2 loaded (runs at 07:15 on MTWRFSU)" "$3"' _ "$DOMAIN/$LABEL" "$LABEL" "$out"
+  check "the Mac wakes by itself, a minute after the start: pmset's repeating wake at 7:16AM" bash -c 'pmset -g sched | grep -i -A3 "repeating" | grep -q "7:16AM"'
+  check "the windows started, as answered" bash -c '[ "$1" = "acme-api checkin orchestrator " ] || { echo "windows: $1"; exit 1; }' _ "$(windows)"
+}
+
 # ---- the parts (tests/sandbox/e2e_parts.sh): each a group of the steps above ----
 
 part_install() {
@@ -577,12 +716,13 @@ part_app_tools() {
   doctor_reads_marks
 }
 part_relay() { relay_for_real; }
+part_wizard() { wizard_for_real; }
 part_adopt() { adopt_for_real; }
 part_uninstall() { uninstall; }
 
 part install "a new machine: the piped installer says what is missing, then installs unattended" covers 'get.sh,install.sh,bin/bosun,lib/preflight.sh,lib/look.sh,lib/term_look.py,lib/platforms/**,lib/harnesses/claude.sh,lib/init*.py,lib/phone_ids.py,lib/claude_state.py,lib/agent_state.py,lib/agent_files.py,lib/run_locked.py,lib/versions.py,lib/install_paths.py,lib/agent_changes.py,libexec/bosun-init,libexec/bosun-preflight,libexec/bosun-doctor,libexec/bosun-trust,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in,lib/common.sh#set_defaults,lib/common.sh#set_*_defaults,lib/common.sh#read_config,lib/common.sh#env_file_stops,lib/common.sh#load_config,lib/common.sh#is_env_override,lib/common.sh#log,lib/common.sh#log_to_file,lib/common.sh#die,lib/common.sh#refuse,lib/common.sh#usage*,lib/common.sh#die_usage,lib/common.sh#lock_here,lib/common.sh#one_at_a_time'
 part console-job "the console's launchd job: started by bosun start's marker, stays stopped without it" needs install covers 'templates/launchd-console.plist,libexec/bosun-console,lib/console_server.py,lib/console_token.py,lib/console_data.py,libexec/bosun-start,libexec/bosun-stop,lib/common.sh#console_*,lib/common.sh#render_console_plist'
-part launchd "launchd and pmset: the jobs loaded, the wake set, the morning job run by launchd" needs install covers 'templates/launchd.plist,templates/launchd-watchdog.plist,templates/launchd-learn.plist,libexec/bosun-morning,libexec/bosun-setup,lib/setup-helpers.sh,lib/log_files.py,lib/login.py,libexec/bosun-launch,lib/launch/claude.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/common.sh#launchd_*,lib/common.sh#*_label,lib/common.sh#watchdog_plist,lib/common.sh#learn_plist,lib/common.sh#settings_lines,lib/common.sh#render_*,lib/common.sh#job_*,lib/common.sh#reload_job,lib/common.sh#bootstrap_job,lib/common.sh#stamp_job_loaded,lib/common.sh#shift_time,lib/common.sh#seconds_until*,lib/common.sh#awake_seconds_left,lib/common.sh#morning_log_file,lib/common.sh#run_with_timeout,lib/common.sh#wake_args_for,lib/common.sh#wake_owner,lib/common.sh#repeating_events,lib/common.sh#set_wake,lib/common.sh#tmux_cmd,lib/common.sh#session_exists,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#login_shell,lib/common.sh#window_specs,lib/common.sh#inside_bosun_tmux,lib/common.sh#window_dir_missing,lib/common.sh#find_window,lib/common.sh#attach_hint,lib/common.sh#note_error,lib/common.sh#note_reason,lib/common.sh#launch_refused,lib/common.sh#launch_error_file,lib/common.sh#claude_login'
+part launchd "launchd and pmset: the jobs loaded, the wake set, the morning job run by launchd" needs install covers 'templates/launchd.plist,templates/launchd-watchdog.plist,templates/launchd-learn.plist,libexec/bosun-morning,libexec/bosun-setup,lib/setup-helpers.sh,lib/log_files.py,lib/login.py,libexec/bosun-launch,lib/launch/claude.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/common.sh#launchd_*,lib/common.sh#*_label,lib/common.sh#watchdog_plist,lib/common.sh#learn_plist,lib/common.sh#settings_lines,lib/common.sh#render_*,lib/common.sh#job_*,lib/common.sh#reload_job,lib/common.sh#bootstrap_job,lib/common.sh#stamp_job_loaded,lib/common.sh#shift_time,lib/common.sh#seconds_until*,lib/common.sh#awake_seconds_left,lib/common.sh#morning_log_file,lib/common.sh#run_with_timeout,lib/common.sh#wake_args_for,lib/common.sh#wake_owner,lib/common.sh#repeating_events,lib/common.sh#set_wake,lib/common.sh#tmux_cmd,lib/common.sh#session_exists,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#login_shell,lib/common.sh#window_specs,lib/common.sh#inside_bosun_tmux,lib/common.sh#window_dir_missing,lib/common.sh#find_window,lib/common.sh#attach_hint,lib/common.sh#note_error,lib/common.sh#note_reason,lib/common.sh#launch_refused,lib/common.sh#launch_error_file,lib/common.sh#claude_login,libexec/bosun-worktrees,lib/worktree_prune.py,lib/worktree_prune_live.py,lib/disk_space.py,lib/common.sh#window_repos,lib/common.sh#bosun_folders'
 part now-job "the job that runs --now: bosun morning --now --background, whose tmux server is launchd's, not the caller's" needs install covers 'templates/launchd-now.plist,libexec/bosun-morning,lib/common.sh#now_label'
 part tmux-job "the tmux server's job: bosun start's server is launchd's, not the terminal's; --new windows back after a loss, not after a stop" needs install covers 'templates/launchd-tmux.plist,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-hook,lib/launch_record.py,lib/common.sh#tmux_*,lib/common.sh#start_tmux_server,lib/common.sh#set_window_hooks,lib/common.sh#windows_to_reopen,lib/common.sh#close_recorded_windows'
 part login-job "the login job: loaded, and it runs morning --at-login" needs install covers 'templates/launchd-login.plist,lib/login_start.py,lib/common.sh#login_label,lib/common.sh#login_reload_marker'
@@ -592,6 +732,7 @@ part branch "--branch: a branch of the origin followed, main again, then the rel
 part rerun "get.sh again: the same answers change nothing" needs install covers 'get.sh,lib/init.py,lib/init_plan.py'
 part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, iconutil, and app/build.sh on a fresh Mac; xattr as doctor reads a download mark, codesign as launch checks one" needs install covers 'lib/codex_state.py,lib/download_marks.py,app/build.sh,app/Resources/**,app/Sources/**,app/Package.swift,app/Package.resolved,app/publisher.json,app/VERSION,lib/app_install.py,lib/app_release.py,libexec/bosun-app'
 part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_compose.py,lib/phone_photos.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
+part wizard "bosun init's questions, one at a time, in a real terminal from the piped installer: each known, then what they set up" needs install covers 'get.sh,libexec/bosun-init,lib/init*.py,lib/term_look.py,lib/look.sh,lib/preflight.sh,install.sh,tests/sandbox/drive.py,tools/vnc_pictures.py'
 part adopt "bosun adopt for real: a Codex conversation of mine checked, the mask widened, the window added and resumed, then undone" needs install covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-settings,lib/settings.py,lib/codex_state.py,tests/sandbox/codex-stand-in'
 part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
 parts_end

@@ -124,6 +124,16 @@ install() {
   check "python3 is new enough" python3 -c 'import sys; sys.exit(sys.version_info < (3, 13))'
   check "repo sessions are in auto mode" grep -q -- "--permission-mode auto" "$CONFIG/bosun.env"
   check "bosun is linked" test -L "$HOME/.local/bin/bosun"
+  disk_checks_off
+}
+
+# The VM's disk has about 16 GB free, under the watchdog's 20 GB warning, so its disk checks would be a standing
+# finding: the menu yellow, an alert. Off here (init keeps a line it does not set, and an uninstall that keeps the
+# settings keeps them); launchd_for_real turns the warning on for one look.
+disk_checks_off() {
+  printf '\n# The VM suites: its disk is small (e2e_lib.sh)\nBOSUN_DISK_WARN_GB="0"\nBOSUN_DISK_CRITICAL_GB="0"\n' \
+    >>"$CONFIG/bosun.env"
+  echo "  note  the VM's free space: $(df -g "$HOME" | awk 'NR == 2 { print $4 }') GB; its disk checks are off"
 }
 
 # The windows a script wants, as it names them: `get.sh --unattended` sets up none on a first install,
@@ -393,6 +403,15 @@ launchd_for_real() {
   check "... which brings up the repo's window" wait_for 60 has_window acme-api
   check "... and the orchestrator's" wait_for 60 has_window orchestrator
   check "... and ended well" grep -q "morning run complete" "$HOME"/.local/state/bosun/logs/morning-*.log
+  check "... and, in the background, looked for worktrees that are done (bosun worktrees offer)" wait_for 180 bash -c \
+    'grep -q . "$HOME"/.local/state/bosun/logs/worktrees-*.log'
+  sed 's/^/  note  /' "$HOME"/.local/state/bosun/logs/worktrees-*.log
+  check "the watchdog's disk checks are off here, as disk_checks_off set them" bash -c \
+    '"$1" watchdog --status --only disk-low 2>&1 | grep -q "off (BOSUN_DISK_WARN_GB is 0)"' _ "$HOME/.local/bin/bosun"
+  check "... and with a warning above this Mac's free space, it would alert, naming bosun's biggest folders" bash -c \
+    'BOSUN_DISK_WARN_GB=100000 "$1" watchdog --dry-run --only disk-low >"$2" 2>&1; grep -q "disk-low: alerts now: Only" "$2"' \
+    _ "$HOME/.local/bin/bosun" "$OUT/disk-low.txt"
+  sed 's/^/  note  /' "$OUT/disk-low.txt"
   check "the morning job runs as launchd's Interactive class, never throttled as a daemon (its tmux server keeps the class)" bash -c 'launchctl print "$1" | grep -q "spawn type = interactive"' _ "$DOMAIN/$LABEL"
   check "the repo window's agent runs at the lower priority, BOSUN_WINDOW_NICE (10)" wait_for 30 agent_nice_is acme-api 10
   check "... and the orchestrator's at normal priority" wait_for 30 agent_nice_is orchestrator 0

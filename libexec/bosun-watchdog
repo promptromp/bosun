@@ -34,6 +34,9 @@
 #                    outlived its hour (the watchdog skips its runs while an update holds)
 #   app-missing      with BOSUN_MENU_APP=1: bosun.app is not in ~/Applications (moved to the Trash?);
 #                    bosun still runs (once, and again after the app came back and went)
+#   disk-low         free space on the home folder's disk below BOSUN_DISK_WARN_GB (20 GB), naming bosun's
+#                    biggest folders (once, and again after it rose a quarter above it)
+#   disk-critical    the same below BOSUN_DISK_CRITICAL_GB (5 GB), as an error
 #   login-expired    Claude Code is logged out, the last login check failed, or a Claude window
 #                    answers every prompt with a login error (once per outage; held, like every
 #                    alert, until the awake window opens)
@@ -89,7 +92,7 @@ watchdog_job() { printf '%s\t%s\n' "$(job_fields "$(watchdog_label)" | cut -f1)"
 
 # What the watchdog needs from tmux, ps and launchd, as JSON for lib/watchdog.py.
 collect_facts() {
-  local session=false checkin_window=false checkin_loop=false windows="" pane_pid
+  local session=false checkin_window=false checkin_loop=false windows="" pane_pid folders
   if session_exists; then
     session=true
     windows="$(window_agent_facts)"
@@ -99,8 +102,10 @@ collect_facts() {
       checkin_loop_running "$pane_pid" && checkin_loop=true
     fi
   fi
+  folders="$(bosun_folders)"
   jq -n --argjson session "$session" --argjson checkin_window "$checkin_window" \
-    --argjson checkin_loop "$checkin_loop" --arg windows "$windows" --arg job "$(morning_job)" --arg watchdog "$(watchdog_job)" '{
+    --argjson checkin_loop "$checkin_loop" --arg windows "$windows" --arg job "$(morning_job)" --arg watchdog "$(watchdog_job)" \
+    --arg folders "$folders" '{
       session_exists: $session,
       windows: [$windows | split("\n")[] | select(length > 0) | split("\t")
         | {name: .[0], agent_pid: ((.[1] // "") | if . == "" then null else tonumber end),
@@ -109,7 +114,8 @@ collect_facts() {
       checkin_window: $checkin_window,
       checkin_loop: $checkin_loop,
       morning_job: ($job | split("\t") | {state: .[0], last_exit_code: .[1]}),
-      watchdog_job: ($watchdog | split("\t") | {state: .[0], installed: (.[1] == "yes")})
+      watchdog_job: ($watchdog | split("\t") | {state: .[0], installed: (.[1] == "yes")}),
+      bosun_folders: [$folders | split("\n")[] | select(length > 0)]
     }'
 }
 

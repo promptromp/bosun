@@ -43,9 +43,7 @@ enum LayoutScreens {
 
   /// Faults that another task fixes, by the start of the fault's line: an expected failure that names it, until
   /// that task's pull request removes its line here.
-  static let known: [(prefix: String, owner: String)] = [
-    "attach", "mic", "send",
-  ].map { ("item-photos (largest): reply-\($0) covers reply-text", "task:2026-12-08/yfqvb4") }
+  static let known: [(prefix: String, owner: String)] = []
 
   /// Buttons that float over the content (the compose circle, the chat composer's mic, Send, + and its photos with
   /// their remove buttons, pinned at the foot of the compose sheet and of an item's thread): checked at the foot of the

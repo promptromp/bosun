@@ -177,6 +177,7 @@ set_defaults() {
   # ... and when a background command has kept a Claude window in "shell" (turn over, the command
   # still running) for this many awake hours: is it still wanted? 0: never.
   BOSUN_LONG_SHELL_HOURS="4"
+  set_housekeeping_defaults
   BOSUN_MY_PR_WINDOW="48h"
   BOSUN_NUDGE_AFTER_BUSINESS_DAYS="1"
   BOSUN_MAX_NUDGES="2"
@@ -188,6 +189,21 @@ set_defaults() {
   BOSUN_LAUNCH_DRY_RUN="0"
   BOSUN_SEND_DRY_RUN="0"
   BOSUN_SETUP_DRY_RUN="0"
+}
+
+# The disk and the worktrees beside the repo windows: the watchdog's disk checks and the morning's offer.
+set_housekeeping_defaults() {
+  # The watchdog alerts when the free space on your home folder's volume falls below this many GB (a warning),
+  # and again below the second (an error), naming bosun's biggest folders. 0: never.
+  BOSUN_DISK_WARN_GB="20"
+  BOSUN_DISK_CRITICAL_GB="5"
+  # The morning run offers, as one decision for you, to remove the repo windows' worktrees that are done
+  # (`bosun worktrees`): a pull request merged or closed, nothing uncommitted, no commits past the pull
+  # request, nothing running in it; and detached ones named like these globs (space-separated; `*`: any)
+  # untouched for this many days whose commit is on a remote branch. Nothing goes before you answer. 0: no offer.
+  BOSUN_WORKTREE_PRUNE="1"
+  BOSUN_WORKTREE_PRUNE_DETACHED="testflight-* tf-*"
+  BOSUN_WORKTREE_PRUNE_DETACHED_DAYS="2"
 }
 
 set_feature_defaults() {
@@ -1338,6 +1354,33 @@ worktrees_folder() {
   printf '%s/%s.worktrees\n' "$parent" "$(basename "$top")"
 }
 
+# The repositories of bosun's windows, each once: "<its main working tree>\t<its worktrees folder>"
+# (worktrees_folder), for `bosun worktrees` and the watchdog's disk checks. A window whose folder is in no git
+# repository, or whose sessions file cannot be read, adds nothing.
+window_repos() {
+  local dir seen=" " top folder
+  while IFS=$'\t' read -r _ dir _; do
+    [ -d "$dir" ] || continue
+    folder="$(cd "$dir" && worktrees_folder)" || continue
+    [ -n "$folder" ] || continue
+    case "$seen" in *" $folder "*) continue ;; esac
+    seen="$seen$folder "
+    top="$(dirname "$folder")/$(basename "$folder" .worktrees)"
+    printf '%s\t%s\n' "$top" "$folder"
+  done < <(window_specs 2>/dev/null)
+}
+
+# bosun's own big folders, which a disk alert names, one per line: the windows' worktrees folders that exist,
+# and the Mac VM suites' kept runs (tests/sandbox/mac.sh's, on a Mac that runs them).
+bosun_folders() {
+  local folder
+  while IFS=$'\t' read -r _ folder; do
+    [ -d "$folder" ] && printf '%s\n' "$folder"
+  done < <(window_repos)
+  [ -d "$HOME/Library/Logs/bosun-sandbox" ] && printf '%s\n' "$HOME/Library/Logs/bosun-sandbox"
+  return 0
+}
+
 # With BOSUN_HOOK_SIGNALS=1, async hooks that record Claude Code's own signals for <window>
 # (`bosun hook signal`): they never block or change anything, so the session never waits on them. A tool
 # call's start and end are recorded only for the tools a permission can ask for (SIGNAL_CALL_TOOLS): the
@@ -1848,6 +1891,7 @@ WATCHDOG_SETTINGS="BOSUN_STATE_DIR BOSUN_LOG_DIR BOSUN_SESSION_NAME BOSUN_ORCHES
   BOSUN_ALERT_WAITING_MINUTES BOSUN_CHECKIN_MINUTES BOSUN_EVENTS_WITHOUT_CHECKINS
   BOSUN_WATCHDOG_GRACE_MINUTES
   BOSUN_WATCHDOG_DELEGATED_HOURS BOSUN_LONG_SHELL_HOURS BOSUN_WATCHDOG_ORCHESTRATOR_DOWN_MINUTES
+  BOSUN_DISK_WARN_GB BOSUN_DISK_CRITICAL_GB
   BOSUN_WATCHDOG_ORCHESTRATOR_RESTART BOSUN_HOOK_SIGNALS BOSUN_LEARN_ENABLED BOSUN_LEARN_AT BOSUN_LEARN_TIMEOUT_MINUTES
   BOSUN_EVENTS_ENABLED BOSUN_EVENTS_INTERVAL_SECONDS BOSUN_SLACK_WATCH_ENABLED
   BOSUN_SLACK_WATCH_MINUTES BOSUN_SLACK_WATCH_MINUTES_OUTSIDE_HOURS BOSUN_CLAUDE_BIN BOSUN_CONTEXT_WARN_TOKENS

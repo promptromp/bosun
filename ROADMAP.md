@@ -394,6 +394,14 @@ the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean
 (`~/Library/Logs/bosun-sandbox/<suite>-<when>`, about 18 MB a run) are pruned to the newest five before each run
 (`tools/sandbox_keep.py`).
 
+**Done (2026-12-08): the wizard walked on a real Mac.** The `run` suite's `wizard` part takes bosun off, then
+walks `curl | sh`'s `bosun init` in a real terminal (in the VM, Terminal.app on the clone's desktop; on CI's runner a
+pty), every question by its title and step, answered with Enter or a real choice, and checks what the answers set up.
+A question added, taken away or moved fails it at once with the screen (`tests/sandbox/drive.py`'s `?` steps), as the
+advisor question of #175 would have. It keeps each screen in colour (CI's install job uploads them as
+`wizard-screens`), and in the VM a picture of Terminal.app at each screen, taken from the host through tart's VNC
+server (`tools/vnc_pictures.py`) and brought back with the screens ([docs/development.md](docs/development.md#the-wizard-in-a-real-terminal)).
+
 **Done (2026-10-30): the installer's checks.** A fresh install stalled on first-run screens while
 `bosun doctor` said all was well. Now `lib/preflight.sh` lists everything missing and what to do
 about it, installs nothing and stops early, with a profile per OS (`lib/platforms/`) and per agent
@@ -1172,6 +1180,24 @@ warns about a server that belongs to an app. Design: `docs/design/tmux-server.md
   server itself when no window is busy.
 - Whether a SIGKILL of the whole coalition (rather than a SIGTERM) leaves anything the reopen needs: the launch
   records are written before the loss, so it should not; no real force-quit has been tried against the new server.
+
+### Disk space and finished worktrees (2026-12-09)
+
+**Why:** the worktrees folders and the Mac VM suites' kept runs filled the disk with nothing to say so; a cleanup by
+hand found dozens of finished worktrees, each a full checkout.
+
+**Done:** the watchdog's `disk-low` (below `BOSUN_DISK_WARN_GB`, 20 GB) and `disk-critical` (below
+`BOSUN_DISK_CRITICAL_GB`, 5 GB), naming bosun's biggest folders; `bosun worktrees`, which lists the windows'
+worktrees and which are done (merged or closed, clean, nothing beyond the pull request, no process or window in it;
+detached builds named like `BOSUN_WORKTREE_PRUNE_DETACHED` after 2 days); the morning run's one decision to remove
+them, carried out by the check-in loop only after you answer, each worktree checked again, never `--force`; the
+orchestrator's policy leaves a decision bosun carries out itself to bosun (free-text cases D7 and D8).
+
+**Open:**
+
+- Worktrees beside repositories no window names (an old repo window's) are not looked at.
+- The VM suites' kept runs are pruned to the newest five by `tests/sandbox/mac.sh`; the disk alert names their
+  folder but nothing offers to remove more.
 
 ### Watchdog follow-ups
 

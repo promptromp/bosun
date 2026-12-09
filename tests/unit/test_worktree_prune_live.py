@@ -1,0 +1,247 @@
+"""lib/worktree_prune_live.py over real git repositories in a temp folder; gh, lsof and the ledger faked."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from collections.abc import Sequence
+from contextlib import redirect_stdout
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import worktree_prune as wp
+import worktree_prune_live as live
+
+
+TODAY = date(2026, 1, 5)
+RULES = wp.Rules(("tf-*",), 2.0)
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL
+    )
+    return done.stdout.strip()
+
+
+class Fakes:
+    """gh's pull requests, lsof's folders and the ledger's decision as a test sets them; real git."""
+
+    def __init__(self) -> None:
+        self.prs: list[dict[str, Any]] | None = []
+        self.cwds: list[str] = ["/"]  # lsof always lists some process: this one, at least
+        self.decision: dict[str, Any] = {}
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: Sequence[str], cwd: str | None) -> live.Ran:
+        argv = list(argv)
+        self.calls.append(argv)
+        if argv[0] == "gh":
+            return live.Ran(0, json.dumps(self.prs)) if self.prs is not None else live.Ran(1, "")
+        if argv[0] == "lsof":
+            return live.Ran(0, "".join(f"p1\nfcwd\nn{folder}\n" for folder in self.cwds))
+        if argv[0] == "bosun":
+            return self.ledger(argv[2:])
+        return live.run(argv, cwd)
+
+    def ledger(self, args: list[str]) -> live.Ran:
+        if args[0] == "decide":
+            self.decision = {"id": "decision:2026-01-05/abcd", "state": "open", "fields": {}}
+            return live.Ran(0, "decision:2026-01-05/abcd\nrecorded")
+        if args[0] == "show":
+            return live.Ran(0, json.dumps(self.decision))
+        if args[0] == "transition":
+            self.decision["state"] = args[2]
+            return live.Ran(0, "ok")
+        return live.Ran(2, "")
+
+
+class WorktreesCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(os.path.realpath(tmp.name))
+        origin, self.repo = root / "origin.git", root / "acme"
+        self.folder = root / "acme.worktrees"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+        subprocess.run(["git", "clone", "-q", str(origin), str(self.repo)], check=True, capture_output=True)
+        for key, value in (("user.name", "Test"), ("user.email", "test@example.com")):
+            git(self.repo, "config", key, value)
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "first")
+        git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.fakes = Fakes()
+        self.state_dir = root / "state"
+        self.world = live.World(
+            [(str(self.repo), str(self.folder))], [], RULES, runner=self.fakes, measure=lambda _p: 2 * 10**9
+        )
+        self.ledger = live.Ledger("bosun", runner=self.fakes)
+
+    def branch(self, name: str, state: str = wp.MERGED, pushed: bool = True) -> Path:
+        """A worktree on a new branch with one commit, and its pull request in <state>."""
+        path = self.folder / name
+        git(self.repo, "worktree", "add", "-q", "-b", name, str(path))
+        git(path, "commit", "-q", "--allow-empty", "-m", name)
+        head = git(path, "rev-parse", "HEAD")
+        if pushed:
+            git(path, "push", "-q", "origin", f"HEAD:{name}")
+        assert self.fakes.prs is not None
+        self.fakes.prs.append(
+            {
+                "number": len(self.fakes.prs) + 1,
+                "state": state,
+                "headRefName": name,
+                "headRefOid": head,
+                "isCrossRepository": False,
+                "updatedAt": "2026-01-01T00:00:00Z",
+            }
+        )
+        return path
+
+    def detached(self, name: str, days_old: float) -> Path:
+        path = self.folder / name
+        git(self.repo, "worktree", "add", "-q", "--detach", str(path), "origin/main")
+        gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
+        old = time.time() - days_old * 86400
+        for touched in (gitdir / "HEAD", gitdir / "index", path):
+            if touched.exists():
+                os.utime(touched, (old, old))
+        return path
+
+    def verdicts(self) -> dict[str, tuple[bool, str]]:
+        self.world.cwds = None
+        return {
+            Path(v.worktree.path).name: (v.removable, v.why)
+            for v in wp.plan(live.read_all(self.world), RULES)
+        }
+
+
+class ReadTest(WorktreesCase):
+    def test_each_rule_read_from_the_real_worktrees(self) -> None:
+        self.branch("done")
+        self.branch("open", state=wp.OPEN)
+        (self.branch("dirty") / "notes.txt").write_text("mine\n")
+        ahead = self.branch("ahead")
+        git(ahead, "commit", "-q", "--allow-empty", "-m", "after the push")
+        busy = self.branch("busy")
+        self.fakes.cwds = ["/", str(busy / "sub")]
+        self.detached("tf-old", days_old=3)
+        self.detached("tf-new", days_old=0.5)
+        self.assertEqual(
+            self.verdicts(),
+            {
+                "done": (True, "pull request #1 merged"),
+                "open": (False, "open pull request #2"),
+                "dirty": (False, "1 uncommitted or untracked file"),
+                "ahead": (False, "commits beyond pull request #4's last push"),
+                "busy": (False, "a process runs in it"),
+                "tf-old": (True, "detached, untouched for 3 days, its commit pushed"),
+                "tf-new": (False, "detached, touched 0.5 days ago"),
+            },
+        )
+
+    def test_the_main_working_tree_and_worktrees_elsewhere_are_never_listed(self) -> None:
+        git(self.repo, "worktree", "add", "-q", "-b", "elsewhere", str(self.repo.parent / "elsewhere"))
+        self.assertEqual(self.verdicts(), {})
+
+    def test_a_window_set_to_start_in_one_keeps_it(self) -> None:
+        path = self.branch("windowed")
+        self.world.windows = [("exporter", str(path))]
+        self.assertEqual(self.verdicts(), {"windowed": (False, "the window exporter works in it")})
+
+    def test_nothing_can_go_when_gh_or_lsof_fail(self) -> None:
+        self.branch("done")
+        self.fakes.prs = None
+        self.assertEqual(self.verdicts(), {"done": (False, "the pull requests could not be read")})
+        self.fakes.prs = []
+        self.world.runner = lambda argv, cwd: live.Ran(1, "") if argv[0] == "lsof" else self.fakes(argv, cwd)
+        self.assertEqual(self.verdicts(), {"done": (False, "what runs in it could not be read (lsof)")})
+
+    def test_a_locked_worktree_stays(self) -> None:
+        path = self.branch("done")
+        git(self.repo, "worktree", "lock", str(path))
+        self.assertEqual(self.verdicts(), {"done": (False, "locked (git worktree lock)")})
+
+
+class OfferAndApplyTest(WorktreesCase):
+    def offer(self) -> str:
+        with redirect_stdout(io.StringIO()):
+            return live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=False)
+
+    def apply(self) -> str:
+        return live.apply(self.world, self.ledger, self.state_dir, TODAY)
+
+    def answer(self, choice: str) -> None:
+        self.fakes.decision.update(state="decided", fields={"answer": choice})
+
+    def test_nothing_is_offered_when_nothing_may_go(self) -> None:
+        self.branch("open", state=wp.OPEN)
+        self.assertEqual(self.offer(), "no worktree may go: nothing to offer")
+        self.assertFalse(any(call[:3] == ["bosun", "ledger", "decide"] for call in self.fakes.calls))
+
+    def test_a_dry_run_records_nothing(self) -> None:
+        self.branch("done")
+        said = live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=True)
+        self.assertEqual(said, "dry-run: would offer to remove 1 worktree(s) (about 2.0 GB)")
+        self.assertFalse((self.state_dir / wp.STATE_FILE).exists())
+
+    def test_remove_takes_only_what_is_still_unchanged_then_applies_the_decision(self) -> None:
+        done = self.branch("done")
+        moved = self.branch("moved")
+        self.assertEqual(
+            self.offer(), "decision:2026-01-05/abcd: offered to remove 2 worktree(s) (about 4.0 GB)"
+        )
+        [decide] = [call for call in self.fakes.calls if call[:3] == ["bosun", "ledger", "decide"]]
+        self.assertIn(wp.SUBJECT, decide)
+        self.assertEqual(self.offer(), "decision:2026-01-05/abcd is still open: no new offer")
+        self.assertEqual(self.apply(), "decision:2026-01-05/abcd waits for your answer")
+        git(moved, "commit", "-q", "--allow-empty", "-m", "more work")
+        self.answer(wp.REMOVE)
+        said = self.apply()
+        self.assertFalse(done.exists())
+        self.assertTrue(moved.exists())
+        self.assertIn("bosun removed 1 worktree; kept 1 that changed since the offer", said)
+        self.assertIn("acme.worktrees/moved:", said)
+        self.assertEqual(self.fakes.decision["state"], "applied")
+        self.assertIn("done", git(self.repo, "branch", "--list", "done"))  # the branch stays
+        self.assertEqual(self.apply(), "no offer waits")
+
+    def test_a_decision_the_orchestrator_already_applied_is_still_carried_out_once(self) -> None:
+        done = self.branch("done")
+        self.offer()
+        self.fakes.decision.update(state="applied", fields={"answer": wp.REMOVE})
+        self.assertIn("bosun removed 1 worktree", self.apply())
+        self.assertFalse(done.exists())
+        transitions = [call for call in self.fakes.calls if call[:3] == ["bosun", "ledger", "transition"]]
+        self.assertEqual(transitions, [])  # applied already: not moved again
+
+    def test_keep_holds_the_next_offer_for_a_week(self) -> None:
+        self.branch("done")
+        self.offer()
+        self.answer(wp.KEEP)
+        self.assertIn("kept; no offer before 2026-01-12", self.apply())
+        self.assertTrue((self.folder / "done").exists())
+        self.assertEqual(self.offer(), "you kept them: no offer before 2026-01-12")
+
+    def test_an_answer_in_words_removes_nothing_and_ends_the_offer(self) -> None:
+        self.branch("done")
+        self.offer()
+        self.answer("only the old ones")
+        self.assertIn("answered in words: nothing removed", self.apply())
+        self.assertTrue((self.folder / "done").exists())
+
+    def test_apply_leaves_it_for_next_time_while_another_run_holds_the_lock(self) -> None:
+        self.branch("done")
+        self.offer()
+        with live.locked_state(self.state_dir):
+            said = live.apply(self.world, self.ledger, self.state_dir, TODAY, wait=False)
+        self.assertEqual(said, "another bosun worktrees runs: next time")
+
+
+if __name__ == "__main__":
+    unittest.main()

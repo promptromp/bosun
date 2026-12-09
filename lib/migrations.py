@@ -256,6 +256,19 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "hour) instead of 30 a day, so reports keep coming all day; BOSUN_EVENTS_MAX_PER_DAY is "
         "gone, and BOSUN_EVENTS_MAX_PER_HOUR in bosun.env sets the cap",
     ),
+    AddedKey(
+        "BOSUN_WORKTREE_PRUNE",
+        None,
+        "the morning run now offers, as one decision for you, to remove the worktrees that are done "
+        "(merged or closed, clean); nothing goes before you answer; bosun worktrees lists them, and "
+        "BOSUN_WORKTREE_PRUNE=0 stops the offer",
+    ),
+    AddedKey(
+        "BOSUN_DISK_WARN_GB",
+        None,
+        "the watchdog now alerts when the disk has less than BOSUN_DISK_WARN_GB (20) GB free, and again "
+        "below BOSUN_DISK_CRITICAL_GB (5), naming bosun's biggest folders; 0 turns either off",
+    ),
 )
 
 
