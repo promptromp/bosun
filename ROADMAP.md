@@ -708,6 +708,14 @@ lines (fewer at the largest sizes), the mic and Send under it, at the foot of bo
 choice later (task:2026-12-08/1amcsr: + at the tool row's left end, CloudKit assets, the relay's inbox, the window's
 copy; its open questions first). It needs a TestFlight build.
 
+**In review (2026-12-08): photos in the composer** (task:2026-12-08/1amcsr, branch `phone-photos`,
+[design](docs/design/phone-composer.md#photos-transport-and-how-a-window-reads-them-built)). + in the composer (library
+or camera), up to four photos, 2048 px without metadata; the relay fetches them after its claim and clears them from
+iCloud in the finish; bosun keeps them with the item, the orchestrator reads them, `bosun delegate` copies them to a
+Claude Code or Codex window (agy refused), and the morning prunes them 14 days after the item ends. Needs a CloudKit
+schema deploy (`Command.photos`), `bosun update`, a relay build and TestFlight; device checks are
+[the next build](docs/design/phone.md#the-next-build)'s item 12.
+
 **In review (2026-12-08): the phone's layout checks** (task:2026-12-08/xwtm96, branch `phone-layout-stress`,
 [design](docs/design/phone-layout.md)). Overflowing pills and cut text reached TestFlight because the demo's names
 are short and nobody looked at the largest text size. Now: a stress fixture of the longest names bosun sends; the

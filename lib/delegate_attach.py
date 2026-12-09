@@ -30,6 +30,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -194,12 +195,42 @@ def attach(
     own = agent_changes.bosuns_folders(state_dir, env)
     home = Path(env.get("HOME") or os.path.expanduser("~"))
     sources = [check_source(raw, own, home) for raw in paths]
+    folder = item_folder(directory, ids, state_dir)
+    return [copy_into(source, folder) for source in sources]
+
+
+def item_folder(directory: str, ids: Sequence[str], state_dir: Path) -> Path:
+    """The item's own folder in the worktrees folder of the window in <directory>, made (and the attachments
+    folder put on record for bosun uninstall first) when missing."""
     worktrees = destination(directory, state_dir)
     attachments = worktrees / FOLDER
     if not attachments.exists() and not attachments.is_symlink():
         agent_changes.record_attachments(state_dir, str(worktrees))  # first, so bosun uninstall finds it
-    folder = own_dir(own_dir(attachments) / item_folder_name(ids))
-    return [copy_into(source, folder) for source in sources]
+    return own_dir(own_dir(attachments) / item_folder_name(ids))
+
+
+@dataclass(frozen=True)
+class Placed:
+    """Where each photo is in the window's item folder (all), and which of them this run copied (made)."""
+
+    all: list[Path]
+    made: list[Path]
+
+
+def place_photos(photos: Sequence[Path], directory: str, ids: Sequence[str], state_dir: Path) -> Placed:
+    """The phone's photos of the items <ids> (lib/phone_photos.py: bosun's own, so not checked as --attach's
+    files are) in the window's item folder: each copied unless a photo of its name is there already (handed
+    over before, or in a reply that came since), so a hand-over again or an update copies only what is new.
+    Every photo's place, and the copies this call made."""
+    folder = item_folder(directory, ids, state_dir)
+    placed, made = [], []
+    for photo in photos:
+        there = folder / safe_name(photo.name)
+        if not there.exists():
+            there = copy_into(photo, folder)
+            made.append(there)
+        placed.append(there)
+    return Placed(placed, made)
 
 
 def remove(copies: Sequence[Path]) -> None:

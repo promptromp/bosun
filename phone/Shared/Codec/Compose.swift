@@ -26,7 +26,7 @@ enum ComposeHint: String, CaseIterable, Sendable {
 enum ComposeRules {
   static let textLimit = 2000
   static let projectLimit = 100
-  static let keys: Set<String> = ["text", "hint", "project", "window", "item"]
+  static let keys: Set<String> = ["text", "hint", "project", "window", "item", "photos"]
 
   /// `task:<YYYY-MM-DD>/<id>`, the id a number without a leading zero or six of bosun's id letters (ledger's
   /// `TASK_ID`).
@@ -67,12 +67,15 @@ enum ComposeRules {
   /// Why the args can't be sent, nil when they can (the table in the contract).
   static func problem(_ args: [String: String]) -> String? {
     if let extra = args.keys.sorted().first(where: { !keys.contains($0) }) {
-      return "compose takes text, hint, project, window and item, not \(extra)"
+      return "compose takes text, hint, project, window, item and photos, not \(extra)"
     }
     guard let text = args["text"] else { return "compose needs text" }
     if let problem = textProblem(text) { return problem }
+    if let photos = args["photos"], let problem = PhotoRules.countProblem(photos) { return problem }
     if let item = args["item"] {
-      if args.count != 2 { return "a reply takes only item and text" }
+      if !Set(args.keys).isSubset(of: ["item", "text", "photos"]) {
+        return "a reply takes only item, text and photos"
+      }
       return isTaskId(item) ? nil : "a reply needs an item like task:<day>/<id>"
     }
     if let hint = args["hint"], ComposeHint(rawValue: hint) == nil {
@@ -97,7 +100,8 @@ enum ComposeRules {
 }
 
 extension CommandTable {
-  /// `bosun phone compose --command cmd-<id> --json [--late]`; the args go to its standard input (`input`).
+  /// `bosun phone compose --command cmd-<id> --json [--late]`; the args go to its standard input (`input`). The relay
+  /// adds `--photos <folder>` once it has fetched a compose's photos (`RelayEngine`).
   static func compose(_ command: Command, late: Bool) -> Result<[String], CommandRefusal> {
     if let problem = ComposeRules.problem(command.args) { return refuse(problem) }
     let argv = ["bosun", "phone", "compose", "--command", Command.recordName(command.commandId), "--json"]

@@ -70,7 +70,8 @@ final class RelayEngineRecordNameTests: XCTestCase {
     let bosun = FakeBosun(states: states)
     bosun.reply("phone report", RunResult(exit: 1, stdout: Data(), lastErrorLine: "boom"))
     let engine = RelayEngine(
-      store: store, bosun: bosun, clock: clock, states: states, deploymentFallback: "_acme", build: "dev")
+      store: store, bosun: bosun, clock: clock, states: states, deploymentFallback: "_acme", build: "dev",
+      inbox: FakeInbox())
     await engine.tick(watchFired: false)
 
     let calls = await store.calls

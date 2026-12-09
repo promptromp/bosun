@@ -98,7 +98,8 @@ extension RelayEngine {
   private func claimed(_ command: Command) async -> Bool {
     let id = command.commandId
     var entry = command
-    entry.args = [:]
+    // Only the photos marker is kept, so that a finish after a restart still takes the photos out of iCloud.
+    entry.args = command.args.filter { $0.key == "photos" }
     guard update({ $0.claiming[id] = entry }) else {
       state.claiming[id] = nil
       await finish(command, .failed, Self.unsavedResult)
@@ -133,6 +134,29 @@ extension RelayEngine {
   /// What can outlast the budget starts detached (`CommandTable.detached`): "update started", "stop started", or
   /// "... didn't start". The rest run with a timeout.
   private func execute(_ command: Command, args: [String]) async -> (state: CommandState, result: String) {
+    let photos = PhotoRules.count(command.args)
+    guard photos > 0 else { return await executeNow(command, args: args) }
+    guard let folder = try? inbox.folder(for: command.commandId) else {
+      noteError("making the photos' folder for \(command.commandId) failed")
+      return (.failed, Self.photosNotFetched)
+    }
+    defer { inbox.remove(folder) }
+    let fetched = await reach("fetching a command's photos") {
+      try await self.store.fetchPhotos(command, into: folder)
+    }
+    guard case .success(let count) = fetched, count == photos else {
+      if case .success(let count) = fetched {
+        noteError("\(command.commandId) had \(count) of its \(photos) photos")
+      }
+      return (.failed, Self.photosNotFetched)
+    }
+    return await executeNow(command, args: args + ["--photos", folder.path])
+  }
+
+  /// What the phone shows after "Failed: " for a compose whose photos the relay couldn't fetch or check.
+  static let photosNotFetched = "the Mac couldn't fetch the photos; send it again"
+
+  private func executeNow(_ command: Command, args: [String]) async -> (state: CommandState, result: String) {
     if CommandTable.detached(command) {
       let name = command.action.rawValue
       return bosun.startDetached(args) ? (.done, "\(name) started") : (.failed, "\(name) didn't start")

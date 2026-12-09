@@ -41,6 +41,21 @@ Do the thing.
 """
 
 
+_STATE = tempfile.TemporaryDirectory()
+_STATE_ENV = mock.patch.dict("os.environ", {"BOSUN_STATE_DIR": _STATE.name})
+
+
+def setUpModule() -> None:
+    """Every test reads a scratch state folder (a hand-over looks for the items' phone photos there), never
+    the real one; a test that needs its own sets it over this."""
+    _STATE_ENV.start()
+
+
+def tearDownModule() -> None:
+    _STATE_ENV.stop()
+    _STATE.cleanup()
+
+
 def args(**overrides: object) -> argparse.Namespace:
     values: dict[str, object] = {
         "id": ["slack:C1/1"],
@@ -712,7 +727,7 @@ class UpdateTest(unittest.TestCase):
             send, _ = self.update(
                 ["--details", "check it against this", "--attach", "/Users/me/shot.png"], ledger
             )
-        attach.assert_called_once_with(["/Users/me/shot.png"], ["slack:C1/1"], "exports")
+        attach.assert_called_once_with(["/Users/me/shot.png"], ["slack:C1/1"], "exports", None)
         self.assertIn(f"\n\ncheck it against this\n\n{lines}", send.call_args.args[1])
         self.assertEqual(ledger.call_args.args[-1], f"check it against this\n\n{lines}")
 
@@ -1149,8 +1164,8 @@ class PolicyEffortTest(unittest.TestCase):
                 delegate.parse_task_file(path)
 
 
-class AttachTest(unittest.TestCase):
-    """--attach: the file copied where the window reads it, and the task names the copy."""
+class WindowFolderCase(unittest.TestCase):
+    """A repository whose window's worktrees folder takes the copies, and a scratch state folder."""
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -1172,6 +1187,10 @@ class AttachTest(unittest.TestCase):
 
     def entry(self, harness: str) -> dict[str, Any]:
         return {"name": "acme-api", "dir": str(self.repo), "harness": harness, "agent": {"harness": harness}}
+
+
+class AttachTest(WindowFolderCase):
+    """--attach: the file copied where the window reads it, and the task names the copy."""
 
     def test_profiles_say_which_agents_read_their_worktrees_folder(self) -> None:
         reads = {name: module.PROFILE.reads_worktrees_folder for name, module in agent_state.AGENTS.items()}
@@ -1252,3 +1271,87 @@ class AttachTest(unittest.TestCase):
                     delegate.check_update_request(parsed)
                 else:
                     delegate.check_request(parsed)
+
+
+class PhotosTest(WindowFolderCase):
+    """The photos sent from the phone with an item: copied to its window by every hand-over, refused for an
+    agy window (decision:task:2026-12-08/1amcsr/hv7645)."""
+
+    ITEM = "task:2026-12-08/ab12cd"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.state = Path(os.environ["BOSUN_STATE_DIR"])
+        self.photo("cmd-1-1.jpg")
+        self.window_folder = (
+            self.repo.with_name("acme-api.worktrees") / ".bosun-attachments" / "task-2026-12-08-ab12cd"
+        )
+
+    def photo(self, name: str) -> Path:
+        folder = self.state / "phone-attachments" / "task-2026-12-08-ab12cd"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"\xff\xd8\xff" + name.encode())
+        return folder / name
+
+    def test_a_hand_over_copies_the_photos_and_lists_every_one(self) -> None:
+        with mock.patch.object(delegate, "window_entry", return_value=self.entry("claude")):
+            listed, made = delegate.copies_for([self.ITEM], "acme-api", None, [])
+            self.assertEqual(listed, [self.window_folder / "cmd-1-1.jpg"])
+            self.assertEqual(made, listed)
+            self.assertEqual(listed[0].read_bytes(), b"\xff\xd8\xffcmd-1-1.jpg")
+            again, made_again = delegate.copies_for([self.ITEM], "acme-api", None, [])
+        self.assertEqual((again, made_again), (listed, []))  # a hand-over again lists them, copies nothing
+
+    def test_an_update_lists_only_the_photos_new_to_the_window(self) -> None:
+        with mock.patch.object(delegate, "window_entry", return_value=self.entry("codex")):
+            delegate.copies_for([self.ITEM], "acme-api", None, [])
+            self.photo("cmd-2-1.jpg")  # a reply's photo
+            listed, made = delegate.copies_for([self.ITEM], "acme-api", None, [], update=True)
+        self.assertEqual(listed, [self.window_folder / "cmd-2-1.jpg"])
+        self.assertEqual(made, listed)
+
+    def test_an_item_without_photos_takes_only_its_attachments(self) -> None:
+        with mock.patch.object(delegate, "window_entry", return_value=self.entry("agy")):
+            self.assertEqual(delegate.copies_for(["task:2026-12-08/zz9999"], "acme-api", None, []), ([], []))
+
+    def test_an_agy_window_is_refused_before_anything_is_copied(self) -> None:
+        argv = [
+            "investigate",
+            "--id",
+            self.ITEM,
+            "--ask",
+            "a",
+            "--window",
+            "acme-api",
+            "--attach",
+            str(self.shot),
+        ]
+        with (
+            mock.patch.object(delegate, "window_entry", return_value=self.entry("agy")),
+            mock.patch.object(delegate, "check_ids", return_value=[]),
+            mock.patch.object(delegate, "check_not_awaiting"),
+            mock.patch.object(delegate, "send") as send,
+            self.assertRaisesRegex(
+                delegate.DelegateError,
+                f"{self.ITEM} has photos from the phone, and Antigravity windows .* hand it to a "
+                "Claude Code or Codex window",
+            ),
+        ):
+            delegate.main(argv)
+        send.assert_not_called()
+        self.assertFalse(self.repo.with_name("acme-api.worktrees").exists())
+
+    def test_the_hand_over_names_the_photos_and_takes_them_back_when_not_delivered(self) -> None:
+        argv = ["investigate", "--id", self.ITEM, "--ask", "a", "--window", "acme-api"]
+        with (
+            mock.patch.object(delegate, "window_entry", return_value=self.entry("claude")),
+            mock.patch.object(delegate, "check_ids", return_value=[]),
+            mock.patch.object(delegate, "check_not_awaiting"),
+            mock.patch.object(delegate, "brief_pack", return_value=""),
+            mock.patch.object(delegate, "send", return_value=1) as send,
+        ):
+            self.assertEqual(delegate.main(argv), 1)
+        self.assertIn(
+            f"{delegate_attach.HEADER}\n- {self.window_folder / 'cmd-1-1.jpg'}", send.call_args.args[1]
+        )
+        self.assertFalse(self.window_folder.exists())
