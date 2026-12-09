@@ -129,7 +129,8 @@ struct MacStatus: Codable, Equatable, Sendable {
   /// Phone answers the relay ran that typed nothing, or may not have, by request id: gone, refused, nothingTyped
   /// or unknown (`RelayAsks.missed`). Written by the relay, never by bosun.
   var missed: [String: String] = [:]
-  /// 1 when this bosun takes `compose` (docs/design/phone-relay.md, "Compose on the phone"); nil from an older one.
+  /// 1 when this bosun takes `compose` (docs/design/phone-relay.md, "Compose on the phone"), 2 with photos
+  /// (docs/design/phone-composer.md, "Photos"); nil from an older one.
   var compose: Int?
   /// The project names a compose may hint at, sorted.
   var projects: [String] = []
@@ -137,9 +138,15 @@ struct MacStatus: Codable, Equatable, Sendable {
   var items: [ComposedItem] = []
   /// The command actions this Mac's relay knows (written by the relay, never by bosun); empty from an older relay.
   var actions: [String] = []
+  /// 1 when this Mac's relay fetches a compose's photos (written by the relay, never by bosun); nil from an older one.
+  var composePhotos: Int?
 
   /// Whether the phone may offer compose to this Mac: its bosun takes it and its relay knows the action.
   var takesCompose: Bool { (compose ?? 0) >= 1 && actions.contains(CommandAction.compose.rawValue) }
+
+  /// Whether the phone may send photos with a compose to this Mac: its bosun keeps them (compose 2) and its relay
+  /// fetches them. An older one would refuse the command (its `photos` marker), never file it without them.
+  var takesPhotos: Bool { takesCompose && (compose ?? 0) >= 2 && (composePhotos ?? 0) >= 1 }
 
   /// Never throws: unknown keys are ignored, and a missing or malformed field (at any depth) reads as
   /// unreported while the rest is kept; only JSON that is not an object gives an empty status. Dates are
@@ -169,7 +176,7 @@ struct MacStatus: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case version, bosunVersion, name, updateAvailable, running, since, schedule, wakeNeedsPassword, windows,
       agents,
-      closed, activity, missed, compose, projects, items, actions
+      closed, activity, missed, compose, projects, items, actions, composePhotos
   }
 
   init() {}
@@ -215,6 +222,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     projects = container.lenientArray(String.self, .projects)
     items = container.lenientArray(ComposedItem.self, .items)
     actions = container.lenientArray(String.self, .actions)
+    composePhotos = container.lenient(Int.self, .composePhotos)
   }
 }
 

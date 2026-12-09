@@ -178,6 +178,11 @@ actor FakeStore: RecordStore {
   func setClaimWins(_ wins: Bool) { claimWins = wins }
   func loseClaimReply(_ error: StoreError?) { claimReplyLost = error }
   func preload(_ ask: Ask) { asks[ask.askId] = ask }
+  /// The photos a command's record holds, by command id: what `fetchPhotos` writes into the folder.
+  var photos: [String: [Data]] = [:]
+  /// Each fetch of photos: the command id and the folder it was given.
+  var photoFetches: [(String, URL)] = []
+  func setPhotos(_ id: String, _ bodies: [Data]) { photos[id] = bodies }
 
   private func enter(_ call: String) throws(StoreError) {
     calls.append(call)
@@ -228,6 +233,17 @@ actor FakeStore: RecordStore {
     commands.removeAll { $0.0.commandId == command.commandId }
   }
 
+  func fetchPhotos(_ command: Command, into folder: URL) async throws(StoreError) -> Int {
+    try enter("fetchPhotos")
+    photoFetches.append((command.commandId, folder))
+    let bodies = photos[command.commandId] ?? []
+    for (index, body) in bodies.enumerated() {
+      let file = folder.appendingPathComponent("\(index + 1).jpg")
+      guard (try? body.write(to: file)) != nil else { throw .other("can't write a photo") }
+    }
+    return bodies.count
+  }
+
   func saveEvent(_ event: Event) async throws(StoreError) {
     try enter("saveEvent")
     events.append(event)
@@ -237,6 +253,30 @@ actor FakeStore: RecordStore {
     try enter("sweep")
     sweeps.append(Sweep(olderThan: olderThan, limit: limit))
     return 0
+  }
+}
+
+/// An inbox in a temporary folder of its own, which records the folders it made and removed.
+final class FakeInbox: PhotoInbox, @unchecked Sendable {
+  private let lock = NSLock()
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+    "relay-inbox-\(UUID().uuidString)", isDirectory: true)
+  private var madeFolders: [URL] = []
+  private var removedFolders: [URL] = []
+  var failing = false
+  var made: [URL] { lock.withLock { madeFolders } }
+  var removed: [URL] { lock.withLock { removedFolders } }
+
+  func folder(for commandId: String) throws -> URL {
+    if failing { throw PhotoProblem(reason: "disk full") }
+    let folder = try FolderPhotoInbox(root: root).folder(for: commandId)
+    lock.withLock { madeFolders.append(folder) }
+    return folder
+  }
+
+  func remove(_ folder: URL) {
+    FolderPhotoInbox(root: root).remove(folder)
+    lock.withLock { removedFolders.append(folder) }
   }
 }
 
@@ -255,20 +295,25 @@ struct RelayRig {
   let bosun: FakeBosun
   let store: FakeStore
   let log = FakeLog()
+  let inbox: FakeInbox
   let engine: RelayEngine
 
-  init(state: RelayState = RelayState(), store: FakeStore = FakeStore(), clock: FakeClock = FakeClock()) {
+  init(
+    state: RelayState = RelayState(), store: FakeStore = FakeStore(), clock: FakeClock = FakeClock(),
+    inbox: FakeInbox = FakeInbox()
+  ) {
     self.clock = clock
+    self.inbox = inbox
     states = FakeStates(state)
     bosun = FakeBosun(states: states)
     self.store = store
     engine = RelayEngine(
       store: store, bosun: bosun, clock: clock, states: states, deploymentFallback: "acme-fallback",
-      build: "20261204.1200", log: log)
+      build: "20261204.1200", inbox: inbox, log: log)
   }
 
   /// A rig on the same store and clock, starting from this one's saved state: the relay restarted.
-  func restarted() -> RelayRig { RelayRig(state: states.current, store: store, clock: clock) }
+  func restarted() -> RelayRig { RelayRig(state: states.current, store: store, clock: clock, inbox: inbox) }
 }
 
 extension RelayFixture {

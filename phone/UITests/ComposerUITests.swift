@@ -1,7 +1,8 @@
 // The chat composer (docs/design/phone-composer.md) in the item thread and at the compose sheet's foot: empty, with
 // several lines, at the limit with the count, listening, with the keyboard up, light and dark, at the default and the
-// largest text size. No + until photos come (decision:task:2026-12-08/kpgg7q/enmy3d). Each writes
-// composer-<state>-<appearance>.png to BOSUN_SHOTS_DIR.
+// largest text size, and with photos (task:2026-12-08/1amcsr): + to a Mac that takes them, none to one that doesn't,
+// the thumbnails with remove buttons that never cover the photo. Each writes composer-<state>-<appearance>.png to
+// BOSUN_SHOTS_DIR.
 import XCTest
 
 @MainActor
@@ -43,18 +44,16 @@ final class ComposerUITests: XCTestCase {
     return (app, prefix)
   }
 
-  /// The field, the mic and Send inside the screen, no + yet, and the card below the navigation bar, so that the
-  /// thread or the sheet's top stays in sight and Back or Cancel in reach.
+  /// The field, the mic, Send and + inside the screen (the demo's Home takes photos), and the card below the
+  /// navigation bar, so that the thread or the sheet's top stays in sight and Back or Cancel in reach.
   private func check(_ app: XCUIApplication, _ prefix: String, _ mode: String) {
     let screen = app.windows.firstMatch.frame
-    for part in ["text", "send", "mic"] {
+    for part in ["text", "send", "mic", "attach"] {
       let element = app.descendants(matching: .any)["\(prefix)-\(part)"].firstMatch
       XCTAssertTrue(element.exists, "\(mode): \(part) is there")
       XCTAssertLessThanOrEqual(element.frame.maxX, screen.maxX + 1, "\(mode): \(part) runs off the screen")
       XCTAssertGreaterThanOrEqual(element.frame.minX, screen.minX - 1, "\(mode): \(part) runs off the screen")
     }
-    let attach = app.descendants(matching: .any)["\(prefix)-attach"]
-    XCTAssertFalse(attach.exists, "\(mode): no + until photos come")
     let send = app.descendants(matching: .any)["\(prefix)-send"].firstMatch
     XCTAssertTrue(send.isHittable, "\(mode): Send")
     let bar = app.navigationBars.firstMatch
@@ -135,6 +134,55 @@ final class ComposerUITests: XCTestCase {
     let one = heights["narrow-one-line"] ?? 0
     let two = heights["narrow-lines"] ?? 0
     XCTAssertGreaterThan(two, one * 1.8, "the field grew to two lines (\(one) for one, \(two) for two)")
+  }
+
+  /// Four photos in the sheet and two in the reply, at the default and the largest text size: each thumbnail in the
+  /// card, its remove button in its corner and a third of it at most, + off at four.
+  func testPhotos() {
+    let sizes: [(String, [String])] = [("", []), ("-largest", Self.largest)]
+    for (suffix, extra) in sizes {
+      let four = ["-bosunComposerPhotos", "4"] + extra
+      run(Case(state: "sheet-photos\(suffix)", text: Self.lines, extra: four)) { app, prefix in
+        self.checkPhotos(app, prefix, count: 4)
+        XCTAssertFalse(app.buttons["compose-attach"].isEnabled, "four photos is the most")
+      }
+      let two = ["-bosunComposerPhotos", "2"] + extra
+      run(Case(state: "thread-photos\(suffix)", thread: true, text: Self.lines, extra: two)) { app, prefix in
+        self.checkPhotos(app, prefix, count: 2)
+        XCTAssertTrue(app.buttons["reply-attach"].isEnabled, "room for two more")
+      }
+    }
+  }
+
+  private func checkPhotos(_ app: XCUIApplication, _ prefix: String, count: Int) {
+    for number in 1...count {
+      let photo = app.descendants(matching: .any)["\(prefix)-photo-\(number)"].firstMatch
+      let remove = app.buttons["\(prefix)-photo-\(number)-remove"].firstMatch
+      XCTAssertTrue(photo.waitForExistence(timeout: 5), "photo \(number) is there")
+      guard photo.isHittable else { continue }  // scrolled out of the row: the first ones are checked
+      XCTAssertTrue(photo.frame.contains(remove.frame), "photo \(number): its remove button is in its corner")
+      XCTAssertLessThanOrEqual(
+        remove.frame.width * remove.frame.height, photo.frame.width * photo.frame.height / 4,
+        "photo \(number): the remove button leaves the photo in sight")
+    }
+    XCTAssertFalse(app.descendants(matching: .any)["\(prefix)-photo-\(count + 1)"].exists)
+  }
+
+  /// A Mac whose relay doesn't take photos yet (the demo's Lab) gets no +.
+  func testNoPlusForAMacWithoutPhotos() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-bosunDemo", "-bosunDemoCompose", "-bosunTab", "compose"]
+    app.launch()
+    let text = app.descendants(matching: .any)["compose-text"]
+    if !text.waitForExistence(timeout: 10) { app.buttons["compose-open"].tap() }
+    XCTAssertTrue(text.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["compose-attach"].exists, "Home takes photos")
+    app.descendants(matching: .any)["compose-to"].firstMatch.tap()
+    let lab = app.buttons["Lab"].firstMatch
+    guard lab.waitForExistence(timeout: 5) else { return XCTFail("the To menu lists Lab") }
+    lab.tap()
+    XCTAssertFalse(app.buttons["compose-attach"].waitForExistence(timeout: 2), "Lab doesn't take photos")
+    shot("sheet-no-photos-light")
   }
 
   /// On an iPhone the keyboard comes up under the composer: Send stays above it and Cancel in reach, at the default

@@ -20,7 +20,7 @@ STATUS_VERSION = 1
 # A window's activity line: the phone clamps a Working row to two lines itself, so this only bounds it; a
 # longer line is cut at a word boundary and ends with an ellipsis (doing_line), never inside a word.
 DOING_MAX = 120
-COMPOSE_VERSION = 1  # status.compose: this bosun takes the phone's compose command (lib/phone_compose.py)
+COMPOSE_VERSION = 2  # status.compose: 1 the phone's compose command (lib/phone_compose.py), 2 with photos
 COMPOSED_MAX = 20  # the items composed on the phone the status sends, newest first
 COMPOSED_TEXT_MAX = 600  # my words, and each thread line
 COMPOSED_SUMMARY_MAX = 300

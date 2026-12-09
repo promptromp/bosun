@@ -72,6 +72,8 @@
 			<string>bo sun</string>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>bosun opens the camera when you add a photo to a message for one of your Macs.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>bosun asks for Face ID before it sends a command to one of your Macs.</string>
 	<key>NSMicrophoneUsageDescription</key>

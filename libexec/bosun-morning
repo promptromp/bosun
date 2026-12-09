@@ -277,6 +277,13 @@ tidy_logs() {
   python3 "$BOSUN_ROOT/lib/log_files.py" prune --log-dir "$BOSUN_LOG_DIR" 2>&1 | while IFS= read -r line; do log "logs: $line"; done
 }
 
+# Photos sent from the phone, once a day (lib/phone_photos.py): those whose item ended 14 days ago go, kept or
+# copied to a window, and what the relay left in its inbox. What it did is in this run's log.
+tidy_photos() {
+  [ "$DRY_RUN" = "1" ] && return 0
+  python3 "$BOSUN_ROOT/lib/phone_photos.py" prune --state-dir "$BOSUN_STATE_DIR" 2>&1 | while IFS= read -r line; do log "$line"; done
+}
+
 start_windows() {
   "$BOSUN" start --unless-active --unless-quit || problems+=("tmux")
   # A quit made while this run set up: that start skipped (and a quit that came after it stopped bosun).
@@ -291,6 +298,7 @@ start_windows() {
 [ "$AT_LOGIN" = "1" ] && decide_at_login
 begin_run
 tidy_logs
+tidy_photos
 pmset -g batt | head -1 | sed 's/^/power: /'
 
 problems=()

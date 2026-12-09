@@ -178,10 +178,12 @@ struct RelayReport: Sendable {
 }
 
 /// The relay's changes to a Mac status it did not write: its list of closed asks, the phone answers that missed
-/// (`RelayAsks.missed`), and the command actions it knows (`actions`, which the phone checks before it offers one
-/// that an older relay would refuse).
+/// (`RelayAsks.missed`), the command actions it knows (`actions`, which the phone checks before it offers one
+/// that an older relay would refuse), and that it fetches a compose's photos (`composePhotos`).
 enum MacStatusPatch {
   static let actions = CommandAction.allCases.map(\.rawValue)
+  /// This relay fetches a compose's photos and passes them to bosun (`MacStatus.takesPhotos`).
+  static let composePhotos = 1
 
   static func patched(_ status: Data, closed: [String], missed: [String: String]) throws -> Data {
     guard var object = try JSONSerialization.jsonObject(with: status) as? [String: Any] else {
@@ -191,6 +193,7 @@ enum MacStatusPatch {
     object["closed"] = closed
     object["missed"] = missed
     object["actions"] = actions
+    object["composePhotos"] = composePhotos
     return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
   }
 }

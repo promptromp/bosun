@@ -166,6 +166,12 @@ the permission prompt, since the orchestrator runs `bosun delegate` without aski
 file is copied, and a hand-over that is not delivered takes its copies back. An `agy` window gets no grant
 to that folder, so `--attach` refuses it. `bosun uninstall` removes the copies.
 
+**Photos from the phone.** Photos sent with a message from the phone are kept with the item in bosun's state folder
+(`phone-attachments/<item>/`), and the orchestrator may read them there to route it. `bosun delegate` copies them
+into the window's attachments folder with the task, and `--update` brings those sent in a reply; the task names each
+copy. An item with photos is refused for an `agy` window: hand it to a Claude Code or Codex window. `bosun morning`
+deletes them, and their copies, 14 days after the item ends.
+
 These rules live in the task's text: a repo window follows them, but neither auto mode nor
 `--dangerously-skip-permissions` technically stops it from doing more. To change a rule, edit the task file;
 the unit tests check that its ledger steps are valid (`tests/unit/test_delegate.py`) and that this table matches

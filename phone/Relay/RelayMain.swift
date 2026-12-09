@@ -15,6 +15,8 @@ struct SystemClock: RelayClock {
 struct RelayPaths: Sendable {
   let folder: URL
   var status: URL { folder.appendingPathComponent("status.json") }
+  /// Where the relay fetches a command's photos, one folder per command (bosun's prune removes what is left).
+  var inbox: URL { folder.appendingPathComponent("inbox", isDirectory: true) }
   /// Who holds the lock, for `status` and people.
   var lock: URL { folder.appendingPathComponent("relay.lock") }
   /// The lock itself: the kernel's `flock` on this file.
@@ -142,7 +144,8 @@ enum RelayMain {
       bosun: URL(fileURLWithPath: bosun), environment: ProcessInfo.processInfo.environment)
     return RelayEngine(
       store: CloudStore(database: database()), bosun: runner, clock: SystemClock(),
-      states: FileStateStore(folder: paths.folder), deploymentFallback: deployment, build: build)
+      states: FileStateStore(folder: paths.folder), deploymentFallback: deployment, build: build,
+      inbox: FolderPhotoInbox(root: paths.inbox))
   }
 
   // MARK: Setup

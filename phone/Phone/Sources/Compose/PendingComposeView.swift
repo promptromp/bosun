@@ -71,7 +71,8 @@ struct PendingComposeView: View {
       Section {
         Button("Edit") {
           compose.draft = ComposeDraft(
-            deployment: pending.deployment, args: pending.command.args, replacing: pending.id)
+            deployment: pending.deployment, args: pending.command.args, replacing: pending.id,
+            photos: compose.photoFiles.read(pending.id))
         }
         .accessibilityIdentifier("pending-edit")
         if again {

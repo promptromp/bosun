@@ -24,7 +24,13 @@ enum LayoutScreens {
       name: "proposal", args: ["-bosunTab", "waiting", "-bosunOpen", "proposal:demo:compose00000000kim"]),
     LayoutScreen(name: "compose", args: ["-bosunTab", "compose"], pages: 2),
     LayoutScreen(
+      name: "compose-photos", args: ["-bosunTab", "compose", "-bosunComposerPhotos", "4"], pages: 2),
+    LayoutScreen(
       name: "item", args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd"], reply: true),
+    LayoutScreen(
+      name: "item-photos",
+      args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd", "-bosunComposerPhotos", "2"],
+      reply: true),
     LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
     LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
     LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),
@@ -39,11 +45,20 @@ enum LayoutScreens {
   /// that task's pull request removes its line here.
   static let known: [(prefix: String, owner: String)] = []
 
-  /// Buttons that float over the content (the compose circle, the chat composer's mic and Send, pinned at the foot
-  /// of the compose sheet and of an item's thread): checked at the foot of the list, where the content must clear them.
-  static let floating: Set<String> = [
-    "compose-open", "compose-send", "compose-mic", "reply-send", "reply-mic",
-  ]
+  /// Buttons that float over the content (the compose circle, the chat composer's mic, Send, + and its photos with
+  /// their remove buttons, pinned at the foot of the compose sheet and of an item's thread): checked at the foot of the
+  /// list, where the content must clear them.
+  static let floating: Set<String> = Set(
+    ["compose-open"]
+      + ["compose", "reply"].flatMap { prefix in
+        ["send", "mic", "attach"].map { "\(prefix)-\($0)" }
+          + (1...4).flatMap { ["\(prefix)-photo-\($0)", "\(prefix)-photo-\($0)-remove"] }
+      })
+
+  /// The chat composer's parts, pinned at the foot of the compose sheet and of an item's thread: the page swipes
+  /// start above them.
+  static let pinned: Set<String> = floating.subtracting(["compose-open"])
+    .union(["compose-text", "reply-text"])
 
   static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
   static let standard = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
@@ -131,7 +146,7 @@ struct LayoutRun {
     var before = elements().all.map(\.frame)
     visit(0, false)
     for page in 1..<max(limit, 1) {
-      app.swipeUp(velocity: .slow)
+      swipeContent()
       settle()
       let now = elements().all.map(\.frame)
       if now == before {
@@ -141,5 +156,24 @@ struct LayoutRun {
       visit(page, false)
       before = now
     }
+  }
+
+  /// A slow swipe up in the content above the chat composer pinned at the foot. The screen's centre, where
+  /// `swipeUp` starts, lies on the composer once photos make it tall (the SE, the iPad's column at the largest size),
+  /// and a swipe there moves nothing, which would read as the foot of a list never scrolled.
+  func swipeContent() {
+    let (all, area) = elements()
+    let composerTop = all.filter { LayoutScreens.pinned.contains($0.id) && area.intersects($0.frame) }
+      .map(\.frame.minY).min()
+    let bottom = min(composerTop ?? area.maxY, area.maxY)
+    let height = bottom - area.minY
+    guard height > 60 else {
+      app.swipeUp(velocity: .slow)
+      return
+    }
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    let start = origin.withOffset(CGVector(dx: area.midX, dy: area.minY + height * 0.85))
+    let end = origin.withOffset(CGVector(dx: area.midX, dy: area.minY + height * 0.1))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
   }
 }
