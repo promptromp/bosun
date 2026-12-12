@@ -37,6 +37,9 @@ enum DemoLaunch {
   /// an ask id, that request is answered "approve" at launch, for the layout checks' screens.
   static var unsentAsk: String? { value(after: "-bosunDemoUnsent").flatMap { $0.hasPrefix("-") ? nil : $0 } }
 
+  /// `-bosunUnfold`: Waiting starts with every request shown, not the first few and "Show N more".
+  static var unfold: Bool { arguments.contains("-bosunUnfold") }
+
   /// `-bosunAppearance <system|light|dark>`: that Appearance chosen before the launch.
   static var appearance: Appearance? { value(after: "-bosunAppearance").map { Appearance(stored: $0) } }
 

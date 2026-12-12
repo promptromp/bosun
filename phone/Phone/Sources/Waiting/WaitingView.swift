@@ -37,7 +37,8 @@ struct WaitingView: View {
   @State private var chooseAsk: Ask?
   @State private var voiceAsk: Ask?
   @State private var path = NavigationPath()
-  @State private var unfolded = false
+  /// Folded at first, but in the demo with `-bosunUnfold` (`DemoLaunch.unfold`, for the layout checks).
+  @State private var unfolded = AppMode.demo && DemoLaunch.unfold
   @State private var snoozedShown = false
   /// DEBUG's `-bosunOpen` page opened once, so that going back stays back.
   @State private var launchOpened = false
