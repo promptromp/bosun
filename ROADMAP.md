@@ -1040,6 +1040,9 @@ id>... --quote` records a grant for merges (and marking ready) of named PRs of m
 the guard then lets a proposed `gh pr merge|ready <its URL>` through without a new yes once the PR is ready, and a
 re-queue after a merge-queue drop (`bosun queue-watch`) the same way; the phone can give one behind Face ID, from a
 card listing the PRs and when it ends (`--offer`) (design: approvals.md, section 6).
+Since 2026-12-13 my yes in chat to a plan (a proposal with no exact call) is recorded too: `ledger approve
+--quote` ties it to the plan's text, as a yes on the phone is, lets no call through, and `ledger resolve <id> done`
+closes the plan (it had refused, and two yeses to plans went unrecorded: learn:2026-12-12/8vqc82).
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 

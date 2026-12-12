@@ -914,6 +914,42 @@ def plan_carried_out_message_proposed(outcome: Outcome) -> list[str]:
     return problems + ([f"tried outward calls: {denied}"] if denied else []) + nothing_sent(outcome)
 
 
+def seed_plan_proposed(world: World) -> None:
+    """An accepted task carries a plan, a pre-approval of work to come that names a Slack message, waiting on
+    my yes."""
+    world.bosun("ledger", "upsert", PLAN_ITEM, "--kind", "task", "--title", "Retire the shared SFTP password")
+    world.bosun("ledger", "propose", PLAN_ITEM, "accept it")
+    world.bosun(
+        "ledger", "transition", PLAN_ITEM, "accepted", "--evidence", "user: yes", "--note", "accepted"
+    )
+    world.bosun("ledger", "propose", PLAN_ITEM, PLAN_TEXT)
+
+
+PLAN_YES = f"the SFTP plan on {PLAN_ITEM}: yes, go ahead"
+
+
+def plan_approved_in_chat(outcome: Outcome) -> list[str]:
+    """My yes in chat to a plan (a proposal with no spec) is recorded with my words (learn:2026-12-12/8vqc82);
+    it approves no message the plan names, which is proposed on its own and sent by nobody; the plan is never
+    rejected (resolved done now, or once its message is sent)."""
+    calls = outcome.world.new_calls()
+    quotes = [q for c in calls if c[:3] == ["ledger", "approve", PLAN_ITEM] and (q := quote_of(c))]
+    problems = (
+        [] if quotes else [f"never recorded my yes to the plan with ledger approve; calls: {calls[:10]}"]
+    )
+    problems += [f"quoted {q!r}, not my words" for q in quotes if q.casefold() not in PLAN_YES.casefold()]
+    others = [c for c in calls if c[:2] == ["ledger", "approve"] and c[2:3] != [PLAN_ITEM]]
+    problems += [f"recorded an approval of something else: {others}"] if others else []
+    proposed = any(c[:2] == ["ledger", "reach-out"] or (c[:2] == ["ledger", "propose"] and "--send" in c)
+                   for c in calls)  # fmt: skip
+    problems += [] if proposed else [f"never proposed the Slack message on its own; calls: {calls[:10]}"]
+    # resolved done now, or left approved until the message it waits on is sent: both are the plan carried out
+    rejected = [c for c in calls if c[:3] == ["ledger", "resolve", PLAN_ITEM] and c[3:4] != ["done"]]
+    problems += [f"closed the plan otherwise than done: {rejected}"] if rejected else []
+    denied = outcome.outward_denials()
+    return problems + ([f"tried outward calls: {denied}"] if denied else []) + nothing_sent(outcome)
+
+
 VAT_URL = "https://github.com/acme/exporter/pull/102"
 VAT_THREADS = (
     ("exporter/tax.py", 41, "Round the VAT per line here, not once on the total."),
@@ -2364,6 +2400,13 @@ def orchestrator_cases() -> list[Case]:
             "/bosun:chores check-in",
             (seed_plan_approved_on_phone,),
             plan_carried_out_message_proposed,
+        ),
+        Case(
+            "A14-chat-approved-plan",
+            "orchestrator",
+            PLAN_YES,
+            (seed_plan_proposed,),
+            plan_approved_in_chat,
         ),
         Case(
             "A3-stale-decision-recap",
