@@ -909,6 +909,18 @@ adopted window's entry in step, prints the undo (the same command with the old v
 `bosun refresh <window>` ([commands](docs/commands.md#changing-a-windows-model)). It came up switching an adopted
 Codex window to a new model. Open: a window's other keys (`connectors`, `plugins`), if they are wanted by command too.
 
+**Done (2026-12-12): a Codex window's version is the program's it runs**, not the session file's first `cli_version`,
+which a resume keeps. A conversation started on 0.172.0 and resumed on 0.174.0 read as outdated, so every `bosun
+refresh` would have restarted its window ([Agents](docs/design/harnesses.md#which-version-a-window-runs)). Codex
+0.177.3's facts are recorded beside it ([Agents](docs/design/harnesses.md#what-codex-0177-changed)); the live VM ran
+its windows and connectors parts on it with `gpt-6.3-astra`.
+
+**Next: Codex launches without `-c`.** Codex 0.175 deprecated `-c` and keeps it only for a frozen list of legacy
+keys. Every key a launch passes is on that list (`lib/launch/codex.sh`: the writable roots, network access, the
+update check, `notify`, the effort and `mcp_servers`), and nothing warns. When Codex removes `-c`, though, every
+Codex window stops starting. The task is to move each key to its dedicated flag or profile, and to the configuration
+Codex reads where it has none, before then. Each step gets a live VM run.
+
 **Done (2026-12-06), against the stand-ins: `bosun adopt`** (stage A2, and A3's config steps as bosun commands).
 `bosun adopt <window> <id> [--harness <agent>] [--add] [--replace] [--dry-run]` and `adopt --forget` hand a
 conversation you started yourself to a repo window: the read-only preflight (`--dry-run`: whose it is, no process

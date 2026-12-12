@@ -368,6 +368,41 @@ Both marks were written by hand (`xattr -w`), in Homebrew's shape; a real `brew 
 host through covers that file only. A Homebrew upgrade puts a new marked file in a new version folder, so expect
 the hold at each upgrade. Codex's own installer marks nothing, so its upgrades never hold.
 
+### Which version a window runs
+
+A Codex record's `version` is the version of the program the process runs, as `lsof` lists its executable
+(`running_version` in `lib/codex_state.py`). The release folder names it: the standalone install's
+`releases/<version>-<target>/bin/codex`, or Homebrew's `Caskroom/codex/<version>/`. A program whose folder does
+not name it (the Codex app's `releases/local-<hash>-<target>/`) is asked with `--version`, and only an answer of
+Codex's own shape (`codex-cli 0.177.3`) counts. A script standing in for Codex runs under its interpreter, so that
+yields nothing. Only when `lsof` cannot say does the record fall back to the session file's `cli_version`.
+
+That field is the wrong answer anywhere else. The session file's first line is written once, and a resume keeps it
+(as 0.174 showed, above). So a conversation the Codex app started on 0.172.0 and a window resumed on 0.174.0 still
+said 0.172.0. `bosun refresh` compares the record's version with `codex --version` and found the window outdated, so
+it would have restarted the window on every run. It was seen on 2026-12-12.
+
+### What Codex 0.177 changed
+
+Codex 0.177.3 was read in its source against 0.174.0, and the live VM's `windows` and `connectors` parts ran on it
+with `gpt-6.3-astra`, which only 0.177.0 and later offer. That run had 61 passes and 0 failures, on 2026-12-12.
+
+- **`-c` is kept only for legacy keys.** 0.175.0 deprecated `-c`/`--config` and froze the keys it still takes
+  (`codex-rs/utils/cli/src/legacy_fields.rs`). Any other key is refused, inside an inline table too. Every key a
+  launch passes is on the list: `sandbox_workspace_write.writable_roots` and `.network_access`,
+  `check_for_update_on_startup`, `notify`, `model_reasoning_effort`, `mcp_servers.<name>.enabled`, `.command` and
+  `.url`, and `features`, which `--disable` writes. Using one only counts in Codex's analytics; it prints nothing.
+  When Codex removes `-c`, every launch breaks, so moving to dedicated flags is on the roadmap.
+- **The flags are unchanged.** `--no-daemon` on a resume and `--approve-for-me` remain. The latter still sets
+  `approvals_reviewer` `auto_review`, `approval_policy` `on-request` and `sandbox_mode` `workspace-write`, so 0.176's
+  manual approval review by default does not reach a window. 0.175 scoped `--approve-for-me` to the conversation a
+  launch starts, resumes or forks, which is the window's.
+- **The files are unchanged.** The notify payload's shape on macOS is the same, as are `SessionMeta` and the state
+  database's migrations.
+- **The live suite installs the current Codex.** Before, `HOMEBREW_NO_AUTO_UPDATE` kept the base image's cask list,
+  so a run tested whatever Codex was current when the image was made. `tests/sandbox/live.sh` now runs `brew update`
+  before `brew install codex`, and prints the version it installed.
+
 ### Whose a session is
 
 One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose

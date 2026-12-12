@@ -142,7 +142,7 @@ class CodexTest(CodexFiles):
         path = self.rollout(meta(), event("task_started", STARTED), event("task_complete"))
         notify = '-c notify=["/bin/bosun","hook","codex-turn-end","--window","api","--conversation","api-2"]'
         with (
-            mock.patch.object(codex_state, "held_rollouts", return_value={41: [path]}),
+            mock.patch.object(codex_state, "open_files", return_value={41: codex_state.OpenFiles([path])}),
             mock.patch.object(codex_state, "command_line", return_value=f"codex {notify}"),
         ):
             record = codex_state.record(41)
@@ -151,11 +151,87 @@ class CodexTest(CodexFiles):
         self.assertEqual(record["name"], "api-2")
         self.assertEqual(record["status"], "idle")
         self.assertEqual(record["statusUpdatedAt"], codex_state.epoch_ms(ENDED))
-        self.assertEqual(record["version"], "0.166.0")
+        self.assertEqual(record["version"], "0.166.0")  # the session file's: no program read
         self.assertEqual(record["cwd"], "/work/api")
 
+    def test_a_record_s_version_is_the_program_s_the_process_runs(self) -> None:
+        """2026-12-12: a conversation the Codex app's 0.172.0 started, resumed by 0.174.0, kept 0.172.0 on its
+        first line, so every `bosun refresh` took the window for outdated and restarted it."""
+        path = self.rollout(meta(), event("task_complete"))  # cli_version 0.166.0
+        program = "/u/.codex/packages/standalone/releases/0.174.0-aarch64-apple-darwin/bin/codex"
+        lines = ("p41", "ftxt", f"n{program}", "ftxt", "n/usr/lib/dyld", "f12", f"n{path}")
+        with (
+            mock.patch.object(codex_state, "command_line", return_value="codex"),
+            self.lsof_says(*lines) as ran,
+        ):
+            record = codex_state.record(41)
+            records = list(codex_state.running())
+        assert record is not None
+        self.assertEqual(record["version"], "0.174.0")
+        self.assertEqual([entry["version"] for entry in records], ["0.174.0"])
+        lsof = [call for call in ran.call_args_list if call.args[0][0] == "lsof"]
+        self.assertEqual(len(lsof), 2)  # one a look, the program read from it too
+
+    def test_lsof_says_the_session_files_and_the_program(self) -> None:
+        path = self.rollout(meta())
+        program = "/u/.codex/packages/standalone/releases/0.177.3-aarch64-apple-darwin/bin/codex"
+        lines = (
+            "p41",
+            "fcwd",
+            "n/work/api",
+            "ftxt",
+            f"n{program}",
+            "ftxt",
+            "n/usr/lib/dyld",
+            "f12",
+            f"n{path}",
+        )
+        with self.lsof_says(*lines, "p42", "ftxt", "n/bin/bash", "f3", "n/tmp/other.jsonl") as ran:
+            found = codex_state.open_files([41, 42])
+        self.assertEqual(found[41], codex_state.OpenFiles([path], Path(program)))
+        self.assertEqual(found[42], codex_state.OpenFiles([], Path("/bin/bash")))
+        self.assertEqual(ran.call_args.args[0], ["lsof", "-p", "41,42", "-Fpfn"])
+        self.assertIs(ran.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        for failure in (FileNotFoundError("lsof"), subprocess.TimeoutExpired("lsof", 10)):
+            with mock.patch("subprocess.run", side_effect=failure):
+                self.assertEqual(codex_state.open_files([41]), {})
+
+    def test_a_program_s_version_from_its_folder_whole(self) -> None:
+        named = {
+            "/u/.codex/packages/standalone/releases/0.173.0-aarch64-apple-darwin/bin/codex": "0.173.0",
+            "/u/.codex/packages/standalone/releases/0.178.0-rc.1-arm64-apple-darwin/codex": "0.178.0-rc.1",
+            "/u/.codex/packages/standalone/releases/0.180.0-x86_64-unknown-linux-musl/bin/codex": "0.180.0",
+            "/opt/homebrew/Caskroom/codex/0.177.3/codex-aarch64-apple-darwin": "0.177.3",
+            "/opt/homebrew/Caskroom/codex/0.178.0-alpha.2/codex-aarch64-apple-darwin": "0.178.0-alpha.2",
+        }
+        with mock.patch("subprocess.run", side_effect=AssertionError("not run")):
+            for program, version in named.items():
+                self.assertEqual(codex_state.program_version(Path(program)), version, program)
+
+    def test_a_program_s_version_from_itself_in_codex_s_words_only(self) -> None:
+        app = Path("/u/.codex/packages/app-server-daemon/releases/local-adb39dd8-aarch64-apple-darwin/bin")
+        app = app / "codex"
+        with self.lsof_says("codex-cli 0.165.0") as ran:
+            self.assertEqual(codex_state.program_version(app), "0.165.0")
+        self.assertEqual(ran.call_args.args[0], [str(app), "--version"])
+        self.assertIs(ran.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        with self.lsof_says("GNU bash, version 3.2.57(1)-release (arm64-apple-darwin25)"):
+            self.assertIsNone(codex_state.program_version(Path("/bin/bash")))  # a stand-in's interpreter
+        failed = subprocess.CompletedProcess([], 1, "", "killed")
+        for outcome in (mock.patch("subprocess.run", return_value=failed),
+                        mock.patch("subprocess.run", side_effect=OSError("gone"))):  # fmt: skip
+            with outcome:
+                self.assertIsNone(codex_state.program_version(app))
+
+    def test_the_session_file_s_version_only_when_the_program_cannot_be_read(self) -> None:
+        self.assertEqual(codex_state.running_version(None, {"cli_version": "0.172.0"}), "0.172.0")
+        with mock.patch.object(codex_state, "program_version", return_value=None):
+            self.assertEqual(
+                codex_state.running_version(Path("/u/bin/codex"), {"cli_version": "0.172.0"}), "0.172.0"
+            )
+
     def test_no_session_file_means_no_record(self) -> None:
-        with mock.patch.object(codex_state, "held_rollouts", return_value={}):
+        with mock.patch.object(codex_state, "open_files", return_value={41: codex_state.OpenFiles()}):
             self.assertIsNone(codex_state.record(41))
         self.assertIsNone(codex_state.record("not-a-pid"))
 
