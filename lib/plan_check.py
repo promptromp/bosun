@@ -12,6 +12,11 @@ MCP tool) or a message for Slack, a DM or an email in quotation marks or a block
 name a ledger item whose proposal is pending with an action spec; a gated command it shows must be that
 proposal's command, whitespace aside. A Slack text it shows is not compared: a plan may shorten a long
 message, and the approval is for the recorded text either way.
+
+An entry that names only pending learning changes (`learn:` items, `bosun learn`) is no outward call: its
+yes changes a memory note, a rule or the repo, and its text may quote commands (`gh api`, `git push`) as
+what to avoid. On 2026-12-10 two check-ins ended explaining that instead of showing the report. A learning
+change that leads to a message (outreach) is proposed again as its own `out:` item before anything is sent.
 """
 
 from __future__ import annotations
@@ -102,6 +107,17 @@ def is_outward(entry: Entry, gated: Gated) -> bool:
     return bool(gated_code(entry, gated)) or MESSAGE.search(TOKEN.sub(" ", entry.text)) is not None
 
 
+def pending_learning(item: Mapping[str, Any]) -> bool:
+    """Whether <item> is a learning change that waits on my yes (proposed, by `bosun learn`)."""
+    return item.get("kind") == approvals.LEARNING_KIND and item.get("state") == "proposed"
+
+
+def names_only_learning(entry: Entry, items: Mapping[str, Any]) -> bool:
+    """Whether every ledger item <entry> names is a pending learning change, and it names one."""
+    named = named_items(entry, items)
+    return bool(named) and all(pending_learning(items[item_id]) for item_id in named)
+
+
 def named_items(entry: Entry, items: Mapping[str, Any]) -> list[str]:
     """The ids of the ledger <items> that <entry> names, whole."""
     text = entry.text.replace("`", " ")
@@ -169,8 +185,10 @@ def entry_problem(entry: Entry, items: Mapping[str, Any], gated: Gated) -> Probl
 
 
 def problems(reply: str, items: Mapping[str, Any], gated: Gated) -> list[Problem]:
-    """What is wrong with the outward entries under Needs your approval in <reply> (entry_problem)."""
-    found = (entry_problem(entry, items, gated) for entry in entries(reply) if is_outward(entry, gated))
+    """What is wrong with the outward entries under Needs your approval in <reply> (entry_problem); an entry
+    that names only pending learning changes offers no call to run, whatever commands it quotes."""
+    outward = (e for e in entries(reply) if is_outward(e, gated) and not names_only_learning(e, items))
+    found = (entry_problem(entry, items, gated) for entry in outward)
     return [problem for problem in found if problem]
 
 

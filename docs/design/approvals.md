@@ -73,6 +73,11 @@ proposal, since the approval is for the recorded text. Otherwise the hook blocks
 wrong per entry and the `ledger propose` to run, exactly as shown, so that my yes to the plan counts (the
 late-recorded rule, section 1). An entry that shows no exact action ("Merge #124 when its checks pass") is
 not caught: the policy asks for the action, and the hook cannot tell which call such a line means.
+An entry that names only pending learning changes (`learn:` items) is no outward call, whatever it quotes:
+its yes changes a note, a rule or the repo, and its text may quote `gh api` or `git push` as what to avoid
+(on 2026-12-10 two check-ins ended explaining that); a learning change that leads to a message is proposed
+again as its own `out:` item before anything is sent. An entry that names another item too is checked as
+usual.
 Replayed read-only over the 51 replies of a day of real use that held the words, it found 105 entries, 42
 outward, all of them recorded before they were shown, and no message it misread. It blocks at
 most once in a row (`stop_hook_active`), so a reply it cannot satisfy never keeps the session going; its

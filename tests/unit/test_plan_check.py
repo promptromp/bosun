@@ -26,6 +26,14 @@ def gated(code: str) -> bool:
     return code.startswith(("gh pr merge", "gh pr ready", "touch", "mcp__slack__send"))
 
 
+LEARN = "learn:2026-12-09/kk23hd"
+GH_API = "gh api repos/acme/exporter/pulls/111/comments"
+
+
+def gated_or_api(code: str) -> bool:
+    return gated(code) or code.startswith("gh api")
+
+
 def proposed(spec: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {"proposal": {"spec": spec, "proposed_at": "2026-12-05T10:00:00+00:00", **extra}}
 
@@ -126,6 +134,29 @@ class ProblemsTest(unittest.TestCase):
             plan_check.named_items(plan_check.Entry("1", f"`{ROUNDING}`: merge"), ITEMS), [ROUNDING]
         )
 
+    def test_a_pending_learning_change_quoting_a_command_is_no_outward_call(self) -> None:
+        """2026-12-10: a learning change that adds a note to avoid `gh api` was sent back twice as an
+        unrecorded `gh api` call. Its quoted commands are what to avoid, not a call it offers to run."""
+        learning = {"kind": "learning", "state": "proposed", "proposal": {"action": "[learn: memory] ..."}}
+        items = {**ITEMS, LEARN: learning}
+        reply = plan(
+            f"1. {LEARN}: a memory note: read PR threads with `bosun pr-threads`, never `{GH_API}`",
+            "2. mypr:acme/exporter#109: mark it ready: `gh pr ready 109`",  # a real unrecorded call
+        )
+        found = plan_check.problems(reply, items, gated_or_api)
+        self.assertEqual([p.number for p in found], ["2"])
+
+    def test_a_learning_change_is_skipped_only_while_it_waits_alone(self) -> None:
+        learning = {"kind": "learning", "state": "proposed", "proposal": {"action": "[learn: memory] ..."}}
+        applied = {**learning, "state": "applied"}
+        quoting = f"1. {LEARN}: a memory note: never `{GH_API}`"
+        both = f"1. {LEARN} and mypr:acme/exporter#109: never `{GH_API}`; mark #109 ready: `gh pr ready 109`"
+        cases = [(applied, quoting, ["1"]), (learning, both, ["1"]), (learning, quoting, [])]
+        for item, line, expected in cases:
+            with self.subTest(state=item["state"], line=line):
+                found = plan_check.problems(plan(line), {**ITEMS, LEARN: item}, gated_or_api)
+                self.assertEqual([p.number for p in found], expected)
+
     def test_no_plan_no_problem(self) -> None:
         self.assertEqual(self.check(f"Merged {ROUNDING} with `{MERGE}` as approved."), [])
         self.assertFalse(plan_check.mentions_plan("all quiet"))
@@ -150,6 +181,18 @@ class StopHookTest(ApprovalsTestCase):
         self.assertIsNone(self.stop(reply, BOSUN_APPROVALS_ENABLED="0"))
         run("propose", PR, "--run", TOUCH)
         self.assertIsNone(self.stop(reply))
+
+    def test_a_plan_entry_for_a_pending_learning_change_is_not_sent_back(self) -> None:
+        """The false alarm of 2026-12-10, through the hook and the real ledger: an entry for a pending
+        learning change that quotes `gh api` passes, and an unrecorded outward call beside it does not."""
+        run("upsert", LEARN, "--kind", "learning", "--title", "Avoid gh api", "--field", "target=memory")
+        run("propose", LEARN, "[learn: memory] Avoid gh api\nChange: read threads with bosun pr-threads")
+        note = f"1. {LEARN}: a memory note: read review threads with `bosun pr-threads`, never `{GH_API}`"
+        self.assertIsNone(self.stop(plan(note)))
+        blocked = self.stop(plan(note, f"2. {PR}: `{TOUCH}`"))
+        assert blocked is not None
+        self.assertIn(f"2: `{TOUCH}` is not a pending proposal of {PR}", blocked["reason"])
+        self.assertNotIn("1:", blocked["reason"])
 
     def test_the_hooks_feedback_is_no_prompt_of_mine(self) -> None:
         """Claude Code records a blocked stop's reason as a meta user entry (2.1.33x), which is no prompt, so
