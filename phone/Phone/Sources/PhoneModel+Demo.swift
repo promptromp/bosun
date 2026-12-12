@@ -2,6 +2,16 @@
 import Foundation
 
 extension PhoneModel {
+  /// `-bosunDemoUnsent <askId>`: that request answered "approve" once, its answer left in the outbox.
+  func answerDemoUnsent() {
+    guard let askId = DemoLaunch.unsentAsk, AnsweredAsks.text(for: askId) == nil,
+      let ask = asks.first(where: { $0.askId == askId })
+    else { return }
+    Recorder.answer(
+      askId: askId, text: "approve", via: "in-app", source: Source.app, locked: false,
+      deployment: ask.deployment, title: ask.title, window: ask.window)
+  }
+
   /// The demo's Macs as the launch arguments shape them.
   static func demoMacs(now: Date) -> [MacRecord] {
     var demoMacs = DemoLaunch.empty ? [] : DemoData.macs(now: now)

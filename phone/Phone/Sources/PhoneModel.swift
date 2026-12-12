@@ -236,6 +236,7 @@ final class PhoneModel: ObservableObject {
           + (DemoLaunch.compose ? [DemoData.composeProposal(now: now)] : [])
       if DemoLaunch.stress { asks = DemoData.stressed(asks) }
       asksError = nil
+      answerDemoUnsent()
       recompute()
       return
     }

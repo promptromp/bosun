@@ -31,6 +31,14 @@ enum LayoutScreens {
       name: "item-photos",
       args: ["-bosunTab", "waiting", "-bosunOpen", "task:2026-12-07/kyg4gd", "-bosunComposerPhotos", "2"],
       reply: true),
+    LayoutScreen(
+      name: "waiting-unsent", args: ["-bosunTab", "waiting", "-bosunDemoUnsent", "ask-demo-approve"],
+      pages: 2),
+    LayoutScreen(
+      name: "request-unsent",
+      args: [
+        "-bosunTab", "waiting", "-bosunDemoUnsent", "ask-demo-approve", "-bosunOpen", "ask-demo-approve",
+      ]),
     LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
     LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
     LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),

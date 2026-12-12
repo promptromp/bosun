@@ -1,19 +1,35 @@
 // The outbox of records owed to CloudKit, and the recorder that fills it and uploads.
 import CloudKit
 import Foundation
+import os
 
 enum Outbox {
   static func file(for outgoing: Outgoing) -> URL {
     GroupFiles.outbox.appendingPathComponent(outgoing.recordName + ".json")
   }
 
+  /// The records this process is sending now (`send`), and the answers it is about to (`sending`): not unsent yet,
+  /// and never sent twice at once by a retry.
+  private static let inFlight = OSAllocatedUnfairLock(initialState: Set<String>())
+
   /// One file per record, written before the save and removed after a confirmed one,
-  /// so an extension killed mid-upload leaves it for the app to send later.
-  static func enqueue(_ outgoing: Outgoing) {
+  /// so an extension killed mid-upload leaves it for the app to send later. False when it could not be written.
+  @discardableResult
+  static func enqueue(_ outgoing: Outgoing) -> Bool {
     try? FileManager.default.createDirectory(at: GroupFiles.outbox, withIntermediateDirectories: true)
-    if let data = try? JSONLines.encoder().encode(outgoing) {
-      try? data.write(to: file(for: outgoing), options: [.atomic])
+    guard let data = try? JSONLines.encoder().encode(outgoing) else { return false }
+    do {
+      try data.write(to: file(for: outgoing), options: [.atomic])
+      return true
+    } catch {
+      return false
     }
+  }
+
+  /// An answer this process uploads next: until that upload ends (`send`), it is in flight, not unsent, so an answer
+  /// that goes at once never shows "Not sent yet".
+  static func sending(_ outgoing: Outgoing) {
+    _ = inFlight.withLock { $0.insert(outgoing.recordName) }
   }
 
   static func pending() -> [Outgoing] {
@@ -28,6 +44,8 @@ enum Outbox {
 
   /// Saves one record. Returns nil on success, else the error's description.
   static func send(_ outgoing: Outgoing) async -> String? {
+    _ = inFlight.withLock { $0.insert(outgoing.recordName) }
+    defer { _ = inFlight.withLock { $0.remove(outgoing.recordName) } }
     guard !BosunConfig.containerID.isEmpty else { return "no BosunContainerID in Info.plist" }
     let db = CKContainer(identifier: BosunConfig.containerID).privateCloudDatabase
     do {
@@ -65,19 +83,21 @@ enum Outbox {
   static func flush(excluding: Set<String> = [], answersOnly: Bool = false) async -> (Int, Int) {
     var sent = 0
     var failed = 0
-    for outgoing in OutboxRule.order(pending(), excluding: excluding) {
+    let busy = inFlight.withLock { $0 }
+    for outgoing in OutboxRule.order(pending(), excluding: excluding.union(busy)) {
       if answersOnly, case .event = outgoing { continue }
       if await send(outgoing) == nil { sent += 1 } else { failed += 1 }
     }
     return (sent, failed)
   }
 
-  /// This phone's answers not sent yet, by ask id (`OutboxRule.unsent`), which keep their requests in Waiting. The
-  /// demo sends nothing, so none there, unless `-bosunDemoUnsent` asks for its answers to stay unsent (the phone
-  /// offline, for the screenshots and the UI tests).
+  /// This phone's answers not sent yet, by ask id (`OutboxRule.unsent`), which keep their requests in Waiting: those
+  /// in the outbox that this process is not sending now. The demo sends nothing, so none there, unless
+  /// `-bosunDemoUnsent` asks for its answers to stay unsent (the phone offline, for the screenshots and the UI tests).
   static func unsentAnswers() -> [String: String] {
     if BosunConfig.demo, !ProcessInfo.processInfo.arguments.contains("-bosunDemoUnsent") { return [:] }
-    return OutboxRule.unsent(pending())
+    let busy = inFlight.withLock { $0 }
+    return OutboxRule.unsent(pending().filter { !busy.contains($0.recordName) })
   }
 }
 
@@ -120,11 +140,21 @@ enum Recorder {
       deployment: Deployment.clean(deployment))
     // Queued first: a process killed after this still sends the answer (the app flushes the outbox).
     // Only then is it recorded as answered (which refuses a second answer) and its notification cleared, so
-    // nothing says "answered" for an answer never queued. The request stays in Waiting, "Not sent yet", until
-    // the outbox has sent it (`OutboxRule.unsent`).
+    // nothing says "answered" for an answer never queued: one that could not be queued is only sent, by the
+    // caller's upload, and its request stays answerable until its Mac closes it. A queued one stays in Waiting,
+    // "Not sent yet", if its upload fails, until the outbox has sent it (`OutboxRule.unsent`); while this
+    // process sends it, it is in flight (`Outbox.sending`; the demo sends nothing).
     let outgoing = Outgoing.answer(answer)
-    Outbox.enqueue(outgoing)
+    let queued = Outbox.enqueue(outgoing)
+    if !BosunConfig.demo { Outbox.sending(outgoing) }
     EventLog.append(LogLine(answer: answer))
+    guard queued else {
+      let failed = Event(
+        id: UUID().uuidString, name: "enqueue-failed", detail: "\(answer.id) askId=\(askId)", at: Date(),
+        source: source, locked: answer.locked)
+      EventLog.append(LogLine(event: failed))
+      return outgoing
+    }
     AnsweredAsks.add(askId, text: text)
     // The ids AnsweredAsks ignores (no ask at hand) have nothing to record or clear.
     if !askId.isEmpty, askId != "none", askId != "unknown" {
