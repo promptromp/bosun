@@ -1,0 +1,78 @@
+#!/bin/bash
+# Usage: bosun window set <window> [--model <model>|-] [--effort <level>|-] [--dry-run]
+#
+# Changes the model or effort of a window sessions.yml lists, in its entry there: what bosun launch passes the
+# window's agent from its next start. Starts and stops nothing: `bosun refresh <window>` applies it, restarting the
+# window once its turn is over, in the same conversation. The window may be running.
+#   <window>            a window in sessions.yml (the orchestrator's model and effort are BOSUN_ORCHESTRATOR_MODEL
+#                       and BOSUN_ORCHESTRATOR_EFFORT in bosun.env)
+#   --model <model>     its model: an alias or a full name, as its agent takes it (Claude Code: opus, sonnet, ...;
+#                       Codex: one of its models); `-` takes the key out, so the window gets the default again
+#                       (BOSUN_MODEL, or BOSUN_CODEX_MODEL / BOSUN_AGY_MODEL on those agents)
+#   --effort <level>    its effort: low, medium, high, xhigh or max; `-` for the default (BOSUN_EFFORT)
+#   --dry-run           says what it would change, and writes nothing
+# At least one of --model and --effort; both are one change, with one backup.
+#
+# It changes only those lines of the window's entry, every other line and comment of the file kept, after a backup
+# of it (sessions.yml.pre-init-<stamp>), and only when bosun can prove it changed nothing else: the file read back as
+# bosun reads it (Ruby's YAML) must be what it was with that one change. An entry `bosun adopt --add` wrote is
+# also copied in the adoption record (adopted.json): the copy is kept in step, so that `bosun adopt --forget` still
+# takes the entry out. It prints the values before and after, the backup, the command that puts them back (`bosun
+# window set <window>` with the old values: not the backup, which would also take back later changes to the file),
+# and the `bosun refresh <window>` that applies it. A value sessions.yml has already changes nothing.
+#
+# It holds the windows lock (as start, refresh and adopt) and init's lock (as bosun init, settings set and adopt,
+# which write the same config). Refused, one line on stderr: a window sessions.yml does not list, a model that
+# cannot be a model's name, an entry bosun cannot change with certainty (written on one line, a value over more
+# lines; change it yourself), and while bosun update runs.
+# Exit status: 0 done, or nothing to change; 1 refused; 2 usage; 75 the windows lock stayed taken, or bosun init,
+# settings set or adopt was running.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+
+for arg in "$@"; do
+  case "$arg" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+  esac
+done
+
+[ "${1:-}" = set ] || die_usage "say what to do: set"
+shift
+dry_run=0 window="" options=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) dry_run=1 ;;
+    --model | --effort)
+      [ $# -ge 2 ] && [ -n "$2" ] || die_usage "$1 needs a value ('-' for the default)"
+      [ "$1" != --effort ] || { [ "$2" != "" ] && valid_effort "$2"; } || die_usage "effort must be one of: $EFFORT_LEVELS, or - (got '$2')"
+      options+=("$1" "$2")
+      shift
+      ;;
+    -*) die_usage "unknown option '$1'" ;;
+    *)
+      [ -z "$window" ] || die_usage "say one window"
+      window="$1"
+      ;;
+  esac
+  shift
+done
+[ -n "$window" ] || die_usage "say the window"
+[ "${#options[@]}" -gt 0 ] || die_usage "say --model, --effort or both"
+load_config
+[ -f "$BOSUN_SESSIONS_FILE" ] || refuse "there is no sessions.yml ($BOSUN_SESSIONS_FILE) to change"
+is_orchestrator "$window" && refuse "$window is the orchestrator, which sessions.yml does not list: its model and effort are BOSUN_ORCHESTRATOR_MODEL and BOSUN_ORCHESTRATOR_EFFORT in bosun.env"
+
+mkdir -p "$BOSUN_STATE_DIR"
+locked=()
+if [ "$dry_run" = 0 ]; then
+  hold_the_windows "window set"
+  # init's lock in its own process: this shell's one lock descriptor holds the windows lock.
+  locked=(python3 "$BOSUN_ROOT/lib/run_locked.py" "$BOSUN_STATE_DIR/init.lock" 0 "bosun init, settings set or adopt is running; set it when it ends" --)
+fi
+[ "$dry_run" = 1 ] && options+=(--dry-run)
+${locked[@]+"${locked[@]}"} python3 "$BOSUN_ROOT/lib/window_set.py" set --sessions-file "$BOSUN_SESSIONS_FILE" \
+  --state-dir "$BOSUN_STATE_DIR" --stamp "$(date +%Y%m%d-%H%M%S)-$$" --window "$window" \
+  --name "$(expected_session_name "$window")" "${options[@]}"

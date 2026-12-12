@@ -103,16 +103,6 @@ add_listed_options() {
   common+=(--kind "$kind" --listed-dir "$dir" --listed-harness "$harness")
 }
 
-# Nothing is written while start or refresh set up the windows: this shell holds the windows lock to the end (on
-# lib/run_locked.py's one descriptor). Nor while an update runs (it holds the stores still and may restart windows),
-# checked under that lock.
-hold_the_windows() {
-  one_at_a_time windows "${BOSUN_WINDOWS_LOCK_WAIT_SECONDS:-180}" "a bosun start or refresh is setting up the windows, and did not finish in time"
-  if python3 "$BOSUN_ROOT/lib/update_state.py" running --state-dir "$BOSUN_STATE_DIR" || update_hold_active; then
-    refuse "bosun update is running; adopt when it ends"
-  fi
-}
-
 # lib/adopt.py <command> [args], with this window's options; but for a dry run, holding init's lock as well (as
 # bosun init and settings set, which write the same config): its own process takes it, since the shell's one lock
 # descriptor holds the windows lock, and exits 75 at once while one of those runs.
@@ -127,7 +117,7 @@ adopt_py() { # <command> [args]
 }
 
 mkdir -p "$BOSUN_STATE_DIR"
-[ "$dry_run" = 1 ] || hold_the_windows
+[ "$dry_run" = 1 ] || hold_the_windows adopt
 common=()
 add_listed_options
 find_window "$window" >/dev/null 2>&1 && common+=(--window-open)

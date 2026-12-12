@@ -8288,7 +8288,7 @@ if [ "$mx_safe" = 1 ]; then
 fi
 mx_tmux kill-server 2>/dev/null
 
-section adopt "bosun adopt: a conversation of mine handed to a Codex window (the Codex stand-in)" covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-settings,lib/settings.py,libexec/bosun-doctor,libexec/bosun-launch,libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-sessions,libexec/bosun-hook,lib/hook.py,lib/codex_state.py,lib/agent_files.py,tests/sandbox/codex-stand-in'
+section adopt "bosun adopt: a conversation of mine handed to a Codex window (the Codex stand-in)" covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-window,lib/window_set.py,libexec/bosun-settings,lib/settings.py,libexec/bosun-doctor,libexec/bosun-launch,libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-sessions,libexec/bosun-hook,lib/hook.py,lib/codex_state.py,lib/agent_files.py,tests/sandbox/codex-stand-in'
 # A Codex conversation I started myself, in an editor (source vscode), handed to a window with bosun adopt and none of
 # my files edited by hand: the preflight, the repository mask widened with bosun settings set, the window's entry
 # written into sessions.yml, the window resuming it with the adoption prompt, and adopt --forget. Its own config,
@@ -8407,6 +8407,19 @@ check "... with no blank conversation in its place" test "$(ad_mine)" = 0
 ad stop >/dev/null
 ad_down
 mv "$AD/moved-aside.jsonl" "$AD_FILE"
+
+# bosun window set on the adopted window: its model and effort in its entry, adopted.json's copy kept in step, so that
+# adopt --forget below still takes the entry out; every other window as it was.
+ad_others() { "${AD_ENV[@]}" bash -c 'source "$1/lib/common.sh"; load_config; window_specs' _ "$ROOT" | grep -v "^ad-cx"; }
+ad_others_before="$(ad_others)"
+check "window set --dry-run says what it would change, and writes nothing" bash -c 'contains() { grep -qF -- "$2" <<<"$1"; }; out="$("$@")" && contains "$out" "would write sessions.yml" && ! grep -qF gpt-6.3-astra "$0"' "$AD/config/sessions.yml" "${AD_ENV[@]}" "$BOSUN" window set ad-cx --model gpt-6.3-astra --dry-run
+ad_set="$(ad window set ad-cx --model gpt-6.3-astra --effort high)"
+check "window set writes the model and effort into the window's entry" bash -c 'grep -qF "    model: gpt-6.3-astra" "$1" && grep -qF "    effort: high" "$1"' _ "$AD/config/sessions.yml"
+check "... says its undo and the refresh that applies it" bash -c 'grep -qF "undo    bosun window set ad-cx --model - --effort -" <<<"$1" && grep -qF "next    bosun refresh ad-cx:" <<<"$1"' _ "$ad_set"
+check "... keeps adopted.json's copy of the entry in step" test "$(jq -r '."ad-cx".listed.model' "$AD/state/adopted.json")" = gpt-6.3-astra
+check "... and every other window as it was" test "$(ad_others)" = "$ad_others_before"
+check "window set of a window sessions.yml does not list is refused" fails_with "it lists no window ad-none" ad window set ad-none --model gpt-6.3-astra
+check "window set refuses an effort a launch would refuse" fails_with "effort must be one of: low medium high xhigh max, or - (got 'huge')" ad window set ad-cx --effort huge
 
 # adopt --forget takes back all it did, and the conversation stays mine.
 ad_forget_dry() { contains "$(ad adopt --forget ad-cx --dry-run)" "would take" && grep -qF "name: ad-cx" "$AD/config/sessions.yml"; }

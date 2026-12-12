@@ -902,6 +902,13 @@ mark off too. Still open: a real Mac with Gatekeeper's assessments on, and a rea
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**Done (2026-12-12): `bosun window set`.** A listed window's model and effort are now changed by a command, not by
+editing `sessions.yml` by hand: `bosun window set <window> --model M --effort E` (`-` for the default). It writes only
+those lines, after a backup and only when the file reads back as that one change, keeps `adopted.json`'s copy of an
+adopted window's entry in step, prints the undo (the same command with the old values), and leaves the restart to
+`bosun refresh <window>` ([commands](docs/commands.md#changing-a-windows-model)). It came up switching an adopted
+Codex window to a new model. Open: a window's other keys (`connectors`, `plugins`), if they are wanted by command too.
+
 **Done (2026-12-06), against the stand-ins: `bosun adopt`** (stage A2, and A3's config steps as bosun commands).
 `bosun adopt <window> <id> [--harness <agent>] [--add] [--replace] [--dry-run]` and `adopt --forget` hand a
 conversation you started yourself to a repo window: the read-only preflight (`--dry-run`: whose it is, no process
