@@ -634,7 +634,8 @@ bosun refresh my-synth                                      # applies it, once t
 - **An adopted window:** an entry `bosun adopt --add` wrote is copied in the adoption record. The copy is kept in
   step, so that `bosun adopt --forget` still takes the entry out.
 - **Starts and stops nothing.** The window may be running: `bosun refresh <window>` restarts it with the new model
-  once its turn is over, in the same conversation. A window that is not running starts with it.
+  once its turn is over and it has been idle `BOSUN_RESTART_MIN_IDLE_SECONDS`, in the same conversation. A window
+  that is not running starts with it.
 - **Refused**, with one line on stderr:
   - a window `sessions.yml` does not list (the orchestrator's model and effort are `BOSUN_ORCHESTRATOR_MODEL` and
     `BOSUN_ORCHESTRATOR_EFFORT` in `bosun.env`);

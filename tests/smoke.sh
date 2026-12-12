@@ -8396,6 +8396,20 @@ check "... with no new conversation of mine in the repository" test "$(ad_mine)"
 check "... and once that turn ended, no adoption prompt again" wait_for 30 ad_adopted
 check "adopt of a window open in bosun's session is refused" fails_with "open in bosun's tmux session" ad adopt ad-cx "$AD_ID" --harness codex --replace
 
+# bosun window set on the adopted window: its model and effort in its entry, adopted.json's copy kept in step, so that
+# adopt --forget below still takes the entry out; every other window as it was; refresh restarts the window with them.
+ad_others() { "${AD_ENV[@]}" bash -c 'source "$1/lib/common.sh"; load_config; window_specs' _ "$ROOT" | grep -v "^ad-cx"; }
+ad_others_before="$(ad_others)"
+check "window set --dry-run says what it would change, and writes nothing" bash -c 'contains() { grep -qF -- "$2" <<<"$1"; }; out="$("$@")" && contains "$out" "would write sessions.yml" && ! grep -qF gpt-6.3-astra "$0"' "$AD/config/sessions.yml" "${AD_ENV[@]}" "$BOSUN" window set ad-cx --model gpt-6.3-astra --dry-run
+ad_set="$(ad window set ad-cx --model gpt-6.3-astra --effort high)"
+check "window set writes the model and effort into the window's entry" bash -c 'grep -qF "    model: gpt-6.3-astra" "$1" && grep -qF "    effort: high" "$1"' _ "$AD/config/sessions.yml"
+check "... says its undo and the refresh that applies it" bash -c 'grep -qF "undo    bosun window set ad-cx --model - --effort -" <<<"$1" && grep -qF "next    bosun refresh ad-cx:" <<<"$1"' _ "$ad_set"
+check "... keeps adopted.json's copy of the entry in step" test "$(jq -r '."ad-cx".listed.model' "$AD/state/adopted.json")" = gpt-6.3-astra
+check "... and every other window as it was" test "$(ad_others)" = "$ad_others_before"
+check "... and bosun refresh restarts the running window with them" contains "$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 ad refresh --dry-run ad-cx 2>&1)" "-> gpt-6.3-astra/high"
+check "window set of a window sessions.yml does not list is refused" fails_with "it lists no window ad-none" ad window set ad-none --model gpt-6.3-astra
+check "window set refuses an effort a launch would refuse" fails_with "effort must be one of: low medium high xhigh max, or - (got 'huge')" ad window set ad-cx --effort huge
+
 # A conversation that no longer resolves is never replaced by a blank one.
 ad stop >/dev/null
 ad_down
@@ -8407,19 +8421,6 @@ check "... with no blank conversation in its place" test "$(ad_mine)" = 0
 ad stop >/dev/null
 ad_down
 mv "$AD/moved-aside.jsonl" "$AD_FILE"
-
-# bosun window set on the adopted window: its model and effort in its entry, adopted.json's copy kept in step, so that
-# adopt --forget below still takes the entry out; every other window as it was.
-ad_others() { "${AD_ENV[@]}" bash -c 'source "$1/lib/common.sh"; load_config; window_specs' _ "$ROOT" | grep -v "^ad-cx"; }
-ad_others_before="$(ad_others)"
-check "window set --dry-run says what it would change, and writes nothing" bash -c 'contains() { grep -qF -- "$2" <<<"$1"; }; out="$("$@")" && contains "$out" "would write sessions.yml" && ! grep -qF gpt-6.3-astra "$0"' "$AD/config/sessions.yml" "${AD_ENV[@]}" "$BOSUN" window set ad-cx --model gpt-6.3-astra --dry-run
-ad_set="$(ad window set ad-cx --model gpt-6.3-astra --effort high)"
-check "window set writes the model and effort into the window's entry" bash -c 'grep -qF "    model: gpt-6.3-astra" "$1" && grep -qF "    effort: high" "$1"' _ "$AD/config/sessions.yml"
-check "... says its undo and the refresh that applies it" bash -c 'grep -qF "undo    bosun window set ad-cx --model - --effort -" <<<"$1" && grep -qF "next    bosun refresh ad-cx:" <<<"$1"' _ "$ad_set"
-check "... keeps adopted.json's copy of the entry in step" test "$(jq -r '."ad-cx".listed.model' "$AD/state/adopted.json")" = gpt-6.3-astra
-check "... and every other window as it was" test "$(ad_others)" = "$ad_others_before"
-check "window set of a window sessions.yml does not list is refused" fails_with "it lists no window ad-none" ad window set ad-none --model gpt-6.3-astra
-check "window set refuses an effort a launch would refuse" fails_with "effort must be one of: low medium high xhigh max, or - (got 'huge')" ad window set ad-cx --effort huge
 
 # adopt --forget takes back all it did, and the conversation stays mine.
 ad_forget_dry() { contains "$(ad adopt --forget ad-cx --dry-run)" "would take" && grep -qF "name: ad-cx" "$AD/config/sessions.yml"; }
