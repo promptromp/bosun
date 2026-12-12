@@ -68,6 +68,18 @@ once; taken off while a launch is held, too late; a marked codex itself, as a br
 too, and so is codex-exec-server. So bosun launch takes the mark off Codex's programs before the window
 starts, where codesign confirms Apple notarized them for codex's team (let_through, lib/download_marks.py),
 and bosun doctor says when it cannot (install_finding).
+A record's version is the program's that the process runs (running_version: lsof's txt file, its version from
+its release folder or its own --version), never the session file's cli_version: the first line keeps the
+version that started the conversation through every resume (a window resumed on 0.174.0 said 0.172.0, so
+every bosun refresh restarted it).
+Seen in Codex 0.177.3 (its source, and the live VM's windows and connectors parts, 61 passed, 0 failed, on
+gpt-6.3-astra, 2026-12-12): 0.175.0 deprecated `-c` and keeps it only for a frozen list of legacy keys
+(codex-rs/utils/cli/src/legacy_fields.rs; any other key is refused, in an inline table too). Every key a
+launch passes is on it (sandbox_workspace_write's writable_roots and network_access,
+check_for_update_on_startup, notify, model_reasoning_effort, mcp_servers.<name>'s enabled, command and url,
+and features, which --disable writes), and using one prints nothing. The notify payload, SessionMeta and the
+state database's migrations are as in 0.174.0. 0.176's manual approval review by default does not reach a
+window, which --approve-for-me sets to auto_review.
 """
 
 from __future__ import annotations
@@ -81,7 +93,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -196,6 +208,15 @@ LOGIN_TIMEOUT_SECONDS = 30
 # The most of a session file's first line read: its session_meta, some tens of KB. A file grows to hundreds of
 # MB, and nothing here reads it whole (a line past this is no session_meta bosun can use).
 META_LIMIT_BYTES = 4 << 20
+LOOK_SECONDS = 10  # the most lsof, or a Codex program's --version, may take to say a window's version
+CODEX_VERSION = re.compile(r"codex[\w-]* (\d+\.\d+\.\d+\S*)")  # `codex --version`: codex-cli 0.177.3
+# A Codex program's folder that names its version, whole (as its --version says it, a pre-release's
+# suffix too): the standalone install's releases/<version>-<target>/ (aarch64-apple-darwin,
+# x86_64-unknown-linux-musl), Homebrew's Caskroom/codex/<version>/; the Codex app's own,
+# releases/local-<hash>-<target>/, names none
+RELEASE_FOLDER = re.compile(
+    r"/releases/(\d+\.\d+\.\d+[^/]*?)-(?:aarch64|arm64|x86_64)-[^/]+/|/Caskroom/codex/(\d+\.\d+\.\d+[^/]*)/"
+)
 WRITER_LOCKS = "thread-writer-locks"  # in CODEX_HOME: <id>.lock while a process writes that session (0.174.0)
 IDLE, BUSY = "idle", "busy"
 
@@ -204,30 +225,59 @@ def codex_bin() -> str:
     return os.environ.get(BIN_KEY) or HARNESS
 
 
-def held_rollouts(pids: Iterable[int | str]) -> dict[int, list[Path]]:
-    """The session files each of <pids> holds open."""
+@dataclass
+class OpenFiles:
+    """What a process holds open, as lsof lists it: its session files, and the program it runs (its first
+    `txt` file, links resolved: not the name `ps` shows, ~/.local/bin/codex, a link an update has since
+    pointed at another release)."""
+
+    rollouts: list[Path] = field(default_factory=list)
+    program: Path | None = None
+
+
+def open_files(pids: Iterable[int | str]) -> dict[int, OpenFiles]:
+    """What each of <pids> holds open, in one lsof call; a pid lsof does not list is not in it."""
     listed = ",".join(str(pid) for pid in pids)
     if not listed:
         return {}
     try:
         result = subprocess.run(
-            ["lsof", "-p", listed, "-Fpn"],
+            ["lsof", "-p", listed, "-Fpfn"],
             check=False,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            timeout=LOOK_SECONDS,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return {}
-    root = str(SESSIONS_DIR.resolve())
-    held: dict[int, list[Path]] = {}
-    pid = 0
-    for line in result.stdout.splitlines():
-        if line.startswith("p"):
-            pid = int(line[1:])
-        elif line.startswith("n" + root) and line.endswith(".jsonl"):
-            held.setdefault(pid, []).append(Path(line[1:]))
-    return held
+    return lsof_files(result.stdout)
+
+
+def lsof_files(listing: str) -> dict[int, OpenFiles]:
+    """lsof -Fpfn's <listing> (a `p` line per process, an `f` line per descriptor, an `n` line per name) as
+    OpenFiles per pid."""
+    rollouts = str(SESSIONS_DIR.resolve()) + "/"
+    found: dict[int, OpenFiles] = {}
+    files = OpenFiles()
+    descriptor = ""
+    for line in listing.splitlines():
+        kind, value = line[:1], line[1:]
+        if kind == "p":
+            files = found.setdefault(int(value), OpenFiles())
+        descriptor = value if kind == "f" else descriptor
+        if kind != "n":
+            continue
+        if value.startswith(rollouts) and value.endswith(".jsonl"):
+            files.rollouts.append(Path(value))
+        elif descriptor == "txt" and files.program is None and value.startswith("/"):
+            files.program = Path(value)
+    return found
+
+
+def held_rollouts(pids: Iterable[int | str]) -> dict[int, list[Path]]:
+    """The session files each of <pids> holds open."""
+    return {pid: files.rollouts for pid, files in open_files(pids).items() if files.rollouts}
 
 
 def session_meta(rollout: Path) -> dict[str, Any]:
@@ -296,7 +346,40 @@ def turn_state(rollout: Path) -> tuple[str, int | None]:
     return IDLE, None
 
 
-def build_record(pid: int | str, rollout: Path) -> dict[str, Any]:
+def program_version(program: Path) -> str | None:
+    """The version of the Codex <program> file: from its folder where that names it (the standalone
+    install's releases/<version>-<target>/bin/codex, Homebrew's Caskroom/codex/<version>/), else what it
+    says to --version ("codex-cli 0.177.3", as lib/harnesses/codex.sh reads it); None when neither says,
+    as for an interpreter that runs a script standing in for Codex (the smoke suite's)."""
+    named = RELEASE_FOLDER.search(str(program))
+    if named:
+        return named.group(1) or named.group(2)
+    try:
+        result = subprocess.run(
+            [str(program), "--version"],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=LOOK_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    said = CODEX_VERSION.match(result.stdout)
+    return said.group(1) if result.returncode == 0 and said else None
+
+
+def running_version(program: Path | None, meta: Mapping[str, Any]) -> str | None:
+    """The version of Codex the process runs: program_version of its <program>. Not the session file's
+    cli_version, which its first line keeps from the release that started the conversation, through every
+    resume since: a window adopted from the Codex app's 0.172.0 and resumed on 0.174.0 said 0.172.0, so every
+    `bosun refresh` took it for outdated and restarted it. That is only the answer when the program cannot be
+    read (lsof gone)."""
+    version = program_version(program) if program else None
+    return version or meta.get("cli_version")
+
+
+def build_record(pid: int | str, rollout: Path, program: Path | None) -> dict[str, Any]:
     meta = session_meta(rollout)
     status, since = turn_state(rollout)
     name = NAME_ARGUMENT.search(command_line(pid))
@@ -306,7 +389,7 @@ def build_record(pid: int | str, rollout: Path) -> dict[str, Any]:
         "name": name.group(1) if name else None,
         "status": status,
         "statusUpdatedAt": since,
-        "version": meta.get("cli_version"),
+        "version": running_version(program, meta),
         "cwd": meta.get("cwd"),
         "transcript": str(rollout),
     }
@@ -316,8 +399,9 @@ def record(pid: int | str) -> dict[str, Any] | None:
     """A running Codex's session, in the shape of Claude Code's running-session record."""
     if not str(pid).isdigit():
         return None
-    rollout = main_rollout(held_rollouts([pid]).get(int(pid), []))
-    return build_record(pid, rollout) if rollout else None
+    files = open_files([pid]).get(int(pid), OpenFiles())
+    rollout = main_rollout(files.rollouts)
+    return build_record(pid, rollout, files.program) if rollout else None
 
 
 def is_stale(_entry: dict[str, Any]) -> bool:
@@ -360,10 +444,10 @@ def running() -> Iterator[dict[str, Any]]:
         errors="replace",
     )
     pids = [line.split(None, 1)[0] for line in result.stdout.splitlines() if HARNESS in line]
-    for pid, rollouts in held_rollouts(pids).items():
-        rollout = main_rollout(rollouts)
+    for pid, files in open_files(pids).items():
+        rollout = main_rollout(files.rollouts)
         if rollout:
-            yield build_record(pid, rollout)
+            yield build_record(pid, rollout, files.program)
 
 
 def live_pid(session_id: str) -> int | None:
