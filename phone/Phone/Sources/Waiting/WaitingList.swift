@@ -136,7 +136,8 @@ struct WaitingList: View {
         open: { onOpen(ask) },
         other: { onOther(ask) },
         snooze: { until in Task { await model.snooze(ask, until: until) } },
-        dismiss: { model.dismiss(ask) })
+        dismiss: { model.dismiss(ask) },
+        send: { Task { await model.flushOutbox() } })
     )
     .overlay(alignment: .bottom) { if !last { Palette.line.frame(height: 1) } }
     // The amber rail at the screen's edge, beside the row's 20-point inset: this request needs you.

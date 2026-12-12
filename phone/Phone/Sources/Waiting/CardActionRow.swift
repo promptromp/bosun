@@ -15,6 +15,8 @@ struct CardHandlers {
   var other: () -> Void
   var snooze: (Date) -> Void
   var dismiss: () -> Void
+  /// Send now, on a request whose answer is not sent yet: the outbox tried again.
+  var send: () -> Void = {}
 }
 
 /// The snooze choices of a request as menu items, or the one disabled line that says when it expires.
@@ -137,6 +139,9 @@ struct CardActionRow: View {
       atMacNote
     case .review:
       mainButton(CardActions.reviewLabel, id: "review", action: handlers.open)
+    case .unsent:
+      unsentNote
+      secondButton(AnswerUnsent.sendNow, id: "send-now", action: handlers.send)
     }
     switch actions.second {
     case .deny: secondButton(CardActions.denyLabel(ask), id: "deny") { handlers.answer("deny", "in-app") }
@@ -161,6 +166,21 @@ struct CardActionRow: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(CardActions.atMacLabel)
     .accessibilityIdentifier("at-mac-\(ask.askId)")
+  }
+
+  /// In place of the answers on a request this phone answered whose answer is not sent yet: a note, and Send now
+  /// beside it. Amber, as the at-the-Mac note: the request still needs something of you, the phone getting through.
+  private var unsentNote: some View {
+    Label {
+      Text(AnswerUnsent.label).foregroundStyle(Palette.amberText)
+    } icon: {
+      Image(systemName: "icloud.slash").foregroundStyle(Palette.amber)
+    }
+    .font(.subheadline.weight(.semibold))
+    .frame(minHeight: 44, alignment: .leading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(AnswerUnsent.label)
+    .accessibilityIdentifier("unsent-\(ask.askId)")
   }
 
   /// A long label is cut with "…" on one line, or wraps over the full width when stacked; the full text is
@@ -226,7 +246,7 @@ struct CardActionRow: View {
     .accessibilityIdentifier("snooze-\(ask.askId)")
     Menu {
       Button("Open", action: handlers.open)
-      if !ask.needsMac { Button("Answer by voice", action: handlers.voice) }
+      if ask.takesAnswer { Button("Answer by voice", action: handlers.voice) }
       Menu("Snooze") { SnoozeMenuItems(ask: ask, onSnooze: handlers.snooze) }
       Button("Dismiss", role: .destructive, action: handlers.dismiss)
     } label: {

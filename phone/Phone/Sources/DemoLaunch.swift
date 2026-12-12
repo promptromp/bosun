@@ -32,6 +32,10 @@ enum DemoLaunch {
   /// (`DemoData.withMiss`).
   static var miss: String? { value(after: "-bosunDemoMiss") }
 
+  /// `-bosunDemoUnsent`: the demo's answers stay in the outbox, as on a phone that cannot reach iCloud, so a request
+  /// answered stays in Waiting, "Not sent yet" (`Outbox.unsentAnswers` reads the argument itself).
+  static var unsent: Bool { arguments.contains("-bosunDemoUnsent") }
+
   /// `-bosunAppearance <system|light|dark>`: that Appearance chosen before the launch.
   static var appearance: Appearance? { value(after: "-bosunAppearance").map { Appearance(stored: $0) } }
 

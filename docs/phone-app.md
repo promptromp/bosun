@@ -190,6 +190,11 @@ The buttons depend on the request:
   for a dialog.
 - **A request whose answer didn't reach its window:** the same "Needs you at the Mac", with the line saying why
   ("Didn't reach the window: …") and whether to check or answer it at the Mac.
+- **A request whose answer is not sent yet:** you answered it, but the phone has not got the answer to iCloud yet
+  (no network, or the upload was cut short). It stays in Waiting with "Not sent yet" and what you answered in place
+  of the buttons, and a **Send now** that tries again; the phone also tries each time you open bosun. It takes no
+  second answer. The Lock Screen card says "Not sent yet" until the answer goes, then "Answered", and History says
+  "Not sent yet" under the answer until then.
 
 Approve, Use recommended and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
 Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen

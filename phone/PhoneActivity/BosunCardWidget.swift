@@ -34,7 +34,7 @@ struct BosunCardWidget: Widget {
           .font(.caption).lineLimit(1)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          PhaseChip(phase: cardState.state)
+          PhaseChip(phase: cardState.state, unsent: cardState.unsent)
         }
         DynamicIslandExpandedRegion(.center) {
           Text(cardState.title).font(.headline).lineLimit(1)
@@ -43,7 +43,7 @@ struct BosunCardWidget: Widget {
           VStack(alignment: .leading, spacing: 6) {
             Text(
               cardState.state == .answered
-                ? "Answered: \(cardState.answer)"
+                ? AnswerUnsent.cardLine(cardState.answer, unsent: cardState.unsent)
                 : (cardState.recommendedLabel.map { "Recommended: \($0)" } ?? cardState.body)
             ).font(.caption).lineLimit(2)
             if cardState.state == .waiting { CardButtons(state: cardState) }
@@ -53,8 +53,11 @@ struct BosunCardWidget: Widget {
       } compactLeading: {
         KnotGlyph()
       } compactTrailing: {
-        Text(cardState.state == .waiting ? "ask" : (cardState.state == .answered ? "done" : "–"))
-          .font(.caption2)
+        Text(
+          cardState.state == .waiting
+            ? "ask" : (cardState.state == .answered ? (cardState.unsent ? "unsent" : "done") : "–")
+        )
+        .font(.caption2)
       } minimal: {
         // The brand mark in every state; amber says "waiting" (the compact trailing text says "ask").
         KnotGlyph().foregroundStyle(cardState.state == .waiting ? Palette.Card.amber : Color.primary)

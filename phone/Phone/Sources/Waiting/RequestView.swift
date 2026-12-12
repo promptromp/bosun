@@ -74,7 +74,9 @@ struct RequestView: View {
       }
       // Opened for my words: the box under the title, where the keyboard leaves it in sight.
       if startsOther { otherSections }
-      if ask.isCommand {
+      if let unsent = ask.unsent {
+        unsentSection(unsent)
+      } else if ask.isCommand {
         CommandReview(ask: ask)
       } else if ask.needsMac {
         atMacSection
@@ -180,6 +182,22 @@ struct RequestView: View {
   private func sendNote() {
     let words = typed
     Task { if await model.noteProposal(ask, text: words) { dismiss() } }
+  }
+
+  /// Answered on this phone, the answer not sent yet (`Ask.unsent`): what was answered, and Send now; never a second
+  /// answer.
+  private func unsentSection(_ text: String) -> some View {
+    Section {
+      Label(AnswerUnsent.label, systemImage: "icloud.slash")
+        .font(.headline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AnswerUnsent.label)
+        .accessibilityIdentifier("request-unsent")
+      Text(AnswerUnsent.line(text)).foregroundStyle(.secondary)
+        .accessibilityIdentifier("request-unsent-line")
+      Button(AnswerUnsent.sendNow) { Task { await model.flushOutbox() } }
+        .accessibilityIdentifier("request-send-now")
+    }
   }
 
   /// The agent's own dialog (Claude Code's, Codex's or agy's): no way to answer it here, only where to.

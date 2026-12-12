@@ -59,14 +59,25 @@ enum Outbox {
     }
   }
 
-  /// Retries everything pending. Returns (sent, failed).
-  static func flush() async -> (Int, Int) {
+  /// Retries what is pending, answers first (`OutboxRule.order`), leaving out `excluding` (record names a caller is
+  /// sending itself); `answersOnly`, the answers alone. Returns (sent, failed). Records no Event of its own, so a retry
+  /// that fails never adds to what it retries.
+  static func flush(excluding: Set<String> = [], answersOnly: Bool = false) async -> (Int, Int) {
     var sent = 0
     var failed = 0
-    for outgoing in pending() {
+    for outgoing in OutboxRule.order(pending(), excluding: excluding) {
+      if answersOnly, case .event = outgoing { continue }
       if await send(outgoing) == nil { sent += 1 } else { failed += 1 }
     }
     return (sent, failed)
+  }
+
+  /// This phone's answers not sent yet, by ask id (`OutboxRule.unsent`), which keep their requests in Waiting. The
+  /// demo sends nothing, so none there, unless `-bosunDemoUnsent` asks for its answers to stay unsent (the phone
+  /// offline, for the screenshots and the UI tests).
+  static func unsentAnswers() -> [String: String] {
+    if BosunConfig.demo, !ProcessInfo.processInfo.arguments.contains("-bosunDemoUnsent") { return [:] }
+    return OutboxRule.unsent(pending())
   }
 }
 
@@ -108,8 +119,9 @@ enum Recorder {
       locked: locked ?? !LockProbe.protectedDataAvailable(), source: source,
       deployment: Deployment.clean(deployment))
     // Queued first: a process killed after this still sends the answer (the app flushes the outbox).
-    // Only then is it recorded as answered (which takes the request out of Waiting and refuses a
-    // second answer) and its notification cleared, so nothing says "answered" for an answer never queued.
+    // Only then is it recorded as answered (which refuses a second answer) and its notification cleared, so
+    // nothing says "answered" for an answer never queued. The request stays in Waiting, "Not sent yet", until
+    // the outbox has sent it (`OutboxRule.unsent`).
     let outgoing = Outgoing.answer(answer)
     Outbox.enqueue(outgoing)
     EventLog.append(LogLine(answer: answer))
@@ -139,16 +151,29 @@ enum Recorder {
     return outgoing
   }
 
-  /// Best effort: logs a failure as an Event (which stays local; the app retries
-  /// both from the outbox when it next runs).
-  static func upload(_ items: [Outgoing], source: String) async {
+  /// Best effort: the caller's records first; then, when they all went (the phone gets through), the answers earlier
+  /// uploads left in the outbox (the app sends the events it left when it comes to the front). An answer that fails
+  /// leaves an `upload-failed` Event in the outbox beside it, so the Mac hears of it once something gets through
+  /// (task:2026-12-12/3skyc8 found none had); another record's failure is logged here only. Returns the record names
+  /// that did not go.
+  @discardableResult
+  static func upload(_ items: [Outgoing], source: String) async -> Set<String> {
+    var failed: Set<String> = []
     for outgoing in items {
-      if let err = await Outbox.send(outgoing) {
+      guard let err = await Outbox.send(outgoing) else { continue }
+      failed.insert(outgoing.recordName)
+      if case .answer(let answer) = outgoing {
+        event("upload-failed", "\(outgoing.recordName) askId=\(answer.askId): \(err)", source: source)
+      } else {
         let event = Event(
           id: UUID().uuidString, name: "upload-failed", detail: "\(outgoing.recordName): \(err)",
           at: Date(), source: source, locked: !LockProbe.protectedDataAvailable())
         EventLog.append(LogLine(event: event))
       }
     }
+    if failed.isEmpty, !BosunConfig.demo {
+      _ = await Outbox.flush(excluding: Set(items.map(\.recordName)), answersOnly: true)
+    }
+    return failed
   }
 }

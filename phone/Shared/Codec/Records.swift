@@ -207,6 +207,10 @@ struct Ask: Codable, Equatable, Sendable {
   /// Set only by `WaitingRule` on a request back in Waiting because a phone answer to it never reached its window:
   /// the relay's word for why (`AnswerMiss`). Never stored or sent: it is worked out again from the Macs' reports.
   var missed: String?
+  /// Set only by `WaitingRule` on a request this phone answered while the answer is still in the outbox, not yet saved
+  /// to iCloud, so its Mac has not had it: the answer's words (`AnswerUnsent`). Never stored or sent: it is worked out
+  /// again from the outbox.
+  var unsent: String?
 
   var meta: AskMeta {
     AskMeta(
@@ -224,6 +228,9 @@ struct Ask: Codable, Equatable, Sendable {
   /// A long command the request's own view shows whole and answers behind Face ID (`CommandAsk`); everywhere else
   /// it needs the Mac, like any request at the Mac.
   var isCommand: Bool { category == AskCategory.atMac && missed == nil && !command.isEmpty }
+  /// Whether anything here may answer it: not a request only the Mac answers, and not one this phone answered whose
+  /// answer waits to be sent (a second answer would race the first).
+  var takesAnswer: Bool { !needsMac && unsent == nil }
 
   static func newId(now: Date = Date()) -> String {
     let stamp = Int(now.timeIntervalSince1970)

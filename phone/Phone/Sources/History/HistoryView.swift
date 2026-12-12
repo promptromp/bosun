@@ -68,8 +68,12 @@ struct HistoryView: View {
       ForEach(HistoryRule.byDay(model.history, calendar: .current), id: \.day) { section in
         Section(DayHeader.text(section.day)) {
           ForEach(section.entries, id: \.askId) { entry in
-            NavigationLink(value: entry) { row(entry, missed: AnswerMiss.historyLine(entry, missed: missed)) }
-              .accessibilityIdentifier("history-\(entry.askId)")
+            NavigationLink(value: entry) {
+              row(
+                entry, missed: AnswerMiss.historyLine(entry, missed: missed),
+                unsent: AnswerUnsent.historyLine(entry, unsent: model.unsentAnswers))
+            }
+            .accessibilityIdentifier("history-\(entry.askId)")
           }
         }
       }
@@ -94,8 +98,9 @@ struct HistoryView: View {
     }
   }
 
-  /// `missed`: why the answer never reached its window, while its Mac says so.
-  private func row(_ entry: HistoryEntry, missed: String?) -> some View {
+  /// `missed`: why the answer never reached its window, while its Mac says so. `unsent`: that the answer is still on
+  /// this phone, not sent yet.
+  private func row(_ entry: HistoryEntry, missed: String?, unsent: String?) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       // The time sits under the sender: beside it, it wrapped mid-word at the large text sizes.
       Text(HistoryText.sender(entry, macs: model.macs)).font(.subheadline.weight(.semibold))
@@ -107,6 +112,11 @@ struct HistoryView: View {
         Label(missed, systemImage: "exclamationmark.triangle")
           .font(.footnote).foregroundStyle(.orange)
           .accessibilityIdentifier("missed-\(entry.askId)")
+      }
+      if let unsent {
+        Label(unsent, systemImage: "icloud.slash")
+          .font(.footnote).foregroundStyle(Palette.amberText)
+          .accessibilityIdentifier("unsent-\(entry.askId)")
       }
     }
   }
