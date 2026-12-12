@@ -144,6 +144,7 @@ class CodexTest(CodexFiles):
         with (
             mock.patch.object(codex_state, "held_rollouts", return_value={41: [path]}),
             mock.patch.object(codex_state, "command_line", return_value=f"codex {notify}"),
+            mock.patch.object(codex_state, "executable", return_value=None),
         ):
             record = codex_state.record(41)
         assert record is not None
@@ -153,6 +154,61 @@ class CodexTest(CodexFiles):
         self.assertEqual(record["statusUpdatedAt"], codex_state.epoch_ms(ENDED))
         self.assertEqual(record["version"], "0.166.0")
         self.assertEqual(record["cwd"], "/work/api")
+
+    def test_a_record_s_version_is_the_program_s_the_process_runs(self) -> None:
+        """2026-12-12: a conversation the Codex app's 0.172.0 started, resumed by 0.174.0, kept 0.172.0 on its
+        first line, so every `bosun refresh` took the window for outdated and restarted it."""
+        path = self.rollout(meta(), event("task_complete"))  # cli_version 0.166.0
+        program = "/u/.codex/packages/standalone/releases/0.174.0-aarch64-apple-darwin/bin/codex"
+        with (
+            mock.patch.object(codex_state, "held_rollouts", return_value={41: [path]}),
+            mock.patch.object(codex_state, "command_line", return_value="codex"),
+            self.lsof_says("p41", "ftxt", f"n{program}", "ftxt", "n/usr/lib/dyld"),
+        ):
+            record = codex_state.record(41)
+        assert record is not None
+        self.assertEqual(record["version"], "0.174.0")
+
+    def test_the_program_is_lsof_s_first_txt_file(self) -> None:
+        program = "/u/.codex/packages/standalone/releases/0.177.3-aarch64-apple-darwin/bin/codex"
+        with self.lsof_says("p41", "ftxt", f"n{program}", "ftxt", "n/usr/lib/dyld") as ran:
+            self.assertEqual(codex_state.executable(41), Path(program))
+        self.assertEqual(ran.call_args.args[0], ["lsof", "-a", "-p", "41", "-d", "txt", "-Fn"])
+        self.assertIs(ran.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError("lsof")):
+            self.assertIsNone(codex_state.executable(41))
+
+    def test_a_program_s_version_from_its_folder_or_from_itself(self) -> None:
+        named = {
+            "/u/.codex/packages/standalone/releases/0.173.0-aarch64-apple-darwin/bin/codex": "0.173.0",
+            "/opt/homebrew/Caskroom/codex/0.177.3/codex-aarch64-apple-darwin": "0.177.3",
+        }
+        with mock.patch("subprocess.run", side_effect=AssertionError("not run")):
+            for program, version in named.items():
+                self.assertEqual(codex_state.program_version(Path(program)), version, program)
+        app = Path("/u/.codex/packages/app-server-daemon/releases/local-adb39dd8-aarch64-apple-darwin/bin")
+        app = app / "codex"
+        with self.lsof_says("codex-cli 0.165.0") as ran:
+            self.assertEqual(codex_state.program_version(app), "0.165.0")
+        self.assertEqual(ran.call_args.args[0], [str(app), "--version"])
+        self.assertIs(ran.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        with self.lsof_says("GNU bash, version 3.2.57(1)-release (arm64-apple-darwin25)"):
+            self.assertIsNone(codex_state.program_version(Path("/bin/bash")))  # a stand-in's interpreter
+        failed = subprocess.CompletedProcess([], 1, "", "killed")
+        for outcome in (mock.patch("subprocess.run", return_value=failed),
+                        mock.patch("subprocess.run", side_effect=OSError("gone"))):  # fmt: skip
+            with outcome:
+                self.assertIsNone(codex_state.program_version(app))
+
+    def test_the_session_file_s_version_only_when_the_program_cannot_be_read(self) -> None:
+        with mock.patch.object(codex_state, "executable", return_value=None):
+            self.assertEqual(codex_state.running_version(41, {"cli_version": "0.172.0"}), "0.172.0")
+        unread = Path("/u/bin/codex")
+        with (
+            mock.patch.object(codex_state, "executable", return_value=unread),
+            mock.patch.object(codex_state, "program_version", return_value=None),
+        ):
+            self.assertEqual(codex_state.running_version(41, {"cli_version": "0.172.0"}), "0.172.0")
 
     def test_no_session_file_means_no_record(self) -> None:
         with mock.patch.object(codex_state, "held_rollouts", return_value={}):

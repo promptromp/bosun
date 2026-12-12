@@ -182,7 +182,11 @@ prepare() {
   check "that line works" $line
   check "Claude Code installs" brew install --cask claude-code
   claude_marked
+  # The base image's cask list is as old as the image, and HOMEBREW_NO_AUTO_UPDATE (above) keeps it: without this
+  # the run tests whatever Codex was current then (2026-12-12: 0.174's, on a day 0.177.3 was out).
+  [ "$AGENT" = "codex" ] && check "Homebrew's cask list is current" brew update --quiet
   [ "$AGENT" = "codex" ] && check "Codex installs" brew install codex
+  [ "$AGENT" = "codex" ] && echo "  note  installed: $(codex --version </dev/null 2>&1)"
   [ "$AGENT" = "codex" ] && codex_host_marked
 }
 

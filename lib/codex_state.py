@@ -68,6 +68,18 @@ once; taken off while a launch is held, too late; a marked codex itself, as a br
 too, and so is codex-exec-server. So bosun launch takes the mark off Codex's programs before the window
 starts, where codesign confirms Apple notarized them for codex's team (let_through, lib/download_marks.py),
 and bosun doctor says when it cannot (install_finding).
+A record's version is the program's that the process runs (running_version: lsof's txt file, its version from
+its release folder or its own --version), never the session file's cli_version: the first line keeps the
+version that started the conversation through every resume (a window resumed on 0.174.0 said 0.172.0, so
+every bosun refresh restarted it).
+Seen in Codex 0.177.3 (its source, and the live VM's windows and connectors parts, 61 passed, 0 failed, on
+gpt-6.3-astra, 2026-12-12): 0.175.0 deprecated `-c` and keeps it only for a frozen list of legacy keys
+(codex-rs/utils/cli/src/legacy_fields.rs; any other key is refused, in an inline table too). Every key a
+launch passes is on it (sandbox_workspace_write's writable_roots and network_access,
+check_for_update_on_startup, notify, model_reasoning_effort, mcp_servers.<name>'s enabled, command and url,
+and features, which --disable writes), and using one prints nothing. The notify payload, SessionMeta and the
+state database's migrations are as in 0.174.0. 0.176's manual approval review by default does not reach a
+window, which --approve-for-me sets to auto_review.
 """
 
 from __future__ import annotations
@@ -196,6 +208,12 @@ LOGIN_TIMEOUT_SECONDS = 30
 # The most of a session file's first line read: its session_meta, some tens of KB. A file grows to hundreds of
 # MB, and nothing here reads it whole (a line past this is no session_meta bosun can use).
 META_LIMIT_BYTES = 4 << 20
+LOOK_SECONDS = 10  # the most lsof, or a Codex program's --version, may take to say a window's version
+# A Codex program's folder that names its version: the standalone install's
+# releases/0.177.3-aarch64-apple-darwin/, Homebrew's Caskroom/codex/0.177.3/ (the Codex app's own,
+# releases/local-<hash>-<target>/, names none)
+CODEX_VERSION = re.compile(r"codex[\w-]* (\d+\.\d+\.\d+\S*)")
+RELEASE_FOLDER = re.compile(r"/(?:releases|Caskroom/codex)/(\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?)[-/]")
 WRITER_LOCKS = "thread-writer-locks"  # in CODEX_HOME: <id>.lock while a process writes that session (0.174.0)
 IDLE, BUSY = "idle", "busy"
 
@@ -296,6 +314,58 @@ def turn_state(rollout: Path) -> tuple[str, int | None]:
     return IDLE, None
 
 
+def executable(pid: int | str) -> Path | None:
+    """The program file <pid> runs, as lsof lists it (its first `txt` file, links resolved); None when lsof
+    cannot say. Not `ps`, which shows the name it was started by (~/.local/bin/codex), a link an update has
+    since pointed at another release."""
+    try:
+        result = subprocess.run(
+            ["lsof", "-a", "-p", str(pid), "-d", "txt", "-Fn"],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=LOOK_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return next((Path(line[1:]) for line in result.stdout.splitlines() if line.startswith("n/")), None)
+
+
+def program_version(program: Path) -> str | None:
+    """The version of the Codex <program> file: from its folder where that names it (the standalone
+    install's releases/<version>-<target>/bin/codex, Homebrew's Caskroom/codex/<version>/), else what it
+    says to --version ("codex-cli 0.177.3", as lib/harnesses/codex.sh reads it); None when neither says,
+    as for an interpreter that runs a script standing in for Codex (the smoke suite's)."""
+    named = RELEASE_FOLDER.search(str(program))
+    if named:
+        return named.group(1)
+    try:
+        result = subprocess.run(
+            [str(program), "--version"],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=LOOK_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    said = CODEX_VERSION.match(result.stdout)
+    return said.group(1) if result.returncode == 0 and said else None
+
+
+def running_version(pid: int | str, meta: Mapping[str, Any]) -> str | None:
+    """The version of Codex that <pid> runs (program_version of its executable). Not the session file's
+    cli_version, which its first line keeps from the release that started the conversation, through every
+    resume since: a window adopted from the Codex app's 0.172.0 and resumed on 0.174.0 said 0.172.0, so every
+    `bosun refresh` found it outdated and restarted it. That is only the answer when the program cannot be
+    read (lsof gone)."""
+    program = executable(pid)
+    version = program_version(program) if program else None
+    return version or meta.get("cli_version")
+
+
 def build_record(pid: int | str, rollout: Path) -> dict[str, Any]:
     meta = session_meta(rollout)
     status, since = turn_state(rollout)
@@ -306,7 +376,7 @@ def build_record(pid: int | str, rollout: Path) -> dict[str, Any]:
         "name": name.group(1) if name else None,
         "status": status,
         "statusUpdatedAt": since,
-        "version": meta.get("cli_version"),
+        "version": running_version(pid, meta),
         "cwd": meta.get("cwd"),
         "transcript": str(rollout),
     }
