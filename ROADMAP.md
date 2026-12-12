@@ -1013,7 +1013,8 @@ Since 2026-12-05 my yes to a plan counts for a proposal recorded right after it 
 that call for that item; and what my words approve is the orchestrator's judgment by its instructions
 (`policy.md`), no longer a word list (`lib/approval_words.py` checks only that the quote is my words, typed
 after the proposal). And a Stop hook (`bosun guard --stop`, `lib/plan_check.py`) sends the orchestrator's turn
-back once while its plan shows an outward call that is not a pending proposal as shown. Next: a runner for the
+back once while its plan shows an outward call that is not a pending proposal as shown; an entry
+that names only pending learning changes is skipped, since the commands it quotes are what to avoid (2026-12-12). Next: a runner for the
 eval set `evals/approvals/cases.jsonl`, which today only collects the cases (real replies, the plan they
 answered, what each approves). Also since 2026-12-05, approving ahead of time: `bosun ledger pre-approve <mypr
 id>... --quote` records a grant for merges (and marking ready) of named PRs of mine, until a time and for a number of runs each;
