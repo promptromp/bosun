@@ -884,6 +884,17 @@ update_hold_active() {
   python3 "$BOSUN_ROOT/lib/update_state.py" hold-active --state-dir "$BOSUN_STATE_DIR"
 }
 
+# What a command that changes a window's configuration (adopt, window set) holds before it writes: the windows lock,
+# so nothing is written while start or refresh set up the windows, held to the end of this shell (on
+# lib/run_locked.py's one descriptor); and no update running (it holds the stores still and may restart windows),
+# checked under that lock.
+hold_the_windows() { # <the command, as the refusal names it>
+  one_at_a_time windows "${BOSUN_WINDOWS_LOCK_WAIT_SECONDS:-180}" "a bosun start or refresh is setting up the windows, and did not finish in time"
+  if python3 "$BOSUN_ROOT/lib/update_state.py" running --state-dir "$BOSUN_STATE_DIR" || update_hold_active; then
+    refuse "bosun update is running; $1 when it ends"
+  fi
+}
+
 # Whether an update is bringing windows along and some are still waited for (`bosun update advance`
 # takes a turn at them).
 update_windows_pending() {

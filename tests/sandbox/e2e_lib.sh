@@ -408,8 +408,11 @@ launchd_for_real() {
   sed 's/^/  note  /' "$HOME"/.local/state/bosun/logs/worktrees-*.log
   check "the watchdog's disk checks are off here, as disk_checks_off set them" bash -c \
     '"$1" watchdog --status --only disk-low 2>&1 | grep -q "off (BOSUN_DISK_WARN_GB is 0)"' _ "$HOME/.local/bin/bosun"
+  # An awake window of every day and hour (an end at the start runs into the next day): outside the window the
+  # watchdog holds the alert, so the check would fail in the evenings and at the weekend.
   check "... and with a warning above this Mac's free space, it would alert, naming bosun's biggest folders" bash -c \
-    'BOSUN_DISK_WARN_GB=100000 "$1" watchdog --dry-run --only disk-low >"$2" 2>&1; grep -q "disk-low: alerts now: Only" "$2"' \
+    'BOSUN_DISK_WARN_GB=100000 BOSUN_DAYS=MTWRFSU BOSUN_START_TIME=00:00 BOSUN_AWAKE_UNTIL=00:00 \
+      "$1" watchdog --dry-run --only disk-low >"$2" 2>&1; grep -q "disk-low: alerts now: Only" "$2"' \
     _ "$HOME/.local/bin/bosun" "$OUT/disk-low.txt"
   sed 's/^/  note  /' "$OUT/disk-low.txt"
   check "the morning job runs as launchd's Interactive class, never throttled as a daemon (its tmux server keeps the class)" bash -c 'launchctl print "$1" | grep -q "spawn type = interactive"' _ "$DOMAIN/$LABEL"
