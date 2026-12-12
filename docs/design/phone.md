@@ -271,6 +271,24 @@ answer in the app the app reads the Macs again at 5, 15, 30, 55 and 90 seconds, 
 missed; an answer from a notification, the card or Siri shows its miss when the app next reads the Macs. The app
 keeps the Macs' `missed` in the App Group (`missed-asks.json`) beside their closed lists, for the card and Siri.
 
+**An answer counts once it is sent.** An answer is filed at once (AnsweredAsks, History) and written to the outbox
+(one file per record in the App Group, `Outbox`), which `Recorder.upload` empties as each record is saved to iCloud.
+While an answer is still there and its upload is not running in this process (`Outbox.sending`: an answer that goes
+at once never shows as unsent), `WaitingRecords.unsent` (from `OutboxRule.unsent`: the last answer queued for a
+request, never a proposal's note) keeps its request in Waiting with `Ask.unsent` set: not closed by its Mac, not past
+24 hours, not dismissed or filed otherwise. `takesAnswer` is false for it, so no reader offers a second answer (the
+relay acts on the first); the row and the page say "Not sent yet" with what was answered and a Send now, which sends
+the outbox again. The card (`CardState.unsent`) says "Not sent yet: approve" in amber, and `CardPlan` neither starts
+with such a request, moves to it on Next nor counts it in "N more waiting"; after each upload `CardControl.markSent`
+sets it from the outbox ("Answered" once the answer went, "Not sent yet" if not), and any refresh does the same. History keeps the answer with "Not sent yet" under it. The
+outbox is sent again at launch and each time the app comes to the front (`OutboxRetry`), answers first
+(`OutboxRule.order`); an upload that succeeded sends what earlier ones left. A failed answer upload queues an
+`upload-failed` event, which reaches the Mac with the next upload that goes; a failed event upload is only logged on
+the phone. An answer whose outbox file could not be written is not recorded as answered (`enqueue-failed` in the
+phone's log): only the caller's upload sends it, and its request stays answerable until its Mac closes it. A retry
+skips the records this process is sending, so none goes twice at once. Before (task:2026-12-12/3skyc8), the request left Waiting at the answer, and an upload that never finished
+left nothing on the phone or the Mac to say so.
+
 **Snoozes sit over the rule.** A snoozed request is still waiting: `WaitingRule` does not change. A separate pure
 step (`Snoozes`) takes the snoozed ones out of what the Waiting tab shows and counts, the badge, the card and Next,
 and what Siri reads and "Approve in bosun" and "Answer in bosun" act on. They live on the phone in the App Group

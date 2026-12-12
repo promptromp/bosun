@@ -30,6 +30,8 @@ struct BosunPhoneApp: App {
       if phase == .active, !AppMode.demo {
         Recorder.note("la-seen", CardControl.seen(), source: Source.app)
         CardRefresh.run(path: "foreground", fetch: 3, resume: true)
+        // An answer an earlier upload left behind goes now, not at the next launch.
+        OutboxRetry.run(path: "foreground")
       }
     }
   }
@@ -56,12 +58,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     guard !AppMode.demo else { return true }
     Task.detached { await PhoneCloud.registerAtLaunch() }
     CardRefresh.run(path: "launch", fetch: 3)
-    Task.detached {
-      let (sent, failed) = await Outbox.flush()
-      if sent + failed > 0 {
-        Recorder.note("outbox-flush", "sent=\(sent) failed=\(failed)", source: Source.app)
-      }
-    }
+    OutboxRetry.run(path: "launch", noteFailures: true)
     return true
   }
 

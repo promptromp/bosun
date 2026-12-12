@@ -171,7 +171,9 @@ enum CardControl {
       }
       guard decision == .show else { return "\(decision.rawValue) \(claimed)" }
       var next = CardState.waiting(ask, by: by, at: Date())
-      if let text = answeredMap()[ask.askId] { next = next.answered(text, by: by, at: Date()) }
+      if let text = answeredMap()[ask.askId] {
+        next = next.answered(text, by: by, at: Date(), unsent: Outbox.unsentAnswers()[ask.askId] != nil)
+      }
       await set(card, next, alert: alert)
       guard alert else { return "ok \(claimed)" }
       let marked = markAlerted(ask, claim: claim, card: card.id)
@@ -199,6 +201,8 @@ enum CardControl {
   /// After an answer (already recorded in AnsweredAsks): the card moves to answered if it
   /// shows that ask, with how many others still wait (its Next), else is brought up to date. Both from the
   /// waiting set this phone has at hand, without the network (`knownAsks(fetch: 0)`). ok, other-ask or none.
+  /// "Not sent yet" while the answer is in the outbox: call it again after the upload, which turns it to
+  /// "Answered" once the answer went (`CardState.unsent`).
   static func markAnswered(askId: String, text: String, by: String) async -> String {
     let known = await knownAsks(fetch: 0)
     return await CardGate.shared.run {
@@ -210,8 +214,11 @@ enum CardControl {
         }
         return "other-ask"
       }
+      let unsent = known.contains { $0.askId == askId && $0.unsent != nil }
       await set(
-        card, current.answered(text, by: by, at: Date(), more: CardPlan.more(for: current, known: known)))
+        card,
+        current.answered(
+          text, by: by, at: Date(), more: CardPlan.more(for: current, known: known), unsent: unsent))
       return "ok"
     }
   }
