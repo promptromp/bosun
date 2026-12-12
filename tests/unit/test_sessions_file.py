@@ -116,3 +116,71 @@ class RemoveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChangeTest(unittest.TestCase):
+    """2026-12-12: no command set a listed window's model; `bosun window set` writes through this."""
+
+    def test_a_key_set_replaced_and_taken_out_every_other_line_kept(self) -> None:
+        added = sessions_file.change(LISTED, "acme-docs", {"model": "gpt-6.3-astra", "effort": "high"})
+        self.assertEqual(
+            added,
+            LISTED.replace(
+                "    dir: ~/Development/acme-docs\n",
+                "    dir: ~/Development/acme-docs\n    model: gpt-6.3-astra\n    effort: high\n",
+            ),
+        )
+        replaced = sessions_file.change(LISTED, "acme-api", {"model": "opus"})
+        self.assertEqual(replaced, LISTED.replace("    model: sonnet\n", "    model: opus\n"))
+        taken = sessions_file.change(LISTED, "acme-api", {"model": None})
+        self.assertEqual(taken, LISTED.replace("    model: sonnet\n", ""))
+        self.assertIn("    # a comment of mine, kept\n", taken)
+
+    def test_a_comment_after_the_value_stays(self) -> None:
+        text = "sessions:\n  - name: acme-api\n    dir: ~/a\n    model: sonnet   # for now\n"
+        new = sessions_file.change(text, "acme-api", {"model": "opus"})
+        self.assertEqual(new, text.replace("sonnet   # for now", "opus   # for now"))
+
+    def test_what_it_says_already_changes_nothing(self) -> None:
+        self.assertIs(sessions_file.change(LISTED, "acme-api", {"model": "sonnet", "effort": None}), LISTED)
+
+    def test_refused_where_it_cannot_be_sure(self) -> None:
+        cases = {
+            "it lists no window acme-web": (LISTED, "acme-web"),
+            "not written as keys on lines of their own": (
+                "sessions:\n  - {name: acme-api, dir: ~/a}\n",
+                "acme-api",
+            ),
+            "goes on over more than one line": (
+                "sessions:\n  - name: acme-api\n    dir: ~/a\n    model: >\n      sonnet\n",
+                "acme-api",
+            ),
+            "not written as a list under": ("sessions: [{name: acme-api, dir: ~/a}]\n", "acme-api"),
+        }
+        for why, (text, name) in cases.items():
+            with self.subTest(why), self.assertRaisesRegex(Doubt, why):
+                sessions_file.change(text, name, {"model": "opus"})
+
+    def test_a_first_line_it_would_take_out_is_refused(self) -> None:
+        text = "sessions:\n  - model: sonnet\n    name: acme-api\n    dir: ~/a\n"
+        with self.assertRaisesRegex(Doubt, "starts with model"):
+            sessions_file.change(text, "acme-api", {"model": None})
+        self.assertEqual(
+            sessions_file.change(text, "acme-api", {"model": "opus"}), text.replace("sonnet", "opus")
+        )
+
+    def test_a_result_that_reads_otherwise_is_refused(self) -> None:
+        # A reader that sees one more change than the one made: never written.
+        def read(text: str) -> object:
+            doc = sessions_file.read_yaml(text)
+            if "opus" in text:
+                doc["sessions"][1]["dir"] = "elsewhere"
+            return doc
+
+        with self.assertRaisesRegex(Doubt, "without changing what else the file says"):
+            sessions_file.change(LISTED, "acme-api", {"model": "opus"}, read)
+
+    def test_only_key_lines_may_differ(self) -> None:
+        before = ["a: 1\n", "  model: x\n"]
+        self.assertTrue(sessions_file._only_keys_changed(before, ["a: 1\n", "  model: y\n"], ["model"]))
+        self.assertFalse(sessions_file._only_keys_changed(before, ["a: 2\n", "  model: y\n"], ["model"]))

@@ -55,7 +55,7 @@ WRITERS = (
         "settings",
     ),
     *("setup", "slack-watch", "start", "status", "stop", "trust", "uninstall", "update", "wake-test"),
-    *("watchdog", "worktrees", "install", "bosun"),
+    *("watchdog", "window", "worktrees", "install", "bosun"),
 )
 DAY_FILE = re.compile(rf"^(?:{'|'.join(map(re.escape, WRITERS))})-(?P<day>\d{{4}}-\d{{2}}-\d{{2}})\.log$")
 LAUNCHD_SUFFIXES = (".launchd.out", ".launchd.err")

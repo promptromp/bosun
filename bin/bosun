@@ -22,6 +22,7 @@ Getting started
               moved with them
   adopt       Hand a conversation you started yourself to a window, which resumes it at its next start
               (--dry-run checks first; --add lists the window in sessions.yml; --forget takes it back)
+  window      Set a listed window's model or effort in sessions.yml (set <window> --model M --effort E)
 
 Daily flow
   morning     Scheduled entry point: keep awake, run setup steps, start or refresh sessions
@@ -31,8 +32,7 @@ Daily flow
   awake       The Mac's keep-awake for today: until when, longer <minutes>, or sleep (end it now)
   quit        Stop bosun until `bosun start`, with your say over busy agents, the morning start and the
               Mac's keep-awake (--plan, --let-finish, --stop-now)
-  attach      Attach to the tmux session (it runs on its own tmux server); with a window's name, on that
-              window
+  attach      Attach to the tmux session (on its own tmux server); with a window's name, on that window
 
 Inside the tmux session
   refresh     Per window: restart idle outdated sessions, drain idle ones, relaunch exited ones

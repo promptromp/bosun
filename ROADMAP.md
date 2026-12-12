@@ -902,6 +902,13 @@ mark off too. Still open: a real Mac with Gatekeeper's assessments on, and a rea
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**Done (2026-12-12): `bosun window set`.** A listed window's model and effort are now changed by a command, not by
+editing `sessions.yml` by hand: `bosun window set <window> --model M --effort E` (`-` for the default). It writes only
+those lines, after a backup and only when the file reads back as that one change, keeps `adopted.json`'s copy of an
+adopted window's entry in step, prints the undo (the same command with the old values), and leaves the restart to
+`bosun refresh <window>` ([commands](docs/commands.md#changing-a-windows-model)). It came up switching an adopted
+Codex window to a new model. Open: a window's other keys (`connectors`, `plugins`), if they are wanted by command too.
+
 **Done (2026-12-12): a Codex window's version is the program's it runs**, not the session file's first `cli_version`,
 which a resume keeps. A conversation started on 0.172.0 and resumed on 0.174.0 read as outdated, so every `bosun
 refresh` would have restarted its window ([Agents](docs/design/harnesses.md#which-version-a-window-runs)). Codex

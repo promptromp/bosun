@@ -15,6 +15,7 @@ commands print JSON for it, as described there.
 | `bosun app install [--build]` / `app update` / `app remove` / `app login on\|off` / `app status [--json]` | The menu bar app, `bosun.app` in `~/Applications`: install the publisher's notarized build, keep it current, remove it, turn Open at Login on or off, say what is installed. See [The menu bar app](menu-bar-app.md) and [details](#bosun-app) |
 | `bosun settings get [--json]` / `settings set KEY=VALUE... [--replace-wake] [--json]` | Show or change the settings the menu bar app's Settings window shows: the days, start time, "awake until", starting at login and the update channel; also the Mac's name on the phone and the repository mask. Each change says its backup and the `settings set` that undoes it. See [Changing settings](#changing-settings) |
 | `bosun adopt <window> <id> [--harness <agent>] [--add [--model M] [--effort E]] [--replace] [--dry-run]` / `adopt --forget <window> [--dry-run]` | Hand a conversation you started yourself (Claude Code or Codex) to a repo window: its next start resumes it with the adoption prompt instead of starting a new one. `--dry-run` is the read-only preflight; `--add` also writes the window's `sessions.yml` entry, after a backup. Starts nothing. See [Adopting a conversation of yours](#adopting-a-conversation-of-yours) |
+| `bosun window set <window> [--model <model>\|-] [--effort <level>\|-] [--dry-run]` | Change a listed window's model or effort, in its `sessions.yml` entry, after a backup; `-` takes the key out, so the window gets the default again. Starts nothing: `bosun refresh <window>` applies it. See [Changing a window's model](#changing-a-windows-model) |
 | `bosun phone report [--json]` | The report the phone relay sends the phone, as one JSON object: this Mac's status (running or stopped, the schedule, each window's activity and agent version, whether a newer bosun exists, whether the wake needs a password) and what each waiting window asks (a permission, a question or a dialog), with each orchestrator proposal that waits for your approval (kind `proposal`: at the Mac, or `answerable` for a task's acceptance, a learning change that messages no one, or `gh pr ready|merge` on your own PR, which you approve or reject on the phone behind Face ID; each card says what Approve does). Its status also says that this bosun takes the phone's compose (`compose`), the projects a compose may hint at, and the items you composed on the phone (open, or closed in the last day, with what they started and their thread). It only reads, also while bosun is stopped. Whether a newer bosun exists and whether the wake needs a password take a moment to learn, so a detached refresh finds them out (cached in `phone-slow.json`) and the first report leaves them out; the wake's password only with `BOSUN_WAKE=1`. Without `--json` it prints the same object, indented. Design: [the phone relay](design/phone-relay.md) |
 | `bosun phone relay on [--bundle <path>] \| off \| status [--json]` | The phone relay as a launchd job. `on` checks the relay's bundle (its bundle id is the publisher's plus `.probe`, its signature whole; a warning, not a refusal, when it is not the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app` (without `--bundle`, the one placed already), writes `BOSUN_DEPLOYMENT` to `bosun.env` if it is unset, then loads the job and checks it is loaded; exit 1 refused. `off` unloads the job and removes its plist, keeping the bundle and the relay's state; quit and stop leave the relay running. `status` shows the job, the Login Items switch (`unknown` until the relay reports it) and the relay's own status, or `relay: null` with why; always exit 0. `bosun uninstall` removes the job, the bundle and the state |
 | `bosun phone answer <ask id> (--choice <label> \| --text -) [--answer <record>] [--json]` | Types the phone's answer into the window that waits at that ask (the report's id), only while it still does: it reads the ask again just before the first key and checks the screen before every key. `--choice` is exactly one of the ask's own labels; `--text -` (stdin) is for a prompt that takes text, on Claude Code's permission No and then the text as a new prompt of its own. Text is noted as bosun's paste, never as the phone's. On a Claude Code window launched with `BOSUN_PHONE_BRIDGE` (on while the relay is), a question or a Bash command is answered through the window's own PermissionRequest hook instead, with no keys (`bosun hook decide`). Exit 0 answered, 1 another answer held the lock, 2 usage, 3 gone or changed (`partial` once a key was pressed; never retried), 4 refused (a dialog, a proposal the phone may not answer, a label not among the ask's, text where none is taken). A proposal's id takes `--choice Approve` or `Reject`, which bosun records in the ledger itself (a task accepted or declined; a call approved for the orchestrator to make once, or dropped; a learning change approved for the orchestrator to apply, or rejected as `bosun learn reject` does), with `--answer`, the phone's record, when given; for it 1 is the ledger refusing writes during an update and 3 changed or settled meanwhile. With `--json`, one object on every exit, with a fixed `reason` on 3 and 4 (`gone`, `changed`, `unverifiable`, `text-not-sent`, `error`, `kind-not-answered`, `label-unknown`, `text-refused`), never screen text; its `confirmed` means the window stopped waiting within 5 s, or for a text answer that the prompt was sent |
@@ -608,6 +609,40 @@ bosun refresh my-synth                                                   # opens
 
 Exit status: 0 done (with `--dry-run`: would be done), 1 refused, 2 usage, 75 the windows lock stayed taken or
 `bosun init` or `bosun settings set` was running.
+
+## Changing a window's model
+
+`bosun window set` changes the `model` or `effort` of a window that `sessions.yml` lists, so that you never edit the
+file by hand:
+
+```bash
+bosun window set my-synth --model gpt-6.3-astra --dry-run   # says what it would change; writes nothing
+bosun window set my-synth --model gpt-6.3-astra             # undo: bosun window set my-synth --model -
+bosun refresh my-synth                                      # applies it, once the window's turn is over
+```
+
+- **What it changes:** only those lines of the window's entry, after a backup (`sessions.yml.pre-init-<stamp>`).
+  Every other line and comment is kept, and a comment after the value too. It writes only when the file, read back
+  as bosun reads it, is what it was with that one change. Otherwise it refuses and leaves the file as it is: for
+  an entry written on one line, or a value over more lines.
+- **`-`** takes the key out, so the window gets the default again (`BOSUN_MODEL`, or `BOSUN_CODEX_MODEL` and
+  `BOSUN_AGY_MODEL` on those agents; `BOSUN_EFFORT`). Both options in one call are one change, with one backup.
+  A value the file has already changes nothing.
+- **What it prints:** the values before and after, the backup, and the undo. The undo is the same command with the
+  old values, not the backup, which would also take back later changes to the file. It also prints the `bosun
+  refresh <window>` that applies the change.
+- **An adopted window:** an entry `bosun adopt --add` wrote is copied in the adoption record. The copy is kept in
+  step, so that `bosun adopt --forget` still takes the entry out.
+- **Starts and stops nothing.** The window may be running: `bosun refresh <window>` restarts it with the new model
+  once its turn is over and it has been idle `BOSUN_RESTART_MIN_IDLE_SECONDS`, in the same conversation. A window
+  that is not running starts with it.
+- **Refused**, with one line on stderr:
+  - a window `sessions.yml` does not list (the orchestrator's model and effort are `BOSUN_ORCHESTRATOR_MODEL` and
+    `BOSUN_ORCHESTRATOR_EFFORT` in `bosun.env`);
+  - a name that cannot be a model's, or an effort that is not one of `low`, `medium`, `high`, `xhigh` and `max`;
+  - while `bosun update` runs.
+
+  It holds the windows lock and `bosun init`'s lock, as `bosun adopt` does.
 
 ## Changing settings
 

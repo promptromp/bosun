@@ -16,7 +16,7 @@ Your configuration lives in `~/.config/bosun/` (`BOSUN_CONFIG_DIR` moves it):
 | File | What it holds |
 |---|---|
 | `bosun.env` | Settings: the schedule, the agents and their flags, models, connectors, and which parts of bosun are on. Every key and its default is in [`examples/generic/bosun.env`](../examples/generic/bosun.env) (on an install, `~/.local/share/bosun/examples/generic/bosun.env`). |
-| `sessions.yml` | One entry per repo window: `name` and `dir`, and optionally `harness` (`claude`, `codex` or `agy`), `model`, `effort`, `connectors` and `plugins` for that window, and on Claude Code `autocompact`. The orchestrator is set up in `bosun.env`, not here. |
+| `sessions.yml` | One entry per repo window: `name` and `dir`, and optionally `harness` (`claude`, `codex` or `agy`), `model`, `effort`, `connectors` and `plugins` for that window, and on Claude Code `autocompact`. `bosun window set` changes a window's `model` and `effort` ([commands](commands.md#changing-a-windows-model)). The orchestrator is set up in `bosun.env`, not here. |
 | `setup.sh` | What the morning run does before the windows start: `setup_steps()`, calling `ensure_claude_login` ([Claude Code login](#claude-code-login)), `ensure_aws_sso <profile>` ([AWS SSO](#aws-sso)), or `run_step "<description>" <command>...` for anything else. |
 
 bosun reads `bosun.env` each time a command runs, so an edit applies at once, also inside running windows. A

@@ -339,6 +339,9 @@ model (decisions 2 and 3) are settled before that edit.
 - **Its model and effort.** Codex's own default model, unless the entry says `model:` or `BOSUN_CODEX_MODEL` is
   set; and `BOSUN_EFFORT`, or the entry's `effort:`, as Codex's reasoning effort. Whether a resume without `--model`
   keeps the model the conversation last used is A0's item 4.
+  Once the window is listed, `bosun window set <window> --model <model>` changes the entry's `model:` (and
+  `--effort` its `effort:`), after a backup, keeping `adopted.json`'s copy of the entry in step; `bosun refresh
+  <window>` applies it.
 - **Its `notify`.** bosun passes its own; a `notify` of yours in Codex's configuration does not run in this window.
 - **bosun's prompts.** The drain prompt whenever bosun creates the window (a start after a stop, a quit or a
   restart of the Mac) and whenever a restart finds it holding a task not yet done; an update's prompts; and tasks

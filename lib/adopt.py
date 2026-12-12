@@ -45,7 +45,7 @@ from agent_state import Agent
 
 
 WINDOW_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")  # bosun init's (lib/init_plan.py)
-MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*")
+MODEL_NAME = sessions_file.MODEL_NAME
 LISTED = "session"  # a repo window's kind in the window list
 REFUSED = 1
 GIT_TIMEOUT_SECONDS = 10

@@ -1,12 +1,14 @@
-"""Adding one window's entry to sessions.yml, or taking one out, as text: every other line of the file, its
-comments included, stays as it was, and the result is proved by reading the file again with the reader bosun
-reads it with (Ruby's YAML.safe_load, as window_specs in lib/common.sh): the same document, with exactly that
-entry added or gone. Anything it cannot prove is refused (Doubt), never written. `bosun adopt --add` and
-`bosun adopt --forget` write through it (lib/adopt.py). Pure but for the Ruby it runs to read YAML.
+"""Adding one window's entry to sessions.yml, taking one out, or changing keys of one, as text: every other
+line of the file, its comments included, stays as it was, and the result is proved by reading the file again
+with the reader bosun reads it with (Ruby's YAML.safe_load, as window_specs in lib/common.sh): the same
+document, with exactly that entry added, gone or changed. Anything it cannot prove is refused (Doubt), never
+written. `bosun adopt --add` and `bosun adopt --forget` write through it (lib/adopt.py), and `bosun window
+set` (lib/window_set.py). Pure but for the Ruby it runs to read YAML.
 """
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import subprocess
@@ -23,6 +25,8 @@ KEY = "sessions"
 BLOCK = re.compile(r"^sessions:[ \t]*(#.*)?\n?$")  # `sessions:`, its list in the lines below
 EMPTY = re.compile(r"^sessions:[ \t]*\[\][ \t]*(#.*)?\n?$")  # `sessions: []`, init's for no repos
 DEFAULT_INDENT = 2  # an item's `- ` under `sessions:`, as bosun init writes it
+NOTE = re.compile(r"[ \t]+#.*$")  # a comment after a value, with the space before it
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*")  # a window's `model`: an alias or a full name
 
 Document = dict[str, Any]
 Reader = Callable[[str], Any]
@@ -208,3 +212,102 @@ def remove(text: str, name: str, written: Mapping[str, str], read: Reader = read
     if found_text is not None:
         return found_text
     raise Doubt(f"bosun could not take out the entry of {name} without changing what else the file says")
+
+
+def _key_column(first: str, indent: int) -> int:
+    """The column of an item's keys, from its first line (`- name: ...` at <indent>); Doubt for an item
+    written in one line (`- {name: ...}`)."""
+    after = first[indent + 1 :]
+    column = indent + 1 + len(after) - len(after.lstrip(" "))
+    if first[column:].startswith(("{", "[", "'", '"')) or ":" not in first[column:]:
+        raise Doubt("its entry is not written as keys on lines of their own")
+    return column
+
+
+def _key_line(lines: Sequence[str], start: int, end: int, key: str, column: int) -> int | None:
+    """The line of the item [<start>, <end>) that holds <key> (at <column>, or after the first line's `- `);
+    Doubt for a value that goes on over more lines."""
+    for i in range(start, end):
+        if lines[i][column:].startswith(f"{key}:") and (i == start or not lines[i][:column].strip()):
+            follows = lines[i + 1 : end]
+            if follows and follows[0].strip() and len(follows[0]) - len(follows[0].lstrip(" ")) > column:
+                raise Doubt(f"its {key} goes on over more than one line")
+            return i
+    return None
+
+
+def _changed_line(line: str, column: int, key: str, value: str) -> str:
+    """<line> (`key: old # note`) with <value> in place of the old value; its comment kept."""
+    rest = line[column + len(key) + 1 :].rstrip("\n")
+    note = NOTE.search(rest)
+    return f"{line[:column]}{key}: {init_plan.yaml_scalar(value)}{note.group(0) if note else ''}\n"
+
+
+def _set_key(lines: list[str], bounds: tuple[int, int], column: int, key: str, value: str | None) -> None:
+    """<lines> with <key> of the item at <bounds> set to <value> (None: taken out), in place."""
+    start, end = bounds
+    at = _key_line(lines, start, end, key, column)
+    if at is None and value is not None:
+        lines.insert(
+            _content_end(lines, start, end), f"{' ' * column}{key}: {init_plan.yaml_scalar(value)}\n"
+        )
+    elif at is not None and value is None:
+        if at == start:
+            raise Doubt(f"its entry starts with {key}; take it out yourself")
+        del lines[at]
+    elif at is not None and value is not None:
+        lines[at] = _changed_line(lines[at], column, key, value)
+
+
+def _only_keys_changed(before: Sequence[str], after: Sequence[str], keys: Sequence[str]) -> bool:
+    """Whether every line that differs between <before> and <after> is a line of one of <keys>."""
+    pattern = re.compile(rf"^\s*(- )?({'|'.join(map(re.escape, keys))}):")
+    matcher = difflib.SequenceMatcher(a=list(before), b=list(after), autojunk=False)
+    for tag, a1, a2, b1, b2 in matcher.get_opcodes():
+        if tag != "equal" and not all(pattern.match(line) for line in [*before[a1:a2], *after[b1:b2]]):
+            return False
+    return True
+
+
+def _changed_lines(lines: list[str], count: int, index: int, values: Mapping[str, str | None]) -> list[str]:
+    """<lines> with each key of <values> set or taken out in the <index>th of the list's <count> entries."""
+    keys = _key_lines(lines)
+    if len(keys) != 1 or not BLOCK.match(lines[keys[0]]):
+        raise Doubt("its sessions are not written as a list under `sessions:`")
+    items = _items(lines, keys[0])
+    if len(items) != count:
+        raise Doubt("its list could not be told apart into its entries")
+    start, end = items[index]
+    column = _key_column(lines[start], _item_indent(lines, keys[0], _block_end(lines, keys[0])))
+    new = list(lines)
+    for key, value in values.items():
+        _set_key(new, (start, end + len(new) - len(lines)), column, key, value)
+    return new
+
+
+def changed_entry(entry: Mapping[str, Any], values: Mapping[str, str | None]) -> dict[str, Any]:
+    """<entry> with each key of <values> set to its value, or taken out where it is None."""
+    kept = {key: value for key, value in entry.items() if key not in values}
+    return kept | {key: value for key, value in values.items() if value is not None}
+
+
+def change(text: str, name: str, values: Mapping[str, str | None], read: Reader = read_yaml) -> str:
+    """sessions.yml's <text> with window <name>'s entry changed: each key of <values> set to its value, or
+    taken out where it is None; every other line as it was, a comment after a changed value kept. The same
+    <text> when the entry says that already. Doubt, with nothing to write, for a window it does not list, an
+    entry of another shape (one line, a value over more lines), or a result that does not read back as the
+    same document with exactly that change."""
+    doc, listed = document(text, read)
+    names = [item["name"] for item in listed]
+    if name not in names:
+        raise Doubt(f"it lists no window {name}")
+    found = listed[names.index(name)]
+    wanted = changed_entry(found, values)
+    if wanted == found:
+        return text
+    lines = _with_newline(text.splitlines(keepends=True))
+    new = _changed_lines(lines, len(listed), names.index(name), values)
+    expected = {**doc, KEY: [*listed[: names.index(name)], wanted, *listed[names.index(name) + 1 :]]}
+    if not _only_keys_changed(lines, new, list(values)) or read("".join(new)) != expected:
+        raise Doubt(f"bosun could not change the entry of {name} without changing what else the file says")
+    return "".join(new)
