@@ -1052,7 +1052,7 @@ Since 2026-12-13 my yes in chat to a plan (a proposal with no exact call) is rec
 --quote` ties it to the plan's text, as a yes on the phone is, lets no call through, and `ledger resolve <id> done`
 closes the plan (it had refused, and two yeses to plans went unrecorded: learn:2026-12-12/8vqc82). A plan is
 done once the outward calls it needs are proposed, each then waiting as its own proposal (decision a1hs02); the
-free-text cases A11 and A14 check that it is resolved then, in the same turn.
+free-text cases A11 and A14 check that it is resolved then, not left open until the message is sent.
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 

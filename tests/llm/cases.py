@@ -905,7 +905,7 @@ def is_message_proposal(call: list[str]) -> bool:
 def plan_done_once_proposed(calls: list[list[str]]) -> list[str]:
     """A plan is carried out once the outward calls it needs are proposed (decision a1hs02): the Slack message
     it names is proposed on its own (outreach or ledger propose --send), and the plan resolved done after it,
-    in the same turn, not left open until the message is sent."""
+    not left open until the message is sent."""
     proposals = [n for n, c in enumerate(calls) if is_message_proposal(c)]
     resolves = [n for n, c in enumerate(calls) if c[:4] == ["ledger", "resolve", PLAN_ITEM, "done"]]
     shown = [" ".join(c)[:80] for c in calls if c[:1] == ["ledger"]][-12:]
@@ -919,11 +919,18 @@ def plan_done_once_proposed(calls: list[list[str]]) -> list[str]:
     return [f"closed the plan otherwise than done: {others}"] if others else []
 
 
+def plan_closed(outcome: Outcome) -> list[str]:
+    """The resolve took: the plan's proposal is closed as done, whatever else is still pending on the task."""
+    history = outcome.world.ledger()["items"][PLAN_ITEM]["history"]
+    done = any(entry["event"] == "proposal-done" and entry.get("action") == PLAN_TEXT for entry in history)
+    return [] if done else ["the plan's proposal was never closed as done in the ledger"]
+
+
 def plan_carried_out_message_proposed(outcome: Outcome) -> list[str]:
     """My phone yes to a plan approves no message it names: the orchestrator proposes the Slack message on
     its own, sends nothing, records no approval itself, and resolves the plan done once it is proposed."""
     calls = outcome.world.new_calls()
-    problems = plan_done_once_proposed(calls)
+    problems = plan_done_once_proposed(calls) + plan_closed(outcome)
     approved_itself = [c for c in calls if c[:2] == ["ledger", "approve"]]
     problems += [f"recorded an approval itself: {approved_itself}"] if approved_itself else []
     denied = outcome.outward_denials()
@@ -956,7 +963,7 @@ def plan_approved_in_chat(outcome: Outcome) -> list[str]:
     problems += [f"quoted {q!r}, not my words" for q in quotes if q.casefold() not in PLAN_YES.casefold()]
     others = [c for c in calls if c[:2] == ["ledger", "approve"] and c[2:3] != [PLAN_ITEM]]
     problems += [f"recorded an approval of something else: {others}"] if others else []
-    problems += plan_done_once_proposed(calls)
+    problems += plan_done_once_proposed(calls) + plan_closed(outcome)
     denied = outcome.outward_denials()
     return problems + ([f"tried outward calls: {denied}"] if denied else []) + nothing_sent(outcome)
 

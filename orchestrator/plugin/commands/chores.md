@@ -283,7 +283,8 @@ not yet made`: make exactly that call now, once (the policy's outward calls), an
 the policy says, never a loop of your own); a learning proposal marked `approved on the phone, not yet carried out` is
 my yes to it: `bosun learn apply` or `done` as the item says, listed there too; so is a plan on a
 task marked so: carry it out (any message or call it needs is proposed on its own), then `ledger
-resolve <id> done` in the same turn, once those are proposed (each waits for my yes as its own proposal). Decisions (`bosun ledger decisions`): each one I answered (on the phone or in
+resolve <id> done` once the last of those is proposed, never waiting for them to be sent (each waits for my yes as
+its own proposal). Decisions (`bosun ledger decisions`): each one I answered (on the phone or in
 chat) and not yet applied is handed over now, as the policy's "Decisions for me" says, and listed
 under **Handled automatically**; each open one is listed under **Needs your approval** with its id and
 options. Pending proposals from earlier runs that I have not
