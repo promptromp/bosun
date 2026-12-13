@@ -9,16 +9,18 @@ BOSUN_UPDATE_CHANNEL, BOSUN_ORCHESTRATOR).
     phone_live.py answer <ask id> (--choice <label> | --text -) [--json]
                                        `bosun phone answer` (lib/phone_answer.py) over the live ports below
     phone_live.py refresh-slow --wake yes|no|skip
-                                       refresh the parts that are due. The wake answer is the shell's (sudo is
-                                       asked about bosun's own pmset arguments there). Run detached, by `bosun
-                                       phone refresh-slow`, and never waited for
+                                       refresh the parts that are due. The wake answer is the shell's (sudo -n
+                                       runs the wake helper's --check there). Run detached, by `bosun phone
+                                       refresh-slow`, and never waited for
+    phone_live.py forget-wake          drop the wake answer, so that the next report asks again
 
 Only reads, but for the slow cache (`phone-slow.json`, in the state folder). Two things are too slow to wait
 for in a report: whether a newer bosun exists (a look at the origin, every 6 hours) and whether the wake needs
-a password (`sudo -n -l pmset`, every 10 minutes). A report reads the cache and, when a part is due, starts a
-detached `bosun phone refresh-slow` and goes on; the first report has neither part, and leaves both out. A
-refresh records the attempt's time even when it learned nothing (offline), so a failure is not tried at every
-report, and the command holds a lock, so two never run at once."""
+a password (whether sudo runs the wake helper with none, every 10 minutes; `bosun settings allow-wake` drops
+the answer). A report reads the cache and, when a part is due, starts a detached `bosun phone refresh-slow`
+and goes on; the first report has neither part, and leaves both out. A refresh records the attempt's time even
+when it learned nothing (offline), so a failure is not tried at every report, and the command holds a lock, so
+two never run at once."""
 
 from __future__ import annotations
 
@@ -175,6 +177,18 @@ def write_slow(
         cache["update"] = {"at": update[1].isoformat(timespec="seconds"), "available": update[0]}
     if wake is not None:
         cache["wake"] = {"at": wake[1].isoformat(timespec="seconds"), "locked": wake[0]}
+    _replace_slow(state_dir, cache)
+
+
+def forget_wake(state_dir: Path) -> None:
+    """The wake answer dropped, so that the next report finds it due and asks sudo again: `bosun settings
+    allow-wake` changed it, and the phone should not wait out WAKE_EVERY to see that."""
+    cache = read_slow(state_dir)
+    if cache.pop("wake", None) is not None:
+        _replace_slow(state_dir, cache)
+
+
+def _replace_slow(state_dir: Path, cache: Mapping[str, Any]) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     temporary = state_dir / f".{SLOW_FILE}.{os.getpid()}"
     try:
@@ -691,8 +705,8 @@ def answer_command(
 
 def refresh_slow(env: Mapping[str, str], wake: str, now: datetime) -> None:
     """Refresh the parts that are due: the update look (through update_lookup, a problem being no update) and
-    the wake answer the shell gave (`yes`: sudo allows the pmset command without a password, `no`: it
-    does not, `skip`: not asked)."""
+    the wake answer the shell gave (`yes`: sudo runs the wake helper without a password, `no`: it does not,
+    `skip`: not asked)."""
     state_dir = Path(env["BOSUN_STATE_DIR"])
     update_due, wake_due = due(read_slow(state_dir), now)
     # The wake first: it is the shell's answer, ready now, while the update look may wait on the network
@@ -722,6 +736,7 @@ def build_parser() -> argparse.ArgumentParser:
     answering.add_argument("--answer", default="")  # the phone's Answer record, kept with a proposal's
     commands.add_parser("due")
     commands.add_parser("refresh-slow").add_argument("--wake", choices=("yes", "no", "skip"), required=True)
+    commands.add_parser("forget-wake")
     return parser
 
 
@@ -747,6 +762,9 @@ def main(argv: Sequence[str]) -> int:
             read_slow(Path(os.environ["BOSUN_STATE_DIR"])), now, wake=wake_set(os.environ)
         )
         print(" ".join(name for name, is_due in (("update", update_due), ("wake", wake_due)) if is_due))
+        return 0
+    if args.command == "forget-wake":
+        forget_wake(Path(os.environ["BOSUN_STATE_DIR"]))
         return 0
     refresh_slow(os.environ, args.wake, now)
     return 0

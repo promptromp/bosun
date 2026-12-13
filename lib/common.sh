@@ -2405,12 +2405,22 @@ wake_args_for() { # [days] [start HH:MM]
   wake_args=(repeat wakeorpoweron "${1:-$BOSUN_DAYS}" "$(shift_time "${2:-$BOSUN_START_TIME}" "$BOSUN_WAKE_DELAY_MINUTES"):00")
 }
 
-# Whether sudo allows, without a password, the very pmset command set_wake would run for <days> and <start>
-# (wake_args_for): `sudo -n -l` asks sudoers without running it. `bosun settings set` asks it before it writes,
-# and `bosun phone report` to tell the phone whether the wake needs a password. Succeeds when it does.
-wake_sudo_allowed() { # [days] [start HH:MM]
+# The wake helper (templates/bosun-wake) and its sudoers rule, where `bosun settings allow-wake` puts them
+# (lib/wake_helper.py's HELPER and RULE): root's, so that sudo may run the helper with no password, and the helper
+# runs only pmset repeat wakeorpoweron. BOSUN_TEST_WAKE_ROOT (TEST ONLY) puts both under a test's folder; it is
+# read here, from the environment, before bosun.env is.
+WAKE_HELPER="${BOSUN_TEST_WAKE_ROOT:-}/Library/PrivilegedHelperTools/bosun-wake"
+WAKE_RULE="${BOSUN_TEST_WAKE_ROOT:-}/etc/sudoers.d/bosun-wake"
+
+# Whether the wake helper moves the wake for <days> and <start> (wake_args_for; the config's when not given)
+# with no password: its --check, run through sudo -n for real, which runs nothing but fails at once where sudo
+# would ask for the password. Not sudo -l: that says yes to any command a rule allows, with a password too, as
+# soon as one of your rules has NOPASSWD (sudoers' listpw). `bosun settings set` asks it before it writes, and
+# `bosun phone report` to tell the phone whether the wake needs a password. Succeeds when it does.
+wake_helper_allowed() { # [days] [start HH:MM]
+  [ -x "$WAKE_HELPER" ] || return 1
   wake_args_for "$@"
-  sudo -n -l pmset "${wake_args[@]}" >/dev/null 2>&1
+  sudo -n "$WAKE_HELPER" --check "${wake_args[@]:2}" >/dev/null 2>&1
 }
 
 # Whose the Mac's repeating wake is, for the settings in force (bosun.env and the environment): lib/settings.py's
@@ -2460,16 +2470,18 @@ cancel_wake() { # <event>
   sudo -n pmset repeat cancel
 }
 
-# `set_wake` sets the wake with sudo; `set_wake print` only says the command to run once; `set_wake no-prompt`
-# runs sudo -n, which fails at once instead of asking for a password (with no terminal to ask in).
-set_wake() { # [print|no-prompt]
-  local wake_cmd existing_repeat
+# `set_wake helper` sets the wake through the wake helper, with sudo -n (no password: wake_helper_allowed);
+# `set_wake password` with sudo pmset, which asks for the password where sudo has none; `set_wake` the first
+# where the helper is allowed, else the second; `set_wake print` only says the command to run once.
+set_wake() { # [print|helper|password]
+  local wake_cmd existing_repeat mode="${1:-}"
   wake_args_for
+  [ -n "$mode" ] || ! wake_helper_allowed "$BOSUN_DAYS" "$BOSUN_START_TIME" || mode=helper
   wake_cmd=(sudo pmset "${wake_args[@]}")
-  [ "${1:-}" = no-prompt ] && wake_cmd=(sudo -n pmset "${wake_args[@]}")
+  [ "$mode" = helper ] && wake_cmd=(sudo -n "$WAKE_HELPER" "${wake_args[@]:2}")
   existing_repeat="$(pmset -g sched | sed -n '/Repeating power events/,/^[A-Z]/p' | grep -iE 'wake|power' || true)"
   [ -n "$existing_repeat" ] && log "note: pmset already has a repeating event (pmset keeps only one):$existing_repeat"
-  if [ "${1:-}" = "print" ]; then
+  if [ "$mode" = print ]; then
     log "to wake the Mac on schedule, run once:  ${wake_cmd[*]}"
   else
     log "setting repeating wake: ${wake_cmd[*]}"

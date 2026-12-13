@@ -103,6 +103,34 @@ class ThePhoneRelay(unittest.TestCase):
         self.assertEqual([step for step in plan.steps if step.kind == up.RELAY], [])
 
 
+class TheWakeHelper(unittest.TestCase):
+    RULE = "/etc/sudoers.d/bosun-wake"
+    HELPER = "/Library/PrivilegedHelperTools/bosun-wake"
+
+    def test_the_rule_then_the_helper_go_right_after_the_wake_with_sudo(self) -> None:
+        """Both may ask for the password, so they come before the steps that run unattended; the rule first,
+        so that it never names a helper that is gone."""
+        changed = facts(wake_rule=self.RULE, wake_helper=self.HELPER)
+        plan = up.build_plan(changed, Choices())
+        kinds = [step.kind for step in plan.steps]
+        self.assertEqual(kinds[:4], [up.WAKE, up.WAKE_RULE, up.WAKE_HELPER, up.JOB])
+        self.assertEqual(plan.steps[1], Step(up.WAKE_RULE, self.RULE, by_hand=f"sudo rm -f {self.RULE}"))
+        self.assertEqual(
+            plan.steps[2], Step(up.WAKE_HELPER, self.HELPER, by_hand=f"sudo rm -f {self.HELPER}")
+        )
+        text = up.render_plan(plan, changed)
+        self.assertIn(
+            f"the wake helper's sudoers rule, {self.RULE} (sudo rm, which may ask for your password)", text
+        )
+        self.assertIn(f"the wake helper, {self.HELPER} (sudo rm)", text)
+
+    def test_only_what_is_there(self) -> None:
+        plan = up.build_plan(facts(wake_helper=self.HELPER), Choices())
+        self.assertEqual(targets(plan, up.WAKE_HELPER), {self.HELPER})
+        self.assertFalse(targets(plan, up.WAKE_RULE))
+        self.assertFalse(targets(up.build_plan(facts(), Choices()), up.WAKE_HELPER))
+
+
 class TheMenuBarApp(unittest.TestCase):
     APP = f"{HOME}/Applications/bosun.app"
 

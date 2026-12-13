@@ -1,0 +1,64 @@
+#!/bin/sh
+# bosun's wake helper: the one command sudo lets bosun run as root without your password, once
+# `bosun settings allow-wake` has installed it (as /Library/PrivilegedHelperTools/bosun-wake, root's, 0755) and
+# the sudoers rule for exactly it (/etc/sudoers.d/bosun-wake). It moves the Mac's repeating wake, and nothing else:
+#
+#   bosun-wake <days> <HH:MM:00>           runs /usr/bin/pmset repeat wakeorpoweron <days> <HH:MM:00>
+#   bosun-wake --check <days> <HH:MM:00>   says the pmset command it would run, and runs nothing
+#
+# <days>: one to seven of pmset's day letters MTWRFSU, each at most once, in any order. The time: a 24-hour
+# HH:MM:00, as bosun's wake_args_for (lib/common.sh) makes it. Anything else (another number of arguments, an
+# option, a space, a newline, a lower-case letter) is refused with exit 2 and one line on stderr, before anything
+# runs. It reads nothing from its environment: PATH and the locale are its own. Without root it runs nothing but
+# --check. Design: docs/design/control-panel.md, "The wake without a password".
+PATH=/usr/bin:/bin
+LC_ALL=C
+export PATH LC_ALL
+set -eu
+umask 022
+
+PMSET=/usr/bin/pmset
+
+refuse() {
+  printf 'bosun-wake: %s\n' "$1" >&2
+  exit 2
+}
+
+# Succeeds when <days> is one to seven of MTWRFSU, none twice.
+valid_days() {
+  case $1 in
+    '' | ????????* | *[!MTWRFSU]*) return 1 ;;
+  esac
+  rest=$1
+  while [ -n "$rest" ]; do
+    first=${rest%"${rest#?}"}
+    rest=${rest#?}
+    case $rest in
+      *"$first"*) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# Succeeds when <time> is HH:MM:00, 00:00:00 to 23:59:00.
+valid_time() {
+  case $1 in
+    [01][0-9]:[0-5][0-9]:00 | 2[0-3]:[0-5][0-9]:00) return 0 ;;
+  esac
+  return 1
+}
+
+check=0
+if [ "$#" -gt 0 ] && [ "$1" = --check ]; then
+  check=1
+  shift
+fi
+[ "$#" -eq 2 ] || refuse "takes <days> <HH:MM:00> (or --check <days> <HH:MM:00>), nothing else"
+valid_days "$1" || refuse "days must be one to seven of MTWRFSU, each at most once"
+valid_time "$2" || refuse "the time must be HH:MM:00, 24-hour"
+if [ "$check" = 1 ]; then
+  printf '%s repeat wakeorpoweron %s %s\n' "$PMSET" "$1" "$2"
+  exit 0
+fi
+[ "$(/usr/bin/id -u)" = 0 ] || refuse "runs pmset only as root (through sudo)"
+exec "$PMSET" repeat wakeorpoweron "$1" "$2"

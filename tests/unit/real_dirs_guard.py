@@ -56,6 +56,8 @@ def scratch_environment(scratch: Path) -> dict[str, str]:
         "BOSUN_STATE_DIR": str(scratch / "state"),
         "BOSUN_LOG_DIR": str(scratch / "state" / "logs"),
         "BOSUN_TMUX_SOCKET": f"bosun-unit-{os.getpid()}",
+        # the wake helper and its sudoers rule (lib/wake_helper.py), never the real root files
+        "BOSUN_TEST_WAKE_ROOT": str(scratch / "wake-root"),
     }
 
 

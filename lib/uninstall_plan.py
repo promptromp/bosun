@@ -39,10 +39,13 @@ from file_tables import (
 from init_plan import tilde
 
 
-# The kinds of step, in the order they run. The wake comes first because it alone may ask for something, so
-# the rest runs unattended; the jobs before the windows, because the watchdog would bring those back, and
-# the menu bar app, which polls bosun, after its Open at Login job and before the windows.
+# The kinds of step, in the order they run. The wake and the wake helper come first because they alone may
+# ask for something (sudo), so the rest runs unattended; the jobs before the windows, because the watchdog
+# would bring those back, and the menu bar app, which polls bosun, after its Open at Login job and before the
+# windows.
 WAKE = "wake"
+WAKE_RULE = "wake-rule"  # /etc/sudoers.d/bosun-wake, by `bosun settings allow-wake`: goes before the helper
+WAKE_HELPER = "wake-helper"  # /Library/PrivilegedHelperTools/bosun-wake, the helper the rule names
 JOB = "job"
 APP = "app"
 LEFTOVER = "leftover"  # what an install of the app that was killed left in ~/Applications
@@ -95,6 +98,8 @@ class Facts:
     app_leftovers: tuple[str, ...] = ()  # the `.bosun-app-*` folders an install of it left
     relay: str = ""  # ~/.local/share/bosun-relay, the phone relay's bundle folder, if it is there
     repeating: tuple[str, ...] = ()  # the repeating power events
+    wake_rule: str = ""  # the wake helper's sudoers rule, if it is there (root's: seen, never read)
+    wake_helper: str = ""  # the wake helper, if it is there
     wake_at: str = ""  # the time bosun's wake runs, as pmset prints it
     days: str = ""  # BOSUN_DAYS
     link: str = ""  # ~/.local/bin/bosun, if it is this checkout's
@@ -266,6 +271,12 @@ def wake_is_bosuns(facts: Facts) -> bool:
 
 def wake_steps(facts: Facts) -> list[Step]:
     return [Step(WAKE, facts.repeating[0], by_hand=CANCEL_BY_HAND)] if wake_is_bosuns(facts) else []
+
+
+def wake_helper_steps(facts: Facts) -> list[Step]:
+    """The rule first, so that it never names a helper that is gone. Both are root's: sudo rm."""
+    found = ((WAKE_RULE, facts.wake_rule), (WAKE_HELPER, facts.wake_helper))
+    return [Step(kind, path, by_hand=f"sudo rm -f {quoted(path)}") for kind, path in found if path]
 
 
 def job_steps(facts: Facts) -> list[Step]:
@@ -481,6 +492,7 @@ def build_plan(facts: Facts, choices: Choices) -> Plan:
     return Plan(
         (
             *wake_steps(facts),
+            *wake_helper_steps(facts),
             *job_steps(facts),
             *app_steps(facts),
             *relay_steps(facts),
@@ -535,6 +547,8 @@ def describe(step: Step, home: str) -> str:
     target = tilde(step.target, home)
     return {
         WAKE: f"the repeating wake, {step.target}",
+        WAKE_RULE: f"the wake helper's sudoers rule, {target}",
+        WAKE_HELPER: f"the wake helper, {target}",
         JOB: f"launchd job {step.target}",
         APP: f"the menu bar app, {target}",
         LEFTOVER: f"what an install of the menu bar app left, {target}",
@@ -551,6 +565,8 @@ def describe(step: Step, home: str) -> str:
 # What to know before it happens, for the plan.
 BEFORE_IT_HAPPENS = {
     WAKE: f" ({CANCEL_WAKE}, which may ask for your password)",
+    WAKE_RULE: " (sudo rm, which may ask for your password)",
+    WAKE_HELPER: " (sudo rm)",
     STOP: " (any work in them stops)",
     APP: " (it is asked to quit first)",
 }

@@ -179,6 +179,58 @@ wait $!
   rm -rf "$HOME/relay-build" # its name holds "bosun": uninstall's last check finds anything left that does
 }
 
+# bosun settings allow-wake for real (docs/design/control-panel.md, "The wake without a password"): root's wake
+# helper and its sudoers rule, through a real terminal. This Mac's sudo needs no password for anything, so what
+# shows the rule is sudo -l's list and visudo, not that sudo -n runs it; the settings then move the wake through it.
+wake_helper_ran() { # <the start, HH:MM>: bosun settings set moved the wake there, through the helper, with no terminal
+  "$1" settings set BOSUN_START_TIME="$2" </dev/null >"$3" 2>&1 &&
+    grep -qF "setting repeating wake: sudo -n /Library/PrivilegedHelperTools/bosun-wake MTWRFSU $2" "$3"
+}
+wake_helper_for_real() {
+  local bosun="$HOME/.local/bin/bosun" helper=/Library/PrivilegedHelperTools/bosun-wake rule=/etc/sudoers.d/bosun-wake
+  local out="$OUT/allow-wake.txt"
+  echo "the wake helper: bosun settings allow-wake, for real"
+  echo "  note  $(sudo -V | head -1)"
+  check "allow-wake, in a real terminal, sets it up (exit 0)" python3 "$ROOT/tests/sandbox/drive.py" "$out" \
+    "done: bosun moves" "" -- "$bosun" settings allow-wake
+  cat "$out"
+  check "... the helper root's, 755, this bosun's byte for byte" bash -c '
+    [ "$(stat -f "%u %Lp" "$1")" = "0 755" ] && cmp -s "$2" "$1"' _ "$helper" "$HOME/.local/share/bosun/templates/bosun-wake"
+  check "... the rule root's, 440, for me and exactly the helper" bash -c '
+    [ "$(stat -f "%u %Lp" "$1")" = "0 440" ] && grep -qx "#$(id -u) ALL=(root) NOPASSWD: $2" "$1"' _ "$rule" "$helper"
+  check "... which sudo reads: visudo -c passes, and sudo -l lists it" bash -c '
+    sudo visudo -c >/dev/null && sudo -l | grep -qF "NOPASSWD: $1"' _ "$helper"
+  check "... nothing left beside them" bash -c '[ ! -e "$1/.bosun-wake.new" ] && [ ! -e "$2/.bosun-wake.new" ]' _ "${helper%/*}" "${rule%/*}"
+  check "... and doctor says so" bash -c '"$1" doctor 2>&1 | grep -q "without your password"' _ "$bosun"
+  check "allow-wake again: already set up" bash -c '
+    python3 "$1" "$2" "already set up" "" -- "$3" settings allow-wake' _ "$ROOT/tests/sandbox/drive.py" "$OUT/allow-again.txt" "$bosun"
+  check "the helper as root sets pmset's repeating wake" bash -c '
+    sudo -n "$1" MTWRFSU 06:07:00 && pmset -g sched | grep -i -A3 repeating | grep -q "6:07AM every day"' _ "$helper"
+  check "... and as root still refuses anything else, leaving the wake" bash -c '
+    ! sudo -n "$1" MTWRFSU "06:08:00;id" 2>/dev/null && ! sudo -n "$1" repeat cancel 2>/dev/null &&
+      pmset -g sched | grep -i -A3 repeating | grep -q "6:07AM every day"' _ "$helper"
+  # What the helper never lets through, recorded: whether pmset itself takes a second event after the first.
+  # shellcheck disable=SC2024 # the output is mine to keep, not root's
+  if sudo pmset repeat wakeorpoweron MTWRFSU 06:09:00 shutdown MTWRFSU 23:00:00 >"$OUT/pmset-two.txt" 2>&1; then
+    echo "  note  pmset repeat takes a second event after the first: $(pmset -g sched | grep -i -A3 repeating | tr '\n' ' ')"
+  else
+    echo "  note  pmset repeat refuses a second event after the first: $(tr '\n' ' ' <"$OUT/pmset-two.txt")"
+  fi
+  sudo pmset repeat cancel
+  check "the helper puts bosun's wake back: 7:16AM, alone" bash -c '
+    sudo -n "$1" MTWRFSU 07:16:00 && [ "$(pmset -g sched | grep -i -A3 repeating | grep -ci "at ")" = 1 ] &&
+      pmset -g sched | grep -i -A3 repeating | grep -q "wakepoweron at 7:16AM every day"' _ "$helper"
+  check "bosun settings set, with no terminal, moves bosun's wake through the helper" wake_helper_ran "$bosun" 07:20 "$OUT/set-wake.txt"
+  check "... to 7:21AM" bash -c 'pmset -g sched | grep -i -A3 repeating | grep -q "7:21AM every day"'
+  check "... and back to 07:15 (7:16AM)" bash -c '
+    "$1" settings set BOSUN_START_TIME=07:15 </dev/null >/dev/null 2>&1 && pmset -g sched | grep -i -A3 repeating | grep -q "7:16AM every day"' _ "$bosun"
+  check "allow-wake --off takes both away" python3 "$ROOT/tests/sandbox/drive.py" "$OUT/allow-off.txt" \
+    "taken away" "" -- "$bosun" settings allow-wake --off
+  check "... both gone, and sudo -l no longer lists it" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ] && ! sudo -l | grep -qF "$1"' _ "$helper" "$rule"
+  check "allow-wake again, for the uninstall to take away" python3 "$ROOT/tests/sandbox/drive.py" "$OUT/allow-wake-last.txt" \
+    "done: bosun moves" "" -- "$bosun" settings allow-wake
+}
+
 # The tools `bosun app` runs (docs/design/menu-bar.md), for real, on a bundle made here. No Developer ID is on
 # this Mac, so it is signed ad hoc: the two things macOS says of such an app (no team, not notarized) are the
 # refusals bosun's checks rest on. The notarized case is the real release, which needs the publisher's Team ID.
@@ -718,6 +770,7 @@ part_app_tools() {
 part_relay() { relay_for_real; }
 part_wizard() { wizard_for_real; }
 part_adopt() { adopt_for_real; }
+part_wake_helper() { wake_helper_for_real; }
 part_uninstall() { uninstall; }
 
 part install "a new machine: the piped installer says what is missing, then installs unattended" covers 'get.sh,install.sh,bin/bosun,lib/preflight.sh,lib/look.sh,lib/term_look.py,lib/platforms/**,lib/harnesses/claude.sh,lib/init*.py,lib/phone_ids.py,lib/claude_state.py,lib/agent_state.py,lib/agent_files.py,lib/run_locked.py,lib/versions.py,lib/install_paths.py,lib/agent_changes.py,libexec/bosun-init,libexec/bosun-preflight,libexec/bosun-doctor,libexec/bosun-trust,tests/sandbox/claude-stand-in,tests/sandbox/gh-stand-in,lib/common.sh#set_defaults,lib/common.sh#set_*_defaults,lib/common.sh#read_config,lib/common.sh#env_file_stops,lib/common.sh#load_config,lib/common.sh#is_env_override,lib/common.sh#log,lib/common.sh#log_to_file,lib/common.sh#die,lib/common.sh#refuse,lib/common.sh#usage*,lib/common.sh#die_usage,lib/common.sh#lock_here,lib/common.sh#one_at_a_time'
@@ -734,5 +787,6 @@ part app-tools "the tools bosun app runs, for real: codesign, spctl, ditto, icon
 part relay "bosun phone relay: a stand-in relay as a launchd job, on, off, on again; the phone's report and answer" needs install covers 'lib/phone_relay.py,templates/launchd-relay.plist,libexec/bosun-phone,lib/phone_live.py,lib/phone_answer.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_compose.py,lib/phone_photos.py,lib/common.sh#relay_*,lib/common.sh#render_relay_plist'
 part wizard "bosun init's questions, one at a time, in a real terminal from the piped installer: each known, then what they set up" needs install covers 'get.sh,libexec/bosun-init,lib/init*.py,lib/term_look.py,lib/look.sh,lib/preflight.sh,install.sh,tests/sandbox/drive.py,tools/vnc_pictures.py'
 part adopt "bosun adopt for real: a Codex conversation of mine checked, the mask widened, the window added and resumed, then undone" needs install covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-window,lib/window_set.py,lib/common.sh#hold_the_windows,libexec/bosun-settings,lib/settings.py,lib/codex_state.py,tests/sandbox/codex-stand-in'
-part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
+part wake-helper "bosun settings allow-wake for real: root's wake helper and its sudoers rule, the wake moved through it, --off" needs launchd covers 'templates/bosun-wake,lib/wake_helper.py,libexec/bosun-settings,libexec/bosun-doctor,lib/common.sh#wake_helper_allowed,lib/common.sh#set_wake'
+part uninstall "uninstall through a real terminal: Enter is no, records kept, installed again, a delegate --attach, then --purge" needs install,wake-helper last covers 'libexec/bosun-uninstall,uninstall.sh,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/uninstall_macos.py,lib/agent_changes.py,lib/file_tables.py,lib/delegate_attach.py,libexec/bosun-delegate,tests/sandbox/drive.py,tests/fixtures/knowledge/acme-import.jsonl,lib/common.sh#cancel_wake'
 parts_end

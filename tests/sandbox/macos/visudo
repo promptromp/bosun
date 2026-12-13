@@ -1,0 +1,10 @@
+#!/bin/bash
+# visudo's stand-in: -c[f FILE] passes a file whose lines are comments, blank or one rule
+# "<user or #uid> ALL=(root) NOPASSWD: /<path>", the only kind bosun writes (bosun settings allow-wake), and
+# fails any other, as real visudo fails a line it cannot parse.
+mkdir -p "$HOME/.sandbox"
+echo "visudo $*" >>"$HOME/.sandbox/system.log"
+[ "${1:-}" = -c ] && [ $# -eq 1 ] && exit 0
+[ "${1:-}" = -cf ] && [ $# -eq 2 ] || exit 1
+grep -vE '^(#[^0-9].*|#?)$' "$2" | grep -vqE '^#?[A-Za-z0-9_]+ ALL=\(root\) NOPASSWD: /[A-Za-z0-9._/-]+$' && exit 1
+exit 0

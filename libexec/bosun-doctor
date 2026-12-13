@@ -605,6 +605,23 @@ check_wake() {
   esac
 }
 
+# The wake helper (lib/wake_helper.py): whether bosun moves the Mac's wake without your password, and whether
+# what `bosun settings allow-wake` put in place is still whole, root's alone and this bosun's. sudo -n runs the
+# helper's --check (it runs nothing) only when the helper is there. BOSUN_TEST_WAKE_ROOT is the test suite's.
+check_wake_helper() {
+  local allowed=no said
+  [ -z "${BOSUN_TEST_WAKE_ROOT:-}" ] ||
+    warn "BOSUN_TEST_WAKE_ROOT is set: the wake helper is looked for under $BOSUN_TEST_WAKE_ROOT; it is for the test suite only"
+  ! wake_helper_allowed "$BOSUN_DAYS" "$BOSUN_START_TIME" || allowed=yes
+  said="$(python3 "$BOSUN_ROOT/lib/wake_helper.py" doctor --wake "$BOSUN_WAKE" --allowed "$allowed" \
+    --source "$BOSUN_ROOT/templates/bosun-wake")" || said="$(printf 'warn\tcould not look at the wake helper')"
+  case "${said%%$'\t'*}" in
+    ok) ok "${said#*$'\t'}" ;;
+    warn) warn "${said#*$'\t'}" ;;
+    fail) fail "${said#*$'\t'}" ;;
+  esac
+}
+
 check_schedule() {
   if launchctl print "gui/$(id -u)/$BOSUN_LAUNCHD_LABEL" >/dev/null 2>&1; then
     ok "launchd job $BOSUN_LAUNCHD_LABEL loaded (runs at $BOSUN_START_TIME on $BOSUN_DAYS)"
@@ -617,6 +634,7 @@ check_schedule() {
   check_watchdog
   check_learn_agent
   check_wake
+  check_wake_helper
 }
 
 check_power() {

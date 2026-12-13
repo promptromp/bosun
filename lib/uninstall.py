@@ -192,6 +192,8 @@ class Carrying:
         self.failed: list[Step] = []
         self.actions: dict[str, Callable[[Step], None]] = {
             up.WAKE: self.cancel_wake,
+            up.WAKE_RULE: self.remove_root_file,
+            up.WAKE_HELPER: self.remove_root_file,
             up.JOB: self.remove_job,
             up.APP: self.remove_app,
             up.LEFTOVER: lambda step: remove_path(Path(step.target)),
@@ -214,6 +216,11 @@ class Carrying:
         sys.stdout.flush()  # sudo may ask for your password next
         if not uninstall_macos.cancel_wake(can_ask=self.can_ask):
             raise StepFailed(f"{up.CANCEL_WAKE} failed")
+
+    def remove_root_file(self, step: Step) -> None:
+        sys.stdout.flush()  # sudo may ask for your password next
+        if not uninstall_macos.remove_root_file(step.target, can_ask=self.can_ask):
+            raise StepFailed(f"sudo rm -f {step.target} failed")
 
     def remove_job(self, step: Step) -> None:
         uninstall_macos.remove_job(self.jobs[step.target])
