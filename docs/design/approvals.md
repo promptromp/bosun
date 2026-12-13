@@ -124,7 +124,9 @@ with the same `ledger approve`, its quote checked the same way, and stored with 
 a yes on the phone to one is), so that a changed plan needs my yes again; `ledger list` shows it as
 `approved, not yet carried out` until `ledger resolve <id> done` closes it. A learning change takes `bosun learn
 apply --quote` instead, and outreach its exact call (2026-12-13, learn:2026-12-12/8vqc82: the refusal had left
-two yeses to plans unrecorded).
+two yeses to plans unrecorded). A plan counts as carried out once each outward call it needs is proposed, since each
+is tracked as its own proposal from then on; the orchestrator resolves it done then, in the same turn, never waiting
+for those calls to be approved or sent (decided 2026-12-13, decision a1hs02).
 
 When I approve, the orchestrator records it with my words:
 
