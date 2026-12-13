@@ -172,15 +172,15 @@ struct CardActionRow: View {
   /// beside it. Amber, as the at-the-Mac note: the request still needs something of you, the phone getting through.
   private var unsentNote: some View {
     Label {
+      // One line beside Send now: where both and the circles do not fit, the circles go under them (the row's
+      // ViewThatFits), rather than "Not sent yet" breaking in two. At the accessibility sizes the row stacks, and
+      // it may wrap.
       Text(AnswerUnsent.label).foregroundStyle(Palette.amberText)
+        .fixedSize(horizontal: !stacked, vertical: false)
     } icon: {
       Image(systemName: "icloud.slash").foregroundStyle(Palette.amber)
     }
     .font(.subheadline.weight(.semibold))
-    // One line beside Send now: where both and the circles do not fit, the circles go under them (the row's
-    // ViewThatFits), rather than "Not sent yet" breaking in two. At the accessibility sizes the row stacks, and it
-    // may wrap.
-    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
     .frame(minHeight: 44, alignment: .leading)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(AnswerUnsent.label)
