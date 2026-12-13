@@ -636,7 +636,7 @@ report (`answerable`), `bosun phone answer` and the guard.
   ledger's is let go (learn writes the ledger itself), the proposal checked again first. On a plan, Approve is the
   same text-tied yes (`approved on the phone, not yet carried out`, the label a learning change's shows too): the
   orchestrator carries the plan out, proposing any message or call it needs on its own, then `ledger resolve <id>
-  done`; Reject drops the proposal (`proposal-rejected`, `via: phone`). The task's state never changes. `specHash` stays on the Mac: the id
+  done` once those are proposed (each waits as its own proposal); Reject drops the proposal (`proposal-rejected`, `via: phone`). The task's state never changes. `specHash` stays on the Mac: the id
   already pins the spec, and the answer compares the live one.
 - **The guard.** `approvals.approval_problem` takes a phone approval without a quote, but only while its hash matches
   the spec, it is unused, and the scope rule still holds: a phone approval on anything else (written into the ledger

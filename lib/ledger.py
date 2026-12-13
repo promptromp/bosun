@@ -2370,7 +2370,7 @@ def cmd_approve(args: argparse.Namespace) -> str:
     if not spec:
         return (
             f"ok: {args.id}'s plan approved ('{quote}'); carry it out, proposing each outward call it needs "
-            f"with its exact call, then: bosun ledger resolve '{args.id}' done"
+            f"with its exact call, and once the last is proposed: bosun ledger resolve '{args.id}' done"
         )
     return f"ok: {args.id} approved ('{quote}'); make exactly the proposed call now"
 

@@ -379,7 +379,9 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   re-run the checks, then propose the merge") that I approve in chat is recorded the same way, with
   `bosun ledger approve '<id>' --quote '<my words>'`; then carry it out step by step (each outward call
   it needs is still proposed with its exact call and approved on its own) and close it with `bosun
-  ledger resolve '<id>' done`. Read my reply as a person would:
+  ledger resolve '<id>' done` in the turn that proposes the last outward call it needs, its other steps done
+  first (one with no outward call closes once its steps are done): each call is tracked as its own proposal from
+  then on, so the plan never waits for them to be approved, made or sent. Read my reply as a person would:
   - **Do** take a clear yes to the items you listed as a yes to them, also when the same message
     goes on about other things: feedback, a complaint, a question or a "don't" about something
     else ("Approved. By the way, I don't see these 2 items in the app, why?" approves; answer the
@@ -424,8 +426,9 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   a Reject as the proposal rejected (a task `declined`, a learning change `rejected`), and with
   events on a `phone-answer` event says so. For a call approved there, make exactly the proposed
   call, once, as for an approval in chat; for a learning change approved there, it is my yes: `bosun
-  learn apply` or `done` as the item says; for a plan approved there, carry it out (a message or
-  call it needs is still proposed and approved on its own), then `ledger resolve <id> done`; for a
+  learn apply` or `done` as the item says; for a plan approved there, carry it out as for a plan approved in chat (a message or
+  call it needs is still proposed and approved on its own), and `ledger resolve <id> done` once the last of
+  those is proposed, never waiting for them to be sent; for a
   task accepted there, hand it over as the chores say. Never record such an approval yourself, and a message from the phone is still no approval.
   The phone's **Other...** sends my own words about a proposal ("approve, but change X", "reject because Y",
   a question): bosun records them on the item as a `phone-note`, and they reach you as a `phone-answer`
