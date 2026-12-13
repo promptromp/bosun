@@ -472,6 +472,8 @@ uninstall_keeping_records() { # <settings> <ledger>
   cat "$out"
   jobs_are_gone
   check "the wake is gone" bash -c '! pmset -g sched | grep -i -A3 "repeating" | grep -iq wake'
+  check "the wake helper and its sudoers rule are gone, and sudo -l lists no rule for it" bash -c '
+    [ ! -e "$1" ] && [ ! -e "$2" ] && ! sudo -l | grep -qF "$1"' _ /Library/PrivilegedHelperTools/bosun-wake /etc/sudoers.d/bosun-wake
   check "the windows have stopped" bash -c '! tmux -L bosun has-session -t "=bosun"'
   check "what get.sh installed is gone: the link, and bosun-versions with every version" \
     bash -c '[ ! -e "$1" ] && [ ! -L "$1" ] && [ ! -e "$2" ]' _ "$DIR" "$VERSIONS"

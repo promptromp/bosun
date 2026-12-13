@@ -150,7 +150,8 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
 - **`mac`:** this Mac's `id`, `name` and `status`, the phone's `MacStatus` JSON:
   - bosun's version, the schedule, the windows and their `activity`;
   - the agents and any update;
-  - whether a wake change needs the password;
+  - whether a wake change needs the password (no once `sudo -n` runs the wake helper's `--check` for the
+    configured days and start: `bosun settings allow-wake`);
   - the display name again, as `status.name`, so that the phone shows it.
 
   `id` and `name` are two things:
@@ -932,8 +933,8 @@ What the sections above left open, as bosun's side settled it (accepted by the o
   record says waiting). It never reaches back past the last Stop, StopFailure or SessionStart.
 - **The idle time** is `ioreg`'s `HIDIdleTime`. If it can't be read, the ask is not held.
 - **`updateAvailable` and `wakeNeedsPassword`** come from a cache that a detached refresh fills
-  (`phone-slow.json`), and are left out until it has an answer. `wakeNeedsPassword` is asked about (`sudo -n -l
-  pmset ...`) only with `BOSUN_WAKE=1`, and always left out otherwise: bosun sets no wake to warn about.
+  (`phone-slow.json`), and are left out until it has an answer. `wakeNeedsPassword` is asked about (`sudo -n` running
+  the wake helper's `--check` for the configured days and start, `wake_helper_allowed`) only with `BOSUN_WAKE=1`, and always left out otherwise: bosun sets no wake to warn about.
 - **An answer cut short between keys** exits 3, with `partial: true`.
 - **The bundle** is placed at `~/.local/share/bosun-relay/BosunRelay.app`, and the relay's state goes to
   `$BOSUN_STATE_DIR/relay/`. `relay off` keeps both; `bosun uninstall` removes them.

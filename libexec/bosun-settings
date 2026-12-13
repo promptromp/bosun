@@ -1,6 +1,7 @@
 #!/bin/bash
 # Usage: bosun settings get [--json]
 #        bosun settings set KEY=VALUE... [--replace-wake] [--json]
+#        bosun settings allow-wake [--off]
 #
 # The settings the menu bar app's Settings window shows and changes, and you can at a terminal: the schedule
 # (BOSUN_DAYS, BOSUN_START_TIME, BOSUN_AWAKE_UNTIL), starting at login (BOSUN_START_AT_LOGIN, 0 or 1) and
@@ -21,11 +22,12 @@
 #         line and comment kept. A move of the start or the until moves BOSUN_LEARN_AT along, as bosun init
 #         does. Then what the change needs: bosun's launchd jobs reloaded (the morning job at its new time),
 #         the Mac's repeating wake moved (sudo pmset) when the days or the start time change and the wake is
-#         bosun's, and a running keep-awake's end moved with BOSUN_AWAKE_UNTIL. Moving the wake asks for your
-#         password first (sudo -v; without a terminal to ask in, it is refused unless sudo -n -l says sudoers
-#         lets the pmset command run with no password, which is then run with sudo -n), and when that is
-#         cancelled or fails nothing is written. If pmset or the reload fails, bosun.env is put
-#         back from the backup the write made (or removed, if the write made it) and the jobs reloaded again.
+#         bosun's, and a running keep-awake's end moved with BOSUN_AWAKE_UNTIL. Moving the wake needs no
+#         password once allow-wake has set up the wake helper (sudo -n runs it, checked first with its
+#         --check). Without it, at a terminal, it asks for your password first (sudo -v); with no terminal to
+#         ask in, it is refused. Refused or cancelled, nothing is written. If pmset or the reload fails,
+#         bosun.env is put back from the backup the write made (or removed, if the write made it) and the jobs
+#         reloaded again.
 #         Another app's repeating wake is left as it is, and said, unless --replace-wake. A wake it sets is
 #         bosun's to set from then on: BOSUN_WAKE=1 is written with the change, and bosun doctor checks it.
 #         Refused while bosun update runs, and while bosun init (the wizard) or another settings set runs: it
@@ -34,6 +36,16 @@
 #         --json: {"contract": 1, "changed": {KEY: [before, after]}, "notes": [...]} (BOSUN_LEARN_AT and
 #         BOSUN_WAKE among them when they moved along), and on a failure {"contract": 1, "error": "..."}, the
 #         line on stderr too
+#   allow-wake  once, in Terminal (it asks for your password, and is refused with no terminal): lets bosun move
+#         the Mac's repeating wake with no password, so that the phone and the app change the days and the
+#         start time too. It installs the wake helper, root's (/Library/PrivilegedHelperTools/bosun-wake, from
+#         templates/bosun-wake), which runs only pmset repeat wakeorpoweron <days> <HH:MM:00> and checks both,
+#         and a sudoers rule that lets you run exactly it with no password (/etc/sudoers.d/bosun-wake, checked
+#         with visudo before it is put in place). Refused where someone other than root could change either
+#         folder, and as root. Then it checks that sudo runs the helper with no password. Run again after an
+#         update that changes the helper (bosun doctor says so); one already in place is said and left.
+#         --off: both removed (the rule first), so that the wake moves only with your password again.
+#         bosun uninstall removes both too. Design: docs/design/control-panel.md, "The wake without a password"
 # Exit status: 0 done, 1 refused or failed (one line saying why), 2 usage or a value it does not take.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
@@ -115,21 +127,20 @@ value_after() { # <key>
   printf '%s' "$value"
 }
 
-# sudo, asked now, before anything is written: cancelled or failed, nothing changes. At a terminal, the password
-# (sudo -v). Without one, sudo -n -l asks sudoers whether it allows the very pmset command set_wake will run,
-# without a password: a rule with NOPASSWD for just that command is enough, where sudo -n -v fails as soon as any
-# rule needs one. sudo -l needs no password when one of your rules has NOPASSWD (sudoers' listpw, by default), so
-# it can pass where the command itself still needs one: set_wake then runs sudo -n, which fails at once, and the
-# put-back after a failed step undoes the write. wake_sudo is how set_wake runs sudo.
+# How set_wake moves the wake (wake_sudo), decided now, before anything is written: refused or cancelled,
+# nothing changes. Through the wake helper when sudo runs it with no password for the new days and start
+# (wake_helper_allowed: allow-wake set it up), with no terminal and no password; else at a terminal the password
+# (sudo -v); else refused. A NOPASSWD rule of your own for pmset is not asked about: sudo -l, which could, says yes
+# to a command that still needs the password as soon as any of your rules has NOPASSWD (sudoers' listpw).
 ask_for_sudo() {
-  if [ -t 0 ]; then
+  if wake_helper_allowed "$(value_after BOSUN_DAYS)" "$(value_after BOSUN_START_TIME)"; then
+    wake_sudo=helper
+  elif [ -t 0 ]; then
     sudo -v || fail refuse "sudo was cancelled or failed, so nothing was changed"
-    wake_sudo=""
-    return 0
+    wake_sudo=password
+  else
+    fail refuse "moving the Mac's wake needs your password: run this in Terminal, or once there: bosun settings allow-wake"
   fi
-  wake_sudo_allowed "$(value_after BOSUN_DAYS)" "$(value_after BOSUN_START_TIME)" ||
-    fail refuse "moving the Mac's wake needs your password: run this in Terminal"
-  wake_sudo=no-prompt
 }
 
 # Runs <step> (a function of lib/common.sh): its lines go to stderr when it succeeds. When it fails they are kept
@@ -234,11 +245,100 @@ set_settings() {
   if grep -qx jobs <<<"$effects" && ! run_step reload_changed_jobs; then
     fail die "could not reload bosun's launchd jobs ($(step_error)), $(put_back "$changes")"
   fi
-  if [ "$wake" = 1 ] && ! run_step set_wake ${wake_sudo:+"$wake_sudo"}; then
+  if [ "$wake" = 1 ] && ! run_step set_wake "$wake_sudo"; then
     fail die "pmset did not take the new wake ($(step_error)), $(put_back "$changes")"
   fi
   if grep -qx keep-awake <<<"$effects"; then follow_keep_awake; fi
   say_changes "$changes"
+}
+
+wake_helper_py() { python3 "$BOSUN_ROOT/lib/wake_helper.py" "$@"; }
+
+# What root runs to put the wake helper and its sudoers rule in place (sudo /bin/sh -c, with <source> <helper>
+# <rule> <rule text>): their folders made, root's and 0755, where they are not there yet (a new Mac has no
+# /Library/PrivilegedHelperTools until an app installs a helper); each written beside where it goes, under a name with a dot (sudoers skips such files in
+# sudoers.d), as root, so root's with the folder's group, then moved over it in one rename. The rule only after
+# visudo -cf passed it. The helper first, so that the rule never names a helper that is not there.
+# shellcheck disable=SC2016 # root's sh expands it, from its own arguments
+WAKE_INSTALL='set -eu
+PATH="$PATH:/usr/sbin:/usr/bin:/bin"
+umask 022
+new_helper="${2%/*}/.bosun-wake.new" new_rule="${3%/*}/.bosun-wake.new"
+[ -d "${2%/*}" ] || mkdir -m 0755 "${2%/*}"
+[ -d "${3%/*}" ] || mkdir -m 0755 "${3%/*}"
+cp "$1" "$new_helper"
+chmod 0755 "$new_helper"
+mv -f "$new_helper" "$2"
+umask 0337
+printf "%s\n" "$4" >"$new_rule"
+chmod 0440 "$new_rule"
+if ! visudo -cf "$new_rule" >&2; then
+  rm -f "$new_rule"
+  echo "visudo refused the rule, so it was not put in place" >&2
+  exit 1
+fi
+mv -f "$new_rule" "$3"'
+
+# Succeeds when the wake helper is this bosun's, its rule is there, both are root's alone, and sudo runs the
+# helper with no password: then allow-wake has nothing to do.
+wake_helper_in_place() {
+  cmp -s "$BOSUN_ROOT/templates/bosun-wake" "$WAKE_HELPER" && [ -e "$WAKE_RULE" ] &&
+    wake_helper_py safe "$WAKE_HELPER" >/dev/null && wake_helper_py safe "$WAKE_RULE" >/dev/null && wake_helper_allowed
+}
+
+# The wake helper and its rule installed, then checked: root's alone, and run by sudo with no password, sudo's
+# remembered password forgotten first (sudo -k), so that it is the rule that lets it and not the password just typed.
+install_wake_helper() {
+  local target said rule_text
+  if wake_helper_in_place; then
+    echo "already set up: bosun moves the Mac's wake without your password, through $WAKE_HELPER"
+    return 0
+  fi
+  for target in "$WAKE_HELPER" "$WAKE_RULE"; do
+    said="$(wake_helper_py safe --folder "$target")" ||
+      fail refuse "not putting the wake helper where someone other than root could change it: ${said%%$'\n'*}"
+  done
+  rule_text="$(wake_helper_py rule --uid "$(id -u)")" || fail die "could not make the sudoers rule"
+  echo "Your password, once: it installs $WAKE_HELPER and the sudoers rule $WAKE_RULE for it."
+  sudo -v || fail refuse "sudo was cancelled or failed, so nothing was changed"
+  sudo /bin/sh -c "$WAKE_INSTALL" bosun-wake-install "$BOSUN_ROOT/templates/bosun-wake" "$WAKE_HELPER" "$WAKE_RULE" \
+    "$rule_text" || fail die "the wake helper could not be put in place (see above); bosun settings allow-wake --off takes away what was"
+  for target in "$WAKE_HELPER" "$WAKE_RULE"; do
+    said="$(wake_helper_py safe "$target")" ||
+      fail die "the wake helper was put in place, but ${said%%$'\n'*}: run bosun settings allow-wake --off"
+  done
+  sudo -k
+  wake_helper_allowed ||
+    fail die "the wake helper is in place, but sudo still asks for your password to run it (does a rule after $WAKE_RULE need one?)"
+  echo "done: bosun moves the Mac's wake without your password, through $WAKE_HELPER, which runs only pmset repeat wakeorpoweron; bosun settings allow-wake --off takes it away"
+}
+
+# The rule removed, then the helper (so that the rule never names a helper that is not there).
+remove_wake_helper() {
+  if [ ! -e "$WAKE_RULE" ] && [ ! -e "$WAKE_HELPER" ]; then
+    echo "nothing to take away: there is no wake helper ($WAKE_HELPER) or sudoers rule ($WAKE_RULE)"
+    return 0
+  fi
+  echo "Your password, once: it removes $WAKE_RULE and $WAKE_HELPER."
+  sudo -v || fail refuse "sudo was cancelled or failed, so nothing was changed"
+  sudo rm -f "$WAKE_RULE" "$WAKE_HELPER" || fail die "could not remove the wake helper and its rule"
+  echo "taken away: moving the Mac's wake needs your password again"
+}
+
+# allow-wake: at a terminal only, never as root. The phone's cached answer is dropped after, so that its next report
+# says what changed.
+allow_wake() {
+  local arg off=0
+  for arg in "$@"; do
+    case "$arg" in
+      --off) off=1 ;;
+      *) fail usage "unknown argument '$arg'" ;;
+    esac
+  done
+  [ "$(id -u)" != 0 ] || fail refuse "run bosun settings allow-wake as yourself, not as root: the rule it writes is for whoever runs it"
+  [ -t 0 ] || fail refuse "bosun settings allow-wake asks for your password: run it in Terminal"
+  if [ "$off" = 1 ]; then remove_wake_helper; else install_wake_helper; fi
+  BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/phone_live.py" forget-wake || true
 }
 
 sub="${1:-}"
@@ -246,5 +346,6 @@ sub="${1:-}"
 case "$sub" in
   get) get_settings "$@" ;;
   set) set_settings "$@" ;;
-  *) fail usage "say get or set" ;;
+  allow-wake) allow_wake "$@" ;;
+  *) fail usage "say get, set or allow-wake" ;;
 esac

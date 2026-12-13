@@ -320,7 +320,9 @@ The rules (`CommandRules`, `CommandTable`):
   record changed since it read it, before it runs anything.
 - **Unknown actions or arguments** are marked failed with the reason, never run.
 - **A wake that needs the Mac's password.** Changing the days or the start time moves the Mac's wake, which needs
-  `sudo`. When the Mac reports that it would ask for a password, the phone says so and offers only the other two
+  `sudo`. With the wake helper (`bosun settings allow-wake`, once in Terminal; [the
+  design](control-panel.md#the-wake-without-a-password)) it needs no password, and the Mac reports so. When the Mac
+  reports that it would ask for a password, the phone says so, naming that command, and offers only the other two
   schedule settings. The days and the start time still show whole, with a lock: an on day teal, an off day an outline
   (`ReadableButtonStyle`, since the system's disabled style greyed fill and letters alike). A refusal that comes anyway
   (a report older than the Mac's settings) says why: for a `schedule` that exits 1, the relay keeps the reason from
@@ -496,9 +498,10 @@ From the TestFlight builds' reviews, in order:
      and a `cancelled` state, which its codec does not know.
 10. **Schedule's Edit on a device** (with the TestFlight and relay builds that bring it): change a day and the start
     time of a Mac from its page's Edit, confirm with Face ID, and the page shows the new values once the Mac reports
-    them. On a Mac whose wake needs its password, the editor offers only Awake until. A refusal the Mac makes anyway
-    reads "Failed: moving the Mac's wake needs your password: run this in Terminal" with the relay of this build;
-    an older relay still says "bosun refused the setting".
+    them. On a Mac whose wake needs its password, the editor offers only Awake until; after `bosun settings
+    allow-wake` there, the next report offers all three. A refusal the Mac makes anyway reads "Failed: moving the
+    Mac's wake needs your password: run this in Terminal, or once there: bosun settings allow-wake" with the relay of
+    this build; an older relay still says "bosun refused the setting".
 11. **Compose by voice on a device** ([the guide](../phone-app.md#compose-by-voice)). Nothing in the Simulator runs
     Siri or Face ID; on the phone, from the `compose-voice` lines in `watch` (`result=`, and `faceid=`, the path
     Face ID took):

@@ -692,6 +692,15 @@ there too, and a refusal that comes anyway says why in bosun's words. It reaches
 the refusal's words with a relay build; its device check is [the next build](docs/design/phone.md#the-next-build)'s
 item 10.
 
+**In review (2026-12-13): the wake without a password** (task:2026-12-13/1xsmb9, branch `wake-helper`, [the
+design](docs/design/control-panel.md#the-wake-without-a-password)). The phone's Edit could change only Awake until:
+the days and the start time move the Mac's wake, which needs `sudo`, and with no terminal bosun asked `sudo -n -l`
+about the exact `pmset` command, which only a hand-written rule for those very values passed. `bosun settings
+allow-wake`, once in Terminal, installs a root-owned helper that runs only `pmset repeat wakeorpoweron` for checked
+days and a time, and a sudoers rule for exactly it; `settings set` then moves the wake with no password, so the phone
+and the app change all three. `--off`, `bosun uninstall` and a `bosun doctor` line go with it. The phone's lock note
+names the command (a TestFlight build). Left: the app's Save still opens Terminal for a wake change.
+
 **In review (2026-12-08): the phone's lines say "you" once** (task:2026-12-08/j56fv8). A task composed on the phone
 reached the orchestrator as "you you sent from the phone (task:..., accepted on the phone): ... (proposal on
 task:...)". Compose's summary now starts at its verb, as every other phone answer's does, the line names no proposal

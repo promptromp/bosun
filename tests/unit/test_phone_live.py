@@ -91,6 +91,18 @@ def test_write_slow_keeps_the_other_part_and_leaves_no_temporary(tmp_path: Path)
     assert [p.name for p in tmp_path.iterdir()] == [phone_live.SLOW_FILE]
 
 
+def test_forget_wake_drops_only_the_wake_answer(tmp_path: Path) -> None:
+    """After `bosun settings allow-wake`: the next report finds the wake due, and asks sudo again."""
+    phone_live.forget_wake(tmp_path)
+    assert not (tmp_path / phone_live.SLOW_FILE).exists()
+    phone_live.write_slow(tmp_path, update=("v2026.12.02", NOW), wake=(True, NOW))
+    phone_live.forget_wake(tmp_path)
+    assert phone_live.read_slow(tmp_path) == {
+        "update": {"at": NOW.isoformat(timespec="seconds"), "available": "v2026.12.02"}
+    }
+    assert phone_live.due(phone_live.read_slow(tmp_path), NOW) == (False, True)
+
+
 def test_write_slow_cut_short_leaves_no_temporary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A write that fails before the rename (a full disk, a refused rename) removes its temporary file."""
     phone_live.write_slow(tmp_path, update=("v2026.12.02", NOW))

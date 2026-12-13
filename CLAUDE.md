@@ -173,7 +173,7 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   (read-only: what the Mac shows, Claude Code's files through `lib/claude_state.py`), `lib/init_plan.py`
   (pure: recommended answers, the config files' text, the plan), `lib/init_wizard.py` (pure over a `Ui`:
   the questions), `lib/init_terminal.py` (the keys and screens) and `lib/init.py` (the CLI: writes the
-  config with backups, trusts the folders, then runs `install.sh`, which runs `set_wake` (`lib/common.sh`), the one place that sets `pmset`; the
+  config with backups, trusts the folders, then runs `install.sh`, which runs `set_wake` (`lib/common.sh`), the one place that sets `pmset` (with `sudo pmset`, or through the wake helper); the
   launchd jobs are rendered and loaded by `lib/common.sh`, which `install.sh` and `bosun update` share).
   `lib/uninstall_detect.py` (read-only: what of bosun is here), `lib/uninstall_plan.py` (pure: what
   goes, what stays, how it reads, by the tables of what bosun's files are in `lib/file_tables.py`), `lib/uninstall_macos.py` (launchd
@@ -263,11 +263,16 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   kickstarts the `.now` job (`now_label`, `templates/launchd-now.plist`, which runs `morning --now`) so that launchd
   and not the app is the parent of what the run starts; the morning logic stays in the `--now` path. `bosun update`
   stays a detached child of the app (a job could boot itself out reloading plists).
-- Settings (`bosun settings get|set`, design: `docs/design/control-panel.md`): `lib/settings.py` (the table of the
-  keys it offers, their checks as `bosun init`'s, the view `get` prints, whose the Mac's wake is, and the write through
-  `init_plan.set_settings` and `init.write_with_backup`) and `libexec/bosun-settings` (the command: what a change needs
-  done, the reload, `sudo pmset` for the wake, the keep-awake, and the put-back when a step fails). The app's Settings
-  window is a view over these two commands.
+- Settings (`bosun settings get|set|allow-wake`, design: `docs/design/control-panel.md`): `lib/settings.py` (the table
+  of the keys it offers, their checks as `bosun init`'s, the view `get` prints, whose the Mac's wake is, and the write
+  through `init_plan.set_settings` and `init.write_with_backup`) and `libexec/bosun-settings` (the command: what a change
+  needs done, the reload, the wake moved through the wake helper or `sudo pmset`, the keep-awake, and the put-back when a
+  step fails; `allow-wake`, which installs the helper and its sudoers rule as root). The app's Settings window is a view
+  over these two commands. The wake helper (design: `docs/design/control-panel.md`, "The wake without a password"):
+  `templates/bosun-wake` (root's, runs only `pmset repeat wakeorpoweron` with checked days and time), `lib/wake_helper.py`
+  (its paths, the sudoers rule's text, the root-ownership check, doctor's line) and `wake_helper_allowed` in
+  `lib/common.sh` (`sudo -n` running its `--check`); `BOSUN_TEST_WAKE_ROOT` (TEST ONLY: the unit tests' scratch
+  environment and the smoke suite set it, and doctor warns) puts both files under a test's folder.
 - The phone relay, bosun's side (`bosun phone report|answer|relay`, design: `docs/design/phone-relay.md`, plan:
   `docs/plans/phone-relay-mac.md`, guide: `docs/phone-app.md`): `libexec/bosun-phone` (the command), `lib/phone_report.py`
   (pure: the report the phone decodes; its sample `phone/Tests/CodecTests/Fixtures/phone-report.json`, written by

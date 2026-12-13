@@ -852,7 +852,7 @@ printf '{"pid":%d,"sessionId":"22222222-0000-0000-0000-000000000001"}' $$ >"$HOM
 # stand-in with a behaviour replace the plain one, and put it back when they are done. fakes_first, which every
 # section and every always_run begins with, stops the run if any of these tools would resolve to anything that
 # is not under this run's folder, for bosun's own PATH (it puts $HOME/.local/bin first) or one a section made.
-FAKED_TOOLS="osascript open caffeinate codesign ditto spctl pmset scutil aws launchctl sudo"
+FAKED_TOOLS="osascript open caffeinate codesign ditto spctl pmset scutil aws launchctl sudo visudo"
 plain_fake() { # <tool> [exit status] [home]
   printf '#!/bin/sh\nexit %s\n' "${2:-0}" >"${3:-$HOME}/.local/bin/$1"
   chmod +x "${3:-$HOME}/.local/bin/$1"
@@ -866,6 +866,12 @@ stand_ins_in() { # <home>: the plain stand-ins in <home>/.local/bin, where bosun
   plain_fake sudo 1 "$1"
 }
 stand_ins_in "$HOME"
+# The wake helper and its sudoers rule (lib/wake_helper.py) under this run's folder, never the real root files:
+# the folders `bosun settings allow-wake` puts them in, the user's here, as root's would be.
+export BOSUN_TEST_WAKE_ROOT="$WORK/wake-root"
+mkdir -p "$BOSUN_TEST_WAKE_ROOT/Library/PrivilegedHelperTools" "$BOSUN_TEST_WAKE_ROOT/etc/sudoers.d"
+chmod 755 "$BOSUN_TEST_WAKE_ROOT" "$BOSUN_TEST_WAKE_ROOT/Library" "$BOSUN_TEST_WAKE_ROOT/Library/PrivilegedHelperTools" \
+  "$BOSUN_TEST_WAKE_ROOT/etc" "$BOSUN_TEST_WAKE_ROOT/etc/sudoers.d"
 fakes_first() { # [home]: with HOME as <home> (the run's, by default)
   local tool path
   for tool in $FAKED_TOOLS; do
@@ -5426,13 +5432,13 @@ stop_keep_awake_leaves_it() { # bosun stop --keep-awake keeps the caffeinate and
 check "bosun stop --keep-awake leaves the caffeinate and its files alone; a plain stop releases them" stop_keep_awake_leaves_it
 plain_fake launchctl 113 # the fake above; this section's alone
 
-section settings "settings (bosun settings get|set: bosun.env through init's writer, the jobs and the wake)" covers 'libexec/bosun-settings,lib/settings.py,lib/run_locked.py,libexec/bosun-init,templates/launchd*.plist'
+section settings "settings (bosun settings get|set|allow-wake: bosun.env through init's writer, the jobs, the wake and its helper)" covers 'libexec/bosun-settings,lib/settings.py,lib/run_locked.py,libexec/bosun-init,templates/launchd*.plist,templates/bosun-wake,lib/wake_helper.py'
 # Its own config, state and launchd label, so what it writes and reloads is its alone; launchd has a job while it
 # has its plist, pmset's repeating event is what $SET_SCHED holds, pmset repeat fails while
 # $WORK/settings-pmset-fails is there, launchctl bootstrap while $WORK/settings-bootstrap-fails is. sudo is sudoers
-# in small: while $WORK/sudo-fails is there every rule needs a password (sudo -v and sudo -n fail), but for pmset
-# while $WORK/sudo-allows-pmset is (a NOPASSWD rule for it); $WORK/sudo-lists-only lets sudo -l say yes to any
-# command (sudoers' listpw: another rule has NOPASSWD) while running one still needs the password.
+# in small: while $WORK/sudo-fails is there every command needs the password (sudo -v and sudo -n fail), but the
+# wake helper where the rule allow-wake writes lets it; run through sudo, the helper is root's (its own --check, then
+# pmset repeat wakeorpoweron: the stand-in), never the real one as root. visudo fails while $WORK/visudo-fails is.
 SET_CFG="$WORK/settings-config"
 SET_STATE="$WORK/settings-state"
 SET_LABEL="com.bosun.smoke-settings"
@@ -5458,19 +5464,33 @@ if [ "\$1 \$2" = "-g sched" ] && [ -s "$SET_SCHED" ]; then cat "$SET_SCHED"; fi
 [ "\$1" != repeat ] || [ ! -e "$WORK/settings-pmset-fails" ] || exit 1
 exit 0
 EOF
+SET_HELPER="$BOSUN_TEST_WAKE_ROOT/Library/PrivilegedHelperTools/bosun-wake"
+SET_RULE="$BOSUN_TEST_WAKE_ROOT/etc/sudoers.d/bosun-wake"
 cat >"$HOME/.local/bin/sudo" <<EOF
 #!/bin/bash
 echo "sudo \$*" >>"$SET_LOG"
 [ "\$1" = -n ] && shift
-needs_password() { [ -e "$WORK/sudo-fails" ] && ! { [ "\$1" = pmset ] && [ -e "$WORK/sudo-allows-pmset" ]; }; }
 case "\$1" in
   -v) [ ! -e "$WORK/sudo-fails" ]; exit ;;
-  -l) ! needs_password "\$2" || [ -e "$WORK/sudo-lists-only" ]; exit ;;
+  -k) exit 0 ;;
 esac
-if needs_password "\$1"; then echo "sudo: a password is required" >&2; exit 1; fi
+if [ -e "$WORK/sudo-fails" ] && ! { [ "\$1" = "$SET_HELPER" ] && grep -qx "#\$(id -u) ALL=(root) NOPASSWD: $SET_HELPER" "$SET_RULE" 2>/dev/null; }; then
+  echo "sudo: a password is required" >&2
+  exit 1
+fi
+if [ "\$1" = "$SET_HELPER" ] && [ "\$2" != --check ]; then
+  shift
+  "$SET_HELPER" --check "\$@" >/dev/null || exit 2
+  exec pmset repeat wakeorpoweron "\$@"
+fi
 exec "\$@"
 EOF
-chmod +x "$HOME/.local/bin/launchctl" "$HOME/.local/bin/pmset" "$HOME/.local/bin/sudo"
+cat >"$HOME/.local/bin/visudo" <<EOF
+#!/bin/bash
+echo "visudo \$*" >>"$SET_LOG"
+[ ! -e "$WORK/visudo-fails" ] && [ "\$1" = -cf ] && grep -qx "#[0-9]* ALL=(root) NOPASSWD: /[^ ]*" "\$2"
+EOF
+chmod +x "$HOME/.local/bin/launchctl" "$HOME/.local/bin/pmset" "$HOME/.local/bin/sudo" "$HOME/.local/bin/visudo"
 settings_cmd() { # <args>: bosun settings with this section's folders and label, and no terminal to ask in
   BOSUN_CONFIG_DIR="$SET_CFG" BOSUN_STATE_DIR="$SET_STATE" BOSUN_LOG_DIR="$SET_STATE/logs" \
     BOSUN_LAUNCHD_LABEL="$SET_LABEL" "$BOSUN" settings "$@" </dev/null
@@ -5500,11 +5520,63 @@ check "... a backup holds bosun.env as it was" bash -c 'grep -qx "BOSUN_START_TI
 check "... the morning job's plist says 09:00, and launchd loaded it" bash -c 'grep -q "<key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer>" "$1" && grep -q "launchctl bootstrap gui/$(id -u) $1" "$2"' _ "$SET_PLIST" "$SET_LOG"
 check "... with no repeating wake, no sudo" bash -c '! grep -q "^sudo" "$1"' _ "$SET_LOG"
 
+# allow-wake, at a terminal (python's pty; the stand-in sudo takes any password): the wake helper and its rule.
+allow_wake() { # [--off]: bosun settings allow-wake with a terminal, its output in $WORK/allow-wake.out
+  python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    env BOSUN_CONFIG_DIR="$SET_CFG" BOSUN_STATE_DIR="$SET_STATE" BOSUN_LOG_DIR="$SET_STATE/logs" \
+    BOSUN_LAUNCHD_LABEL="$SET_LABEL" "$BOSUN" settings allow-wake "$@" </dev/null >"$WORK/allow-wake.out" 2>&1
+}
+allow_wake_said() { grep -qF -- "$1" "$WORK/allow-wake.out" || { tail -3 "$WORK/allow-wake.out" && return 1; }; }
+allow_wake_says() { # <ok|fails> <text> [--off]: allow-wake succeeds or fails, as said, and says <text>
+  local want="$1" text="$2" got=fails
+  shift 2
+  ! allow_wake "$@" || got=ok
+  [ "$got" = "$want" ] || {
+    echo "it $got: $(tail -3 "$WORK/allow-wake.out")"
+    return 1
+  }
+  allow_wake_said "$text"
+}
+helper_files() { # <yes|no>: the helper and its rule there, as allow-wake places them, or neither
+  if [ "$1" = no ]; then
+    [ -z "$(ls -A "${SET_HELPER%/*}")" ] && [ -z "$(ls -A "${SET_RULE%/*}")" ]
+  else
+    cmp -s "$ROOT/templates/bosun-wake" "$SET_HELPER" && [ -x "$SET_HELPER" ] &&
+      [ "$(stat -c %a "$SET_RULE" 2>/dev/null || stat -f %Lp "$SET_RULE")" = 440 ] && grep -qx "#$(id -u) ALL=(root) NOPASSWD: $SET_HELPER" "$SET_RULE" &&
+      [ "$(ls -A "${SET_RULE%/*}")" = bosun-wake ]
+  fi
+}
+check "allow-wake with no terminal is refused, asking for Terminal" fails_with "bosun settings allow-wake asks for your password: run it in Terminal" settings_cmd allow-wake
+check "allow-wake takes no other argument (exit 2)" settings_exits 2 allow-wake --on
+touch "$WORK/sudo-fails"
+check "allow-wake, its password not given, is refused" allow_wake_says fails "sudo was cancelled or failed, so nothing was changed"
+check "... and places nothing" helper_files no
+rm -f "$WORK/sudo-fails"
+chmod 775 "${SET_HELPER%/*}"
+check "allow-wake refuses a folder someone other than root could change" allow_wake_says fails "not putting the wake helper where someone other than root could change it: ${SET_HELPER%/*} can be written by its group or others"
+check "... and places nothing" helper_files no
+chmod 755 "${SET_HELPER%/*}"
+touch "$WORK/visudo-fails"
+check "allow-wake whose rule visudo refuses fails" allow_wake_says fails "visudo refused the rule, so it was not put in place"
+check "... leaving no rule, not even its temporary file" bash -c '! ls -A "$1" | grep -q .' _ "${SET_RULE%/*}"
+rm -f "$WORK/visudo-fails" "$SET_HELPER"
+rmdir "${SET_HELPER%/*}" # as on a new Mac, where no app has installed a helper yet
+: >"$SET_LOG"
+check "allow-wake, at a terminal, sets up the wake helper" allow_wake
+check "... saying so" allow_wake_said "done: bosun moves the Mac's wake without your password, through $SET_HELPER"
+check "... making the helper's folder, 755, where there was none" bash -c '[ "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" = 755 ]' _ "${SET_HELPER%/*}"
+check "... the helper this bosun's, the rule for me alone and exactly it, read-only, nothing else in its folder" helper_files yes
+check "... the rule checked with visudo, then sudo's password forgotten before the helper's check proved the rule" bash -c 'grep -q "^visudo -cf .*/.bosun-wake.new$" "$1" && [ "$(grep -n "^sudo -k" "$1" | cut -d: -f1)" -lt "$(grep -n "^sudo -n .*bosun-wake --check" "$1" | tail -1 | cut -d: -f1)" ]' _ "$SET_LOG"
+check "allow-wake again says it is already set up" allow_wake_says ok "already set up"
+echo "# changed" >>"$SET_HELPER"
+check "allow-wake puts back a helper that is not this bosun's" allow_wake_says ok "done:"
+check "... byte for byte" helper_files yes
+
 settings_cmd set BOSUN_START_TIME=08:00 >/dev/null 2>&1
 pmset_sched "wakepoweron at 8:01AM weekdays only"
 : >"$SET_LOG"
 check "with bosun's wake in pmset, set BOSUN_START_TIME=09:00 succeeds" settings_exits 0 set BOSUN_START_TIME=09:00
-check "... asking sudo first about the very pmset command, then moving the wake with it, sudo -n" bash -c 'grep -qx "sudo -n -l pmset repeat wakeorpoweron MTWRF 09:01:00" "$1" && grep -qx "sudo -n pmset repeat wakeorpoweron MTWRF 09:01:00" "$1" && [ "$(grep -n "^sudo -n -l" "$1" | head -1 | cut -d: -f1)" -lt "$(grep -n "^sudo -n pmset" "$1" | cut -d: -f1)" ]' _ "$SET_LOG"
+check "... checking the wake helper first, with no terminal, then moving the wake through it, sudo -n" bash -c 'grep -qx "sudo -n $2 --check MTWRF 09:01:00" "$1" && grep -qx "sudo -n $2 MTWRF 09:01:00" "$1" && grep -qx "pmset repeat wakeorpoweron MTWRF 09:01:00" "$1" && [ "$(grep -n -- "--check" "$1" | head -1 | cut -d: -f1)" -lt "$(grep -n "^sudo -n $2 MTWRF" "$1" | cut -d: -f1)" ] && ! grep -q "^sudo -v" "$1"' _ "$SET_LOG" "$SET_HELPER"
 
 # A step after the write that fails puts bosun.env back from the backup the write made, and the jobs with it.
 pmset_sched "wakepoweron at 9:01AM weekdays only"
@@ -5536,30 +5608,31 @@ check "... and the wake was never moved (sudo was asked, pmset never ran)" bash 
 rm -f "$WORK/settings-bootstrap-fails"
 settings_cmd set BOSUN_START_TIME=09:00 >/dev/null 2>&1 # the jobs loaded again
 touch "$WORK/sudo-fails"
-check "when sudo needs a password for pmset, set is refused" fails_with "moving the Mac's wake needs your password: run this in Terminal" settings_cmd set BOSUN_START_TIME=10:00
-check "... and bosun.env is unchanged" cmp -s "$SET_CFG/bosun.env" "$WORK/settings-before.env"
-check "... as an object with --json too, exit 1" settings_exits 1 set BOSUN_START_TIME=10:00 --json
-check "... that says why" settings_has 'd == {"contract": 1, "error": "moving the Mac'"'"'s wake needs your password: run this in Terminal"}'
-touch "$WORK/sudo-lists-only"
 : >"$SET_LOG"
-check "when sudo -l allows pmset but running it needs a password, set fails (exit 1)" settings_exits 1 set BOSUN_START_TIME=10:00
-check "... in one line saying bosun.env and the jobs were put back, and bosun.env is byte for byte as before" put_back_said "pmset did not take the new wake (pmset failed), so bosun.env and the jobs were put back as they were"
-check "... having run pmset only through sudo -n, which never asks" bash -c 'grep -qx "sudo -n pmset repeat wakeorpoweron MTWRF 10:01:00" "$1" && ! grep -q "^sudo pmset" "$1"' _ "$SET_LOG"
-check "... and the morning job is back at 09:00" morning_at_nine
-rm -f "$WORK/sudo-lists-only"
-touch "$WORK/sudo-allows-pmset"
-: >"$SET_LOG"
-check "with a NOPASSWD rule for just pmset, where sudo -v needs a password, set moves the wake" settings_exits 0 set BOSUN_START_TIME=10:00
-check "... with sudo -n pmset, after the write" bash -c 'grep -qx "sudo -n pmset repeat wakeorpoweron MTWRF 10:01:00" "$1" && ! grep -q "^sudo -n -v" "$1" && grep -qx "BOSUN_START_TIME=\"10:00\"" "$2"' _ "$SET_LOG" "$SET_CFG/bosun.env"
-rm -f "$WORK/sudo-allows-pmset" "$WORK/sudo-fails"
+check "with the wake helper's rule, where every other command needs the password, set moves the wake" settings_exits 0 set BOSUN_START_TIME=10:00
+check "... through the helper, with sudo -n, after the write" bash -c 'grep -qx "sudo -n $3 MTWRF 10:01:00" "$1" && grep -qx "pmset repeat wakeorpoweron MTWRF 10:01:00" "$1" && ! grep -q "^sudo -v" "$1" && grep -qx "BOSUN_START_TIME=\"10:00\"" "$2"' _ "$SET_LOG" "$SET_CFG/bosun.env" "$SET_HELPER"
 pmset_sched "wakepoweron at 10:01AM weekdays only"
-settings_cmd set BOSUN_START_TIME=09:00 >/dev/null 2>&1
+rm -f "$WORK/sudo-fails"
+check "allow-wake --off takes the helper and its rule away" allow_wake_says ok "taken away: moving the Mac's wake needs your password again" --off
+check "... both" helper_files no
+check "allow-wake --off again has nothing to take away" allow_wake_says ok "nothing to take away" --off
+cp "$SET_CFG/bosun.env" "$WORK/settings-before.env"
+touch "$WORK/sudo-fails"
+: >"$SET_LOG"
+check "without the wake helper and with no terminal, set is refused, naming allow-wake" fails_with "moving the Mac's wake needs your password: run this in Terminal, or once there: bosun settings allow-wake" settings_cmd set BOSUN_START_TIME=09:00
+check "... and bosun.env is unchanged, and nothing ran as root" bash -c 'cmp -s "$1" "$2" && ! grep -q "^pmset repeat" "$3" && ! grep -q "^sudo -n" "$3"' _ "$SET_CFG/bosun.env" "$WORK/settings-before.env" "$SET_LOG"
+check "... as an object with --json too, exit 1" settings_exits 1 set BOSUN_START_TIME=09:00 --json
+check "... that says why" settings_has 'd == {"contract": 1, "error": "moving the Mac'"'"'s wake needs your password: run this in Terminal, or once there: bosun settings allow-wake"}'
+rm -f "$WORK/sudo-fails"
+check "a sudo password remembered from before is no way round it: still refused with no terminal" fails_with "run this in Terminal, or once there: bosun settings allow-wake" settings_cmd set BOSUN_START_TIME=09:00
+allow_wake >/dev/null 2>&1
+check "with the wake helper set up again, set moves the wake back to 09:01" settings_exits 0 set BOSUN_START_TIME=09:00
 
 pmset_sched "wakepoweron at 6:30AM every day"
 : >"$SET_LOG"
 check "with another app's wake, set --json changes bosun.env" settings_exits 0 set BOSUN_DAYS=MTWRFS --json
 check "... and says the other wake was left as it is, which pmset never touched" bash -c 'python3 -c "import json, sys; d = json.load(open(sys.argv[1])); sys.exit(0 if d[\"changed\"] == {\"BOSUN_DAYS\": [\"MTWRF\", \"MTWRFS\"]} and \"left as it is\" in d[\"notes\"][0] else 1)" "$1" && ! grep -q "pmset repeat" "$2"' _ "$WORK/settings.out" "$SET_LOG"
-replaced_wake() { settings_cmd set BOSUN_DAYS=MTWRFSU --replace-wake >/dev/null 2>&1 && grep -qx "sudo -n pmset repeat wakeorpoweron MTWRFSU 09:01:00" "$SET_LOG"; }
+replaced_wake() { settings_cmd set BOSUN_DAYS=MTWRFSU --replace-wake >/dev/null 2>&1 && grep -qx "sudo -n $SET_HELPER MTWRFSU 09:01:00" "$SET_LOG"; }
 check "... and with --replace-wake it is replaced" replaced_wake
 rm -f "$SET_SCHED"
 
@@ -5650,7 +5723,9 @@ rm -f "$HOME"/Library/LaunchAgents/"$SET_LABEL"*.plist
 plain_fake launchctl 113
 plain_fake pmset 0
 plain_fake sudo 1
+plain_fake visudo 1
 plain_fake caffeinate 0
+rm -f "$SET_HELPER" "$SET_RULE"
 
 section console "console (local server on a free port, fixture ledger)" covers 'libexec/bosun-console,libexec/bosun-kg,console/**,tests/fixtures/console/**,tests/fixtures/knowledge/**,lib/console_*.py,libexec/bosun-ledger'
 CONSOLE_STATE="$WORK/console-state"
@@ -6634,7 +6709,7 @@ assert job.get("ProcessType") == "Interactive", job.get("ProcessType")
     fail_check "the fake curl and the stand-ins for ditto, codesign, spctl, osascript, open, swift and iconutil are not first on PATH; skipped the app tests"
   fi
 
-  section uninstall "uninstall (fake launchctl, pmset and sudo, test label)" needs install,app covers 'uninstall.sh,install.sh,lib/claude_state.py,lib/hook.py,libexec/bosun-uninstall,libexec/bosun-trust,templates/launchd*.plist'
+  section uninstall "uninstall (fake launchctl, pmset and sudo, test label)" needs install,app covers 'uninstall.sh,install.sh,lib/claude_state.py,lib/hook.py,libexec/bosun-uninstall,libexec/bosun-trust,templates/launchd*.plist,lib/uninstall*.py,lib/wake_helper.py,templates/bosun-wake'
   # Its own session and state: it would otherwise stop and delete what the rest of this run uses.
   un() {
     BOSUN_CONFIG_DIR="$INSTALL_CFG" BOSUN_STATE_DIR="$WORK/un-state" BOSUN_LOG_DIR="$WORK/un-state/logs" \
@@ -6648,8 +6723,15 @@ assert job.get("ProcessType") == "Interactive", job.get("ProcessType")
   check "uninstall will not start with no terminal to ask on" fails_with "no terminal" un_with_no_terminal
   check "... or from inside the session it would stop" fails_with "another terminal" un_in_its_tmux
   check "... or with an option it does not know" bash -c '"$1" uninstall --bogus >/dev/null 2>&1; [ $? -eq 2 ]' _ "$BOSUN"
+  # The wake helper and its rule, as bosun settings allow-wake places them (under this run's test root).
+  UN_HELPER="$BOSUN_TEST_WAKE_ROOT/Library/PrivilegedHelperTools/bosun-wake"
+  UN_RULE="$BOSUN_TEST_WAKE_ROOT/etc/sudoers.d/bosun-wake"
+  cp "$ROOT/templates/bosun-wake" "$UN_HELPER"
+  python3 "$ROOT/lib/wake_helper.py" rule --uid "$(id -u)" >"$UN_RULE"
   un_plan="$(un --dry-run 2>&1)"
   check "--dry-run says what it would remove" contains "$un_plan" "launchd job $BOSUN_LAUNCHD_LABEL"
+  check "... and the wake helper's sudoers rule, with sudo" contains "$un_plan" "the wake helper's sudoers rule, $UN_RULE (sudo rm, which may ask for your password)"
+  check "... and the wake helper" contains "$un_plan" "the wake helper, $UN_HELPER (sudo rm)"
   check "... and lists the menu bar app" contains "$un_plan" "the menu bar app, ~/Applications/bosun.app (it is asked to quit first)"
   check "... and its Open at Login job" contains "$un_plan" "launchd job $BOSUN_LAUNCHD_LABEL.app"
   check "... and the job that runs the morning run now" contains "$un_plan" "launchd job $BOSUN_LAUNCHD_LABEL.now"
@@ -6718,6 +6800,8 @@ for line in sys.stdin:
   check "... and leaves the one that holds a worktree, saying why" bash -c '
     [ -d "$1/billing.worktrees/fix-qty" ] && grep -A1 "^  $1/billing.worktrees\$" <<<"$2" | grep -q "unfinished work"' _ "$UN_WORKTREES" "$UN_OUT"
   check "... cancels its wake, through sudo" grep -q "sudo .*pmset repeat cancel" "$WORK/system.log"
+  check "... removes the wake helper's rule, then the helper, through sudo" bash -c '[ ! -e "$2" ] && [ ! -e "$3" ] &&
+    [ "$(grep -n "^sudo .*rm -f $2\$" "$1" | cut -d: -f1)" -lt "$(grep -n "^sudo .*rm -f $3\$" "$1" | cut -d: -f1)" ]' _ "$WORK/system.log" "$UN_RULE" "$UN_HELPER"
   check "... says it is done" contains "$UN_OUT" "bosun is uninstalled"
   check "... says where your settings are" contains "$UN_OUT" "your settings: bosun.env"
   check "... leaves a checkout you made" test -x "$ROOT/bin/bosun"

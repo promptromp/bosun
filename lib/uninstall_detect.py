@@ -19,6 +19,7 @@ import init_plan
 import install_paths
 import uninstall_macos
 import versions
+import wake_helper
 from agent_files import read_object
 from agent_state import AGENTS
 from checkout_work import Checkout, entries
@@ -289,6 +290,17 @@ def relay_folder() -> str:
     return str(folder) if folder.is_dir() and not folder.is_symlink() else ""
 
 
+def wake_helper_files(env: Mapping[str, str]) -> tuple[str, str]:
+    """(the sudoers rule, the helper) that `bosun settings allow-wake` put in place, each "" when it is not
+    there. The rule is root's and 0440: it can be seen, not read."""
+    where = wake_helper.paths(env)
+
+    def there(path: str) -> str:
+        return path if os.path.lexists(path) else ""
+
+    return there(where.rule), there(where.helper)
+
+
 def detect(env: Mapping[str, str], root: Path) -> Facts:
     config_dir = Path(env.get("BOSUN_CONFIG_DIR") or Path.home() / ".config" / "bosun")
     state_dir = Path(env.get("BOSUN_STATE_DIR") or Path.home() / ".local" / "state" / "bosun")
@@ -297,6 +309,7 @@ def detect(env: Mapping[str, str], root: Path) -> Facts:
     found, roots = installed(root), install_roots(root)
     app, app_other = app_state(root)
     code = Path(found.code.root)
+    wake_rule, helper = wake_helper_files(env)
     return Facts(
         home=str(Path.home()),
         checkout=found.code,
@@ -313,6 +326,8 @@ def detect(env: Mapping[str, str], root: Path) -> Facts:
         app_leftovers=app_leftovers(),
         relay=relay_folder(),
         repeating=uninstall_macos.repeating_events(),
+        wake_rule=wake_rule,
+        wake_helper=helper,
         wake_at=wake_at(env),
         days=env.get("BOSUN_DAYS", ""),
         link=own_link(roots),

@@ -89,6 +89,7 @@ impacted_map = [
     "orchestrator/**=tests/unit/test_learn.py",
     "orchestrator/**=tests/unit/test_task_table.py",
     "templates/*=bin/bosun",
+    "templates/*=tests/unit/test_wake_helper.py",
     "console/*=bin/bosun",
     "console/*=tests/unit/test_app_icons.py",
     "console/*=tests/unit/test_console_server.py",
@@ -123,6 +124,7 @@ impacted_map = [
     # What a test reads of bosun's programs to hold a constant to it (the watchdog job's interval), or a
     # command's usage to its table (the watchdog's checks).
     "lib/common.sh=tests/unit/test_menu_status.py",
+    "lib/common.sh=tests/unit/test_wake_helper.py",
     "libexec/bosun-watchdog=tests/unit/test_watchdog_usage.py",
     # The docs: bosun's code never reads them. A change counts as one to the site (mkdocs.yml),
     # whose change selects the tests that read a page.

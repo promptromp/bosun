@@ -1,4 +1,5 @@
-"""What `bosun uninstall` has to undo that only macOS knows about: launchd's jobs and pmset's repeating wake.
+"""What `bosun uninstall` has to undo that only macOS knows about: launchd's jobs, pmset's repeating wake and
+the wake helper's two root files.
 install.sh does the other half. Another OS would be another module with these functions. Design:
 docs/design/uninstall.md.
 """
@@ -94,3 +95,10 @@ def cancel_wake(*, can_ask: bool) -> bool:
     bosun's wake is the only one. Without a terminal, sudo must not wait for a password nobody can type."""
     sudo = ["sudo"] if can_ask else ["sudo", "-n"]
     return subprocess.run([*sudo, "pmset", "repeat", "cancel"], check=False).returncode == 0
+
+
+def remove_root_file(path: str, *, can_ask: bool) -> bool:
+    """A file of root's that bosun put in place (the wake helper, its sudoers rule), removed with sudo rm -f;
+    without a terminal, sudo -n, which never waits for a password."""
+    sudo = ["sudo"] if can_ask else ["sudo", "-n"]
+    return subprocess.run([*sudo, "rm", "-f", path], check=False).returncode == 0

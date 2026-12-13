@@ -288,9 +288,11 @@ and the two times. **Review** stays off until something differs from what the Ma
 opens the command sheet, which names only what you changed ("Home will change its schedule: days Mon–Sat, starts at
 09:05.") and sends it with Face ID. Back returns to the editor; Close closes both. While a change to the wake needs the
 Mac's password, Days and Starts at keep their values with a lock beside them, on the page and in the editor, and the
-note under them says what to do; Awake until can still change. If the Mac refuses a change anyway (its report was
-older than its settings), the sheet says why in bosun's words, such as "Failed: moving the Mac's wake needs your
-password: run this in Terminal". Start at login stays a switch on the page.
+note under them says what to do; Awake until can still change. Run `bosun settings allow-wake` once in Terminal on
+the Mac ([the wake without a password](commands.md#the-wake-without-a-password)), and its next report unlocks all
+three. If the Mac refuses a change anyway (its report was older than its settings), the sheet says why in bosun's
+words, such as "Failed: moving the Mac's wake needs your password: run this in Terminal, or once there: bosun
+settings allow-wake". Start at login stays a switch on the page.
 
 "Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
 and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and
