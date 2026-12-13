@@ -690,10 +690,11 @@ bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
 - **Without a terminal** to ask in, `set` moves the wake only through the wake helper: it first runs the helper's
   check through sudo for the new days and start (`sudo -n /Library/PrivilegedHelperTools/bosun-wake --check <days>
   <HH:MM:00>`, which runs nothing as root and fails at once where sudo would want a password), then the helper
-  itself with `sudo -n`. A `NOPASSWD` rule of your own for `pmset` is not used: a rule for an exact `pmset` command
-  line allows only the days and the time it names, so it would stop working at the first change, and `sudo -n -l`,
-  which could ask about it, says yes to any command a rule allows, with a password too, as soon as one of your rules
-  has `NOPASSWD` (sudoers' `listpw`).
+  itself with `sudo -n`. Without the helper it is refused, even where a `NOPASSWD` rule of your own (for `pmset`,
+  or for everything) would let `sudo -n pmset` run: a rule for an exact `pmset` command line allows only the days
+  and the time it names, so it would stop working at the first change, and `sudo -n -l`, which could ask about it,
+  says yes to any command a rule allows, with a password too, as soon as one of your rules has `NOPASSWD` (sudoers'
+  `listpw`).
 - **Whose wake it is.** pmset keeps one repeating event. The wake is bosun's only when `pmset -g sched` shows exactly
   the one bosun sets: `wakepoweron`, at the start time plus `BOSUN_WAKE_DELAY_MINUTES`, on `BOSUN_DAYS`. pmset names
   every day, weekdays, weekends and a single day, and prints any other days only as "Some days": such a wake at

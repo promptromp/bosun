@@ -108,7 +108,9 @@ above has a deliberately broken copy that the unit tests must fail.
 ## The order
 
 The wake first, then the wake helper's sudoers rule and the helper (`bosun settings allow-wake`'s, root's, removed
-with `sudo rm -f`, the rule first so that it never names a missing file), as the steps that may ask for your password;
+with `sudo rm -f`, the rule first so that it never names a missing file; `/Library/PrivilegedHelperTools`, which
+`allow-wake` makes on a Mac that had none, stays, as macOS's own folder for other apps' helpers), as the steps that may
+ask for your password;
 the rest then runs unattended. The jobs before the
 windows, because the watchdog would bring those back, and the menu bar app (`~/Applications/bosun.app`, asked to
 quit by its bundle id first, then checked once more to still be the publisher's app, right before it is deleted)

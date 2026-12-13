@@ -429,7 +429,8 @@ If Homebrew refuses the tap, it wants to be told you trust it. These two are eno
   time and no space until it writes, so keep 10 GB or so free for a run. `du` double-counts clones:
   trust `df`.
 - **It is a stranger's Mac, not yours.** The login is `admin`, password `admin`, with passwordless `sudo`
-  and ssh on. Never put a real token in one by hand, and never push an image you logged in to. `live` is the
+  (for running a command: `sudo -v` still asks, as sudoers' `verifypw` wants every rule of yours `NOPASSWD`, so a
+  test types the password where bosun runs `sudo -v`, as the `wake-helper` part does) and ssh on. Never put a real token in one by hand, and never push an image you logged in to. `live` is the
   one exception, and how it handles its keys is below.
 - **It cannot sleep.** `pmset sleepnow` fails in a macOS guest (`error 0xe00002e2`), and `tart suspend` is
   no stand-in: launchd did not catch up on a job that fell due while the VM was frozen. To check a job's
