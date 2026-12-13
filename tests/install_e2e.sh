@@ -184,14 +184,29 @@ wait $!
 # shows the rule is sudo -l's list and visudo, not that sudo -n runs it; the settings then move the wake through it.
 # sudo -v still asks for the password here (sudoers' verifypw: every rule of mine must be NOPASSWD, and the
 # admin group's is not), as it would on your Mac: it is typed, admin.
-wake_helper_ran() { # <the start, HH:MM>: bosun settings set moved the wake there, through the helper, with no terminal
-  "$1" settings set BOSUN_START_TIME="$2" </dev/null >"$3" 2>&1 &&
-    grep -qF "setting repeating wake: sudo -n /Library/PrivilegedHelperTools/bosun-wake MTWRFSU $2" "$3"
+wake_of() { # <start, HH:MM>: the wake bosun sets for it (a minute later: BOSUN_WAKE_DELAY_MINUTES), as the helper
+  # takes it and as pmset -g sched prints it ("07:16:00 7:16AM")
+  python3 -c 'import datetime, sys
+t = datetime.datetime.strptime(sys.argv[1], "%H:%M") + datetime.timedelta(minutes=1)
+hour = t.hour - 12 if t.hour > 12 else t.hour
+print(t.strftime("%H:%M:00"), "%d:%02d%s" % (hour, t.minute, "AM" if t.hour < 12 else "PM"))' "$1"
+}
+wake_helper_ran() { # <bosun> <days> <the start, HH:MM> <log>: bosun settings set, with no terminal, moved the wake
+  # through the helper
+  if ! "$1" settings set BOSUN_START_TIME="$3" </dev/null >"$4" 2>&1 ||
+    ! grep -qF "setting repeating wake: sudo -n /Library/PrivilegedHelperTools/bosun-wake $2 $(wake_of "$3" | cut -d" " -f1)" "$4"; then
+    cat "$4"
+    pmset -g sched
+    return 1
+  fi
 }
 wake_helper_for_real() {
   local bosun="$HOME/.local/bin/bosun" helper=/Library/PrivilegedHelperTools/bosun-wake rule=/etc/sudoers.d/bosun-wake
-  local out="$OUT/allow-wake.txt"
-  echo "the wake helper: bosun settings allow-wake, for real"
+  local out="$OUT/allow-wake.txt" days start wake label
+  days="$("$bosun" settings get --json | jq -r .settings.BOSUN_DAYS.value)"
+  start="$("$bosun" settings get --json | jq -r .settings.BOSUN_START_TIME.value)"
+  read -r wake label <<<"$(wake_of "$start")"
+  echo "the wake helper: bosun settings allow-wake, for real (bosun wakes the Mac at $label, $days)"
   echo "  note  $(sudo -V | head -1)"
   check "allow-wake, in a real terminal, asks for the password once and sets it up (exit 0)" python3 \
     "$ROOT/tests/sandbox/drive.py" "$out" "Password:" "admin<enter>" "done: bosun moves" "" -- "$bosun" settings allow-wake
@@ -200,7 +215,7 @@ wake_helper_for_real() {
     [ "$(stat -f "%u %Lp" "$1")" = "0 755" ] && cmp -s "$2" "$1" && [ "$(stat -f %u "${1%/*}")" = 0 ] &&
       [ -z "$(find "${1%/*}" -maxdepth 0 -perm -0022)" ]' _ "$helper" "$HOME/.local/share/bosun/templates/bosun-wake"
   check "... the rule root's, 440, for me and exactly the helper" bash -c '
-    [ "$(stat -f "%u %Lp" "$1")" = "0 440" ] && grep -qx "#$(id -u) ALL=(root) NOPASSWD: $2" "$1"' _ "$rule" "$helper"
+    [ "$(stat -f "%u %Lp" "$1")" = "0 440" ] && sudo grep -qx "#$(id -u) ALL=(root) NOPASSWD: $2" "$1"' _ "$rule" "$helper"
   check "... which sudo reads: visudo -cf passes it, and sudo -l lists it" bash -c '
     sudo visudo -cf "$2" >/dev/null && sudo -l | grep -qF "NOPASSWD: $1"' _ "$helper" "$rule"
   check "... nothing left beside them" bash -c '[ ! -e "$1/.bosun-wake.new" ] && [ ! -e "$2/.bosun-wake.new" ]' _ "${helper%/*}" "${rule%/*}"
@@ -221,13 +236,13 @@ wake_helper_for_real() {
     echo "  note  pmset repeat refuses a second event after the first: $(tr '\n' ' ' <"$OUT/pmset-two.txt")"
   fi
   sudo pmset repeat cancel
-  check "the helper puts bosun's wake back: 7:16AM, alone" bash -c '
-    sudo -n "$1" MTWRFSU 07:16:00 && [ "$(pmset -g sched | grep -i -A3 repeating | grep -ci "at ")" = 1 ] &&
-      pmset -g sched | grep -i -A3 repeating | grep -q "wakepoweron at 7:16AM every day"' _ "$helper"
-  check "bosun settings set, with no terminal, moves bosun's wake through the helper" wake_helper_ran "$bosun" 07:20 "$OUT/set-wake.txt"
-  check "... to 7:21AM" bash -c 'pmset -g sched | grep -i -A3 repeating | grep -q "7:21AM every day"'
-  check "... and back to 07:15 (7:16AM)" bash -c '
-    "$1" settings set BOSUN_START_TIME=07:15 </dev/null >/dev/null 2>&1 && pmset -g sched | grep -i -A3 repeating | grep -q "7:16AM every day"' _ "$bosun"
+  check "the helper puts bosun's wake back: $label, alone" bash -c '
+    sudo -n "$1" "$2" "$3" && [ "$(pmset -g sched | grep -i -A3 repeating | grep -ci "at ")" = 1 ] &&
+      pmset -g sched | grep -i -A3 repeating | grep -q "wakepoweron at $4 "' _ "$helper" "$days" "$wake" "$label"
+  check "bosun settings set, with no terminal, moves bosun's wake through the helper" wake_helper_ran "$bosun" "$days" 05:20 "$OUT/set-wake.txt"
+  check "... to 5:21AM" bash -c 'pmset -g sched | grep -i -A3 repeating | grep -q "wakepoweron at 5:21AM "'
+  check "... and back to $start ($label)" bash -c '
+    "$1" settings set BOSUN_START_TIME="$2" </dev/null >/dev/null 2>&1 && pmset -g sched | grep -i -A3 repeating | grep -q "wakepoweron at $3 "' _ "$bosun" "$start" "$label"
   check "allow-wake --off takes both away" python3 "$ROOT/tests/sandbox/drive.py" "$OUT/allow-off.txt" \
     "Password:" "admin<enter>" "taken away" "" -- "$bosun" settings allow-wake --off
   check "... both gone, and sudo -l no longer lists it" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ] && ! sudo -l | grep -qF "$1"' _ "$helper" "$rule"
