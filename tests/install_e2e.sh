@@ -202,14 +202,18 @@ wake_helper_ran() { # <bosun> <days> <the start, HH:MM> <log>: bosun settings se
 }
 wake_helper_for_real() {
   local bosun="$HOME/.local/bin/bosun" helper=/Library/PrivilegedHelperTools/bosun-wake rule=/etc/sudoers.d/bosun-wake
-  local out="$OUT/allow-wake.txt" days start wake label
+  local out="$OUT/allow-wake.txt" days start wake label ask=()
+  # sudo asks for the password where it needs one: the Tart VM's sudo -v does (sudoers' verifypw), a GitHub
+  # runner's never does (NOPASSWD for everything), so the password is typed only where sudo -n -v cannot pass.
+  sudo -k
+  sudo -n -v 2>/dev/null || ask=("Password:" "admin<enter>")
   days="$("$bosun" settings get --json | jq -r .settings.BOSUN_DAYS.value)"
   start="$("$bosun" settings get --json | jq -r .settings.BOSUN_START_TIME.value)"
   read -r wake label <<<"$(wake_of "$start")"
   echo "the wake helper: bosun settings allow-wake, for real (bosun wakes the Mac at $label, $days)"
   echo "  note  $(sudo -V | head -1)"
-  check "allow-wake, in a real terminal, asks for the password once and sets it up (exit 0)" python3 \
-    "$ROOT/tests/sandbox/drive.py" "$out" "Password:" "admin<enter>" "done: bosun moves" "" -- "$bosun" settings allow-wake
+  check "allow-wake, in a real terminal, asks for the password once (where sudo asks) and sets it up (exit 0)" python3 \
+    "$ROOT/tests/sandbox/drive.py" "$out" ${ask[@]+"${ask[@]}"} "done: bosun moves" "" -- "$bosun" settings allow-wake
   cat "$out"
   check "... the helper root's, 755, this bosun's byte for byte, in a folder of root's (made, on a new Mac)" bash -c '
     [ "$(stat -f "%u %Lp" "$1")" = "0 755" ] && cmp -s "$2" "$1" && [ "$(stat -f %u "${1%/*}")" = 0 ] &&
@@ -244,10 +248,10 @@ wake_helper_for_real() {
   check "... and back to $start ($label)" bash -c '
     "$1" settings set BOSUN_START_TIME="$2" </dev/null >/dev/null 2>&1 && pmset -g sched | grep -i -A3 repeating | grep -q "wakepoweron at $3 "' _ "$bosun" "$start" "$label"
   check "allow-wake --off takes both away" python3 "$ROOT/tests/sandbox/drive.py" "$OUT/allow-off.txt" \
-    "Password:" "admin<enter>" "taken away" "" -- "$bosun" settings allow-wake --off
+    ${ask[@]+"${ask[@]}"} "taken away" "" -- "$bosun" settings allow-wake --off
   check "... both gone, and sudo -l no longer lists it" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ] && ! sudo -l | grep -qF "$1"' _ "$helper" "$rule"
   check "allow-wake again, for the uninstall to take away" python3 "$ROOT/tests/sandbox/drive.py" "$OUT/allow-wake-last.txt" \
-    "Password:" "admin<enter>" "done: bosun moves" "" -- "$bosun" settings allow-wake
+    ${ask[@]+"${ask[@]}"} "done: bosun moves" "" -- "$bosun" settings allow-wake
 }
 
 # The tools `bosun app` runs (docs/design/menu-bar.md), for real, on a bundle made here. No Developer ID is on
