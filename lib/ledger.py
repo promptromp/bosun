@@ -2213,7 +2213,15 @@ def cmd_propose(args: argparse.Namespace) -> str:
         if existing and same_pending(existing, action, spec):
             return same_proposal_again(item, existing, recap)
         moved = set_proposal(item, action, spec, recap)
-    then = f". Once I approve it: bosun ledger approve '{args.id}' --quote '<my exact words>'" if spec else ""
+    then = f". Once I approve it: bosun ledger approve '{args.id}' --quote '<my exact words>'"
+    if (
+        not spec
+    ):  # a plan: my yes recorded the same way, then it is carried out and closed; outreach needs its call
+        then = (
+            ""
+            if is_outreach(item)
+            else f"{then}, then carry it out and: bosun ledger resolve '{args.id}' done"
+        )
     return f"ok: proposal pending on {args.id}{moved}{then}"
 
 
@@ -2304,10 +2312,42 @@ def learning_yes(item_id: str, quote: str | None) -> str:
     return f"my yes: '{words}'"
 
 
+PROPOSE_FIRST = (
+    "bosun ledger propose '{id}' --send slack --channel <id> [--thread <ts>] --text - <<'EOF' (or --run "
+    "'<command>', or --tool <tool> --args-json -)"
+)
+
+
+def approvable(item: Item) -> dict[str, Any]:
+    """<item>'s pending proposal that `ledger approve` records my yes to: an exact call (its spec), or a plan
+    (one with no spec, plan_approval). Refused: no proposal, a learning change with no spec (bosun learn apply
+    --quote), outreach with no exact message, and a call whose approval was used."""
+    item_id = item["id"]
+    proposal: dict[str, Any] | None = item.get("proposal")
+    if not proposal:
+        raise LedgerError(
+            f"{item_id} has no pending proposal; propose it first: {PROPOSE_FIRST.format(id=item_id)}"
+        )
+    if not proposal.get("spec") and item["kind"] == LEARNING_KIND:
+        raise LedgerError(
+            f"{item_id} is a learning proposal: record my yes with bosun learn apply '{item_id}' --quote "
+            "'<my words of yes>' (or done for a change made by hand)"
+        )
+    if not proposal.get("spec") and is_outreach(item):
+        raise LedgerError(
+            f"{item_id} has no pending proposal with an action spec; propose the exact call first: "
+            + PROPOSE_FIRST.format(id=item_id)
+        )
+    if (proposal.get("approval") or {}).get("used_at"):
+        raise LedgerError(f"{item_id}'s approval was already used; propose it again for another call")
+    return proposal
+
+
 def cmd_approve(args: argparse.Namespace) -> str:
-    """Record my approval of the pending proposal's action spec, quoting my words; the guard lets
-    exactly that call through once (lib/approvals.py). From an agent's session, a quote the guard would
-    not take is refused here (check_approval_quote)."""
+    """Record my approval of the pending proposal, quoting my words: of its action spec, which the guard lets
+    through exactly once (lib/approvals.py), or of a plan with no spec, which is then carried out and closed
+    with `ledger resolve <id> done`. From an agent's session, a quote the guard would not take is refused
+    here (check_approval_quote), for a plan too."""
     quote = approvals.normalize(args.quote)
     if not quote or len(quote) > MAX_QUOTE_LENGTH:
         raise LedgerError(
@@ -2316,20 +2356,22 @@ def cmd_approve(args: argparse.Namespace) -> str:
     session = approving_session()
     with locked_ledger(write=True) as ledger:
         item = get_item(ledger, args.id)
-        proposal = item.get("proposal")
-        if not proposal or not proposal.get("spec"):
-            raise LedgerError(
-                f"{args.id} has no pending proposal with an action spec; propose the exact call first: "
-                f"bosun ledger propose '{args.id}' --send slack --channel <id> [--thread <ts>] --text - "
-                "<<'EOF' (or --run '<command>', or --tool <tool> --args-json -)"
-            )
-        if (proposal.get("approval") or {}).get("used_at"):
-            raise LedgerError(f"{args.id}'s approval was already used; propose it again for another call")
-        approval = {"at": now(), "quote": quote, "hash": approvals.spec_hash(proposal["spec"])}
+        proposal = approvable(item)
+        spec = proposal.get("spec")
+        approval = (
+            {"at": now(), "quote": quote, "hash": approvals.spec_hash(spec)}
+            if spec
+            else approvals.plan_approval(now(), str(proposal["action"]), quote)
+        )
         checked = check_approval_quote(item, approval, session)
         proposal["approval"] = approval
         verified = {approvals.VERIFIED_KEY: approval["at"]} if checked else {}
         record(item, approvals.APPROVED_EVENT, quote, action=proposal["action"], **verified)
+    if not spec:
+        return (
+            f"ok: {args.id}'s plan approved ('{quote}'); carry it out, proposing each outward call it needs "
+            f"with its exact call, then: bosun ledger resolve '{args.id}' done"
+        )
     return f"ok: {args.id} approved ('{quote}'); make exactly the proposed call now"
 
 

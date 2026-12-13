@@ -890,21 +890,24 @@ def proposal_status(proposal: dict[str, Any] | None) -> str | None:
 
 
 def approval_holds(proposal: dict[str, Any]) -> bool:
-    """Whether the proposal's approval is for this very proposal: its spec's hash, or for a phone approval
-    of one with no spec (a learning change), its exact text's."""
+    """Whether the proposal's approval is for this very proposal: its spec's hash, or for one with no spec
+    (a learning change on the phone, a plan on the phone or in chat: plan_approval), its exact text's."""
     approval, spec = proposal.get("approval") or {}, proposal.get("spec")
     if not approval:
         return False
     if spec:
         return bool(approval.get("hash") == spec_hash(spec))
     text = str(proposal.get("action") or "")
-    return is_phone_approval(approval) and approval.get("hash") == text_hash(text)
+    yes = is_phone_approval(approval) or bool(approval.get("quote"))
+    return yes and approval.get("hash") == text_hash(text)
 
 
 PHONE_APPROVED_LABEL = "approved on the phone, not yet made"
 # A yes on the phone to a proposal with no spec (a learning change, a plan on a task), tied to its text: the
 # item's kind says what carrying it out is (bosun learn apply|done; the plan, then ledger resolve done).
 PHONE_APPROVED_TEXT_LABEL = "approved on the phone, not yet carried out"
+# The same yes to a plan given in chat (`ledger approve` on a proposal with no spec: plan_approval).
+APPROVED_TEXT_LABEL = "approved, not yet carried out"
 
 
 def proposal_label(proposal: dict[str, Any] | None) -> str:
@@ -914,9 +917,18 @@ def proposal_label(proposal: dict[str, Any] | None) -> str:
     grant = used_grant(proposal) or {}
     if grant.get("failed"):
         return FAILED_LABEL
-    if status == APPROVED_UNUSED and is_phone_approval((proposal or {}).get("approval")):
-        return PHONE_APPROVED_LABEL if (proposal or {}).get("spec") else PHONE_APPROVED_TEXT_LABEL
+    if status == APPROVED_UNUSED:
+        return approved_label(proposal or {})
     return PROPOSAL_STATUSES[status]
+
+
+def approved_label(proposal: dict[str, Any]) -> str:
+    """How an approved, unused proposal reads: a call waits to be made, a plan or learning change (no spec)
+    to be carried out; one approved on the phone says so."""
+    phone = is_phone_approval(proposal.get("approval"))
+    if proposal.get("spec"):
+        return PHONE_APPROVED_LABEL if phone else PROPOSAL_STATUSES[APPROVED_UNUSED]
+    return PHONE_APPROVED_TEXT_LABEL if phone else APPROVED_TEXT_LABEL
 
 
 def needs_you(proposal: dict[str, Any] | None) -> bool:
@@ -954,8 +966,16 @@ def phone_approval(at: str, spec: dict[str, Any], answer: str) -> dict[str, Any]
 
 
 def text_hash(text: str) -> str:
-    """What a phone approval of a proposal with no spec (a learning change) is tied to: its exact text."""
+    """What an approval of a proposal with no spec (a learning change, a plan) is tied to: its exact text."""
     return hashlib.sha256(text.encode()).hexdigest()[:HASH_LENGTH]
+
+
+def plan_approval(at: str, action: str, quote: str) -> dict[str, Any]:
+    """My yes in chat to a plan (a proposal with no spec), quoting my words (`ledger approve`): tied to its
+    exact text, as a phone approval of one is. Nothing for the guard to let through (it looks only at
+    proposals with a spec): each outward call the plan needs is still proposed with its exact call, and the
+    plan closes with `ledger resolve <id> done`."""
+    return {"at": at, "quote": quote, "hash": text_hash(action)}
 
 
 def phone_text_approval(at: str, action: str, answer: str) -> dict[str, Any]:

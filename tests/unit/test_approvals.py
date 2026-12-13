@@ -310,6 +310,50 @@ class ProposeTest(ApprovalsTestCase):
         self.assertEqual(self.item(PR)["proposal"]["action"], "merge it")
         self.assertNotIn("spec", self.item(PR)["proposal"])
 
+    def test_a_plan_is_approved_with_my_words_then_resolved_done(self) -> None:
+        """A proposal with no spec is a plan: my yes in chat is recorded on it, tied to its text as the
+        phone's is (learn:2026-12-12/8vqc82), and `ledger resolve done` closes it once carried out."""
+        said = run("propose", PR, "Rebase on main, re-run the VM part, then propose the merge")
+        self.assertIn(f"then carry it out and: bosun ledger resolve '{PR}' done", said)
+        said = run("approve", PR, "--quote", "Yes")
+        self.assertIn("plan approved ('Yes')", said)
+        self.assertIn(f"bosun ledger resolve '{PR}' done", said)
+        proposal = self.item(PR)["proposal"]
+        self.assertEqual(proposal["approval"]["quote"], "Yes")
+        self.assertEqual(proposal["approval"]["hash"], approvals.text_hash(proposal["action"]))
+        self.assertEqual(self.item(PR)["history"][-1]["event"], approvals.APPROVED_EVENT)
+        self.assertEqual(approvals.proposal_status(proposal), approvals.APPROVED_UNUSED)
+        self.assertEqual(approvals.proposal_label(proposal), approvals.APPROVED_TEXT_LABEL)
+        self.assertFalse(approvals.needs_you(proposal))
+        run("resolve", PR, "done")
+        self.assertIsNone(self.item(PR)["proposal"])
+        self.assertEqual(self.item(PR)["history"][-1]["event"], "proposal-done")
+
+    def test_a_changed_plan_needs_my_yes_again(self) -> None:
+        run("propose", PR, "Rebase on main, then propose the merge")
+        run("approve", PR, "--quote", "Yes")
+        run("propose", PR, "Rebase on main, then merge it")
+        proposal = self.item(PR)["proposal"]
+        self.assertEqual(approvals.proposal_status(proposal), approvals.NEEDS_YOU)
+        proposal["approval"] = {"at": "2026-12-12T10:00:00Z", "hash": approvals.text_hash(proposal["action"])}
+        self.assertFalse(
+            approvals.approval_holds(proposal)
+        )  # a hash with no quote and not the phone's is no yes
+
+    def test_approve_refuses_a_learning_change_and_outreach_with_no_exact_call(self) -> None:
+        learn = "learn:2026-12-12/aaaaaa"
+        run("upsert", learn, "--kind", "learning", "--title", "A rule", "--field", "target=policy")
+        run("propose", learn, "add the rule")
+        with self.assertRaisesRegex(ledger.LedgerError, f"bosun learn apply '{learn}' --quote"):
+            run("approve", learn, "--quote", "Yes")
+        run("reach-out", PR, "--to", "Dana", "--subject", "a question", "--purpose", "question")
+        outreach = minted.made(PR)
+        run("propose", outreach, "ask Dana about the footer")
+        with self.assertRaisesRegex(ledger.LedgerError, "no pending proposal with an action spec"):
+            run("approve", outreach, "--quote", "Yes")
+        for item_id in (learn, outreach):
+            self.assertNotIn("approval", self.item(item_id)["proposal"])
+
     def test_bad_specs_are_refused(self) -> None:
         for argv, error in [
             (["--run", "x", "--tool", "y", "--args-json", "{}"], "one action spec"),
@@ -322,12 +366,9 @@ class ProposeTest(ApprovalsTestCase):
             with self.subTest(argv=argv), self.assertRaisesRegex(ledger.LedgerError, error):
                 run("propose", PR, *argv)
 
-    def test_approve_needs_a_spec_and_a_quote(self) -> None:
-        with self.assertRaisesRegex(ledger.LedgerError, "no pending proposal with an action spec"):
+    def test_approve_needs_a_proposal_and_a_quote(self) -> None:
+        with self.assertRaisesRegex(ledger.LedgerError, "has no pending proposal; propose it first"):
             run("approve", PR, "--quote", "yes")  # no proposal at all (learn:2026-12-05/fh3r9d)
-        run("propose", PR, "merge it")
-        with self.assertRaisesRegex(ledger.LedgerError, "no pending proposal with an action spec"):
-            run("approve", PR, "--quote", "yes")
         events = [entry.get("event") for entry in self.item(PR)["history"]]
         self.assertNotIn(approvals.APPROVED_EVENT, events)
         self.propose_touch()
@@ -526,6 +567,21 @@ class ChatApprovalTest(ApprovalsTestCase):
         self.say(typed("1 and 3 yes, and look at the CI", self.now()))
         run("approve", PR, "--quote", QUOTE)
         self.assertTrue(self.allowed(self.event("Bash", command=TOUCH)))
+
+    def test_a_plan_s_yes_is_checked_as_a_call_s_and_lets_no_call_through(self) -> None:
+        self.approving_in(agent_state.CallingSession("claude", 4242, self.transcript, True))
+        run("propose", PR, "Rebase on main, then merge it")
+        self.say(typed("what is on my plate today?", self.now()))
+        with self.assertRaisesRegex(ledger.LedgerError, f"does not count as my approval of {PR}"):
+            run("approve", PR, "--quote", "Yes")
+        self.assertNotIn("approval", self.item(PR)["proposal"])
+        self.say(typed("Yes", self.now()))
+        run("approve", PR, "--quote", "Yes")
+        self.assertIn(approvals.VERIFIED_KEY, self.item(PR)["history"][-1])
+        merge = self.event("Bash", command=f"gh pr merge {PR_URL} --squash")
+        self.assertFalse(
+            self.allowed(merge)
+        )  # each call the plan needs is still proposed with its exact call
 
     def test_what_my_words_mean_is_the_orchestrators_to_judge(self) -> None:
         """Since 2026-12-05 the code checks only that the quote is mine, typed after the proposal: whether it

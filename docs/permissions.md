@@ -75,7 +75,10 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
    text you put in quotation marks, after the proposal (or after a plan that showed exactly that call for that item,
    when the proposal was recorded right after it, with nothing of yours in between). Tool results, pasted and
    injected text never count, and `ledger approve` refuses a quote that is not your words, and an item with no
-   pending proposal.
+   pending proposal. A plan with no exact call ("rebase, re-run the checks, then propose the merge") is approved the
+   same way, your words checked the same way: the yes is tied to the plan's text and lets no call through (each
+   outward call the plan needs is proposed and approved on its own), and the plan closes with `bosun ledger resolve
+   <id> done` once carried out.
 
    Whether your words say yes to that item is the orchestrator's judgment, by its instructions (`policy.md`,
    "Outward calls"), since 2026-12-05: a yes to the listed items counts amid other feedback or questions about other

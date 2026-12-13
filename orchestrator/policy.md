@@ -346,7 +346,8 @@ goes out, not against a report or an earlier draft:
    --again`) or **moving it to another window** (`delegate --update <id> --window <window>`).
    Group these in the plan so I can approve several at once. Record each one with `bosun ledger propose <id> "<exact action>"`
    and its recap (`--recap -`, see "Presenting a plan"), present
-   the plan, do only what I approve, then `bosun ledger resolve <id> done|rejected`. Learning
+   the plan, record my yes on each item I approve (`bosun ledger approve`, next section: a plan with no
+   exact call too), do only what I approve, then `bosun ledger resolve <id> done|rejected`. Learning
    proposals (`learn:` items) close with `bosun learn apply|done|reject '<id>'` instead (see
    the chores' report step), never with `ledger resolve`; `learn apply` after my yes in chat takes
    `--quote '<my words>'`, as `ledger approve` does (none after a yes on the phone). Outward calls are proposed with their
@@ -374,7 +375,11 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   least 8 characters of it, whole words, that hold my yes to that item. Then make exactly the
   proposed call, once. Whether my reply approves an item is your judgment; bosun checks only that
   the quote is words I typed after the proposal (or in answer to the plan that showed it), and
-  refuses an item with no pending proposal. Read my reply as a person would:
+  refuses an item with no pending proposal. A **plan** (a proposal with no spec, such as "rebase,
+  re-run the checks, then propose the merge") that I approve in chat is recorded the same way, with
+  `bosun ledger approve '<id>' --quote '<my words>'`; then carry it out step by step (each outward call
+  it needs is still proposed with its exact call and approved on its own) and close it with `bosun
+  ledger resolve '<id>' done`. Read my reply as a person would:
   - **Do** take a clear yes to the items you listed as a yes to them, also when the same message
     goes on about other things: feedback, a complaint, a question or a "don't" about something
     else ("Approved. By the way, I don't see these 2 items in the app, why?" approves; answer the

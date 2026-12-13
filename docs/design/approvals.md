@@ -119,7 +119,12 @@ A proposal can carry an **action spec**, the exact call it stands for:
     EOF
 
 The action line (shown in listings) defaults to a description of the spec. Free-text proposals
-still work; they just never let a call through.
+still work; they just never let a call through. Such a proposal is a plan: my yes to it in chat is recorded
+with the same `ledger approve`, its quote checked the same way, and stored with a hash of the plan's text (as
+a yes on the phone to one is), so that a changed plan needs my yes again; `ledger list` shows it as
+`approved, not yet carried out` until `ledger resolve <id> done` closes it. A learning change takes `bosun learn
+apply --quote` instead, and outreach its exact call (2026-12-13, learn:2026-12-12/8vqc82: the refusal had left
+two yeses to plans unrecorded).
 
 When I approve, the orchestrator records it with my words:
 
