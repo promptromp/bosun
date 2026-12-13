@@ -910,6 +910,14 @@ mark off too. Still open: a real Mac with Gatekeeper's assessments on, and a rea
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**Done (2026-12-13): the morning refresh brings windows outside the window list along.** `bosun refresh` (and so the
+morning's) went over `sessions.yml`'s windows only, so three windows `delegate --new` had opened stayed on an older
+Claude Code while the rest moved on, and `bosun refresh <window>` on one of them printed nothing. It now goes over every
+window open in the session: one bosun launched is restarted when idle and outdated, by its launch record (folder,
+`--model`/`--effort`, agent), never moved to the configured model or a fresh conversation; one it did not launch (or
+whose agent it did not start), whose agent exited, that is split into panes or whose folder is gone is left, saying so; a name neither listed nor open fails. A restart, listed or not, now also waits
+while someone is typing in the window ([commands](docs/commands.md#bosun-refresh-and-bosun-launch)).
+
 **Done (2026-12-12): `bosun window set`.** A listed window's model and effort are now changed by a command, not by
 editing `sessions.yml` by hand: `bosun window set <window> --model M --effort E` (`-` for the default). It writes only
 those lines, after a backup and only when the file reads back as that one change, keeps `adopted.json`'s copy of an

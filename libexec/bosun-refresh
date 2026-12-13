@@ -3,7 +3,9 @@
 #        bosun refresh [--dry-run] --update-restart <prompt-file> <window>
 #        bosun refresh [--dry-run] --checkin-loop
 #
-# Bring every Claude window in the tmux session up to date (default: all manifest sessions):
+# Bring every agent window in the tmux session up to date (default: the window list's windows, then every
+# other window open in the session that bosun launched, such as one `send --new` or `delegate --new` opened;
+# with window names, those):
 #   window missing             -> create it and launch Claude
 #   Claude not running         -> relaunch (resumes the session, sends the drain prompt)
 #   still starting             -> leave alone (its launch runs, its agent has no session yet)
@@ -17,6 +19,14 @@
 #                                 no drain prompt; the check-in loop starts today's later.
 #   otherwise                  -> send the drain prompt (idle and up to date, idle too briefly
 #                                 to restart, or "shell": turn over, background shell running)
+# A restart (or a fresh conversation) waits, as `send` does, while someone is typing in the window:
+# typed within BOSUN_SEND_TYPING_MINUTES, or unsent text in its input box.
+#
+# A window outside the window list gets the same, with what its last launch recorded (its directory,
+# its --model / --effort, its agent), except: it is never moved to the configured model, effort or
+# agent, nor to a fresh conversation; one whose agent is not running is left as it is (only an update
+# starts it again); and one with no launch recorded (a shell, an agent started by hand) was not started
+# by bosun and is left as it is. A window name that is neither listed nor open is an error.
 #
 # The drain prompt (also the one launch sends after a restart or relaunch) goes only to a window
 # with something in flight: the orchestrator, a window in "shell", or one holding a handed-over
@@ -87,6 +97,7 @@ one_refresh_at_a_time "$@"
 SESSION="$BOSUN_SESSION_NAME"
 EXIT_WAIT_SECONDS=20
 EXIT_POLL_SECONDS=0.5
+UNLISTED=0          # set while refresh_unlisted handles a window outside the window list
 LEFT_RUNNING=3      # --update-restart's status when it left the window running (busy, or waiting for you)
 NEXT_CONVERSATION=4 # ... when it restarted the window into its next conversation, not with the update's prompt
 LAUNCH_FAILED=5     # ... when the window's launch failed: refused, or its agent exited at once
@@ -265,6 +276,7 @@ runs_adopted() { # <name>
 fresh_conversation_reason() { # <name> <agent_pid> <status> <idle_seconds>
   local tokens
   is_orchestrator "$1" && return 1
+  [ "$UNLISTED" = "0" ] || return 1 # its conversation's name is its launch's, which refresh does not rename
   [ "$3" = "idle" ] && [ "${4:-0}" -ge "$BOSUN_RESTART_MIN_IDLE_SECONDS" ] || return 1
   runs_adopted "$1" && return 1
   tokens="$(agent_state context "$2" 2>/dev/null)"
@@ -310,18 +322,44 @@ restart_reason() { # <name> <agent_pid> <want_model> <want_effort>
     echo "v$version -> v$installed"
   elif on_yesterdays_conversation "$name" "$pid"; then
     echo "new day: $(agent_session_field "$pid" name) -> $(expected_session_name "$name")"
-  elif { [ "$running" != "-/-" ] || [ "$launched_by_us" = "yes" ]; } && [ "$running" != "$want" ]; then
+  elif [ "$UNLISTED" = "0" ] && { [ "$running" != "-/-" ] || [ "$launched_by_us" = "yes" ]; } && [ "$running" != "$want" ]; then
     # Sessions bosun launched (with --remote-control) follow the config; a Claude you started
-    # yourself in the window keeps its settings.
+    # yourself in the window keeps its settings, and a window outside the window list the ones it was given.
     echo "model/effort $running -> $want"
   elif [ "$RESTART_IDLE" = "1" ]; then
     echo "--restart-idle"
   fi
 }
 
+# Restart the agent in window <name> (or start it a fresh conversation) when that is due, its <status> lets it and
+# nobody is typing there (paste_blocker, as `send` waits on); sets restarted when it did, returning how that went,
+# or when a due restart waits for the typing (the window is then done with for this refresh). Says why a restart
+# <reason> asks for was put off.
+restarted=0
+maybe_restart() { # <name> <dir> <window_id> <agent_pid> <status> <idle_seconds> <reason>
+  local typing=""
+  if [ "$5" = "idle" ] && typing="$(paste_blocker "$3")"; then
+    [ -n "$7" ] || return 0
+    log "$1: restart deferred ($typing)"
+    restarted=1 # nor the drain prompt: send would wait on the same typing, then fail
+    return 0
+  fi
+  if maybe_fresh_conversation "$1" "$2" "$3" "$4" "$5" "$6"; then
+    restarted=1
+    return 0
+  fi
+  [ -n "$7" ] || return 0
+  if [ "$5" = "idle" ] && [ "${6:-0}" -ge "$BOSUN_RESTART_MIN_IDLE_SECONDS" ]; then
+    restarted=1
+    act "$1" "restart ($7; idle ${6}s)" restart_in "$3" "$2" "$1" "$4"
+    return
+  fi
+  log "$1: restart deferred (status ${5:-unknown}, idle ${6:-?}s)"
+}
+
 # Restart, drain or leave alone the Claude running in a window.
 refresh_agent() { # <name> <dir> <window_id> <agent_pid> <want_model> <want_effort>
-  local name="$1" dir="$2" window_id="$3" pid="$4" status version idle_seconds reason="" new_day=0
+  local name="$1" dir="$2" window_id="$3" pid="$4" status version idle_seconds reason="" new_day=0 code=0
   status="$(agent_session_field "$pid" status)"
   version="$(agent_session_field "$pid" version)"
   idle_seconds="$(agent_seconds_in_status "$pid")"
@@ -338,12 +376,9 @@ refresh_agent() { # <name> <dir> <window_id> <agent_pid> <want_model> <want_effo
     log "$name: ${status:-unknown status} (a permission prompt, a question or a dialog of its own waits for you); leaving alone"
     return 0
   fi
-  maybe_fresh_conversation "$name" "$dir" "$window_id" "$pid" "$status" "$idle_seconds" && return 0
-  if [ "$status" = "idle" ] && [ -n "$reason" ] && [ "${idle_seconds:-0}" -ge "$BOSUN_RESTART_MIN_IDLE_SECONDS" ]; then
-    act "$name" "restart ($reason; idle ${idle_seconds}s)" restart_in "$window_id" "$dir" "$name" "$pid"
-    return
-  fi
-  [ -n "$reason" ] && log "$name: restart deferred (status ${status:-unknown}, idle ${idle_seconds:-?}s)"
+  restarted=0
+  maybe_restart "$name" "$dir" "$window_id" "$pid" "$status" "$idle_seconds" "$reason" || code=$?
+  [ "$restarted" = "0" ] || return "$code"
   if [ "$new_day" = "1" ]; then
     # The drain prompt would only extend yesterday's conversation; the check-in loop starts
     # today's once the orchestrator has been idle for a while.
@@ -596,6 +631,77 @@ restart_checkin_loop() {
   act checkin "restart the check-in loop" restart_loop_in "$window_id" "$dir" "$(checkin_loop_pid "$pane_pid")"
 }
 
+# The windows open in the session that are not in the window list (`send --new`, `delegate --new`, or opened by
+# hand), one name a line.
+unlisted_windows() {
+  tmux_cmd list-windows -t "=$SESSION" -F '#{window_name}' 2>/dev/null | grep -vxF -f <(window_specs | cut -f1) | awk '!seen[$0]++'
+}
+
+# Whether window <name> is one the command line asked for (all of them when it named none).
+wanted() { # <name>
+  [ ${#windows[@]} -eq 0 ] || printf '%s\n' "${windows[@]}" | grep -qxF "$1"
+}
+
+# Window <name>, open outside the window list: its agent as refresh_agent brings a listed one along, started again
+# as its last launch recorded (recorded_restart: its directory, --model / --effort and agent). Left as it is, saying
+# why, when bosun did not start it (no launch recorded) or its agent is not running (only an update starts it again).
+refresh_unlisted() { # <name>
+  local name="$1" pane_pid window_id agent_pid code=0
+  if ! recorded_restart "$name" 0; then
+    log "$name: not in the window list and no launch recorded (bosun did not start it); leaving it as it is"
+    return 0
+  fi
+  read -r pane_pid window_id <<<"$(find_window "$name")"
+  if agent_pid="$(agent_pid_under "$pane_pid")" && unlisted_may_restart "$name" "$window_id" "$agent_pid"; then
+    UNLISTED=1
+    refresh_agent "$name" "$RESTART_DIR" "$window_id" "$agent_pid" "" "" || code=$?
+    UNLISTED=0
+  elif [ -z "$agent_pid" ]; then
+    still_starting "$name" "$pane_pid" ||
+      log "$name: its agent is not running (outside the window list, only an update starts it again); leaving it as it is"
+  fi
+  RESTART_HARNESS="" RESTART_MODEL="" RESTART_EFFORT="" RESTART_DIR=""
+  return "$code"
+}
+
+# Whether refresh may handle the agent <agent_pid> in window <name> (<window_id>), outside the window list: a restart
+# that then failed would leave it without an agent until an update, so it is left as it is, saying why, when its
+# recorded folder is gone (its launch would start blank elsewhere), the window is split into panes (the relaunch
+# refuses that only after stopping the agent), or bosun did not launch the agent running there (one started by hand).
+unlisted_may_restart() { # <name> <window_id> <agent_pid>
+  local by_bosun
+  window_dir_missing "$1" "$RESTART_DIR" && return 1
+  if [ "$(tmux_cmd list-panes -t "$2" -F '#{pane_id}' | grep -c .)" -ne 1 ]; then
+    log "$1: the window is split into several panes; leaving it as it is"
+    return 1
+  fi
+  IFS=$'\t' read -r _ _ by_bosun <<<"$(agent_launch_model_effort "$3")"
+  [ "$by_bosun" = "yes" ] && return 0
+  log "$1: its agent was not started by bosun (outside the window list); leaving it as it is"
+  return 1
+}
+
+# Every window the command line asks for (all of them when it named none): the window list's, then those open
+# outside it; a name neither listed nor open is a failure.
+refresh_all() {
+  local failures=0 name dir kind model effort
+  while IFS=$'\t' read -r name dir kind model effort _; do
+    wanted "$name" || continue
+    refresh_window "$name" "$dir" "$kind" "$model" "$effort" || failures=$((failures + 1))
+  done < <(window_specs)
+  while IFS= read -r name; do
+    wanted "$name" || continue
+    refresh_unlisted "$name" || failures=$((failures + 1))
+  done < <(unlisted_windows)
+  for name in ${windows[@]+"${windows[@]}"}; do
+    window_specs | cut -f1 | grep -qxF "$name" || find_window "$name" >/dev/null || {
+      log "$name: no window '$name' in the window list, nor open in the session"
+      failures=$((failures + 1))
+    }
+  done
+  [ "$failures" -eq 0 ] || die "$failures window(s) could not be refreshed; see the messages above"
+}
+
 check_update_modes
 session_exists || die "no tmux session '$SESSION'; use: bosun start"
 [ "$DRY_RUN" = "1" ] || set_window_hooks # what a lost server took comes back, what you closed does not
@@ -614,13 +720,5 @@ if [ "$UNLESS_ACTIVE" = "1" ] && minutes="$(minutes_since_client_input)" &&
   exit 0
 fi
 check_agents_installed
-
 [ -f "$BOSUN_SESSIONS_FILE" ] || die "sessions manifest not found: $BOSUN_SESSIONS_FILE"
-failures=0
-while IFS=$'\t' read -r name dir kind model effort _; do
-  if [ ${#windows[@]} -gt 0 ] && ! printf '%s\n' "${windows[@]}" | grep -qxF "$name"; then
-    continue
-  fi
-  refresh_window "$name" "$dir" "$kind" "$model" "$effort" || failures=$((failures + 1))
-done < <(window_specs)
-[ "$failures" -eq 0 ] || die "$failures window(s) could not be refreshed; see the messages above"
+refresh_all

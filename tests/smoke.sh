@@ -2906,6 +2906,12 @@ tmux -L "$SOCKET" new-window -d -t "=smoke:" -n by-hand "sleep 600"
 by_hand_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:by-hand" '#{pane_pid}')"
 check "... and one open outside it with no launch recorded, as bosun did not start it" fails_with "bosun did not start it, so an update leaves it as it is" update_restart by-hand
 check "... leaving its pane as it is" bash -c '[ "$(tmux -L "$1" display -p -t "=smoke:by-hand" "#{pane_pid}")" = "$2" ] && kill -0 "$2"' _ "$SOCKET" "$by_hand_pane"
+check "a plain refresh naming it says bosun did not start it, and leaves it" contains "$("$BOSUN" refresh by-hand 2>&1)" \
+  "by-hand: not in the window list and no launch recorded (bosun did not start it); leaving it as it is"
+check "... as does a plain refresh of every window" contains "$("$BOSUN" refresh --dry-run 2>&1)" "by-hand: not in the window list and no launch recorded"
+check "... (its pane untouched)" bash -c '[ "$(tmux -L "$1" display -p -t "=smoke:by-hand" "#{pane_pid}")" = "$2" ] && kill -0 "$2"' _ "$SOCKET" "$by_hand_pane"
+check "a refresh naming a window neither listed nor open fails, saying so, also as a dry run" \
+  fails_with "nope: no window 'nope' in the window list, nor open in the session" "$BOSUN" refresh --dry-run nope
 tmux -L "$SOCKET" kill-window -t "=smoke:by-hand"
 check "... leaves a window waiting for you running, and exits 3" bash -c '"$1" refresh --update-restart "$2" gamma >/dev/null 2>&1; [ $? -eq 3 ] && kill -0 "$3"' _ "$BOSUN" "$WORK/update-prompt" "$gamma_pid"
 gamma_record busy 3600
@@ -2994,6 +3000,9 @@ gamma_record idle 3600
 check "... and leaves one whose input box holds unsent text, as send would wait (exit 3)" bash -c '
   out="$("$1" refresh --update-restart "$2" gamma 2>&1)"
   [ $? -eq 3 ] && grep -q "its input line holds unsent text (half a prompt)" <<<"$out" && kill -0 "$3"' _ "$BOSUN" "$WORK/update-prompt" "$gamma_pid"
+check "... and a plain refresh puts off its restart too, saying why" contains "$("$BOSUN" refresh --restart-idle gamma 2>&1)" \
+  "gamma: restart deferred (its input line holds unsent text (half a prompt))"
+check "... (it still runs)" kill -0 "$gamma_pid"
 # An update keeps a window on the agent it was launched on; the configured one takes over at the next
 # restart that is not for an update.
 pane_is_idle() { [ -z "$(pgrep -P "$(pane_of "$1")")" ]; } # <window>: its pane's shell runs nothing
@@ -3745,6 +3754,37 @@ check "... keeping them too, resuming its conversation with the update's prompt"
     [ "$(cat "$1.prompt")" = bosun-was-updated:check-in ]' _ "$WORK/live-claude.$(claude_in zeta)"
 check "... on Claude, as it was launched (its arguments are Claude's)" bash -c 'grep -qx -- --remote-control "$1.args"' _ "$WORK/live-claude.$(claude_in zeta)"
 rm -f "$BOSUN_CONFIG_DIR/bosun.env"
+# A plain refresh (the morning's) brings a window outside the window list along too, once it is idle and outdated,
+# as its launch recorded it: its folder, its --model and --effort. Only an agent bosun launched there (its
+# --remote-control); one started by hand in the window is left as it is.
+zeta_pane="$(tmux -L "$SOCKET" display -p -t =smoke:zeta '#{pane_pid}')"
+zeta_agent() { # <script>: runs it in zeta's pane, as its agent, outdated and idle for an hour; prints its pid
+  local pid
+  pkill -P "$zeta_pane" 2>/dev/null
+  wait_for 30 bash -c '! pgrep -P "$1" >/dev/null' _ "$zeta_pane" || return 1
+  tmux -L "$SOCKET" send-keys -t =smoke:zeta "bash $1" Enter
+  wait_for 30 pgrep -P "$zeta_pane" >/dev/null || return 1
+  pid="$(pgrep -P "$zeta_pane" | head -1)"
+  printf '{"pid":%d,"status":"idle","version":"1.0.0","statusUpdatedAt":%d}' "$pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$pid.json"
+  echo "$pid"
+}
+echo "exec -a 'claude' sleep 600" >"$WORK/hand-claude.sh"
+echo "exec -a 'claude --model haiku --settings {\"effortLevel\":\"low\"} --remote-control zeta' sleep 600" >"$WORK/zeta-claude.sh"
+zeta_pid="$(zeta_agent "$WORK/hand-claude.sh")"
+check "a plain refresh leaves an outdated agent started by hand in a window opened by send --new" contains "$("$BOSUN" refresh --dry-run 2>&1)" \
+  "zeta: its agent was not started by bosun (outside the window list); leaving it as it is"
+zeta_pid="$(zeta_agent "$WORK/zeta-claude.sh")"
+check "... and restarts an idle, outdated one bosun launched there" contains "$("$BOSUN" refresh --dry-run 2>&1)" "zeta: would restart (v1.0.0 -> v2.0.0; idle"
+check "... never for a model or effort other than the configured ones" bash -c '! grep -q "zeta: .*model/effort" <<<"$1"' _ "$("$BOSUN" refresh --dry-run zeta 2>&1)"
+printf '{"pid":%d,"status":"busy","version":"1.0.0","statusUpdatedAt":%d}' "$zeta_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$zeta_pid.json"
+check "... but never while it is busy" contains "$("$BOSUN" refresh --dry-run zeta 2>&1)" "zeta: busy (v1.0.0); leaving alone"
+printf '{"pid":%d,"status":"idle","version":"1.0.0","statusUpdatedAt":%d}' "$zeta_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$zeta_pid.json"
+check "... and a refresh naming it" env BOSUN_LAUNCH_DRY_RUN=0 "$BOSUN" refresh zeta
+check "... starts it again" wait_for 30 another_claude_in zeta "$zeta_pid"
+check "... with its --model and --effort, in its directory" bash -c '
+  grep -qx haiku "$1.args" && grep -q "\"effortLevel\":\"low\"" "$1.args" &&
+    [ "$(cd "$(tmux -L "$2" display -p -t =smoke:zeta "#{pane_current_path}")" && pwd -P)" = "$(cd "$3" && pwd -P)" ]' \
+  _ "$WORK/live-claude.$(claude_in zeta)" "$SOCKET" "$REPO_A"
 # An update's restart whose launch fails (here: an effort no agent takes, which launch refuses) did not start:
 # refresh says so with exit 5, the launch's own error line last on stderr, so the update stops waiting for it.
 echo 'BOSUN_EFFORT="extreme"' >"$BOSUN_CONFIG_DIR/bosun.env"

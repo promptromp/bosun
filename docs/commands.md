@@ -35,7 +35,7 @@ commands print JSON for it, as described there.
 | `bosun status [--json]`, `status --clear [--json]` | How bosun is: the schedule, recent sleep and wake, the windows and their login, the watchdog's checks, proposals waiting for you, open outreach, today's log. `--json` is the one object the menu bar app polls; `--clear` clears the warnings listed now. See [details](#bosun-status) |
 | `bosun sessions [--json]` | Every window, configured or open, with its kind, folder, agent and status, session id and transcript path (`.agent` in `--json`, whose `.waitingFor` says what a waiting agent waits at: `dialog open` for a dialog of Claude Code's own; `.conversation` is the one its next launch takes up). An agent that has run 30 seconds without a session, on its folder trust, sign-in or first-run screen, is listed `waiting` at `start screen`, with no session id |
 | `bosun console [--port N] [--open] [--new-token] [--url]` | The local web console over the ledger, the sessions, bosun's health and the ontology; read-only but for the ontology's review decisions. `--url` prints the running console's address, token included ("the console is not running", exit 1, when none runs); run by hand while one serves, it prints that address instead of failing on the port. With `BOSUN_CONSOLE_ALWAYS=1` a launchd job runs it from `bosun start` until `bosun quit`. See [Console](console.md#console) |
-| `bosun refresh [--dry-run] [--drain-only] [--restart-idle] [--unless-active] [window...]` | Per window: restart idle windows on an outdated agent or with a changed model or effort, prompt idle ones with work in flight, start exited ones again. See [Steady state](day.md#steady-state-the-session-already-exists) and [details](#bosun-refresh-and-bosun-launch) |
+| `bosun refresh [--dry-run] [--drain-only] [--restart-idle] [--unless-active] [window...]` | Per window, those in `sessions.yml` and those `send --new` or `delegate --new` opened: restart idle windows on an outdated agent or with a changed model or effort, prompt idle ones with work in flight, start exited ones again. See [Steady state](day.md#steady-state-the-session-already-exists) and [details](#bosun-refresh-and-bosun-launch) |
 | `bosun send --list` / `send <window> <msg>` / `send --new [--model M] [--effort E] <window> <dir> <msg>` / `send --start <window> [msg]` | List the windows with their agent, status and version; hand a message to a running window; open a new window; or start the agent in a window that has none. See [details](#bosun-send) |
 | `bosun alert [--dry-run] <message>` | Notify you: a macOS notification and, with `BOSUN_ALERT_SLACK_USER` set, a Slack DM to yourself, sent by a headless Claude that can use only Slack's send-message tool, loads none of your plugins but the Slack plugin and never waits for an approval |
 
@@ -192,7 +192,18 @@ and never restart what is being stopped), takes away the console job's `console/
 ### `bosun refresh` and `bosun launch`
 
 `bosun refresh` handles each window on its own, as [Steady state](day.md#steady-state-the-session-already-exists)
-describes. Two modes are for `bosun update`, and neither takes another mode, `--unless-active` included:
+describes. A restart waits while someone is typing in the window (typed in it within `BOSUN_SEND_TYPING_MINUTES`, or
+unsent text in its input box), as `send` does.
+
+With no window named, it also goes over every other window open in the session. A window that `send --new` or
+`delegate --new` opened is restarted the same way when it is idle and on an outdated agent. It is started again with
+what its launch recorded: its folder, its `--model` and `--effort`, and its agent. It is never moved to the configured
+model, effort or agent, nor to a fresh conversation. One whose agent has exited is left as it is: only an update starts
+it again. A window bosun did not start (no launch recorded, such as a shell), one whose running agent bosun did not
+launch (one started by hand there), one split into panes and one whose recorded folder is gone are left as they are,
+and refresh says so: a restart that then failed would leave the window without an agent until an update. A window name that is neither in the window list nor open makes refresh fail, with a line saying so.
+
+Two modes are for `bosun update`, and neither takes another mode, `--unless-active` included:
 
 - **`refresh --update-restart <prompt-file> <window>`** restarts one window now if its turn is over (idle, or `shell`:
   only background work runs) and nobody is typing there, resuming its conversation with the prompt in the file
