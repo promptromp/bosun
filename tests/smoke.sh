@@ -3755,10 +3755,26 @@ check "... keeping them too, resuming its conversation with the update's prompt"
 check "... on Claude, as it was launched (its arguments are Claude's)" bash -c 'grep -qx -- --remote-control "$1.args"' _ "$WORK/live-claude.$(claude_in zeta)"
 rm -f "$BOSUN_CONFIG_DIR/bosun.env"
 # A plain refresh (the morning's) brings a window outside the window list along too, once it is idle and outdated,
-# as its launch recorded it: its directory, its --model and --effort.
-zeta_pid="$(claude_in zeta)"
-printf '{"pid":%d,"status":"idle","version":"1.0.0","statusUpdatedAt":%d}' "$zeta_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$zeta_pid.json"
-check "a plain refresh restarts an idle, outdated window opened by send --new" contains "$("$BOSUN" refresh --dry-run 2>&1)" "zeta: would restart (v1.0.0 -> v2.0.0; idle"
+# as its launch recorded it: its folder, its --model and --effort. Only an agent bosun launched there (its
+# --remote-control); one started by hand in the window is left as it is.
+zeta_pane="$(tmux -L "$SOCKET" display -p -t =smoke:zeta '#{pane_pid}')"
+zeta_agent() { # <script>: runs it in zeta's pane, as its agent, outdated and idle for an hour; prints its pid
+  local pid
+  pkill -P "$zeta_pane" 2>/dev/null
+  wait_for 30 bash -c '! pgrep -P "$1" >/dev/null' _ "$zeta_pane" || return 1
+  tmux -L "$SOCKET" send-keys -t =smoke:zeta "bash $1" Enter
+  wait_for 30 pgrep -P "$zeta_pane" >/dev/null || return 1
+  pid="$(pgrep -P "$zeta_pane" | head -1)"
+  printf '{"pid":%d,"status":"idle","version":"1.0.0","statusUpdatedAt":%d}' "$pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$pid.json"
+  echo "$pid"
+}
+echo "exec -a 'claude' sleep 600" >"$WORK/hand-claude.sh"
+echo "exec -a 'claude --model haiku --settings {\"effortLevel\":\"low\"} --remote-control zeta' sleep 600" >"$WORK/zeta-claude.sh"
+zeta_pid="$(zeta_agent "$WORK/hand-claude.sh")"
+check "a plain refresh leaves an outdated agent started by hand in a window opened by send --new" contains "$("$BOSUN" refresh --dry-run 2>&1)" \
+  "zeta: its agent was not started by bosun (outside the window list); leaving it as it is"
+zeta_pid="$(zeta_agent "$WORK/zeta-claude.sh")"
+check "... and restarts an idle, outdated one bosun launched there" contains "$("$BOSUN" refresh --dry-run 2>&1)" "zeta: would restart (v1.0.0 -> v2.0.0; idle"
 check "... never for a model or effort other than the configured ones" bash -c '! grep -q "zeta: .*model/effort" <<<"$1"' _ "$("$BOSUN" refresh --dry-run zeta 2>&1)"
 printf '{"pid":%d,"status":"busy","version":"1.0.0","statusUpdatedAt":%d}' "$zeta_pid" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$zeta_pid.json"
 check "... but never while it is busy" contains "$("$BOSUN" refresh --dry-run zeta 2>&1)" "zeta: busy (v1.0.0); leaving alone"

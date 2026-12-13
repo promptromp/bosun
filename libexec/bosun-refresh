@@ -332,13 +332,16 @@ restart_reason() { # <name> <agent_pid> <want_model> <want_effort>
 }
 
 # Restart the agent in window <name> (or start it a fresh conversation) when that is due, its <status> lets it and
-# nobody is typing there (paste_blocker, as `send` waits on); sets restarted when it did, returning how that went.
-# Says why a restart <reason> asks for was put off.
+# nobody is typing there (paste_blocker, as `send` waits on); sets restarted when it did, returning how that went,
+# or when a due restart waits for the typing (the window is then done with for this refresh). Says why a restart
+# <reason> asks for was put off.
 restarted=0
 maybe_restart() { # <name> <dir> <window_id> <agent_pid> <status> <idle_seconds> <reason>
   local typing=""
   if [ "$5" = "idle" ] && typing="$(paste_blocker "$3")"; then
-    [ -z "$7" ] || log "$1: restart deferred ($typing)"
+    [ -n "$7" ] || return 0
+    log "$1: restart deferred ($typing)"
+    restarted=1 # nor the drain prompt: send would wait on the same typing, then fail
     return 0
   fi
   if maybe_fresh_conversation "$1" "$2" "$3" "$4" "$5" "$6"; then
@@ -649,16 +652,33 @@ refresh_unlisted() { # <name>
     return 0
   fi
   read -r pane_pid window_id <<<"$(find_window "$name")"
-  if ! agent_pid="$(agent_pid_under "$pane_pid")"; then
-    still_starting "$name" "$pane_pid" ||
-      log "$name: its agent is not running (outside the window list, only an update starts it again); leaving it as it is"
-  else
+  if agent_pid="$(agent_pid_under "$pane_pid")" && unlisted_may_restart "$name" "$window_id" "$agent_pid"; then
     UNLISTED=1
     refresh_agent "$name" "$RESTART_DIR" "$window_id" "$agent_pid" "" "" || code=$?
     UNLISTED=0
+  elif [ -z "$agent_pid" ]; then
+    still_starting "$name" "$pane_pid" ||
+      log "$name: its agent is not running (outside the window list, only an update starts it again); leaving it as it is"
   fi
   RESTART_HARNESS="" RESTART_MODEL="" RESTART_EFFORT="" RESTART_DIR=""
   return "$code"
+}
+
+# Whether refresh may handle the agent <agent_pid> in window <name> (<window_id>), outside the window list: a restart
+# that then failed would leave it without an agent until an update, so it is left as it is, saying why, when its
+# recorded folder is gone (its launch would start blank elsewhere), the window is split into panes (the relaunch
+# refuses that only after stopping the agent), or bosun did not launch the agent running there (one started by hand).
+unlisted_may_restart() { # <name> <window_id> <agent_pid>
+  local by_bosun
+  window_dir_missing "$1" "$RESTART_DIR" && return 1
+  if [ "$(tmux_cmd list-panes -t "$2" -F '#{pane_id}' | grep -c .)" -ne 1 ]; then
+    log "$1: the window is split into several panes; leaving it as it is"
+    return 1
+  fi
+  IFS=$'\t' read -r _ _ by_bosun <<<"$(agent_launch_model_effort "$3")"
+  [ "$by_bosun" = "yes" ] && return 0
+  log "$1: its agent was not started by bosun (outside the window list); leaving it as it is"
+  return 1
 }
 
 # Every window the command line asks for (all of them when it named none): the window list's, then those open

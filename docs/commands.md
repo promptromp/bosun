@@ -199,8 +199,9 @@ With no window named, it also goes over every other window open in the session. 
 `delegate --new` opened is restarted the same way when it is idle and on an outdated agent. It is started again with
 what its launch recorded: its folder, its `--model` and `--effort`, and its agent. It is never moved to the configured
 model, effort or agent, nor to a fresh conversation. One whose agent has exited is left as it is: only an update starts
-it again. A window bosun did not start (no launch recorded: a shell, an agent started by hand) is left as it is, and
-refresh says so. A window name that is neither in the window list nor open makes refresh fail, with a line saying so.
+it again. A window bosun did not start (no launch recorded, such as a shell), one whose running agent bosun did not
+launch (one started by hand there), one split into panes and one whose recorded folder is gone are left as they are,
+and refresh says so: a restart that then failed would leave the window without an agent until an update. A window name that is neither in the window list nor open makes refresh fail, with a line saying so.
 
 Two modes are for `bosun update`, and neither takes another mode, `--unless-active` included:
 

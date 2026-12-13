@@ -210,7 +210,8 @@ window on its own.
 Windows outside `sessions.yml` that bosun opened (`send --new`, `delegate --new`) get the same, with what their launch
 recorded (their folder, `--model`, `--effort` and agent): never moved to the configured model or effort, nor to a fresh
 conversation, and one whose agent exited is left as it is (only an update starts it again). A window bosun did not
-start, such as a shell you opened in the session, is left as it is.
+start, such as a shell you opened in the session, is left as it is, as is an agent you started by hand in one of
+these windows, a window split into panes, and one whose folder is gone.
 
 The drain prompt, which a restart also sends, goes only to a window with something in flight: the orchestrator, a
 Claude in `shell`, or a window holding a handed-over item whose work is not done (`bosun ledger in-flight

@@ -914,8 +914,8 @@ waited out its 600 s.
 morning's) went over `sessions.yml`'s windows only, so three windows `delegate --new` had opened stayed on an older
 Claude Code while the rest moved on, and `bosun refresh <window>` on one of them printed nothing. It now goes over every
 window open in the session: one bosun launched is restarted when idle and outdated, by its launch record (folder,
-`--model`/`--effort`, agent), never moved to the configured model or a fresh conversation; one it did not launch, or
-whose agent exited, is left, saying so; a name neither listed nor open fails. A restart, listed or not, now also waits
+`--model`/`--effort`, agent), never moved to the configured model or a fresh conversation; one it did not launch (or
+whose agent it did not start), whose agent exited, that is split into panes or whose folder is gone is left, saying so; a name neither listed nor open fails. A restart, listed or not, now also waits
 while someone is typing in the window ([commands](docs/commands.md#bosun-refresh-and-bosun-launch)).
 
 **Done (2026-12-12): `bosun window set`.** A listed window's model and effort are now changed by a command, not by
