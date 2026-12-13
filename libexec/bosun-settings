@@ -255,7 +255,8 @@ set_settings() {
 wake_helper_py() { python3 "$BOSUN_ROOT/lib/wake_helper.py" "$@"; }
 
 # What root runs to put the wake helper and its sudoers rule in place (sudo /bin/sh -c, with <source> <helper>
-# <rule> <rule text>): each written beside where it goes, under a name with a dot (sudoers skips such files in
+# <rule> <rule text>): their folders made, root's and 0755, where they are not there yet (a new Mac has no
+# /Library/PrivilegedHelperTools until an app installs a helper); each written beside where it goes, under a name with a dot (sudoers skips such files in
 # sudoers.d), as root, so root's with the folder's group, then moved over it in one rename. The rule only after
 # visudo -cf passed it. The helper first, so that the rule never names a helper that is not there.
 # shellcheck disable=SC2016 # root's sh expands it, from its own arguments
@@ -263,6 +264,8 @@ WAKE_INSTALL='set -eu
 PATH="$PATH:/usr/sbin:/usr/bin:/bin"
 umask 022
 new_helper="${2%/*}/.bosun-wake.new" new_rule="${3%/*}/.bosun-wake.new"
+[ -d "${2%/*}" ] || mkdir -m 0755 "${2%/*}"
+[ -d "${3%/*}" ] || mkdir -m 0755 "${3%/*}"
 cp "$1" "$new_helper"
 chmod 0755 "$new_helper"
 mv -f "$new_helper" "$2"

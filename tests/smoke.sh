@@ -5519,10 +5519,12 @@ chmod 755 "${SET_HELPER%/*}"
 touch "$WORK/visudo-fails"
 check "allow-wake whose rule visudo refuses fails" allow_wake_says fails "visudo refused the rule, so it was not put in place"
 check "... leaving no rule, not even its temporary file" bash -c '! ls -A "$1" | grep -q .' _ "${SET_RULE%/*}"
-rm -f "$WORK/visudo-fails"
+rm -f "$WORK/visudo-fails" "$SET_HELPER"
+rmdir "${SET_HELPER%/*}" # as on a new Mac, where no app has installed a helper yet
 : >"$SET_LOG"
 check "allow-wake, at a terminal, sets up the wake helper" allow_wake
 check "... saying so" allow_wake_said "done: bosun moves the Mac's wake without your password, through $SET_HELPER"
+check "... making the helper's folder, 755, where there was none" bash -c '[ "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" = 755 ]' _ "${SET_HELPER%/*}"
 check "... the helper this bosun's, the rule for me alone and exactly it, read-only, nothing else in its folder" helper_files yes
 check "... the rule checked with visudo, then sudo's password forgotten before the helper's check proved the rule" bash -c 'grep -q "^visudo -cf .*/.bosun-wake.new$" "$1" && [ "$(grep -n "^sudo -k" "$1" | cut -d: -f1)" -lt "$(grep -n "^sudo -n .*bosun-wake --check" "$1" | tail -1 | cut -d: -f1)" ]' _ "$SET_LOG"
 check "allow-wake again says it is already set up" allow_wake_says ok "already set up"

@@ -234,6 +234,15 @@ def test_the_check_stops_at_a_test_root(tmp_path: Path) -> None:
     assert wh.problems(str(folder), os.getuid(), str(tmp_path)) == []
 
 
+def test_a_folder_not_there_yet_is_checked_where_it_would_be_made(tmp_path: Path) -> None:
+    (tmp_path / "Library").mkdir()
+    helper = str(tmp_path / "Library" / "PrivilegedHelperTools" / "bosun-wake")
+    assert wh.safe_target(helper, folder=True) == str(tmp_path / "Library")
+    (tmp_path / "Library" / "PrivilegedHelperTools").mkdir()
+    assert wh.safe_target(helper, folder=True) == str(tmp_path / "Library" / "PrivilegedHelperTools")
+    assert wh.safe_target(helper, folder=False) == helper
+
+
 def look(**changes: object) -> wh.Look:
     base = {"wake": True, "helper": True, "rule": True, "current": True, "unsafe": (), "allowed": True}
     return wh.Look(**{**base, **changes})  # type: ignore[arg-type]

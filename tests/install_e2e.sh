@@ -194,8 +194,9 @@ wake_helper_for_real() {
   check "allow-wake, in a real terminal, sets it up (exit 0)" python3 "$ROOT/tests/sandbox/drive.py" "$out" \
     "done: bosun moves" "" -- "$bosun" settings allow-wake
   cat "$out"
-  check "... the helper root's, 755, this bosun's byte for byte" bash -c '
-    [ "$(stat -f "%u %Lp" "$1")" = "0 755" ] && cmp -s "$2" "$1"' _ "$helper" "$HOME/.local/share/bosun/templates/bosun-wake"
+  check "... the helper root's, 755, this bosun's byte for byte, in a folder of root's (made, on a new Mac)" bash -c '
+    [ "$(stat -f "%u %Lp" "$1")" = "0 755" ] && cmp -s "$2" "$1" && [ "$(stat -f %u "${1%/*}")" = 0 ] &&
+      [ -z "$(find "${1%/*}" -maxdepth 0 -perm -0022)" ]' _ "$helper" "$HOME/.local/share/bosun/templates/bosun-wake"
   check "... the rule root's, 440, for me and exactly the helper" bash -c '
     [ "$(stat -f "%u %Lp" "$1")" = "0 440" ] && grep -qx "#$(id -u) ALL=(root) NOPASSWD: $2" "$1"' _ "$rule" "$helper"
   check "... which sudo reads: visudo -c passes, and sudo -l lists it" bash -c '

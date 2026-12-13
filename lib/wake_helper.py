@@ -11,8 +11,9 @@ and written by no one else, and the line `bosun doctor` says. The shell side is 
 
     wake_helper.py paths                 the helper's path, then the rule's, a line each
     wake_helper.py rule --uid N          the sudoers rule for user N (a number: no name to escape)
-    wake_helper.py safe PATH [--folder]  each reason PATH (or with --folder, the folder it would go in) is
-                                         not safe for root to run or read, one a line; exit 1 if there is one
+    wake_helper.py safe PATH [--folder]  each reason PATH (or with --folder, the folder it would go in, or the
+                                         one that folder would be made in) is not safe for root to run or
+                                         read, one a line; exit 1 if there is one
     wake_helper.py doctor --wake 0|1 --allowed yes|no --source FILE
                                          `bosun doctor`'s line: its level (ok, warn or fail), a tab, its
                                          text; nothing when there is nothing to say
@@ -179,6 +180,15 @@ def look(env: Mapping[str, str], *, wake: bool, allowed: bool, source: str) -> L
     return Look(wake, helper, rule_file, current, tuple(unsafe), allowed)
 
 
+def safe_target(path: str, *, folder: bool) -> str:
+    """What `safe` checks: <path>; with <folder>, the folder it goes in, or where that folder would be made
+    when it is not there yet (a new Mac has no /Library/PrivilegedHelperTools until an app installs one)."""
+    if not folder:
+        return path
+    parent = Path(path).parent
+    return str(parent if os.path.lexists(parent) else parent.parent)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wake_helper.py")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -202,8 +212,7 @@ def main(argv: Sequence[str]) -> int:
     elif args.command == "rule":
         print(rule(args.uid, where.helper), end="")
     elif args.command == "safe":
-        target = str(Path(args.path).parent) if args.folder else args.path
-        found = problems(target, where.owner, where.top)
+        found = problems(safe_target(args.path, folder=args.folder), where.owner, where.top)
         if found:
             print("\n".join(found))
             return 1
