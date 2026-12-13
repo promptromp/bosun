@@ -180,8 +180,10 @@ wait $!
 }
 
 # bosun settings allow-wake for real (docs/design/control-panel.md, "The wake without a password"): root's wake
-# helper and its sudoers rule, through a real terminal. This Mac's sudo needs no password for anything, so what
+# helper and its sudoers rule, through a real terminal. This Mac's sudo runs any command with no password, so what
 # shows the rule is sudo -l's list and visudo, not that sudo -n runs it; the settings then move the wake through it.
+# sudo -v still asks for the password here (sudoers' verifypw: every rule of mine must be NOPASSWD, and the
+# admin group's is not), as it would on your Mac: it is typed, admin.
 wake_helper_ran() { # <the start, HH:MM>: bosun settings set moved the wake there, through the helper, with no terminal
   "$1" settings set BOSUN_START_TIME="$2" </dev/null >"$3" 2>&1 &&
     grep -qF "setting repeating wake: sudo -n /Library/PrivilegedHelperTools/bosun-wake MTWRFSU $2" "$3"
@@ -191,20 +193,21 @@ wake_helper_for_real() {
   local out="$OUT/allow-wake.txt"
   echo "the wake helper: bosun settings allow-wake, for real"
   echo "  note  $(sudo -V | head -1)"
-  check "allow-wake, in a real terminal, sets it up (exit 0)" python3 "$ROOT/tests/sandbox/drive.py" "$out" \
-    "done: bosun moves" "" -- "$bosun" settings allow-wake
+  check "allow-wake, in a real terminal, asks for the password once and sets it up (exit 0)" python3 \
+    "$ROOT/tests/sandbox/drive.py" "$out" "Password:" "admin<enter>" "done: bosun moves" "" -- "$bosun" settings allow-wake
   cat "$out"
   check "... the helper root's, 755, this bosun's byte for byte, in a folder of root's (made, on a new Mac)" bash -c '
     [ "$(stat -f "%u %Lp" "$1")" = "0 755" ] && cmp -s "$2" "$1" && [ "$(stat -f %u "${1%/*}")" = 0 ] &&
       [ -z "$(find "${1%/*}" -maxdepth 0 -perm -0022)" ]' _ "$helper" "$HOME/.local/share/bosun/templates/bosun-wake"
   check "... the rule root's, 440, for me and exactly the helper" bash -c '
     [ "$(stat -f "%u %Lp" "$1")" = "0 440" ] && grep -qx "#$(id -u) ALL=(root) NOPASSWD: $2" "$1"' _ "$rule" "$helper"
-  check "... which sudo reads: visudo -c passes, and sudo -l lists it" bash -c '
-    sudo visudo -c >/dev/null && sudo -l | grep -qF "NOPASSWD: $1"' _ "$helper"
+  check "... which sudo reads: visudo -cf passes it, and sudo -l lists it" bash -c '
+    sudo visudo -cf "$2" >/dev/null && sudo -l | grep -qF "NOPASSWD: $1"' _ "$helper" "$rule"
   check "... nothing left beside them" bash -c '[ ! -e "$1/.bosun-wake.new" ] && [ ! -e "$2/.bosun-wake.new" ]' _ "${helper%/*}" "${rule%/*}"
   check "... and doctor says so" bash -c '"$1" doctor 2>&1 | grep -q "without your password"' _ "$bosun"
-  check "allow-wake again: already set up" bash -c '
-    python3 "$1" "$2" "already set up" "" -- "$3" settings allow-wake' _ "$ROOT/tests/sandbox/drive.py" "$OUT/allow-again.txt" "$bosun"
+  check "allow-wake again: already set up, with no password asked" bash -c '
+    python3 "$1" "$2" "already set up" "" -- "$3" settings allow-wake && ! grep -q "Password:" "$2"' \
+    _ "$ROOT/tests/sandbox/drive.py" "$OUT/allow-again.txt" "$bosun"
   check "the helper as root sets pmset's repeating wake" bash -c '
     sudo -n "$1" MTWRFSU 06:07:00 && pmset -g sched | grep -i -A3 repeating | grep -q "6:07AM every day"' _ "$helper"
   check "... and as root still refuses anything else, leaving the wake" bash -c '
@@ -226,10 +229,10 @@ wake_helper_for_real() {
   check "... and back to 07:15 (7:16AM)" bash -c '
     "$1" settings set BOSUN_START_TIME=07:15 </dev/null >/dev/null 2>&1 && pmset -g sched | grep -i -A3 repeating | grep -q "7:16AM every day"' _ "$bosun"
   check "allow-wake --off takes both away" python3 "$ROOT/tests/sandbox/drive.py" "$OUT/allow-off.txt" \
-    "taken away" "" -- "$bosun" settings allow-wake --off
+    "Password:" "admin<enter>" "taken away" "" -- "$bosun" settings allow-wake --off
   check "... both gone, and sudo -l no longer lists it" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ] && ! sudo -l | grep -qF "$1"' _ "$helper" "$rule"
   check "allow-wake again, for the uninstall to take away" python3 "$ROOT/tests/sandbox/drive.py" "$OUT/allow-wake-last.txt" \
-    "done: bosun moves" "" -- "$bosun" settings allow-wake
+    "Password:" "admin<enter>" "done: bosun moves" "" -- "$bosun" settings allow-wake
 }
 
 # The tools `bosun app` runs (docs/design/menu-bar.md), for real, on a bundle made here. No Developer ID is on
