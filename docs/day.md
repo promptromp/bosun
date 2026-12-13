@@ -204,7 +204,13 @@ window on its own.
 | Agent `waiting` (at a permission prompt or a question to you, or at one of the agent's own screens: a dialog such as auto mode's setup, or folder trust or sign-in before its session) | Leaves it alone: a pasted Enter could answer it |
 | Window split into several panes | Leaves it alone and reports it, since restarting could kill the other pane's process |
 | Agent idle for at least `BOSUN_RESTART_MIN_IDLE_SECONDS` (120), and on an older version than the one installed, or started with another model or effort than the configured one; for the orchestrator also when it is still on yesterday's conversation | Restarts it: SIGTERM (Claude exits cleanly in about 2 seconds), then starts it on the installed version with the configured model and effort, in the same conversation (the orchestrator's new-day restart starts today's instead), and on Claude Code with a fresh Remote Control connection |
+| Agent idle and due a restart, but someone is typing in it (typed within `BOSUN_SEND_TYPING_MINUTES`, or unsent text in its input box) | Puts the restart off and says why, as `send` waits |
 | Anything else (idle and current, idle too briefly, or `shell`: its turn over but a background command still running) | Sends the drain prompt, if the window has something in flight (below) |
+
+Windows outside `sessions.yml` that bosun opened (`send --new`, `delegate --new`) get the same, with what their launch
+recorded (their folder, `--model`, `--effort` and agent): never moved to the configured model or effort, nor to a fresh
+conversation, and one whose agent exited is left as it is (only an update starts it again). A window bosun did not
+start, such as a shell you opened in the session, is left as it is.
 
 The drain prompt, which a restart also sends, goes only to a window with something in flight: the orchestrator, a
 Claude in `shell`, or a window holding a handed-over item whose work is not done (`bosun ledger in-flight
