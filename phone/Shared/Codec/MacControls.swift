@@ -141,7 +141,7 @@ enum ClockTime {
 /// Which controls of a Mac's page work for the status it reported.
 struct MacControls: Equatable, Sendable {
   static let passwordNote =
-    "Needs your Mac's password: change it on the Mac, or allow bosun to move the wake without one"
+    "Needs your Mac's password: change it on the Mac, or run bosun settings allow-wake there once"
 
   var days: Bool
   var start: Bool

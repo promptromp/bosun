@@ -188,7 +188,9 @@ Settings... (⌘,) opens the bosun Settings window. It shows what bosun reads, a
 
 When the days or the start time change and bosun set the Mac's wake, moving the wake needs an administrator:
 Save opens Terminal running `bosun settings set`, which asks for your password first and writes nothing if you
-cancel. Another app's repeating wake is left as it is, and the window says so.
+cancel. After `bosun settings allow-wake` (once, in Terminal: [the wake without a
+password](commands.md#the-wake-without-a-password)) that Terminal run needs no password either. Another app's
+repeating wake is left as it is, and the window says so.
 
 <details class="note" markdown>
 <summary>More on the Settings window</summary>

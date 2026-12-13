@@ -123,6 +123,11 @@ with how to turn bosun's wake on (`bosun init` again, answering yes). A No on a 
 but only while it is the only repeating event: `sudo pmset repeat cancel` cancels every repeating event, another
 app's too. If you decline the sudo, the wake stays, and doctor warns about it.
 
+Moving the wake later (a new start time or days, from `bosun settings set`, the menu bar app or the phone) asks for
+your password again, and the phone and the app cannot type it. Run `bosun settings allow-wake` once in Terminal to
+let bosun move the wake with no password, through a root-owned helper that runs only that `pmset` command
+([the wake without a password](commands.md#the-wake-without-a-password)).
+
 ### Starting bosun
 
 If you said yes to "Start the windows now?", bosun is running: the orchestrator starts its morning chores, and

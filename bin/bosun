@@ -19,7 +19,7 @@ Getting started
               only the publisher's notarized build
   settings    Show or change the schedule, starting at login, the update channel and the repository mask
               (get, set KEY=VALUE; --json), written through bosun init's writer, the jobs and the wake
-              moved with them
+              moved with them; allow-wake, once in Terminal, lets bosun move the wake with no password
   adopt       Hand a conversation you started yourself to a window, which resumes it at its next start
               (--dry-run checks first; --add lists the window in sessions.yml; --forget takes it back)
   window      Set a listed window's model or effort in sessions.yml (set <window> --model M --effort E)

@@ -162,6 +162,53 @@ item (⌘,), in a window titled "<App> Settings", with panes only when there are
 - Values the window cannot show (a `bosun.env` that cannot be read, a key set to something it does not know) are
   shown as such, with the wizard as the way to fix them.
 
+### The wake without a password
+
+Decided 2026-12-13 (task:2026-12-13/1xsmb9, the owner's choice: a passwordless wake helper, set up once). The phone
+and the app run `bosun settings set` with no terminal, so a change of the days or the start time, which moves the
+Mac's repeating wake (`pmset`, root's), was refused there, and the phone could change only the until.
+
+- **The helper**: `templates/bosun-wake`, installed as `/Library/PrivilegedHelperTools/bosun-wake` (root:wheel,
+  0755; macOS's folder for root's helpers, never Homebrew's, where `/usr/local` subfolders may be the user's; a new
+  Mac has none until an app installs a helper, so `allow-wake` makes it, root's and 0755, as the VM showed). A
+  POSIX `sh` script with its own `PATH` and `LC_ALL`, no environment knobs, `pmset` by its full path, that runs only
+  `/usr/bin/pmset repeat wakeorpoweron <days> <HH:MM:00>`: the days one to seven of `MTWRFSU`, each once; the time
+  24-hour with `:00`, as `wake_args_for` makes it; nothing more on the line (pmset takes a second event after the
+  first, which the helper never passes on). No `cancel`: cancelling (uninstall, `BOSUN_WAKE=0`) is done at a
+  terminal with the password. `--check` validates and says the command, running nothing; the real form refuses
+  anyone but root, so tests never reach `pmset`.
+- **The rule**: `/etc/sudoers.d/bosun-wake` (root, 0440): `#<uid> ALL=(root) NOPASSWD: <helper>`, the user by id,
+  the helper by its full path with no arguments (sudo then passes any, and the helper checks them). Written by root
+  beside its place under a name with a dot (sudoers skips those), from an argument, never a file the user could swap,
+  checked with `visudo -cf`, then renamed in. The helper is placed first and removed last, so the rule never names a
+  missing file.
+- **Set up once**: `bosun settings allow-wake`, in Terminal (refused with no terminal and as root). It checks first
+  that every folder up to `/` is root's and not writable by group or others (`lib/wake_helper.py safe`; a link must
+  be root's and so must where it leads), asks for the password once (`sudo -v`), installs both with one `sudo /bin/sh
+  -c`, checks the two files the same way, forgets the password (`sudo -k`) and checks that `sudo -n` runs the
+  helper's `--check`. Already in place and this bosun's: said and left. `--off` removes both. `bosun uninstall`
+  removes both (`uninstall_plan`'s `wake-rule` and `wake-helper` steps, `sudo rm -f`).
+- **Used by**: `wake_helper_allowed` (`lib/common.sh`): the helper is there and `sudo -n <helper> --check <days>
+  <time>` passes, for the values about to be set, run for real since `sudo -n -l` says yes to any allowed command
+  once any rule has `NOPASSWD` (sudoers' `listpw`). `settings set` decides before it writes: through the helper; else
+  at a terminal the password (`sudo -v`, then `sudo pmset`); else refused, naming `allow-wake`. `set_wake` with no
+  mode makes the same choice. `bosun phone report` reports the wake as locked unless the probe passes for the
+  configured values; `allow-wake` drops the phone's cached answer.
+- **`bosun doctor`**: a line when bosun sets the wake or the files are there: set up; only with the password (no
+  helper); half set up; an older bosun's helper (run `allow-wake` again); not safe (a file or folder someone other
+  than root could change: fail); sudo still asks (a later rule asks for the password).
+- **What it allows**: any process running as the user can move or replace the Mac's one repeating wake, to any days
+  and minute, with no password; pmset keeps one repeating wake, so it may replace another app's. Nothing else runs as
+  root. Setting it up trusts the bosun install that runs it, as every password-typed bosun `sudo` already does.
+  `SECURITY.md` names it.
+- **Tests**: `BOSUN_TEST_WAKE_ROOT` (TEST ONLY; `bosun doctor` warns while it is set) puts both files under a test's
+  folder, with the user as their expected owner. The unit tests run the helper's `--check` (`test_wake_helper.py`);
+  the smoke suite's settings section runs `allow-wake` through a pty with stand-in `sudo` and `visudo`; the Mac VM's
+  `run` part `wake-helper` sets it up for real and moves the wake through it, and its uninstall checks both are gone.
+- **Left open**: the app's Save still opens Terminal for a change that moves the wake (now with no password once the
+  helper is there); letting it run `settings set` itself is a later change of the app. A second macOS user running
+  `allow-wake` replaces the rule with one for themselves.
+
 ### The wizard
 
 - Two settings (`Answers` gains `start_at_login` beside the menu app's answer), asked as one question with three
@@ -227,12 +274,11 @@ The builder's calls on what the note left open, and the rulings made while build
   default beside it), never the default as the value; the Settings window shows those as values it cannot show.
 - **A Save that moves bosun's wake** goes to Terminal (`bosun settings set` there asks for the password, `sudo -v`,
   and writes nothing when that fails); the window says to finish it there, and shows what bosun read before.
-  Without a terminal to ask in, `settings set` moves the wake only when `sudo -n -l` says sudoers lets the very
-  `pmset` command it will run go with no password (a `NOPASSWD` rule for just that command is enough), and runs it
-  with `sudo -n`; it refuses otherwise. (It asked `sudo -n -v` before, which fails as soon as any rule needs a
-  password.) `sudo -l` itself needs no password once any of your rules has `NOPASSWD` (sudoers' `listpw`), so the
-  listing can pass where the command still needs one: `sudo -n pmset` then fails, as a failed `pmset` does. A
-  failed `pmset` or reload puts `bosun.env` back from the backup the writer made.
+  Without a terminal to ask in, `settings set` moves the wake only through the wake helper (below); it refuses
+  otherwise, naming `bosun settings allow-wake`. (It asked `sudo -n -l` about the exact `pmset` command before,
+  which only a rule for those very arguments passed, and which says yes, sudoers' `listpw`, to a command that still
+  needs the password once any of your rules has `NOPASSWD`.) A failed `pmset` or reload puts `bosun.env` back from
+  the backup the writer made.
 - **A moved keep-awake outlives a Save that timed out.** The new `caffeinate` that `settings set` starts when
   `BOSUN_AWAKE_UNTIL` moves (`hold_keep_awake` in `lib/common.sh`, as the morning's) gets a process group of its
   own, so the app, which kills the whole process group of a command that runs past its timeout, never ends the

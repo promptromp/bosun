@@ -40,7 +40,14 @@ tracker, so these are the reports we most want:
 - the menu bar app's install (`bosun app install`, and `bosun update`'s `app update`; `lib/app_install.py`,
   `lib/app_release.py`): an app placed in `~/Applications` that does not meet the publisher's Developer ID
   requirement or is not notarized;
-- the launchd jobs and scripts: a way to make them run code that another user can write.
+- the launchd jobs and scripts: a way to make them run code that another user can write;
+- the wake helper (`bosun settings allow-wake`; `templates/bosun-wake`, `lib/wake_helper.py`,
+  `libexec/bosun-settings`): once set up, a sudoers rule lets you run one root-owned script with no password,
+  and that script runs only `pmset repeat wakeorpoweron <days> <HH:MM:00>` with both checked. That is what it
+  is meant to allow: any program running as you (an agent in a bosun window included) can move or replace the
+  Mac's one repeating wake, which may be another app's, and nothing else. A way to make it run anything else as
+  root, other pmset arguments included, or to change the helper or its rule without root, is a report we want.
+  Setting it up trusts the bosun install that runs it, as every command you type your password for does.
 
 Problems in Claude Code itself go to Anthropic, in Codex itself to OpenAI, and in Antigravity itself to Google, through their responsible
 disclosure policies.

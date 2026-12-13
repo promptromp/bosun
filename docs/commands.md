@@ -13,7 +13,7 @@ commands print JSON for it, as described there.
 | `bosun setup [--dry-run]` | Run (or just check) the morning's setup steps from `setup.sh` |
 | `bosun trust [--check\|--revoke] [--any] <dir>...` | Mark repo folders inside the repo mask as trusted by each agent in use, so an unattended start does not stop at its trust prompt (Antigravity has nothing to record: each launch passes its folder as trusted for that session) |
 | `bosun app install [--build]` / `app update` / `app remove` / `app login on\|off` / `app status [--json]` | The menu bar app, `bosun.app` in `~/Applications`: install the publisher's notarized build, keep it current, remove it, turn Open at Login on or off, say what is installed. See [The menu bar app](menu-bar-app.md) and [details](#bosun-app) |
-| `bosun settings get [--json]` / `settings set KEY=VALUE... [--replace-wake] [--json]` | Show or change the settings the menu bar app's Settings window shows: the days, start time, "awake until", starting at login and the update channel; also the Mac's name on the phone and the repository mask. Each change says its backup and the `settings set` that undoes it. See [Changing settings](#changing-settings) |
+| `bosun settings get [--json]` / `settings set KEY=VALUE... [--replace-wake] [--json]` / `settings allow-wake [--off]` | Show or change the settings the menu bar app's Settings window shows: the days, start time, "awake until", starting at login and the update channel; also the Mac's name on the phone and the repository mask. Each change says its backup and the `settings set` that undoes it. `allow-wake`, once in Terminal, lets bosun move the Mac's wake with no password (`--off` takes that back). See [Changing settings](#changing-settings) |
 | `bosun adopt <window> <id> [--harness <agent>] [--add [--model M] [--effort E]] [--replace] [--dry-run]` / `adopt --forget <window> [--dry-run]` | Hand a conversation you started yourself (Claude Code or Codex) to a repo window: its next start resumes it with the adoption prompt instead of starting a new one. `--dry-run` is the read-only preflight; `--add` also writes the window's `sessions.yml` entry, after a backup. Starts nothing. See [Adopting a conversation of yours](#adopting-a-conversation-of-yours) |
 | `bosun window set <window> [--model <model>\|-] [--effort <level>\|-] [--dry-run]` | Change a listed window's model or effort, in its `sessions.yml` entry, after a backup; `-` takes the key out, so the window gets the default again. Starts nothing: `bosun refresh <window>` applies it. See [Changing a window's model](#changing-a-windows-model) |
 | `bosun phone report [--json]` | The report the phone relay sends the phone, as one JSON object: this Mac's status (running or stopped, the schedule, each window's activity and agent version, whether a newer bosun exists, whether the wake needs a password) and what each waiting window asks (a permission, a question or a dialog), with each orchestrator proposal that waits for your approval (kind `proposal`: at the Mac, or `answerable` for a task's acceptance, a learning change that messages no one, or `gh pr ready|merge` on your own PR, which you approve or reject on the phone behind Face ID; each card says what Approve does). Its status also says that this bosun takes the phone's compose (`compose`), the projects a compose may hint at, and the items you composed on the phone (open, or closed in the last day, with what they started and their thread). It only reads, also while bosun is stopped. Whether a newer bosun exists and whether the wake needs a password take a moment to learn, so a detached refresh finds them out (cached in `phone-slow.json`) and the first report leaves them out; the wake's password only with `BOSUN_WAKE=1`. Without `--json` it prints the same object, indented. Design: [the phone relay](design/phone-relay.md) |
@@ -673,9 +673,11 @@ bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
   `bosun init` does; the days, times and starting at login reload bosun's launchd jobs (the morning job runs at the
   new time); a change of `BOSUN_AWAKE_UNTIL` moves the end of a keep-awake that is held now, or releases it when
   now is outside your hours.
-- **The wake**: when the days or the start time change and the Mac's repeating wake is bosun's, `set` asks for your
-  password first (`sudo -v`) and moves it with `sudo pmset repeat wakeorpoweron`. When sudo is cancelled or refuses,
-  nothing is written. Another app's repeating wake is left as it is, and said, unless `--replace-wake`. A wake `set`
+- **The wake**: when the days or the start time change and the Mac's repeating wake is bosun's, `set` moves it with
+  `pmset repeat wakeorpoweron`. Once `bosun settings allow-wake` has set up the wake helper (below), it needs no
+  password, so the phone and the app change the days and the start time too. Without it, `set` asks for your
+  password first at a terminal (`sudo -v`) and runs `sudo pmset`; with no terminal it is refused, naming
+  `allow-wake`. When sudo is cancelled or refuses, nothing is written. Another app's repeating wake is left as it is, and said, unless `--replace-wake`. A wake `set`
   sets is bosun's to set from then on: `BOSUN_WAKE=1` is written with the change (`bosun doctor` then checks it). With
   `BOSUN_WAKE=0`, bosun's own wake left from before is not moved either (`--json` shows it as `other`), and the note
   says that `sudo pmset repeat cancel` cancels it (and any other repeating event).
@@ -685,11 +687,13 @@ bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
 <details class="note" markdown>
 <summary>The wake without a terminal, whose wake it is, the put-back, and the JSON</summary>
 
-- **Without a terminal** to ask in, `set` asks sudoers first whether it lets that very `pmset` command run with no
-  password (`sudo -n -l pmset repeat wakeorpoweron <days> <time>`), so a `NOPASSWD` rule for just that command is
-  enough, and is refused otherwise; it then runs it with `sudo -n`, which never asks. `sudo -l` needs no password
-  as soon as one of your rules has `NOPASSWD` (sudoers' `listpw`), so it can say yes where the command itself still
-  needs one: `sudo -n pmset` then fails, and the put-back below undoes the write.
+- **Without a terminal** to ask in, `set` moves the wake only through the wake helper: it first runs the helper's
+  check through sudo for the new days and start (`sudo -n /Library/PrivilegedHelperTools/bosun-wake --check <days>
+  <HH:MM:00>`, which runs nothing as root and fails at once where sudo would want a password), then the helper
+  itself with `sudo -n`. A `NOPASSWD` rule of your own for `pmset` is not used: a rule for an exact `pmset` command
+  line allows only the days and the time it names, so it would stop working at the first change, and `sudo -n -l`,
+  which could ask about it, says yes to any command a rule allows, with a password too, as soon as one of your rules
+  has `NOPASSWD` (sudoers' `listpw`).
 - **Whose wake it is.** pmset keeps one repeating event. The wake is bosun's only when `pmset -g sched` shows exactly
   the one bosun sets: `wakepoweron`, at the start time plus `BOSUN_WAKE_DELAY_MINUTES`, on `BOSUN_DAYS`. pmset names
   every day, weekdays, weekends and a single day, and prints any other days only as "Some days": such a wake at
@@ -712,3 +716,34 @@ bosun settings set 'BOSUN_REPO_MASK=my-org my-user/my-synth'
   failed, 2 a value or key it does not take.
 
 </details>
+
+### The wake without a password
+
+The phone and the menu bar app run `bosun settings set` with no terminal, so on their own they cannot type your
+password to move the Mac's wake. Once, in Terminal:
+
+```sh
+bosun settings allow-wake          # asks for your password once
+bosun settings allow-wake --off    # takes it back
+```
+
+It puts two files in place, both root's, and checks them:
+
+- **The wake helper**, `/Library/PrivilegedHelperTools/bosun-wake` (from `templates/bosun-wake`; the folder is
+  made, root's, where it is not there yet): a short script
+  that runs only `/usr/bin/pmset repeat wakeorpoweron <days> <HH:MM:00>`. It refuses anything else: days other
+  than one to seven of `MTWRFSU`, each at most once; a time other than 24-hour `HH:MM:00`; any other argument.
+  `--check` says the command and runs nothing.
+- **A sudoers rule**, `/etc/sudoers.d/bosun-wake`, that lets you, and only you (by your user id), run exactly that
+  script as root with no password. It is written beside its place under a name sudo skips, checked with `visudo
+  -cf`, and only then renamed into place.
+
+`allow-wake` refuses where someone other than root could change either folder, refuses to run as root, and after
+putting them in place forgets your typed password (`sudo -k`) and checks that `sudo -n` runs the helper. Run it
+again after an update that changes the helper: `bosun doctor` says when the helper is not this bosun's, is half
+there, or is not safe, and once it is all in place, says so. `--off` removes the rule, then the helper, and moving
+the wake needs your password again; `bosun uninstall` removes both too.
+
+What it allows: any program running as you can move or replace the Mac's one repeating wake, at any days and
+minute, with no password (pmset keeps one repeating wake, so that may replace another app's), and nothing else.
+See [SECURITY.md](../SECURITY.md) for the reasoning.

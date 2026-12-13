@@ -107,7 +107,9 @@ above has a deliberately broken copy that the unit tests must fail.
 
 ## The order
 
-The wake first, as the one step that may ask for something; the rest then runs unattended. The jobs before the
+The wake first, then the wake helper's sudoers rule and the helper (`bosun settings allow-wake`'s, root's, removed
+with `sudo rm -f`, the rule first so that it never names a missing file), as the steps that may ask for your password;
+the rest then runs unattended. The jobs before the
 windows, because the watchdog would bring those back, and the menu bar app (`~/Applications/bosun.app`, asked to
 quit by its bundle id first, then checked once more to still be the publisher's app, right before it is deleted)
 after its Open at Login job. Then the agents' files, the empty worktrees folders, the link and the working files.
