@@ -50,8 +50,11 @@ enum IntentSupport {
     let now = Date()
     let entries = Snoozes.current(now: now)
     let split = WaitingSet.shown(known, entries: entries, now: now)
+    // A request whose answer waits to be sent takes no other (`Ask.takesAnswer`): Siri reads and answers the
+    // next.
     return LatestWaiting(
-      ask: split.shown.first, snoozed: SnoozeRule.running(for: split.snoozed, in: entries, now: now),
+      ask: split.shown.first { $0.unsent == nil },
+      snoozed: SnoozeRule.running(for: split.snoozed, in: entries, now: now),
       fetched: fetched != nil)
   }
 }
@@ -87,6 +90,7 @@ struct AnswerBosunIntent: AppIntent {
       title: latest?.title ?? "", window: latest?.window ?? "")
     if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: text, by: "siri") }
     await Recorder.upload([event, answer], source: Source.app)
+    if let latest { await CardControl.markSent(askId: latest.askId, by: "siri") }
     let about = latest.map { "about \($0.title)\(IntentSupport.on($0))" } ?? "with no open ask"
     return .result(dialog: IntentDialog("Told bosun \"\(text)\", \(about)."))
   }
@@ -171,6 +175,7 @@ enum ApproveRun {
       title: latest?.title ?? "", window: latest?.window ?? "")
     if let latest { _ = await CardControl.markAnswered(askId: latest.askId, text: "approve", by: "siri") }
     await Recorder.upload([event, answer], source: Source.app)
+    if let latest { await CardControl.markSent(askId: latest.askId, by: "siri") }
     let what = latest.map { "\($0.title)\(IntentSupport.on($0))" } ?? "nothing open"
     return .result(dialog: IntentDialog("Approved: \(what)."))
   }

@@ -14,7 +14,7 @@ extension PhoneModel {
       title: ask.title, window: ask.window)
     recompute()
     _ = await CardControl.markAnswered(askId: ask.askId, text: text, by: "app")
-    if !demo { await Recorder.upload([outgoing], source: Source.app) }
+    if !demo { await uploadAnswer(outgoing, askId: ask.askId) }
     lastAction = "answered \(ask.askId): \(text)"
     watchAnswer(ask)
   }

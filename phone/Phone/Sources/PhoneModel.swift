@@ -16,6 +16,8 @@ final class PhoneModel: ObservableObject {
   /// The requests a snooze hides until its time, and the snoozes themselves.
   @Published var snoozed: [Ask] = []
   @Published var snoozes: [SnoozeEntry] = []
+  /// This phone's answers not sent yet, by ask id (`Outbox.unsentAnswers`): History says so under them.
+  @Published var unsentAnswers: [String: String] = [:]
   /// The windows' activity, by Mac, with the waiting ones from `waiting` and `snoozed`.
   @Published var working = WorkingList(rows: [], idle: 0, working: 0, reported: false)
   /// The phone's own History (newest first, from `HistoryStore`, seeded in demo mode) and the Macs' reports
@@ -221,12 +223,6 @@ final class PhoneModel: ObservableObject {
     Recorder.note(on ? "vocab-set" : "vocab-cleared", on ? "names=\(names)" : "", source: Source.app)
   }
 
-  func flushOutbox() async {
-    let (sent, failed) = await Outbox.flush()
-    lastAction = "outbox: sent \(sent), failed \(failed)"
-    await refresh()
-  }
-
   // MARK: Asks
 
   func loadAsks() async {
@@ -240,6 +236,7 @@ final class PhoneModel: ObservableObject {
           + (DemoLaunch.compose ? [DemoData.composeProposal(now: now)] : [])
       if DemoLaunch.stress { asks = DemoData.stressed(asks) }
       asksError = nil
+      answerDemoUnsent()
       recompute()
       return
     }
@@ -268,12 +265,15 @@ final class PhoneModel: ObservableObject {
     // The snoozes are read once: the split and `snoozes` can never disagree.
     let entries = Snoozes.current(now: now)
     let split = WaitingSet.shown(asks, entries: entries, now: now)
-    // A request whose phone answer missed is back, its answer in History notwithstanding.
+    // A request whose phone answer missed, or is not sent yet, is back, its answer in History notwithstanding.
     // From the lifecycle file, as the split's: History's own store never takes a request off Waiting.
-    let filed = { (ask: Ask) in ask.missed == nil && lifecycle.contains { $0.askId == ask.askId } }
+    let filed = { (ask: Ask) in
+      ask.missed == nil && ask.unsent == nil && lifecycle.contains { $0.askId == ask.askId }
+    }
     waiting = split.shown.filter { !filed($0) }
     snoozed = split.snoozed.filter { !filed($0) }
     snoozes = entries
+    unsentAnswers = Outbox.unsentAnswers()
     working = WorkingRule.list(
       macs: macs, shown: waiting, snoozed: snoozed, now: now, asksRead: asksError == nil)
   }
@@ -332,10 +332,10 @@ final class PhoneModel: ObservableObject {
       askId: ask.askId, text: text, via: via, source: Source.app,
       locked: !UIApplication.shared.isProtectedDataAvailable, deployment: ask.deployment,
       title: ask.title, window: ask.window)
-    // The row leaves Waiting now, not after the upload: the Outbox retries delivery.
+    // The row stays in Waiting, "Not sent yet", until the upload has gone (`Ask.unsent`); the Outbox retries it.
     recompute()
     _ = await CardControl.markAnswered(askId: ask.askId, text: text, by: "app")
-    if !demo { await Recorder.upload([outgoing], source: Source.app) }
+    if !demo { await uploadAnswer(outgoing, askId: ask.askId) }
     lastAction = "answered \(ask.askId): \(text)"
     watchAnswer(ask)
   }
@@ -354,7 +354,7 @@ final class PhoneModel: ObservableObject {
       title: ask.title, window: ask.window)
     recompute()
     _ = await CardControl.markAnswered(askId: ask.askId, text: label, by: "app")
-    if !demo { await Recorder.upload([outgoing], source: Source.app) }
+    if !demo { await uploadAnswer(outgoing, askId: ask.askId) }
     lastAction = "answered \(ask.askId): \(label)"
     watchAnswer(ask)
   }

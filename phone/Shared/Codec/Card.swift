@@ -41,6 +41,9 @@ struct CardState: Codable, Hashable, Sendable {
   var atMac: Bool = false
   /// A long command (`CommandAsk`): still `atMac` (the card answers nothing), but tapping it opens its page.
   var review: Bool = false
+  /// Answered on this phone, the answer not sent yet (`Ask.unsent`): the card says "Not sent yet", not "Answered"
+  /// (task:2026-12-12/mnqp5c). Meaningful on the answered phase only.
+  var unsent: Bool = false
 
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
@@ -66,14 +69,16 @@ struct CardState: Codable, Hashable, Sendable {
       sentAt: at, state: .idle, answer: "", updatedBy: by, updatedAt: at)
   }
 
-  /// `more`: the other requests still waiting (`CardPlan.more`), for the card's Next.
-  func answered(_ text: String, by: String, at: Date, more: Int = 0) -> CardState {
+  /// `more`: the other requests still waiting (`CardPlan.more`), for the card's Next. `unsent`: the answer is not
+  /// sent yet (`Ask.unsent`).
+  func answered(_ text: String, by: String, at: Date, more: Int = 0, unsent: Bool = false) -> CardState {
     var updated = self
     updated.state = .answered
     updated.answer = Self.truncate(text, Self.answerLimit)
     updated.updatedBy = by
     updated.updatedAt = at
     updated.more = more
+    updated.unsent = unsent
     return updated
   }
 
@@ -201,7 +206,9 @@ enum CardResume {
   /// The request a card starts with on its own: the newest waiting one, when it was sent after `shownThrough`, the
   /// setting is on and no card is live. `known` is the waiting set (`WaitingSet.shown`). nil: no card.
   static func ask(on: Bool, cardLive: Bool, known: [Ask], shownThrough: Date?) -> Ask? {
-    guard on, !cardLive, let newest = known.max(by: { $0.sentAt < $1.sentAt }) else { return nil }
+    // A request whose answer waits to be sent (`Ask.unsent`) waits on no one: no card starts for it.
+    let waiting = known.filter { $0.unsent == nil }
+    guard on, !cardLive, let newest = waiting.max(by: { $0.sentAt < $1.sentAt }) else { return nil }
     guard let shownThrough else { return newest }
     return newest.sentAt > shownThrough ? newest : nil
   }
@@ -220,7 +227,7 @@ extension CardState {
   private enum CodingKeys: String, CodingKey {
     case askId, window, deployment, title, body, sentAt, state, answer, updatedBy, updatedAt, options,
       recommended,
-      more, atMac, review
+      more, atMac, review, unsent
   }
 
   init(from decoder: Decoder) throws {
@@ -240,6 +247,7 @@ extension CardState {
     more = try container.decodeIfPresent(Int.self, forKey: .more) ?? 0
     atMac = try container.decodeIfPresent(Bool.self, forKey: .atMac) ?? false
     review = try container.decodeIfPresent(Bool.self, forKey: .review) ?? false
+    unsent = try container.decodeIfPresent(Bool.self, forKey: .unsent) ?? false
   }
 }
 
@@ -286,11 +294,17 @@ enum CardPlan {
   ///
   /// A request whose answer missed (`Ask.missed`) is back at the Mac: this phone's answer no longer counts for it, and
   /// a card that said it was answered shows it waiting there.
+  ///
+  /// A request whose answer is not sent yet (`Ask.unsent`) is in `known` but waits on no one: the card shows it only
+  /// as its own answered request, saying "Not sent yet" until the answer is sent, and never moves to it, starts with
+  /// it or counts it in `more`.
   static func next(
     _ card: CardState?, known: [Ask], answered allAnswered: [String: String], by: String, at: Date
   ) -> CardState? {
     let missed = Set(known.filter { $0.missed != nil }.map(\.askId))
+    let unsent = Set(known.filter { $0.unsent != nil }.map(\.askId))
     let answered = allAnswered.filter { !missed.contains($0.key) }
+    let waitingOnYou = known.filter { $0.unsent == nil }
     func show(_ ask: Ask) -> CardState {
       let waiting = CardState.waiting(ask, by: by, at: at)
       return answered[ask.askId].map {
@@ -299,17 +313,20 @@ enum CardPlan {
         ?? waiting
     }
     guard let card else {
-      return known.max { $0.sentAt < $1.sentAt }.map(show) ?? .idle(by: by, at: at)
+      return waitingOnYou.max { $0.sentAt < $1.sentAt }.map(show) ?? .idle(by: by, at: at)
     }
-    switch CardFreshness.check(card, known: known, answered: Set(answered.keys), sameDeployment: false) {
+    let freshness = CardFreshness.check(
+      card, known: waitingOnYou, answered: Set(answered.keys), sameDeployment: false)
+    switch freshness {
     case .newer(let ask):
       return show(ask)
     case .answered where card.state != .answered:
       guard let text = answered[card.askId] else { return nil }
-      return card.answered(text, by: by, at: at, more: more(for: card, known: known))
+      return card.answered(
+        text, by: by, at: at, more: more(for: card, known: known), unsent: unsent.contains(card.askId))
     case .answered, .fresh:
       if let back = backAtMac(card, known: known, missed: missed) { return show(back) }
-      return recounted(card, known: known, by: by, at: at)
+      return recounted(card, known: known, unsent: unsent, by: by, at: at)
     }
   }
 
@@ -319,27 +336,35 @@ enum CardPlan {
     return known.first { $0.askId == card.askId }
   }
 
-  /// The waiting requests other than the card's own: the answered card's "N more waiting".
+  /// The waiting requests other than the card's own: the answered card's "N more waiting". One whose answer is not
+  /// sent yet (`Ask.unsent`) waits on no one, and is not counted.
   static func more(for card: CardState, known: [Ask]) -> Int {
-    Set(known.map(\.askId)).subtracting([card.askId]).count
+    Set(known.filter { $0.unsent == nil }.map(\.askId)).subtracting([card.askId]).count
   }
 
-  /// The card's Next: the newest waiting request other than the card's, as waiting, or idle when none is left.
+  /// The card's Next: the newest waiting request other than the card's, as waiting, or idle when none is left. Never
+  /// one whose answer is not sent yet: shown as waiting, it would offer a second answer.
   static func nextWaiting(_ card: CardState, known: [Ask], by: String, at: Date) -> CardState {
-    guard let ask = known.filter({ $0.askId != card.askId }).max(by: { $0.sentAt < $1.sentAt }) else {
+    let candidates = known.filter { $0.askId != card.askId && $0.unsent == nil }
+    guard let ask = candidates.max(by: { $0.sentAt < $1.sentAt }) else {
       return .idle(by: by, at: at, deployment: card.deployment)
     }
     return .waiting(ask, by: by, at: at)
   }
 
-  /// An answered card whose `more` no longer matches `known`, with the count corrected (and a new stamp, so
-  /// `current` takes it as the later state); nil for any other card, or when the count still matches.
-  private static func recounted(_ card: CardState, known: [Ask], by: String, at: Date) -> CardState? {
+  /// An answered card whose `more` no longer matches `known`, or whose "Not sent yet" no longer matches the outbox
+  /// (`unsent`: the ask ids whose answer is not sent yet), corrected (and with a new stamp, so `current` takes it as
+  /// the later state); nil for any other card, or when both still match.
+  private static func recounted(
+    _ card: CardState, known: [Ask], unsent: Set<String>, by: String, at: Date
+  ) -> CardState? {
     guard card.state == .answered else { return nil }
     let count = more(for: card, known: known)
-    guard count != card.more else { return nil }
+    let isUnsent = unsent.contains(card.askId)
+    guard count != card.more || isUnsent != card.unsent else { return nil }
     var updated = card.restamped(by: by, at: at)
     updated.more = count
+    updated.unsent = isUnsent
     return updated
   }
 

@@ -41,11 +41,12 @@ struct LockScreenCard: View {
         KnotLabel(header).font(.caption).lineLimit(1)
         Spacer()
         RequestTime(state: state)
-        PhaseChip(phase: state.state)
+        PhaseChip(phase: state.state, unsent: state.unsent)
       }
       Text(state.title).font(BosunType.cardTitle).lineLimit(1)
       if state.state == .answered {
-        Text("Answered: \(state.answer)").font(.subheadline).lineLimit(1)
+        Text(AnswerUnsent.cardLine(state.answer, unsent: state.unsent)).font(.subheadline).lineLimit(1)
+          .accessibilityIdentifier("card-answer")
         CardMoreRow(state: state)
       } else if let label = state.recommendedLabel, state.state == .waiting {
         // The option itself (option A): the button below says only "Use recommended".
@@ -178,9 +179,12 @@ struct CardMoreRow: View {
 
 struct PhaseChip: View {
   let phase: CardState.Phase
+  /// Answered, the answer not sent yet (`CardState.unsent`): amber, "not sent", since it still needs the phone to
+  /// get through.
+  var unsent = false
 
   var body: some View {
-    Text(phase.rawValue)
+    Text(phase == .answered && unsent ? "not sent" : phase.rawValue)
       .font(.caption2.bold())
       .lineLimit(1)
       .fixedSize()
@@ -191,6 +195,7 @@ struct PhaseChip: View {
 
   /// Amber while it waits on you, teal once answered, quiet when idle (the card is navy in both appearances).
   private var ground: Color {
+    if phase == .answered, unsent { return Palette.Card.amber }
     switch phase {
     case .waiting: return Palette.Card.amber
     case .answered: return Palette.Card.teal
@@ -199,6 +204,7 @@ struct PhaseChip: View {
   }
 
   private var text: Color {
+    if phase == .answered, unsent { return Palette.Card.amberText }
     switch phase {
     case .waiting: return Palette.Card.amberText
     case .answered: return Palette.Card.teal

@@ -209,7 +209,10 @@ final class VoiceModel: ObservableObject {
       deployment: ask.deployment, title: ask.title, window: ask.window)
     phase = .sent
     _ = await CardControl.markAnswered(askId: ask.askId, text: text, by: "voice")
-    if !BosunConfig.demo { await Recorder.upload([event, answer], source: Source.app) }
+    if !BosunConfig.demo {
+      await Recorder.upload([event, answer], source: Source.app)
+      await CardControl.markSent(askId: ask.askId, by: "voice")
+    }
   }
 
   func cancel() async {

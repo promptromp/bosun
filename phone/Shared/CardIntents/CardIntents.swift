@@ -61,8 +61,10 @@ enum CardButton {
     let event = Recorder.event(
       "la-button", detail + " result=ok card=\(card)", source: Source.app,
       locked: !protectedData)
+    // The answer first: the event only tells how the phone got there (`OutboxRule.order` sends a retry the same way).
     _ = await withTimeout(8) { () -> Bool? in
-      await Recorder.upload([event, answer], source: Source.app)
+      await Recorder.upload([answer, event], source: Source.app)
+      await CardControl.markSent(askId: askId, by: "button")
       return true
     }
   }

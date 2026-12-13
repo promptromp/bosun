@@ -141,12 +141,14 @@ enum WaitingCount {
 
 /// What says a request has left Waiting, besides its age: the phone's History, the ids answered on this
 /// phone (AnsweredAsks, which may predate History) and the Macs' closed lists (ClosedKey -> the Mac); and what
-/// brings one back: the Macs' missed answers (ClosedKey -> the relay's word, `MacRows.missedMap`).
+/// brings one back: the Macs' missed answers (ClosedKey -> the relay's word, `MacRows.missedMap`), and this phone's
+/// answers still in its outbox (ask id -> the answer's words, `Outbox.unsentAnswers`).
 struct WaitingRecords: Sendable {
   var history: [HistoryEntry]
   var answered: Set<String>
   var closed: [String: String]
   var missed: [String: String] = [:]
+  var unsent: [String: String] = [:]
 }
 
 enum WaitingRule {
@@ -161,13 +163,14 @@ enum WaitingRule {
 
   /// True when the request has left Waiting: in History (answered, dismissed, ...), answered on this
   /// phone (`records.answered`, the ids AnsweredAsks keeps, which may predate History), closed by its Mac, or
-  /// older than a day. The pure counterpart of one `split` step, for a single request.
+  /// older than a day; never while its answer missed (`miss`) or is unsent (`unsent`). The pure counterpart of
+  /// one `split` step, for a single request.
   static func isGone(
     askId: String, deployment: String, sentAt: Date, records: WaitingRecords, now: Date
   ) -> Bool {
-    if miss(askId: askId, deployment: deployment, sentAt: sentAt, records: records, now: now) != nil {
-      return false
-    }
+    let missed = miss(askId: askId, deployment: deployment, sentAt: sentAt, records: records, now: now)
+    let notSent = unsent(askId: askId, deployment: deployment, sentAt: sentAt, records: records, now: now)
+    if missed != nil || notSent != nil { return false }
     return records.history.contains { $0.askId == askId } || records.answered.contains(askId)
       || records.closed[ClosedKey.key(deployment: deployment, askId: askId)] != nil
       || now.timeIntervalSince(sentAt) > maxAge
@@ -175,7 +178,8 @@ enum WaitingRule {
 
   /// Requests still waiting (newest first), and the History entries to add for
   /// requests that just expired or were closed by their Mac. One answered on this phone (`records.answered`)
-  /// is done whether or not History has it, and gets no entry here.
+  /// is done whether or not History has it, and gets no entry here, unless that answer is still unsent (`unsent`):
+  /// then it stays, with `Ask.unsent` set.
   static func split(
     asks: [Ask], records: WaitingRecords, historyStartedAt: Date, now: Date
   ) -> (waiting: [Ask], add: [HistoryEntry]) {
@@ -189,6 +193,14 @@ enum WaitingRule {
         var back = ask
         back.missed = missed
         waiting.append(back)
+        continue
+      }
+      let notSent = unsent(
+        askId: ask.askId, deployment: ask.deployment, sentAt: ask.sentAt, records: records, now: now)
+      if let text = notSent {
+        var kept = ask
+        kept.unsent = text
+        waiting.append(kept)
         continue
       }
       guard !done.contains(ask.askId) else { continue }
@@ -219,6 +231,21 @@ enum WaitingRule {
     else { return nil }
     let filed = records.history.first { $0.askId == askId }?.outcome
     return filed == nil || filed?.isAnswered == true ? missed : nil
+  }
+
+  /// The words of this phone's answer to a request while that answer is still in the outbox, not yet saved to iCloud:
+  /// the request stays in Waiting, saying so, until it is sent (task:2026-12-12/mnqp5c). Its Mac closing it, or a day
+  /// passing, still takes it out: an answer that can never be sent pins nothing.
+  static func unsent(
+    askId: String, deployment: String, sentAt: Date, records: WaitingRecords, now: Date
+  ) -> String? {
+    guard let text = records.unsent[askId],
+      records.closed[ClosedKey.key(deployment: deployment, askId: askId)] == nil,
+      now.timeIntervalSince(sentAt) <= maxAge
+    else { return nil }
+    // Filed otherwise first (dismissed, ...): that outcome stands.
+    let filed = records.history.first { $0.askId == askId }?.outcome
+    return filed == nil || filed?.isAnswered == true ? text : nil
   }
 
   private static func entry(_ ask: Ask, at: Date, _ outcome: Outcome) -> HistoryEntry {

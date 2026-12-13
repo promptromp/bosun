@@ -635,6 +635,14 @@ answer from the phone typed nothing (`bosun phone answer` exit 3, Claude Code 2.
 the phone showed it as answered. bosun's own fix, telling which prompt a window shows from structured data rather
 than the screen, is being designed.
 
+**In review (2026-12-12): an answer counts once it is sent** (task:2026-12-12/mnqp5c). A plan proposal showed on the
+phone, was answered there, and left Waiting while its upload never finished, so the Mac never heard of it
+(task:2026-12-12/3skyc8). Now a request whose answer is still in the phone's outbox stays in Waiting, "Not sent yet",
+with Send now and no second answer; the card says "Not sent yet" until the upload goes, and History says so under the
+answer. The outbox is sent again each time the app comes to the front, not only at launch, answers first. What
+stopped that upload is not known from the phone: its Status' outbox count and whether a second device runs the app
+were not checked.
+
 **Done (2026-12-05): the Lock Screen card comes back.** Settings' "Show the card" is a setting (off: no card, Siri's
 included), and with it on a card starts by itself when bosun is open and a request is waiting that no card has shown;
 a swipe means "not now". Set aside: push-to-start from the relay, so that a card starts while the app is closed (an
