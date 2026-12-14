@@ -40,7 +40,9 @@ The first line is a coloured dot and one sentence, with lines under it that are 
 open", "acme-web is waiting for you", "Keeping your Mac awake: 7 h 35 min left, until 18:00"), as dark and as large
 as the items:
 
-- **Green** while bosun runs, with how many windows wait for you and how long the Mac is still kept awake.
+- **Green** while bosun runs, with how many windows wait for you, a sign-in setup still waits for you on after the
+  windows started ("Setup waits for you: the AWS SSO login for SSO session acme (approve it in the browser), until
+  08:05"), and how long the Mac is still kept awake.
 - **Grey** while bosun rests outside your hours ("Resting outside your hours until Mon 08:00"), or after
   you stopped it.
 - **Yellow** with a warning, and **red** with an error. "Show What's Wrong..." lists what is wrong.

@@ -4765,6 +4765,8 @@ case "\$*" in
   "sts get-caller-identity --profile books-"*) [ -f "$WORK/aws.corp-login" ] ;;
   "sso login --sso-session corp")
     echo "open https://oidc.example.com/authorize?state=secret-state&code_challenge=secret"
+    # what the morning's record says while this login waits (the step empties it once it ends)
+    [ -z "\${BOSUN_SETUP_WAITS_FILE:-}" ] || cp "\$BOSUN_SETUP_WAITS_FILE" "$WORK/sso-waits-seen"
     # FAKE_SSO_WAIT=alert: a login no one approves yet, until setup has said it alerts you: a line of its own log past
     # the FAKE_SSO_ALERTS_BEFORE it held before (no clock; the 30 s are only hang protection)
     if [ "\${FAKE_SSO_WAIT:-}" = alert ]; then
@@ -4835,10 +4837,11 @@ check "setup --dry-run plans one login per SSO session" bash -c 'grep -q "would 
 out="$(FAKE_SSO_APPROVE=1 SSO)"
 check "one login covers every profile of its SSO session" bash -c 'grep -q "aws profile books-dev logged in" <<<"$1" && grep -q "aws profile books-prod is valid, no login needed" <<<"$1" && [ "$2" = 1 ]' _ "$out" "$(logins)"
 check "... and the login's OAuth parameters stay out of the log" bash -c 'grep -q "authorize?<masked>" <<<"$1" && ! grep -q secret <<<"$1"' _ "$out"
-rm -f "$WORK/aws.corp-login" "$WORK/sso-waits"
+rm -f "$WORK/aws.corp-login" "$WORK/sso-waits" "$WORK/sso-waits-seen"
 : >"$WORK/aws.log"
 out="$(BOSUN_SETUP_WAITS_FILE="$WORK/sso-waits" SSO)"
-check "a login that may wait on the browser says so first, for the morning to start the windows meanwhile (once: the next profile does not log in)" bash -c '[ "$(wc -l <"$1" | tr -d " ")" = 1 ] && grep -qx "the AWS SSO login for SSO session corp (approve it in the browser), until [0-9][0-9]:[0-9][0-9]" "$1"' _ "$WORK/sso-waits"
+check "a login that may wait on the browser says so first, for the morning to start the windows meanwhile" bash -c '[ "$(wc -l <"$1" | tr -d " ")" = 1 ] && grep -qxE "[0-9]+[[:blank:]]the AWS SSO login for SSO session corp \(approve it in the browser\)" "$1"' _ "$WORK/sso-waits-seen"
+check "... and once it ended nothing waits (once: the next profile does not log in)" bash -c '[ -f "$1" ] && [ ! -s "$1" ]' _ "$WORK/sso-waits"
 check "a session whose login failed is not logged in again for its next profile" bash -c '[ "$2" = 1 ] && grep -q "FAIL: aws profile books-prod: its SSO session corp still needs a login (see above); run: aws sso login --sso-session corp" <<<"$1"' _ "$out" "$(logins)"
 check "... the failure says what to run" contains "$out" "no browser approval within 60s. Run: aws sso login --sso-session corp"
 : >"$WORK/aws.log"
@@ -5299,7 +5302,7 @@ check "an unknown word is a usage error" fails_with_status 2 "unknown argument: 
 "$BOSUN" stop >/dev/null 2>&1
 plain_fake caffeinate
 
-section morning-now "morning --now (the morning run at any hour or day, and a sign-in that waits for you)" needs quit covers 'libexec/bosun-morning,lib/setup-helpers.sh,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
+section morning-now "morning --now (the morning run at any hour or day, and a sign-in that waits for you)" needs quit covers 'libexec/bosun-morning,lib/setup-helpers.sh,lib/setup_waits.py,libexec/bosun-status,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
 today_letter="$(printf MTWRFSU | cut -c "$(date +%u)")"
 yesterday_letter="$(printf MTWRFSU | cut -c "$(date -v-1d +%u)")"
 unscheduled_days="$(printf MTWRFSU | tr -d "$today_letter$yesterday_letter")"
@@ -5435,9 +5438,11 @@ sign_in_run=$!
 wait_for 60 grep -q "the windows are up; setup still waits for you: acme sign-in, until [0-9][0-9]:[0-9][0-9]" "$WORK/sign-in-morning.out"
 check "a sign-in waiting for you does not keep the windows from starting: the session is up while it waits" bash -c 'tmux -L "$1" has-session -t =smoke && [ ! -e "$2" ] && [ ! -e "$3" ]' _ "$SOCKET" "$WORK/sign-in.release" "$WORK/after-sign-in"
 check "... the run said what waits when it started them" grep -q "setup waits for you: acme sign-in, until [0-9:]*; starting the windows meanwhile" "$WORK/sign-in-morning.out"
+check "... and status names it, in its own field and in a line of the menu's detail, while it waits" status_has 'd["setup_waits"]["what"] == "acme sign-in" and any(line.startswith("Setup waits for you: acme sign-in, until ") for line in d["detail"])'
 touch "$WORK/sign-in.release"
 wait "$sign_in_run"
 sign_in_rc=$?
+check "... once setup is over its record is gone, and status names nothing" bash -c '[ ! -e "$1" ] && "$2" status --json </dev/null | python3 -I -c "import json, sys; sys.exit(json.load(sys.stdin)[\"setup_waits\"] is not None)"' _ "$BOSUN_STATE_DIR/setup-waits-smoke.txt" "$BOSUN"
 check "... once the sign-in ends the steps after it run, and its failure is still the run's problem" bash -c '[ -e "$1" ] && [ "$2" = 1 ] && grep -q "FAIL: acme sign-in" "$3" && grep -q "morning run finished with problems: setup" "$3"' _ "$WORK/after-sign-in" "$sign_in_rc" "$WORK/sign-in-morning.out"
 check "... and the run's end is its last line, after setup's" bash -c 'tail -n 1 "$1" | grep -q "morning run finished with problems"' _ "$WORK/sign-in-morning.out"
 now_clean

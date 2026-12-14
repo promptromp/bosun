@@ -1212,7 +1212,9 @@ access portal. A click is needed only when that browser session has expired too.
 says it waits for you (`setup_waits_on_you` in `lib/setup-helpers.sh`: `ensure_aws_sso`'s browser login and the new
 `run_sign_in`); it logs and notifies what waits and until when, and its failure is still the run's problem.
 
-**Open:** the menu bar's status does not show a sign-in that still waits (only the notification and the log do).
+**Done, after it:** `bosun status --json` and the menu bar name a sign-in that still waits once the windows are up
+(`setup_waits`, a field added under contract 1, and a detail line "Setup waits for you: ..., until HH:MM"), from
+`setup-waits-<session>.txt`, the record the morning keeps in the state folder while setup runs (`lib/setup_waits.py`).
 
 ### Hard enforcement for opening new windows
 

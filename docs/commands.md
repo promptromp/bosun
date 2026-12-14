@@ -313,6 +313,9 @@ watchdog's state, under the watchdog's lock.
   names the run as failed instead). The app then shows no Start and, outside your hours, no grey resting dot.
 - **`keep_awake`**: `{"until": ...}`, the keep-awake's end as a full ISO 8601 time (past midnight too), or `null` when
   the Mac may sleep. It is always there, so an app that finds it knows [`bosun awake`](#every-day) can change it.
+- **`setup_waits`**: a sign-in of the morning's setup that still waits for you in the browser once the windows are up
+  (an AWS SSO login, a `run_sign_in` step), as `{"what", "until"}` (`until`: when it gives up, ISO 8601 to the minute),
+  or `null`. A detail line says it too ("Setup waits for you: ..., until 08:05").
 - **`keep_awake_until`**, and the **`schedule`**: `in_hours` (whether now is inside your hours, `null` when the
   settings did not load) and `next_start` (the next automatic start, ISO 8601 to the minute, or `null`).
 - **`update`**: `state` (`none` or `running`), the windows it is `waiting_for`, and `last` (the record the last
