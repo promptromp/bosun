@@ -270,7 +270,9 @@ setup() {
 }
 
 # The guest agent on <vm> (see GUEST_AGENT_VERSION), added to an image made before it too: booted to look, and
-# installed when it is not this version, then checked running in the desktop session's launchd domain.
+# installed when it is not this version, then checked running in the desktop session's launchd domain. In a clone
+# booted with --no-clipboard its log gets "failed to initialize vdagent" every 16 seconds or so: expected (about 17 KB
+# in an app run), its RPC part (tart exec) runs all the same.
 guest_agent_on() { # <vm>
   boot "$1" --no-graphics
   if in_vm "$1" "test -f /Library/LaunchAgents/$GUEST_AGENT_LABEL.plist && $GUEST_AGENT --version 2>&1 | grep -qF $GUEST_AGENT_VERSION"; then
