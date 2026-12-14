@@ -655,7 +655,7 @@ ahead of it, runs the required checks on that merge group's commit and squash-me
 pass (the ruleset's `merge_queue` rule; so `strict_required_status_checks_policy` is off, the queue
 being what "up to date with `main`" was for, and nobody updates a branch by hand; CodeQL does not run on merge groups, and GitHub's
 docs say the ruleset's code scanning protection does not apply to them, so CodeQL gates the pull
-request only; a merge group's checks may take 60 minutes, `check_response_timeout_minutes`, above the `app` job's
+request only; a merge group's checks may take 90 minutes, `check_response_timeout_minutes`, above the `app` job's
 30 and the wait for a macOS runner). The release gate
 (`tools/release.py gate`) therefore reads the required checks on main's head commit itself, the merge
 group's, and falls back to the pull request's for commits merged before the queue. The rules are
