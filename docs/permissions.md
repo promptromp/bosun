@@ -107,7 +107,11 @@ that makes the call. A changed proposal drops the conditional yes.
 **On the phone.** bosun's iPhone app offers some proposals with **Approve** and **Reject**, behind Face ID: a task
 to accept, a plan on a task already accepted, a learning change, and `gh pr ready` or `gh pr merge` on your own pull
 request. Approve there is your approval, recorded by the phone relay; every other proposal waits for your yes at the
-Mac ([the phone app](phone-app.md#setting-up-the-mac)).
+Mac ([the phone app](phone-app.md#setting-up-the-mac)). The phone's Approve does not need `BOSUN_APPROVALS_ENABLED`:
+it records your yes on the item either way, and a task, a plan or a learning change goes ahead on it. For `gh pr
+ready` or `gh pr merge`, the setting decides what comes next: with it on, the guard lets the approved call through;
+with it off, the call still stops at Claude Code's prompt in the orchestrator's window (which the phone shows as a
+question too, with [the phone bridge](phone-app.md#setting-up-the-mac)).
 
 <details class="note" markdown>
 <summary>The fine print of approvals</summary>
