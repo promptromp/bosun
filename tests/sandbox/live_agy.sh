@@ -901,7 +901,7 @@ agy_adopt() {
   agy_person_conversation "$before"
   id="$(cat "$OUT/person-id" 2>/dev/null)"
   if [ -n "$id" ]; then
-    check "... its turn ends: my word is on its screen" wait_for 180 bash -c 'tmux -L bosun capture-pane -p -J -S -300 -t "=bosun:=person" | grep -q NOTED'
+    check "... its turn ends: my word is on its screen" wait_for 180 bash -c 'tmux -L bosun capture-pane -p -J -S -300 -t "=bosun:=person" | grep -qiw noted'
     check "while it is open, agy holds it (its file or its presence lock)" wait_for 30 agy_held "$id"
     fact adopt-holders "$(lsof -- "$AGY_HOME/antigravity-cli/conversations/$id.db" "$AGY_HOME/antigravity-cli/presence/$id.lock" 2>/dev/null | awk 'NR > 1 {print $1, $NF}' | sort -u | tr '\n' ';')"
     check "... and bosun adopt refuses it, saying how to close it" bash -c 'out="$(bosun adopt adopted "$1" --harness agy --add --dry-run 2>&1)"; grep -qF "close it there first" <<<"$out" || { echo "$out"; exit 1; }' _ "$id"
@@ -1038,7 +1038,20 @@ agy_facts_found() {
   sed 's/^/  fact  /' "$FACTS"
 }
 
+# The world's repositories look like GitHub through a global url.<folder>.insteadOf rule (live.sh's the_repo),
+# and bosun's plugin approves no push under a URL rewrite (push_reaches_elsewhere): with it, the feature branch's
+# push went to agy's own dialog (run on 1.5.30, 2026-12-14). For agy the rule goes, and each repository's origin
+# names its local bare repository itself.
+agy_no_rewrite() {
+  local name
+  for name in "${WORLD_REPOS[@]}"; do
+    git -C "$HOME/Development/$name" remote set-url origin "$HOME/remotes/$name.git" || return 1
+  done
+  git config --global --unset-all url."$HOME/remotes/".insteadOf
+  ! git config --global --get-regexp '^url\.' >/dev/null
+}
 agy_go() {
+  check "the repositories' origins name their bare repositories, with no URL rewrite in git's config" agy_no_rewrite
   agy_tree >"$TREE_BEFORE"
   agy_install_bosun
   agy_first_window
