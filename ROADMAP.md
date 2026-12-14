@@ -170,6 +170,14 @@ rounds (read-only; which threads await the author; bots never count), and `bosun
 raises new reviews on my PRs after their last hand-over as `review-arrived` and, with events on,
 `review` events (the check-in loop runs it every `BOSUN_REVIEW_WATCH_MINUTES`).
 
+**Done (2026-12-14): an infrastructure failure tried again without asking.** The standing class
+`ci-infra-retry` (off by default) lets the guard re-queue a merge I approved after it left the merge queue
+because no runner picked up a job (`bosun queue-watch` now reads the failed run's jobs and records the cause
+`infrastructure`), or after a conflict the window took in and reported green, and lets `gh run rerun <id>
+--failed --repo <owner/repo>` re-run my PR's run whose failed jobs never got a runner (read from GitHub at the
+call); at most `BOSUN_STANDING_INFRA_RETRIES` within `BOSUN_STANDING_INFRA_RETRY_HOURS`. A test that ran and
+failed, flaky or not, still comes to me (`docs/design/approvals.md`, section 7).
+
 **Done (2026-12-05): PRs that left the merge queue.** `bosun queue-watch` raises a `mypr:` item whose
 approved merge was run but whose PR is still open and out of the merge queue (a failed queue run, or a
 conflict with its base after merges ahead of it) as `queue-dropped` and, with events on, a
