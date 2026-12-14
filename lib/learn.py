@@ -62,6 +62,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_changes
+import approvals
 import claude_state
 import learn_digest
 import ledger
@@ -1194,6 +1195,14 @@ def my_yes(learn_id: str, quote: str | None) -> str:
         raise LearnError(str(exc)) from exc
 
 
+def cmd_approve_once(config: Config, args: argparse.Namespace) -> int:
+    """My yes to a learning change once a condition holds (ledger.approve_once): nothing is applied."""
+    with state_lock(config.learn_dir):
+        pending_item(args.id)
+        print(ledger.approve_once(args.id, args.quote, args.once))
+    return 0
+
+
 def cmd_close(config: Config, args: argparse.Namespace) -> int:
     state_to = "applied" if args.command == "done" else "rejected"
     with state_lock(config.learn_dir):
@@ -1236,9 +1245,18 @@ def status_counts(state: State) -> str:
 
 
 def waiting_lines() -> list[str]:
+    """The learning proposals waiting for my approval; then, apart (FYI), those I said yes to once a
+    condition holds, which wait on that condition and not on me."""
     items = ledger.by_creation(ledger.load()["items"].values())
-    waiting = [f"  {i['id']}: {i['title']}" for i in items if i["kind"] == KIND and i.get("proposal")]
-    return ["waiting for your approval:", *waiting] if waiting else ["waiting for your approval: none"]
+    rest, once = ledger.apart_once(i for i in items if i["kind"] == KIND and i.get("proposal"))
+    waiting = [f"  {i['id']}: {i['title']}" for i in rest]
+    lines = ["waiting for your approval:", *waiting] if waiting else ["waiting for your approval: none"]
+    if not once:
+        return lines
+    return [*lines, ONCE_HEADER, *(f"  {i['id']}: {i['title']} ({approvals.label_now(i)})" for i in once)]
+
+
+ONCE_HEADER = "FYI, approved once a condition holds (not waiting for you):"
 
 
 def cmd_status(config: Config, _args: argparse.Namespace) -> int:
@@ -1276,6 +1294,10 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("id")
     apply.add_argument("--sessions")
     apply.add_argument("--quote")
+    once = sub.add_parser("approve-once")
+    once.add_argument("id")
+    once.add_argument("--quote", required=True)
+    once.add_argument("--once", required=True)
     for name in ("done", "reject"):
         closing = sub.add_parser(name)
         closing.add_argument("id")
@@ -1287,6 +1309,7 @@ COMMANDS: dict[str, Callable[[Config, argparse.Namespace], int]] = {
     "run": cmd_run,
     "status": cmd_status,
     "apply": cmd_apply,
+    "approve-once": cmd_approve_once,
     "done": cmd_close,
     "reject": cmd_close,
 }

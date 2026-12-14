@@ -36,7 +36,7 @@ messages sat at their prompt overnight and kept the morning restart from running
   orchestrator's `bosun ledger approve ... && bosun ledger approve ...; for n in ...; do gh pr view ... | tail -1;
   done` as "Undermining Oversight". The same approves, run one per call, passed by the rule. So the launch adds
   allow rules for the commands that record my approval (`approval_record_settings`, `lib/common.sh`: `ledger
-  approve`, `pre-approve`, `resolve`, `learn apply`, `done`, `reject`; `learn apply` checks my quote too since
+  approve`, `pre-approve`, `resolve`, `learn apply`, `approve-once`, `done`, `reject`; `learn apply` checks my quote too since
   `ledger.learning_yes`), and
   `policy.md` has each run as a call of its own. Claude Code reads `autoMode` (its classifier's environment, allow
   and deny prose) from `--settings` but not from a project's settings, so the same function adds an
@@ -128,6 +128,20 @@ two yeses to plans unrecorded). A plan counts as carried out once each outward c
 is tracked as its own proposal from then on; the orchestrator resolves it done in the turn that proposes the last
 one, the plan's other steps done first, never waiting for those calls to be approved or sent (a plan with no
 outward call closes once its steps are done; decided 2026-12-13, decision a1hs02).
+
+A yes on a condition ("yes, once the Slack connector is enabled") is recorded as that, never as a plain yes
+(2026-12-14, learn:2026-12-13/3evxd5: one kept only in a note was asked again the next morning):
+
+    bosun ledger approve '<id>' --quote '<my words>' --once '<the condition>'
+
+(`bosun learn approve-once` for a learning change) checks my words as above and records an `approved-once` history
+entry with the condition and the proposal's hash; the proposal gets no `approval`, so the guard lets nothing through
+on it, and a changed proposal drops it. `ledger list` (and so `bosun context`), ledger.md and `bosun learn --status`
+list such an item apart, in an FYI group, as approved once <condition>, never among what waits on me. Once the
+condition holds, `ledger approve '<id>' --met '<what shows it>'`: a plan or a learning change then gets my recorded
+words as its approval (verified if they were when recorded), so `learn apply` needs no quote; a proposal with an exact
+call goes back to waiting on my yes, the condition named, since the guard only takes words from the session making the
+call. Kept in history entries only, so the ledger's format is unchanged.
 
 When I approve, the orchestrator records it with my words:
 

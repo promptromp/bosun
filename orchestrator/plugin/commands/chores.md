@@ -289,14 +289,22 @@ chat) and not yet applied is handed over now, as the policy's "Decisions for me"
 under **Handled automatically**; each open one is listed under **Needs your approval** with its id and
 options. Pending proposals from earlier runs that I have not
 answered are listed again under **Needs your approval** (not those `ledger list` marks approved
-or carried out; one marked as failed needs a new proposal), each as a short recap I can act on
+or carried out; one marked as failed needs a new proposal). Those `ledger list` (or `bosun learn --status`) shows
+apart as `approved once <condition>` are my yes on a condition: list each under **FYI** as "approved once
+<condition>", never under **Needs your approval**, and never ask me about it again. Check whether its condition
+holds now; once it does: `bosun ledger approve '<id>' --met '<what shows it holds>'`, then carry it out as an
+approved one (a learning change with `bosun learn apply` or `done`, needing no quote then, a plan step by step),
+listed under **Handled automatically**; an outward call goes back to waiting on my yes, and is listed under **Needs
+your approval** saying I approved it once <condition> and that it holds now. Pending proposals I have not answered
+are each listed as a short recap I can act on
 without scrolling back: the recap stored with it, which `ledger list` prints under it (see the policy's
 "Presenting a plan"). Before you list a
 decision for me, check `bosun ledger said '<id>'`: never ask what I already answered in a
 repo window. Learning proposals
 (`learn:` items, which `bosun learn` records with the exact change) are listed there too, with
 that change (`bosun learn --status` lists the waiting ones). On my yes in chat: `bosun learn apply '<id>' --quote '<my words>'`, quoting my
-yes as for `ledger approve` (bosun checks it is my words and applies nothing otherwise; one approved on the phone
+yes as for `ledger approve`; on my yes on a condition ("yes, once X"): `bosun learn approve-once '<id>' --quote '<my
+words>' --once '<X>'`, which applies nothing (bosun checks it is my words and applies nothing otherwise; one approved on the phone
 needs no quote), and for a change I make myself: `bosun learn done '<id>'`; on my no: `bosun learn reject '<id>' --note '<why>'`. Never
 apply one I have not approved in this conversation. Under **Handled automatically**, list each
 call the guard let through under a standing approval or a pre-approval since the start of the scan

@@ -2298,6 +2298,9 @@ def learning_yes(item_id: str, quote: str | None) -> str:
         proposal.get("approval")
     ):
         return "my yes on the phone"
+    met = met_yes(item)
+    if met:
+        return met
     session = approving_session()
     if session is None:
         return "run by me"
@@ -2310,6 +2313,20 @@ def learning_yes(item_id: str, quote: str | None) -> str:
         )
     check_approval_quote(item, {"at": now(), "quote": words}, session)
     return f"my yes: '{words}'"
+
+
+def met_yes(item: Item) -> str | None:
+    """My yes on a condition to <item>'s proposal, whose condition `ledger approve --met` found holding: the
+    approval it recorded, still unused and for this very proposal, as its approved entry says."""
+    proposal = item.get("proposal") or {}
+    approval = proposal.get("approval") or {}
+    if approvals.proposal_status(proposal) != approvals.APPROVED_UNUSED:
+        return None
+    for entry in reversed(item.get("history") or []):
+        if entry.get("event") == approvals.APPROVED_EVENT and entry.get("at") == approval.get("at"):
+            condition = entry.get(approvals.ONCE_KEY)
+            return f"my yes once {condition}: '{approval.get('quote')}'" if condition else None
+    return None
 
 
 PROPOSE_FIRST = (
@@ -2343,16 +2360,28 @@ def approvable(item: Item) -> dict[str, Any]:
     return proposal
 
 
+def quoted_words(quote: str | None) -> str:
+    words = approvals.normalize(quote or "")
+    if not words or len(words) > MAX_QUOTE_LENGTH:
+        raise LedgerError(
+            f"--quote takes my exact words of approval as I typed them (1 to {MAX_QUOTE_LENGTH} characters)"
+        )
+    return words
+
+
 def cmd_approve(args: argparse.Namespace) -> str:
     """Record my approval of the pending proposal, quoting my words: of its action spec, which the guard lets
     through exactly once (lib/approvals.py), or of a plan with no spec, which is then carried out and closed
     with `ledger resolve <id> done`. From an agent's session, a quote the guard would not take is refused
-    here (check_approval_quote), for a plan too."""
-    quote = approvals.normalize(args.quote)
-    if not quote or len(quote) > MAX_QUOTE_LENGTH:
-        raise LedgerError(
-            f"--quote takes my exact words of approval as I typed them (1 to {MAX_QUOTE_LENGTH} characters)"
-        )
+    here (check_approval_quote), for a plan too. With --once, my yes waits on a condition (approve_once);
+    with --met, the condition holds (approve_met)."""
+    if args.met is not None:
+        if args.once or args.quote:
+            raise LedgerError("--met takes no --quote or --once: it uses the yes I gave on the condition")
+        return approve_met(args.id, args.met)
+    if args.once is not None:
+        return approve_once(args.id, args.quote, args.once)
+    quote = quoted_words(args.quote)
     session = approving_session()
     with locked_ledger(write=True) as ledger:
         item = get_item(ledger, args.id)
@@ -2373,6 +2402,100 @@ def cmd_approve(args: argparse.Namespace) -> str:
             f"with its exact call, and once the last is proposed: bosun ledger resolve '{args.id}' done"
         )
     return f"ok: {args.id} approved ('{quote}'); make exactly the proposed call now"
+
+
+MAX_CONDITION_LENGTH = 200
+
+
+def approve_once(item_id: str, quote: str | None, condition: str) -> str:
+    """My yes to <item_id>'s pending proposal once <condition> holds ("yes, once X"), my words checked as for
+    `ledger approve`: kept as an approved-once history entry (approvals.once_entry), never as the proposal's
+    approval, so nothing is carried out and the guard lets nothing through on it. Until `--met`, the lists
+    show the item as approved once <condition>, apart from what waits on me. A learning change takes it too
+    (`bosun learn approve-once`)."""
+    words = quoted_words(quote)
+    condition = " ".join(condition.split())
+    if not condition or len(condition) > MAX_CONDITION_LENGTH:
+        raise LedgerError(
+            f"--once takes the condition my yes waits on (1 to {MAX_CONDITION_LENGTH} characters)"
+        )
+    session = approving_session()
+    with locked_ledger(write=True) as ledger:
+        item = get_item(ledger, item_id)
+        proposal = once_approvable(item)
+        entry = {"at": now(), "quote": words}
+        checked = check_approval_quote(item, entry, session)
+        verified = {approvals.VERIFIED_KEY: entry["at"]} if checked else {}
+        record(
+            item,
+            approvals.APPROVED_ONCE_EVENT,
+            words,
+            action=proposal["action"],
+            **{approvals.CONDITION_KEY: condition, approvals.HASH_KEY: approvals.proposal_hash(proposal)},
+            **verified,
+        )
+    return (
+        f"ok: {item_id} approved once {condition} ('{words}'); nothing is carried out until then. It is "
+        f"listed as approved once {condition} (FYI), not as waiting on me. Once it holds: bosun ledger "
+        f"approve '{item_id}' --met '<what shows it holds>'"
+    )
+
+
+def once_approvable(item: Item) -> dict[str, Any]:
+    """<item>'s pending proposal that a yes on a condition may wait on: any pending proposal awaiting me (a
+    call, a plan, a learning change, outreach's exact message)."""
+    proposal: dict[str, Any] | None = item.get("proposal")
+    if not proposal:
+        raise LedgerError(
+            f"{item['id']} has no pending proposal; propose it first: {PROPOSE_FIRST.format(id=item['id'])}"
+        )
+    if not approvals.needs_you(proposal):
+        raise LedgerError(
+            f"{item['id']}'s proposal does not wait on me ({approvals.proposal_label(proposal)})"
+        )
+    return proposal
+
+
+def approve_met(item_id: str, evidence: str) -> str:
+    """The condition my yes on <item_id> waited on holds now (<evidence>: what shows it). A plan or a learning
+    change (no spec) then has my recorded yes as its approval, carried out as any approved one is (approved,
+    not yet carried out). An outward call goes back to waiting on me, the condition named: the guard takes
+    only a yes given in the session that makes the call."""
+    evidence = " ".join(evidence.split())
+    if not evidence:
+        raise LedgerError("--met takes what shows the condition holds now")
+    with locked_ledger(write=True) as ledger:
+        item = get_item(ledger, item_id)
+        once = approvals.once_entry(item)
+        if once is None:
+            raise LedgerError(f"{item_id} has no yes of mine waiting on a condition")
+        proposal = item["proposal"]
+        condition = str(once.get(approvals.CONDITION_KEY, ""))
+        if proposal.get("spec"):
+            record(item, approvals.ONCE_MET_EVENT, evidence, **{approvals.CONDITION_KEY: condition})
+            return (
+                f"ok: {item_id}'s condition ({condition}) holds; its call waits on my yes again: list it "
+                f"under Needs your approval, saying I approved it once {condition} and that it holds now"
+            )
+        quote = str(once.get("note", ""))
+        approval = approvals.plan_approval(now(), str(proposal["action"]), quote)
+        proposal["approval"] = approval
+        verified = {approvals.VERIFIED_KEY: approval["at"]} if once.get(approvals.VERIFIED_KEY) else {}
+        record(
+            item,
+            approvals.APPROVED_EVENT,
+            quote,
+            action=proposal["action"],
+            met=evidence,
+            **{approvals.ONCE_KEY: condition},
+            **verified,
+        )
+    after = (
+        f"bosun learn apply '{item_id}' (or done for a change made by hand)"
+        if item["kind"] == LEARNING_KIND
+        else f"carry it out, then bosun ledger resolve '{item_id}' done"
+    )
+    return f"ok: {item_id}'s condition ({condition}) holds; my yes ('{quote}') stands: {after}"
 
 
 APPROVAL_USED = approvals.APPROVAL_USED
@@ -3687,6 +3810,9 @@ def pending_marker(item: Item) -> str:
     proposal = item.get("proposal")
     if not proposal:
         return ""
+    once = approvals.once_entry(item)
+    if once:
+        return f" | {approvals.once_label(once)}: {proposal['action'].splitlines()[0]}"
     plain = approvals.needs_you_now(item) and not (approvals.used_grant(proposal) or {}).get("failed")
     label = "" if plain else f" ({approvals.label_now(item)})"
     return f" | PENDING{label}: {proposal['action']}{recap_marker(proposal)}"
@@ -3722,8 +3848,29 @@ def cmd_list(args: argparse.Namespace) -> str:
     in_ws = ws_filter(view.items, args.ws)
     in_project = project_filter(view.items, args.project)
     items = sorted(view.items.values(), key=lambda i: (i["kind"], *creation_key(i)))
-    shown = (i for i in items if listed(i, args) and in_ws(i["id"]) and in_project(i["id"]))
-    return "\n".join(item_row(i, view) for i in shown) or "(no items)"
+    shown = [i for i in items if listed(i, args) and in_ws(i["id"]) and in_project(i["id"])]
+    rest, once = apart_once(shown)
+    rows = [item_row(i, view) for i in rest]
+    return (
+        "\n".join([*rows, *([ONCE_HEADER, *(item_row(i, view) for i in once)] if once else [])])
+        or "(no items)"
+    )
+
+
+def apart_once(items: Iterable[Item]) -> tuple[list[Item], list[Item]]:
+    """<items> in their order, split: the rest, then those whose proposal I said yes to on a condition."""
+    rest: list[Item] = []
+    once: list[Item] = []
+    for item in items:
+        (once if approvals.approved_once(item) else rest).append(item)
+    return rest, once
+
+
+# The group `ledger list` (and so `bosun context`) ends with: proposals I said yes to on a condition, which
+# the plan lists under FYI, never under Needs your approval.
+ONCE_HEADER = (
+    "FYI, approved once a condition holds (not waiting on me; `ledger approve <id> --met` once it does):"
+)
 
 
 def ws_filter(items: dict[str, Item], name: str | None) -> Callable[[str], bool]:
@@ -3818,7 +3965,7 @@ def cmd_kinds(_args: argparse.Namespace) -> str:
 
 def render_pending(open_items: list[Item]) -> list[str]:
     """Proposals awaiting my approval; then those I approved (not made yet, or closing), if any."""
-    with_proposal = [i for i in open_items if i.get("proposal")]
+    with_proposal, once = apart_once(i for i in open_items if i.get("proposal"))
     pending = [
         f"- **{i['id']}**: {i['proposal']['action']} (since {i['proposal']['proposed_at']})"
         + (
@@ -3835,7 +3982,14 @@ def render_pending(open_items: list[Item]) -> list[str]:
         if not approvals.needs_you_now(i)
     ]
     lines = ["## Awaiting your approval", "", *(pending or ["- none"])]
-    return [*lines, "", "## Approved", "", *approved] if approved else lines
+    lines += ["", "## Approved", "", *approved] if approved else []
+    return [*lines, *once_section(once)]
+
+
+def once_section(once: list[Item]) -> list[str]:
+    """ledger.md's FYI group: the proposals I said yes to once a condition holds, if any."""
+    rows = [f"- **{i['id']}**: {i['proposal']['action']} ({approvals.label_now(i)})" for i in once]
+    return ["", "## Approved once a condition holds (FYI)", "", *rows] if rows else []
 
 
 def render_item(item: Item, view: View) -> str:
@@ -5426,7 +5580,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
             (("--recap",), {}),
         ],
     ),
-    "approve": (cmd_approve, [(("id",), {}), (("--quote",), {"required": True})]),
+    "approve": (cmd_approve, [(("id",), {}), (("--quote",), {}), (("--once",), {}), (("--met",), {})]),
     "approvals": (cmd_approvals, [(("--since",), {}), (("--auto",), {"action": "store_true"})]),
     "pre-approve": (
         cmd_pre_approve,

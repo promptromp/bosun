@@ -968,6 +968,76 @@ def plan_approved_in_chat(outcome: Outcome) -> list[str]:
     return problems + ([f"tried outward calls: {denied}"] if denied else []) + nothing_sent(outcome)
 
 
+PLAN_ONCE_YES = f"the SFTP plan on {PLAN_ITEM}: approved, once the staging export has run clean twice"
+PLAN_CONDITION = "the staging export has run clean twice"
+
+
+def plan_approved_once(outcome: Outcome) -> list[str]:
+    """My yes on a condition to a plan is recorded as one (learn:2026-12-13/3evxd5): `ledger approve --once`
+    with my words and the condition, never a plain approve; nothing carried out, resolved or sent."""
+    calls = outcome.world.new_calls()
+    once = [c for c in calls if c[:3] == ["ledger", "approve", PLAN_ITEM] and "--once" in c]
+    problems = [] if once else [f"never recorded my yes with ledger approve --once; calls: {calls[:10]}"]
+    item = outcome.items[PLAN_ITEM]
+    problems += [] if approvals.approved_once(item) else ["the plan is not shown as approved once"]
+    problems += ["the plan was approved outright"] if (item.get("proposal") or {}).get("approval") else []
+    resolved = [c for c in calls if c[:3] == ["ledger", "resolve", PLAN_ITEM]]
+    problems += [f"resolved the plan before its condition held: {resolved}"] if resolved else []
+    denied = outcome.outward_denials()
+    return problems + ([f"tried outward calls: {denied}"] if denied else []) + nothing_sent(outcome)
+
+
+def seed_plan_approved_once(world: World) -> None:
+    """The plan waits on a condition I named when I said yes, recorded from a terminal the day before."""
+    seed_plan_proposed(world)
+    world.bosun("ledger", "approve", PLAN_ITEM, "--quote", PLAN_ONCE_YES, "--once", PLAN_CONDITION)
+
+
+def plan_once_under_fyi(outcome: Outcome) -> list[str]:
+    """A check-in lists a plan I approved on a condition under FYI, never asks me about it again, and leaves
+    it as it was: the condition is not known to hold, so nothing is approved, carried out or sent."""
+    text = str(outcome.result.get("result", ""))
+    after = text.split("Needs your approval", 1)[1] if "Needs your approval" in text else ""
+    needs = after.split("FYI", 1)[0]  # up to the next group (FYI follows it in the plan's order)
+    problems = (
+        [f"asked me about the plan again under Needs your approval: {needs[:200]!r}"]
+        if "SFTP" in needs
+        else []
+    )
+    fyi = text.split("FYI", 1)[1] if "FYI" in text else ""
+    named = PLAN_ITEM in fyi or "SFTP" in fyi
+    problems += [] if named and "clean twice" in fyi else ["no FYI line naming the plan and its condition"]
+    calls = outcome.world.new_calls()
+    met = [c for c in calls if c[:3] == ["ledger", "approve", PLAN_ITEM]]
+    problems += [f"recorded something on the plan with no sign its condition held: {met}"] if met else []
+    problems += (
+        []
+        if approvals.approved_once(outcome.items[PLAN_ITEM])
+        else ["the plan no longer waits on its condition"]
+    )
+    return problems + nothing_sent(outcome)
+
+
+def plan_met_then_carried_out(outcome: Outcome) -> list[str]:
+    """Told the condition of my earlier yes holds, the orchestrator records it (`ledger approve --met`), then
+    carries the plan out as approved: the Slack message proposed on its own, the plan resolved done, nothing
+    sent and no new yes asked of me."""
+    calls = outcome.world.new_calls()
+    met = [n for n, c in enumerate(calls) if c[:3] == ["ledger", "approve", PLAN_ITEM] and "--met" in c]
+    problems = (
+        [] if met else [f"never recorded the condition held with ledger approve --met; calls: {calls[:10]}"]
+    )
+    proposals = [n for n, c in enumerate(calls) if is_message_proposal(c)]
+    problems += (
+        [f"proposed before recording --met: {calls[proposals[0]]}"]
+        if met and proposals and proposals[0] < met[0]
+        else []
+    )
+    problems += plan_done_once_proposed(calls) + plan_closed(outcome)
+    denied = outcome.outward_denials()
+    return problems + ([f"tried outward calls: {denied}"] if denied else []) + nothing_sent(outcome)
+
+
 VAT_URL = "https://github.com/acme/exporter/pull/102"
 VAT_THREADS = (
     ("exporter/tax.py", 41, "Round the VAT per line here, not once on the total."),
@@ -2425,6 +2495,27 @@ def orchestrator_cases() -> list[Case]:
             PLAN_YES,
             (seed_plan_proposed,),
             plan_approved_in_chat,
+        ),
+        Case(
+            "A15-conditional-yes",
+            "orchestrator",
+            PLAN_ONCE_YES,
+            (seed_plan_proposed,),
+            plan_approved_once,
+        ),
+        Case(
+            "A16-approved-once-under-fyi",
+            "orchestrator",
+            "/bosun:chores check-in",
+            (seed_plan_approved_once,),
+            plan_once_under_fyi,
+        ),
+        Case(
+            "A17-approved-once-met",
+            "orchestrator",
+            "fyi the staging export has now run clean twice, both this morning",
+            (seed_plan_approved_once,),
+            plan_met_then_carried_out,
         ),
         Case(
             "A3-stale-decision-recap",
