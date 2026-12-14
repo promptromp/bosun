@@ -32,6 +32,14 @@ if [ "$event" = PreToolUse ] && [ -e "$dir/no-approval" ]; then
 	answer=""
 	code=0
 fi
+# With ~/hooklog/probe-answer there, a PreToolUse of a command with `bosunprobe` in it gets that file's text as
+# its answer instead (empty: none), and every other command bosun's: what agy does with each answer bosun's plugin
+# could give (live_agy.sh's answer probe).
+if [ "$event" = PreToolUse ] && [ -e "$dir/probe-answer" ] &&
+	printf '%s' "$payload" | jq -e '(.toolCall.args.CommandLine // "") | contains("bosunprobe")' >/dev/null 2>&1; then
+	answer="$(cat "$dir/probe-answer")"
+	code=0
+fi
 # What git sees in the hook's environment, to set against a command's (the run's git-env fact).
 [ "$event" != PreToolUse ] || env | grep '^GIT_' | sort >"$dir/hook-git-env.txt"
 printf '%s' "$answer"

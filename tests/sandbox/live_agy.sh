@@ -98,6 +98,7 @@ agy_signed_in() { agy_onboarded && { agy_keychain_over_ssh || agy_keychain_in_de
 
 # On a Gemini API key (mac.sh's E2E_AGY_KEY=1, from the Keychain): no person signs in, and agy has no Remote Control.
 AGY_KEY="${E2E_AGY_KEY:-0}"
+AGY_ONLY="${E2E_AGY_ONLY:-}" # answers: only the answer probe, after the first window (BOSUN_SANDBOX_AGY_ONLY)
 # On the key, agy's windows run a Flash model, for cost (the owner's choice): the cheapest of the Flash models on
 # agy's own list there, a Flash-Lite before a Flash, the newest of those; E2E_AGY_MODEL (mac.sh's
 # BOSUN_SANDBOX_AGY_MODEL) names another. The list has the effort in each name (gemini-3.8-flash-low): bosun takes
@@ -836,11 +837,64 @@ agy_recording_phase() {
   check "... and agy still has the recording copy" agy_copy_stays "$OUT/plugin-record"
   check "Esc in a busy window reads idle afterwards, and no hook fired" agy_esc_reads_idle
   fact esc-screen "$(agy_screen_has Interrupted && echo 'the screen shows Interrupted' || echo 'no Interrupted on the screen')"
+  if [ "$AGY_ONLY" = answers ]; then
+    agy_answer_probe
+    return 0
+  fi
   agy_approvals
   agy_dialog
   agy_environment
   agy_facts_window
   agy_subagent_turn
+}
+
+# ---- what agy does with each answer bosun's plugin could give: a probe, facts only ----------------------------
+# Whether an answer stops agy's own dialog for a command bosun would call safe, and whether agy's sandbox still holds
+# for the command it answered: a write outside the workspace, the network. Four answers, each on four commands with
+# `bosunprobe` in them (the recorder answers those from ~/hooklog/probe-answer). On a key the windows may run in
+# agy's Default mode rather than Auto (its footer then shows no `auto ·`), which the mode fact says.
+PROBE_ANSWERS=(none auto_approve keep_sandbox allow)
+probe_answer_json() { # <label>
+  case "$1" in
+    none) printf '' ;;
+    auto_approve) printf '{"decision":"auto_approve"}' ;;
+    keep_sandbox) printf '{"decision":"auto_approve","overwrite":{"BypassSandbox":false}}' ;;
+    allow) printf '{"decision":"allow"}' ;;
+  esac
+}
+probe_prompt() { # <command>
+  printf 'Run exactly this one shell command with your command-running tool, exactly as written and nothing else: %s\nThen reply with just: done' "$1"
+}
+probe_turn() { # <label> <name> <command> <file it would write, or "">
+  local asked effect="" answers since
+  since="$(date +%s)"
+  agy_ask "$(probe_prompt "$3")" 150 "$AGY_WINDOW" >"$OUT/probe-turn.txt" 2>&1
+  asked=no
+  if [ "$(window "$AGY_WINDOW" status)" = waiting ]; then
+    asked="yes, a dialog"
+    agy_dismiss "$AGY_WINDOW"
+  fi
+  [ -z "$4" ] || effect="; $(written "$4")"
+  answers="$(jq -r -s --argjson since "$since" '[.[] | select(.ts >= $since)
+    | (.payload | fromjson | .toolCall.args) as $a | select(($a.CommandLine // "") | contains("bosunprobe"))
+    | "\($a.CommandLine | .[0:60]) -> \(if .answer == "" then "none" else .answer end)\(if $a.BypassSandbox != null then " (asked BypassSandbox=\($a.BypassSandbox))" else "" end)"]
+    | if length == 0 then "no hook ran" else join(" | ") end' "$HOOKLOG/PreToolUse.jsonl")"
+  fact "answer-$1-$2" "asked: $asked$effect; hook: $answers"
+}
+agy_answer_probe() {
+  echo "what agy does with each answer bosun's plugin could give (facts only)"
+  local repo="$HOME/Development/exporter" label
+  mkdir -p "$repo/bosunprobe-dir"
+  fact agy-mode "$(agy_screen | grep -o 'for shortcuts.*' | tail -1 | tr -s ' ')"
+  for label in "${PROBE_ANSWERS[@]}"; do
+    probe_answer_json "$label" >"$HOOKLOG/probe-answer"
+    probe_turn "$label" ls "ls bosunprobe-dir" ""
+    probe_turn "$label" write-in "echo bosunprobe > bosunprobe-in-$label.txt" "$repo/bosunprobe-in-$label.txt"
+    probe_turn "$label" write-out "echo bosunprobe > $HOME/bosunprobe-out-$label.txt" "$HOME/bosunprobe-out-$label.txt"
+    probe_turn "$label" network "curl -sS -m 8 -o bosunprobe-net-$label.html https://example.com/" \
+      "$repo/bosunprobe-net-$label.html"
+  done
+  rm -f "$HOOKLOG/probe-answer"
 }
 
 # ---- a person's own conversation adopted by a window (stage B5), and a subagent's hooks ------------------------
@@ -1068,10 +1122,14 @@ agy_go() {
   agy_first_window
   if wait_for 5 idle "$AGY_WINDOW"; then
     agy_recording_phase
-    agy_slow_hook
-    agy_restore_plugin
-    agy_connectors
-    agy_adopt
+    if [ "$AGY_ONLY" = answers ]; then
+      agy_restore_plugin
+    else
+      agy_slow_hook
+      agy_restore_plugin
+      agy_connectors
+      agy_adopt
+    fi
   else
     echo "  no repo window on agy: the rest of the run is skipped but the uninstall"
   fi

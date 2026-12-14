@@ -606,6 +606,11 @@ gemini_key_into_vm() {
 agy_vm_env() { # what live_agy.sh is told of it: on the key, and a model to run on there other than its Flash choice
   if agy_on_key; then printf ' E2E_AGY_KEY=1'; fi
   if [ -n "${BOSUN_SANDBOX_AGY_MODEL:-}" ]; then printf ' E2E_AGY_MODEL=%q' "$BOSUN_SANDBOX_AGY_MODEL"; fi
+  case "${BOSUN_SANDBOX_AGY_ONLY:-}" in
+    '') ;;
+    answers) printf ' E2E_AGY_ONLY=answers' ;;
+    *) die "BOSUN_SANDBOX_AGY_ONLY is answers (the probe of agy's hook answers alone) or unset" ;;
+  esac
 }
 sign_in_minutes() { # how long live agy waits for the person's sign-in: BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES, 15
   local minutes="${BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES:-15}"
