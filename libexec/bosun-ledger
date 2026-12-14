@@ -64,6 +64,16 @@
 #                                                phrase (refused here when they do not, from the
 #                                                session)
 #                                                (BOSUN_APPROVALS_ENABLED; docs/design/approvals.md)
+#   approve <id> --quote '<my words>' --once '<condition>'
+#                                                my yes on a condition ("yes, once X"), my words
+#                                                checked as above: nothing is approved yet, and
+#                                                `list` shows it apart, as approved once <condition>
+#                                                (FYI), never as waiting on me. A learning change
+#                                                takes it too (bosun learn approve-once)
+#   approve <id> --met '<what shows it holds>'   the condition holds now: a plan or a learning
+#                                                change then has that yes as its approval
+#                                                (approved, not yet carried out); a call waits on
+#                                                my yes again, the condition named
 #   approvals [--since T] [--auto]               calls the guard let through: approved in chat, or
 #                                                (--auto: only) under a standing class or a
 #                                                pre-approval

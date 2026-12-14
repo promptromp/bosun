@@ -919,6 +919,12 @@ mark off too. Still open: a real Mac with Gatekeeper's assessments on, and a rea
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**Done (2026-12-14): a yes on a condition is recorded as one** (learn:2026-12-13/3evxd5). `bosun ledger approve <id>
+--quote '<words>' --once '<condition>'` and `bosun learn approve-once` record it in the item's history; `ledger list`,
+`bosun context`, ledger.md and `learn --status` list it apart under FYI as approved once <condition>; `ledger approve
+<id> --met` turns it into the approval of a plan or a learning change, and sends an exact call back to waiting on a
+fresh yes. Design: `docs/design/approvals.md`.
+
 **Done (2026-12-13): the morning refresh brings windows outside the window list along.** `bosun refresh` (and so the
 morning's) went over `sessions.yml`'s windows only, so three windows `delegate --new` had opened stayed on an older
 Claude Code while the rest moved on, and `bosun refresh <window>` on one of them printed nothing. It now goes over every

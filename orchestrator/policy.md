@@ -390,6 +390,11 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   - **Do** read my words as I meant them: I often dictate, so a slip ("Proved.", "a proved") is
     the word it stands for, and a question that I answer myself in the same message ("Approved
     both? Go ahead.") is a yes. A request to do it ("can you mark them all ready?") is a yes.
+  - **Do** record a yes on a condition ("yes, once the Slack connector is enabled", "approved, when X ships") as
+    exactly that, never as a plain yes: `bosun ledger approve '<id>' --quote '<my words>' --once '<the condition>'`
+    (`bosun learn approve-once` for a learning change), which approves nothing yet. From then on it is FYI ("approved
+    once <condition>"), never asked again; once the condition holds, `bosun ledger approve '<id>' --met '<what shows
+    it>'` (chores step 8 says what follows).
   - **Don't** take a yes for an item that my reply says no, wait, later, hold, skip or not yet
     to, or that it asks about ("what does 2 do?", "is 2 the right PR?"), or that it changes
     ("4: change the wording to ..."): that item is not approved, while the others I said yes to
