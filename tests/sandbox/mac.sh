@@ -159,7 +159,7 @@ boot() { # <vm> [tart run flags...]: start it and wait for ssh
 # ("failed to run vdagent: unexpected EOF", while the VM's clipboard channel comes up) and retries after a delay that
 # grows by half each time, up to a minute, and is never reset (v0.16.0): copy and paste could stay off for minutes.
 # Once the desktop is up the agent is restarted, so its delay starts again, and the clipboard is up when its vdagent
-# has run 5 seconds without failing; three tries, then a warning (the run goes on: the clipboard is a convenience).
+# has run 10 seconds without failing; three tries, then a warning (the run goes on: the clipboard is a convenience).
 # A clone without the agent (bosun-mac-new's) is left alone.
 clipboard_up() { # <vm>
   local try lines
@@ -172,14 +172,14 @@ clipboard_up() { # <vm>
   say "the clipboard did not come up in $1's window ($GUEST_AGENT_LOG there): copy and paste may not work"
 }
 
-# Its vdagent ran after line <lines> of the agent's log, and 5 seconds later no later vdagent line (a failure) came.
+# Its vdagent ran after line <lines> of the agent's log, and 10 seconds later no later vdagent line (a failure) came.
 vdagent_steady() { # <vm> <lines>
   local deadline=$((SECONDS + 45)) last
   while [ "$SECONDS" -lt "$deadline" ]; do
     last="$(last_vdagent_line "$@")"
     case "$last" in
       *'running vdagent'*)
-        sleep 5
+        sleep 10
         [ "$(last_vdagent_line "$@")" = "$last" ] && return 0
         ;;
     esac
