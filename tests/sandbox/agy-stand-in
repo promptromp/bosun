@@ -87,8 +87,18 @@ HOME = Path.home()
 CONFIG = HOME / ".gemini" / "config"
 CLI = HOME / ".gemini" / "antigravity-cli"
 NAMED = "AGY_STAND_IN_NAMED"
-SUMMARIES_SCHEMA = (
-    Path(__file__).resolve().parents[1] / "fixtures" / "agy" / "conversation-summaries-1.5.30.sql"
+# The index's schema, recorded from agy 1.5.30: the checkout's fixture, or, where the stand-in was copied out
+# of the checkout (the Docker sandbox's world, tests/sandbox/world.sh), the copy put beside its packages.
+SUMMARIES_SCHEMA = next(
+    (
+        path
+        for path in (
+            Path(__file__).resolve().parents[1] / "fixtures" / "agy" / "conversation-summaries-1.5.30.sql",
+            HOME / ".sandbox" / "agy-conversation-summaries.sql",
+        )
+        if path.is_file()
+    ),
+    HOME / ".sandbox" / "agy-conversation-summaries.sql",
 )
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"

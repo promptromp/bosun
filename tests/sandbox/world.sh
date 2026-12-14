@@ -28,6 +28,7 @@ echo '{"hasCompletedOnboarding": true, "hasCompletedClaudeInChromeOnboarding": t
 mkdir -p "$HOME/.sandbox/packages"
 cp "$(dirname "$0")/codex-stand-in" "$HOME/.sandbox/packages/codex"
 cp "$(dirname "$0")/agy-stand-in" "$HOME/.sandbox/packages/agy"
+cp "$(dirname "$0")/../fixtures/agy/conversation-summaries-1.5.30.sql" "$HOME/.sandbox/agy-conversation-summaries.sql" # the index's schema, for the stand-in
 
 python3 - <<'HISTORY'
 import json
