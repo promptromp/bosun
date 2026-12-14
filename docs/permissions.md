@@ -72,13 +72,16 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook
    (`bosun guard --permission-request`) lets exactly that call through, once, if the quote is your words: all of a
    prompt you typed (or sent by Remote Control) in that session, or at least 8 characters of its whole words, outside
-   text you put in quotation marks, after the proposal (or after a plan that showed exactly that call for that item,
+   text you put in quotation marks, after the proposal (or after a plan that showed exactly that call, or a plan's own text, for that item,
    when the proposal was recorded right after it, with nothing of yours in between). Tool results, pasted and
    injected text never count, and `ledger approve` refuses a quote that is not your words, and an item with no
    pending proposal. A plan with no exact call ("rebase, re-run the checks, then propose the merge") is approved the
    same way, your words checked the same way: the yes is tied to the plan's text and lets no call through (each
    outward call the plan needs is proposed and approved on its own), and the plan closes with `bosun ledger resolve
-   <id> done` once those calls are proposed: each then waits for your yes as a proposal of its own.
+   <id> done` once those calls are proposed: each then waits for your yes as a proposal of its own. A yes on a
+   condition ("yes, once X") is recorded with `--once '<X>'` and lets nothing through: it is listed under FYI as
+   approved once X until `ledger approve <id> --met` says X holds, and then a call still waits for your yes in the
+   moment (a plan or a learning change takes the recorded one).
 
    Whether your words say yes to that item is the orchestrator's judgment, by its instructions (`policy.md`,
    "Outward calls"), since 2026-12-05: a yes to the listed items counts amid other feedback or questions about other
@@ -109,7 +112,7 @@ nothing, you get Claude Code's prompt as before. Design: [design/approvals.md](d
   judges the command a wrapper runs (`timeout`, `env`, `nice`, `nohup`, `xargs`, ...), so a wrapper never hides a
   gated call.
 - **Recording your approval under auto mode.** The commands that record it (`bosun ledger approve`, `pre-approve`,
-  `resolve`, `bosun learn apply`, `done`, `reject`) are allowed by a rule bosun adds to the orchestrator's launch, whatever
+  `resolve`, `bosun learn apply`, `approve-once`, `done`, `reject`) are allowed by a rule bosun adds to the orchestrator's launch, whatever
   its settings file says, so Claude Code's auto mode runs them without its safety check. That check once refused
   `ledger approve` as "Undermining Oversight" when it came joined with other commands: a call joined by `&&`, `;`
   or `|` is allowed by rule only if every part of it is. So the policy has the orchestrator record each approval as

@@ -815,11 +815,46 @@ class LatePlanTest(ApprovalsTestCase):
         with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
             run("approve", PR, "--quote", "1. approved")
 
+    def test_a_yes_to_a_plan_with_no_spec_counts_when_the_plan_showed_its_text(self) -> None:
+        """2026-12-14: `ledger approve` on a plan (no spec) crashed with KeyError 'spec' once a prompt of mine
+        came before the proposal, since answer_to_plan read the spec of every reply's plan. A plan is matched
+        by its own text: shown exactly for this item, my yes counts; else it does not, and nothing crashes."""
+        action = "Rebase on main, then merge it"
+        for plan, counts in [
+            (f"1. {PR}: Rebase on main, then squash and merge it", False),  # another text
+            (f"1. mypr:acme/exporter#109: {action}", False),  # another item
+            (f"1. {PR}: {action}.", True),  # last: a yes recorded is spent
+        ]:
+            with self.subTest(plan=plan):
+                self.transcript.write_text("")
+                run("propose", PR, "--run", "true")  # a proposal to replace, so the next one is new
+                self.answered(plan, "1. approved")
+                run("propose", PR, action, "--recap", "Rebase, then merge once CI is green.")
+                if counts:
+                    self.assertIn("plan approved", run("approve", PR, "--quote", "1. approved"))
+                    self.assertEqual(self.item(PR)["history"][-1]["event"], approvals.APPROVED_EVENT)
+                else:
+                    with self.assertRaisesRegex(ledger.LedgerError, "does not count as my approval"):
+                        run("approve", PR, "--quote", "1. approved")
+                    self.assertNotIn("approval", self.item(PR)["proposal"])
+
+    def test_a_plan_with_no_spec_after_other_talk_is_approved_with_my_yes_after_it(self) -> None:
+        """The incident's own path: a reply and a prompt of mine after it (which answer_to_plan reads), then
+        the plan proposed with a recap, then my yes."""
+        self.answered("The rebase is the next step.", "ok, plan it")
+        run("propose", PR, "Rebase on main, then merge it", "--recap", "Rebase, then merge once CI is green.")
+        self.say(typed("yes", datetime.now(UTC)))
+        self.assertIn("plan approved", run("approve", PR, "--quote", "yes"))
+        self.assertEqual(self.item(PR)["history"][-1]["event"], approvals.APPROVED_EVENT)
+
     def test_shows_needs_the_item_and_the_exact_action(self) -> None:
         spec = approvals.slack_spec(CHANNEL, "Thanks,  merged!")
-        self.assertTrue(approvals.shows(spec, PR, f"1. {PR}: Slack, in the thread:\n> Thanks, merged!"))
-        self.assertFalse(approvals.shows(spec, PR, f"1. {PR}: Slack:\n> Thanks, merged soon!"))
-        self.assertFalse(approvals.shows(spec, PR, "1. Slack:\n> Thanks, merged!"))
+        exact = approvals.exact_action({"action": approvals.describe(spec), "spec": spec})
+        self.assertTrue(approvals.shows(exact, PR, f"1. {PR}: Slack, in the thread:\n> Thanks, merged!"))
+        self.assertFalse(approvals.shows(exact, PR, f"1. {PR}: Slack:\n> Thanks, merged soon!"))
+        self.assertFalse(approvals.shows(exact, PR, "1. Slack:\n> Thanks, merged!"))
+        self.assertEqual(approvals.exact_action({"action": "Rebase it"}), "Rebase it")
+        self.assertFalse(approvals.shows("", PR, f"1. {PR}: anything"))  # an empty plan shows nothing
 
 
 class StandingTestCase(ApprovalsTestCase):

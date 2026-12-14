@@ -41,7 +41,11 @@ The run's report is in `learn/runs/<time>/report.md` in the state folder, and th
 
 Say yes to a proposal, and the orchestrator runs `bosun learn apply <id> --quote '<your words>'`, which makes the
 change. It applies nothing unless the quote is your own words in its session, checked as an approval of an outward
-call is; a yes on the phone needs no quote, and from a terminal the command is yours. The change is:
+call is; a yes on the phone needs no quote, and from a terminal the command is yours. A yes on a condition ("yes,
+once the Slack connector is enabled") is recorded as that: `bosun learn approve-once <id> --quote '<your words>' --once
+'<the condition>'` applies nothing, and `bosun learn --status` lists the proposal apart, as approved once <the
+condition>, not as waiting for you; once the condition holds, `bosun ledger approve <id> --met '<what shows it>'`
+turns your recorded words into the approval, and `bosun learn apply` needs no quote then. The change is:
 
 - **a memory note** for a window's folder (as `bosun sessions` shows it now), which a Claude Code window reads; or
 - **a rule** appended to your `policy.md` or `tasks/_common.md` in the config folder (the file before is kept in
