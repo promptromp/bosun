@@ -4693,7 +4693,7 @@ check "... with the guardrails and the overhead fix date" bash -c 'jq -e "(.guar
 check "impact collect refuses a bad --since" fails_with "--since takes a date" "$BOSUN" impact collect --since yesterday
 rm "$HOME/.local/bin/gh"
 
-section worktrees "worktrees: which may go, the offer as one decision, the answer carried out (real git, fake gh and lsof)" covers 'libexec/bosun-worktrees,lib/worktree_prune.py,lib/worktree_prune_live.py,libexec/bosun-checkin,libexec/bosun-ledger'
+section worktrees "worktrees: which may go, the offer as one decision, the answer carried out (real git, fake gh and lsof)" covers 'libexec/bosun-worktrees,lib/worktree_prune.py,lib/worktree_prune_live.py,lib/findings.py,libexec/bosun-checkin,libexec/bosun-ledger'
 WTP="$WORK/wt-prune"
 mkdir -p "$WTP"
 git init -q --bare -b main "$WTP/origin.git"
@@ -4712,6 +4712,15 @@ wtp_pr() { # <number> <state> <branch>
     "$1" "$2" "$3" "$(git -C "$WTP_REPO.worktrees/$3" rev-parse HEAD)"
 }
 printf '[%s,%s]' "$(wtp_pr 7 MERGED landed)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+# The merged one holds the findings its window reported: the report keeps a copy (lib/findings.py), so the file
+# does not keep the worktree. HOME is the run's folder here, so that the worktrees are in a home folder.
+printf 'what I found\n' >"$WTP_REPO.worktrees/landed/findings-wtp.md"
+"$BOSUN" ledger upsert "slack:C00000000/1.000007" --kind mention --title "where the export stalls" >/dev/null
+out="$(HOME="$WORK" "$BOSUN" ledger report "slack:C00000000/1.000007" --summary "found it" \
+  --result "$WTP_REPO.worktrees/landed/findings-wtp.md" 2>&1)"
+wtp_copy="$BOSUN_STATE_DIR/findings/slack-C00000000-1.000007/findings-wtp.md"
+check "a report keeps a copy of the file it names, and says where" contains "$out" "at $wtp_copy"
+check "... and records the copy as its result" bash -c '"$1" ledger show "slack:C00000000/1.000007" | jq -e --arg copy "$2" ".report.results == [\$copy]" >/dev/null' _ "$BOSUN" "$wtp_copy"
 cat >"$HOME/.local/bin/gh" <<FAKE
 #!/bin/sh
 case "\$1 \$2" in
@@ -4725,7 +4734,7 @@ chmod +x "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 printf 'sessions:\n  - name: acme\n    dir: %s\n' "$WTP_REPO" >"$WTP/sessions.yml"
 WTPS() { BOSUN_SESSIONS_FILE="$WTP/sessions.yml" "$BOSUN" worktrees "$@" 2>&1; }
 out="$(WTPS)"
-check "worktrees lists the merged one as one that may go, and says why" contains "$out" "acme.worktrees/landed: pull request #7 merged"
+check "worktrees lists the merged one as one that may go, and says why" contains "$out" "acme.worktrees/landed: pull request #7 merged; 1 file bosun keeps a copy of goes with it"
 check "... and the open one as one that stays" contains "$out" "acme.worktrees/open: open pull request #8"
 check "--json says the same" bash -c 'jq -e "map(select(.removable)) | map(.branch) == [\"landed\"]" <<<"$1" >/dev/null' _ "$(WTPS --json)"
 check "worktrees refuses --dry-run without offer" fails_with "--dry-run goes with offer" env BOSUN_SESSIONS_FILE="$WTP/sessions.yml" "$BOSUN" worktrees --dry-run
@@ -4743,6 +4752,7 @@ check "the check-in loop would carry it out while it waits" contains "$("$BOSUN"
 out="$(WTPS apply)"
 check "once answered, apply removes the offered worktree" bash -c '[ ! -e "$1/landed" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
 check "... keeps its branch" bash -c 'git -C "$1" rev-parse --verify -q refs/heads/landed >/dev/null' _ "$WTP_REPO"
+check "... and the copy of its findings" contains "$(cat "$wtp_copy")" "what I found"
 check "... says what it did" contains "$out" "bosun removed 1 worktree"
 check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"applied\"" >/dev/null' _ "$BOSUN" "$wtp_decision"
 check "nothing waits afterwards" contains "$(WTPS apply)" "no offer waits"

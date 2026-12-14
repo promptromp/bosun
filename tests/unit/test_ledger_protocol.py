@@ -22,6 +22,7 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import findings
 import ledger
 from change_log import Change, canonical
 from journal import Journal, replica_id
@@ -1325,3 +1326,36 @@ class ConcurrentWritersTest(JournalChecks):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReportKeepsFindingsTest(ProtocolTestCase):
+    """A report's local file kept in bosun's state folder (lib/findings.py), so it outlives its worktree."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.home = Path(os.path.realpath(self.tmp.name)) / "home"
+        self.work = self.home / "Development" / "acme.worktrees" / "fix"
+        self.work.mkdir(parents=True)
+        self.findings = self.work / "findings-ab12cd.md"
+        self.findings.write_text("what I found\n")
+        patcher = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.copy = Path(self.tmp.name) / "findings" / "slack-C1-1.1" / "findings-ab12cd.md"
+
+    def test_report_records_the_copy_and_says_where_it_kept_it(self) -> None:
+        said = run("report", MENTION_ID, "--summary", "answered", "--result", str(self.findings))
+        self.assertIn(f"kept a copy of {self.findings} at {self.copy}", said)
+        self.assertEqual(self.item(MENTION_ID)["report"]["results"], [str(self.copy)])
+        self.assertEqual(self.copy.read_text(), "what I found\n")
+
+    def test_keep_findings_keeps_what_an_earlier_report_named_once(self) -> None:
+        with mock.patch.object(findings, "kept_results", lambda *a, **k: findings.Kept(a[2])):
+            run("report", MENTION_ID, "--summary", "answered", "--result", str(self.findings))
+        self.assertEqual(self.item(MENTION_ID)["report"]["results"], [str(self.findings)])
+        said = run("keep-findings")
+        self.assertEqual(said, f"{MENTION_ID}: kept a copy of {self.findings} at {self.copy}")
+        self.assertEqual(self.item(MENTION_ID)["report"]["results"], [str(self.copy)])
+        self.assertIn(f"kept a copy of {self.findings} at {self.copy}", self.notes(MENTION_ID)[-1])
+        self.assertTrue(run("keep-findings").startswith("ok:"))
+        self.assertEqual(self.notes(MENTION_ID).count(self.notes(MENTION_ID)[-1]), 1)

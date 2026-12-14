@@ -1265,11 +1265,15 @@ hand found dozens of finished worktrees, each a full checkout.
 worktrees and which are done (merged or closed, clean, nothing beyond the pull request, no process or window in it;
 detached builds named like `BOSUN_WORKTREE_PRUNE_DETACHED` after 2 days); the morning run's one decision to remove
 them, carried out by the check-in loop only after you answer, each worktree checked again, never `--force`; the
-orchestrator's policy leaves a decision bosun carries out itself to bosun (free-text cases D7 and D8).
+orchestrator's policy leaves a decision bosun carries out itself to bosun (free-text cases D7 and D8). A file a
+report names is kept in bosun's state folder (`findings/`, lib/findings.py) and the report names the copy, so a
+worktree held only by its findings file may go too (`ledger keep-findings` for the reports from before).
 
 **Open:**
 
 - Worktrees beside repositories no window names (an old repo window's) are not looked at.
+- Findings files no report named (written but never reported) still keep their worktree; `bosun worktrees` lists
+  them as untracked files. The files reports named in the main checkout itself are copied too but stay there.
 - The VM suites' kept runs are pruned to the newest five by `tests/sandbox/mac.sh`; the disk alert names their
   folder but nothing offers to remove more.
 

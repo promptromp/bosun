@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import disk_space
+import findings
 import worktree_prune as wp
 
 
@@ -74,7 +75,9 @@ class World:
     runner: Runner = run
     now: Callable[[], float] = time.time
     measure: disk_space.Measure = disk_space.folder_bytes
+    state_dir: Path | None = None  # bosun's, whose findings folder holds the files reports kept
     cwds: list[str] | None = field(default=None, init=False)  # every process's folder, read once
+    kept: list[Path] | None = field(default=None, init=False)  # every copy in the findings folder, read once
 
     def git(self, cwd: str, *args: str) -> Ran:
         return self.runner(["git", "-C", cwd, "--no-optional-locks", *args], None)
@@ -172,9 +175,46 @@ def busy(world: World, path: str) -> str | None:
     return None
 
 
-def changed_files(world: World, path: str) -> int | None:
-    status = world.git(path, "status", "--porcelain", "--untracked-files=normal")
-    return len([line for line in status.out.splitlines() if line.strip()]) if status.code == 0 else None
+def status_entries(out: str) -> list[tuple[str, str]]:
+    """`git status --porcelain -z`'s entries as (status, path): a rename's or copy's origin is no entry."""
+    entries: list[tuple[str, str]] = []
+    fields = iter(out.split("\0"))
+    for item in fields:
+        status, name = item[:2], item[3:]
+        if not name:
+            continue
+        entries.append((status, name))
+        if item[0] in "RC":
+            next(fields, None)
+    return entries
+
+
+def kept_copies(world: World) -> list[Path]:
+    if world.kept is None:
+        world.kept = list(findings.kept_files(world.state_dir)) if world.state_dir else []
+    return world.kept
+
+
+def kept_file(world: World, path: str, entry: tuple[str, str]) -> str | None:
+    """<entry>'s file when it is untracked and bosun keeps a copy of its bytes, else None."""
+    status, name = entry
+    if status != "??" or name.endswith("/") or world.state_dir is None:
+        return None
+    file = Path(path, name)
+    if file.is_symlink() or not file.is_file():
+        return None
+    return name if findings.copy_of(world.state_dir, file, kept_copies(world)) else None
+
+
+def changed_files(world: World, path: str) -> tuple[int | None, tuple[str, ...]]:
+    """How many files are uncommitted or untracked (None: unread), but for those bosun keeps a copy of,
+    which are the second."""
+    status = world.git(path, "status", "--porcelain", "-z", "--untracked-files=normal")
+    if status.code != 0:
+        return None, ()
+    entries = status_entries(status.out)
+    kept = tuple(name for entry in entries if (name := kept_file(world, path, entry)))
+    return len(entries) - len(kept), kept
 
 
 def past_pr(world: World, top: str, head: str, pr: wp.PullRequest | None) -> bool | None:
@@ -218,7 +258,8 @@ def read_worktree(
     head = entry.get("HEAD", "")
     branch = entry["branch"].removeprefix("refs/heads/") if "branch" in entry else None
     worktree = wp.Worktree(path, top, head, branch, locked="locked" in entry, prs_read=prs is not None)
-    worktree = replace(worktree, busy=busy(world, path), changed=changed_files(world, path))
+    changed, kept = changed_files(world, path)
+    worktree = replace(worktree, busy=busy(world, path), changed=changed, kept=kept)
     if branch is not None:
         pr = (prs or {}).get(branch)
         return replace(worktree, pr=pr, past_pr=past_pr(world, top, head, pr))
@@ -313,6 +354,9 @@ def remove(world: World, entries: Sequence[Mapping[str, str]]) -> tuple[list[str
         if why := wp.still_removable(entry, verdict):
             kept.append(f"{shown}: {why}")
             continue
+        if why := discard_kept(world, verdict):
+            kept.append(f"{shown}: {why}")
+            continue
         gone = world.git(entry["repo"], "worktree", "remove", entry["path"])
         if gone.code == 0:
             removed.append(shown)
@@ -322,6 +366,20 @@ def remove(world: World, entries: Sequence[Mapping[str, str]]) -> tuple[list[str
     for repo in sorted(repos):
         world.git(repo, "worktree", "prune")
     return removed, kept
+
+
+def discard_kept(world: World, verdict: wp.Verdict | None) -> str | None:
+    """The files of <verdict>'s worktree that bosun keeps a copy of, deleted so that `git worktree remove`
+    (never --force) takes it: each compared with its copy again first. Why it stays when one is not."""
+    if verdict is None or world.state_dir is None:
+        return None
+    for name in verdict.worktree.kept:
+        file = Path(verdict.worktree.path, name)
+        if findings.copy_of(world.state_dir, file) is None:
+            return f"{name} changed since bosun kept its copy"
+    for name in verdict.worktree.kept:
+        Path(verdict.worktree.path, name).unlink(missing_ok=True)
+    return None
 
 
 def outcome_note(removed: Sequence[str], kept: Sequence[str]) -> str:
@@ -388,6 +446,16 @@ def apply_first(world: World, ledger: Ledger, state_dir: Path, today: date) -> N
         print(done)
 
 
+def keep_reported(ledger: Ledger) -> None:
+    """A copy kept of each file a report named before reports kept them (`bosun ledger keep-findings`), so
+    that a worktree held only by such a file may go; saying what it kept."""
+    kept = ledger.call("keep-findings")
+    if kept.code != 0:
+        print(f"could not keep the files reports named: {kept.out.strip()[:200]}")
+    elif not kept.out.startswith("ok:"):
+        print(kept.out.strip())
+
+
 def total_size(world: World, removable: list[wp.Verdict]) -> str:
     """What <removable> take on disk together ("about 4.2 GB"), "" when none could be measured."""
     sizes = [world.measure(Path(v.worktree.path)) for v in removable]
@@ -399,6 +467,8 @@ def offer(world: World, ledger: Ledger, state_dir: Path, today: date, dry_run: b
     """The morning run's offer: one decision for the worktrees that may go, when none is open or kept."""
     if not dry_run:
         apply_first(world, ledger, state_dir, today)
+        keep_reported(ledger)
+        world.kept = None  # the copies it made count from here
     with locked_state(state_dir) as state:
         if why := no_offer_now(state, today):
             return why
@@ -472,6 +542,7 @@ def main(argv: Sequence[str]) -> int:
     args = build_parser().parse_args(argv)
     rules = wp.Rules.from_settings(args.detached, args.detached_days)
     world = World(pairs(args.repo), pairs(args.window), rules)
+    world.state_dir = Path(args.state_dir) if args.state_dir else None
     if args.command == "list":
         verdicts = wp.plan(read_all(world), rules)
         print(json.dumps(wp.as_json(verdicts), indent=2) if args.json else wp.listing(verdicts))

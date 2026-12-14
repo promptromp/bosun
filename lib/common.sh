@@ -1237,7 +1237,8 @@ build_model_effort_args() { # <model> <effort> [settings-file] [extra settings J
 # the signal hooks (signal_hook_settings), the last two on by default; given its conversation's name, the
 # hook that follows it across /clear (session_hook_settings), always; with events and
 # BOSUN_EVENTS_IN_PROMPTS on, the hook that attaches pending events to its prompts
-# (events_prompt_hook_settings); and rules that let it read the install's folders (install_read_settings).
+# (events_prompt_hook_settings); and rules that let it read the install's folders (install_read_settings), the phone's photos
+# (photos_read_settings) and the files reports kept (findings_read_settings).
 orchestrator_extra_settings() { # [<conversation>]
   {
     guard_hook_settings
@@ -1249,6 +1250,7 @@ orchestrator_extra_settings() { # [<conversation>]
     events_prompt_hook_settings
     install_read_settings
     photos_read_settings
+    findings_read_settings
     approval_record_settings
   } | merge_settings
 }
@@ -1301,6 +1303,14 @@ install_read_settings() {
 photos_read_settings() {
   # An absolute path is written //<path> in a permission rule.
   jq -cn --arg dir "$BOSUN_STATE_DIR/phone-attachments" '{permissions: {allow: ["Read(/\($dir)/**)"]}}'
+}
+
+# The orchestrator may read the files repo windows reported, which `bosun ledger report` keeps in bosun's state
+# folder (lib/findings.py) so that they outlive the worktree they were written in: a report's result names the
+# copy there. A Read rule for that folder only, as for the photos.
+findings_read_settings() {
+  # An absolute path is written //<path> in a permission rule.
+  jq -cn --arg dir "$BOSUN_STATE_DIR/findings" '{permissions: {allow: ["Read(/\($dir)/**)"]}}'
 }
 
 # The orchestrator's PreToolUse guard (`bosun guard`, lib/guard.py), from the bosun that launches the window

@@ -50,6 +50,9 @@ STATE_FILES = (
     ("ledger.json.bak", LEDGER),
     ("ledger.md", LEDGER),
     ("learn", LEDGER),  # what learning found and what you decided, which a later run goes by
+    # The files reports named, kept so that they outlive their worktree (lib/findings.py): the ledger's
+    # reports name these copies, so they go and stay with it.
+    ("findings", LEDGER),
     # The update's backups (lib/update_backups.py): each holds the whole ledger and knowledge base, so they
     # go when either is deleted (wanted_gone). A deletion of a person deletes them all.
     # A back's own backup is one of them, and so is the summary it saves beside the update it went back over

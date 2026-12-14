@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import fnmatch
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +53,8 @@ class Worktree:
     head: str
     branch: str | None  # None: detached
     locked: bool = False
-    changed: int | None = None  # uncommitted or untracked files
+    changed: int | None = None  # uncommitted or untracked files, but for those in kept
+    kept: tuple[str, ...] = ()  # untracked files whose copy bosun keeps (lib/findings.py): they go with it
     busy: str | None = None  # why someone works in it ("a process runs in it", a window), or None
     pr: PullRequest | None = None
     prs_read: bool = True  # whether the repository's pull requests could be read at all
@@ -138,13 +139,19 @@ def detached_verdict(worktree: Worktree, rules: Rules) -> Verdict:
     )
 
 
+def kept_text(count: int) -> str:
+    many = count != 1
+    return f"{count} file{'s' if many else ''} bosun keeps a copy of go{'' if many else 'es'} with it"
+
+
 def judge(worktree: Worktree, rules: Rules) -> Verdict:
     """Whether <worktree> may go, and why or why not."""
     if why := kept_for_use(worktree):
         return Verdict(worktree, False, why)
-    if worktree.branch is None:
-        return detached_verdict(worktree, rules)
-    return branch_verdict(worktree)
+    verdict = detached_verdict(worktree, rules) if worktree.branch is None else branch_verdict(worktree)
+    if verdict.removable and worktree.kept:
+        return replace(verdict, why=f"{verdict.why}; {kept_text(len(worktree.kept))}")
+    return verdict
 
 
 def plan(worktrees: Iterable[Worktree], rules: Rules) -> list[Verdict]:
@@ -173,6 +180,7 @@ def as_json(verdicts: Sequence[Verdict]) -> list[dict[str, Any]]:
             "head": v.worktree.head,
             "removable": v.removable,
             "why": v.why,
+            "kept": list(v.worktree.kept),
         }
         for v in verdicts
     ]

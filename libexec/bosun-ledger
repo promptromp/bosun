@@ -29,8 +29,15 @@
 #                                                a repo session's outcome: one-line summary,
 #                                                results (PR/review URL, report path), what is
 #                                                left open, the CI status of the pushed commit;
-#                                                --state also transitions the item
+#                                                --state also transitions the item. A result
+#                                                that is a file in your home folder (not in a
+#                                                dot folder, at most 5 MB) is kept in bosun's
+#                                                findings folder and recorded as its copy, so
+#                                                it outlives the worktree it was written in
 #   reports [--since <ISO time>]                 latest reports: of open items, or all since a time
+#   keep-findings                                the same copies of the files earlier reports
+#                                                named, each latest report then naming its
+#                                                copy, with a note (bosun worktrees offer runs it)
 #   delegation <id>                              where the item was delegated and whether it awaits
 #                                                a report (JSON); fails if it never was or is
 #                                                finished

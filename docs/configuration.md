@@ -535,6 +535,7 @@ twice. On a disk without them (exFAT, some network shares), writes stop and say 
 | `agent-changes.json` (and its locks) | What bosun changed in the agents' own files, the worktrees folders it made and those it copied `delegate --attach` files into, so that `bosun uninstall` takes back only that |
 | `signals/` | What Claude Code's hooks reported per window ([Signals](design/signals.md)) |
 | `conversations/`, `prompts/`, `launches/` | A repo window's current conversation after a fresh start, each start's first prompt, and what each window was last launched with (so an update can tell which need a restart) and its launch's last error |
+| `findings/<item>/` | The files repo windows' reports named, [kept](ledger.md#handing-work-to-an-agent-and-hearing-back) so that they outlive their worktree; the reports name these copies, so they are kept and backed up with the ledger |
 | `worktree-prune.json` | The morning's offer to remove the [worktrees that are done](day.md#worktrees-that-are-done), and what your answer did |
 | `relay/`, `phone-slow.json`, `phone-attachments/`, `decide/` | The [phone relay](phone-app.md#the-relay)'s state, what the phone's report learns slowly (a newer bosun, the wake), photos sent from the phone (kept until 14 days after their item ends), and the phone's answers while a window's hook waits for one |
 | `console/token`, `console/running.lock` | The console's access token, and a lock held while a console runs |
