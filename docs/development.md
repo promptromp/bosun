@@ -854,7 +854,10 @@ window reading idle with no hook; a push to `main` stopping at `agy`'s own dialo
 (a feature branch's push and a `gh` command of its list answered with `BypassSandbox`, an `ls` with nothing),
 read from a copy of the plugin that records each hook's payload and answer (`tests/sandbox/live/agy-hook-record`,
 installed for those parts only, since macOS 27.2 shows no process's environment to `ps`); a hook slower than
-its timeout; connectors with none and with a dummy server; the morning's `agy update`; and `bosun uninstall`,
+its timeout; connectors with none and with a dummy server; a turn that runs one of `agy`'s subagents, which
+bosun's hooks let through; a conversation of the person's own (an `agy` started in a repository, outside bosun),
+held while it is open and adopted by a window once it has quit (`bosun adopt`), which resumes it and recalls what
+it was told; the morning's `agy update`; and `bosun uninstall`,
 after which the file tree of `~/.gemini` may differ from before only by `agy`'s conversations and logs. A few
 facts are recorded, not judged, and printed at the end (what `SessionStart` carries, the footer right after a
 hook, whether `run_command` has a working-directory argument, what the sandbox lets a nested `.git` do,
