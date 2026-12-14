@@ -14,10 +14,19 @@ on:
     types: [checks_requested]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      lose:
+        description: >-
+          Jobs whose first try fails at once and counts as never having got a runner, so that the second try
+          (tools/ci_retry.py) runs: comma-separated smoke-<K>, app, phone. Empty: none.
+        required: false
+        default: ""
   # Nightly on main: every job, and the whole smoke suite (`smoke`), before the weekly release's
-  # Monday 06:00 gate (.github/workflows/release.yml).
+  # Monday 06:00 gate (.github/workflows/release.yml). At 03:41, not on the hour: GitHub names the start of every
+  # hour as its busiest time, and on the hour a quarter of the nightly's macOS jobs (16 of 62, 2026-11-30 to
+  # 2026-12-14) were never given a runner, against one in twenty in the merge queue.
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "41 3 * * *"
 
 permissions:
   contents: read
@@ -127,7 +136,7 @@ jobs:
   #   holds the release.
   # The ruleset requires `smoke` (below), which passes when every shard did, or when `changes` found nothing for
   # them to run; the shards' own checks carry their number. Each shard works out the same split from the same
-  # files: N is the matrix's size.
+  # files: N is the matrix's size. A shard that never got a runner gets a second try (`retry-plan`, below).
   smoke-shard:
     name: smoke (${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
@@ -139,59 +148,48 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
+      - name: A runner lost on purpose (a run by hand with `lose`)
+        if: github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.lose), format(',smoke-{0},', matrix.shard))
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0 # the merge group's base, for the selection
-      - uses: ./.github/actions/setup-uv
+      - uses: ./.github/actions/smoke-shard
         with:
-          python-version: "3.13"
-      - run: uv sync --locked
-      - name: Install tmux
-        run: brew install tmux
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      - name: Unit tests
-        if: github.event_name != 'merge_group' && matrix.shard == 1
-        run: uv run pytest -n auto
-      - name: End to end
-        env:
-          BASE: ${{ github.event.merge_group.base_sha }}
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: |
-          if [ -n "$BASE" ]; then
-            tests/smoke.sh --changed "$BASE" --shard "$SHARD"
-          else
-            tests/smoke.sh --shard "$SHARD"
-          fi
+          shard: ${{ matrix.shard }}/${{ strategy.job-total }}
+          base: ${{ github.event.merge_group.base_sha }}
+          unit-tests: ${{ github.event_name != 'merge_group' && matrix.shard == 1 }}
 
-  # The required check (.github/rulesets/main.json): whether every shard passed. Skipped on pull requests, as the
-  # shards are, which a required check counts as passing. Elsewhere it runs whatever became of the shards
-  # (`always()`): without it a failed or cancelled shard would skip this job, and a skipped required check passes.
-  # Shards skipped pass it only when `changes` itself passed and answered that the change reaches no section
-  # (smoke=false); a failed, cancelled or otherwise skipped shard job fails it, and so does a failed `changes`.
+  # The required check (.github/rulesets/main.json): whether every shard passed, on its first try or, when its first
+  # never got a runner, on its second (tools/ci_retry.py verdict). Skipped on pull requests, as the shards are, which a
+  # required check counts as passing. Elsewhere it runs whatever became of the shards (`always()`): without it a
+  # failed or cancelled shard would skip this job, and a skipped required check passes. Shards skipped pass it only
+  # when `changes` itself passed and answered that the change reaches no section (smoke=false); a failed, cancelled
+  # or otherwise skipped shard job fails it, and so does a failed `changes`.
   smoke:
-    needs: [changes, smoke-shard]
+    needs: [changes, smoke-shard, retry-plan, smoke-shard-again]
     if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci_retry.py
+          sparse-checkout-cone-mode: false
       - name: Every shard passed, or there was nothing to run
         env:
-          RESULT: ${{ needs.smoke-shard.result }}
+          FIRST: ${{ needs.smoke-shard.result }}
+          PLAN: ${{ needs.retry-plan.result }}
+          RETRY: ${{ needs.retry-plan.outputs.smoke }}
+          REST: ${{ needs.retry-plan.outputs.smoke_rest }}
+          AGAIN: ${{ needs.smoke-shard-again.result }}
           CHANGES: ${{ needs.changes.result }}
-          SMOKE: ${{ needs.changes.outputs.smoke }}
-        run: |
-          echo "the shards: $RESULT; changes: $CHANGES, smoke=$SMOKE"
-          if [ "$RESULT" = success ]; then
-            exit 0
-          fi
-          if [ "$RESULT" = skipped ] && [ "$CHANGES" = success ] && [ "$SMOKE" = false ]; then
-            echo "The change reaches no smoke section: nothing to run."
-            exit 0
-          fi
-          exit 1
+          WANTED: ${{ needs.changes.outputs.smoke }}
+        run: >-
+          python3 tools/ci_retry.py verdict --first "$FIRST" --plan "$PLAN" --retry "$RETRY" --rest "$REST"
+          --again "$AGAIN" --changes "$CHANGES" --wanted "$WANTED"
 
   # Whether the macOS jobs have anything to do: a cheap Linux job, so that a change that cannot need them never
   # starts a macOS runner, which are scarce.
@@ -236,7 +234,7 @@ jobs:
           build=false
           while IFS= read -r file; do
             case $file in
-              app/* | tools/contract_samples.py | tools/swift_coverage.py | .github/workflows/ci.yml | .github/actions/setup-uv/* | uv.lock | pyproject.toml)
+              app/* | tools/contract_samples.py | tools/swift_coverage.py | .github/workflows/ci.yml | .github/actions/setup-uv/* | .github/actions/app-build/* | uv.lock | pyproject.toml)
                 echo "Changed: $file"
                 build=true
                 ;;
@@ -244,12 +242,12 @@ jobs:
             esac
           done <<<"$files"
           if [ "$build" = false ]; then
-            echo "Nothing the app job depends on changed (app/, its two tools, this workflow, setup-uv, uv.lock, pyproject.toml): not building."
+            echo "Nothing the app job depends on changed (app/, its two tools, this workflow, setup-uv, app-build, uv.lock, pyproject.toml): not building."
           fi
           echo "build=$build" >>"$GITHUB_OUTPUT"
       # The same for the iPhone app (phone/): what it is built from is its folder, the identity tool and publisher
       # file, the hook script it lints through (and the lock that script runs under), the format and lint configs it
-      # inherits from app/, and this workflow.
+      # inherits from app/, and this workflow and its action (phone-build).
       - name: Did anything the phone app depends on change?
         id: phone
         env:
@@ -271,7 +269,7 @@ jobs:
           phone=false
           while IFS= read -r file; do
             case $file in
-              phone/* | tools/phone_identity.py | tools/swift_hook.sh | app/publisher.json | app/.swift-format | app/.swiftlint.yml | app/Tests/.swiftlint.yml | lib/run_locked.py | .github/workflows/ci.yml)
+              phone/* | tools/phone_identity.py | tools/swift_hook.sh | app/publisher.json | app/.swift-format | app/.swiftlint.yml | app/Tests/.swiftlint.yml | lib/run_locked.py | .github/workflows/ci.yml | .github/actions/phone-build/*)
                 echo "Changed: $file"
                 phone=true
                 ;;
@@ -316,94 +314,188 @@ jobs:
           fi
 
   # The menu bar app (app/, docs/design/menu-bar.md): its tests with warnings as errors, a floor under
-  # the coverage of its core, SwiftLint, swift-format, and an ad hoc signed build that must verify.
-  # Required on every pull request, and it answers merge groups too: when `changes` finds nothing the app
-  # depends on, this job is skipped, which a required check counts as passing, so no macOS runner starts;
-  # `changes` is required too (in .github/rulesets/main.json), so a failed `changes` cannot let an app change through
-  # unbuilt.
+  # the coverage of its core, SwiftLint, swift-format, and an ad hoc signed build that must verify
+  # (.github/actions/app-build). Its required check is `app`, below. On every pull request, and it answers merge groups
+  # too: when `changes` finds nothing the app depends on, this job is skipped, so no macOS runner starts, and `app`
+  # passes on that answer; `changes` is required too (in .github/rulesets/main.json), so a failed `changes` cannot let
+  # an app change through unbuilt.
   # tools/contract_samples.py writes the fixtures under app/, so contract drift is caught by the Linux
   # `test` jobs (tests/unit/test_contract_samples.py) on every pull request and by this job when the
   # fixtures change. The release is .github/workflows/release-app.yml.
-  app:
+  app-mac:
+    name: app (macOS)
     needs: changes
     if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: A runner lost on purpose (a run by hand with `lose`)
+        if: github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.lose), ',app,')
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/app-build
+
+  # The iPhone companion app (phone/, its own Swift package and Xcode project): its tests with warnings as errors,
+  # SwiftLint, swift-format, and the unsigned builds of the app (Simulator, with its UI tests compiled) and the relay
+  # (`phone/build.sh ci`; .github/actions/phone-build). Its required check is `phone`, below. Skipped when `changes`
+  # finds nothing it depends on, and `phone` passes on that answer. macos-26, not macos-latest: the app needs the iOS 26
+  # SDK, which that image's default Xcode has.
+  phone-mac:
+    name: phone (macOS)
+    needs: changes
+    if: ${{ needs.changes.outputs.phone == 'true' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: A runner lost on purpose (a run by hand with `lose`)
+        if: github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.lose), ',phone,')
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/phone-build
+
+  # A second try for a macOS job that never got a runner (tools/ci_retry.py; findings: GitHub sometimes gives a job up
+  # after 15-26 minutes, "The job was not acquired by Runner of type hosted even after multiple attempts", and the
+  # merge queue then dropped the pull request though nothing was tested). Once the first tries are over, and only
+  # when one of them did not pass, this reads the run's own job listing and names the jobs that never started: no
+  # runner, no step. A job that ran and failed is never tried again. When the listing cannot be read this fails, and
+  # the required checks fail as they did before. `!cancelled()`: a run cancelled (a merge group the queue dropped, a
+  # pull request pushed again) tries nothing again.
+  retry-plan:
+    needs: [changes, smoke-shard, app-mac, phone-mac]
+    if: >-
+      ${{ !cancelled() && (
+      !contains(fromJSON('["success", "skipped"]'), needs.smoke-shard.result)
+      || !contains(fromJSON('["success", "skipped"]'), needs.app-mac.result)
+      || !contains(fromJSON('["success", "skipped"]'), needs.phone-mac.result)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the run's own jobs
+    outputs:
+      smoke: ${{ steps.plan.outputs.smoke }}
+      smoke_total: ${{ steps.plan.outputs.smoke_total }}
+      smoke_rest: ${{ steps.plan.outputs.smoke_rest }}
+      app: ${{ steps.plan.outputs.app }}
+      phone: ${{ steps.plan.outputs.phone }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci_retry.py
+          sparse-checkout-cone-mode: false
+      - name: Which first tries never got a runner
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          LOSE: ${{ github.event_name == 'workflow_dispatch' && inputs.lose || '' }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" >"$RUNNER_TEMP/jobs.json"
+          python3 tools/ci_retry.py plan --jobs "$RUNNER_TEMP/jobs.json" --lose "$LOSE" | tee -a "$GITHUB_OUTPUT"
+
+  # The second tries: the same steps as the first (the actions under .github/actions/), only for the jobs the plan
+  # names. One second try each; one that is lost too fails its check.
+  smoke-shard-again:
+    name: smoke (${{ matrix.shard }} of ${{ needs.retry-plan.outputs.smoke_total }}), again
+    needs: retry-plan
+    if: ${{ !cancelled() && needs.retry-plan.result == 'success' && needs.retry-plan.outputs.smoke != '[]' }}
+    runs-on: macos-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.retry-plan.outputs.smoke) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge group's base, for the selection
+      - uses: ./.github/actions/smoke-shard
+        with:
+          shard: ${{ matrix.shard }}/${{ needs.retry-plan.outputs.smoke_total }}
+          base: ${{ github.event.merge_group.base_sha }}
+          unit-tests: ${{ github.event_name != 'merge_group' && matrix.shard == 1 }}
+
+  app-again:
+    name: app (macOS), again
+    needs: retry-plan
+    if: ${{ !cancelled() && needs.retry-plan.result == 'success' && needs.retry-plan.outputs.app == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-uv
-        with:
-          python-version: "3.13"
-      - run: uv sync --locked
-      - name: Swift toolchain
-        run: swift --version
-      - name: Tests, warnings as errors
-        working-directory: app
-        run: swift test --enable-code-coverage -Xswiftc -warnings-as-errors
-      - name: Coverage floor (the core and the system layer, each 95% of its lines)
-        run: uv run python tools/swift_coverage.py
-      - name: SwiftLint
-        working-directory: app
-        run: swift package plugin --allow-writing-to-package-directory swiftlint lint --strict
-      - name: swift format lint
-        working-directory: app
-        run: swift format lint --strict -r Sources Tests Package.swift
-      - name: Build, ad hoc signed
-        env:
-          OUT: ${{ runner.temp }}/bosun-app
-        run: |
-          set -eu
-          app/build.sh --identity - --out "$OUT"
-          plutil -lint "$OUT/bosun.app/Contents/Info.plist"
-          codesign --verify --deep --strict "$OUT/bosun.app"
+      - uses: ./.github/actions/app-build
 
-  # The iPhone companion app (phone/, its own Swift package and Xcode project): its tests with warnings as errors,
-  # SwiftLint, swift-format, and the unsigned builds of the app (Simulator, with its UI tests compiled) and the relay (`phone/build.sh ci`).
-  # Skipped, which a required check counts as passing, when `changes` finds nothing it depends on. macos-26, not
-  # macos-latest: the app needs the iOS 26 SDK, which that image's default Xcode has.
-  phone:
-    needs: changes
-    if: ${{ needs.changes.outputs.phone == 'true' }}
+  phone-again:
+    name: phone (macOS), again
+    needs: retry-plan
+    if: ${{ !cancelled() && needs.retry-plan.result == 'success' && needs.retry-plan.outputs.phone == 'true' }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Xcode 26 or newer
-        run: |
-          set -eu
-          xcodebuild -version
-          major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -n 1)
-          if [ -z "$major" ] || [ "$major" -lt 26 ]; then
-            echo "::error::the phone app needs Xcode 26 or newer (the iOS 26 SDK)"
-            exit 1
-          fi
-      # xcodegen, which phone/build.sh makes the project with. Not brew (unpinned): the release's xcodegen.zip, checked
-      # against the SHA-256 GitHub lists for it. Bump VERSION and SHA256 together (`gh api
-      # repos/yonaskolb/XcodeGen/releases/tags/<VERSION> --jq '.assets[] | select(.name=="xcodegen.zip") | .digest'`).
-      - name: Install xcodegen
+      - uses: ./.github/actions/phone-build
+
+  # The required checks `app` and `phone` (.github/rulesets/main.json): the macOS job passed on its first try or, when
+  # its first never got a runner, on its second (tools/ci_retry.py verdict), or `changes` passed and found nothing it
+  # depends on. On every event (`always()`, so that a failed or cancelled job cannot skip it into a pass).
+  app:
+    needs: [changes, app-mac, retry-plan, app-again]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci_retry.py
+          sparse-checkout-cone-mode: false
+      - name: The menu bar app's job passed, or there was nothing to build
         env:
-          VERSION: 2.49.0
-          SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 # pragma: allowlist secret (a public checksum)
-        run: |
-          set -eu
-          curl -sSfLo "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
-          echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          mkdir "$RUNNER_TEMP/xcodegen-$VERSION"
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-$VERSION"
-          echo "$RUNNER_TEMP/xcodegen-$VERSION/xcodegen/bin" >>"$GITHUB_PATH"
-      - name: Tests, warnings as errors
-        working-directory: phone
-        run: swift test -Xswiftc -warnings-as-errors
-      - name: SwiftLint
-        run: tools/swift_hook.sh lint phone
-      - name: swift format lint
-        run: tools/swift_hook.sh format phone
-      - name: Build the app and the relay, unsigned
-        run: phone/build.sh ci
+          FIRST: ${{ needs.app-mac.result }}
+          PLAN: ${{ needs.retry-plan.result }}
+          RETRY: ${{ needs.retry-plan.outputs.app }}
+          AGAIN: ${{ needs.app-again.result }}
+          CHANGES: ${{ needs.changes.result }}
+          WANTED: ${{ needs.changes.outputs.build }}
+        run: >-
+          python3 tools/ci_retry.py verdict --first "$FIRST" --plan "$PLAN" --retry "$RETRY" --rest ok
+          --again "$AGAIN" --changes "$CHANGES" --wanted "$WANTED"
+
+  phone:
+    needs: [changes, phone-mac, retry-plan, phone-again]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ci_retry.py
+          sparse-checkout-cone-mode: false
+      - name: The iPhone app's job passed, or there was nothing to build
+        env:
+          FIRST: ${{ needs.phone-mac.result }}
+          PLAN: ${{ needs.retry-plan.result }}
+          RETRY: ${{ needs.retry-plan.outputs.phone }}
+          AGAIN: ${{ needs.phone-again.result }}
+          CHANGES: ${{ needs.changes.result }}
+          WANTED: ${{ needs.changes.outputs.phone }}
+        run: >-
+          python3 tools/ci_retry.py verdict --first "$FIRST" --plan "$PLAN" --retry "$RETRY" --rest ok
+          --again "$AGAIN" --changes "$CHANGES" --wanted "$WANTED"
 
   # Secrets in any commit of the pull request or merge group (all history when run by hand), not only in the final
   # tree that the detect-secrets hook sees: a commit that adds a token and a later one that removes

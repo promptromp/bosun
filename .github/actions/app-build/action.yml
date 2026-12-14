@@ -1,0 +1,39 @@
+# The menu bar app's checks on macOS (.github/workflows/ci.yml): its first try, `app (macOS)`, and its second when
+# the first never got a runner, `app (macOS), again` (tools/ci_retry.py). The job checks out the repository first.
+name: Menu bar app
+description: The menu bar app's tests, coverage floor, lint and an ad hoc signed build.
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-uv
+      with:
+        python-version: "3.13"
+    - shell: bash
+      run: uv sync --locked
+    - name: Swift toolchain
+      shell: bash
+      run: swift --version
+    - name: Tests, warnings as errors
+      shell: bash
+      working-directory: app
+      run: swift test --enable-code-coverage -Xswiftc -warnings-as-errors
+    - name: Coverage floor (the core and the system layer, each 95% of its lines)
+      shell: bash
+      run: uv run python tools/swift_coverage.py
+    - name: SwiftLint
+      shell: bash
+      working-directory: app
+      run: swift package plugin --allow-writing-to-package-directory swiftlint lint --strict
+    - name: swift format lint
+      shell: bash
+      working-directory: app
+      run: swift format lint --strict -r Sources Tests Package.swift
+    - name: Build, ad hoc signed
+      shell: bash
+      env:
+        OUT: ${{ runner.temp }}/bosun-app
+      run: |
+        set -eu
+        app/build.sh --identity - --out "$OUT"
+        plutil -lint "$OUT/bosun.app/Contents/Info.plist"
+        codesign --verify --deep --strict "$OUT/bosun.app"

@@ -176,6 +176,14 @@ conflict with its base after merges ahead of it) as `queue-dropped` and, with ev
 `merge-queue` event with the next step (the window takes the base branch, then a fresh merge
 proposal); the check-in loop runs it after `review-watch` (`docs/design/events.md`).
 
+**Done (2026-12-14): a queue run no longer fails for want of a macOS runner.** GitHub gave up 39 macOS jobs in two
+weeks without a runner ("not acquired", after 15-26 minutes): 14 of 31 failed merge-group runs and all 7 failed
+nightlies, each dropping a PR from the queue or holding the release though nothing was tested. CI now tries a job
+that never got a runner once more in the same run (`tools/ci_retry.py`, `docs/development.md` "CI and the merge
+queue"); Swift's CodeQL scan no longer runs on every push to main, and Install stops a superseded PR run. Open: the
+queue's settings (groups built at once, the 60-minute check timeout) are the owner's call; the second try is proven
+by fixtures and a run by hand with `lose` until a real loss.
+
 **Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
 (shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
 Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an

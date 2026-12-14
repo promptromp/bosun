@@ -41,7 +41,7 @@ pass, whose CodeQL results are clean and whose review threads are all resolved, 
 queue. The rules are in `.github/rulesets/main.json`: a new or renamed required job goes in its list too.
 
 <details class="note" markdown>
-<summary>How the merge queue, the smoke shards, the app and phone jobs, CodeQL and Dependabot work</summary>
+<summary>How the merge queue, the smoke shards, the app and phone jobs, a second try, CodeQL and Dependabot work</summary>
 
 - **The merge queue.** Once a pull request's checks pass, `gh pr merge --squash` (or the Merge button) adds it to the
   queue, which builds it on top of the latest `main` and the pull requests ahead of it, runs the same checks again on
@@ -52,20 +52,34 @@ queue. The rules are in `.github/rulesets/main.json`: a new or renamed required 
 - **Unit tests** run on Linux (Python 3.13 and 3.14; on macOS too in the nightly run), with a floor under their
   coverage, measured through `sys.monitoring` (`COVERAGE_CORE=sysmon`) because 3.13's default, `sys.settrace`, made
   every test about a quarter slower.
-- **The menu bar app** has its own job, `app`. When a pull request or merge group changes nothing under `app/` (or
-  the two tools that feed it, `tools/contract_samples.py` and `tools/swift_coverage.py`, the workflow, `setup-uv`,
-  `uv.lock` or `pyproject.toml`), it is skipped: a cheap Linux job, `changes`, looks first, so no macOS runner starts,
-  and a skipped job counts as passing for the required check. Otherwise it runs the Swift tests with warnings as
-  errors, the coverage floor, SwiftLint, `swift format lint --strict` and an ad hoc signed build.
-- **The phone app** has its job too, `phone`, skipped the same way when nothing under `phone/` or what it is built
-  from changed (the identity tool, `app/publisher.json`, the Swift format and lint configs it shares with `app/`,
-  `tools/swift_hook.sh`, `lib/run_locked.py`, the workflow). Otherwise it runs on a macOS runner with Xcode 26: the
-  shared code's tests with warnings as errors, SwiftLint, `swift format lint` and the unsigned builds
-  (`phone/build.sh ci`: the app compiled with its UI tests, and the relay).
+- **The menu bar app** has its own job, `app (macOS)`, and its required check, `app`. When a pull request or merge
+  group changes nothing under `app/` (or the two tools that feed it, `tools/contract_samples.py` and
+  `tools/swift_coverage.py`, the workflow, `setup-uv`, its action `app-build`, `uv.lock` or `pyproject.toml`), the job
+  is skipped: a cheap Linux job, `changes`, looks first, so no macOS runner starts, and `app` passes on that answer.
+  Otherwise it runs the Swift tests with warnings as errors, the coverage floor, SwiftLint, `swift format lint
+  --strict` and an ad hoc signed build.
+- **The phone app** has its job too, `phone (macOS)`, and its required check, `phone`, skipped the same way when
+  nothing under `phone/` or what it is built from changed (the identity tool, `app/publisher.json`, the Swift format
+  and lint configs it shares with `app/`, `tools/swift_hook.sh`, `lib/run_locked.py`, the workflow, its action
+  `phone-build`). Otherwise it runs on a macOS runner with Xcode 26: the shared code's tests with warnings as errors,
+  SwiftLint, `swift format lint` and the unsigned builds (`phone/build.sh ci`: the app compiled with its UI tests, and
+  the relay).
+- **A second try for a job that never got a runner.** GitHub's macOS runners are sometimes too few, and a job then
+  waits 15 to 26 minutes and is given up ("The job was not acquired by Runner of type hosted even after multiple
+  attempts"): it ran nothing, but its check failed, the queue dropped the pull request and a nightly run held the
+  release. So once the macOS jobs' first tries are over, `retry-plan` reads the run's own job listing
+  (`tools/ci_retry.py plan`) and names the ones that never started, no runner and no step; those run once more (`smoke
+  (K of 3), again`, `app (macOS), again`, `phone (macOS), again`, the same steps from `.github/actions/`), and the
+  required checks `smoke`, `app` and `phone` pass when each job passed on its first try or, never having started, on
+  its second (`tools/ci_retry.py verdict`). A job that ran and failed is never tried again, and a listing that cannot
+  be read tries nothing again. A run by hand (Actions, CI, Run workflow) takes `lose`, the jobs whose first try fails
+  at once and counts as lost (`smoke-2,app`, say), to see the second try work.
 - **CodeQL** scans the workflows, the console's JavaScript and the Python on every pull request. The app's Swift
-  takes a macOS runner for many minutes, so it is scanned on a push to `main`, weekly, and on a pull request that
-  changes `app/`; any other pull request gets `main`'s latest Swift result carried over, since the ruleset wants
-  every configuration `main` has.
+  takes a macOS runner for many minutes, so it is scanned weekly, and on a pull request or a push to `main` that
+  changes `app/`; any other pull request, or push to `main`, gets `main`'s latest Swift result carried over, since the
+  ruleset wants every configuration `main` has.
+- **Install** (`.github/workflows/install.yml`) stops a pull request's earlier run when it is pushed again, as CI and
+  CodeQL do, so that its clean macOS runner is not held for a push nobody waits on.
 - **Dependabot's** patch and minor updates of the GitHub Actions, the sandbox's Docker base image, the pre-commit
   hooks and the uv development dependencies get auto-merge turned on by `.github/workflows/dependabot-auto-merge.yml`,
   which only adds them to the queue once their checks pass; majors and production dependencies wait for a person.
@@ -168,8 +182,9 @@ test's own suite run takes none.
 run, not the whole suite: ...)`); a shard that no section falls in says so and exits 0. `--shard` combines with
 `-x`, `--with-unit` and the three ways to choose sections, not with `--pre-push`; anything but `K/N` with
 `1 <= K <= N` is a usage error (exit 2). CI's `smoke` runs `--shard 1/3`, `2/3` and `3/3` on three macOS runners at
-once (the `smoke-shard` matrix) and a small job named `smoke`, the required check, passes only when all three did,
-or, in the merge queue, when the Linux job `changes` found that the change reaches no section and skipped them.
+once (the `smoke-shard` matrix) and a small job named `smoke`, the required check, passes only when all three did
+(a shard that never got a runner on its second try), or, in the merge queue, when the Linux job `changes` found that
+the change reaches no section and skipped them.
 
 The shards are balanced by how long their sections take, not by how many: a few sections take most of the time
 (`update` about two minutes, `send-new-start` and `three-agents` well over one, then `connectors` and
