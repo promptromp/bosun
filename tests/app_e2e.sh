@@ -85,6 +85,15 @@ reply() {                                                    # <button> [<the bo
   act "$(jq -cn --arg b "$1" --argjson boxes "$boxes" '{answer: {button: $b, boxes: $boxes}}')"
 }
 actions_taken() { [ -z "$(ls "$HOOKS/actions" 2>/dev/null)" ]; }
+# The rest of a step skipped, and what it left queued dropped: the app takes an answer only while a dialog is open,
+# and holds every action after it until then, so an answer queued for a click the app missed would wait for a
+# dialog that never opens and fail every later step of the run, not this one alone.
+cut_short() { # <step> <why>
+  local left
+  left="$(find "$HOOKS/actions" -name '*.json' -exec basename {} \; 2>/dev/null | sort -n | paste -sd ' ' -)"
+  echo "  note  $1: the rest of it is skipped ($2)${left:+; dropped the actions the app did not take: $left}"
+  rm -f "$HOOKS/actions/"*.json
+}
 
 log_count() { wc -l <"$HOOKS/log.jsonl" 2>/dev/null | tr -d ' ' || echo 0; }
 log_has() { # <lines to skip> <jq test on one entry>: an entry after the first <lines to skip> is so
@@ -366,6 +375,12 @@ step_3_windows() {
 # ---- 4. Check for Updates, the offer, the plan, the update and its wait ----------------------------------------
 
 the_menu_has_the_update_title() { menu_title_starts checkForUpdates "$1"; } # <start of the title>
+# The event a Check for Updates click brings: since <log mark> the app ran the update check, bosun answered it, and
+# the item offers <version> with the menu's update badge. Its dialog is answered only after it (cut_short).
+update_offered() { # <log mark> <version>
+  log_has "$1" '.command == ["update", "--check", "--json"] and .outcome == "exited 0"' &&
+    jq -e --arg v "$2" '(([.sections[][] | select(.id == "checkForUpdates")] | first | .title | startswith("Update Available: " + $v)) and .icon_badge == "update")' "$HOOKS/menu.json" >/dev/null
+}
 
 step_4() {
   local next="v2026.11.02" mark commit
@@ -378,12 +393,20 @@ step_4() {
   mark="$(log_count)"
   check "the menu's update item is a plain check before" menu_title_is checkForUpdates "Check for Updates…"
   click checkForUpdates
-  check "Check for Updates finds $next: the item reads Update Available, and the menu has the update badge" wait_for "$WAIT_POLL" bash -c '
-    jq -e --arg v "$2" "(([.sections[][] | select(.id == \"checkForUpdates\")] | first | .title | startswith(\"Update Available: \" + \$v)) and .icon_badge == \"update\")" "$1"' _ "$HOOKS/menu.json" "$next"
-  check "... the app ran the update check, which bosun answered" log_has "$mark" '.command == ["update", "--check", "--json"] and .outcome == "exited 0"'
+  check "Check for Updates finds $next: the app ran the update check, which bosun answered, the item reads Update Available, and the menu has the update badge" wait_for "$WAIT_POLL" update_offered "$mark" "$next"
+  if ! update_offered "$mark" "$next"; then
+    agent acme-api idle
+    cut_short "step 4" "the click brought no update offer"
+    return
+  fi
   reply "Update Now"
   reply "Update"
   check "the offer is answered Update Now, the plan Update (both taken)" wait_for 90 actions_taken
+  if ! actions_taken; then
+    agent acme-api idle
+    cut_short "step 4" "no dialog took the answers"
+    return
+  fi
   check "... the app asked bosun for the plan, then started the update, detached" wait_for 30 log_has "$mark" '.command == ["update", "--yes"] and .detached == true and .outcome == "started"'
   check "... the plan was asked first: update --dry-run --json" log_has "$mark" '.command == ["update", "--dry-run", "--json"] and .outcome == "exited 0"'
   check "the menu shows the update waiting for the busy window" wait_for "$WAIT_POLL" menu_title_is checkForUpdates "Updating… waiting for 1 window"
@@ -581,9 +604,20 @@ step_automation_from_the_app() {
   : >"$out"
   mark="$(log_count)"
   click checkForUpdates
+  check "Check for Updates finds $next: the app ran the update check, and the item offers it" wait_for "$WAIT_POLL" update_offered "$mark" "$next"
+  if ! update_offered "$mark" "$next"; then
+    cut_short "the Automation check" "the click brought no update offer"
+    rm -f "$HOME/.sandbox/quit-probe"
+    return
+  fi
   reply "Update Now"
   reply "Update"
-  check "Check for Updates, Update Now and Update (all three taken)" wait_for 180 actions_taken
+  check "... Update Now and Update (both taken)" wait_for 90 actions_taken
+  if ! actions_taken; then
+    cut_short "the Automation check" "no dialog took the answers"
+    rm -f "$HOME/.sandbox/quit-probe"
+    return
+  fi
   check "... the app started the update, detached" log_has "$mark" '.command == ["update", "--yes"] and .detached == true and .outcome == "started"'
   check "the update's first line asked the app to quit, and what it got is on record" wait_for 120 grep -q "probe exit" "$out"
   echo "  note  what the update's call said:"
