@@ -35,7 +35,7 @@ struct RelaySchedule: Equatable, Sendable {
   /// suspended: everything is due.
   static let gapLimit: TimeInterval = 2 * answersInterval
 
-  private static let backoffs: [TimeInterval] = [5, 10, 20, 40, 60]
+  static let backoffs: [TimeInterval] = [5, 10, 20, 40, 60]
 
   /// How long each kind of work waits after its own last run while failing: 5, 10, 20, 40, 60, 60... after
   /// 1, 2, 3, 4, 5, 6... failures in a row; 0 with none.
