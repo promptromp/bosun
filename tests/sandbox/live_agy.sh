@@ -79,6 +79,10 @@ fact() { # <name> <what the run saw>: kept for the end of the run, and said now
 GUI_OK="$(sudo -n launchctl asuser "$GUI_UID" true >/dev/null 2>&1 && echo 1)"
 gui_do() {
   if [ -n "$GUI_OK" ]; then
+    # On a Gemini key, the key comes from its 0600 file inside the command's own shell, as the windows' login
+    # shells take it from ~/.zshenv: never in an argument here.
+    [ "${AGY_KEY:-0}" = 1 ] && set -- /bin/sh -c '[ -r "$HOME/.config/sandbox/gemini-key" ] &&
+      GEMINI_API_KEY="$(cat "$HOME/.config/sandbox/gemini-key")" && export GEMINI_API_KEY; exec "$@"' _ "$@"
     sudo launchctl asuser "$GUI_UID" sudo -u "$(id -un)" -H env "PATH=$PATH" "BOSUN_REPO=$BOSUN_REPO" \
       "BOSUN_BRANCH=$BOSUN_BRANCH" BOSUN_HARNESS=agy HOMEBREW_NO_AUTO_UPDATE=1 "$@"
   else
