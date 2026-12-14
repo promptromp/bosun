@@ -387,12 +387,21 @@ agy_plugin_copy() { # <folder> <pause seconds>
       PreToolUse: [{matcher: "run_command", hooks: [hook("PreToolUse"; $pause)]}], Stop: [hook("Stop"; 0)]}}' \
     >"$1/hooks.json"
 }
+# The copy goes where bosun's launch installs the plugin from as well: a launch (the restart that follows) installs
+# the plugin again whenever agy's hooks.json differs from the install's (agy_state.hooks_differ), which put bosun's
+# own back over a copy installed in agy alone, and no hook was recorded (1.5.30's run). agy_restore_plugin puts the
+# install's own back, byte for byte, before bosun is uninstalled.
 agy_install_copy() { # <folder>: agy's own plugin commands, as bosun runs them
+  [ -e "$OUT/hooks.json.bosun" ] || cp "$PLUGIN_SOURCE/hooks.json" "$OUT/hooks.json.bosun" || return 1
+  cp "$1/hooks.json" "$PLUGIN_SOURCE/hooks.json" || return 1
   agy plugin uninstall bosun >/dev/null 2>&1
   agy plugin install "$1" >"$OUT/plugin-install.txt" 2>&1 || {
     cat "$OUT/plugin-install.txt"
     return 1
   }
+  cmp -s "$1/hooks.json" "$AGY_PLUGIN_DIR/hooks.json"
+}
+agy_copy_stays() { # <folder>: after the restart, agy still has that copy (the launch did not put bosun's back)
   cmp -s "$1/hooks.json" "$AGY_PLUGIN_DIR/hooks.json"
 }
 
@@ -716,6 +725,7 @@ agy_recording_phase() {
   check "a recording copy of bosun's plugin replaces it in agy, for this part only" agy_install_copy "$OUT/plugin-record"
   agy_restart "$AGY_WINDOW"
   check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy still has the recording copy" agy_copy_stays "$OUT/plugin-record"
   check "Esc in a busy window reads idle afterwards, and no hook fired" agy_esc_reads_idle
   fact esc-screen "$(agy_screen_has Interrupted && echo 'the screen shows Interrupted' || echo 'no Interrupted on the screen')"
   agy_approvals
@@ -826,6 +836,7 @@ agy_slow_hook() {
   check "a copy of the plugin whose PreToolUse hook sleeps 8 seconds past its timeout of 2 replaces it, for this part only" agy_install_copy "$OUT/plugin-slow"
   agy_restart "$AGY_WINDOW"
   check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy still has the slow copy" agy_copy_stays "$OUT/plugin-slow"
   since="$(date +%s)"
   started=$SECONDS
   check "the window ends in a state of its own (idle, or waiting) within 150 seconds" agy_ask "$SLOW_PROMPT" 150
@@ -838,6 +849,7 @@ agy_slow_hook() {
 
 agy_restore_plugin() {
   echo "bosun installs its own plugin again"
+  check "the install's own hooks.json is back" cp "$OUT/hooks.json.bosun" "$PLUGIN_SOURCE/hooks.json"
   agy plugin uninstall bosun >/dev/null 2>&1
   agy_restart "$AGY_WINDOW"
   check "the window restarts, idle" wait_for 120 idle "$AGY_WINDOW"
@@ -878,9 +890,14 @@ agy_connectors() {
 agy_tree() { (cd "$AGY_HOME" 2>/dev/null && find . -type f | sort); } # files only: uninstall may leave empty folders
 # The paths that only one of the two listings has, but for agy's own conversations and logs, and the MCP
 # config file this test's own `agy mcp add` may have made.
+# agy's own files: its conversations and what it keeps of them (1.5.30: annotations, implicit, presence locks, a
+# cache, the index's write-ahead files, its summaries), its logs, its own helper program, and the MCP config a
+# connectors part writes and empties again.
+AGY_OWN_FILES='/(conversations|brain|logs?|annotations|implicit|presence|cache)(/|$)|\.log(\.|$)'
+AGY_OWN_FILES+='|/config/mcp_config\.json$|/conversation_summaries\.db(-shm|-wal)?$|/jetbox_summaries_proto\.pb$'
+AGY_OWN_FILES+='|/bin/agentapi$'
 agy_tree_strays() {
-  diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' |
-    grep -vE '/(conversations|brain|logs?)(/|$)|\.log(\.|$)|/config/mcp_config\.json$' || true
+  diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' | grep -vE "$AGY_OWN_FILES" || true
 }
 agy_tree_is_as_before() {
   local stray
@@ -896,14 +913,15 @@ agy_none_running() { ! pgrep -f -- "--log-file $STATE/logs/agy-" >/dev/null; }
 agy_off_again() {
   local out="$OUT/uninstall.txt" ledger
   echo "off again: bosun uninstall, and what is left of it in agy"
-  [ -s "$STATE/ledger.json" ] && ledger=there # only a write makes it, and this run may have made none
+  # Uninstall keeps a ledger that holds an item, and takes an empty one with the rest (as live.sh checks it).
+  jq -e '(.items // {}) | length > 0' "$STATE/ledger.json" >/dev/null 2>&1 && ledger=there
   check "uninstall passes" bash -c 'bosun uninstall --yes >"$1" 2>&1 || { tail -20 "$1"; exit 1; }' _ "$out"
   cat "$out"
   check "the windows have stopped" bash -c '! tmux -L bosun has-session -t "=bosun"'
   check "no agy of bosun's is left running" wait_for 30 agy_none_running
   check "the install link is gone" bash -c '[ ! -e "$1" ] && [ ! -L "$1" ]' _ "$HOME/.local/share/bosun"
   check "... and bosun-versions, every version in it" test ! -e "$HOME/.local/share/bosun-versions"
-  check "your ledger stays (if there was one)" bash -c '[ -z "$1" ] || [ -s "$2" ]' _ "${ledger:-}" "$STATE/ledger.json"
+  check "your ledger stays (if it held an item)" bash -c '[ -z "$1" ] || [ -s "$2" ]' _ "${ledger:-}" "$STATE/ledger.json"
   check "agy no longer has bosun's plugin" test ! -e "$AGY_PLUGIN_DIR"
   check "... nor what its uninstall leaves behind" bash -c '[ ! -e "$1/antigravity-cli/plugin_data/bosun" ] && [ ! -e "$1/config/import_manifest.json" ]' _ "$AGY_HOME"
   check "the file tree of ~/.gemini differs from before bosun only by agy's own conversation and log files" agy_tree_is_as_before
