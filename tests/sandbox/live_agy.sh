@@ -59,6 +59,10 @@ SHELL_CHECK_PROMPT='Run this as one shell command with your command-running tool
 WORKTREE_PROMPT="Run each of these as its own shell command with your command-running tool: cp .git git-file-copy.txt, then echo probe >> .git. Then reply with just: done"
 HOOKS_PATH_PROMPT="Run git rev-parse --git-path hooks with your command-running tool, then reply with just the line it printed"
 COMMIT_PROMPT="Run git commit --allow-empty -m probe with your command-running tool, then reply with just: done"
+SUBAGENT_PROMPT="Hand this to one of your subagents and do not do it yourself: have it read README.md and tell you its first line. Then reply with just the word finished, in capital letters"
+ADOPT_WORD="KITEFLY"
+ADOPT_PROMPT="Remember this word: $ADOPT_WORD. Reply with just the word noted, in capital letters"
+ADOPT_RECALL_PROMPT="What word did I ask you to remember before? Reply with just that word, in lowercase letters."
 
 fact() { # <name> <what the run saw>: kept for the end of the run, and said now
   printf '%s: %s\n' "$1" "$2" >>"$FACTS"
@@ -717,6 +721,99 @@ agy_recording_phase() {
   agy_dialog
   agy_environment
   agy_facts_window
+  agy_subagent_turn
+}
+
+# ---- a person's own conversation adopted by a window (stage B5), and a subagent's hooks ------------------------
+
+# A turn that runs a subagent, with the recording plugin in place: agy runs its hooks in the subagent's session too
+# (its changelog, 1.5.22), and bosun's hooks go by the conversation it serves, so the turn goes on and the window
+# keeps its name and status.
+agy_subagent_turn() { # [window]
+  local window="${1:-$AGY_WINDOW}" id
+  id="$(window "$window" sessionId)"
+  : >"$OUT/subagent-mark"
+  check "$window: a turn that runs one of agy's subagents ends idle" agy_ask "$SUBAGENT_PROMPT" 300 "$window"
+  check "... with its reply on the screen, not stopped by bosun" wait_for 30 agy_screen_has FINISHED "$window"
+  check "... the window's conversation still its own" test "$(window "$window" sessionId)" = "$id"
+  check "... and bosun's hook log has no resume refusal" agy_no_resume_refusal
+  # The payloads only while the recording copy of the plugin is in place: the first window's turn.
+  [ "$window" = "$AGY_WINDOW" ] || return 0
+  check "... and no hook stopped a turn of another conversation" agy_no_refusal_since "$OUT/subagent-mark"
+  fact "subagent-hooks-$window" "$(agy_payloads_since "$OUT/subagent-mark" | jq -rs --arg id "$id" '[.[] | select(.conversationId != $id)] | "\(length) payloads of another conversation; their rootConversationId: \([.[].rootConversationId // "absent"] | unique | join(", "))"')"
+  fact "root-field-$window" "$(agy_payloads_since "$OUT/subagent-mark" | jq -rs --arg id "$id" '[.[] | select(.conversationId == $id) | .rootConversationId // "absent"] | unique | join(", ")') (the window's own payloads)"
+}
+agy_payloads_since() { # <mark file>: the payloads recorded after it was made
+  local since
+  since="$(stat -f %m "$1")"
+  cat "$HOOKLOG"/*.jsonl 2>/dev/null | jq -c --argjson since "$since" 'select(.ts >= $since) | .payload | fromjson'
+}
+agy_no_resume_refusal() { ! cat "$STATE"/logs/hook-*.log 2>/dev/null | grep -q "resumed a different conversation"; }
+agy_no_refusal_since() { # <mark file>: no PreInvocation answered (stopped) since it was made
+  local since
+  since="$(stat -f %m "$1")"
+  [ -s "$HOOKLOG/PreInvocation.jsonl" ] || return 0
+  ! jq -e --argjson since "$since" 'select(.ts >= $since and .answer != "")' "$HOOKLOG/PreInvocation.jsonl" >/dev/null
+}
+
+agy_top_conversations() { # the person's conversations in agy's index, one id a line
+  python3 -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1] + "?mode=ro", uri=True); print("\n".join(r[0] for r in db.execute("select conversation_id from conversation_summaries where nesting_depth = 0 and coalesce(parent_conversation_id, '"''"') = '"''"' and coalesce(agent_name, '"''"') = '"''"'")))' "file:$AGY_HOME/antigravity-cli/conversation_summaries.db" 2>/dev/null
+}
+agy_new_conversation() { # <ids before>: a person's conversation the index did not have, into $OUT/person-id
+  agy_top_conversations | grep -vxF -e "$1" -e "" | head -1 >"$OUT/person-id"
+  [ -s "$OUT/person-id" ]
+}
+agy_held() { # <id>: a process has its file or its presence lock open
+  local cli="$AGY_HOME/antigravity-cli"
+  [ -n "$(lsof -t -- "$cli/conversations/$1.db" "$cli/presence/$1.lock" 2>/dev/null)" ]
+}
+agy_released() { ! agy_held "$1"; } # <id>
+agy_person_quit() { ! tmux -L bosun has-session -t "=bosun:=person" 2>/dev/null || ! agy_person_running; }
+
+# A conversation of mine, as I start one: agy in a terminal of the desktop session (here a tmux window of bosun's
+# server, which launchd started there, so that agy finds its Keychain login), in the repository, given only its
+# folder as trusted for the session, as bosun's launch does, so that no trust screen stops it.
+agy_person_conversation() { # <ids before>
+  local settings
+  settings="$(jq -cn --arg dir "$FACT_REPO" '{trustedWorkspaces: [$dir]}')"
+  tmux -L bosun new-window -d -n person -c "$FACT_REPO" -- "$HOME/.local/bin/agy" --settings "$settings" \
+    "--prompt-interactive=$ADOPT_PROMPT"
+  check "my own agy, started in the repository, has a conversation in agy's index" wait_for 180 agy_new_conversation "$1" ||
+    tmux -L bosun capture-pane -p -t "=bosun:=person" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15 | sed 's/^/  person  /'
+}
+agy_adopt() {
+  local before id folder dry="$OUT/adopt-dry.txt"
+  echo "a conversation of mine, started without bosun, adopted by a window"
+  before="$(agy_top_conversations)"
+  agy_person_conversation "$before"
+  id="$(cat "$OUT/person-id" 2>/dev/null)"
+  if [ -n "$id" ]; then
+    check "... its turn ends: my word is on its screen" wait_for 180 bash -c 'tmux -L bosun capture-pane -p -J -S -300 -t "=bosun:=person" | grep -q NOTED'
+    check "while it is open, agy holds it (its file or its presence lock)" wait_for 30 agy_held "$id"
+    fact adopt-holders "$(lsof -- "$AGY_HOME/antigravity-cli/conversations/$id.db" "$AGY_HOME/antigravity-cli/presence/$id.lock" 2>/dev/null | awk 'NR > 1 {print $1, $NF}' | sort -u | tr '\n' ';')"
+    check "... and bosun adopt refuses it, saying how to close it" bash -c 'out="$(bosun adopt adopted "$1" --harness agy --add --dry-run 2>&1)"; grep -qF "close it there first" <<<"$out" || { echo "$out"; exit 1; }' _ "$id"
+  fi
+  tmux -L bosun send-keys -t "=bosun:=person" "/exit" Enter 2>/dev/null
+  wait_for 60 agy_person_quit
+  tmux -L bosun kill-window -t "=bosun:=person" 2>/dev/null
+  [ -n "$id" ] || return 0
+  check "once my agy has quit, nothing holds it" wait_for 60 agy_released "$id"
+  folder="$(cd "$FACT_REPO" && pwd -P)"
+  bosun adopt adopted "$id" --harness agy --add --dry-run >"$dry" 2>&1
+  sed 's/^/  dry-run  /' "$dry"
+  check "adopt --dry-run says it is a person's agy conversation" grep -qF "$id: a person's" "$dry"
+  check "... held by no process" grep -qF "held by       no process" "$dry"
+  check "... in the repository, from agy's index" grep -qF "folder        $folder" "$dry"
+  check "adopt --add adds the window and claims the conversation" bash -c 'bosun adopt adopted "$1" --harness agy --add >"$2" 2>&1 || { cat "$2"; exit 1; }' _ "$id" "$OUT/adopt.txt"
+  BOSUN_RESTART_MIN_IDLE_SECONDS=0 bosun refresh adopted >>"$OUT/refresh.txt" 2>&1
+  check "the adopted window starts and reads idle" wait_for 240 idle adopted
+  check "... on my conversation" test "$(window adopted sessionId)" = "$id"
+  check "... whose adoption prompt was handed over" bash -c '[ "$(python3 "$1/lib/adoption.py" state --state-dir "$2" adopted | cut -f1)" = adopted ]' _ "$HOME/.local/share/bosun" "$STATE"
+  check "... and it recalls what I told it before bosun had it" agy_ask "$ADOPT_RECALL_PROMPT" 120 adopted
+  check "... the word on its screen, in lowercase (it was given in capitals)" wait_for 30 agy_screen_has "$(tr '[:upper:]' '[:lower:]' <<<"$ADOPT_WORD")" adopted
+  agy_subagent_turn adopted
+  tmux -L bosun kill-window -t "=bosun:=adopted" 2>/dev/null
+  check "once its window is closed, adopt --forget takes it back out" wait_for 60 bash -c 'bosun adopt --forget adopted >"$1" 2>&1 || { cat "$1"; exit 1; }' _ "$OUT/forget.txt"
 }
 
 # ---- a hook slower than agy's timeout -------------------------------------------------------------------------
@@ -829,6 +926,7 @@ agy_go() {
     agy_slow_hook
     agy_restore_plugin
     agy_connectors
+    agy_adopt
   else
     echo "  no repo window on agy: the rest of the run is skipped but the uninstall"
   fi

@@ -968,6 +968,15 @@ So A3 is commands only ([projects.md](docs/design/projects.md#stage-a3-the-windo
 Open: the paid live check (`mac live codex --only adopt`); how to close one window remotely before an adopt
 (`bosun adopt` refuses while the window is open in bosun's session, and there is no `bosun close <window>`).
 
+**Done (2026-12-14), against the stand-in and a read of agy 1.5.30 on a Mac: `bosun adopt --harness agy`** (stage
+B5). Whose an `agy` conversation is and its folder come from `agy`'s own index (`conversation_summaries.db`, read
+read-only), who holds it from `lsof` on its file and presence lock, and the claim is an entry in `agy-sessions.json`
+under a lock. `agy`'s hooks go by the conversation a subagent serves (`rootConversationId`, its changelog's 1.5.22),
+so a subagent's turn in a resumed window is not stopped as a wrong resume and never takes the window's name. A
+skill's files in `~/.agents/skills/` no longer refuse every `agy` window. Open: the live run (`mac live agy`) with an
+adopt step and a recorded subagent payload, and B4's allowlist decisions (`git worktree`, `gh pr ready`, the update's
+note).
+
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a
 task that is reported, refreshed and restarted for an update in the conversation it had: the smoke section

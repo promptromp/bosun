@@ -144,6 +144,23 @@ sandbox.
   starts a fresh conversation under an unknown id without failing, so the launch also tells bosun's hooks the
   id it resumed: the window's first `PreInvocation` stops the turn before its model call if `agy` reports
   another id, and bosun says so in the launch log and alerts.
+- **Subagents.** `agy` runs its hooks in a subagent's session too (its changelog, 1.5.22), with the subagent's
+  own `conversationId` and the conversation it serves as `rootConversationId`. The hooks go by that root
+  (`root_of`; without the field, by `agy`'s index below): a subagent's model call in a resumed window is let
+  through, not taken for a wrong resume, and its `SessionStart` and `Stop` write nothing, so a subagent never
+  takes the window's name or ends its busy status. A live run has yet to record such a payload.
+- **Adopting a conversation** (`bosun adopt <window> <id> --harness agy`, stage B5 of [projects](projects.md)).
+  `agy` 1.5.30 keeps an index of its conversations, `~/.gemini/antigravity-cli/conversation_summaries.db`
+  (SQLite; its schema is `tests/fixtures/agy/conversation-summaries-1.5.30.sql`), read on a Mac without starting
+  `agy`. A person's conversation there has no parent, depth 0 and no agent's name; each subagent has a row of its
+  own with its parent, depth and agent. Its folder is the first of its `workspace_uris`. bosun reads the index
+  read-only (`mode=ro`, else `immutable=1`), never the conversation's own file: the database and its WAL are left
+  as they are, and only the WAL's shared-memory index (`-shm`) is touched, as by every reader of it (seen on a Mac:
+  its time changed, the others' did not). Who holds a conversation is `lsof` on its file and on
+  `presence/<id>.lock`, which `agy` keeps for every conversation; that an open `agy` holds one of them is to be
+  confirmed in the live run (`mac live agy`, its adopt part), which the stand-in assumes. The claim is an entry in
+  `agy-sessions.json`, under its lock (`agy-sessions.lock`, which the `SessionStart` hook also takes), and the
+  window's next start resumes it with the adoption prompt, as for Codex.
 - **Status.** From bosun's hooks: busy at `PreInvocation`, idle at `Stop`, and `shell` at a `Stop` with
   `fullyIdle` false (a background command still runs; when it ends, `agy` starts a turn by itself). Each
   window's status and when it changed are a file in bosun's state folder. Esc cancels a turn with no hook at
@@ -397,5 +414,5 @@ Decided 2026-11-12: Part 2 merges as a preview before its live run passes, as th
 ## Left to the builder
 
 - The profile's exact fields and names, and how the shell caches it.
-- Where `agy-sessions.json`'s writes lock, and its format (Codex's is the model).
+- `agy-sessions.json`'s format is Codex's; its writes lock on `agy-sessions.lock`, as Codex's do.
 - The wording of every refusal, in the style of the existing ones.
