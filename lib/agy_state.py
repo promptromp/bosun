@@ -82,20 +82,23 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
 What passes the sandbox: in a bosun window the PreToolUse hook lifts agy's sandbox (network, writes anywhere)
 for a run_command only when the line reads the same to every shell, runs in the payload's workspace with no
 folder of its own in its args, and is one simple command alone (no `&&`, `||`, `;` or any other operator),
-`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN). Everything else gets no
-answer, and agy handles it as it would without bosun. Each of the three must also resolve, on the hook's PATH,
-to a full path outside the workspaces. Since agy 1.5.13 takes the approval as final (its reviewer asks nothing
-after it), the allowlist holds only what the task files let a repo session do, and fails closed: a push only
-as `git push [-u] <remote> <branch>` of the branch checked out, a branch of the window's own (not on the
-remote yet, or there by this clone's push with nobody's since, read live with ls-remote), with no other ref of
-its name in another case, never main, master or the remote's default branch, never one whose commits touch
-.github or a symlink, and no config by which the push could reach another repository (`push_shape`); a fetch
-or pull only of branches by name (`fetch_shape`); git's local and read-only subcommands, `branch` only to make
-or list one; a draft PR from such a branch already pushed, a review that approves or comments, and reads from
-gh, with `gh api` only as GET (GH); bosun's ledger and reads, never `send` or `delegate`. In the sandbox
-(1.5.13) each run_command gets a shell of its own, a worktree's `.git` file cannot be written, the network
-answers through a proxy (403 for what it refuses), and git's environment pins reach an approved command (`git
-rev-parse --git-path hooks` printed /dev/null, a planted pre-commit hook did not run).
+`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN). A command that only reads
+or writes under the folder (lib/agy_safe.py) is approved with BypassSandbox false, keeping agy's sandbox where
+it has one (on a Gemini API key agy runs in Default mode, with no sandbox once a command is approved, and asks
+before every other command). Everything else gets no answer, and agy handles it as it would without bosun.
+Each program must also resolve, on the hook's PATH, to a full path outside the workspaces. Since agy 1.5.13
+takes the approval as final (its reviewer asks nothing after it), the allowlist holds only what the task files
+let a repo session do, and fails closed: a push only as `git push [-u] <remote> <branch>` of the branch
+checked out, a branch of the window's own (not on the remote yet, or there by this clone's push with nobody's
+since, read live with ls-remote), with no other ref of its name in another case, never main, master or the
+remote's default branch, never one whose commits touch .github or a symlink, and no config by which the push
+could reach another repository (`push_shape`); a fetch or pull only of branches by name (`fetch_shape`); git's
+local and read-only subcommands, `branch` only to make or list one; a draft PR from such a branch already
+pushed, a review that approves or comments, and reads from gh, with `gh api` only as GET (GH); bosun's ledger
+and reads, never `send` or `delegate`. In the sandbox (1.5.13) each run_command gets a shell of its own, a
+worktree's `.git` file cannot be written, the network answers through a proxy (403 for what it refuses), and
+git's environment pins reach an approved command (`git rev-parse --git-path hooks` printed /dev/null, a
+planted pre-commit hook did not run).
 The screen:
   - The input box is the line starting with `>` between two lines of `─` (the rules, drawn grey,
     `ESC[90m`), and the lines under it down to the second rule. The empty box is the mark alone
@@ -1782,7 +1785,7 @@ def runs_only_bosuns_commands(command: str, cwd: str) -> bool:
 
 
 # `<command> > <file>` or `>> <file>`: the one redirection a safe command may have, to a plain name.
-REDIRECTED = re.compile(r"(?P<body>.*\S)\s+>>?\s*(?P<target>[A-Za-z0-9_./-]+)\s*")
+REDIRECTED = re.compile(r"(?P<body>[^\n]*\S)[ \t]+>>?[ \t]*(?P<target>[A-Za-z0-9_./-]+)[ \t]*")
 
 
 def safe_in_workspace(command: str, cwd: str) -> str | None:

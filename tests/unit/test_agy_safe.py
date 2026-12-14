@@ -48,7 +48,7 @@ class ReadsTest(SafeCase):
             "grep -rn needle src",
             "grep -c needle src/x.py",
             "rg -n needle",
-            "rg -g '*.py' needle src",
+            "rg -t py needle src",
             "find . -name '*.py'",
             "find src -type f -maxdepth 2 -print",
             "stat src/x.py",
@@ -106,6 +106,13 @@ class ReadsTest(SafeCase):
             "ls --color=always",
             "echo -x hi",
             "wc -20 src/x.py",
+            "rg -uu needle",  # hidden and ignored files
+            "rg -u needle",
+            "rg -g '*.env' needle",
+            "ls -L src",
+            "ls -RH src",
+            "diff -r src src",
+            "stat -f %N src/x.py",
         ):
             with self.subTest(command):
                 self.assertFalse(self.safe(command))
@@ -129,6 +136,12 @@ class ReadsTest(SafeCase):
             "ls src/*",
             "/bin/ls",
             "./ls",
+            "cat =ls",  # zsh: the program's path
+            "cat {/etc/passwd,src/x.py}",
+            "ls {..,src}",
+            "ls src{,}",
+            "cat src/[ab]",
+            "cat src/x?",
         ):
             with self.subTest(command):
                 self.assertFalse(self.safe(command))
@@ -160,6 +173,9 @@ class WritesTest(SafeCase):
             "echo x > a > b",
             "echo x 2> err.txt",
             "echo x >| clobbered.txt",
+            "echo x\n> newline.txt",
+            "echo x\n>> newline.txt",
+            "echo {a,b} > braces.txt",
             "echo x > $HOME/x",
             "cat src/x.py > copy.py",
             "ls > listing.txt",
@@ -187,6 +203,9 @@ class PathTest(unittest.TestCase):
                 ("-", False),
                 ("~", False),
                 ("a/.git", False),
+                ("=ls", False),
+                ("a{b,c}", False),
+                ("a*", False),
             ):
                 with self.subTest(word):
                     self.assertEqual(agy_safe.plain_path(word, folder), expected)

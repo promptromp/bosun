@@ -202,7 +202,8 @@ sandbox.
   substitution, wrapper or newline: what runs before a push in the same line could change what its approval
   read), and that command `git`, `gh` or `bosun` in one of the exact shapes of its allowlist (`GIT`, `GH` and
   `BOSUN` in `lib/agy_state.py`: no global option before the subcommand, no `cd`, no prefix, no glob, run in
-  the payload's own workspace), in bosun windows only, and nothing for every other command. A
+  the payload's own workspace), in bosun windows only; reads and small writes in the workspace get
+  `auto_approve` with the sandbox kept (below), and every other command nothing. A
   program that does not resolve on the hook's `PATH` to a full path outside the payload's workspaces (a `git`
   the agent planted and put first) gets none either. `allow` is not enough: it still shows `agy`'s dialog, and
   the command still runs in the sandbox with no network. (Changed: the first version said "approves".) Nothing
@@ -210,7 +211,8 @@ sandbox.
 
   Since 1.5.13 the approval is final: a session showed an approved `git push --force origin HEAD:main` run with
   no reviewer. So the allowlist holds only what the task files let a repo session do (`orchestrator/tasks/`),
-  and fails closed; everything else gets no answer, and `agy` handles it as it would without bosun (rebuilt
+  and fails closed; everything else but the reads and small writes below gets no answer, and `agy` handles it
+  as it would without bosun (rebuilt
   after a security review, 2026-11-20; `main`'s preview approves any `git`, `gh` or `bosun` subcommand of its
   lists, any push included):
 
@@ -271,9 +273,10 @@ sandbox.
     its table names: none that writes (`sort -o`, a second `uniq` path), runs a program (`find -exec`, `rg
     --pre`), reads a file of its own (`grep -f`), decompresses or follows a symlink out of a folder (`grep -R`,
     `rg -L`, `du -L`); no long option at all, which GNU tools would take abbreviated;
-  - every path it names relative, with no `..` and no part starting with `.` (`.git`, `.agents`, `.env`,
-    `.github`: those stay `agy`'s), under the folder as written and as resolved, so a symlink that leads out
-    refuses;
+  - every path it names relative, with no `..`, no glob, braces or `=program`, and no part starting with `.`
+    (`.git`, `.agents`, `.env`, `.github`: those stay `agy`'s), under the folder as written and as resolved, so
+    a symlink that leads out refuses; a recursive read (`grep -r`, `find`, `ls -R`) still reads or lists the
+    hidden files under a folder it names, but follows no symlink out of it;
   - a write only as `touch` or `mkdir` of such a path, or `echo`/`printf` with one `>` or `>>` to one that is no
     symlink.
   - what each answer does, from a probe on a key (1.5.30, Default mode; `BOSUN_SANDBOX_AGY_ONLY=answers` with

@@ -48,7 +48,7 @@ class Rule(NamedTuple):
 
 
 READERS: dict[str, Rule] = {
-    "ls": Rule(letters="1ACFGHLRSTUWabcdfghiklmnopqrstuwx@,"),
+    "ls": Rule(letters="1ACFGRSTUWabcdfghiklmnopqrstuwx@,"),  # no -L or -H (symlinks)
     "cat": Rule(letters="benstuv"),
     "head": Rule(values="nc", numbers=True),
     "tail": Rule(letters="qr", values="nc", numbers=True),
@@ -56,12 +56,13 @@ READERS: dict[str, Rule] = {
     # No -f (patterns from a file), -R/-S/-O/-p (symlinks), -Z/-z (decompressing), -d/-D (devices), and no -e:
     # the pattern is the first word.
     "grep": Rule(letters="EFGHILUVabchilnoqrsvwx", values="ABCm", words=PATTERN),
-    # No -L (follow symlinks), -z (decompressors), --pre (a program): long options are refused anyway.
-    "rg": Rule(letters="FHSUVabchilnoqsuvwx", values="ABCgmtT", words=PATTERN),
+    # No -L (follow symlinks), -u (hidden and ignored files), -z (decompressors), -g (globs), --pre (a
+    # program).
+    "rg": Rule(letters="FHSUVabchilnoqsvwx", values="ABCmtT", words=PATTERN),
     "pwd": Rule(letters="LP", words=NOTHING),
-    "stat": Rule(letters="Flnqrsx", values="ft"),
+    "stat": Rule(letters="Flnqrsx"),  # no -f or -t, which take a value on macOS only
     "file": Rule(letters="bhiN"),
-    "diff": Rule(letters="aBbdEiNpqrstuwy", values="UC", most=2),
+    "diff": Rule(letters="aBbdEiNpqstuwy", values="UC", most=2),  # no -r (a symlink in a folder followed)
     "du": Rule(letters="acghkmsx", values="d"),  # no -L or -H (symlinks)
     "sort": Rule(letters="bdfghiMnrRsuV", values="kt"),  # no -o (a file it writes), -T, --compress-program
     "uniq": Rule(letters="cdiu", values="fs", most=1),  # a second path is the file it writes
@@ -99,8 +100,9 @@ def plain_path(word: str, folder: str) -> bool:
 
 
 def plain_name(word: str) -> bool:
-    """Whether <word> is a relative path, as written, with no `..` and no part starting with `.` but `.`."""
-    if not word or word.startswith(("/", "-", "~")) or "\0" in word:
+    """Whether <word> is a relative path, as written, with no `..`, no part starting with `.` but `.`, and
+    nothing a shell expands (a glob, braces, zsh's `=program`)."""
+    if not word or word.startswith(("/", "-", "~", "=")) or any(c in word for c in "\0*?[]{}"):
         return False
     parts = [part for part in word.split("/") if part]
     return bool(parts) and not any(part.startswith(".") and part != "." for part in parts)

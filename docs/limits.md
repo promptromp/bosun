@@ -54,7 +54,8 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
   push to `agy`; a fetch or pull only of branches by name; a PR only as a draft, from a branch of its own already
   pushed; a review that approves or comments; reads. It also approves, keeping `agy`'s sandbox where it has one, a
   command alone that only reads or writes in the window's folder (a fixed table of programs and their options; no
-  path out of the folder, through a symlink either, and none into a hidden one such as `.git`). On a Gemini API key
+  path out of the folder, through a symlink either, and none naming a hidden one such as `.git`, though a `grep -r`,
+  `find` or `ls -R` of a folder reads or lists the hidden files under it). On a Gemini API key
   `agy` runs in its Default mode, with no sandbox, so those approvals rest on bosun's checks alone. Anything else is
   left to `agy`, so a push to a PR branch the
   window did not create (a fix-my-pr on someone else's branch) waits for `agy`'s own review. Known limits of those
