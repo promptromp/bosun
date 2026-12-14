@@ -577,6 +577,11 @@ class OtherFilesTest(unittest.TestCase):
         self.assertIn("  ensure_claude_login\n  ensure_aws_sso dev\n  ensure_aws_sso 'odd name'\n}\n", text)
         subprocess.run(["bash", "-n"], input=text, text=True, check=True)
 
+    def test_setup_says_a_sign_in_does_not_hold_the_windows_back(self) -> None:
+        text = init_plan.render_setup(Answers())
+        self.assertIn('run_sign_in "<description>" cmd', text)
+        self.assertIn("once a sign-in waits for you", text)
+
 
 class PlanTest(unittest.TestCase):
     def plan(self, the_facts: Facts, answers: Answers, force: bool = False, **state: Any) -> init_plan.Plan:

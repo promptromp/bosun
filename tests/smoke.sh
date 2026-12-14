@@ -4835,9 +4835,10 @@ check "setup --dry-run plans one login per SSO session" bash -c 'grep -q "would 
 out="$(FAKE_SSO_APPROVE=1 SSO)"
 check "one login covers every profile of its SSO session" bash -c 'grep -q "aws profile books-dev logged in" <<<"$1" && grep -q "aws profile books-prod is valid, no login needed" <<<"$1" && [ "$2" = 1 ]' _ "$out" "$(logins)"
 check "... and the login's OAuth parameters stay out of the log" bash -c 'grep -q "authorize?<masked>" <<<"$1" && ! grep -q secret <<<"$1"' _ "$out"
-rm -f "$WORK/aws.corp-login"
+rm -f "$WORK/aws.corp-login" "$WORK/sso-waits"
 : >"$WORK/aws.log"
-out="$(SSO)"
+out="$(BOSUN_SETUP_WAITS_FILE="$WORK/sso-waits" SSO)"
+check "a login that may wait on the browser says so first, for the morning to start the windows meanwhile (once: the next profile does not log in)" bash -c '[ "$(wc -l <"$1" | tr -d " ")" = 1 ] && grep -qx "the AWS SSO login for SSO session corp (approve it in the browser), until [0-9][0-9]:[0-9][0-9]" "$1"' _ "$WORK/sso-waits"
 check "a session whose login failed is not logged in again for its next profile" bash -c '[ "$2" = 1 ] && grep -q "FAIL: aws profile books-prod: its SSO session corp still needs a login (see above); run: aws sso login --sso-session corp" <<<"$1"' _ "$out" "$(logins)"
 check "... the failure says what to run" contains "$out" "no browser approval within 60s. Run: aws sso login --sso-session corp"
 : >"$WORK/aws.log"
@@ -5298,7 +5299,7 @@ check "an unknown word is a usage error" fails_with_status 2 "unknown argument: 
 "$BOSUN" stop >/dev/null 2>&1
 plain_fake caffeinate
 
-section morning-now "morning --now (the morning run at any hour or day)" needs quit covers 'libexec/bosun-morning,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
+section morning-now "morning --now (the morning run at any hour or day, and a sign-in that waits for you)" needs quit covers 'libexec/bosun-morning,lib/setup-helpers.sh,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
 today_letter="$(printf MTWRFSU | cut -c "$(date +%u)")"
 yesterday_letter="$(printf MTWRFSU | cut -c "$(date -v-1d +%u)")"
 unscheduled_days="$(printf MTWRFSU | tr -d "$today_letter$yesterday_letter")"
@@ -5419,6 +5420,26 @@ out="$(at_login "${awake_inside[@]}" BOSUN_START_AT_LOGIN=1 BOSUN_DAYS=X 2>&1)"
 now_rc=$?
 check "--at-login with a bad setting fails in one line that names it, not just a status" bash -c '[ "$2" -ne 0 ] && grep -q "BOSUN_DAYS" <<<"$1" && ! grep -q "could not be decided (status" <<<"$1"' _ "$out" "$now_rc"
 check "--at-login takes no other option" fails_with "--at-login takes no other option" now_morning "$BOSUN" morning --at-login --now
+now_clean
+
+# A sign-in that waits for you (run_sign_in, as ensure_aws_sso's browser login): the run starts the windows while it
+# waits, says what waits, runs the steps after it once it ends, and counts its failure. The sign-in ends when the test
+# says so, once the run has said the windows are up (no clock; the 60 s are only hang protection).
+printf '#!/bin/sh\nfor _ in $(seq 1 600); do [ -f "%s" ] && exit 1; sleep 0.1; done\nexit 1\n' "$WORK/sign-in.release" >"$WORK/sign-in-blocks"
+chmod +x "$WORK/sign-in-blocks"
+printf 'setup_steps() {\n  run_sign_in "acme sign-in" "%s"\n  run_step "after the sign-in" touch "%s"\n}\n' \
+  "$WORK/sign-in-blocks" "$WORK/after-sign-in" >"$WORK/sign-in-setup.sh"
+rm -f "$WORK/sign-in.release" "$WORK/after-sign-in"
+now_morning "${awake_outside[@]}" BOSUN_SETUP_FILE="$WORK/sign-in-setup.sh" "$BOSUN" morning --now >"$WORK/sign-in-morning.out" &
+sign_in_run=$!
+wait_for 60 grep -q "the windows are up; setup still waits for you: acme sign-in, until [0-9][0-9]:[0-9][0-9]" "$WORK/sign-in-morning.out"
+check "a sign-in waiting for you does not keep the windows from starting: the session is up while it waits" bash -c 'tmux -L "$1" has-session -t =smoke && [ ! -e "$2" ] && [ ! -e "$3" ]' _ "$SOCKET" "$WORK/sign-in.release" "$WORK/after-sign-in"
+check "... the run said what waits when it started them" grep -q "setup waits for you: acme sign-in, until [0-9:]*; starting the windows meanwhile" "$WORK/sign-in-morning.out"
+touch "$WORK/sign-in.release"
+wait "$sign_in_run"
+sign_in_rc=$?
+check "... once the sign-in ends the steps after it run, and its failure is still the run's problem" bash -c '[ -e "$1" ] && [ "$2" = 1 ] && grep -q "FAIL: acme sign-in" "$3" && grep -q "morning run finished with problems: setup" "$3"' _ "$WORK/after-sign-in" "$sign_in_rc" "$WORK/sign-in-morning.out"
+check "... and the run's end is its last line, after setup's" bash -c 'tail -n 1 "$1" | grep -q "morning run finished with problems"' _ "$WORK/sign-in-morning.out"
 now_clean
 
 stop_keep_awake_leaves_it() { # bosun stop --keep-awake keeps the caffeinate and its files; a plain stop releases them

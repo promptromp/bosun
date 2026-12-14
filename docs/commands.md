@@ -110,6 +110,9 @@ How it decides: [design/init.md](design/init.md).
 The scheduled entry point: it keeps the Mac awake, runs the setup steps, updates the agents that bosun starts with
 their own auto-update off (`agy update`, once, before the windows start or refresh; a failure is a problem in the
 notification and stops nothing), then starts or refreshes the windows. `--skip-setup` skips the setup steps only.
+A setup step that waits for you (`ensure_aws_sso`'s browser login, a `run_sign_in` step) does not hold the windows
+back: the run logs what waits and until when, starts them, notifies you of what still waits, and ends once setup
+does, its failure still a problem of the run's.
 With `BOSUN_WORKTREE_PRUNE=1` (the default) it then offers, in the background, to remove the worktrees that are done
 (`bosun worktrees offer`), and never counts that as a problem of the run.
 
