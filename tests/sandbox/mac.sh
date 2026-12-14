@@ -295,6 +295,7 @@ setup() {
     in_vm "$NEW_MAC" 'sudo touch /etc/bosun-sandbox' || die "could not mark the image"
     stop "$NEW_MAC"
   fi
+  image_current "$NEW_MAC" # before the developer's Mac is cloned from it, whose Homebrew boot outlasts 5 minutes
   if ! tart get "$DEV_MAC" >/dev/null 2>&1; then
     say "preparing $DEV_MAC: Homebrew and Apple's tools, a few minutes"
     tart clone "$NEW_MAC" "$DEV_MAC"
@@ -304,7 +305,6 @@ setup() {
       die "Homebrew did not install"
     stop "$DEV_MAC"
   fi
-  image_current "$NEW_MAC"
   image_current "$DEV_MAC" --guest-agent
   say "ready: $NEW_MAC, $DEV_MAC"
 }
