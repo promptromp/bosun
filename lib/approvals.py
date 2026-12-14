@@ -1474,7 +1474,6 @@ def grant_anchor(
 GH_RERUN = ["gh", "run", "rerun"]
 RERUN_ACTION = "run: gh run rerun "
 DROP_INFRA = ci_infra.INFRA  # bosun queue-watch's causes (lib/queue_watch.py)
-DROP_CONFLICT = "conflict"
 PULL_REQUEST_EVENT = "pull_request"
 REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
 
@@ -1527,6 +1526,8 @@ def requeue_bounds_problem(history: list[dict[str, Any]], standing: Standing, mo
     at = str(history[yes].get("at") or "")
     if too_old(at, moment, standing.infra_hours):
         return f"had its merge on your yes at {at}, more than {standing.infra_hours} hours ago"
+    if any(entry.get("event") == PRE_APPROVAL_REVOKED for entry in history[yes + 1 :]):
+        return "had its pre-approval taken back since the merge on your yes"
     used = sum(1 for entry in history[yes + 1 :] if is_retry(entry, MERGE_ACTION))
     if used >= standing.infra_retries:
         cap = standing.infra_retries
@@ -1538,15 +1539,13 @@ def drop_problem(item: Item, items: dict[str, Item], drop: dict[str, Any], comma
     """Why <drop> (the record after the last merge run) does not let <command> re-queue the PR, or None."""
     if plain_words(str(drop.get("command") or "")) != plain_words(command):
         return "this is not the merge its drop recorded, word for word"
-    cause = str(drop.get("cause") or "")
-    if cause == DROP_INFRA:
-        return None
-    if cause == DROP_CONFLICT:
-        return requeue_problem(item, str((pr_report(item, items) or {}).get("at") or ""))
-    return (
-        f"left the merge queue for a {cause or 'failed run'}: a real failure goes to you (or a "
-        "pre-approval), never on its own"
-    )
+    if phone_gh_problem(item, command):
+        return (
+            "only `gh pr merge <its URL>` with no flag but its merge method, --delete-branch or --auto goes "
+        )
+        "again on its own"
+    # infrastructure: nothing to fix; a conflict or a real failure: the window's green report since
+    return requeue_problem(item, str((pr_report(item, items) or {}).get("at") or ""))
 
 
 def infra_requeue_problem(

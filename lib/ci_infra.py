@@ -1,12 +1,14 @@
 """Whether a failed GitHub Actions run failed for infrastructure, not for the change (pure).
 
-A job that no runner ever picked up (GitHub's hosted runners ran short: its annotation says "The job was
-not acquired by Runner") ends `cancelled` with no runner (`runner_id` 0) and no step, in a run that ends
-`failure`. That, for every job that did not pass, is **infrastructure**: running it again is no judgment
-of the change. A job that ran a step and failed or timed out (a hang the change may cause) makes the run
-**real**. A run that ended otherwise (`cancelled`: a person or a newer push; no jobs; a job that failed
-with no runner, such as a workflow the change broke) is **unknown**. Only infrastructure lets bosun
-re-queue or re-run on its own (the standing class `ci-infra-retry`, docs/design/approvals.md section 7).
+A job that no runner ever picked up (GitHub's hosted runners ran short: its annotation says "The job was not
+acquired by Runner") ends `cancelled` with no runner (`runner_id` 0) and no step, in a run that ends
+`failure`. That, for every job that did not pass, is **infrastructure**: running it again is no judgment of
+the change. A job that ran a step and failed or timed out (a hang the change may cause) makes the run
+**real**, unless it only gathers a matrix that no runner picked up: a job `smoke` that ran and failed because
+its shards `smoke (1 of 3)`, ... never started (the `needs` + `if: always()` check a ruleset requires) says
+nothing more than its shards do. A run that ended otherwise (`cancelled`: a person or a newer push; no jobs; a
+job that failed with no runner, such as a workflow the change broke) is **unknown**. Only infrastructure lets
+bosun re-queue or re-run on its own (the standing class `ci-infra-retry`, docs/design/approvals.md section 7).
 """
 
 from __future__ import annotations
@@ -86,12 +88,26 @@ def classify(conclusion: str, jobs: list[Job]) -> Verdict:
 
 def failed_verdict(failed: list[Job]) -> Verdict:
     """What the jobs that did not pass say of the run."""
-    started = [job for job in failed if job.started]
+    started = [job for job in failed if job.started and not gathers_unstarted(job, failed)]
     if started:
         job = started[0]
         return Verdict(REAL, f"{job.name} ran on a runner and ended {job.conclusion}")
-    if all(job.conclusion in NEVER_STARTED for job in failed):
-        names = ", ".join(job.name for job in failed)
+    return unstarted_verdict([job for job in failed if not job.started])
+
+
+def unstarted_verdict(unstarted: list[Job]) -> Verdict:
+    """What failed jobs that never got a runner say of the run (a gather of them failing too adds nothing)."""
+    odd = [job for job in unstarted if job.conclusion not in NEVER_STARTED]
+    if unstarted and not odd:
+        names = ", ".join(job.name for job in unstarted)
         return Verdict(INFRA, f"no runner picked up {names}")
-    job = next(job for job in failed if job.conclusion not in NEVER_STARTED)
-    return Verdict(UNKNOWN, f"{job.name} ended {job.conclusion} without a runner")
+    job = odd[0] if odd else None
+    what = f"{job.name} ended {job.conclusion} without a runner" if job else "no failed job to read"
+    return Verdict(UNKNOWN, what)
+
+
+def gathers_unstarted(job: Job, failed: list[Job]) -> bool:
+    """Whether <job> gathers a matrix of its own name (`<name> (...)`) of which a job never started: its
+    failure is theirs."""
+    prefix = f"{job.name} ("
+    return any(other.name.startswith(prefix) and not other.started for other in failed)

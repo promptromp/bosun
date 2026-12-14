@@ -99,6 +99,7 @@ class Watched:
     command: str  # that merge's command, to propose again
     reproposed: bool  # a new merge proposal waits for me
     pre_approved: str = ""  # until when a pre-approval covers its re-queue (approvals.requeue_grant)
+    infra_retry: bool = False  # the standing class ci-infra-retry is on (BOSUN_STANDING_CLASSES)
 
 
 @dataclass(frozen=True)
@@ -185,7 +186,8 @@ def watched(item: dict[str, Any], ids: list[str]) -> Watched | None:
     url = str(item.get("url") or approvals.pr_url(str(item["id"])))
     grant = approvals.requeue_grant(item, approvals.clock())
     ahead = grant.until if grant else ""
-    return Watched(item["id"], url, state, window, merge[0], merge[1], reproposed(item), ahead)
+    on = approvals.CI_INFRA_RETRY in os.environ.get("BOSUN_STANDING_CLASSES", "").split()
+    return Watched(item["id"], url, state, window, merge[0], merge[1], reproposed(item), ahead, on)
 
 
 def recorded(item: dict[str, Any], merge_at: str) -> bool:
@@ -403,20 +405,20 @@ def fresh_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
     """The next step when nothing covers the re-queue ahead of time: a new proposal, for my approval unless
     the standing class ci-infra-retry covers it."""
     w = drop.watched
+    then = (
+        f"{propose} and make the call: the standing class ci-infra-retry covers the re-queue (no new yes; "
+        "list it under Handled automatically)"
+        if w.infra_retry
+        else f"{propose} for my approval (the approval was used)"
+    )
     if drop.cause == INFRA:
-        return (
-            f"no fault of the change: {propose} again; with the standing class ci-infra-retry bosun lets it "
-            "through (list it under Handled automatically), otherwise it waits for my approval"
-        )
+        return f"no fault of the change, so nothing to fix: {then}"
     if drop.cause == FAILED_RUN:
         return (
-            f"read the failed run; a flaky failure: {propose} again for my approval; a real one: bosun "
-            f"delegate --update '{w.item_id}' to {holder} to fix it, then propose the merge again"
+            f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder} to fix a real "
+            f"failure or re-check a flaky one; once it reports green, {then}"
         )
-    return (
-        f"{take_base}; once its checks are green on the new head, {propose} for my approval (the approval "
-        "was used; with the standing class ci-infra-retry, none once its window reports green)"
-    )
+    return f"{take_base}; once its checks are green on the new head, {then}"
 
 
 def ahead_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
@@ -481,10 +483,14 @@ class Reader:
         return self.infra(drop, group) if drop.cause == FAILED_RUN else drop
 
     def infra(self, drop: Drop, group: list[Run]) -> Drop:
-        """<drop> as an INFRA one when every failed run of its group failed for infrastructure."""
+        """<drop> as an INFRA one when every failed run of its group failed for infrastructure; as it was
+        (a failed run, which goes to the window and me) when a run's jobs cannot be read."""
         repo = repository(drop.watched.url)
         failed = [r for r in group if r.conclusion in FAILED_CONCLUSIONS]
-        verdicts = [run_verdict(repo, r, self.runner) for r in failed]
+        try:
+            verdicts = [run_verdict(repo, r, self.runner) for r in failed]
+        except QueueWatchError:
+            return drop
         if verdicts and all(v.kind == ci_infra.INFRA for v in verdicts):
             return replace(drop, cause=INFRA, why="; ".join(v.why for v in verdicts))
         return drop

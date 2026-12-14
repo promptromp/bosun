@@ -406,7 +406,7 @@ several calls instead of one; the scope is what limits that):
 | Until when | `--until`, 24 hours by default, at most `MAX_AHEAD` (7 days) |
 | How often | `--runs` per item and call, 3 by default, at most 10 (`auto-approved (pre-approval)` entries since the grant whose action is that call, `runs_since`), so a ready never uses up a re-queue |
 | When | `pr_ready`: the latest report on its work after the last hand-over says CI green with nothing open |
-| No double queueing | after a merge run (approved in chat, standing or ahead), another only once that run failed (`approval-failed`) or the PR left the merge queue (`queue-dropped`, from `bosun queue-watch`), and its window reported CI green after that run (`requeue_problem`): the conflict taken in, the failure fixed, or a flaky run re-checked |
+| No double queueing | after a merge run (approved in chat, standing or ahead), another only once that run failed (`approval-failed`) or the PR left the merge queue (`queue-dropped`, from `bosun queue-watch`), and its window reported CI green after that run (`requeue_problem`): the conflict taken in, the failure fixed, or a flaky run re-checked; after a drop for infrastructure (section 7) no report, since nothing needs fixing |
 | Ended | `ledger pre-approve <id> --revoke`, the item closing, or the history trim dropping the entry |
 
 The ledger decides "mergeable again", not GitHub (as decided on 2026-10-21 for CI): the window's green report after
@@ -458,17 +458,20 @@ the run ended `failure`, and every job that did not pass (`success`, `skipped`, 
 `timed_out` without a runner (`runner_id` 0) and without a step. That is what GitHub shows for a job no runner
 acquired (its annotation says "The job was not acquired by Runner"; bosun reads the fields, not the words). A job
 that ran a step and failed, or timed out after it started (a hang the change may have caused), makes the run a
-real failure; a run that ended `cancelled` (a person, or a newer push) or has no jobs is unknown. Anything but
-infrastructure goes to me as before. A flaky test is not infrastructure to the code: whether a failure was flaky
+real failure, unless that job only gathers a matrix of its own name whose jobs never got a runner (the required
+`smoke` check, which `needs` its shards `smoke (1 of 3)`, ... and fails when one never started: in this
+repository's merge queue that was every infrastructure failure of the week it was built). A run that ended
+`cancelled` (a person, or a newer push) or has no jobs is unknown. A re-run is for infrastructure only. A flaky test is not infrastructure to the code: whether a failure was flaky
 is a judgment, so the PR's window re-checks it and reports, and the re-queue after that follows the rules below.
 
 **`ci-infra-retry`**, a standing class (off unless `BOSUN_STANDING_CLASSES` names it), covers two calls:
 
 - **A re-queue** (`approvals.standing_requeue`): the exact merge command of a pending proposal on my open, ready
   PR (`pr_ready`), when the item's last merge run was followed by a `queue-dropped` record whose cause is
-  `infrastructure` (bosun queue-watch classifies the failed queue run), or `conflict` with the window's CI-green
-  report after that run (the base branch taken in and re-tested: no test of the change failed). A `failed-run`
-  drop, a real failure, still needs my word, or a grant. The proposal is still made (`ledger propose --run`, the
+  `infrastructure` (bosun queue-watch classifies the failed queue run), or `conflict` or `failed-run` with the
+  window's CI-green report after that run (`requeue_problem`: the base branch taken in, the failure fixed or a
+  flaky run re-checked, and re-tested). The command is the one the drop recorded, word for word, and only `gh pr
+  merge <its URL>` with the flags the phone may approve (`phone_gh_problem`: no `--admin`). The proposal is still made (`ledger propose --run`, the
   command the drop recorded), so that its call settles it and queue-watch watches the new run.
 - **A re-run** (`approvals.standing_rerun`): exactly `gh run rerun <id> --failed --repo <owner/repo>`, one plain
   command, of a run the guard reads at the call (`queue_watch.read_rerun_facts`: the run, its latest attempt's
@@ -477,7 +480,7 @@ is a judgment, so the PR's window re-checks it and reports, and the re-queue aft
 
 | Bound | Rule |
 |---|---|
-| Whose yes | a re-queue only after a merge run made on my yes (`approval-used`, or a grant's `auto-approved (pre-approval)`); the class never starts a merge I did not approve |
+| Whose yes | a re-queue only after a merge run made on my yes (`approval-used`, or a grant's `auto-approved (pre-approval)`); the class never starts a merge I did not approve, and a grant taken back since (`pre-approval-revoked`) ends it |
 | How often | `BOSUN_STANDING_INFRA_RETRIES` (2) re-queues under the class since that merge run, and as many re-runs per PR in the time below, counted from the item's `auto-approved (ci-infra-retry)` entries |
 | Until when | `BOSUN_STANDING_INFRA_RETRY_HOURS` (24): from that merge run for a re-queue; for a re-run, the run's age and the window over which re-runs are counted |
 | Once per drop | the re-queue becomes the item's last merge run, so the next one needs a new drop |

@@ -67,6 +67,23 @@ class ClassifyTest(unittest.TestCase):
                 self.assertEqual(verdict.kind, ci_infra.REAL)
                 self.assertIn(f"test ran on a runner and ended {job.conclusion}", verdict.why)
 
+    def test_a_gather_job_fails_with_the_shards_it_gathers(self) -> None:
+        """The required `smoke` check runs and fails because its shards never got a runner (seen on a merge
+        group); a shard that ran and failed is still real."""
+        gather = ci_infra.Job("smoke", "failure", 7, 3)
+        shards = [
+            ci_infra.Job("smoke (1 of 3)", "cancelled", 0, 0),
+            ci_infra.Job("smoke (2 of 3)", "cancelled", 0, 0),
+        ]
+        verdict = ci_infra.classify("failure", jobs(*shards, gather))
+        self.assertEqual(verdict.kind, ci_infra.INFRA)
+        self.assertEqual(verdict.why, "no runner picked up smoke (1 of 3), smoke (2 of 3)")
+        ran = ci_infra.Job("smoke (3 of 3)", "failure", 8, 9)
+        self.assertEqual(ci_infra.classify("failure", jobs(*shards, ran, gather)).kind, ci_infra.REAL)
+        other = ci_infra.Job("lint", "failure", 7, 3)  # not a gather of these shards
+        self.assertEqual(ci_infra.classify("failure", jobs(*shards, other)).kind, ci_infra.REAL)
+        self.assertEqual(ci_infra.classify("failure", jobs(gather)).kind, ci_infra.REAL)
+
     def test_what_it_cannot_tell_is_unknown(self) -> None:
         for conclusion, found in [
             ("cancelled", jobs(NOT_ACQUIRED)),  # a person, or a newer push
@@ -119,15 +136,14 @@ class InfraTestCase(PreApprovalTestCase):
         self.env["BOSUN_STANDING_CLASSES"] = CLASSES
 
     def merged_on_my_yes(self) -> None:
-        """A merge I approved ahead of time ran; the grant is then taken back, so that only the class can
-        cover what follows."""
-        self.grant()
+        """A merge I approved ahead of time, for one run, ran: the grant is used up, so that only the class
+        can cover what follows."""
+        self.grant("--runs", "1")
         self.ready()
         run("propose", PR, "--run", MERGE)
         call = self.merge_call()
         self.assertTrue(self.allowed(call))
         self.settle(call)
-        run("pre-approve", PR, "--revoke")
 
     def left_queue(self, cause: str, command: str = MERGE) -> None:
         """What bosun queue-watch records when the PR left the merge queue."""
@@ -164,12 +180,27 @@ class RequeueTest(InfraTestCase):
             f"auto-approved ({approvals.CI_INFRA_RETRY}) Bash: run: {MERGE}", run("approvals", "--auto")
         )
 
-    def test_a_real_failure_goes_to_me(self) -> None:
+    def test_a_real_failure_waits_for_the_windows_fix(self) -> None:
         self.merged_on_my_yes()
         self.left_queue(queue_watch.FAILED_RUN)
-        self.fixed()
         run("propose", PR, "--run", MERGE)
-        self.assertIn("a real failure goes to you", self.denial(self.merge_call()) or "")
+        self.assertIn("not reported CI green since its last merge run", self.denial(self.merge_call()) or "")
+        self.fixed()
+        self.assertTrue(self.allowed(self.merge_call()))
+
+    def test_taking_the_pre_approval_back_ends_it(self) -> None:
+        self.merged_on_my_yes()
+        run("pre-approve", PR, "--revoke")
+        self.left_queue(queue_watch.INFRA)
+        run("propose", PR, "--run", MERGE)
+        self.assertIn("pre-approval taken back", self.denial(self.merge_call()) or "")
+
+    def test_only_a_plain_merge_of_its_own_pr(self) -> None:
+        admin = f"{MERGE} --admin"
+        self.merged_on_my_yes()
+        self.left_queue(queue_watch.INFRA, command=admin)
+        run("propose", PR, "--run", admin)
+        self.assertIn("only `gh pr merge <its URL>`", self.denial(self.merge_call(admin)) or "")
 
     def test_a_conflict_waits_for_the_windows_green_report_after_it(self) -> None:
         self.merged_on_my_yes()
