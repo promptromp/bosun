@@ -919,6 +919,11 @@ mark off too. Still open: a real Mac with Gatekeeper's assessments on, and a rea
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**Done (2026-12-14): `bosun pr-wait --until ready` waits for a new pull request's checks.** Right after `gh pr
+create` GitHub listed no checks yet, and the wait read that as every check passed (seen on #243). A PR with no checks
+listed now waits for them; only one with none 5 minutes into the wait (`NO_CHECKS_GRACE`, `lib/pr_wait.py`) counts as
+getting none, and is ready once mergeable.
+
 **Done (2026-12-13): the morning refresh brings windows outside the window list along.** `bosun refresh` (and so the
 morning's) went over `sessions.yml`'s windows only, so three windows `delegate --new` had opened stayed on an older
 Claude Code while the rest moved on, and `bosun refresh <window>` on one of them printed nothing. It now goes over every
