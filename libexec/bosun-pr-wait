@@ -2,7 +2,8 @@
 # Usage: bosun pr-wait <PR URL>... [--until merged|ready] [--every <seconds>] [--for <seconds>] [--since <time>]
 #
 # Wait for pull requests to merge (--until merged, the default) or to turn ready (--until ready: open,
-# mergeable and every check passed), and stop at the first that needs action. One read of each PR every
+# mergeable and every check passed; a PR with no checks listed yet waits for them, and only one with none
+# 5 minutes into the wait counts as getting none), and stop at the first that needs action. One read of each PR every
 # --every seconds (60; 30 to 600), a line whenever what it sees changes, and one last line:
 #   done: ...        exit 0, every PR reached --until (a merged PR counts as ready too)
 #   action: <url>: ...  exit 3, a PR needs something done, and what: closed unmerged, a conflict with its

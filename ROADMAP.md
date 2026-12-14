@@ -919,6 +919,11 @@ mark off too. Still open: a real Mac with Gatekeeper's assessments on, and a rea
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**Done (2026-12-14): `bosun pr-wait --until ready` waits for a new pull request's checks.** Right after `gh pr
+create` GitHub listed no checks yet, and the wait read that as every check passed (seen on #243). A PR with no checks
+listed now waits for them; only one with none 5 minutes into the wait (`NO_CHECKS_GRACE`, `lib/pr_wait.py`) counts as
+getting none, and is ready once mergeable.
+
 **Done (2026-12-14): a yes on a condition is recorded as one** (learn:2026-12-13/3evxd5). `bosun ledger approve <id>
 --quote '<words>' --once '<condition>'` and `bosun learn approve-once` record it in the item's history; `ledger list`,
 `bosun context`, ledger.md and `learn --status` list it apart under FYI as approved once <condition>; `ledger approve
