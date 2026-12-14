@@ -382,6 +382,6 @@ def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -
     if isinstance(planned, Outcome):
         return planned
     outcome = run(planned, ports)
-    if outcome.exit == OK:
+    if outcome.exit == OK or outcome.partial:  # a key the phone pressed answered the prompt
         ports.answered(wanted_id)
     return outcome

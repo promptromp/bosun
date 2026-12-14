@@ -73,6 +73,24 @@ def test_no_answer_until_the_result_lands_and_none_for_what_no_one_answered() ->
     assert claude_prompts.call_end(entries, "toolu_nothing") is None
 
 
+def test_my_own_words_are_redacted_and_cut(tmp_path: Path) -> None:
+    entries = transcript("q-other")
+    key = asked_call(entries)
+    secret = "ghp_" + "a1B2" * 9  # a made-up token's shape  # pragma: allowlist secret  # gitleaks:allow
+    words = f"Use {secret} and then " + "go on " * 20
+    for entry in entries:
+        if isinstance(entry.get("toolUseResult"), dict) and "answers" in entry["toolUseResult"]:
+            used = entry["toolUseResult"]["answers"]
+            entry["toolUseResult"]["answers"] = dict.fromkeys(used, words)
+    ended = claude_prompts.call_end(entries, key)
+    assert ended is not None and ended.choice
+    assert secret not in ended.answer and len(ended.answer) <= claude_prompts.ANSWER_CHARS
+    sent = {"a": SentAsk("", NOW, NOW, call=CALL, ended=ended)}
+    (one,) = phone_settled.settled(sent, {})
+    assert one.answer == ended.answer
+    assert secret not in json.dumps(phone_settled.sent_json(sent))
+
+
 def test_a_settings_rule_is_no_one_s_answer() -> None:
     entries = transcript("perm-digit")
     key = asked_call(entries)
@@ -163,6 +181,32 @@ def test_where_and_when_a_prompt_was_settled() -> None:
         NOW + timedelta(seconds=20),
         True,
     )
+
+
+def test_a_busy_window_never_pushes_a_proposal_out() -> None:
+    """The windows' prompts have a cap of their own, apart from the proposals' and decisions'."""
+    prompts = {
+        f"toolu_{n:03}:42:s": SentAsk(
+            "",
+            NOW,
+            NOW + timedelta(minutes=n),
+            call=replace(CALL, key=f"toolu_{n:03}"),
+            ended=CallEnd("Allowed", NOW + timedelta(minutes=n)),
+        )
+        for n in range(phone_settled.SETTLED_MAX + 10)
+    }
+    proposal = "proposal:x:1"
+    item: dict[str, Any] = {
+        "id": "task:2026-12-06/aaaaaa",
+        "kind": "task",
+        "history": [{"at": "2026-12-14T08:00:30+00:00", "event": "approved", "via": "phone"}],
+    }
+    sent = {**prompts, proposal: SentAsk(item["id"], NOW - timedelta(hours=1), NOW - timedelta(minutes=59))}
+    found = phone_settled.settled(sent, {item["id"]: item})
+    asks = [one.ask for one in found]
+    assert proposal in asks
+    assert len(asks) == phone_settled.SETTLED_MAX + 1
+    assert "toolu_000:42:s" not in asks  # the oldest prompts went
 
 
 def test_one_prompt_under_two_ids_is_settled_under_both() -> None:

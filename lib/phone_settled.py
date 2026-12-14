@@ -33,7 +33,7 @@ from phone_report import SettledFacts as Settled
 
 
 KEEP = timedelta(days=1)  # how long a settled ask stays in the status after it left the report
-SETTLED_MAX = 50  # the newest, so that the Mac record stays small
+SETTLED_MAX = 50  # the newest of the ledger's and, apart, of the windows' prompts: the Mac record stays small
 SLACK = timedelta(seconds=1)  # both ends are cut to the second
 RESOLVE_FOR = timedelta(minutes=30)  # a window's prompt is read for its answer this long after it left
 ANSWER_MAX = 60  # as the card's answer line (phone/Shared/Codec/Card.swift, `answerLimit`)
@@ -257,19 +257,32 @@ def call_settled(ask: str, sent: SentAsk, phone_calls: Collection[SentCall]) -> 
 def settled(
     sent: Mapping[str, SentAsk], items: Mapping[str, Mapping[str, Any]], typed: Collection[str] = ()
 ) -> tuple[Settled, ...]:
-    """Each ask that left the report and was settled, the newest SETTLED_MAX, by ask id (a stable status).
-    <typed> are the asks the phone answered; a call's other id (`<key>-whole`, lib/phone_ids.py) counts
-    too."""
+    """Each ask that left the report and was settled, by ask id (a stable status): the newest SETTLED_MAX of
+    the proposals and decisions, and apart the newest SETTLED_MAX of the windows' prompts, so that a busy
+    window never pushes a proposal out. <typed> are the asks the phone answered; a call's other id
+    (`<key>-whole`, lib/phone_ids.py) counts too."""
     phone_calls = {call for ask in typed if ask in sent and (call := sent[ask].call)}
     found = [
-        one
+        (entry.call is not None, one)
         for ask, entry in sent.items()
-        if entry.gone is not None
-        and (
-            one := call_settled(ask, entry, phone_calls)
-            if entry.call
-            else settled_one(ask, entry, items.get(entry.item) or {})
-        )
+        if (one := _one(ask, entry, items, phone_calls))
     ]
-    newest = sorted(found, key=lambda one: one.at, reverse=True)[:SETTLED_MAX]
+    newest = [
+        *_newest([one for call, one in found if not call]),
+        *_newest([one for call, one in found if call]),
+    ]
     return tuple(sorted(newest, key=lambda one: one.ask))
+
+
+def _one(
+    ask: str, entry: SentAsk, items: Mapping[str, Mapping[str, Any]], phone_calls: Collection[SentCall]
+) -> Settled | None:
+    if entry.gone is None:
+        return None
+    if entry.call:
+        return call_settled(ask, entry, phone_calls)
+    return settled_one(ask, entry, items.get(entry.item) or {})
+
+
+def _newest(found: list[Settled]) -> list[Settled]:
+    return sorted(found, key=lambda one: one.at, reverse=True)[:SETTLED_MAX]

@@ -204,6 +204,7 @@ class TestAnswer(unittest.TestCase):
         self.assertEqual((outcome.exit, outcome.partial), (3, True))
         self.assertNotIn("paste", [kind for kind, _ in ports.done])
         self.assertLessEqual(ports.clock - T0, phone_answer.SETTLE + timedelta(seconds=1))
+        self.assertEqual(ports.typed, [ID])  # the phone's No answered the prompt, though its words never went
 
     def test_text_that_cannot_be_sent_is_3_partial(self) -> None:
         ports = FakePorts(permission(), [screen("perm-digit-shown")], paste_ok=False)

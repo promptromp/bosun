@@ -841,7 +841,8 @@ Mac. For proposals and decisions, bosun now says what settled it: the answer, wh
 
 - **What bosun sends.** The Mac status's `settled` is a list of `{"ask", "answer", "where", "at"}` (and `"choice":
   true` when `answer` is a decision's option or my own words), one per proposal or decision ask that left the
-  report in the last day, the newest 50, sorted by ask id so that an unchanged list leaves the record unchanged.
+  report in the last day, the newest 50 (and apart the newest 50 of the windows' prompts, below), sorted by ask
+  id so that an unchanged list leaves the record unchanged.
   `answer` is a word for a proposal (Approved, Rejected, Accepted, Declined, Applied, Done, Withdrawn, Replaced,
   Pre-approved, Dropped) or the decision's answer, redacted and cut to 60 characters. `where` is `phone` when the
   ledger's settling entry says `via: phone`, else `mac`.
@@ -875,7 +876,7 @@ Mac. For proposals and decisions, bosun now says what settled it: the answer, wh
   source starting `user_` is Allowed. An accept from a settings rule (`config`), a dialog with no call (a window's own
   screen, a subagent's prompt) and a question of several parts get no entry. `at` is when the transcript says,
   bounded by when the ask left, since an allowed call's result lands only when the call ends. `where` is `phone` when
-  `bosun phone answer` answered that ask (`Ports.answered`, which notes the ask id in `phone-typed.json` under the
+  `bosun phone answer` answered that ask, or pressed a key at it before it gave up (`Ports.answered`, which notes the ask id in `phone-typed.json` under the
   answer's lock, kept a day; a call's other id, `<key>-whole`, counts too), else `mac`. Not recorded yet: what the
   transcript says of an answer the phone gave through Claude Code's hook (`BOSUN_PHONE_BRIDGE`), whose
   `permissionDecision` source is a hook's, not `user_`: such an allow gets no entry until its shape is recorded.
