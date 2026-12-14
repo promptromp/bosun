@@ -653,8 +653,8 @@ answered layout with Next. An answer that reached iCloud just after the Mac clos
 to file away while the card said Answered, is now recorded as `late`, listed in the Mac record's `missed`, and the
 `Closes` record saved again to wake the phone, whose card then says "Already handled at the Mac" and History "not
 used". Needs a TestFlight build and the relay rebuilt. Open: showing the earlier answer itself (what, where, when)
-on the card (task:2026-12-14/6km46j); card updates over APNs from the relay, the owner's choice
-(decision:task:2026-12-14/yfcxr4/1sags5).
+on the card (task:2026-12-14/6km46j). Set aside by the owner (2026-12-14, "Not now",
+decision:task:2026-12-14/yfcxr4/1sags5): card updates over APNs from the relay, which need an APNs key on the Mac.
 
 **Done (2026-12-05): the Lock Screen card comes back.** Settings' "Show the card" is a setting (off: no card, Siri's
 included), and with it on a card starts by itself when bosun is open and a request is waiting that no card has shown;
