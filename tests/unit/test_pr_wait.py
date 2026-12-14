@@ -224,6 +224,43 @@ class ReadyTest(unittest.TestCase):
             [f"{URL}: checks running", f"{URL}: ready: mergeable, every check passed", "done: 1 PR(s) ready"],
         )
 
+    def test_no_checks_yet_waits_for_them(self) -> None:
+        """Right after `gh pr create` GitHub lists no checks yet: that is no pass (PR 243, which a wait called
+        ready before any check had started)."""
+        passed = [check("test", 1, "SUCCESS")]
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "checks": {102: []}},
+            {"prs": {102: pr()}, "checks": {102: [check("test", 1, "")]}},
+            {"prs": {102: pr()}, "checks": {102: passed}},
+        ]
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(
+            lines,
+            [
+                f"{URL}: no checks yet; waiting for GitHub to list them",
+                f"{URL}: checks running",
+                f"{URL}: ready: mergeable, every check passed",
+                "done: 1 PR(s) ready",
+            ],
+        )
+
+    def test_no_checks_past_the_grace_is_a_pr_that_gets_none(self) -> None:
+        code, lines, clock = wait([{"prs": {102: pr()}, "checks": {102: []}}], URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertEqual(
+            lines[-2], f"{URL}: ready: mergeable, and no checks appeared in 5 min (it gets none)"
+        )
+        self.assertGreaterEqual(clock.at - START, pr_wait.NO_CHECKS_GRACE)
+        self.assertLess(clock.at - START, pr_wait.NO_CHECKS_GRACE + timedelta(minutes=2))
+
+    def test_no_checks_past_the_grace_still_waits_for_mergeable(self) -> None:
+        rounds: list[dict[str, Any]] = [{"prs": {102: pr(mergeable="UNKNOWN")}, "checks": {102: []}}] * 6
+        rounds.append({"prs": {102: pr()}, "checks": {102: []}})
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        self.assertEqual(code, pr_wait.DONE)
+        self.assertIn(f"{URL}: no checks; GitHub has not said it is mergeable yet (UNKNOWN)", lines)
+
     def test_a_failed_check_needs_action(self) -> None:
         failed = [{"name": "lint", "conclusion": "FAILURE"}, {"name": "test", "conclusion": "SUCCESS"}]
         code, lines, _ = wait([{"prs": {102: pr()}, "checks": {102: failed}}], URL, "--until", "ready")

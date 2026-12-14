@@ -13,7 +13,10 @@ Every <every> seconds (60; 30 to 600) it reads each PR still waited on and print
 changes. It ends with one last line, as soon as one of these happens:
 
 - **done** (exit 0): every PR reached --until. `merged` (the default) means merged. `ready` means open,
-  mergeable and with every check passed, or already merged.
+  mergeable and with every check passed, or already merged. A PR with no checks yet waits: GitHub lists a
+  push's checks a little after it, and a wait started right after `gh pr create` once read none as every check
+  passed. Only when none appeared within NO_CHECKS_GRACE of the wait's start does it count the PR as one whose
+  repository runs none, and ready once mergeable.
 - **action** (exit 3): a PR needs something done, and the line says what. A PR closed unmerged. A conflict
   with its base (`mergeable` CONFLICTING or `mergeStateStatus` DIRTY), which takes a PR out of the merge
   queue. A failed merge-queue run with auto-merge off (`merged`). A failed check (`ready`), of each workflow's
@@ -58,6 +61,7 @@ GOALS = (MERGED, READY)
 EVERY, EVERY_MIN, EVERY_MAX = 60, 30, 600
 LIMIT, LIMIT_MAX = 7200, 7200
 LOOKBACK = timedelta(hours=2)  # how far before the wait a merge group still running counts
+NO_CHECKS_GRACE = timedelta(minutes=5)  # how long a PR with no checks listed waits for its first
 DONE, USAGE, ACTION, TIME_LIMIT = 0, 2, 3, 4
 CHECK_FIELDS = "statusCheckRollup"
 PASSED = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -76,8 +80,9 @@ class Seen:
 
 @dataclass(frozen=True)
 class Checks:
-    passed: bool  # every check completed and passed (no checks: passed)
+    passed: bool  # every check completed and passed (no checks: not passed)
     failed: tuple[str, ...]  # the names of failed checks
+    none: bool = False  # no check listed at all (yet)
 
 
 @dataclass(frozen=True)
@@ -126,15 +131,19 @@ def current(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [e for e in entries if judged(e)]
 
 
+def rollup_of(data: Any) -> list[dict[str, Any]]:
+    """The entries of a `gh pr view --json statusCheckRollup` answer (none for anything else)."""
+    rollup = data.get(CHECK_FIELDS) if isinstance(data, dict) else None
+    return [e for e in rollup or [] if isinstance(e, dict)]
+
+
 def checks_of(data: Any) -> Checks:
     """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state), of
     each workflow's newest run only."""
-    rollup = data.get(CHECK_FIELDS) if isinstance(data, dict) else None
-    entries = current([e for e in rollup or [] if isinstance(e, dict)])
-    results = [(check_name(e), check_result(e)) for e in entries]
+    results = [(check_name(e), check_result(e)) for e in current(rollup_of(data))]
     failed = tuple(name for name, result in results if result in FAILED)
     pending = any(result not in PASSED | FAILED for _, result in results)
-    return Checks(not failed and not pending, failed)
+    return Checks(bool(results) and not failed and not pending, failed, none=not results)
 
 
 def closed_or_conflict(pr: queue_watch.PullRequest) -> Seen | None:
@@ -172,8 +181,22 @@ def merge_seen(pr: queue_watch.PullRequest, group: list[queue_watch.Run], queued
     return Seen("open; no merge-queue run seen yet")
 
 
-def ready_seen(pr: queue_watch.PullRequest, checks: Checks) -> Seen:
-    """An open, conflict-free PR waited on to turn ready: mergeable with every check passed."""
+def no_checks_seen(pr: queue_watch.PullRequest, waited: timedelta) -> Seen:
+    """A PR with no check listed: waiting for GitHub to list them until the wait is NO_CHECKS_GRACE old (it
+    lists a push's checks a little after it); then a PR that gets none, ready once mergeable."""
+    if waited < NO_CHECKS_GRACE:
+        return Seen("no checks yet; waiting for GitHub to list them")
+    if pr.mergeable != "MERGEABLE":
+        return Seen(f"no checks; GitHub has not said it is mergeable yet ({pr.mergeable or 'unknown'})")
+    minutes = NO_CHECKS_GRACE.total_seconds() / 60
+    return Seen(f"ready: mergeable, and no checks appeared in {minutes:.0f} min (it gets none)", goal=True)
+
+
+def ready_seen(pr: queue_watch.PullRequest, checks: Checks, waited: timedelta = NO_CHECKS_GRACE) -> Seen:
+    """An open, conflict-free PR waited on to turn ready, the wait <waited> old: mergeable with every check
+    passed (no_checks_seen when none is listed)."""
+    if checks.none:
+        return no_checks_seen(pr, waited)
     if checks.failed:
         return Seen(f"checks failed: {', '.join(checks.failed)}: its window fixes them", action=True)
     if not checks.passed:
@@ -190,8 +213,16 @@ class Reader:
     """GitHub read through queue_watch's reads: a PR's state each round, its repository's merge-group runs
     only for an open PR waited on to merge, and its checks only for one waited on to turn ready."""
 
-    def __init__(self, runner: queue_watch.Runner, goal: str, start: datetime, since: str = "") -> None:
+    def __init__(
+        self,
+        runner: queue_watch.Runner,
+        goal: str,
+        start: datetime,
+        since: str = "",
+        now: Callable[[], datetime] | None = None,
+    ) -> None:
         self.runner, self.goal, self.start, self.explicit = runner, goal, start, bool(since)
+        self.now = now or (lambda: datetime.now(UTC))
         self.since = since or (start - LOOKBACK).isoformat()
         self.running: set[str] = set()  # merge groups from before the start that the wait saw running
 
@@ -219,7 +250,7 @@ class Reader:
         if ended is not None:
             return ended
         if self.goal == READY:
-            return ready_seen(pr, self.checks(url))
+            return ready_seen(pr, self.checks(url), self.now() - self.start)
         entry = queue_watch.read_entry(url, self.runner)
         runs = queue_watch.read_runs(queue_watch.repository(url), self.since, self.runner)
         return merge_seen(pr, self.group(runs, pr, entry), entry.queued)
@@ -317,7 +348,8 @@ def main(
     def emit(text: str) -> None:
         print(text, flush=True)
 
-    wait = Wait(urls, Reader(runner, args.until, clock.now(), since), clock, args.every, args.limit, emit)
+    reader = Reader(runner, args.until, clock.now(), since, clock.now)
+    wait = Wait(urls, reader, clock, args.every, args.limit, emit)
     return wait.run()
 
 
