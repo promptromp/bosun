@@ -127,7 +127,8 @@ struct MacStatus: Codable, Equatable, Sendable {
   /// What each window is doing, as the Mac last saw it.
   var activity: [WindowActivity] = []
   /// Phone answers the relay ran that typed nothing, or may not have, by request id: gone, refused, nothingTyped
-  /// or unknown (`RelayAsks.missed`). Written by the relay, never by bosun.
+  /// or unknown; or late, one that came after the Mac had closed its request and was never run
+  /// (`RelayAsks.missed`). Written by the relay, never by bosun.
   var missed: [String: String] = [:]
   /// 1 when this bosun takes `compose` (docs/design/phone-relay.md, "Compose on the phone"), 2 with photos
   /// (docs/design/phone-composer.md, "Photos"); nil from an older one.

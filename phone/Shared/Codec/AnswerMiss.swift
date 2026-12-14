@@ -9,6 +9,7 @@ enum AnswerMiss {
     case "gone": "Didn't reach the window: bosun couldn't see this request on screen, so it stopped."
     case "refused": "Didn't reach the window: bosun refused the answer."
     case "nothingTyped": "Didn't reach the window: bosun was busy and typed nothing."
+    case CardHandled.lateWord: "Not used: it was already handled at the Mac when your answer came."
     default: "bosun couldn't tell whether the answer reached the window."
     }
   }
@@ -16,6 +17,8 @@ enum AnswerMiss {
   /// The card's line: the reason, then where to go. "Check it" where bosun may have pressed a key (it stopped on
   /// a changed screen) or can't tell; "Answer it" where it typed nothing.
   static func line(_ word: String) -> String {
+    // A late answer's request is closed, so it never waits again: nothing is left to do at the Mac.
+    if word == CardHandled.lateWord { return reason(word) }
     let typedNothing = word == "refused" || word == "nothingTyped"
     return reason(word) + (typedNothing ? " Answer it at the Mac." : " Check it at the Mac.")
   }

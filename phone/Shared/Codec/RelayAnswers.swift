@@ -22,11 +22,14 @@ struct AnswerJob: Equatable, Sendable {
   var note: Bool = false
 }
 
-/// What one poll's Answers come to: the jobs to run, the Answers already settled, and the ones refused.
+/// What one poll's Answers come to: the jobs to run, the Answers already settled, the ones refused, and the first
+/// Answer to each request closed lately (`RelayAsks.lateWatch`), which came after its Mac closed it: never run, and
+/// its request's outcome becomes `late`.
 struct RelayAnswerPlan: Equatable, Sendable {
   var jobs: [AnswerJob]
   var handled: [String]
   var refused: [SeenAnswer]
+  var late: [SeenAnswer] = []
 }
 
 enum RelayAnswers {
@@ -36,41 +39,48 @@ enum RelayAnswers {
   /// ask at the Mac, is `refused`: never run, and it uses up only itself, so a later Answer may still run. A long
   /// command (`CommandAsk`) is at the Mac but for the request view's own answer, which is run. Words about a
   /// proposal (ProposalNote) are their own job, at the Mac too, and leave the ask waiting for its Approve or
-  /// Reject; any other text to a proposal is refused, as bosun would.
-  static func jobs(_ seen: [SeenAnswer], open: [ReportAsk], _ state: RelayState) -> RelayAnswerPlan {
+  /// Reject; any other text to a proposal is refused, as bosun would. `closed`: the asks closed lately whose answers
+  /// are still read (`RelayAsks.lateWatch`); the earliest Answer to one is `late`, words about a proposal excepted.
+  static func jobs(
+    _ seen: [SeenAnswer], open: [ReportAsk], _ state: RelayState, closed: Set<String> = []
+  ) -> RelayAnswerPlan {
     let asks = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let ordered = seen.sorted { ($0.createdAt, $0.recordName) < ($1.createdAt, $1.recordName) }
-    var jobs: [AnswerJob] = []
-    var handled: [String] = []
-    var refused: [SeenAnswer] = []
+    var plan = RelayAnswerPlan(jobs: [], handled: [], refused: [])
     var running: Set<String> = []
+    var lateFor = closed
     for item in ordered where !state.handledAnswers.contains(item.recordName) {
       let askId = item.answer.askId
       guard let ask = asks[askId], !isDone(state.answered[askId]) else {
-        handled.append(item.recordName)
+        if asks[askId] == nil, !ProposalNote.isNote(item.answer), lateFor.remove(askId) != nil {
+          plan.late.append(item)
+        } else {
+          plan.handled.append(item.recordName)
+        }
         continue
       }
       if ProposalNote.isNote(item.answer) {
         if let words = ProposalNote.words(item.answer.text), !item.answer.locked {
-          jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: .text(words), note: true))
+          plan.jobs.append(
+            AnswerJob(askId: askId, recordName: item.recordName, args: .text(words), note: true))
         } else {
-          refused.append(item)
+          plan.refused.append(item)
         }
         continue
       }
       if item.answer.locked || (ask.atMac && !fromCommandView(item.answer, ask)) {
-        refused.append(item)
+        plan.refused.append(item)
         continue
       }
       let made = args(item.answer, for: ask)
       if Proposal.isProposal(askId), case .text = made {
-        refused.append(item)
+        plan.refused.append(item)
         continue
       }
       guard running.insert(askId).inserted else { continue }
-      jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: made))
+      plan.jobs.append(AnswerJob(askId: askId, recordName: item.recordName, args: made))
     }
-    return RelayAnswerPlan(jobs: jobs, handled: handled, refused: refused)
+    return plan
   }
 
   /// The answer the request's view gives a long command (`CommandAsk.via`), for an ask bosun sent as one.

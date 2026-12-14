@@ -44,6 +44,9 @@ struct CardState: Codable, Hashable, Sendable {
   /// Answered on this phone, the answer not sent yet (`Ask.unsent`): the card says "Not sent yet", not "Answered"
   /// (task:2026-12-12/mnqp5c). Meaningful on the answered phase only.
   var unsent: Bool = false
+  /// Handled somewhere else (`CardHandled`): `answer` holds where, and the card says it instead of "Answered".
+  /// Meaningful on the answered phase only.
+  var elsewhere: Bool = false
 
   var isChoice: Bool { !options.isEmpty }
   var recommendedLabel: String? { Choice.label(recommended, options: options) }
@@ -79,6 +82,7 @@ struct CardState: Codable, Hashable, Sendable {
     updated.updatedAt = at
     updated.more = more
     updated.unsent = unsent
+    updated.elsewhere = false
     return updated
   }
 
@@ -227,7 +231,7 @@ extension CardState {
   private enum CodingKeys: String, CodingKey {
     case askId, window, deployment, title, body, sentAt, state, answer, updatedBy, updatedAt, options,
       recommended,
-      more, atMac, review, unsent
+      more, atMac, review, unsent, elsewhere
   }
 
   init(from decoder: Decoder) throws {
@@ -248,6 +252,7 @@ extension CardState {
     atMac = try container.decodeIfPresent(Bool.self, forKey: .atMac) ?? false
     review = try container.decodeIfPresent(Bool.self, forKey: .review) ?? false
     unsent = try container.decodeIfPresent(Bool.self, forKey: .unsent) ?? false
+    elsewhere = try container.decodeIfPresent(Bool.self, forKey: .elsewhere) ?? false
   }
 }
 
