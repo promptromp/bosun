@@ -111,7 +111,8 @@ sandbox.
   colour scheme and the rest, at which every window of the first key run waited), and the launch leaves out `--remote-control`, at which `agy` on a key exits
   with code 2: such a window has no Remote Control. `agy` also has no account quota and another model list there.
   `tests/sandbox.sh mac live agy` uses it when the Keychain holds a key as `bosun-sandbox-gemini`, so that nobody
-  signs in: the run goes through the first-run screens itself, Enter on each default.
+  signs in: the run records the onboarding as done in agy's cache instead (the last screen asks whether Google may
+  collect the person's interactions, which a test never answers), and checks that `agy` then starts at its prompt.
 - **The login reaches only a desktop session.** `agy` reads its login from the Keychain only when neither
   `SSH_CLIENT` nor `SSH_CONNECTION` is set (otherwise it looks for a login file it never wrote), and over ssh
   the Keychain is locked anyway. bosun's tmux server is started by launchd in the desktop session, where the
