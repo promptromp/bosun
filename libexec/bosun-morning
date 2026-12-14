@@ -328,7 +328,7 @@ run_setup() {
 setup_waiting_on() {
   local until what
   IFS=$'\t' read -r until what < <(tail -n 1 "$SETUP_WAITS" 2>/dev/null) || return 0
-  [ -n "$what" ] && echo "$what, until $(date -r "$until" +%H:%M)"
+  [ -z "$what" ] || echo "$what, until $(date -r "$until" +%H:%M)"
 }
 
 # Step 6: setup's end, waited for. A setup that still waits for you once the windows are up: the log and a

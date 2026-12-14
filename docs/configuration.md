@@ -462,8 +462,8 @@ watchdog's `no-credit` check alerts on such a window, and `bosun status` and `bo
 `ensure_aws_sso <profile>` in your `setup.sh` logs a profile in each morning, so the windows' AWS tools work all
 day. It skips the login when the profile's credentials work and its SSO session can still issue new ones. When it
 needs a login, it runs `aws sso login`, which opens your browser. The morning does not wait for your click to start
-the windows: it starts them meanwhile, logs and notifies what still waits and until when, and the steps after
-`ensure_aws_sso` run once the login ends. If no approval comes, it alerts you and the run reports the failed login
+the windows: it starts them meanwhile, logs and notifies what still waits and until when (the menu bar says it too,
+for as long as it waits), and the steps after `ensure_aws_sso` run once the login ends. If no approval comes, it alerts you and the run reports the failed login
 ([Known limits](limits.md) has the details).
 
 Point your profiles at a shared `[sso-session]` block: the CLI then renews them silently for as long as the
