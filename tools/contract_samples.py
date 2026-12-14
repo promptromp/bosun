@@ -56,6 +56,7 @@ from phone_report import (
     DecisionFacts,
     PhoneFacts,
     ProposalFacts,
+    SettledFacts,
     ThreadFacts,
     WindowFacts,
 )
@@ -666,6 +667,23 @@ DECISION_FACTS = replace(
             parent="task:2026-12-04/a3zm64",
             parent_title="Round currencies per customer",
             opened_at=_at("09:28:00"),
+        ),
+    ),
+    # What settled the requests that left the report: a decision chosen at the Mac, and a proposal
+    # rejected on a phone. See "What settled a request" in docs/design/phone-relay.md.
+    settled=(
+        SettledFacts(
+            "decision:ffbaa9376694b337750ccbff99b59196:3c3a43b94b3b6902",
+            "6b: total first, round once",
+            "mac",
+            _at("09:21:00"),
+            choice=True,
+        ),
+        SettledFacts(
+            "proposal:79009fc88d4b0f5a2691dd3cec9b5a2d:bd8fd49b6242bfdb",
+            "Rejected",
+            "phone",
+            _at("09:24:30"),
         ),
     ),
 )

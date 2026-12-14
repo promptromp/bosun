@@ -652,9 +652,16 @@ was. Now every refused press changes the card: "Already handled at the Mac" (or 
 answered layout with Next. An answer that reached iCloud just after the Mac closed its request, which the relay used
 to file away while the card said Answered, is now recorded as `late`, listed in the Mac record's `missed`, and the
 `Closes` record saved again to wake the phone, whose card then says "Already handled at the Mac" and History "not
-used". Needs a TestFlight build and the relay rebuilt. Open: showing the earlier answer itself (what, where, when)
-on the card (task:2026-12-14/6km46j). Set aside by the owner (2026-12-14, "Not now",
+used". Needs a TestFlight build and the relay rebuilt. The earlier answer itself (what, where, when) is
+task:2026-12-14/6km46j, below. Set aside by the owner (2026-12-14, "Not now",
 decision:task:2026-12-14/yfcxr4/1sags5): card updates over APNs from the relay, which need an APNs key on the Mac.
+
+**In review (2026-12-14): what settled a request handled elsewhere** (task:2026-12-14/6km46j, after
+task:2026-12-14/yfcxr4). For a proposal or decision, the card's "Already handled at the Mac" and History now say the
+answer, where and when ("Approved at the Mac, 09:24", "Answered at the Mac, 09:21: 6b"), from the Mac status's new
+`settled` list. It rides in the Mac record's status text: no CloudKit deploy and no relay change; needs `bosun
+update` and a TestFlight build. Open: the same for a window's own question or permission, whose answer is in its
+transcript, not the ledger.
 
 **Done (2026-12-05): the Lock Screen card comes back.** Settings' "Show the card" is a setting (off: no card, Siri's
 included), and with it on a card starts by itself when bosun is open and a request is waiting that no card has shown;

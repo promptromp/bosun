@@ -53,7 +53,9 @@ extension CardControl {
   /// The card's "Answered" turned into "Already handled at the Mac" when its Mac lists the answer as late.
   private static func late(_ current: CardState, known: [Ask], by path: String) -> CardState? {
     let more = CardPlan.more(for: current, known: known)
-    return CardHandled.late(current, missed: MissedAsksStore.load(), more: more, by: path, at: Date())
+    return CardHandled.late(
+      current, missed: MissedAsksStore.load(), settled: SettledAsksStore.load(), more: more, by: path,
+      at: Date())
   }
 
   /// The refresh's move of a live card (inside the gate): to the plan's next state, else off a snoozed request or one

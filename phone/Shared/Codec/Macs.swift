@@ -141,6 +141,9 @@ struct MacStatus: Codable, Equatable, Sendable {
   var actions: [String] = []
   /// 1 when this Mac's relay fetches a compose's photos (written by the relay, never by bosun); nil from an older one.
   var composePhotos: Int?
+  /// What settled each proposal or decision that left the report in the last day (`SettledAsk`); empty from an
+  /// older bosun.
+  var settled: [SettledAsk] = []
 
   /// Whether the phone may offer compose to this Mac: its bosun takes it and its relay knows the action.
   var takesCompose: Bool { (compose ?? 0) >= 1 && actions.contains(CommandAction.compose.rawValue) }
@@ -177,7 +180,7 @@ struct MacStatus: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case version, bosunVersion, name, updateAvailable, running, since, schedule, wakeNeedsPassword, windows,
       agents,
-      closed, activity, missed, compose, projects, items, actions, composePhotos
+      closed, activity, missed, compose, projects, items, actions, composePhotos, settled
   }
 
   init() {}
@@ -187,7 +190,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     updateAvailable: String? = nil,
     running: Bool? = nil, since: Date? = nil, schedule: Schedule? = nil, wakeNeedsPassword: Bool? = nil,
     windows: [String] = [], agents: [AgentStatus] = [], closed: [String] = [],
-    activity: [WindowActivity] = [], missed: [String: String] = [:]
+    activity: [WindowActivity] = [], missed: [String: String] = [:], settled: [SettledAsk] = []
   ) {
     self.version = version
     self.bosunVersion = bosunVersion
@@ -202,6 +205,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     self.closed = closed
     self.activity = activity
     self.missed = missed
+    self.settled = settled
   }
 
   init(from decoder: Decoder) throws {
@@ -224,6 +228,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     items = container.lenientArray(ComposedItem.self, .items)
     actions = container.lenientArray(String.self, .actions)
     composePhotos = container.lenient(Int.self, .composePhotos)
+    settled = container.lenientArray(SettledAsk.self, .settled)
   }
 }
 

@@ -26,11 +26,29 @@ struct CardPreviewView: View {
           .handled(CardHandled.line(.mac), by: "button-stale", at: now, more: 2)
       ),
       (
+        "Approved at the Mac, 1 more waiting",
+        CardState.waiting(DemoData.proposal(now: now), by: "app", at: now)
+          .handled(
+            CardHandled.line(.mac, settled: settled("Approved", choice: false, now), now: now),
+            by: "button-stale", at: now, more: 1)
+      ),
+      (
+        "Chose on another device, long answer",
+        choice.handled(
+          CardHandled.line(
+            .mac, settled: settled(DemoData.longLabel, choice: true, now, place: "phone"), now: now),
+          by: "button-stale", at: now, more: 0)
+      ),
+      (
         "Expired",
         CardState.waiting(asks[0], by: "app", at: now)
           .handled(CardHandled.line(.expired), by: "button-stale", at: now, more: 0)
       ),
     ] + [atMac].compactMap { $0 }.map { ("Needs you at the Mac", $0) }
+  }
+
+  private func settled(_ answer: String, choice: Bool, _ now: Date, place: String = "mac") -> SettledAsk {
+    SettledAsk(ask: "sample", answer: answer, place: place, at: now.addingTimeInterval(-300), choice: choice)
   }
 
   var body: some View {

@@ -437,7 +437,9 @@ ID first.
 
 If you tap a button on a request that was already taken care of, at the Mac for example, before the card caught up,
 the card says so: "Already handled at the Mac" (or "Already dismissed on this phone", "Expired: no longer waiting"),
-with Next when more wait. Nothing is sent. If your answer had already gone when the Mac closed the request, bosun does
+with Next when more wait. For a proposal or a decision it says how it was settled and when: "Approved at the Mac,
+09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21: 6b", and History shows the same line
+under it for a day. Nothing is sent. If your answer had already gone when the Mac closed the request, bosun does
 not use it: the card turns from "Answered" to "Already handled at the Mac", and History says under your answer that
 it was not used. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
 
