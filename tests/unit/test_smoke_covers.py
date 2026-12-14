@@ -69,6 +69,10 @@ ALLOWED: dict[tuple[str, str], str] = {
         'and index("Bash(bosun learn done:*)") and index("Bash(bosun learn apply:*)"))',
     ): "the orchestrator section's jq check that the launch allows recording approvals by rule",
     (
+        "libexec/bosun-config",
+        'and (.permissions.allow | index("Bash(bosun config:*)"))',
+    ): "the orchestrator section's jq check that the launch allows `bosun config` by rule",
+    (
         "libexec/bosun-kg",
         (
             'jq -e "(.permissions.allow | index(\\"Bash(bosun kg propose:*)\\") and index(\\"Bash(bosun '

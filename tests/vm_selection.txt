@@ -110,6 +110,9 @@ none phone/**
 # they check are in their covers), the examples, and what only the smoke suite and the unit tests can show.
 none console/**
 none examples/**
+none lib/config_change.py
+none lib/config_edit.py
+none libexec/bosun-config
 none lib/console_files.py
 none lib/console_kg_graph.py
 none lib/console_kg_sources.py

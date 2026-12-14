@@ -381,6 +381,23 @@ update_offered() { # <log mark> <version>
   log_has "$1" '.command == ["update", "--check", "--json"] and .outcome == "exited 0"' &&
     jq -e --arg v "$2" '(([.sections[][] | select(.id == "checkForUpdates")] | first | .title | startswith("Update Available: " + $v)) and .icon_badge == "update")' "$HOOKS/menu.json" >/dev/null
 }
+# The offer's flow runs, so its dialog is open or about to be: the item reads Update Available for <version> and is
+# greyed, as every item that starts a flow is while one runs (never the case in .available with no flow).
+offer_flow_runs() { # <version>
+  jq -e --arg v "$1" '[.sections[][] | select(.id == "checkForUpdates")] | first | ((.title | startswith("Update Available: " + $v)) and .enabled == false)' "$HOOKS/menu.json" >/dev/null
+}
+# The event the Update Now answer waits on, once the offer came (update_offered): the offer's dialog. A click taken
+# while the app's own background check runs starts no check of its own (UpdateFlow ignores a check asked during one)
+# and ends its flow at once, so that check's offer comes as the badge alone, with no dialog; the item it became is
+# then clicked, which opens the offer without another check. <step> names the step in what it says.
+offer_dialog_comes() { # <version> <step>
+  if ! offer_flow_runs "$1"; then
+    echo "  note  $2: the offer came with no dialog (the click met the app's background check): clicking Update Available"
+    click checkForUpdates
+  fi
+  check "... the offer's dialog is open: its flow runs, the item greyed" wait_for 60 offer_flow_runs "$1"
+  offer_flow_runs "$1"
+}
 
 step_4() {
   local next="v2026.11.02" mark commit
@@ -397,6 +414,11 @@ step_4() {
   if ! update_offered "$mark" "$next"; then
     agent acme-api idle
     cut_short "step 4" "the click brought no update offer"
+    return
+  fi
+  if ! offer_dialog_comes "$next" "step 4"; then
+    agent acme-api idle
+    cut_short "step 4" "the offer's dialog did not open"
     return
   fi
   reply "Update Now"
@@ -607,6 +629,11 @@ step_automation_from_the_app() {
   check "Check for Updates finds $next: the app ran the update check, and the item offers it" wait_for "$WAIT_POLL" update_offered "$mark" "$next"
   if ! update_offered "$mark" "$next"; then
     cut_short "the Automation check" "the click brought no update offer"
+    rm -f "$HOME/.sandbox/quit-probe"
+    return
+  fi
+  if ! offer_dialog_comes "$next" "the Automation check"; then
+    cut_short "the Automation check" "the offer's dialog did not open"
     rm -f "$HOME/.sandbox/quit-probe"
     return
   fi

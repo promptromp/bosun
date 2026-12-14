@@ -1980,8 +1980,9 @@ printf '%s\n' '{"permissions": {"allow": ["Bash(acme-tool:*)"]}, "autoMode": {"e
 records_approvals() { # <settings JSON>: the approval commands allowed, the classifier told what they are, the site's kept
   jq -e '(.permissions.allow | index("Bash(bosun ledger approve:*)") and index("Bash(bosun ledger pre-approve:*)")
       and index("Bash(bosun learn done:*)") and index("Bash(bosun learn apply:*)"))
+      and (.permissions.allow | index("Bash(bosun config:*)"))
     and (.autoMode.environment | .[0] == "$defaults" and (map(select(. == "$defaults")) | length) == 1
-      and index("acme: the site") and any(.[]; test("bosun ledger approve")))' <<<"$1" >/dev/null || {
+      and index("acme: the site") and any(.[]; test("bosun ledger approve")) and any(.[]; test("bosun config")))' <<<"$1" >/dev/null || {
     echo "$1" | jq -c '{allow: .permissions.allow, environment: .autoMode.environment}'
     return 1
   }
@@ -8590,6 +8591,52 @@ check "... and that the window's next start begins a new conversation, never thi
 check "... and leaves the conversation's file as it was" test -s "$AD_FILE"
 tmux -L "$AD_SOCKET" kill-server 2>/dev/null
 
+section config "bosun config: a change to bosun's own config on my yes (diff, backup, history; only the config folder)" covers 'libexec/bosun-config,lib/config_change.py,lib/config_edit.py,lib/sessions_file.py,lib/init_plan.py,lib/run_locked.py'
+# A config and a state of its own. The rules (the quote, what an agent may set, each change's text) are
+# tests/unit/test_config_*.py's; here, the command through bin/bosun, its lock, its files.
+CF_CFG="$WORK/config-cmd-config"
+CF_STATE="$WORK/config-cmd-state"
+mkdir -p "$CF_CFG/tasks" "$CF_STATE"
+CF_MARK="<!-- learn:2026-12-12/25q7wt ($(printf %s bosun) learn) -->" # the marker learning writes above a rule
+printf '# my policy\n\n%s\n- Old wording of the rule.\n' "$CF_MARK" >"$CF_CFG/policy.md"
+printf '# my windows\nsessions:\n  - name: acme-api\n    dir: %s\n' "$REPO_A" >"$CF_CFG/sessions.yml"
+printf 'BOSUN_CHECKIN_MINUTES="30"\n' >"$CF_CFG/bosun.env"
+printf '# elsewhere\n' >"$WORK/config-cmd-elsewhere.md"
+ln -s "$WORK/config-cmd-elsewhere.md" "$CF_CFG/tasks/linked.md"
+cf() { BOSUN_CONFIG_DIR="$CF_CFG" BOSUN_STATE_DIR="$CF_STATE" BOSUN_SESSIONS_FILE="$CF_CFG/sessions.yml" "$BOSUN" config "$@"; }
+check "config --help is its usage" contains "$("$BOSUN" config --help)" "bosun config policy replace"
+check "config without a part is a usage error" fails_with "say what to change" "$BOSUN" config
+# This run's own process is a running Claude's record with no transcript (above): from it, a change is refused.
+check "from an agent's session whose transcript is not there, nothing is changed" fails_with "transcript is not there" cf policy replace 'learn:2026-12-12/25q7wt' --text '- New.' --quote 'yes'
+check "... the file as it was" contains "$(cat "$CF_CFG/policy.md")" "- Old wording of the rule."
+mv "$HOME/.claude/sessions/$$.json" "$WORK/own-session.json"
+out="$(cf policy replace 'learn:2026-12-12/25q7wt' --dry-run --text - <<<'- New wording of the rule.')"
+check "a dry run prints the diff" contains "$out" "+- New wording of the rule."
+check "... and writes nothing" bash -c '! ls "$1" | grep -q pre-config && grep -q "Old wording" "$1/policy.md" && [ ! -e "$2/config-history.jsonl" ]' _ "$CF_CFG" "$CF_STATE"
+out="$(cf policy replace 'learn:2026-12-12/25q7wt' --text - <<<'- New wording of the rule.')"
+check "from a terminal the rule is reworded under its marker" bash -c 'grep -qxF "$2" "$1" && grep -qx "\- New wording of the rule." "$1" && ! grep -q Old "$1"' _ "$CF_CFG/policy.md" "$CF_MARK"
+check "... said, with its backup" contains "$out" "(run from a terminal); backup: $CF_CFG/policy.md.pre-config-"
+check "... the backup holds the old text" bash -c 'grep -q "Old wording" "$1"/policy.md.pre-config-*' _ "$CF_CFG"
+check "... recorded in config-history.jsonl" jq -e -s 'length == 1 and (.[0].diff | contains("+- New wording")) and .[0].yes == "run from a terminal"' "$CF_STATE/config-history.jsonl"
+cf sessions add acme-web "dir=$REPO_B" effort=high >/dev/null
+check "a window added to sessions.yml, every other line kept" bash -c 'grep -q "^# my windows$" "$1" && grep -q "name: acme-web" "$1" && grep -q "effort: high" "$1"' _ "$CF_CFG/sessions.yml"
+check "... bosun reads it" contains "$(BOSUN_SESSIONS_FILE="$CF_CFG/sessions.yml" bash -c 'source "$1/lib/common.sh"; load_config; window_specs' _ "$ROOT" | cut -f1 | tr '\n' ' ')" "acme-api acme-web"
+cf env set BOSUN_CHECKIN_MINUTES=45 >/dev/null
+check "a setting written to bosun.env, which loads" test "$(BOSUN_CONFIG_DIR="$CF_CFG" bash -c 'source "$1/lib/common.sh"; load_config; echo "$BOSUN_CHECKIN_MINUTES"' _ "$ROOT")" = 45
+check "a key bosun does not know is refused" fails_with "is not a setting bosun knows" cf env set BOSUN_ACME_THING=1
+check "the schedule is settings set's" fails_with "bosun settings set" cf env set BOSUN_DAYS=MTWRF
+check "a file linked out of the config folder is refused" fails_with "outside bosun's config folder" cf policy add --file tasks/linked.md --text '- x'
+check "... and left as it was" test "$(cat "$WORK/config-cmd-elsewhere.md")" = "# elsewhere"
+check "setup.sh is no file it changes" fails_with "--file takes" cf policy add --file setup.sh --text '- x'
+check "a task file that is not there is not made" fails_with "would add or replace a task type" cf policy add --file tasks/review.md --text '- x'
+check "a secret is never written" fails_with "holds a secret" cf env set BOSUN_ACME_API_TOKEN=x
+hold_lock "$CF_STATE/init.lock" config-init
+check "while bosun init (or settings set, adopt, window set) runs it is refused" fails_with_status 75 "is running; change it when it ends" cf env set BOSUN_CHECKIN_MINUTES=50
+release_lock config-init
+check "... nothing written" test "$(grep -c CHECKIN "$CF_CFG/bosun.env")" = 1
+check "... a dry run needs no lock" contains "$(cf env set BOSUN_CHECKIN_MINUTES=50 --dry-run)" "dry run"
+mv "$WORK/own-session.json" "$HOME/.claude/sessions/$$.json"
+
 # What this whole run left behind is the best list there is of what bosun writes: uninstall must know it all,
 # or the file stays on people's machines after they uninstall. A new file goes in the tables of lib/file_tables.py.
 section uninstall-files "uninstall knows every file bosun writes" covers 'lib/uninstall*.py,lib/file_tables.py,lib/agent_changes.py,libexec/bosun-uninstall'
@@ -8608,6 +8655,9 @@ done
 check "what it left in the knowledge base's config" knows_all_of "$WORK/state" "$WORK/kg-config"
 if [ -d "$WORK/u/state" ]; then
   check "what bosun update left in its state and config" knows_all_of "$WORK/u/state" "$WORK/u/config"
+fi
+if [ -d "$WORK/config-cmd-state" ]; then
+  check "what bosun config left in its state and config" knows_all_of "$WORK/config-cmd-state" "$WORK/config-cmd-config"
 fi
 
 always_run "the repository this ran from"
