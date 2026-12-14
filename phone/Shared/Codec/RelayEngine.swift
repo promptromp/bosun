@@ -89,7 +89,8 @@ actor RelayEngine {
     watchLatched = false
     pass = RelayPass()
     let due = schedule.due(
-      now: clock.now(), openAsks: !openAsks.isEmpty, holdEnds: holdEnds, watchFired: watched)
+      now: clock.now(), openAsks: !openAsks.isEmpty || !RelayAsks.lateWatch(state, now: clock.now()).isEmpty,
+      holdEnds: holdEnds, watchFired: watched)
     for work in RelayWork.allCases where due.contains(work) && pass.stop == nil {
       await run(work)
       // A sweep a network error cut short isn't stamped, so the day's sweep doesn't slip a day.
@@ -177,6 +178,8 @@ actor RelayEngine {
     await saveClosesIfDue(now: now)
     guard pass.stop == nil else { return }
     await saveMacIfDue(report)
+    guard pass.stop == nil else { return }
+    await saveLateClosesIfDue(now: now)
   }
 
   /// The report, or nil with the report's health and `lastError` set; the state is left alone.
@@ -238,6 +241,7 @@ actor RelayEngine {
     update {
       $0.macDigest = digest
       $0.macSavedAt = now
+      $0.lateInMac = Set(missed.filter { $0.value == AnswerOutcome.late.rawValue }.keys)
     }
   }
 

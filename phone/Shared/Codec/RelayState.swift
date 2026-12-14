@@ -5,6 +5,9 @@ import Foundation
 
 enum AnswerOutcome: String, Codable, Sendable {
   case answering, typed, nothingTyped, gone, refused, unknown
+  /// The phone's answer came after its Mac had closed the request (answered there, or gone from its window): never
+  /// run, and listed in the Mac's `missed` as `late` so the phone says so (task:2026-12-14/yfcxr4).
+  case late
 }
 
 struct RelayState: Codable, Equatable, Sendable {
@@ -30,6 +33,11 @@ struct RelayState: Codable, Equatable, Sendable {
   /// The `closed` the Closes record last saved holds (nil before the first save), so it is saved again only when the
   /// set changes (`RelayAsks.closesDue`).
   var closesSaved: [String: Date]?
+  /// The asks whose `late` answer the last saved Mac record lists in `missed`, and those a Closes record has been saved
+  /// for since: the Closes record is saved again (its silent push wakes the phone, which then reads the Mac record)
+  /// for a late answer only once the Mac record holds it (`RelayAsks.lateClosesDue`).
+  var lateInMac: Set<String> = []
+  var lateSaved: Set<String> = []
 
   static let closedKept: TimeInterval = 86_400
   static let restartedResult = "the relay restarted before it finished"
@@ -38,7 +46,7 @@ struct RelayState: Codable, Equatable, Sendable {
   /// A new field goes here too, and is decoded with `decodeIfPresent` below.
   enum CodingKeys: String, CodingKey {
     case sent, closed, handledAnswers, answered, macDigest, macSavedAt, sweptAt, deployment, claimed, claiming
-    case closesSaved
+    case closesSaved, lateInMac, lateSaved
   }
 
   /// At start: a claim still `running` was left by a relay that died before it finished, and a `claiming` entry by
@@ -83,6 +91,8 @@ extension RelayState {
     claimed = ((try? keys.decodeIfPresent([String: Command].self, forKey: .claimed)) ?? nil) ?? claimed
     claiming = ((try? keys.decodeIfPresent([String: Command].self, forKey: .claiming)) ?? nil) ?? claiming
     closesSaved = try keys.decodeIfPresent([String: Date].self, forKey: .closesSaved)
+    lateInMac = try keys.decodeIfPresent(Set<String>.self, forKey: .lateInMac) ?? lateInMac
+    lateSaved = try keys.decodeIfPresent(Set<String>.self, forKey: .lateSaved) ?? lateSaved
   }
 
   /// The state file's bytes: ISO 8601 dates, sorted keys.

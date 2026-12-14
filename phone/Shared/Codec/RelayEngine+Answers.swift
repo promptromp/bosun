@@ -4,20 +4,39 @@ import Foundation
 extension RelayEngine {
   static let answerTimeout: TimeInterval = 60
 
+  /// The open asks' answers, and those to asks closed lately (`RelayAsks.lateWatch`), each of which came late.
   func runAnswers() async {
     let open = openAsks
-    guard !open.isEmpty else { return }
-    let ids = open.map(\.id)
+    let closed = RelayAsks.lateWatch(state, now: clock.now())
+    let ids = open.map(\.id) + closed
+    guard !ids.isEmpty else { return }
     let read = await reach("reading answers") { try await self.store.answers(askIds: ids) }
     guard case .success(let seen) = read else { return }
-    let found = RelayAnswers.jobs(seen, open: open, state)
+    let found = RelayAnswers.jobs(seen, open: open, state, closed: Set(closed))
     update { $0.handledAnswers.formUnion(found.handled + found.refused.map(\.recordName)) }
     for item in found.refused where pass.stop == nil {
       await saveEvent("relay-answer", "\(item.answer.askId) refused")
     }
+    await recordLate(found.late)
     for job in found.jobs where pass.stop == nil {
       await answer(job)
     }
+  }
+
+  /// Answers that came after their Mac closed the request: never run; the request's outcome becomes `late`, which the
+  /// next report puts in the Mac record's `missed`, and then the Closes record is saved again to wake the phone.
+  private func recordLate(_ late: [SeenAnswer]) async {
+    guard !late.isEmpty else { return }
+    update {
+      for item in late {
+        $0.answered[item.answer.askId] = .late
+        $0.handledAnswers.insert(item.recordName)
+      }
+    }
+    for item in late where pass.stop == nil {
+      await saveEvent("relay-answer", "\(item.answer.askId) late")
+    }
+    reportAtNextTick()
   }
 
   /// `answering` is saved before bosun runs, so a crash or a timeout leaves the ask done, never retried. When

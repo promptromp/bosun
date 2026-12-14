@@ -20,6 +20,16 @@ struct CardPreviewView: View {
         CardState.waiting(asks[0], by: "app", at: now)
           .answered("approve", by: "button", at: now, more: 3)
       ),
+      (
+        "Handled at the Mac, 2 more waiting",
+        CardState.waiting(asks[0], by: "app", at: now)
+          .handled(CardHandled.line(.mac), by: "button-stale", at: now, more: 2)
+      ),
+      (
+        "Expired",
+        CardState.waiting(asks[0], by: "app", at: now)
+          .handled(CardHandled.line(.expired), by: "button-stale", at: now, more: 0)
+      ),
     ] + [atMac].compactMap { $0 }.map { ("Needs you at the Mac", $0) }
   }
 

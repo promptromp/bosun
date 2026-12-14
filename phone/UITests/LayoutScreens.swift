@@ -47,6 +47,8 @@ enum LayoutScreens {
       name: "schedule", args: ["-bosunTab", "macs", "-bosunOpenMac", "Home", "-bosunOpenScheduleEdit"]),
     LayoutScreen(name: "settings", args: ["-bosunTab", "settings"], pages: 4),
     LayoutScreen(name: "diagnostics", args: ["-bosunTab", "diagnostics"]),
+    LayoutScreen(
+      name: "card", args: ["-bosunTab", "diagnostics", "-bosunDiagnosticsPage", "Card"], pages: 6),
   ]
 
   /// Faults that another task fixes, by the start of the fault's line: an expected failure that names it, until

@@ -12,16 +12,41 @@ enum RelayAsks {
     report.asks.filter { !$0.held && state.sent[$0.id] == nil }
   }
 
-  /// For a report that succeeded: an ask it lists leaves `closed`, because it is open again; sent asks
-  /// it misses join `closed`; entries older than 24 h leave.
+  /// How long after a close the relay still reads the phone's answers to that request, to tell the phone that one
+  /// came late (`AnswerOutcome.late`). The race it covers is a card or notification tapped before the phone learned of
+  /// the close; past this the phone's own check, which reads the Closes record before it sends, is what remains.
+  static let lateWindow: TimeInterval = 600
+
+  /// For a report that succeeded: an ask it lists leaves `closed`, because it is open again, and a `late` answer to it
+  /// no longer counts (that answer was not used, and a new one may be run); sent asks it misses join `closed`; entries
+  /// older than 24 h leave, and the late answers' bookkeeping keeps only asks still in `closed`.
   static func closing(_ report: RelayReport, _ state: inout RelayState, now: Date) {
     let open = Set(report.asks.map(\.id))
-    for id in open { state.closed[id] = nil }
+    for id in open {
+      state.closed[id] = nil
+      if state.answered[id] == .late { state.answered[id] = nil }
+    }
     for id in state.sent.keys where !open.contains(id) {
       state.closed[id] = now
       state.sent[id] = nil
     }
     state.closed = state.closed.filter { now.timeIntervalSince($0.value) <= RelayState.closedKept }
+    let closed = Set(state.closed.keys)
+    state.lateInMac.formIntersection(closed)
+    state.lateSaved.formIntersection(closed)
+  }
+
+  /// The asks closed within `lateWindow` with no answer run: the relay still reads their answers, each of which came
+  /// late. Sorted, so a poll asks for the same ids in the same order.
+  static func lateWatch(_ state: RelayState, now: Date) -> [String] {
+    state.closed.filter { now.timeIntervalSince($0.value) <= lateWindow && state.answered[$0.key] == nil }
+      .keys.sorted()
+  }
+
+  /// True when a late answer the Mac record already lists has had no Closes save since: saving the Closes record again
+  /// (only its `savedAt` changes) fires the phone's silent subscription, and the phone then reads the Mac record.
+  static func lateClosesDue(_ state: RelayState) -> Bool {
+    !state.lateInMac.subtracting(state.lateSaved).isEmpty
   }
 
   /// The ids for `MacStatus.closed`, oldest closed first, ties by id.
