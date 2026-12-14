@@ -1359,3 +1359,29 @@ class ReportKeepsFindingsTest(ProtocolTestCase):
         self.assertIn(f"kept a copy of {self.findings} at {self.copy}", self.notes(MENTION_ID)[-1])
         self.assertTrue(run("keep-findings").startswith("ok:"))
         self.assertEqual(self.notes(MENTION_ID).count(self.notes(MENTION_ID)[-1]), 1)
+
+    def test_keep_findings_keeps_one_copy_and_the_item_s_time_of_change(self) -> None:
+        with mock.patch.object(findings, "kept_results", lambda *a, **k: findings.Kept(a[2])):
+            run("report", MENTION_ID, "--summary", "answered", "--result", str(self.findings))
+        updated_at = self.item(MENTION_ID)["updated_at"]
+        run("keep-findings")
+        self.assertEqual(self.item(MENTION_ID)["updated_at"], updated_at)
+        notes = len(self.notes(MENTION_ID))
+        self.findings.write_text("changed since\n")
+        self.assertTrue(run("keep-findings").startswith("ok:"))
+        self.assertEqual(len(self.notes(MENTION_ID)), notes)
+        self.assertEqual(os.listdir(self.copy.parent), ["findings-ab12cd.md"])
+
+    def test_a_refused_report_keeps_no_copy(self) -> None:
+        with self.assertRaises(ledger.LedgerError):
+            run(
+                "report",
+                MENTION_ID,
+                "--summary",
+                "x",
+                "--result",
+                str(self.findings),
+                "--state",
+                "no-such-state",
+            )
+        self.assertFalse(self.copy.exists())

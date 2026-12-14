@@ -4716,8 +4716,9 @@ printf '[%s,%s]' "$(wtp_pr 7 MERGED landed)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.
 # does not keep the worktree. HOME is the run's folder here, so that the worktrees are in a home folder.
 printf 'what I found\n' >"$WTP_REPO.worktrees/landed/findings-wtp.md"
 "$BOSUN" ledger upsert "slack:C00000000/1.000007" --kind mention --title "where the export stalls" >/dev/null
-out="$(HOME="$WORK" "$BOSUN" ledger report "slack:C00000000/1.000007" --summary "found it" \
-  --result "$WTP_REPO.worktrees/landed/findings-wtp.md" 2>&1)"
+# The window reports from its worktree, naming the file as it sees it there.
+out="$(cd "$WTP_REPO.worktrees/landed" && HOME="$WORK" "$BOSUN" ledger report "slack:C00000000/1.000007" \
+  --summary "found it" --result findings-wtp.md 2>&1)"
 wtp_copy="$BOSUN_STATE_DIR/findings/slack-C00000000-1.000007/findings-wtp.md"
 check "a report keeps a copy of the file it names, and says where" contains "$out" "at $wtp_copy"
 check "... and records the copy as its result" bash -c '"$1" ledger show "slack:C00000000/1.000007" | jq -e --arg copy "$2" ".report.results == [\$copy]" >/dev/null' _ "$BOSUN" "$wtp_copy"

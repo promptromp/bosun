@@ -1673,7 +1673,6 @@ def cmd_report(args: argparse.Namespace) -> str:
         item = get_item(ledger, args.id)
         if fields:
             refuse_project(item.get("kind"))
-        kept = findings.kept_results(STORE.state_dir, args.id, args.result or [], Path.cwd())
         moved = ""
         if args.state:
             note = check_open_outreach(ledger, item, args.state, args.summary, args.force_open_outreach)
@@ -1681,6 +1680,7 @@ def cmd_report(args: argparse.Namespace) -> str:
             moved += close_review_outreach(ledger, item, args.state)
         item["fields"].update(fields)
         window = (item.get("delegation") or {}).get("window")
+        kept = findings.kept_results(STORE.state_dir, args.id, args.result or [], Path.cwd())
         report = {"at": now(), "summary": args.summary, "results": kept.results, "open": args.open or ""}
         ci = {"ci": args.ci} if args.ci else {}
         item["report"] = {**report, **ci, "window": window}
@@ -1696,18 +1696,24 @@ def keep_item_findings(item: Item, state_dir: Path, home: Path) -> list[str]:
     """The files <item>'s reports named, kept (findings.py) where a report from before reports kept them left
     them: its latest report's results then name the copies, and a note says what was kept."""
     made: list[str] = []
+    left: list[str] = []
     report = item.get("report")
-    if isinstance(report, dict) and report.get("results"):
-        kept = findings.kept_results(state_dir, item["id"], report["results"], home, home)
-        if kept.results != report["results"]:
+    reports = [entry for entry in item.get("history") or [] if entry.get("event") == "report"]
+    for entry in [report, *reports] if isinstance(report, dict) else reports:
+        if not entry.get("results"):
+            continue
+        kept = findings.kept_results(state_dir, item["id"], entry["results"], home, home, once=True)
+        if entry is report:
             report["results"] = kept.results
-        made += kept.lines()
-    for entry in item.get("history") or []:
-        if entry.get("event") == "report" and entry.get("results"):
-            made += findings.kept_results(state_dir, item["id"], entry["results"], home, home).lines()
+        made += kept.made_lines()
+        left += kept.left
     if made:
+        # A note that changes nothing the item says: its time of change stays (ledger prune, the phone's
+        # "closed in the last day").
+        updated_at = item.get("updated_at")
         record(item, "note", "; ".join(made)[:MAX_FINDINGS_NOTE])
-    return [f"{item['id']}: {line}" for line in made]
+        item["updated_at"] = updated_at
+    return [f"{item['id']}: {line}" for line in made + sorted(set(left))]
 
 
 def cmd_keep_findings(args: argparse.Namespace) -> str:

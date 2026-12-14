@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,31 +35,46 @@ class FindingsCase(unittest.TestCase):
 class LocalFileTest(FindingsCase):
     def test_a_plain_file_in_the_home_folder_is_kept_by_its_absolute_or_relative_path(self) -> None:
         path = self.file("findings-ab12cd.md")
-        self.assertEqual(findings.local_file(str(path), self.work, self.home), path)
-        self.assertEqual(findings.local_file("findings-ab12cd.md", self.work, self.home), path)
+        self.assertEqual(findings.local_file(str(path), self.work), path)
+        self.assertEqual(findings.local_file("findings-ab12cd.md", self.work), path)
+        self.assertIsNone(findings.why_left(path, self.home))
 
-    def test_what_is_no_plain_file_in_a_plain_place_stays_as_given(self) -> None:
+    def test_a_url_a_folder_a_link_or_a_missing_file_is_no_local_file(self) -> None:
+        link = self.work / "link.md"
+        link.symlink_to(self.file("target.md"))
+        for result in ("https://github.com/acme/api/pull/7", str(self.work), str(link), "missing.md", ""):
+            with self.subTest(result=result):
+                self.assertIsNone(findings.local_file(result, self.work))
+
+    def test_a_local_file_is_left_as_given_where_keys_live_or_too_big_and_says_why(self) -> None:
         secret = self.home / ".ssh" / "id_ed25519"
         secret.parent.mkdir()
         secret.write_text("key")
         big = self.file("big.log")
         os.truncate(big, findings.MAX_BYTES + 1)
-        link = self.work / "link.md"
-        link.symlink_to(self.file("target.md"))
         outside = self.home.parent / "elsewhere.md"
         outside.write_text("x")
-        for result in (
-            "https://github.com/acme/api/pull/7",
-            str(self.work),
-            str(secret),
-            str(big),
-            str(link),
-            str(outside),
-            str(self.work / "missing.md"),
-            "",
-        ):
-            with self.subTest(result=result):
-                self.assertIsNone(findings.local_file(result, self.work, self.home))
+        kept = self.kept(str(secret), str(big), str(outside))
+        self.assertEqual(kept.results, [str(secret), str(big), str(outside)])
+        self.assertEqual(
+            kept.lines(),
+            [
+                f"left {secret} as given: it is in a dot folder of your home folder",
+                f"left {big} as given: it is over 5 MB",
+                f"left {outside} as given: it is outside your home folder",
+            ],
+        )
+        self.assertFalse((self.state / "findings").exists())
+
+    def test_a_file_git_tracks_is_left_as_given_without_a_word(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.work)], check=True, stdin=subprocess.DEVNULL)
+        path = self.file("docs/plan.md")
+        subprocess.run(
+            ["git", "-C", str(self.work), "add", "docs/plan.md"], check=True, stdin=subprocess.DEVNULL
+        )
+        kept = self.kept(str(path))
+        self.assertEqual((kept.results, kept.lines()), ([str(path)], []))
+        self.assertEqual(len(self.kept(str(self.file("findings.md"))).made), 1)  # untracked beside it: kept
 
 
 class KeepTest(FindingsCase):
@@ -88,7 +104,17 @@ class KeepTest(FindingsCase):
         self.assertEqual(self.kept(copy).results, [copy])
         self.assertTrue(findings.is_kept(self.state, Path(copy)))
 
-    def test_copy_of_finds_a_file_s_copy_by_its_bytes_only(self) -> None:
+    def test_once_makes_no_second_copy_of_a_file_that_changed_since_its_first(self) -> None:
+        path = self.file("findings.md")
+        [copy] = self.kept(str(path)).results
+        path.write_text("changed since\n")
+        again = findings.kept_results(
+            self.state, "task:2026-01-05/ab12cd", [str(path)], self.work, self.home, once=True
+        )
+        self.assertEqual((again.results, again.lines()), ([str(path)], []))
+        self.assertEqual(os.listdir(Path(copy).parent), ["findings.md"])
+
+    def test_copy_of_finds_a_file_s_copy_by_its_name_and_bytes(self) -> None:
         path = self.file("findings.md")
         self.assertIsNone(findings.copy_of(self.state, path))
         [copy] = self.kept(str(path)).results
@@ -96,6 +122,7 @@ class KeepTest(FindingsCase):
         path.write_text("changed\n")
         self.assertIsNone(findings.copy_of(self.state, path))
         self.assertIsNone(findings.copy_of(self.state, self.file("other.md", "changed!\n")))
+        self.assertIsNone(findings.copy_of(self.state, self.file("same-bytes-other-name.md")))
 
     def test_a_copy_that_cannot_be_made_leaves_the_result_and_says_why(self) -> None:
         path = self.file("findings.md")

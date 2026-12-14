@@ -1274,6 +1274,7 @@ worktree held only by its findings file may go too (`ledger keep-findings` for t
 - Worktrees beside repositories no window names (an old repo window's) are not looked at.
 - Findings files no report named (written but never reported) still keep their worktree; `bosun worktrees` lists
   them as untracked files. The files reports named in the main checkout itself are copied too but stay there.
+- `bosun ledger prune` removes old items but not their `findings/<item>/` folders.
 - The VM suites' kept runs are pruned to the newest five by `tests/sandbox/mac.sh`; the disk alert names their
   folder but nothing offers to remove more.
 

@@ -182,10 +182,12 @@ shows which window has each item until it reports.
 A file the report names (an investigation's findings, say, written in the window's worktree) is copied into
 bosun's state folder, `findings/<item>/`, and the report records the copy's path. That copy outlives the worktree,
 so [`bosun worktrees`](day.md#worktrees-that-are-done) can remove a finished worktree that holds nothing else, and
-the orchestrator may read it there without asking. Only a file in your home folder, not in one of its dot folders
-(`~/.ssh`, `~/.config`), of at most 5 MB, is copied; a URL or anything else stays as given. A copy is never
-overwritten: a changed file reported again is kept beside it as `<name>-2`. `bosun ledger keep-findings` makes the
-same copies for reports from before this, and `bosun worktrees offer` runs it each morning.
+the orchestrator may read it there without asking. Only a file git does not track, in your home folder but not in
+one of its dot folders (`~/.ssh`, `~/.config`), of at most 5 MB, is copied; the report says why it left any other
+local file as given, and a URL or a file git tracks stays as given without a word. A copy is never overwritten: a
+changed file reported again is kept beside it as `<name>-2`. `bosun ledger keep-findings` makes the same copies for
+reports from before this (once per file: a file that changed since its copy gets no second one), and `bosun
+worktrees offer` runs it each morning.
 
 ## Workstreams
 
