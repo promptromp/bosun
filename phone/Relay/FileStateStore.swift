@@ -63,8 +63,7 @@ struct FileStateStore: StateStore {
     let aside = file.appendingPathExtension("bad")
     let moved = rename(file.path, aside.path) == 0
     let what = moved ? "set aside as \(aside.lastPathComponent)" : "could not be set aside"
-    FileHandle.standardError.write(
-      Data("bosun relay: \(file.path) couldn't be read, \(what); starting empty\n".utf8))
+    RelayMain.log("\(file.path) couldn't be read, \(what); starting empty")
     return RelayState()
   }
 

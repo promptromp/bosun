@@ -451,6 +451,27 @@ class TextCommandTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")
 
+    def test_config_text_runs_nothing(self) -> None:
+        """bosun config carries the text of a rule and a quote of my words: a substitution in it is denied,
+        and the same text in single quotes or a quoted heredoc passes, backticks and all."""
+        for command in [
+            'bosun config policy add --text "run $(id) first" --quote "yes"',
+            "bosun config policy replace learn:2026-12-12/abc --text - <<EOF\nrun `id`\nEOF",
+            'bosun config env set BOSUN_MODEL=x --quote "$(cat f)"',
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision("Bash", command=command), "deny")
+        for command in [
+            "bosun config policy add --text 'run `bosun context` and $(id) first' --quote 'yes, add it'",
+            (
+                "bosun config policy replace 'learn:2026-12-12/abc' --quote 'yes, reword' --text - <<'EOF'\n"
+                "- Run `bosun ledger said` before $(asking)\nEOF"
+            ),
+            "bosun config sessions set acme-web model=sonnet --dry-run",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(decision("Bash", command=command))
+
     def test_a_substitution_in_a_kg_quote_is_refused(self) -> None:
         for command in [
             'bosun kg propose x rule --value v --from-user --quote "$(cat f)"',

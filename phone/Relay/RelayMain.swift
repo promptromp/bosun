@@ -43,6 +43,11 @@ enum RelayMain {
     handle.write(Data((text + "\n").utf8))
   }
 
+  /// A line of the relay's log (its standard error, which launchd writes to `relay.launchd.out`), with the time.
+  static func log(_ text: String) {
+    line(HealthLog.stamped(text, at: Date()), to: .standardError)
+  }
+
   private static func only(_ allowed: Set<String>, in options: [String: String], for command: String) {
     for key in options.keys.sorted() where !allowed.contains(key) {
       usageError("\(command) takes no --\(key)")
@@ -91,7 +96,7 @@ enum RelayMain {
   @MainActor
   static func run(_ arguments: RelayRunArguments) async -> Never {
     for flag in arguments.ignored {
-      line("bosun relay: ignoring \(flag), which this relay doesn't know", to: .standardError)
+      log("ignoring \(flag), which this relay doesn't know")
     }
     let options = arguments.values
     let started = Date()
@@ -174,7 +179,7 @@ enum RelayMain {
 
   private static func logOnce(_ reason: String, _ logged: inout String?) {
     guard reason != logged else { return }
-    line("bosun relay: \(reason); trying again every \(Int(RelayLock.recheck)) s", to: .standardError)
+    log("\(reason); trying again every \(Int(RelayLock.recheck)) s")
     logged = reason
   }
 
@@ -208,7 +213,7 @@ enum RelayMain {
     do {
       try LockFile.write(mine, to: paths.lock)
     } catch {
-      line("bosun relay: can't write \(paths.lock.path): \(error)", to: .standardError)
+      log("can't write \(paths.lock.path): \(error)")
     }
     terminator.handOver {
       LockFile.removeIfMine(paths.lock)

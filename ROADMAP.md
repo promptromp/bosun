@@ -350,7 +350,10 @@ watchdog has); check whether an applied change stops its finding from recurring 
 findings that came back, not yet against when their fix was applied); sandboxed on-demand reads of
 transcript excerpts; proposals as diffs to the generic prompts (reviewed as PRs); a second harness
 adapter, for Codex windows. `learn apply` checks my yes itself (`--quote`, or a yes on the phone) since
-2026-12-06, instead of a permission prompt.
+2026-12-06, instead of a permission prompt. Since 2026-12-14 a rule already applied is reworded or taken out with
+`bosun config policy replace|remove <learn-id>` on my quoted yes, as are a window in `sessions.yml` and a setting in
+`bosun.env` (design: docs/design/config.md). **Open:** a `bosun config history` view of `config-history.jsonl`, and
+an undo of one change from its backup.
 
 ### 6. Sync and sharing
 
@@ -847,7 +850,12 @@ build). Still to come: `DESIGN.md` with its generated tokens, and the Mac app (b
    - the reviews' items left for later, listed in the design note's
      [Left for later](docs/design/phone-relay.md#left-for-later).
 2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
-   there.
+   there. Done on the owner's Mac (task:2026-12-05/s5k3zh, 2026-12-05, checked again 2026-12-14 on relay
+   20261209.937): a question and a message both ways, CloudKit at login after a restart, 13 hours of polling with
+   one throttle (its 30 s wait honoured). Left: what the relay logs after a 10-minute sleep, an hour on battery with
+   the display asleep, and a minute offline. Since 2026-12-14 the relay's log dates every line and records its
+   health changes, throttles and errors (task:2026-12-14/z2fag9), so these can be read from `relay.launchd.out`; it
+   reaches the Mac with a relay build.
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):
    - History's own source checked on a device (built in D3);
    - the card at large text sizes;

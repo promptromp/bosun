@@ -16,6 +16,7 @@ commands print JSON for it, as described there.
 | `bosun settings get [--json]` / `settings set KEY=VALUE... [--replace-wake] [--json]` / `settings allow-wake [--off]` | Show or change the settings the menu bar app's Settings window shows: the days, start time, "awake until", starting at login and the update channel; also the Mac's name on the phone and the repository mask. Each change says its backup and the `settings set` that undoes it. `allow-wake`, once in Terminal, lets bosun move the Mac's wake with no password (`--off` takes that back). See [Changing settings](#changing-settings) |
 | `bosun adopt <window> <id> [--harness <agent>] [--add [--model M] [--effort E]] [--replace] [--dry-run]` / `adopt --forget <window> [--dry-run]` | Hand a conversation you started yourself (Claude Code, Codex or `agy`) to a repo window: its next start resumes it with the adoption prompt instead of starting a new one. `--dry-run` is the read-only preflight; `--add` also writes the window's `sessions.yml` entry, after a backup. Starts nothing. See [Adopting a conversation of yours](#adopting-a-conversation-of-yours) |
 | `bosun window set <window> [--model <model>\|-] [--effort <level>\|-] [--dry-run]` | Change a listed window's model or effort, in its `sessions.yml` entry, after a backup; `-` takes the key out, so the window gets the default again. Starts nothing: `bosun refresh <window>` applies it. See [Changing a window's model](#changing-a-windows-model) |
+| `bosun config policy replace\|remove (<learn-id>\|--old <text>)` / `config policy add --text <text>` / `config sessions add\|set\|remove <window> [key=value...]` / `config env set BOSUN_<NAME>=<value>...` (each `[--quote <words>] [--dry-run]`) | Change bosun's own config on your yes, so the orchestrator can make it instead of asking you to paste it: a rule in your `policy.md` (or with `--file tasks/<name>.md` a task file), a window's entry in `sessions.yml`, a setting in `bosun.env`. Prints the diff, backs the file up (`<name>.pre-config-<stamp>`), checks it, writes it and records it in `config-history.jsonl`. From an agent's session it needs `--quote` with your words from your last message. See [Changing bosun's config on your yes](#changing-bosuns-config-on-your-yes) |
 | `bosun phone report [--json]` | The report the phone relay sends the phone, as one JSON object: this Mac's status (running or stopped, the schedule, each window's activity and agent version, whether a newer bosun exists, whether the wake needs a password) and what each waiting window asks (a permission, a question or a dialog), with each orchestrator proposal that waits for your approval (kind `proposal`: at the Mac, or `answerable` for a task's acceptance, a learning change that messages no one, or `gh pr ready|merge` on your own PR, which you approve or reject on the phone behind Face ID; each card says what Approve does), and each open decision (`bosun ledger decide`) as a question with its options as buttons and room for your own words. Its status also says that this bosun takes the phone's compose (`compose`), the projects a compose may hint at, and the items you composed on the phone (open, or closed in the last day, with what they started and their thread). It only reads, also while bosun is stopped. Whether a newer bosun exists and whether the wake needs a password take a moment to learn, so a detached refresh finds them out (cached in `phone-slow.json`) and the first report leaves them out; the wake's password only with `BOSUN_WAKE=1`. It always prints JSON, so `--json` changes nothing. Design: [the phone relay](design/phone-relay.md) |
 | `bosun phone relay on [--bundle <path>] \| off \| status [--json]` | The phone relay as a launchd job. `on` checks the relay's bundle (its bundle id is the publisher's plus `.probe`, its signature whole; a warning, not a refusal, when it is not the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app` (without `--bundle`, the one placed already), writes `BOSUN_DEPLOYMENT` to `bosun.env` if it is unset, then loads the job and checks it is loaded; exit 1 refused. `off` unloads the job and removes its plist, keeping the bundle and the relay's state; quit and stop leave the relay running. `status` shows the job, the Login Items switch (`unknown` until the relay reports it) and the relay's own status, or `relay: null` with why; always exit 0. `bosun uninstall` removes the job, the bundle and the state |
 | `bosun phone answer <ask id> (--choice <label> \| --text -) [--answer <record>] [--json]` | Types the phone's answer into the window that waits at that ask (the report's id), only while it still does: it reads the ask again just before the first key and checks the screen before every key. `--choice` is exactly one of the ask's own labels; `--text -` (stdin) is for a prompt that takes text, on Claude Code's permission No and then the text as a new prompt of its own. Text is noted as bosun's paste, never as the phone's. On a Claude Code window launched with `BOSUN_PHONE_BRIDGE` (on while the relay is), a question or a Bash command is answered through the window's own PermissionRequest hook instead, with no keys (`bosun hook decide`). Exit 0 answered, 1 another answer held the lock, 2 usage, 3 gone or changed (`partial` once a key was pressed; never retried), 4 refused (a dialog, a proposal the phone may not answer, a label not among the ask's, text where none is taken). A proposal's id takes `--choice Approve` or `Reject`, which bosun records in the ledger itself (a task accepted or declined; a call approved for the orchestrator to make once, or dropped; a learning change approved for the orchestrator to apply, or rejected as `bosun learn reject` does), with `--answer`, the phone's record, when given; A proposal's id with `--text -` (the phone's Other…) is your words about it, at most 1,500 characters: a phone note on the item, sent on to the orchestrator, never an approval. A decision's id takes `--choice` with one of its options, or `--text -` for your own words: the decision is recorded as decided, the orchestrator told, and nothing approved. For a proposal or a decision, 1 is the ledger refusing writes during an update and 3 changed or settled meanwhile. With `--json`, one object on every exit, with a fixed `reason` on 3 and 4 (`gone`, `changed`, `unverifiable`, `text-not-sent`, `error`, `kind-not-answered`, `label-unknown`, `text-refused`), never screen text; its `confirmed` means the window stopped waiting within 5 s, or for a text answer that the prompt was sent |
@@ -673,6 +674,51 @@ bosun refresh my-synth                                      # applies it, once t
   - while `bosun update` runs.
 
   It holds the windows lock and `bosun init`'s lock, as `bosun adopt` does.
+
+## Changing bosun's config on your yes
+
+`bosun config` makes a change you asked for to bosun's own config files, so that the orchestrator can make it on
+your yes rather than ask you to paste it. It changes only the config folder (`$BOSUN_CONFIG_DIR`): your
+`policy.md` and the task files in `tasks/`, `sessions.yml` and `bosun.env`.
+
+```bash
+bosun config policy replace 'learn:2026-12-12/25q7wt' --dry-run --text - <<'EOF'
+- A no on one item of a plan holds that item only, never the others.
+EOF
+bosun config policy remove --old 'Always say which PR.' --file tasks/_common.md
+bosun config sessions add acme-web dir=~/src/acme-web effort=high
+bosun config sessions set acme-web model=sonnet effort=          # effort= takes the key out
+bosun config env set BOSUN_CHECKIN_MINUTES=45
+```
+
+- **policy:** `replace` rewords the rule under a `<!-- <learn-id> (bosun learn) -->` marker (the marker stays; the
+  rule is the paragraph under it, up to the first blank line, and its new text is one paragraph too), or the text
+  given with `--old`, which must be there exactly once; `remove` takes it out (the marker too); `add` appends a rule
+  of its own. `--text -` or `--old -` reads the text from stdin. `--file tasks/<name>.md` changes a task file instead
+  of `policy.md`, one that is there: a new task file would add or replace a task type, which stays yours.
+- **sessions:** add a window (`dir=` needed), set its `dir`, `harness`, `model` or `effort` (`key=` takes one out),
+  or remove it. Every other line and comment is kept, and it writes only when the file, read back as bosun reads it,
+  is what it was with that one change. `connectors` and `plugins` stay yours to edit by hand. A window `bosun adopt
+  --add` listed is changed with `bosun window set` and removed with `bosun adopt --forget`. `bosun refresh <window>`
+  applies a change; `bosun start` starts a new window.
+- **env:** a setting bosun knows (`examples/generic/bosun.env`), never a secret (a key named `..._TOKEN`, `_KEY`,
+  `_PASSWORD` and the like); the value is written double-quoted, so the shell only reads it. The days, the start time and the other keys of `bosun settings set` go through that command,
+  which also reloads the jobs and moves the wake.
+- **What it does:** prints the diff (a secret's value and a webhook's URL masked, and for `bosun.env` only the
+  changed lines); `--dry-run` stops there. Otherwise it backs the file up beside itself
+  (`<name>.pre-config-<stamp>`), checks the new text (`bosun.env` parsed by bash, `sessions.yml` read back), writes
+  it whole and records the change in the state folder's `config-history.jsonl`: when, the file, the diff, the
+  backup and whose yes.
+- **Your yes, from an agent's session:** the orchestrator passes `--quote '<your words>'`, which must be your
+  own words in your last message in its session, as typed (checked as for `bosun ledger approve`: never words
+  bosun pasted, or a message from the phone). From a terminal no quote is needed. From an agent's session it sets only the
+  settings listed as the orchestrator's (models and efforts, check-ins, events, the watchers' and learning's
+  settings, limits and timeouts); those that widen what the agents may do, what bosun runs or what it spends
+  (approvals, standing classes, flags, connectors, plugins, programs, folders, budgets and the like) you set yourself.
+- **Refused**, one line on stderr and nothing written: a file outside the config folder (a link out of it
+  included), `setup.sh` and the knowledge base, a change it cannot make with certainty, and while `bosun update`
+  runs. It holds the windows lock, as `window set` does, and `bosun init`'s, as `settings set`, `adopt` and `window
+  set` do (exit 75 while one of them runs).
 
 ## Changing settings
 

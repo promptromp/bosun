@@ -164,7 +164,7 @@ WRITE_VERBS = {
     "write",
 }
 COMMAND_SEPARATORS = {"&&", "||", ";", "|", "&", "\n", "(", ")"}
-TEXT_COMMANDS = {"delegate", "send"}
+TEXT_COMMANDS = {"delegate", "send", "config"}
 # Ledger subcommands whose text often quotes other people (a reply, a reply on the phone, an outgoing message,
 # a task's title and ask, a decision's question, options and my answer, a link's via, a fold's note, a
 # ticket's status and title as the tracker shows them).
@@ -1248,11 +1248,11 @@ def carries_text(words: list[str]) -> bool:
 
 
 def text_command_risk(words: list[str], command: str) -> str | None:
-    """bosun delegate/send (or a ledger command carrying someone's text) whose text would run
+    """bosun delegate/send/config (or a ledger command carrying someone's text) whose text would run
     a command substitution."""
     if carries_text(words) and runs_substitution(command):
         return (
-            "text passed to bosun delegate/send, to ledger reach-out/ask/replied/propose/approve/"
+            "text passed to bosun delegate/send/config, to ledger reach-out/ask/replied/propose/approve/"
             "spawn/link/unlink/fold/ticket-sync, or to kg add-entity/propose/supersede/confirm/reject/batch "
             "(its --name, --alias, --summary, --value or --quote), must not be able to run commands. "
             "This checks the "
