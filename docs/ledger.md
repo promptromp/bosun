@@ -30,8 +30,8 @@ Every item has a kind, and its id says what it is:
 | Your pull request | `mypr:<owner>/<repo>#<n>` | Your own pull request, followed until it is merged or closed |
 | Mention | `slack:<channel>/<ts>` | Any other Slack mention that may need you |
 | Task | `task:<YYYY-MM-DD>/<id>` | Work we decided to do that has no pull request or page of its own yet |
-| Outreach | `out:<parent-id>/<id>` | Something we asked someone, and wait on |
-| Decision | `decision:<parent-id>/<id>` | A choice only you can make, with its options; it reaches your phone |
+| Outreach | `out:<parent-id>/<id>`, or `out:<YYYY-MM-DD>/<id>` when it belongs to no item | Something we asked someone, and wait on |
+| Decision | `decision:<parent-id>/<id>`, or `decision:<YYYY-MM-DD>/<id>` when it belongs to no item | A choice only you can make, with its options; it reaches your phone |
 | Ticket | `jira:<KEY>-<n>`, `ghissue:<owner>/<repo>#<n>` | An issue in your tracker, mirrored read-only |
 | Workstream | `ws:<slug>` | A time-bound effort that groups items, such as "Widget search" |
 | Project | `proj:<slug>` | Something you work on that lasts, and the repos it lives in |
@@ -83,7 +83,7 @@ stateDiagram-v2
 ```
 
 `applied` means the reply reached the work that waited on it. `no-reply` is giving up after the last
-nudge, and a late reply still counts.
+nudge, and a late reply still counts. From any state it can be `dropped`.
 
 A decision, a choice only you can make, waits for your answer the same way:
 
@@ -233,10 +233,12 @@ You rarely type these. The orchestrator and the agents use them, and they are ha
 
 | Command | Shows |
 |---|---|
-| `bosun ledger list` | Open items, with their state and what each waits on |
+| `bosun ledger list --open` | Open items, with their state and what each waits on |
 | `bosun ledger show <id>` | One item: its fields, history and links |
 | `bosun ledger tree <id>` | Where an item came from and what came of it |
 | `bosun ledger kinds` | Every kind, with its states and rules |
+| `bosun ledger decisions` | Decisions waiting for your answer, or for it to reach the work |
+| `bosun ledger outreach --open` | What we asked other people, with its messages and how long we have waited |
 | `bosun ledger tickets --mismatch` | Where tickets and the work disagree |
 | `bosun ledger summary --ws <ws>` | A stand-up draft for one workstream |
 | `bosun ledger project list` | Projects, with their repos and how many items each holds |
@@ -250,21 +252,19 @@ the links.
 
 ### What the ledger keeps
 
-- **Items** with stable ids: `review:<owner>/<repo>#<n>`, `td:<page-id>`, `mypr:<owner>/<repo>#<n>`,
-  `slack:<channel>/<ts>`, outreach `out:<parent-id>/<id>`, decisions `decision:<parent-id>/<id>`, learning
-  proposals `learn:<YYYY-MM-DD>/<id>`, tasks `task:<YYYY-MM-DD>/<id>`, tickets `jira:<KEY>-<n>` or
-  `ghissue:<owner>/<repo>#<n>`, workstreams `ws:<slug>`, and projects `proj:<slug>`.
-  Each kind has a state machine (`bosun ledger kinds`), and a move it does not allow is refused. The date in a task,
-  outreach or learning id is the UTC day it was made, and `<id>` is six characters such as `7k2m9q`, hashed from this
-  Mac's replica id and where the ledger's journal is (for learning, from the finding and the run), so two Macs never
-  make the same id and a pruned one never comes back. Copy ids from what the command printed. Ids made before,
-  ending in a number (`task:2026-10-15/1`), stay valid. Each item keeps its last 200 history entries; the journal
-  keeps all of them.
-- **Links** between items (`spawned_from`, `produces`, `blocked_by`, `duplicate_of`, `folded_into`, `tracks`,
-  `part_of`, `in_project`, `relates_to`), stored once and read both ways.
+- **Items**, with the ids in [the table above](#what-goes-in-it). The date in a task, outreach, decision or
+  learning id is the UTC day it was made, and `<id>` is six characters such as `7k2m9q`, hashed from this Mac's
+  replica id and where the ledger's journal is (for learning, from the finding and the run), so two Macs never make
+  the same id and a pruned one never comes back. Copy ids from what the command printed. Ids made before, ending in
+  a number (`task:2026-10-15/1`), stay valid. Each item keeps its last 200 history entries; the journal keeps all of
+  them.
+- **Links** between items ([the table above](#links-where-work-came-from-and-what-came-of-it)), stored once and
+  read both ways.
 - **Sources:** every processed Slack message, by its link. A message still in tomorrow's scan window is recognised
   and skipped.
-- **Proposals:** actions waiting for your approval, which survive the daily restart.
+- **Proposals:** actions waiting for your approval, which survive the daily restart. One you said yes to on a
+  condition ("yes, once X") is kept as that: `ledger list` shows it apart, at the end, as approved once X, not as
+  waiting on you ([Permissions](permissions.md#approvals-approve-once-in-chat)).
 - **Runs:** when each chores mode last ran, which sets the check-in's scan window.
 - **Delegations and reports:** `bosun delegate` records which window works on an item (and the task's header, so the
   task can be sent again), and `delegate --update` sends that window addenda framed with the item's id. Repo windows

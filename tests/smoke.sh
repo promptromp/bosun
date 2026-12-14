@@ -10,7 +10,8 @@
 # The checks are in sections, each begun by `section <id> "<name>" [needs <id>,...]`, in the order they
 # run. --list prints the ids and names. --only runs the shared setup and the sections named (and, in file
 # order, the ones they need) and nothing else, to iterate on one area in seconds (a few minutes with
-# prerequisites); its summary says it was a partial run. Before committing, run the whole suite once: CI and the pre-push hook always do.
+# prerequisites); its summary says it was a partial run. No whole run by hand before a pull request: the pre-push
+# hook runs the sections the change reaches, and the merge queue what it leaves (docs/development.md).
 # -x (--exitfirst) stops at the first failing check, after its FAIL line, and the summary says in which section
 # and check; the temporary folders and the tmux servers are cleaned up as always. Exit 1.
 # --last-failed (--lf) runs only the sections whose last result was a failure (and, as for --only, the ones
@@ -18,8 +19,8 @@
 # tests/.smoke-cache/sections (git-ignored, per checkout; best effort, a run never fails over it), and a partial
 # run changes only the sections it ran. With none recorded as failed it says so and exits 0. It does not combine
 # with --only; it combines with -x and --with-unit. Checks outside any section (the unit tests of --with-unit,
-# the last check on the repository) are not recorded. While iterating: --only, --last-failed, -x; before
-# committing, one full run with none of them (CI and the pre-push hook run the full suite).
+# the last check on the repository) are not recorded. While iterating: --only, --last-failed, -x; then push (the
+# pre-push hook runs the sections the change reaches, CI's merge queue the same and its nightly run the whole suite).
 # --changed <git ref> runs only the sections the change since the merge-base of <ref> and HEAD can reach (committed,
 # staged, unstaged and untracked files), each section's `covers` and tests/smoke_selection.txt being what that goes by
 # (tools/smoke_select.py: its docstring has the rules; this file is read section by section), and prints which file

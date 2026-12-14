@@ -4,7 +4,8 @@
 # Work-item ledger for the bosun orchestrator: stable ids, per-kind state machines,
 # processed-source bookkeeping and pending proposals that need human approval.
 #
-#   list [--open] [--kind K] [--proposals]       table of items (@window: where it was delegated;
+#   list [--open] [--kind K] [--proposals] [--ws W] [--project P]
+#                                                table of items (@window: where it was delegated;
 #                                                "waiting on out:...": open outreach it waits on)
 #   show <id>                                    one item as JSON
 #   upsert <id> [--kind K] [--title T] [--url U] [--field k=v ...]
@@ -57,12 +58,11 @@
 #                                                same proposal with a new recap only replaces it
 #   approve <id> --quote '<my exact words>'      I approved the pending proposal's action spec in
 #                                                chat: the guard lets exactly that call through,
-#                                                once, while my words say yes in the session: in
-#                                                a prompt with no negation or question, all of it
-#                                                with an approving phrase or a bare choice, or 8+
-#                                                characters of its whole words with an approving
-#                                                phrase (refused here when they do not, from the
-#                                                session)
+#                                                once. The quote must be my words in this session,
+#                                                typed after the proposal: all of one prompt, or 8+
+#                                                characters of its whole words, outside text in
+#                                                quotation marks (refused here otherwise). Whether
+#                                                they say yes is the orchestrator's judgment
 #                                                (BOSUN_APPROVALS_ENABLED; docs/design/approvals.md)
 #   approve <id> --quote '<my words>' --once '<condition>'
 #                                                my yes on a condition ("yes, once X"), my words
@@ -210,8 +210,9 @@
 #                                                --evidence 'user: ...'; delegate then -> delegated
 #   link <id> <rel> <other-id> [--via V]         rel: spawned_from, produces, blocked_by,
 #                                                duplicate_of, folded_into, tracks (<other-id> a
-#                                                ticket, created if new), relates_to. Refuses unknown
-#                                                ids, self-links and cycles
+#                                                ticket, created if new), relates_to, part_of (a
+#                                                workstream, below), in_project (a project, below).
+#                                                Refuses unknown ids, self-links and cycles
 #   unlink <id> <rel> <other-id>
 #   fold <id> --into <other-id> [--note N] [--force-closed-target] [--force-open-outreach]
 #                                                <id>'s work goes on as part of <other-id> (e.g. in
@@ -284,6 +285,19 @@
 #                                                --journal also the journal's rebuild against
 #                                                ledger.json (conflicts, items that differ, a
 #                                                position that does not match). Exit 1 on findings
+#   project add <name> [--title T] [--area <knowledge entity>] [--alias A ...] [--repo <owner/repo> ...]
+#          [--active --note N] [--quote '<my words>']
+#                                                a project (proposed until I say yes: --active, or
+#                                                set-state, from a terminal or with my words quoted)
+#   project list [--all]                         projects (archived ones with --all) and their counts
+#   project show <project>                       fields, repos and items
+#   project set-state <project> proposed|active|paused|archived --note N [--quote '<my words>']
+#   project alias <project> <alias> [--remove]
+#   project add-repo <project> <owner/repo> [--quote '<my words>']
+#   project remove-repo <project> <owner/repo>
+#   link <id> in_project <project>               the project an item or a workstream belongs to
+#   list --project <project>                     only the items in that project
+#
 #   Resolution order: part_of > inherited (spawned_from, produced_by, outreach parent, then folded
 #   into) > a tracked ticket whose epic a workstream names > rules in
 #   $BOSUN_CONFIG_DIR/workstreams.json and a workstream's channel > unassigned. `show` says

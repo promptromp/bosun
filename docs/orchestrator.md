@@ -29,8 +29,8 @@ hands to repo windows, and how to steer it.
   [`bosun config`](commands.md#changing-bosuns-config-on-your-yes), quoting your yes from your last message; it
   shows you the diff first unless your message gave the exact change.
 
-It may hand tasks to repo windows whatever agent runs in them, Claude Code, [Codex](configuration.md#running-repo-sessions-on-codex)
-or Antigravity.
+It may hand tasks to repo windows whatever agent runs in them, Claude Code,
+[Codex](configuration.md#running-repo-sessions-on-codex) or Antigravity.
 
 <details class="note" markdown>
 <summary>What it may read of bosun itself</summary>
@@ -47,15 +47,20 @@ Each day's conversation starts with `/bosun:chores morning`, and the check-ins r
 procedure is `orchestrator/plugin/commands/chores.md`, in the same steps:
 
 - **0. Orient:** record the run (`ledger mark-run`, which also prints where the Slack scan starts), read `bosun
-  context`, and the reports repo windows filed since the scan window began; work you asked a repo window for
-  that is on no ledger item becomes a proposed task.
+  context`, and the reports repo windows filed since the scan window began; work you asked a repo window for that
+  is on no ledger item becomes a proposed task. An idle repo window whose last reply asks you something is listed
+  under *Needs your approval*, and a choice it asks you to make is recorded as a [decision](#decisions-for-you).
 - **1. Slack:** mentions and DMs in the scan window. Each message is checked against the ledger (`seen`) and
   classified as `pr-review`, `td-review`, `my-pr`, `mention` or `fyi`.
-- **2. Review requests:** it reads their state on GitHub. If you already reviewed, it marks them `reviewed`;
-  otherwise it hands them to the repo window, which posts the review with inline comments and approves when
-  nothing blocks merging, or proposes opening a window for it.
+- **2. Review requests:** it reads their state on GitHub. If you already reviewed, it marks them `reviewed`; if
+  someone else already approved and the ask names nothing specific, `dismissed`; otherwise it hands them to the
+  repo window, which posts the review with inline comments and approves when nothing blocks merging, or proposes
+  opening a window for it.
 - **3. Tech design reviews:** it reads the Confluence page, drafts comments, and proposes posting them.
-- **4. Your open pull requests** (found with `bosun my-prs`, checked with `gh` and `bosun pr-threads`):
+- **4. Your open pull requests** (found with `bosun my-prs`, checked with `gh` and `bosun pr-threads`; `bosun
+  review-watch` names reviews that came in since the last hand-over, `bosun queue-watch` merges that left the merge
+  queue, and `bosun ledger pre-approvals` the pull requests you [approved ahead of
+  time](permissions.md#approving-ahead-of-time)):
   - changes requested: the repo window pushes fixes and answers every thread that waits for you; once none is
     left, the orchestrator proposes re-requesting review, with the thread counts per round
   - approved and green: it proposes a squash-merge
@@ -71,9 +76,16 @@ procedure is `orchestrator/plugin/commands/chores.md`, in the same steps:
   tools, and where a ticket and the work disagree, the exact change is proposed
   ([External tickets](#external-tickets)).
 - **8. Report:** the reply is grouped as *Needs your approval* (numbered, with exact text, including earlier proposals
-  you have not answered and [learning](learning.md#learning)'s), *Handled automatically* and *FYI*. You answer "1
-  and 3 yes, 2 skip". On a Monday morning it also offers a stand-up draft per active
-  [workstream](#workstreams-what-an-item-is-for).
+  you have not answered, open [decisions](#decisions-for-you) and [learning](learning.md#learning)'s), *Handled
+  automatically* and *FYI*. You answer "1 and 3 yes, 2 skip". A yes on a condition ("yes, once the connector is
+  on") is listed under FYI as approved once that condition, and is not asked again
+  ([Permissions](permissions.md#approvals-approve-once-in-chat)). On a Monday morning it also offers a stand-up
+  draft per active [workstream](#workstreams-what-an-item-is-for).
+
+A proposal can carry a recap: `bosun ledger propose '<id>' '<action>' --recap -` with up to four lines (what it is
+and why, what each answer leads to, the recommendation, what happens without an answer; at most 400 characters).
+`ledger list` prints it under the proposal, your phone shows its first line on the card and all of it on the
+request's page, and the orchestrator repeats that same recap when it lists the proposal again.
 
 With `BOSUN_ORCHESTRATOR_MORNING_CHORES=0` the day's conversation starts idle instead, and the chores run only when
 you or a check-in ask for them.
@@ -151,13 +163,14 @@ cannot drift. `bosun delegate --list` shows the types:
 | New work for me | work in a git worktree, push a new branch, open a draft PR; mark that PR ready for review once it judges it ready (CI green on its last push, every test or check the task asked for passed, nothing left for --open) | request reviewers, merge, post in Slack |
 | Review someone else's PR | post one review with inline comments; APPROVE if nothing blocks merging, otherwise COMMENT; skip a PR that is merged, closed or already approved by someone else, unless the ask names something specific | request changes, push to the PR branch, merge, post in Slack |
 
-A repo window marks its own draft pull request ready for review once it judges it ready: CI green on its last push,
-every test or check the task asked for passed, nothing left open; its report says whether it did. Marking it ready lets
-GitHub ask the code owners. Asking anyone else stays with you: the orchestrator proposes the Slack message, with the exact
-text, and marking the pull request ready when the window left it a draft. No task merges, force-pushes, pushes to the default branch
-or posts in Slack, Jira or Confluence. The orchestrator hands over `review` and `fix-my-pr` tasks on its own; other
-work (a Slack ask for a code change, say) only once you ask or approve, and so does handing an item over again
-before its window reported, or moving it to another window. Each window reports with `bosun ledger report`.
+A repo window marks its own draft pull request ready for review once it judges it ready: CI green on its last
+push, every test or check the task asked for passed, nothing left open; its report says whether it did. Marking it
+ready lets GitHub ask the code owners. Asking anyone else stays with you: the orchestrator proposes the Slack message,
+with the exact text, and marking the pull request ready when the window left it a draft. No task merges,
+force-pushes, pushes to the default branch or posts in Slack, Jira or Confluence. The orchestrator hands over
+`review` and `fix-my-pr` tasks on its own; other work (a Slack ask for a code change, say) only once you ask or
+approve, and so does handing an item over again before its window reported, or moving it to another window. Each
+window reports with `bosun ledger report`.
 
 **A file with a task.** When you give the orchestrator a screenshot or a file for a task (a pasted image, which
 Claude Code keeps under `~/.claude/uploads/`, or any path outside the window's folder), it hands it over with
@@ -185,15 +198,20 @@ the unit tests check that its ledger steps are valid (`tests/unit/test_delegate.
 **Your own rules.** To adapt the orchestrator to your team without forking, put files in your config folder:
 `policy.md` is appended to the orchestrator's policy; `tasks/<type>.md` adds a task type (in the format of
 `orchestrator/tasks/`; a file named like a built-in type replaces it); and `tasks/_common.md` adds rules to every
-task (the built-in shared rules always stay). `bosun doctor` lists the ones in use.
+task (the built-in shared rules always stay). `bosun doctor` lists the ones in use. A task file's front matter can
+also set the `model` and `effort` the task runs at. With bosun's task files, a Claude Code window already running
+takes a review or an investigation in a subagent, at the effort the [effort
+policy](configuration.md#effort-for-subagents-the-effort-policy) picks, and fixes and new work in its own
+conversation. `bosun delegate --model` or `--effort` overrides that for one hand-over.
 
 **Folder trust.** Claude Code shows a trust prompt the first time it opens a repository (trusting a parent folder
 does not cover it), and has no setting or flag to skip it; only headless `-p` runs skip it. An unattended start
 would stop there. `bosun trust <dir>` records the same entry each agent in use writes when you accept the prompt
 (Claude Code: `hasTrustDialogAccepted` in `~/.claude.json`; Codex: `trust_level` in `~/.codex/config.toml`; both
-internal formats), for git repos inside the repo mask. `bosun send --new|--start` (and so `delegate --new|--start`)
-call it for their folder (`BOSUN_TRUST_MASKED_REPOS=1`); outside the mask they fail at once with the command to
-run. `bosun doctor` checks every window's folder.
+internal formats; Antigravity needs none, as each launch trusts its folder), for git repos inside the repo mask.
+`bosun send --new|--start` (and so `delegate --new|--start`) call it for their folder
+(`BOSUN_TRUST_MASKED_REPOS=1`); outside the mask they fail at once with the command to run. `bosun doctor` checks
+every window's folder.
 
 ## Waiting on someone: outreach
 
@@ -265,31 +283,26 @@ follow-up, counted as a nudge; an `fyi` item goes straight on to `applied`), `re
 ## Decisions for you
 
 A choice between options that only you can make (two ways to do the work, an open point of a report, a question a
-window has for you) is a **decision** item, `decision:<parent-id>/<id>`, not outreach. A repo window records it
-when it cannot go on without you, and the orchestrator records one for a choice a report or a window's last reply
-leaves you without one:
+window has for you) is a **decision** item, `decision:<parent-id>/<id>` (`decision:<YYYY-MM-DD>/<id>` when it
+belongs to no item), not outreach. A repo window records it when it cannot go on without you, and the orchestrator
+records one for a choice that a report or a window's last reply puts to you, when no open decision covers it:
 
     bosun ledger decide '<item id>' --subject 'Round per line or once on the total?' \
       --option '6a: per line, then total' --option '6b: total first, round once' --details '<what each leads to>'
 
 It takes 2 to 6 options, each a short label of at most 40 characters (the phone's buttons; the rest goes in
-`--details`, the decision's recap, whose first line your phone shows on its card), or none, for a question only you
-can answer in your own words (a budget, a name). `--recommend '<option>'` names the option the orchestrator
-recommends: the phone stars it and offers it in one tap.
-
-A proposal carries a recap too: `bosun ledger propose '<id>' '<action>' --recap -` with up to four lines (what it is
-and why, what each answer leads to, the recommendation, what happens without an answer; at most 400 characters).
-`ledger list` prints it under the proposal, your phone shows its first line on the card and all of it on the
-request's page, and the orchestrator repeats that same recap when it lists the proposal again. A decision without
-options:
+`--details`, the decision's recap, whose first line your phone shows on its card). `--recommend '<option>'` names
+the option the orchestrator recommends: the phone stars it and offers it in one tap. A question only you can answer
+in your own words (a budget, a name) takes no options:
 
     bosun ledger decide '<item id>' --subject 'What budget for the paid live runs?' --details '<what they cost>'
 
- It reaches your phone at once with the relay on: a card with its options as buttons, where you can also
-answer in your own words, by voice or typed ([the phone app](phone-app.md#waiting)). The orchestrator also lists it under **Needs your approval** until you
-answer. Your answer, in chat or on the phone, makes it `decided`, and the orchestrator hands it to the window holding
-the work with `bosun delegate --update '<decision id>'`, which marks it `applied`. Your answer approves nothing: a
-message or call it leads to is still proposed to you. `bosun ledger decisions` lists the ones not yet applied.
+A decision reaches your phone at once with the relay on: a card with its options as buttons, where you can also
+answer in your own words, by voice or typed ([the phone app](phone-app.md#waiting)). The orchestrator also lists it
+under **Needs your approval** until you answer. Your answer, in chat or on the phone, makes it `decided`, and the
+orchestrator hands it to the window holding the work with `bosun delegate --update '<decision id>'`, which marks it
+`applied`. Your answer approves nothing: a message or call it leads to is still proposed to you. `bosun ledger
+decisions` lists the ones not yet applied.
 
 The work waits on its decision until then: `ledger list` shows `waits on decision <id> (open)` on it, the console
 lists the open ones under **Needs you** and the work as waiting on it, and the ledger refuses to finish the work while
@@ -305,7 +318,7 @@ handed over under its own id.
 
 | State | |
 |---|---|
-| `proposed` | `ledger spawn [<from-id>] --title --ask [--via <permalink or 'user: ...'>] [--requester] [--repo] [--blocks]` records it; an exact repeat is unchanged, and a similar open task from the same source is a warning |
+| `proposed` | `ledger spawn [<from-id>] --title --ask [--via <permalink or 'user: ...'>] [--requester] [--repo] [--area] [--done-when] [--blocks]` records it; an exact repeat is unchanged, and a similar open task from the same source is a warning |
 | `accepted` | only on your word: `--evidence 'user: <what you said>'` is required, so a colleague's message never accepts work; it closes the task's pending proposal |
 | `delegated` | `bosun delegate new-work --id <task id>` (it refuses a task you did not accept, and an outreach id as the work item) |
 | `done` | what it produced landed (its pull request merged; `ledger tree` says so), or its report answered the ask |
@@ -317,8 +330,8 @@ approval*. Repo windows spawn the follow-ups they find, and never start them. Ne
 directly, which no item covers, the window records itself before it starts: it spawns the task with your words as
 `via`, accepts it on them and marks itself `working` on it. A Claude Code window has that rule from its launch
 (`orchestrator/repo-window.md`, its system prompt); a Codex or agy window, with its first task (`_common.md`). If one
-slips past (what you typed is recorded on no
-item), the next chores run spawns a task for it and proposes accepting it as that window's work.
+slips past (what you typed is recorded on no item), the next chores run spawns a task for it and proposes accepting
+it as that window's work.
 
 **Links** are stored once, on the item they start from, and read both ways: `spawned_from`, `produces`,
 `blocked_by`, `duplicate_of`, `folded_into`, `tracks`, `part_of`, `in_project` and `relates_to`

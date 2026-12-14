@@ -3,7 +3,8 @@
 #
 # Raise new reviews on my open PRs: for each open my-pr item in addressing, awaiting-review or
 # approved (or the --id ones), read the PR (read-only, as `bosun pr-threads` does) and find
-# reviews by people other than the author (never bots), with changes requested or comments, after the
+# reviews by people other than the author (bots only when BOSUN_REVIEWER_BOTS names them; their review is
+# never an approval), with changes requested or comments, after the
 # item's last hand-over to a repo session (for an item not in addressing: or its last report) and
 # after it was created. Each is recorded once on the item as a `review-arrived` history entry (no
 # state change) and, with BOSUN_EVENTS_ENABLED=1, queued as a `review` event for the

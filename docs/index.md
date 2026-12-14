@@ -134,8 +134,8 @@ your review.</li>
 <li markdown>**Every evening, corrections.** Bosun reads the day's sessions and the ledger, finds a stalled task, a
 message sent twice or a missing rule, and proposes the fix with its evidence. You approve what it learns.</li>
 <li class="is-next" markdown><span class="bx-next">Next</span>**One ontology for the whole organization.** The
-ledger and the ontology are journals that Macs can merge. Sync for one person comes first, then a team board and
-a shared ontology: what one team's agents learn, every team's agents start from.</li>
+ledger and the ontology are journals, built so that Macs can merge them. Sync for one person comes first, then a
+team board and a shared ontology: what one team's agents learn, every team's agents start from.</li>
 </ul>
 
 ??? note "The chart in words"
@@ -185,9 +185,10 @@ while it waits on someone.</li>
     which ticket tracks it (`tracks`), and what holds it up (`blocked_by`). A request made twice is
     recorded once (`duplicate_of`), and a small ask done inside a bigger one says so (`folded_into`).
 
-    Jira issues and GitHub issues are mirrored read-only. Bosun never moves a ticket itself; it
-    tells you where a ticket and the work disagree. Here, EXP-12 says Done while its pull request
-    is still waiting for review. [The ledger](ledger.md) has the whole picture.
+    Jira issues and GitHub issues are mirrored read-only. Bosun never moves a ticket on its own:
+    where a ticket and the work disagree, it proposes the exact change for your yes. Here, EXP-12
+    says Done while its pull request is still waiting for review. [The ledger](ledger.md) has the
+    whole picture.
 
 </section>
 
@@ -202,7 +203,8 @@ console lists it, next to what bosun proposes to do.</p>
 <div class="bx-example__story" markdown>
 
 <ol class="bx-steps bx-steps--stacked" markdown>
-<li markdown>**Open the console** with `bosun console`, or answer from your phone.</li>
+<li markdown>**See what waits** in the console (`bosun console`), and answer the orchestrator in your own words, at
+your desk or from your phone.</li>
 <li markdown>**Approve the exact action.** A message is approved as written, to that person, in that
 place. Change a word and it asks again.</li>
 <li markdown>**It goes on its way,** and the item's history records what you approved, and when.</li>

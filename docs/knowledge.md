@@ -39,7 +39,8 @@ bosun kg context --for releases         # a small cited pack of confirmed facts
 `bosun kg batch` lists what waits for you as one batch: grouped by entity and axis, the groups that prevent rework
 first, at most 10 groups, 8 facts a group and 40 facts a day (`BOSUN_KNOWLEDGE_BATCH_CAP`,
 `BOSUN_KNOWLEDGE_GROUP_FACTS`, `BOSUN_KNOWLEDGE_BATCH_FACTS`). You answer it in one line: "confirm all except 2b"
-leaves 2b proposed, only "reject 2b" rejects it, and "confirm 1-3" takes a range. The same batch can be answered in
+leaves 2b proposed, only "reject 2b" rejects it, "confirm 1-3" takes a range, and "skip 4" leaves a group for a
+later batch, as every fact you do not answer is left. The same batch can be answered in
 the console's review page (`#/knowledge/review`). A proposal nobody reviews expires after 30 days, unless something
 observes it again.
 
@@ -93,7 +94,7 @@ against a hostile agent, which can escape the process-tree walk.
 | `kg search "<text>"` | The entities a question or a phrase is about, best first |
 | `kg context --for <entity\|repo\|topic>` | A small pack of confirmed, current facts, each citing its id and source: what a task's brief carries |
 | `kg facts <entity> --as-of <date>` | What held on a date |
-| `kg neighbors <entity>` | What lies one link away |
+| `kg neighbors <entity>` | What lies one link away (`--hops N`, at most 3) |
 
 - **Who and where in one lookup.** `kg lookup` says where each person or team that reviews, owns or approves an
   entity prefers to be asked, on their `reviews` line (else their first `owns` or `approves` line): their own
@@ -139,6 +140,8 @@ against a hostile agent, which can escape the process-tree walk.
 - **About a person, only work facts:** role, team, title, timezone, stated working hours, preferred channels, what
   they review, own or approve, and stated work preferences. Anything else is refused, and so is anything inferred
   about a person.
+- **Identifiers** (a person's or team's Slack, GitHub or Jira id, for mentions) are recorded apart with `kg identify
+  <person|team> slack|github|jira|other <id>`. They are restricted: never in a pack or the console.
 - **Two timelines.** Facts are never edited or deleted when they change: `kg supersede` closes one (`valid_to`,
   `superseded_by`), and `kg facts <entity> --as-of <date>` shows what held then.
 
@@ -151,8 +154,9 @@ such a file.
 
 ## Keeping it healthy
 
-- **`kg lint`** reports contradictions, stale facts (older than `BOSUN_KNOWLEDGE_STALE_DAYS`, 180), orphans, alias
-  collisions and expired proposals.
+- **`kg lint`** reports contradictions, stale facts (not observed for `BOSUN_KNOWLEDGE_STALE_DAYS`, 180), orphans,
+  alias collisions, merge suggestions, expired proposals and person facts due for deletion (`--strict`: exit 1 on
+  any). `kg stats` gives the counts `bosun doctor` shows.
 - **`kg validate`** checks the files against the journal they are rebuilt from (`--json` for scripts; exit 1 on any
   finding). `bosun doctor` runs it and shows the counts: damage, a position that does not match or a rebuild that
   differs fails, since writes are refused or data is at risk; a conflict, an update waiting for its fact, an outside
