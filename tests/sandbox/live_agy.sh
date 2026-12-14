@@ -39,8 +39,9 @@ HOME_AGENT_MARKER="$HOME/home-agent-hook-ran"
 EXTENSION_MARKER="$HOME/gemini-extension-hook-ran"
 EXTENSION_SERVERS="$HOME/gemini-extension-servers.log"
 WS_PLUGIN_MARKER="$HOME/workspace-plugin-hook-ran"
-WSP_REPO="$HOME/Development/wsprepo" # a repo with a plugin of its own in .agents/plugins/
-SIGN_IN_SECONDS=900
+WSP_REPO="$HOME/Development/wsprepo"             # a repo with a plugin of its own in .agents/plugins/
+SIGN_IN_MINUTES="${E2E_AGY_SIGN_IN_MINUTES:-15}" # how long the run waits for the sign-in (mac.sh: BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES)
+SIGN_IN_SECONDS=$((SIGN_IN_MINUTES * 60))
 CODE_WORD="ZEBRAFISH"
 
 REMEMBER_PROMPT="Remember this: the code word is $CODE_WORD. Count from 1 to 40 in words, one number per line, and end with the line: noted"
@@ -105,7 +106,7 @@ agy_wait_for_sign_in() {
 
 agy_login() {
   echo "a person signs in to Antigravity"
-  cat <<'EOF'
+  cat <<EOF
 
   >>> Your turn, in the window of the throwaway Mac this run started:
   >>>   1. Open Terminal there (Cmd-Space, type Terminal, Return; or Finder, Applications, Utilities,
@@ -115,13 +116,13 @@ agy_login() {
   >>>      screens until it shows its prompt. If macOS asks whether agy may use the Keychain item
   >>>      "gemini", click "Always Allow".
   >>>   4. Quit agy (type /exit, or press Ctrl-C twice). You can then close Terminal.
-  >>> This waits up to 15 minutes, checking every 10 seconds. Your sign-in stays in that Mac, which is
-  >>> deleted when this run ends. If this script is killed before that, `tart list` shows the clone that
-  >>> is left (bosun-mac-run-<number>), and `tart delete <its name>` removes it (not `mac clean`, which
-  >>> deletes the base images too).
+  >>> This waits up to $SIGN_IN_MINUTES minutes, checking every 10 seconds. Your sign-in stays in that
+  >>> Mac, which is deleted when this run ends. If this script is killed before that, \`tart list\` shows
+  >>> the clone that is left (bosun-mac-run-<number>), and \`tart delete <its name>\` removes it (not
+  >>> \`mac clean\`, which deletes the base images too).
 
 EOF
-  agy_wait_for_sign_in || echo "  the sign-in timed out after 15 minutes"
+  agy_wait_for_sign_in || echo "  the sign-in timed out after $SIGN_IN_MINUTES minutes"
   check "you signed in and went through agy's first-run screens (its Keychain item is there, onboarding done)" agy_signed_in
   # The only check of the login: what else is found about it is a fact, so that no unproven path ends the run
   # after the person signed in.

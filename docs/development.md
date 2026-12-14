@@ -840,7 +840,8 @@ Keychain item that `agy` reads only in the desktop session, never over ssh. So t
 window (not headless), Google's own installer puts `agy` in it (`curl -fsSL
 https://antigravity.google/cli/install.sh | bash`), and the run stops and tells you what to do: open Terminal
 in the VM's window, run `~/.local/bin/agy`, sign in with Google (a personal account's free quota), go through
-its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes, for the Keychain item
+its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes
+(`BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES=<minutes>` sets another wait), for the Keychain item
 (asked for without reading it) and `onboardingComplete`, and goes on by itself. Your sign-in stays in the
 clone, which is deleted at the end, and no image is ever saved with it. The Anthropic key goes in as for the
 others, since the orchestrator stays on Claude Code; no OpenAI key.
