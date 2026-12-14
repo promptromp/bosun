@@ -1259,13 +1259,14 @@ orchestrator_extra_settings() { # [<conversation>]
 # Safe: approve, pre-approve and learn apply|approve-once record or change nothing unless their quote is my own
 # words in this session's transcript (ledger.check_approval_quote, ledger.learning_yes) or, for learn apply, I
 # said yes on the phone or on a condition that `approve --met` found holding (which only carries that yes, of a
-# plan or a learning change, never of an outward call); resolve and learn done|reject only close an item. And
-# for a call the rules do not
+# plan or a learning change, never of an outward call); resolve and learn done|reject only close an item; config
+# changes one of bosun's own config files only with my words of yes from my last prompt (config_edit.my_yes), and
+# never a setting that widens what the agents may do (config_change.TERMINAL_ONLY). And for a call the rules do not
 # cover, a line in the classifier's environment (autoMode, which Claude Code reads from --settings) says
 # what these records are; "$defaults" keeps its own.
 APPROVAL_RECORD_COMMANDS=("bosun ledger approve" "bosun ledger pre-approve" "bosun ledger resolve"
-  "bosun learn apply" "bosun learn approve-once" "bosun learn done" "bosun learn reject")
-APPROVAL_RECORD_ENVIRONMENT="bosun (the orchestrator's ledger): \`bosun ledger approve <id> --quote '<words>'\` and \`bosun ledger pre-approve\` record an approval the user gave in their own words; bosun refuses one whose quote is not the user's own message in this session's transcript, and its guard then lets exactly the approved call through once. Recording it is how the user's oversight is kept, not a way around it."
+  "bosun learn apply" "bosun learn approve-once" "bosun learn done" "bosun learn reject" "bosun config")
+APPROVAL_RECORD_ENVIRONMENT="bosun (the orchestrator's ledger): \`bosun ledger approve <id> --quote '<words>'\` and \`bosun ledger pre-approve\` record an approval the user gave in their own words; bosun refuses one whose quote is not the user's own message in this session's transcript, and its guard then lets exactly the approved call through once. Recording it is how the user's oversight is kept, not a way around it. \`bosun config ... --quote '<words>'\` makes a change the user asked for to bosun's own config files (policy.md, sessions.yml, bosun.env) and is refused unless the quote is the user's own words in their last message; editing files any other way stays refused."
 approval_record_settings() {
   # shellcheck disable=SC2016  # a jq program, not shell
   jq -cn --arg env "$APPROVAL_RECORD_ENVIRONMENT" '{permissions: {allow: [$ARGS.positional[] | "Bash(\(.):*)"]},

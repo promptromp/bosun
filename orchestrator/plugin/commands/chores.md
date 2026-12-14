@@ -306,7 +306,10 @@ that change (`bosun learn --status` lists the waiting ones). On my yes in chat: 
 yes as for `ledger approve`; on my yes on a condition ("yes, once X"): `bosun learn approve-once '<id>' --quote '<my
 words>' --once '<X>'`, which applies nothing (bosun checks it is my words and applies nothing otherwise; one approved on the phone
 needs no quote), and for a change I make myself: `bosun learn done '<id>'`; on my no: `bosun learn reject '<id>' --note '<why>'`. Never
-apply one I have not approved in this conversation. Under **Handled automatically**, list each
+apply one I have not approved in this conversation. A change I ask for in chat to bosun's own config (rewording
+a rule learning added, a window in sessions.yml, a setting in bosun.env) is made with `bosun config` and my
+quoted yes, as the policy's "bosun's own config" says, never by editing the file, and listed under **Handled
+automatically**. Under **Handled automatically**, list each
 call the guard let through under a standing approval or a pre-approval since the start of the scan
 window (`bosun ledger approvals --auto --since <start of the scan window>`: one line each, item and
 what went out; `(pre-approval)` marks a call I approved ahead of time). In `morning` mode, end

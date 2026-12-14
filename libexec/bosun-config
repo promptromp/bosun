@@ -1,0 +1,76 @@
+#!/bin/bash
+# Usage: bosun config policy replace (<learn-id> | --old <text>) --text <text>|- [--file <file>] [--quote <words>] [--dry-run]
+#        bosun config policy remove (<learn-id> | --old <text>) [--file <file>] [--quote <words>] [--dry-run]
+#        bosun config policy add --text <text>|- [--file <file>] [--quote <words>] [--dry-run]
+#        bosun config sessions add <window> dir=<path> [harness=<agent>] [model=<model>] [effort=<level>] [--quote <words>] [--dry-run]
+#        bosun config sessions set <window> <key>=<value>... [--quote <words>] [--dry-run]
+#        bosun config sessions remove <window> [--quote <words>] [--dry-run]
+#        bosun config env set BOSUN_<NAME>=<value>... [--quote <words>] [--dry-run]
+#
+# Makes a change I asked for to one of bosun's own config files, so that the orchestrator can make it on my yes
+# instead of asking me to paste it. Only the config folder ($BOSUN_CONFIG_DIR): policy.md and the task files,
+# sessions.yml and bosun.env; never setup.sh, the knowledge base or a file outside the folder (a link out of it
+# included). Design: docs/design/config.md.
+#   policy    a rule of policy.md, or with --file tasks/<name>.md of a task file:
+#             replace  the text under a rule's `<!-- <learn-id> (bosun learn) -->` marker (the marker kept), or the
+#                      text given with --old, found exactly once, by --text
+#             remove   that rule (its marker too), or the text given with --old
+#             add      --text appended as a rule of its own
+#             --text - and --old - read the text from stdin (one of them)
+#   sessions  a window's entry in sessions.yml: add one (dir= needed), set its fields (key= takes one out), or
+#             remove it. Fields: dir, harness, model, effort; connectors and plugins only by hand. Every other line
+#             and comment kept, and only when the file read back as bosun reads it is what it was with that one
+#             change. `bosun refresh <window>` applies it, `bosun start` starts a new window.
+#   env       a setting of bosun.env bosun knows (examples/generic/bosun.env), every other line kept, the value
+#             double-quoted so the shell only reads it; never a secret (a key named ..._TOKEN, _KEY, _PASSWORD, ...).
+#             The schedule and the wake are `bosun settings set`'s. The diff shows only the changed lines.
+#
+# Every change prints its diff. --dry-run stops there and writes nothing. Otherwise the file is backed up beside
+# itself (<name>.pre-config-<stamp>), checked (bosun.env parsed by bash, sessions.yml read back), written whole and
+# recorded in the state folder's config-history.jsonl (when, the file, the diff, the backup, whose yes).
+#   --quote <words>  from an agent's session (the orchestrator's) a change needs my words of yes, as I typed them
+#                    in my last prompt there (checked as `bosun ledger approve` checks a quote: never words bosun
+#                    pasted, or a message from the phone); from a terminal none is needed. From an agent's session
+#                    only the settings listed as the orchestrator's are set (models, efforts, check-ins, events,
+#                    the watchers' and learning's settings, ...): one that widens what the agents may do, what
+#                    bosun runs or spends (approvals, standing classes, flags, connectors, plugins, programs,
+#                    folders, budgets, ...) only I set, from a terminal.
+# It holds the windows lock (waiting while bosun start or refresh sets up the windows) and init's lock (as bosun
+# init, settings set, adopt and window set, which write the same config). Refused, one line on stderr, nothing
+# written: a change it cannot make with certainty, a quote that is not my words, a secret, a task file that is not
+# there (a new one would add or replace a task type), and while bosun update runs.
+# Exit status: 0 done, or nothing to change; 1 refused; 2 usage; 75 bosun init, settings set, adopt or window set
+# was running, or bosun start or refresh did not finish setting up the windows in time.
+set -uo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+
+for arg in "$@"; do
+  case "$arg" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+  esac
+done
+
+case "${1:-}" in
+  policy | sessions | env) ;;
+  "") die_usage "say what to change: policy, sessions or env" ;;
+  *) die_usage "unknown part '$1': policy, sessions or env" ;;
+esac
+dry_run=0
+for arg in "$@"; do [ "$arg" != --dry-run ] || dry_run=1; done
+load_config
+
+locked=()
+if [ "$dry_run" = 0 ]; then
+  mkdir -p "$BOSUN_STATE_DIR"
+  hold_the_windows "change the config"
+  locked=(python3 "$BOSUN_ROOT/lib/run_locked.py" "$BOSUN_STATE_DIR/init.lock" 0 "bosun init, settings set, adopt or window set is running; change it when it ends" --)
+fi
+# lib/ledger.py reads these to tell my prompts from what bosun pasted (load_config exports none of them)
+${locked[@]+"${locked[@]}"} env BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_CONFIG_DIR="$BOSUN_CONFIG_DIR" \
+  BOSUN_ORCHESTRATOR="$BOSUN_ORCHESTRATOR" BOSUN_DRAIN_PROMPT="$BOSUN_DRAIN_PROMPT" BOSUN_REPO_MASK="$BOSUN_REPO_MASK" \
+  python3 "$BOSUN_ROOT/lib/config_edit.py" --config-dir "$BOSUN_CONFIG_DIR" \
+  --state-dir "$BOSUN_STATE_DIR" --sessions-file "$BOSUN_SESSIONS_FILE" --orchestrator "$BOSUN_ORCHESTRATOR" \
+  --stamp "$(date +%Y%m%d-%H%M%S)-$$" "$@"

@@ -350,7 +350,10 @@ watchdog has); check whether an applied change stops its finding from recurring 
 findings that came back, not yet against when their fix was applied); sandboxed on-demand reads of
 transcript excerpts; proposals as diffs to the generic prompts (reviewed as PRs); a second harness
 adapter, for Codex windows. `learn apply` checks my yes itself (`--quote`, or a yes on the phone) since
-2026-12-06, instead of a permission prompt.
+2026-12-06, instead of a permission prompt. Since 2026-12-14 a rule already applied is reworded or taken out with
+`bosun config policy replace|remove <learn-id>` on my quoted yes, as are a window in `sessions.yml` and a setting in
+`bosun.env` (design: docs/design/config.md). **Open:** a `bosun config history` view of `config-history.jsonl`, and
+an undo of one change from its backup.
 
 ### 6. Sync and sharing
 
