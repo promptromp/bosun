@@ -37,7 +37,8 @@
 #           waits up to 15 minutes for that. The orchestrator stays on Claude Code (the Anthropic key only).
 #           Your sign-in stays in the clone, which is deleted at the end; no image is ever saved.
 #           With a Gemini API key in your Keychain as BOSUN_SANDBOX_GEMINI_ITEM (bosun-sandbox-gemini), agy runs on
-#           it instead and nobody signs in (no Remote Control then: agy has none on a key)
+#           it instead and nobody signs in (no Remote Control then: agy has none on a key), its windows on the
+#           cheapest Flash model on agy's list there, or BOSUN_SANDBOX_AGY_MODEL
 #   shell   a clone with a window, to try things as a new user would; a restart in it keeps it, and it is
 #           deleted when you leave its shell
 #   try     the same, with bosun already set up and running in it, signed in: Claude Code (and Codex with
@@ -515,7 +516,10 @@ gemini_key_into_vm() {
     /usr/bin/python3 -c "import json, sys; p = sys.argv[1]; s = json.load(open(p)); s[\"modelProvider\"] = \"gemini\"; json.dump(s, open(p, \"w\"))" "$f"' ||
     die "could not put the Gemini key in the VM"
 }
-agy_vm_env() { if agy_on_key; then printf ' E2E_AGY_KEY=1'; fi; } # what live_agy.sh is told of it
+agy_vm_env() { # what live_agy.sh is told of it: on the key, and a model to run on there other than its Flash choice
+  if agy_on_key; then printf ' E2E_AGY_KEY=1'; fi
+  if [ -n "${BOSUN_SANDBOX_AGY_MODEL:-}" ]; then printf ' E2E_AGY_MODEL=%q' "$BOSUN_SANDBOX_AGY_MODEL"; fi
+}
 
 in_vm_masked() { # <live.sh step> <agent> [model]; VM_ENV: what goes before it (vm_env, for `go`)
   in_vm "$CLONE" "${VM_ENV:-}${VM_ENV:+ }BOSUN_BRANCH=$TREE_BRANCH e2e/tests/sandbox/live.sh $*" </dev/null | sed -l -E -e "$KEY_SHAPE" -e "$TOKEN_SHAPE"

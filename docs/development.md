@@ -890,7 +890,8 @@ tried against the real agents with one command.
 **The keys.** It reads two API keys from your Keychain, one for Anthropic, and for `live codex` one for OpenAI
 (`live agy` needs only the Anthropic one; the sign-in is its own, or, with a Gemini API key stored as
 `bosun-sandbox-gemini`, nobody signs in: `agy` runs on the key, with `modelProvider` `gemini` in its settings, and
-has no Remote Control there).
+has no Remote Control there; its windows run the cheapest Flash model on `agy models` there, a Flash-Lite before a
+Flash, which the run says among its facts, or the one `BOSUN_SANDBOX_AGY_MODEL` names).
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:

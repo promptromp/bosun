@@ -89,11 +89,36 @@ agy_signed_in() { agy_onboarded && { agy_keychain_over_ssh || agy_keychain_in_de
 
 # On a Gemini API key (mac.sh's E2E_AGY_KEY=1, from the Keychain): no person signs in, and agy has no Remote Control.
 AGY_KEY="${E2E_AGY_KEY:-0}"
+# On the key, agy's windows run a Flash model, for cost (the owner's choice): the cheapest of the Flash models on
+# agy's own list there, a Flash-Lite before a Flash, the newest of those; E2E_AGY_MODEL (mac.sh's
+# BOSUN_SANDBOX_AGY_MODEL) names another. The list has the effort in each name (gemini-3.8-flash-low): bosun takes
+# the base name. Chosen once, at the login, and kept for the run's later steps in the key's own folder.
+AGY_MODEL_FILE="$HOME/.config/sandbox/agy-model"
+agy_flash_model() {
+  local names
+  names="$(agy models </dev/null 2>/dev/null | awk '{print $1}' | grep -i flash | sed -E 's/-(low|medium|high|xhigh)$//' | sort -u -V)"
+  printf '%s\n' "$names" | grep -i 'flash-lite' | tail -1 | grep . || printf '%s\n' "$names" | grep . | tail -1
+}
+agy_choose_model() {
+  local model="${E2E_AGY_MODEL:-}"
+  [ -n "$model" ] || model="$(agy_flash_model)"
+  [ -n "$model" ] || {
+    echo "no Flash model on agy's list on the key:"
+    agy models </dev/null 2>&1 | head -20
+    return 1
+  }
+  printf '%s\n' "$model" >"$AGY_MODEL_FILE"
+}
+agy_key_model() { cat "$AGY_MODEL_FILE" 2>/dev/null; }
+agy_pin_model() { printf 'BOSUN_AGY_MODEL="%s"\n' "$(agy_key_model)" >>"$CONFIG/bosun.env"; }
+agy_runs_model() { ps -o command= -p "$(pid_of "$1")" | grep -q -- "--model $(agy_key_model)"; } # <window>
 agy_key_login() {
   echo "Antigravity on a Gemini API key: nobody signs in"
   check "the key is in the environment, and agy's settings name the Gemini API" bash -c '[ -n "${GEMINI_API_KEY:-}" ] && jq -e ".modelProvider == \"gemini\"" "$1/antigravity-cli/settings.json" >/dev/null' _ "$AGY_HOME"
   check "bosun takes it for agy's login" python3 "$ROOT/lib/agy_state.py" logged-in
-  check "agy -p answers on the key" bash -c 'cd "$HOME" && agy -p "Reply with just the word noted, in capital letters" --print-timeout 180s >"$1" 2>&1 && grep -q NOTED "$1" || { tail -5 "$1"; exit 1; }' _ "$OUT/key-p.txt"
+  check "a Flash model is on agy's list on the key, for the run's windows" agy_choose_model
+  fact agy-key-model "$(agy_key_model) (of: $(agy models </dev/null 2>/dev/null | awk '{print $1}' | grep -i flash | tr '\n' ' '))"
+  check "agy -p answers on the key, on that model" bash -c 'cd "$HOME" && agy -p "Reply with just the word noted, in capital letters" --model "$2" --print-timeout 180s >"$1" 2>&1 && grep -q NOTED "$1" || { tail -5 "$1"; exit 1; }' _ "$OUT/key-p.txt" "$(agy_key_model)"
   fact agy-login-status "agy login --status exits $(agy login --status </dev/null >/dev/null 2>&1 && echo 0 || echo "$?")"
   fact agy-onboarding "$(agy_onboarded && echo "onboarding recorded as done" || echo "no onboarding record")"
   fact agy-version "$(agy --version 2>&1 | head -1)"
@@ -215,6 +240,7 @@ agy_install_bosun() {
   check "the repo's window, named with bosun init --answers" gui_do bash -c 'bosun init --answers "$1" >"$2" 2>&1 || { tail -15 "$2"; exit 1; }' _ "$OUT/answers.json" "$OUT/answers.txt"
   check "... in sessions.yml" grep -q "name: exporter" "$CONFIG/sessions.yml"
   check "the config says agy" says 'BOSUN_HARNESS="agy"' "$CONFIG/bosun.env"
+  [ "$AGY_KEY" = 1 ] && check "on the key, agy's windows run $(agy_key_model)" agy_pin_model
   check "doctor passes" gui_do bash -c 'bosun doctor >"$1" 2>&1 || { tail -15 "$1"; exit 1; }' _ "$OUT/doctor.txt"
 }
 
@@ -374,6 +400,7 @@ agy_first_window() {
   if [ "$AGY_KEY" = 1 ]; then
     echo "  on a Gemini API key agy has no Remote Control: bosun starts it without the flag"
     check "the window has no --remote-control on its command line" bash -c '! ps -o command= -p "$1" | grep -q -- --remote-control' _ "$(pid_of "$AGY_WINDOW")"
+    check "... and runs the Flash model the run chose" agy_runs_model "$AGY_WINDOW"
   else
     check "--remote-control is accepted at startup: on its command line, with no error about it in agy's log" agy_remote_control
   fi
