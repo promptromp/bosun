@@ -358,12 +358,13 @@ jobs:
       - uses: ./.github/actions/phone-build
 
   # A second try for a macOS job that never got a runner (tools/ci_retry.py; findings: GitHub sometimes gives a job up
-  # after 15-26 minutes, "The job was not acquired by Runner of type hosted even after multiple attempts", and the
+  # after 15-45 minutes, "The job was not acquired by Runner of type hosted even after multiple attempts", and the
   # merge queue then dropped the pull request though nothing was tested). Once the first tries are over, and only
   # when one of them did not pass, this reads the run's own job listing and names the jobs that never started: no
   # runner, no step. A job that ran and failed is never tried again. When the listing cannot be read this fails, and
   # the required checks fail as they did before. `!cancelled()`: a run cancelled (a merge group the queue dropped, a
-  # pull request pushed again) tries nothing again.
+  # pull request pushed again) tries nothing again. It rescues a passing shortage; when GitHub has no macOS runner
+  # for an hour, as on 2026-12-14, the second try is lost too and the check fails as before.
   retry-plan:
     needs: [changes, smoke-shard, app-mac, phone-mac]
     if: >-

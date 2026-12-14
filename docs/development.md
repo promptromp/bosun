@@ -65,7 +65,7 @@ queue. The rules are in `.github/rulesets/main.json`: a new or renamed required 
   SwiftLint, `swift format lint` and the unsigned builds (`phone/build.sh ci`: the app compiled with its UI tests, and
   the relay).
 - **A second try for a job that never got a runner.** GitHub's macOS runners are sometimes too few, and a job then
-  waits 15 to 26 minutes and is given up ("The job was not acquired by Runner of type hosted even after multiple
+  waits 15 to 45 minutes and is given up ("The job was not acquired by Runner of type hosted even after multiple
   attempts"): it ran nothing, but its check failed, the queue dropped the pull request and a nightly run held the
   release. So once the macOS jobs' first tries are over, `retry-plan` reads the run's own job listing
   (`tools/ci_retry.py plan`) and names the ones that never started, no runner and no step; those run once more (`smoke
@@ -73,7 +73,9 @@ queue. The rules are in `.github/rulesets/main.json`: a new or renamed required 
   required checks `smoke`, `app` and `phone` pass when each job passed on its first try or, never having started, on
   its second (`tools/ci_retry.py verdict`). A job that ran and failed is never tried again, and a listing that cannot
   be read tries nothing again. A run by hand (Actions, CI, Run workflow) takes `lose`, the jobs whose first try fails
-  at once and counts as lost (`smoke-2,app`, say), to see the second try work.
+  at once and counts as lost (`smoke-2,app`, say), to see the second try work. The second try waits for the slowest
+  first try, and it rescues a passing shortage: when GitHub has no macOS runner for an hour, it is lost too and the
+  check fails as before.
 - **CodeQL** scans the workflows, the console's JavaScript and the Python on every pull request. The app's Swift
   takes a macOS runner for many minutes, so it is scanned weekly, and on a pull request or a push to `main` that
   changes `app/`; any other pull request, or push to `main`, gets `main`'s latest Swift result carried over, since the

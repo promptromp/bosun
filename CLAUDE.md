@@ -624,10 +624,11 @@ which Dependabot does not bump (change both together), `swift test` with warning
 `swift format lint` and `phone/build.sh ci`, the unsigned builds of the app (compiled together with its UI tests) and the
 relay; running the UI tests and TestFlight uploads stay local), a second try for those macOS jobs when GitHub gave
 one up without a runner ("The job was not acquired by Runner of type hosted even after multiple attempts", after
-15-26 minutes: `retry-plan` reads the run's own job listing with `tools/ci_retry.py plan` and names the jobs with no
+15-45 minutes: `retry-plan` reads the run's own job listing with `tools/ci_retry.py plan` and names the jobs with no
 runner and no step, which run once more as `..., again` from the same actions; `smoke`, `app` and `phone` pass by
 `tools/ci_retry.py verdict` when each passed on its first try or, never started, on its second; a job that ran and
-failed is never tried again; a run by hand takes `lose`, the jobs to count as lost), and
+failed is never tried again; a run by hand takes `lose`, the jobs to count as lost; it rescues a passing
+shortage, not an hour without macOS runners), and
 gitleaks over the pull request's or merge group's commits (`gitleaks`; a made-up value in a test carries a
 `gitleaks:allow` comment). `.github/workflows/install.yml` runs the install for real on a clean macOS
 runner (`tests/install_e2e.sh`, the VM's `run` suite, from an origin with a release in it,
