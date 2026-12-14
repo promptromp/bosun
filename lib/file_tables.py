@@ -50,6 +50,7 @@ STATE_FILES = (
     ("ledger.json.bak", LEDGER),
     ("ledger.md", LEDGER),
     ("learn", LEDGER),  # what learning found and what you decided, which a later run goes by
+    ("config-history.jsonl", LEDGER),  # each change `bosun config` made to the config, and whose yes it had
     # The update's backups (lib/update_backups.py): each holds the whole ledger and knowledge base, so they
     # go when either is deleted (wanted_gone). A deletion of a person deletes them all.
     # A back's own backup is one of them, and so is the summary it saves beside the update it went back over
@@ -134,6 +135,7 @@ CONFIG_FILES = (
     ("tasks", SETTINGS),
     ("workstreams.json", SETTINGS),
     ("*.pre-init-*", SETTINGS),  # what `bosun init` backed up
+    ("*.pre-config-*", SETTINGS),  # what `bosun config` backed up
     ("bosun.env.pre-update-*", SETTINGS),  # what `bosun update` backed up
     ("bosun.env.pre-back-*", SETTINGS),  # what `bosun update --back` kept before it took changes back
     (".bosun.env.*.tmp", WORKING),  # what `bosun update` was writing, cut short (bosun.env, its copy)

@@ -273,6 +273,10 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   (its paths, the sudoers rule's text, the root-ownership check, doctor's line) and `wake_helper_allowed` in
   `lib/common.sh` (`sudo -n` running its `--check`); `BOSUN_TEST_WAKE_ROOT` (TEST ONLY: the unit tests' scratch
   environment and the smoke suite set it, and doctor warns) puts both files under a test's folder.
+- Config changes on my yes (`bosun config policy|sessions|env`, design: `docs/design/config.md`): `lib/config_change.py`
+  (pure: each change, its refusals, `TERMINAL_ONLY`, the diff) and `lib/config_edit.py` (the files, the quote from my
+  last prompt, the backup, the write, `config-history.jsonl`), run by `libexec/bosun-config` under init's lock; the
+  orchestrator's only way to change a file, allowed by `APPROVAL_RECORD_COMMANDS` in `lib/common.sh`.
 - The phone relay, bosun's side (`bosun phone report|answer|relay`, design: `docs/design/phone-relay.md`, plan:
   `docs/plans/phone-relay-mac.md`, guide: `docs/phone-app.md`): `libexec/bosun-phone` (the command), `lib/phone_report.py`
   (pure: the report the phone decodes; its sample `phone/Tests/CodecTests/Fixtures/phone-report.json`, written by

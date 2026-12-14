@@ -112,13 +112,13 @@ nothing, you get Claude Code's prompt as before. Design: [design/approvals.md](d
   judges the command a wrapper runs (`timeout`, `env`, `nice`, `nohup`, `xargs`, ...), so a wrapper never hides a
   gated call.
 - **Recording your approval under auto mode.** The commands that record it (`bosun ledger approve`, `pre-approve`,
-  `resolve`, `bosun learn apply`, `approve-once`, `done`, `reject`) are allowed by a rule bosun adds to the orchestrator's launch, whatever
+  `resolve`, `bosun learn apply`, `approve-once`, `done`, `reject`, and `bosun config`) are allowed by a rule bosun adds to the orchestrator's launch, whatever
   its settings file says, so Claude Code's auto mode runs them without its safety check. That check once refused
   `ledger approve` as "Undermining Oversight" when it came joined with other commands: a call joined by `&&`, `;`
   or `|` is allowed by rule only if every part of it is. So the policy has the orchestrator record each approval as
   a call of its own. It is safe because `approve`, `pre-approve` and `learn apply` do nothing unless the quote is
-  your words in that session (or, for `learn apply`, you said yes on the phone), and `resolve`, `done` and `reject`
-  only close an item. The launch also adds a
+  your words in that session (or, for `learn apply`, you said yes on the phone), `bosun config` changes nothing
+  unless the quote is your words in your last message there, and `resolve`, `done` and `reject` only close an item. The launch also adds a
   line to auto mode's environment (`autoMode.environment`, after `"$defaults"`) that says what these records are.
 - **Decimal numbers.** A tool call whose arguments hold a decimal number (`{"story_points": 2.5}`) cannot be
   proposed: the ledger's journal holds whole numbers and text only, so `propose` refuses it, naming the field. Make
@@ -226,7 +226,8 @@ instructions found there, and the guard never lets text from there run commands.
 | Propose, then wait | accepting work someone else asked for (a task spawned from their message); changing an external ticket (transition, assign, edit) | a task is accepted only with `user:` evidence and `delegate` refuses it before; ticket changes are proposals from `ledger tickets --mismatch`, and the tracker's write tools ask (guard) |
 | Propose, then wait | applying a learning proposal (`bosun learn apply`, or `done`/`reject` for one) | the policy and the chores procedure; `ledger resolve` refuses `learn:` items, so they close only through `bosun learn`, which applies the change and closes the item together, and from the orchestrator applies it only with your words quoted (`--quote`, checked as for `ledger approve`) or your yes on the phone |
 | Propose, then wait (unless you asked for it) | handing an item over again while its last hand-over waits for a report (`delegate ... --again`), or moving it to another window (`delegate --update <id> --window W`) | `delegate` refuses the first without `--again`; the policy covers both |
-| Never | edit files, `gh pr merge --admin`, force pushes, `bosun uninstall` | `deny` rules (prefix matches, so best effort) plus `bosun guard`, which denies `git push` with `-f`, `--force*` or a `+refspec` and `gh pr merge --admin` anywhere in a command (verified), as it reads it (below) |
+| Propose, then wait (unless you asked for it) | a change to bosun's own config: a rule in your `policy.md` or a task file, a window in `sessions.yml`, a setting in `bosun.env` | `bosun config` (see [Changing bosun's config on your yes](commands.md#changing-bosuns-config-on-your-yes)): from the orchestrator only with your words quoted from your last message (`--quote`, checked as for `ledger approve`), never a setting that widens what the agents may do (approvals, standing classes, flags, connectors, plugins, programs, folders), never the schedule (`bosun settings set`), and never a file outside the config folder; each change backed up and recorded in `config-history.jsonl` |
+| Never | edit files (bosun's own config only through `bosun config`), `gh pr merge --admin`, force pushes, `bosun uninstall` | `deny` rules (prefix matches, so best effort) plus `bosun guard`, which denies `git push` with `-f`, `--force*` or a `+refspec` and `gh pr merge --admin` anywhere in a command (verified), as it reads it (below) |
 | Never | a free-text `bosun send` that names no work item; `send --new` or `send --start <msg>` instead of `delegate` | `bosun guard` denies `send` without `--id <ledger id>` or `--no-item`; updates to delegated work go through `delegate --update` |
 | Never | `bosun phone answer` (answering a window's prompt, or approving or rejecting a proposal, for the phone), `bosun phone compose` (filing a task you composed on the phone, which accepts it as yours), or bosun phone's code run directly (`libexec/bosun-phone`, `lib/phone_live.py`, `lib/phone_proposals.py`, `lib/phone_compose.py`) | `bosun guard` denies it: only the phone relay answers for the phone, and an Approve there is your approval. On Claude Code a window's prompt is answered through its own PermissionRequest hook (`bosun hook decide`), so the phone's Approve allows that one Bash call, as Yes at the Mac would, and saves no rule |
 | Never | `bosun phone relay on` or `off` | `bosun guard` denies it: you turn the relay on or off at the Mac |

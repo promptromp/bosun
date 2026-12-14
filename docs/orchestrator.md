@@ -24,6 +24,11 @@ hands to repo windows, and how to steer it.
 - **A folder Claude Code already trusts** (`BOSUN_ORCHESTRATOR_DIR`, default your repos folder), since a trust prompt
   would stop an unattended start; `bosun doctor` checks it.
 
+- **Your config on your yes**: it edits no file, but a change you ask for to bosun's own config (rewording a rule
+  learning added to your `policy.md`, a window in `sessions.yml`, a setting in `bosun.env`) it makes with
+  [`bosun config`](commands.md#changing-bosuns-config-on-your-yes), quoting your yes from your last message; it
+  shows you the diff first unless your message gave the exact change.
+
 It may hand tasks to repo windows whatever agent runs in them, Claude Code, [Codex](configuration.md#running-repo-sessions-on-codex)
 or Antigravity.
 
