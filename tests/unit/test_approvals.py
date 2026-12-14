@@ -838,6 +838,15 @@ class LatePlanTest(ApprovalsTestCase):
                         run("approve", PR, "--quote", "1. approved")
                     self.assertNotIn("approval", self.item(PR)["proposal"])
 
+    def test_a_plan_with_no_spec_after_other_talk_is_approved_with_my_yes_after_it(self) -> None:
+        """The incident's own path: a reply and a prompt of mine after it (which answer_to_plan reads), then
+        the plan proposed with a recap, then my yes."""
+        self.answered("The rebase is the next step.", "ok, plan it")
+        run("propose", PR, "Rebase on main, then merge it", "--recap", "Rebase, then merge once CI is green.")
+        self.say(typed("yes", datetime.now(UTC)))
+        self.assertIn("plan approved", run("approve", PR, "--quote", "yes"))
+        self.assertEqual(self.item(PR)["history"][-1]["event"], approvals.APPROVED_EVENT)
+
     def test_shows_needs_the_item_and_the_exact_action(self) -> None:
         spec = approvals.slack_spec(CHANNEL, "Thanks,  merged!")
         exact = approvals.exact_action({"action": approvals.describe(spec), "spec": spec})
