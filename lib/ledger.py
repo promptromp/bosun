@@ -2729,7 +2729,15 @@ def use_approval(
     if proposal and carried_out:
         proposal["auto_approved"] = {"at": now(), "class": verdict.cls, **used}
     action = proposal["action"] if proposal and carried_out else approvals.describe(approvals.call_spec(call))
-    record(item, AUTO_APPROVED, verdict.cls, action=action, tool=call.tool, comment=verdict.comment)
+    record(
+        item,
+        AUTO_APPROVED,
+        verdict.cls,
+        action=action,
+        tool=call.tool,
+        comment=verdict.comment,
+        why=verdict.why,
+    )
 
 
 def settle_call(

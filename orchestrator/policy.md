@@ -104,8 +104,10 @@ request for that PR goes out meanwhile. For any other state, handle the PR as ch
 
 Its `merge-queue` lines are my PRs whose approved merge was run but that GitHub took out of the merge
 queue (`bosun queue-watch`, recorded on the item as `queue-dropped`, no state change): a failed queue
-run, or a conflict with the base branch after merges ahead of it. The approval is used up. Do the
-line's next step: for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
+run, a queue run that failed for infrastructure (no runner picked up a job: no fault of the change),
+or a conflict with the base branch after merges ahead of it. The approval is used up. Do the
+line's next step: for infrastructure, nothing needs fixing: propose the same merge again (with the
+standing class `ci-infra-retry` make the call, as for any standing approval below); for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
 branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
 the same way. Once its checks are green on the new head, propose the same merge again and list it
 under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
@@ -515,7 +517,14 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
 - Standing approvals (configured for this machine) cover some routine traffic on my own PRs
   without my word: review requests, re-review bumps and "merged" notes proposed as outreach, and
   `gh pr ready` / `gh pr edit`. Propose them the same way and make the call; if the guard denies
-  it, list it under **Needs your approval**.
+  it, list it under **Needs your approval**. With `ci-infra-retry`, two calls after a failure that was
+  not the change's own also go without my word, within the limits the guard holds: the merge I approved,
+  proposed again after it left the merge queue for infrastructure (or for a conflict, once the window
+  reported green after taking the base branch in); and `gh run rerun <run id> --failed --repo
+  <owner/repo>` (exactly that, no proposal needed) when a check of my PR failed because no runner picked a
+  job up (`gh pr checks` and `gh run view <id>` show it; read before you re-run). Whether a failed test
+  was flaky is not for you or bosun to decide on its own: hand it to the PR's window to re-check, and a
+  real failure, or a denial, goes to me as before.
 
 Read GitHub with `gh pr view --json ...` (`reviews` has review bodies, `comments` the
 conversation), `gh pr diff`, `gh pr checks`, `gh search prs` and `bosun pr-threads` (inline

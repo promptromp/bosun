@@ -20,7 +20,9 @@ read from what it leaves, and from the PR's place in the queue, which its issue 
   **conflict**, also with auto-merge on, since such a PR gets no checks and would wait for ever (then
   it needs no new proposal: auto-merge queues it once the window took the base branch);
 - or else, with auto-merge off (on: it waits for its checks), that group failed (a run's conclusion is
-  a failure, a timeout or a startup failure): **failed run**.
+  a failure, a timeout or a startup failure): **failed run**; or **infrastructure** when every failed run's
+  latest attempt failed only in jobs no runner picked up (lib/ci_infra.py: no runner, no step), read with
+  `gh api` (the run's jobs).
 
 Anything else is no verdict: UNKNOWN (GitHub has not computed it yet) is read again next time, a
 cancelled group alone says nothing. Watched: every open my-pr item with a merge run (the orchestrator
@@ -29,9 +31,11 @@ moves one to merged once GitHub merged it); with --id, those items whatever thei
 Each drop is recorded once per merge run on its item, as a `queue-dropped` history entry (no state change),
 and with BOSUN_EVENTS_ENABLED=1 queued as a `merge-queue` event; a merge run again resets it. The next step:
 the PR's window takes its base branch (conflict) or fixes it (a real failure), then a fresh merge proposal for
-me, since the approval was used. The output has one line per drop still standing (--quiet: only the ones new
-in this run). --dry-run records and queues nothing. GitHub is only read, through `gh pr view`, `gh api` (the
-PR's issue events) and `gh run list`. A write the update gate refuses (lib/update_gate.py) runs the whole
+me, since the approval was used; for infrastructure nothing needs fixing, and with the standing class
+ci-infra-retry the guard lets the re-queue through (docs/design/approvals.md section 7). The output has one
+line per drop still standing (--quiet: only the ones new in this run). --dry-run records and queues
+nothing. GitHub is only read, through `gh pr view`, `gh api` (the PR's issue events and a failed run's
+jobs) and `gh run list`. A write the update gate refuses (lib/update_gate.py) runs the whole
 watch again on the installed version: a drop is recorded once.
 """
 
@@ -52,6 +56,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals
+import ci_infra
 import ledger
 import update_gate
 
@@ -64,6 +69,9 @@ SECONDS_PER_CALL = 20.0
 RUN_LIMIT = "200"
 CONFLICT = "conflict"
 FAILED_RUN = "failed-run"
+INFRA = ci_infra.INFRA  # a failed run whose failed jobs never got a runner (lib/ci_infra.py)
+RUN_ID = re.compile(r"/actions/runs/(?P<id>\d+)")
+GUARD_SECONDS = 8.0  # each of the guard's reads (its hooks have 30 s)
 FAILED_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
 PR_FIELDS = "state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number"
 PR_URL = re.compile(r"^https://[^/]+/(?P<repo>[^/]+/[^/]+)/pull/(?P<number>\d+)")
@@ -123,16 +131,22 @@ class Run:
 @dataclass(frozen=True)
 class Drop:
     watched: Watched
-    cause: str  # CONFLICT or FAILED_RUN
-    run_url: str  # the failed run's, for FAILED_RUN
+    cause: str  # CONFLICT, FAILED_RUN or INFRA
+    run_url: str  # the failed run's, for FAILED_RUN and INFRA
     base: str
     auto_merge: bool  # still on: it queues itself once its checks pass again
     new: bool = False  # not recorded for this merge run yet
+    why: str = ""  # what the failed run's jobs show (ci_infra.classify)
 
     @property
     def summary(self) -> str:
         w = self.watched
-        if self.cause == FAILED_RUN:
+        if self.cause == INFRA:
+            why = (
+                "its merge-queue run failed for infrastructure, not for the change "
+                f"({self.why}: {self.run_url}), which took it out and turned auto-merge off"
+            )
+        elif self.cause == FAILED_RUN:
             why = f"its merge-queue run failed ({self.run_url}), which took it out and turned auto-merge off"
         else:
             why = f"it conflicts with {self.base}, which took it out of the merge queue"
@@ -273,6 +287,57 @@ def read_runs(repo: str, since: str, runner: Runner) -> list[Run]:
     return [Run(*(str(r.get(f) or "") for f in fields)) for r in data if isinstance(r, dict)]
 
 
+def run_id(url: str) -> str:
+    found = RUN_ID.search(url)
+    if not found:
+        raise QueueWatchError(f"not a run URL: {url}")
+    return found["id"]
+
+
+def read_jobs(repo: str, run: str, runner: Runner, seconds: float = SECONDS_PER_CALL) -> list[ci_infra.Job]:
+    """The jobs of run <run>'s latest attempt."""
+    path = f"repos/{repo}/actions/runs/{run}/jobs?filter=latest&per_page=100"
+    return ci_infra.jobs_of(parsed(runner(["api", path], seconds)))
+
+
+def run_verdict(repo: str, run: Run, runner: Runner) -> ci_infra.Verdict:
+    return ci_infra.classify(run.conclusion, read_jobs(repo, run_id(run.url), runner))
+
+
+def read_rerun_facts(repo: str, run: str, runner: Runner = run_gh) -> ci_infra.RunFacts:
+    """What the guard needs to judge `gh run rerun <run> --failed --repo <repo>`: the run, its latest
+    attempt's jobs, and the PR it ran for as it is now."""
+    data = read_object(repo, f"actions/runs/{run}", runner)
+    prs = [p for p in data.get("pull_requests") or [] if isinstance(p, dict) and p.get("number")]
+    number = int(prs[0]["number"]) if len(prs) == 1 else 0  # a run of one PR, or none
+    pr = read_object(repo, f"pulls/{number}", runner) if number else {}
+    jobs = read_jobs(repo, run, runner, GUARD_SECONDS)
+    return ci_infra.RunFacts(
+        repo=repo,
+        run_id=run,
+        event=field_text(data, "event"),
+        status=field_text(data, "status"),
+        created_at=field_text(data, "created_at"),
+        head_sha=field_text(data, "head_sha"),
+        pr_number=number,
+        pr_state=field_text(pr, "state"),
+        pr_head=field_text(pr.get("head") or {}, "sha"),
+        verdict=ci_infra.classify(field_text(data, "conclusion"), jobs),
+    )
+
+
+def read_object(repo: str, path: str, runner: Runner) -> dict[str, Any]:
+    """GitHub's object at repos/<repo>/<path>, for the guard."""
+    data = parsed(runner(["api", f"repos/{repo}/{path}"], GUARD_SECONDS))
+    if not isinstance(data, dict):
+        raise QueueWatchError(f"gh api printed no object for {path}")
+    return data
+
+
+def field_text(data: dict[str, Any], key: str) -> str:
+    return str(data.get(key) or "")
+
+
 # ---- what it means -----------------------------------------------------------------------------
 
 
@@ -331,6 +396,18 @@ def next_step(drop: Drop) -> str:
         )
     if w.pre_approved:
         return ahead_step(drop, propose, take_base, holder)
+    return fresh_step(drop, propose, take_base, holder)
+
+
+def fresh_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
+    """The next step when nothing covers the re-queue ahead of time: a new proposal, for my approval unless
+    the standing class ci-infra-retry covers it."""
+    w = drop.watched
+    if drop.cause == INFRA:
+        return (
+            f"no fault of the change: {propose} again; with the standing class ci-infra-retry bosun lets it "
+            "through (list it under Handled automatically), otherwise it waits for my approval"
+        )
     if drop.cause == FAILED_RUN:
         return (
             f"read the failed run; a flaky failure: {propose} again for my approval; a real one: bosun "
@@ -338,7 +415,7 @@ def next_step(drop: Drop) -> str:
         )
     return (
         f"{take_base}; once its checks are green on the new head, {propose} for my approval (the approval "
-        "was used)"
+        "was used; with the standing class ci-infra-retry, none once its window reports green)"
     )
 
 
@@ -349,6 +426,8 @@ def ahead_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
         f"{propose} and make the call: a pre-approval covers the re-queue until {w.pre_approved} "
         "(no new yes; list it under Handled automatically)"
     )
+    if drop.cause == INFRA:
+        return f"no fault of the change, so nothing to fix: {then}"
     if drop.cause == FAILED_RUN:
         return (
             f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder}: to fix a real "
@@ -394,8 +473,21 @@ class Reader:
         if entry.queued:
             return None
         runs = self.repo_runs(repository(w.url), since)
-        found = verdict(pr, latest_group(runs, pr, entry_since(w.merge_at, entry)))
-        return Drop(w, found[0], found[1], pr.base, pr.auto_merge) if found else None
+        group = latest_group(runs, pr, entry_since(w.merge_at, entry))
+        found = verdict(pr, group)
+        if not found:
+            return None
+        drop = Drop(w, found[0], found[1], pr.base, pr.auto_merge)
+        return self.infra(drop, group) if drop.cause == FAILED_RUN else drop
+
+    def infra(self, drop: Drop, group: list[Run]) -> Drop:
+        """<drop> as an INFRA one when every failed run of its group failed for infrastructure."""
+        repo = repository(drop.watched.url)
+        failed = [r for r in group if r.conclusion in FAILED_CONCLUSIONS]
+        verdicts = [run_verdict(repo, r, self.runner) for r in failed]
+        if verdicts and all(v.kind == ci_infra.INFRA for v in verdicts):
+            return replace(drop, cause=INFRA, why="; ".join(v.why for v in verdicts))
+        return drop
 
 
 def find_drops(wanted: list[Watched], runner: Runner) -> tuple[list[Drop], list[str]]:
@@ -433,6 +525,7 @@ def raise_new(new: list[Drop]) -> None:
                     "merge_at": drop.watched.merge_at,
                     "cause": drop.cause,
                     "run": drop.run_url,
+                    "why": drop.why,  # for INFRA: what the run's jobs show
                     "command": drop.watched.command,  # the merge to propose again, word for word
                     "auto_merge": "on" if drop.auto_merge else "",
                     "pre_approved": drop.watched.pre_approved,  # until when a re-queue needs no new yes

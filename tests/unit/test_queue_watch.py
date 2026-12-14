@@ -100,23 +100,40 @@ def entry(added: str = "", queued: bool = False) -> str:
     return "".join(json.dumps({"event": e, "created_at": at}) + "\n" for e, at in events)
 
 
+def job(name: str, conclusion: str, runner: int = 7, steps: int = 4) -> dict[str, Any]:
+    """A job as GitHub's actions/runs/<id>/jobs lists it (the fields bosun reads)."""
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "runner_id": runner,
+        "steps": [{"number": n} for n in range(steps)],
+    }
+
+
+TEST_FAILED = {"jobs": [job("lint", "success"), job("test", "failure")]}
+NO_RUNNER = {"jobs": [job("lint", "success"), job("smoke (macos)", "cancelled", runner=0, steps=0)]}
+
+
 def number_of(args: list[str]) -> int:
     return int(args[1].split("/issues/", 1)[1].split("/", 1)[0])
 
 
 class FakeGh:
     """gh pr view answers from <prs> by URL (a string: gh fails with it), gh run list with <runs>, gh api
-    with each PR's merge-queue events from <entries> by number (none: never queued)."""
+    with each PR's merge-queue events from <entries> by number (none: never queued), and a run's jobs from
+    <jobs> by run id (none: a test failed)."""
 
     def __init__(
         self,
         prs: dict[str, dict[str, Any] | str],
         runs: list[dict[str, str]] | None = None,
         entries: dict[int, str] | None = None,
+        jobs: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.prs = prs
         self.runs = runs or []
         self.entries = entries or {}
+        self.jobs = jobs or {}
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str], seconds: float) -> str:
@@ -130,6 +147,8 @@ class FakeGh:
             return json.dumps(self.runs)
         if args[0] == "api" and "/issues/" in args[1]:
             return self.entries.get(number_of(args), entry())
+        if args[0] == "api" and "/jobs?" in args[1]:
+            return json.dumps(self.jobs.get(args[1].split("/runs/", 1)[1].split("/", 1)[0], TEST_FAILED))
         raise AssertionError(f"unexpected gh {args}")
 
 
@@ -201,6 +220,28 @@ class QueueWatchTest(unittest.TestCase):
         self.assertIn(f"its merge-queue run failed ({RUN_URL})", lines[0])
         self.assertIn("a flaky failure: bosun ledger propose", lines[0])
         self.assertEqual(self.dropped()[0]["run"], RUN_URL)
+
+    def test_a_queue_run_no_runner_picked_up_is_an_infrastructure_drop(self) -> None:
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        lines = self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER}))
+        self.assertIn(
+            "failed for infrastructure, not for the change (no runner picked up smoke (macos)", lines[0]
+        )
+        self.assertIn(f"no fault of the change: bosun ledger propose '{PR}' --run '{MERGE}' again", lines[0])
+        self.assertIn("ci-infra-retry", lines[0])
+        [entry] = self.dropped()
+        self.assertEqual((entry["cause"], entry["run"]), (queue_watch.INFRA, RUN_URL))
+        self.assertEqual(entry["why"], "no runner picked up smoke (macos)")
+
+    def test_a_group_with_one_real_failure_is_no_infrastructure_drop(self) -> None:
+        second = "https://github.com/acme/exporter/actions/runs/3"
+        runs = [
+            group_run("2026-01-05T10:05:00Z", "failure"),
+            group_run("2026-01-05T10:05:01Z", "failure", url=second),
+        ]
+        self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER, "3": TEST_FAILED}))
+        self.assertEqual(self.dropped()[0]["cause"], queue_watch.FAILED_RUN)
+        self.assertNotIn("why", self.dropped()[0])
 
     def test_a_group_from_before_the_merge_run_does_not_count(self) -> None:
         """A failure that an earlier drop already raised says nothing about the merge run after it."""

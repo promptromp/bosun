@@ -263,7 +263,10 @@ variables) on my open, ready PR, given by URL:
   asking for another round stops at a person. Such a comment is a re-review request, so the
   live-PR check below applies to it.
 
-No class covers DMs, canvases, reactions, merges, closes, other comments, reviews, `gh api`, `git
+**`ci-infra-retry`**: a re-queue of a merge I approved, or a re-run, after a failure that was not the change's own,
+within limits (section 7).
+
+No class covers DMs, canvases, reactions, a merge I did not approve, closes, other comments, reviews, `gh api`, `git
 push` or tracker writes: those need my word every time.
 
 ## 3. Never hang on an unapproved outward call
@@ -442,6 +445,49 @@ from the phone; only `phone_proposals` writes it, and the guard keeps `bosun pho
 with neither words that count nor `via: phone` lets nothing through. A grant given in chat, a revoke or a newer
 offer closes an open offer. A live grant gets no card of its own yet: `ledger pre-approvals` lists it.
 
+## 7. Infrastructure failures: re-queue and re-run within limits
+
+Built 2026-12-14. A merge I approved that GitHub took out of the merge queue used my approval up, and so did a
+re-run of CI that failed for no fault of the change: a job no runner ever picked up (GitHub's hosted macOS runners
+ran short), a queue run that lost its runner. Each re-queue or re-run asked me again, for a call I could not refuse
+on its merits. A grant ahead of time (section 6) covers re-queues of PRs I named; this covers every PR of mine, and a
+re-run too, without a word from me each time, inside limits the code holds.
+
+**What counts as infrastructure** (`lib/ci_infra.py`, pure, read from GitHub's jobs of the run's latest attempt):
+the run ended `failure`, and every job that did not pass (`success`, `skipped`, `neutral`) ended `cancelled` or
+`timed_out` without a runner (`runner_id` 0) and without a step. That is what GitHub shows for a job no runner
+acquired (its annotation says "The job was not acquired by Runner"; bosun reads the fields, not the words). A job
+that ran a step and failed, or timed out after it started (a hang the change may have caused), makes the run a
+real failure; a run that ended `cancelled` (a person, or a newer push) or has no jobs is unknown. Anything but
+infrastructure goes to me as before. A flaky test is not infrastructure to the code: whether a failure was flaky
+is a judgment, so the PR's window re-checks it and reports, and the re-queue after that follows the rules below.
+
+**`ci-infra-retry`**, a standing class (off unless `BOSUN_STANDING_CLASSES` names it), covers two calls:
+
+- **A re-queue** (`approvals.standing_requeue`): the exact merge command of a pending proposal on my open, ready
+  PR (`pr_ready`), when the item's last merge run was followed by a `queue-dropped` record whose cause is
+  `infrastructure` (bosun queue-watch classifies the failed queue run), or `conflict` with the window's CI-green
+  report after that run (the base branch taken in and re-tested: no test of the change failed). A `failed-run`
+  drop, a real failure, still needs my word, or a grant. The proposal is still made (`ledger propose --run`, the
+  command the drop recorded), so that its call settles it and queue-watch watches the new run.
+- **A re-run** (`approvals.standing_rerun`): exactly `gh run rerun <id> --failed --repo <owner/repo>`, one plain
+  command, of a run the guard reads at the call (`queue_watch.read_rerun_facts`: the run, its latest attempt's
+  jobs, the PR): a `pull_request` run of my open PR in the ledger, at the PR's current head, completed and
+  classified infrastructure.
+
+| Bound | Rule |
+|---|---|
+| Whose yes | a re-queue only after a merge run made on my yes (`approval-used`, or a grant's `auto-approved (pre-approval)`); the class never starts a merge I did not approve |
+| How often | `BOSUN_STANDING_INFRA_RETRIES` (2) re-queues under the class since that merge run, and as many re-runs per PR in the time below, counted from the item's `auto-approved (ci-infra-retry)` entries |
+| Until when | `BOSUN_STANDING_INFRA_RETRY_HOURS` (24): from that merge run for a re-queue; for a re-run, the run's age and the window over which re-runs are counted |
+| Once per drop | the re-queue becomes the item's last merge run, so the next one needs a new drop |
+| Not read | the guard reads the run for a re-run only; a run it cannot read is refused, never allowed |
+
+Each call is recorded on the item as `auto-approved (ci-infra-retry)` and listed under **Handled automatically**,
+as every standing class is. A re-run is the second place the guard reads GitHub (after the re-review check of
+section 5): whether a run's jobs had a runner is by definition not in the ledger. It reads only for `gh run rerun`
+with the class on.
+
 ## Repo sessions
 
 Repo sessions on Claude Code run with `BOSUN_CLAUDE_FLAGS` (by default `--permission-mode auto
@@ -467,9 +513,10 @@ approved proposal.
 
 - **CI evidence comes from the window's report** (`--ci green`), not from the hook calling GitHub:
   the hook stays fast, offline and deterministic over the ledger, and the window that pushed is the
-  one that watched the checks. The one exception is the re-review check (section 5): what it needs
-  (a review newer than the report) is by definition not in the ledger, so it reads the PR, only
-  for re-review requests, and asks me when it cannot.
+  one that watched the checks. Two exceptions read GitHub, each only for its own call: the re-review
+  check (section 5), since a review newer than the report is by definition not in the ledger, which asks
+  me when it cannot read the PR; and a re-run under `ci-infra-retry` (section 7), since whether a job had
+  a runner is not in it either, which is refused when the run cannot be read.
 - **The standing classes stay as strict as described above.** The replay of a week of history
   showed what they leave to me: re-review bumps sent while the item showed a newer hand-over than
   its report, and notes about other people's PRs in the PR channel. Revisit after a week of real
