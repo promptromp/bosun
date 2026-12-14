@@ -296,7 +296,12 @@ The plist's values:
   per command claimed, finished, expired or refused (decided by the owner, 2026-12-06, so that a slow "Sent" can be
   diagnosed). A claimed line gives the record's iCloud creation date and the seconds the claim took; a finished line
   gives the result and the seconds bosun took, and a finish that reached iCloud a second or more after bosun ended
-  gets one more line saying when. It holds only ids, actions, times and results, never a message's text;
+  gets one more line saying when. Every line starts with its UTC time (task:2026-12-14/z2fag9: lines about the
+  status file once had none, so a disk-full spell could not be dated). The relay also writes a line when its health
+  changes, with how long the one before lasted and the error that changed it (a throttle, network or account error
+  gets no other line, so an hour offline is two lines); one per throttle, with when work resumes; and any other
+  error once until a pass with no error, so a day of polling can be read back without macOS's own log. It holds
+  only ids, actions, times, results and the relay's own reasons, never a message's text or a record's contents;
 - `ProcessType` left at the default until the cadence test.
 
 **Quit and stop** leave the relay running, since it is how the phone starts bosun. Neither touches it today, so
