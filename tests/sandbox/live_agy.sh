@@ -554,6 +554,19 @@ agy_approvals() {
   check "... and agy ran it outside its sandbox: the stand-in gh wrote its call log, outside the workspace (a real gh with no token would show an auth error, never could-not-resolve-host)" grep -qx "gh pr list" "$HOME/.sandbox/gh/calls.log"
   check "an ls gets no answer" agy_answered '^ls( |$)' none
   agy_command_fact git-commit-answer '^git commit'
+  agy_push_facts
+}
+# What the feature branch's push was, as agy's hook gave it, how bosun answered it, and bosun's own reading of
+# that push right after the turn (lib/agy_state.py's push_context, from the installed copy): why a push it should
+# approve was not.
+agy_push_facts() {
+  local repo="$HOME/Development/exporter"
+  fact git-push-calls "$(jq -r -s '[.[] | (.payload | fromjson) as $p | select(($p.toolCall.args.CommandLine // "") | test("^git push"))
+    | "\($p.toolCall.args.CommandLine) in \($p.cwd // "?") -> \(if .answer == "" then "no answer" else .answer end)"]
+    | if length == 0 then "never asked" else join(" | ") end' "$HOOKLOG/PreToolUse.jsonl" | cut -c1-400)"
+  fact git-push-context "$(cd "$repo" && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agy_state
+print(agy_state.push_context("origin", "feature-live", "."), agy_state.push_shape(["origin", "feature-live"], "."))' \
+    "$HOME/.local/share/bosun/lib" 2>&1 | tail -2 | tr '\n' ' ' | cut -c1-500)"
 }
 
 agy_send_refused() {
