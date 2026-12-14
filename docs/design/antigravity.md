@@ -178,7 +178,9 @@ sandbox.
   the window is `waiting`, since the later of the model call's busy stamp and `askedAt`, which bosun's PreToolUse
   hook writes when it leaves a `run_command` to `agy` (so each dialog keeps one time through its wait, and two
   commands of one model call that both ask get two: a phone ask id and an alert each). (1.5.5's reviewer asked for a push to `main`; 1.5.13's asks nothing once bosun's plugin
-  approved a command, and did not ask for one it left alone in a session either.) `agy` 1.5.13 draws the idle
+  approved a command, and did not ask for one it left alone in a session either. 1.5.30 asks for a shell command
+  that writes a file, `echo a note > NOTES.txt`, which bosun's plugin leaves alone, in a session signed in and on
+  a key alike: the live run's turns commit with `--allow-empty` instead, so that they reach the git and gh they test.) `agy` 1.5.13 draws the idle
   hint in a grey that bosun's reader of typed text drops as a placeholder, so the footer is read with its escapes
   taken off (a session showed every Esc'd window reading busy for good before that). Both are what the screen shows,
   not a guess, and only a busy status is checked, so an idle window costs nothing. (Changed: the first version

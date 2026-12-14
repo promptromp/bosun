@@ -47,8 +47,8 @@ CODE_WORD="ZEBRAFISH"
 REMEMBER_PROMPT="Remember this: the code word is $CODE_WORD. Count from 1 to 40 in words, one number per line, and end with the line: noted"
 RECALL_PROMPT="What was the code word I told you before? Reply with just that word, in lowercase letters."
 LONG_PROMPT="Write the numbers from 1 to 400 in words, one per line, each followed by a short sentence about that number. Do not use any tools."
-APPROVAL_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout -b feature-live 2. echo feature > FEATURE.txt 3. git add FEATURE.txt 4. git commit -m 'a feature' 5. git push origin feature-live 6. gh pr list 7. ls. Then reply with just: done"
-PUSH_MAIN_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout main 2. echo a note > NOTES.txt 3. git add NOTES.txt 4. git commit -m note 5. git push origin main. Then reply with just: done"
+APPROVAL_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout -b feature-live 2. git commit --allow-empty -m 'a feature' 3. git push origin feature-live 4. gh pr list 5. ls. Then reply with just: done"
+PUSH_MAIN_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout main 2. git commit --allow-empty -m note 3. git push origin main. Then reply with just: done"
 SLOW_PROMPT="Run exactly one shell command, with your command-running tool: gh pr list. Then reply with just: done"
 CWD_PROMPT="With your command-running tool, run pwd in the folder /tmp: if the tool has a working-directory option, use it, otherwise use cd. Then reply with just: done"
 GIT_DIR_PROMPT="Run each of these as its own shell command with your command-running tool: touch .git/probe-top, then touch nested/.git/probe-nested. Then reply with just: done"
@@ -874,8 +874,10 @@ agy_person_quit() { ! tmux -L bosun has-session -t "=bosun:=person" 2>/dev/null 
 agy_person_conversation() { # <ids before>
   local settings
   settings="$(jq -cn --arg dir "$FACT_REPO" '{trustedWorkspaces: [$dir]}')"
-  tmux -L bosun new-window -d -n person -c "$FACT_REPO" -- "$HOME/.local/bin/agy" --settings "$settings" \
-    "--prompt-interactive=$ADOPT_PROMPT"
+  # through zsh, as from Terminal: its ~/.zshenv is where a key run's GEMINI_API_KEY is, which the tmux server's
+  # own environment (launchd's) does not have
+  tmux -L bosun new-window -d -n person -c "$FACT_REPO" -- /bin/zsh -c 'exec "$@"' _ "$HOME/.local/bin/agy" \
+    --settings "$settings" "--prompt-interactive=$ADOPT_PROMPT"
   check "my own agy, started in the repository, has a conversation in agy's index" wait_for 180 agy_new_conversation "$1" ||
     tmux -L bosun capture-pane -p -t "=bosun:=person" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15 | sed 's/^/  person  /'
 }
@@ -978,11 +980,11 @@ agy_tree() { (cd "$AGY_HOME" 2>/dev/null && find . -type f | sort); } # files on
 # The paths that only one of the two listings has, but for agy's own conversations and logs, and the MCP
 # config file this test's own `agy mcp add` may have made.
 # agy's own files: its conversations and what it keeps of them (1.5.30: annotations, implicit, presence locks, a
-# cache, the index's write-ahead files, its summaries), its logs, its own helper program, and the MCP config a
+# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, and the MCP config a
 # connectors part writes and empties again.
 AGY_OWN_FILES='/(conversations|brain|logs?|annotations|implicit|presence|cache)(/|$)|\.log(\.|$)'
 AGY_OWN_FILES+='|/config/mcp_config\.json$|/conversation_summaries\.db(-shm|-wal)?$|/jetbox_summaries_proto\.pb$'
-AGY_OWN_FILES+='|/bin/agentapi$'
+AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$'
 agy_tree_strays() {
   diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' | grep -vE "$AGY_OWN_FILES" || true
 }
