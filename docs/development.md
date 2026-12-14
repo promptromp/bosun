@@ -849,7 +849,8 @@ Keychain item that `agy` reads only in the desktop session, never over ssh. So t
 window (not headless), Google's own installer puts `agy` in it (`curl -fsSL
 https://antigravity.google/cli/install.sh | bash`), and the run stops and tells you what to do: open Terminal
 in the VM's window, run `~/.local/bin/agy`, sign in with Google (a personal account's free quota), go through
-its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes, for the Keychain item
+its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes
+(`BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES=<minutes>` sets another wait), for the Keychain item
 (asked for without reading it) and `onboardingComplete`, and goes on by itself. Your sign-in stays in the
 clone, which is deleted at the end, and no image is ever saved with it. The Anthropic key goes in as for the
 others, since the orchestrator stays on Claude Code; no OpenAI key.
@@ -863,7 +864,10 @@ window reading idle with no hook; a push to `main` stopping at `agy`'s own dialo
 (a feature branch's push and a `gh` command of its list answered with `BypassSandbox`, an `ls` with nothing),
 read from a copy of the plugin that records each hook's payload and answer (`tests/sandbox/live/agy-hook-record`,
 installed for those parts only, since macOS 27.2 shows no process's environment to `ps`); a hook slower than
-its timeout; connectors with none and with a dummy server; the morning's `agy update`; and `bosun uninstall`,
+its timeout; connectors with none and with a dummy server; a turn that runs one of `agy`'s subagents, which
+bosun's hooks let through; a conversation of the person's own (an `agy` started in a repository, outside bosun),
+held while it is open and adopted by a window once it has quit (`bosun adopt`), which resumes it and recalls what
+it was told; the morning's `agy update`; and `bosun uninstall`,
 after which the file tree of `~/.gemini` may differ from before only by `agy`'s conversations and logs. A few
 facts are recorded, not judged, and printed at the end (what `SessionStart` carries, the footer right after a
 hook, whether `run_command` has a working-directory argument, what the sandbox lets a nested `.git` do,
@@ -897,7 +901,10 @@ output comes back with anything shaped like a key masked, and the clone is delet
 tried against the real agents with one command.
 
 **The keys.** It reads two API keys from your Keychain, one for Anthropic, and for `live codex` one for OpenAI
-(`live agy` needs only the Anthropic one; the sign-in is its own).
+(`live agy` needs only the Anthropic one; the sign-in is its own, or, with a Gemini API key stored as
+`bosun-sandbox-gemini`, nobody signs in: `agy` runs on the key, with `modelProvider` `gemini` in its settings, and
+has no Remote Control there; its windows run the cheapest Flash model on `agy models` there, a Flash-Lite before a
+Flash, which the run says among its facts, or the one `BOSUN_SANDBOX_AGY_MODEL` names).
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:
@@ -905,6 +912,7 @@ longer. It also keeps the key out of the process list, and clears the clipboard:
 ```bash
 printf 'add-generic-password -U -a "%s" -s bosun-sandbox-anthropic -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
 printf 'add-generic-password -U -a "%s" -s bosun-sandbox-openai -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
+printf 'add-generic-password -U -a "%s" -s bosun-sandbox-gemini -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
 ```
 
 A key only ever goes through a pipe: never a variable, an argument or the screen. In the clone it is a `0600`

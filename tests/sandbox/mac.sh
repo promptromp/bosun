@@ -35,8 +35,12 @@
 #           live agy needs you: its login is a browser sign-in, in the desktop session. The clone boots with
 #           its window, agy is installed with Google's installer, and you are told to open Terminal there,
 #           run ~/.local/bin/agy, sign in with Google (a personal account's free quota) and quit it; the run
-#           waits up to 15 minutes for that. The orchestrator stays on Claude Code (the Anthropic key only).
-#           Your sign-in stays in the clone, which is deleted at the end; no image is ever saved
+#           waits up to 15 minutes for that (BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES=<minutes>: another wait). The
+#           orchestrator stays on Claude Code (the Anthropic key only).
+#           Your sign-in stays in the clone, which is deleted at the end; no image is ever saved.
+#           With a Gemini API key in your Keychain as BOSUN_SANDBOX_GEMINI_ITEM (bosun-sandbox-gemini), agy runs on
+#           it instead and nobody signs in (no Remote Control then: agy has none on a key), its windows on the
+#           cheapest Flash model on agy's list there, or BOSUN_SANDBOX_AGY_MODEL
 #   shell   a clone with a window, to try things as a new user would; a restart in it keeps it, and it is
 #           deleted when you leave its shell
 #   try     the same, with bosun already set up and running in it, signed in: Claude Code (and Codex with
@@ -97,6 +101,7 @@ PICTURES_PIDS=""
 PICTURES_ENV=""
 ANTHROPIC_ITEM="${BOSUN_SANDBOX_ANTHROPIC_ITEM:-bosun-sandbox-anthropic}"
 OPENAI_ITEM="${BOSUN_SANDBOX_OPENAI_ITEM:-bosun-sandbox-openai}"
+GEMINI_ITEM="${BOSUN_SANDBOX_GEMINI_ITEM:-bosun-sandbox-gemini}" # live agy: a Gemini API key, so nobody signs in
 KEY_SHAPE='s/sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_*-]+/[KEY]/g'
 # Google's token shapes (agy's sign-in), and the query string of any URL, which a pairing link of agy's
 # Remote Control or a sign-in redirect would carry: masked in what comes back from the VM, as keys are.
@@ -578,14 +583,50 @@ keys_into_vm() { # <agent>
     cat >~/.config/sandbox/anthropic-key
     printf "{\"apiKeyHelper\": \"cat %s/.config/sandbox/anthropic-key\"}\n" "$HOME" >~/.claude/settings.json' ||
     die "could not put the Anthropic key in the VM"
+  [ "$1" != "agy" ] || ! agy_on_key || gemini_key_into_vm
   [ "$1" = "codex" ] || return 0
   security find-generic-password -s "$OPENAI_ITEM" -w | in_vm "$CLONE" '/opt/homebrew/bin/codex login --with-api-key >/dev/null 2>&1' ||
     die "could not log Codex in"
 }
 
+# live agy on a Gemini API key, when the Keychain has one as GEMINI_ITEM: agy's own way to run with no sign-in
+# (modelProvider "gemini" in its settings.json, GEMINI_API_KEY in the environment; its changelog). The key goes
+# into a file only the VM's user can read, and every zsh there (ssh's, and the windows' login shells) exports it.
+agy_on_key() { security find-generic-password -s "$GEMINI_ITEM" >/dev/null 2>&1; }
+gemini_key_into_vm() {
+  # shellcheck disable=SC2016 # expands in the VM
+  security find-generic-password -s "$GEMINI_ITEM" -w | in_vm "$CLONE" 'umask 077; mkdir -p ~/.config/sandbox ~/.gemini/antigravity-cli
+    cat >~/.config/sandbox/gemini-key
+    printf "%s\n" "[ -r ~/.config/sandbox/gemini-key ] && export GEMINI_API_KEY=\"\$(cat ~/.config/sandbox/gemini-key)\"" >>~/.zshenv
+    f=~/.gemini/antigravity-cli/settings.json
+    [ -s "$f" ] || echo "{}" >"$f"
+    /usr/bin/python3 -c "import json, sys; p = sys.argv[1]; s = json.load(open(p)); s[\"modelProvider\"] = \"gemini\"; json.dump(s, open(p, \"w\"))" "$f"' ||
+    die "could not put the Gemini key in the VM"
+}
+agy_vm_env() { # what live_agy.sh is told of it: on the key, and a model to run on there other than its Flash choice
+  if agy_on_key; then printf ' E2E_AGY_KEY=1'; fi
+  if [ -n "${BOSUN_SANDBOX_AGY_MODEL:-}" ]; then printf ' E2E_AGY_MODEL=%q' "$BOSUN_SANDBOX_AGY_MODEL"; fi
+}
+sign_in_minutes() { # how long live agy waits for the person's sign-in: BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES, 15
+  local minutes="${BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES:-15}"
+  case "$minutes" in '' | *[!0-9]* | 0) die "BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES is a number of minutes, not '$minutes'" ;; esac
+  printf '%s' "$minutes"
+}
+
 in_vm_masked() { # <live.sh step> <agent> [model]; VM_ENV: what goes before it (vm_env, for `go`)
   in_vm "$CLONE" "${VM_ENV:-}${VM_ENV:+ }BOSUN_BRANCH=$TREE_BRANCH e2e/tests/sandbox/live.sh $*" </dev/null | sed -l -E -e "$KEY_SHAPE" -e "$TOKEN_SHAPE"
   return "${PIPESTATUS[0]}"
+}
+
+boot_for() { # <agent>: a clone with a window only for a person's sign-in to agy (the desktop session is there either way)
+  if [ "$1" = "agy" ] && agy_on_key; then
+    say "Antigravity runs on the Gemini API key in your Keychain as $GEMINI_ITEM: nobody signs in"
+  elif [ "$1" = "agy" ]; then
+    say "a window opens with the clone: you will be asked to sign in to Antigravity in it, in a few minutes"
+    boot "$CLONE"
+    return
+  fi
+  boot "$CLONE" --no-graphics
 }
 
 live() { # [claude|codex|agy]
@@ -606,18 +647,14 @@ live() { # [claude|codex|agy]
   [ "$agent" = "codex" ] && need_key "$OPENAI_ITEM"
   prepare_clone "$DEV_MAC"
   say "booting a clone of $DEV_MAC, for real $agent"
-  if [ "$agent" = "agy" ]; then # a person signs in to it in the desktop session, so the VM has its window
-    say "a window opens with the clone: you will be asked to sign in to Antigravity in it, in a few minutes"
-    boot "$CLONE"
-  else
-    boot "$CLONE" --no-graphics
-  fi
+  boot_for "$agent"
   copy_checkout
   in_vm_masked prepare "$agent" || die "preparing it failed"
   # The keys first: a failure of theirs, or a Keychain prompt on this Mac, never comes after the sign-in.
   keys_into_vm "$agent"
-  [ "$agent" = "agy" ] && { in_vm_masked login agy || die "the sign-in to Antigravity did not finish"; }
-  VM_ENV="$(vm_env)" in_vm_masked go "$agent" "${BOSUN_SANDBOX_CODEX_MODEL:-}"
+  [ "$agent" = "agy" ] && { VM_ENV="E2E_AGY_SIGN_IN_MINUTES=$(sign_in_minutes)$(agy_vm_env)" in_vm_masked login agy ||
+    die "the sign-in to Antigravity did not finish"; }
+  VM_ENV="$(vm_env)$(agy_vm_env)" in_vm_masked go "$agent" "${BOSUN_SANDBOX_CODEX_MODEL:-}"
 }
 
 # A clone with its window, and your shell in it, until you leave it. A restart in the clone (to try Open at Login,
