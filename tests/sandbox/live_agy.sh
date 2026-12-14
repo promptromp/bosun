@@ -125,7 +125,7 @@ agy_runs_model() { ps -o command= -p "$(pid_of "$1")" | grep -q -- "--model $(ag
 # whether Google may collect the person's interactions, where Enter toggles the box). The run never answers them:
 # on the key it writes what a finished onboarding leaves in agy's cache (its three flags, read off a Mac where a
 # person went through them; the colour scheme stays agy's default, the question about the data unanswered), then
-# starts agy once, pressing nothing, and checks that it goes straight to its prompt.
+# starts agy once, pressing nothing, and checks that it goes past them.
 agy_key_first_run() {
   mkdir -p "$AGY_HOME/antigravity-cli/cache" &&
     printf '%s\n' '{"consumerOnboardingComplete": true, "enterpriseOnboardingComplete": false, "onboardingComplete": true}' \
@@ -136,8 +136,7 @@ agy_key_first_run() {
     tmux -L firstrun kill-server
     return 1
   }
-  tmux -L firstrun send-keys -t firstrun /exit Enter
-  wait_for 30 agy_first_run_gone || tmux -L firstrun kill-server
+  tmux -L firstrun kill-server # answering nothing, not even the folder's trust
 }
 # Any setting agy keeps that reads as a consent (telemetry, data collection, interactions, usage statistics), with
 # its value: the run sets none, and one of agy's own must not be on.
@@ -146,8 +145,11 @@ agy_consent_keys() {
     "$AGY_HOME/antigravity-cli/settings.json" "$AGY_HOME/antigravity-cli/cache/"*.json 2>/dev/null
 }
 agy_no_consent() { ! agy_consent_keys | grep -qiE ': *(true|"(yes|on|true|opt.?in)")'; }
-agy_first_run_prompt() { tmux -L firstrun capture-pane -p -t firstrun | grep -q '? for shortcuts'; }
-agy_first_run_gone() { ! tmux -L firstrun has-session -t firstrun 2>/dev/null; }
+# Past the onboarding: agy's prompt, or the trust question for the folder it was started in, which is the
+# folder's and not the first run's (bosun's windows have their folder trusted by their launch's --settings).
+agy_first_run_prompt() {
+  tmux -L firstrun capture-pane -p -t firstrun | grep -qE '\? for shortcuts|Do you trust the contents of this project'
+}
 agy_key_login() {
   echo "Antigravity on a Gemini API key: nobody signs in"
   check "the key is in the environment, and agy's settings name the Gemini API" bash -c '[ -n "${GEMINI_API_KEY:-}" ] && jq -e ".modelProvider == \"gemini\"" "$1/antigravity-cli/settings.json" >/dev/null' _ "$AGY_HOME"
@@ -156,7 +158,7 @@ agy_key_login() {
   check "agy -p answers on the key, on that model" bash -c 'cd "$HOME" && agy -p "Reply with just the word noted, in capital letters" --model "$2" --print-timeout 180s >"$1" 2>&1 && grep -q NOTED "$1" || { tail -5 "$1"; exit 1; }' _ "$OUT/key-p.txt" "$(agy_key_model)"
   fact agy-login-status "agy login --status exits $(agy login --status </dev/null >/dev/null 2>&1 && echo 0 || echo "$?")"
   fact agy-onboarding "$(agy_onboarded && echo "onboarding recorded as done" || echo "no onboarding record")"
-  check "with agy's onboarding recorded as done, agy goes straight to its prompt (no first-run screen answered)" agy_key_first_run
+  check "with agy's onboarding recorded as done, agy shows none of its first-run screens (nothing answered)" agy_key_first_run
   check "no consent is given on the owner's behalf: nothing in agy's settings or cache opts in to data collection" agy_no_consent
   fact agy-consent-keys "$(agy_consent_keys | tr '\n' ' ' | cut -c1-200)"
   fact agy-version "$(agy --version 2>&1 | head -1)"
