@@ -94,7 +94,9 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
   `BOSUN_AWS_SSO_ALERT_AFTER` seconds (60) alerts you (`bosun alert`: a notification and, with
   `BOSUN_ALERT_SLACK_USER`, a Slack DM) with the time it gives up, so you can approve it at the Mac. The step times
   out after `BOSUN_LOGIN_TIMEOUT` seconds, its failure names the command to run later, and the rest of the morning
-  run goes on. The login's authorization address is masked in the log.
+  run goes on. The windows do not wait for it: the morning starts them as soon as the login starts waiting (a
+  notification says what still waits), and only the setup steps after it wait. The login's authorization address is
+  masked in the log.
 - **Static AWS credential variables** (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), for example
   from a local cloud emulator or test credentials, override SSO profiles: tools and SDKs that read the default
   credentials then fail as if the SSO session had expired, while `aws --profile X` still works. tmux windows inherit

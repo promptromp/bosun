@@ -936,7 +936,9 @@ SETUP_HEADER = """\
 #   ensure_claude_login               Claude Code is logged in and its login works (one tiny request)
 #   ensure_aws_sso <profile>          skip if credentials work, else `aws sso login`
 #   run_step "<description>" cmd ...  run any command with the login timeout
-# A failed step is logged and reported, and the remaining steps still run.
+#   run_sign_in "<description>" cmd   the same, for a command that may wait for you (a sign-in in the browser)
+# A failed step is logged and reported, and the remaining steps still run. The morning starts the windows
+# once these are done, or once a sign-in waits for you; the steps after it run with the windows up.
 
 """
 

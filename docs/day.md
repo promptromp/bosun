@@ -53,6 +53,7 @@ pmset wake 08:01 ─> launchd runs the 08:00 job it missed during sleep ──> 
                    ├─ caffeinate -i -s until 20:00
                    ├─ wait for network
                    ├─ setup.sh: ensure_claude_login, ensure_aws_sso my-dev-profile, ...
+                   │    (a sign-in waiting on the browser: the windows start meanwhile, and it says what waits)
                    └─ bosun start ──> tmux -L bosun "bosun"  (exists? -> bosun refresh)
                                            ├─ orchestrator  fresh daily conversation: /bosun:chores morning
                                            │                  ├─ reads Slack, GitHub, Confluence; updates the ledger

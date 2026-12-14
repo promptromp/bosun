@@ -1203,6 +1203,17 @@ shared-session setup made rare. On an early run the session had expired and `aws
 login` still completed unattended in seconds, because the browser was signed in to the
 access portal. A click is needed only when that browser session has expired too.
 
+### Windows first, sign-ins after (2026-12-14)
+
+**Why:** after a restart, the login start ran setup before `bosun start`, and an AWS SSO login waited its whole
+`BOSUN_LOGIN_TIMEOUT` (5 minutes) for a browser click with no tmux session at all.
+
+**Done:** `bosun morning` runs setup in the background and starts the windows once setup is done or one of its steps
+says it waits for you (`setup_waits_on_you` in `lib/setup-helpers.sh`: `ensure_aws_sso`'s browser login and the new
+`run_sign_in`); it logs and notifies what waits and until when, and its failure is still the run's problem.
+
+**Open:** the menu bar's status does not show a sign-in that still waits (only the notification and the log do).
+
 ### Hard enforcement for opening new windows
 
 **Why:** starting a Claude session (`bosun delegate ... --new|--start`, which use

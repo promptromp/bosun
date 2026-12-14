@@ -1,10 +1,20 @@
 # shellcheck shell=bash
-# Helpers available inside the user's setup.sh (sourced by `bosun setup`): run_step,
+# Helpers available inside the user's setup.sh (sourced by `bosun setup`): run_step, run_sign_in,
 # ensure_aws_sso, ensure_claude_login.
 # Each helper logs what it does, honours BOSUN_SETUP_DRY_RUN=1, and returns non-zero on failure
 # without aborting the remaining steps.
 
 SETUP_FAILURES=0
+
+# setup_waits_on_you "<what>": a step is about to wait for you (a sign-in in the browser), at most
+# BOSUN_LOGIN_TIMEOUT seconds. `bosun morning` runs setup in the background and starts the windows
+# once setup is done or one of its steps says this, so that no window waits on a browser click; the
+# steps after that one run with the windows up. Without BOSUN_SETUP_WAITS_FILE (a plain `bosun
+# setup`) it does nothing.
+setup_waits_on_you() {
+  [ -n "${BOSUN_SETUP_WAITS_FILE:-}" ] || return 0
+  printf '%s, until %s\n' "$1" "$(date -v+"$BOSUN_LOGIN_TIMEOUT"S +%H:%M)" >>"$BOSUN_SETUP_WAITS_FILE"
+}
 
 _step_failed() {
   SETUP_FAILURES=$((SETUP_FAILURES + 1))
@@ -27,6 +37,15 @@ run_step() {
     _step_failed "$description (exit $?)"
     return 1
   fi
+}
+
+# run_sign_in "<description>" <command> [args...]
+# run_step for a command that may wait for you (a sign-in in the browser, such as `gcloud auth
+# login`): the morning starts the windows meanwhile instead of waiting for it (setup_waits_on_you).
+# Steps that the windows need before they start (an agent's update) stay run_step, and go before it.
+run_sign_in() {
+  [ "$BOSUN_SETUP_DRY_RUN" = "1" ] || setup_waits_on_you "$1"
+  run_step "$@"
 }
 
 aws_profile_valid() {
@@ -96,6 +115,7 @@ mask_sso_urls() {
 aws_sso_login() {
   local what="$1" pid waited=0
   shift
+  setup_waits_on_you "the AWS SSO login for $what (approve it in the browser)"
   run_with_timeout "$BOSUN_LOGIN_TIMEOUT" "$BOSUN_AWS_BIN" sso login "$@" 2>&1 | mask_sso_urls &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do

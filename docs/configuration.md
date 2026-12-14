@@ -17,7 +17,7 @@ Your configuration lives in `~/.config/bosun/` (`BOSUN_CONFIG_DIR` moves it):
 |---|---|
 | `bosun.env` | Settings: the schedule, the agents and their flags, models, connectors, and which parts of bosun are on. Every key and its default is in [`examples/generic/bosun.env`](../examples/generic/bosun.env) (on an install, `~/.local/share/bosun/examples/generic/bosun.env`). |
 | `sessions.yml` | One entry per repo window: `name` and `dir`, and optionally `harness` (`claude`, `codex` or `agy`), `model`, `effort`, `connectors` and `plugins` for that window, and on Claude Code `autocompact`. `bosun window set` changes a window's `model` and `effort` ([commands](commands.md#changing-a-windows-model)). The orchestrator is set up in `bosun.env`, not here. |
-| `setup.sh` | What the morning run does before the windows start: `setup_steps()`, calling `ensure_claude_login` ([Claude Code login](#claude-code-login)), `ensure_aws_sso <profile>` ([AWS SSO](#aws-sso)), or `run_step "<description>" <command>...` for anything else. |
+| `setup.sh` | What the morning run does before the windows start: `setup_steps()`, calling `ensure_claude_login` ([Claude Code login](#claude-code-login)), `ensure_aws_sso <profile>` ([AWS SSO](#aws-sso)), `run_step "<description>" <command>...` for anything else, or `run_sign_in` (the same) for a command that may wait for you in the browser. A sign-in waiting for you does not hold the windows back: they start meanwhile, and the steps after it run with them up, so put what the windows need first. |
 
 bosun reads `bosun.env` each time a command runs, so an edit applies at once, also inside running windows. A
 setting you give in the environment (`BOSUN_...=value bosun ...`) wins over the file. `bosun doctor` warns about a
@@ -461,8 +461,10 @@ watchdog's `no-credit` check alerts on such a window, and `bosun status` and `bo
 
 `ensure_aws_sso <profile>` in your `setup.sh` logs a profile in each morning, so the windows' AWS tools work all
 day. It skips the login when the profile's credentials work and its SSO session can still issue new ones. When it
-needs a login, it runs `aws sso login`, which opens your browser; if no approval comes, it alerts you and the rest
-of the morning goes on ([Known limits](limits.md) has the details).
+needs a login, it runs `aws sso login`, which opens your browser. The morning does not wait for your click to start
+the windows: it starts them meanwhile, logs and notifies what still waits and until when, and the steps after
+`ensure_aws_sso` run once the login ends. If no approval comes, it alerts you and the run reports the failed login
+([Known limits](limits.md) has the details).
 
 Point your profiles at a shared `[sso-session]` block: the CLI then renews them silently for as long as the
 Identity Center session lasts, and one browser login covers every profile in that session. Profiles that use the

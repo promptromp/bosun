@@ -5,7 +5,9 @@
 # The scheduled entry point (launchd runs this at BOSUN_START_TIME):
 #   1. promote the wake to a full wake and hold a keep-awake assertion until BOSUN_AWAKE_UNTIL
 #   2. wait for the network
-#   3. run setup steps (credential refresh) from setup.sh
+#   3. run setup steps (credential refresh) from setup.sh, in the background: the run goes on once setup is done,
+#      or once one of its steps waits for you (an AWS SSO login, or a run_sign_in step, waiting on the browser),
+#      and logs what waits and until when; the steps after that one run with the windows up
 #   4. update the agents that bosun starts with their own auto-update off (an agent's `update_args`),
 #      once, before the windows start or refresh; windows that survived the night keep running their
 #      version until the refresh restarts them when idle. A failure is a problem in the notification,
@@ -13,7 +15,9 @@
 #   5. start the tmux session, or refresh it if it survived the night (unless you are typing in it); with
 #      BOSUN_WORKTREE_PRUNE=1, in the background, offer to remove the worktrees that are done, as one decision
 #      for you (`bosun worktrees offer`; nothing goes before you answer)
-#   6. post a macOS notification with the outcome
+#   6. if setup still waits for you, say so (a notification naming what waits) and wait for it to end: a sign-in
+#      that fails is a problem of the run's, as before
+#   7. post a macOS notification with the outcome
 #
 #   --now              the same run at any hour or day, as you start it (which the menu bar app's Start
 #                      runs through --background): it ends a `bosun quit`, paused or not, and holds the
@@ -289,6 +293,58 @@ tidy_photos() {
   python3 "$BOSUN_ROOT/lib/phone_photos.py" prune --state-dir "$BOSUN_STATE_DIR" 2>&1 | while IFS= read -r line; do log "$line"; done
 }
 
+# Setup in the background (step 3), so that a sign-in waiting on the browser never keeps the windows from starting:
+# returns once setup is done, or once a step of it says it waits for you (setup_waits_on_you in
+# lib/setup-helpers.sh, through the file named by BOSUN_SETUP_WAITS_FILE). A dry run and --skip-setup wait for nothing.
+SETUP_PID=""
+SETUP_WAITS=""
+run_setup() {
+  if [ "$SKIP_SETUP" = "1" ]; then
+    log "skipping setup steps"
+    return
+  fi
+  if [ "$DRY_RUN" = "1" ]; then
+    "$BOSUN" setup --dry-run
+    return
+  fi
+  SETUP_WAITS="$(mktemp)" || die "could not make a temporary file"
+  BOSUN_SETUP_WAITS_FILE="$SETUP_WAITS" "$BOSUN" setup &
+  SETUP_PID=$!
+  while kill -0 "$SETUP_PID" 2>/dev/null && [ ! -s "$SETUP_WAITS" ]; do
+    sleep 1
+  done
+  if kill -0 "$SETUP_PID" 2>/dev/null; then
+    log "setup waits for you: $(setup_waiting_on); starting the windows meanwhile, and the rest of setup runs after it"
+  else
+    finish_setup
+  fi
+}
+
+# What setup waits for, from its file: the last step that said so.
+setup_waiting_on() {
+  tail -n 1 "$SETUP_WAITS" 2>/dev/null
+}
+
+# Step 6: setup's end, waited for. A setup that still runs once the windows are up is a sign-in waiting for you;
+# the notification says what, and until when.
+finish_setup() {
+  [ -n "$SETUP_PID" ] || return 0
+  if kill -0 "$SETUP_PID" 2>/dev/null; then
+    log "the windows are up; setup still waits for you: $(setup_waiting_on)"
+    notify "bosun: waiting for you" "The windows are up. Setup waits for $(setup_waiting_on)"
+  fi
+  wait "$SETUP_PID" || problems+=("setup")
+  SETUP_PID=""
+  rm -f "$SETUP_WAITS"
+}
+
+# A run that ends early (a die, a signal) takes its setup with it, by its pid, and its file.
+stop_setup() {
+  [ -z "$SETUP_PID" ] || kill "$SETUP_PID" 2>/dev/null
+  [ -z "$SETUP_WAITS" ] || rm -f "$SETUP_WAITS"
+}
+trap stop_setup EXIT
+
 start_windows() {
   "$BOSUN" start --unless-active --unless-quit || problems+=("tmux")
   # A quit made while this run set up: that start skipped (and a quit that came after it stopped bosun).
@@ -316,13 +372,7 @@ wait_for_update_hold
 start_keep_awake
 wait_for_network || problems+=("network")
 
-if [ "$SKIP_SETUP" = "1" ]; then
-  log "skipping setup steps"
-elif [ "$DRY_RUN" = "1" ]; then
-  "$BOSUN" setup --dry-run
-else
-  "$BOSUN" setup || problems+=("setup")
-fi
+run_setup
 
 update_flags=()
 [ "$DRY_RUN" = "1" ] && update_flags=(--dry-run)
@@ -336,5 +386,6 @@ if [ "$DRY_RUN" = "1" ]; then
 else
   start_windows
 fi
+finish_setup
 
 report_result
