@@ -397,7 +397,7 @@ the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean
 (`~/Library/Logs/bosun-sandbox/<suite>-<when>`, about 18 MB a run) are pruned to the newest five before each run
 (`tools/sandbox_keep.py`). Since 2026-12-14 copy and paste work between this Mac and a clone's window (an `agy`
 sign-in in `live agy` had timed out without them): `mac setup` adds the Tart Guest Agent, pinned, to
-`bosun-mac-dev` only, so the new Mac stays one, and a clone without a window gets no clipboard.
+`bosun-mac-dev` only, so the new Mac stays one, and a clone without a window gets no clipboard. A clone's own disk no longer fills mid-run: `mac setup` turns macOS's automatic updates off in both images (one had downloaded a 4 GB update during an `app` run), and a window waits until its clipboard is up.
 
 **Done (2026-12-08): the wizard walked on a real Mac.** The `run` suite's `wizard` part takes bosun off, then
 walks `curl | sh`'s `bosun init` in a real terminal (in the VM, Terminal.app on the clone's desktop; on CI's runner a
