@@ -139,6 +139,13 @@ agy_key_first_run() {
   tmux -L firstrun send-keys -t firstrun /exit Enter
   wait_for 30 agy_first_run_gone || tmux -L firstrun kill-server
 }
+# Any setting agy keeps that reads as a consent (telemetry, data collection, interactions, usage statistics), with
+# its value: the run sets none, and one of agy's own must not be on.
+agy_consent_keys() {
+  grep -ohiE '"[A-Za-z_]*(telemetry|consent|collect|interaction|usagestat|improve)[A-Za-z_]*" *: *[^,}]*' \
+    "$AGY_HOME/antigravity-cli/settings.json" "$AGY_HOME/antigravity-cli/cache/"*.json 2>/dev/null
+}
+agy_no_consent() { ! agy_consent_keys | grep -qiE ': *(true|"(yes|on|true|opt.?in)")'; }
 agy_first_run_prompt() { tmux -L firstrun capture-pane -p -t firstrun | grep -q '? for shortcuts'; }
 agy_first_run_gone() { ! tmux -L firstrun has-session -t firstrun 2>/dev/null; }
 agy_key_login() {
@@ -150,6 +157,8 @@ agy_key_login() {
   fact agy-login-status "agy login --status exits $(agy login --status </dev/null >/dev/null 2>&1 && echo 0 || echo "$?")"
   fact agy-onboarding "$(agy_onboarded && echo "onboarding recorded as done" || echo "no onboarding record")"
   check "with agy's onboarding recorded as done, agy goes straight to its prompt (no first-run screen answered)" agy_key_first_run
+  check "no consent is given on the owner's behalf: nothing in agy's settings or cache opts in to data collection" agy_no_consent
+  fact agy-consent-keys "$(agy_consent_keys | tr '\n' ' ' | cut -c1-200)"
   fact agy-version "$(agy --version 2>&1 | head -1)"
 }
 
