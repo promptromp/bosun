@@ -862,13 +862,30 @@ Mac. For proposals and decisions, bosun now says what settled it: the answer, wh
   intents, and says "Approved at the Mac, 09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21:
   6b" (`SettledText`): on the card when a press finds its request closed at the Mac, or an answer came late, and in
   History under a request its Mac closed, while the Mac lists it.
-- **Window asks** (a Claude Code window's permission or question) are not covered: what settled one is in the
-  window's transcript, not the ledger.
+- **A window's own prompt about a call** (task:2026-12-14/pn02be): a permission or a question a window asks, and one
+  only the Mac answers that still names its call (an ask with a tool). What settled it is in the window's
+  transcript, not the ledger, so the report keeps the call with the ask (`phone-sent.json`: the agent, the
+  transcript, the call's id) and, once the ask left, asks the agent's reader how it was answered (`AskReader.ended`;
+  Claude Code's is `claude_prompts.call_end` through `claude_state.ask_ended`; Codex and agy say nothing, so their
+  windows' asks get no entry). It reads the transcript's tail at each report for 30 minutes after the ask left, until
+  it says, and keeps the answer, since the tail moves on. On Claude Code, as recorded on 2.1.332
+  (`tests/fixtures/claude/prompts/2.1.332/`): a question's `toolUseResult.answers` is the option chosen or my words
+  (" (Recommended)" taken off, redacted, cut to 60 characters, `choice`); `toolUseResult` "User rejected tool use" is
+  Denied for a permission and Dismissed for a question; a call's result whose `permissionDecision` is `accept` from a
+  source starting `user_` is Allowed. An accept from a settings rule (`config`), a dialog with no call (a window's own
+  screen, a subagent's prompt) and a question of several parts get no entry. `at` is when the transcript says,
+  bounded by when the ask left, since an allowed call's result lands only when the call ends. `where` is `phone` when
+  `bosun phone answer` answered that ask (`Ports.answered`, which notes the ask id in `phone-typed.json` under the
+  answer's lock, kept a day; a call's other id, `<key>-whole`, counts too), else `mac`. Not recorded yet: what the
+  transcript says of an answer the phone gave through Claude Code's hook (`BOSUN_PHONE_BRIDGE`), whose
+  `permissionDecision` source is a hook's, not `user_`: such an allow gets no entry until its shape is recorded.
 
 **Tests.** bosun: `tests/unit/test_phone_settled.py` (decided at the Mac, answered on the phone, dropped, rejected
 and proposed again, only what came after the ask, a task's transition before its proposal-done, my words redacted and
 cut, the sent file's round trip and pruning, the cache written only on a change or not at all, the cap, the status's
-field), the contract sample `phone-report-decision.json`. Phone: `SettledAskTests` (the sample decoded, the relay's
+field), `tests/unit/test_phone_settled_calls.py` (each recorded prompt's answer, none before the result or for a
+settings rule, a subagent or several questions, read once and kept, given up after 30 minutes, the phone's answer
+noted, one prompt under both of its ids), the contract sample `phone-report-decision.json`. Phone: `SettledAskTests` (the sample decoded, the relay's
 patch keeping it, malformed entries, the lines, a late answer's card, History).
 
 ## Compose on the phone (task:2026-12-07/kyg4gd)

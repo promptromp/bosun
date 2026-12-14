@@ -238,6 +238,17 @@ class Ask:
 
 
 @dataclass(frozen=True)
+class CallEnd:
+    """How a person answered an agent's prompt about a call, as the agent itself recorded it once the prompt
+    closed (docs/design/phone-relay.md, "What settled a request"): "Allowed" or "Denied" for a permission,
+    "Dismissed" for a question left unanswered, or the option chosen or my own words (<choice>)."""
+
+    answer: str
+    at: datetime  # when the agent recorded it: for an allowed call, when the call ended, which may be later
+    choice: bool = False
+
+
+@dataclass(frozen=True)
 class PendingCall:
     """A tool call the agent made that has no result yet (named so beside claude_state.ToolCall)."""
 
@@ -313,6 +324,9 @@ class AskReader:
     # (an ask the phone may not answer) -> why only the Mac answers it, in a line the phone shows in place of
     # what answering does (at most 300 characters); None: the plain "Answer it at the Mac."
     why_at_mac: Callable[[Ask], str] | None = None
+    # (the record its `sessions --json` agent entry names as `transcript`, an ask's key) -> how a person
+    # answered that prompt once it closed; None when the record does not say (yet); None here: never told
+    ended: Callable[[str, str], CallEnd | None] | None = None
 
     def answerable(self, ask: Ask, hook_waits: Callable[[], bool] = lambda: False) -> bool:
         """Whether the phone may answer <ask>: keys to type it and a screen check that can verify it, or, in

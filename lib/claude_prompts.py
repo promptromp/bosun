@@ -40,7 +40,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import signals
-from agent_files import OWN_DIALOG, START_SCREEN, Ask, PendingCall
+from agent_files import OWN_DIALOG, START_SCREEN, Ask, CallEnd, PendingCall
 from redact import redact
 from screen_text import NBSP, OTHER_ESCAPES, SGR, is_rule
 
@@ -421,6 +421,68 @@ def question_ask(window: str, call: PendingCall, started: datetime) -> Ask | Non
         effect=f"Answers {window}'s question.",
         started=started,
     )
+
+
+# ---- how a prompt was answered, once it closed ---------------------------------------------------------
+# Recorded on 2.1.332 (tests/fixtures/claude/prompts/2.1.332/payloads): the call's result entry says it. An
+# answered question has `toolUseResult.answers` (question -> the label picked, or the words typed); a refused
+# call has `toolUseResult` REJECTED_RESULT; an allowed one a `permissionDecision` accepted with a "user_*"
+# source ("user_temporary": once). A "config" source is a settings rule, no person: no answer.
+
+REJECTED_RESULT = "User rejected tool use"
+PERSON_SOURCE = "user_"
+ANSWER_CHARS = 60  # as the phone's card line (lib/phone_settled.py's ANSWER_MAX)
+
+
+def result_entry(entries: Iterable[Mapping[str, Any]], key: str) -> Mapping[str, Any] | None:
+    """The main transcript's entry holding the result of call <key>, if it has landed."""
+    for entry in entries:
+        if entry.get("type") != "user" or entry.get("isSidechain"):
+            continue
+        if any(str(result.get("tool_use_id")) == key for result in blocks(entry, "tool_result")):
+            return entry
+    return None
+
+
+def picked(used: Mapping[str, Any]) -> str | None:
+    """A question's one answer: the label without " (Recommended)", or my words, redacted and cut."""
+    answers = used.get("answers")
+    values = list(answers.values()) if isinstance(answers, Mapping) else []
+    if len(values) != 1 or not isinstance(values[0], str):
+        return None
+    words = redact(RECOMMENDED.sub("", values[0])).strip()
+    return cut(words, ANSWER_CHARS) if words else None
+
+
+def call_end(entries: Sequence[Mapping[str, Any]], key: str) -> CallEnd | None:
+    """How a person answered the prompt about call <key> (<entries>: the transcript, oldest first), or None
+    while its result has not landed, or when the result shows no person's answer."""
+    entry = result_entry(entries, key)
+    at = entry_at(entry) if entry else None
+    if entry is None or at is None:
+        return None
+    if any(c.id == key and c.tool == ASK_USER_TOOL for e in entries for c in pending(e)):
+        return question_end(entry, at)
+    if entry.get("toolUseResult") == REJECTED_RESULT:
+        return CallEnd("Denied", at)
+    return CallEnd("Allowed", at) if allowed_by_person(entry) else None
+
+
+def question_end(entry: Mapping[str, Any], at: datetime) -> CallEnd | None:
+    """How a question was answered: the option or my words, or Dismissed when refused."""
+    used = entry.get("toolUseResult")
+    if used == REJECTED_RESULT:
+        return CallEnd("Dismissed", at)
+    words = picked(used) if isinstance(used, Mapping) else None
+    return CallEnd(words, at, choice=True) if words else None
+
+
+def allowed_by_person(entry: Mapping[str, Any]) -> bool:
+    """Whether a call's result entry says a person allowed it at its prompt (not a settings rule)."""
+    decision = entry.get("permissionDecision")
+    if not isinstance(decision, Mapping) or decision.get("decision") != "accept":
+        return False
+    return str(decision.get("source") or "").startswith(PERSON_SOURCE)
 
 
 def question_keys(position: int) -> tuple[str, ...]:

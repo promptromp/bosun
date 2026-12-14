@@ -18,7 +18,7 @@ import phone_proposals
 import phone_report
 import phone_settled
 import pytest
-from phone_settled import SentAsk
+from phone_settled import Asked, SentAsk
 
 
 TASK = "task:2026-12-06/aaaaaa"
@@ -177,17 +177,18 @@ def test_my_words_are_redacted_and_cut() -> None:
 
 
 def test_the_sent_list_marks_what_left_and_forgets_it_after_a_day() -> None:
-    sent = phone_settled.update_sent({}, [("a", PR), ("b", TASK)], NOW)
+    sent = phone_settled.update_sent({}, [("a", Asked(PR)), ("b", Asked(TASK))], NOW)
     assert sent == {"a": SentAsk(PR, NOW), "b": SentAsk(TASK, NOW)}
     later = NOW + timedelta(minutes=5)
-    sent = phone_settled.update_sent(sent, [("a", PR)], later)
+    sent = phone_settled.update_sent(sent, [("a", Asked(PR))], later)
     assert sent["b"] == SentAsk(TASK, NOW, later) and sent["a"] == SentAsk(PR, NOW)
-    assert phone_settled.update_sent(sent, [("a", PR)], later + timedelta(hours=1)) == sent
+    assert phone_settled.update_sent(sent, [("a", Asked(PR))], later + timedelta(hours=1)) == sent
     assert "b" not in phone_settled.update_sent(
-        sent, [("a", PR)], later + phone_settled.KEEP + timedelta(seconds=1)
+        sent, [("a", Asked(PR))], later + phone_settled.KEEP + timedelta(seconds=1)
     )
     # back in the report: open again
-    assert phone_settled.update_sent(sent, [("a", PR), ("b", TASK)], later)["b"] == SentAsk(TASK, NOW)
+    both = [("a", Asked(PR)), ("b", Asked(TASK))]
+    assert phone_settled.update_sent(sent, both, later)["b"] == SentAsk(TASK, NOW)
 
 
 def test_the_sent_file_round_trips_and_a_bad_one_reads_as_empty() -> None:
@@ -198,11 +199,11 @@ def test_the_sent_file_round_trips_and_a_bad_one_reads_as_empty() -> None:
 
 
 def test_the_cache_is_written_only_when_it_changes(tmp_path: Path) -> None:
-    phone_live.settled_facts(tmp_path, [], (("a", PR),), NOW)
+    phone_live.settled_facts(tmp_path, [], (("a", Asked(PR)),), NOW)
     written = (tmp_path / phone_live.SENT_FILE).stat().st_mtime_ns
     (tmp_path / phone_live.SENT_FILE).touch()
     touched = (tmp_path / phone_live.SENT_FILE).stat().st_mtime_ns
-    phone_live.settled_facts(tmp_path, [], (("a", PR),), NOW + timedelta(minutes=1))
+    phone_live.settled_facts(tmp_path, [], (("a", Asked(PR)),), NOW + timedelta(minutes=1))
     assert (tmp_path / phone_live.SENT_FILE).stat().st_mtime_ns == touched >= written
     assert sorted(p.name for p in tmp_path.iterdir()) == [phone_live.SENT_FILE]
 
@@ -210,7 +211,7 @@ def test_the_cache_is_written_only_when_it_changes(tmp_path: Path) -> None:
 def test_a_cache_that_cannot_be_written_leaves_the_detail_out_not_the_report(tmp_path: Path) -> None:
     blocked = tmp_path / "file"
     blocked.write_text("")
-    assert phone_live.settled_facts(blocked / "state", [], (("a", PR),), NOW) == ()
+    assert phone_live.settled_facts(blocked / "state", [], (("a", Asked(PR)),), NOW) == ()
 
 
 def test_the_newest_are_kept_in_a_stable_order() -> None:

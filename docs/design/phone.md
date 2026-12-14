@@ -171,7 +171,9 @@ WidgetKit's guidance for an interactive widget asks ("update your widget with th
 For a proposal or decision, "Already handled at the Mac" says what settled it when its Mac's status lists it:
 "Approved at the Mac, 09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21: 6b"
 (task:2026-12-14/6km46j, [the relay's note](phone-relay.md#what-settled-a-request-task2026-12-146km46j)); History
-shows the same line under such a request. A window's own question or permission still says only where it went.
+shows the same line under such a request. So does a window's own question or permission, when its window's agent
+records how it was answered (Claude Code: "Allowed at the Mac, 09:24", "Denied at the Mac, 09:24", "Answered at the
+Mac, 09:21: Banana"; task:2026-12-14/pn02be).
 
 **An answer that came after its Mac closed the request says so.** A press that lands before the phone learned of the
 close sends its answer, and the card says Answered. The relay used to file such an answer away without a word, since
