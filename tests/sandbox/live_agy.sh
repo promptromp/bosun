@@ -316,8 +316,10 @@ agy_update_logged() { grep -qhE "updated Antigravity|could not update Antigravit
 # <window>'s status read every second or so after bosun send, in $OUT/seen without repeats; ends when its turn is
 # over (idle, after it was seen busy) or it waits for a person; fails when that does not come in <seconds>, or when
 # it never reads busy (a turn too short to see, or a prompt not taken).
-agy_ask() { # <prompt> <seconds> [window]
-  local window="${3:-$AGY_WINDOW}" deadline=$((SECONDS + $2)) started=$SECONDS status last=""
+# A turn ends idle, or in <also>, a status that ends one too: "shell", idle with a background task of agy's still
+# listed (1.5.30 on Flash keeps a subagent's for minutes after the turn).
+agy_ask() { # <prompt> <seconds> [window] [also]
+  local window="${3:-$AGY_WINDOW}" also="${4:-idle}" deadline=$((SECONDS + $2)) started=$SECONDS status last=""
   : >"$OUT/seen"
   bosun send --no-item "$window" "$1" >"$OUT/send.txt" 2>&1 || {
     cat "$OUT/send.txt"
@@ -328,9 +330,10 @@ agy_ask() { # <prompt> <seconds> [window]
     [ "$status" = "$last" ] || echo "$status" >>"$OUT/seen"
     last="$status"
     [ "$status" = waiting ] && return 0
-    if [ "$status" = idle ] && grep -qx busy "$OUT/seen"; then
+    if { [ "$status" = idle ] || [ "$status" = "$also" ]; } && grep -qx busy "$OUT/seen"; then
       sleep 5 # a turn can read idle for a moment between two model calls: it ends when it still does
-      [ "$(window "$window" status)" = idle ] && return 0
+      status="$(window "$window" status)"
+      { [ "$status" = idle ] || [ "$status" = "$also" ]; } && return 0
       continue
     fi
     if [ "$status" = idle ] && [ $((SECONDS - started)) -gt 25 ]; then
@@ -521,9 +524,14 @@ agy_esc_reads_idle() {
   }
 }
 
+# 1.5.30 on Flash asked before a plain ls, which bosun's plugin leaves alone: a dialog for the turn's last step,
+# ls, is recorded and dismissed; the git and gh before it are what the turn checks.
 agy_asks_without_dialog() { # <prompt> <seconds>: agy's own dialog never stops it
   agy_ask "$1" "$2" || return 1
-  if grep -qx waiting "$OUT/seen"; then
+  if grep -qx waiting "$OUT/seen" && agy_screen | grep -q "start with 'ls'"; then
+    fact ls-dialog "agy asked before ls, which bosun's plugin left alone"
+    agy_dismiss "$AGY_WINDOW"
+  elif grep -qx waiting "$OUT/seen"; then
     echo "a dialog stopped it: $(agy_screen | grep -v '^[[:space:]]*$' | tail -8 | cut -c1-100 | tr '\n' '|')"
     agy_dismiss "$AGY_WINDOW"
     return 1
@@ -844,7 +852,10 @@ agy_subagent_turn() { # [window]
   local window="${1:-$AGY_WINDOW}" id
   id="$(window "$window" sessionId)"
   : >"$OUT/subagent-mark"
-  check "$window: a turn that runs one of agy's subagents ends idle" agy_ask "$SUBAGENT_PROMPT" 300 "$window"
+  check "$window: a turn that runs one of agy's subagents ends idle, or idle with the subagent's task still listed" \
+    agy_ask "$SUBAGENT_PROMPT" 300 "$window" shell
+  fact "subagent-end-$window" "the turn ended $(window "$window" status); $(wait_for 300 idle "$window" &&
+    echo "idle with no task within 300 s more" || echo "a task still listed 300 s later")"
   check "... with its reply on the screen, not stopped by bosun" wait_for 30 agy_screen_has FINISHED "$window"
   check "... the window's conversation still its own" test "$(window "$window" sessionId)" = "$id"
   check "... and bosun's hook log has no resume refusal" agy_no_resume_refusal
