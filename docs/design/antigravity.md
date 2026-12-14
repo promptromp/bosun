@@ -236,7 +236,8 @@ sandbox.
     remote's URL as configured, the one `ls-remote` reads and the one the push goes to, and all three must name
     the same host and owner/repo over https or ssh (`https://host/owner/repo`, `ssh://git@host/owner/repo`,
     `git@host:owner/repo`; a `.git` at the end either way), or be one URL that no rule rewrote. A port, a user
-    in an https URL, http, `git://`, `file://` or a local path is another repository. So the common
+    in an https URL, an ssh user but `git` (on a plain ssh host scp's path is under that user's home), http,
+    `git://`, `file://` or a local path is another repository. So the common
     `url."git@github.com:".insteadOf https://github.com/` keeps approvals; a rewrite onto another host, owner,
     repository or a folder on disk, or a `pushInsteadOf` that sends only the push elsewhere, refuses.
     It can only write `refs/heads/<branch>`; tests run approved pushes against a real bare remote to show it.

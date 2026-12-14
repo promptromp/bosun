@@ -1249,18 +1249,19 @@ def push_reaches_elsewhere(pairs: list[tuple[str, str]], remote: str) -> bool:
     )
 
 
-# A repository's URL as https://host/path, ssh://[user@]host/path or scp's [user@]host:path, and nothing else:
-# no port, no user in an https URL, no other scheme (http, git, file; scp's form never takes `:/`), no local
-# path.
-HTTPS_OR_SSH = re.compile(r"(?:https://|ssh://(?:[^@/]+@)?)(?P<host>[^/:@]+)/(?P<path>.+)")
-SCP_LIKE = re.compile(r"(?:[^@/:]+@)?(?P<host>[^/:@]+):(?!/)(?P<path>.+)")
+# A repository's URL as https://host/path, ssh://[git@]host/path or scp's [git@]host:path, and nothing else:
+# no port, no user in an https URL and none but `git` over ssh (a forge's: on a plain ssh host scp's path is
+# under the user's home, so another user is another repository), no other scheme (http, git, file; scp's form
+# never takes `:/`), no local path.
+HTTPS_OR_SSH = re.compile(r"(?:https://|ssh://(?:git@)?)(?P<host>[^/:@]+)/(?P<path>.+)")
+SCP_LIKE = re.compile(r"(?:git@)?(?P<host>[^/:@]+):(?!/)(?P<path>.+)")
 REPOSITORY_PATH = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+")
 
 
 def repository_of(url: str) -> tuple[str, str] | None:
     """The host (in lower case) and the path (owner/repo, as written, without `.git` or slashes at its ends)
-    of an https, ssh or scp-like URL; None for any other URL, one with a port, or a path that is not
-    owner/repo (one name at least under another, no `..`)."""
+    of an https, ssh or scp-like URL; None for any other URL, one with a port or a user but `git` over ssh,
+    or a path that is not owner/repo (one name at least under another, no `..`)."""
     found = HTTPS_OR_SSH.fullmatch(url) or SCP_LIKE.fullmatch(url)
     if found is None:
         return None

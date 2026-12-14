@@ -1528,6 +1528,8 @@ class SameHostRewriteTest(unittest.TestCase):
             "ssh://git@github.com:2222/acme/exporter.git",  # a port
             "https://github.com:443/acme/exporter.git",
             "https://token@github.com/acme/exporter.git",  # a user in an https URL
+            "me@github.com:acme/exporter.git",  # an ssh user but git: scp's path is under its home
+            "ssh://me@github.com/acme/exporter.git",
             "http://github.com/acme/exporter.git",  # no TLS
             "git://github.com/acme/exporter.git",
             "file:///srv/acme/exporter.git",
