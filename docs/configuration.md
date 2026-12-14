@@ -329,7 +329,10 @@ What an `agy` window does:
   Codex's.
 - When the first `agy` window starts, bosun installs a small plugin of its own into `agy`. It is recorded, and
   `bosun uninstall` takes it back. In a bosun window the plugin lets exactly allow-listed `git`, `gh` and `bosun`
-  commands run past `agy`'s sandbox, so that pushes and `gh` work; every other command is left to `agy`. Since
+  commands run past `agy`'s sandbox, so that pushes and `gh` work. It also approves, keeping the sandbox, a command
+  that only reads or writes in the window's own folder (`ls`, `cat`, `grep`, `echo a note > NOTES.txt`, with no
+  hidden file and no path out of it), so that `agy` does not stop at its dialog for those. Every other command is
+  left to `agy`. Since
   `agy` 1.5.13 such an approval is final (`agy`'s own reviewer no longer looks at it), so the list holds only exact
   shapes of what the task files let a repo session do, each a command alone: a push of the window's own branch
   (`git push [-u] origin <branch>`, never the default branch), a draft PR from it once pushed

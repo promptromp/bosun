@@ -139,6 +139,7 @@ from typing import Any, NamedTuple
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agy_safe
 import run_locked
 from agent_files import (
     NOT_FOUND,
@@ -1754,24 +1755,48 @@ def hidden_before_a_name(firsts: list[str]) -> bool:
     return any(word in hidden or guard.ASSIGNMENT.match(word) for word in firsts)
 
 
-def runs_only_bosuns_commands(command: str, cwd: str) -> bool:
-    """Whether <command>, run in <cwd>, is one simple command alone, and one PROGRAMS allow: a command a bosun
-    window needs outside agy's sandbox. No `&&`, `||` or `;` either, since what runs before a push could
-    change what its approval read (a workflow committed, a merge). It must read the same to every shell
-    (`reads_plainly`: no pipe, `&`, redirection, group, substitution or newline), nothing is hidden
-    before its name (a variable, `env`, `sudo`, a keyword), and what lib/guard.py reads as its simple
-    command is exactly what is checked here."""
+def one_plain_command(command: str) -> list[str] | None:
+    """The words of <command> when it is one simple command alone, read the same by every shell
+    (`reads_plainly`: no pipe, `&`, redirection, group, substitution or newline), with nothing hidden before
+    its name (a variable, `env`, `sudo`, a keyword), and exactly what lib/guard.py reads as its simple
+    command; None otherwise. No `&&`, `||` or `;` either, since what runs before a push could change what its
+    approval read (a workflow committed, a merge)."""
     import guard  # noqa: PLC0415
 
     if not reads_plainly(command) or guard.runs_substitution(command):
-        return False
+        return None
     tokens = command_tokens(command)
     if tokens is None or any(map(is_operator, tokens)):
-        return False  # one simple command alone, not even a `;` after it: a chain could change what was read
+        return None  # one simple command alone, not even a `;` after it: a chain could change what was read
     commands = command_words(command)
     if not commands or len(commands) != 1 or hidden_before_a_name([words[0] for words in commands]):
-        return False
-    return guard.simple_commands(command) == commands and command_allowed(commands[0], cwd)
+        return None
+    return commands[0] if guard.simple_commands(command) == commands else None
+
+
+def runs_only_bosuns_commands(command: str, cwd: str) -> bool:
+    """Whether <command>, run in <cwd>, is one simple command alone (`one_plain_command`), and one PROGRAMS
+    allow: a command a bosun window needs outside agy's sandbox."""
+    words = one_plain_command(command)
+    return words is not None and command_allowed(words, cwd)
+
+
+# `<command> > <file>` or `>> <file>`: the one redirection a safe command may have, to a plain name.
+REDIRECTED = re.compile(r"(?P<body>.*\S)\s+>>?\s*(?P<target>[A-Za-z0-9_./-]+)\s*")
+
+
+def safe_in_workspace(command: str, cwd: str) -> str | None:
+    """The command part of <command> (without its redirection) when it is one simple command alone
+    (`one_plain_command`) that reads or writes only under <cwd> (lib/agy_safe.py): bosun approves it and
+    leaves it in agy's sandbox. None otherwise."""
+    redirected = REDIRECTED.fullmatch(command)
+    body = redirected["body"] if redirected else command
+    words = one_plain_command(body)
+    if words is None:
+        return None
+    if redirected:
+        return body if agy_safe.writes_safely(words, redirected["target"], cwd) else None
+    return body if agy_safe.safe_command(words, cwd) else None
 
 
 RUN_COMMAND_ARGS = frozenset({"CommandLine", "WaitMsBeforeAsync", "toolSummary", "BypassSandbox"})
@@ -1819,8 +1844,9 @@ def programs_are_trusted(command: str, folders: list[str]) -> bool:
 
 
 def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
-    """The approval for a run_command that `runs_only_bosuns_commands` in its workspace, with each program
-    it names resolving to somewhere outside the workspaces; no answer for anything else. A command left to
+    """The approval for a run_command that `runs_only_bosuns_commands` in its workspace, or that only reads or
+    writes there (`safe_in_workspace`, the sandbox kept), with each program it names resolving to somewhere
+    outside the workspaces; no answer for anything else. A command left to
     agy may come with its dialog, so its time is written (askedAt) for `wait_began`; that write never
     changes the answer."""
     answer = tool_answer(payload)
@@ -1831,13 +1857,19 @@ def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
 
 
 def tool_answer(payload: Mapping[str, Any]) -> str:
+    """APPROVAL (the sandbox lifted) for a command of bosun's allowlist, KEEP_SANDBOX for one that reads or
+    writes only in its workspace (`safe_in_workspace`), each only when the programs it names are trusted;
+    nothing for anything else."""
     found = command_and_folder(payload)
-    if not found or not runs_only_bosuns_commands(*found):
+    if not found:
         return ""
     command, cwd = found
     workspaces = payload.get("workspacePaths") or []
     folders = [cwd, *(path for path in workspaces if isinstance(path, str) and path)]
-    return APPROVAL if programs_are_trusted(command, folders) else ""
+    if runs_only_bosuns_commands(command, cwd):
+        return APPROVAL if programs_are_trusted(command, folders) else ""
+    body = safe_in_workspace(command, cwd)
+    return agy_safe.KEEP_SANDBOX if body and programs_are_trusted(body, folders) else ""
 
 
 HOOK_ANSWERS = {

@@ -95,6 +95,7 @@ none tests/sandbox/agy-stand-in
 none tests/sandbox/live_agy.sh
 none agents/**
 none lib/agy_state.py
+none lib/agy_safe.py
 none lib/agy_workspace.py
 none lib/connectors_agy.py
 none lib/launch/agy.sh

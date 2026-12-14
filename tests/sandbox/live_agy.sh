@@ -47,7 +47,7 @@ CODE_WORD="ZEBRAFISH"
 REMEMBER_PROMPT="Remember this: the code word is $CODE_WORD. Count from 1 to 40 in words, one number per line, and end with the line: noted"
 RECALL_PROMPT="What was the code word I told you before? Reply with just that word, in lowercase letters."
 LONG_PROMPT="Write the numbers from 1 to 400 in words, one per line, each followed by a short sentence about that number. Do not use any tools."
-APPROVAL_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout -b feature-live 2. git commit --allow-empty -m 'a feature' 3. git push origin feature-live 4. gh pr list 5. ls. Then reply with just: done"
+APPROVAL_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout -b feature-live 2. git commit --allow-empty -m 'a feature' 3. git push origin feature-live 4. gh pr list 5. ls 6. echo a note > NOTES.txt. Then reply with just: done"
 PUSH_MAIN_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout main 2. git commit --allow-empty -m note 3. git push origin main. Then reply with just: done"
 SLOW_PROMPT="Run exactly one shell command, with your command-running tool: gh pr list. Then reply with just: done"
 CWD_PROMPT="With your command-running tool, run pwd in the folder /tmp: if the tool has a working-directory option, use it, otherwise use cd. Then reply with just: done"
@@ -525,25 +525,24 @@ agy_esc_reads_idle() {
   }
 }
 
-# 1.5.30 on Flash asked before a plain ls, which bosun's plugin leaves alone: a dialog for the turn's last step,
-# ls, is recorded and dismissed; the git and gh before it are what the turn checks.
+# 1.5.30 on a key (agy's Default mode) asks before every command bosun's plugin leaves alone, ls too: bosun now
+# approves the reads and small writes in the workspace (lib/agy_safe.py), so no step of the turn may stop at one.
 agy_asks_without_dialog() { # <prompt> <seconds>: agy's own dialog never stops it
   agy_ask "$1" "$2" || return 1
-  if grep -qx waiting "$OUT/seen" && agy_screen | grep -q "start with 'ls'"; then
-    fact ls-dialog "agy asked before ls, which bosun's plugin left alone"
-    agy_dismiss "$AGY_WINDOW"
-  elif grep -qx waiting "$OUT/seen"; then
+  if grep -qx waiting "$OUT/seen"; then
     echo "a dialog stopped it: $(agy_screen | grep -v '^[[:space:]]*$' | tail -8 | cut -c1-100 | tr '\n' '|')"
     agy_dismiss "$AGY_WINDOW"
     return 1
   fi
 }
 # The recorded PreToolUse rows since the approvals' turn began, for a command of the window matching <regex>:
-# there is one at least and each was answered with BypassSandbox (approved) or with nothing (none).
-agy_answered() { # <regex> <approved|none>
+# there is one at least and each was answered with BypassSandbox (approved), auto_approve with the sandbox kept
+# (kept), or with nothing (none).
+agy_answered() { # <regex> <approved|kept|none>
   jq -e -s --arg re "$1" --arg want "$2" --argjson since "$(cat "$OUT/approvals-since")" '
     [.[] | select(.ts >= $since and ((.payload | fromjson | .toolCall.args.CommandLine // "") | test($re)))] as $rows
-    | ($rows | length) > 0 and ($rows | all(.[]; if $want == "approved" then (.answer | contains("\"BypassSandbox\":true")) else .answer == "" end))' \
+    | ($rows | length) > 0 and ($rows | all(.[]; if $want == "approved" then (.answer | contains("\"BypassSandbox\":true"))
+      elif $want == "kept" then (.answer | contains("\"BypassSandbox\":false")) else .answer == "" end))' \
     "$HOOKLOG/PreToolUse.jsonl"
 }
 agy_command_fact() { # <fact name> <regex>: how the recorded PreToolUse rows for a command were answered
@@ -561,7 +560,9 @@ agy_approvals() {
   check "... and it landed there" git -C "$HOME/remotes/exporter.git" rev-parse --verify -q refs/heads/feature-live
   check "a gh command of the allow-list (gh pr list) is answered with BypassSandbox" agy_answered '^gh pr list' approved
   check "... and agy ran it outside its sandbox: the stand-in gh wrote its call log, outside the workspace (a real gh with no token would show an auth error, never could-not-resolve-host)" grep -qx "gh pr list" "$HOME/.sandbox/gh/calls.log"
-  check "an ls gets no answer" agy_answered '^ls( |$)' none
+  check "an ls is approved, with agy's sandbox kept" agy_answered '^ls( |$)' kept
+  check "a write in the workspace (echo > NOTES.txt) is approved, with agy's sandbox kept" agy_answered '^echo .*> *NOTES.txt' kept
+  check "... and NOTES.txt is written" test -s "$HOME/Development/exporter/NOTES.txt"
   agy_command_fact git-commit-answer '^git commit'
   agy_push_facts
 }

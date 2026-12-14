@@ -259,6 +259,28 @@ sandbox.
     reply in a review thread (fix-my-pr) is a `gh api` call with a field, so it is left to `agy` too.
   - bosun: `ledger` (never `approve`) and the commands that only read; never `send` or `delegate`, since a repo
     session reports through the ledger and messages no other session.
+- **Reads and small writes in the workspace** (`lib/agy_safe.py`; decided 2026-12-14). `agy` asks before
+  commands bosun left alone in some sessions, and an unattended window waits at that dialog: 1.5.30 on a Gemini
+  API key runs in its Default mode (no `auto ·` in the footer) and asks before every one, `ls` too. So the plugin
+  answers `auto_approve` with
+  `BypassSandbox` false (the sandbox kept wherever `agy` has one) for a command alone that only reads or writes
+  in the payload's own folder:
+  - a program of a fixed table (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `find`, `pwd`, `stat`, `file`,
+    `diff`, `du`, `sort`, `uniq`, `cut`, `basename`, `dirname`, `echo`, `printf`, `true`; `touch` and `mkdir` to
+    write), by its exact name, resolving outside the workspaces as for the allowlist, with only the short options
+    its table names: none that writes (`sort -o`, a second `uniq` path), runs a program (`find -exec`, `rg
+    --pre`), reads a file of its own (`grep -f`), decompresses or follows a symlink out of a folder (`grep -R`,
+    `rg -L`, `du -L`); no long option at all, which GNU tools would take abbreviated;
+  - every path it names relative, with no `..` and no part starting with `.` (`.git`, `.agents`, `.env`,
+    `.github`: those stay `agy`'s), under the folder as written and as resolved, so a symlink that leads out
+    refuses;
+  - a write only as `touch` or `mkdir` of such a path, or `echo`/`printf` with one `>` or `>>` to one that is no
+    symlink.
+  - what each answer does, from a probe on a key (1.5.30, Default mode; `BOSUN_SANDBOX_AGY_ONLY=answers` with
+    `tests/sandbox.sh mac live agy`): none and `allow` leave `agy`'s dialog; `auto_approve`, with `BypassSandbox`
+    false or without `overwrite`, shows none, and then a write outside the workspace and the network both went
+    through: in Default mode there is no sandbox to keep. So these checks stand on their own, never on the
+    sandbox. Whether `BypassSandbox` false keeps Auto mode's sandbox needs a signed-in run.
 - **Trust.** Each launch passes the folder, as given, in `--settings` (`trustedWorkspaces`), so the trust
   screen never shows and `agy`'s settings are never written. `agy` compares the folder as given, not its
   resolved path, and a trusted folder does not cover the folders under it. `bosun trust` has nothing to do for

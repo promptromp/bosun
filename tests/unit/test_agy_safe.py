@@ -1,0 +1,196 @@
+"""bosun's plugin for agy approves reads and small writes in the workspace, keeping agy's sandbox."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+
+import agy_safe
+import agy_state
+
+
+class SafeCase(unittest.TestCase):
+    """A workspace with a source folder, a hidden one, and a symlink that leads out of it."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.top = Path(scratch.name)
+        self.work = self.top / "repo"
+        (self.work / "src").mkdir(parents=True)
+        (self.work / "src" / "x.py").write_text("x = 1\n")
+        (self.work / ".git").mkdir()
+        (self.top / "outside").mkdir()
+        os.symlink(self.top / "outside", self.work / "out")
+
+    def safe(self, command: str) -> bool:
+        return agy_state.safe_in_workspace(command, str(self.work)) is not None
+
+
+class ReadsTest(SafeCase):
+    def test_reads_in_the_workspace_are_safe(self) -> None:
+        for command in (
+            "ls",
+            "ls -la src",
+            "ls -1",
+            "pwd",
+            "cat src/x.py",
+            "head -20 src/x.py",
+            "head -n 5 src/x.py",
+            "tail -n5 src/x.py",
+            "wc -l src/x.py",
+            "grep -rn needle src",
+            "grep -c needle src/x.py",
+            "rg -n needle",
+            "rg -g '*.py' needle src",
+            "find . -name '*.py'",
+            "find src -type f -maxdepth 2 -print",
+            "stat src/x.py",
+            "file src/x.py",
+            "diff -u src/x.py src/x.py",
+            "du -sh src",
+            "sort -n src/x.py",
+            "uniq -c src/x.py",
+            "cut -d = -f 1 src/x.py",
+            "echo done",
+            "printf '%s\\n' done",
+            "basename src/x.py",
+            "true",
+            "cat -- src/x.py",
+        ):
+            with self.subTest(command):
+                self.assertTrue(self.safe(command))
+
+    def test_anything_outside_or_hidden_is_left_to_agy(self) -> None:
+        for command in (
+            "cat /etc/passwd",
+            "cat ../secret",
+            "cat src/../../secret",
+            "cat ~/notes",
+            "cat .env",
+            "cat src/.env",
+            "ls .git",
+            "ls out",  # a symlink out of the workspace
+            "cat out/file",
+            "grep -rn needle /",
+            "find / -name x",
+            "find . -newer ../x",
+            "find -L .",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.safe(command))
+
+    def test_options_that_write_run_or_follow_are_left_to_agy(self) -> None:
+        for command in (
+            "grep -f patterns src",  # patterns from a file
+            "grep -R needle src",  # follows symlinks
+            "grep -e needle src",
+            "grep --include=x needle src",  # no long option at all
+            "rg -L needle",
+            "rg -z needle",
+            "rg --pre cat needle",
+            "find . -exec rm {} ;",
+            "find . -delete",
+            "find . -fprint list",
+            "sort -o sorted src/x.py",
+            "sort --compress-program=sh src/x.py",
+            "uniq src/x.py written.txt",
+            "du -L src",
+            "tail -f src/x.py",
+            "ls --color=always",
+            "echo -x hi",
+            "wc -20 src/x.py",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.safe(command))
+
+    def test_other_programs_chains_and_tricks_are_left_to_agy(self) -> None:
+        for command in (
+            "date",
+            "rm src/x.py",
+            "sed -i s/a/b/ src/x.py",
+            "python3 -c 'print(1)'",
+            "ls; rm -rf src",
+            "ls && rm -rf src",
+            "ls | sh",
+            "cat src/x.py > copy.py",  # only echo and printf write with a redirection
+            "env ls",
+            "X=1 ls",
+            "sudo ls",
+            "ls $HOME",
+            "ls $(pwd)",
+            "ls `pwd`",
+            "ls src/*",
+            "/bin/ls",
+            "./ls",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.safe(command))
+
+
+class WritesTest(SafeCase):
+    def test_small_writes_in_the_workspace_are_safe(self) -> None:
+        for command in (
+            "echo a note > NOTES.txt",
+            "echo a note >> src/NOTES.md",
+            "echo a note >NOTES.txt",
+            "printf 'a\\n' > src/a.txt",
+            "touch src/new.py",
+            "mkdir -p src/a/b",
+        ):
+            with self.subTest(command):
+                self.assertTrue(self.safe(command))
+
+    def test_writes_anywhere_else_are_left_to_agy(self) -> None:
+        (self.work / "link").symlink_to(self.work / "src" / "x.py")
+        for command in (
+            "echo x > .git/config",
+            "echo x > .agents/hooks.json",
+            "echo x > .envrc",
+            "echo x > /tmp/x",
+            "echo x > ../x",
+            "echo x > out/x",  # through a symlink out
+            "echo x > link",  # onto a symlink, even one that stays in
+            "echo x > a > b",
+            "echo x 2> err.txt",
+            "echo x >| clobbered.txt",
+            "echo x > $HOME/x",
+            "cat src/x.py > copy.py",
+            "ls > listing.txt",
+            "touch ../x",
+            "touch .hidden",
+            "mkdir -p ../x",
+            "mkdir out/x",
+            "touch -r /etc/passwd src/x.py",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.safe(command))
+
+
+class PathTest(unittest.TestCase):
+    def test_plain_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for word, expected in (
+                (".", True),
+                ("src", True),
+                ("src/", True),
+                ("./src", True),
+                ("", False),
+                ("/", False),
+                ("..", False),
+                ("-", False),
+                ("~", False),
+                ("a/.git", False),
+            ):
+                with self.subTest(word):
+                    self.assertEqual(agy_safe.plain_path(word, folder), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
