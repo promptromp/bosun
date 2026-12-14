@@ -79,6 +79,19 @@ class ApproveOnceTest(ApprovalsTestCase):
         self.assertFalse(approvals.approved_once(self.item(PR)))
         self.assertTrue(approvals.needs_you_now(self.item(PR)))
 
+    def test_the_same_proposal_again_with_a_new_recap_keeps_it(self) -> None:
+        run("propose", PR, PLAN)
+        self.once()
+        run("propose", PR, PLAN, "--recap", "What: the rebase\nWhy: main moved")
+        self.assertTrue(approvals.approved_once(self.item(PR)))
+
+    def test_a_later_plain_yes_takes_its_place(self) -> None:
+        run("propose", PR, PLAN)
+        self.once()
+        run("approve", PR, "--quote", "Yes, go now")
+        self.assertFalse(approvals.approved_once(self.item(PR)))
+        self.assertEqual(self.item(PR)["proposal"]["approval"]["quote"], "Yes, go now")
+
     def test_once_met_a_plan_has_my_recorded_yes(self) -> None:
         run("propose", PR, PLAN)
         self.once()
@@ -131,7 +144,8 @@ class ApproveOnceTest(ApprovalsTestCase):
         self.once()
         self.assertIn(approvals.VERIFIED_KEY, self.item(PR)["history"][-1])
         run("approve", PR, "--met", "it holds")
-        self.assertIn(approvals.VERIFIED_KEY, self.item(PR)["history"][-1])
+        item = self.item(PR)
+        self.assertTrue(approvals.verified_when(item, item["proposal"]["approval"]))
 
 
 class LearningOnceTest(ApprovalsTestCase):

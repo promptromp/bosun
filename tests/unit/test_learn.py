@@ -4,6 +4,7 @@ the watchdog reads, and --status. The analysis is a fake `claude` that prints a 
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -548,6 +549,28 @@ class ApplyTest(LearnCase):
         self.assertEqual(self.main("apply", learn_id, "--quote", "yes, add it")[0], 0)
         self.assertIn("Never use gh api for reads.", (self.world.config / "policy.md").read_text())
         self.assertIn("my yes: 'yes, add it'", self.items()[learn_id]["history"][-1]["note"])
+
+    def test_a_yes_on_a_condition_applies_with_no_quote_once_it_holds(self) -> None:
+        """learn:2026-12-13/3evxd5: `learn approve-once` from the orchestrator's session, checked there;
+        `learn apply` refuses until `ledger approve --met`, then applies with my recorded words in a later
+        session."""
+        [learn_id] = self.proposed(STALL)
+        transcript = self.from_agent_session()
+        words = "Approved both (when slack connector is enabled re the slack alert of course)"
+        self.i_typed(transcript, words)
+        once = self.main(
+            "approve-once", learn_id, "--quote", words, "--once", "the Slack connector is enabled"
+        )
+        self.assertEqual(once[0], 0, once[1])
+        self.assertIn("approved once the Slack connector is enabled", self.main("status")[1])
+        self.assert_not_applied(learn_id, self.main("apply", learn_id), "--quote '<my exact words>'")
+        transcript.write_text("")  # the next day's conversation: my words are not in it
+        ledger.cmd_approve(argparse.Namespace(id=learn_id, quote=None, once=None, met="the connector is on"))
+        self.assertEqual(self.main("apply", learn_id)[0], 0)
+        self.assertIn("Never use gh api for reads.", (self.world.config / "policy.md").read_text())
+        self.assertIn(
+            "my yes once the Slack connector is enabled", self.items()[learn_id]["history"][-1]["note"]
+        )
 
     def test_a_yes_on_the_phone_needs_no_quote(self) -> None:
         [learn_id] = self.proposed(STALL)
