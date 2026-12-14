@@ -7122,6 +7122,16 @@ FAKE
     grep -q "dry-run: would run:" <<<"$1" && ! grep -q -- "--append-system-prompt" <<<"$1" && ! grep -qE "Look.before.asking|The.ontology" <<<"$1"' _ "$out"
   check "... a log file named for its conversation, and Remote Control" bash -c 'grep -qF -- "--log-file $2/agy-agyw.log --remote-control" <<<"$1"' _ "$out" "$BOSUN_LOG_DIR"
   check "... and a first prompt of its own, ready to be answered" contains "$out" "--prompt-interactive=This\\ is\\ bosun\\'s\\ agyw\\ window"
+  # On a Gemini API key (modelProvider "gemini" in agy's settings, GEMINI_API_KEY in the environment) agy has no
+  # Remote Control, and exits at the flag: the launch leaves it out, and says so.
+  ak_settings="$HOME/.gemini/antigravity-cli/settings.json"
+  [ ! -e "$ak_settings" ] || mv "$ak_settings" "$ak_settings.smoke-kept"
+  mkdir -p "${ak_settings%/*}" && printf '{"modelProvider": "gemini"}\n' >"$ak_settings"
+  out_key="$(GEMINI_API_KEY=smoke-not-a-key AGYD launch agyw)"
+  check "on a Gemini API key, an agy window's launch has no --remote-control" bash -c 'run="$(grep "dry-run: would run:" <<<"$1")" && ! grep -q -- "--remote-control" <<<"$run" || { tail -5 <<<"$1"; exit 1; }' _ "$out_key"
+  check "... and says why" contains "$out_key" "runs on a Gemini API key, which has no Remote Control"
+  check "... the key alone, without modelProvider, keeps it" bash -c 'grep "dry-run: would run:" <<<"$1" | grep -q -- "--remote-control"' _ "$(rm -f "$ak_settings" && GEMINI_API_KEY=smoke-not-a-key AGYD launch agyw)"
+  [ ! -e "$ak_settings.smoke-kept" ] || mv "$ak_settings.smoke-kept" "$ak_settings"
   check "... none of the flags an agy window never gets" bash -c '! grep -qE -- " (--add-dir|--mode|-c|--continue|--dangerously-skip-permissions)( |$)" <<<"$1"' _ "$out"
   check "... and the model only if one is set" not_contains "$out" "--model"
   check "... the effort the window is configured with (BOSUN_EFFORT)" contains "$out" "--effort medium"
@@ -7322,6 +7332,51 @@ FAKE
   check "... so it never answered" bash -c '! tmux -L "$1" capture-pane -p -t "=agy-live:=guard" | grep -q "stand-in\] ok"' _ "$AL_SOCKET"
   al stop >/dev/null
   al_tmux kill-server 2>/dev/null
+
+  section adopt-agy "bosun adopt: an agy conversation of mine handed to an agy window (the agy stand-in)" needs agy-windows covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/agy_state.py,lib/agy_workspace.py,lib/launch/agy.sh,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-sessions,libexec/bosun-send,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**'
+  # A conversation I had with agy myself, in the repository, with a subagent: adopted by an agy window, which resumes
+  # it with the adoption prompt and lets its subagents' turns through (agy runs its hooks in a subagent's session too).
+  rm -f "$AL_STATE/adopted.json"
+  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
+  cp "$WORK/agy-live-sessions.yml" "$WORK/agy-adopt-sessions-before.yml"
+  aa_repo="$(cd "$AGY_REPO" && pwd -P)"                                                                                                                                         # as agy records its workspace
+  aa_index() { python3 -c 'import sqlite3, sys; print("\n".join(r[0] for r in sqlite3.connect(sys.argv[1]).execute(sys.argv[2])))' "$AL_HOME/conversation_summaries.db" "$1"; } # <query>
+  aa_held() { [ -n "$(lsof -t -- "$AL_HOME/presence/$1.lock" 2>/dev/null)" ]; }                                                                                                 # <id>
+  aa_before="$(aa_index "select conversation_id from conversation_summaries")"
+  al_tmux new-session -d -s agy-live -n mine -c "$AGY_REPO" "env -u BOSUN_HOOK_CMD -u BOSUN_WINDOW -u BOSUN_CONVERSATION '$AGY_STAND_IN' --log-file '$WORK/mine-agy.log' '--prompt-interactive=start a subagent'"
+  check "my own agy conversation, with a subagent of its own, is in agy's index" wait_for 60 grep -q "subagent Stop: went on" "$WORK/mine-agy.log"
+  aa_id="$(aa_index "select conversation_id from conversation_summaries where nesting_depth = 0" | grep -vxF -- "$aa_before" | head -1)"
+  aa_helper="$(aa_index "select conversation_id from conversation_summaries where parent_conversation_id = '$aa_id'")"
+  check "... and agy holds it open" aa_held "$aa_id"
+  check "adopt of an agy conversation agy holds open is refused, saying how to close it" fails_with "close it there first (/quit" al adopt agy-mine "$aa_id" --harness agy --add
+  al_window mine "/exit" Enter
+  check "... until it is closed" wait_for 60 bash -c '! lsof -t -- "$1" >/dev/null 2>&1' _ "$AL_HOME/presence/$aa_id.lock"
+  : >"$AL_HOME/conversations/$aa_helper.db" # the stand-in keeps no file of a subagent's
+  check "adopt of an agy subagent's conversation is refused" fails_with "not a person's" al adopt agy-mine "$aa_helper" --harness agy
+  check "adopt of an id agy does not have is refused" fails_with "has no conversation" al adopt agy-mine 00000000-0000-4000-8000-00000000ffff --harness agy
+  aa_dry="$(al adopt agy-mine "$aa_id" --harness agy --add --dry-run)"
+  check "adopt --dry-run says it is a person's agy conversation" contains "$aa_dry" "conversation  $aa_id: a person's"
+  check "... held by no process" contains "$aa_dry" "held by       no process"
+  check "... in the repository, from agy's index" contains "$aa_dry" "folder        $aa_repo"
+  check "... and writes nothing" bash -c 'cmp -s "$1" "$2" && [ ! -e "$3" ]' _ "$WORK/agy-live-sessions.yml" "$WORK/agy-adopt-sessions-before.yml" "$AL_STATE/adopted.json"
+  aa_out="$(al adopt agy-mine "$aa_id" --harness agy --add)"
+  check "adopt --add adds the window's entry" contains "$aa_out" "sessions.yml  added agy-mine's entry"
+  check "... and records the conversation as the window's, in its folder" bash -c 'jq -e --arg id "$2" --arg cwd "$3" ".\"agy-mine\" == {id: \$id, cwd: \$cwd}" "$1" >/dev/null' _ "$AL_STATE/agy-sessions.json" "$aa_id" "$aa_repo"
+  al_tmux kill-server 2>/dev/null
+  aa_count="$(al_conversations)"
+  al start >/dev/null
+  check "the adopted window resumes my conversation" wait_for 90 grep -q "resumed conversation $aa_id" "$BOSUN_LOG_DIR/agy-agy-mine.log"
+  check "... with the adoption prompt as its first turn" wait_for 60 bash -c 'python3 -c "import sqlite3, sys; sys.exit(not any(\"bosun now runs this conversation\" in (t or \"\") for (t,) in sqlite3.connect(sys.argv[1]).execute(\"select text from steps\")))" "$1"' _ "$AL_HOME/conversations/$aa_id.db"
+  check "... and reads idle once that turn ended" wait_for 90 al_has agy-mine idle
+  check "... with no new conversation" test "$(al_conversations)" = "$aa_count"
+  check "... under its name still" test "$(al_conversation agy-mine)" = "$aa_id"
+  check "a subagent's turn in the adopted window goes on (agy runs hooks in a subagent's session too)" al send --no-item agy-mine "start a subagent"
+  check "... its model call is not stopped as another conversation" wait_for 60 grep -q "subagent PreInvocation: went on" "$BOSUN_LOG_DIR/agy-agy-mine.log"
+  check "... the turn ends idle" wait_for 90 al_has agy-mine idle
+  check "... and the window's name stays on my conversation" test "$(al_conversation agy-mine)" = "$aa_id"
+  al stop >/dev/null
+  al_tmux kill-server 2>/dev/null
+  check "... and nothing of it is left running" wait_for 60 bash -c '! pgrep -f "$1 -c.*$2/state/logs" >/dev/null' _ "$AGY_STAND_IN" "$WORK"
 
   section get-sh "get.sh (a dry run: it changes nothing)" covers 'get.sh,install.sh,libexec/bosun-init,libexec/bosun-update'
   check "it is plain sh" sh -n "$ROOT/get.sh"

@@ -31,6 +31,19 @@ extension RelayEngine {
     guard pass.reached, !pass.storeErrored else { return }
     lastGoodPoll = now
     // A fully good pass: nothing failed in it, and no earlier failure still stands.
-    if !pass.errored && health == .ok { lastError = nil }
+    if !pass.errored && health == .ok {
+      lastError = nil
+      loggedErrors = []
+    }
+  }
+
+  /// Logs a change of health since `old`, the health before the tick, with how long `old` held.
+  func logHealth(from old: RelayHealth) {
+    let new = health
+    guard new != old else { return }
+    let now = clock.now()
+    let cause = new == .ok ? nil : lastError
+    log.line(HealthLog.changed(to: new, from: old, since: healthSince, cause: cause, at: now))
+    healthSince = now
   }
 }

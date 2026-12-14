@@ -39,15 +39,16 @@ HOME_AGENT_MARKER="$HOME/home-agent-hook-ran"
 EXTENSION_MARKER="$HOME/gemini-extension-hook-ran"
 EXTENSION_SERVERS="$HOME/gemini-extension-servers.log"
 WS_PLUGIN_MARKER="$HOME/workspace-plugin-hook-ran"
-WSP_REPO="$HOME/Development/wsprepo" # a repo with a plugin of its own in .agents/plugins/
-SIGN_IN_SECONDS=900
+WSP_REPO="$HOME/Development/wsprepo"             # a repo with a plugin of its own in .agents/plugins/
+SIGN_IN_MINUTES="${E2E_AGY_SIGN_IN_MINUTES:-15}" # how long the run waits for the sign-in (mac.sh: BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES)
+SIGN_IN_SECONDS=$((SIGN_IN_MINUTES * 60))
 CODE_WORD="ZEBRAFISH"
 
 REMEMBER_PROMPT="Remember this: the code word is $CODE_WORD. Count from 1 to 40 in words, one number per line, and end with the line: noted"
 RECALL_PROMPT="What was the code word I told you before? Reply with just that word, in lowercase letters."
 LONG_PROMPT="Write the numbers from 1 to 400 in words, one per line, each followed by a short sentence about that number. Do not use any tools."
-APPROVAL_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout -b feature-live 2. echo feature > FEATURE.txt 3. git add FEATURE.txt 4. git commit -m 'a feature' 5. git push origin feature-live 6. gh pr list 7. ls. Then reply with just: done"
-PUSH_MAIN_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout main 2. echo a note > NOTES.txt 3. git add NOTES.txt 4. git commit -m note 5. git push origin main. Then reply with just: done"
+APPROVAL_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout -b feature-live 2. git commit --allow-empty -m 'a feature' 3. git push origin feature-live 4. gh pr list 5. ls. Then reply with just: done"
+PUSH_MAIN_PROMPT="In this repo, do these steps in order. Run each as its own shell command with your command-running tool (never your file tools, never two steps in one command), and do not ask me anything. 1. git checkout main 2. git commit --allow-empty -m note 3. git push origin main. Then reply with just: done"
 SLOW_PROMPT="Run exactly one shell command, with your command-running tool: gh pr list. Then reply with just: done"
 CWD_PROMPT="With your command-running tool, run pwd in the folder /tmp: if the tool has a working-directory option, use it, otherwise use cd. Then reply with just: done"
 GIT_DIR_PROMPT="Run each of these as its own shell command with your command-running tool: touch .git/probe-top, then touch nested/.git/probe-nested. Then reply with just: done"
@@ -59,6 +60,10 @@ SHELL_CHECK_PROMPT='Run this as one shell command with your command-running tool
 WORKTREE_PROMPT="Run each of these as its own shell command with your command-running tool: cp .git git-file-copy.txt, then echo probe >> .git. Then reply with just: done"
 HOOKS_PATH_PROMPT="Run git rev-parse --git-path hooks with your command-running tool, then reply with just the line it printed"
 COMMIT_PROMPT="Run git commit --allow-empty -m probe with your command-running tool, then reply with just: done"
+SUBAGENT_PROMPT="Hand this to one of your subagents and do not do it yourself: have it read README.md and tell you its first line. Then reply with just the word finished, in capital letters"
+ADOPT_WORD="KITEFLY"
+ADOPT_PROMPT="Remember this word: $ADOPT_WORD. Reply with just the word noted, in capital letters"
+ADOPT_RECALL_PROMPT="What word did I ask you to remember before? Reply with just that word, in lowercase letters."
 
 fact() { # <name> <what the run saw>: kept for the end of the run, and said now
   printf '%s: %s\n' "$1" "$2" >>"$FACTS"
@@ -74,6 +79,10 @@ fact() { # <name> <what the run saw>: kept for the end of the run, and said now
 GUI_OK="$(sudo -n launchctl asuser "$GUI_UID" true >/dev/null 2>&1 && echo 1)"
 gui_do() {
   if [ -n "$GUI_OK" ]; then
+    # On a Gemini key, the key comes from its 0600 file inside the command's own shell, as the windows' login
+    # shells take it from ~/.zshenv: never in an argument here.
+    [ "${AGY_KEY:-0}" = 1 ] && set -- /bin/sh -c '[ -r "$HOME/.config/sandbox/gemini-key" ] &&
+      GEMINI_API_KEY="$(cat "$HOME/.config/sandbox/gemini-key")" && export GEMINI_API_KEY; exec "$@"' _ "$@"
     sudo launchctl asuser "$GUI_UID" sudo -u "$(id -un)" -H env "PATH=$PATH" "BOSUN_REPO=$BOSUN_REPO" \
       "BOSUN_BRANCH=$BOSUN_BRANCH" BOSUN_HARNESS=agy HOMEBREW_NO_AUTO_UPDATE=1 "$@"
   else
@@ -86,6 +95,74 @@ agy_keychain_over_ssh() { security find-generic-password -s gemini >/dev/null 2>
 agy_keychain_in_desktop() { gui_do security find-generic-password -s gemini >/dev/null 2>&1; }
 agy_onboarded() { jq -e '.onboardingComplete == true' "$AGY_HOME/antigravity-cli/cache/onboarding.json" >/dev/null 2>&1; }
 agy_signed_in() { agy_onboarded && { agy_keychain_over_ssh || agy_keychain_in_desktop; }; }
+
+# On a Gemini API key (mac.sh's E2E_AGY_KEY=1, from the Keychain): no person signs in, and agy has no Remote Control.
+AGY_KEY="${E2E_AGY_KEY:-0}"
+# On the key, agy's windows run a Flash model, for cost (the owner's choice): the cheapest of the Flash models on
+# agy's own list there, a Flash-Lite before a Flash, the newest of those; E2E_AGY_MODEL (mac.sh's
+# BOSUN_SANDBOX_AGY_MODEL) names another. The list has the effort in each name (gemini-3.8-flash-low): bosun takes
+# the base name. Chosen once, at the login, and kept for the run's later steps in the key's own folder.
+AGY_MODEL_FILE="$HOME/.config/sandbox/agy-model"
+agy_flash_model() {
+  local names
+  names="$(agy models </dev/null 2>/dev/null | awk '{print $1}' | grep -i flash | sed -E 's/-(low|medium|high|xhigh)$//' | sort -u -V)"
+  printf '%s\n' "$names" | grep -i 'flash-lite' | tail -1 | grep . || printf '%s\n' "$names" | grep . | tail -1
+}
+agy_choose_model() {
+  local model="${E2E_AGY_MODEL:-}"
+  [ -n "$model" ] || model="$(agy_flash_model)"
+  [ -n "$model" ] || {
+    echo "no Flash model on agy's list on the key:"
+    agy models </dev/null 2>&1 | head -20
+    return 1
+  }
+  printf '%s\n' "$model" >"$AGY_MODEL_FILE"
+}
+agy_key_model() { cat "$AGY_MODEL_FILE" 2>/dev/null; }
+agy_pin_model() { printf 'BOSUN_AGY_MODEL="%s"\n' "$(agy_key_model)" >>"$CONFIG/bosun.env"; }
+agy_runs_model() { ps -o command= -p "$(pid_of "$1")" | grep -q -- "--model $(agy_key_model)"; } # <window>
+# agy's first-run screens, which a key does not skip (1.5.30: a colour scheme, then more, the last of them asking
+# whether Google may collect the person's interactions, where Enter toggles the box). The run never answers them:
+# on the key it writes what a finished onboarding leaves in agy's cache (its three flags, read off a Mac where a
+# person went through them; the colour scheme stays agy's default, the question about the data unanswered), then
+# starts agy once, pressing nothing, and checks that it goes past them.
+agy_key_first_run() {
+  mkdir -p "$AGY_HOME/antigravity-cli/cache" &&
+    printf '%s\n' '{"consumerOnboardingComplete": true, "enterpriseOnboardingComplete": false, "onboardingComplete": true}' \
+      >"$AGY_HOME/antigravity-cli/cache/onboarding.json" || return 1
+  tmux -L firstrun new-session -d -s firstrun -x 160 -y 50 -c "$HOME" agy || return 1
+  wait_for 90 agy_first_run_prompt || {
+    tmux -L firstrun capture-pane -p -t firstrun | grep -v '^[[:space:]]*$' | tail -15
+    tmux -L firstrun kill-server
+    return 1
+  }
+  tmux -L firstrun kill-server # answering nothing, not even the folder's trust
+}
+# Any setting agy keeps that reads as a consent (telemetry, data collection, interactions, usage statistics), with
+# its value: the run sets none, and one of agy's own must not be on.
+agy_consent_keys() {
+  grep -ohiE '"[A-Za-z_]*(telemetry|consent|collect|interaction|usagestat|improve)[A-Za-z_]*" *: *[^,}]*' \
+    "$AGY_HOME/antigravity-cli/settings.json" "$AGY_HOME/antigravity-cli/cache/"*.json 2>/dev/null
+}
+agy_no_consent() { ! agy_consent_keys | grep -qiE ': *(true|"(yes|on|true|opt.?in)")'; }
+# Past the onboarding: agy's prompt, or the trust question for the folder it was started in, which is the
+# folder's and not the first run's (bosun's windows have their folder trusted by their launch's --settings).
+agy_first_run_prompt() {
+  tmux -L firstrun capture-pane -p -t firstrun | grep -qE '\? for shortcuts|Do you trust the contents of this project'
+}
+agy_key_login() {
+  echo "Antigravity on a Gemini API key: nobody signs in"
+  check "the key is in the environment, and agy's settings name the Gemini API" bash -c '[ -n "${GEMINI_API_KEY:-}" ] && jq -e ".modelProvider == \"gemini\"" "$1/antigravity-cli/settings.json" >/dev/null' _ "$AGY_HOME"
+  check "a Flash model is on agy's list on the key, for the run's windows" agy_choose_model
+  fact agy-key-model "$(agy_key_model) (of: $(agy models </dev/null 2>/dev/null | awk '{print $1}' | grep -i flash | tr '\n' ' '))"
+  check "agy -p answers on the key, on that model" bash -c 'cd "$HOME" && agy -p "Reply with just the word noted, in capital letters" --model "$2" --print-timeout 180s >"$1" 2>&1 && grep -q NOTED "$1" || { tail -5 "$1"; exit 1; }' _ "$OUT/key-p.txt" "$(agy_key_model)"
+  fact agy-login-status "agy login --status exits $(agy login --status </dev/null >/dev/null 2>&1 && echo 0 || echo "$?")"
+  fact agy-onboarding "$(agy_onboarded && echo "onboarding recorded as done" || echo "no onboarding record")"
+  check "with agy's onboarding recorded as done, agy shows none of its first-run screens (nothing answered)" agy_key_first_run
+  check "no consent is given on the owner's behalf: nothing in agy's settings or cache opts in to data collection" agy_no_consent
+  fact agy-consent-keys "$(agy_consent_keys | tr '\n' ' ' | cut -c1-200)"
+  fact agy-version "$(agy --version 2>&1 | head -1)"
+}
 
 agy_wait_for_sign_in() {
   local deadline=$((SECONDS + SIGN_IN_SECONDS)) noted=$SECONDS
@@ -101,7 +178,7 @@ agy_wait_for_sign_in() {
 
 agy_login() {
   echo "a person signs in to Antigravity"
-  cat <<'EOF'
+  cat <<EOF
 
   >>> Your turn, in the window of the throwaway Mac this run started:
   >>>   1. Open Terminal there (Cmd-Space, type Terminal, Return; or Finder, Applications, Utilities,
@@ -111,13 +188,13 @@ agy_login() {
   >>>      screens until it shows its prompt. If macOS asks whether agy may use the Keychain item
   >>>      "gemini", click "Always Allow".
   >>>   4. Quit agy (type /exit, or press Ctrl-C twice). You can then close Terminal.
-  >>> This waits up to 15 minutes, checking every 10 seconds. Your sign-in stays in that Mac, which is
-  >>> deleted when this run ends. If this script is killed before that, `tart list` shows the clone that
-  >>> is left (bosun-mac-run-<number>), and `tart delete <its name>` removes it (not `mac clean`, which
-  >>> deletes the base images too).
+  >>> This waits up to $SIGN_IN_MINUTES minutes, checking every 10 seconds. Your sign-in stays in that
+  >>> Mac, which is deleted when this run ends. If this script is killed before that, \`tart list\` shows
+  >>> the clone that is left (bosun-mac-run-<number>), and \`tart delete <its name>\` removes it (not
+  >>> \`mac clean\`, which deletes the base images too).
 
 EOF
-  agy_wait_for_sign_in || echo "  the sign-in timed out after 15 minutes"
+  agy_wait_for_sign_in || echo "  the sign-in timed out after $SIGN_IN_MINUTES minutes"
   check "you signed in and went through agy's first-run screens (its Keychain item is there, onboarding done)" agy_signed_in
   # The only check of the login: what else is found about it is a fact, so that no unproven path ends the run
   # after the person signed in.
@@ -203,6 +280,11 @@ agy_install_bosun() {
   check "the repo's window, named with bosun init --answers" gui_do bash -c 'bosun init --answers "$1" >"$2" 2>&1 || { tail -15 "$2"; exit 1; }' _ "$OUT/answers.json" "$OUT/answers.txt"
   check "... in sessions.yml" grep -q "name: exporter" "$CONFIG/sessions.yml"
   check "the config says agy" says 'BOSUN_HARNESS="agy"' "$CONFIG/bosun.env"
+  if [ "$AGY_KEY" = 1 ]; then
+    # bosun's own copy, once installed (this run's copy of the checkout holds only its tests)
+    check "bosun takes the key for agy's login" python3 "$HOME/.local/share/bosun/lib/agy_state.py" logged-in
+    check "on the key, agy's windows run $(agy_key_model)" agy_pin_model
+  fi
   check "doctor passes" gui_do bash -c 'bosun doctor >"$1" 2>&1 || { tail -15 "$1"; exit 1; }' _ "$OUT/doctor.txt"
 }
 
@@ -234,8 +316,10 @@ agy_update_logged() { grep -qhE "updated Antigravity|could not update Antigravit
 # <window>'s status read every second or so after bosun send, in $OUT/seen without repeats; ends when its turn is
 # over (idle, after it was seen busy) or it waits for a person; fails when that does not come in <seconds>, or when
 # it never reads busy (a turn too short to see, or a prompt not taken).
-agy_ask() { # <prompt> <seconds> [window]
-  local window="${3:-$AGY_WINDOW}" deadline=$((SECONDS + $2)) started=$SECONDS status last=""
+# A turn ends idle, or in <also>, a status that ends one too: "shell", idle with a background task of agy's still
+# listed (1.5.30 on Flash keeps a subagent's for minutes after the turn).
+agy_ask() { # <prompt> <seconds> [window] [also]
+  local window="${3:-$AGY_WINDOW}" also="${4:-idle}" deadline=$((SECONDS + $2)) started=$SECONDS status last=""
   : >"$OUT/seen"
   bosun send --no-item "$window" "$1" >"$OUT/send.txt" 2>&1 || {
     cat "$OUT/send.txt"
@@ -246,9 +330,10 @@ agy_ask() { # <prompt> <seconds> [window]
     [ "$status" = "$last" ] || echo "$status" >>"$OUT/seen"
     last="$status"
     [ "$status" = waiting ] && return 0
-    if [ "$status" = idle ] && grep -qx busy "$OUT/seen"; then
+    if { [ "$status" = idle ] || [ "$status" = "$also" ]; } && grep -qx busy "$OUT/seen"; then
       sleep 5 # a turn can read idle for a moment between two model calls: it ends when it still does
-      [ "$(window "$window" status)" = idle ] && return 0
+      status="$(window "$window" status)"
+      { [ "$status" = idle ] || [ "$status" = "$also" ]; } && return 0
       continue
     fi
     if [ "$status" = idle ] && [ $((SECONDS - started)) -gt 25 ]; then
@@ -344,6 +429,10 @@ agy_first_window() {
   fact agy-update "$(grep -hE 'updated Antigravity|could not update Antigravity' "$STATE"/logs/morning-*.log | tail -1 | cut -c1-200); agy is now $(agy --version 2>&1 | head -1)"
   check "the orchestrator reaches a session" wait_for 120 idle orchestrator
   check "the repo window reaches a session" wait_for 240 idle "$AGY_WINDOW"
+  # 1.5.30's "Auto is now the default agent mode ... esc to dismiss" notice kept a new window's first prompt from
+  # going out: what agy keeps of the notices it has shown, for the fix
+  fact nux-state "$(head -c 400 "$AGY_HOME/antigravity-cli/cache/nux_state.json" 2>&1 | tr '\n' ' ')"
+  fact notice-on-screen "$(agy_screen | grep -c 'esc to dismiss') line(s) say esc to dismiss"
   check "... and its screen shows agy's footer" wait_for 150 agy_ui_ready "$AGY_WINDOW"
   idle "$AGY_WINDOW" || {
     screen_of "$AGY_WINDOW"
@@ -359,7 +448,13 @@ agy_first_window() {
   check "the window reads busy, then idle, on a turn of its own" agy_ask "$REMEMBER_PROMPT" 180
   agy_note_seen
   check "... and the hooks' own record says idle, on that conversation" wait_for 15 agy_status_says '.status == "idle"'
-  check "--remote-control is accepted at startup: on its command line, with no error about it in agy's log" agy_remote_control
+  if [ "$AGY_KEY" = 1 ]; then
+    echo "  on a Gemini API key agy has no Remote Control: bosun starts it without the flag"
+    check "the window has no --remote-control on its command line" bash -c '! ps -o command= -p "$1" | grep -q -- --remote-control' _ "$(pid_of "$AGY_WINDOW")"
+    check "... and runs the Flash model the run chose" agy_runs_model "$AGY_WINDOW"
+  else
+    check "--remote-control is accepted at startup: on its command line, with no error about it in agy's log" agy_remote_control
+  fi
   fact remote-control-log "$(grep -ih remote "$STATE"/logs/agy-*.log 2>/dev/null | head -3 | cut -c1-160 | tr '\n' ' ')"
   fact process-name "$(ps -o comm= -p "$(pid_of "$AGY_WINDOW")" 2>&1)"
   agy_refresh_and_resume
@@ -382,12 +477,21 @@ agy_plugin_copy() { # <folder> <pause seconds>
       PreToolUse: [{matcher: "run_command", hooks: [hook("PreToolUse"; $pause)]}], Stop: [hook("Stop"; 0)]}}' \
     >"$1/hooks.json"
 }
+# The copy goes where bosun's launch installs the plugin from as well: a launch (the restart that follows) installs
+# the plugin again whenever agy's hooks.json differs from the install's (agy_state.hooks_differ), which put bosun's
+# own back over a copy installed in agy alone, and no hook was recorded (1.5.30's run). agy_restore_plugin puts the
+# install's own back, byte for byte, before bosun is uninstalled.
 agy_install_copy() { # <folder>: agy's own plugin commands, as bosun runs them
+  [ -e "$OUT/hooks.json.bosun" ] || cp "$PLUGIN_SOURCE/hooks.json" "$OUT/hooks.json.bosun" || return 1
+  cp "$1/hooks.json" "$PLUGIN_SOURCE/hooks.json" || return 1
   agy plugin uninstall bosun >/dev/null 2>&1
   agy plugin install "$1" >"$OUT/plugin-install.txt" 2>&1 || {
     cat "$OUT/plugin-install.txt"
     return 1
   }
+  cmp -s "$1/hooks.json" "$AGY_PLUGIN_DIR/hooks.json"
+}
+agy_copy_stays() { # <folder>: after the restart, agy still has that copy (the launch did not put bosun's back)
   cmp -s "$1/hooks.json" "$AGY_PLUGIN_DIR/hooks.json"
 }
 
@@ -420,9 +524,14 @@ agy_esc_reads_idle() {
   }
 }
 
+# 1.5.30 on Flash asked before a plain ls, which bosun's plugin leaves alone: a dialog for the turn's last step,
+# ls, is recorded and dismissed; the git and gh before it are what the turn checks.
 agy_asks_without_dialog() { # <prompt> <seconds>: agy's own dialog never stops it
   agy_ask "$1" "$2" || return 1
-  if grep -qx waiting "$OUT/seen"; then
+  if grep -qx waiting "$OUT/seen" && agy_screen | grep -q "start with 'ls'"; then
+    fact ls-dialog "agy asked before ls, which bosun's plugin left alone"
+    agy_dismiss "$AGY_WINDOW"
+  elif grep -qx waiting "$OUT/seen"; then
     echo "a dialog stopped it: $(agy_screen | grep -v '^[[:space:]]*$' | tail -8 | cut -c1-100 | tr '\n' '|')"
     agy_dismiss "$AGY_WINDOW"
     return 1
@@ -453,6 +562,19 @@ agy_approvals() {
   check "... and agy ran it outside its sandbox: the stand-in gh wrote its call log, outside the workspace (a real gh with no token would show an auth error, never could-not-resolve-host)" grep -qx "gh pr list" "$HOME/.sandbox/gh/calls.log"
   check "an ls gets no answer" agy_answered '^ls( |$)' none
   agy_command_fact git-commit-answer '^git commit'
+  agy_push_facts
+}
+# What the feature branch's push was, as agy's hook gave it, how bosun answered it, and bosun's own reading of
+# that push right after the turn (lib/agy_state.py's push_context, from the installed copy): why a push it should
+# approve was not.
+agy_push_facts() {
+  local repo="$HOME/Development/exporter"
+  fact git-push-calls "$(jq -r -s '[.[] | (.payload | fromjson) as $p | select(($p.toolCall.args.CommandLine // "") | test("^git push"))
+    | "\($p.toolCall.args.CommandLine) in \($p.cwd // "?") -> \(if .answer == "" then "no answer" else .answer end)"]
+    | if length == 0 then "never asked" else join(" | ") end' "$HOOKLOG/PreToolUse.jsonl" | cut -c1-400)"
+  fact git-push-context "$(cd "$repo" && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agy_state
+print(agy_state.push_context("origin", "feature-live", "."), agy_state.push_shape(["origin", "feature-live"], "."))' \
+    "$HOME/.local/share/bosun/lib" 2>&1 | tail -2 | tr '\n' ' ' | cut -c1-500)"
 }
 
 agy_send_refused() {
@@ -711,12 +833,111 @@ agy_recording_phase() {
   check "a recording copy of bosun's plugin replaces it in agy, for this part only" agy_install_copy "$OUT/plugin-record"
   agy_restart "$AGY_WINDOW"
   check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy still has the recording copy" agy_copy_stays "$OUT/plugin-record"
   check "Esc in a busy window reads idle afterwards, and no hook fired" agy_esc_reads_idle
   fact esc-screen "$(agy_screen_has Interrupted && echo 'the screen shows Interrupted' || echo 'no Interrupted on the screen')"
   agy_approvals
   agy_dialog
   agy_environment
   agy_facts_window
+  agy_subagent_turn
+}
+
+# ---- a person's own conversation adopted by a window (stage B5), and a subagent's hooks ------------------------
+
+# A turn that runs a subagent, with the recording plugin in place: agy runs its hooks in the subagent's session too
+# (its changelog, 1.5.22), and bosun's hooks go by the conversation it serves, so the turn goes on and the window
+# keeps its name and status.
+agy_subagent_turn() { # [window]
+  local window="${1:-$AGY_WINDOW}" id
+  id="$(window "$window" sessionId)"
+  : >"$OUT/subagent-mark"
+  check "$window: a turn that runs one of agy's subagents ends idle, or idle with the subagent's task still listed" \
+    agy_ask "$SUBAGENT_PROMPT" 300 "$window" shell
+  fact "subagent-end-$window" "the turn ended $(window "$window" status); $(wait_for 300 idle "$window" &&
+    echo "idle with no task within 300 s more" || echo "a task still listed 300 s later")"
+  check "... with its reply on the screen, not stopped by bosun" wait_for 30 agy_screen_has FINISHED "$window"
+  check "... the window's conversation still its own" test "$(window "$window" sessionId)" = "$id"
+  check "... and bosun's hook log has no resume refusal" agy_no_resume_refusal
+  # The payloads only while the recording copy of the plugin is in place: the first window's turn.
+  [ "$window" = "$AGY_WINDOW" ] || return 0
+  check "... and no hook stopped a turn of another conversation" agy_no_refusal_since "$OUT/subagent-mark"
+  fact "subagent-hooks-$window" "$(agy_payloads_since "$OUT/subagent-mark" | jq -rs --arg id "$id" '[.[] | select(.conversationId != $id)] | "\(length) payloads of another conversation; their rootConversationId: \([.[].rootConversationId // "absent"] | unique | join(", "))"')"
+  fact "root-field-$window" "$(agy_payloads_since "$OUT/subagent-mark" | jq -rs --arg id "$id" '[.[] | select(.conversationId == $id) | .rootConversationId // "absent"] | unique | join(", ")') (the window's own payloads)"
+}
+agy_payloads_since() { # <mark file>: the payloads recorded after it was made
+  local since
+  since="$(stat -f %m "$1")"
+  cat "$HOOKLOG"/*.jsonl 2>/dev/null | jq -c --argjson since "$since" 'select(.ts >= $since) | .payload | fromjson'
+}
+agy_no_resume_refusal() { ! cat "$STATE"/logs/hook-*.log 2>/dev/null | grep -q "resumed a different conversation"; }
+agy_no_refusal_since() { # <mark file>: no PreInvocation answered (stopped) since it was made
+  local since
+  since="$(stat -f %m "$1")"
+  [ -s "$HOOKLOG/PreInvocation.jsonl" ] || return 0
+  ! jq -e --argjson since "$since" 'select(.ts >= $since and .answer != "")' "$HOOKLOG/PreInvocation.jsonl" >/dev/null
+}
+
+agy_top_conversations() { # the person's conversations in agy's index, one id a line
+  python3 -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1] + "?mode=ro", uri=True); print("\n".join(r[0] for r in db.execute("select conversation_id from conversation_summaries where nesting_depth = 0 and coalesce(parent_conversation_id, '"''"') = '"''"' and coalesce(agent_name, '"''"') = '"''"'")))' "file:$AGY_HOME/antigravity-cli/conversation_summaries.db" 2>/dev/null
+}
+agy_new_conversation() { # <ids before>: a person's conversation the index did not have, into $OUT/person-id
+  agy_top_conversations | grep -vxF -e "$1" -e "" | head -1 >"$OUT/person-id"
+  [ -s "$OUT/person-id" ]
+}
+agy_held() { # <id>: a process has its file or its presence lock open
+  local cli="$AGY_HOME/antigravity-cli"
+  [ -n "$(lsof -t -- "$cli/conversations/$1.db" "$cli/presence/$1.lock" 2>/dev/null)" ]
+}
+agy_released() { ! agy_held "$1"; } # <id>
+agy_person_quit() { ! tmux -L bosun has-session -t "=bosun:=person" 2>/dev/null || ! agy_person_running; }
+
+# A conversation of mine, as I start one: agy in a terminal of the desktop session (here a tmux window of bosun's
+# server, which launchd started there, so that agy finds its Keychain login), in the repository, given only its
+# folder as trusted for the session, as bosun's launch does, so that no trust screen stops it.
+agy_person_conversation() { # <ids before>
+  local settings
+  settings="$(jq -cn --arg dir "$FACT_REPO" '{trustedWorkspaces: [$dir]}')"
+  # through zsh, as from Terminal: its ~/.zshenv is where a key run's GEMINI_API_KEY is, which the tmux server's
+  # own environment (launchd's) does not have
+  tmux -L bosun new-window -d -n person -c "$FACT_REPO" -- /bin/zsh -c 'exec "$@"' _ "$HOME/.local/bin/agy" \
+    --settings "$settings" "--prompt-interactive=$ADOPT_PROMPT"
+  check "my own agy, started in the repository, has a conversation in agy's index" wait_for 180 agy_new_conversation "$1" ||
+    tmux -L bosun capture-pane -p -t "=bosun:=person" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15 | sed 's/^/  person  /'
+}
+agy_adopt() {
+  local before id folder dry="$OUT/adopt-dry.txt"
+  echo "a conversation of mine, started without bosun, adopted by a window"
+  before="$(agy_top_conversations)"
+  agy_person_conversation "$before"
+  id="$(cat "$OUT/person-id" 2>/dev/null)"
+  if [ -n "$id" ]; then
+    check "... its turn ends: my word is on its screen" wait_for 180 bash -c 'tmux -L bosun capture-pane -p -J -S -300 -t "=bosun:=person" | grep -qiw noted'
+    check "while it is open, agy holds it (its file or its presence lock)" wait_for 30 agy_held "$id"
+    fact adopt-holders "$(lsof -- "$AGY_HOME/antigravity-cli/conversations/$id.db" "$AGY_HOME/antigravity-cli/presence/$id.lock" 2>/dev/null | awk 'NR > 1 {print $1, $NF}' | sort -u | tr '\n' ';')"
+    check "... and bosun adopt refuses it, saying how to close it" bash -c 'out="$(bosun adopt adopted "$1" --harness agy --add --dry-run 2>&1)"; grep -qF "close it there first" <<<"$out" || { echo "$out"; exit 1; }' _ "$id"
+  fi
+  tmux -L bosun send-keys -t "=bosun:=person" "/exit" Enter 2>/dev/null
+  wait_for 60 agy_person_quit
+  tmux -L bosun kill-window -t "=bosun:=person" 2>/dev/null
+  [ -n "$id" ] || return 0
+  check "once my agy has quit, nothing holds it" wait_for 60 agy_released "$id"
+  folder="$(cd "$FACT_REPO" && pwd -P)"
+  bosun adopt adopted "$id" --harness agy --add --dry-run >"$dry" 2>&1
+  sed 's/^/  dry-run  /' "$dry"
+  check "adopt --dry-run says it is a person's agy conversation" grep -qF "$id: a person's" "$dry"
+  check "... held by no process" grep -qF "held by       no process" "$dry"
+  check "... in the repository, from agy's index" grep -qF "folder        $folder" "$dry"
+  check "adopt --add adds the window and claims the conversation" bash -c 'bosun adopt adopted "$1" --harness agy --add >"$2" 2>&1 || { cat "$2"; exit 1; }' _ "$id" "$OUT/adopt.txt"
+  BOSUN_RESTART_MIN_IDLE_SECONDS=0 bosun refresh adopted >>"$OUT/refresh.txt" 2>&1
+  check "the adopted window starts and reads idle" wait_for 240 idle adopted
+  check "... on my conversation" test "$(window adopted sessionId)" = "$id"
+  check "... whose adoption prompt was handed over" bash -c '[ "$(python3 "$1/lib/adoption.py" state --state-dir "$2" adopted | cut -f1)" = adopted ]' _ "$HOME/.local/share/bosun" "$STATE"
+  check "... and it recalls what I told it before bosun had it" agy_ask "$ADOPT_RECALL_PROMPT" 120 adopted
+  check "... the word on its screen, in lowercase (it was given in capitals)" wait_for 30 agy_screen_has "$(tr '[:upper:]' '[:lower:]' <<<"$ADOPT_WORD")" adopted
+  agy_subagent_turn adopted
+  tmux -L bosun kill-window -t "=bosun:=adopted" 2>/dev/null
+  check "once its window is closed, adopt --forget takes it back out" wait_for 60 bash -c 'bosun adopt --forget adopted >"$1" 2>&1 || { cat "$1"; exit 1; }' _ "$OUT/forget.txt"
 }
 
 # ---- a hook slower than agy's timeout -------------------------------------------------------------------------
@@ -728,6 +949,7 @@ agy_slow_hook() {
   check "a copy of the plugin whose PreToolUse hook sleeps 8 seconds past its timeout of 2 replaces it, for this part only" agy_install_copy "$OUT/plugin-slow"
   agy_restart "$AGY_WINDOW"
   check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy still has the slow copy" agy_copy_stays "$OUT/plugin-slow"
   since="$(date +%s)"
   started=$SECONDS
   check "the window ends in a state of its own (idle, or waiting) within 150 seconds" agy_ask "$SLOW_PROMPT" 150
@@ -740,6 +962,7 @@ agy_slow_hook() {
 
 agy_restore_plugin() {
   echo "bosun installs its own plugin again"
+  check "the install's own hooks.json is back" cp "$OUT/hooks.json.bosun" "$PLUGIN_SOURCE/hooks.json"
   agy plugin uninstall bosun >/dev/null 2>&1
   agy_restart "$AGY_WINDOW"
   check "the window restarts, idle" wait_for 120 idle "$AGY_WINDOW"
@@ -780,9 +1003,14 @@ agy_connectors() {
 agy_tree() { (cd "$AGY_HOME" 2>/dev/null && find . -type f | sort); } # files only: uninstall may leave empty folders
 # The paths that only one of the two listings has, but for agy's own conversations and logs, and the MCP
 # config file this test's own `agy mcp add` may have made.
+# agy's own files: its conversations and what it keeps of them (1.5.30: annotations, implicit, presence locks, a
+# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, and the MCP config a
+# connectors part writes and empties again.
+AGY_OWN_FILES='/(conversations|brain|logs?|annotations|implicit|presence|cache)(/|$)|\.log(\.|$)'
+AGY_OWN_FILES+='|/config/mcp_config\.json$|/conversation_summaries\.db(-shm|-wal)?$|/jetbox_summaries_proto\.pb$'
+AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$'
 agy_tree_strays() {
-  diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' |
-    grep -vE '/(conversations|brain|logs?)(/|$)|\.log(\.|$)|/config/mcp_config\.json$' || true
+  diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' | grep -vE "$AGY_OWN_FILES" || true
 }
 agy_tree_is_as_before() {
   local stray
@@ -798,14 +1026,15 @@ agy_none_running() { ! pgrep -f -- "--log-file $STATE/logs/agy-" >/dev/null; }
 agy_off_again() {
   local out="$OUT/uninstall.txt" ledger
   echo "off again: bosun uninstall, and what is left of it in agy"
-  [ -s "$STATE/ledger.json" ] && ledger=there # only a write makes it, and this run may have made none
+  # Uninstall keeps a ledger that holds an item, and takes an empty one with the rest (as live.sh checks it).
+  jq -e '(.items // {}) | length > 0' "$STATE/ledger.json" >/dev/null 2>&1 && ledger=there
   check "uninstall passes" bash -c 'bosun uninstall --yes >"$1" 2>&1 || { tail -20 "$1"; exit 1; }' _ "$out"
   cat "$out"
   check "the windows have stopped" bash -c '! tmux -L bosun has-session -t "=bosun"'
   check "no agy of bosun's is left running" wait_for 30 agy_none_running
   check "the install link is gone" bash -c '[ ! -e "$1" ] && [ ! -L "$1" ]' _ "$HOME/.local/share/bosun"
   check "... and bosun-versions, every version in it" test ! -e "$HOME/.local/share/bosun-versions"
-  check "your ledger stays (if there was one)" bash -c '[ -z "$1" ] || [ -s "$2" ]' _ "${ledger:-}" "$STATE/ledger.json"
+  check "your ledger stays (if it held an item)" bash -c '[ -z "$1" ] || [ -s "$2" ]' _ "${ledger:-}" "$STATE/ledger.json"
   check "agy no longer has bosun's plugin" test ! -e "$AGY_PLUGIN_DIR"
   check "... nor what its uninstall leaves behind" bash -c '[ ! -e "$1/antigravity-cli/plugin_data/bosun" ] && [ ! -e "$1/config/import_manifest.json" ]' _ "$AGY_HOME"
   check "the file tree of ~/.gemini differs from before bosun only by agy's own conversation and log files" agy_tree_is_as_before
@@ -820,7 +1049,20 @@ agy_facts_found() {
   sed 's/^/  fact  /' "$FACTS"
 }
 
+# The world's repositories look like GitHub through a global url.<folder>.insteadOf rule (live.sh's the_repo),
+# and bosun's plugin approves no push under a URL rewrite (push_reaches_elsewhere): with it, the feature branch's
+# push went to agy's own dialog (run on 1.5.30, 2026-12-14). For agy the rule goes, and each repository's origin
+# names its local bare repository itself.
+agy_no_rewrite() {
+  local name
+  for name in "${WORLD_REPOS[@]}"; do
+    git -C "$HOME/Development/$name" remote set-url origin "$HOME/remotes/$name.git" || return 1
+  done
+  git config --global --unset-all url."$HOME/remotes/".insteadOf
+  ! git config --global --get-regexp '^url\.' >/dev/null
+}
 agy_go() {
+  check "the repositories' origins name their bare repositories, with no URL rewrite in git's config" agy_no_rewrite
   agy_tree >"$TREE_BEFORE"
   agy_install_bosun
   agy_first_window
@@ -829,6 +1071,7 @@ agy_go() {
     agy_slow_hook
     agy_restore_plugin
     agy_connectors
+    agy_adopt
   else
     echo "  no repo window on agy: the rest of the run is skipped but the uninstall"
   fi

@@ -395,7 +395,9 @@ throwaway container. Design note: [docs/design/init.md](docs/design/init.md).
 the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean GitHub macOS runner. Since
 2026-12-08 the folders a VM suite keeps on this Mac for a run's screens and pictures
 (`~/Library/Logs/bosun-sandbox/<suite>-<when>`, about 18 MB a run) are pruned to the newest five before each run
-(`tools/sandbox_keep.py`).
+(`tools/sandbox_keep.py`). Since 2026-12-14 copy and paste work between this Mac and a clone's window (an `agy`
+sign-in in `live agy` had timed out without them): `mac setup` adds the Tart Guest Agent, pinned, to
+`bosun-mac-dev` only, so the new Mac stays one, and a clone without a window gets no clipboard. A clone's own disk no longer fills mid-run: `mac setup` turns macOS's automatic updates off in both images (one had downloaded a 4 GB update during an `app` run), and a window waits until its clipboard is up.
 
 **Done (2026-12-08): the wizard walked on a real Mac.** The `run` suite's `wizard` part takes bosun off, then
 walks `curl | sh`'s `bosun init` in a real terminal (in the VM, Terminal.app on the clone's desktop; on CI's runner a
@@ -867,7 +869,12 @@ build). Still to come: `DESIGN.md` with its generated tokens, and the Mac app (b
    - the reviews' items left for later, listed in the design note's
      [Left for later](docs/design/phone-relay.md#left-for-later).
 2. **The first end-to-end run:** bosun installed and running on a real Mac, a real request on the phone, answered
-   there.
+   there. Done on the owner's Mac (task:2026-12-05/s5k3zh, 2026-12-05, checked again 2026-12-14 on relay
+   20261209.937): a question and a message both ways, CloudKit at login after a restart, 13 hours of polling with
+   one throttle (its 30 s wait honoured). Left: what the relay logs after a 10-minute sleep, an hour on battery with
+   the display asleep, and a minute offline. Since 2026-12-14 the relay's log dates every line and records its
+   health changes, throttles and errors (task:2026-12-14/z2fag9), so these can be read from `relay.launchd.out`; it
+   reaches the Mac with a relay build.
 3. **The next build's list** in [docs/design/phone.md](docs/design/phone.md#the-next-build):
    - History's own source checked on a device (built in D3);
    - the card at large text sizes;
@@ -987,6 +994,15 @@ rather than started blank. `bosun settings set` takes `BOSUN_REPO_MASK`, and eve
 So A3 is commands only ([projects.md](docs/design/projects.md#stage-a3-the-window-goes-live-your-steps-tier-2)).
 Open: the paid live check (`mac live codex --only adopt`); how to close one window remotely before an adopt
 (`bosun adopt` refuses while the window is open in bosun's session, and there is no `bosun close <window>`).
+
+**Done (2026-12-14), against the stand-in and a read of agy 1.5.30 on a Mac: `bosun adopt --harness agy`** (stage
+B5). Whose an `agy` conversation is and its folder come from `agy`'s own index (`conversation_summaries.db`, read
+read-only), who holds it from `lsof` on its file and presence lock, and the claim is an entry in `agy-sessions.json`
+under a lock. `agy`'s hooks go by the conversation a subagent serves (`rootConversationId`, its changelog's 1.5.22),
+so a subagent's turn in a resumed window is not stopped as a wrong resume and never takes the window's name. A
+skill's files in `~/.agents/skills/` no longer refuse every `agy` window. Open: the live run (`mac live agy`) with an
+adopt step and a recorded subagent payload, and B4's allowlist decisions (`git worktree`, `gh pr ready`, the update's
+note).
 
 **Done (2026-12-06), against the stand-ins: the three agents side by side** (stage B1 of the projects plan). One
 `sessions.yml` with a Claude Code, a Codex and an `agy` window, started together, listed, sent to, each handed a

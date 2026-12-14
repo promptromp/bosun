@@ -105,6 +105,14 @@ sandbox.
   that to PATH; preflight says both. bosun installs nothing.
 - **First-run screens.** A person runs `agy` once to sign in and finish its first-run screens; preflight checks
   `~/.gemini/antigravity-cli/cache/onboarding.json` for `onboardingComplete`.
+- **A Gemini API key instead of a sign-in** (`agy` 1.5.30's changelog): `modelProvider` `"gemini"` in
+  `~/.gemini/antigravity-cli/settings.json` and `GEMINI_API_KEY` in the environment. bosun takes that for a login
+  (`api_key_mode`, preflight says so) once its first-run screens are done, which a key does not skip (1.5.30: the
+  colour scheme and the rest, at which every window of the first key run waited), and the launch leaves out `--remote-control`, at which `agy` on a key exits
+  with code 2: such a window has no Remote Control. `agy` also has no account quota and another model list there.
+  `tests/sandbox.sh mac live agy` uses it when the Keychain holds a key as `bosun-sandbox-gemini`, so that nobody
+  signs in: the run records the onboarding as done in agy's cache instead (the last screen asks whether Google may
+  collect the person's interactions, which a test never answers), and checks that `agy` then starts at its prompt.
 - **The login reaches only a desktop session.** `agy` reads its login from the Keychain only when neither
   `SSH_CLIENT` nor `SSH_CONNECTION` is set (otherwise it looks for a login file it never wrote), and over ssh
   the Keychain is locked anyway. bosun's tmux server is started by launchd in the desktop session, where the
@@ -144,6 +152,23 @@ sandbox.
   starts a fresh conversation under an unknown id without failing, so the launch also tells bosun's hooks the
   id it resumed: the window's first `PreInvocation` stops the turn before its model call if `agy` reports
   another id, and bosun says so in the launch log and alerts.
+- **Subagents.** `agy` runs its hooks in a subagent's session too (its changelog, 1.5.22), with the subagent's
+  own `conversationId` and the conversation it serves as `rootConversationId`. The hooks go by that root
+  (`root_of`; without the field, by `agy`'s index below): a subagent's model call in a resumed window is let
+  through, not taken for a wrong resume, and its `SessionStart` and `Stop` write nothing, so a subagent never
+  takes the window's name or ends its busy status. A live run has yet to record such a payload.
+- **Adopting a conversation** (`bosun adopt <window> <id> --harness agy`, stage B5 of [projects](projects.md)).
+  `agy` 1.5.30 keeps an index of its conversations, `~/.gemini/antigravity-cli/conversation_summaries.db`
+  (SQLite; its schema is `tests/fixtures/agy/conversation-summaries-1.5.30.sql`), read on a Mac without starting
+  `agy`. A person's conversation there has no parent, depth 0 and no agent's name; each subagent has a row of its
+  own with its parent, depth and agent. Its folder is the first of its `workspace_uris`. bosun reads the index
+  read-only (`mode=ro`, else `immutable=1`), never the conversation's own file: the database and its WAL are left
+  as they are, and only the WAL's shared-memory index (`-shm`) is touched, as by every reader of it (seen on a Mac:
+  its time changed, the others' did not). Who holds a conversation is `lsof` on its file and on
+  `presence/<id>.lock`, which `agy` keeps for every conversation; that an open `agy` holds one of them is to be
+  confirmed in the live run (`mac live agy`, its adopt part), which the stand-in assumes. The claim is an entry in
+  `agy-sessions.json`, under its lock (`agy-sessions.lock`, which the `SessionStart` hook also takes), and the
+  window's next start resumes it with the adoption prompt, as for Codex.
 - **Status.** From bosun's hooks: busy at `PreInvocation`, idle at `Stop`, and `shell` at a `Stop` with
   `fullyIdle` false (a background command still runs; when it ends, `agy` starts a turn by itself). Each
   window's status and when it changed are a file in bosun's state folder. Esc cancels a turn with no hook at
@@ -153,7 +178,9 @@ sandbox.
   the window is `waiting`, since the later of the model call's busy stamp and `askedAt`, which bosun's PreToolUse
   hook writes when it leaves a `run_command` to `agy` (so each dialog keeps one time through its wait, and two
   commands of one model call that both ask get two: a phone ask id and an alert each). (1.5.5's reviewer asked for a push to `main`; 1.5.13's asks nothing once bosun's plugin
-  approved a command, and did not ask for one it left alone in a session either.) `agy` 1.5.13 draws the idle
+  approved a command, and did not ask for one it left alone in a session either. 1.5.30 asks for a shell command
+  that writes a file, `echo a note > NOTES.txt`, which bosun's plugin leaves alone, in a session signed in and on
+  a key alike: the live run's turns commit with `--allow-empty` instead, so that they reach the git and gh they test.) `agy` 1.5.13 draws the idle
   hint in a grey that bosun's reader of typed text drops as a placeholder, so the footer is read with its escapes
   taken off (a session showed every Esc'd window reading busy for good before that). Both are what the screen shows,
   not a guess, and only a busy status is checked, so an idle window costs nothing. (Changed: the first version
@@ -397,5 +424,5 @@ Decided 2026-11-12: Part 2 merges as a preview before its live run passes, as th
 ## Left to the builder
 
 - The profile's exact fields and names, and how the shell caches it.
-- Where `agy-sessions.json`'s writes lock, and its format (Codex's is the model).
+- `agy-sessions.json`'s format is Codex's; its writes lock on `agy-sessions.lock`, as Codex's do.
 - The wording of every refusal, in the style of the existing ones.

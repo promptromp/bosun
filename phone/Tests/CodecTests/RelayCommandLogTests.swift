@@ -51,16 +51,17 @@ final class RelayCommandLogTests: XCTestCase {
     await rig.store.setCommands([message])
     await rig.store.fail("finish", .other("zone busy"))
     await rig.engine.tick(watchFired: false)
-    XCTAssertEqual(rig.log.lines.count, 2, "claimed and finished; a failed finish adds no line")
+    var commands: [String] { rig.log.lines.filter { $0.contains(" command ") } }
+    XCTAssertEqual(commands.count, 2, "claimed and finished; a failed finish adds no command line")
 
     await rig.store.fail("finish", nil)
     rig.clock.advance(30)
     await rig.engine.tick(watchFired: false)
     XCTAssertEqual(
-      rig.log.lines.last,
+      commands.last,
       "\(ISO.format(RelayFixture.start.addingTimeInterval(30))) command \(message.0.commandId) refresh: "
         + "its outcome reached iCloud 30 s after bosun ended")
-    XCTAssertEqual(rig.log.lines.count, 3)
+    XCTAssertEqual(commands.count, 3)
   }
 
   func testTheTimeBosunTookIsCountedFromTheClaim() {
