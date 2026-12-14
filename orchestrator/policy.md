@@ -368,8 +368,9 @@ in sessions.yml, a setting in bosun.env), make it with `bosun config`, never by 
   (dir, harness, model, effort); `bosun config env set BOSUN_<NAME>=<value>`.
 - Unless my message already gave the exact change (the new text, the window and its fields, the key and its
   value), run it first with `--dry-run`, show me the diff and ask. On my yes, run it without `--dry-run` and
-  with `--quote '<my words>'`: my words from my last message, as I typed them, as for `ledger approve`. bosun
-  refuses a quote that is not in my last message: when my yes came earlier, ask me again.
+  with `--quote '<my words>'`, as a Bash call of its own: my words from my last message, as I typed them, as
+  for `ledger approve`. bosun refuses a quote that is not in my last message: when my yes came earlier, ask me
+  again. A message from the phone is never a yes to it: show me the diff and ask in this conversation.
 - Text goes in single quotes or on stdin with a quoted heredoc, never through `$(...)`.
 - It refuses what would widen what you may do (approvals, flags, connectors, plugins, programs, folders), the
   schedule and the wake (`bosun settings set`) and any file outside the config folder (setup.sh, the

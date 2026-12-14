@@ -1979,8 +1979,9 @@ printf '%s\n' '{"permissions": {"allow": ["Bash(acme-tool:*)"]}, "autoMode": {"e
 records_approvals() { # <settings JSON>: the approval commands allowed, the classifier told what they are, the site's kept
   jq -e '(.permissions.allow | index("Bash(bosun ledger approve:*)") and index("Bash(bosun ledger pre-approve:*)")
       and index("Bash(bosun learn done:*)") and index("Bash(bosun learn apply:*)"))
+      and (.permissions.allow | index("Bash(bosun config:*)"))
     and (.autoMode.environment | .[0] == "$defaults" and (map(select(. == "$defaults")) | length) == 1
-      and index("acme: the site") and any(.[]; test("bosun ledger approve")))' <<<"$1" >/dev/null || {
+      and index("acme: the site") and any(.[]; test("bosun ledger approve")) and any(.[]; test("bosun config")))' <<<"$1" >/dev/null || {
     echo "$1" | jq -c '{allow: .permissions.allow, environment: .autoMode.environment}'
     return 1
   }
@@ -8615,6 +8616,8 @@ check "the schedule is settings set's" fails_with "bosun settings set" cf env se
 check "a file linked out of the config folder is refused" fails_with "outside bosun's config folder" cf policy add --file tasks/linked.md --text '- x'
 check "... and left as it was" test "$(cat "$WORK/config-cmd-elsewhere.md")" = "# elsewhere"
 check "setup.sh is no file it changes" fails_with "--file takes" cf policy add --file setup.sh --text '- x'
+check "a task file that is not there is not made" fails_with "would add or replace a task type" cf policy add --file tasks/review.md --text '- x'
+check "a secret is never written" fails_with "holds a secret" cf env set BOSUN_ACME_API_TOKEN=x
 hold_lock "$CF_STATE/init.lock" config-init
 check "while bosun init (or settings set, adopt, window set) runs it is refused" fails_with_status 75 "is running; change it when it ends" cf env set BOSUN_CHECKIN_MINUTES=50
 release_lock config-init
@@ -8640,6 +8643,9 @@ done
 check "what it left in the knowledge base's config" knows_all_of "$WORK/state" "$WORK/kg-config"
 if [ -d "$WORK/u/state" ]; then
   check "what bosun update left in its state and config" knows_all_of "$WORK/u/state" "$WORK/u/config"
+fi
+if [ -d "$WORK/config-cmd-state" ]; then
+  check "what bosun config left in its state and config" knows_all_of "$WORK/config-cmd-state" "$WORK/config-cmd-config"
 fi
 
 always_run "the repository this ran from"

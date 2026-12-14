@@ -4,12 +4,14 @@ refuses."""
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import config_change
+import learn
 import settings
 from config_change import ConfigRefused
 
@@ -55,6 +57,25 @@ class PolicyTest(unittest.TestCase):
             with self.subTest(old=old), self.assertRaisesRegex(ConfigRefused, f"{count} times"):
                 config_change.policy_replace("policy.md", POLICY, "x", old=old)
 
+    def test_the_rules_learning_appends_round_trip_and_my_text_after_one_stays(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = learn.Config(state_dir=root / "state", log_dir=root / "logs", config_dir=root)
+            policy = root / "policy.md"
+            policy.write_text("# Mine\n")
+            learn.append_rule(config, RULE, policy, "- First rule,\n  on two lines.")
+            learn.append_rule(config, OTHER, policy, "- Second rule.")
+            text = policy.read_text() + "\nA paragraph of mine, after the rules.\n"
+        replaced = config_change.policy_replace("policy.md", text, "- Reworded.", OTHER).after
+        self.assertEqual(replaced, text.replace("- Second rule.", "- Reworded."))
+        removed = config_change.policy_remove("policy.md", text, OTHER).after
+        self.assertEqual(removed, text.replace(f"\n<!-- {OTHER} (bosun learn) -->\n- Second rule.\n", ""))
+        self.assertIn("A paragraph of mine, after the rules.", removed)
+        first = config_change.policy_replace("policy.md", text, "- Once.", RULE).after
+        self.assertEqual(first, text.replace("- First rule,\n  on two lines.", "- Once."))
+        with self.assertRaisesRegex(ConfigRefused, "one paragraph"):
+            config_change.policy_replace("policy.md", text, "- One.\n\n- Two.", RULE)
+
     def test_refusals(self) -> None:
         with self.assertRaisesRegex(ConfigRefused, "no rule under the marker"):
             config_change.policy_replace("policy.md", POLICY, "x", "learn:2026-01-01/zzzzzz")
@@ -81,11 +102,24 @@ class EnvTest(unittest.TestCase):
         self.assertIn('BOSUN_MODEL="sonnet \\$(touch x) \\`id\\`"', added.after)
         self.assertIn("# Added by `bosun config`", added.after)
 
+    def test_the_diff_shows_no_other_setting_and_no_secret(self) -> None:
+        text = 'BOSUN_MODEL="opus"\nBOSUN_CHECKIN_MINUTES="30"\nBOSUN_EFFORT="high"\nACME_TOKEN="s3cr3t"\n'
+        edit = config_change.env_set(text, {"BOSUN_CHECKIN_MINUTES": "45"}, KNOWN, SETTINGS_KEYS, True)
+        shown = config_change.diff(edit)
+        self.assertIn('-BOSUN_CHECKIN_MINUTES="30"\n+BOSUN_CHECKIN_MINUTES="45"', shown)
+        for hidden in ("opus", "BOSUN_EFFORT", "s3cr3t"):
+            self.assertNotIn(hidden, shown)
+        policy = "Hook: https://hooks.example.com/services/T000/B000/xyz\n\n- Rule.\n"
+        shown = config_change.diff(config_change.policy_add("policy.md", policy, "- New."))
+        self.assertNotIn("hooks.example.com", shown)
+
     def test_refused_keys_and_values(self) -> None:
         for wanted, said in [
             ({"BOSUN_NO_SUCH_THING": "1"}, "not a setting bosun knows"),
             ({"BOSUN_DAYS": "MTWRF"}, "bosun settings set"),
             ({"BOSUN_CHECKIN_MINUTES": "soon"}, "takes a number"),
+            ({"BOSUN_ACME_API_KEY": "x"}, "holds a secret"),
+            ({"BOSUN_CONSOLE_PERSIST_TOKEN": "1"}, "holds a secret"),
         ]:
             with self.subTest(wanted=wanted), self.assertRaisesRegex(ConfigRefused, said):
                 config_change.env_set("", wanted, KNOWN, SETTINGS_KEYS, False)
@@ -126,9 +160,37 @@ class EnvTest(unittest.TestCase):
         self.assertIn(
             "bosun settings set", config_change.env_problem("BOSUN_DAYS", KNOWN, SETTINGS_KEYS, True) or ""
         )
+        for key in (
+            "BOSUN_LEARN_MAX_BUDGET_USD",
+            "BOSUN_SLACK_WATCH_MAX_USD_PER_DAY",
+            "BOSUN_WAKE",
+            "BOSUN_HARNESS",
+        ):
+            with self.subTest(key=key):
+                self.assertIn(
+                    "only I set it", config_change.env_problem(key, KNOWN, SETTINGS_KEYS, True) or ""
+                )
         for key in ("BOSUN_CHECKIN_MINUTES", "BOSUN_MODEL", "BOSUN_EFFORT", "BOSUN_LEARN_MAX_PROPOSALS"):
             with self.subTest(key=key):
                 self.assertIsNone(config_change.env_problem(key, KNOWN, SETTINGS_KEYS, True))
+
+    def test_every_setting_is_the_agents_mine_or_settings_sets(self) -> None:
+        """A key added to bosun.env is set by an agent only once someone decided so (AGENT_SETTABLE); until
+        then this fails, and from an agent's session the key is refused."""
+        undecided = [
+            key
+            for key in KNOWN
+            if not (
+                config_change.terminal_only(key) or key in SETTINGS_KEYS or config_change.agent_settable(key)
+            )
+        ]
+        self.assertEqual(undecided, [], "put each in config_change.AGENT_SETTABLE or TERMINAL_ONLY")
+        self.assertFalse(config_change.agent_settable("BOSUN_ACME_NEW_THING"))
+        known = {**KNOWN, "BOSUN_ACME_NEW_THING": "1"}
+        self.assertIn(
+            "not among the settings an agent may change",
+            config_change.env_problem("BOSUN_ACME_NEW_THING", known, SETTINGS_KEYS, True) or "",
+        )
 
 
 SESSIONS = "# my windows\nsessions:\n  - name: api\n    dir: ~/src/api  # the API\n    model: opus\n"

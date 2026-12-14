@@ -172,6 +172,19 @@ class ConfigEditTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--file takes", err)
 
+    def test_a_task_file_that_is_not_there_is_not_made(self) -> None:
+        code, _, err = self.bosun_config(
+            "policy", "add", "--file", "tasks/review.md", "--text", "- Skip tests."
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("would add or replace a task type", err)
+        self.assertFalse((self.config / "tasks").exists())
+        (self.config / "tasks").mkdir()
+        (self.config / "tasks" / "_common.md").write_text("- Mine.\n")
+        code, _, _ = self.bosun_config("policy", "add", "--file", "tasks/_common.md", "--text", "- Also.")
+        self.assertEqual(code, 0)
+        self.assertEqual((self.config / "tasks" / "_common.md").read_text(), "- Mine.\n\n- Also.\n")
+
     def test_policy_takes_a_learn_id_or_old_text_one_of_them(self) -> None:
         for argv in (
             ["policy", "remove"],

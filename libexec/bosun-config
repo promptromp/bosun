@@ -22,7 +22,8 @@
 #             and comment kept, and only when the file read back as bosun reads it is what it was with that one
 #             change. `bosun refresh <window>` applies it, `bosun start` starts a new window.
 #   env       a setting of bosun.env bosun knows (examples/generic/bosun.env), every other line kept, the value
-#             double-quoted so the shell only reads it. The schedule and the wake are `bosun settings set`'s.
+#             double-quoted so the shell only reads it; never a secret (a key named ..._TOKEN, _KEY, _PASSWORD, ...).
+#             The schedule and the wake are `bosun settings set`'s. The diff shows only the changed lines.
 #
 # Every change prints its diff. --dry-run stops there and writes nothing. Otherwise the file is backed up beside
 # itself (<name>.pre-config-<stamp>), checked (bosun.env parsed by bash, sessions.yml read back), written whole and
@@ -30,14 +31,16 @@
 #   --quote <words>  from an agent's session (the orchestrator's) a change needs my words of yes, as I typed them
 #                    in my last prompt there (checked as `bosun ledger approve` checks a quote: never words bosun
 #                    pasted, or a message from the phone); from a terminal none is needed. From an agent's session
-#                    a setting that widens what the agents may do or what bosun runs (approvals, standing classes,
-#                    flags, connectors, plugins, programs, folders, ...) is refused: only I set those, from a
-#                    terminal.
-# It holds init's lock (as bosun init, settings set, adopt and window set, which write the same config). Refused,
-# one line on stderr, nothing written: a change it cannot make with certainty, a quote that is not my words, and
-# while bosun update runs.
+#                    only the settings listed as the orchestrator's are set (models, efforts, check-ins, events,
+#                    the watchers' and learning's settings, ...): one that widens what the agents may do, what
+#                    bosun runs or spends (approvals, standing classes, flags, connectors, plugins, programs,
+#                    folders, budgets, ...) only I set, from a terminal.
+# It holds the windows lock (waiting while bosun start or refresh sets up the windows) and init's lock (as bosun
+# init, settings set, adopt and window set, which write the same config). Refused, one line on stderr, nothing
+# written: a change it cannot make with certainty, a quote that is not my words, a secret, a task file that is not
+# there (a new one would add or replace a task type), and while bosun update runs.
 # Exit status: 0 done, or nothing to change; 1 refused; 2 usage; 75 bosun init, settings set, adopt or window set
-# was running.
+# was running, or bosun start or refresh did not finish setting up the windows in time.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 
@@ -62,9 +65,7 @@ load_config
 locked=()
 if [ "$dry_run" = 0 ]; then
   mkdir -p "$BOSUN_STATE_DIR"
-  if python3 "$BOSUN_ROOT/lib/update_state.py" running --state-dir "$BOSUN_STATE_DIR" || update_hold_active; then
-    refuse "bosun update is running; change the config when it ends"
-  fi
+  hold_the_windows "change the config"
   locked=(python3 "$BOSUN_ROOT/lib/run_locked.py" "$BOSUN_STATE_DIR/init.lock" 0 "bosun init, settings set, adopt or window set is running; change it when it ends" --)
 fi
 # lib/ledger.py reads these to tell my prompts from what bosun pasted (load_config exports none of them)

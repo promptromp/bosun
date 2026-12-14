@@ -669,37 +669,40 @@ your yes rather than ask you to paste it. It changes only the config folder (`$B
 bosun config policy replace 'learn:2026-12-12/25q7wt' --dry-run --text - <<'EOF'
 - A no on one item of a plan holds that item only, never the others.
 EOF
-bosun config policy remove --old 'Always say which PR.' --file tasks/review.md
+bosun config policy remove --old 'Always say which PR.' --file tasks/_common.md
 bosun config sessions add acme-web dir=~/src/acme-web effort=high
 bosun config sessions set acme-web model=sonnet effort=          # effort= takes the key out
 bosun config env set BOSUN_CHECKIN_MINUTES=45
 ```
 
-- **policy:** `replace` rewords the rule under a `<!-- <learn-id> (bosun learn) -->` marker (the marker stays), or
-  the text given with `--old`, which must be there exactly once; `remove` takes it out (the marker too); `add`
-  appends a rule of its own. `--text -` or `--old -` reads the text from stdin. `--file tasks/<name>.md` changes a
-  task file instead of `policy.md`.
+- **policy:** `replace` rewords the rule under a `<!-- <learn-id> (bosun learn) -->` marker (the marker stays; the
+  rule is the paragraph under it, up to the first blank line, and its new text is one paragraph too), or the text
+  given with `--old`, which must be there exactly once; `remove` takes it out (the marker too); `add` appends a rule
+  of its own. `--text -` or `--old -` reads the text from stdin. `--file tasks/<name>.md` changes a task file instead
+  of `policy.md`, one that is there: a new task file would add or replace a task type, which stays yours.
 - **sessions:** add a window (`dir=` needed), set its `dir`, `harness`, `model` or `effort` (`key=` takes one out),
   or remove it. Every other line and comment is kept, and it writes only when the file, read back as bosun reads it,
   is what it was with that one change. `connectors` and `plugins` stay yours to edit by hand. A window `bosun adopt
   --add` listed is changed with `bosun window set` and removed with `bosun adopt --forget`. `bosun refresh <window>`
   applies a change; `bosun start` starts a new window.
-- **env:** a setting bosun knows (`examples/generic/bosun.env`); the value is written double-quoted, so the shell
-  only reads it. The days, the start time and the other keys of `bosun settings set` go through that command,
+- **env:** a setting bosun knows (`examples/generic/bosun.env`), never a secret (a key named `..._TOKEN`, `_KEY`,
+  `_PASSWORD` and the like); the value is written double-quoted, so the shell only reads it. The days, the start time and the other keys of `bosun settings set` go through that command,
   which also reloads the jobs and moves the wake.
-- **What it does:** prints the diff; `--dry-run` stops there. Otherwise it backs the file up beside itself
+- **What it does:** prints the diff (a secret's value and a webhook's URL masked, and for `bosun.env` only the
+  changed lines); `--dry-run` stops there. Otherwise it backs the file up beside itself
   (`<name>.pre-config-<stamp>`), checks the new text (`bosun.env` parsed by bash, `sessions.yml` read back), writes
   it whole and records the change in the state folder's `config-history.jsonl`: when, the file, the diff, the
   backup and whose yes.
 - **Your yes, from an agent's session:** the orchestrator passes `--quote '<your words>'`, which must be your
   own words in your last message in its session, as typed (checked as for `bosun ledger approve`: never words
-  bosun pasted, or a message from the phone). From a terminal no quote is needed. From an agent's session it also
-  refuses the settings that widen what the agents may do or what bosun runs: approvals, standing classes, flags,
-  connectors, plugins, programs, folders and the like. Set those yourself.
+  bosun pasted, or a message from the phone). From a terminal no quote is needed. From an agent's session it sets only the
+  settings listed as the orchestrator's (models and efforts, check-ins, events, the watchers' and learning's
+  settings, limits and timeouts); those that widen what the agents may do, what bosun runs or what it spends
+  (approvals, standing classes, flags, connectors, plugins, programs, folders, budgets and the like) you set yourself.
 - **Refused**, one line on stderr and nothing written: a file outside the config folder (a link out of it
   included), `setup.sh` and the knowledge base, a change it cannot make with certainty, and while `bosun update`
-  runs. It holds `bosun init`'s lock, as `settings set`, `adopt` and `window set` do (exit 75 while one of them
-  runs).
+  runs. It holds the windows lock, as `window set` does, and `bosun init`'s, as `settings set`, `adopt` and `window
+  set` do (exit 75 while one of them runs).
 
 ## Changing settings
 

@@ -66,8 +66,7 @@ class Place:
         return path
 
 
-# ---- my yes
-# ----------------------------------------------------------------------------------------------------
+# ---- my yes ------------------------------------------------------------------------------------------------
 
 
 def my_yes(quote: str | None, moment: datetime) -> str:
@@ -98,8 +97,7 @@ def my_yes(quote: str | None, moment: datetime) -> str:
     return f"my yes: '{words}'"
 
 
-# ---- the files
-# -------------------------------------------------------------------------------------------------
+# ---- the files ---------------------------------------------------------------------------------------------
 
 
 def read(path: Path) -> str:
@@ -163,8 +161,7 @@ def session_name() -> str:
     return f"{session.agent_name} {session.pid}" if session else "terminal"
 
 
-# ---- the changes
-# -----------------------------------------------------------------------------------------------
+# ---- the changes -------------------------------------------------------------------------------------------
 
 
 def text_of(value: str | None, stdin: str | None) -> str:
@@ -173,9 +170,19 @@ def text_of(value: str | None, stdin: str | None) -> str:
     return value or ""
 
 
-def policy_edit(args: argparse.Namespace, place: Place, stdin: str | None) -> Edit:
+def rule_text(args: argparse.Namespace, place: Place) -> tuple[str, str]:
+    """The rule file --file names, and its text: policy.md, or a task file that is there already."""
     name = config_change.rule_file(args.file)
-    text = read(place.path(name))
+    path = place.path(name)
+    if name != "policy.md" and not path.is_file():
+        raise ConfigRefused(
+            f"there is no {name} to change: a new task file would add or replace a task type, which only I do"
+        )
+    return name, read(path)
+
+
+def policy_edit(args: argparse.Namespace, place: Place, stdin: str | None) -> Edit:
+    name, text = rule_text(args, place)
     new, old = text_of(args.text, stdin), text_of(args.old, stdin)
     if args.action != "add" and bool(args.learn_id) == bool(old):
         raise ConfigRefused(f"policy {args.action} takes a learn: id or --old '<exact text>', one of them")
@@ -238,8 +245,7 @@ def run(args: argparse.Namespace, place: Place, stdin: str | None, moment: datet
     return 0
 
 
-# ---- the command line
-# ------------------------------------------------------------------------------------------
+# ---- the command line --------------------------------------------------------------------------------------
 
 
 class _Parser(argparse.ArgumentParser):

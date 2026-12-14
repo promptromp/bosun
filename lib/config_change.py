@@ -18,6 +18,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+import console_library
 import init_plan
 import sessions_file
 
@@ -43,19 +44,22 @@ class Edit:
 
 
 def diff(edit: Edit) -> str:
-    """The change as a unified diff of the file, a/ and b/ its name; empty when it changes nothing."""
+    """The change as a unified diff of the file, a/ and b/ its name; empty when it changes nothing. Both texts
+    masked as the console shows config (a secret-named key's value, a webhook's URL, what redact.py hides),
+    and for bosun.env no line but the changed ones, so that no other setting reaches the transcript or the
+    history."""
     return "".join(
         difflib.unified_diff(
-            edit.before.splitlines(keepends=True),
-            edit.after.splitlines(keepends=True),
+            console_library.mask_config(edit.before).splitlines(keepends=True),
+            console_library.mask_config(edit.after).splitlines(keepends=True),
             f"a/{edit.name}",
             f"b/{edit.name}",
+            n=0 if edit.name == ENV_FILE else 3,
         )
     )
 
 
-# ---- a rule in policy.md or a task file
-# ---------------------------------------------------------------------
+# ---- a rule in policy.md or a task file --------------------------------------------------------------------
 
 RULE_FILES = re.compile(r"^(?:policy\.md|tasks/[A-Za-z0-9_][A-Za-z0-9_.-]*\.md)$")
 LEARN_ID = re.compile(r"^learn:\d{4}-\d{2}-\d{2}/[a-z0-9]+$")
@@ -70,18 +74,20 @@ def rule_file(name: str) -> str:
 
 
 def learn_block(lines: Sequence[str], learn_id: str) -> tuple[int, int]:
-    """Where the rule bosun learn appended under <learn_id>'s marker is: (its first line, after its last), the
-    marker included, up to the next marker or the end, the blank lines before it left out."""
+    """Where the rule bosun learn appended under <learn_id>'s marker is: (the marker's line, after the rule's
+    last). learn.append_rule writes the marker, then the rule (one short paragraph or bullet, orchestrator/
+    learn.md), then nothing until the next rule's blank line: the rule ends at the first blank line, so that
+    text of mine after it is never taken with it."""
     starts = [
         i for i, line in enumerate(lines) if (m := MARKER.match(line.rstrip("\n"))) and m[1] == learn_id
     ]
     if not starts:
         raise ConfigRefused(f"it has no rule under the marker of {learn_id}")
     start = starts[0]
-    end = next((i for i in range(start + 1, len(lines)) if MARKER.match(lines[i].rstrip("\n"))), len(lines))
-    while end > start + 1 and not lines[end - 1].strip():
-        end -= 1
-    return start, end
+    ends = (
+        i for i in range(start + 1, len(lines)) if not lines[i].strip() or MARKER.match(lines[i].rstrip())
+    )
+    return start, next(ends, len(lines))
 
 
 def found_once(text: str, old: str) -> int:
@@ -102,6 +108,10 @@ def policy_replace(name: str, text: str, new: str, learn_id: str = "", old: str 
     if not new.strip():
         raise ConfigRefused("--text needs the new text of the rule (to take it out: policy remove)")
     if learn_id:
+        if any(not line.strip() for line in new.strip("\n").splitlines()):
+            raise ConfigRefused(
+                "a rule learning added is one paragraph: give --text without blank lines (more: policy add)"
+            )
         lines = text.splitlines(keepends=True)
         start, end = learn_block(lines, learn_id)
         body = new.strip("\n") + "\n"
@@ -136,8 +146,7 @@ def policy_add(name: str, text: str, new: str) -> Edit:
     return Edit(name, text, after, f"{name}: a rule added")
 
 
-# ---- bosun.env
-# -----------------------------------------------------------------------------------------------
+# ---- bosun.env ---------------------------------------------------------------------------------------------
 
 ENV_FILE = "bosun.env"
 KEY = re.compile(r"^BOSUN_[A-Z0-9_]+$")
@@ -179,11 +188,62 @@ TERMINAL_ONLY = (
     "BOSUN_SLACK_WATCH_MCP_CONFIG",
     "BOSUN_KNOWLEDGE_GIT",
     "BOSUN_DRAIN_PROMPT",
+    "BOSUN_*USD*",  # what bosun may spend
+    "BOSUN_WAKE",  # whose the Mac's wake is (bosun settings set moves it)
+    "BOSUN_HARNESS",  # which agent runs in a window
+    "BOSUN_CLEAR_DOWNLOAD_MARKS",  # macOS's marks on downloaded programs
 )
+# What an agent's session may set, by name: the rest (a key added later too) only I set, until a key is put
+# here or in TERMINAL_ONLY (tests/unit/test_config_change.py holds every known key to one of them).
+AGENT_SETTABLE = (
+    "BOSUN_MODEL",
+    "BOSUN_*_MODEL",
+    "BOSUN_EFFORT",
+    "BOSUN_*_EFFORT",
+    "BOSUN_*_TOKENS",
+    "BOSUN_CHECKIN_*",
+    "BOSUN_EVENTS_*",
+    "BOSUN_SLACK_*",
+    "BOSUN_REVIEW_*",
+    "BOSUN_*NUDGE*",
+    "BOSUN_SEND_*",
+    "BOSUN_WATCHDOG_*",
+    "BOSUN_LEARN_*",
+    "BOSUN_KNOWLEDGE_*",
+    "BOSUN_IMPACT_*",
+    "BOSUN_TICKET_*",
+    "BOSUN_WORKTREE_PRUNE*",
+    "BOSUN_COMPACT_CONTEXT*",
+    "BOSUN_DISK_*",
+    "BOSUN_ACTIVE_CLIENT_MINUTES",
+    "BOSUN_ALERT_WAITING_MINUTES",
+    "BOSUN_AWS_SSO_ALERT_AFTER",
+    "BOSUN_FRESH_CONVERSATIONS",
+    "BOSUN_HOOK_SIGNALS",
+    "BOSUN_SIGNALS_MAX_KB",
+    "BOSUN_LOGIN_TIMEOUT",
+    "BOSUN_LONG_SHELL_HOURS",
+    "BOSUN_MY_PR_WINDOW",
+    "BOSUN_NETWORK_TIMEOUT",
+    "BOSUN_ON_EXISTING",
+    "BOSUN_ORCHESTRATOR_MORNING_CHORES",
+    "BOSUN_OVERHEAD_WARN_SHARE",
+    "BOSUN_QUIT_WAIT_MINUTES",
+    "BOSUN_RESTART_MIN_IDLE_SECONDS",
+    "BOSUN_START_TIMEOUT",
+    "BOSUN_WAKE_DELAY_MINUTES",
+    "BOSUN_WINDOW_NICE",
+)
+# A key whose value is a secret (a token, a password, a key): bosun config never writes one, from anywhere.
+SECRET_KEY = re.compile(r"(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PRIVATE|_KEY)$")
 
 
 def terminal_only(key: str) -> bool:
     return any(fnmatch.fnmatchcase(key, pattern) for pattern in TERMINAL_ONLY)
+
+
+def agent_settable(key: str) -> bool:
+    return not terminal_only(key) and any(fnmatch.fnmatchcase(key, pattern) for pattern in AGENT_SETTABLE)
 
 
 def assignments(pairs: Sequence[str]) -> dict[str, str]:
@@ -206,17 +266,22 @@ def assignments(pairs: Sequence[str]) -> dict[str, str]:
 def env_problem(
     key: str, known: Mapping[str, str], settings_keys: Sequence[str], from_agent: bool
 ) -> str | None:
-    """Why <key> may not be set here: unknown to bosun, the schedule's or the wake's (bosun settings set), or
-    terminal_only from an agent's session."""
+    """Why <key> may not be set here: a secret, unknown to bosun, from an agent's session one that is not
+    agent_settable, or one of `bosun settings set`'s (the schedule, the wake)."""
+    if SECRET_KEY.search(key):
+        return f"{key} holds a secret, which bosun config never writes: set it yourself"
     if key not in known:
         return f"{key} is not a setting bosun knows (see examples/generic/bosun.env)"
     if from_agent and terminal_only(key):
         return (
-            f"{key} widens what bosun's agents may do or what bosun runs, so only I set it, from a terminal "
-            "(bosun.env by hand, or bosun config env set there)"
+            f"{key} widens what bosun's agents may do, or what bosun runs or spends, so only I set it, from "
+            "a "
+            "terminal (bosun.env by hand, or bosun config env set there)"
         )
     if key in settings_keys:
         return f"{key} is set with `bosun settings set`, which also does what its change needs (jobs, wake)"
+    if from_agent and not agent_settable(key):
+        return f"{key} is not among the settings an agent may change, so only I set it, from a terminal"
     return None
 
 
@@ -248,8 +313,7 @@ def env_set(
     return Edit(ENV_FILE, text, after, f"bosun.env: {shown}")
 
 
-# ---- sessions.yml
-# --------------------------------------------------------------------------------------------
+# ---- sessions.yml ------------------------------------------------------------------------------------------
 
 SESSIONS_FILE = "sessions.yml"
 # The keys of a window's entry `bosun config sessions` writes: one value each. `connectors` and `plugins`
