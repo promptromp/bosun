@@ -1060,7 +1060,8 @@ failure records `approval-failed`); a re-review request is checked against the l
 thread awaiting me, no newer review; bot reviews never count); the guard judges the command a
 wrapper (`timeout`, `env`, `xargs`, ...) runs, and denies an approved command with more around it.
 Since 2026-12-05 my yes to a plan counts for a proposal recorded right after it when the plan showed exactly
-that call for that item; and what my words approve is the orchestrator's judgment by its instructions
+that call for that item (since 2026-12-14 a plan with no spec by its own text, which crashed `ledger approve`
+before); and what my words approve is the orchestrator's judgment by its instructions
 (`policy.md`), no longer a word list (`lib/approval_words.py` checks only that the quote is my words, typed
 after the proposal). And a Stop hook (`bosun guard --stop`, `lib/plan_check.py`) sends the orchestrator's turn
 back once while its plan shows an outward call that is not a pending proposal as shown; an entry

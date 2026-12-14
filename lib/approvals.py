@@ -199,14 +199,21 @@ QUOTE_MARKS = re.compile(r"^\s*>\s?", re.MULTILINE)
 SPENT_EVENTS = ("approved", "approval-used", "auto-approved")
 
 
-def shows(spec: dict[str, Any], item_id: str, text: str) -> bool:
-    """Whether a reply's <text> shows <spec> as <item_id>'s plan line: it names the item and holds the exact
-    action (a Slack message's text, a command; another tool's description), whitespace aside, and a block
-    quote's marks left out."""
+def exact_action(proposal: dict[str, Any]) -> str:
+    """What a plan must show of <proposal> exactly: its call's exact action (a Slack message's text, a
+    command; another tool's description), or for a plan with no spec, its own text."""
+    spec = proposal.get("spec")
+    if not spec:
+        return str(proposal.get("action") or "")
+    return str({SLACK: spec.get("text"), RUN: spec.get("command")}.get(spec["type"]) or describe(spec))
+
+
+def shows(exact: str, item_id: str, text: str) -> bool:
+    """Whether a reply's <text> shows <exact> (exact_action) as <item_id>'s plan line: it names the item and
+    holds the exact action, whitespace aside, and a block quote's marks left out."""
     shown = normalize(QUOTE_MARKS.sub("", text))
-    exact = {SLACK: spec.get("text"), RUN: spec.get("command")}.get(spec["type"]) or describe(spec)
-    action = re.compile(ACTION_EDGE[0] + re.escape(normalize(str(exact))) + ACTION_EDGE[1])
-    return item_id in shown and action.search(shown) is not None
+    action = re.compile(ACTION_EDGE[0] + re.escape(normalize(exact)) + ACTION_EDGE[1])
+    return bool(normalize(exact)) and item_id in shown and action.search(shown) is not None
 
 
 def answer_to_plan(
@@ -230,8 +237,8 @@ def mine_before(prompts: PromptSource, speaker: Speaker, moment: datetime) -> li
 
 
 def plan_of(item: Item, text: str) -> bool:
-    """Whether the reply <text> showed <item>'s pending proposal (shows)."""
-    return shows(item["proposal"]["spec"], item["id"], text)
+    """Whether the reply <text> showed <item>'s pending proposal (shows): its exact call, or a plan's text."""
+    return shows(exact_action(item["proposal"]), item["id"], text)
 
 
 def spent_since(item: Item, start: datetime) -> bool:

@@ -72,7 +72,7 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook
    (`bosun guard --permission-request`) lets exactly that call through, once, if the quote is your words: all of a
    prompt you typed (or sent by Remote Control) in that session, or at least 8 characters of its whole words, outside
-   text you put in quotation marks, after the proposal (or after a plan that showed exactly that call for that item,
+   text you put in quotation marks, after the proposal (or after a plan that showed exactly that call, or a plan's own text, for that item,
    when the proposal was recorded right after it, with nothing of yours in between). Tool results, pasted and
    injected text never count, and `ledger approve` refuses a quote that is not your words, and an item with no
    pending proposal. A plan with no exact call ("rebase, re-run the checks, then propose the merge") is approved the

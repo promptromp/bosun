@@ -187,7 +187,7 @@ call only when all of these hold:
     then it ran `ledger propose`): my yes counts for it when it is my last prompt before the proposal
     (within 30 minutes), the turn it answered showed this item's id and the proposal's exact action (a
     command or a Slack message's text, whole, whitespace and block-quote marks aside; another tool's
-    description), and no yes was spent on the item since that plan (an `approved`, `approval-used` or
+    description; for a plan with no spec, its own text: `approvals.exact_action`), and no yes was spent on the item since that plan (an `approved`, `approval-used` or
     `auto-approved` entry before the current `proposed` one, so a yes never carries over to the same action
     proposed again). The replies are read from the transcript as the prompts are
     (`claude_state.reply_texts`, the main conversation's only), by `approvals.yes_since`, which both
