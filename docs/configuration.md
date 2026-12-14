@@ -536,7 +536,7 @@ twice. On a disk without them (exFAT, some network shares), writes stop and say 
 | `signals/` | What Claude Code's hooks reported per window ([Signals](design/signals.md)) |
 | `conversations/`, `prompts/`, `launches/` | A repo window's current conversation after a fresh start, each start's first prompt, and what each window was last launched with (so an update can tell which need a restart) and its launch's last error |
 | `worktree-prune.json` | The morning's offer to remove the [worktrees that are done](day.md#worktrees-that-are-done), and what your answer did |
-| `relay/`, `phone-slow.json`, `phone-attachments/`, `decide/` | The [phone relay](phone-app.md#the-relay)'s state, what the phone's report learns slowly (a newer bosun, the wake), photos sent from the phone (kept until 14 days after their item ends), and the phone's answers while a window's hook waits for one |
+| `relay/`, `phone-slow.json`, `phone-sent.json`, `phone-attachments/`, `decide/` | The [phone relay](phone-app.md#the-relay)'s state, what the phone's report learns slowly (a newer bosun, the wake), the proposals and decisions it sent (to say what settled each, kept a day after it left), photos sent from the phone (kept until 14 days after their item ends), and the phone's answers while a window's hook waits for one |
 | `console/token`, `console/running.lock` | The console's access token, and a lock held while a console runs |
 | `update.json`, `update.lock`, `update/` | The last `bosun update`'s record, its lock, and the windows' notes to it |
 | `backups/<time>-<from>-<to>/` | What `bosun update` backed up before it changed anything, with its `manifest.json` and `summary.md`, the last 3 kept |

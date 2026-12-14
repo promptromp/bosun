@@ -28,6 +28,7 @@ from phone_report import SettledFacts as Settled
 
 KEEP = timedelta(days=1)  # how long a settled ask stays in the status after it left the report
 SETTLED_MAX = 50  # the newest, so that the Mac record stays small
+SLACK = timedelta(seconds=1)  # both ends are cut to the second
 ANSWER_MAX = 60  # as the card's answer line (phone/Shared/Codec/Card.swift, `answerLimit`)
 MAC, PHONE = "mac", "phone"  # where it was settled
 SENT_VERSION = 1
@@ -137,11 +138,20 @@ def _settling(entry: Mapping[str, Any], item: Mapping[str, Any]) -> tuple[str, b
     return (_TRANSITIONS[target], False) if target in _TRANSITIONS else None
 
 
+def _while_sent(at: datetime, sent: SentAsk) -> bool:
+    """Whether <at> falls between the report first sending the ask and seeing it leave."""
+    return at >= sent.seen and (sent.gone is None or at <= sent.gone + SLACK)
+
+
 def settled_one(ask: str, sent: SentAsk, item: Mapping[str, Any]) -> Settled | None:
-    """What settled <ask>: the first settling entry in its item's history since the report first sent it."""
+    """What settled <ask>: the first settling entry in its item's history while the report sent it.
+
+    Never one after the report saw it leave: that settled another ask of the same item (an offer that ran out,
+    then a new proposal approved), not this one.
+    """
     for entry in item.get("history") or []:
         at = _moment(entry.get("at")) if isinstance(entry, dict) else None
-        if at is None or at < sent.seen:
+        if at is None or not _while_sent(at, sent):
             continue
         if found := _settling(entry, item):
             where = PHONE if entry.get("via") == approvals.PHONE_VIA else MAC

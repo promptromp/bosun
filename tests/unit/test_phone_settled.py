@@ -135,6 +135,23 @@ def test_only_what_came_after_the_ask_was_first_sent_settles_it() -> None:
     assert (one.answer, one.where, one.at) == ("Rejected", "phone", NOW)
 
 
+def test_what_settled_a_later_ask_of_the_same_item_is_not_the_earlier_ones() -> None:
+    sent = {
+        "proposal:x:3": SentAsk(PR, NOW, NOW + timedelta(minutes=1)),  # left with nothing settling it
+        "proposal:x:4": SentAsk(PR, NOW + timedelta(minutes=2), NOW + timedelta(minutes=6)),
+    }
+    history = [{"event": "approved", "at": "2026-12-14T09:05:00+00:00"}]
+    (one,) = phone_settled.settled(sent, {PR: {"id": PR, "history": history}})
+    assert (one.ask, one.answer) == ("proposal:x:4", "Approved")
+
+
+def test_a_settlement_in_the_second_the_report_saw_the_ask_leave_counts() -> None:
+    sent = {"proposal:x:5": SentAsk(PR, NOW, NOW + timedelta(minutes=1))}
+    history = [{"event": "approved", "at": "2026-12-14T09:01:00.900000+00:00"}]
+    (one,) = phone_settled.settled(sent, {PR: {"id": PR, "history": history}})
+    assert one.answer == "Approved"
+
+
 def test_a_task_accepted_on_the_phone_is_accepted_there_not_done_at_the_mac() -> None:
     """The transition comes first; `settle_proposal` records proposal-done after it, without `via`."""
     sent = {"proposal:t:1": SentAsk(TASK, NOW, NOW + timedelta(minutes=1))}
