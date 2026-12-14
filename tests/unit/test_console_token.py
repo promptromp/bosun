@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import os
 import stat
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,6 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import console_server
 import console_token
 from console_token import console_token as token_for
+
+
+# Only a failsafe against a hang: every wait below returns on the event it waits for.
+FAILSAFE = 30
 
 
 def mode(path: Path) -> int:
@@ -143,22 +147,38 @@ class RunningTest(unittest.TestCase):
             self.assertFalse(console_token.running(Path(tmp)))  # and holds nothing afterwards
 
     def test_waiting_blocks_on_the_lock_until_the_console_that_runs_ends(self) -> None:
+        """Synced on events, never on durations (CI flaked on a "returned within 1 s" check): the waiter says
+        so once, is still waiting while the console serves, and goes on once it ends. That it goes on at once,
+        not at a next poll, is that it took the lock with one blocking call after one refused try."""
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)
             holder = contextlib.ExitStack()
             holder.enter_context(console_token.serving(state, 8123))
+            said = threading.Event()
             told: list[bool] = []
-            waiter = threading.Thread(target=console_token.wait_free, args=(state, lambda: told.append(True)))
-            waiter.start()
-            waiter.join(0.3)
-            self.assertTrue(waiter.is_alive())  # still waiting while the hand-run console serves
-            self.assertEqual(told, [True])  # said once
-            started = time.monotonic()
-            holder.close()  # the hand-run console ends
-            waiter.join(5)
+
+            def say() -> None:
+                told.append(True)
+                said.set()
+
+            calls: list[int] = []
+            real_flock = fcntl.flock
+
+            def flock(fd: int, operation: int) -> None:
+                if threading.current_thread() is waiter:
+                    calls.append(operation)
+                real_flock(fd, operation)
+
+            waiter = threading.Thread(target=console_token.wait_free, args=(state, say))
+            with mock.patch.object(fcntl, "flock", flock):
+                waiter.start()
+                self.assertTrue(said.wait(FAILSAFE))  # it found the console serving and said so
+                self.assertTrue(waiter.is_alive())  # and waits while it serves (the lock is still held)
+                holder.close()  # the hand-run console ends
+                waiter.join(FAILSAFE)
             self.assertFalse(waiter.is_alive())
-            self.assertLess(time.monotonic() - started, 1)  # at once, not at a next poll
-            self.assertEqual(told, [True])
+            self.assertEqual(calls, [fcntl.LOCK_EX | fcntl.LOCK_NB, fcntl.LOCK_EX])  # blocked on the lock
+            self.assertEqual(told, [True])  # said once
             self.assertFalse(console_token.running(state))
 
     def test_the_port_is_kept_while_it_serves(self) -> None:
