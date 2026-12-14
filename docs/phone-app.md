@@ -42,11 +42,12 @@ bosun phone relay on --bundle phone/.build/export-relay/BosunRelay.app
 bosun phone relay status
 ```
 
-`on` checks the build, places it at `~/.local/share/bosun-relay/BosunRelay.app` and keeps it running as a launchd
-job. Later `bosun phone relay on`, with no `--bundle`, starts the copy placed already. Over a running relay, `on`
-first waits for launchd to stop it (up to 15 seconds: the relay finishes its pass), then starts the new one. `bosun
-phone relay off` is the only way to stop it: quitting or stopping bosun leaves it running, so that the phone can
-start bosun again.
+`on` checks the build (its bundle id and signature; a warning when it is not the publisher's Developer ID), places
+it at `~/.local/share/bosun-relay/BosunRelay.app` and keeps it running as a launchd job. Later `bosun phone relay
+on`, with no `--bundle`, starts the copy placed already. Over a running relay, `on` first waits for launchd to stop
+it (up to 15 seconds: the relay finishes its pass), then starts the new one. `bosun phone relay off` is the only way
+to stop it: quitting or stopping bosun leaves it running, so that the phone can start bosun again (the quit and
+`bosun app remove` say so). `off` keeps the placed copy and the relay's state; `bosun uninstall` removes them.
 
 **The name and the id.** Each Mac has two:
 
@@ -64,16 +65,16 @@ have left the Mac, however long that takes.
 
 **An answer from the phone** reaches the window only while it still waits at that same prompt: bosun reads the
 prompt again just before the first key, and checks the screen before every key. A late answer, or one for a prompt
-that changed, types nothing. Approve is the Mac's one-time Yes; the choice
-that saves a permission rule stays at the Mac. A typed reply to a permission refuses the call and sends your text to
-the window as a new message.
+that changed, types nothing. Approve is the Mac's one-time Yes; the choice that saves a permission rule stays at
+the Mac. A typed reply to a permission refuses the call and sends your text to the window as a new message.
 
 On Claude Code, while the relay is on, an answer to a question or a Bash command goes through no keys at all: the
 window's own hook waits at the prompt while it shows, and takes the phone's answer as Claude Code's decision
-(`BOSUN_PHONE_BRIDGE`, `auto` by default; `0` keeps the keys alone). A window gets the hook when it starts, so
-windows running before you turned the relay on get it at their next restart (`bosun refresh`). Answering at the Mac
-still works, and wins: the hook then lets go, and a late answer from the phone changes nothing. Design:
-[Answering a window's prompts](design/prompt-answers.md).
+(`BOSUN_PHONE_BRIDGE`: `auto` by default, on while the relay is; `1` always; `0` keeps the keys alone; it also needs
+`BOSUN_HOOK_SIGNALS`, on by default). A window gets the hook when it starts, so windows running before you turned
+the relay on get it at their next restart (`bosun refresh`). Answering at the Mac still works, and wins: the hook
+then lets go, and a late answer from the phone changes nothing. Design: [Answering a window's
+prompts](design/prompt-answers.md).
 
 **If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
 reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the
@@ -104,7 +105,8 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
 - a request whose answer from the phone didn't reach its window (above).
 
 **The orchestrator's proposals.** Some proposals you can approve from the phone: a task to accept, a plan on a task
-already accepted ("Approve plan", such as a pre-approval of work to come), a learning change, and `gh pr ready` or `gh pr merge` on your own PR. Each comes as a request whose title leads with the action ("Merge
+already accepted ("Approve plan", such as a pre-approval of work to come), a learning change that messages no one,
+and `gh pr ready` or `gh pr merge` on your own PR. Each comes as a request whose title leads with the action ("Merge
 PR: CSV export, part 2"), with a line under it saying what it is about ("GitHub PR · merge · acme/exporter#103").
 Its buttons are **Approve** and **Reject**, both behind Face ID, in the app, in the notification and on the Lock
 Screen card. The request's page shows the exact call or change. Approve lets bosun make exactly that call, once (or
@@ -115,9 +117,10 @@ where the proposal still waits.
 **Other… on a proposal.** To say something about a proposal instead ("approve, but squash it first", "reject
 because it should wait for Monday", a question), tap **Other…** on its card in Waiting, on its Lock Screen card, or
 on its page, at the Mac's proposals too. The cards' Other… opens the page with the box already open and the keyboard
-up (on the Lock Screen card it takes Voice's place: a proposal takes no spoken answer). Say it or type it and send it, behind Face ID. Your words go to the orchestrator as a note about that proposal, never
-as an approval, even when they say approve: it may revise the proposal, which comes back to the phone as a new
-request for you to approve, answer you in its window, or drop it. The request stays in Waiting, with "You wrote: …"
+up (on the Lock Screen card it takes Voice's place: a proposal takes no spoken answer). Say it or type it and send
+it, behind Face ID. Your words go to the orchestrator as a note about that proposal, never as an approval, even when
+they say approve: it may revise the proposal, which comes back to the phone as a new request for you to approve,
+answer you in its window, or drop it. The request stays in Waiting, with "You wrote: …"
 under its title, so Approve and Reject still work.
 
 **A decision for you.** A choice only you can make (two ways to do some work, an open point a window reported) comes
@@ -180,9 +183,10 @@ The buttons depend on the request:
   after Face ID. That page is the only place that answers it: never the notification, the Lock Screen card, Siri or
   a swipe. Tapping its Lock Screen card opens the page. A command with a secret in it, or longer than 10,000
   characters, reads "Needs you at the Mac", as before.
-- **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at the Mac" in place of the
-  answers, and the line "Answer it at the Mac. bosun never answers this one for you." There is no answer button here,
-  on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze and dismiss still work.
+- **One of the agent's own dialogs** (Claude Code's, Codex's or agy's: signing in, trusting a folder): "Needs you at
+  the Mac" in place of the answers, and the line "Answer it at the Mac. bosun never answers this one for you." There
+  is no answer button here, on the request's page, in the notification, on the Lock Screen card or in Siri. Snooze
+  and dismiss still work.
 - **A permission prompt only the Mac can answer** (a read outside the window's folder, a file change, a command
   with a secret in it): the title says what the window wants to do ("phone wants to read a file outside its
   folder", "acme-api wants to change a file"), the text is the file or command, and the line says it is Claude
@@ -198,9 +202,9 @@ The buttons depend on the request:
 
 Approve, Use recommended and Deny send the answer at once. Anything that cannot be taken back is a separate tap.
 Every answer needs the phone unlocked: a notification's Approve, Deny, Reply and Use recommended, the Lock Screen
-card's buttons, Siri's answers and Siri's message reply ask for Face ID or the passcode first. Reading what waits still works while locked.
-The more button (three dots) offers Open, Answer by voice, Snooze and Dismiss. Swiping a card left still shows
-Dismiss, in red in light and dark mode alike.
+card's buttons, Siri's answers and Siri's message reply ask for Face ID or the passcode first. Reading what waits
+still works while locked. The more button (three dots) offers Open, Answer by voice, Snooze and Dismiss. Swiping a
+card left still shows Dismiss, in red in light and dark mode alike.
 
 Tap the card itself for the whole request: the full text, every option (the recommended one starred), a large
 microphone button and a field for a typed answer. Labels never run off a button: a long one is cut short with "…".
@@ -209,14 +213,15 @@ At large text sizes the card's buttons stack, one under the other, and the count
 **The fold.** The first two cards show. The rest are under "Show 2 more", which opens them in place ("Show fewer"
 closes them again). With three requests all three show: the fold never hides just one.
 
-**Snooze.** The round clock button sets a request aside until later. It offers In an hour, This evening (18:00) and
-Tomorrow morning (09:00), in the phone's time zone. A choice that would end after the request expires is not
-offered, and when none fits the menu says "Expires at 14:32". So a snoozed request always comes back while you can
-still answer it. A snoozed request leaves Needs you, the badge, the Lock Screen card and Siri, and its notification
-goes. A row, "Snoozed · 1", appears under the cards; it opens the list of snoozed requests, each with when it comes
-back ("until 17:00") and Wake now, which brings it back at once. When the time comes the request returns to Waiting
-and a quiet notification, "Back: Push fix-rounding?", says so (it is delivered passive and silent: no sound, it does not light the screen, and it waits with your notifications). Snoozing
-is this phone's: another phone, the iPad or a Mac does not see it. It never extends the 24 hours, and an answer from
+**Snooze.** The round clock button sets a request aside until later. It offers an hour, the next evening (18:00) and
+the next morning (09:00), in the phone's time zone ("In an hour (15:32)", "This evening (18:00)", "Tomorrow morning
+(09:00)"). A choice that would end after the request expires is not offered, and when none fits the menu says
+"Expires at 14:32". So a snoozed request always comes back while you can still answer it. A snoozed request leaves
+Needs you, the badge, the Lock Screen card and Siri, and its notification goes. A row, "Snoozed · 1", appears under
+the cards; it opens the list of snoozed requests, each with when it comes back ("until 17:00") and Wake now, which
+brings it back at once. When the time comes the request returns to Waiting and a quiet notification, "Back: Push
+fix-rounding?", says so: no sound, it does not light the screen, and it waits with your notifications. Snoozing is
+this phone's: another phone, the iPad or a Mac does not see it. It never extends the 24 hours, and an answer from
 another device clears it. When everything left is snoozed, the line says "Nothing needs you · 2 snoozed", and Siri
 says how many are snoozed and when the next is back.
 
@@ -275,18 +280,19 @@ controls each send one command to that Mac, after a sheet that names the command
 
 The sheet then follows the command: Sent, Running, Done, or the failure in one line, and "Waiting for Home to wake"
 while that Mac sleeps. A message to a busy window ends as "Delivered, it takes it when its turn ends": it is in the
-window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer than the sheet waits: the Mac only
-starts them, the sheet says "update started" or "stop started", and the Mac's page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The
-relay runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run:
-bosun ...". A field the Mac has not reported shows as "—", and its control does nothing.
+window's queue, and nothing more waits on the agent. An update, and a stop that lets windows finish, take longer
+than the sheet waits: the Mac only starts them, the sheet says "update started" or "stop started", and the Mac's
+page shows the rest. A command the Mac sees more than an hour after you sent it expires and never runs. The relay
+runs each one for real; its test command (`serve-commands --dry-run`) only marks them done with "would run: bosun
+...". A field the Mac has not reported shows as "—", and its control does nothing.
 
-Schedule shows what the Mac last reported: an on day teal, an off day an outline, then Starts at and Awake until. The
-page always shows the Mac's own values, never a change you have not sent or that the Mac has not reported back yet. To
-change them, press **Edit** in the section's heading. The editor has the seven days, which you press to turn on or off
-(at least one stays on; on a small iPhone such as the SE they sit in two rows, so that each is a full-size button),
-and the two times. **Review** stays off until something differs from what the Mac reported. It
-opens the command sheet, which names only what you changed ("Home will change its schedule: days Mon–Sat, starts at
-09:05.") and sends it with Face ID. Back returns to the editor; Close closes both. While a change to the wake needs the
+Schedule shows what the Mac last reported: an on day teal, an off day an outline, then Starts at and Awake until.
+The page always shows the Mac's own values, never a change you have not sent or that the Mac has not reported back
+yet. To change them, press **Edit** in the section's heading. The editor has the seven days, which you press to turn
+on or off (at least one stays on; on a small iPhone such as the SE they sit in two rows, so that each is a full-size
+button), and the two times. **Review** stays off until something differs from what the Mac reported. It opens the
+command sheet, which names only what you changed ("Home will change its schedule: days Mon–Sat, starts at 09:05.")
+and sends it with Face ID. Back returns to the editor; Close closes both. While a change to the wake needs the
 Mac's password, Days and Starts at keep their values with a lock beside them, on the page and in the editor, and the
 note under them says what to do; Awake until can still change. Run `bosun settings allow-wake` once in Terminal on
 the Mac ([the wake without a password](commands.md#the-wake-without-a-password)), and its next report unlocks all
@@ -295,11 +301,12 @@ words, such as "Failed: moving the Mac's wake needs your password: run this in T
 settings allow-wake". Start at login stays a switch on the page.
 
 "Tell a window…" is on the page of a Mac that reported windows, and in the menu of a working row in Waiting (press
-and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into, and
-a count that turns red past 2,000 characters. A message that is over 2,000 characters or starts with `/` (which an
-agent would run as its own command) is refused with the reason under the field, and the button stays off until the
-message is allowed. Send with Face ID, and the sheet follows the command as above. While the message is sent, the
-window and the text are locked.
+and hold, "Tell this window…"). Its sheet has a picker of the Mac's windows, a field you can type or dictate into,
+and a count that turns red past 2,000 characters. A message that is over 2,000 characters or starts with `/` (which
+an agent would run as its own command) is refused with the reason under the field, and the button stays off until
+the message is allowed; one that starts with `!` or `#` the Mac refuses, and the sheet shows its reason ([A message
+from the phone](#setting-up-the-mac)). Send with Face ID, and the sheet follows the command as above. While the
+message is sent, the window and the text are locked.
 
 **Forget a Mac you no longer use.** Any Mac can be forgotten: swipe its row left and tap Forget, or tap Forget This
 Mac at the bottom of its page, below the stop buttons, then confirm. It leaves the list, and its record leaves
@@ -310,18 +317,17 @@ relay off on that Mac (`bosun phone relay off`).
 ### Settings
 
 - **Lock-screen card:** Show the card (whether there is a card at all; [below](#the-lock-screen-card)); Quiet
-  notifications while it shows (card mode, below);
-  Start it each morning, which opens Shortcuts so that you can add an automation that runs "Show bosun card" (an
-  app cannot start the card by itself in the background).
+  notifications while it shows (card mode, below); Start it each morning, which opens Shortcuts so that you can add
+  an automation that runs "Show bosun card" (an app cannot start the card by itself in the background).
 - **Permissions:** Notifications, and Microphone and speech, each with its state and a way to allow it.
-- **Appearance:** System, Light or Dark for the app's own screens. System, the default, follows the phone's setting.
-  The Lock Screen card and notifications always follow the phone.
 - **Siri:** "Approve by voice needs Face ID", on by default. It changes nothing now: every answer needs the phone
   unlocked, so voice approval behaves as a plain approve.
+- **Appearance:** System, Light or Dark for the app's own screens. System, the default, follows the phone's setting.
+  The Lock Screen card and notifications always follow the phone.
 - **About:** the version and build number.
 
-For debugging, tapping Version seven times shows a fifth tab, Diagnostics, with the screens the app was first
-tested with; seven more taps hide it again.
+For debugging, tapping Version seven times within 3 seconds shows a fourth tab, Diagnostics, with the screens the
+app was first tested with; seven more taps hide it again.
 
 ## Compose
 
@@ -347,8 +353,8 @@ on. VoiceOver calls it "Compose".
 - **Details, optional:** the Project and the Window, from what that Mac reported. "bosun picks" leaves them to the
   orchestrator.
 - **The composer,** at the foot of the sheet, right above the keyboard: the text, up to 2,000 characters, the mic and
-  Send. A text that starts with `/` (an agent would run it as its own command) is refused under it, and Send stays
-  off.
+  Send. A text that starts with `/`, `!` or `#` (an agent would take it as one of its own commands) is refused under
+  it, and Send stays off.
 - **Send,** the round arrow, after Face ID. The sheet closes at once and a note at the top says "Sent to Home · bosun
   files it as a task". With no network it says "Saved on this phone": the phone keeps it and sends it when the
   network is back.
@@ -398,10 +404,10 @@ sends a note on the item, after Face ID; it shows in the thread, faded, with whe
 "sent"), until the Mac lists it in the thread, so it never disappears in between. **A reply is a note, never an
 approval**, whatever it says: what waits on you comes as a Needs-you card.
 
-After a send the app reads the Macs again a few times over the next minute or two, so that the row moves on without a pull
-to refresh. While an item's page is open, it also reads its Mac on its own: every 5 seconds while a reply of yours is
-on its way, every 10 for five minutes after the item last changed, then every 30. bosun's answers, your reply's
-progress and the pill show without leaving the page.
+After a send the app reads the Macs again a few times over the next minute or two, so that the row moves on without
+a pull to refresh. While an item's page is open, it also reads its Mac on its own: every 5 seconds while a reply of
+yours is on its way, every 10 for five minutes after the item last changed, then every 30. bosun's answers, your
+reply's progress and the pill show without leaving the page.
 
 ### Compose by voice
 
@@ -423,8 +429,10 @@ on the Mac"), or when iCloud doesn't answer.
 ## The Lock Screen card
 
 The card is a Live Activity: it stays on the Lock Screen and in the Dynamic Island and shows the newest request
-still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. For a long command it says "Review command" and has no buttons: tapping it opens the command's page in bosun. When you answer the
-request it shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
+still waiting, with Approve and Deny (or the recommended answer and Choose) and a Voice button, or "Needs you at the
+Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. For a long command it says
+"Review command" and has no buttons: tapping it opens the command's page in bosun. When you answer the request it
+shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
 ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
 
 **Show the card** in Settings decides whether there is a card at all. On (the default), a card starts by itself when
@@ -470,12 +478,16 @@ the phone stays in your pocket. You can also say:
 | "Show bosun card" | Starts the Lock Screen card |
 | "Tell bosun" (or "New task for bosun", "Send bosun a task") | Siri asks what bosun should do, then sends it as new work after Face ID ([Compose by voice](#compose-by-voice)) |
 
-When iCloud can't be reached and the phone has nothing saved to read, "What does bosun need" says "There was a problem getting bosun's latest activity" instead of saying nothing waits. "Approve in bosun" and "Answer in bosun" then do nothing and say so ("There was a problem getting bosun's latest activity, so nothing was approved", "..., so your answer wasn't sent"), rather than acting on a guess.
+When iCloud can't be reached and the phone has nothing saved to read, "What does bosun need" says "There was a
+problem getting bosun's latest activity" instead of saying nothing waits. "Approve in bosun" and "Answer in bosun"
+then do nothing and say so ("There was a problem getting bosun's latest activity, so nothing was approved", "..., so
+your answer wasn't sent"), rather than acting on a guess.
 
 "Approve in bosun" and "Answer in bosun" need the phone unlocked: iOS asks for Face ID or the passcode before they
 run, and so does a message sent with "Send a message to bosun" or a Reply to an announced request. When the newest
 request is one of the agent's own dialogs, or one whose answer didn't reach its window, both say it needs you at
-the Mac and record nothing, a message reply fails and records nothing, Siri announces it without offering a Reply, and "What does bosun need" adds "It needs you at the Mac."
+the Mac and record nothing, a message reply fails and records nothing, Siri announces it without offering a Reply,
+and "What does bosun need" adds "It needs you at the Mac."
 
 A spoken answer in the app ("Answer by voice" on a notification, or the microphone button) listens at once and
 shows what it heard. On a choice it ticks the option it understood ("option two", "the second one", "the
@@ -484,14 +496,11 @@ recommended one"); "Send what I said" sends your words instead.
 ## The relay
 
 The relay is `BosunRelay`, a small signed Mac helper in `phone/Relay/`. It carries requests, answers and commands
-between iCloud and bosun, and runs only bosun's own commands. `bosun phone relay on --bundle
-phone/.build/export-relay/BosunRelay.app` checks the build (its bundle id, its signature; a warning when it is not
-the publisher's Developer ID), places it at `~/.local/share/bosun-relay/BosunRelay.app`, sets this Mac's
-`BOSUN_DEPLOYMENT` if it is unset ([Setting up the Mac](#setting-up-the-mac)), and runs it as a launchd job. `bosun
-phone relay status` says how it is, and
-`bosun phone relay off` is its only off switch: quitting or stopping bosun leaves it running, since the phone starts
-bosun through it (the quit and `bosun app remove` say so). `bosun doctor` has a line for it: not installed, off,
-or running with its last good poll and last error, and a warning for a job that is loaded but not running. Design: [design/phone-relay.md](design/phone-relay.md).
+between iCloud and bosun, and runs only bosun's own commands. `bosun phone relay on` places it and runs it as a
+launchd job, and `bosun phone relay off` is its only off switch ([Setting up the Mac](#setting-up-the-mac)). `bosun
+phone relay status` says how it is: the job, its switch in Login Items, and the relay's own status (below). `bosun
+doctor` has a line for it: not installed, off, or running with its last good poll and last error, and a warning for
+a job that is loaded but not running. Design: [design/phone-relay.md](design/phone-relay.md).
 
 It needs the Developer ID build, signed in to the same iCloud account as the phone. The unsigned `phone/build.sh
 mac` build only shows that it compiles. The Developer ID export is manual: set `BOSUN_RELAY_PROFILE` to the name of
@@ -515,7 +524,8 @@ $R status --json [--state DIR]                                # whether it runs,
   job's) records the label too, and `status --json` then adds `loginItem`, the job's switch in System Settings >
   General > Login Items, read when you ask, so it is right while the relay is stopped: `on`, `off`, `not
   registered` or `not found`. Without a label it leaves `loginItem` out.
-- **The state folder** is `~/Library/Application Support/BosunRelay`, private to you.
+- **The state folder** of the launchd job is `relay` in bosun's state folder (`~/.local/state/bosun/relay`), private
+  to you. A relay run by hand without `--state` uses `~/Library/Application Support/BosunRelay`.
 - **Its log of commands** is `relay.launchd.out` in bosun's log folder: for each command, one line when it was
   claimed (with when the phone sent it, and how many seconds that took) and one when it finished (its result, and
   how long bosun took), and one more if its outcome reached iCloud late. A command that expired or was refused gets

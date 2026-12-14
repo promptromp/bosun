@@ -36,10 +36,11 @@ check and more), the limits and the gotchas (macOS ships bash 3.2; tmux has its 
 parts your change touches.
 
 - **Tests.** Add a unit test in `tests/unit/` for a change to `lib/*.py`, and a check in
-  `tests/smoke.sh` for a command's behaviour. Before you push, run `uv run pytest -n auto` (every unit
-  test, in parallel), `tests/smoke.sh` (end to end, hermetic: its own HOME, tmux socket and a fake
-  agent; while iterating, `tests/smoke.sh --only <id>` runs one area, `--list` shows them) and `uv run pre-commit run --all-files`; [Running the tests](docs/development.md#running-the-tests)
-  says what runs when. Never test an install on your own Mac:
+  `tests/smoke.sh` for a command's behaviour. While you work, run the area you changed: `uv run pytest -n auto
+  --impacted` (the unit tests your change can reach) and `tests/smoke.sh --only <id>` (end to end, hermetic: its own
+  HOME, tmux socket and a fake agent; `--list` shows the areas). There is no whole run by hand before a pull request:
+  the commit hook runs the unit tests the change reaches, the pre-push hook the smoke sections it reaches, and the
+  merge queue the rest; [Running the tests](docs/development.md#running-the-tests) says what runs when. Never test an install on your own Mac:
   [the sandboxes](docs/development.md#which-sandbox-for-what) are throwaway machines.
 - **Wording that Claude acts on** (`orchestrator/policy.md`, the task files, the prompts) is
   tested against the real Claude by `tests/llm/`. Those runs cost money, so CI does not run them:

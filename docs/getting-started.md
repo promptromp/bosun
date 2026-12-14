@@ -93,7 +93,9 @@ The morning chores end with a report in three parts:
 - **FYI:** new mentions with a line each, and who you are still waiting on.
 
 Answer in your own words: "1 and 3 yes, 2 skip, 4: change the wording to ...". It does exactly what you said yes to,
-and nothing it listed goes out without it.
+and nothing it listed goes out without it. A yes on a condition ("2 yes, once CI is green") lets nothing out yet: the
+item moves to FYI as approved once that holds. When it does, a plan goes ahead on the yes you gave, and a message or
+other outward action is listed for your yes once more ([Approvals](permissions.md#approvals-approve-once-in-chat)).
 
 ## Talk to the orchestrator
 
@@ -130,6 +132,9 @@ For it to work:
 - **The window runs Claude Code.** Only Claude Code sessions show up in the Claude app; Codex and Antigravity
   windows do not.
 
+bosun's own [iPhone app](phone-app.md), where a waiting window's question reaches your Lock Screen, is an early
+version that only its maintainer has for now.
+
 To hear about trouble when you are away from the Mac, set `BOSUN_ALERT_SLACK_USER` in `bosun.env` to your Slack
 member id: every alert inside your hours then also comes as a Slack DM to yourself ([Watchdog](watchdog.md)).
 
@@ -153,7 +158,7 @@ You don't have to prompt the orchestrator for it to work:
   (blue). The menu's first line says how bosun is, with a coloured dot: green while it runs, grey while it rests
   outside your hours or after you stopped it, yellow or red with a warning or an error, which Show What's Wrong
   lists. The menu also has Open Console, Open Orchestrator and Attach to Session (Terminal on `bosun attach`),
-  Settings and Check for Updates.
+  Settings, Check for Updates, and the Mac's keep-awake for today.
 - **The console:** Open Console in the menu, or `bosun console --open`. A page in your browser with the ledger, the
   windows, what needs you, what learning proposed, and the ontology.
 - **`bosun status`:** how bosun is, in the terminal.
@@ -164,12 +169,13 @@ You don't have to prompt the orchestrator for it to work:
 | You want to | In a terminal | In the menu bar app |
 |---|---|---|
 | Stop for the rest of today, and let the Mac sleep | `bosun stop` | |
-| Stop until you start it again | `bosun quit --stop-now --pause-morning` | Stop bosun... |
+| Stop until you start it again, and let the Mac sleep | `bosun quit --stop-now --pause-morning --sleep` | Stop bosun... |
 | Start it now, at any hour | `bosun start` | Start bosun |
 
 The menu's Stop asks about windows still at work. Its "Pause the morning start" box, on by default, keeps bosun
 stopped until you start it again; untick it, or leave out `--pause-morning`, and tomorrow's morning start brings it
-back. `--let-finish` instead of `--stop-now` waits for busy windows first. Quit bosun.app asks first, and its default,
+back. Its "Let this Mac sleep now" box, also on, is `--sleep`: without it the keep-awake runs to its end.
+`--let-finish` instead of `--stop-now` waits for busy windows first. Quit bosun.app asks first, and its default,
 Leave bosun Running, only closes the icon. [Stopping and starting again](day.md#stopping-and-starting-again) has
 every option.
 

@@ -32,13 +32,15 @@ start from what the organization already knows, instead of finding it out again.
   went wrong (a stalled task, a duplicate message, a rule that was missing) and proposes the fix,
   quoting its evidence. You approve what it learns.
 - **You stay in command.** Nothing goes out under your name, whether a Slack reply, a merge or a
-  ticket change, until you have approved that exact action. Approve in one line, from your phone through Claude Code's Remote Control.
+  ticket change, until you have approved that exact action. Approve in one line, at the Mac or from your phone
+  (Claude Code's Remote Control, or Approve in bosun's [iPhone app](docs/phone-app.md)).
   Each session reaches only the connectors you name for it: none for a repo session, unless you say.
 - **Built to be shared.** The waste that costs most sits between people: context explained again,
   hand-offs dropped, a lesson one team learned that another has to learn again. Bosun's ledger and
   ontology are records a whole organization can build on, so every engineer and every agent
-  works from the same picture (the ontology reaches the agents with `BOSUN_KNOWLEDGE_ENABLED=1`, which `bosun init` recommends). Today they serve one engineer; sharing them across a team is next
-  on the [roadmap](ROADMAP.md).
+  works from the same picture (the ontology reaches the agents with `BOSUN_KNOWLEDGE_ENABLED=1`, which `bosun
+  init` recommends). Today they serve one engineer; sharing them across a team is next on the
+  [roadmap](ROADMAP.md).
 
 ## How it works
 
@@ -104,9 +106,9 @@ asks first.
 
 On a Mac, an optional [menu bar app](docs/menu-bar-app.md) shows at a glance whether bosun is well, from
 login whatever the hour, and has Start and Stop, updates, the console and a Settings window (the schedule, starting
-at login) in its menu. An [iPhone app](docs/phone-app.md), in an early version that only its maintainer has
-through TestFlight, is where bosun will ask you things while you are away from the Mac: bosun's own side does not
-send to it yet.
+at login) in its menu. An [iPhone app](docs/phone-app.md) is where bosun asks you things while you are away from
+the Mac, through a relay you turn on with `bosun phone relay on`. It is an early version that only its maintainer
+has, through TestFlight.
 
 ## Status
 
@@ -121,7 +123,7 @@ send to it yet.
   which also says what Google has not said about driving `agy` unattended.
 - **One engineer, one Mac** today. A ledger and ontology shared across a team is next.
 - **The proactive parts are off in bosun's own defaults** while they mature: events, approvals,
-  learning and the Slack watcher. `bosun init` recommends turning them on (the Slack watcher only
+  learning, the ontology and the Slack watcher. `bosun init` recommends turning them on (the Slack watcher only
   with Slack's plugin installed); you choose in its questions, or later in `bosun.env`
   ([Configuration](docs/configuration.md)).
 

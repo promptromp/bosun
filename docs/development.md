@@ -12,12 +12,19 @@ hand.
 Each commit then runs, stopping at the first hook that fails (the tests come last, so a lint or format failure never
 waits for them; CI's `lint` job runs every hook to the end, so it reports every finding at once):
 
+- **Hygiene:** whitespace and line endings, JSON, TOML, YAML and XML syntax (the plist templates), shebangs and
+  executable bits, `uv.lock` in sync, and no commit directly on `main`.
 - **Python:** ruff, mypy --strict, and complexity limits (complexipy, lizard).
-- **Shell:** shellcheck, shfmt, and a shell complexity checker in `tools/`.
-- **Everything else written by hand:** hadolint for the Dockerfile, actionlint and zizmor for the workflows,
+- **Shell:** shellcheck, shfmt, a shell complexity checker in `tools/`, and every script parsed by macOS's own
+  `/bin/bash` 3.2 (`tools/bash32_hook.sh`, skipped where `/bin/bash` is not 3.2).
+- **Swift**, only for a commit that touches `app/` or `phone/`, and only on a Mac with Swift: `swift format lint`,
+  SwiftLint and `swift test` with warnings as errors ([Building the app](#building-the-app)).
+- **Everything else written by hand:** hadolint for the Dockerfile, actionlint and zizmor for the workflows, the
+  Dependabot config's schema, the console's and the docs site's JavaScript (with node, if it is installed),
   spelling, the links between the docs, and a build of the docs site.
 - **Secrets and names:** a secrets scan (detect-secrets), and a forbidden-terms check (below).
-- **Tests:** the unit tests the change can reach. Pushes also run the smoke suite ([Running the tests](#running-the-tests)).
+- **Tests:** the unit tests the change can reach. Pushes also run the smoke sections the change can reach
+  ([Running the tests](#running-the-tests)).
 
 The forbidden-terms check (`tools/forbidden_terms.py`) refuses staged files and commit messages that contain a term
 from `~/.config/bosun/forbidden-terms.txt` (one case-insensitive regex per line, `#` comments): a list you keep
@@ -28,11 +35,13 @@ logs never print what it matched.
 
 ## CI and the merge queue
 
-On GitHub, every pull request to `main` runs the same checks (`.github/workflows/ci.yml`) and a gitleaks scan of the
-new commits, and `main` only takes pull requests that pass them, through GitHub's merge queue.
+On GitHub, every pull request to `main` runs the same checks (`.github/workflows/ci.yml`), a gitleaks scan of the
+new commits and CodeQL (`.github/workflows/codeql.yml`). `main` only takes a pull request whose required checks
+pass, whose CodeQL results are clean and whose review threads are all resolved, and only through GitHub's merge
+queue. The rules are in `.github/rulesets/main.json`: a new or renamed required job goes in its list too.
 
 <details class="note" markdown>
-<summary>How the merge queue, the smoke shards, the app and phone jobs and Dependabot work</summary>
+<summary>How the merge queue, the smoke shards, the app and phone jobs, CodeQL and Dependabot work</summary>
 
 - **The merge queue.** Once a pull request's checks pass, `gh pr merge --squash` (or the Merge button) adds it to the
   queue, which builds it on top of the latest `main` and the pull requests ahead of it, runs the same checks again on
@@ -50,13 +59,25 @@ new commits, and `main` only takes pull requests that pass them, through GitHub'
   errors, the coverage floor, SwiftLint, `swift format lint --strict` and an ad hoc signed build.
 - **The phone app** has its job too, `phone`, skipped the same way when nothing under `phone/` or what it is built
   from changed (the identity tool, `app/publisher.json`, the Swift format and lint configs it shares with `app/`,
-  `tools/swift_hook.sh`, `lib/run_locked.py`, the workflow). Otherwise it runs on a macOS runner with Xcode 26: the shared
-  code's tests with warnings as errors, SwiftLint, `swift format lint` and the unsigned builds (`phone/build.sh ci`: the app compiled with its UI tests, and the stand-in Mac).
+  `tools/swift_hook.sh`, `lib/run_locked.py`, the workflow). Otherwise it runs on a macOS runner with Xcode 26: the
+  shared code's tests with warnings as errors, SwiftLint, `swift format lint` and the unsigned builds
+  (`phone/build.sh ci`: the app compiled with its UI tests, and the relay).
+- **CodeQL** scans the workflows, the console's JavaScript and the Python on every pull request. The app's Swift
+  takes a macOS runner for many minutes, so it is scanned on a push to `main`, weekly, and on a pull request that
+  changes `app/`; any other pull request gets `main`'s latest Swift result carried over, since the ruleset wants
+  every configuration `main` has.
 - **Dependabot's** patch and minor updates of the GitHub Actions, the sandbox's Docker base image, the pre-commit
   hooks and the uv development dependencies get auto-merge turned on by `.github/workflows/dependabot-auto-merge.yml`,
   which only adds them to the queue once their checks pass; majors and production dependencies wait for a person.
 
 </details>
+
+bosun's own releases, which `bosun update` follows ([update channels](updating.md#update-channels)), are cut by
+`.github/workflows/release.yml`: every Monday at 06:00 UTC, and by hand from the Actions tab. It tags `main`'s head
+`v<YYYY.MM.DD>` (a second that day gets `.2`) and makes a GitHub release whose notes are the titles of the pull
+requests merged since the last one. It does nothing when `main` has no commit since the newest release tag, or when
+`main`'s head did not pass every required check (`tools/release.py gate`), so a failed nightly run holds the
+release. The menu bar app is released apart from bosun: see [Releasing bosun.app](#releasing-bosunapp).
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](../CONTRIBUTING.md) and the
 [code of conduct](../CODE_OF_CONDUCT.md). Report security problems privately, as
@@ -67,7 +88,7 @@ Issues and pull requests are welcome: see [CONTRIBUTING.md](../CONTRIBUTING.md) 
 | What | Command | When it runs by itself | Time on a 12-core Mac |
 |---|---|---|---|
 | The unit tests a change can reach | `uv run pytest -n auto --impacted` | every commit (the `unit-tests` hook, skipped when these exact inputs already passed it) | seconds to a minute |
-| Every unit test | `uv run pytest -n auto` | CI, on Linux (with coverage) and on macOS | about a minute |
+| Every unit test | `uv run pytest -n auto` | CI, on Linux (with coverage), and on macOS in the nightly run | about a minute |
 | The end-to-end smoke suite | `tests/smoke.sh` | before every push, but only the sections the change can reach, three shards side by side (`--pre-push --jobs 3`, the build-out setting: skipped if this exact tree already passed a whole run here in the last 24 hours, and a whole-suite choice, or sections that take more than three minutes, left to the merge queue); CI's merge queue runs the same selection, and the whole suite nightly, in three shards | about 18 minutes in full |
 | The sections a change reaches | `tests/smoke.sh --changed <git ref>` | by the pre-push hook, against `origin/main`; in CI's merge queue, against the group's base, in three shards | what those sections take |
 | Which sections a change would run, and why, without running them | `tests/smoke.sh --changed <git ref> --list` | never | under a second |
@@ -97,44 +118,46 @@ It combines with `-x` and `--with-unit`, not with `--only`. The record is best e
 it. The loop is `--only` or `--last-failed`, with `-x`, then the push, whose hook runs the sections the change
 reaches.
 
-The pre-push hook runs `tests/smoke.sh --pre-push --jobs 3`, which skips the suite, with a line saying so, when the tree
-of the commit you push (pre-commit's `PRE_COMMIT_TO_REF`) already passed a whole run in this checkout less than
-24 hours ago. Otherwise it runs only the sections the change can reach, which is the build-out setting: a push
-need not wait for the whole 18 minutes, and the whole suite on every push comes back once the project is past
-its release. CI's `smoke` job makes the same choice in the merge queue, from the merge group's base
-(`tests/smoke.sh --changed`; when that selects no section, a docs-only change say, the shards are skipped, no macOS
-runner starts, and `smoke` passes), is skipped on pull requests (a skipped required check counts as passing), and
-runs the whole suite nightly on main, both split over three runners ([Split over machines](#split-over-machines)). The choice is described in [Which sections a push runs](#which-sections-a-push-runs) below. A whole run (none of `--only`, `--last-failed` or `-x`) that ends with no failure records, in
-`tests/.smoke-cache/passes`, the tree it tested: the files on disk before the first section runs, uncommitted
-changes included (what `git add -A` stages, taken in a copy of the index, so yours is not touched). It records
-nothing unless the tree is the same at the end of the run: a test that writes a file into the repository, or
-changes a tracked one, is a bug in the test, and the run names the file instead of quietly defeating the skip.
-Git-ignored paths (caches, `__pycache__`, `tests/.smoke-cache/`) never count. An untracked file that is not
-ignored counts at the start, on purpose: it may have influenced the run, the commit you push lacks it, so its
-tree differs and the whole suite runs. In doubt the suite runs: another tree, a record older than a day, a
-partial or failed run, an unreadable record, git failing; the record can make a run longer, never a failing
-tree pass. `BOSUN_SMOKE_NO_CACHE=1 git push` makes the hook ignore the record and run the sections the change reaches (this is the knob, not
-pre-commit's `SKIP`, which this repository does not use). With several refs in one push pre-commit hands the
-hook only the first one that is not a deletion, and a branch deletion runs nothing. CI never uses the record:
-its merge queue runs `tests/smoke.sh --changed <the group's base> --shard K/3`, and its nightly run
-`tests/smoke.sh --shard K/3`, on three runners.
+The pre-push hook runs `tests/smoke.sh --pre-push --jobs 3`, which skips the suite, with a line saying so, when the
+tree of the commit you push (pre-commit's `PRE_COMMIT_TO_REF`) already passed a whole run in this checkout less
+than 24 hours ago. Otherwise it runs only the sections the change can reach, which is the build-out setting: a push
+need not wait for the whole 18 minutes, and the whole suite on every push comes back once the project is past its
+release. CI's `smoke` job makes the same choice in the merge queue, from the merge group's base (`tests/smoke.sh
+--changed`; when that selects no section, a docs-only change say, the shards are skipped, no macOS runner starts,
+and `smoke` passes), is skipped on pull requests (a skipped required check counts as passing), and runs the whole
+suite nightly on main, both split over three runners ([Split over machines](#split-over-machines)). The choice is
+described in [Which sections a push runs](#which-sections-a-push-runs) below. A whole run (none of `--only`,
+`--last-failed` or `-x`) that ends with no failure records, in `tests/.smoke-cache/passes`, the tree it tested: the
+files on disk before the first section runs, uncommitted changes included (what `git add -A` stages, taken in a
+copy of the index, so yours is not touched). It records nothing unless the tree is the same at the end of the run:
+a test that writes a file into the repository, or changes a tracked one, is a bug in the test, and the run names
+the file instead of quietly defeating the skip. Git-ignored paths (caches, `__pycache__`, `tests/.smoke-cache/`)
+never count. An untracked file that is not ignored counts at the start, on purpose: it may have influenced the run,
+the commit you push lacks it, so its tree differs and the whole suite runs. In doubt the suite runs: another tree,
+a record older than a day, a partial or failed run, an unreadable record, git failing; the record can make a run
+longer, never a failing tree pass. `BOSUN_SMOKE_NO_CACHE=1 git push` makes the hook ignore the record and run the
+sections the change reaches (this is the knob, not pre-commit's `SKIP`, which this repository does not use). With
+several refs in one push pre-commit hands the hook only the first one that is not a deletion, and a branch deletion
+runs nothing. CI never uses the record: its merge queue runs `tests/smoke.sh --changed <the group's base> --shard
+K/3`, and its nightly run `tests/smoke.sh --shard K/3`, on three runners.
 
 ### CPU slots
 
-Several windows running tests at once each started a worker per core: three windows with `pytest -n auto` and
-smoke shards took the load to about 200 on 12 cores, and the Mac stopped answering. So each worker of `pytest -n
-auto` and each shard of `tests/smoke.sh --jobs N` takes a slot first, from one pool for every checkout and worktree
-on the Mac (`tools/cpu_slots.py`). There are as many slots as cores less two; `BOSUN_TEST_CPUS=<n>` sets another
+Several windows running tests at once each started a worker per core: three windows with `pytest -n auto` and smoke
+shards took the load to about 200 on 12 cores, and the Mac stopped answering. So each worker of `pytest -n auto`
+and each shard of `tests/smoke.sh --jobs N` takes a slot first, from one pool for every checkout and worktree on
+the Mac (`tools/cpu_slots.py`). There are as many slots as cores less two; `BOSUN_TEST_CPUS=<n>` sets another
 number, and `BOSUN_TEST_CPUS=0` switches the cap off. A run takes as many free slots as it wants, at most, and at
 least one; with none free it says `cpu slots: waiting for one of the 10 slots ...` once and waits, and after 15
 minutes goes on with one worker, saying so. `-n auto` gets its number through the unit tests' conftest, so a
-`pytest -n auto` you type takes slots too (`-n 4` takes none: you chose it); a smoke run with `--jobs N` runs as many
-shards as it got (`cpu slots: 1 of the 3 shards asked for`), one being a serial run. The slots are flocks on files
-in `~/.cache/bosun-tests/cpu-slots/`: the kernel drops a run's when it ends, killed or not, so none is ever left
-taken, and nothing a run leaves running (a tmux server) keeps one. CI takes none: each run has its runner to itself. Under the commit hook, which shows a hook's output only once it
-ends, a commit waiting for a slot sits silent. `PYTEST_XDIST_AUTO_NUM_WORKERS` still says how many workers `-n auto`
-wants; the slots may give fewer. A test run that does not take slots itself (serial, or `-n 4`) marks what its tests
-start as inside a holder, so a test's own suite run takes none.
+`pytest -n auto` you type takes slots too (`-n 4` takes none: you chose it); a smoke run with `--jobs N` runs as
+many shards as it got (`cpu slots: 1 of the 3 shards asked for`), one being a serial run. The slots are flocks on
+files in `~/.cache/bosun-tests/cpu-slots/`: the kernel drops a run's when it ends, killed or not, so none is ever
+left taken, and nothing a run leaves running (a tmux server) keeps one. CI takes none: each run has its runner to
+itself. Under the commit hook, which shows a hook's output only once it ends, a commit waiting for a slot sits
+silent. `PYTEST_XDIST_AUTO_NUM_WORKERS` still says how many workers `-n auto` wants; the slots may give fewer. A
+test run that does not take slots itself (serial, or `-n 4`) marks what its tests start as inside a holder, so a
+test's own suite run takes none.
 
 ### Split over machines
 
@@ -149,8 +172,8 @@ once (the `smoke-shard` matrix) and a small job named `smoke`, the required chec
 or, in the merge queue, when the Linux job `changes` found that the change reaches no section and skipped them.
 
 The shards are balanced by how long their sections take, not by how many: a few sections take most of the time
-(`update` and `install` about two minutes each, `send-new-start` nearly as long, then `connectors`,
-`orchestrator-refresh`, `refresh`, `quit`, `app` and `console-sessions`). `tests/smoke_weights.txt` holds one
+(`update` about two minutes, `send-new-start` and `three-agents` well over one, then `connectors` and
+`orchestrator-refresh`, then `expired-login`, `update-back`, `refresh` and `quit`). `tests/smoke_weights.txt` holds one
 `<section id> <seconds>` line per section, and a section it does not list counts as the median. `tools/smoke_shard.py`
 makes the split: the longest section first, a section's length counting what it needs, each into the shard it adds
 least to among those it leaves within an even share (the selection's time over N, or the longest section's if that is
@@ -193,7 +216,7 @@ suite, about 18 minutes):
   and no `ignore` rule (a file nothing says is safe), when `origin/main` or the merge-base cannot be found, or when
   the selection itself fails for any reason. The pre-push hook leaves that to the merge queue, whose smoke job
   makes the same choice from the merge group's base and runs it, saying so in one line (a push would otherwise
-  wait about 15 minutes for what the queue runs anyway), and so it does a selection it would take more than
+  wait about 18 minutes for what the queue runs anyway), and so it does a selection it would take more than
   `BOSUN_SMOKE_DEFER_SECONDS` to run (180 by default: the longest of the hook's three shards, each section with
   what it needs, by `tests/smoke_weights.txt`; a build-out setting, as the selection is);
   `BOSUN_SMOKE_FULL=1` runs the whole suite before the push, `tests/smoke.sh --changed origin/main --jobs 3` the
@@ -237,14 +260,16 @@ helper moves only where the helper is defined, so that a run without the new sec
 sections that call the helper and the places it was and is defined in (the shared setup's: the whole suite).
 
 `BOSUN_SMOKE_FULL=1 git push` forces the whole suite (even for a tree that passed it: the pass record is not
-consulted then either; `BOSUN_SMOKE_NO_CACHE=1` only ignores the record, and still runs just the sections the change reaches). A partial run never records the tree as passed: only a whole one does.
+consulted then either; `BOSUN_SMOKE_NO_CACHE=1` only ignores the record, and still runs just the sections the
+change reaches). A partial run never records the tree as passed: only a whole one does.
 
-A section either sets up what it uses itself or says `needs <id>`, and
-`tests/unit/test_smoke_sections.py` fails on a section without a marker, a taken id or a `needs` that names
-nothing above it. That holds for a bosun session too: a section that starts one (after `no_session`, which records it as
-that section's) has it ended when a section that needs none of it begins, in a whole run as in a partial one, so a
-section that uses windows an earlier one left says `needs` that one. Every section begins by checking that the tools that reach outside the run
-(`osascript`, `aws`, `launchctl`, `pmset`, `sudo`, `open`, `caffeinate`, `codesign`, `ditto`, `spctl`) are
+A section either sets up what it uses itself or says `needs <id>`, and `tests/unit/test_smoke_sections.py` fails on
+a section without a marker, a taken id or a `needs` that names nothing above it. That holds for a bosun session
+too: a section that starts one (after `no_session`, which records it as that section's) has it ended when a section
+that needs none of it begins, in a whole run as in a partial one, so a section that uses windows an earlier one
+left says `needs` that one. Every section begins by checking that the tools that reach outside the run
+(`osascript`, `aws`, `launchctl`, `pmset`, `scutil`, `sudo`, `visudo`, `open`, `caffeinate`, `codesign`, `ditto`,
+`spctl`) are
 stand-ins in the run's own folder, and the run stops if one would be the real one. The run's HOME and those
 stand-ins exist before the first section, and a section that points bosun at another HOME gets them there too.
 
@@ -352,25 +377,30 @@ the cheapest of these that can show what you changed:
 | What you changed | Run | What it can prove | Time |
 |---|---|---|---|
 | Logic, config, the wizard | `tests/sandbox.sh` | bosun's logic, on a machine with nothing installed, through a real terminal | 1 minute |
-| Anything else in bosun | `tests/sandbox.sh all` | also the unit tests and the smoke suite | 3 minutes |
-| `get.sh`, `install.sh`, launchd, `pmset`, anything macOS does its own way | `tests/sandbox.sh mac run` | the real thing on real macOS, except sleep | about 4 to 5 minutes whole |
+| Anything else in bosun | `tests/sandbox.sh all` | also the unit tests and the whole smoke suite, serial | 20 minutes or so |
+| `get.sh`, `install.sh`, launchd, `pmset`, anything macOS does its own way | `tests/sandbox.sh mac run` | the real thing on real macOS, except sleep | about 7 minutes whole |
 | What a new Mac lacks: Homebrew, Apple's tools | `tests/sandbox.sh mac run --from-nothing` | the same from a Mac with nothing on it | a few minutes more |
 | What the menu bar app (`bosun.app`) does: every state of its menu, every dialog and choice of its Quit and update, Open at Login across a restart, one copy at a time, what macOS says to a quit by Apple Event | `tests/sandbox.sh mac app` | the real app, built here and driven by its test hooks on a clone's desktop session, with launchd, a reboot and the Trash; `--from release` the published, notarized one | about 12 minutes whole |
 | What an update does to an install in use, its windows, its ledger and knowledge base, and what real use does to them: their journals, ids, writes, privacy | `tests/sandbox.sh mac work` | a week of work on this checkout and a mid-afternoon update on a year of data, on real macOS: launchd, a moving clock, racing writers, writes cut short, files changed outside the journal, going back by hand and with `bosun update --back` | about 20 minutes whole |
-| How an agent behaves: launching it, its screens and files, a task handed to it, an update's prompts, which MCP servers a window reaches, what bosun's headless calls load | `tests/sandbox.sh mac live claude`, `... live codex` | the real agents from nothing, through setup, sessions, an update and connectors | about 10 minutes and a dollar on Codex; about 12 minutes and a few dollars on Claude Code, most of it the ontology |
+| How an agent behaves: launching it, its screens and files, a task handed to it, an update's prompts, which MCP servers a window reaches, what bosun's headless calls load | `tests/sandbox.sh mac live claude`, `... live codex` | the real agents from nothing, through setup, sessions, an update and connectors | about 12 minutes and a dollar on Codex; about 25 minutes and a few dollars on Claude Code, most of it the ontology and the prompts |
 | How Antigravity (`agy`) behaves under bosun: its hooks and plugin, its screen, its dialogs, its login | `tests/sandbox.sh mac live agy` | the real `agy` in a VM with a window, where you sign in; then windows started by launchd, Esc, a reviewer's dialog, the plugin's approvals, a slow hook, connectors, uninstall | about 25 minutes, you at the start, and a personal account's free quota |
 | How bosun feels to use, by hand, with the real agents and no setup of yours | `tests/sandbox.sh mac try` | bosun installed, signed in by your key and running in a VM with a window, for you to try until you leave its shell | about 10 minutes to set up, then the key's requests while it runs |
 | The wake itself | `bosun wake-test`, on real hardware | a real sleep and a real wake | 5 minutes |
 
 The Mac suites (`run`, `work`, `app`, `live`) are in parts, and a run can take only the parts a change reaches:
-see [Running part of a suite](#running-part-of-a-suite). The first also runs in CI, on a pull request when the third
-does or a file its first day runs changed (the `docker` rules of `tests/vm_selection.txt`) (the second's unit and smoke suites run there natively: the smoke sections a change
-reaches in the merge queue, everything nightly), and so does the
-third on a clean GitHub macOS runner (`.github/workflows/install.yml`): on a pull request, the parts of `run` it
-reaches, chosen as `tests/sandbox.sh mac run --changed` chooses them, from an origin with a release in it as the VM's
-is (so its update to the next release and `--branch` run there too); weekly, all of it. So `mac run` here is for
-`--from-nothing` and for what the runner's own tools could hide (it has tmux already). The sandboxes' scripts install
-for real, so they refuse to run anywhere else.
+see [Running part of a suite](#running-part-of-a-suite).
+
+Two of these also run in CI, in `.github/workflows/install.yml`, which is not a required check:
+
+- **`mac run`** runs on a clean GitHub macOS runner instead of a VM: on a pull request, the parts of `run` the change
+  reaches, chosen as `tests/sandbox.sh mac run --changed` chooses them, from an origin with a release in it as the
+  VM's is (so the update to the next release and `--branch` run there too); weekly, all of it. So `mac run` here is
+  for `--from-nothing` and for what the runner's own tools could hide (it has tmux already).
+- **The Docker first day** (`tests/sandbox.sh`) runs on a pull request when `run` does, or when a file it runs
+  changed (the `docker` rules of `tests/vm_selection.txt`), and weekly.
+
+The unit tests and the smoke suite that `tests/sandbox.sh all` adds run in CI natively ([CI and the merge
+queue](#ci-and-the-merge-queue)). The sandboxes' scripts install for real, so they refuse to run anywhere else.
 
 ### Docker: `tests/sandbox.sh`
 
@@ -501,16 +531,23 @@ the part says in one line that there are no pictures and walks in a pty.
 
 ### Running part of a suite
 
-Each Mac suite is in parts: `run` (`tests/install_e2e.sh`: install, the console's job, launchd, the job that runs
-`--now`, the login job, quit, releases, branch, a re-run, the app's tools, the relay, the wizard, adopt, uninstall), `work` (`tests/work_e2e.sh`:
-install, tokens, launchd, the week, the afternoon update, the ways back, a forget, writers, the clock, power cuts,
-outside edits, launchd again, the console's knowledge view, uninstall, a year on), `app` (`tests/app_e2e.sh`: install,
-status, update, quit, Open at Login and Automation, settings, the restart) and `live` (`tests/sandbox/live.sh`: install,
-windows, the hand-over, the ontology, the plugin pick-up, the update, connectors, plugins of repo windows, headless
-calls, off again). Each part is a `part` line at the end of its script, which runs the function `part_<id>`:
+Each Mac suite is in parts:
+
+- `run` (`tests/install_e2e.sh`): install, the console's job, launchd, the job that runs `--now`, the tmux server's
+  job, the login job, quit, releases, branch, a re-run, the app's tools, the relay, the wizard, adopt, the wake
+  helper, uninstall;
+- `work` (`tests/work_e2e.sh`): install, tokens, launchd, the week, the afternoon update, the ways back, a forget,
+  writers, the clock, power cuts, outside edits, launchd again, the console's knowledge view, uninstall, a year on;
+- `app` (`tests/app_e2e.sh`): install, status, keep-awake, update, quit, Open at Login and Automation, settings, the
+  restart;
+- `live` (`tests/sandbox/live.sh`): install, windows, Claude Code's prompts, the phone's answers, the hand-over, the
+  ontology, the plugin pick-up, the update, connectors, plugins of repo windows, headless calls, Codex's adoption
+  facts, off again. `live agy` (`tests/sandbox/live_agy.sh`) always runs whole.
+
+Each part is a `part` line at the end of its script, which runs the function `part_<id>`:
 
 ```bash
-part releases "the releases: bosun update --check, --skip, ..." needs install covers 'libexec/bosun-update,lib/update.py,...'
+part releases "the releases: bosun update --check, --skip, ..." needs console-job covers 'libexec/bosun-update,lib/update.py,...'
 ```
 
 `needs` names the parts whose state it starts from, `last` one that runs after the others (an uninstall, a restart),
@@ -571,16 +608,18 @@ with `BOSUN_SANDBOX_KEEP` set elsewhere, add a read rule for that folder to your
 
 `tests/app_e2e.sh` in a clone with its desktop session (the status item needs one; a clone started with
 `--no-graphics` still has it: the auto-login, the window server, the Dock and Finder). The app is started with
-`--test-hooks <dir>`, so it writes its menu to `menu.json` after each render, takes clicks and answers to its dialogs
-from `actions/<n>.json`, and logs each command it runs and each address it would open to `log.jsonl`; the checks
-read those, `bosun status --json`, `ps` and `launchctl`. It runs: the menu green with the windows, yellow with a
-problem and back, Open Console, an update to a newer release tagged in the clone's origin (offer, plan, the
-update waiting for a busy agent, done), Quit with the defaults, the app opened again starting bosun, Quit with a
-busy agent (Let Them Finish with a 0-minute wait, then Stop It Now), Quit keeping the icon and Start, a second copy
-exiting, Open at Login, a restart of the Mac with the app opened by its login job (`--at-login`, bosun not started),
-the app moved to the Trash (the watchdog's `app-missing`) and an uninstall that leaves nothing named bosun.
-It also asks the app to quit with an Apple Event, as `bosun app update` and `bosun app remove` do, from the login
-and from an update the app started, and reports whether macOS prompts for Automation.
+`--test-hooks <dir>`, so it writes its menu to `menu.json` after each render, takes clicks and answers to its
+dialogs from `actions/<n>.json`, and logs each command it runs and each address it would open to `log.jsonl`; the
+checks read those, `bosun status --json`, `ps` and `launchctl`. It runs: the menu green with the windows, yellow
+with a problem and back, Open Console, Open Orchestrator and Attach to Session, Keep Awake Longer and Let the Mac
+Sleep Now (the keep-awake moved, the Mac's assertion held and let go), an update to a newer release tagged in the
+clone's origin (offer, plan, the update waiting for a busy agent, done), Quit with the defaults, the app opened
+again starting bosun, Quit with a busy agent (Let Them Finish with a 0-minute wait, then Stop It Now), Quit keeping
+the icon and Start, a second copy exiting, Open at Login, the Settings window (start at login and the start time,
+outside the hours, a reload of the jobs after a stop), a restart of the Mac with the app opened by its login job
+(`--at-login`, bosun not started), the app moved to the Trash (the watchdog's `app-missing`) and an uninstall that
+leaves nothing named bosun. It also asks the app to quit with an Apple Event, as `bosun app update` and `bosun app
+remove` do, from the login and from an update the app started, and reports whether macOS prompts for Automation.
 
 `--from build` (the default) builds the app here with `app/build.sh --identity -` (nothing is signed with a real
 identity, and the app is never started on your Mac) and copies it in; it is placed in `~/Applications` as
@@ -739,6 +778,12 @@ something" row, and with two questions. It keeps each screen, the transcript and
 deleted when the run ends, so it prints the folder as a hex tarball between `=== prompts-record begin` and `===
 prompts-record end` lines (how to take it back is above `prompts_emit` in `live.sh`); save the run's output with
 `tee`. It goes into `tests/fixtures/claude/prompts/<Claude Code version>/`.
+
+The `phone-answer` part (Claude Code, about 2½ minutes) answers a real Claude's prompts as the phone does, with
+`bosun phone answer` as the relay runs it: first in a window started without the phone's hook
+(`BOSUN_PHONE_BRIDGE=0`), where the answer is typed as keys, then in one with it, where the hook takes the answer.
+It checks that Claude got the answer, that a question answered at the Mac first lets the hook go and makes the
+phone's late answer `gone` (exit 3), and that nothing is left in the window's answer folder.
 
 On Codex, the `adopt-facts` part (`tests/sandbox.sh mac live codex --only adopt-facts`, about 30 minutes and well
 under a dollar; it runs only when named, never in a whole run) records what the real Codex does with a conversation
@@ -1025,7 +1070,7 @@ not update), and `uv` for the icons.
 | `layout` | `gen`, then [the layout checks](#the-layout-checks) on an iPhone SE and in an iPad's narrow column (about 20 minutes) |
 | `gallery` | `gen`, then a picture of every screen in the stress fixture, and one page of them to send (about 25 minutes) |
 | `icons` | The app icons, the card's knot glyph and the launch screen's picture and colour again, from `docs/assets/logo.png` and `Palette.swift` (`tools/phone_icons.py`, through `uv`) |
-| `ci` | `gen`, `sim` and `mac`: what CI builds |
+| `ci` | `gen`, then the app and its UI tests compiled for the Simulator (not run), checked to name no iCloud container, then `mac`: what CI builds |
 | `build-number` | Prints the build number the signed commands would use |
 | `archive` | `gen`, then the signed iOS archive, in `phone/.build/archive/` |
 | `upload` | `archive`, then the export for App Store Connect and its upload to TestFlight |
@@ -1117,7 +1162,7 @@ own). Then set up once (the steps the proof of concept's setup took, not yet run
 1. **App IDs** (developer.apple.com, Identifiers): `<bundle_id>.phone` with iCloud (CloudKit), Push Notifications,
    App Groups, Time Sensitive Notifications, Communication Notifications and SiriKit; `<bundle_id>.phone.notify` and
    `<bundle_id>.phone.intents` with iCloud and App Groups; `<bundle_id>.phone.activity` with none; `<bundle_id>.probe`
-   (macOS) with iCloud.
+   (macOS, the relay) with iCloud.
 2. **The iCloud container** `iCloud.<bundle_id>.poc` (or your own), assigned to the App IDs with iCloud, and **the
    App Group** `group.<bundle_id>.phone`, assigned to the three iOS App IDs with App Groups.
 3. **The CloudKit schema**, `phone/CloudKit/schema.ckdb`. After `xcrun cktool save-token` once, check it first

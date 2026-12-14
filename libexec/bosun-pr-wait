@@ -13,9 +13,9 @@
 #   time limit: ...  exit 4, after --for seconds (7200, the most)
 # Whether a PR left the merge queue is `bosun queue-watch`'s verdict over the same reads; a queue run
 # counts from --since on (an ISO time; default: the start of the wait, so a failed run from before a
-# re-queue does not end it). Read-only: `gh pr view` and `gh run list`, never `gh api`; nothing is
-# recorded. A PR that cannot be read is a `warn:` line, read again next round. The orchestrator runs it in
-# the background instead of writing its own loops (allowed in its settings as `Bash(bosun pr-wait:*)`).
+# re-queue does not end it). Read-only: `gh pr view`, `gh api` (a PR's issue events, for its place in the
+# merge queue) and `gh run list`; nothing is recorded. A PR that cannot be read is a `warn:` line, read
+# again next round. The orchestrator runs it in the background instead of writing its own loops (allowed in its settings as `Bash(bosun pr-wait:*)`).
 # Exit 2 for a usage error.
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"

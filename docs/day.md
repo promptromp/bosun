@@ -252,21 +252,22 @@ Every prompt makes a window re-read its whole conversation, so bosun keeps them 
   the backstop to compaction: a window still over `BOSUN_FRESH_CONTEXT_TOKENS` at the morning refresh starts a new
   one.
 
-These settings are read at launch, so a running window picks them up at its next restart. On Codex bosun sets no
-compaction: `BOSUN_AUTOCOMPACT_TOKENS`, `autocompact:` and `BOSUN_COMPACT_CONTEXT` do nothing there.
+These settings are read at launch, so a running window picks them up at its next restart. On Codex and Antigravity
+bosun sets no compaction: `BOSUN_AUTOCOMPACT_TOKENS`, `autocompact:` and `BOSUN_COMPACT_CONTEXT` do nothing there.
 
 </details>
 
 <details class="note" markdown>
 <summary>How bosun knows what a window is doing</summary>
 
-A window's status and version come from Claude Code's own `~/.claude/sessions/<pid>.json`, and on Codex from its
-session files; the status is read again just before a restart. With `BOSUN_HOOK_SIGNALS=1` (the default) each
-launch also adds async hooks (`bosun hook signal`) on Notification, PermissionRequest, Stop, StopFailure,
-SessionStart and SessionEnd, and on the start and end of the tool calls a permission can ask for, which record Claude Code's own signals per window in `signals/<window>.jsonl` in the
-state folder (at most `BOSUN_SIGNALS_MAX_KB`, 256). With them the watchdog's `waiting` alert and the events'
-waiting line say what the window was asked (`Bash: make deploy`), `long-shell` names what is still running, and
-`spend-limit` also sees a stop only the StopFailure hook reported. They add to the session records and
-transcripts, and never replace them. Design: [design/signals.md](design/signals.md).
+A window's status and version come from Claude Code's own `~/.claude/sessions/<pid>.json`, on Codex from its
+session files, and on Antigravity from its hooks and, while it is busy, its screen; the status is read again just
+before a restart. With `BOSUN_HOOK_SIGNALS=1` (the default) each Claude Code launch also adds async hooks (`bosun
+hook signal`) on Notification, PermissionRequest, Stop, StopFailure, SessionStart and SessionEnd, and on the start
+and end of the tool calls a permission can ask for, which record Claude Code's own signals per window in
+`signals/<window>.jsonl` in the state folder (at most `BOSUN_SIGNALS_MAX_KB`, 256). With them the watchdog's
+`waiting` alert and the events' waiting line say what the window was asked (`Bash: make deploy`), `long-shell` names
+what is still running, and `spend-limit` also sees a stop only the StopFailure hook reported. They add to the session
+records and transcripts, and never replace them. Design: [design/signals.md](design/signals.md).
 
 </details>

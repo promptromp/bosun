@@ -28,8 +28,9 @@ bosun app status      # what is installed, and what this version wants
 
 `bosun app install` accepts only the publisher's notarized build: one whose signature meets the publisher's
 Developer ID requirement and that Gatekeeper accepts. Otherwise it says why in one line and leaves
-`~/Applications` as it was. `bosun update` keeps an installed app current, and never adds one. Set
-`BOSUN_MENU_APP=1` in `bosun.env` if you want the watchdog to tell you when the app is gone.
+`~/Applications` as it was. `bosun update` keeps an installed app current, and never adds one. With
+`BOSUN_MENU_APP=1`, which `bosun init` writes when you choose the app there, the watchdog tells you when the app
+is gone; after a `bosun app install` of your own, set it in `bosun.env` if you want that.
 
 Working on bosun itself? `bosun app install --build` builds the app on your Mac instead: see
 [Building the app](development.md#building-the-app).
@@ -51,17 +52,10 @@ The items, in order: Start bosun (only while bosun is not running; "Start bosun 
 What's Wrong... (yellow and red only), the keep-awake items (below), Open Console, Open Orchestrator, Attach to
 Session, Check for Updates..., Settings... (⌘,), Help, Stop bosun... (while bosun runs) and Quit bosun.app (⌘Q).
 
-- **Show What's Wrong...** also names a window that needs you (at a first-run or trust screen, a question of your
-  shell's startup files, or a prompt) and offers "Open <window>": Terminal running `bosun attach <window>`, where
-  you answer it. Closing that Terminal window leaves the window running.
-
-- **Open Orchestrator** opens Terminal on `bosun attach orchestrator` (your orchestrator window's name): bosun's
-  tmux session with the orchestrator's window shown. It is greyed while that window is not open. **Attach to
-  Session** opens Terminal on `bosun attach`: the session as it is, with whatever window was shown last. It is greyed
-  while bosun has no window open. In both, `tmux` keys move between the windows, and closing the Terminal window only
-  detaches: the windows run on. The app always uses Terminal; to use another terminal app, run `bosun attach` there.
-
-  Copy, under the list, puts its text on the clipboard and leaves the dialog open.
+- **Show What's Wrong...** lists the problems; Copy, under the list, puts them on the clipboard and leaves the
+  dialog open. It also names a window that needs you (at a first-run or trust screen, a question of your shell's
+  startup files, or a prompt) and offers "Open <window>": Terminal running `bosun attach <window>`, where you
+  answer it. Closing that Terminal window leaves the window running.
 
   Each problem says whether it is still going on or over, and when it last happened. Clear (there while a warning
   or an error that is over is listed) runs [`bosun status --clear`](commands.md#bosun-status). A warning from the
@@ -70,8 +64,14 @@ Session, Check for Updates..., Settings... (⌘,), Help, Stop bosun... (while bo
   new one. ERROR lines logged so far stop counting, and a new one shows. An error still going on is never cleared:
   it stays until it is fixed.
 
-- **Check for Updates...** runs `bosun update --check`. When there is an update, the icon gets a badge and the
-  item opens what is new, with Update Now, Remind Me Later and Skip This Version. Update Now shows what
+- **Open Orchestrator** opens Terminal on `bosun attach orchestrator` (your orchestrator window's name): bosun's
+  tmux session with the orchestrator's window shown. It is greyed while that window is not open. **Attach to
+  Session** opens Terminal on `bosun attach`: the session as it is, with whatever window was shown last. It is greyed
+  while bosun has no window open. In both, `tmux` keys move between the windows, and closing the Terminal window only
+  detaches: the windows run on. The app always uses Terminal; to use another terminal app, run `bosun attach` there.
+
+- **Check for Updates...** runs `bosun update --check`. When there is an update, the icon gets a badge, the item
+  reads "Update Available: <version>...", and it opens what is new, with Update Now, Remind Me Later and Skip This Version. Update Now shows what
   [`bosun update`](updating.md) would do, then runs it. If the update leaves a window waiting at a prompt for
   your answer, it ends without waiting for it: the menu says what the window still gets once you answer it
   ("orchestrator restarts for the update once you answer it"), and Check for Updates... is there again.
@@ -168,11 +168,11 @@ With `BOSUN_START_AT_LOGIN=1` (the default for a new setup), bosun starts when y
 - and it is not running already.
 
 The day's morning log then says "starting bosun: you logged in during your hours", or why it did not start. This
-is bosun's own login job, so it works without the app; the app's Open at Login only shows the icon (and runs it as
+is bosun's own login job, so it works without the app. The app's Open at Login only shows the icon (and runs it as
 an app, so its menu opens at once on a busy Mac; a copy started at login before bosun had this runs as one after its
-next `bosun update`). A reload of
-bosun's jobs (an update, `install.sh`) never starts it. With `BOSUN_START_AT_LOGIN=0`, bosun starts at your start
-time, or when you start it. An install from before the setting keeps it at `0`.
+next `bosun update`). A reload of bosun's jobs (an update, `install.sh`) never starts it. With
+`BOSUN_START_AT_LOGIN=0`, bosun starts at your start time, or when you start it. An install from before the setting
+keeps it at `0`.
 
 ## Settings
 
@@ -213,5 +213,5 @@ repeating wake is left as it is, and the window says so.
 
 Moving `bosun.app` to the Trash does not uninstall bosun: bosun keeps running, and with `BOSUN_MENU_APP=1` the
 watchdog tells you once that the app is gone (`bosun app install` brings it back). `bosun app remove` quits the
-app, turns Open at Login off and deletes it, and leaves bosun running, and the phone relay too (it says so). To take everything off, use Uninstall
-bosun... in the Help menu, or [`bosun uninstall`](updating.md#uninstall).
+app, turns Open at Login off and deletes it, and leaves bosun running, and the phone relay too (it says so). To take
+everything off, use Uninstall bosun... in the Help menu, or [`bosun uninstall`](updating.md#uninstall).
