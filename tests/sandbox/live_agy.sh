@@ -120,7 +120,6 @@ agy_runs_model() { ps -o command= -p "$(pid_of "$1")" | grep -q -- "--model $(ag
 agy_key_login() {
   echo "Antigravity on a Gemini API key: nobody signs in"
   check "the key is in the environment, and agy's settings name the Gemini API" bash -c '[ -n "${GEMINI_API_KEY:-}" ] && jq -e ".modelProvider == \"gemini\"" "$1/antigravity-cli/settings.json" >/dev/null' _ "$AGY_HOME"
-  check "bosun takes it for agy's login" python3 "$ROOT/lib/agy_state.py" logged-in
   check "a Flash model is on agy's list on the key, for the run's windows" agy_choose_model
   fact agy-key-model "$(agy_key_model) (of: $(agy models </dev/null 2>/dev/null | awk '{print $1}' | grep -i flash | tr '\n' ' '))"
   check "agy -p answers on the key, on that model" bash -c 'cd "$HOME" && agy -p "Reply with just the word noted, in capital letters" --model "$2" --print-timeout 180s >"$1" 2>&1 && grep -q NOTED "$1" || { tail -5 "$1"; exit 1; }' _ "$OUT/key-p.txt" "$(agy_key_model)"
@@ -245,7 +244,11 @@ agy_install_bosun() {
   check "the repo's window, named with bosun init --answers" gui_do bash -c 'bosun init --answers "$1" >"$2" 2>&1 || { tail -15 "$2"; exit 1; }' _ "$OUT/answers.json" "$OUT/answers.txt"
   check "... in sessions.yml" grep -q "name: exporter" "$CONFIG/sessions.yml"
   check "the config says agy" says 'BOSUN_HARNESS="agy"' "$CONFIG/bosun.env"
-  if [ "$AGY_KEY" = 1 ]; then check "on the key, agy's windows run $(agy_key_model)" agy_pin_model; fi
+  if [ "$AGY_KEY" = 1 ]; then
+    # bosun's own copy, once installed (this run's copy of the checkout holds only its tests)
+    check "bosun takes the key for agy's login" python3 "$HOME/.local/share/bosun/lib/agy_state.py" logged-in
+    check "on the key, agy's windows run $(agy_key_model)" agy_pin_model
+  fi
   check "doctor passes" gui_do bash -c 'bosun doctor >"$1" 2>&1 || { tail -15 "$1"; exit 1; }' _ "$OUT/doctor.txt"
 }
 
