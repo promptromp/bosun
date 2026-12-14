@@ -21,8 +21,11 @@ harness_version() { "$(harness_command)" --version </dev/null 2>/dev/null | awk 
 # Keychain's item, looked up without reading it, and agy's first-run screens, which an unattended window would
 # wait at for ever, are done when its onboarding file says so.
 harness_checks() {
-  if python3 "$ROOT/lib/agy_state.py" api-key; then
+  if python3 "$ROOT/lib/agy_state.py" api-key && python3 "$ROOT/lib/agy_state.py" logged-in; then
     check_ok "runs on a Gemini API key (modelProvider gemini, GEMINI_API_KEY): no sign-in, no Remote Control"
+  elif python3 "$ROOT/lib/agy_state.py" api-key; then
+    check_todo "runs on a Gemini API key, but its first-run screens are not done" \
+      "Open Antigravity once, to go through its first-run screens (a key skips only the sign-in): run agy, then /exit"
   elif python3 "$ROOT/lib/agy_state.py" logged-in; then
     check_ok "logged in, first-run screens done"
   elif platform_keychain_locked; then

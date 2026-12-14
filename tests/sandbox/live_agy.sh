@@ -121,6 +121,24 @@ agy_choose_model() {
 agy_key_model() { cat "$AGY_MODEL_FILE" 2>/dev/null; }
 agy_pin_model() { printf 'BOSUN_AGY_MODEL="%s"\n' "$(agy_key_model)" >>"$CONFIG/bosun.env"; }
 agy_runs_model() { ps -o command= -p "$(pid_of "$1")" | grep -q -- "--model $(agy_key_model)"; } # <window>
+# agy's first-run screens, which a key does not skip (1.5.30: the colour scheme first): agy in a tmux of its own,
+# Enter on each screen's default until its onboarding file says done, as a person who takes the defaults would,
+# then /exit. The first Enter may come before the first screen is drawn: it is lost, and the next one counts.
+agy_key_first_run() {
+  local tries=0
+  tmux -L firstrun new-session -d -s firstrun -x 160 -y 50 -c "$HOME" agy || return 1
+  until agy_onboarded; do
+    [ "$tries" -ge 20 ] && break
+    tries=$((tries + 1))
+    wait_for 5 agy_onboarded && break
+    tmux -L firstrun send-keys -t firstrun Enter
+  done
+  agy_onboarded || tmux -L firstrun capture-pane -p -t firstrun | grep -v '^[[:space:]]*$' | tail -15
+  tmux -L firstrun send-keys -t firstrun /exit Enter
+  wait_for 30 agy_first_run_gone || tmux -L firstrun kill-server
+  agy_onboarded
+}
+agy_first_run_gone() { ! tmux -L firstrun has-session -t firstrun 2>/dev/null; }
 agy_key_login() {
   echo "Antigravity on a Gemini API key: nobody signs in"
   check "the key is in the environment, and agy's settings name the Gemini API" bash -c '[ -n "${GEMINI_API_KEY:-}" ] && jq -e ".modelProvider == \"gemini\"" "$1/antigravity-cli/settings.json" >/dev/null' _ "$AGY_HOME"
@@ -129,6 +147,7 @@ agy_key_login() {
   check "agy -p answers on the key, on that model" bash -c 'cd "$HOME" && agy -p "Reply with just the word noted, in capital letters" --model "$2" --print-timeout 180s >"$1" 2>&1 && grep -q NOTED "$1" || { tail -5 "$1"; exit 1; }' _ "$OUT/key-p.txt" "$(agy_key_model)"
   fact agy-login-status "agy login --status exits $(agy login --status </dev/null >/dev/null 2>&1 && echo 0 || echo "$?")"
   fact agy-onboarding "$(agy_onboarded && echo "onboarding recorded as done" || echo "no onboarding record")"
+  check "agy's first-run screens, which the key does not skip, are gone through with their defaults" agy_key_first_run
   fact agy-version "$(agy --version 2>&1 | head -1)"
 }
 

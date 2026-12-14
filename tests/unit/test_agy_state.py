@@ -708,7 +708,9 @@ class LoginTest(AdapterCase):
         self.assertFalse(agy_state.api_key_mode({agy_state.API_KEY_VAR: ""}))
         no_sign_in = mock.patch.object(agy_state, "keychain_item", return_value=False)
         with mock.patch.dict(os.environ, key), no_sign_in:
-            self.assertTrue(agy_state.logged_in(), "no sign-in, no onboarding")
+            self.assertFalse(agy_state.logged_in(), "a key skips the sign-in, not the first-run screens")
+            self.onboarding('{"onboardingComplete": true}')
+            self.assertTrue(agy_state.logged_in(), "no sign-in, onboarding done")
         for text in ('{"modelProvider": "vertex"}', "{}", "not json"):
             self.settings(text)
             self.assertFalse(agy_state.api_key_mode(key), text)

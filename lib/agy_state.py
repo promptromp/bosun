@@ -1992,9 +1992,10 @@ def api_key_mode(env: Mapping[str, str] | None = None) -> bool:
 
 
 def logged_in() -> bool:
-    """Whether agy has its login and has been through its onboarding, or runs on a Gemini API key. Whether
-    either still works is only found out when it is used."""
-    return api_key_mode() or (keychain_item() and onboarded())
+    """Whether agy has its login, its sign-in or a Gemini API key, and has been through its onboarding: a key
+    skips the sign-in but not the first-run screens (1.5.30), at which an unattended window would wait for
+    ever. Whether the login still works is only found out when it is used."""
+    return onboarded() and (api_key_mode() or keychain_item())
 
 
 def install_finding(agent_bin: str) -> tuple[str, str] | None:
