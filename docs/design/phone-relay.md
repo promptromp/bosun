@@ -350,7 +350,10 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     does), never on the Mac record's heartbeat, never for an ask aging out, and not before the first close; what
     was last saved is in the state file (`closesSaved`), so a restart saves nothing new. A failed save is tried
     again at the next report, not every tick, and it counts as any store error does (`storeFailed`, or a network
-    error that ends the pass). The Mac record keeps its `closed` list for older phone builds.
+    error that ends the pass). The Mac record keeps its `closed` list for older phone builds. It is saved once more,
+    the same set with a new `savedAt`, right after a Mac record that lists a `late` answer no Closes save has
+    followed yet (`RelayAsks.lateClosesDue`; the state file's `lateInMac` and `lateSaved`), so the push wakes the
+    phone to read it (below).
   - **The Mac record** is saved when `mac` changes, no more than once every 2 seconds, and at least every 5
     minutes. The phone marks a Mac stale after 15.
   - **Answers.** While it has an open ask, it polls every 5 seconds for Answers whose `askId` is one of the open
@@ -385,6 +388,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
       miss reaches iCloud in seconds rather than at the next 30-second report. The phone brings a missed ask back
       to Waiting as one at the Mac ([the phone's note](phone.md#waiting-and-history)). The relay's own refusals (a
       locked Answer, or one to an ask at the Mac) are not misses: they leave the ask answerable.
+    - **An answer that came after its ask closed** (task:2026-12-14/yfcxr4): for ten minutes after an ask closes
+      with no answer run (`RelayAsks.lateWatch`), the relay still reads its Answers, at the open asks' 5-second pace.
+      The earliest is recorded as `late`, never run (bosun would no longer take it), words about a proposal
+      excepted; it goes into `missed` as any miss does, and the Closes record is saved again after the Mac record.
+      The phone's card then says "Already handled at the Mac" rather than Answered
+      ([the phone's note](phone.md#the-lock-screen-card-and-card-mode)). An ask that opens again drops its `late`.
   - **Commands** are polled every 10 seconds, with the claim, the 60-minute expiry and the closed table from
     [the phone app's design note](phone.md#mac-commands), plus the new `message` action.
     - **A failed command's result is its exit status's meaning, never bosun's standard error** (decided by the

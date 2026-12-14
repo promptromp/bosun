@@ -277,7 +277,7 @@ enum CardControl {
       let card = state(liveCard)
       guard card.askId == askId else {
         // Drawn before the card moved on: draw what it shows now, in case iOS still shows the older one.
-        if liveCard.content.state != card { await set(liveCard, card) }
+        await redraw(liveCard, card)
         return "reason=card-moved card=\(card.askId)"
       }
       if answered[askId] == nil, let gone = await handledElsewhere(liveCard, card, known: known) {
@@ -293,6 +293,8 @@ enum CardControl {
             card.answered(
               answered[askId] ?? "answered", by: "button-stale", at: Date(),
               more: CardPlan.more(for: card, known: known)))
+        } else {
+          await redraw(liveCard, card)
         }
         return "reason=answered"
       case .newer(let ask):
@@ -328,8 +330,16 @@ enum CardControl {
         card.handled(
           CardHandled.line(place), by: "button-stale", at: Date(),
           more: CardPlan.more(for: card, known: known)))
+    } else {
+      await redraw(liveCard, card)
     }
     return "reason=not-waiting place=\(place)"
+  }
+
+  /// A button pressed on a card already moved on: iOS still draws an older state (a late update), so the state this
+  /// phone set is set again rather than leave the press with nothing to show for it.
+  private static func redraw(_ liveCard: Card, _ card: CardState) async {
+    if liveCard.content.state != card { await set(liveCard, card) }
   }
 
   /// One path's update (nse, bg), as its `la-update` detail: the path's switch, the

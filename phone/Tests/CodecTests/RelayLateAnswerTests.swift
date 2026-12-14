@@ -85,6 +85,16 @@ final class RelayLateAnswerTests: XCTestCase {
     XCTAssertEqual(plan.jobs, [])
   }
 
+  func testAnAnswerHandledWhileOpenIsNeverLateAfterTheClose() throws {
+    // Refused (or typed) while the ask was open: its record is handled, so the close that follows finds no late one.
+    var state = RelayState()
+    state.handledAnswers = ["a1"]
+    let plan = RelayAnswers.jobs(
+      [seen("a1", ask: permission, at: 10)], open: [], state, closed: [permission])
+    XCTAssertTrue(plan.late.isEmpty)
+    XCTAssertEqual(plan.handled, [])
+  }
+
   func testWordsAboutAProposalAreNeverLate() {
     let id = Proposal.idPrefix + "abc"
     let note = Answer(

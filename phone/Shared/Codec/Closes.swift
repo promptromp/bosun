@@ -1,8 +1,10 @@
 // What a Mac closed: one `Closes` record per Mac, in the default zone of the private database (never a custom zone,
 // where the alerting database subscription would fire), saved by the relay whenever its closed set changes. It holds
 // the same ids and times as the Mac record's `closed` list, but changes only when that set does, so a silent
-// subscription on it (`bosun-closes-silent-v1`) wakes the phone for a close and for nothing else. How it is written to
-// and read from CKRecord is in RecordCodec.swift; the phone's map of closed requests from it is ClosedSources below.
+// subscription on it (`bosun-closes-silent-v1`) wakes the phone for a close; and for one other thing, an answer of the
+// phone's that came after its request was closed (`RelayAsks.lateClosesDue`: saved again, the same set, once the Mac
+// record lists it as `late`). How it is written to and read from CKRecord is in RecordCodec.swift; the phone's map of
+// closed requests from it is ClosedSources below.
 import Foundation
 
 struct MacCloses: Equatable, Sendable {
