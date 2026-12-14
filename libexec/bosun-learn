@@ -2,6 +2,7 @@
 # Usage: bosun learn [--since 24h|3d|<ISO time>] [--until <ISO time>] [--dry-run | --collect-only] [--out <dir>]
 #        bosun learn --status   (also: status, list)
 #        bosun learn apply <learn-id> [--quote <my words>]
+#        bosun learn approve-once <learn-id> --quote <my words> --once <condition>
 #        bosun learn done <learn-id> [--note <text>]
 #        bosun learn reject <learn-id> [--note <text>]
 #
@@ -32,6 +33,10 @@
 #                   my yes: from an agent's session (the orchestrator) --quote with my words, checked
 #                   in its transcript as `ledger approve` checks them, unless I said yes on the phone;
 #                   from a terminal it is mine
+#   approve-once <id>  my yes to the change once <condition> holds ("yes, once X"), my words checked as for
+#                   apply: nothing is applied, and the item is listed apart as approved once <condition>
+#                   (FYI), not as waiting for me. Once it holds: `bosun ledger approve <id> --met <what
+#                   shows it>`, then apply (it needs no quote then) or done
 #   done <id>       you made the change yourself (repo, sessions.yml, outreach)
 #   reject <id>     declined; the finding is never proposed again
 set -uo pipefail
@@ -52,7 +57,7 @@ case "${1:-}" in
     shift
     set -- status "$@"
     ;;
-  apply | done | reject) ;;
+  apply | approve-once | done | reject) ;;
   *) set -- run "$@" ;;
 esac
 

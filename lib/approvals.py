@@ -199,14 +199,21 @@ QUOTE_MARKS = re.compile(r"^\s*>\s?", re.MULTILINE)
 SPENT_EVENTS = ("approved", "approval-used", "auto-approved")
 
 
-def shows(spec: dict[str, Any], item_id: str, text: str) -> bool:
-    """Whether a reply's <text> shows <spec> as <item_id>'s plan line: it names the item and holds the exact
-    action (a Slack message's text, a command; another tool's description), whitespace aside, and a block
-    quote's marks left out."""
+def exact_action(proposal: dict[str, Any]) -> str:
+    """What a plan must show of <proposal> exactly: its call's exact action (a Slack message's text, a
+    command; another tool's description), or for a plan with no spec, its own text."""
+    spec = proposal.get("spec")
+    if not spec:
+        return str(proposal.get("action") or "")
+    return str({SLACK: spec.get("text"), RUN: spec.get("command")}.get(spec["type"]) or describe(spec))
+
+
+def shows(exact: str, item_id: str, text: str) -> bool:
+    """Whether a reply's <text> shows <exact> (exact_action) as <item_id>'s plan line: it names the item and
+    holds the exact action, whitespace aside, and a block quote's marks left out."""
     shown = normalize(QUOTE_MARKS.sub("", text))
-    exact = {SLACK: spec.get("text"), RUN: spec.get("command")}.get(spec["type"]) or describe(spec)
-    action = re.compile(ACTION_EDGE[0] + re.escape(normalize(str(exact))) + ACTION_EDGE[1])
-    return item_id in shown and action.search(shown) is not None
+    action = re.compile(ACTION_EDGE[0] + re.escape(normalize(exact)) + ACTION_EDGE[1])
+    return bool(normalize(exact)) and item_id in shown and action.search(shown) is not None
 
 
 def answer_to_plan(
@@ -230,8 +237,8 @@ def mine_before(prompts: PromptSource, speaker: Speaker, moment: datetime) -> li
 
 
 def plan_of(item: Item, text: str) -> bool:
-    """Whether the reply <text> showed <item>'s pending proposal (shows)."""
-    return shows(item["proposal"]["spec"], item["id"], text)
+    """Whether the reply <text> showed <item>'s pending proposal (shows): its exact call, or a plan's text."""
+    return shows(exact_action(item["proposal"]), item["id"], text)
 
 
 def spent_since(item: Item, start: datetime) -> bool:
@@ -323,7 +330,7 @@ def approval_problem(
     proposal = item["proposal"]
     approval = proposal.get("approval")
     if not approval:
-        return "is proposed but not approved yet"
+        return not_approved(item)
     if approval.get("hash") != spec_hash(proposal["spec"]):
         return "was approved in an earlier version; the proposal changed since"
     if approval.get("used_at"):
@@ -337,6 +344,14 @@ def approval_problem(
     if not quote_verified(approval, since, prompts, speaker, verified_when(item, approval)):
         return f"has an approval whose quote ({approval.get('quote', '')!r}) does not count: {QUOTE_RULE}"
     return None
+
+
+def not_approved(item: Item) -> str:
+    """Why <item>'s proposal, with no approval, lets no call through: none yet, or a yes on a condition."""
+    once = once_entry(item)
+    if once:
+        return f"is {once_label(once)}, which has not been found holding; that yes lets no call through"
+    return "is proposed but not approved yet"
 
 
 def approved(
@@ -935,6 +950,54 @@ def needs_you(proposal: dict[str, Any] | None) -> bool:
     return proposal_status(proposal) == NEEDS_YOU
 
 
+# ---- a yes on a condition ("yes, once X") ------------------------------------------------------
+# My yes to a proposal on a condition (`ledger approve --once`, `learn approve-once`): kept only as a history
+# entry (local whole, as VERIFIED_KEY is), never as the proposal's approval, so the guard lets nothing through
+# on it and nothing reads it as a yes to carry out now. Tied to the proposal's spec or exact text, as an
+# approval is: a changed proposal waits on me again. Until the condition holds the item is mine to know
+# about (FYI), not to answer; `ledger approve --met` then turns it into my yes (a plan or a learning change),
+# or for an outward call back into a proposal for me to say yes to in the moment.
+
+APPROVED_ONCE_EVENT = "approved-once"
+ONCE_MET_EVENT = "once-met"
+CONDITION_KEY = "condition"
+HASH_KEY = "hash"
+ONCE_KEY = "once"  # on the approved entry `--met` records: the condition my recorded yes waited on
+APPROVED_ONCE_LABEL = "approved once {condition}"
+
+
+def proposal_hash(proposal: dict[str, Any]) -> str:
+    """What a yes to <proposal> is tied to: its spec's hash, or with no spec its exact text's."""
+    spec = proposal.get("spec")
+    return spec_hash(spec) if spec else text_hash(str(proposal.get("action") or ""))
+
+
+def once_entry(item: Item) -> dict[str, Any] | None:
+    """My yes on a condition to <item>'s pending proposal while it waits on that condition: its latest
+    approved-once entry, for this very proposal (its hash), with no approval since and the condition not met
+    since (a once-met entry); None otherwise."""
+    proposal = item.get("proposal")
+    if not proposal or not needs_you(proposal):
+        return None
+    last: dict[str, Any] | None = None
+    for entry in item.get("history") or []:
+        if entry.get("event") == APPROVED_ONCE_EVENT:
+            last = entry
+        elif entry.get("event") in (APPROVED_EVENT, ONCE_MET_EVENT):
+            last = None
+    if last is None or last.get(HASH_KEY) != proposal_hash(proposal):
+        return None
+    return last if str(last.get("at", "")) >= str(proposal.get("proposed_at", "")) else None
+
+
+def once_label(entry: dict[str, Any]) -> str:
+    return APPROVED_ONCE_LABEL.format(condition=entry.get(CONDITION_KEY, ""))
+
+
+def approved_once(item: Item) -> bool:
+    return once_entry(item) is not None
+
+
 # ---- approvals from the phone -------------------------------------------------------------------
 # What I may approve or reject on the phone, behind Face ID (docs/design/phone-relay.md, "Proposals on
 # the phone", step 2): a task's acceptance, a plan on a task already accepted, a learning change, and
@@ -1265,8 +1328,13 @@ def requeue_grant(item: Item, moment: datetime) -> Grant | None:
 
 
 def needs_you_now(item: Item, moment: datetime | None = None) -> bool:
-    """needs_you, unless a pre-approval covers the proposal (covered)."""
-    return needs_you(item.get("proposal")) and covered(item, moment or clock()) is None
+    """needs_you, unless a pre-approval covers the proposal (covered) or I said yes to it once a condition
+    holds (approved_once)."""
+    return (
+        needs_you(item.get("proposal"))
+        and covered(item, moment or clock()) is None
+        and not approved_once(item)
+    )
 
 
 def ahead_label(grant: Grant) -> str:
@@ -1274,9 +1342,13 @@ def ahead_label(grant: Grant) -> str:
 
 
 def label_now(item: Item, moment: datetime | None = None) -> str:
-    """proposal_label, or what a covering pre-approval makes of it (ahead_label)."""
+    """proposal_label, or what a covering pre-approval (ahead_label) or a yes on a condition (once_label)
+    makes of it."""
     grant = covered(item, moment or clock())
-    return ahead_label(grant) if grant else proposal_label(item.get("proposal"))
+    if grant:
+        return ahead_label(grant)
+    once = once_entry(item)
+    return once_label(once) if once else proposal_label(item.get("proposal"))
 
 
 def grant_covers_problem(item: Item, grant: Grant) -> str | None:

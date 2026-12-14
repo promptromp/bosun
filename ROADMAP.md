@@ -924,6 +924,12 @@ create` GitHub listed no checks yet, and the wait read that as every check passe
 listed now waits for them; only one with none 5 minutes into the wait (`NO_CHECKS_GRACE`, `lib/pr_wait.py`) counts as
 getting none, and is ready once mergeable.
 
+**Done (2026-12-14): a yes on a condition is recorded as one** (learn:2026-12-13/3evxd5). `bosun ledger approve <id>
+--quote '<words>' --once '<condition>'` and `bosun learn approve-once` record it in the item's history; `ledger list`,
+`bosun context`, ledger.md and `learn --status` list it apart under FYI as approved once <condition>; `ledger approve
+<id> --met` turns it into the approval of a plan or a learning change, and sends an exact call back to waiting on a
+fresh yes. Design: `docs/design/approvals.md`.
+
 **Done (2026-12-13): the morning refresh brings windows outside the window list along.** `bosun refresh` (and so the
 morning's) went over `sessions.yml`'s windows only, so three windows `delegate --new` had opened stayed on an older
 Claude Code while the rest moved on, and `bosun refresh <window>` on one of them printed nothing. It now goes over every
@@ -1059,7 +1065,8 @@ failure records `approval-failed`); a re-review request is checked against the l
 thread awaiting me, no newer review; bot reviews never count); the guard judges the command a
 wrapper (`timeout`, `env`, `xargs`, ...) runs, and denies an approved command with more around it.
 Since 2026-12-05 my yes to a plan counts for a proposal recorded right after it when the plan showed exactly
-that call for that item; and what my words approve is the orchestrator's judgment by its instructions
+that call for that item (since 2026-12-14 a plan with no spec by its own text, which crashed `ledger approve`
+before); and what my words approve is the orchestrator's judgment by its instructions
 (`policy.md`), no longer a word list (`lib/approval_words.py` checks only that the quote is my words, typed
 after the proposal). And a Stop hook (`bosun guard --stop`, `lib/plan_check.py`) sends the orchestrator's turn
 back once while its plan shows an outward call that is not a pending proposal as shown; an entry
