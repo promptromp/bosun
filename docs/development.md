@@ -840,7 +840,8 @@ Keychain item that `agy` reads only in the desktop session, never over ssh. So t
 window (not headless), Google's own installer puts `agy` in it (`curl -fsSL
 https://antigravity.google/cli/install.sh | bash`), and the run stops and tells you what to do: open Terminal
 in the VM's window, run `~/.local/bin/agy`, sign in with Google (a personal account's free quota), go through
-its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes, for the Keychain item
+its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes
+(`BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES=<minutes>` sets another wait), for the Keychain item
 (asked for without reading it) and `onboardingComplete`, and goes on by itself. Your sign-in stays in the
 clone, which is deleted at the end, and no image is ever saved with it. The Anthropic key goes in as for the
 others, since the orchestrator stays on Claude Code; no OpenAI key.
@@ -854,7 +855,10 @@ window reading idle with no hook; a push to `main` stopping at `agy`'s own dialo
 (a feature branch's push and a `gh` command of its list answered with `BypassSandbox`, an `ls` with nothing),
 read from a copy of the plugin that records each hook's payload and answer (`tests/sandbox/live/agy-hook-record`,
 installed for those parts only, since macOS 27.2 shows no process's environment to `ps`); a hook slower than
-its timeout; connectors with none and with a dummy server; the morning's `agy update`; and `bosun uninstall`,
+its timeout; connectors with none and with a dummy server; a turn that runs one of `agy`'s subagents, which
+bosun's hooks let through; a conversation of the person's own (an `agy` started in a repository, outside bosun),
+held while it is open and adopted by a window once it has quit (`bosun adopt`), which resumes it and recalls what
+it was told; the morning's `agy update`; and `bosun uninstall`,
 after which the file tree of `~/.gemini` may differ from before only by `agy`'s conversations and logs. A few
 facts are recorded, not judged, and printed at the end (what `SessionStart` carries, the footer right after a
 hook, whether `run_command` has a working-directory argument, what the sandbox lets a nested `.git` do,

@@ -171,8 +171,11 @@ actor FakeStore: RecordStore {
   var calls: [String] = []
   /// A failure for every call of the name, until cleared.
   var failures: [String: StoreError] = [:]
+  /// A failure for every call of any name (the network gone), until cleared.
+  var failingAll: StoreError?
 
   func fail(_ call: String, _ error: StoreError?) { failures[call] = error }
+  func failAll(_ error: StoreError?) { failingAll = error }
   func setAnswers(_ seen: [SeenAnswer]) { answersToReturn = seen }
   func setCommands(_ list: [(Command, createdAt: Date)]) { commands = list }
   func setClaimWins(_ wins: Bool) { claimWins = wins }
@@ -186,7 +189,7 @@ actor FakeStore: RecordStore {
 
   private func enter(_ call: String) throws(StoreError) {
     calls.append(call)
-    if let error = failures[call] { throw error }
+    if let error = failures[call] ?? failingAll { throw error }
   }
 
   func saveNewAsk(_ ask: Ask) async throws(StoreError) {

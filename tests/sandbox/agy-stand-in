@@ -24,13 +24,18 @@ pasted into the box (bracketed paste, as `bosun send` pastes) with the hint blan
 trustedWorkspaces is an error, as `hooks` is for agy), --log-file, --model, --effort, --remote-control (exit 2
 on a Gemini API key: modelProvider "gemini" in its settings.json and GEMINI_API_KEY set, as agy 1.5.30 does).
 A conversation is antigravity-cli/conversations/<id>.db (written at its first prompt), with
-presence/<id>.lock while open.
+presence/<id>.lock held open (flock) while open and left behind, empty, after, and a row in
+antigravity-cli/conversation_summaries.db (1.5.30's schema, tests/fixtures/agy/), whose workspace is the
+folder the stand-in started in; a subagent's row names its parent, its depth and its agent.
 
 It runs the hooks of the installed plugins (config/plugins/*/hooks.json) as agy does: each handler through
 `sh -c` in the plugin's folder, with this process's environment and the payload on stdin. SessionStart at a
 new conversation's first prompt (never on a resume), PreInvocation before each model call, PreToolUse before a
 run_command (handlers grouped under a `matcher`), Stop at the end of a turn, with fullyIdle false while a
-background task runs. A handler's answer: nothing is no opinion; {"decision":"auto_approve",...} approves;
+background task runs. Every payload has rootConversationId, the conversation a subagent serves (its own in
+the conversation itself), as 1.5.22's changelog says agy sends it; the VM has not yet seen it. A handler's
+answer: nothing is no opinion; {"decision":"auto_approve",...} approves (as 1.5.5 did; 1.5.30's changelog says
+{} and a failed hook now leave the tool to agy's own checks, which bosun's hooks never rely on either way);
 anything else, a blank decision, {} and an exit other than 0 refuse the tool; a PreInvocation answer with
 terminationBehavior terminate stops the turn before its model call, saying the step's userMessage. Esc
 cancels a turn and fires no hook.
@@ -43,6 +48,8 @@ on the rules after it: `--ask 'run bosun ledger report <id> --summary ...'` has 
   ask             a run_command for a command named ask: PreToolUse, then, if no hook answered, the dialog,
                   which Enter, 1, 2 or 3 answer yes, and 4 or Esc cancel the turn
   sleep <n>       a turn that takes n seconds (Esc cancels it)
+  subagent        a turn that runs a subagent: a conversation of its own (an index row naming this one as
+                  its parent), whose SessionStart, PreInvocation and Stop fire with its own conversationId
   background [n]  the turn ends at once, Stop with fullyIdle false, and n seconds later (3 without one) a turn
                   of its own starts, with the same lastUserInput, and ends fully idle
   anything else   one line, "[stand-in] ok"
@@ -52,6 +59,8 @@ ps names a script's process for its interpreter, and bosun finds an agy by the n
 word, so a session starts again as `bash -c` under this file's own name, which runs the program as its child.
 """
 
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -79,6 +88,19 @@ HOME = Path.home()
 CONFIG = HOME / ".gemini" / "config"
 CLI = HOME / ".gemini" / "antigravity-cli"
 NAMED = "AGY_STAND_IN_NAMED"
+# The index's schema, recorded from agy 1.5.30: the checkout's fixture, or, where the stand-in was copied out
+# of the checkout (the Docker sandbox's world, tests/sandbox/world.sh), the copy put beside its packages.
+SUMMARIES_SCHEMA = next(
+    (
+        path
+        for path in (
+            Path(__file__).resolve().parents[1] / "fixtures" / "agy" / "conversation-summaries-1.5.30.sql",
+            HOME / ".sandbox" / "agy-conversation-summaries.sql",
+        )
+        if path.is_file()
+    ),
+    HOME / ".sandbox" / "agy-conversation-summaries.sql",
+)
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 CSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z~]")
@@ -263,14 +285,43 @@ class Options:
 # ---- conversations and hooks ------------------------------------------------------------------------
 
 
-class Conversation:
-    """antigravity-cli/conversations/<id>.db, and presence/<id>.lock while it is open."""
+def index_row(conversation_id: str, folder: str, title: str, parent: str = "", agent: str = "") -> None:
+    """<conversation_id>'s row in antigravity-cli/conversation_summaries.db, made with 1.5.30's schema."""
+    path = CLI / "conversation_summaries.db"
+    made = path.exists()
+    when = time.strftime("%Y-%m-%d %H:%M:%S+00:00", time.gmtime())
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        if not made:
+            db.execute("pragma journal_mode=wal")
+            db.executescript(SUMMARIES_SCHEMA.read_text())
+        db.execute(
+            "insert or replace into conversation_summaries (conversation_id, title, last_modified_time,"
+            " workspace_uris, agent_name, parent_conversation_id, nesting_depth, last_user_input_time,"
+            " app_data_dir) values (?, ?, ?, ?, ?, ?, ?, ?, 'antigravity-cli')",
+            (
+                conversation_id,
+                title,
+                when,
+                json.dumps([Path(folder).as_uri()]),
+                agent,
+                parent,
+                int(bool(parent)),
+                when,
+            ),
+        )
+        db.commit()
 
-    def __init__(self, conversation_id: str) -> None:
+
+class Conversation:
+    """antigravity-cli/conversations/<id>.db, presence/<id>.lock held while it is open, and its index row."""
+
+    def __init__(self, conversation_id: str, folder: str) -> None:
         self.id = conversation_id
+        self.folder = folder
         self.db_path = CLI / "conversations" / f"{conversation_id}.db"
         self.lock = CLI / "presence" / f"{conversation_id}.lock"
         self.db: sqlite3.Connection | None = None
+        self.held: int | None = None
 
     @staticmethod
     def exists(conversation_id: str) -> bool:
@@ -281,7 +332,8 @@ class Conversation:
             folder.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.db_path)
         self.db.execute("create table if not exists steps (n integer primary key, kind text, text text)")
-        self.lock.write_text(str(os.getpid()))
+        self.held = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(self.held, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def record(self, kind: str, text: str) -> None:
         if self.db is not None:
@@ -293,8 +345,12 @@ class Conversation:
             return STEP_FIRST
         return STEP_FIRST + self.db.execute("select count(*) from steps").fetchone()[0]
 
+    def indexed(self, title: str) -> None:
+        index_row(self.id, self.folder, title)
+
     def close(self) -> None:
-        self.lock.unlink(missing_ok=True)
+        if self.held is not None:
+            os.close(self.held)
         if self.db is not None:
             self.db.close()
 
@@ -379,6 +435,8 @@ def script(prompt: str) -> tuple[str, str]:
         return "tool", ran.group(1).splitlines()[0].strip()
     if re.search(r"\bask\b", prompt):
         return "tool", "ask"
+    if re.search(r"\bsubagent\b", prompt):
+        return "subagent", ""
     slept = re.search(r"\bsleep (\d+)", prompt)
     if slept:
         return "sleep", slept.group(1)
@@ -497,7 +555,7 @@ class Session:
         warning = ""
         self.conversation: Conversation | None = None
         if resumed and Conversation.exists(resumed):
-            self.conversation = Conversation(resumed)
+            self.conversation = Conversation(resumed, self.cwd)
         elif resumed:
             warning = f'warning: conversation "{resumed}" not found'
         self.screen = Screen(self.cwd, warning)
@@ -594,6 +652,7 @@ class Session:
         return {
             "artifactDirectoryPath": str(folder),
             "conversationId": self.conversation.id,
+            "rootConversationId": self.conversation.id,
             "cwd": "" if event == "SessionStart" else self.cwd,  # as the one capture of it
             "hookEventName": event,
             "lastUserInput": self.last_input,
@@ -644,12 +703,13 @@ class Session:
         """The first prompt of a conversation that has none yet, or the next one of one that has."""
         new = self.conversation is None
         if self.conversation is None:
-            self.conversation = Conversation(str(uuid.uuid4()))
+            self.conversation = Conversation(str(uuid.uuid4()), self.cwd)
         if self.conversation.db is None:
             self.conversation.open()
         self.last_input = text
         self.say(text)
         if new:
+            self.conversation.indexed(text.splitlines()[0][:60] if text else "")
             run_hooks("SessionStart", self.payload("SessionStart"))
 
     def dialog(self, shell_command: str) -> None:
@@ -727,12 +787,35 @@ class Session:
         elif what == "sleep":
             self.pump(float(argument))
             self.reply("[stand-in] slept")
+        elif what == "subagent":
+            self.subagent()
+            if not self.model_call(1):
+                return
+            self.reply("[stand-in] the subagent finished")
         else:
             self.reply("[stand-in] ok")
         self.stop(fully_idle=what != "background")
         if what == "background":
             self.task_due = time.monotonic() + float(argument)
             self.screen.task = True
+
+    def subagent(self) -> None:
+        """A subagent's run: its own conversation and index row, and its hooks with its own id."""
+        assert self.conversation is not None
+        root = self.conversation.id
+        helper = str(uuid.uuid4())
+        index_row(helper, self.cwd, "a subagent", parent=root, agent="research")
+        for event, fields in (
+            ("SessionStart", {}),
+            ("PreInvocation", {"invocationNum": 0, "initialNumSteps": STEP_FIRST}),
+            (
+                "Stop",
+                {"fullyIdle": True, "terminationReason": "NO_TOOL_CALL", "executionNum": 0, "error": ""},
+            ),
+        ):
+            body = {**self.payload(event, **fields), "conversationId": helper, "rootConversationId": root}
+            answers = run_hooks(event, body)
+            self.log(f"subagent {event}: {'stopped' if termination(answers) else 'went on'}")
 
     def task_turn(self, _text: str = "") -> None:
         """The turn a background task starts by itself, with the last input it was started by."""

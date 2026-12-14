@@ -157,6 +157,37 @@ class RefusedNamesTest(WorkspaceCase):
             self.plant(self.repo, relative, "text")
         self.assertEqual(self.found(), [])
 
+    def test_names_inside_rules_skills_and_workflows_never_refuse(self) -> None:
+        # A real skill's reference document, in home's .agents (seen 2026-12-14), refused every agy window.
+        for relative in (
+            "skills/acme-agent/toolbox/references/mcp-protocol.md",
+            "skills/s/hooks/README.md",
+            "Rules/plugins/notes.md",
+            "workflows/w/mcp_config.json",
+        ):
+            with self.subTest(relative):
+                path = self.plant(self.home, relative, "text")
+                self.assertEqual(self.found(), [])
+                path.unlink()
+
+    def test_a_link_inside_skills_still_refuses(self) -> None:
+        (self.home / ".agents" / "skills" / "s").mkdir(parents=True)
+        link = self.home / ".agents" / "skills" / "s" / "tool"
+        link.symlink_to(self.root)
+        self.assertEqual(self.found(), [link])
+        link.unlink()
+        skills = self.home / ".agents" / "skills"
+        shutil.rmtree(skills)
+        skills.symlink_to(self.root)
+        self.assertEqual(self.found(), [skills])
+
+    def test_the_same_names_elsewhere_still_refuse(self) -> None:
+        for relative in ("toolbox/references/mcp-protocol.md", "plugins/skills/x.md", "x/skills/mcp.json"):
+            with self.subTest(relative):
+                self.plant(self.home, relative, "text")
+                self.assertTrue(self.found())
+                shutil.rmtree(self.home / ".agents")
+
     def test_an_agents_too_large_to_look_through_refuses(self) -> None:
         self.plant(self.repo, "rules/AGENTS.md", "text")
         with mock.patch.object(agy_workspace, "MAX_ENTRIES", 1):

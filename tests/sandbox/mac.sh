@@ -34,7 +34,8 @@
 #           live agy needs you: its login is a browser sign-in, in the desktop session. The clone boots with
 #           its window, agy is installed with Google's installer, and you are told to open Terminal there,
 #           run ~/.local/bin/agy, sign in with Google (a personal account's free quota) and quit it; the run
-#           waits up to 15 minutes for that. The orchestrator stays on Claude Code (the Anthropic key only).
+#           waits up to 15 minutes for that (BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES=<minutes>: another wait). The
+#           orchestrator stays on Claude Code (the Anthropic key only).
 #           Your sign-in stays in the clone, which is deleted at the end; no image is ever saved.
 #           With a Gemini API key in your Keychain as BOSUN_SANDBOX_GEMINI_ITEM (bosun-sandbox-gemini), agy runs on
 #           it instead and nobody signs in (no Remote Control then: agy has none on a key), its windows on the
@@ -520,6 +521,11 @@ agy_vm_env() { # what live_agy.sh is told of it: on the key, and a model to run 
   if agy_on_key; then printf ' E2E_AGY_KEY=1'; fi
   if [ -n "${BOSUN_SANDBOX_AGY_MODEL:-}" ]; then printf ' E2E_AGY_MODEL=%q' "$BOSUN_SANDBOX_AGY_MODEL"; fi
 }
+sign_in_minutes() { # how long live agy waits for the person's sign-in: BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES, 15
+  local minutes="${BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES:-15}"
+  case "$minutes" in '' | *[!0-9]* | 0) die "BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES is a number of minutes, not '$minutes'" ;; esac
+  printf '%s' "$minutes"
+}
 
 in_vm_masked() { # <live.sh step> <agent> [model]; VM_ENV: what goes before it (vm_env, for `go`)
   in_vm "$CLONE" "${VM_ENV:-}${VM_ENV:+ }BOSUN_BRANCH=$TREE_BRANCH e2e/tests/sandbox/live.sh $*" </dev/null | sed -l -E -e "$KEY_SHAPE" -e "$TOKEN_SHAPE"
@@ -560,7 +566,8 @@ live() { # [claude|codex|agy]
   in_vm_masked prepare "$agent" || die "preparing it failed"
   # The keys first: a failure of theirs, or a Keychain prompt on this Mac, never comes after the sign-in.
   keys_into_vm "$agent"
-  [ "$agent" = "agy" ] && { VM_ENV="$(agy_vm_env)" in_vm_masked login agy || die "the sign-in to Antigravity did not finish"; }
+  [ "$agent" = "agy" ] && { VM_ENV="E2E_AGY_SIGN_IN_MINUTES=$(sign_in_minutes)$(agy_vm_env)" in_vm_masked login agy ||
+    die "the sign-in to Antigravity did not finish"; }
   VM_ENV="$(vm_env)$(agy_vm_env)" in_vm_masked go "$agent" "${BOSUN_SANDBOX_CODEX_MODEL:-}"
 }
 

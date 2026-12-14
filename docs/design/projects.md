@@ -68,7 +68,8 @@ What the code shows (file and line references are in the task's working notes; t
   line. No terminal session on this Mac has that (see Part 1). Whether the sessions bosun itself starts on 0.174
   still do is unknown until a live run.
 - **Adopting a conversation:** `adopt` and `keep` do nothing on Codex and `agy`, and no command or key says "this
-  window's conversation is session X" for any agent.
+  window's conversation is session X" for any agent. (Since built: `bosun adopt`, A2 for Claude Code and Codex, B5
+  for `agy`.)
 
 ## Goals, non-goals, anti-goals
 
@@ -214,7 +215,9 @@ away from the design below:
   conversation back; the launch records the window's next conversation over it.
 - **Refused while the window is open in bosun's session**, not only with `--replace` while its agent runs: a running
   window's next turn end would write over the claim.
-- **`agy` refuses** (`ClaimError`) until B5, since it cannot tell whose a conversation is.
+- **`agy`** (B5) tells whose a conversation is, and its folder, from its own index,
+  `~/.gemini/antigravity-cli/conversation_summaries.db`, read read-only (see [Antigravity windows](antigravity.md)),
+  and claims it in `agy-sessions.json`.
 - **The preflight is `--dry-run`**, a line per check (whose, held, folder and origin, the agent installed and logged
   in, the mask with the `bosun settings set` that widens it, what the window has on record), and `bosun doctor` says
   an adopted window's state: adopted, its adoption prompt still to send, a conversation that no longer resolves
@@ -322,7 +325,8 @@ Then one small real task through the orchestrator, and its report read from the 
 `/quit` in the window and close it, then `bosun adopt --forget my-synth`, which takes the entry out of
 `sessions.yml` too while it is as `--add` wrote it; the conversation is still Codex's own and resumes by hand as
 before. An `agy` window (B5) is the same with
-`--harness agy` and the id from `agy conversations list`.
+`--harness agy` and the id from `agy conversations list` (or `/resume` inside `agy`), once `agy` has quit: adopt
+refuses a conversation an `agy` holds open.
 
 **Tier 2 begins at the `sessions.yml` entry (`adopt --add`), not at the refresh.** Once the window is in the list, the next start,
 morning run or update creates it whether or not anyone runs `bosun refresh`. So the sandbox, the connectors and the
@@ -380,13 +384,16 @@ rather than a person; then what a read of `agy`'s changelog on 2026-12-04 pointe
 run before it is acted on: a newer minimum version (a fix to resuming the wrong conversation), and hooks that may
 now fire in subagents, which would have to be filtered so that one cannot rename a window or overwrite its status;
 and a decision per command a task needs that the allowlist refuses (`git worktree`, `gh pr ready`, the update's
-note): pass it, or word the task so `agy` does not need it. Two pull requests: the facts, then the allowlist. Built
+note): pass it, or word the task so `agy` does not need it. Two pull requests: the facts, then the allowlist.
+Done ahead of the run, from 1.5.30 on a Mac (2026-12-14) and its changelog: the hooks go by the conversation a
+subagent serves, and a skill's own files in `~/.agents/skills/` no longer keep every window from starting. Built
 (2026-12-14) for the key: `agy` runs on a Gemini API key with `modelProvider` `gemini` in its settings (its
 changelog), which the live run takes from the Keychain as `bosun-sandbox-gemini`, and bosun takes for a login and
 starts without `--remote-control`, which `agy` refuses on a key; the run itself waits for a key.
 
 **B5. The `agy` window goes live** (your steps, tier 2): as A3, with `bosun adopt <window> <conversation id>
---harness agy`, the id from `agy conversations list`. bosun's plugin is installed into `agy` at the first launch,
+--harness agy`, the id from `agy conversations list`. Built: whose and the folder from `agy`'s index, the
+holders by `lsof`, the claim in `agy-sessions.json`, and the smoke section `adopt-agy`. bosun's plugin is installed into `agy` at the first launch,
 and `agy` loads it in every session on the Mac, bosun's or not; what it does in a session of your own is in
 [Antigravity windows](antigravity.md).
 
