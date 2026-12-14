@@ -9,13 +9,14 @@ anything you care about.
 | | What it covers | Enforced by |
 |---|---|---|
 | **Without asking** | Reading Slack, GitHub and Confluence; updating the ledger; reading and writing the ontology; handing a task to a repo window that already runs an agent, which then works within its task's rules | Claude Code's auto mode, and an allow list |
-| **After your approval** | Anything that goes out under your name: the orchestrator's own Slack posts, merges, reviews and other pull request writes, GitHub issue, release and workflow writes, pushes, tracker and wiki writes, any tool whose name says it writes, Chrome changing a page. Also starting a new agent session, accepting work someone else asked for, changing a ticket, and applying a learning proposal | The orchestrator's policy, `ask` rules in its settings, and `bosun guard` |
+| **After your approval** | Anything that goes out under your name: the orchestrator's own Slack posts, merges, reviews and other pull request writes, GitHub issue, release, workflow, repository, secret and variable writes, pushes, tracker and wiki writes, any tool whose name says it writes, Chrome changing a page. Also starting a new agent session, accepting work someone else asked for, changing a ticket, and applying a learning proposal | The orchestrator's policy, `ask` rules in its settings, and `bosun guard` |
 | **Never** | Editing files from the orchestrator, force pushes, `gh pr merge --admin`, `bosun uninstall`, a message to a window that names no work item, and running commands hidden in text that came from someone else | `deny` rules, and `bosun guard` ([what it reads](#what-the-guard-reads-and-what-stays-best-effort)) |
 
 By default "after your approval" means a Claude Code permission prompt, which waits until you look. With
 [approvals in chat](#approvals-approve-once-in-chat) on, the orchestrator proposes the exact action and you
 approve it in one line, in the terminal or from your phone through Claude Code's Remote Control. A message you
-send from bosun's iPhone app never approves anything.
+send from bosun's iPhone app never approves anything; only its Approve button does, for the few proposals it offers
+([below](#approvals-approve-once-in-chat)).
 
 The full rules, tool by tool, are at the [end of this page](#the-rules-in-full).
 
@@ -72,29 +73,41 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook
    (`bosun guard --permission-request`) lets exactly that call through, once, if the quote is your words: all of a
    prompt you typed (or sent by Remote Control) in that session, or at least 8 characters of its whole words, outside
-   text you put in quotation marks, after the proposal (or after a plan that showed exactly that call, or a plan's own text, for that item,
-   when the proposal was recorded right after it, with nothing of yours in between). Tool results, pasted and
-   injected text never count, and `ledger approve` refuses a quote that is not your words, and an item with no
-   pending proposal. A plan with no exact call ("rebase, re-run the checks, then propose the merge") is approved the
-   same way, your words checked the same way: the yes is tied to the plan's text and lets no call through (each
-   outward call the plan needs is proposed and approved on its own), and the plan closes with `bosun ledger resolve
-   <id> done` once those calls are proposed: each then waits for your yes as a proposal of its own. A yes on a
-   condition ("yes, once X") is recorded with `--once '<X>'` and lets nothing through: it is listed under FYI as
-   approved once X until `ledger approve <id> --met` says X holds, and then a call still waits for your yes in the
-   moment (a plan or a learning change takes the recorded one).
+   text you put in quotation marks. The words must come after the proposal, or after a plan that showed exactly that
+   call (or, for a plan, its own text) for that item when the proposal was recorded right after it, with nothing of
+   yours in between. Tool results, pasted and injected text never count, and `ledger approve` refuses a quote that
+   is not your words, and an item with no pending proposal.
 
    Whether your words say yes to that item is the orchestrator's judgment, by its instructions (`policy.md`,
-   "Outward calls"), since 2026-12-05: a yes to the listed items counts amid other feedback or questions about other
-   things ("Approved. By the way, I don't see these 2 items in the app, why?"), a dictation slip ("Proved.") reads
-   as the word, and a no, wait, later or question about an item withholds that item; when it is unsure, it asks.
-   Before, a list of phrases and negations decided it, and refused plain yeses for a "don't" or a question mark
-   anywhere in the message. The cases it is measured on are in `evals/approvals/`.
+   "Outward calls"): a yes to the listed items counts amid other feedback or questions about other things
+   ("Approved. By the way, I don't see these 2 items in the app, why?"), a dictation slip ("Proved.") reads as the
+   word, and a no, wait, later or question about an item withholds that item; when it is unsure, it asks. The cases
+   it is measured on are in `evals/approvals/`.
 4. When the call has run, its proposal is settled: done on success; on failure it is open again under *Needs you*,
    and needs a new proposal and approval, since approvals are single-use.
 
 An outward call with no approved proposal is refused at once, telling the orchestrator to propose it, instead of
 waiting at a prompt (`BOSUN_APPROVALS_DENY_UNAPPROVED=0` brings the prompt back). If a hook fails or decides
 nothing, you get Claude Code's prompt as before. Design: [design/approvals.md](design/approvals.md).
+
+**A plan.** A proposal with no exact call ("rebase, re-run the checks, then propose the merge") is approved the same
+way, your words checked the same way, but the yes is tied to the plan's text and lets no call through: each outward
+call the plan needs is proposed and approved on its own. `ledger list` shows the plan as approved, not yet carried
+out, until the orchestrator closes it with `bosun ledger resolve <id> done`, once the last of those calls is
+proposed. A changed plan needs your yes again.
+
+**A yes on a condition.** "Yes, once X" is recorded as that, never as a plain yes: `ledger approve <id> --quote
+'<your words>' --once '<X>'` (`bosun learn approve-once` for a learning change). It lets nothing through. `ledger
+list`, `bosun context` and the orchestrator's report list the item apart, under FYI, as approved once X, never as
+waiting on you, so you are not asked again. Once X holds, `ledger approve <id> --met '<what shows it>'`: a plan or a
+learning change then has your recorded words as its approval and is carried out; a proposal with an exact call goes
+back to waiting on your yes in the moment, naming the condition, since the guard takes only words from the session
+that makes the call. A changed proposal drops the conditional yes.
+
+**On the phone.** bosun's iPhone app offers some proposals with **Approve** and **Reject**, behind Face ID: a task
+to accept, a plan on a task already accepted, a learning change, and `gh pr ready` or `gh pr merge` on your own pull
+request. Approve there is your approval, recorded by the phone relay; every other proposal waits for your yes at the
+Mac ([the phone app](phone-app.md#setting-up-the-mac)).
 
 <details class="note" markdown>
 <summary>The fine print of approvals</summary>
@@ -112,14 +125,14 @@ nothing, you get Claude Code's prompt as before. Design: [design/approvals.md](d
   judges the command a wrapper runs (`timeout`, `env`, `nice`, `nohup`, `xargs`, ...), so a wrapper never hides a
   gated call.
 - **Recording your approval under auto mode.** The commands that record it (`bosun ledger approve`, `pre-approve`,
-  `resolve`, `bosun learn apply`, `approve-once`, `done`, `reject`) are allowed by a rule bosun adds to the orchestrator's launch, whatever
-  its settings file says, so Claude Code's auto mode runs them without its safety check. That check once refused
-  `ledger approve` as "Undermining Oversight" when it came joined with other commands: a call joined by `&&`, `;`
-  or `|` is allowed by rule only if every part of it is. So the policy has the orchestrator record each approval as
-  a call of its own. It is safe because `approve`, `pre-approve` and `learn apply` do nothing unless the quote is
-  your words in that session (or, for `learn apply`, you said yes on the phone), and `resolve`, `done` and `reject`
-  only close an item. The launch also adds a
-  line to auto mode's environment (`autoMode.environment`, after `"$defaults"`) that says what these records are.
+  `resolve`, `bosun learn apply`, `approve-once`, `done`, `reject`) are allowed by a rule bosun adds to the
+  orchestrator's launch, whatever its settings file says, so Claude Code's auto mode runs them without its safety
+  check. That check once refused `ledger approve` as "Undermining Oversight" when it came joined with other
+  commands: a call joined by `&&`, `;` or `|` is allowed by rule only if every part of it is. So the policy has the
+  orchestrator record each approval as a call of its own. It is safe because `approve`, `pre-approve`, `learn
+  apply` and `approve-once` do nothing unless the quote is your words in that session (or, for `learn apply`, you
+  said yes on the phone), and `resolve`, `done` and `reject` only close an item. The launch also adds a line to
+  auto mode's environment (`autoMode.environment`, after `"$defaults"`) that says what these records are.
 - **Decimal numbers.** A tool call whose arguments hold a decimal number (`{"story_points": 2.5}`) cannot be
   proposed: the ledger's journal holds whole numbers and text only, so `propose` refuses it, naming the field. Make
   such a call yourself, or set `BOSUN_APPROVALS_DENY_UNAPPROVED=0` so that it asks at Claude Code's prompt.
@@ -150,14 +163,14 @@ approvals --auto`).
 ### Approving ahead of time
 
 You can approve merges, and marking a pull request ready, before they can be made: "approve now, re-queue these as
-they come", in answer to a plan that named those pull requests. The orchestrator records it with your words and says
-the scope back: the pull requests by their `mypr:` ids, the calls (merge, ready or both: only what you named), until
-when and how many runs each. If they were not just named, it shows that scope first and records it on your yes (`bosun
-ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until 8h|2d|HH:MM] [--runs
-N]`). Then, whenever one of them is ready (its window reported `--ci green` with nothing open), the orchestrator
-proposes the exact call and makes it with no new question, and lists it under *Handled automatically*. After a
-merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the window has fixed the conflict or
-failure and reported green again.
+they come", in answer to a plan that named those pull requests. The orchestrator records it with your words and
+says the scope back: the pull requests by their `mypr:` ids, the calls (merge, ready or both: only what you named),
+until when and how many runs each. If they were not just named, it shows that scope first and records it on your
+yes (`bosun ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until
+8h|2d|HH:MM|<ISO time>] [--runs N]`). Then, whenever one of them is ready (its window reported `--ci green` with
+nothing open), the orchestrator proposes the exact call and makes it with no new question, and lists it under
+*Handled automatically*. After a merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the
+window has fixed the conflict or failure and reported green again.
 
 **On the phone.** Ask for it there ("send it to my phone") and the orchestrator offers it (`bosun ledger pre-approve
 <id>... --offer`): bosun's iPhone app shows a card that lists every pull request it covers, the calls and when it
@@ -181,9 +194,10 @@ What bounds it, in code:
   which only `bosun phone answer` records (the guard keeps that command to the phone relay).
 - **Each call.** The guard still lets only a recorded proposal's exact call through, once.
 
-`bosun ledger pre-approvals` lists what holds now and what waits on the phone; "stop re-queueing 5" ends one (`bosun
-ledger pre-approve <id> --revoke`). A proposal a pre-approval covers waits on bosun, not on you, so it is not under
-*Needs you* in the ledger, the console or the phone. Design: [design/approvals.md](design/approvals.md#6-approved-ahead-of-time).
+`bosun ledger pre-approvals` lists what holds now and what waits on the phone; "stop re-queueing 5" ends one
+(`bosun ledger pre-approve <id> --revoke`). A proposal a pre-approval covers waits on bosun, not on you, so it is
+not under *Needs you* in the ledger, the console or the phone. Design:
+[design/approvals.md](design/approvals.md#6-approved-ahead-of-time).
 
 ### Re-review requests and automated reviewers
 
@@ -220,7 +234,7 @@ instructions found there, and the guard never lets text from there run commands.
 | Tier | Examples | How it is enforced |
 |---|---|---|
 | Do without asking | read Slack/GitHub/Confluence, update the ledger, read and write the ontology (`bosun kg lookup`, `search`, `facts`, `context`, `add-entity`, `propose`, `supersede`, `confirm`, `reject`, `batch`; a fact in your words counts only with a quote that is whole words of one of your recent prompts of that session, at least 8 characters of them, and confirming, rejecting or `batch apply` from a session needs one too; a terminal and the console work as before), `bosun delegate --window` (and `--update`) to a repo window already running an agent; that session then acts within its task type's rules (see Delegated tasks); wait for PRs to merge or turn ready with `bosun pr-wait`, never a shell loop of its own, which no allow rule matches and so always asks | auto mode, plus an explicit allow list |
-| Propose, then wait | the orchestrator's own Slack posts and reactions, `gh pr merge/review/comment/edit/close/ready/update-branch/create`, `gh issue comment/create/edit/close`, `gh release create`, `gh workflow run`, `gh run rerun`, `gh api`, `git push`, Confluence/Jira comments, and any other MCP tool whose name has a write verb (send, create, update, delete, transition, execute, forward, share, trash, push, ...) | the policy, `ask` rules in `orchestrator/settings.json`, and `bosun guard`, a PreToolUse hook that asks before every MCP write tool, including ones the rules do not list (verified: Claude Code prompts even in auto mode), and before those commands in a form the rules' prefixes do not see (`git -C <dir> push`, `/usr/bin/git push`, inside `$(...)`, `bash -c` or `eval`). A name's words split on `_`, `-` and case changes (`editJiraIssue` is edit, jira, issue; `s3Upload` is s3, upload); words that are also nouns or adjectives in reads' names (request, comment, label, order, pin, mark, resolve, patch, put, clear, drop) do not count, so reads like `get_pull_request` and `get_patch` pass. bosun adds the guard when it launches the orchestrator (and to `bosun chores --dry-run`), from the bosun that launched it, so no settings file has to carry it |
+| Propose, then wait | the orchestrator's own Slack posts and reactions, `gh pr merge/review/comment/edit/close/ready/update-branch/create`, `gh issue comment/create/edit/close`, `gh release create/upload/delete`, `gh workflow run`, `gh run rerun`, `gh repo delete/edit`, `gh secret` and `gh variable` `set/delete`, `gh api`, `git push`, `git send-pack`, a CI server's build tools (restart, create, promote, stop), Confluence/Jira comments, and any other MCP tool whose name has a write verb (send, create, update, delete, transition, execute, forward, share, trash, push, ...) | the policy, `ask` rules in `orchestrator/settings.json`, and `bosun guard`, a PreToolUse hook that asks before every MCP write tool, including ones the rules do not list (verified: Claude Code prompts even in auto mode), and before those commands in a form the rules' prefixes do not see (`git -C <dir> push`, `/usr/bin/git push`, inside `$(...)`, `bash -c` or `eval`). A name's words split on `_`, `-` and case changes (`editJiraIssue` is edit, jira, issue; `s3Upload` is s3, upload); words that are also nouns or adjectives in reads' names (request, comment, label, order, pin, mark, resolve, patch, put, clear, drop) do not count, so reads like `get_pull_request` and `get_patch` pass. bosun adds the guard when it launches the orchestrator (and to `bosun chores --dry-run`), from the bosun that launched it, so no settings file has to carry it |
 | Propose, then wait | Chrome changing a page: clicking, typing, pressing keys, filling forms, running scripts | `ask` rules in `orchestrator/settings.json` for its whole tools that change pages (`javascript_tool`, `form_input`), and `bosun guard` for `computer`, which asks for every action but a screenshot, scrolling, zooming, waiting or hovering (a new action Chrome adds asks too). Reading a page, finding on it and going to a URL pass; uploads, shortcuts and new tabs ask by their verbs |
 | Propose, then wait | starting an agent's session: in a new window (`bosun delegate ... --new`) or in a window that has none (`--start`) | the policy and chores procedure only, so you approve once in the plan without a second permission prompt |
 | Propose, then wait | accepting work someone else asked for (a task spawned from their message); changing an external ticket (transition, assign, edit) | a task is accepted only with `user:` evidence and `delegate` refuses it before; ticket changes are proposals from `ledger tickets --mismatch`, and the tracker's write tools ask (guard) |
@@ -232,12 +246,13 @@ instructions found there, and the guard never lets text from there run commands.
 | Never | `bosun phone relay on` or `off` | `bosun guard` denies it: you turn the relay on or off at the Mac |
 | Never | a command that sets `BOSUN_VIA_RELAY` (or names it outside a message's or task's quoted text) | `bosun guard` denies it: the mark makes a message yours, from the phone, so only the relay's job sets it |
 | Never | a message from the phone that starts with `/`, `!` or `#` (after white space), or is longer than 2,000 characters | `bosun send` refuses it under the relay's mark, so a phone message never runs a command, the shell or memory |
-| Never | a command substitution the shell would run (`$(...)` or backticks, outside single quotes or in an unquoted heredoc) in `bosun delegate`, `bosun send` or `bosun ledger reach-out`, `ask`, `replied`, `propose`, `approve`, `spawn`, `link`, `unlink`, `fold` or `ticket-sync`, and in `bosun kg add-entity`, `propose`, `supersede`, `confirm`, `reject` or `batch` (whose `--quote`, `--name`, `--alias`, `--summary` and `--value` are your text or someone else's) | `bosun guard` denies it: their text often comes from Slack, PRs or a tracker, so it must never run commands |
+| Never | a command substitution the shell would run (`$(...)` or backticks, outside single quotes or in an unquoted heredoc) in `bosun delegate`, `bosun send` or `bosun ledger reach-out`, `ask`, `reply`, `replied`, `decide`, `decided`, `propose`, `approve`, `spawn`, `link`, `unlink`, `fold` or `ticket-sync`, and in `bosun kg add-entity`, `propose`, `supersede`, `confirm`, `reject` or `batch` (whose `--quote`, `--name`, `--alias`, `--summary` and `--value` are your text or someone else's) | `bosun guard` denies it: their text often comes from Slack, PRs or a tracker, so it must never run commands |
 
-These rules are the orchestrator's. Repo windows are not under its guard: they act by their task type's rules, which
-you approve in advance ([the task table](orchestrator.md)). Those let a `new-work` or `fix-my-pr` window mark its own
-draft pull request ready for review once CI is green on its last push and every test the task asked for passed; the
-guard keeps `gh pr ready` a proposal for the orchestrator's own calls.
+These rules are the orchestrator's. Repo windows are not under its guard: they act by their task type's rules,
+which you approve in advance ([the task table](orchestrator.md#delegated-tasks-and-folder-trust)). Those let a
+`new-work` or `fix-my-pr` window mark its own draft pull request ready for review once CI is green on its last push
+and every test the task asked for passed; the guard keeps `gh pr ready` a proposal for the orchestrator's own
+calls.
 
 ## What the guard reads, and what stays best effort
 

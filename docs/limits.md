@@ -26,35 +26,35 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
   `tests/sandbox.sh mac live claude` if you can.
 - **Codex's internals,** likewise, all in `lib/codex_state.py`: the session files in `~/.codex/sessions/`,
   `[projects]` in `~/.codex/config.toml`, the JSON of its `notify=` program and the screens `lib/pane_input.py`
-  reads. Verified on Codex 0.166.0. After a Codex update, check with `bosun doctor`, and with `tests/sandbox.sh mac
-  live codex` if you can.
+  reads. Verified on Codex 0.166.0 and 0.174.0. After a Codex update, check with `bosun doctor`, and with
+  `tests/sandbox.sh mac live codex` if you can.
 - **Codex and Antigravity windows** do not have everything a Claude Code window has, and the orchestrator needs
   Claude Code: see [the list](design/harnesses.md#what-windows-do-not-have-yet).
 - **Antigravity (`agy`) windows are a preview.** They are tested against a stand-in, in the smoke and Docker suites,
   but the live run on the real `agy` (`tests/sandbox.sh mac live agy`, which needs a person to sign in inside the
   throwaway VM) has not passed yet. They rely on `agy` internals that are not a public API, all in
   `lib/agy_state.py`: its hooks' JSON, its conversation files and `agy-sessions.json`'s source, the Keychain item of
-  its login, `~/.gemini/config/` and its screens. Verified on `agy` 1.5.5 (the VM), and its sessions on 1.5.13. Google has said nothing about another
-  program driving `agy` unattended, and an `agy` account has been reported suspended under its terms.
+  its login, `~/.gemini/config/` and its screens. Verified on `agy` 1.5.5 (the VM), and its sessions on 1.5.13.
+  Google has said nothing about another program driving `agy` unattended, and an `agy` account has been reported
+  suspended under its terms.
 - **What an `agy` window cannot do.** It runs repo git hooks nowhere: an approved commit would otherwise run the
   repo's own hook code outside `agy`'s sandbox, so checks that a pre-commit hook makes run in CI only. Its login
-  reaches only a desktop session, never ssh. A window starts only if `agy` has no MCP server its connectors list does
-  not name, the Antigravity app's included. It does not start when an `.agents/` in its folder or any folder above
-  it up to your home folder (or an `.agent/` or `.gemini/` below your home folder; your own `~/.gemini` and
-  `~/.agent` are never looked at) holds a link, a `plugins`, `*hooks*` or `mcp*` folder, or a file named like
-  `*hooks*`, `plugin.json`, `plugins.json`, `mcp*` or `settings*.json` (rules, skills and workflows are fine), whose hooks or servers
-  `agy` would run outside its sandbox, nor with a log folder (`BOSUN_LOG_DIR`) that has a space in its path. That
-  is checked when a window starts, not while it runs. bosun's plugin lets past `agy`'s sandbox only an allowlist
-  of exact `git`, `gh` and `bosun` command shapes, what the task files let a repo session do, since `agy` 1.5.13
-  takes such an approval as final (its own reviewer no longer looks), each as one command alone, never in a chain:
-  a push only of the branch checked out, and only of a branch that is the window's own (not on the remote yet, or
-  there by this clone's push with nobody's since, which bosun asks the remote live), never the default branch,
-  never one that another branch matches in another case, never one whose commits touch `.github/` or a symlink,
-  and never when your git config could send the push elsewhere than bosun checked (more than one URL, a pushurl,
-  any `url.*.insteadOf` or `pushInsteadOf`, an ssh command), so such a config leaves every push to `agy`; a fetch
-  or pull only of branches by name; a PR only as a draft, from a branch of its own already pushed; a review that
-  approves or comments; reads. Anything else is left to `agy`, so a push to a PR branch the window did not create
-  (a fix-my-pr on someone else's branch) waits for `agy`'s own review. Known limits of those approvals:
+  reaches only a desktop session, never ssh. A window starts only if `agy` has no MCP server its connectors list
+  does not name, the Antigravity app's included. It does not start when its folder, or one above it, holds hooks,
+  plugins or MCP settings that `agy` would run outside its sandbox ([the files it looks
+  for](configuration.md#running-repo-sessions-on-antigravity-a-preview)), nor with a log folder (`BOSUN_LOG_DIR`)
+  that has a space in its path. That is checked when a window starts, not while it runs. bosun's plugin lets past
+  `agy`'s sandbox only an allowlist of exact `git`, `gh` and `bosun` command shapes, what the task files let a repo
+  session do, since `agy` 1.5.13 takes such an approval as final (its own reviewer no longer looks), each as one
+  command alone, never in a chain: a push only of the branch checked out, and only of a branch that is the window's
+  own (not on the remote yet, or there by this clone's push with nobody's since, which bosun asks the remote live),
+  never the default branch, never one that another branch matches in another case, never one whose commits touch
+  `.github/` or a symlink, and never when your git config could send the push elsewhere than bosun checked (more
+  than one URL, a pushurl, any `url.*.insteadOf` or `pushInsteadOf`, an ssh command), so such a config leaves every
+  push to `agy`; a fetch or pull only of branches by name; a PR only as a draft, from a branch of its own already
+  pushed; a review that approves or comments; reads. Anything else is left to `agy`, so a push to a PR branch the
+  window did not create (a fix-my-pr on someone else's branch) waits for `agy`'s own review. Known limits of those
+  approvals:
   - A git config include (`include.path`, `includeIf`) that points at a file in the work tree lets the agent
     change the config an approved git command runs with, since it can write that file in its sandbox (the
     launch's own git settings outrank it only for the keys they set).
@@ -78,8 +78,9 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
 
 ## Starting work
 
-- **Every delegated task starts work in a repo window.** `bosun send --new` and `--start` each start an agent's
-  session, so the orchestrator proposes them for approval rather than running them itself.
+- **Opening a window for a task needs your approval.** `bosun send --new` and `--start` (and `bosun delegate` with
+  them) each start an agent's session, so the orchestrator proposes them rather than running them itself, even for
+  work you told it to do.
 - **A session you have open in your own terminal** cannot be started in tmux at the same time: `--start` then fails
   with "already running", and the orchestrator tells you rather than opening another window.
 
@@ -109,10 +110,11 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
 
 ## Updating
 
-- **There is no command to go back:** a failed update puts everything back by itself, and going back later is by
-  hand, to the version the update came from, and never past a `kg forget`
-  ([Going back](updating.md#going-back)).
-- It updates only to the newest release, or on the `main` channel the head of the branch the install follows.
+- **Going back is one step only.** A failed update puts everything back by itself. Later, `bosun update --back`
+  goes back to the version the last update came from, never further, and never past a `kg forget`, which deletes the
+  backups it may need ([Going back](updating.md#going-back)).
+- It updates only to the newest release, or on the `main` channel (or a branch `bosun update --branch` names) to the
+  head of the branch the install follows.
 - Its unit and smoke tests run on stand-ins (fake windows and launchd); the real runs are in the macOS VM
   (`tests/sandbox.sh mac work` and `live`: a working day updated mid-afternoon, the freeze on a year of data, the
   real Claude Code and Codex answering its prompts).

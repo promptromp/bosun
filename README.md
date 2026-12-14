@@ -104,9 +104,9 @@ asks first.
 
 On a Mac, an optional [menu bar app](docs/menu-bar-app.md) shows at a glance whether bosun is well, from
 login whatever the hour, and has Start and Stop, updates, the console and a Settings window (the schedule, starting
-at login) in its menu. An [iPhone app](docs/phone-app.md), in an early version that only its maintainer has
-through TestFlight, is where bosun will ask you things while you are away from the Mac: bosun's own side does not
-send to it yet.
+at login) in its menu. An [iPhone app](docs/phone-app.md) is where bosun asks you things while you are away from
+the Mac, through a relay you turn on with `bosun phone relay on`. It is an early version that only its maintainer
+has, through TestFlight.
 
 ## Status
 

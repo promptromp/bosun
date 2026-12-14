@@ -16,9 +16,10 @@ outside them is held: a prompt left open overnight alerts when your hours begin.
 <details class="note" markdown>
 <summary>How the DM is sent, and adding another destination</summary>
 
-Alerts go through `bosun alert`. The DM goes through a one-shot `claude -p` that may use only ToolSearch and Slack's
-send-message tool, in `dontAsk` mode with `--permission-prompts none`, so it cannot itself get stuck at a prompt,
-and that loads none of your plugins but the Slack plugin (a plugin's hook or skill could stop it before it sends).
+Alerts go through `bosun alert`. The DM goes through a one-shot `claude -p` (on `BOSUN_ALERT_MODEL`, `haiku`) that
+may use only ToolSearch and Slack's send-message tool, in `dontAsk` mode with `--permission-prompts none`, so it
+cannot itself get stuck at a prompt, and that loads none of your plugins but the Slack plugin (a plugin's hook or
+skill could stop it before it sends).
 With an `installed_plugins.json` that does not parse, nothing can tell which plugins to switch off: the notification
 has already gone out, and the DM is still tried with your plugins (its two-minute timeout bounds one that holds it
 up), with a warning in the log saying why.
@@ -41,7 +42,7 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `ledger-stuck` | A ledger item has been `delegated` to a repo window for `BOSUN_WATCHDOG_DELEGATED_HOURS` (8) awake hours without a report or a new hand-over | item and delegation |
 | `long-shell` | A background command has kept a Claude window in `shell` (its turn over, the command still running) for `BOSUN_LONG_SHELL_HOURS` (4) awake hours: check it is still wanted | episode (pid and since when) |
 | `learn` | With learning on: no learning run an hour after `BOSUN_LEARN_AT` on one of your days, or the run failed, crashed or runs past `BOSUN_LEARN_TIMEOUT_MINUTES` (30) | day (missing), run |
-| `events` | With events on: the check-in loop stopped delivering events for 10 minutes while it runs, or a delivery to the orchestrator failed | stall, day (failure) |
+| `events` | With events on: the check-in loop stopped delivering events for 10 minutes (or ten of its intervals, if longer) while it runs, or a delivery to the orchestrator failed | stall, day (failure) |
 | `slack-watch` | With the Slack watcher on: no watch started for two of its intervals while the check-in loop runs, three failed runs in a row, or the day's budget spent | stall, failure streak, day (budget) |
 | `spend-limit` | A Claude window, or one of its subagents in the last 12 hours, stopped on a usage limit; the alert names the window and the ledger items it holds | stop (window, pid and since when) |
 | `context-size` | A Claude window's conversation has re-read `BOSUN_CONTEXT_WARN_TOKENS` (300000) tokens or more a turn for a day | conversation (window and session) |
@@ -169,6 +170,7 @@ until <day> <time>".
 
 | Command | What it does |
 |---|---|
+| `bosun watchdog` | A run: check, record and alert (`--once`, the default; what the launchd job runs) |
 | `bosun watchdog --dry-run` | What a run would alert, changing no state |
 | `bosun watchdog --status` | Every check and its result now (also part of `bosun status`) |
 | `bosun watchdog --list` | The checks |

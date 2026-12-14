@@ -25,10 +25,10 @@ down to a narrow window, and refreshes when the ledger changes (checked every 15
 | Item | `#/item/<id>` | One item: its fields, hand-over, latest report, outreach, pending proposal, what you said about it, its lineage, links and history |
 | Sessions | `#/sessions` | A card per window, with its agent's status and the items it holds; below, **Health**: the watchdog's checks, the morning run, events, the Slack watcher, the login |
 | Stats | `#/stats?days=7\|30\|90` | Items opened and closed, pull requests merged, reviews, tasks, hand-overs, outreach, and bosun's own runs and spend |
+| Impact | `#/impact` | What bosun changed, week by week, against your own baseline ([below](#impact)) |
 | Improvements | `#/learning` | Learning's runs, every `learn:` proposal with its evidence and change, and the findings learning remembers |
 | Ontology | `#/knowledge` | The ontology: a briefing, a graph of everything, the raw cards and search, each entity's page, and the daily review (`#/knowledge/review`) |
 | Config | `#/library` | The files that steer bosun, read-only, with secrets masked |
-| Impact | `#/impact` | What bosun changed, week by week, against your own baseline ([below](#impact)) |
 
 <details class="note" markdown>
 <summary>Ledger, Needs you, and the item page</summary>
@@ -38,10 +38,13 @@ down to a narrow window, and refreshes when the ledger changes (checked every 15
   reports, and sorted by update, creation or kind. The filters live in the address, so a view can be bookmarked.
   Groups: *needs me* (a pending proposal, outreach whose message waits for approval, a proposed task, an open
   decision, a ticket that disagrees with our work), *waiting on someone* (my review or pull request with the other
-  side, outreach sent, open outreach or blockers, a decision not yet applied), *open* and *closed*; the default shows every open item, as `ledger list --open` does.
+  side, outreach sent, open outreach or blockers, a decision not yet applied), *open* and *closed*; the default
+  shows every open item, as `ledger list --open` does.
 - **Needs you**, above the list: windows waiting at a prompt, each pending proposal with its exact action, proposed
-  outreach, each open decision with its options (or that it takes your words) and the item it is for, and the items a ticket mismatch asks you to decide on (one entry per item, as the *needs me* group counts
-  them, with the tickets behind it).
+  outreach, each open decision with its options (or that it takes your words) and the item it is for, and the items
+  a ticket mismatch asks you to decide on (one entry per item, as the *needs me* group counts them, with the tickets
+  behind it). Below them, greyed and not counted, are the proposals you already said yes to: approved and not yet
+  carried out, covered by a pre-approval, or approved once a condition holds.
 - **Item page:** fields, hand-over, latest report, outreach (to whom, what went out, nudges, reply, how long it
   waited), the pending proposal, what you said about it in a repo window, the lineage tree and links (duplicates,
   folded into, blocked by, tracks, and their inverses) that go to other items, every web link in the item labelled
@@ -57,12 +60,12 @@ A card per window (`bosun sessions --json`): its kind, folder, model and effort,
 shell, waiting) and for how long, the items it holds, its active item and whether it works on it now, its last
 report, its login verdict, and the `tmux attach` command with a copy button.
 
-Below, **Health**: the watchdog's checks (as `watchdog --status` shows them; nothing is alerted or recorded), today's
-morning run and the last chores runs, the events dispatcher (deliveries in the last hour against `BOSUN_EVENTS_MAX_PER_HOUR`, and today's,
-events pending), the Slack watcher (last run, spend today against its daily cap, failures), the login (the last login
-check, windows answering only with login errors) and the feature switches (events, Slack watcher, learning: on or
-off). It never starts Claude, so whether the stored login works right now is left to `bosun status`. The view
-reloads every 15 seconds while visible.
+Below, **Health**: the watchdog's checks (as `watchdog --status` shows them; nothing is alerted or recorded),
+today's morning run and the last chores runs, the events dispatcher (deliveries in the last hour against
+`BOSUN_EVENTS_MAX_PER_HOUR`, and today's, events pending), the Slack watcher (last run, spend today against its
+daily cap, failures), the login (the last login check, windows answering only with login errors) and the feature
+switches (events, Slack watcher, learning: on or off). It never starts Claude, so whether the stored login works
+right now is left to `bosun status`. The view reloads every 15 seconds while visible.
 
 </details>
 

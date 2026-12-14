@@ -24,8 +24,16 @@ setting you give in the environment (`BOSUN_...=value bosun ...`) wins over the 
 key bosun does not read, with the one you most likely meant, and about a word where a number goes. A file bash
 cannot read is not read at all: commands stop and say which line ([If you get stuck](setup.md#if-you-get-stuck)).
 
-Your own policy and task rules for the orchestrator also go in this folder: see
-[Orchestrator](orchestrator.md#delegated-tasks-and-folder-trust).
+Your own additions to bosun's prompts and rules go in this folder too: `policy.md` and `tasks/` for the orchestrator
+([Orchestrator](orchestrator.md#delegated-tasks-and-folder-trust)), `effort.md` for the
+[effort policy](#effort-for-subagents-the-effort-policy), `learn.md` for [learning](learning.md#settings), and
+`workstreams.json` for [workstreams](orchestrator.md#workstreams-what-an-item-is-for).
+
+A few keys set where bosun works: `BOSUN_REPOS_DIR` (`~/Development`) is the folder the orchestrator runs in unless
+`BOSUN_ORCHESTRATOR_DIR` names another (a folder Claude Code already trusts), `BOSUN_ORCHESTRATOR` is its window's
+name (empty: no orchestrator), and `BOSUN_NETWORK_TIMEOUT` (120) is how many seconds the morning run waits for the
+network before it goes on without it, reporting it as a problem. `BOSUN_DRAIN_PROMPT` is the prompt a resumed or
+restarted window gets when it has work in flight ([Steady state](day.md#steady-state-the-session-already-exists)).
 
 ### Model and effort
 
@@ -65,9 +73,9 @@ over. `bosun init` and `bosun doctor` say which one is in use.
 Reviews and investigations are task types with `effort: policy`: a window that is already running runs them in a
 subagent and is sent the policy with the task, so a window started before it picks the same; a window opened for
 the task starts at its own effort. The subagent's prompt ends with its own rules from
-`orchestrator/tasks/_common.md`, word for word: it waits in the foreground and deletes no files. The orchestrator passes `bosun delegate --effort` (or `--model`) when you ask
-for a level or more depth, or when the policy calls for one the window would not pick by itself. Codex and
-Antigravity run delegated tasks at the window's own effort.
+`orchestrator/tasks/_common.md`, word for word: it waits in the foreground and deletes no files. The orchestrator
+passes `bosun delegate --effort` (or `--model`) when you ask for a level or more depth, or when the policy calls for
+one the window would not pick by itself. Codex and Antigravity run delegated tasks at the window's own effort.
 
 The policy picks effort for subagents only. A session's own effort is set when it starts, by the keys in the table
 above: `BOSUN_ORCHESTRATOR_EFFORT` for the orchestrator, `BOSUN_EFFORT` for the repo windows, whose own
@@ -208,8 +216,9 @@ bosun's own orchestrator plugin always loads. A plugin one of whose servers the 
 (`plugin:acme-slack:slack`) stays on, so a connector never breaks for it, and so does one your orchestrator
 settings file (`BOSUN_ORCHESTRATOR_SETTINGS`) enables. The launch switches the others off with a
 `false` for each in its `--settings`, which outranks your own, the project's and the local settings, but not managed
-settings: a plugin those force on loads anyway, and the launch logs it. A name no plugin has is left out and logged, as is a settings file that does not parse; an
-`installed_plugins.json` that does not parse keeps a window with a list from starting.
+settings: a plugin those force on loads anyway, and the launch logs it. A name no plugin has is left out and logged,
+as is a settings file that does not parse; an `installed_plugins.json` that does not parse keeps a window with a list
+from starting.
 On Codex a list other than `all` switches every plugin off (Codex cannot keep some and not others); an Antigravity
 window with one does not start. `bosun doctor` has a line for each window: all of yours, or none or the ones it
 keeps, how many it switches off, and what it keeps for its connectors. An install from before this setting keeps
@@ -232,8 +241,8 @@ to cap the CPU of a window and what it starts, so windows still share the cores 
 does nothing for the disk or the kernel's own work. Measured on a 12-core Mac with three test suites running at
 once, each with a worker per core (load about 160): at nice 10 rather than 0, a piece of work at normal priority
 took 16 s instead of 25 (2 s on a quiet Mac), and `bosun status` 14 s instead of 19. Under load that is all
-computation, the same work took 0.23 s instead of 1.55. It helps; it does not make a Mac that busy feel idle. bosun's own test suites also take [CPU slots](development.md#cpu-slots), which limit
-how many workers run at once.
+computation, the same work took 0.23 s instead of 1.55. It helps; it does not make a Mac that busy feel idle.
+bosun's own test suites also take [CPU slots](development.md#cpu-slots), which limit how many workers run at once.
 
 The jobs that start bosun (the morning run, Start from the menu bar app or the phone, the start at login) run as
 launchd's `Interactive` class, so that bosun's tmux server, and with it every window, runs as if you had started
@@ -258,11 +267,11 @@ to the ledger.
     Codex 0.174 runs commands in a second program, its code-mode host. Homebrew marks Codex's programs as
     downloaded, and macOS holds a marked program's first launch from a bosun window, most likely for a prompt on the
     screen: in a test Mac, every command of that window failed with `code-mode host timed out`, and a marked `codex`,
-    as an upgrade leaves it, did not start at all. So before a Codex window starts, bosun takes the mark off Codex's programs, each
-    only once `codesign` confirms that Apple notarized it for the team that signed `codex`. A program it cannot
-    confirm keeps its mark, and `bosun doctor` warns. `BOSUN_CLEAR_DOWNLOAD_MARKS=0` in `bosun.env` leaves the marks;
-    then have Codex run one command in your terminal (`codex "run: echo ok"`) after each install or upgrade, and
-    answer macOS if it asks. Codex's own installer marks nothing. More:
+    as an upgrade leaves it, did not start at all. So before a Codex window starts, bosun takes the mark off Codex's
+    programs, each only once `codesign` confirms that Apple notarized it for the team that signed `codex`. A
+    program it cannot confirm keeps its mark, and `bosun doctor` warns. `BOSUN_CLEAR_DOWNLOAD_MARKS=0` in
+    `bosun.env` leaves the marks; then have Codex run one command in your terminal (`codex "run: echo ok"`) after
+    each install or upgrade, and answer macOS if it asks. Codex's own installer marks nothing. More:
     [design/harnesses.md](design/harnesses.md#the-code-mode-hosts-first-launch).
 
 2. Choose it. `bosun init` asks once Codex is installed and logged in (and recommends it if you use it more than
@@ -321,21 +330,18 @@ What an `agy` window does:
 - When the first `agy` window starts, bosun installs a small plugin of its own into `agy`. It is recorded, and
   `bosun uninstall` takes it back. In a bosun window the plugin lets exactly allow-listed `git`, `gh` and `bosun`
   commands run past `agy`'s sandbox, so that pushes and `gh` work; every other command is left to `agy`. Since
-  `agy` 1.5.13 such an approval is final (`agy`'s own reviewer no longer looks at it), so the list is an allowlist
-  of exact shapes, each a command alone (never in a `&&` or `;` chain), what the task files let a repo session
-  do: a push only of the branch checked out
-  (`git push [-u] origin <branch>`), only of a branch that is the window's own (not on the remote yet, or pushed
-  there by this clone with nobody's push since, which bosun asks the remote live), never the default branch, and
-  never one whose commits change workflows; a PR only as a draft from such a branch, already pushed
-  (`gh pr create --draft --head <branch>`); a review that approves or comments; reads. A push to a PR branch the
-  window did not create is left to `agy`'s own review, and so is every push in a repo whose git config could send
-  it elsewhere than bosun checks (more than one URL, a pushurl, a `url.*.insteadOf` or `pushInsteadOf`, an ssh
-  command). In your own `agy` sessions the plugin does nothing.
+  `agy` 1.5.13 such an approval is final (`agy`'s own reviewer no longer looks at it), so the list holds only exact
+  shapes of what the task files let a repo session do, each a command alone: a push of the window's own branch
+  (`git push [-u] origin <branch>`, never the default branch), a draft PR from it once pushed
+  (`gh pr create --draft --head <branch>`), a review that approves or comments, and reads. A push to a PR branch
+  the window did not create is left to `agy`'s own review. [Known limits](limits.md#the-agents) has every rule of
+  the list and what it still lets through. In your own `agy` sessions the plugin does nothing.
 - A window is refused when an `.agents/` in its folder, or in any folder above it up to your home folder (or an
-  `.agent/` or `.gemini/` below your home folder; your own `~/.gemini` is never looked at), holds a link, a
-  `plugins`, `*hooks*` or `mcp*` folder, or a file named like `*hooks*`, `plugin.json`, `plugins.json`, `mcp*` or
-  `settings*.json`: `agy` would run such hooks outside its sandbox, or start such servers, at every start. Rules,
-  skills and workflows there are fine. This is checked when a window starts, not while it runs.
+  `.agent/` or `.gemini/` below your home folder; your own `~/.gemini` and `~/.agent` are never looked at), holds a
+  link, a `plugins`, `*hooks*` or `mcp*` folder, or a file named like `*hooks*`, `plugin.json`, `plugins.json`,
+  `mcp*` or `settings*.json`: `agy` would run such hooks outside its sandbox, or start such servers, at every start.
+  Rules, skills and workflows there are fine. This is checked when a window starts, not while it runs. A window also
+  does not start while bosun's log folder (`BOSUN_LOG_DIR`) has a space in its path.
 - Repo git hooks do not run in an `agy` window: an approved commit would otherwise run the repo's own hook code
   outside the sandbox. Pre-commit-style checks therefore run in CI only.
 - Its status comes from `agy`'s hooks and, while a window is busy, from its screen (Esc, and `agy`'s dialogs).
@@ -521,11 +527,14 @@ twice. On a disk without them (exFAT, some network shares), writes stop and say 
 | `started-<session>` | When `bosun start` last made the session. On a day no morning run is owed, as on install day, the watchdog watches the session from then |
 | `login.json` | The last Claude Code login check |
 | `claude-sessions.json` (and its lock) | Which Claude Code conversation each window's conversation name stands for: only the ones bosun started, or kept once from an older bosun ([How sessions are resumed](day.md#how-sessions-are-resumed)) |
-| `codex-sessions.json` | Which Codex session each window's name stands for |
+| `codex-sessions.json`, `agy-sessions.json`, `agy/` | Which Codex or Antigravity session each window's name stands for, and a status file per `agy` window |
+| `adopted.json` | The conversations of yours that [`bosun adopt`](commands.md#adopting-a-conversation-of-yours) handed a window |
 | `connectors.json` | What `claude mcp list` last showed for the connectors a list names, for a launch whose lookup fails |
 | `agent-changes.json` (and its locks) | What bosun changed in the agents' own files, the worktrees folders it made and those it copied `delegate --attach` files into, so that `bosun uninstall` takes back only that |
 | `signals/` | What Claude Code's hooks reported per window ([Signals](design/signals.md)) |
-| `conversations/`, `prompts/`, `launches/` | A repo window's current conversation after a fresh start, each start's first prompt, and what each window was last launched with (so an update can tell which need a restart) |
+| `conversations/`, `prompts/`, `launches/` | A repo window's current conversation after a fresh start, each start's first prompt, and what each window was last launched with (so an update can tell which need a restart) and its launch's last error |
+| `worktree-prune.json` | The morning's offer to remove the [worktrees that are done](day.md#worktrees-that-are-done), and what your answer did |
+| `relay/`, `phone-slow.json`, `phone-attachments/`, `decide/` | The [phone relay](phone-app.md#the-relay)'s state, what the phone's report learns slowly (a newer bosun, the wake), photos sent from the phone (kept until 14 days after their item ends), and the phone's answers while a window's hook waits for one |
 | `console/token`, `console/running.lock` | The console's access token, and a lock held while a console runs |
 | `update.json`, `update.lock`, `update/` | The last `bosun update`'s record, its lock, and the windows' notes to it |
 | `backups/<time>-<from>-<to>/` | What `bosun update` backed up before it changed anything, with its `manifest.json` and `summary.md`, the last 3 kept |
@@ -550,6 +559,7 @@ bosun's background work runs as launchd jobs in your login session, named after 
 | `<label>.tmux` | No schedule: `bosun start` kickstarts it when it finds no tmux server, so that the server and every window are launchd's, and do not end with the terminal app you started bosun from ([The tmux server](design/tmux-server.md)) |
 | `<label>.now` | No schedule: `bosun morning --now --background` (the menu bar app's Start) starts it, so that launchd, not the caller, is the parent of what the morning run starts |
 | `<label>.app` | Opens the menu bar app at login, while Open at Login is on (`bosun app login on`) |
+| `<label>.relay` | The [phone relay](phone-app.md#setting-up-the-mac), kept running while it is on (`bosun phone relay on`, until `relay off`) |
 
 Reloading the jobs (an update, `install.sh`) makes launchd run the login job too; a marker the reload leaves
 (`login-reload` in the state folder) tells that run it is not a login.
