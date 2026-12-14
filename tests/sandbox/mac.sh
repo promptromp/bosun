@@ -8,7 +8,8 @@
 # A real, throwaway Mac: macOS in a Tart VM on this machine, for what the Docker sandbox cannot show.
 # Each run clones a base image, which takes no time and no disk, and deletes the clone afterwards.
 #   setup   pull the image (about 29 GB) and prepare the two base images: bosun-mac-new, a new Mac (no
-#           Homebrew, no Apple tools), and bosun-mac-dev, a developer's Mac (the same with Homebrew)
+#           Homebrew, no Apple tools), and bosun-mac-dev, a developer's Mac (the same with Homebrew, and the Tart
+#           Guest Agent, which shares the clipboard with a clone's window; run setup again to add it to an older one)
 #   run     on a clone of the developer's Mac: this checkout's installer on the default releases (its origin
 #           has a release tag), real launchd, the console's job, `bosun quit`, an update to the next release,
 #           a real wake schedule and uninstall (tests/install_e2e.sh). --from-nothing: on the new Mac instead.
@@ -66,6 +67,15 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 IMAGE="ghcr.io/cirruslabs/macos-golden-gate-vanilla:latest"
+# The Tart Guest Agent, which shares the clipboard between this Mac and a clone's window (tart run shares it by
+# default, but a macOS guest needs the agent running as a global LaunchAgent) and runs `tart exec`. Cirrus Labs'
+# -base images ship it, with Homebrew, gh, node, awscli and more, which a new Mac must not have: so the vanilla
+# image, and setup adds only the agent, only to the developer's Mac. Pinned: its release and the archive's SHA-256.
+GUEST_AGENT_VERSION="0.16.0"
+GUEST_AGENT_SHA256="eba1075696c9ef92fd9da6a7d66e2fcaf999f12ea313d83630dea994cfbc459d" # pragma: allowlist secret
+GUEST_AGENT_URL="https://github.com/openai/tart-guest-agent/releases/download/v$GUEST_AGENT_VERSION/tart-guest-agent-darwin-all.tar.gz"
+GUEST_AGENT="/usr/local/bin/tart-guest-agent"
+GUEST_AGENT_LABEL="org.cirruslabs.tart-guest-agent"
 NEW_MAC="bosun-mac-new"
 DEV_MAC="bosun-mac-dev"
 CLONE="bosun-mac-run-$$"
@@ -127,10 +137,13 @@ to_vm() { # <vm> <local file> <remote path>
 
 # Without sound (--no-audio): no test needs it, and the VM's sound device waits on the Mac's audio service. Once
 # that service had restarted, every boot hung before the guest started: no IP, and nothing in tart's output.
+# The clipboard is shared only with a clone that has a window (a person at it): a run with --no-graphics gets
+# --no-clipboard, so that what you copy here never reaches a clone where a suite or a real agent runs on its own.
 boot() { # <vm> [tart run flags...]: start it and wait for ssh
-  local vm="$1" deadline=$((SECONDS + BOOT_SECONDS))
+  local vm="$1" deadline=$((SECONDS + BOOT_SECONDS)) clipboard=()
   shift
-  tart run --no-audio "$@" "$vm" >"$WORK/run.log" 2>&1 &
+  case " $* " in *" --no-graphics "*) clipboard=(--no-clipboard) ;; esac
+  tart run --no-audio ${clipboard[@]+"${clipboard[@]}"} "$@" "$vm" >"$WORK/run.log" 2>&1 &
   VM_PID=$!
   tart ip "$vm" --wait "$BOOT_SECONDS" >/dev/null 2>&1 || boot_failed "$vm got no IP address"
   until logged_in "$vm"; do
@@ -157,6 +170,11 @@ stop() { # <vm>
 
 need_tart() {
   command -v tart >/dev/null || die "needs Tart: brew install openai/tools/tart"
+  # The help read whole first: grep -q stops reading at its match, and under pipefail tart's SIGPIPE fails the pipe.
+  case "$(tart run --help 2>/dev/null)" in
+    *--no-clipboard*) ;;
+    *) die "needs a newer Tart (with run --no-clipboard): brew upgrade tart" ;;
+  esac
 }
 
 # ---- which parts a run runs (tools/vm_select.py; see the header) ----
@@ -247,7 +265,75 @@ setup() {
       die "Homebrew did not install"
     stop "$DEV_MAC"
   fi
+  guest_agent_on "$DEV_MAC"
   say "ready: $NEW_MAC, $DEV_MAC"
+}
+
+# The guest agent on <vm> (see GUEST_AGENT_VERSION), added to an image made before it too: booted to look, and
+# installed when it is not this version, then checked running in the desktop session's launchd domain. In a clone
+# booted with --no-clipboard its log gets "failed to initialize vdagent" every 16 seconds or so: expected (about 17 KB
+# in an app run), its RPC part (tart exec) runs all the same.
+guest_agent_on() { # <vm>
+  boot "$1" --no-graphics
+  if in_vm "$1" "test -f /Library/LaunchAgents/$GUEST_AGENT_LABEL.plist && $GUEST_AGENT --version 2>&1 | grep -qF $GUEST_AGENT_VERSION"; then
+    say "$1 has the Tart Guest Agent $GUEST_AGENT_VERSION"
+  else
+    say "adding the Tart Guest Agent $GUEST_AGENT_VERSION to $1 (the clipboard between this Mac and a clone's window)"
+    install_guest_agent "$1" || die "the Tart Guest Agent did not install in $1"
+  fi
+  in_vm "$1" "launchctl print \"gui/\$(id -u)/$GUEST_AGENT_LABEL\" | grep -q 'state = running'" ||
+    die "the Tart Guest Agent is not running in $1 (its log: /tmp/tart-guest-agent.log there)"
+  stop "$1"
+}
+
+# The release's archive, checked against its pinned SHA-256 here, its program root's in /usr/local/bin (not
+# Homebrew's folder, which is the Mac's own Homebrew's), and Cirrus Labs' LaunchAgent for it (their images' plist,
+# data/tart-guest-agent.plist in cirruslabs/macos-image-templates, with that path): --run-agent, the clipboard
+# and `tart exec`. Not their daemon, which only grows a disk whose recovery partition was removed.
+install_guest_agent() { # <vm>, booted
+  local plist="/Library/LaunchAgents/$GUEST_AGENT_LABEL.plist"
+  curl -fsSL -o "$WORK/guest-agent.tgz" "$GUEST_AGENT_URL" || return 1
+  [ "$(shasum -a 256 "$WORK/guest-agent.tgz" | cut -d' ' -f1)" = "$GUEST_AGENT_SHA256" ] ||
+    { say "the Tart Guest Agent's archive is not the one pinned (GUEST_AGENT_SHA256)" && return 1; }
+  tar -xzf "$WORK/guest-agent.tgz" -C "$WORK" tart-guest-agent || return 1
+  guest_agent_plist >"$WORK/guest-agent.plist"
+  to_vm "$1" "$WORK/tart-guest-agent" tart-guest-agent && to_vm "$1" "$WORK/guest-agent.plist" guest-agent.plist &&
+    in_vm "$1" "sudo mkdir -p ${GUEST_AGENT%/*} && sudo install -o root -g wheel -m 755 tart-guest-agent $GUEST_AGENT &&
+      sudo install -o root -g wheel -m 644 guest-agent.plist $plist && rm tart-guest-agent guest-agent.plist &&
+      { launchctl bootout \"gui/\$(id -u)/$GUEST_AGENT_LABEL\" 2>/dev/null; launchctl bootstrap \"gui/\$(id -u)\" $plist; }"
+}
+
+guest_agent_plist() {
+  cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$GUEST_AGENT_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$GUEST_AGENT</string>
+    <string>--run-agent</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/bin:/usr/bin:/usr/sbin:/usr/local/bin:/opt/homebrew/bin</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>/Users/admin</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/tart-guest-agent.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/tart-guest-agent.log</string>
+</dict>
+</plist>
+PLIST
 }
 
 # This checkout as it is now, also what is not committed, as a git bundle a new Mac can clone. A

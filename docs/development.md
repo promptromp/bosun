@@ -438,7 +438,8 @@ Gatekeeper's assessments off, which the test turns on for its `spctl` check.
 
 ```bash
 brew install openai/tools/tart
-tests/sandbox.sh mac setup                # once: pulls the image (6 minutes) and prepares the bases (4)
+tests/sandbox.sh mac setup                # once: pulls the image (6 minutes) and prepares the bases (4); again
+                                          # after an update of the Tart Guest Agent's pin, to add it (2)
 tests/sandbox.sh mac run                  # on a developer's Mac: Homebrew is already there
 tests/sandbox.sh mac run --from-nothing   # on a new Mac: no Homebrew, no Apple tools
 tests/sandbox.sh mac work                 # a week of work, through two updates: see below
@@ -455,6 +456,14 @@ tests/sandbox.sh mac --changed main --list  # which parts of each suite your cha
 If Homebrew refuses the tap, it wants to be told you trust it. These two are enough, not the whole tap:
 `brew trust --formula openai/tools/tart openai/tools/softnet`.
 
+- **Copy and paste work in a clone's window.** Tart shares the clipboard, but a macOS guest needs the
+  [Tart Guest Agent](https://github.com/cirruslabs/tart-guest-agent) running in it. Cirrus Labs' `-base` images
+  ship it with Homebrew, `gh`, Node and more, which would make `bosun-mac-new` no new Mac, so the sandbox keeps the
+  vanilla image and `mac setup` adds only the agent, only to `bosun-mac-dev`: the release pinned in `mac.sh` (its
+  version and SHA-256), in `/usr/local/bin`, with Cirrus Labs' LaunchAgent. On an image made before, `mac setup`
+  adds it. The clipboard is shared only with a clone that has a window (`live agy`, `shell`, `try`): a run without
+  one gets `--no-clipboard`, so what you copy never reaches a clone where a suite or a real agent runs alone. A
+  `--from-nothing` run has neither, as a new Mac has not.
 - **It costs disk once.** The image is about 29 GB to download and takes about 33 GB; a clone takes no
   time and no space until it writes, so keep 10 GB or so free for a run. `du` double-counts clones:
   trust `df`.

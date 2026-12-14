@@ -395,7 +395,9 @@ throwaway container. Design note: [docs/design/init.md](docs/design/init.md).
 the install on a throwaway Mac in a Tart VM, and the Install workflow on a clean GitHub macOS runner. Since
 2026-12-08 the folders a VM suite keeps on this Mac for a run's screens and pictures
 (`~/Library/Logs/bosun-sandbox/<suite>-<when>`, about 18 MB a run) are pruned to the newest five before each run
-(`tools/sandbox_keep.py`).
+(`tools/sandbox_keep.py`). Since 2026-12-14 copy and paste work between this Mac and a clone's window (an `agy`
+sign-in in `live agy` had timed out without them): `mac setup` adds the Tart Guest Agent, pinned, to
+`bosun-mac-dev` only, so the new Mac stays one, and a clone without a window gets no clipboard.
 
 **Done (2026-12-08): the wizard walked on a real Mac.** The `run` suite's `wizard` part takes bosun off, then
 walks `curl | sh`'s `bosun init` in a real terminal (in the VM, Terminal.app on the clone's desktop; on CI's runner a
