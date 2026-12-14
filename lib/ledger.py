@@ -34,6 +34,7 @@ import compact_context
 import decisions
 import event_model
 import events
+import findings
 import ledger_changes
 import lineage
 import projects
@@ -1642,6 +1643,9 @@ def applied_hint(ledger: Ledger, item: Item) -> str:
     )
 
 
+MAX_FINDINGS_NOTE = 2000  # a note of what keep-findings kept, cut to this
+
+
 def check_one_line(option: str, value: str, limit: int) -> None:
     if not value.strip() or "\n" in value or len(value) > limit:
         raise LedgerError(
@@ -1676,14 +1680,51 @@ def cmd_report(args: argparse.Namespace) -> str:
             moved += close_review_outreach(ledger, item, args.state)
         item["fields"].update(fields)
         window = (item.get("delegation") or {}).get("window")
-        report = {"at": now(), "summary": args.summary, "results": args.result or [], "open": args.open or ""}
+        kept = findings.kept_results(STORE.state_dir, args.id, args.result or [], Path.cwd())
+        report = {"at": now(), "summary": args.summary, "results": kept.results, "open": args.open or ""}
         ci = {"ci": args.ci} if args.ci else {}
         item["report"] = {**report, **ci, "window": window}
         record(
             item, "report", args.summary, results=report["results"], open=report["open"], window=window, **ci
         )
     emit("report", args.id, window or "", args.summary, report_detail(report, args.ci))
-    return f"ok: report recorded on {args.id}" + (f"; {moved}" if moved else "")
+    done = f"ok: report recorded on {args.id}" + (f"; {moved}" if moved else "")
+    return "\n".join([done, *kept.lines()])
+
+
+def keep_item_findings(item: Item, state_dir: Path, home: Path) -> list[str]:
+    """The files <item>'s reports named, kept (findings.py) where a report from before reports kept them left
+    them: its latest report's results then name the copies, and a note says what was kept."""
+    made: list[str] = []
+    left: list[str] = []
+    report = item.get("report")
+    reports = [entry for entry in item.get("history") or [] if entry.get("event") == "report"]
+    for entry in [report, *reports] if isinstance(report, dict) else reports:
+        if not entry.get("results"):
+            continue
+        kept = findings.kept_results(state_dir, item["id"], entry["results"], home, home, once=True)
+        if entry is report:
+            report["results"] = kept.results
+        made += kept.made_lines()
+        left += kept.left
+    if made:
+        # A note that changes nothing the item says: its time of change stays (ledger prune, the phone's
+        # "closed in the last day").
+        updated_at = item.get("updated_at")
+        record(item, "note", "; ".join(made)[:MAX_FINDINGS_NOTE])
+        item["updated_at"] = updated_at
+    return [f"{item['id']}: {line}" for line in made + sorted(set(left))]
+
+
+def cmd_keep_findings(args: argparse.Namespace) -> str:
+    """A copy kept of each file a report named before reports kept them (`bosun worktrees offer` runs it
+    first, so that a worktree held only by such a file may go)."""
+    del args
+    said: list[str] = []
+    with locked_ledger(write=True) as ledger:
+        for item in ledger["items"].values():
+            said += keep_item_findings(item, STORE.state_dir, Path.home())
+    return "\n".join(said) or "ok: every file a report named is kept already, or is no local file"
 
 
 def report_detail(report: Mapping[str, Any], ci: str | None) -> str:
@@ -5544,6 +5585,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
         ],
     ),
     "reports": (cmd_reports, [(("--since",), {})]),
+    "keep-findings": (cmd_keep_findings, []),
     "delegation": (cmd_delegation, [(("id",), {})]),
     "said": (
         cmd_said,

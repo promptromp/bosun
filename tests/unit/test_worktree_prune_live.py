@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import findings
 import worktree_prune as wp
 import worktree_prune_live as live
 
@@ -81,6 +82,7 @@ class WorktreesCase(unittest.TestCase):
             [(str(self.repo), str(self.folder))], [], RULES, runner=self.fakes, measure=lambda _p: 2 * 10**9
         )
         self.ledger = live.Ledger("bosun", runner=self.fakes)
+        self.world.state_dir = self.state_dir
 
     def branch(self, name: str, state: str = wp.MERGED, pushed: bool = True) -> Path:
         """A worktree on a new branch with one commit, and its pull request in <state>."""
@@ -115,6 +117,7 @@ class WorktreesCase(unittest.TestCase):
 
     def verdicts(self) -> dict[str, tuple[bool, str]]:
         self.world.cwds = None
+        self.world.kept = None
         return {
             Path(v.worktree.path).name: (v.removable, v.why)
             for v in wp.plan(live.read_all(self.world), RULES)
@@ -241,6 +244,74 @@ class OfferAndApplyTest(WorktreesCase):
         with live.locked_state(self.state_dir):
             said = live.apply(self.world, self.ledger, self.state_dir, TODAY, wait=False)
         self.assertEqual(said, "another bosun worktrees runs: next time")
+
+
+class KeptFindingsTest(OfferAndApplyTest):
+    """A worktree held only by files bosun keeps a copy of (lib/findings.py) may go, and they go with it."""
+
+    def keep(self, path: Path) -> Path:
+        kept = findings.kept_results(
+            self.state_dir, "task:2026-01-05/ab12cd", [str(path)], path.parent, path.parent
+        )
+        return Path(kept.results[0])
+
+    def test_a_file_with_a_copy_does_not_hold_the_worktree_and_goes_with_it(self) -> None:
+        done = self.branch("done")
+        (done / "findings-ab12cd.md").write_text("what I found\n")
+        self.assertEqual(self.verdicts()["done"], (False, "1 uncommitted or untracked file"))
+        copy = self.keep(done / "findings-ab12cd.md")
+        self.assertEqual(
+            self.verdicts()["done"],
+            (True, "pull request #1 merged; 1 file bosun keeps a copy of goes with it"),
+        )
+        self.offer()
+        self.answer(wp.REMOVE)
+        self.assertIn("bosun removed 1 worktree", self.apply())
+        self.assertFalse(done.exists())
+        self.assertEqual(copy.read_text(), "what I found\n")
+
+    def test_any_other_file_still_holds_it(self) -> None:
+        done = self.branch("done")
+        (done / "findings-ab12cd.md").write_text("what I found\n")
+        self.keep(done / "findings-ab12cd.md")
+        (done / "notes.md").write_text("not reported\n")
+        self.assertEqual(self.verdicts()["done"], (False, "1 uncommitted or untracked file"))
+
+    def test_a_file_changed_after_its_copy_holds_it_again(self) -> None:
+        done = self.branch("done")
+        (done / "findings-ab12cd.md").write_text("what I found\n")
+        self.keep(done / "findings-ab12cd.md")
+        self.offer()
+        (done / "findings-ab12cd.md").write_text("what I found, and more\n")
+        self.answer(wp.REMOVE)
+        self.world.kept = None
+        said = self.apply()
+        self.assertIn("kept 1 that changed since the offer", said)
+        self.assertEqual((done / "findings-ab12cd.md").read_text(), "what I found, and more\n")
+
+    def test_discarding_compares_each_file_with_its_copy_again(self) -> None:
+        done = self.branch("done")
+        (done / "findings-ab12cd.md").write_text("what I found\n")
+        self.keep(done / "findings-ab12cd.md")
+        [verdict] = [v for v in wp.plan(live.read_all(self.world), RULES) if v.removable]
+        (done / "findings-ab12cd.md").write_text("changed under us\n")
+        self.assertEqual(
+            live.discard_kept(self.world, verdict), "findings-ab12cd.md changed since bosun kept its copy"
+        )
+        self.assertTrue((done / "findings-ab12cd.md").exists())
+
+    def test_the_offer_first_keeps_what_reports_named(self) -> None:
+        self.offer()
+        self.assertIn(["bosun", "ledger", "keep-findings"], self.fakes.calls)
+
+
+class StatusEntriesTest(unittest.TestCase):
+    def test_a_rename_s_origin_is_no_entry_of_its_own(self) -> None:
+        out = "R  new.md\0old.md\0?? findings.md\0 M lib/a.py\0?? build/\0"
+        self.assertEqual(
+            live.status_entries(out),
+            [("R ", "new.md"), ("??", "findings.md"), (" M", "lib/a.py"), ("??", "build/")],
+        )
 
 
 if __name__ == "__main__":

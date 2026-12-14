@@ -541,7 +541,9 @@ not 1, with a line on how to have the watchdog watch the app.
 
 `list`, `show`, `upsert`, `transition`, `note`, `reply` (the orchestrator's line in the phone's thread of an item you
 composed there), `report` and `reports` (repo windows' outcomes, with `--ci` the CI status of a pushed pull request;
-`--since` lists every one, with what you said in the window), `delegation` (where an item was handed over, and
+`--since` lists every one, with what you said in the window; a file a report names is
+[kept in bosun's state folder](ledger.md#handing-work-to-an-agent-and-hearing-back), and `keep-findings` keeps
+those earlier reports named), `delegation` (where an item was handed over, and
 whether its window is working on it), `said` (what you typed in repo windows), `working` and `idle` (which item a
 window works on), `in-flight` (whether a window holds work), `compact-context` (what a window gets back after
 compaction), `record-delegation`, `record-update` and `record-move` (used by `bosun delegate`), `seen`,

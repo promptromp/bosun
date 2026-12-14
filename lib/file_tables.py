@@ -50,6 +50,9 @@ STATE_FILES = (
     ("ledger.json.bak", LEDGER),
     ("ledger.md", LEDGER),
     ("learn", LEDGER),  # what learning found and what you decided, which a later run goes by
+    # The files reports named, kept so that they outlive their worktree (lib/findings.py): the ledger's
+    # reports name these copies, so they go and stay with it.
+    ("findings", LEDGER),
     ("config-history.jsonl", LEDGER),  # each change `bosun config` made to the config, and whose yes it had
     # The update's backups (lib/update_backups.py): each holds the whole ledger and knowledge base, so they
     # go when either is deleted (wanted_gone). A deletion of a person deletes them all.
