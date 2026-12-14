@@ -87,6 +87,18 @@ agy_keychain_in_desktop() { gui_do security find-generic-password -s gemini >/de
 agy_onboarded() { jq -e '.onboardingComplete == true' "$AGY_HOME/antigravity-cli/cache/onboarding.json" >/dev/null 2>&1; }
 agy_signed_in() { agy_onboarded && { agy_keychain_over_ssh || agy_keychain_in_desktop; }; }
 
+# On a Gemini API key (mac.sh's E2E_AGY_KEY=1, from the Keychain): no person signs in, and agy has no Remote Control.
+AGY_KEY="${E2E_AGY_KEY:-0}"
+agy_key_login() {
+  echo "Antigravity on a Gemini API key: nobody signs in"
+  check "the key is in the environment, and agy's settings name the Gemini API" bash -c '[ -n "${GEMINI_API_KEY:-}" ] && jq -e ".modelProvider == \"gemini\"" "$1/antigravity-cli/settings.json" >/dev/null' _ "$AGY_HOME"
+  check "bosun takes it for agy's login" python3 "$ROOT/lib/agy_state.py" logged-in
+  check "agy -p answers on the key" bash -c 'cd "$HOME" && agy -p "Reply with just the word noted, in capital letters" --print-timeout 180s >"$1" 2>&1 && grep -q NOTED "$1" || { tail -5 "$1"; exit 1; }' _ "$OUT/key-p.txt"
+  fact agy-login-status "agy login --status exits $(agy login --status </dev/null >/dev/null 2>&1 && echo 0 || echo "$?")"
+  fact agy-onboarding "$(agy_onboarded && echo "onboarding recorded as done" || echo "no onboarding record")"
+  fact agy-version "$(agy --version 2>&1 | head -1)"
+}
+
 agy_wait_for_sign_in() {
   local deadline=$((SECONDS + SIGN_IN_SECONDS)) noted=$SECONDS
   until agy_signed_in; do
@@ -359,7 +371,12 @@ agy_first_window() {
   check "the window reads busy, then idle, on a turn of its own" agy_ask "$REMEMBER_PROMPT" 180
   agy_note_seen
   check "... and the hooks' own record says idle, on that conversation" wait_for 15 agy_status_says '.status == "idle"'
-  check "--remote-control is accepted at startup: on its command line, with no error about it in agy's log" agy_remote_control
+  if [ "$AGY_KEY" = 1 ]; then
+    echo "  on a Gemini API key agy has no Remote Control: bosun starts it without the flag"
+    check "the window has no --remote-control on its command line" bash -c '! ps -o command= -p "$1" | grep -q -- --remote-control' _ "$(pid_of "$AGY_WINDOW")"
+  else
+    check "--remote-control is accepted at startup: on its command line, with no error about it in agy's log" agy_remote_control
+  fi
   fact remote-control-log "$(grep -ih remote "$STATE"/logs/agy-*.log 2>/dev/null | head -3 | cut -c1-160 | tr '\n' ' ')"
   fact process-name "$(ps -o comm= -p "$(pid_of "$AGY_WINDOW")" 2>&1)"
   agy_refresh_and_resume

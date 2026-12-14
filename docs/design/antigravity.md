@@ -105,6 +105,12 @@ sandbox.
   that to PATH; preflight says both. bosun installs nothing.
 - **First-run screens.** A person runs `agy` once to sign in and finish its first-run screens; preflight checks
   `~/.gemini/antigravity-cli/cache/onboarding.json` for `onboardingComplete`.
+- **A Gemini API key instead of a sign-in** (`agy` 1.5.30's changelog): `modelProvider` `"gemini"` in
+  `~/.gemini/antigravity-cli/settings.json` and `GEMINI_API_KEY` in the environment. bosun takes that for a login
+  (`api_key_mode`, preflight says so), and the launch leaves out `--remote-control`, at which `agy` on a key exits
+  with code 2: such a window has no Remote Control. `agy` also has no account quota and another model list there.
+  `tests/sandbox.sh mac live agy` uses it when the Keychain holds a key as `bosun-sandbox-gemini`, so that nobody
+  signs in; whether its first-run screens still show on a key is for that run to say.
 - **The login reaches only a desktop session.** `agy` reads its login from the Keychain only when neither
   `SSH_CLIENT` nor `SSH_CONNECTION` is set (otherwise it looks for a login file it never wrote), and over ssh
   the Keychain is locked anyway. bosun's tmux server is started by launchd in the desktop session, where the

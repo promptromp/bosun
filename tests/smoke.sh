@@ -7122,6 +7122,16 @@ FAKE
     grep -q "dry-run: would run:" <<<"$1" && ! grep -q -- "--append-system-prompt" <<<"$1" && ! grep -qE "Look.before.asking|The.ontology" <<<"$1"' _ "$out"
   check "... a log file named for its conversation, and Remote Control" bash -c 'grep -qF -- "--log-file $2/agy-agyw.log --remote-control" <<<"$1"' _ "$out" "$BOSUN_LOG_DIR"
   check "... and a first prompt of its own, ready to be answered" contains "$out" "--prompt-interactive=This\\ is\\ bosun\\'s\\ agyw\\ window"
+  # On a Gemini API key (modelProvider "gemini" in agy's settings, GEMINI_API_KEY in the environment) agy has no
+  # Remote Control, and exits at the flag: the launch leaves it out, and says so.
+  ak_settings="$HOME/.gemini/antigravity-cli/settings.json"
+  [ ! -e "$ak_settings" ] || mv "$ak_settings" "$ak_settings.smoke-kept"
+  mkdir -p "${ak_settings%/*}" && printf '{"modelProvider": "gemini"}\n' >"$ak_settings"
+  out_key="$(GEMINI_API_KEY=smoke-not-a-key AGYD launch agyw)"
+  check "on a Gemini API key, an agy window's launch has no --remote-control" bash -c 'run="$(grep "dry-run: would run:" <<<"$1")" && ! grep -q -- "--remote-control" <<<"$run" || { tail -5 <<<"$1"; exit 1; }' _ "$out_key"
+  check "... and says why" contains "$out_key" "runs on a Gemini API key, which has no Remote Control"
+  check "... the key alone, without modelProvider, keeps it" bash -c 'grep "dry-run: would run:" <<<"$1" | grep -q -- "--remote-control"' _ "$(rm -f "$ak_settings" && GEMINI_API_KEY=smoke-not-a-key AGYD launch agyw)"
+  [ ! -e "$ak_settings.smoke-kept" ] || mv "$ak_settings.smoke-kept" "$ak_settings"
   check "... none of the flags an agy window never gets" bash -c '! grep -qE -- " (--add-dir|--mode|-c|--continue|--dangerously-skip-permissions)( |$)" <<<"$1"' _ "$out"
   check "... and the model only if one is set" not_contains "$out" "--model"
   check "... the effort the window is configured with (BOSUN_EFFORT)" contains "$out" "--effort medium"

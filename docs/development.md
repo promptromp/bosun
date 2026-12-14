@@ -888,7 +888,9 @@ output comes back with anything shaped like a key masked, and the clone is delet
 tried against the real agents with one command.
 
 **The keys.** It reads two API keys from your Keychain, one for Anthropic, and for `live codex` one for OpenAI
-(`live agy` needs only the Anthropic one; the sign-in is its own).
+(`live agy` needs only the Anthropic one; the sign-in is its own, or, with a Gemini API key stored as
+`bosun-sandbox-gemini`, nobody signs in: `agy` runs on the key, with `modelProvider` `gemini` in its settings, and
+has no Remote Control there).
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:
@@ -896,6 +898,7 @@ longer. It also keeps the key out of the process list, and clears the clipboard:
 ```bash
 printf 'add-generic-password -U -a "%s" -s bosun-sandbox-anthropic -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
 printf 'add-generic-password -U -a "%s" -s bosun-sandbox-openai -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
+printf 'add-generic-password -U -a "%s" -s bosun-sandbox-gemini -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
 ```
 
 A key only ever goes through a pipe: never a variable, an argument or the screen. In the clone it is a `0600`

@@ -380,7 +380,10 @@ rather than a person; then what a read of `agy`'s changelog on 2026-12-04 pointe
 run before it is acted on: a newer minimum version (a fix to resuming the wrong conversation), and hooks that may
 now fire in subagents, which would have to be filtered so that one cannot rename a window or overwrite its status;
 and a decision per command a task needs that the allowlist refuses (`git worktree`, `gh pr ready`, the update's
-note): pass it, or word the task so `agy` does not need it. Two pull requests: the facts, then the allowlist.
+note): pass it, or word the task so `agy` does not need it. Two pull requests: the facts, then the allowlist. Built
+(2026-12-14) for the key: `agy` runs on a Gemini API key with `modelProvider` `gemini` in its settings (its
+changelog), which the live run takes from the Keychain as `bosun-sandbox-gemini`, and bosun takes for a login and
+starts without `--remote-control`, which `agy` refuses on a key; the run itself waits for a key.
 
 **B5. The `agy` window goes live** (your steps, tier 2): as A3, with `bosun adopt <window> <conversation id>
 --harness agy`, the id from `agy conversations list`. bosun's plugin is installed into `agy` at the first launch,

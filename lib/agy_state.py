@@ -2,7 +2,9 @@
 """Everything bosun reads or writes in Google's Antigravity CLI (`agy`)'s own files and on its screen, as
 lib/claude_state.py and lib/codex_state.py do for the other agents. Design: docs/design/harnesses.md.
 
-Usage: agy_state.py logged-in                      exit 0 if agy has a login and its onboarding is done
+Usage: agy_state.py logged-in                      exit 0 if agy has a login and its onboarding is done,
+                                                   or runs on a Gemini API key
+       agy_state.py api-key                        exit 0 if agy runs on a Gemini API key (no Remote Control)
        agy_state.py resolve <workdir> <name>       print the conversation bosun knows by <name> there
        agy_state.py live <conversation-id>         print the pid of a running agy holding it
        agy_state.py launched <name> <version> [<pane> <socket> <folder> [<conversation>]]
@@ -155,6 +157,9 @@ BIN_KEY = "BOSUN_AGY_BIN"  # the setting that names its command
 NAMES_FILE = "agy-sessions.json"  # in bosun's state dir
 STATUS_DIR = "agy"  # in bosun's state dir: a status file per window
 KEYCHAIN_SERVICE = "gemini"  # the Keychain item agy's login is
+# With modelProvider "gemini" in agy's settings, the key in this variable: the Gemini API, no sign-in.
+API_KEY_VAR = "GEMINI_API_KEY"  # pragma: allowlist secret (a variable's name)
+API_KEY_PROVIDER = "gemini"  # pragma: allowlist secret (a provider's name)
 IDLE, BUSY, SHELL, WAITING = "idle", "busy", "shell", "waiting"
 # What a launch forgets of the last run (and writes again: the pane and the socket, if it has them).
 RUN_FIELDS = ("status", "statusUpdatedAt", "askedAt", "conversationId", "pane", "socket", "folder")
@@ -1769,10 +1774,19 @@ def onboarded() -> bool:
     return done is not None and done.get("onboardingComplete") is True
 
 
+def api_key_mode(env: Mapping[str, str] | None = None) -> bool:
+    """Whether agy runs on a Gemini API key instead of a person's sign-in: `modelProvider` "gemini" in its
+    settings.json and GEMINI_API_KEY in <env> (this process's by default), as its changelog says. agy then
+    has no Remote Control: `--remote-control` makes it exit with code 2 at launch."""
+    settings = read_object(CLI_HOME / "settings.json") or {}
+    environment = os.environ if env is None else env
+    return settings.get("modelProvider") == API_KEY_PROVIDER and bool(environment.get(API_KEY_VAR))
+
+
 def logged_in() -> bool:
-    """Whether agy has its login and has been through its onboarding. Whether the login still works is
-    only found out when it is used."""
-    return keychain_item() and onboarded()
+    """Whether agy has its login and has been through its onboarding, or runs on a Gemini API key. Whether
+    either still works is only found out when it is used."""
+    return api_key_mode() or (keychain_item() and onboarded())
 
 
 def install_finding(agent_bin: str) -> tuple[str, str] | None:
@@ -1807,6 +1821,10 @@ def cmd_launched(args: list[str]) -> int:
 
 def cmd_logged_in(_args: list[str]) -> int:
     return 0 if logged_in() else NOT_FOUND
+
+
+def cmd_api_key(_args: list[str]) -> int:
+    return 0 if api_key_mode() else NOT_FOUND
 
 
 PROFILE = Profile(
@@ -1850,6 +1868,7 @@ PROFILE = Profile(
 
 COMMANDS: dict[str, Command] = {
     "logged-in": (0, cmd_logged_in),
+    "api-key": (0, cmd_api_key),
     "launched": (None, cmd_launched),
     "resolve": (2, lambda args: emit(resolve(args[0], args[1]))),
     "live": (1, lambda args: emit(live_pid(args[0]))),

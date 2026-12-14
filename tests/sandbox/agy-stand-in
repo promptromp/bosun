@@ -21,7 +21,8 @@ turn runs, a dialog ("Run this command?", numbered options) for a command named 
 pasted into the box (bracketed paste, as `bosun send` pastes) with the hint blanked. Flags:
 --prompt-interactive (a first prompt), --conversation <id> (an unknown id prints `warning: conversation
 "<id>" not found` and starts a fresh conversation), --settings <json> (a key other than agentMode and
-trustedWorkspaces is an error, as `hooks` is for agy), --log-file, --model, --effort, --remote-control.
+trustedWorkspaces is an error, as `hooks` is for agy), --log-file, --model, --effort, --remote-control (exit 2
+on a Gemini API key: modelProvider "gemini" in its settings.json and GEMINI_API_KEY set, as agy 1.5.30 does).
 A conversation is antigravity-cli/conversations/<id>.db (written at its first prompt), with
 presence/<id>.lock while open.
 
@@ -824,6 +825,17 @@ def under_own_name(argv: list[str]) -> None:
     os.execv("/bin/bash", [sys.argv[0], "-c", '"$@"; exit $?', "agy", sys.executable, sys.argv[0], *argv])  # noqa: S606  (a fixed program)
 
 
+def on_api_key() -> bool:
+    """agy 1.5.30's Gemini API key mode: modelProvider "gemini" in its settings, GEMINI_API_KEY set. It has no
+    Remote Control there, and exits with code 2 at --remote-control (its changelog)."""
+    try:
+        settings = json.loads((CLI / "settings.json").read_text())
+    except (OSError, ValueError):
+        return False
+    provider = settings.get("modelProvider") if isinstance(settings, dict) else None
+    return provider == "gemini" and bool(os.environ.get("GEMINI_API_KEY"))
+
+
 def main(argv: list[str]) -> int:
     done = command(argv)
     if done is not None:
@@ -833,6 +845,9 @@ def main(argv: list[str]) -> int:
     except UsageError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    if "--remote-control" in argv and on_api_key():
+        print("Error: Remote Control isn't available with a Gemini API key", file=sys.stderr)
+        return 2
     under_own_name(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))

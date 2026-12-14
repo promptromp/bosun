@@ -3101,7 +3101,7 @@ other_steps() {
         echo "login is for agy: the others are logged in by their keys" >&2
         exit 2
       }
-      agy_login
+      if [ "${E2E_AGY_KEY:-0}" = 1 ]; then agy_key_login; else agy_login; fi
       parts_end
       exit
       ;;

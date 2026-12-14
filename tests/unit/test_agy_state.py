@@ -598,6 +598,24 @@ class LoginTest(AdapterCase):
         with mock.patch.object(agy_state, "keychain_item", return_value=True):
             self.assertFalse(agy_state.logged_in())
 
+    def settings(self, text: str) -> None:
+        (self.cli_home / "settings.json").write_text(text)
+
+    def test_a_gemini_api_key_is_a_login_with_its_provider_set(self) -> None:
+        key = {agy_state.API_KEY_VAR: "not-a-key"}  # pragma: allowlist secret (a made-up value)
+        self.settings('{"modelProvider": "gemini", "trustedWorkspaces": []}')
+        self.assertTrue(agy_state.api_key_mode(key))
+        self.assertFalse(agy_state.api_key_mode({}), "the provider without the key")
+        self.assertFalse(agy_state.api_key_mode({agy_state.API_KEY_VAR: ""}))
+        no_sign_in = mock.patch.object(agy_state, "keychain_item", return_value=False)
+        with mock.patch.dict(os.environ, key), no_sign_in:
+            self.assertTrue(agy_state.logged_in(), "no sign-in, no onboarding")
+        for text in ('{"modelProvider": "vertex"}', "{}", "not json"):
+            self.settings(text)
+            self.assertFalse(agy_state.api_key_mode(key), text)
+        (self.cli_home / "settings.json").unlink()
+        self.assertFalse(agy_state.api_key_mode(key), "no settings.json")
+
     def test_the_keychain_is_asked_without_reading_the_secret(self) -> None:
         with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertTrue(agy_state.keychain_item())
