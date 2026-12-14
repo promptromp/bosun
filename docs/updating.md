@@ -1,8 +1,8 @@
 # Updating and uninstalling
 
 How to move bosun to a newer version while your agents keep working, how to try a branch, how to go back to the
-version before, and how to take bosun off your Mac again. An install that [`get.sh`](../get.sh) made updates with `bosun update`; a
-checkout of your own updates with `git pull`.
+version before, and how to take bosun off your Mac again. An install that [`get.sh`](../get.sh) made updates with
+`bosun update`; a checkout of your own updates with `git pull`.
 
 ## Updating
 
@@ -16,7 +16,9 @@ bosun update --branch x  # follow the branch x from now on, and update to its he
 ```
 
 Running the install line again does the same as `bosun update`. The menu bar app's Check for Updates... runs the
-same check, and `bosun update --skip <version>` stops a release being offered again.
+same check as `--check`, and `bosun update --skip <version>` stops a release being offered again (it does not stop
+an update you run). `--check`, `--dry-run`, `--back` and an update itself take `--json`: one JSON object, which
+the menu bar app reads.
 
 An update moves bosun to the newest release (or, on the `main` [channel](#update-channels), to the head of its
 branch) while your agents keep working:
@@ -31,10 +33,13 @@ branch) while your agents keep working:
    3 kept), migrates them, switches `~/.local/share/bosun` to the new version and checks each store. Writes that
    arrive meanwhile wait, and land on the new version.
 5. If any of that fails, it puts everything back as it was and says what failed.
+6. It reloads the background jobs whose plist changed, restarts the check-in loop, lifts the hold, and brings the
+   windows along ([below](#what-happens-to-the-windows)).
 
 Before it hands over to the new version, the version you run checks that the new one would not read your data in an
 older format, or under older rules, than your data is in (a revert on `main`, or a branch from before a migration),
-and refuses if it would: going back past a migration is [`bosun update --back`](#going-back)'s.
+and refuses if it would: going back past a migration is [`bosun update --back`](#going-back)'s. With nothing newer
+it says bosun is up to date; an install ahead of the newest release (it was on `main`) says so, and changes nothing.
 
 How it works: [design note](design/update.md).
 
@@ -105,15 +110,16 @@ Tasks already handed to a repo window keep the text they had. The summary lists 
 It ends with a summary: the commits, the migrations, the config it changed and its new keys, anything you have
 to change by hand in your own files, the prompts that changed, the jobs reloaded, what came of each window,
 anything that fails now that did not before, and where the backup is. The summary is saved as `summary.md` in the
-backup's folder, and its last line is how to go back (`bosun update --back`, [Going back](#going-back)). `bosun doctor`
-lists what the last update left for you to do.
+backup's folder, and its last line is how to go back (`bosun update --back`, [Going back](#going-back)). `bosun
+doctor` lists what the last update left for you to do.
 
 An update cut short (Ctrl-C, a crash, a power cut) is put back, or finished, by the next `bosun update`.
 
-**Your config.** A new key needs nothing: its default applies. A key that was renamed or removed is changed in
-`bosun.env` for you, and so is a key whose new default would change what your install did: the update writes it
-with the value that keeps your install as it was, under a comment saying why. Either way it first keeps the file
-as `bosun.env.pre-update-<time>`, and the plan shows the change before you say yes.
+**Your config.** A new key needs nothing: its default applies, and where that changes what you see (a new check,
+a window at a lower priority), the plan and the summary say so in a line. A key that was renamed or removed is
+changed in `bosun.env` for you, and so is a key whose new default would change what your install did: the update
+writes it with the value that keeps your install as it was, under a comment saying why. Either way it first keeps
+the file as `bosun.env.pre-update-<time>`, and the plan shows the change before you say yes.
 
 <details class="note" markdown>
 <summary>The keys an update has written so far</summary>
@@ -217,9 +223,9 @@ version from `bosun.git` and says what it cannot tell until going back adds the 
 version from before `--back`, that version's `bosun uninstall --purge` does not know `bosun.env.pre-back-<time>` and
 leaves the config folder with it: delete it by hand.
 
-It is refused when no update has finished, or after a back. A restore needs the update's backup: never past a `kg forget`, which deletes every
-update backup there is, since restoring one would bring the person back. When nothing needs restoring, a back after a
-forget still works.
+It is refused when no update has finished, or after a back. A restore needs the update's backup: never past a `kg
+forget`, which deletes every update backup there is, since restoring one would bring the person back. When nothing
+needs restoring, a back after a forget still works.
 
 <details class="note" markdown>
 <summary>Going back by hand, when bosun update itself is what broke</summary>
@@ -227,8 +233,8 @@ forget still works.
 You need the version the update came from and the backup it took, both named in its summary:
 
 1. **Stop what writes:** `bosun quit --stop-now` (or `bosun stop`), and unload the watchdog, learning and console
-   jobs: `launchctl bootout gui/$(id -u)/com.bosun.morning.watchdog`, and the same for `.learn` and `.console` if
-   you have them (with your `BOSUN_LAUNCHD_LABEL` if you set one).
+   jobs: `launchctl bootout gui/$(id -u)/com.bosun.morning.watchdog`, and the same for `.learn`, `.console` and the
+   phone relay's `.relay` if you have them (with your `BOSUN_LAUNCHD_LABEL` if you set one).
 2. **Find the older version's folder** in `~/.local/share/bosun-versions`. An update keeps the one it came from
    until the next update. If the folder is gone, add it again from its commit: the backup's
    `manifest.json` names the whole commit as `from` (the summary's first line shows only 7 characters, which
@@ -257,9 +263,10 @@ Run it from a terminal outside bosun's windows, since it stops them. It changes 
 every question, and Return always takes the safe answer: at "Are you sure?" it means no, and at "Keep your
 ledger?" it means keep. Ctrl-C at any question leaves everything as it was.
 
-- **What goes:** your windows (stopped), bosun's background jobs, the menu bar app, the repeating wake bosun set,
-  the folder trust bosun gave your agents, the memory notes [learning](learning.md) wrote, the empty worktrees
-  folders it made beside your repositories, the `bosun` command and the installed versions.
+- **What goes:** your windows (stopped), bosun's background jobs, the menu bar app, the phone relay, the repeating
+  wake bosun set and its wake helper, the folder trust bosun gave your agents, the memory notes
+  [learning](learning.md) wrote, the empty worktrees folders it made beside your repositories, the `bosun` command
+  and the installed versions.
 - **What it asks about:** your ledger and learning history, and your ontology. Return keeps them.
 - **What stays:** your config in `~/.config/bosun` (`--purge` deletes it too), your repos, branches and pull
   requests, your conversations, your own notes and agent settings, and anything it does not know is bosun's.
@@ -273,9 +280,11 @@ the same line, and bosun picks up what you kept. How it decides: [design note](d
 | What | What happens |
 |---|---|
 | Your windows | Stopped, so any work in them stops. It says which are running first, and waits up to 15 seconds for what they started to end; anything still running then (a background command a Codex window started, say) it names and leaves running |
-| The launchd jobs (morning, watchdog, learning, console, `.now`, `.tmux`, the login job, and the app's Open at Login job) | Unloaded and deleted, before the windows stop, so the watchdog cannot bring them back |
+| The launchd jobs (morning, watchdog, learning, console, `.now`, `.tmux`, the login job, the app's Open at Login job, and the phone relay's) | Unloaded and deleted, before the windows stop, so the watchdog cannot bring them back |
 | The menu bar app, `~/Applications/bosun.app` | Asked to quit if it runs, then deleted. The `~/Applications` folder stays |
+| The [phone relay](phone-app.md#the-relay), `~/.local/share/bosun-relay` | Deleted after its job, with its state in bosun's state folder |
 | The repeating wake | Cancelled with `sudo pmset repeat cancel`, if it is the one bosun set. `pmset` can only cancel every repeating event at once, so another app's wake stays, and it says so |
+| The wake helper that `bosun settings allow-wake` put in place (`/Library/PrivilegedHelperTools/bosun-wake` and its rule `/etc/sudoers.d/bosun-wake`) | Deleted with `sudo rm`, the rule first |
 | Folder trust | Taken back for the folders bosun marked, in Claude Code and Codex. A folder you had accepted yourself stays trusted. It goes by bosun's record of what it changed (`agent-changes.json`); trust from an install older than `bosun uninstall` is not on it, and stays |
 | The plugin bosun installed into `agy` | Uninstalled with `agy plugin uninstall`, with what that leaves behind (`plugin_data/bosun/`). Your own `agy` setup is not touched |
 | Memory notes from [`bosun learn`](learning.md#learning) | Deleted, with their line in `MEMORY.md`. Your own notes stay |

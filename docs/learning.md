@@ -11,9 +11,10 @@ With `BOSUN_LEARN_ENABLED=1`, `install.sh` loads a launchd job that runs it on y
 (18:30), over what happened since the last run (at most `BOSUN_LEARN_HOURS`, 24). On a new install, `bosun init`
 sets this when you choose "Proactive". It skips while bosun is stopped by `bosun quit`.
 
-You can run it by hand any time: `bosun learn`; `--dry-run` writes only its run folder (the digest, the prompt, the
-raw result, `stderr.log` and the report) and no ledger items, state or log; `--collect-only` writes only the digest
-(no Claude call, no cost).
+You can run it by hand any time: `bosun learn`, or `bosun learn --since 3d` for another window of time.
+`--dry-run` writes only its run folder (the digest, the prompt, the raw result, `stderr.log` and the report, in
+`learn/dry-runs/` in the state folder, or `--out <dir>`) and no ledger items, state or log; `--collect-only` writes
+only the digest (no Claude call, no cost).
 
 Run folders older than 14 days, dry runs' too, are deleted when a run starts: one you type, a dry run,
 `--collect-only`, or the scheduled one even when it is not due. Not one skipped because an update is holding bosun's
@@ -35,21 +36,23 @@ background work, nor a scheduled one while bosun is stopped by `bosun quit`.
    a known problem again instead of proposing it twice.
 
 The run's report is in `learn/runs/<time>/report.md` in the state folder, and the console's
-[Improvements view](console.md#console) shows every run, proposal and remembered finding.
+[Improvements view](console.md#the-views) shows every run, proposal and remembered finding.
 
 ## Approving what it proposes
 
 Say yes to a proposal, and the orchestrator runs `bosun learn apply <id> --quote '<your words>'`, which makes the
 change. It applies nothing unless the quote is your own words in its session, checked as an approval of an outward
-call is; a yes on the phone needs no quote, and from a terminal the command is yours. A yes on a condition ("yes,
-once the Slack connector is enabled") is recorded as that: `bosun learn approve-once <id> --quote '<your words>' --once
-'<the condition>'` applies nothing, and `bosun learn --status` lists the proposal apart, as approved once <the
-condition>, not as waiting for you; once the condition holds, `bosun ledger approve <id> --met '<what shows it>'`
-turns your recorded words into the approval, and `bosun learn apply` needs no quote then. The change is:
+call is; a yes on the phone needs no quote, and from a terminal the command is yours. The change is:
 
 - **a memory note** for a window's folder (as `bosun sessions` shows it now), which a Claude Code window reads; or
 - **a rule** appended to your `policy.md` or `tasks/_common.md` in the config folder (the file before is kept in
   `learn/backups/` in the state folder).
+
+A yes on a condition ("yes, once the Slack connector is enabled") is recorded as that and applies nothing: the
+orchestrator runs `bosun learn approve-once <id> --quote '<your words>' --once '<the condition>'`. The proposal then
+no longer waits for you: the orchestrator's list and `bosun learn --status` show it apart, under FYI, as "approved
+once <the condition>". Once the condition holds, `bosun ledger approve <id> --met '<what shows it>'` turns your
+recorded words into the approval, and `bosun learn apply <id>` needs no quote.
 
 Changes to bosun's own code, `sessions.yml` or `bosun.env`, outreach, and ledger corrections are yours to make (or
 to tell the orchestrator); then `bosun learn done <id>` closes the proposal. `bosun learn reject <id>` declines one
@@ -65,8 +68,9 @@ edit, it refuses, and you reject the proposal instead.
   sessions in the same folders are not read, and `BOSUN_LEARN_EXCLUDE_SESSIONS` lists session ids it must never
   read.
 - Tokens, keys, passwords and email addresses are redacted from the digest.
-- It reads Claude Code's transcripts only, not yet [Codex's or Antigravity's](design/harnesses.md#what-windows-do-not-have-yet),
-  and a memory note it writes is not read by a Codex window.
+- It reads Claude Code's transcripts only, not yet
+  [Codex's or Antigravity's](design/harnesses.md#what-windows-do-not-have-yet), and a memory note it writes is
+  Claude Code's, which a Codex or Antigravity window does not read.
 
 ## Settings
 
@@ -78,6 +82,7 @@ edit, it refuses, and you reject the proposal instead.
 | `BOSUN_LEARN_MODEL`, `BOSUN_LEARN_EFFORT` | `opus`, `medium` | The analysis's model and effort; its advisor is the windows' (`BOSUN_ADVISOR_MODEL`) |
 | `BOSUN_LEARN_MAX_BUDGET_USD` | `2` | A run estimated over it is not started |
 | `BOSUN_LEARN_MAX_PROPOSALS` | `5` | Proposals per run, at most |
+| `BOSUN_LEARN_MAX_EVENTS` | `250` | Events the digest keeps per session, at most (errors and prompts first) |
 | `BOSUN_LEARN_MAX_DIGEST_KB` | `400` | The digest's size; over it, the least telling parts are left out, and the digest says which |
 | `BOSUN_LEARN_TIMEOUT_MINUTES` | `30` | The watchdog's `learn` check alerts when a run is missing an hour after `BOSUN_LEARN_AT`, failed, crashed, or runs past this |
 | `BOSUN_LEARN_EXCLUDE_SESSIONS` | empty | Session ids it must never read |
@@ -97,7 +102,7 @@ outreach still waiting for a confirmation, which maybe should be `fyi`, sensitiv
 item handed to two windows; and lineage: a pull request a report names with no item or link, outreach closed after a
 delegate proposal with no task, tasks proposed for days, tickets out of step with their work), the instructions and
 memory in force, and what earlier runs found. The item a proposal makes holds the exact change in its fields
-(`target`, `text` and, for a memory note, `window`), so another Mac sees it with the ledger, and has it as its pending
-proposal. Its id comes from the finding and the run, so one run never proposes a finding twice.
+(`target`, `text` and, for a memory note, `window`), so another Mac sees it with the ledger, though only this one can
+apply it. Its id comes from the finding and the run, so one run never proposes a finding twice.
 
 </details>

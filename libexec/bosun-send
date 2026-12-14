@@ -32,7 +32,7 @@
 #
 # With BOSUN_VIA_RELAY=1 (any non-empty value; the phone relay's launchd job; bosun unsets it for every other command), the
 # message is mine, sent from the phone: only `send --no-item <window> -` is taken, the message is at
-# most 2,000 characters and never starts with /, and it is noted as the phone's (events/phone.jsonl),
+# most 2,000 characters and never starts with /, ! or # (after white space), and it is noted as the phone's (events/phone.jsonl),
 # never as bosun's paste: mine, but never a quote of my words for an approval or the ontology. Its last line on
 # standard output says how it was delivered, for the relay to pass to the phone: "delivery: queued" (a busy agent
 # queued it and takes it when its turn ends) or "delivery: taken".

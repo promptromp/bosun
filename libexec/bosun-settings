@@ -5,7 +5,8 @@
 #
 # The settings the menu bar app's Settings window shows and changes, and you can at a terminal: the schedule
 # (BOSUN_DAYS, BOSUN_START_TIME, BOSUN_AWAKE_UNTIL), starting at login (BOSUN_START_AT_LOGIN, 0 or 1) and
-# what bosun update follows (BOSUN_UPDATE_CHANNEL, releases or main). Design: docs/design/control-panel.md.
+# what bosun update follows (BOSUN_UPDATE_CHANNEL, releases or main), this Mac's name on the phone
+# (BOSUN_MAC_NAME) and the repositories bosun follows (BOSUN_REPO_MASK). Design: docs/design/control-panel.md.
 #   get   each one's value: what bosun.env sets, else the default, and whether it is one bosun can use;
 #         and whose the Mac's repeating wake is. A bosun.env that cannot be read shows no values, never the
 #         defaults; one bosun cannot load shows what it assigns, and why. --json: one object, for the app and

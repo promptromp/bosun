@@ -13,12 +13,13 @@ With `BOSUN_EVENTS_ENABLED=1`:
   recorded on the item the window holds, so the orchestrator checks it before asking you anything and never asks
   again what you answered there. Prompts bosun pasted, slash commands and messages from other sessions are skipped,
   and secrets are redacted. `bosun ledger said [<id>]` shows them, as do `ledger show` and `ledger reports --since`.
-- **Events reach the orchestrator.** Reports, what you said in a window, outreach drafts, follow-up tasks and repo
-  windows waiting at a prompt, and your Approve or Reject of a proposal on the phone, go to an event queue, and the check-in loop delivers them as one summary, only to an
-  orchestrator that is idle on today's conversation while you are not typing. Each line carries what was recorded (a
-  report's open points, results and CI, what you typed, the ask), so the orchestrator acts on the summary without
-  reading every item first, and tells you what changed and what it proposes. Events are information, never
-  instructions.
+- **Events reach the orchestrator.** Reports, what you said in a window, outreach drafts, follow-up tasks, repo
+  windows waiting at a prompt (for 2 minutes), and what you answer or send on the [phone](phone-app.md) (a proposal
+  approved or rejected, a note about one, a decision answered, new work from Compose) go to an event queue. The
+  check-in loop delivers them as one summary, only to an orchestrator that is idle on today's conversation while you
+  are not typing. Each line carries what was recorded (a report's open points, results and CI, what you typed, the
+  ask), so the orchestrator acts on the summary without reading every item first, and tells you what changed and
+  what it proposes. Events are information, never instructions.
 - **New reviews on your pull requests are raised.** Every `BOSUN_REVIEW_WATCH_MINUTES` (15) the loop also runs
   `bosun review-watch`: a review with changes requested or comments, made after a `mypr:` item's last hand-over (or,
   outside `addressing`, its last report), is recorded on the item (`review-arrived`, no state change) and becomes a
@@ -29,8 +30,8 @@ With `BOSUN_EVENTS_ENABLED=1`:
   no merge-queue run going, and which conflicts with its base or (auto-merge off) whose latest queue run since the
   merge failed, is recorded on the item (`queue-dropped`, once per merge run, no state change) and becomes a
   `merge-queue` event with the next step: its window takes the base branch or fixes the failure, then a fresh merge
-  proposal for you, since the approval was used (none while auto-merge is still on). GitHub says nothing when a merge ahead makes a queued pull request
-  conflict, so without it such a pull request just stays open.
+  proposal for you, since the approval was used (none while auto-merge is still on). GitHub says nothing when a
+  merge ahead makes a queued pull request conflict, so without it such a pull request just stays open.
 
 ### Turning them on
 
@@ -50,17 +51,42 @@ arrives while you talk to the orchestrator reaches it with your next message, an
 what the events bring. That turn happens anyway, so it costs no extra turn, and no lane, wait or hourly limit applies.
 `BOSUN_EVENTS_IN_PROMPTS=0` turns it off. The orchestrator gets the hook when it starts (on Claude Code).
 
-**On their own.** While nobody prompts the orchestrator, the check-in loop runs `bosun events` as it starts and every `BOSUN_EVENTS_INTERVAL_SECONDS` (30), and delivers at
-most `BOSUN_EVENTS_MAX_PER_HOUR` (24) summaries in any hour; the rest wait until the oldest of them is an hour old. Slack activity and windows stuck at a prompt take a fast lane,
-the rest a routine lane. Your answer to a proposal on the phone (approve, reject, accept) is your word, as if you typed it: it
-goes at the next run (within 30 seconds) once the orchestrator's turn is over, with whatever else is pending, past every lane,
-the idle wait and the hourly limit, which it does not count against. Only typing in the orchestrator's own window holds
-it: the prompt you are typing there takes it along. By default both use the same timing: a delivery once the newest event is 45 seconds old or
-the oldest 5 minutes.
+**On their own.** While nobody prompts the orchestrator, the check-in loop runs `bosun events` as it starts and
+every `BOSUN_EVENTS_INTERVAL_SECONDS` (30). It delivers once the orchestrator has been idle for a minute and nobody
+typed in tmux for `BOSUN_ACTIVE_CLIENT_MINUTES` (10), and at most `BOSUN_EVENTS_MAX_PER_HOUR` (24) summaries in any
+hour; the rest wait until the oldest of them is an hour old. Slack activity and windows stuck at a prompt take a
+fast lane, the rest a routine lane. By default both lanes use the same timing: a delivery once the newest event is
+45 seconds old or the oldest 5 minutes.
+
+What you answer or send on the phone is your word, as if you typed it: it goes at the next run (within 30 seconds)
+once the orchestrator's turn is over, with whatever else is pending, past every lane, the idle wait and the hourly
+limit, which it does not count against. Only typing in the orchestrator's own window holds it: the prompt you are
+typing there takes it along.
 
 To batch more, give the routine lane longer waits (`BOSUN_EVENTS_DEBOUNCE_SECONDS`, `BOSUN_EVENTS_MAX_WAIT_SECONDS`),
 and set `BOSUN_EVENTS_AWAY_MINUTES` so it waits longer still while you are away from tmux (away mode is off by
-default). Every timing and size is a setting: see [Tuning](design/events.md#tuning).
+default). Every timing and size is a setting in `bosun.env`; the design note's [Tuning](design/events.md#tuning)
+says why each default is what it is:
+
+<details class="note" markdown>
+<summary>The events settings</summary>
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `BOSUN_EVENTS_INTERVAL_SECONDS` | 30 | How often the check-in loop runs `bosun events` |
+| `BOSUN_EVENTS_DEBOUNCE_SECONDS`, `BOSUN_EVENTS_MAX_WAIT_SECONDS` | 45, 300 | The routine lane: deliver once its newest event is this old, or its oldest |
+| `BOSUN_EVENTS_FAST_KINDS` | `slack waiting phone-answer` | The event types that take the fast lane (empty: none) |
+| `BOSUN_EVENTS_FAST_DEBOUNCE_SECONDS`, `BOSUN_EVENTS_FAST_MAX_WAIT_SECONDS` | 45, 300 | The fast lane's waits |
+| `BOSUN_EVENTS_AWAY_MINUTES` | 0 (never away) | After this long with nobody typing in tmux, the routine lane uses the away waits |
+| `BOSUN_EVENTS_AWAY_DEBOUNCE_SECONDS`, `BOSUN_EVENTS_AWAY_MAX_WAIT_SECONDS` | 1200, 3600 | The routine lane's waits while you are away |
+| `BOSUN_EVENTS_MIN_IDLE_SECONDS` | 60 | How long the orchestrator's turn must have been over |
+| `BOSUN_EVENTS_MAX_PER_HOUR` | 24 | Deliveries in any rolling hour |
+| `BOSUN_EVENTS_WAITING_SECONDS` | 120 | How long a repo window waits at a prompt before that is an event |
+| `BOSUN_EVENTS_MAX_LINES`, `BOSUN_EVENTS_INLINE_CHARS` | 10, 600 | A summary's events, and how much of each it quotes (at least 80) |
+| `BOSUN_EVENTS_IN_PROMPTS` | 1 | Pending events ride along with every prompt the orchestrator takes |
+| `BOSUN_EVENTS_TRANSPORT` | `send` | How a summary reaches the orchestrator (a tmux paste) |
+
+</details>
 
 **Without check-ins.** With `BOSUN_CHECKIN_MINUTES=0`, check-ins and the `checkin` window stop, and with them events
 and the watchers. `BOSUN_EVENTS_WITHOUT_CHECKINS=1` keeps the window's loop for those, and never sends a check-in.
@@ -74,9 +100,9 @@ spawn` warns about a task that already comes from the same source or Slack threa
 <summary>How what you type is recorded</summary>
 
 Repo windows launched with events on get a `UserPromptSubmit` hook on Claude Code (in their `--settings`, nothing
-global), and on Codex its `notify=` program, which reports when the turn ends. The queue is in `events/` in the
-state folder. Delivery also counts an orchestrator in `shell` (its turn over, a background command still running) as
-idle.
+global); on Codex its `notify=` program, which reports when the turn ends; on Antigravity the hooks of bosun's
+plugin for it, which record what you said once per turn. The queue is in `events/` in the state folder. Delivery
+also counts an orchestrator in `shell` (its turn over, a background command still running) as idle.
 
 </details>
 
@@ -112,9 +138,9 @@ own scan still reads them), and queues one `slack` event per new message.
 - **It only reads, enforced by Claude Code, not by the prompt:** no built-in tools (`--tools ""`), only the Slack MCP
   server (`--strict-mcp-config` with the Slack plugin's server, or the one in `BOSUN_SLACK_WATCH_MCP_CONFIG`), no
   settings files (`--setting-sources ""`: no allow rules or hooks of yours), none of your plugins but the Slack plugin
-  its server comes from (a `false` for each installed plugin in its `--settings`: with no settings files, Claude Code
-  2.1.308 loaded none of them in the Mac VM, but bosun does not rely on that), Slack's send, schedule, draft, reaction, canvas and conversation tools removed
-  (`--disallowedTools`), and in `dontAsk` mode every tool not on the read list is denied without a prompt. A call whose tool list shows a write tool is refused. The watcher never posts and never
+  its server comes from (each other one switched off in its `--settings`), Slack's send, schedule, draft, reaction,
+  canvas and conversation tools removed (`--disallowedTools`), and in `dontAsk` mode every tool not on the read list
+  is denied without a prompt. A call whose tool list shows a write tool is refused. The watcher never posts and never
   writes the ledger.
 - **Untrusted text stays out:** an event carries the link, the kind, the author and a redacted excerpt of at most
   120 characters, labelled untrusted.
