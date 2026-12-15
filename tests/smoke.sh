@@ -7317,6 +7317,9 @@ FAKE
   al_window agyl "run date" Enter
   check "a command outside its allow-list gets no answer" wait_for 60 grep -q "PreToolUse date: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_window agyl "run ls" Enter
+  check "a read in the workspace is approved, with agy's sandbox kept" wait_for 60 grep -qF "PreToolUse ls: auto_approve, BypassSandbox not true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
   # A person's own agy, in the same folder with bosun's plugin installed: no BOSUN_* in its environment.
   al_tmux new-window -d -n person -c "$AGY_REPO" "env -u BOSUN_HOOK_CMD -u BOSUN_WINDOW -u BOSUN_CONVERSATION '$AGY_STAND_IN' --log-file '$WORK/person-agy.log' '--prompt-interactive=run git status'"
   check "a person's own agy run gets no answer from any hook, not even for git" wait_for 60 grep -q "PreToolUse git status: no answer" "$WORK/person-agy.log"

@@ -867,7 +867,8 @@ never by `bosun start` over ssh (the installer's and doctor's checks go through 
 same reason), named, busy then idle from the hooks, refreshed and resumed on their conversation; Esc in a busy
 window reading idle with no hook; a push to `main` stopping at `agy`'s own dialog, read as `waiting`, which
 `bosun send` refuses; `--remote-control` and `SSH_AUTH_SOCK` not stopping the window; the plugin's approvals
-(a feature branch's push and a `gh` command of its list answered with `BypassSandbox`, an `ls` with nothing),
+(a feature branch's push and a `gh` command of its list answered with `BypassSandbox`, an `ls` and an `echo >
+NOTES.txt` approved with the sandbox kept, and no dialog in that turn),
 read from a copy of the plugin that records each hook's payload and answer (`tests/sandbox/live/agy-hook-record`,
 installed for those parts only, since macOS 27.2 shows no process's environment to `ps`); a hook slower than
 its timeout; connectors with none and with a dummy server; a turn that runs one of `agy`'s subagents, which
@@ -910,7 +911,9 @@ tried against the real agents with one command.
 (`live agy` needs only the Anthropic one; the sign-in is its own, or, with a Gemini API key stored as
 `bosun-sandbox-gemini`, nobody signs in: `agy` runs on the key, with `modelProvider` `gemini` in its settings, and
 has no Remote Control there; its windows run the cheapest Flash model on `agy models` there, a Flash-Lite before a
-Flash, which the run says among its facts, or the one `BOSUN_SANDBOX_AGY_MODEL` names).
+Flash, which the run says among its facts, or the one `BOSUN_SANDBOX_AGY_MODEL` names). With
+`BOSUN_SANDBOX_AGY_ONLY=answers` it runs only a probe of what `agy` does with each answer bosun's plugin could give
+a command (none, `auto_approve` with and without `BypassSandbox`, `allow`), and says what ran and what asked.
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:
