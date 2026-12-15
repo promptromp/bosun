@@ -735,7 +735,8 @@ its command, the lib modules it exercises, a template or a fixture; what imports
 tool; `tests/unit/test_smoke_sections.py` and `test_smoke_selection.py` fail
 otherwise): set up what it uses itself, or say `needs` the section whose state it relies on; a helper or a
 constant that more than one section uses goes in the helpers by the fixture HOME, and an export every later
-section sees goes after an `always_run` line. Every section starts by checking that `osascript`, `aws`,
+section sees goes after an `always_run` line; a section's own export ends with it (`unset`, or its saved value put
+back), since a run of some sections skips the next one's (`test_smoke_sections.py` checks). Every section starts by checking that `osascript`, `aws`,
 `launchctl` and the other tools that reach outside the run resolve to stand-ins in the run's folder, and the run
 stops if not (`fakes_first`): a stand-in with a behaviour replaces the plain one in its section and puts it
 back, and a section that points bosun at another HOME puts the plain ones there too (`stand_ins_in <home>`, then

@@ -2,8 +2,8 @@
 markers, so a section added without one would never run alone, and one with a taken id would be run by
 the wrong name. Checked here, without running the suite: every marker parses, ids are unique and kebab-case,
 a `needs` names a section above it, `--list` prints what the markers say, an unknown id is a usage error,
-and each section on its own (and the setup alone) leaves a script that parses, which is what shows that a
-marker sits between whole commands."""
+each section on its own (and the setup alone) leaves a script that parses, which is what shows that a
+marker sits between whole commands, and what a section exports ends with it."""
 
 from __future__ import annotations
 
@@ -51,6 +51,46 @@ def install_block(lines: list[str]) -> range:
 def headings_here(line: str, in_install_block: bool) -> bool:
     """Whether a heading-shaped line is where a heading was: the left margin, or two spaces in the block."""
     return not line.startswith(" ") or (in_install_block and not line.startswith("   "))
+
+
+# `export` or `unset` where a command starts (a line's start, after `;`, `then`, `else`, `do`), to the end of
+# that command; a comment is not read.
+ASSIGNING = re.compile(r"(?:^|[;&|]|\bthen\b|\belse\b|\bdo\b)\s*(?P<verb>export|unset)\s+(?P<rest>[^;#&|]*)")
+NAME = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)(?==|\s|$)")
+SAVED = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=\"\$saved")  # a saved value put back
+
+
+def section_bodies() -> dict[str, list[str]]:
+    """Each section's own lines: from its marker to the next marker or `always_run` (what follows an
+    `always_run` is shared by every later section on purpose)."""
+    bodies: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in SMOKE.read_text().splitlines():
+        marker = MARKER.match(line)
+        if marker is not None:
+            current = bodies.setdefault(marker["id"], [])
+        elif re.match(r"^\s*always_run(\s|$)", line):
+            current = None
+        elif current is not None:
+            current.append(line)
+    return bodies
+
+
+def exports_left(body: list[str]) -> list[str]:
+    """The variables a section exports and leaves so: neither unset nor given back a saved value after
+    its last new value."""
+    left: dict[str, None] = {}
+    for line in body:
+        for found in ASSIGNING.finditer(line):
+            names = NAME.findall(found["rest"])
+            if found["verb"] == "unset":
+                put_back = names
+            else:
+                left.update(dict.fromkeys(names))
+                put_back = SAVED.findall(found["rest"])
+            for name in put_back:
+                left.pop(name, None)
+    return list(left)
 
 
 def smoke(*args: str) -> subprocess.CompletedProcess[str]:
@@ -106,6 +146,13 @@ class SectionMarkersTest(unittest.TestCase):
         for args in (["--only"], ["--only", ""], ["--bogus"], ["resolve"]):
             with self.subTest(args=args):
                 self.assertEqual(smoke(*args).returncode, 2)
+
+    def test_what_a_section_exports_ends_with_it(self) -> None:
+        # A run with only some sections (a shard, --only) skips the next section's unset: an export left
+        # behind reaches every later section (the alerts section's Slack member id turned setup-steps'
+        # notification into a DM). A section puts its exports back; one shared on purpose follows always_run.
+        left = {sid: names for sid, body in section_bodies().items() if (names := exports_left(body))}
+        self.assertEqual(left, {})
 
     def test_what_is_left_of_the_script_parses_whatever_section_is_chosen(self) -> None:
         # The function is the script's own: sourced from its text, so that nothing else of it runs.

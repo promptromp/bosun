@@ -3109,6 +3109,7 @@ check "after start, a restart and stop, none is left behind" no_helpers_left
 helpers_left | awk '{ print $1 }' | xargs kill 2>/dev/null
 export SHELL="$saved_shell"
 if [ -n "$saved_zdotdir" ]; then export ZDOTDIR="$saved_zdotdir"; else unset ZDOTDIR; fi
+unset HELPER_PIDS
 rm -f "$HOME/.zshrc" "$HOME"/helper.*
 
 section orphans "orphans (fake processes adopted by launchd)" covers 'libexec/bosun-launch,libexec/bosun-orphans'
@@ -3571,8 +3572,13 @@ check "a bad member id is refused" fails_with "must be a Slack member id" env BO
 check "without a member id, only a notification" contains "$(BOSUN_ALERT_SLACK_USER='' "$BOSUN" alert hi 2>&1)" "notification only"
 check "send dry-run only logs" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" send orch hello 2>&1)" "dry-run: would deliver to smoke:orch: hello"
 check "send --new dry-run opens nothing" bash -c 'BOSUN_SEND_DRY_RUN=1 "$1" send --new extra "$2" hi >/dev/null && ! tmux -L "$3" list-windows -t =smoke -F "#{window_name}" | grep -qx extra' _ "$BOSUN" "$REPO_A" "$SOCKET"
+# Its exports end with it: a run with this section but not the next (a shard, --only) gave every later
+# section a Slack member id, and setup-steps' alert then tried a DM.
+unset BOSUN_WATCHDOG_NOW BOSUN_DAYS BOSUN_ALERT_SLACK_USER
 
 section watchdog "watchdog (pinned clock, fake alert Claude)" needs alerts covers 'libexec/bosun-status,libexec/bosun-stop,libexec/bosun-watchdog,lib/disk_space.py'
+# The clock and the member id the alerts section had, its own now (that section unsets them at its end).
+export BOSUN_ALERT_SLACK_USER=U0TEST BOSUN_WATCHDOG_NOW="$NOON" BOSUN_DAYS=MTWRFSU
 # A label with no launchd job, so `launchctl print` (read-only) finds nothing.
 export BOSUN_LAUNCHD_LABEL="com.bosun.smoke-watchdog"
 TODAY="$(date +%F)"
@@ -4842,7 +4848,8 @@ SSO_CFG="$WORK/sso-config"
 mkdir -p "$SSO_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$SSO_CFG/"
 printf 'setup_steps() {\n  ensure_aws_sso books-dev\n  ensure_aws_sso books-prod\n}\n' >"$SSO_CFG/setup.sh"
-SSO() { BOSUN_CONFIG_DIR="$SSO_CFG" BOSUN_LOGIN_TIMEOUT=60 "$BOSUN" setup "$@" 2>&1; } # (hang protection)
+# (The timeout is hang protection; no Slack member id, so an alert is a notification only.)
+SSO() { BOSUN_CONFIG_DIR="$SSO_CFG" BOSUN_LOGIN_TIMEOUT=60 BOSUN_ALERT_SLACK_USER="" "$BOSUN" setup "$@" 2>&1; }
 logins() { grep -c "sso login --sso-session corp" "$WORK/aws.log"; }
 : >"$WORK/aws.log"
 out="$(SSO --dry-run)"
