@@ -307,38 +307,49 @@ run_setup() {
     "$BOSUN" setup --dry-run
     return
   fi
-  SETUP_WAITS="$(mktemp)" || die "could not make a temporary file"
+  SETUP_WAITS="$BOSUN_STATE_DIR/setup-waits-$BOSUN_SESSION_NAME.txt"
+  : >"$SETUP_WAITS" || die "could not write $SETUP_WAITS"
   BOSUN_SETUP_WAITS_FILE="$SETUP_WAITS" "$BOSUN" setup &
   SETUP_PID=$!
-  while kill -0 "$SETUP_PID" 2>/dev/null && [ ! -s "$SETUP_WAITS" ]; do
+  local waits=""
+  while kill -0 "$SETUP_PID" 2>/dev/null; do
+    waits="$(setup_waiting_on)"
+    [ -z "$waits" ] || break
     sleep 1
   done
-  if kill -0 "$SETUP_PID" 2>/dev/null; then
-    log "setup waits for you: $(setup_waiting_on); starting the windows meanwhile, and the rest of setup runs after it"
+  if [ -n "$waits" ]; then
+    log "setup waits for you: $waits; starting the windows meanwhile, and the rest of setup runs after it"
   else
     finish_setup
   fi
 }
 
-# What setup waits for, from its file: the last step that said so.
+# What setup waits for you on now, as "<what>, until HH:MM": the record's last line (empty once that step ended).
 setup_waiting_on() {
-  tail -n 1 "$SETUP_WAITS" 2>/dev/null
+  local until what
+  IFS=$'\t' read -r until what < <(tail -n 1 "$SETUP_WAITS" 2>/dev/null) || return 0
+  [ -z "$what" ] || echo "$what, until $(date -r "$until" +%H:%M)"
 }
 
-# Step 6: setup's end, waited for. A setup that still runs once the windows are up is a sign-in waiting for you;
-# the notification says what, and until when.
+# Step 6: setup's end, waited for. A setup that still waits for you once the windows are up: the log and a
+# notification say what, and until when (`bosun status` says it as long as it waits, from the same record).
 finish_setup() {
+  local waits
   [ -n "$SETUP_PID" ] || return 0
-  if kill -0 "$SETUP_PID" 2>/dev/null; then
-    log "the windows are up; setup still waits for you: $(setup_waiting_on)"
-    notify "bosun: waiting for you" "The windows are up. Setup waits for $(setup_waiting_on)"
+  waits="$(setup_waiting_on)"
+  if kill -0 "$SETUP_PID" 2>/dev/null && [ -n "$waits" ]; then
+    log "the windows are up; setup still waits for you: $waits"
+    notify "bosun: waiting for you" "The windows are up. Setup waits for $waits"
+  elif kill -0 "$SETUP_PID" 2>/dev/null; then
+    log "the windows are up; the rest of setup still runs"
   fi
   wait "$SETUP_PID" || problems+=("setup")
   SETUP_PID=""
   rm -f "$SETUP_WAITS"
+  SETUP_WAITS=""
 }
 
-# A run that ends early (a die, a signal) takes its setup with it, by its pid, and its file.
+# A run that ends early (a die, a signal) takes its setup with it, by its pid, and its record.
 stop_setup() {
   [ -z "$SETUP_PID" ] || kill "$SETUP_PID" 2>/dev/null
   [ -z "$SETUP_WAITS" ] || rm -f "$SETUP_WAITS"

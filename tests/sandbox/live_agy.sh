@@ -1050,9 +1050,9 @@ agy_facts_found() {
 }
 
 # The world's repositories look like GitHub through a global url.<folder>.insteadOf rule (live.sh's the_repo),
-# and bosun's plugin approves no push under a URL rewrite (push_reaches_elsewhere): with it, the feature branch's
-# push went to agy's own dialog (run on 1.5.30, 2026-12-14). For agy the rule goes, and each repository's origin
-# names its local bare repository itself.
+# and bosun's plugin approves no push under a rewrite onto a folder on disk (rewrite_keeps_repository allows only
+# one that keeps the host and owner/repo): with it, the feature branch's push went to agy's own dialog (run on
+# 1.5.30, 2026-12-14). For agy the rule goes, and each repository's origin names its local bare repository itself.
 agy_no_rewrite() {
   local name
   for name in "${WORLD_REPOS[@]}"; do

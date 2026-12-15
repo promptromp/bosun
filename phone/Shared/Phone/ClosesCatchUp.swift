@@ -55,7 +55,10 @@ enum ClosesCatchUp {
       macs.map { ClosedSources.store(macs: $0, closes: records) }
       ?? ClosedSources.adding(closes: records, to: before)
     ClosedAsksStore.save(after)
-    if let macs { MissedAsksStore.save(MacRows.missedMap(macs)) }
+    if let macs {
+      MissedAsksStore.save(MacRows.missedMap(macs))
+      SettledAsksStore.save(MacRows.settledMap(macs))
+    }
     await DeliveredNotifications.remove(askIds: ClosedSources.askIds(after))
     return ClosesOutcome(
       macsRead: macs != nil, closesRead: queried != nil || one != nil, records: records.count,

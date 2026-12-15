@@ -80,6 +80,7 @@ class FakePorts:
     clock: datetime = T0
     done: list[tuple[str, str]] = field(default_factory=list)
     looks: int = 0
+    typed: list[str] = field(default_factory=list)  # the asks noted as answered from the phone
 
     def lock(self, timeout: float) -> bool:
         self.done.append(("lock", str(timeout)))
@@ -119,6 +120,9 @@ class FakePorts:
 
     def now(self) -> datetime:
         return self.clock
+
+    def answered(self, ask_id: str) -> None:
+        self.typed.append(ask_id)
 
     def sleep(self, seconds: float) -> None:
         self.clock += timedelta(seconds=seconds)
@@ -160,6 +164,7 @@ class TestAnswer(unittest.TestCase):
         outcome = answer(ports, choice="Yes")
         self.assertEqual((outcome.exit, outcome.confirmed), (0, True))
         self.assertEqual(ports.pressed(), ["1"])
+        self.assertEqual(ports.typed, [ID])  # noted, so the report says the phone allowed it
 
     def test_choice_no_presses_escape(self) -> None:
         ports = FakePorts(permission(), [screen("perm-esc-shown"), screen("perm-esc-after-escape")])
@@ -173,6 +178,7 @@ class TestAnswer(unittest.TestCase):
         outcome = answer(ports, choice="yes")
         self.assertEqual(outcome.exit, 4)
         self.assertEqual(ports.pressed(), [])
+        self.assertEqual(ports.typed, [])  # nothing answered, nothing noted
 
     def test_question_choice_presses_its_digit(self) -> None:
         ports = FakePorts(question(), [screen("q-digit-shown"), screen("q-digit-after-2")])
@@ -198,6 +204,7 @@ class TestAnswer(unittest.TestCase):
         self.assertEqual((outcome.exit, outcome.partial), (3, True))
         self.assertNotIn("paste", [kind for kind, _ in ports.done])
         self.assertLessEqual(ports.clock - T0, phone_answer.SETTLE + timedelta(seconds=1))
+        self.assertEqual(ports.typed, [ID])  # the phone's No answered the prompt, though its words never went
 
     def test_text_that_cannot_be_sent_is_3_partial(self) -> None:
         ports = FakePorts(permission(), [screen("perm-digit-shown")], paste_ok=False)

@@ -161,6 +161,8 @@ class Ports(Protocol):
     def bridge_hand(self, window: str, ask_id: str, decision: Decision) -> None: ...
     def bridge_taken(self, window: str, ask_id: str) -> bool: ...
     def bridge_withdraw(self, window: str, ask_id: str) -> bool: ...
+    # the ask the phone answered, noted so that the report says the phone settled it (lib/phone_settled.py)
+    def answered(self, ask_id: str) -> None: ...
 
 
 def find(wanted_id: str, asks: Mapping[str, Found]) -> tuple[str, Found] | None:
@@ -377,4 +379,9 @@ def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -
     except Exception as error:  # noqa: BLE001 (broad on purpose: reading the windows can fail in many ways
         # before any key; the phone gets exit 3 as JSON, never a traceback)
         return Outcome(GONE, unexpected(error), reason=ERROR)
-    return planned if isinstance(planned, Outcome) else run(planned, ports)
+    if isinstance(planned, Outcome):
+        return planned
+    outcome = run(planned, ports)
+    if outcome.exit == OK or outcome.partial:  # a key the phone pressed answered the prompt
+        ports.answered(wanted_id)
+    return outcome

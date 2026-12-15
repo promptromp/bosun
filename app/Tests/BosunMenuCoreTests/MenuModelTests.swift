@@ -52,6 +52,16 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     #expect(menu.iconBadge == nil)
   }
 
+  @Test func aSignInSetupStillWaitsOnIsALineOfTheHeaderAndStaysGreen() throws {
+    let menu = model(try loaded("status-sign-in-waits"))
+    #expect(menu.header.dot == .green)
+    #expect(
+      menu.header.detail.contains(
+        "Setup waits for you: the AWS SSO login for SSO session acme (approve it in the browser), until 10:04"
+      ))
+    #expect(menu.topIDs == held + [.openConsole, .openOrchestrator, .attachSession] + tail)
+  }
+
   @Test func aWarningIsYellowAndOffersWhatIsWrong() throws {
     let menu = model(try loaded("status-warning"))
     #expect(menu.header.dot == .yellow)

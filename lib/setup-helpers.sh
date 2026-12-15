@@ -9,11 +9,17 @@ SETUP_FAILURES=0
 # setup_waits_on_you "<what>": a step is about to wait for you (a sign-in in the browser), at most
 # BOSUN_LOGIN_TIMEOUT seconds. `bosun morning` runs setup in the background and starts the windows
 # once setup is done or one of its steps says this, so that no window waits on a browser click; the
-# steps after that one run with the windows up. Without BOSUN_SETUP_WAITS_FILE (a plain `bosun
-# setup`) it does nothing.
+# steps after that one run with the windows up. It adds `<epoch seconds it gives up at>\t<what>` to
+# the file BOSUN_SETUP_WAITS_FILE names (the morning's setup-waits-<session>.txt, which `bosun status`
+# reads through lib/setup_waits.py); setup_waits_over empties it when the step ends. Without
+# BOSUN_SETUP_WAITS_FILE (a plain `bosun setup`) both do nothing.
 setup_waits_on_you() {
   [ -n "${BOSUN_SETUP_WAITS_FILE:-}" ] || return 0
-  printf '%s, until %s\n' "$1" "$(date -v+"$BOSUN_LOGIN_TIMEOUT"S +%H:%M)" >>"$BOSUN_SETUP_WAITS_FILE"
+  printf '%s\t%s\n' "$(($(date +%s) + BOSUN_LOGIN_TIMEOUT))" "$1" >>"$BOSUN_SETUP_WAITS_FILE"
+}
+
+setup_waits_over() {
+  [ -z "${BOSUN_SETUP_WAITS_FILE:-}" ] || : >"$BOSUN_SETUP_WAITS_FILE"
 }
 
 _step_failed() {
@@ -44,8 +50,11 @@ run_step() {
 # login`): the morning starts the windows meanwhile instead of waiting for it (setup_waits_on_you).
 # Steps that the windows need before they start (an agent's update) stay run_step, and go before it.
 run_sign_in() {
+  local status=0
   [ "$BOSUN_SETUP_DRY_RUN" = "1" ] || setup_waits_on_you "$1"
-  run_step "$@"
+  run_step "$@" || status=$?
+  setup_waits_over
+  return "$status"
 }
 
 aws_profile_valid() {
@@ -127,6 +136,9 @@ aws_sso_login() {
     waited=$((waited + 1))
   done
   wait "$pid"
+  local status=$?
+  setup_waits_over
+  return "$status"
 }
 
 # ensure_aws_sso <profile>

@@ -468,8 +468,8 @@ watchdog's `no-credit` check alerts on such a window, and `bosun status` and `bo
 `ensure_aws_sso <profile>` in your `setup.sh` logs a profile in each morning, so the windows' AWS tools work all
 day. It skips the login when the profile's credentials work and its SSO session can still issue new ones. When it
 needs a login, it runs `aws sso login`, which opens your browser. The morning does not wait for your click to start
-the windows: it starts them meanwhile, logs and notifies what still waits and until when, and the steps after
-`ensure_aws_sso` run once the login ends. If no approval comes, it alerts you and the run reports the failed login
+the windows: it starts them meanwhile, logs and notifies what still waits and until when (the menu bar says it too,
+for as long as it waits), and the steps after `ensure_aws_sso` run once the login ends. If no approval comes, it alerts you and the run reports the failed login
 ([Known limits](limits.md) has the details).
 
 Point your profiles at a shared `[sso-session]` block: the CLI then renews them silently for as long as the
@@ -537,7 +537,7 @@ twice. On a disk without them (exFAT, some network shares), writes stop and say 
 | `conversations/`, `prompts/`, `launches/` | A repo window's current conversation after a fresh start, each start's first prompt, and what each window was last launched with (so an update can tell which need a restart) and its launch's last error |
 | `findings/<item>/` | The files repo windows' reports named, [kept](ledger.md#handing-work-to-an-agent-and-hearing-back) so that they outlive their worktree; the reports name these copies, so they are kept and backed up with the ledger |
 | `worktree-prune.json` | The morning's offer to remove the [worktrees that are done](day.md#worktrees-that-are-done), and what your answer did |
-| `relay/`, `phone-slow.json`, `phone-attachments/`, `decide/` | The [phone relay](phone-app.md#the-relay)'s state, what the phone's report learns slowly (a newer bosun, the wake), photos sent from the phone (kept until 14 days after their item ends), and the phone's answers while a window's hook waits for one |
+| `relay/`, `phone-slow.json`, `phone-sent.json`, `phone-typed.json`, `phone-attachments/`, `decide/` | The [phone relay](phone-app.md#the-relay)'s state, what the phone's report learns slowly (a newer bosun, the wake), the proposals, decisions and window prompts it sent (to say what settled each, kept a day after it left), the window prompts the phone answered (kept a day), photos sent from the phone (kept until 14 days after their item ends), and the phone's answers while a window's hook waits for one |
 | `console/token`, `console/running.lock` | The console's access token, and a lock held while a console runs |
 | `update.json`, `update.lock`, `update/` | The last `bosun update`'s record, its lock, and the windows' notes to it |
 | `backups/<time>-<from>-<to>/` | What `bosun update` backed up before it changed anything, with its `manifest.json` and `summary.md`, the last 3 kept |
