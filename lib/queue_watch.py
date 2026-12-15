@@ -87,7 +87,7 @@ ENTRY_JQ = '.[] | select(.event == "added_to_merge_queue" or .event == "removed_
 ENTRY_JQ += " | {event, created_at}"
 RUN_FIELDS = "headBranch,status,conclusion,createdAt,url"
 # An INFRA drop on the head its window reported green: the window's report stands (a hand-over would undo it).
-STILL_GREEN = "its head is the one its window reported CI green, so send it no update"
+STILL_GREEN = "its window's CI-green report is on this head: send it no update"
 
 # How the watch reads GitHub (its tests pass their own): gh's arguments and seconds -> its stdout.
 Runner = Callable[[list[str], float], str]
@@ -161,8 +161,8 @@ class Drop:
         w = self.watched
         if self.cause == INFRA:
             why = (
-                "its merge-queue run failed for infrastructure, not for the change "
-                f"({self.why}: {self.run_url}), which took it out and turned auto-merge off"
+                f"its merge-queue run failed for infrastructure ({self.why}), which took it out and turned "
+                "auto-merge off"
             )
         elif self.cause == FAILED_RUN:
             why = f"its merge-queue run failed ({self.run_url}), which took it out and turned auto-merge off"
@@ -422,9 +422,12 @@ def verdict(pr: PullRequest, group: list[Run]) -> tuple[str, str] | None:
     return None
 
 
-def green_note(drop: Drop) -> str:
-    """For an INFRA drop on the head its window reported green: that, and to leave the window alone."""
-    return f"; {STILL_GREEN}" if drop.still_green else ""
+def infra_note(drop: Drop) -> str:
+    """What an INFRA drop's next step starts with: nothing to fix, and on the head its window reported green,
+    nothing to ask the window either."""
+    if drop.still_green:
+        return f"nothing to fix, and {STILL_GREEN}"
+    return "no fault of the change, so nothing to fix"
 
 
 def next_step(drop: Drop) -> str:
@@ -434,7 +437,7 @@ def next_step(drop: Drop) -> str:
         if w.pre_approved and drop.still_green:
             return (
                 f"a new merge proposal on {w.item_id} is pre-approved (until {w.pre_approved}): make the "
-                f"call now: {STILL_GREEN}"
+                f"call now ({STILL_GREEN})"
             )
         if w.pre_approved:
             return (
@@ -467,7 +470,7 @@ def fresh_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
         else f"{propose} for my approval (the approval was used)"
     )
     if drop.cause == INFRA:
-        return f"no fault of the change, so nothing to fix{green_note(drop)}: {then}"
+        return f"{infra_note(drop)}: {then}"
     if drop.cause == FAILED_RUN:
         return (
             f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder} to fix a real "
@@ -484,7 +487,7 @@ def ahead_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
         "(no new yes; list it under Handled automatically)"
     )
     if drop.cause == INFRA:
-        return f"no fault of the change, so nothing to fix{green_note(drop)}: {then}"
+        return f"{infra_note(drop)}: {then}"
     if drop.cause == FAILED_RUN:
         return (
             f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder}: to fix a real "
@@ -609,6 +612,7 @@ def raise_new(new: list[Drop]) -> None:
                     "command": drop.watched.command,  # the merge to propose again, word for word
                     "auto_merge": "on" if drop.auto_merge else "",
                     "pre_approved": drop.watched.pre_approved,  # until when a re-queue needs no new yes
+                    "next": next_step(drop),  # whole, where the event's line is cut
                 }
                 ledger.record(item, DROPPED, drop.summary, **fields)
                 now_recorded.append(drop)

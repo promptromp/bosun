@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -252,7 +253,7 @@ class QueueWatchTest(unittest.TestCase):
         runs = [group_run("2026-01-05T10:05:00Z", "failure")]
         lines = self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER}))
         self.assertIn(
-            "failed for infrastructure, not for the change (no runner picked up smoke (macos)", lines[0]
+            "failed for infrastructure (no runner picked up smoke (macos)), which took it out", lines[0]
         )
         propose = f"bosun ledger propose '{PR}' --run '{MERGE}'"
         self.assertIn(f"no fault of the change, so nothing to fix: {propose} for my approval", lines[0])
@@ -286,17 +287,43 @@ class QueueWatchTest(unittest.TestCase):
         self.reported_green()
         lines, gh = self.infra_drop(**{HEAD: head_runs("2026-01-05T09:12:00Z", "2026-01-05T09:00:00Z")})
         self.assertIn(
-            "nothing to fix; its head is the one its window reported CI green, so send it no update: bosun "
-            f"ledger propose '{PR}'",
-            lines[0],
+            f"next: nothing to fix, and {queue_watch.STILL_GREEN}: bosun ledger propose '{PR}'", lines[0]
         )
         self.assertNotIn("delegate --update", lines[0])
         [entry] = self.dropped()
         self.assertEqual((entry["cause"], entry["green_head"]), (queue_watch.INFRA, HEAD))
         [call] = [c for c in gh.calls if "head_sha=" in c[1]]
         self.assertEqual(call, ["api", f"repos/acme/exporter/actions/runs?head_sha={HEAD}&per_page=100"])
+        self.assertEqual(entry["next"], lines[0].split("\n  next: ", 1)[1])  # whole, where the event's is cut
         [event] = self.queued()
         self.assertIn(queue_watch.STILL_GREEN, event.detail)
+
+    def test_the_green_infrastructure_line_fits_the_event_s_inline_length(self) -> None:
+        """At the default BOSUN_EVENTS_INLINE_CHARS (600), with a run id, three shards and a pre-approval or
+        the standing class as long as the drops that led here: the event's line is not cut (a longer one is,
+        and its whole next step is on the entry: test_an_infrastructure_drop_on_the_head_...)."""
+        url = "https://github.com/acme/exporter-api/pull/1234"
+        merge = f"gh pr merge {url} --squash --auto"
+        w = queue_watch.Watched(
+            "mypr:acme/exporter-api#1234", url, "approved", "invoice-exporter",
+            "2026-01-05T10:00:00+00:00", merge, False, green_at="2026-01-05T09:30:00+00:00",
+        )  # fmt: skip
+        why = "no runner picked up smoke (3 of 3), smoke (1 of 3), smoke (2 of 3)"
+        run_url = "https://github.com/acme/exporter-api/actions/runs/49397313525"
+        drop = queue_watch.Drop(w, queue_watch.INFRA, run_url, "main", False, True, why, green_head=HEAD)
+        render = event_summary.Render(inline_chars=600, max_lines=10)
+        for watched in (
+            w,
+            replace(w, pre_approved="2026-01-06T10:00:00+00:00"),
+            replace(w, infra_retry=True),
+        ):
+            with self.subTest(watched=watched):
+                one = replace(drop, watched=watched)
+                detail = f"next: {queue_watch.next_step(one)}"
+                event = event_model.new_event(
+                    queue_watch.EVENT, item=w.item_id, summary=one.summary, detail=detail
+                )
+                self.assertNotIn("(cut;", event_summary.compose([event], render))
 
     def test_a_head_pushed_after_the_green_report_is_not_still_green(self) -> None:
         self.reported_green()

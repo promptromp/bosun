@@ -517,7 +517,7 @@ the check-in loop runs it right after review-watch, in the same background job, 
 `BOSUN_REVIEW_WATCH_MINUTES`: both are reads of my PRs on GitHub, so one timer serves both. It watches
 every open `mypr:` item whose history has a **merge run**, a `proposal-done` entry whose action is `run:
 gh pr merge ...`, and reads GitHub only through `gh pr view --json
-state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number` and, for an open PR, `gh run list
+state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number,headRefOid,headRefName` and, for an open PR, `gh run list
 --event merge_group --created >=<day of the earliest merge run>` once per repository (`gh api` would ask
 me, since it can also write). GitHub shows no "in the queue" field: `autoMergeRequest` is empty while a
 PR is queued, as it is once the PR was dropped. So a drop is read from what it leaves, and only from the
@@ -534,8 +534,9 @@ time of the last merge run (a re-queue starts again):
 
 A drop is recorded once per merge run on the item, a `queue-dropped` history entry with `merge_at`,
 `cause`, the failed run's link, `command` (the merge to propose again, word for word), `auto_merge`
-(`on` while it still is) and `pre_approved` (until when a pre-approval covers the re-queue, if one does),
-with no state change. A pre-approval's guard check reads that record: a re-queue goes only after the last
+(`on` while it still is), `pre_approved` (until when a pre-approval covers the re-queue, if one does), for
+infrastructure `why` and `green_head` (below), and `next`, the whole next step (the event's line may be cut
+at `BOSUN_EVENTS_INLINE_CHARS`, and its pointer is to this entry), with no state change. A pre-approval's guard check reads that record: a re-queue goes only after the last
 merge run failed or left the queue ([approvals.md](approvals.md#6-approved-ahead-of-time)). With events on, it becomes a `merge-queue` event
 whose detail is the next step:
 

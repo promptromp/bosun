@@ -18,6 +18,7 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import config_change
 import knowledge
 import knowledge_store
 import ledger
@@ -809,6 +810,13 @@ class TestConfigAdded(unittest.TestCase):
         self.assertIn("from a terminal", note)
         self.assertIn(
             "bosun config env set 'BOSUN_STANDING_CLASSES=<the classes it names> ci-infra-retry'", note
+        )
+        wanted = config_change.assignments(["BOSUN_STANDING_CLASSES=pr-housekeeping ci-infra-retry"])
+        self.assertEqual(wanted, {"BOSUN_STANDING_CLASSES": "pr-housekeeping ci-infra-retry"})
+        known = {"BOSUN_STANDING_CLASSES": ""}
+        self.assertIsNone(config_change.env_problem("BOSUN_STANDING_CLASSES", known, (), from_agent=False))
+        self.assertIn(
+            "from a terminal", config_change.env_problem("BOSUN_STANDING_CLASSES", known, (), True) or ""
         )
 
     def test_start_at_login_stays_off_for_an_older_install(self) -> None:

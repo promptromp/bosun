@@ -283,7 +283,25 @@ class QueueWatchStepTest(PreApprovalTestCase):
         infra = queue_watch.Drop(w, queue_watch.INFRA, "https://example.com/run/1", "main", auto_merge=False)
         self.assertIn("once its window reports CI green on the new head", queue_watch.next_step(infra))
         step = queue_watch.next_step(replace(infra, green_head="c0ffee" * 7))
-        self.assertIn(f"make the call now: {queue_watch.STILL_GREEN}", step)
+        self.assertIn(f"make the call now ({queue_watch.STILL_GREEN})", step)
+        self.assertNotIn("delegate --update", step)
+
+    def test_before_the_re_proposal_the_step_on_the_green_head_proposes_and_calls(self) -> None:
+        self.grant()
+        w = replace(self.watched(), green_at="2026-01-05T09:30:00+00:00")
+        infra = queue_watch.Drop(
+            w,
+            queue_watch.INFRA,
+            "https://example.com/run/1",
+            "main",
+            auto_merge=False,
+            green_head="c0ffee" * 7,
+        )
+        step = queue_watch.next_step(infra)
+        self.assertTrue(
+            step.startswith(f"nothing to fix, and {queue_watch.STILL_GREEN}: bosun ledger propose")
+        )
+        self.assertIn("make the call: a pre-approval covers the re-queue until", step)
         self.assertNotIn("delegate --update", step)
 
     def test_without_one_it_asks_for_my_approval(self) -> None:
