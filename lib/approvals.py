@@ -1453,13 +1453,18 @@ def pre_approved(items: dict[str, Item], call: Call, moment: datetime, speaker: 
     return Verdict(REFUSED, reason="; ".join(problems))
 
 
+# After a number: a unit makes it a count or a length, not a PR ("3 runs", "2 days", "8h").
+_NOT_A_COUNT = r"(?!\s*(?:runs?|times?|h|hrs?|hours?|d|days?|m|mins?|minutes?|w|weeks?)\b)"
+
+
 def names_pr(words: str, item_id: str) -> bool:
     """Whether <words> name the PR <item_id> (a `mypr:` id): by that id, its URL, or its number standing
-    alone ("253", "#253", "PR 253", "253," but not "2530" or "v253")."""
+    alone ("253", "#253", "PR 253", "253," but not "2530", "v253", a time ("18:00") or a count or length
+    ("3 runs", "8 hours"))."""
     if item_id in words or pr_url(item_id).casefold() in words.casefold():
         return True
     number = item_id.rsplit("#", 1)[-1]
-    return re.search(rf"(?<![\w/.:-])#?{re.escape(number)}(?![\w-])", words) is not None
+    return re.search(rf"(?<![\w/.:-])#?{re.escape(number)}(?![\w:-]){_NOT_A_COUNT}", words) is not None
 
 
 def grant_anchor(

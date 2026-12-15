@@ -136,10 +136,11 @@ class RecordTest(PreApprovalTestCase):
         self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
 
     def test_names_pr_by_id_url_or_number_alone(self) -> None:
-        for words in (PR, PR_URL, "102", "#102", "PR 102, please", "(102)", "102."):
+        for words in (PR, PR_URL, "102", "#102", "PR 102, please", "(102)", "102.", "102 and 103"):
             with self.subTest(words=words):
                 self.assertTrue(approvals.names_pr(words, PR))
-        for words in ("1020", "v102", "2102", "102-b", "pull/1020", "acme/other#102x"):
+        counts = ("102 runs", "102 times", "for 102h", "102 hours", "102 days", "102 min", "102:00", "1:102")
+        for words in ("1020", "v102", "2102", "102-b", "pull/1020", "acme/other#102x", *counts):
             with self.subTest(words=words):
                 self.assertFalse(approvals.names_pr(words, PR))
 
