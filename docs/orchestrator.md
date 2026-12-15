@@ -118,7 +118,7 @@ or closed, whatever the window.
 ### Check-ins
 
 The `checkin` window sends `/bosun:chores check-in` every `BOSUN_CHECKIN_MINUTES` (60), but only when the
-orchestrator has been idle for 5 minutes and you have not typed in tmux recently, so it never interrupts a
+orchestrator has been idle for 5 minutes and you have not typed in its window recently, so it never interrupts a
 conversation, and only when something is new since the last one: events not yet delivered, Slack messages the
 watcher found, a repo window's report, an outreach whose wait crossed a business day, or a new watchdog alert.
 Otherwise it logs `skip: nothing new since HH:MM`, at most `BOSUN_CHECKIN_MAX_QUIET_HOURS` (4) in a row, so the

@@ -1519,6 +1519,8 @@ for url in git@github.com:acme/api.git https://github.com/acme/api.git https://g
   check "repo_slug_of_dir reads $url" test "$(fn repo_slug_of_dir "$slug_dir")" = acme/api
 done
 check "minutes since the latest client keystroke" test "$(bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo $(( $(date +%s) - 600 )); echo $(( $(date +%s) - 125 )); }; minutes_since_client_input' _ "$ROOT")" = 2
+check "with a window: only keystrokes from a client showing it count" test "$(bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo "$(( $(date +%s) - 60 )) @2"; echo "$(( $(date +%s) - 900 )) @1"; }; minutes_since_client_input @1' _ "$ROOT")" = 15
+check "with a window no client shows: no answer" bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo "$(( $(date +%s) - 60 )) @2"; }; ! minutes_since_client_input @1' _ "$ROOT"
 check "no attached client means no answer" bash -c 'source "$1/lib/common.sh"; tmux_cmd() { :; }; ! minutes_since_client_input' _ "$ROOT"
 check "only idle, busy and shell sessions take input" bash -c 'source "$1/lib/common.sh"; agent_takes_input idle && agent_takes_input busy && agent_takes_input shell && ! agent_takes_input waiting && ! agent_takes_input ""' _ "$ROOT"
 # (A command that runs past its timeout ends killed, its status 143 (TERM); one left to run would end 0. The sleep's

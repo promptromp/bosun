@@ -66,7 +66,8 @@ set_update_defaults() {
   # What `bosun update` follows: releases (the newest dated tag, v<YYYY.MM.DD>) or main (the head of the
   # branch, for developers). Anything else makes the update refuse.
   BOSUN_UPDATE_CHANNEL="releases"
-  # The morning run leaves the session alone if you typed in an attached tmux client this recently.
+  # The morning run leaves the session alone if you typed in an attached tmux client this recently; check-ins and
+  # events wait while you typed in the orchestrator's window this recently (not in any other window).
   BOSUN_ACTIVE_CLIENT_MINUTES="10"
 }
 
