@@ -116,8 +116,26 @@ class SignalFromTest(unittest.TestCase):
         assert line is not None
         self.assertEqual(
             line["running"],
-            [{"type": "subagent", "what": "Run the export suite"}, {"type": "shell", "what": "sleep 600"}],
+            [
+                {"type": "subagent", "what": "Run the export suite"},
+                {"type": "shell", "what": "sleep 600", "command": "sleep 600"},
+            ],
         )
+
+    def test_a_shell_keeps_its_whole_command_redacted_unless_it_is_too_long(self) -> None:
+        urls = (f"https://github.com/acme/exporter/pull/{n}" for n in range(3))
+        long_wait = "bosun pr-wait " + " ".join(urls)
+        made_up = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6"  # pragma: allowlist secret gitleaks:allow
+        secret = f"deploy --token={made_up}"
+        huge = "x" * (signals.COMMAND_CHARS + 1)
+        tasks = [{"type": "shell", "status": "running", "command": c} for c in (long_wait, secret, huge)]
+        line = signals.signal_from(payload("Stop", background_tasks=tasks), NOON)
+        assert line is not None
+        kept, redacted, cut = line["running"]
+        self.assertEqual(kept["command"], long_wait)
+        self.assertTrue(kept["what"].endswith("..."))
+        self.assertNotIn(made_up, redacted["command"])
+        self.assertNotIn("command", cut)
 
     def test_a_stop_failure_keeps_the_error_type_and_text(self) -> None:
         line = signals.signal_from(LIMIT, NOON)

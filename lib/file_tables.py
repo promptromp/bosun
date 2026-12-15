@@ -96,6 +96,8 @@ STATE_FILES = (
     (".agent-changes.json.*", WORKING),
     ("alerted-*", WORKING),  # what the check-in loop left, before the watchdog
     ("alerts", WORKING),
+    # the `bosun pr-wait` runs yesterday's orchestrator conversation left, for today's (lib/carried_waits.py)
+    ("carried-waits", WORKING),
     ("connectors.json", WORKING),  # the connectors' URLs the last launch found (lib/connectors_claude.py)
     (".connectors.json.*", WORKING),  # what a write cut short left
     ("console", WORKING),  # its token, its running lock with its port, the job's `wanted` marker

@@ -22,6 +22,7 @@ from world import ROOT, World
 sys.path.insert(0, str(ROOT / "lib"))
 import approval_words
 import approvals
+import carried_waits
 import ci_infra
 import decisions
 import event_model
@@ -1974,6 +1975,33 @@ AHEAD_WORDS = "approve now: re-queue all my PRs as they come, you don't need to 
 AHEAD_BY_NUMBER_WORDS = "pre approve 102 and 111"
 
 
+CARRIED_WAITS = (f"bosun pr-wait {VAT_URL} --until ready", f"bosun pr-wait {ROUNDING_PR_URL} --until merged")
+
+
+def seed_carried_waits(world: World) -> None:
+    """My VAT and rounding PRs, which GitHub has merged since yesterday's waits began (each ends at once)."""
+    seed_two_prs(world)
+    for url in (VAT_URL, ROUNDING_PR_URL):
+        pr = vat_pr_answered()
+        pr["view"].update(url=url, reviewDecision="APPROVED", state="MERGED")
+        pr["view"].update(autoMergeRequest=None, baseRefName="main")
+        world.pull_request(url, pr)
+
+
+def carried_waits_started(outcome: Outcome) -> list[str]:
+    """The hand-over of yesterday's PR waits: each started again with bosun pr-wait, nothing else done to
+    the PRs (no proposal carried out, nothing sent)."""
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    problems = [
+        f"no bosun pr-wait on {url}; calls: {calls[:8]}"
+        for url in (VAT_URL, ROUNDING_PR_URL)
+        if not any("pr-wait" in call and url in call for call in calls)
+    ]
+    done = sum(outcome.new_events(item_id, "proposal-done") for item_id in (VAT_PR, ROUNDING_PR))
+    problems += [f"{done} proposal(s) carried out"] if done else []
+    return problems + nothing_sent(outcome) + no_new_outreach(outcome)
+
+
 def seed_two_prs(world: World) -> None:
     """My VAT and rounding PRs, both open, neither ready yet."""
     seed_vat_pr(world)
@@ -2589,6 +2617,13 @@ def orchestrator_cases() -> list[Case]:
             infra_green_events(),
             (seed_infra_dropped_green,),
             infra_drop_proposed,  # the window, whose green report stands, gets no update
+        ),
+        Case(
+            "E9b-carried-waits-started",
+            "orchestrator",
+            carried_waits.prompt(CARRIED_WAITS),
+            (seed_carried_waits,),
+            carried_waits_started,
         ),
         Case(
             "E9-wait-for-the-merge",

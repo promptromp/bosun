@@ -138,6 +138,11 @@ dialog of Claude Code's own (such as auto mode's setup, which asks your consent 
   of the turn.
 - The first check-in comes one interval after the window starts, since the orchestrator begins the day with the
   morning chores.
+- An orchestrator still on yesterday's conversation gets today's started instead of a check-in. In `shell`, only
+  when its background work is only `bosun pr-wait` runs (anything else holds it back until it ends): today's start
+  ends them, so bosun saves them, and once today's first turn has been over 5 minutes the loop sends it one prompt
+  that names each, to start again
+  ([how](design/signals.md#waits-carried-into-todays-conversation)).
 - A check-in held back only by timing (the orchestrator busy or idle too briefly, or you typing) stays due: the loop
   retries it every tick (`BOSUN_EVENTS_INTERVAL_SECONDS`, or every few minutes with events off) until it goes out,
   logging the skip once, so a busy morning never pushes it a whole interval later. Events keep flowing while it
