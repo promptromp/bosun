@@ -4840,7 +4840,9 @@ SSO_CFG="$WORK/sso-config"
 mkdir -p "$SSO_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$SSO_CFG/"
 printf 'setup_steps() {\n  ensure_aws_sso books-dev\n  ensure_aws_sso books-prod\n}\n' >"$SSO_CFG/setup.sh"
-SSO() { BOSUN_CONFIG_DIR="$SSO_CFG" BOSUN_LOGIN_TIMEOUT=60 "$BOSUN" setup "$@" 2>&1; } # (hang protection)
+# No Slack member id: the alerts section exports one, which only the watchdog section clears, so a run with
+# alerts but not watchdog would take the Slack path here and never say "notification only".
+SSO() { BOSUN_CONFIG_DIR="$SSO_CFG" BOSUN_LOGIN_TIMEOUT=60 BOSUN_ALERT_SLACK_USER='' "$BOSUN" setup "$@" 2>&1; } # (hang protection)
 logins() { grep -c "sso login --sso-session corp" "$WORK/aws.log"; }
 : >"$WORK/aws.log"
 out="$(SSO --dry-run)"
