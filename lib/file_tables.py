@@ -50,6 +50,9 @@ STATE_FILES = (
     ("ledger.json.bak", LEDGER),
     ("ledger.md", LEDGER),
     ("learn", LEDGER),  # what learning found and what you decided, which a later run goes by
+    # The files reports named, kept so that they outlive their worktree (lib/findings.py): the ledger's
+    # reports name these copies, so they go and stay with it.
+    ("findings", LEDGER),
     ("config-history.jsonl", LEDGER),  # each change `bosun config` made to the config, and whose yes it had
     # The update's backups (lib/update_backups.py): each holds the whole ledger and knowledge base, so they
     # go when either is deleted (wanted_gone). A deletion of a person deletes them all.
@@ -65,6 +68,8 @@ STATE_FILES = (
     ("phone-slow.json", WORKING),  # what `bosun phone report` learned slowly (a newer bosun, the wake)
     (".phone-slow.json.*", WORKING),
     ("phone-slow.lock", WORKING),  # held by the refresh that finds those out
+    ("phone-sent.json", WORKING),  # the proposal and decision asks `bosun phone report` sent, and when
+    (".phone-sent.json.*", WORKING),
     ("phone-answer.lock", WORKING),  # one `bosun phone answer` at a time, Mac-wide
     ("relay", WORKING),  # the phone relay's state (its --state: its lock, state.json, status.json, its inbox)
     # Photos sent from the phone, kept with their item (lib/phone_photos.py) until 14 days after it ends:
@@ -99,6 +104,7 @@ STATE_FILES = (
     ("keep-awake-*.pid", WORKING),
     ("keep-awake-*.json", WORKING),  # when the hold ends, and its pid (bosun status --json)
     (".keep-awake-*.json.*", WORKING),  # what writing it left, cut short
+    ("setup-waits-*.txt", WORKING),  # a sign-in the morning's setup waits for you on (bosun status --json)
     # what each window was launched with (lib/launch_record.py), and a launch's last error (<window>.error)
     ("launches", WORKING),
     ("logs", WORKING),

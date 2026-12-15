@@ -43,6 +43,7 @@ import phone_report
 import quit as quit_cmd
 import quit_state
 import settings
+import setup_waits
 import signals
 import update
 import update_check
@@ -56,6 +57,7 @@ from phone_report import (
     DecisionFacts,
     PhoneFacts,
     ProposalFacts,
+    SettledFacts,
     ThreadFacts,
     WindowFacts,
 )
@@ -200,6 +202,12 @@ def status_samples() -> dict[str, Sample]:
         # Start bosun now at 21:00, outside your hours: the morning run sets up, no window is open yet
         "status-starting-outside-hours": snapshot(
             NOW.replace(hour=21), windows=GONE, gate=SessionGate(menu_status.STARTING), keep_awake_until=None
+        ),
+        # the morning started the windows while an AWS SSO login waits for your click in the browser
+        "status-sign-in-waits": snapshot(
+            setup_wait=setup_waits.SetupWait(
+                "the AWS SSO login for SSO session acme (approve it in the browser)", NOW.replace(minute=4)
+            )
         ),
         **update_status_samples(),
     }
@@ -666,6 +674,23 @@ DECISION_FACTS = replace(
             parent="task:2026-12-04/a3zm64",
             parent_title="Round currencies per customer",
             opened_at=_at("09:28:00"),
+        ),
+    ),
+    # What settled the requests that left the report: a decision chosen at the Mac, and a proposal
+    # rejected on a phone. See "What settled a request" in docs/design/phone-relay.md.
+    settled=(
+        SettledFacts(
+            "decision:ffbaa9376694b337750ccbff99b59196:3c3a43b94b3b6902",
+            "6b: total first, round once",
+            "mac",
+            _at("09:21:00"),
+            choice=True,
+        ),
+        SettledFacts(
+            "proposal:79009fc88d4b0f5a2691dd3cec9b5a2d:bd8fd49b6242bfdb",
+            "Rejected",
+            "phone",
+            _at("09:24:30"),
         ),
     ),
 )

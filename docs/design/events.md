@@ -546,8 +546,10 @@ whose detail is the next step:
 - a conflict: `bosun delegate --update` to the PR's window to merge the base branch in (no force-push),
   resolve and re-test; once its checks are green on the new head, `bosun ledger propose '<id>' --run
   '<the same merge command>'` for me;
-- a failed run: read it; a flaky failure, propose the same merge again; a real one, the window fixes it
-  first.
+- a failed run: read it; the window fixes a real failure or re-checks a flaky one, and once it reports
+  green the same merge is proposed again;
+- a failed run whose failed jobs never got a runner (infrastructure, `lib/ci_infra.py`): nothing to fix,
+  the same merge proposed again at once (with the standing class `ci-infra-retry`, no new yes).
 
 With auto-merge still on, a conflict needs no new proposal: once the window took the base branch and the
 checks pass, auto-merge queues the PR again, and the line says so. While a pre-approval covers the

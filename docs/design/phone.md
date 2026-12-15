@@ -152,8 +152,37 @@ be started there.
 
 The card shows the newest request still waiting. Answered stays answered: every way of answering records the answer
 before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
-A button on a card that has moved on (a newer request came, or the request was answered elsewhere) answers nothing.
 After an answer, with more waiting, the card offers Next.
+
+**A button on a card that has moved on is never silent** (task:2026-12-14/yfcxr4). A button runs in the app's process
+(a `LiveActivityIntent`); before it answers, it reads the newest requests and the Macs' closes for about a second
+(`knownAsks(fetch: 1)`), then `CardControl.staleness` decides, and every refusal changes what the card shows, as
+WidgetKit's guidance for an interactive widget asks ("update your widget with the result of the interaction"):
+
+| The card's request | What the press does | What the card shows after |
+| --- | --- | --- |
+| Still waiting, the newest | answers it | Answered (or Not sent yet), with Next when more wait |
+| Left Waiting: closed at its Mac, dismissed or expired (`CardHandled.place`) | answers nothing | "Already handled at the Mac", "Already dismissed on this phone" or "Expired: no longer waiting", in the answered layout (chip "handled", Next when more wait), never the next request's Approve under the finger |
+| Answered on this phone already | answers nothing | Answered |
+| Not the newest of its Mac | answers nothing | the newer request, waiting |
+| Not what the card shows now (iOS drew an older state) | answers nothing | the card's state drawn again |
+| An ended card (no live activity; ended cards go at once, `.immediate`) | answers nothing for a request answered here or closed at its Mac | nothing to draw: the card is gone |
+
+For a proposal or decision, "Already handled at the Mac" says what settled it when its Mac's status lists it:
+"Approved at the Mac, 09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21: 6b"
+(task:2026-12-14/6km46j, [the relay's note](phone-relay.md#what-settled-a-request-task2026-12-146km46j)); History
+shows the same line under such a request. A window's own question or permission still says only where it went.
+
+**An answer that came after its Mac closed the request says so.** A press that lands before the phone learned of the
+close sends its answer, and the card says Answered. The relay used to file such an answer away without a word, since
+it reads answers only for open requests. It now also reads answers to requests closed in the last ten minutes
+(`RelayAsks.lateWatch`), records the first as `late` (never run: bosun would not take it), lists it in the `Mac`
+record's `missed`, and once that record is saved, saves the `Closes` record again (the same set, a new `savedAt`:
+`RelayAsks.lateClosesDue`), so the closes push wakes the phone. The refresh then turns the card's "Answered" into
+"Already handled at the Mac" (`CardHandled.late`, with what settled it when the Mac says), and History says under
+the answer that it was not used. A late
+word never brings the request back to Waiting: it is closed. The ten minutes cost the relay its fast answer polling
+for that long after every close; an answer that left the outbox later still than that is not caught.
 
 ### When a request is closed at the Mac
 
@@ -260,7 +289,7 @@ sends none of `project` or `agent` yet (D1, D2), so they are nil and History's "
 
 **An answer that missed brings its request back.** The relay lists in its Mac record's `missed` each phone answer it
 ran that typed nothing, or may not have, with its word for why (`gone`, `refused`, `nothingTyped` or `unknown`;
-[the relay's note](phone-relay.md)). While its Mac still waits on such a request (not closed there,
+[the relay's note](phone-relay.md)), or never ran because its request was already closed (`late`, [above](#the-lock-screen-card-and-card-mode)). While its Mac still waits on such a request (not closed there,
 not past 24 hours) and it was not dismissed or filed otherwise on this phone, `WaitingRule` returns it to Waiting,
 whoever answered it, with `Ask.missed` set. `needsMac` is true for it, so every reader treats it as a request at the
 Mac: no answer button in the app, the notification, the card or Siri, since the relay types only one answer per

@@ -439,7 +439,7 @@ Gatekeeper's assessments off, which the test turns on for its `spctl` check.
 ```bash
 brew install openai/tools/tart
 tests/sandbox.sh mac setup                # once: pulls the image (6 minutes) and prepares the bases (4); again
-                                          # after an update of the Tart Guest Agent's pin, to add it (2)
+                                          # to bring older images up to date (agent, updates off) (2)
 tests/sandbox.sh mac run                  # on a developer's Mac: Homebrew is already there
 tests/sandbox.sh mac run --from-nothing   # on a new Mac: no Homebrew, no Apple tools
 tests/sandbox.sh mac work                 # a week of work, through two updates: see below
@@ -463,7 +463,13 @@ If Homebrew refuses the tap, it wants to be told you trust it. These two are eno
   version and SHA-256), in `/usr/local/bin`, with Cirrus Labs' LaunchAgent. On an image made before, `mac setup`
   adds it. The clipboard is shared only with a clone that has a window (`live agy`, `shell`, `try`): a run without
   one gets `--no-clipboard`, so what you copy never reaches a clone where a suite or a real agent runs alone. A
-  `--from-nothing` run has neither, as a new Mac has not.
+  `--from-nothing` run has neither, as a new Mac has not. A boot with a window waits for the clipboard to be up
+  (the agent's clipboard part can fail at boot and then retries ever more slowly): it restarts the agent once the
+  desktop is up and says "the clipboard is shared" once that part has stayed up, or warns that copy and paste may not work.
+- **macOS does not update itself in it.** `mac setup` turns automatic updates off in both images (as System
+  Settings does). Left on, a clone that ran a while downloaded the macOS update the image offers, about 4 GB, and
+  filled its own disk (50 GB, about 10 GB free) in the middle of an `app` run: "No space left on device" in the VM,
+  never on this Mac.
 - **It costs disk once.** The image is about 29 GB to download and takes about 33 GB; a clone takes no
   time and no space until it writes, so keep 10 GB or so free for a run. `du` double-counts clones:
   trust `df`.

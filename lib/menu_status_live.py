@@ -42,6 +42,7 @@ import console_token
 import keep_awake
 import menu_status
 import quit_state
+import setup_waits
 import update_agents
 import update_state
 import watchdog
@@ -369,6 +370,7 @@ def gather(
         log_dir=str(settings.log_dir),
         errors=dict(collector.errors),
         watchdog_job=job,
+        setup_wait=setup_waits.read(state_dir, settings.session, now),
     )
 
 

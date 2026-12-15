@@ -378,8 +378,11 @@ set_approval_defaults() {
   # Standing approvals: classes allowed without a chat approval, space-separated (empty: none):
   # pr-review-traffic (Slack review requests, re-review bumps and merged notes for your own PRs,
   # in SLACK_CHANNELS only, mentioning only SLACK_MENTIONS) and pr-housekeeping (gh pr ready, and
-  # gh pr edit --title/--body/--add-reviewer with GH_REVIEWERS, on your own ready PRs). Channel
-  # and Slack member ids, GitHub logins: space-separated. DM channels are never standing.
+  # gh pr edit --title/--body/--add-reviewer with GH_REVIEWERS, on your own ready PRs) and
+  # ci-infra-retry (the merge you approved, re-queued after it left the merge queue for
+  # infrastructure or a conflict since taken in; gh run rerun --failed of your PR's run that no
+  # runner picked up). Channel and Slack member ids, GitHub logins: space-separated. DM channels
+  # are never standing.
   BOSUN_STANDING_CLASSES=""
   BOSUN_STANDING_SLACK_CHANNELS=""
   BOSUN_STANDING_SLACK_MENTIONS=""
@@ -391,6 +394,10 @@ set_approval_defaults() {
   # a re-review request, so BOSUN_APPROVALS_CHECK_REVIEW_THREADS checks the live PR first.
   BOSUN_STANDING_GH_COMMENTS=""
   BOSUN_STANDING_GH_COMMENTS_MAX_PER_PR="3"
+  # ci-infra-retry: at most this many re-queues after each merge you approved, and re-runs per PR,
+  # within this many hours of that merge (and of the run); past either, each needs your word.
+  BOSUN_STANDING_INFRA_RETRIES="2"
+  BOSUN_STANDING_INFRA_RETRY_HOURS="24"
   # 1: before an approved (or standing) call that asks for a re-review on one of your PRs (outreach
   # with purpose review, or gh pr edit --add-reviewer on a my-pr item) goes out, the guard reads the
   # live PR (`bosun pr-threads`) and denies the call while a review thread awaits the author or
@@ -1237,7 +1244,8 @@ build_model_effort_args() { # <model> <effort> [settings-file] [extra settings J
 # the signal hooks (signal_hook_settings), the last two on by default; given its conversation's name, the
 # hook that follows it across /clear (session_hook_settings), always; with events and
 # BOSUN_EVENTS_IN_PROMPTS on, the hook that attaches pending events to its prompts
-# (events_prompt_hook_settings); and rules that let it read the install's folders (install_read_settings).
+# (events_prompt_hook_settings); and rules that let it read the install's folders (install_read_settings), the phone's photos
+# (photos_read_settings) and the files reports kept (findings_read_settings).
 orchestrator_extra_settings() { # [<conversation>]
   {
     guard_hook_settings
@@ -1249,6 +1257,7 @@ orchestrator_extra_settings() { # [<conversation>]
     events_prompt_hook_settings
     install_read_settings
     photos_read_settings
+    findings_read_settings
     approval_record_settings
   } | merge_settings
 }
@@ -1302,6 +1311,14 @@ install_read_settings() {
 photos_read_settings() {
   # An absolute path is written //<path> in a permission rule.
   jq -cn --arg dir "$BOSUN_STATE_DIR/phone-attachments" '{permissions: {allow: ["Read(/\($dir)/**)"]}}'
+}
+
+# The orchestrator may read the files repo windows reported, which `bosun ledger report` keeps in bosun's state
+# folder (lib/findings.py) so that they outlive the worktree they were written in: a report's result names the
+# copy there. A Read rule for that folder only, as for the photos.
+findings_read_settings() {
+  # An absolute path is written //<path> in a permission rule.
+  jq -cn --arg dir "$BOSUN_STATE_DIR/findings" '{permissions: {allow: ["Read(/\($dir)/**)"]}}'
 }
 
 # The orchestrator's PreToolUse guard (`bosun guard`, lib/guard.py), from the bosun that launches the window

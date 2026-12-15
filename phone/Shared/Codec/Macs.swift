@@ -127,7 +127,8 @@ struct MacStatus: Codable, Equatable, Sendable {
   /// What each window is doing, as the Mac last saw it.
   var activity: [WindowActivity] = []
   /// Phone answers the relay ran that typed nothing, or may not have, by request id: gone, refused, nothingTyped
-  /// or unknown (`RelayAsks.missed`). Written by the relay, never by bosun.
+  /// or unknown; or late, one that came after the Mac had closed its request and was never run
+  /// (`RelayAsks.missed`). Written by the relay, never by bosun.
   var missed: [String: String] = [:]
   /// 1 when this bosun takes `compose` (docs/design/phone-relay.md, "Compose on the phone"), 2 with photos
   /// (docs/design/phone-composer.md, "Photos"); nil from an older one.
@@ -140,6 +141,9 @@ struct MacStatus: Codable, Equatable, Sendable {
   var actions: [String] = []
   /// 1 when this Mac's relay fetches a compose's photos (written by the relay, never by bosun); nil from an older one.
   var composePhotos: Int?
+  /// What settled each proposal or decision that left the report in the last day (`SettledAsk`); empty from an
+  /// older bosun.
+  var settled: [SettledAsk] = []
 
   /// Whether the phone may offer compose to this Mac: its bosun takes it and its relay knows the action.
   var takesCompose: Bool { (compose ?? 0) >= 1 && actions.contains(CommandAction.compose.rawValue) }
@@ -176,7 +180,7 @@ struct MacStatus: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case version, bosunVersion, name, updateAvailable, running, since, schedule, wakeNeedsPassword, windows,
       agents,
-      closed, activity, missed, compose, projects, items, actions, composePhotos
+      closed, activity, missed, compose, projects, items, actions, composePhotos, settled
   }
 
   init() {}
@@ -186,7 +190,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     updateAvailable: String? = nil,
     running: Bool? = nil, since: Date? = nil, schedule: Schedule? = nil, wakeNeedsPassword: Bool? = nil,
     windows: [String] = [], agents: [AgentStatus] = [], closed: [String] = [],
-    activity: [WindowActivity] = [], missed: [String: String] = [:]
+    activity: [WindowActivity] = [], missed: [String: String] = [:], settled: [SettledAsk] = []
   ) {
     self.version = version
     self.bosunVersion = bosunVersion
@@ -201,6 +205,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     self.closed = closed
     self.activity = activity
     self.missed = missed
+    self.settled = settled
   }
 
   init(from decoder: Decoder) throws {
@@ -223,6 +228,7 @@ struct MacStatus: Codable, Equatable, Sendable {
     items = container.lenientArray(ComposedItem.self, .items)
     actions = container.lenientArray(String.self, .actions)
     composePhotos = container.lenient(Int.self, .composePhotos)
+    settled = container.lenientArray(SettledAsk.self, .settled)
   }
 }
 

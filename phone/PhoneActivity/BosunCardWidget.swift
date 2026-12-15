@@ -34,7 +34,7 @@ struct BosunCardWidget: Widget {
           .font(.caption).lineLimit(1)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          PhaseChip(phase: cardState.state, unsent: cardState.unsent)
+          PhaseChip(phase: cardState.state, unsent: cardState.unsent, elsewhere: cardState.elsewhere)
         }
         DynamicIslandExpandedRegion(.center) {
           Text(cardState.title).font(.headline).lineLimit(1)
@@ -43,7 +43,7 @@ struct BosunCardWidget: Widget {
           VStack(alignment: .leading, spacing: 6) {
             Text(
               cardState.state == .answered
-                ? AnswerUnsent.cardLine(cardState.answer, unsent: cardState.unsent)
+                ? CardHandled.answerLine(cardState)
                 : (cardState.recommendedLabel.map { "Recommended: \($0)" } ?? cardState.body)
             ).font(.caption).lineLimit(2)
             if cardState.state == .waiting { CardButtons(state: cardState) }

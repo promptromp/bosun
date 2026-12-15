@@ -161,8 +161,17 @@ Some routine traffic can be approved once, for good. None is, unless you configu
   `BOSUN_STANDING_GH_COMMENTS` (`|`-separated; for example the command that asks an automated reviewer for another
   round), at most `BOSUN_STANDING_GH_COMMENTS_MAX_PER_PR` times (3; 0 for no cap) per text and pull request, after
   which each needs your word.
+- **`ci-infra-retry`**: a failure that was not your change's own, tried again without asking you. The merge you
+  approved, proposed again after it left the merge queue because no runner picked up a job of its queue run (`bosun
+  queue-watch` reads the run's jobs and records the cause), or because it conflicted with its base or a test failed
+  and its window has since taken the base in or fixed the failure and reported green; and `gh run rerun <run id> --failed --repo <owner/repo>` of your open
+  pull request's run, at its current head, whose failed jobs never got a runner (the guard reads the run from GitHub
+  at the call). At most `BOSUN_STANDING_INFRA_RETRIES` (2) re-queues after each merge you approved and as many re-runs
+  per pull request, within `BOSUN_STANDING_INFRA_RETRY_HOURS` (24) of that merge and of the run. A failed test is
+  never re-run: its window fixes it or re-checks a flaky one, and a merge you never approved (or whose pre-approval
+  you took back) still comes to you.
 
-Never DMs, merges, `gh api` or tracker writes. Each standing action is listed in the next check-in (`bosun ledger
+Never DMs, a merge you did not approve, `gh api` or tracker writes. Each standing action is listed in the next check-in (`bosun ledger
 approvals --auto`).
 
 ### Approving ahead of time

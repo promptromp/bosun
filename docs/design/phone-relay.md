@@ -153,6 +153,8 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
   - whether a wake change needs the password (no once `sudo -n` runs the wake helper's `--check` for the
     configured days and start: `bosun settings allow-wake`);
   - the display name again, as `status.name`, so that the phone shows it.
+  - what settled each proposal and decision that left the report in the last day (`status.settled`: the answer,
+    where, when; [What settled a request](#what-settled-a-request-task2026-12-146km46j)).
 
   `id` and `name` are two things:
 
@@ -355,7 +357,10 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     does), never on the Mac record's heartbeat, never for an ask aging out, and not before the first close; what
     was last saved is in the state file (`closesSaved`), so a restart saves nothing new. A failed save is tried
     again at the next report, not every tick, and it counts as any store error does (`storeFailed`, or a network
-    error that ends the pass). The Mac record keeps its `closed` list for older phone builds.
+    error that ends the pass). The Mac record keeps its `closed` list for older phone builds. It is saved once more,
+    the same set with a new `savedAt`, right after a Mac record that lists a `late` answer no Closes save has
+    followed yet (`RelayAsks.lateClosesDue`; the state file's `lateInMac` and `lateSaved`), so the push wakes the
+    phone to read it (below).
   - **The Mac record** is saved when `mac` changes, no more than once every 2 seconds, and at least every 5
     minutes. The phone marks a Mac stale after 15.
   - **Answers.** While it has an open ask, it polls every 5 seconds for Answers whose `askId` is one of the open
@@ -390,6 +395,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
       miss reaches iCloud in seconds rather than at the next 30-second report. The phone brings a missed ask back
       to Waiting as one at the Mac ([the phone's note](phone.md#waiting-and-history)). The relay's own refusals (a
       locked Answer, or one to an ask at the Mac) are not misses: they leave the ask answerable.
+    - **An answer that came after its ask closed** (task:2026-12-14/yfcxr4): for ten minutes after an ask closes
+      with no answer run (`RelayAsks.lateWatch`), the relay still reads its Answers, at the open asks' 5-second pace.
+      The earliest is recorded as `late`, never run (bosun would no longer take it), words about a proposal
+      excepted; it goes into `missed` as any miss does, and the Closes record is saved again after the Mac record.
+      The phone's card then says "Already handled at the Mac" rather than Answered
+      ([the phone's note](phone.md#the-lock-screen-card-and-card-mode)). An ask that opens again drops its `late`.
   - **Commands** are polled every 10 seconds, with the claim, the 60-minute expiry and the closed table from
     [the phone app's design note](phone.md#mac-commands), plus the new `message` action.
     - **A failed command's result is its exit status's meaning, never bosun's standard error** (decided by the
@@ -827,6 +838,43 @@ events on and off, refusals, a retry, a decision settled meanwhile, redaction, t
 sample `phone-report-decision.json` (`tools/contract_samples.py`), and `tests/llm/cases.py` D1 (a report's choice
 recorded as a decision), D2 (my answer in chat recorded and handed over) and D3 (a repo window leaving a choice for me
 as a decision, not outreach). Phone: `RelayReportTests.testTheDecisionSampleIsAChoiceWithItsButtons`.
+
+## What settled a request (task:2026-12-14/6km46j)
+
+A request handled elsewhere left the phone's Lock Screen card and History saying only that it was handled at the
+Mac. For proposals and decisions, bosun now says what settled it: the answer, where it was given and when.
+
+- **What bosun sends.** The Mac status's `settled` is a list of `{"ask", "answer", "where", "at"}` (and `"choice":
+  true` when `answer` is a decision's option or my own words), one per proposal or decision ask that left the
+  report in the last day, the newest 50, sorted by ask id so that an unchanged list leaves the record unchanged.
+  `answer` is a word for a proposal (Approved, Rejected, Accepted, Declined, Applied, Done, Withdrawn, Replaced,
+  Pre-approved, Dropped) or the decision's answer, redacted and cut to 60 characters. `where` is `phone` when the
+  ledger's settling entry says `via: phone`, else `mac`.
+- **How bosun knows which ask it was** (`lib/phone_settled.py`, pure). An ask's id cannot be made again once its
+  proposal is settled: a rejected proposal is dropped from its item, and a failed call makes another ask of the same
+  proposal. So `bosun phone report` keeps the asks it sent in `phone-sent.json` in the state folder (ask id, item,
+  when first sent, when it left the report; written only when that changes, dropped a day after the ask left). What
+  settled an ask is the first settling entry in its item's history since the ask was first sent: an `approved`,
+  `proposal-*` or pre-approval event, or a transition that settles what was asked (a task accepted or declined, a
+  learning change applied or rejected, a decision decided or dropped). An ask that left with nothing settling it
+  (an offer that ran out, a proposal a pre-approval covers before anyone answered) gets no entry, and the phone says
+  what it said before.
+- **No relay change, no CloudKit deploy.** `settled` rides inside the Mac record's `status` text, which the relay
+  passes through patching only its own fields (`MacStatusPatch`), as `items` does for Compose. A new field inside it
+  needs no schema change: nothing to deploy to the production schema.
+- **The phone** decodes it (`MacStatus.settled`, `SettledAsk`, a malformed entry skipped), keeps the Macs' lists in
+  the App Group (`settled-asks.json`, written whole with `missed-asks.json` whenever the Macs are read) for the card's
+  intents, and says "Approved at the Mac, 09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21:
+  6b" (`SettledText`): on the card when a press finds its request closed at the Mac, or an answer came late, and in
+  History under a request its Mac closed, while the Mac lists it.
+- **Window asks** (a Claude Code window's permission or question) are not covered: what settled one is in the
+  window's transcript, not the ledger.
+
+**Tests.** bosun: `tests/unit/test_phone_settled.py` (decided at the Mac, answered on the phone, dropped, rejected
+and proposed again, only what came after the ask, a task's transition before its proposal-done, my words redacted and
+cut, the sent file's round trip and pruning, the cache written only on a change or not at all, the cap, the status's
+field), the contract sample `phone-report-decision.json`. Phone: `SettledAskTests` (the sample decoded, the relay's
+patch keeping it, malformed entries, the lines, a late answer's card, History).
 
 ## Compose on the phone (task:2026-12-07/kyg4gd)
 

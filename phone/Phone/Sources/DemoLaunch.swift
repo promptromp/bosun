@@ -43,6 +43,9 @@ enum DemoLaunch {
   /// `-bosunAppearance <system|light|dark>`: that Appearance chosen before the launch.
   static var appearance: Appearance? { value(after: "-bosunAppearance").map { Appearance(stored: $0) } }
 
+  /// `-bosunDiagnosticsPage <name>`: Diagnostics opens on that page (its segment's title, such as `Card`).
+  static var diagnosticsPage: String? { value(after: "-bosunDiagnosticsPage") }
+
   private static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
   private static func value(after flag: String) -> String? {
