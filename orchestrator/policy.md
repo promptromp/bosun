@@ -107,13 +107,17 @@ queue (`bosun queue-watch`, recorded on the item as `queue-dropped`, no state ch
 run, a queue run that failed for infrastructure (no runner picked up a job: no fault of the change),
 or a conflict with the base branch after merges ahead of it. The approval is used up. Do the
 line's next step: for infrastructure, nothing needs fixing: propose the same merge again (with the
-standing class `ci-infra-retry` make the call, as for any standing approval below); for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
+standing class `ci-infra-retry` make the call, as for any standing approval below), and when the line
+says its head is the one its window reported CI green, send the window no update:
+its report stands, and a `bosun delegate --update` would hand the work over again, so the re-queue
+would wait for another report; for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
 branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
 the same way. Once its checks are green on the new head, propose the same merge again and list it
 under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
 is still on, no new proposal is needed: it queues itself once the checks pass. When it says a
-pre-approval covers the re-queue, propose the same merge once the window reports green and make the
-call without asking (approved ahead of time, under Outward calls).
+pre-approval covers the re-queue, propose the same merge once the window reports green (after a drop
+for infrastructure, at once) and make the call without asking (approved ahead of time, under Outward
+calls).
 
 A prompt that starts with `bosun will restart this session for an update` or `bosun was updated`
 comes from bosun during an update. It may ask you to list your background work and save it with
@@ -505,7 +509,8 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   where allowed, or `--run 'gh pr ready <url>'`) and make it at once, with no new yes; list it under
   **Handled automatically**, not **Needs your approval**. After a queue drop the same grant covers the
   re-queue once the window has reported green again after the drop (for a flaky failed run, ask it to
-  re-check and report), and at once after a drop for infrastructure, which has nothing to fix. If the guard denies the call, its reason says why (not ready yet, still queued,
+  re-check and report), and at once after a drop for infrastructure, which has nothing to fix (on the
+  head its window reported green, the window gets no update). If the guard denies the call, its reason says why (not ready yet, still queued,
   its runs used, the time past): wait for the PR, or, for runs or time, propose it and ask me again. `bosun
   ledger pre-approvals` lists what holds and what waits on the phone; when I take it back ("stop
   re-queueing 5"), `bosun ledger pre-approve '<mypr id>' --revoke`. Never record one without my words in

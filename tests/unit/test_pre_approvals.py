@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -273,6 +274,17 @@ class QueueWatchStepTest(PreApprovalTestCase):
         self.assertIn(
             "re-check a flaky one and report; once it reports CI green", queue_watch.next_step(failed)
         )
+
+    def test_a_re_proposal_after_an_infrastructure_drop_on_the_green_head_goes_now(self) -> None:
+        """Pre-approved and proposed again: on the head its window reported green, the call goes now and the
+        window gets no update (a hand-over would make the guard wait for another report)."""
+        self.grant()
+        w = replace(self.watched(), reproposed=True, green_at="2026-01-05T09:30:00+00:00")
+        infra = queue_watch.Drop(w, queue_watch.INFRA, "https://example.com/run/1", "main", auto_merge=False)
+        self.assertIn("once its window reports CI green on the new head", queue_watch.next_step(infra))
+        step = queue_watch.next_step(replace(infra, green_head="c0ffee" * 7))
+        self.assertIn(f"make the call now: {queue_watch.STILL_GREEN}", step)
+        self.assertNotIn("delegate --update", step)
 
     def test_without_one_it_asks_for_my_approval(self) -> None:
         w = self.watched()

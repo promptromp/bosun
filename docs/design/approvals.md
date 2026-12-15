@@ -486,6 +486,14 @@ is a judgment, so the PR's window re-checks it and reports, and the re-queue aft
 | Once per drop | the re-queue becomes the item's last merge run, so the next one needs a new drop |
 | Not read | the guard reads the run for a re-run only; a run it cannot read is refused, never allowed |
 
+**Still green** (2026-12-15). An infrastructure drop needs nothing of the window, but the orchestrator still sent
+it a `delegate --update` to confirm CI, and over 13 drops of one PR each round trip only found the same green head
+and woke a busy session; the hand-over also made `pr_ready` wait for a new report. So queue-watch records on an
+infrastructure drop whether the PR's head is the commit its window last reported green on (`green_head`: a
+workflow run on that commit and branch was created before the report, so it was the head then, and it is the head
+now), and its next step then says to send the window no update. The guard's rules are unchanged: its re-queue
+already goes on the window's green report after the last hand-over, which the drop leaves standing.
+
 Each call is recorded on the item as `auto-approved (ci-infra-retry)` and listed under **Handled automatically**,
 as every standing class is. A re-run is the second place the guard reads GitHub (after the re-review check of
 section 5): whether a run's jobs had a runner is by definition not in the ledger. It reads only for `gh run rerun`

@@ -798,6 +798,19 @@ class TestConfigAdded(unittest.TestCase):
                 if entry.kept is not None:
                     self.assertFalse(set(entry.kept) & set('"$`\\\n'), entry.kept)
 
+    def test_after_the_update_that_brings_ci_infra_retry_it_says_how_to_turn_it_on(self) -> None:
+        """The standing class stays off (no kept value); the plan, the summary and bosun doctor say how to
+        add it, from a terminal (bosun config refuses BOSUN_STANDING_* from an agent), keeping the others."""
+        key = "BOSUN_STANDING_INFRA_RETRIES"
+        self.assertEqual(migrations.kept_values((key,)), {})
+        [(found, note)] = migrations.added_notes((key, "BOSUN_STANDING_INFRA_RETRY_HOURS"), ())
+        self.assertEqual(found, key)
+        self.assertIn("ci-infra-retry (off by default)", note)
+        self.assertIn("from a terminal", note)
+        self.assertIn(
+            "bosun config env set 'BOSUN_STANDING_CLASSES=<the classes it names> ci-infra-retry'", note
+        )
+
     def test_start_at_login_stays_off_for_an_older_install(self) -> None:
         entry = next(e for e in migrations.CONFIG_ADDED if e.key == "BOSUN_START_AT_LOGIN")
         self.assertEqual(entry.kept, "0")

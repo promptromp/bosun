@@ -549,12 +549,19 @@ whose detail is the next step:
 - a failed run: read it; the window fixes a real failure or re-checks a flaky one, and once it reports
   green the same merge is proposed again;
 - a failed run whose failed jobs never got a runner (infrastructure, `lib/ci_infra.py`): nothing to fix,
-  the same merge proposed again at once (with the standing class `ci-infra-retry`, no new yes).
+  the same merge proposed again at once (with the standing class `ci-infra-retry`, no new yes). When the
+  PR's head is still the commit its window reported CI green on, the line says so (the drop records it as
+  `green_head`) and that the window gets no update: its report still makes the PR ready, which a hand-over
+  (`delegate --update`) would undo until it reported again. The ledger's report names no commit, so the
+  watcher reads it from GitHub: the head (`headRefOid`, in the `gh pr view` it makes anyway) counts as
+  reported green when a workflow run on that commit and the PR's branch was created before the report
+  (the commit was the head by then), read with one `gh api` call for an infrastructure drop with such a
+  report only; when it cannot be read, the drop is recorded without it, as before.
 
 With auto-merge still on, a conflict needs no new proposal: once the window took the base branch and the
 checks pass, auto-merge queues the PR again, and the line says so. While a pre-approval covers the
 re-queue, the next step says to propose the same merge once the window reports green and to make the call
-with no new yes. Once a new merge proposal waits, the line says so instead. The watcher only records and raises: it
+with no new yes (after an infrastructure drop on the head the window reported green, at once). Once a new merge proposal waits, the line says so instead. The watcher only records and raises: it
 never delegates, proposes or re-queues itself. `--quiet` (the loop) prints only new drops, `--dry-run`
 records and queues nothing.
 
