@@ -102,14 +102,41 @@ class FakeGitHub:
         state = self.now()
         if args[:2] == ["run", "list"]:
             return json.dumps(state.get("runs", []))
-        if args[0] == "api":
+        if args[0] == "api" and "/issues/" in args[1]:
             return str(state.get("entries", {}).get(number_of(args), entry()))
+        if args[0] == "api":  # a run, its jobs or a PR, by path (gh api fails on any other)
+            if args[1] not in state.get("api", {}):
+                raise queue_watch.QueueWatchError(f"gh api {args[1]} failed: HTTP 404")
+            return json.dumps(state["api"][args[1]])
         number = int(args[2].rsplit("/", 1)[1])
         if "fail" in state and number in state["fail"]:
             raise queue_watch.QueueWatchError("gh pr view failed: HTTP 502")
         if args[-1] == pr_wait.CHECK_FIELDS:
             return json.dumps({"statusCheckRollup": state.get("checks", {}).get(number, [])})
         return json.dumps(state["prs"][number])
+
+
+def job(name: str, conclusion: str | None, started: bool = True) -> dict[str, Any]:
+    """A job of GitHub's jobs answer: one no runner picked up has runner 0 and no steps."""
+    steps = [{"name": "checkout"}] if started else []
+    return {"name": name, "conclusion": conclusion, "runner_id": 7 if started else 0, "steps": steps}
+
+
+def run_api(run: int, jobs: list[dict[str, Any]], conclusion: str | None = "failure") -> dict[str, Any]:
+    """gh api's answers for a PR run <run> of 102 at its head: the run, its latest attempt's jobs, the PR."""
+    repo = "repos/acme/exporter"
+    return {
+        f"{repo}/actions/runs/{run}": {
+            "event": "pull_request",
+            "status": "completed" if conclusion else "in_progress",
+            "conclusion": conclusion,
+            "created_at": "2026-01-05T09:50:00Z",
+            "head_sha": "abc",
+            "pull_requests": [{"number": 102}],
+        },
+        f"{repo}/actions/runs/{run}/jobs?filter=latest&per_page=100": {"jobs": jobs},
+        f"{repo}/pulls/102": {"state": "open", "head": {"sha": "abc"}},
+    }
 
 
 class FakeClock:
@@ -422,3 +449,106 @@ class CurrentEntryTest(unittest.TestCase):
         )
         self.assertEqual(code, pr_wait.ACTION, lines)
         self.assertIn(f"its merge-queue run failed ({RUN_URL})", lines[0])
+
+
+class InfraTest(unittest.TestCase):
+    """A failed check, or merge-queue run, whose jobs no runner picked up (lib/ci_infra.py): named as
+    infrastructure, with what covers it, and the old line for anything else."""
+
+    @staticmethod
+    def ready(
+        checks: list[dict[str, Any]], api: dict[str, Any], *more: dict[str, Any]
+    ) -> tuple[int, list[str]]:
+        rounds = [{"prs": {102: pr()}, "checks": {102: checks}, "api": api}, *more]
+        code, lines, _ = wait(rounds, URL, "--until", "ready")
+        return code, lines
+
+    def test_a_check_no_runner_picked_up_is_infrastructure_and_a_re_run_covers_it(self) -> None:
+        api = run_api(7, [job("lint", "success"), job("clean-mac", "cancelled", started=False)])
+        code, lines = self.ready([check("lint", 7, "SUCCESS"), check("clean-mac", 7, "CANCELLED")], api)
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertTrue(
+            lines[-1].startswith(f"action: {URL}: checks failed: clean-mac: infrastructure"), lines
+        )
+        self.assertIn("no runner picked up clean-mac", lines[-1])
+        self.assertIn("nothing to fix in the branch", lines[-1])
+        self.assertIn("`gh run rerun 7 --failed --repo acme/exporter`", lines[-1])
+        self.assertNotIn("its window fixes them", lines[-1])
+
+    def test_a_gather_job_failing_for_its_unstarted_shards_is_infrastructure_too(self) -> None:
+        jobs = [job("smoke (1 of 3)", "cancelled", started=False), job("smoke", "failure")]
+        code, lines = self.ready(
+            [check("smoke (1 of 3)", 7, "CANCELLED"), check("smoke", 7, "FAILURE")], run_api(7, jobs)
+        )
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("checks failed: smoke (1 of 3), smoke: infrastructure", lines[-1])
+
+    def test_one_infrastructure_line_per_run_with_a_re_run_each(self) -> None:
+        api = {
+            **run_api(7, [job("clean-mac", "cancelled", started=False)]),
+            **run_api(9, [job("app", "cancelled", started=False)]),
+        }
+        checks = [check("clean-mac", 7, "CANCELLED", "install"), check("app", 9, "CANCELLED", "CI")]
+        _, lines = self.ready(checks, api)
+        self.assertIn("`gh run rerun 7 --failed --repo acme/exporter`; `gh run rerun 9", lines[-1])
+
+    def test_a_job_that_ran_and_failed_is_the_windows(self) -> None:
+        jobs = [job("clean-mac", "cancelled", started=False), job("test", "failure")]
+        _, lines = self.ready(
+            [check("clean-mac", 7, "CANCELLED"), check("test", 7, "FAILURE")], run_api(7, jobs)
+        )
+        self.assertEqual(lines[-1], f"action: {URL}: checks failed: clean-mac, test: its window fixes them")
+
+    def test_a_run_that_cannot_be_read_or_a_check_without_a_run_keeps_the_old_line(self) -> None:
+        for checks, api in (
+            ([check("clean-mac", 7, "CANCELLED")], {}),  # gh api fails
+            (
+                [check("clean-mac", 7, "CANCELLED"), {"name": "deploy", "conclusion": "FAILURE"}],
+                run_api(7, []),
+            ),
+        ):
+            with self.subTest(api=bool(api)):
+                _, lines = self.ready(checks, api)
+                self.assertTrue(lines[-1].endswith("its window fixes them"), lines)
+
+    def test_a_cancelled_run_is_no_infrastructure(self) -> None:
+        api = run_api(7, [job("clean-mac", "cancelled", started=False)], conclusion="cancelled")
+        _, lines = self.ready([check("clean-mac", 7, "CANCELLED")], api)
+        self.assertTrue(lines[-1].endswith("its window fixes them"), lines)
+
+    def test_a_run_still_going_is_waited_for_then_re_run(self) -> None:
+        """A re-run waits for the run's end (the guard refuses an unfinished one); a job that then runs and
+        fails makes it the window's after all."""
+        unstarted = job("clean-mac", "cancelled", started=False)
+        going = run_api(7, [unstarted, job("test", None)], conclusion=None)
+        ended = run_api(7, [unstarted, job("test", "success")])
+        checks = [check("clean-mac", 7, "CANCELLED"), check("test", 7, "")]
+        done = [check("clean-mac", 7, "CANCELLED"), check("test", 7, "SUCCESS")]
+        code, lines = self.ready(checks, going, {"prs": {102: pr()}, "checks": {102: done}, "api": ended})
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("no runner picked them up (infrastructure); waiting for run 7 to end", lines[0])
+        self.assertIn("`gh run rerun 7 --failed --repo acme/exporter`", lines[-1])
+        failed = run_api(7, [unstarted, job("test", "failure")])
+        code, lines = self.ready(
+            checks,
+            going,
+            {"prs": {102: pr()}, "checks": {102: [*done[:1], check("test", 7, "FAILURE")]}, "api": failed},
+        )
+        self.assertEqual(lines[-1], f"action: {URL}: checks failed: clean-mac, test: its window fixes them")
+
+    def test_a_merge_queue_run_no_runner_picked_up_is_proposed_again_never_re_run(self) -> None:
+        api = {
+            "repos/acme/exporter/actions/runs/1/jobs?filter=latest&per_page=100": {
+                "jobs": [job("smoke (2 of 3)", "cancelled", started=False)]
+            }
+        }
+        rounds: list[dict[str, Any]] = [
+            {"prs": {102: pr()}, "runs": [group_run(102, 1, status="in_progress")]},
+            {"prs": {102: pr()}, "runs": [group_run(102, 1, conclusion="failure")], "api": api},
+        ]
+        code, lines, _ = wait(rounds, URL)
+        self.assertEqual(code, pr_wait.ACTION)
+        self.assertIn("its merge-queue run failed for infrastructure, not the change", lines[-1])
+        self.assertIn("no runner picked up smoke (2 of 3)", lines[-1])
+        self.assertIn("propose the same merge again", lines[-1])
+        self.assertNotIn("rerun", lines[-1])
