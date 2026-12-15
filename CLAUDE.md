@@ -286,7 +286,7 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   and the signals, and the keys that answer it, recorded in `tests/fixtures/claude/prompts/<version>/`; read through
   `Profile.asks`, an `AskReader` with `AnswerKeys` in `lib/agent_files.py`), `lib/phone_answer.py` (pure over `Ports`:
   the answer typed only while the window still waits at that ask, the screen checked before every key),
-  `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the asks it sent `phone-sent.json`, the answer lock),
+  `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the asks it sent `phone-sent.json`, the window prompts the phone answered `phone-typed.json`, the answer lock),
   `lib/phone_settled.py` (pure: what settled each proposal and decision ask that left the report, the status's `settled`),
   `lib/phone_proposals.py` (the orchestrator's proposals the report sends, and the phone's Approve or Reject of one,
   written in process under the ledger's lock; what the phone may answer is `approvals.phone_scope_problem`, which the

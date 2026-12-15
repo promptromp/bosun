@@ -439,7 +439,8 @@ If you tap a button on a request that was already taken care of, at the Mac for 
 the card says so: "Already handled at the Mac" (or "Already dismissed on this phone", "Expired: no longer waiting"),
 with Next when more wait. For a proposal or a decision it says how it was settled and when: "Approved at the Mac,
 09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21: 6b", and History shows the same line
-under it for a day. Nothing is sent. If your answer had already gone when the Mac closed the request, bosun does
+under it for a day. So it does for a Claude Code window's own permission or question: "Allowed at the Mac, 09:24",
+"Denied at the Mac, 09:24" or "Answered at the Mac, 09:21: Banana" (Codex and agy windows still say only where). Nothing is sent. If your answer had already gone when the Mac closed the request, bosun does
 not use it: the card turns from "Answered" to "Already handled at the Mac", and History says under your answer that
 it was not used. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
 

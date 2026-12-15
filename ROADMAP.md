@@ -670,8 +670,10 @@ decision:task:2026-12-14/yfcxr4/1sags5): card updates over APNs from the relay, 
 task:2026-12-14/yfcxr4). For a proposal or decision, the card's "Already handled at the Mac" and History now say the
 answer, where and when ("Approved at the Mac, 09:24", "Answered at the Mac, 09:21: 6b"), from the Mac status's new
 `settled` list. It rides in the Mac record's status text: no CloudKit deploy and no relay change; needs `bosun
-update` and a TestFlight build. Open: the same for a window's own question or permission, whose answer is in its
-transcript, not the ledger.
+update` and a TestFlight build. In review too (task:2026-12-14/pn02be): the same for a Claude Code window's own
+question or permission, read from its transcript ("Allowed at the Mac, 09:24", "Answered at the Mac, 09:21: Banana");
+a bosun change only, needs `bosun update`. Open: Codex and agy windows (their agents record no answer bosun reads), and
+checking the transcript's shapes on a live window after a Claude Code update.
 
 **Done (2026-12-05): the Lock Screen card comes back.** Settings' "Show the card" is a setting (off: no card, Siri's
 included), and with it on a card starts by itself when bosun is open and a request is waiting that no card has shown;

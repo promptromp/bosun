@@ -381,10 +381,15 @@ def _hold(facts: PhoneFacts, since: datetime, category: str) -> dict[str, Any]:
     return {"held": held, "heldUntil": _time(end)}
 
 
+def window_ask_id(window: WindowFacts, ask: Ask) -> str:
+    """The id the phone knows <window>'s <ask> by (lib/phone_ids.py)."""
+    return ask_id(ask.key, window.pid, window.session, whole=bool(ask.command))
+
+
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
     since = _aware(window.status_since or ask.started or facts.now)
     entry: dict[str, Any] = {
-        "id": ask_id(ask.key, window.pid, window.session, whole=bool(ask.command)),
+        "id": window_ask_id(window, ask),
         "window": window.name,
         "kind": COMMAND_KIND if ask.command else str(ask.kind),
         "title": ask.title,

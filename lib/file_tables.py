@@ -70,6 +70,8 @@ STATE_FILES = (
     ("phone-slow.lock", WORKING),  # held by the refresh that finds those out
     ("phone-sent.json", WORKING),  # the proposal and decision asks `bosun phone report` sent, and when
     (".phone-sent.json.*", WORKING),
+    ("phone-typed.json", WORKING),
+    (".phone-typed.json.*", WORKING),
     ("phone-answer.lock", WORKING),  # one `bosun phone answer` at a time, Mac-wide
     ("relay", WORKING),  # the phone relay's state (its --state: its lock, state.json, status.json, its inbox)
     # Photos sent from the phone, kept with their item (lib/phone_photos.py) until 14 days after it ends:

@@ -10,7 +10,8 @@ None of these are public APIs. If a Claude Code update changes them, this is the
   statusUpdatedAt, startedAt)
 - ~/.claude.json: projects[<dir>].hasTrustDialogAccepted, set when you accept the folder trust prompt
 - transcript entries (read by `bosun learn`): user prompts (`origin`, `promptSource`), tool calls
-  and results (`is_error`, `permissionDecision.source` "user_*" when you answered a prompt),
+  and results (`is_error`, `permissionDecision.source` "user_*" when you answered a prompt, `toolUseResult`
+  "User rejected tool use" when you refused one, `toolUseResult.answers` a question's answer),
   `queue-operation` (a message typed or pasted while Claude was busy; once the turn picks it
   up, it is stored only as an `attachment` of type `queued_command`), PreToolUse hook results
   (`attachment` hook_success), `system` turn ends and notices; subagents in
@@ -95,6 +96,7 @@ from agent_files import (
     AnswerKeys,
     Ask,
     AskReader,
+    CallEnd,
     Command,
     Conversation,
     Found,
@@ -193,6 +195,12 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str, now: datetime |
     )
 
 
+def ask_ended(transcript: str, key: str) -> CallEnd | None:
+    """How a person answered the prompt <key> in <transcript>, once its call's result landed (its tail: the
+    report asks within minutes of the prompt closing)."""
+    return claude_prompts.call_end(transcript_tail(Path(transcript)), key) if transcript else None
+
+
 def ask_watch(state: Path) -> tuple[Path, ...]:
     """What changes when a window's ask may have: its signals, the running sessions' records, and the bridge's
     requests (a long command is answerable only once its hook waits, which may be after the signal lands)."""
@@ -237,6 +245,7 @@ PROFILE = Profile(
         decidable=claude_prompts.ask_decidable,
         why_at_mac=claude_prompts.why_at_mac,
         decide=prompt_bridge.DECIDER,  # the PermissionRequest hook `bosun hook decide` (lib/claude_bridge.py)
+        ended=ask_ended,
     ),
 )
 MODEL_FLAG = re.compile(r"(?:^|\s)--model\s+(\S+)")
