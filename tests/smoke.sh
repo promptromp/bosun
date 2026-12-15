@@ -7154,7 +7154,7 @@ for line in sys.stdin:
   check "a Codex window with plugins: [] switches every plugin off, and nothing else, for connectors: all" bash -c '
     grep -qF -- " --disable plugins" <<<"$1" && ! grep -qF mcp_servers <<<"$1" && ! grep -qF -- "--disable apps" <<<"$1"' _ "$out"
 
-  section agy-launch "a window on agy (launch, with a stand-in that records what it was started with)" needs codex-launch,setup-steps covers 'libexec/bosun-launch,libexec/bosun-morning,libexec/bosun-preflight,libexec/bosun-sessions,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/connectors_agy.py,libexec/bosun-doctor'
+  section agy-launch "a window on agy (launch, with a stand-in that records what it was started with)" needs codex-launch,setup-steps covers 'libexec/bosun-launch,libexec/bosun-morning,libexec/bosun-preflight,libexec/bosun-sessions,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/connectors_agy.py,lib/relaxed.py,libexec/bosun-doctor'
   AGY_REPO="$WORK/agy-repo"
   mkdir -p "$AGY_REPO"
   git -C "$AGY_REPO" init -q
@@ -7218,6 +7218,14 @@ FAKE
   check "... the effort the window is configured with (BOSUN_EFFORT)" contains "$out" "--effort medium"
   check "the dry run shows the environment it would set: git's config that outranks every repo's" contains "$out" "dry-run: would set:"
   check "... with the hooks off" bash -c 'grep -q "GIT_CONFIG_VALUE_[0-9]*=/dev/null" <<<"$1" && grep -q "GIT_CONFIG_KEY_[0-9]*=core.hooksPath" <<<"$1"' _ "$out"
+  # The relaxed commands I name for a window (lib/relaxed.py) reach its hooks in BOSUN_RELAXED; a name that is no
+  # family stops the launch.
+  check "... and no relaxed commands unless named" contains "$out" "BOSUN_RELAXED=''"
+  out_relaxed="$(BOSUN_RELAXED=' aws-read, aws-spot@acme-dev' AGYD launch agyw 2>&1)"
+  check "the relaxed commands named for an agy window reach its hooks, as one list" contains "$out_relaxed" "BOSUN_RELAXED=aws-read\\,aws-spot@acme-dev"
+  check "... and the launch says so" contains "$out_relaxed" "bosun's plugin approves its relaxed commands: aws-read,aws-spot@acme-dev"
+  relaxed_launch() { BOSUN_RELAXED="$1" AGYD launch agyw; } # <list>
+  check "a relaxed name that is no family stops an agy window's launch" fails_with "'aws-admin' is no family" relaxed_launch aws-admin
   check "a dry run records nothing about a start" test ! -e "$BOSUN_STATE_DIR/agy/agyw.json"
   check "... and installs no plugin" test ! -e "$HOME/.gemini/config/plugins/bosun"
   # The effort and the model are arguments of their own (build_agent_args): one launch shows one of each.

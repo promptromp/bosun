@@ -60,6 +60,10 @@ set_connector_defaults() {
   # The orchestrator's (and `bosun chores --dry-run`'s): a plugin's hooks, skills and commands can stop an
   # unattended run at a question, so none by default.
   BOSUN_ORCHESTRATOR_PLUGINS=""
+  # The families of relaxed commands (lib/relaxed.py) every agy window's hook approves without asking: a
+  # comma-separated list of names (aws-read, aws-spot), each optionally pinned to an AWS profile
+  # (aws-spot@<profile>). Empty: none. A sessions.yml entry's `relaxed` wins for its window. Only I set it.
+  BOSUN_RELAXED=""
 }
 
 set_update_defaults() {

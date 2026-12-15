@@ -240,6 +240,41 @@ Built as: `tests/unit/test_prompt_bridge.py`, `test_claude_bridge.py` (the bindi
 wait on an injected clock), `test_claude_prompts.py` (`TestWrappedQuestions`), `test_phone_answer.py`
 (`TestReasons`, `TestBridge`); the smoke section `phone-bridge`.
 
+## Relaxed commands
+
+(Added 2026-12-16.) An `agy` window has no hook that hands a prompt to the phone yet, so a command `agy` asks
+about waits for someone at the Mac. Most of what an `agy` window asked about in a week of real work was its own
+cloud housekeeping: of the 56 distinct `aws` lines one window ran, 37 were one plain command, and 36 of those were
+reads and spot requests. So I may name, per window, families of commands bosun's plugin approves outright
+(`lib/relaxed.py`); the guide is [configuration.md](../configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking).
+
+- **Families are code, the list is mine.** A family names one program (`aws` only, so far) and exact (service, verb)
+  rows, each with the options it takes; the CLI's global options are an allowlist (`--profile`, `--region`,
+  `--output`, `--query`, `--color`, `--no-cli-pager`, `--no-paginate`). So an option AWS adds later, an abbreviation
+  (`--endpoint`), `--debug` (which prints credentials), `--endpoint-url` and `--cli-input-*` are all no answer, as
+  is a value starting with `file://`, `fileb://`, `http://` or `https://`. Verbs that return a secret or write a
+  file (`get-secret-value`, `ssm get-parameter`, `ecr get-login-password`, `ec2 get-password-data`,
+  `describe-instance-attribute`, `s3 cp`, `s3api get-object`) are in no family; `terminate-instances` is in none
+  either.
+- **Who sets the list.** `BOSUN_RELAXED` in `bosun.env`, or `relaxed:` in a `sessions.yml` entry (`window_list`).
+  Neither is the orchestrator's: `BOSUN_RELAXED` is in `config_change.TERMINAL_ONLY`, `relaxed` is no field `bosun
+  config sessions` writes, `lib/settings.py` (what the phone changes) has no such key, and `lib/guard.py` refuses a
+  Bash command that names `BOSUN_RELAXED`, so the orchestrator cannot set it for one `bosun refresh` either.
+- **How it reaches the hook.** `bosun launch` (`set_agy_relaxed`, `lib/launch/agy.sh`) reads the window's list,
+  checks it (`relaxed.py check`: a name that is no family stops the launch) and exports it to `agy` as
+  `BOSUN_RELAXED`, which the plugin's PreToolUse hook reads. The command an agent runs cannot change `agy`'s own
+  environment, and one with a variable before it gets no answer. A change applies at the window's next start.
+- **What it never widens.** A family is checked only for a program not among `git`, `gh` and `bosun` and named by
+  its plain name; those three keep their shapes, so no list lets a window push to main, force-push or merge
+  (`PreToolUseRelaxedTest` runs every hook test again with every family on). Every relaxed command still has to be
+  one plain command (`one_plain_command`) whose program resolves outside the workspaces (`program_is_trusted`).
+- **A pinned profile.** `aws-spot@<profile>` holds only when the command names exactly `--profile <profile>`
+  itself; the window's default (its `AWS_PROFILE`, its config) is no part of what the hook reads.
+- **What it does not do.** Chains, pipes and redirections still ask, and so do `ssh` (asked about more often than
+  `aws`), `scp`, `bash` scripts and `make`: no family can say what those run. For them the
+  way on is the phone (the decider for `agy`, next), not a wider list. Claude Code and Codex windows do not read the
+  list.
+
 ## Limits as built
 
 - **A Bash call refused at the Mac and tried again** in the same turn may leave the first PreToolUse with no end

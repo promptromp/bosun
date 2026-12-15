@@ -214,6 +214,13 @@ PHONE_ONLY = (
     "on|off; I do that at the Mac) or sends as the relay (BOSUN_VIA_RELAY): a message so sent would count "
     "as mine, from the phone. Ask me instead"
 )
+# The commands an agy window runs without asking me (lib/relaxed.py): only I name them, in bosun.env or
+# sessions.yml, never the orchestrator, also not for one run (`BOSUN_RELAXED=... bosun refresh <window>`).
+RELAXED = "BOSUN_RELAXED"
+RELAXED_ONLY_MINE = (
+    "only I say which commands a window runs without asking me (BOSUN_RELAXED, or relaxed: in sessions.yml); "
+    "ask me instead"
+)
 # bosun phone answer's and compose's code, which no command but those two runs (the relay's, as PHONE_ONLY).
 PHONE_ANSWER_CODE = frozenset({"bosun-phone", "phone_live.py", "phone_proposals.py", "phone_compose.py"})
 PHONE_ONLY_COMMANDS = frozenset({"answer", "compose"})
@@ -1203,17 +1210,29 @@ def send_without_item(words: list[str]) -> str | None:
     return SEND_WITHOUT_ITEM
 
 
-def names_via_relay(parsed: Parsed) -> bool:
-    """Whether a part of the command names BOSUN_VIA_RELAY outside the quoted heredoc bodies of its data
+def names_variable(parsed: Parsed, name: str) -> bool:
+    """Whether a part of the command names variable <name> outside the quoted heredoc bodies of its data
     commands (a task's or a message's text may mention it): any assignment, export or env, but also a mere
     mention, since the guard does not read every way a shell sets a variable."""
     for part in parsed.parts:
         text = part.text
         for body in parsed.data:
             text = text.replace(body, "")
-        if VIA_RELAY in text:
+        if name in text:
             return True
     return False
+
+
+def named_variable(parsed: Parsed) -> str | None:
+    """Why the command may not name what it names: BOSUN_VIA_RELAY (the relay's own), BOSUN_RELAXED (mine)."""
+    if names_via_relay(parsed):
+        return PHONE_ONLY
+    return RELAXED_ONLY_MINE if names_variable(parsed, RELAXED) else None
+
+
+def names_via_relay(parsed: Parsed) -> bool:
+    """Whether the command names BOSUN_VIA_RELAY (names_variable)."""
+    return names_variable(parsed, VIA_RELAY)
 
 
 def phone_only(words: list[str]) -> str | None:
@@ -1287,9 +1306,10 @@ def admin_merge(words: list[str]) -> str | None:
 def forbidden(parsed: Parsed) -> str | None:
     """Why what <parsed> runs is never allowed, or None (each command judged with the text it was
     written in, so a substitution inside `bash -c '...'` counts as the inner shell would run it). One that
-    names BOSUN_VIA_RELAY (see names_via_relay) is the relay's own."""
-    if names_via_relay(parsed):
-        return PHONE_ONLY
+    names BOSUN_VIA_RELAY (see names_via_relay) is the relay's own, and one that names BOSUN_RELAXED mine."""
+    named = named_variable(parsed)
+    if named:
+        return named
     for part in parsed.parts:
         for words in part.commands:
             if len(words) < MIN_COMMAND_WORDS:
