@@ -286,6 +286,7 @@ final class PhoneModel: ObservableObject {
       macs = MacForget.visible(demoMacs, forgotten: forgotten)
       macsError = nil
       MissedAsksStore.save(MacRows.missedMap(demoMacs))
+      SettledAsksStore.save(MacRows.settledMap(demoMacs))
       recompute()
       return
     }
@@ -297,6 +298,7 @@ final class PhoneModel: ObservableObject {
       macsError = nil
       ClosedAsksStore.save(ClosedSources.store(macs: fetched, closes: await closes ?? []))
       MissedAsksStore.save(MacRows.missedMap(fetched))
+      SettledAsksStore.save(MacRows.settledMap(fetched))
       recompute()
     } catch {
       macsError = CommandText.cloudDown

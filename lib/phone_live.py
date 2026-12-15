@@ -53,6 +53,7 @@ import phone_decisions
 import phone_notes
 import phone_proposals
 import phone_report
+import phone_settled
 import run_locked
 import update_check
 import update_lookup
@@ -64,6 +65,7 @@ from phone_report import PhoneFacts, WindowFacts
 
 ROOT = Path(__file__).resolve().parents[1]
 SLOW_FILE = "phone-slow.json"
+SENT_FILE = "phone-sent.json"  # the proposal and decision asks the report sent (phone_settled)
 AT_THE_MAC = "Answer it at the Mac."
 ANSWER_LOCK = "phone-answer.lock"  # one answer at a time, Mac-wide
 SEND_SECONDS = 30  # the most `bosun send` gets for an answer's text (phone_answer.TOTAL_SECONDS)
@@ -189,14 +191,7 @@ def forget_wake(state_dir: Path) -> None:
 
 
 def _replace_slow(state_dir: Path, cache: Mapping[str, Any]) -> None:
-    state_dir.mkdir(parents=True, exist_ok=True)
-    temporary = state_dir / f".{SLOW_FILE}.{os.getpid()}"
-    try:
-        temporary.write_text(json.dumps(cache) + "\n")
-        os.replace(temporary, state_dir / SLOW_FILE)
-    except BaseException:  # cut short (a full disk, a refused rename, a signal): no temporary file left
-        temporary.unlink(missing_ok=True)
-        raise
+    _replace_json(state_dir, SLOW_FILE, cache)
 
 
 def newer_version(answer: Mapping[str, Any]) -> str | None:
@@ -279,6 +274,38 @@ def ledger_items(state_dir: Path) -> list[Mapping[str, Any]]:
     return (
         [item for item in found.values() if isinstance(item, Mapping)] if isinstance(found, Mapping) else []
     )
+
+
+def _replace_json(state_dir: Path, name: str, data: Mapping[str, Any]) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    temporary = state_dir / f".{name}.{os.getpid()}"
+    try:
+        temporary.write_text(json.dumps(data) + "\n")
+        os.replace(temporary, state_dir / name)
+    except BaseException:  # cut short (a full disk, a refused rename, a signal): no temporary file left
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def settled_facts(
+    state_dir: Path,
+    items: Sequence[Mapping[str, Any]],
+    sent: tuple[tuple[str, str], ...],
+    now: datetime,
+) -> tuple[phone_report.SettledFacts, ...]:
+    """What settled each proposal or decision ask that left the report (phone_settled), with <sent> (ask id,
+    item) what this report sends; `phone-sent.json` is written again only when it changes. A cache that cannot
+    be read or written leaves the detail out, never the report."""
+    try:
+        before = phone_settled.read_sent(json.loads((state_dir / SENT_FILE).read_text()))
+    except (OSError, ValueError):
+        before = {}
+    after = phone_settled.update_sent(before, sent, now)
+    if after != before:
+        with contextlib.suppress(OSError):
+            _replace_json(state_dir, SENT_FILE, phone_settled.sent_json(after))
+    book = {str(item.get("id")): item for item in items if item.get("id")}
+    return phone_settled.settled(after, book)
 
 
 def _held_titles(items: Sequence[Mapping[str, Any]]) -> Callable[[str], str | None]:
@@ -448,6 +475,8 @@ def facts(
         state_dir, now, spawn or (lambda: start_refresh(bosun)), wake=wake_set(env)
     )
     since = session_created(env, run)
+    proposals = phone_proposals.proposal_facts(items)
+    decisions = phone_decisions.decision_facts(items)
     return PhoneFacts(
         deployment=env.get("BOSUN_DEPLOYMENT") or None,
         mac_name=env.get("BOSUN_MAC_NAME") or None,
@@ -462,10 +491,11 @@ def facts(
         windows=window_facts(entries, state_dir, _held_titles(items), now),
         watch=watch_folders(entries, state_dir),
         window=env.get("BOSUN_ORCHESTRATOR") or "",
-        proposals=phone_proposals.proposal_facts(items),
-        decisions=phone_decisions.decision_facts(items),
+        proposals=proposals,
+        decisions=decisions,
         composed=phone_compose.composed_facts(items, now),
         projects=projects(entries),
+        settled=settled_facts(state_dir, items, phone_settled.sending(proposals, decisions), now),
     )
 
 

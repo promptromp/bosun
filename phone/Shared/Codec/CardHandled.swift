@@ -52,6 +52,13 @@ enum CardHandled {
     }
   }
 
+  /// The card's line with what settled it, when its Mac says (`SettledText`, for a request handled at the Mac):
+  /// "Approved at the Mac, 09:24"; else `line(place)`.
+  static func line(_ place: Place, settled: SettledAsk?, now: Date) -> String {
+    guard place == .mac, let settled else { return line(place) }
+    return SettledText.line(settled, now: now)
+  }
+
   /// The answered card's line: where the request went when it was handled elsewhere, else "Answered: <answer>" or
   /// "Not sent yet: <answer>" (`AnswerUnsent.cardLine`).
   static func answerLine(_ card: CardState) -> String {
@@ -59,13 +66,15 @@ enum CardHandled {
   }
 
   /// An answered card whose answer its Mac lists as late (`missed`: `ClosedKey` -> the relay's word): the card says
-  /// it was handled at the Mac; nil for any other card, or one that says so already.
+  /// it was handled at the Mac, and how when the Mac says (`settled`); nil for any other card, or one that says so
+  /// already.
   static func late(
-    _ card: CardState, missed: [String: String], more: Int, by: String, at: Date
+    _ card: CardState, missed: [String: String], settled: [String: SettledAsk] = [:], more: Int, by: String,
+    at: Date
   ) -> CardState? {
-    let word = missed[ClosedKey.key(deployment: card.deployment, askId: card.askId)]
-    guard card.state == .answered, !card.elsewhere, word == lateWord else { return nil }
-    return card.handled(line(.mac), by: by, at: at, more: more)
+    let key = ClosedKey.key(deployment: card.deployment, askId: card.askId)
+    guard card.state == .answered, !card.elsewhere, missed[key] == lateWord else { return nil }
+    return card.handled(line(.mac, settled: settled[key], now: at), by: by, at: at, more: more)
   }
 }
 
