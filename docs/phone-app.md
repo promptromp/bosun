@@ -535,12 +535,18 @@ $R status --json [--state DIR]                                # whether it runs,
   registered` or `not found`. Without a label it leaves `loginItem` out.
 - **The state folder** of the launchd job is `relay` in bosun's state folder (`~/.local/state/bosun/relay`), private
   to you. A relay run by hand without `--state` uses `~/Library/Application Support/BosunRelay`.
-- **Its log of commands** is `relay.launchd.out` in bosun's log folder: for each command, one line when it was
-  claimed (with when the phone sent it, and how many seconds that took) and one when it finished (its result, and
-  how long bosun took), and one more if its outcome reached iCloud late. A command that expired or was refused gets
-  one line. When a sheet sat at "Sent" for
-  minutes, a long claim time means the Mac was slow to pick it up. A short one means the phone saw the answer late.
-  The lines carry ids, actions, times and results, never a message's text.
+- **Its log** is `relay.launchd.out` in bosun's log folder. Every line starts with its time (UTC).
+  - **Commands:** for each command, one line when it was claimed (with when the phone sent it, and how many seconds
+    that took) and one when it finished (its result, and how long bosun took), and one more if its outcome reached
+    iCloud late. A command that expired or was refused gets one line. When a sheet sat at "Sent" for minutes, a long
+    claim time means the Mac was slow to pick it up. A short one means the phone saw the answer late.
+  - **How iCloud and bosun answer it:** a line each time its health changes (`health offline (was ok for 3600 s):
+    saving an ask: no network; trying again after 5, 10, 20, 40, then every 60 s`, then `health ok (was offline for
+    74 s)` when iCloud answers again), one for each time iCloud asks it to wait (`iCloud asked to wait 30 s: nothing
+    runs until ...`), and any other error (iCloud refusing a write, `bosun phone report` failing) once, until a poll
+    goes through with no error. A healthy relay writes nothing about its polls.
+  - The lines carry ids, actions, times, results and the relay's own reasons, never a message's text or a record's
+    contents.
 
 ### The old stand-in commands
 

@@ -117,7 +117,7 @@ final class RelayLoop: @unchecked Sendable {
       try PrivateFile.write(RelayStatusOutput.encode(snapshot), to: paths.status)
       lastWritten = snapshot
     } catch {
-      RelayMain.line("bosun relay: can't write status.json: \(error)", to: .standardError)
+      RelayMain.log("can't write status.json: \(error)")
     }
   }
 
@@ -151,7 +151,7 @@ final class RelayLoop: @unchecked Sendable {
         do {
           try FileStateStore(folder: paths.folder).save(state)
         } catch {
-          RelayMain.line("bosun relay: can't save the state at exit: \(error)", to: .standardError)
+          RelayMain.log("can't save the state at exit: \(error)")
         }
         LockFile.removeIfMine(paths.lock)
         exit(0)

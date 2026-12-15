@@ -259,7 +259,8 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   `console_live`'s readers; the command, which always prints the object). The keep-awake end is
   `keep-awake-<session>.json`, written by `record_keep_awake` in `lib/common.sh` (by `bosun morning`, and by
   `bosun settings set` when a new until moves a running keep-awake's end) and removed by `bosun stop`, read by
-  `lib/keep_awake.py` (status and quit). The app's Start is `bosun morning --now --background`, which only
+  `lib/keep_awake.py` (status and quit). A sign-in setup still waits for you on after the morning started the windows
+  is `setup-waits-<session>.txt`, kept by `bosun morning` and `lib/setup-helpers.sh`, read by `lib/setup_waits.py`. The app's Start is `bosun morning --now --background`, which only
   kickstarts the `.now` job (`now_label`, `templates/launchd-now.plist`, which runs `morning --now`) so that launchd
   and not the app is the parent of what the run starts; the morning logic stays in the `--now` path. `bosun update`
   stays a detached child of the app (a job could boot itself out reloading plists).

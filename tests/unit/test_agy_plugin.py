@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
+import agy_index
 import agy_state
 
 
@@ -131,6 +132,7 @@ class HookCase(unittest.TestCase):
             mock.patch.object(agy_state, "now_ms", lambda: 1234),
             mock.patch.object(agy_state, "run_hook", self.run_hook),
             mock.patch.object(agy_state, "start_alert", self.start_alert),
+            mock.patch.object(agy_state, "CLI_HOME", self.root / "antigravity-cli"),
         )
         for patcher in patches:
             patcher.start()
@@ -272,6 +274,60 @@ class StopTest(HookCase):
         self.assertEqual(agy_state.read_status("repo-conv")["status"], "idle")
         self.assertEqual(self.answer("Stop", payload("stop-not-fully-idle")), "")
         self.assertEqual(agy_state.read_status("repo-conv")["status"], "shell")
+
+
+class SubagentTest(HookCase):
+    """agy runs its hooks in a subagent's session too (1.5.22), with the subagent's conversationId and the
+    conversation it serves as rootConversationId: a subagent's event says nothing of the window."""
+
+    ROOT_ID = "0000-asked-for"
+    HELPER_ID = "0000-a-subagent"
+
+    def sub(self, name: str, **changes: Any) -> dict[str, Any]:
+        return payload(name, conversationId=self.HELPER_ID, rootConversationId=self.ROOT_ID, **changes)
+
+    def test_a_resumed_window_lets_its_own_subagents_through_and_writes_nothing(self) -> None:
+        agy_state.write_status("repo-conv", status="idle", conversationId=self.ROOT_ID)
+        answer = self.answer("PreInvocation", self.sub("pre-invocation"), BOSUN_RESUMED=self.ROOT_ID)
+        self.assertEqual(answer, "")
+        self.assertEqual(self.alerts, [])
+        expected = {"status": "idle", "conversationId": self.ROOT_ID}
+        self.assertEqual(agy_state.read_status("repo-conv"), expected)
+
+    def test_a_subagent_of_another_conversation_is_stopped(self) -> None:
+        answer = self.answer("PreInvocation", self.sub("pre-invocation"), BOSUN_RESUMED="0000-another")
+        self.assertEqual(json.loads(answer)["terminationBehavior"], "terminate")
+        self.assertIn(self.ROOT_ID, json.loads(answer)["injectSteps"][0]["errorMessage"]["userMessage"])
+
+    def test_a_subagents_session_start_and_stop_change_nothing(self) -> None:
+        folder = str(self.root)
+        agy_state.remember("repo-conv", self.ROOT_ID, folder)
+        agy_state.write_status("repo-conv", status="busy")
+        self.assertEqual(self.answer("SessionStart", self.sub("session-start", cwd=folder)), "")
+        self.assertEqual(self.answer("Stop", self.sub("stop")), "")
+        self.assertEqual(agy_state.known_names()["repo-conv"]["id"], self.ROOT_ID)
+        self.assertEqual(agy_state.read_status("repo-conv")["status"], "busy")
+        self.assertEqual(self.recorded, [])
+
+    def test_the_root_itself_is_no_subagent(self) -> None:
+        body = payload("pre-invocation", conversationId=self.ROOT_ID, rootConversationId=self.ROOT_ID)
+        self.assertEqual(self.answer("PreInvocation", body, BOSUN_RESUMED=self.ROOT_ID), "")
+        self.assertEqual(agy_state.read_status("repo-conv")["status"], "busy")
+
+    def test_without_the_field_agys_index_says_whose_subagent_it_is(self) -> None:
+        cli = self.root / "antigravity-cli"
+        agy_index.add_row(cli, "0000-a-helper-s-helper", parent=self.HELPER_ID, depth=2, agent="self")
+        agy_index.add_row(cli, self.HELPER_ID, parent=self.ROOT_ID, depth=1, agent="research")
+        body = payload("pre-invocation", conversationId="0000-a-helper-s-helper")
+        self.assertEqual(self.answer("PreInvocation", body, BOSUN_RESUMED=self.ROOT_ID), "")
+        self.assertEqual(self.alerts, [])
+        answer = self.answer("PreInvocation", body, BOSUN_RESUMED="0000-another")
+        self.assertEqual(json.loads(answer)["terminationBehavior"], "terminate")
+
+    def test_without_the_field_or_an_index_it_is_its_own_root(self) -> None:
+        body = payload("pre-invocation", conversationId=self.HELPER_ID)
+        answer = self.answer("PreInvocation", body, BOSUN_RESUMED=self.ROOT_ID)
+        self.assertEqual(json.loads(answer)["terminationBehavior"], "terminate")
 
 
 class Payloads1513Test(HookCase):

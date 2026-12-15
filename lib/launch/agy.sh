@@ -127,6 +127,7 @@ agy_base_model() {
 #                startup, and a trust screen would stop an unattended start. Never saved by agy.
 #   --log-file   named for the conversation: the adapter's marker, which also keeps agy from adding a log of
 #                its own under ~/.gemini at every start.
+#   --remote-control  but on a Gemini API key, where agy has none and exits with code 2 at the flag.
 # No --add-dir, -c, --mode or --dangerously-skip-permissions, ever. An effort above high is passed as high:
 # agy switched a model to another on xhigh.
 build_agent_args() { # <window> <session name> <model> <effort>
@@ -137,8 +138,12 @@ build_agent_args() { # <window> <session name> <model> <effort>
   # shellcheck disable=SC2206  # the flags are words, on purpose
   agent_args=($BOSUN_AGY_FLAGS
     --settings "$settings"
-    --log-file "$BOSUN_LOG_DIR/agy-$2.log"
-    --remote-control)
+    --log-file "$BOSUN_LOG_DIR/agy-$2.log")
+  if python3 "$BOSUN_ROOT/lib/agy_state.py" api-key; then
+    log "$1: agy runs on a Gemini API key, which has no Remote Control: started without --remote-control"
+  else
+    agent_args+=(--remote-control)
+  fi
   [ -n "$3" ] && [ "$3" != "-" ] && agent_args+=(--model "$(agy_base_model "$3")")
   case "$effort" in xhigh | max) effort=high ;; esac
   [ -n "$effort" ] && [ "$effort" != "-" ] && agent_args+=(--effort "$effort")

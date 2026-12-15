@@ -17,7 +17,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
+import agy_index
 import agy_state
+import run_locked
 from screen_text import SGR
 
 
@@ -219,27 +221,124 @@ class ResolveTest(AdapterCase):
         self.assertEqual(agy_state.known_names()["repo-a"]["id"], "abc123")
 
 
+PERSON = "00000000-0000-4000-8000-0000000000a1"
+HELPER = "00000000-0000-4000-8000-0000000000b2"
+
+
 class WhoseTest(AdapterCase):
-    def test_agy_cannot_tell_whose_a_conversation_is_yet(self) -> None:
-        self.conversation("abc123")
-        answer = agy_state.whose_conversation("abc123")
+    def test_a_person_s_conversation_by_agy_s_index(self) -> None:
+        self.conversation(PERSON)
+        agy_index.add_row(self.cli_home, PERSON, (str(self.root),), title="Invoice exporter plan")
+        self.assertEqual(agy_state.whose_conversation(PERSON).whose, agent_files.Whose.PERSON)
+
+    def test_a_subagent_s_conversation_is_a_helper_s(self) -> None:
+        for fields in ({"parent": PERSON, "depth": 1, "agent": "research"}, {"agent": "self"}, {"depth": 2}):
+            with self.subTest(fields=fields):
+                self.conversation(HELPER)
+                agy_index.add_row(self.cli_home, HELPER, (str(self.root),), **fields)
+                answer = agy_state.whose_conversation(HELPER)
+                self.assertEqual(answer.whose, agent_files.Whose.HELPER)
+                self.assertIn("subagent", answer.what)
+                (self.cli_home / "conversation_summaries.db").unlink()
+
+    def test_without_a_row_or_an_index_it_is_not_known(self) -> None:
+        self.conversation(PERSON)
+        answer = agy_state.whose_conversation(PERSON)
         self.assertEqual(answer.whose, agent_files.Whose.UNSUPPORTED)
-        self.assertTrue(answer.what)
-        for missing in ("def456", "", "../conversations/abc123"):
+        self.assertIn("conversation_summaries.db", answer.what)
+        agy_index.add_row(self.cli_home, HELPER)
+        self.assertEqual(agy_state.whose_conversation(PERSON).whose, agent_files.Whose.UNSUPPORTED)
+
+    def test_an_index_that_cannot_be_read_is_not_known(self) -> None:
+        self.conversation(PERSON)
+        (self.cli_home / "conversation_summaries.db").write_text("not a database")
+        answer = agy_state.whose_conversation(PERSON)
+        self.assertEqual(answer.whose, agent_files.Whose.UNSUPPORTED)
+        self.assertIn("could not be read", answer.what)
+
+    def test_missing_without_its_file(self) -> None:
+        agy_index.add_row(self.cli_home, PERSON, (str(self.root),))
+        for missing in (PERSON, "", "../conversations/abc123"):
             with self.subTest(conversation=missing):
                 self.assertEqual(agy_state.whose_conversation(missing).whose, agent_files.Whose.MISSING)
 
+    def test_the_index_is_never_written(self) -> None:
+        self.conversation(PERSON)
+        agy_index.add_row(self.cli_home, PERSON, (str(self.root),))
+        index = self.cli_home / "conversation_summaries.db"
+        before = sorted(
+            (path.name, path.stat().st_mtime_ns, path.stat().st_size) for path in self.cli_home.iterdir()
+        )
+        index.chmod(0o444)
+        self.addCleanup(index.chmod, 0o644)
+        agy_state.find_conversation(PERSON)
+        after = sorted(
+            (path.name, path.stat().st_mtime_ns, path.stat().st_size) for path in self.cli_home.iterdir()
+        )
+        self.assertEqual(after, before)
+
 
 class AdoptTest(AdapterCase):
-    def test_an_agy_conversation_cannot_be_adopted_yet(self) -> None:
-        self.conversation("abc123")
-        found = agy_state.find_conversation("abc123")
+    def found(self, conversation_id: str = PERSON) -> agent_files.Found:
+        with mock.patch.object(agy_state, "holders_of", lambda path: self.holders.get(path.name, ())):
+            return agy_state.find_conversation(conversation_id)
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.holders: dict[str, tuple[int, ...] | None] = {}
+        self.conversation(PERSON)
+
+    def test_its_folder_is_the_first_of_its_workspace(self) -> None:
+        second = self.root / "two words"
+        agy_index.add_row(self.cli_home, PERSON, (str(self.root), str(second)), title="Plan")
+        found = self.found()
+        self.assertEqual(found.conversation.whose, agent_files.Whose.PERSON)
+        self.assertEqual(found.folder, str(self.root))
+        self.assertEqual(found.file, str(self.cli_home / "conversations" / f"{PERSON}.db"))
+        self.assertEqual(found.holders, ())
+        self.assertEqual(found.problem, "")
+        self.assertTrue(found.close)
+        self.assertTrue(any("Plan" in note for note in found.notes))
+        self.assertTrue(any(str(second) in note for note in found.notes))
+
+    def test_a_folder_with_spaces_comes_back_as_a_path(self) -> None:
+        folder = self.root / "two words"
+        agy_index.add_row(self.cli_home, PERSON, (str(folder),))
+        self.assertEqual(self.found().folder, str(folder))
+
+    def test_holders_of_its_file_and_its_presence_lock(self) -> None:
+        agy_index.add_row(self.cli_home, PERSON, (str(self.root),))
+        lock = self.cli_home / "presence" / f"{PERSON}.lock"
+        lock.parent.mkdir()
+        lock.write_text("")
+        self.holders = {f"{PERSON}.lock": (41,), f"{PERSON}.db": (40,)}
+        self.assertEqual(self.found().holders, (40, 41))
+        self.holders = {f"{PERSON}.lock": None}
+        self.assertIsNone(self.found().holders)
+
+    def test_without_a_row_it_has_no_folder(self) -> None:
+        found = self.found()
         self.assertEqual(found.conversation.whose, agent_files.Whose.UNSUPPORTED)
-        self.assertEqual(found.problem, agy_state.CANNOT_ADOPT)
-        self.assertEqual(agy_state.find_conversation("def456").conversation.whose, agent_files.Whose.MISSING)
-        with self.assertRaisesRegex(agent_files.ClaimError, "cannot adopt an agy conversation"):
-            agy_state.claim("repo-a", "repo-a", "abc123", str(self.root))
-        self.assertEqual(agy_state.known_names(), {})
+        self.assertEqual(found.folder, "")
+
+    def test_a_missing_one_has_nothing_else(self) -> None:
+        self.assertEqual(
+            self.found(HELPER), agent_files.Found(agent_files.Conversation(agent_files.Whose.MISSING))
+        )
+
+    def test_claim_records_it_by_name_in_its_folder(self) -> None:
+        agy_state.claim("repo-a", "repo-a", PERSON, str(self.root))
+        self.assertEqual(agy_state.known_names()["repo-a"], {"id": PERSON, "cwd": str(self.root.resolve())})
+        self.assertEqual(agy_state.resolve(str(self.root), "repo-a"), PERSON)
+
+    def test_claim_waits_for_the_lock_and_then_refuses(self) -> None:
+        with mock.patch.object(run_locked, "lock", lambda _fd, _wait: False):
+            with self.assertRaises(TimeoutError):
+                agy_state.claim("repo-a", "repo-a", PERSON, str(self.root))
+            with self.assertRaises(TimeoutError):
+                agy_state.unclaim("repo-a", PERSON)
+            self.assertFalse(agy_state.remember("repo-b", PERSON, str(self.root)))  # a hook writes anyway
+        self.assertEqual(list(agy_state.known_names()), ["repo-b"])
 
     def test_its_table_is_read_and_an_entry_taken_out_only_by_its_id(self) -> None:
         agy_state.remember("repo-a", "abc123", str(self.root))
@@ -598,6 +697,26 @@ class LoginTest(AdapterCase):
         with mock.patch.object(agy_state, "keychain_item", return_value=True):
             self.assertFalse(agy_state.logged_in())
 
+    def settings(self, text: str) -> None:
+        (self.cli_home / "settings.json").write_text(text)
+
+    def test_a_gemini_api_key_is_a_login_with_its_provider_set(self) -> None:
+        key = {agy_state.API_KEY_VAR: "not-a-key"}  # pragma: allowlist secret (a made-up value)
+        self.settings('{"modelProvider": "gemini", "trustedWorkspaces": []}')
+        self.assertTrue(agy_state.api_key_mode(key))
+        self.assertFalse(agy_state.api_key_mode({}), "the provider without the key")
+        self.assertFalse(agy_state.api_key_mode({agy_state.API_KEY_VAR: ""}))
+        no_sign_in = mock.patch.object(agy_state, "keychain_item", return_value=False)
+        with mock.patch.dict(os.environ, key), no_sign_in:
+            self.assertFalse(agy_state.logged_in(), "a key skips the sign-in, not the first-run screens")
+            self.onboarding('{"onboardingComplete": true}')
+            self.assertTrue(agy_state.logged_in(), "no sign-in, onboarding done")
+        for text in ('{"modelProvider": "vertex"}', "{}", "not json"):
+            self.settings(text)
+            self.assertFalse(agy_state.api_key_mode(key), text)
+        (self.cli_home / "settings.json").unlink()
+        self.assertFalse(agy_state.api_key_mode(key), "no settings.json")
+
     def test_the_keychain_is_asked_without_reading_the_secret(self) -> None:
         with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
             self.assertTrue(agy_state.keychain_item())
@@ -648,7 +767,9 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(profile.statuses, {"idle", "busy", "shell", "waiting"})
         self.assertTrue(profile.remote_control)
         self.assertFalse(profile.autocompact or profile.subagents)
-        self.assertEqual(profile.state_files, (agy_state.NAMES_FILE, agy_state.STATUS_DIR))
+        self.assertEqual(
+            profile.state_files, (agy_state.NAMES_FILE, agy_state.NAMES_LOCK, agy_state.STATUS_DIR)
+        )
         self.assertEqual(profile.display_name, "Antigravity")
         self.assertEqual(profile.connectors, "connectors_agy")
         self.assertIs(profile.screen, agy_state.SCREEN)

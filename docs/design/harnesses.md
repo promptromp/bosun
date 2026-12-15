@@ -422,7 +422,7 @@ from signals never takes the conversation back). Codex reads the session file's 
 bounded at 4 MB, and asks `lsof` for the processes holding the file, whatever their command line (an editor's
 Codex too); `claim` writes `codex-sessions.json` with no `prompts`, so the first turn's report takes only its last
 prompt as new. Claude Code gets its holder from its running-session records and claims under its table's lock.
-`agy` cannot be adopted yet: its `claim` refuses (stage B5). What bosun adopted is also in its own record,
+`agy`'s is an entry in `agy-sessions.json`, from `agy`'s own index of conversations (stage B5). What bosun adopted is also in its own record,
 `adopted.json` (`lib/adoption.py`), which the launch reads for the adoption prompt and the refusal to start a blank
 conversation in place of an adopted one that no longer resolves.
 

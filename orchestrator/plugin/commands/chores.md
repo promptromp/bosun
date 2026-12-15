@@ -312,7 +312,8 @@ quoted yes, as the policy's "bosun's own config" says, never by editing the file
 automatically**. Under **Handled automatically**, list each
 call the guard let through under a standing approval or a pre-approval since the start of the scan
 window (`bosun ledger approvals --auto --since <start of the scan window>`: one line each, item and
-what went out; `(pre-approval)` marks a call I approved ahead of time). In `morning` mode, end
+what went out; `(pre-approval)` marks a call I approved ahead of time, `(ci-infra-retry)` a re-queue or re-run
+after an infrastructure failure). In `morning` mode, end
 FYI with one line per outreach still `sent` ("waiting on <who> since <age>: <subject>"). On a
 Monday `morning`, also offer a stand-up draft for each active workstream (`bosun ledger ws
 list`), from `bosun ledger summary --ws '<ws>' --since <the previous Monday> --markdown`: show

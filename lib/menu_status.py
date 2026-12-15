@@ -52,6 +52,13 @@ app that finds it knows `bosun awake` can change it (the menu's Keep awake longe
 `orchestrator` (added under contract 1) is the orchestrator's window name while that window is open, null
 otherwise (or when the windows could not be read): the menu's Open Orchestrator runs `bosun attach` with it.
 
+`setup_waits` (added under contract 1) is a sign-in of the morning's setup that waits for you in the browser
+(an AWS SSO login, a `run_sign_in` step), which the morning started the windows ahead of
+(lib/setup_waits.py), as `{"what", "until"}` (`until`: when it gives up, ISO 8601 to the minute with its
+offset); null when nothing waits. A line of the detail says it too ("Setup waits for you: ..., until
+12:18"), so an app that does not know the field still shows it. Like a window waiting at a prompt, it sets
+no level: a sign-in that fails is the morning run's problem.
+
 `attention` lists the windows that need you, each as `{"window", "problem"}`, so the app can offer to open one
 (`bosun attach <window>`): first the problems about one window (a watchdog finding that names its window:
 stalled-start, waiting, long-shell, spend-limit, context-size, no-credit), in the order of `problems`, then
@@ -74,6 +81,7 @@ import agent_files
 import awake
 import console_sessions
 import quit_state
+import setup_waits
 import update_agents
 import watchdog
 
@@ -192,6 +200,7 @@ class StatusFacts:
     log_dir: str = ""
     errors: Mapping[str, str] = field(default_factory=dict)
     watchdog_job: WatchdogJob | None = None  # None when it could not be told, or there is no job (a checkout)
+    setup_wait: setup_waits.SetupWait | None = None  # a sign-in of the morning's setup that waits for you
 
 
 @dataclass(frozen=True)
@@ -482,10 +491,16 @@ def waiting_line(waiting: list[str]) -> str:
     return f"{len(waiting)} are waiting for you: {', '.join(waiting)}"
 
 
+def setup_wait_line(wait: setup_waits.SetupWait) -> str:
+    return f"Setup waits for you: {wait.what}, until {wait.until:%H:%M}"
+
+
 def state_lines(facts: StatusFacts, count: int, waiting: list[str], now: datetime) -> list[str]:
     lines = [f"{plural(count, 'window')} {'is' if count == 1 else 'are'} open"] if count else []
     if waiting:
         lines.append(waiting_line(waiting))
+    if facts.setup_wait is not None:
+        lines.append(setup_wait_line(facts.setup_wait))
     if facts.keep_awake_until is not None and facts.keep_awake_until > now:
         lines.append(keep_awake_line(facts.keep_awake_until, now))
     if facts.update_running:
@@ -614,6 +629,7 @@ def snapshot(facts: StatusFacts, now: datetime) -> dict[str, Any]:
         "orchestrator": open_orchestrator(facts.windows),
         "starting": verdict.starting,
         "waiting": waiting,
+        "setup_waits": setup_waits.json_of(facts.setup_wait),
         "keep_awake_until": f"{kept:%H:%M}" if kept is not None and kept > now else None,
         "keep_awake": keep_awake_of(kept, now),
         "stopped": verdict.stopped,
@@ -672,6 +688,7 @@ def failure(text: str, level: str = ERROR) -> dict[str, Any]:
         "orchestrator": None,
         "starting": False,
         "waiting": [],
+        "setup_waits": None,
         "keep_awake_until": None,
         "keep_awake": {"until": None},
         "stopped": None,

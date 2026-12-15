@@ -438,7 +438,8 @@ Gatekeeper's assessments off, which the test turns on for its `spctl` check.
 
 ```bash
 brew install openai/tools/tart
-tests/sandbox.sh mac setup                # once: pulls the image (6 minutes) and prepares the bases (4)
+tests/sandbox.sh mac setup                # once: pulls the image (6 minutes) and prepares the bases (4); again
+                                          # to bring older images up to date (agent, updates off) (2)
 tests/sandbox.sh mac run                  # on a developer's Mac: Homebrew is already there
 tests/sandbox.sh mac run --from-nothing   # on a new Mac: no Homebrew, no Apple tools
 tests/sandbox.sh mac work                 # a week of work, through two updates: see below
@@ -455,6 +456,20 @@ tests/sandbox.sh mac --changed main --list  # which parts of each suite your cha
 If Homebrew refuses the tap, it wants to be told you trust it. These two are enough, not the whole tap:
 `brew trust --formula openai/tools/tart openai/tools/softnet`.
 
+- **Copy and paste work in a clone's window.** Tart shares the clipboard, but a macOS guest needs the
+  [Tart Guest Agent](https://github.com/cirruslabs/tart-guest-agent) running in it. Cirrus Labs' `-base` images
+  ship it with Homebrew, `gh`, Node and more, which would make `bosun-mac-new` no new Mac, so the sandbox keeps the
+  vanilla image and `mac setup` adds only the agent, only to `bosun-mac-dev`: the release pinned in `mac.sh` (its
+  version and SHA-256), in `/usr/local/bin`, with Cirrus Labs' LaunchAgent. On an image made before, `mac setup`
+  adds it. The clipboard is shared only with a clone that has a window (`live agy`, `shell`, `try`): a run without
+  one gets `--no-clipboard`, so what you copy never reaches a clone where a suite or a real agent runs alone. A
+  `--from-nothing` run has neither, as a new Mac has not. A boot with a window waits for the clipboard to be up
+  (the agent's clipboard part can fail at boot and then retries ever more slowly): it restarts the agent once the
+  desktop is up and says "the clipboard is shared" once that part has stayed up, or warns that copy and paste may not work.
+- **macOS does not update itself in it.** `mac setup` turns automatic updates off in both images (as System
+  Settings does). Left on, a clone that ran a while downloaded the macOS update the image offers, about 4 GB, and
+  filled its own disk (50 GB, about 10 GB free) in the middle of an `app` run: "No space left on device" in the VM,
+  never on this Mac.
 - **It costs disk once.** The image is about 29 GB to download and takes about 33 GB; a clone takes no
   time and no space until it writes, so keep 10 GB or so free for a run. `du` double-counts clones:
   trust `df`.
@@ -840,7 +855,8 @@ Keychain item that `agy` reads only in the desktop session, never over ssh. So t
 window (not headless), Google's own installer puts `agy` in it (`curl -fsSL
 https://antigravity.google/cli/install.sh | bash`), and the run stops and tells you what to do: open Terminal
 in the VM's window, run `~/.local/bin/agy`, sign in with Google (a personal account's free quota), go through
-its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes, for the Keychain item
+its first-run screens and quit it. It then looks every 10 seconds, for up to 15 minutes
+(`BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES=<minutes>` sets another wait), for the Keychain item
 (asked for without reading it) and `onboardingComplete`, and goes on by itself. Your sign-in stays in the
 clone, which is deleted at the end, and no image is ever saved with it. The Anthropic key goes in as for the
 others, since the orchestrator stays on Claude Code; no OpenAI key.
@@ -854,7 +870,10 @@ window reading idle with no hook; a push to `main` stopping at `agy`'s own dialo
 (a feature branch's push and a `gh` command of its list answered with `BypassSandbox`, an `ls` with nothing),
 read from a copy of the plugin that records each hook's payload and answer (`tests/sandbox/live/agy-hook-record`,
 installed for those parts only, since macOS 27.2 shows no process's environment to `ps`); a hook slower than
-its timeout; connectors with none and with a dummy server; the morning's `agy update`; and `bosun uninstall`,
+its timeout; connectors with none and with a dummy server; a turn that runs one of `agy`'s subagents, which
+bosun's hooks let through; a conversation of the person's own (an `agy` started in a repository, outside bosun),
+held while it is open and adopted by a window once it has quit (`bosun adopt`), which resumes it and recalls what
+it was told; the morning's `agy update`; and `bosun uninstall`,
 after which the file tree of `~/.gemini` may differ from before only by `agy`'s conversations and logs. A few
 facts are recorded, not judged, and printed at the end (what `SessionStart` carries, the footer right after a
 hook, whether `run_command` has a working-directory argument, what the sandbox lets a nested `.git` do,
@@ -888,7 +907,10 @@ output comes back with anything shaped like a key masked, and the clone is delet
 tried against the real agents with one command.
 
 **The keys.** It reads two API keys from your Keychain, one for Anthropic, and for `live codex` one for OpenAI
-(`live agy` needs only the Anthropic one; the sign-in is its own).
+(`live agy` needs only the Anthropic one; the sign-in is its own, or, with a Gemini API key stored as
+`bosun-sandbox-gemini`, nobody signs in: `agy` runs on the key, with `modelProvider` `gemini` in its settings, and
+has no Remote Control there; its windows run the cheapest Flash model on `agy models` there, a Flash-Lite before a
+Flash, which the run says among its facts, or the one `BOSUN_SANDBOX_AGY_MODEL` names).
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:
@@ -896,6 +918,7 @@ longer. It also keeps the key out of the process list, and clears the clipboard:
 ```bash
 printf 'add-generic-password -U -a "%s" -s bosun-sandbox-anthropic -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
 printf 'add-generic-password -U -a "%s" -s bosun-sandbox-openai -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
+printf 'add-generic-password -U -a "%s" -s bosun-sandbox-gemini -w "%s"\n' "$USER" "$(pbpaste)" | security -i; pbcopy </dev/null
 ```
 
 A key only ever goes through a pipe: never a variable, an argument or the screen. In the clone it is a `0600`
