@@ -2600,22 +2600,23 @@ def grant_words(
     ids: list[str], quote: str, session: SessionPrompts | None, moment: datetime
 ) -> tuple[str, str, bool]:
     """(since, transcript, verified) for a pre-approval quoting <quote>: checked in the session that records
-    it, where my words must answer the reply that named every covered PR (approvals.grant_anchor). Refused
-    from a terminal: a grant outlives the session, so its words are checked when it is recorded."""
+    it, where my words must be in my last prompt and every covered PR named, in them or in the reply they
+    answered (approvals.grant_anchor). Refused from a terminal: a grant outlives the session, so its words
+    are checked when it is recorded."""
     if session is None or session.replies is None:
         raise LedgerError(
             "a pre-approval is recorded in the orchestrator's session, where I gave it, so that bosun can "
             "check my words there; nothing was recorded"
         )
-    anchor = approvals.grant_anchor(ids, session.prompts, session.speaker, session.replies, moment)
+    anchor = approvals.grant_anchor(ids, session.prompts, session.speaker, session.replies, moment, quote)
     words = {"at": moment.isoformat(timespec="seconds"), "quote": quote}
     if anchor is None or not approvals.quote_verified(
         words, anchor.isoformat(), session.prompts, session.speaker
     ):
         raise LedgerError(
             f"the quote {quote!r} does not count as my pre-approval of {', '.join(ids)} in this session, so "
-            "nothing was recorded: it must be my words in my last prompt, answering a reply that named every "
-            f"one of these items ({approval_words.QUOTE_RULE})"
+            "nothing was recorded: it must be my words in my last prompt, and name every one of these PRs "
+            f"(its number will do) or answer a reply that named them ({approval_words.QUOTE_RULE})"
         )
     return anchor.isoformat(timespec="seconds"), session.transcript, True
 

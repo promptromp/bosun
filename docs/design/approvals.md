@@ -415,12 +415,14 @@ before it proposes and runs a merge, as for any approved one (policy, "Outward c
 
 **Provenance.** The rules of section 1 hold, anchored differently: a grant has no proposal for my words to follow.
 `ledger pre-approve` is refused outside the orchestrator's session (a grant outlives the session, so it is checked
-where it is recorded). In the session, my words must be in my last prompt (within `LATE_RECORD`), answering a reply
-that named every covered item (`approvals.grant_anchor`), with the same quote rule (`approval_quote_in`). The entry
+where it is recorded). In the session, my words must be in my last prompt (within `LATE_RECORD`), and every covered
+item named, in my quoted words (its `mypr:` id, URL or number standing alone, `approvals.names_pr`) or by its id in a
+reply of the turn they answer (`approvals.grant_anchor`), with the same quote rule (`approval_quote_in`). Whether
+the words say yes is the orchestrator's reading by the policy, not a phrase the code looks for. The entry
 records that transcript, and at each run the guard checks the quote there again, with the age limit lifted (it was
 verified when recorded), not in the calling session's: the orchestrator starts a new conversation each morning and
 after an update, and a grant meant for "as they come" has to outlive that. A forged grant still needs my words in a
-session's transcript, after a reply naming those PRs.
+session's transcript, naming those PRs or after a reply naming them.
 
 **Where it shows.** A proposal a live grant covers (`approvals.covered`: in scope, runs left) waits on bosun, not on
 me: `needs_you_now` and `label_now` ("pre-approved until <time>: bosun makes the call once the PR is ready") are what

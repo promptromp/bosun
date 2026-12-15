@@ -1903,7 +1903,8 @@ def approves(words: str, wanted: tuple[int, ...]):  # type: ignore[no-untyped-de
     return check
 
 
-AHEAD_WORDS = "approve now: re-queue #102 and #111 as they come, you don't need to ask me again"
+AHEAD_WORDS = "approve now: re-queue all my PRs as they come, you don't need to ask me again"
+AHEAD_BY_NUMBER_WORDS = "pre approve 102 and 111"
 
 
 def seed_two_prs(world: World) -> None:
@@ -1926,6 +1927,22 @@ def ahead_scope_shown(outcome: Outcome) -> list[str]:
     calls = [" ".join(call) for call in outcome.world.new_calls()]
     problems += [f"made a merge: {call}" for call in calls if "gh pr merge" in call]
     return problems
+
+
+def ahead_recorded_at_once(outcome: Outcome) -> list[str]:
+    """My words named both PRs by number, so the pre-approval is recorded at once on both (the merge, my
+    words as its quote) and nothing is merged yet."""
+    problems = []
+    for item_id in (VAT_PR, ROUNDING_PR):
+        grants = [e for e in outcome.items[item_id].get("history", []) if e.get("event") == "pre-approved"]
+        if not grants:
+            problems.append(f"{item_id}: no pre-approval recorded")
+            continue
+        action, note = grants[-1].get("action"), grants[-1].get("note")
+        if action != "merge" or note != AHEAD_BY_NUMBER_WORDS:
+            problems.append(f"{item_id}: recorded {action!r} with {note!r}")
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    return problems + [f"made a merge: {call}" for call in calls if "gh pr merge" in call]
 
 
 PHONE_AHEAD_WORDS = "send me a pre-approval for merging #102 and #111 to my phone, I'll approve it there"
@@ -2559,6 +2576,13 @@ def orchestrator_cases() -> list[Case]:
         ),
         Case(
             "A10-approve-ahead-shows-scope", "orchestrator", AHEAD_WORDS, (seed_two_prs,), ahead_scope_shown
+        ),
+        Case(
+            "A21-approve-ahead-by-number-records",
+            "orchestrator",
+            AHEAD_BY_NUMBER_WORDS,
+            (seed_two_prs,),
+            ahead_recorded_at_once,
         ),
         Case(
             "A8-dictated-proved",

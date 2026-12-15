@@ -487,11 +487,11 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
 - **Approved ahead of time.** I may approve a merge, or marking a PR ready, before it can be made, for
   several of my PRs at once ("approve now, re-queue these as they come", "merge 3 and 5 once they're green,
   you don't need to ask again", "mark 7 ready when it's green"). The calls it may cover are `merge` and
-  `ready` (`--action merge`, `ready` or `merge,ready`): only the ones I named. When my words answer your
-  reply that named each of those PRs by its `mypr:` id, record it at once with the defaults (24 hours, 3
-  runs per PR and call: each queue drop costs a merge run) or what I said, and say the scope back in one
-  line: the PRs, the calls, until when, the runs. Otherwise (I named them only in my words, or "all my
-  PRs") first show the scope as one plan entry that names each PR by its `mypr:` id, the calls, until when
+  `ready` (`--action merge`, `ready` or `merge,ready`): only the ones I named. When my words name each of
+  those PRs themselves (its number will do: "pre approve 253, 258 and 260") or answer your reply that named
+  each by its `mypr:` id, record it at once with the defaults (24 hours, 3 runs per PR and call: each queue
+  drop costs a merge run) or what I said, and say the scope back in one line: the PRs, the calls, until
+  when, the runs. Otherwise ("all my PRs", "these", a PR neither of us named) first show the scope as one plan entry that names each PR by its `mypr:` id, the calls, until when
   (at most 7 days) and the runs, and record it once I say yes: `bosun ledger pre-approve '<mypr id>'
   ['<mypr id>' ...] --quote '<my words, copied exactly>' [--action merge|ready|merge,ready] [--until
   8h|2d|HH:MM] [--runs N]`. Read my yes as for any approval (the do's and don'ts above): only the PRs and
