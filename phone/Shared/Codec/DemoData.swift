@@ -149,6 +149,13 @@ enum DemoData {
     }
   }
 
+  /// What settled History's request that Home closed (`ask-demo-h3`): approved at the Mac, as bosun's status says.
+  static func settled(now: Date) -> [SettledAsk] {
+    let startOfToday = Calendar.current.startOfDay(for: now)
+    let at = startOfToday.addingTimeInterval(now.timeIntervalSince(startOfToday) * 0.2)
+    return [SettledAsk(ask: "ask-demo-h3", answer: "Approved", place: "mac", at: at)]
+  }
+
   /// Every case the Macs screens draw: current and fresh, an update, windows on an older version, stopped,
   /// a wake that needs the password, and one that reported nothing (every field "—").
   static func macs(now: Date) -> [MacRecord] {
@@ -161,8 +168,10 @@ enum DemoData {
           return status
         }())
     }
+    var home = mac("Home", "current", ago: 120)
+    home.status.settled = settled(now: now)
     return [
-      mac("Home", "current", ago: 120),
+      home,
       mac("Work", "update", ago: 300),
       mac("Lab", "outdated", ago: 1_200),
       mac("Cabin", "stopped", ago: 7_200),

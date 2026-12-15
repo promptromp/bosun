@@ -64,6 +64,7 @@ struct HistoryView: View {
 
   private var list: some View {
     let missed = MacRows.missedMap(model.macs)
+    let settled = MacRows.settledMap(model.macs)
     return BosunList {
       ForEach(HistoryRule.byDay(model.history, calendar: .current), id: \.day) { section in
         Section(DayHeader.text(section.day)) {
@@ -71,7 +72,8 @@ struct HistoryView: View {
             NavigationLink(value: entry) {
               row(
                 entry, missed: AnswerMiss.historyLine(entry, missed: missed),
-                unsent: AnswerUnsent.historyLine(entry, unsent: model.unsentAnswers))
+                unsent: AnswerUnsent.historyLine(entry, unsent: model.unsentAnswers),
+                settled: SettledText.historyLine(entry, settled: settled, now: Date()))
             }
             .accessibilityIdentifier("history-\(entry.askId)")
           }
@@ -99,8 +101,8 @@ struct HistoryView: View {
   }
 
   /// `missed`: why the answer never reached its window, while its Mac says so. `unsent`: that the answer is still on
-  /// this phone, not sent yet.
-  private func row(_ entry: HistoryEntry, missed: String?, unsent: String?) -> some View {
+  /// this phone, not sent yet. `settled`: what settled a request handled elsewhere, while its Mac says.
+  private func row(_ entry: HistoryEntry, missed: String?, unsent: String?, settled: String?) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       // The time sits under the sender: beside it, it wrapped mid-word at the large text sizes.
       Text(HistoryText.sender(entry, macs: model.macs)).font(.subheadline.weight(.semibold))
@@ -117,6 +119,11 @@ struct HistoryView: View {
         Label(unsent, systemImage: "icloud.slash")
           .font(.footnote).foregroundStyle(Palette.amberText)
           .accessibilityIdentifier("unsent-\(entry.askId)")
+      }
+      if let settled {
+        Label(settled, systemImage: "checkmark.circle")
+          .font(.footnote).foregroundStyle(.secondary)
+          .accessibilityIdentifier("settled-\(entry.askId)")
       }
     }
   }

@@ -168,8 +168,10 @@ WidgetKit's guidance for an interactive widget asks ("update your widget with th
 | Not what the card shows now (iOS drew an older state) | answers nothing | the card's state drawn again |
 | An ended card (no live activity; ended cards go at once, `.immediate`) | answers nothing for a request answered here or closed at its Mac | nothing to draw: the card is gone |
 
-The earlier answer itself (what was chosen, where, when) is not on the phone: the Mac lists only which requests it
-closed. Carrying it is a follow-up (bosun's report, the relay and a CloudKit field).
+For a proposal or decision, "Already handled at the Mac" says what settled it when its Mac's status lists it:
+"Approved at the Mac, 09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21: 6b"
+(task:2026-12-14/6km46j, [the relay's note](phone-relay.md#what-settled-a-request-task2026-12-146km46j)); History
+shows the same line under such a request. A window's own question or permission still says only where it went.
 
 **An answer that came after its Mac closed the request says so.** A press that lands before the phone learned of the
 close sends its answer, and the card says Answered. The relay used to file such an answer away without a word, since
@@ -177,7 +179,8 @@ it reads answers only for open requests. It now also reads answers to requests c
 (`RelayAsks.lateWatch`), records the first as `late` (never run: bosun would not take it), lists it in the `Mac`
 record's `missed`, and once that record is saved, saves the `Closes` record again (the same set, a new `savedAt`:
 `RelayAsks.lateClosesDue`), so the closes push wakes the phone. The refresh then turns the card's "Answered" into
-"Already handled at the Mac" (`CardHandled.late`), and History says under the answer that it was not used. A late
+"Already handled at the Mac" (`CardHandled.late`, with what settled it when the Mac says), and History says under
+the answer that it was not used. A late
 word never brings the request back to Waiting: it is closed. The ten minutes cost the relay its fast answer polling
 for that long after every close; an answer that left the outbox later still than that is not caught.
 

@@ -51,6 +51,7 @@ enum GroupFiles {
   static var historyArchive: URL { root.appendingPathComponent("history-archive.json") }
   static var closedAsks: URL { root.appendingPathComponent("closed-asks.json") }
   static var missedAsks: URL { root.appendingPathComponent("missed-asks.json") }
+  static var settledAsks: URL { root.appendingPathComponent("settled-asks.json") }
   static var forgottenMacs: URL { root.appendingPathComponent("forgotten-macs.json") }
   static var snoozes: URL { root.appendingPathComponent("snoozes.json") }
   static var cardSighting: URL { root.appendingPathComponent("card-sighting.json") }

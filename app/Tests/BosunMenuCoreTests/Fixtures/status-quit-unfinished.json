@@ -30,6 +30,7 @@
     "next_start": "2026-11-12T08:00+00:00"
   },
   "sentence": "bosun quit did not finish",
+  "setup_waits": null,
   "starting": false,
   "stopped": {
     "morning_paused": false,

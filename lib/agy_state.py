@@ -1214,8 +1214,9 @@ def git_answer(
 def push_config(remote: str, cwd: str) -> list[tuple[str, str]] | None:
     """The config a push and the live check read differently or that widens a push, as (lower-case name,
     value) pairs, every value of a key kept: git's push settings, submodule.recurse, core.sshCommand, every
-    url.*.insteadOf and pushInsteadOf, and <remote>'s url, push, pushurl, mirror, receivepack and uploadpack
-    (the window's environment included); None when it cannot be read."""
+    url.*.insteadOf and pushInsteadOf (which `rewrite_keeps_repository` then asks git about), and
+    <remote>'s url, push, pushurl, mirror, receivepack and uploadpack (the window's environment included);
+    None when it cannot be read."""
     pattern = (
         r"^(push\.|submodule\.recurse$|core\.sshcommand$|url\..*\.(insteadof|pushinsteadof)$"
         rf"|remote\.{re.escape(remote)}\.(url|push|pushurl|mirror|receivepack|uploadpack)$)"
@@ -1236,16 +1237,75 @@ SSH_VARIABLES = ("GIT_SSH_COMMAND", "GIT_SSH")
 def push_reaches_elsewhere(pairs: list[tuple[str, str]], remote: str) -> bool:
     """Whether the push could reach another repository than the live check reads: more than one URL for the
     remote (a push goes to each), a pushurl, a program of its own at the other end (receivepack, which only
-    the push runs; uploadpack), any URL rewrite, or an ssh command of the config's or the environment's."""
+    the push runs; uploadpack), or an ssh command of the config's or the environment's. A URL rewrite is
+    `rewrite_keeps_repository`'s: it asks git where the rewrites send the remote's URL."""
     keys = [key for key, _ in pairs]
     prefix = f"remote.{remote.casefold()}."
     return (
         keys.count(f"{prefix}url") > 1
         or any(f"{prefix}{name}" in keys for name in ("pushurl", "receivepack", "uploadpack"))
         or "core.sshcommand" in keys
-        or any(REWRITES.fullmatch(key) for key in keys)
         or any(os.environ.get(name) for name in SSH_VARIABLES)
     )
+
+
+# A repository's URL as https://host/path, ssh://[git@]host/path or scp's [git@]host:path, and nothing else:
+# no port, no user in an https URL and none but `git` over ssh (a forge's: on a plain ssh host scp's path is
+# under the user's home, so another user is another repository), no other scheme (http, git, file; scp's form
+# never takes `:/`), no local path.
+HTTPS_OR_SSH = re.compile(r"(?:https://|ssh://(?:git@)?)(?P<host>[^/:@]+)/(?P<path>.+)")
+SCP_LIKE = re.compile(r"(?:git@)?(?P<host>[^/:@]+):(?!/)(?P<path>.+)")
+REPOSITORY_PATH = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+")
+
+
+def repository_of(url: str) -> tuple[str, str] | None:
+    """The host (in lower case) and the path (owner/repo, as written, without `.git` or slashes at its ends)
+    of an https, ssh or scp-like URL; None for any other URL, one with a port or a user but `git` over ssh,
+    or a path that is not owner/repo (one name at least under another, no `..`)."""
+    found = HTTPS_OR_SSH.fullmatch(url) or SCP_LIKE.fullmatch(url)
+    if found is None:
+        return None
+    path = found["path"].strip("/").removesuffix(".git")
+    if not REPOSITORY_PATH.fullmatch(path) or ".." in path.split("/"):
+        return None
+    return found["host"].casefold(), path
+
+
+def same_repository(*urls: str) -> bool:
+    """Whether every URL names one repository, by `repository_of`: the same host and owner/repo, over https
+    or ssh in any mix."""
+    repositories = {repository_of(url) for url in urls}
+    return len(repositories) == 1 and None not in repositories
+
+
+def rewrite_keeps_repository(remote: str, cwd: str) -> bool:
+    """Whether git's URL rewrites (insteadOf, pushInsteadOf) leave <remote> on its own repository: its URL as
+    configured, the one the live check (ls-remote) reads and the one a push goes to all name the same host
+    and owner/repo (`same_repository`), or are one URL, which no rule rewrote. Git resolves the rewrites
+    itself, by its own longest-match rules; a URL that cannot be read refuses."""
+    asked = (
+        ("config", "--get-all", f"remote.{remote}.url"),
+        ("ls-remote", "--get-url", remote),
+        ("remote", "get-url", "--push", remote),
+    )
+    urls: list[str] = []
+    for args in asked:
+        code, out = git_answer(cwd, *args)
+        lines = out.splitlines()
+        if code != 0 or len(lines) != 1:
+            return False
+        urls.append(lines[0].strip())
+    return len(set(urls)) == 1 or same_repository(*urls)
+
+
+def push_widened(remote: str, cwd: str) -> bool:
+    """Whether git's config would widen `git push <remote> <branch>` (`widens_push`), or a URL rewrite in it
+    sends the remote anywhere but its own repository, or the config cannot be read."""
+    pairs = push_config(remote, cwd)
+    if pairs is None or widens_push(pairs, remote):
+        return True
+    rewrites = any(REWRITES.fullmatch(key) for key, _ in pairs)
+    return rewrites and not rewrite_keeps_repository(remote, cwd)
 
 
 def widens_push(pairs: list[tuple[str, str]], remote: str) -> bool:
@@ -1370,11 +1430,10 @@ def push_context(remote: str, branch: str, cwd: str) -> PushContext:
     tip = None if state.heads is None else state.heads.get(branch, "")
     tracked = made_by_this_clones_push(remote, branch, cwd) if tip else ""
     names = local_branch_names(remote, cwd)
-    pairs = push_config(remote, cwd)
     return PushContext(
         current=current,
         default=state.default,
-        widened=pairs is None or widens_push(pairs, remote),
+        widened=push_widened(remote, cwd),
         remote_tip=tip,
         own=bool(tracked) and tracked == tip,
         workflows=changes_workflows(state.default_tip, branch, cwd),

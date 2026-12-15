@@ -325,10 +325,11 @@ enum CardControl {
         now: Date())
     else { return nil }
     if !card.elsewhere {
+      let settled = SettledAsksStore.load()[ClosedKey.key(deployment: card.deployment, askId: card.askId)]
       await set(
         liveCard,
         card.handled(
-          CardHandled.line(place), by: "button-stale", at: Date(),
+          CardHandled.line(place, settled: settled, now: Date()), by: "button-stale", at: Date(),
           more: CardPlan.more(for: card, known: known)))
     } else {
       await redraw(liveCard, card)

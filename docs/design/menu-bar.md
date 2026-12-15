@@ -239,7 +239,13 @@ Calls made from the research and the builder check, to check while reading:
   bosun.app 0.1.5): how many of `problems` `bosun status --clear` would hide now (the warnings, and the errors that
   are over: a finding with a `happened` time in the watchdog's status, hidden only while it happened before the
   clear), 0 meaning the app offers no Clear, and `orchestrator` (added under contract 1 too, with bosun.app 0.1.5): the orchestrator's window name while
-  that window is open, else null, for Open Orchestrator. Its level comes
+  that window is open, else null, for Open Orchestrator. `setup_waits` (added under contract 1 too, 2026-12-14) is a
+  sign-in the morning's setup still waits for you on in the browser once it started the windows (`{"what",
+  "until"}`, or null), read from `setup-waits-<session>.txt` (`lib/setup_waits.py`): the morning makes it empty
+  before setup and removes it after, a step that waits (`setup_waits_on_you` in `lib/setup-helpers.sh`) adds
+  `<epoch it gives up at>\t<what>` and empties it once it ends, and a line past its time is nothing. A detail line
+  says it too, so the app shows it with no change of its own; like a window waiting at a prompt it sets no level.
+  Its level comes
   from what the console's health view and the watchdog already compute (`lib/console_sessions.py`,
   `lib/watchdog.py`), in one pure function, so the menu, the console and the watchdog never disagree.
   Built as `lib/menu_status.py` (the pure function, `snapshot`) and `lib/menu_status_live.py` (its facts, read-only,
