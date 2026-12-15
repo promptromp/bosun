@@ -42,6 +42,8 @@ is read again on the next round.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import re
 import sys
 import time
@@ -331,6 +333,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def parse(argv: Sequence[str] | None) -> tuple[argparse.Namespace, list[str], str]:
+    """The arguments, the PRs' URLs once each, and --since as an ISO time ("" without it). Raises
+    QueueWatchError or ValueError for a bad URL or time; argparse exits on anything else."""
+    args = build_parser().parse_args(argv)
+    urls = list(dict.fromkeys(pr_url(url) for url in args.urls))
+    since = queue_watch.parse_time(args.since).isoformat() if args.since else ""
+    return args, urls, since
+
+
+def takes(argv: Sequence[str]) -> bool:
+    """Whether `bosun pr-wait` takes <argv> (its arguments) as a wait it would run, saying nothing."""
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            parse(list(argv))
+    except (SystemExit, queue_watch.QueueWatchError, ValueError):
+        return False
+    return True
+
+
 def main(
     argv: Sequence[str] | None = None,
     runner: queue_watch.Runner = queue_watch.run_gh,
@@ -338,9 +359,7 @@ def main(
 ) -> int:
     clock = clock or real_clock()
     try:
-        args = build_parser().parse_args(argv)
-        urls = list(dict.fromkeys(pr_url(url) for url in args.urls))
-        since = queue_watch.parse_time(args.since).isoformat() if args.since else ""
+        args, urls, since = parse(argv)
     except (queue_watch.QueueWatchError, ValueError) as exc:
         print(f"pr-wait: {exc}", file=sys.stderr)
         return USAGE

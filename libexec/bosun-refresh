@@ -16,7 +16,11 @@
 #                                 orchestrator also counts as outdated when it is still running
 #                                 yesterday's conversation (even with --drain-only); its restart
 #                                 starts the morning chores. If that restart has to wait, it gets
-#                                 no drain prompt; the check-in loop starts today's later.
+#                                 no drain prompt; the check-in loop starts today's later. One
+#                                 in "shell" restarts too when only `bosun pr-wait` runs in the
+#                                 background (its last turn's Stop signal, lib/carried_waits.py):
+#                                 the waits are saved for today's conversation, which the
+#                                 check-in loop hands them to, to start again.
 #   otherwise                  -> send the drain prompt (idle and up to date, idle too briefly
 #                                 to restart, or "shell": turn over, background shell running)
 # A restart (or a fresh conversation) waits, as `send` does, while someone is typing in the window:
@@ -114,6 +118,7 @@ UPDATE_RESTART=0
 UPDATE_PROMPT_FILE=""
 UPDATE_PROMPT=""    # --update-restart's prompt; empty for every other refresh
 left_running=0      # set when a restart left an agent running: busy, or waiting for you
+carry_waits=0       # set when the orchestrator's new-day restart goes ahead in shell (carries_waits)
 next_conversation=0 # set when an update's restart started the window's next conversation
 start_prompt=""     # what an update's start of a window whose agent is not running gives it (choose_start_prompt)
 RESOLVE_NOT_FOUND=3 # agent_state resolve: no conversation of that name
@@ -208,9 +213,22 @@ stop_process() { # <name> <pid> <what it is>
   done
 }
 
-# Whether an agent in <status> may be stopped for a restart: idle; for an update also "shell".
+# Whether an agent in <status> may be stopped for a restart: idle; for an update, or for the orchestrator's
+# new day while only `bosun pr-wait` runs in the background (carry_waits), also "shell".
 may_restart() { # <status>
-  [ "$1" = "idle" ] || { [ "$UPDATE_RESTART" = "1" ] && [ "$1" = "shell" ]; }
+  [ "$1" = "idle" ] || { [ "$1" = "shell" ] && { [ "$UPDATE_RESTART" = "1" ] || [ "$carry_waits" = "1" ]; }; }
+}
+
+# Before the orchestrator's restart from yesterday's conversation into today's (a new day's, or an update's): the
+# `bosun pr-wait` runs the restart ends, when they are all its background work, are saved for today's conversation,
+# which the check-in loop hands them to; any saved before are cleared otherwise. Never fails the restart.
+carry_into_today() { # <name> <agent_pid>
+  local waits
+  on_yesterdays_conversation "$1" "$2" || return 0
+  if waits="$(only_pr_waits "$1" "$2" "$(expected_session_name "$1")")"; then
+    log "$1: saved for today's conversation, which the check-in loop hands them to: $(tr '\n' ';' <<<"$waits" | sed 's/;$//; s/;/; /g')"
+  fi
+  return 0
 }
 
 # The name of the agent running as <agent_pid>, for messages.
@@ -248,6 +266,7 @@ restart_in() { # <window_id> <dir> <name> <agent_pid> [prompt]
     return 0
   fi
   keep_conversation "$name" "$2" "$pid"
+  carry_into_today "$name" "$pid"
   stop_process "$name" "$pid" "$(agent_name_of "$pid")" || return 1
   if [ -n "${5:-}" ]; then
     relaunch_in_window "$window_id" "$name" "$5" "$2" "" "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"
@@ -311,6 +330,16 @@ on_yesterdays_conversation() { # <name> <agent_pid>
   is_orchestrator "$1" && [ "$(agent_session_field "$2" name)" != "$(expected_session_name "$1")" ]
 }
 
+# Whether the orchestrator's restart due from yesterday's conversation (<new_day> 1, <reason> set) may go ahead in
+# <status> shell: only `bosun pr-wait` runs in the background (only_pr_waits), which restart_in then saves for
+# today's conversation. Sets carry_waits, which lets the restart through as if idle.
+carries_waits() { # <name> <agent_pid> <status> <new_day> <reason>
+  carry_waits=0
+  [ "$3" = "shell" ] && [ "$4" = "1" ] && [ -n "$5" ] || return 1
+  only_pr_waits "$1" "$2" >/dev/null || return 1
+  carry_waits=1
+}
+
 # Why the Claude in window <name> should restart, if it should; prints nothing otherwise.
 restart_reason() { # <name> <agent_pid> <want_model> <want_effort>
   local name="$1" pid="$2" want="$3/$4" version running running_model running_effort launched_by_us installed
@@ -338,7 +367,7 @@ restart_reason() { # <name> <agent_pid> <want_model> <want_effort>
 restarted=0
 maybe_restart() { # <name> <dir> <window_id> <agent_pid> <status> <idle_seconds> <reason>
   local typing=""
-  if [ "$5" = "idle" ] && typing="$(paste_blocker "$3")"; then
+  if may_restart "$5" && typing="$(paste_blocker "$3")"; then
     [ -n "$7" ] || return 0
     log "$1: restart deferred ($typing)"
     restarted=1 # nor the drain prompt: send would wait on the same typing, then fail
@@ -349,9 +378,9 @@ maybe_restart() { # <name> <dir> <window_id> <agent_pid> <status> <idle_seconds>
     return 0
   fi
   [ -n "$7" ] || return 0
-  if [ "$5" = "idle" ] && [ "${6:-0}" -ge "$BOSUN_RESTART_MIN_IDLE_SECONDS" ]; then
+  if may_restart "$5" && [ "${6:-0}" -ge "$BOSUN_RESTART_MIN_IDLE_SECONDS" ]; then
     restarted=1
-    act "$1" "restart ($7; idle ${6}s)" restart_in "$3" "$2" "$1" "$4"
+    act "$1" "restart ($7; $5 ${6}s)" restart_in "$3" "$2" "$1" "$4"
     return
   fi
   log "$1: restart deferred (status ${5:-unknown}, idle ${6:-?}s)"
@@ -377,6 +406,9 @@ refresh_agent() { # <name> <dir> <window_id> <agent_pid> <want_model> <want_effo
     return 0
   fi
   restarted=0
+  if carries_waits "$name" "$pid" "$status" "$new_day" "$reason"; then
+    reason="$reason; only bosun pr-wait runs in the background, carried into today's conversation"
+  fi
   maybe_restart "$name" "$dir" "$window_id" "$pid" "$status" "$idle_seconds" "$reason" || code=$?
   [ "$restarted" = "0" ] || return "$code"
   if [ "$new_day" = "1" ]; then

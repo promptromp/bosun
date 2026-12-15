@@ -3,7 +3,9 @@
 #
 # Ask the orchestrator to run `/bosun:chores check-in` (or, if it is still on yesterday's
 # conversation, start today's, which runs the morning chores unless
-# BOSUN_ORCHESTRATOR_MORNING_CHORES=0), but only when it is safe to interrupt:
+# BOSUN_ORCHESTRATOR_MORNING_CHORES=0; in "shell" only when its background work is only `bosun
+# pr-wait` runs, which today's start ends: they are saved, and once today's first turn has been over
+# CHECKIN_MIN_IDLE_SECONDS a tick hands them to it, once, to start again), but only when it is safe to interrupt:
 # its Claude finished its turn CHECKIN_MIN_IDLE_SECONDS ago (so it is not in the middle of a
 # conversation with you): idle, or "shell" (only a background command still runs, e.g. a wait for a
 # review to settle; the check-in goes in ahead of that command's completion notice), never busy or
@@ -120,7 +122,7 @@ checkin_once() {
     return "$CHECKIN_DEFERRED"
   fi
   if [ "$(agent_session_field "$agent_pid" name)" != "$(expected_session_name "$BOSUN_ORCHESTRATOR")" ]; then
-    start_todays_conversation "$status"
+    start_todays_conversation "$status" "$agent_pid"
     return 0
   fi
   checkin_has_news || return 0
@@ -173,17 +175,50 @@ checkin_tick() {
 }
 
 # Still on yesterday's conversation (the morning restart had to wait): start today's, which runs
-# the morning chores, instead of a check-in. Not while a background command runs (shell): refresh
-# restarts only an idle Claude, and a check-in would only extend yesterday's conversation.
-start_todays_conversation() { # <status>
+# the morning chores, instead of a check-in (which would only extend yesterday's). While a background
+# command runs (shell), only when it is only `bosun pr-wait` runs (only_pr_waits): refresh then saves
+# them for today's conversation, which carried_waits_once hands them to; any other holds it back.
+start_todays_conversation() { # <status> <agent_pid>
+  local carried="" found
   if [ "$1" = "shell" ]; then
-    log "skip: orchestrator is still on yesterday's conversation and a background command runs (shell); today's starts once it is idle"
-  elif [ "$DRY_RUN" = "1" ]; then
-    log "dry-run: would start today's conversation (bosun refresh $BOSUN_ORCHESTRATOR)"
+    if ! found="$(only_pr_waits "$BOSUN_ORCHESTRATOR" "$2")"; then
+      log "skip: orchestrator is still on yesterday's conversation and a background command runs (shell: $found); today's starts once it is idle"
+      return 0
+    fi
+    carried=", carrying its $(grep -c . <<<"$found") bosun pr-wait run(s) into it"
+  fi
+  if [ "$DRY_RUN" = "1" ]; then
+    log "dry-run: would start today's conversation (bosun refresh $BOSUN_ORCHESTRATOR)$carried"
   else
-    log "orchestrator is still on yesterday's conversation; starting today's"
+    log "orchestrator is still on yesterday's conversation; starting today's$carried"
     "$BOSUN" refresh "$BOSUN_ORCHESTRATOR"
   fi
+}
+
+# Hand today's conversation the `bosun pr-wait` runs that yesterday's left running, which its start ended
+# (saved by refresh: lib/carried_waits.py), once: when the orchestrator runs today's conversation, its turn
+# has been over for CHECKIN_MIN_IDLE_SECONDS (the morning chores done) and nobody typed in tmux lately, as a
+# check-in goes. Waits saved for another conversation are dropped. Kept until a send went through.
+carried_waits_once() {
+  local pane_pid window_id agent_pid status idle minutes prompt dry=()
+  [ -n "$(ls -A "$BOSUN_STATE_DIR/carried-waits" 2>/dev/null)" ] || return 0
+  read -r pane_pid window_id <<<"$(find_window "$BOSUN_ORCHESTRATOR")"
+  [ -n "${window_id:-}" ] && agent_pid="$(agent_pid_under "$pane_pid")" || return 0
+  [ "$(agent_session_field "$agent_pid" name)" = "$(expected_session_name "$BOSUN_ORCHESTRATOR")" ] || return 0
+  status="$(agent_session_field "$agent_pid" status)"
+  idle="$(agent_seconds_in_status "$agent_pid")"
+  agent_turn_over "$status" && [ "${idle:-0}" -ge "$CHECKIN_MIN_IDLE_SECONDS" ] || return 0
+  if minutes="$(minutes_since_client_input)" && [ "$minutes" -lt "$BOSUN_ACTIVE_CLIENT_MINUTES" ]; then return 0; fi
+  [ "$DRY_RUN" = "1" ] && dry=(--dry-run)
+  prompt="$(python3 "$BOSUN_ROOT/lib/carried_waits.py" prompt --state-dir "$BOSUN_STATE_DIR" --window "$BOSUN_ORCHESTRATOR" \
+    --conversation "$(expected_session_name "$BOSUN_ORCHESTRATOR")" ${dry[@]+"${dry[@]}"})" || return 0
+  if [ "$DRY_RUN" = "1" ]; then
+    log "dry-run: would hand today's conversation the bosun pr-wait runs yesterday's left running"
+    return 0
+  fi
+  log "handing today's conversation the bosun pr-wait runs yesterday's left running"
+  "$BOSUN" send "$BOSUN_ORCHESTRATOR" "$prompt" &&
+    python3 "$BOSUN_ROOT/lib/carried_waits.py" delivered --state-dir "$BOSUN_STATE_DIR" --window "$BOSUN_ORCHESTRATOR"
 }
 
 # Send the check-in, unless the orchestrator only gets login errors back; then see whether this
@@ -390,6 +425,7 @@ while true; do
   fi
   update_logged=0
   update_windows_once
+  carried_waits_once 2>&1 | tee -a "$(checkin_log)"
   if [ "$LOOP" = "0" ] || [ "$since_alert" -ge "$alert_every" ]; then
     since_alert=0
     alert_if_stuck 2>&1 | tee -a "$(checkin_log)"

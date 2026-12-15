@@ -947,6 +947,15 @@ mark off too. Still open: a real Mac with Gatekeeper's assessments on, and a rea
 live yet: on the check of #196, the orchestrator's Anthropic key answered "Credit balance too low", and the update
 waited out its 600 s.
 
+**In review (2026-12-15): a `bosun pr-wait` no longer holds the day's start back** (learn:2026-12-14/408ekd). From
+00:09 the orchestrator stayed on yesterday's conversation for hours only because a pr-wait ran in the background
+(`shell`), which refresh never restarts. When its background work is only `bosun pr-wait` runs (the last Stop
+signal's list, whole commands now kept there), today's conversation starts anyway, the waits saved for it, and the
+check-in loop hands them over once its first turn is over (`lib/carried_waits.py`; design:
+`docs/design/signals.md`). Still open: whether Claude Code's real Stop payload gives a background Bash its whole
+`command` (the stand-in does; a live run shows it), and whether the restart ends the background shell as an update's
+restart assumes.
+
 **Done (2026-12-14): `bosun pr-wait --until ready` waits for a new pull request's checks.** Right after `gh pr
 create` GitHub listed no checks yet, and the wait read that as every check passed (seen on #243). A PR with no checks
 listed now waits for them; only one with none 5 minutes into the wait (`NO_CHECKS_GRACE`, `lib/pr_wait.py`) counts as

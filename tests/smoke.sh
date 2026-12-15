@@ -3169,7 +3169,7 @@ check "... while a window with no agent and no launch is relaunched as before" c
 # From here on the session has an orchestrator window.
 always_run
 export BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_DIR="$REPO_A"
-section orchestrator-refresh "orchestrator refresh and check-ins" covers 'libexec/bosun-checkin,libexec/bosun-doctor,libexec/bosun-learn,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-update,libexec/bosun-watchdog,lib/update_state.py'
+section orchestrator-refresh "orchestrator refresh and check-ins" covers 'libexec/bosun-checkin,libexec/bosun-doctor,libexec/bosun-learn,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-update,libexec/bosun-watchdog,lib/update_state.py,lib/carried_waits.py,lib/signals.py'
 no_session
 "$BOSUN" start >/dev/null 2>&1
 check "start opens the orchestrator first and checkin last" wait_for 30 has_windows "orch alpha beta gamma checkin "
@@ -3282,7 +3282,52 @@ check "a background command alone (shell) does not hold the check-in back" conta
 orch_status shell 30
 check "... but its turn must have ended 5 minutes ago" bash -c 'grep -qE "skip: orchestrator is shell \(for [0-9]+s\)" <<<"$1"' _ "$("$BOSUN" checkin --dry-run 2>&1)"
 orch_status shell 1440 orch-2000-01-01
-check "... and yesterday's conversation is not restarted under it" bash -c 'grep -q "background command runs (shell); today.s starts once it is idle" <<<"$1" && ! grep -q "would start today" <<<"$1"' _ "$("$BOSUN" checkin --dry-run 2>&1)"
+check "... and yesterday's conversation is not restarted under it" bash -c 'grep -q "background command runs (shell: .*); today.s starts once it is idle" <<<"$1" && ! grep -q "would start today" <<<"$1"' _ "$("$BOSUN" checkin --dry-run 2>&1)"
+# Only `bosun pr-wait` runs in the background (the last turn's Stop signal of the running conversation): today's
+# conversation starts anyway, and the waits are saved for it, which the check-in loop hands them to.
+orch_session=33333333-0000-0000-0000-000000000003
+pr_wait_cmd="bosun pr-wait https://github.com/acme/exporter/pull/102 --until ready"
+orch_waits() { # <command>...: the orchestrator's last turn ended with these still running
+  jq -cn --arg s "$orch_session" '{session_id: $s, hook_event_name: "Stop",
+    background_tasks: ($ARGS.positional | map({type: "shell", status: "running", command: .}))}' --args "$@" |
+    python3 "$ROOT/lib/signals.py" record --window orch
+}
+orch_in_shell() { # <name>: in shell for 24 minutes on conversation <name>, its record naming its session
+  printf '{"pid":%d,"status":"shell","version":"2.0.0","statusUpdatedAt":%d,"name":"%s","sessionId":"%s"}' \
+    "$orch_pid" $((($(date +%s) - 1440) * 1000)) "$1" "$orch_session" >"$HOME/.claude/sessions/$orch_pid.json"
+}
+orch_in_shell orch-2000-01-01
+orch_waits "$pr_wait_cmd" "make watch"
+check "a background command besides bosun pr-wait still holds yesterday's conversation, saying which" contains \
+  "$("$BOSUN" checkin --dry-run 2>&1)" "background command runs (shell: not only bosun pr-wait: shell \`make watch\`)"
+check "... and refresh leaves it running" contains "$("$BOSUN" refresh --dry-run orch 2>&1)" "orch: restart deferred (status shell"
+orch_waits "$pr_wait_cmd"
+check "only bosun pr-wait running: checkin starts today's conversation anyway" contains "$("$BOSUN" checkin --dry-run 2>&1)" \
+  "would start today's conversation (bosun refresh orch), carrying its 1 bosun pr-wait run(s) into it"
+check "... and refresh restarts it in shell, carrying the wait" contains "$("$BOSUN" refresh --dry-run orch 2>&1)" \
+  "orch: would restart (new day: orch-2000-01-01 -> orch-$(date +%F); only bosun pr-wait runs in the background, carried into today's conversation; shell "
+check "... writing nothing in a dry run" test ! -e "$BOSUN_STATE_DIR/carried-waits/orch.json"
+orch_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:orch" '#{pane_pid}')"
+out="$("$BOSUN" refresh orch 2>&1)"
+check "refresh restarts yesterday's conversation in shell when only bosun pr-wait runs" contains "$out" \
+  "orch: saved for today's conversation, which the check-in loop hands them to: $pr_wait_cmd"
+check "... into today's, with the morning chores" wait_for 30 launched_with_morning_chores "$orch_pane"
+check "... the wait saved for today's conversation" bash -c '[ "$(jq -r ".conversation, .waits[0]" "$1")" = "$2" ]' _ \
+  "$BOSUN_STATE_DIR/carried-waits/orch.json" "orch-$(date +%F)"$'\n'"$pr_wait_cmd"
+wait_for 30 bash -c '[ -z "$(pgrep -P "$(tmux -L "$1" display -p -t =smoke:orch "#{pane_pid}")")" ]' _ "$SOCKET"
+orch_pid="$(fake_claude orch busy 2.0.0 3600)"
+orch_status busy 3600
+check "the check-in loop hands it over only once today's first turn is over" not_contains "$("$BOSUN" checkin --dry-run 2>&1)" "would hand"
+orch_status idle 3600
+check "... then hands today's conversation the waits yesterday's left running" contains "$("$BOSUN" checkin --dry-run 2>&1)" \
+  "dry-run: would hand today's conversation the bosun pr-wait runs yesterday's left running"
+check "... the prompt naming each wait whole" contains "$(python3 "$ROOT/lib/carried_waits.py" prompt --state-dir "$BOSUN_STATE_DIR" \
+  --window orch --conversation "orch-$(date +%F)")" "- \`$pr_wait_cmd\`"
+jq '.conversation = "orch-2000-01-02"' "$BOSUN_STATE_DIR/carried-waits/orch.json" >"$WORK/stale-waits.json"
+mv "$WORK/stale-waits.json" "$BOSUN_STATE_DIR/carried-waits/orch.json"
+check "waits saved for another conversation are never handed over" not_contains "$("$BOSUN" checkin --dry-run 2>&1)" "would hand"
+check "... and a dry run leaves them" test -e "$BOSUN_STATE_DIR/carried-waits/orch.json"
+python3 "$ROOT/lib/carried_waits.py" delivered --state-dir "$BOSUN_STATE_DIR" --window orch
 orch_status waiting 3600
 check "checkin still skips an orchestrator at a prompt, and exits 3 (deferred)" bash -c '
   out="$("$1" checkin --dry-run 2>&1)"

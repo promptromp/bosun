@@ -1783,6 +1783,17 @@ expected_session_name() {
 # Where a repo window's current conversation name is kept once refresh started a fresh one.
 conversation_file() { echo "$BOSUN_STATE_DIR/conversations/$1"; }
 
+# Whether the background work the agent <agent_pid> in window <name> runs is only `bosun pr-wait` runs, which
+# its next conversation can start again (lib/carried_waits.py: its last turn's Stop signal). Prints them, one
+# per line; otherwise fails, printing why not. With a conversation name, saves them for it (or clears any saved
+# when there are none): the check-in loop hands them to that conversation (carried_waits_once in bosun-checkin).
+only_pr_waits() { # <name> <agent_pid> [conversation to carry them into]
+  local how=check
+  [ -n "${3:-}" ] && how=carry
+  python3 "$BOSUN_ROOT/lib/carried_waits.py" "$how" --state-dir "$BOSUN_STATE_DIR" --window "$1" --pid "$2" \
+    ${3:+--conversation "$3"}
+}
+
 # The next fresh conversation name for window <name>: <name>-<date>-<n>.
 next_conversation_name() { # <name>
   echo "$1-$(date +%F)-$(($(conversations_today "$1") + 1))"

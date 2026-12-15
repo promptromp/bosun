@@ -422,3 +422,25 @@ class CurrentEntryTest(unittest.TestCase):
         )
         self.assertEqual(code, pr_wait.ACTION, lines)
         self.assertIn(f"its merge-queue run failed ({RUN_URL})", lines[0])
+
+
+class TakesTest(unittest.TestCase):
+    def test_a_wait_it_would_run(self) -> None:
+        for argv in ([URL], [URL, OTHER, "--until", "ready"], [URL, "--since", "2026-01-05T09:00:00+00:00"]):
+            with self.subTest(argv=argv):
+                self.assertTrue(pr_wait.takes(argv))
+
+    def test_anything_it_would_refuse_saying_nothing(self) -> None:
+        refused: tuple[list[str], ...] = (
+            [],
+            ["not-a-pr"],
+            [URL, "--until", "never"],
+            [URL, "--every", "5"],
+            [URL, "--since", "x"],
+        )
+        for argv in refused:
+            with self.subTest(argv=argv):
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    self.assertFalse(pr_wait.takes(argv))
+                self.assertEqual(said.getvalue(), "")
