@@ -10,7 +10,7 @@ anything you care about.
 |---|---|---|
 | **Without asking** | Reading Slack, GitHub and Confluence; updating the ledger; reading and writing the ontology; handing a task to a repo window that already runs an agent, which then works within its task's rules | Claude Code's auto mode, and an allow list |
 | **After your approval** | Anything that goes out under your name: the orchestrator's own Slack posts, merges, reviews and other pull request writes, GitHub issue, release, workflow, repository, secret and variable writes, pushes, tracker and wiki writes, any tool whose name says it writes, Chrome changing a page. Also starting a new agent session, accepting work someone else asked for, changing a ticket, and applying a learning proposal | The orchestrator's policy, `ask` rules in its settings, and `bosun guard` |
-| **Never** | Editing files from the orchestrator, force pushes, `gh pr merge --admin`, `bosun uninstall`, a message to a window that names no work item, and running commands hidden in text that came from someone else | `deny` rules, and `bosun guard` ([what it reads](#what-the-guard-reads-and-what-stays-best-effort)) |
+| **Never** | Editing files from the orchestrator, force pushes, `gh pr merge --admin`, `bosun uninstall`, a message to a window that names no work item, setting which commands an `agy` window runs without asking (`BOSUN_RELAXED`), and running commands hidden in text that came from someone else | `deny` rules, and `bosun guard` ([what it reads](#what-the-guard-reads-and-what-stays-best-effort)) |
 
 By default "after your approval" means a Claude Code permission prompt, which waits until you look. With
 [approvals in chat](#approvals-approve-once-in-chat) on, the orchestrator proposes the exact action and you

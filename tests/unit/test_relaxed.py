@@ -149,6 +149,9 @@ class AllowsTest(unittest.TestCase):
             "--filters FILE://filters.json",
             "--filters fileb://filters.json",
             "--filters https://example.com/filters.json",
+            "--filters Name@=file:///etc/hosts,Values=a",  # the shorthand reads a file for a key with @=
+            "--filters Name=tag:a,Values@=fileb://key.pem",
+            "--filters Name=x,Values=FILE://y",
             "--output bogus",
             "--profile",
             "--query",
@@ -162,6 +165,9 @@ class AllowsTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(relaxed.allows(words(command), EVERY))
         self.assertFalse(relaxed.allows(words("aws --debug ec2 describe-instances"), EVERY))
+        self.assertFalse(relaxed.allows(words("aws --query file://q.txt ec2 describe-instances"), EVERY))
+        self.assertFalse(relaxed.allows(words("aws --output=bogus ec2 describe-instances"), EVERY))
+        self.assertFalse(relaxed.allows(words("aws --region -x ec2 describe-instances"), EVERY))
         self.assertFalse(relaxed.allows(words("aws --endpoint-url=https://x ec2 describe-instances"), EVERY))
         self.assertFalse(
             relaxed.allows(

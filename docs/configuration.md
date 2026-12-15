@@ -259,15 +259,16 @@ sessions:
 
 What still asks, whatever the list: a command chained, piped or redirected (`&&`, `|`, `>`), one with a variable
 before it, one named by a path, any verb or option the family does not list, any value read from a file or a URL
-(`file://`, `fileb://`, `https://`), and AWS's own `--endpoint-url`, `--debug`, `--no-verify-ssl`, `--ca-bundle` and
+(`file://`, `fileb://`, `https://`, a shorthand key written `Key@=`), and AWS's own `--endpoint-url`, `--debug`, `--no-verify-ssl`, `--ca-bundle` and
 `--cli-input-*`. `git`, `gh` and `bosun` never read the list: a window still never pushes to main, force-pushes or
 merges. A describe can still show what your resources hold (an instance's tags, a filter's values); a family lists
 no verb that returns a secret by design, such as `get-secret-value` or `get-password-data`.
 
 Only you set it, in `bosun.env` or `sessions.yml`: `bosun config` refuses it from an agent's session and has no
 `sessions` field for it, `bosun settings` (and so the phone) does not offer it, and the orchestrator's guard refuses
-any command that names `BOSUN_RELAXED`. A name bosun does not know stops the window's launch. The list is read when
-the window starts, so a change applies at its next start. Claude Code and Codex windows do not read it: their own
+any command that sets `BOSUN_RELAXED`. A name bosun does not know stops the window's launch. The list is read when
+the window starts, so a change applies at its next start; bosun does not restart a window for it, so to take a family
+away now, restart the window. `aws-spot` can spend money (`request-spot-instances`): pin it to a profile. Claude Code and Codex windows do not read it: their own
 allow rules (`BOSUN_CLAUDE_FLAGS`, `BOSUN_CODEX_FLAGS`) are the way there. More:
 [design/prompt-answers.md](design/prompt-answers.md#relaxed-commands).
 

@@ -34,8 +34,10 @@ AWS_OUTPUTS = frozenset({"json", "text", "table", "yaml", "yaml-stream"})
 PAGINATION = frozenset({"--max-items", "--page-size", "--starting-token"})  # the CLI's own, on any listing
 EC2_LISTING = PAGINATION | {"--filters", "--max-results", "--next-token"}
 DRY_RUN = frozenset({"--dry-run", "--no-dry-run"})
-# A value bosun never passes on: the CLI reads a file (file://, fileb://) or, with cli_follow_urlparam, a URL.
-REMOTE_VALUE = re.compile(r"(?:file|fileb|https?)://", re.IGNORECASE)
+# A value bosun never passes on: the CLI reads a file (file://, fileb://) or, with cli_follow_urlparam, a URL,
+# for a whole value and, in its shorthand, for a key written `Key@=` (`Name@=file:///etc/hosts` read the file,
+# AWS CLI 2.44, 2026-12-16). So any of those, anywhere in a value.
+REMOTE_VALUE = re.compile(r"(?:file|fileb|https?)://|@=", re.IGNORECASE)
 WAITER = re.compile(r"[a-z]+(?:-[a-z]+)*")
 PROFILE_NAME = re.compile(r"[A-Za-z0-9_.+=-]+")
 
@@ -243,24 +245,32 @@ def option_name(word: str) -> str:
     return word.partition("=")[0]
 
 
+def global_option(words: list[str], index: int) -> tuple[int, str, str] | None:
+    """The global option at <words>[index]: where the next word after it is, its name and its value ("" for a
+    flag); None when it is no global option bosun takes, or its value is missing or does not fit."""
+    name, has_value, value = words[index].partition("=")
+    if name in AWS_GLOBAL_FLAGS and not has_value:
+        return index + 1, name, ""
+    if name not in AWS_GLOBAL_VALUED:
+        return None
+    if not has_value:
+        if index + 1 >= len(words):
+            return None
+        value, index = words[index + 1], index + 1
+    return (index + 1, name, value) if value_fits(name, value) else None
+
+
 def leading_globals(words: list[str]) -> tuple[int, list[str]] | None:
-    """Where the service is in <words> (after `aws`), past the global options before it, and the profiles
-    those name; None when a word there is no global option bosun takes, or one lacks its value."""
+    """Where the service is in <words> (after `aws`), past the global options before it (`global_option`), and
+    the profiles those name; None when one of them does not fit."""
     index, profiles = 1, []
     while index < len(words) and words[index].startswith("-"):
-        name, has_value, value = words[index].partition("=")
-        if name in AWS_GLOBAL_FLAGS and not has_value:
-            index += 1
-            continue
-        if name not in AWS_GLOBAL_VALUED:
+        option = global_option(words, index)
+        if option is None:
             return None
-        if not has_value:
-            if index + 1 >= len(words) or words[index + 1].startswith("-"):
-                return None
-            value, index = words[index + 1], index + 1
+        index, name, value = option
         if name == "--profile":
             profiles.append(value)
-        index += 1
     return index, profiles
 
 
@@ -278,7 +288,7 @@ def read_aws(words: list[str]) -> Read | None:
 def value_fits(option: str, value: str) -> bool:
     """Whether <value> may follow <option>: no file or URL the CLI would read, no word it would take as an
     option, and only a known output format."""
-    if not value or value.startswith("-") or REMOTE_VALUE.match(value):
+    if not value or value.startswith("-") or REMOTE_VALUE.search(value):
         return False
     return option != "--output" or value in AWS_OUTPUTS
 

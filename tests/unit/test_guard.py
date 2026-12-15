@@ -600,18 +600,25 @@ class PhoneTest(unittest.TestCase):
 
     def test_guard_denies_naming_the_relaxed_commands(self) -> None:
         """Only I say which commands a window runs without asking me: the orchestrator never sets
-        BOSUN_RELAXED, not even for one refresh, and never names it."""
+        BOSUN_RELAXED, not even for one launch; it may still mention it."""
         for command in [
             "BOSUN_RELAXED=aws-spot bosun refresh exporter",
             "env BOSUN_RELAXED=aws-read bosun start",
             "export BOSUN_RELAXED=aws-read; bosun refresh exporter",
             "bash -c 'BOSUN_RELAXED=aws-read bosun refresh exporter'",
-            "grep -n BOSUN_RELAXED ~/.config/bosun/bosun.env",
+            "BOSUN_RELAXED+=,aws-spot bosun launch exporter",
+            "declare -x BOSUN_RELAXED; bosun launch exporter",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")
                 self.assertIn("without asking me", guard.forbidden_bash(command) or "")
-        self.assertIsNone(guard.forbidden_bash("bosun refresh exporter"))
+        for command in [
+            "bosun refresh exporter",
+            "grep -n BOSUN_RELAXED ~/.config/bosun/bosun.env",
+            "bosun ledger spawn task:x --title 'Explain BOSUN_RELAXED to the team' --ask 'write it up'",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.forbidden_bash(command))
 
     def test_guard_denies_phone_compose(self) -> None:
         """A task composed on the phone is accepted as mine, so the orchestrator never files one itself: not
