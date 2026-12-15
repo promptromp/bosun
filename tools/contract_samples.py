@@ -43,6 +43,7 @@ import phone_report
 import quit as quit_cmd
 import quit_state
 import settings
+import setup_waits
 import signals
 import update
 import update_check
@@ -200,6 +201,12 @@ def status_samples() -> dict[str, Sample]:
         # Start bosun now at 21:00, outside your hours: the morning run sets up, no window is open yet
         "status-starting-outside-hours": snapshot(
             NOW.replace(hour=21), windows=GONE, gate=SessionGate(menu_status.STARTING), keep_awake_until=None
+        ),
+        # the morning started the windows while an AWS SSO login waits for your click in the browser
+        "status-sign-in-waits": snapshot(
+            setup_wait=setup_waits.SetupWait(
+                "the AWS SSO login for SSO session acme (approve it in the browser)", NOW.replace(minute=4)
+            )
         ),
         **update_status_samples(),
     }
