@@ -1006,8 +1006,13 @@ def agents_parser() -> argparse.ArgumentParser:
     note = commands.add_parser("note", allow_abbrev=False, help="a window's note, the text on stdin")
     note.add_argument("--window", required=True)
     kind = note.add_mutually_exclusive_group(required=True)
-    kind.add_argument("--stock", action="store_true", help="its background work, before its restart")
-    kind.add_argument("--status", action="store_true", help="its one-line status, once it carried on")
+    # An optional "-" (stdin), as other bosun commands spell it: the text is read from stdin either way.
+    kind.add_argument(
+        "--stock", nargs="?", const="-", choices=["-"], help="its background work, before its restart"
+    )
+    kind.add_argument(
+        "--status", nargs="?", const="-", choices=["-"], help="its one-line status, once it carried on"
+    )
     commands.add_parser("advance", allow_abbrev=False, help="the check-in loop's turn at the windows")
     return parser
 

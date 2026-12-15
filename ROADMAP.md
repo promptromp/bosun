@@ -176,7 +176,10 @@ because no runner picked up a job (`bosun queue-watch` now reads the failed run'
 `infrastructure`), or after a conflict the window took in and reported green, and lets `gh run rerun <id>
 --failed --repo <owner/repo>` re-run my PR's run whose failed jobs never got a runner (read from GitHub at the
 call); at most `BOSUN_STANDING_INFRA_RETRIES` within `BOSUN_STANDING_INFRA_RETRY_HOURS`. A test that ran and
-failed, flaky or not, still comes to me (`docs/design/approvals.md`, section 7).
+failed, flaky or not, still comes to me (`docs/design/approvals.md`, section 7). Since 2026-12-15 an
+infrastructure drop also says whether the PR's head is still the commit its window reported green on, and
+then that the window gets no update; the update that brings the class says how to turn it on (`bosun config
+env set`, from a terminal).
 
 **Done (2026-12-05): PRs that left the merge queue.** `bosun queue-watch` raises a `mypr:` item whose
 approved merge was run but whose PR is still open and out of the merge queue (a failed queue run, or a

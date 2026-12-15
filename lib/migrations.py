@@ -269,6 +269,15 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "the watchdog now alerts when the disk has less than BOSUN_DISK_WARN_GB (20) GB free, and again "
         "below BOSUN_DISK_CRITICAL_GB (5), naming bosun's biggest folders; 0 turns either off",
     ),
+    AddedKey(
+        "BOSUN_STANDING_INFRA_RETRIES",
+        None,
+        "the standing class ci-infra-retry (off by default) lets the orchestrator re-queue a merge you "
+        "approved, or re-run your PR's CI, when no runner picked up a job, without asking you again; if "
+        "BOSUN_STANDING_CLASSES does not name it yet, add it from a terminal, keeping the classes it names: "
+        "bosun config env set 'BOSUN_STANDING_CLASSES=<the classes it names> ci-infra-retry' (this key caps "
+        "the re-queues and re-runs, BOSUN_STANDING_INFRA_RETRY_HOURS the hours)",
+    ),
 )
 
 

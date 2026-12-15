@@ -85,7 +85,8 @@ QUEUE_TAIL = (
     "or fixes a real failure, with bosun delegate --update), then propose the merge again and list it "
     "under Needs your approval, unless the line says auto-merge is still on, or that a pre-approval or the "
     "standing class ci-infra-retry covers the re-queue: then make the call as the line says. A run that "
-    "failed for infrastructure has nothing to fix."
+    "failed for infrastructure has nothing to fix; when the line says its head is the one its window "
+    "reported CI green, send the window no update: its report stands."
 )
 # What it does with my answers from the phone (policy: outward calls; chores step 7).
 PHONE_TAIL = (

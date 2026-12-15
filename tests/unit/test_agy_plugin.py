@@ -20,6 +20,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
 import agy_index
+import agy_safe
 import agy_state
 
 
@@ -420,6 +421,24 @@ class PreToolUseTest(HookCase):
         self.assertNotIn("askedAt", agy_state.read_status("repo-conv"))
         self.assertEqual(self.asked("date"), "")
         self.assertEqual(agy_state.read_status("repo-conv")["askedAt"], 1234)
+
+    def test_a_read_or_write_in_the_workspace_is_approved_keeping_the_sandbox(self) -> None:
+        """agy asks before such commands in some sessions, and an unattended window waits there."""
+        (self.work / "src").mkdir(exist_ok=True)
+        for command in ("ls", "ls -la src", "echo a note > NOTES.txt", "grep -rn needle src"):
+            with self.subTest(command):
+                self.assertEqual(self.asked(command), agy_safe.KEEP_SANDBOX)
+        self.assertNotIn("askedAt", agy_state.read_status("repo-conv"))
+        for command in ("cat /etc/passwd", "echo x > .git/config", "rm -rf src", "ls; date"):
+            with self.subTest(command):
+                self.assertEqual(self.asked(command), "")
+
+    def test_a_safe_command_needs_its_program_outside_the_workspace(self) -> None:
+        bin_folder = self.work / "bin"
+        bin_folder.mkdir()
+        self.plant_program(bin_folder, "ls")
+        with mock.patch.dict(os.environ, {"PATH": f"{bin_folder}:{os.environ['PATH']}"}):
+            self.assertEqual(self.asked("ls"), "")
 
     def test_a_failed_stamp_never_changes_the_answer(self) -> None:
         with mock.patch.object(agy_state, "write_status", side_effect=OSError("read-only")):

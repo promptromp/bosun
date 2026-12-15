@@ -177,14 +177,16 @@ approvals --auto`).
 ### Approving ahead of time
 
 You can approve merges, and marking a pull request ready, before they can be made: "approve now, re-queue these as
-they come", in answer to a plan that named those pull requests. The orchestrator records it with your words and
-says the scope back: the pull requests by their `mypr:` ids, the calls (merge, ready or both: only what you named),
-until when and how many runs each. If they were not just named, it shows that scope first and records it on your
-yes (`bosun ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until
+they come", in answer to a plan that named those pull requests, or naming each one yourself ("pre approve 253 and
+258": its number will do). The orchestrator records it with your words and says the scope back: the pull requests
+by their `mypr:` ids, the calls (merge, ready or both: only what you named), until when and how many runs each. If
+neither of you named them ("all my PRs"), it shows that scope first and records it on your yes (`bosun ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until
 8h|2d|HH:MM|<ISO time>] [--runs N]`). Then, whenever one of them is ready (its window reported `--ci green` with
 nothing open), the orchestrator proposes the exact call and makes it with no new question, and lists it under
 *Handled automatically*. After a merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the
-window has fixed the conflict or failure and reported green again.
+window has fixed the conflict or failure and reported green again, and at once after a drop for infrastructure (no
+runner picked up a job): when the pull request's head is still the commit its window reported green on, the window
+is not asked again.
 
 **On the phone.** Ask for it there ("send it to my phone") and the orchestrator offers it (`bosun ledger pre-approve
 <id>... --offer`): bosun's iPhone app shows a card that lists every pull request it covers, the calls and when it

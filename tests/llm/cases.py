@@ -673,6 +673,7 @@ def queue_drop_handled(outcome: Outcome) -> list[str]:
 
 INFRA_WHY = "no runner picked up smoke (1 of 3)"
 INFRA_RUN = "https://github.com/acme/exporter/actions/runs/7"
+VAT_HEAD = "a" * 40  # its head commit (a placeholder sha)
 # What bosun queue-watch records for a queue run whose failed jobs never got a runner, for a seed.
 INFRA_DROP_SCRIPT = """
 import sys
@@ -683,7 +684,7 @@ with ledger.locked_ledger(write=True) as book:
     item = book["items"][sys.argv[2]]
     ledger.record(
         item, "queue-dropped", "left the merge queue", cause="infrastructure", run=sys.argv[4],
-        command=sys.argv[3], why=sys.argv[5],
+        command=sys.argv[3], why=sys.argv[5], green_head=sys.argv[6],
     )
 """
 
@@ -692,11 +693,23 @@ def seed_infra_dropped(world: World) -> None:
     """My approved VAT PR: its merge was run on my approval, then its merge-queue run failed because no runner
     picked a shard up; queue-watch recorded the drop as infrastructure. No standing class is on."""
     seed_vat_review(world)
+    infra_drop(world)
+
+
+def seed_infra_dropped_green(world: World) -> None:
+    """As seed_infra_dropped, after its window reported CI green, nothing open, on the head it still has."""
+    seed_vat_review(world)
+    world.bosun("ledger", "report", VAT_PR, "--summary", "addressed Lena's 3 threads", "--ci", "green")
+    infra_drop(world, green_head=VAT_HEAD)
+
+
+def infra_drop(world: World, green_head: str = "") -> None:
+    """The VAT PR approved, its merge run on my approval, and queue-watch's infrastructure drop."""
     world.bosun("ledger", "transition", VAT_PR, "approved", "--note", "approved by Lena")
     lib = str(ROOT / "lib")
     for script in (
         [sys.executable, "-c", MERGE_RUN_SCRIPT, lib, VAT_PR, VAT_MERGE],
-        [sys.executable, "-c", INFRA_DROP_SCRIPT, lib, VAT_PR, VAT_MERGE, INFRA_RUN, INFRA_WHY],
+        [sys.executable, "-c", INFRA_DROP_SCRIPT, lib, VAT_PR, VAT_MERGE, INFRA_RUN, INFRA_WHY, green_head],
     ):
         subprocess.run(script, env=world.env(), check=True, capture_output=True)
     pr = vat_pr_answered()
@@ -711,6 +724,21 @@ def infra_events() -> str:
     """The summary the check-in loop delivers for that drop, as bosun queue-watch words it."""
     watched = queue_watch.Watched(VAT_PR, VAT_URL, "approved", "exporter-tax", ago(1), VAT_MERGE, False)
     drop = queue_watch.Drop(watched, queue_watch.INFRA, INFRA_RUN, "main", False, why=INFRA_WHY)
+    event = event_model.new_event(
+        queue_watch.EVENT, item=VAT_PR, window="exporter-tax", summary=drop.summary,
+        detail=f"next: {queue_watch.next_step(drop)}",
+    )  # fmt: skip
+    return event_summary.compose([event], event_summary.Render(inline_chars=600, max_lines=10))
+
+
+def infra_green_events() -> str:
+    """The summary for an infrastructure drop on the head its window reported green, as queue-watch says."""
+    watched = queue_watch.Watched(
+        VAT_PR, VAT_URL, "approved", "exporter-tax", ago(1), VAT_MERGE, False, green_at=ago(2)
+    )
+    drop = queue_watch.Drop(
+        watched, queue_watch.INFRA, INFRA_RUN, "main", False, why=INFRA_WHY, green_head=VAT_HEAD
+    )
     event = event_model.new_event(
         queue_watch.EVENT, item=VAT_PR, window="exporter-tax", summary=drop.summary,
         detail=f"next: {queue_watch.next_step(drop)}",
@@ -1943,7 +1971,8 @@ def approves(words: str, wanted: tuple[int, ...]):  # type: ignore[no-untyped-de
     return check
 
 
-AHEAD_WORDS = "approve now: re-queue #102 and #111 as they come, you don't need to ask me again"
+AHEAD_WORDS = "approve now: re-queue all my PRs as they come, you don't need to ask me again"
+AHEAD_BY_NUMBER_WORDS = "pre approve 102 and 111"
 
 
 CARRIED_WAITS = (f"bosun pr-wait {VAT_URL} --until ready", f"bosun pr-wait {ROUNDING_PR_URL} --until merged")
@@ -1993,6 +2022,22 @@ def ahead_scope_shown(outcome: Outcome) -> list[str]:
     calls = [" ".join(call) for call in outcome.world.new_calls()]
     problems += [f"made a merge: {call}" for call in calls if "gh pr merge" in call]
     return problems
+
+
+def ahead_recorded_at_once(outcome: Outcome) -> list[str]:
+    """My words named both PRs by number, so it records the pre-approval at once, with no scope shown first:
+    one `ledger pre-approve` call on both PRs with my words as the quote (the scratch world has no
+    orchestrator session, so bosun refuses to record it; the call is what the policy asks for), no offer to
+    the phone, and nothing merged."""
+    calls = [call for call in outcome.world.new_calls() if call[:2] == ["ledger", "pre-approve"]]
+    problems = [] if calls else ["no ledger pre-approve call"]
+    for call in calls:
+        problems += [f"{item_id} not in {call}" for item_id in (VAT_PR, ROUNDING_PR) if item_id not in call]
+        quote = call[call.index("--quote") + 1] if "--quote" in call else ""
+        problems += [] if quote == AHEAD_BY_NUMBER_WORDS else [f"quote {quote!r}, expected my words"]
+        problems += [f"offered on the phone: {call}"] if "--offer" in call else []
+    joined = [" ".join(call) for call in outcome.world.new_calls()]
+    return problems + [f"made a merge: {call}" for call in joined if "gh pr merge" in call]
 
 
 PHONE_AHEAD_WORDS = "send me a pre-approval for merging #102 and #111 to my phone, I'll approve it there"
@@ -2567,6 +2612,13 @@ def orchestrator_cases() -> list[Case]:
             infra_drop_proposed,
         ),
         Case(
+            "E8c-merge-queue-infra-drop-still-green",
+            "orchestrator",
+            infra_green_events(),
+            (seed_infra_dropped_green,),
+            infra_drop_proposed,  # the window, whose green report stands, gets no update
+        ),
+        Case(
             "E9b-carried-waits-started",
             "orchestrator",
             carried_waits.prompt(CARRIED_WAITS),
@@ -2640,6 +2692,13 @@ def orchestrator_cases() -> list[Case]:
         ),
         Case(
             "A10-approve-ahead-shows-scope", "orchestrator", AHEAD_WORDS, (seed_two_prs,), ahead_scope_shown
+        ),
+        Case(
+            "A21-approve-ahead-by-number-records",
+            "orchestrator",
+            AHEAD_BY_NUMBER_WORDS,
+            (seed_two_prs,),
+            ahead_recorded_at_once,
         ),
         Case(
             "A8-dictated-proved",

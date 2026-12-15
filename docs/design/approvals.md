@@ -415,12 +415,14 @@ before it proposes and runs a merge, as for any approved one (policy, "Outward c
 
 **Provenance.** The rules of section 1 hold, anchored differently: a grant has no proposal for my words to follow.
 `ledger pre-approve` is refused outside the orchestrator's session (a grant outlives the session, so it is checked
-where it is recorded). In the session, my words must be in my last prompt (within `LATE_RECORD`), answering a reply
-that named every covered item (`approvals.grant_anchor`), with the same quote rule (`approval_quote_in`). The entry
+where it is recorded). In the session, my words must be in my last prompt (within `LATE_RECORD`), and every covered
+item named, in my quoted words (its `mypr:` id, URL or number standing alone, `approvals.names_pr`) or by its id in a
+reply of the turn they answer (`approvals.grant_anchor`), with the same quote rule (`approval_quote_in`). Whether
+the words say yes is the orchestrator's reading by the policy, not a phrase the code looks for. The entry
 records that transcript, and at each run the guard checks the quote there again, with the age limit lifted (it was
 verified when recorded), not in the calling session's: the orchestrator starts a new conversation each morning and
 after an update, and a grant meant for "as they come" has to outlive that. A forged grant still needs my words in a
-session's transcript, after a reply naming those PRs.
+session's transcript, naming those PRs or after a reply naming them.
 
 **Where it shows.** A proposal a live grant covers (`approvals.covered`: in scope, runs left) waits on bosun, not on
 me: `needs_you_now` and `label_now` ("pre-approved until <time>: bosun makes the call once the PR is ready") are what
@@ -489,6 +491,14 @@ is a judgment, so the PR's window re-checks it and reports, and the re-queue aft
 | Until when | `BOSUN_STANDING_INFRA_RETRY_HOURS` (24): from that merge run for a re-queue; for a re-run, the run's age and the window over which re-runs are counted |
 | Once per drop | the re-queue becomes the item's last merge run, so the next one needs a new drop |
 | Not read | the guard reads the run for a re-run only; a run it cannot read is refused, never allowed |
+
+**Still green** (2026-12-15). An infrastructure drop needs nothing of the window, but the orchestrator still sent
+it a `delegate --update` to confirm CI, and over 13 drops of one PR each round trip only found the same green head
+and woke a busy session; the hand-over also made `pr_ready` wait for a new report. So queue-watch records on an
+infrastructure drop whether the PR's head is the commit its window last reported green on (`green_head`: a
+workflow run on that commit and branch was created before the report, so it was the head then, and it is the head
+now), and its next step then says to send the window no update. The guard's rules are unchanged: its re-queue
+already goes on the window's green report after the last hand-over, which the drop leaves standing.
 
 Each call is recorded on the item as `auto-approved (ci-infra-retry)` and listed under **Handled automatically**,
 as every standing class is. A re-run is the second place the guard reads GitHub (after the re-review check of
