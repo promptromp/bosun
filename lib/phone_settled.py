@@ -112,7 +112,7 @@ def _ended(data: object) -> CallEnd | None:
     at = _moment(data.get("at")) if isinstance(data, dict) else None
     if at is None or not isinstance(data, dict) or not isinstance(data.get("answer"), str):
         return None
-    return CallEnd(data["answer"], at, choice=data.get("choice") is True)
+    return CallEnd(data["answer"], at, choice=data.get("choice") is True, hook=data.get("hook") is True)
 
 
 def _sent_one(entry: Mapping[str, Any]) -> SentAsk | None:
@@ -143,7 +143,13 @@ def _sent_entry(s: SentAsk) -> dict[str, Any]:
     if s.call:
         entry["call"] = {"harness": s.call.harness, "transcript": s.call.transcript, "key": s.call.key}
     if s.ended:
-        entry["ended"] = {"answer": s.ended.answer, "at": _iso(s.ended.at), "choice": s.ended.choice}
+        ended = s.ended
+        entry["ended"] = {
+            "answer": ended.answer,
+            "at": _iso(ended.at),
+            "choice": ended.choice,
+            "hook": ended.hook,
+        }
     return entry
 
 
@@ -246,11 +252,15 @@ def settled_one(ask: str, sent: SentAsk, item: Mapping[str, Any]) -> Settled | N
 def call_settled(ask: str, sent: SentAsk, phone_calls: Collection[SentCall]) -> Settled | None:
     """How a window's prompt was answered, once read: on the phone when the phone answered its call
     (<phone_calls>), and when: the earlier of the agent's record and the report seeing it leave (an allowed
-    call's result lands when the call ends)."""
+    call's result lands when the call ends). A hook's answer counts only when it was the phone's: another hook
+    is no one's answer."""
     if sent.ended is None or sent.gone is None:
         return None
+    phone = sent.call in phone_calls
+    if sent.ended.hook and not phone:
+        return None
     at = min(sent.ended.at, sent.gone)
-    where = PHONE if sent.call in phone_calls else MAC
+    where = PHONE if phone else MAC
     return Settled(ask, sent.ended.answer, where, at, choice=sent.ended.choice)
 
 

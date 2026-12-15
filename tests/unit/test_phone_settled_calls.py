@@ -100,6 +100,30 @@ def test_a_settings_rule_is_no_one_s_answer() -> None:
     assert claude_prompts.call_end(entries, key) is None
 
 
+def hooked(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """<entries> with the allow a hook gave instead of a key, as Claude Code 2.1.347 recorded the phone's
+    answer through bosun's hook (`permissionDecision` source `hook`; live check of task:2026-12-14/pn02be)."""
+    for entry in entries:
+        if entry.get("permissionDecision"):
+            entry["permissionDecision"] = {"decision": "accept", "source": "hook", "reasonType": "hook"}
+    return entries
+
+
+def test_a_hook_s_allow_is_told_apart() -> None:
+    entries = hooked(transcript("perm-digit"))
+    ended = claude_prompts.call_end(entries, asked_call(entries))
+    assert ended is not None and (ended.answer, ended.hook) == ("Allowed", True)
+
+
+def test_a_hook_s_allow_counts_only_when_the_phone_gave_it() -> None:
+    left = NOW + timedelta(seconds=30)
+    sent = {"a": SentAsk("", NOW, left, call=CALL, ended=replace(ALLOWED, hook=True))}
+    assert phone_settled.settled(sent, {}) == ()  # another hook's: no one's answer
+    (one,) = phone_settled.settled(sent, {}, typed={"a"})
+    assert (one.answer, one.where) == ("Allowed", "phone")
+    assert phone_settled.read_sent(json.loads(json.dumps(phone_settled.sent_json(sent)))) == sent
+
+
 def test_a_question_refused_is_dismissed() -> None:
     entries = transcript("q-digit")
     key = asked_call(entries)
