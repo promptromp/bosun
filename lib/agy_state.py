@@ -100,25 +100,28 @@ or list one; a draft PR from such a branch already pushed, a review that approve
 gh, with `gh api` only as GET (GH); bosun's ledger and reads, never `send` or `delegate`. In the sandbox
 (1.5.13) each run_command gets a shell of its own, a worktree's `.git` file cannot be written, the network
 answers through a proxy (403 for what it refuses), and git's environment pins reach an approved command (`git
-rev-parse --git-path hooks` printed /dev/null, a planted pre-commit hook did not run). The screen: - The input
-box is the line starting with `>` between two lines of `─` (the rules, drawn grey, `ESC[90m`), and the lines
-under it down to the second rule. The empty box is the mark alone (`ESC[94m>ESC[39m`). Earlier messages in the
-history are drawn with the same mark under a rule too, so the last such line is the box, if a second rule
-closes it with the footer right under it. A dialog has a rule above its choices with a blank line under it,
-and the trust screen none: no box. - Under the box a footer line says what agy is doing: it starts with `? for
-shortcuts` when it is idle and `esc to cancel` when a turn runs (already when PreInvocation runs). 1.5.13
-draws the idle hint, and a placeholder in the empty box of a session that has had no prompt yet ("Auto mode:
-edits & safe commands auto-approved (shift+tab to cycle)"), in a 256-colour grey (246): the placeholder is no
-typed text, and the footer is read with its escapes taken off. The mode starts the model part (`auto · ...`).
-Text in the box blanks the hint. A background task adds `task(s)` and `/tasks` to the idle footer (`· 1
-task(s) · /tasks`), and a message queued with a turn running changes it to `Press up to edit queued messages`.
-The model name, drawn faint, ends the line. - A dialog (running a command, say) shows "Run this command?",
-numbered choices with the mark on the selected one and `↑/↓ Navigate · ...`. Enter answers it. Its footer also
-says `esc to cancel`, so a dialog is looked for before the footer is read. The trust screen ("Do you trust the
-contents of this project?") and the sign-in screen ("You are currently not signed in") have the same `↑/↓
-Navigate` line. - Pressing Esc in a turn leaves "Interrupted" and the idle footer, and fires no hook (1.5.13
-too), so the screen is how a window that still reads busy is told from one that was cancelled
-(`screen_status`)."""
+rev-parse --git-path hooks` printed /dev/null, a planted pre-commit hook did not run).
+The screen:
+  - The input box is the line starting with `>` between two lines of `─` (the rules, drawn grey,
+    `ESC[90m`), and the lines under it down to the second rule. The empty box is the mark alone
+    (`ESC[94m>ESC[39m`). Earlier messages in the history are drawn with the same mark under a rule too,
+    so the last such line is the box, if a second rule closes it with the footer right under it. A dialog
+    has a rule above its choices with a blank line under it, and the trust screen none: no box.
+  - Under the box a footer line says what agy is doing: it starts with `? for shortcuts` when it is idle and
+    `esc to cancel` when a turn runs (already when PreInvocation runs). 1.5.13 draws the idle hint, and a
+    placeholder in the empty box of a session that has had no prompt yet ("Auto mode: edits & safe commands
+    auto-approved (shift+tab to cycle)"), in a 256-colour grey (246): the placeholder is no typed text, and
+    the footer is read with its escapes taken off. The mode starts the model part (`auto · ...`). Text in the
+    box blanks the hint. A background task adds `task(s)` and `/tasks` to the idle footer (`· 1 task(s) ·
+    /tasks`), and a message queued with a turn running changes it to `Press up to edit queued messages`. The
+    model name, drawn faint, ends the line.
+  - A dialog (running a command, say) shows "Run this command?", numbered choices with the mark on the
+    selected one and `↑/↓ Navigate · ...`. Enter answers it. Its footer also says `esc to cancel`, so a
+    dialog is looked for before the footer is read. The trust screen ("Do you trust the contents of this
+    project?") and the sign-in screen ("You are currently not signed in") have the same `↑/↓ Navigate` line.
+  - Pressing Esc in a turn leaves "Interrupted" and the idle footer, and fires no hook (1.5.13 too), so the
+    screen is how a window that still reads busy is told from one that was cancelled (`screen_status`).
+"""
 
 from __future__ import annotations
 
@@ -1001,9 +1004,8 @@ IN_DOUBLE_QUOTES_REFUSED = frozenset("$`\\!")  # what the shell still reads insi
 # the escapes inside "..." that every shell reads as the one character after the backslash: agy writes a
 # dollar in its text as `\$` (a report's "$0/h"); never `\``, which some read as the start of a command
 DOUBLE_QUOTED_ESCAPES = frozenset('$"\\')
-CONTINUATION = (
-    "\\\n"  # a backslash, then a newline, outside quotes: the shell drops both (agy breaks lines so)
-)
+# a backslash, then a newline, outside quotes: the shell drops both (agy breaks a long command so)
+CONTINUATION = "\\\n"
 OPERATOR_RUNS = {"|": 2, "&": 2, ";": 1}  # only `||`, `&&` and `;` stay: no pipe, no background, no `;;`
 
 
