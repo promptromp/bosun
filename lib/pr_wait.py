@@ -23,6 +23,16 @@ changes. It ends with one last line, as soon as one of these happens:
   newest run on the PR's head only: a second run of a workflow on the same head replaces the first (its
   concurrency group cancels it), so the older run's cancelled or failed jobs are not judged. The run is the id
   in the check's `detailsUrl`; a check that names none is judged as it is.
+
+  A failure that is not the change's is named as such (lib/ci_infra.py). When every failed check's run failed
+  only in jobs no runner picked up, read as the guard reads a run it may re-run
+  (queue_watch.read_rerun_facts), the line says so, that nothing in the branch needs fixing, and gives `gh run
+  rerun <id> --failed --repo <owner/repo>` for each run, which ci-infra-retry lets through
+  (docs/design/approvals.md section 7). While such a run still goes (the guard refuses to re-run it), the wait
+  goes on until it ends: a job of it that then runs and fails makes it the window's after all. A failed
+  merge-queue run whose every failed job never got a runner is named the same way, with the merge to propose
+  again (a re-queue, never a re-run). Anything else, a run that cannot be read, or a check that names no run,
+  keeps the line it had.
 - **time limit** (exit 4): <for> seconds passed (7200, the most).
 
 Whether a PR left the merge queue is lib/queue_watch.py's verdict, over the same reads. `autoMergeRequest` is
@@ -34,7 +44,8 @@ merge group that started before the wait (up to LOOKBACK earlier: the merge was 
 if it was still running when the wait saw it, and one that started after always does. Pass the time the merge
 was queued as --since to count every group from then on, a run that already failed too.
 
-GitHub is only read, through `gh pr view`, `gh api` (the PR's issue events) and `gh run list`; nothing is
+GitHub is only read, through `gh pr view`, `gh api` (the PR's issue events, and for a failed run the run,
+its jobs and its PR) and `gh run list`; nothing is
 recorded (`bosun queue-watch` records drops on the ledger). A PR that cannot be read is a `warn:` line, and it
 is read again on the next round.
 """
@@ -53,6 +64,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_infra
 import queue_watch
 
 
@@ -83,6 +95,18 @@ class Checks:
     passed: bool  # every check completed and passed (no checks: not passed)
     failed: tuple[str, ...]  # the names of failed checks
     none: bool = False  # no check listed at all (yet)
+    runs: tuple[int, ...] = ()  # the workflow runs of the failed checks, each once
+    unrun: bool = False  # a failed check names no workflow run (a commit status, another app's check)
+
+
+@dataclass(frozen=True)
+class Infra:
+    """What the jobs of a failed check's run say (lib/ci_infra.py, as the guard reads them): its verdict, and
+    whether the run has ended (a re-run waits for that)."""
+
+    run: int
+    verdict: ci_infra.Verdict
+    finished: bool
 
 
 @dataclass(frozen=True)
@@ -140,10 +164,18 @@ def rollup_of(data: Any) -> list[dict[str, Any]]:
 def checks_of(data: Any) -> Checks:
     """The checks in a `statusCheckRollup`: check runs (status, conclusion) and commit statuses (state), of
     each workflow's newest run only."""
-    results = [(check_name(e), check_result(e)) for e in current(rollup_of(data))]
+    entries = current(rollup_of(data))
+    results = [(check_name(e), check_result(e)) for e in entries]
     failed = tuple(name for name, result in results if result in FAILED)
     pending = any(result not in PASSED | FAILED for _, result in results)
-    return Checks(bool(results) and not failed and not pending, failed, none=not results)
+    passed = bool(results) and not failed and not pending
+    runs = [run_of(e) for e in entries if check_result(e) in FAILED]
+    return Checks(passed, failed, none=not results, runs=run_ids(runs), unrun=None in runs)
+
+
+def run_ids(runs: list[tuple[str, int] | None]) -> tuple[int, ...]:
+    """The run ids of <runs> (each a check's workflow and run, or None), each once, in order."""
+    return tuple(dict.fromkeys(found[1] for found in runs if found))
 
 
 def closed_or_conflict(pr: queue_watch.PullRequest) -> Seen | None:
@@ -161,17 +193,18 @@ def closed_or_conflict(pr: queue_watch.PullRequest) -> Seen | None:
     return None
 
 
-def merge_seen(pr: queue_watch.PullRequest, group: list[queue_watch.Run], queued: bool = False) -> Seen:
+def merge_seen(
+    pr: queue_watch.PullRequest,
+    group: list[queue_watch.Run],
+    queued: bool = False,
+    infra: Callable[[], str | None] = lambda: None,
+) -> Seen:
     """An open, conflict-free PR waited on to merge, by queue_watch's verdict over its current entry's merge
-    group; one GitHub says is in the queue now is waited on, whatever an earlier run did."""
+    group; one GitHub says is in the queue now is waited on, whatever an earlier run did. <infra> says why the
+    group's failed runs failed when every one failed for infrastructure (read only once one failed)."""
     found = None if queued else queue_watch.verdict(pr, group)
     if found and found[0] == queue_watch.FAILED_RUN:
-        return Seen(
-            f"its merge-queue run failed ({found[1]}), which took it out of the queue and turned auto-merge "
-            "off: read the run; a flaky failure: propose the merge again; a real one: its window fixes it "
-            "first",
-            action=True,
-        )
+        return failed_run_seen(found[1], infra())
     if any(r.status != "completed" for r in group):
         return Seen(f"in the merge queue ({group[0].url})")
     if queued:
@@ -179,6 +212,22 @@ def merge_seen(pr: queue_watch.PullRequest, group: list[queue_watch.Run], queued
     if pr.auto_merge:
         return Seen("auto-merge is on; waiting for its checks")
     return Seen("open; no merge-queue run seen yet")
+
+
+def failed_run_seen(url: str, infra: str | None) -> Seen:
+    """A failed merge-queue run (<url>): infrastructure when <infra> says why, else perhaps the change."""
+    if infra:
+        return Seen(
+            f"its merge-queue run failed for infrastructure, not the change ({url}: {infra}), which took it "
+            "out of the queue: nothing to fix; propose the same merge again (ci-infra-retry re-queues it "
+            "without a new yes)",
+            action=True,
+        )
+    return Seen(
+        f"its merge-queue run failed ({url}), which took it out of the queue and turned auto-merge off: read "
+        "the run; a flaky failure: propose the merge again; a real one: its window fixes it first",
+        action=True,
+    )
 
 
 def no_checks_seen(pr: queue_watch.PullRequest, waited: timedelta) -> Seen:
@@ -192,12 +241,44 @@ def no_checks_seen(pr: queue_watch.PullRequest, waited: timedelta) -> Seen:
     return Seen(f"ready: mergeable, and no checks appeared in {minutes:.0f} min (it gets none)", goal=True)
 
 
-def ready_seen(pr: queue_watch.PullRequest, checks: Checks, waited: timedelta = NO_CHECKS_GRACE) -> Seen:
+def infra_seen(checks: Checks, infra: list[Infra], repo: str) -> Seen | None:
+    """Failed checks that every one failed for infrastructure (no runner picked their jobs up; <infra>, one
+    for each of their runs): nothing in the change to fix, and a re-run of each run's failed jobs covers them,
+    once the run has ended. None when one failed otherwise, names no run, or its run could not be read."""
+    if checks.unrun or not infra or any(found.verdict.kind != ci_infra.INFRA for found in infra):
+        return None
+    names = ", ".join(checks.failed)
+    running = [str(found.run) for found in infra if not found.finished]
+    if running:
+        return Seen(
+            f"checks failed: {names}: no runner picked them up (infrastructure); waiting for run "
+            f"{', '.join(running)} to end, after which a re-run of its failed jobs covers them"
+        )
+    reruns = "; ".join(f"`gh run rerun {found.run} --failed --repo {repo}`" for found in infra)
+    whys = "; ".join(found.verdict.why for found in infra)
+    return Seen(
+        f"checks failed: {names}: infrastructure, not the change ({whys}): nothing to fix in the branch; a "
+        f"re-run of the failed jobs covers it, {reruns} (the orchestrator's call, which ci-infra-retry "
+        "lets through)",
+        action=True,
+    )
+
+
+def ready_seen(
+    pr: queue_watch.PullRequest,
+    checks: Checks,
+    waited: timedelta = NO_CHECKS_GRACE,
+    infra: Callable[[], Seen | None] = lambda: None,
+) -> Seen:
     """An open, conflict-free PR waited on to turn ready, the wait <waited> old: mergeable with every check
-    passed (no_checks_seen when none is listed)."""
+    passed (no_checks_seen when none is listed). <infra> says what failed checks are when they failed for
+    infrastructure (`infra_seen`), read only once a check failed."""
     if checks.none:
         return no_checks_seen(pr, waited)
     if checks.failed:
+        found = infra()
+        if found is not None:
+            return found
         return Seen(f"checks failed: {', '.join(checks.failed)}: its window fixes them", action=True)
     if not checks.passed:
         return Seen("checks running")
@@ -244,16 +325,51 @@ class Reader:
         args = ["pr", "view", url, "--json", CHECK_FIELDS]
         return checks_of(queue_watch.parsed(self.runner(args, queue_watch.SECONDS_PER_CALL)))
 
+    def infra(self, url: str, checks: Checks) -> Seen | None:
+        """`infra_seen` over the failed checks' runs, read as the guard reads a run it may re-run
+        (queue_watch.read_rerun_facts); None when one cannot be read."""
+        repo = queue_watch.repository(url)
+        try:
+            found = [self.run_infra(repo, run) for run in checks.runs]
+        except queue_watch.QueueWatchError:
+            return None
+        return infra_seen(checks, found, repo)
+
+    def run_infra(self, repo: str, run: int) -> Infra:
+        """Run <run>'s verdict; while it still runs, what its jobs that ended without passing say so far."""
+        facts = queue_watch.read_rerun_facts(repo, str(run), self.runner)
+        if facts.status == "completed":
+            return Infra(run, facts.verdict, finished=True)
+        jobs = queue_watch.read_jobs(repo, str(run), self.runner)
+        ended = [job for job in jobs if job.conclusion and job.conclusion not in ci_infra.PASSED]
+        verdict = ci_infra.failed_verdict(ended) if ended else ci_infra.Verdict(ci_infra.UNKNOWN, "running")
+        return Infra(run, verdict, finished=False)
+
     def seen(self, url: str) -> Seen:
         pr = queue_watch.read_pr(url, self.runner)
         ended = closed_or_conflict(pr)
         if ended is not None:
             return ended
         if self.goal == READY:
-            return ready_seen(pr, self.checks(url), self.now() - self.start)
+            checks = self.checks(url)
+            return ready_seen(pr, checks, self.now() - self.start, lambda: self.infra(url, checks))
         entry = queue_watch.read_entry(url, self.runner)
         runs = queue_watch.read_runs(queue_watch.repository(url), self.since, self.runner)
-        return merge_seen(pr, self.group(runs, pr, entry), entry.queued)
+        group = self.group(runs, pr, entry)
+        return merge_seen(pr, group, entry.queued, lambda: self.group_infra(url, group))
+
+    def group_infra(self, url: str, group: list[queue_watch.Run]) -> str | None:
+        """Why every failed run of a merge group failed for infrastructure, as bosun queue-watch reads it;
+        None when one did not, or could not be read."""
+        repo = queue_watch.repository(url)
+        failed = [run for run in group if run.conclusion in queue_watch.FAILED_CONCLUSIONS]
+        try:
+            verdicts = [queue_watch.run_verdict(repo, run, self.runner) for run in failed]
+        except queue_watch.QueueWatchError:
+            return None
+        if verdicts and all(v.kind == ci_infra.INFRA for v in verdicts):
+            return "; ".join(v.why for v in verdicts)
+        return None
 
 
 # ---- the wait ----------------------------------------------------------------------------------

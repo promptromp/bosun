@@ -50,8 +50,9 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
   own (not on the remote yet, or there by this clone's push with nobody's since, which bosun asks the remote live),
   never the default branch, never one that another branch matches in another case, never one whose commits touch
   `.github/` or a symlink, and never when your git config could send the push elsewhere than bosun checked (more
-  than one URL, a pushurl, any `url.*.insteadOf` or `pushInsteadOf`, an ssh command), so such a config leaves every
-  push to `agy`; a fetch or pull only of branches by name; a PR only as a draft, from a branch of its own already
+  than one URL, a pushurl, an ssh command, or a `url.*.insteadOf` or `pushInsteadOf` that moves the remote off its
+  own host and owner/repo; one that only swaps https and ssh, such as `url."git@github.com:".insteadOf
+  https://github.com/`, is fine, over ssh as the forges' user `git` or none), so such a config leaves every push to `agy`; a fetch or pull only of branches by name; a PR only as a draft, from a branch of its own already
   pushed; a review that approves or comments; reads. Anything else is left to `agy`, so a push to a PR branch the
   window did not create (a fix-my-pr on someone else's branch) waits for `agy`'s own review. Known limits of those
   approvals:

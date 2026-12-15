@@ -89,6 +89,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
                 "status-resting": "ok",
                 "status-running-error": "error",
                 "status-running-outside-hours": "ok",
+                "status-sign-in-waits": "ok",
                 "status-starting-outside-hours": "ok",
                 "status-stopped": "stopped",
                 "status-update-done": "ok",
@@ -103,6 +104,14 @@ class WhatTheAppReadsTest(unittest.TestCase):
         self.assertIn("did not finish", SAMPLES["status-quit-unfinished"]["sentence"])
         self.assertIn("Resting outside your hours until Wed 08:00", SAMPLES["status-resting"]["sentence"])
         self.assertEqual(SAMPLES["status-update-running"]["update"]["state"], "running")
+
+    def test_status_names_a_sign_in_that_waits_for_you_as_a_field_and_a_detail_line(self) -> None:
+        sample = SAMPLES["status-sign-in-waits"]
+        self.assertIn("the AWS SSO login for SSO session acme", sample["setup_waits"]["what"])
+        self.assertTrue(
+            any(line.startswith("Setup waits for you: the AWS SSO login") for line in sample["detail"])
+        )
+        self.assertIsNone(SAMPLES["status-ok"]["setup_waits"])
 
     def test_status_tells_the_record_the_last_update_left(self) -> None:
         self.assertIsNone(SAMPLES["status-ok"]["update"]["last"])
@@ -130,6 +139,7 @@ class WhatTheAppReadsTest(unittest.TestCase):
                 "status-resting": False,
                 "status-running-error": True,
                 "status-running-outside-hours": True,
+                "status-sign-in-waits": True,
                 "status-starting-outside-hours": False,
                 "status-stopped": False,
                 "status-update-done": True,

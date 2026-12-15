@@ -170,6 +170,18 @@ class ComposedFacts:
 
 
 @dataclass(frozen=True)
+class SettledFacts:
+    """What settled a proposal or decision ask that left the report (`phone_settled`): the answer (a word
+    such as Approved, or with `choice` the option or my own words), where (mac or phone) and when."""
+
+    ask: str
+    answer: str
+    where: str
+    at: datetime
+    choice: bool = False
+
+
+@dataclass(frozen=True)
 class PhoneFacts:
     """The Mac's facts; every datetime is tz-aware (a naive one is taken as UTC)."""
 
@@ -190,6 +202,7 @@ class PhoneFacts:
     decisions: tuple[DecisionFacts, ...] = field(default=())
     composed: tuple[ComposedFacts, ...] | None = None  # None: not read (the report leaves compose out)
     projects: tuple[str, ...] = ()  # what a compose may hint at: each repo window's folder name
+    settled: tuple[SettledFacts, ...] | None = None  # None: not read (the report leaves `settled` out)
 
 
 def _aware(moment: datetime) -> datetime:
@@ -263,7 +276,21 @@ def _status(facts: PhoneFacts) -> dict[str, Any]:
     if facts.wake_locked is not None:
         status["wakeNeedsPassword"] = facts.wake_locked
     status.update(_compose_status(facts))
+    status.update(_settled_status(facts))
     return status
+
+
+def _settled_status(facts: PhoneFacts) -> dict[str, Any]:
+    """What settled the proposals and decisions that left the report, when it was read."""
+    return {} if facts.settled is None else {"settled": [_settled(one) for one in facts.settled]}
+
+
+def _settled(one: SettledFacts) -> dict[str, Any]:
+    """An ask's settling as the phone decodes it (phone/Shared/Codec/Macs.swift, `SettledAsk`)."""
+    out: dict[str, Any] = {"ask": one.ask, "answer": one.answer, "where": one.where, "at": _time(one.at)}
+    if one.choice:
+        out["choice"] = True
+    return out
 
 
 def _compose_status(facts: PhoneFacts) -> dict[str, Any]:
@@ -354,10 +381,15 @@ def _hold(facts: PhoneFacts, since: datetime, category: str) -> dict[str, Any]:
     return {"held": held, "heldUntil": _time(end)}
 
 
+def window_ask_id(window: WindowFacts, ask: Ask) -> str:
+    """The id the phone knows <window>'s <ask> by (lib/phone_ids.py)."""
+    return ask_id(ask.key, window.pid, window.session, whole=bool(ask.command))
+
+
 def _ask(facts: PhoneFacts, window: WindowFacts, ask: Ask) -> tuple[datetime, dict[str, Any]]:
     since = _aware(window.status_since or ask.started or facts.now)
     entry: dict[str, Any] = {
-        "id": ask_id(ask.key, window.pid, window.session, whole=bool(ask.command)),
+        "id": window_ask_id(window, ask),
         "window": window.name,
         "kind": COMMAND_KIND if ask.command else str(ask.kind),
         "title": ask.title,

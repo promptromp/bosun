@@ -68,6 +68,10 @@ STATE_FILES = (
     ("phone-slow.json", WORKING),  # what `bosun phone report` learned slowly (a newer bosun, the wake)
     (".phone-slow.json.*", WORKING),
     ("phone-slow.lock", WORKING),  # held by the refresh that finds those out
+    ("phone-sent.json", WORKING),  # the proposal and decision asks `bosun phone report` sent, and when
+    (".phone-sent.json.*", WORKING),
+    ("phone-typed.json", WORKING),
+    (".phone-typed.json.*", WORKING),
     ("phone-answer.lock", WORKING),  # one `bosun phone answer` at a time, Mac-wide
     ("relay", WORKING),  # the phone relay's state (its --state: its lock, state.json, status.json, its inbox)
     # Photos sent from the phone, kept with their item (lib/phone_photos.py) until 14 days after it ends:
@@ -102,6 +106,7 @@ STATE_FILES = (
     ("keep-awake-*.pid", WORKING),
     ("keep-awake-*.json", WORKING),  # when the hold ends, and its pid (bosun status --json)
     (".keep-awake-*.json.*", WORKING),  # what writing it left, cut short
+    ("setup-waits-*.txt", WORKING),  # a sign-in the morning's setup waits for you on (bosun status --json)
     # what each window was launched with (lib/launch_record.py), and a launch's last error (<window>.error)
     ("launches", WORKING),
     ("logs", WORKING),

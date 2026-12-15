@@ -476,7 +476,11 @@ is a judgment, so the PR's window re-checks it and reports, and the re-queue aft
 - **A re-run** (`approvals.standing_rerun`): exactly `gh run rerun <id> --failed --repo <owner/repo>`, one plain
   command, of a run the guard reads at the call (`queue_watch.read_rerun_facts`: the run, its latest attempt's
   jobs, the PR): a `pull_request` run of my open PR in the ledger, at the PR's current head, completed and
-  classified infrastructure.
+  classified infrastructure. `bosun pr-wait --until ready` reads a failed check's run the same way
+  (`read_rerun_facts`, and while the run still goes, its jobs that ended so far) and, when every failed check
+  failed for infrastructure, names it and gives this exact call, once the run has ended; its merge-queue
+  verdict names an infrastructure drop as queue-watch does, with the re-queue as its next step, never a
+  re-run.
 
 | Bound | Rule |
 |---|---|

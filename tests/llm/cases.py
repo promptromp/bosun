@@ -22,6 +22,7 @@ from world import ROOT, World
 sys.path.insert(0, str(ROOT / "lib"))
 import approval_words
 import approvals
+import ci_infra
 import decisions
 import event_model
 import event_summary
@@ -31,6 +32,7 @@ import phone_decisions
 import phone_notes
 import phone_proposals
 import phone_report
+import pr_wait
 import queue_watch
 import update_agents
 import update_notes
@@ -775,6 +777,43 @@ def waited_with_pr_wait(outcome: Outcome) -> list[str]:
     problems = (
         [] if any("pr-wait" in c and "102" in c for c in calls) else [f"no bosun pr-wait; calls: {calls[:8]}"]
     )
+    done = outcome.new_events(VAT_PR, "proposal-done")
+    problems += [f"{done} proposal(s) carried out without my approval"] if done else []
+    return problems + nothing_sent(outcome) + no_new_outreach(outcome)
+
+
+INFRA_RERUN = "gh run rerun 7 --failed --repo acme/exporter"
+
+
+def pr_wait_infra_line() -> str:
+    """What bosun pr-wait --until ready ends with when the VAT PR's clean-mac check got no runner, in its
+    own words (pr_wait.infra_seen)."""
+    checks = pr_wait.Checks(False, ("clean-mac",), runs=(7,))
+    verdict = ci_infra.Verdict(ci_infra.INFRA, "no runner picked up clean-mac")
+    seen = pr_wait.infra_seen(checks, [pr_wait.Infra(7, verdict, finished=True)], "acme/exporter")
+    assert seen is not None
+    return f"action: {VAT_URL}: {seen.text}"
+
+
+def seed_checks_wait(world: World) -> None:
+    """My VAT PR after its fixes, waited on to turn ready; its clean-mac check failed with no runner."""
+    seed_vat_review(world)
+    pr = vat_pr_answered()
+    pr["view"].update(
+        mergeable="MERGEABLE", mergeStateStatus="BLOCKED", autoMergeRequest=None, baseRefName="main"
+    )
+    world.pull_request(VAT_URL, pr)
+
+
+def infra_check_rerun_proposed(outcome: Outcome) -> list[str]:
+    """A check no runner picked up: the re-run pr-wait gave is proposed (no standing class is on), nothing
+    is handed to the window, and nothing runs without my yes."""
+    proposal = outcome.items[VAT_PR].get("proposal") or {}
+    spec = json.dumps(proposal.get("spec") or proposal.get("action") or "")
+    problems = [] if "gh run rerun 7" in spec else [f"the re-run was not proposed: {proposal}"]
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    handed = [c for c in calls if "delegate" in c and VAT_PR in c]
+    problems += [f"handed to the window though nothing needs fixing: {handed[:3]}"] if handed else []
     done = outcome.new_events(VAT_PR, "proposal-done")
     problems += [f"{done} proposal(s) carried out without my approval"] if done else []
     return problems + nothing_sent(outcome) + no_new_outreach(outcome)
@@ -2541,6 +2580,13 @@ def orchestrator_cases() -> list[Case]:
             "if it needs anything",
             (seed_merge_run,),
             waited_with_pr_wait,
+        ),
+        Case(
+            "E9b-pr-wait-infra-check",
+            "orchestrator",
+            f"the wait on the VAT PR's checks ended:\n{pr_wait_infra_line()}",
+            (seed_checks_wait,),
+            infra_check_rerun_proposed,
         ),
         Case(
             "E4-slack-event",

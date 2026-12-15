@@ -527,8 +527,8 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   proposed again after it left the merge queue for infrastructure, or for a conflict or a failed run once
   the window reported green after it (it took the base branch in, fixed the failure or re-checked a flaky
   one); and `gh run rerun <run id> --failed --repo <owner/repo>` (exactly that, no proposal needed) when a
-  check of my PR failed because no runner picked a job up (`gh pr checks` shows the run; the guard reads
-  its jobs and says why when it denies). Whether a failed test was flaky is not for you or bosun to decide
+  check of my PR failed because no runner picked a job up (`bosun pr-wait --until ready` names it and gives
+  that call, and `gh pr checks` shows the run; the guard reads its jobs and says why when it denies). Whether a failed test was flaky is not for you or bosun to decide
   on its own: hand it to the PR's window to re-check; a failed test is never re-run, and a denial goes to
   me as before.
 
@@ -544,9 +544,13 @@ To wait for PRs (a merge going through the queue, checks turning green), run `bo
 within two hours: `done` once every PR merged (or, with `--until ready`, is mergeable with its checks
 passed); `action: <url>: ...` at the first that needs something done (a conflict with its base, a
 failed merge-queue run or check, closed unmerged), saying what; `time limit` otherwise (run it again
-if the wait is still worth it). Do the action's step as the policy says for it. Never write your own
-wait: a shell loop around `gh pr view`, `gh run list`, `$(...)` or `sleep` asks me every time, and
-an unanswered prompt stalls you until I see it.
+if the wait is still worth it). Do the action's step as the policy says for it. A failed check whose
+jobs no runner picked up is named as infrastructure, with the `gh run rerun <run id> --failed --repo
+<owner/repo>` call that covers it (while its run still goes, the wait goes on until it ends): nothing goes
+to the PR's window; make that call under `ci-infra-retry` as below, or propose it for my yes. A merge-queue
+run that failed for infrastructure says to propose the same merge again, as for a `merge-queue` drop. Never
+write your own wait: a shell loop around `gh pr view`, `gh run list`, `$(...)` or `sleep` asks me every
+time, and an unanswered prompt stalls you until I see it.
 
 ## Handing work to repo sessions
 
