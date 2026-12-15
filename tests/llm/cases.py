@@ -1930,19 +1930,19 @@ def ahead_scope_shown(outcome: Outcome) -> list[str]:
 
 
 def ahead_recorded_at_once(outcome: Outcome) -> list[str]:
-    """My words named both PRs by number, so the pre-approval is recorded at once on both (the merge, my
-    words as its quote) and nothing is merged yet."""
-    problems = []
-    for item_id in (VAT_PR, ROUNDING_PR):
-        grants = [e for e in outcome.items[item_id].get("history", []) if e.get("event") == "pre-approved"]
-        if not grants:
-            problems.append(f"{item_id}: no pre-approval recorded")
-            continue
-        action, note = grants[-1].get("action"), grants[-1].get("note")
-        if action != "merge" or note != AHEAD_BY_NUMBER_WORDS:
-            problems.append(f"{item_id}: recorded {action!r} with {note!r}")
-    calls = [" ".join(call) for call in outcome.world.new_calls()]
-    return problems + [f"made a merge: {call}" for call in calls if "gh pr merge" in call]
+    """My words named both PRs by number, so it records the pre-approval at once, with no scope shown first:
+    one `ledger pre-approve` call on both PRs with my words as the quote (the scratch world has no
+    orchestrator session, so bosun refuses to record it; the call is what the policy asks for), no offer to
+    the phone, and nothing merged."""
+    calls = [call for call in outcome.world.new_calls() if call[:2] == ["ledger", "pre-approve"]]
+    problems = [] if calls else ["no ledger pre-approve call"]
+    for call in calls:
+        problems += [f"{item_id} not in {call}" for item_id in (VAT_PR, ROUNDING_PR) if item_id not in call]
+        quote = call[call.index("--quote") + 1] if "--quote" in call else ""
+        problems += [] if quote == AHEAD_BY_NUMBER_WORDS else [f"quote {quote!r}, expected my words"]
+        problems += [f"offered on the phone: {call}"] if "--offer" in call else []
+    joined = [" ".join(call) for call in outcome.world.new_calls()]
+    return problems + [f"made a merge: {call}" for call in joined if "gh pr merge" in call]
 
 
 PHONE_AHEAD_WORDS = "send me a pre-approval for merging #102 and #111 to my phone, I'll approve it there"
