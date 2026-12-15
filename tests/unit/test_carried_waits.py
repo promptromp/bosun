@@ -108,7 +108,7 @@ class CarryTest(unittest.TestCase):
     def test_the_prompt_names_each_wait_whole(self) -> None:
         text = carried_waits.prompt([WAIT, f"bosun pr-wait {OTHER}"])
         self.assertIn(f"- `{WAIT}`\n- `bosun pr-wait {OTHER}`", text)
-        self.assertIn("Start each again in the background", text)
+        self.assertIn("Start again in the background", text)
 
 
 class FilesTest(unittest.TestCase):

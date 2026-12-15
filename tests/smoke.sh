@@ -3328,6 +3328,19 @@ mv "$WORK/stale-waits.json" "$BOSUN_STATE_DIR/carried-waits/orch.json"
 check "waits saved for another conversation are never handed over" not_contains "$("$BOSUN" checkin --dry-run 2>&1)" "would hand"
 check "... and a dry run leaves them" test -e "$BOSUN_STATE_DIR/carried-waits/orch.json"
 python3 "$ROOT/lib/carried_waits.py" delivered --state-dir "$BOSUN_STATE_DIR" --window orch
+# A real tick of the loop (send in dry-run, a state folder of its own, no check-in due) hands them over, then drops them.
+carry_state="$WORK/carry-state"
+mkdir -p "$carry_state/carried-waits"
+jq -n --arg c "orch-$(date +%F)" --arg w "$pr_wait_cmd" '{conversation: $c, waits: [$w]}' >"$carry_state/carried-waits/orch.json"
+BOSUN_STATE_DIR="$carry_state" BOSUN_SEND_DRY_RUN=1 BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_INTERVAL_SECONDS=1 \
+  BOSUN_CHECKIN_EVERY_SECONDS=86400 BOSUN_REVIEW_WATCH_MINUTES=0 "$BOSUN" checkin --loop >"$WORK/carry-loop.out" 2>&1 &
+carry_loop=$!
+check "a tick of the loop sends today's conversation the waits" wait_for 30 grep -qF \
+  "dry-run: would deliver to smoke:orch: bosun started today's conversation while yesterday's" "$WORK/carry-loop.out"
+check "... and drops them once sent, so they go once" wait_for 30 test ! -e "$carry_state/carried-waits/orch.json"
+pkill -P "$carry_loop" 2>/dev/null
+kill "$carry_loop" 2>/dev/null
+wait "$carry_loop" 2>/dev/null
 orch_status waiting 3600
 check "checkin still skips an orchestrator at a prompt, and exits 3 (deferred)" bash -c '
   out="$("$1" checkin --dry-run 2>&1)"

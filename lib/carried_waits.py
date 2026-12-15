@@ -60,9 +60,9 @@ MIN_WORDS = 3  # bosun, pr-wait and a PR
 SHELL_SPECIALS = frozenset(";&|<>`$()\n\r\\")
 PROMPT = (
     "bosun started today's conversation while yesterday's still had these PR waits running in the "
-    "background, which its end stopped:\n{waits}\nStart each again in the background, as the policy says "
-    "for waiting on PRs (it ends at once on a PR already merged), and act on its last line as you would "
-    "have; then carry on."
+    "background, which its end stopped:\n{waits}\nStart again in the background, as the policy says for "
+    "waiting on PRs, each that still needs doing and is not already running here (it ends at once on a PR "
+    "already merged), and act on its last line as you would have; then carry on."
 )
 
 
