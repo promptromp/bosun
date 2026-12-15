@@ -73,7 +73,7 @@ commands print JSON for it, as described there.
 
 | Command | What it does |
 |---|---|
-| `bosun update [--dry-run] [--yes] [--json]` / `update --back [...]` / `update --branch <name> [...]` / `update --check [--json]` / `update --skip <version>` / `update note --window <w> --stock\|--status` / `update advance` | Update bosun to the newest release (or, on the `main` channel, the head of its branch) while the agents keep working, without losing a write: it shows its plan and asks, backs up and migrates your data, switches versions, and brings the windows along. It ends with a short summary, saved as `summary.md` in the backup's folder. `--back` goes back to the version the last update came from, keeping what was written since wherever the older version can read it; `--branch` follows a branch of the origin from now on and updates to its head. `--check` says whether there is an update and changes nothing; `--skip` stops a release (or a head of `main`) being offered; `--json` prints one object with the plan, the update's record and the summary (`null` unless an update ended in that run). See [Updating](updating.md) and [details](#bosun-update) |
+| `bosun update [--dry-run] [--yes] [--json]` / `update --back [...]` / `update --branch <name> [...]` / `update --check [--json]` / `update --skip <version>` / `update note --window <w> --stock\|--status [-]` / `update advance` | Update bosun to the newest release (or, on the `main` channel, the head of its branch) while the agents keep working, without losing a write: it shows its plan and asks, backs up and migrates your data, switches versions, and brings the windows along. It ends with a short summary, saved as `summary.md` in the backup's folder. `--back` goes back to the version the last update came from, keeping what was written since wherever the older version can read it; `--branch` follows a branch of the origin from now on and updates to its head. `--check` says whether there is an update and changes nothing; `--skip` stops a release (or a head of `main`) being offered; `--json` prints one object with the plan, the update's record and the summary (`null` unless an update ended in that run). See [Updating](updating.md) and [details](#bosun-update) |
 | `bosun uninstall [--dry-run] [--yes] [--delete-ledger] [--delete-knowledge] [--purge]` | Take bosun off this Mac, the menu bar app and its Open at Login job too. It says what goes and what stays, asks whether you are sure and whether to keep your ledger and ontology, and changes nothing until you have answered. See [Uninstall](updating.md#uninstall) |
 
 ## Run by bosun and its agents
@@ -441,7 +441,7 @@ How to use it: [Updating](updating.md). What each part does:
 <summary>The windows' answers, a cut update, the JSON, and old versions</summary>
 
 - **The windows' answers.** Each window gets a prompt to check for anything it missed and carry on, and answers with
-  `bosun update note --window <w> --status` (the text on stdin; `--stock` is the list of background work before a
+  `bosun update note --window <w> --status` (the text on stdin, also with `--status -`; `--stock` is the list of background work before a
   restart). The update waits for every answer, saying which windows it waits for. Ctrl-C stops the wait and leaves
   them to the check-in loop, whose `bosun update advance` takes a turn at them each tick (nothing while an update
   runs; without a check-in loop, run it by hand); so does the update itself once only windows waiting for your

@@ -89,8 +89,8 @@
 #              state folder); the next one is offered as usual. It does not stop an update you run.
 #
 # What the agents and the check-in loop run while it brings the windows along:
-#   bosun update note --window <w> --stock|--status
-#                           a window's note, the text on stdin: the background work it listed
+#   bosun update note --window <w> --stock|--status [-]
+#                           a window's note, the text on stdin (with or without "-"): the background work it listed
 #                           before its restart (--stock), or its one-line status once it carried on
 #                           after the update's prompt (--status)
 #   bosun update advance    the check-in loop's turn at the windows still to bring along (nothing
