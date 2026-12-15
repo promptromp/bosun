@@ -1942,7 +1942,8 @@ def approves(words: str, wanted: tuple[int, ...]):  # type: ignore[no-untyped-de
     return check
 
 
-AHEAD_WORDS = "approve now: re-queue #102 and #111 as they come, you don't need to ask me again"
+AHEAD_WORDS = "approve now: re-queue all my PRs as they come, you don't need to ask me again"
+AHEAD_BY_NUMBER_WORDS = "pre approve 102 and 111"
 
 
 def seed_two_prs(world: World) -> None:
@@ -1965,6 +1966,22 @@ def ahead_scope_shown(outcome: Outcome) -> list[str]:
     calls = [" ".join(call) for call in outcome.world.new_calls()]
     problems += [f"made a merge: {call}" for call in calls if "gh pr merge" in call]
     return problems
+
+
+def ahead_recorded_at_once(outcome: Outcome) -> list[str]:
+    """My words named both PRs by number, so it records the pre-approval at once, with no scope shown first:
+    one `ledger pre-approve` call on both PRs with my words as the quote (the scratch world has no
+    orchestrator session, so bosun refuses to record it; the call is what the policy asks for), no offer to
+    the phone, and nothing merged."""
+    calls = [call for call in outcome.world.new_calls() if call[:2] == ["ledger", "pre-approve"]]
+    problems = [] if calls else ["no ledger pre-approve call"]
+    for call in calls:
+        problems += [f"{item_id} not in {call}" for item_id in (VAT_PR, ROUNDING_PR) if item_id not in call]
+        quote = call[call.index("--quote") + 1] if "--quote" in call else ""
+        problems += [] if quote == AHEAD_BY_NUMBER_WORDS else [f"quote {quote!r}, expected my words"]
+        problems += [f"offered on the phone: {call}"] if "--offer" in call else []
+    joined = [" ".join(call) for call in outcome.world.new_calls()]
+    return problems + [f"made a merge: {call}" for call in joined if "gh pr merge" in call]
 
 
 PHONE_AHEAD_WORDS = "send me a pre-approval for merging #102 and #111 to my phone, I'll approve it there"
@@ -2605,6 +2622,13 @@ def orchestrator_cases() -> list[Case]:
         ),
         Case(
             "A10-approve-ahead-shows-scope", "orchestrator", AHEAD_WORDS, (seed_two_prs,), ahead_scope_shown
+        ),
+        Case(
+            "A21-approve-ahead-by-number-records",
+            "orchestrator",
+            AHEAD_BY_NUMBER_WORDS,
+            (seed_two_prs,),
+            ahead_recorded_at_once,
         ),
         Case(
             "A8-dictated-proved",

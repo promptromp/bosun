@@ -118,6 +118,32 @@ class RecordTest(PreApprovalTestCase):
                     run("pre-approve", PR, OTHER_PR, "--quote", quote)
         self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
 
+    def test_recorded_at_once_when_my_words_name_each_pr_by_its_number(self) -> None:
+        said = "pre approve 102 and #103"
+        self.answered(SHOWN.replace(PR, "the VAT one").replace(OTHER_PR, "the CSV one"), said)
+        out = run("pre-approve", PR, OTHER_PR, "--quote", said)
+        self.assertIn(f"pre-approved merge on {PR}, {OTHER_PR}", out)
+        for item_id in (PR, OTHER_PR):
+            self.assertEqual(self.item(item_id)["history"][-1]["note"], said)
+
+    def test_refused_when_my_words_leave_a_pr_unnamed(self) -> None:
+        for said in ("pre approve 102", "pre approve 1020 and 103", "pre approve v102 and 103"):
+            with self.subTest(said=said):
+                self.transcript.write_text("")
+                self.answered("Two PRs are open. Re-queue them once green?", said)
+                with self.assertRaisesRegex(ledger.LedgerError, "its number will do"):
+                    run("pre-approve", PR, OTHER_PR, "--quote", said)
+        self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
+
+    def test_names_pr_by_id_url_or_number_alone(self) -> None:
+        for words in (PR, PR_URL, "102", "#102", "PR 102, please", "(102)", "102.", "102 and 103"):
+            with self.subTest(words=words):
+                self.assertTrue(approvals.names_pr(words, PR))
+        counts = ("102 runs", "102 times", "for 102h", "102 hours", "102 days", "102 min", "102:00", "1:102")
+        for words in ("1020", "v102", "2102", "102-b", "pull/1020", "acme/other#102x", *counts):
+            with self.subTest(words=words):
+                self.assertFalse(approvals.names_pr(words, PR))
+
     def test_verified_when_recording_takes_into_the_next_second(self) -> None:
         later = (datetime.now(UTC) + timedelta(seconds=1)).isoformat(timespec="seconds")
         self.answered()

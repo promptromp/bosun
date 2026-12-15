@@ -1453,19 +1453,40 @@ def pre_approved(items: dict[str, Item], call: Call, moment: datetime, speaker: 
     return Verdict(REFUSED, reason="; ".join(problems))
 
 
+# After a number: a unit makes it a count or a length, not a PR ("3 runs", "2 days", "8h").
+_NOT_A_COUNT = r"(?!\s*(?:runs?|times?|h|hrs?|hours?|d|days?|m|mins?|minutes?|w|weeks?)\b)"
+
+
+def names_pr(words: str, item_id: str) -> bool:
+    """Whether <words> name the PR <item_id> (a `mypr:` id): by that id, its URL, or its number standing
+    alone ("253", "#253", "PR 253", "253," but not "2530", "v253", a time ("18:00") or a count or length
+    ("3 runs", "8 hours"))."""
+    if item_id in words or pr_url(item_id).casefold() in words.casefold():
+        return True
+    number = item_id.rsplit("#", 1)[-1]
+    return re.search(rf"(?<![\w/.:-])#?{re.escape(number)}(?![\w:-]){_NOT_A_COUNT}", words) is not None
+
+
 def grant_anchor(
-    ids: list[str], prompts: PromptSource, speaker: Speaker, replies: ReplySource, moment: datetime
+    ids: list[str],
+    prompts: PromptSource,
+    speaker: Speaker,
+    replies: ReplySource,
+    moment: datetime,
+    quote: str = "",
 ) -> datetime | None:
     """Where my words of a pre-approval may start: my last prompt before <moment> (within LATE_RECORD),
-    when the turn it answered named every one of <ids>; else None. A grant answers what I was shown."""
+    when every one of <ids> is named, in my own words (<quote>, which the caller checks are in that
+    prompt) or by its `mypr:` id in a reply of the turn they answered; else None. Whether the words say
+    yes is the orchestrator's reading, by policy.md."""
     mine = mine_before(prompts, speaker, moment)
     if not mine:
         return None
     before = mine_before(prompts, speaker, mine[-1])
     turn_start = before[-1] if before else mine[-1] - LATE_RECORD
-    shown = [r for r in replies() if turn_start < r.at < mine[-1]]
-    named = all(any(item_id in normalize(r.text) for r in shown) for item_id in ids)
-    return mine[-1] if shown and named else None
+    shown = [normalize(r.text) for r in replies() if turn_start < r.at < mine[-1]]
+    named = all(names_pr(quote, item_id) or any(item_id in text for text in shown) for item_id in ids)
+    return mine[-1] if named else None
 
 
 # ---- ci-infra-retry: a re-queue or re-run after an infrastructure failure -----------------------------
