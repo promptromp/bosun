@@ -241,11 +241,14 @@ class Ask:
 class CallEnd:
     """How a person answered an agent's prompt about a call, as the agent itself recorded it once the prompt
     closed (docs/design/phone-relay.md, "What settled a request"): "Allowed" or "Denied" for a permission,
-    "Dismissed" for a question left unanswered, or the option chosen or my own words (<choice>)."""
+    "Dismissed" for a question left unanswered, or the option chosen or my own words (<choice>). <hook>: a
+    hook gave it, not a key at the prompt; the record does not say which hook, so it counts only where bosun
+    knows its own hook took the phone's answer."""
 
     answer: str
     at: datetime  # when the agent recorded it: for an allowed call, when the call ended, which may be later
     choice: bool = False
+    hook: bool = False
 
 
 @dataclass(frozen=True)

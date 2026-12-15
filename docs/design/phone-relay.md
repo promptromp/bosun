@@ -882,9 +882,12 @@ Mac. For proposals and decisions, bosun now says what settled it: the answer, wh
   screen, a subagent's prompt) and a question of several parts get no entry. `at` is when the transcript says,
   bounded by when the ask left, since an allowed call's result lands only when the call ends. `where` is `phone` when
   `bosun phone answer` answered that ask, or pressed a key at it before it gave up (`Ports.answered`, which notes the ask id in `phone-typed.json` under the
-  answer's lock, kept a day; a call's other id, `<key>-whole`, counts too), else `mac`. Not recorded yet: what the
-  transcript says of an answer the phone gave through Claude Code's hook (`BOSUN_PHONE_BRIDGE`), whose
-  `permissionDecision` source is a hook's, not `user_`: such an allow gets no entry until its shape is recorded.
+  answer's lock, kept a day; a call's other id, `<key>-whole`, counts too), else `mac`. An allow the phone gave
+  through Claude Code's hook (`BOSUN_PHONE_BRIDGE`) is recorded as `permissionDecision` `{"decision": "accept",
+  "source": "hook"}` (seen live on 2.1.347, task:2026-12-14/pn02be): the record does not say which hook, so such an
+  allow counts only when `phone-typed.json` says the phone answered it, and another hook's allow gets no entry. A
+  question the hook answered records `toolUseResult.answers` as one answered at the prompt does. Not seen yet: a
+  hook's deny, and a key at the Mac on a window with the hook installed.
 
 **Tests.** bosun: `tests/unit/test_phone_settled.py` (decided at the Mac, answered on the phone, dropped, rejected
 and proposed again, only what came after the ask, a task's transition before its proposal-done, my words redacted and

@@ -431,6 +431,9 @@ def question_ask(window: str, call: PendingCall, started: datetime) -> Ask | Non
 
 REJECTED_RESULT = "User rejected tool use"
 PERSON_SOURCE = "user_"
+HOOK_SOURCE = (
+    "hook"  # a PermissionRequest hook's answer, such as bosun's from the phone (lib/claude_bridge.py)
+)
 ANSWER_CHARS = 60  # as the phone's card line (lib/phone_settled.py's ANSWER_MAX)
 
 
@@ -465,7 +468,14 @@ def call_end(entries: Sequence[Mapping[str, Any]], key: str) -> CallEnd | None:
         return question_end(entry, at)
     if entry.get("toolUseResult") == REJECTED_RESULT:
         return CallEnd("Denied", at)
-    return CallEnd("Allowed", at) if allowed_by_person(entry) else None
+    return allowed_end(accepted_from(entry), at)
+
+
+def allowed_end(source: str, at: datetime) -> CallEnd | None:
+    """Allowed, by a key at the prompt or by a hook; None for a settings rule or no allow."""
+    if source == HOOK_SOURCE:
+        return CallEnd("Allowed", at, hook=True)
+    return CallEnd("Allowed", at) if source.startswith(PERSON_SOURCE) else None
 
 
 def question_end(entry: Mapping[str, Any], at: datetime) -> CallEnd | None:
@@ -477,12 +487,13 @@ def question_end(entry: Mapping[str, Any], at: datetime) -> CallEnd | None:
     return CallEnd(words, at, choice=True) if words else None
 
 
-def allowed_by_person(entry: Mapping[str, Any]) -> bool:
-    """Whether a call's result entry says a person allowed it at its prompt (not a settings rule)."""
+def accepted_from(entry: Mapping[str, Any]) -> str:
+    """Who allowed a call, by its result entry: a `user_*` source (a key at the prompt), `hook` or `config` (a
+    settings rule); "" when it was not allowed there."""
     decision = entry.get("permissionDecision")
     if not isinstance(decision, Mapping) or decision.get("decision") != "accept":
-        return False
-    return str(decision.get("source") or "").startswith(PERSON_SOURCE)
+        return ""
+    return str(decision.get("source") or "")
 
 
 def question_keys(position: int) -> tuple[str, ...]:

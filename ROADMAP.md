@@ -666,14 +666,17 @@ used". Needs a TestFlight build and the relay rebuilt. The earlier answer itself
 task:2026-12-14/6km46j, below. Set aside by the owner (2026-12-14, "Not now",
 decision:task:2026-12-14/yfcxr4/1sags5): card updates over APNs from the relay, which need an APNs key on the Mac.
 
-**In review (2026-12-14): what settled a request handled elsewhere** (task:2026-12-14/6km46j, after
+**Done (2026-12-15): what settled a request handled elsewhere** (task:2026-12-14/6km46j, after
 task:2026-12-14/yfcxr4). For a proposal or decision, the card's "Already handled at the Mac" and History now say the
 answer, where and when ("Approved at the Mac, 09:24", "Answered at the Mac, 09:21: 6b"), from the Mac status's new
 `settled` list. It rides in the Mac record's status text: no CloudKit deploy and no relay change; needs `bosun
-update` and a TestFlight build. In review too (task:2026-12-14/pn02be): the same for a Claude Code window's own
-question or permission, read from its transcript ("Allowed at the Mac, 09:24", "Answered at the Mac, 09:21: Banana");
-a bosun change only, needs `bosun update`. Open: Codex and agy windows (their agents record no answer bosun reads), and
-checking the transcript's shapes on a live window after a Claude Code update.
+update` and a TestFlight build. The same for a Claude Code window's own question or permission
+(task:2026-12-14/pn02be), read from its transcript ("Allowed at the Mac, 09:24", "Answered at the Mac, 09:21:
+Banana"); a bosun change only, needs `bosun update`. A live check on 2.1.347 found the phone's allow through the hook
+recorded as a hook's, now counted when bosun noted the phone's answer; the phone's answer to a question worked as
+built. Open: a key at the Mac on a window with the phone's hook (the live check's last step, waiting for the owner at
+the Mac), a hook's deny, Codex and agy windows (their agents record no answer bosun reads), and checking the
+transcript's shapes after a Claude Code update.
 
 **Done (2026-12-05): the Lock Screen card comes back.** Settings' "Show the card" is a setting (off: no card, Siri's
 included), and with it on a card starts by itself when bosun is open and a request is waiting that no card has shown;
