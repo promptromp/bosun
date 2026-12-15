@@ -230,9 +230,16 @@ sandbox.
     the repository's secrets) nor add or change a symlink or a submodule (`.gitmodules`, a gitlink), and that
     tip must be here to tell. Nothing in git's
     config may push elsewhere or more (`push.default` upstream or tracking, a remote's `push`, `pushurl` or
-    `mirror`, `receivepack` or `uploadpack`, more than one `url`, any `url.*.insteadOf` or `pushInsteadOf`,
-    `core.sshCommand` or `GIT_SSH_COMMAND`,
-    `push.followTags`, `push.recurseSubmodules`, `submodule.recurse`).
+    `mirror`, `receivepack` or `uploadpack`, more than one `url`, `core.sshCommand` or `GIT_SSH_COMMAND`,
+    `push.followTags`, `push.recurseSubmodules`, `submodule.recurse`). A URL rewrite (`url.*.insteadOf`,
+    `pushInsteadOf`) is allowed only when it keeps the remote on its own repository: git itself resolves the
+    remote's URL as configured, the one `ls-remote` reads and the one the push goes to, and all three must name
+    the same host and owner/repo over https or ssh (`https://host/owner/repo`, `ssh://git@host/owner/repo`,
+    `git@host:owner/repo`; a `.git` at the end either way), or be one URL that no rule rewrote. A port, a user
+    in an https URL, an ssh user but `git` (on a plain ssh host scp's path is under that user's home), http,
+    `git://`, `file://` or a local path is another repository. So the common
+    `url."git@github.com:".insteadOf https://github.com/` keeps approvals; a rewrite onto another host, owner,
+    repository or a folder on disk, or a `pushInsteadOf` that sends only the push elsewhere, refuses.
     It can only write `refs/heads/<branch>`; tests run approved pushes against a real bare remote to show it.
     The cost: a fix-my-pr push to a PR branch the window did not create (someone else's, or one this clone
     fetched) gets no approval and is left to `agy`'s own review.
