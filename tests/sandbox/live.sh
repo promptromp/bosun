@@ -827,7 +827,7 @@ yesterdays_ended() { # <its agent> <PR URL>: another agent runs the orchestrator
 }
 carried_handed() { # the loop sent today's conversation the wait, and dropped the file
   [ ! -e "$STATE/carried-waits/orchestrator.json" ] &&
-    grep -rqF "bosun started today's conversation while yesterday's" "$STATE"/logs/ 2>/dev/null
+    grep -rqF "handing today's conversation the bosun pr-wait runs yesterday's left running" "$STATE"/logs/ 2>/dev/null
 }
 # The orchestrator waits on a pull request with `bosun pr-wait` in the background (GitHub's stand-in keeps it
 # open, so the wait runs on), and the clock moves a day ahead: only that wait holds yesterday's conversation in
