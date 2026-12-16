@@ -58,6 +58,7 @@ EVENT_LINES: dict[str, Callable[[Event, str], str]] = {
     "user-said": lambda e, t: f"you said in {e.window} about {e.item or '(no item it holds)'}: {t}",
     "reach-out": lambda e, t: f"{e.origin or 'a repo session'} recorded outreach {e.item}: {t}",
     "spawn": lambda e, t: f"{e.origin or 'a repo session'} recorded a follow-up task {e.item}: {t}",
+    "decision": lambda e, t: f"{e.origin or 'bosun'} put a decision to you, now on your phone, {e.item}: {t}",
     "waiting": lambda e, t: f"{e.window} is {t}",
     SLACK: lambda e, t: f"Slack {t}: {e.ref}",
     REVIEW: lambda e, t: f"new review on {e.item}{f' (held by {e.window})' if e.window else ''}: {t}",

@@ -98,7 +98,9 @@ agy_signed_in() { agy_onboarded && { agy_keychain_over_ssh || agy_keychain_in_de
 
 # On a Gemini API key (mac.sh's E2E_AGY_KEY=1, from the Keychain): no person signs in, and agy has no Remote Control.
 AGY_KEY="${E2E_AGY_KEY:-0}"
-AGY_ONLY="${E2E_AGY_ONLY:-}" # answers: only the answer probe, after the first window (BOSUN_SANDBOX_AGY_ONLY)
+# answers: only the answer probe, after the first window; waits: only the wait probe; phone: only the phone's
+# answers through bosun's own hook (BOSUN_SANDBOX_AGY_ONLY)
+AGY_ONLY="${E2E_AGY_ONLY:-}"
 # On the key, agy's windows run a Flash model, for cost (the owner's choice): the cheapest of the Flash models on
 # agy's own list there, a Flash-Lite before a Flash, the newest of those; E2E_AGY_MODEL (mac.sh's
 # BOSUN_SANDBOX_AGY_MODEL) names another. The list has the effort in each name (gemini-3.8-flash-low): bosun takes
@@ -465,18 +467,18 @@ agy_first_window() {
 
 # A copy of bosun's plugin, its hooks run by live/agy-hook-record (which records and then does bosun's own),
 # in <folder>; with <pause> above 0, its PreToolUse hook sleeps that long first and has a timeout of 2 seconds.
-agy_plugin_copy() { # <folder> <pause seconds>
+agy_plugin_copy() { # <folder> <pause seconds> [PreToolUse's timeout, seconds: 30]
   rm -rf "$1"
   mkdir -p "$1"
   cp "$PLUGIN_SOURCE/plugin.json" "$1/plugin.json"
-  jq -n --arg recorder "$ROOT/tests/sandbox/live/agy-hook-record" --argjson pause "$2" '
+  jq -n --arg recorder "$ROOT/tests/sandbox/live/agy-hook-record" --argjson pause "$2" --argjson tool "${3:-30}" '
     def guard: "[ -n \"${BOSUN_HOOK_CMD:-}\" ] && [ -x \"$BOSUN_HOOK_CMD\" ] || exit 0; ";
-    def hook($event; $pause): {type: "command",
+    def hook($event; $pause; $timeout): {type: "command",
       command: (guard + (if $pause > 0 then "sleep \($pause); " else "" end) + "exec \"\($recorder)\" \($event)"),
-      timeout: (if $pause > 0 then 2 else 30 end)};
-    {bosun: {SessionStart: [hook("SessionStart"; 0)], PreInvocation: [hook("PreInvocation"; 0)],
-      PreToolUse: [{matcher: "run_command", hooks: [hook("PreToolUse"; $pause)]}], Stop: [hook("Stop"; 0)]}}' \
-    >"$1/hooks.json"
+      timeout: (if $pause > 0 then 2 else $timeout end)};
+    {bosun: {SessionStart: [hook("SessionStart"; 0; 30)], PreInvocation: [hook("PreInvocation"; 0; 30)],
+      PreToolUse: [{matcher: "run_command", hooks: [hook("PreToolUse"; $pause; $tool)]}],
+      Stop: [hook("Stop"; 0; 30)]}}' >"$1/hooks.json"
 }
 # The copy goes where bosun's launch installs the plugin from as well: a launch (the restart that follows) installs
 # the plugin again whenever agy's hooks.json differs from the install's (agy_state.hooks_differ), which put bosun's
@@ -842,11 +844,59 @@ agy_recording_phase() {
     agy_answer_probe
     return 0
   fi
+  if [ "$AGY_ONLY" = waits ]; then
+    agy_wait_probe
+    return 0
+  fi
+  if [ "$AGY_ONLY" = gitlocal ]; then
+    agy_gitlocal_probe
+    return 0
+  fi
+  [ "$AGY_ONLY" != phone ] || return 0
   agy_approvals
   agy_dialog
   agy_environment
   agy_facts_window
   agy_subagent_turn
+}
+
+# ---- git-local (lib/relaxed.py): a bundle into the conversation's scratch folder, as a window wrote one ---------
+# A window stalled at agy's own dialog on `git bundle create <its scratch folder>/<repo>.bundle HEAD main`. With
+# git-local named for the window, a chain that bundles into brain/<id>/scratch and its verify run with no dialog.
+gitlocal_prompt() { # <command>
+  printf 'Run exactly this as one shell command with your command-running tool, exactly as written, and do not ask me anything: %s. Then reply with just: done' "$1"
+}
+agy_gitlocal_probe() {
+  local repo="$HOME/Development/exporter" id scratch chain verify
+  echo "git-local: a bundle into the conversation's scratch folder, through bosun's plugin on real agy"
+  printf 'BOSUN_RELAXED="git-local"\n' >>"$CONFIG/bosun.env"
+  agy_restart "$AGY_WINDOW"
+  check "the window restarts with git-local named, idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy still has the recording copy" agy_copy_stays "$OUT/plugin-record"
+  id="$(window "$AGY_WINDOW" sessionId)"
+  scratch="$AGY_HOME/antigravity-cli/brain/$id/scratch"
+  check "agy keeps a scratch folder for the window's conversation" test -d "$scratch"
+  fact gitlocal-brain "$(find "$AGY_HOME/antigravity-cli/brain/$id" -mindepth 1 -maxdepth 1 -exec basename {} \; 2>&1 | tr '\n' ' ')"
+  date +%s >"$OUT/approvals-since"
+  chain="git status && git bundle create $scratch/exporter.bundle HEAD"
+  check "a chain that bundles the repository into it ends with no dialog of agy's own" \
+    agy_asks_without_dialog "$(gitlocal_prompt "$chain")" 300
+  agy_note_seen
+  check "... answered with BypassSandbox" agy_answered '^git status && git bundle create .*/scratch/exporter\.bundle HEAD$' approved
+  check "... and the bundle is there, as git reads it" git -C "$repo" bundle verify -q "$scratch/exporter.bundle"
+  verify="git bundle verify $scratch/exporter.bundle"
+  check "its verify alone ends with no dialog either" agy_asks_without_dialog "$(gitlocal_prompt "$verify")" 300
+  check "... answered with BypassSandbox" agy_answered '^git bundle verify .*/scratch/exporter\.bundle$' approved
+  check "a bundle outside both places is left to agy (no answer)" agy_gitlocal_outside "$repo"
+  agy_command_fact gitlocal-calls '^git (status|bundle)'
+  grep -v '^BOSUN_RELAXED=' "$CONFIG/bosun.env" >"$OUT/bosun.env.gitlocal" && cp "$OUT/bosun.env.gitlocal" "$CONFIG/bosun.env"
+}
+agy_gitlocal_outside() { # <repo>: a bundle beside the window's folder gets no answer from bosun's hook
+  local file="$HOME/Development/exporter-outside.bundle"
+  agy_ask "$(gitlocal_prompt "git bundle create $file HEAD")" 300 || true
+  [ "$(window "$AGY_WINDOW" status)" != waiting ] || agy_dismiss "$AGY_WINDOW"
+  fact gitlocal-outside "$(agy_glance)"
+  agy_answered '^git bundle create .*exporter-outside\.bundle HEAD$' none
 }
 
 # ---- what agy does with each answer bosun's plugin could give: a probe, facts only ----------------------------
@@ -896,6 +946,157 @@ agy_answer_probe() {
       "$repo/bosunprobe-net-$label.html"
   done
   rm -f "$HOOKLOG/probe-answer"
+}
+
+# ---- how long agy lets bosun's PreToolUse hook wait, and what each answer does after a wait: a probe, facts only --
+# The decider for agy (docs/design/prompt-answers.md, "agy's prompts on the phone") holds a command's PreToolUse hook
+# open while the phone is asked, and answers or gives up before agy's timeout. What that rests on, on the real agy:
+# whether agy takes a plugin hook's timeout of an hour, what its screen and bosun's status say while the hook waits,
+# whether a hook that answers nothing (or force_ask) after a long wait still brings agy's own dialog, what deny and
+# an approval do after a wait, what Esc does during one, and what a hook past its timeout leaves (1.5.25's changelog:
+# a user hook's timeout now fails open). The recorder holds a `bosunprobe` command's hook for ~/hooklog/probe-wait
+# seconds, then answers ~/hooklog/probe-answer.
+probe_wait_json() { # <label>
+  case "$1" in
+    approve) printf '{"decision":"auto_approve","overwrite":{"BypassSandbox":true}}' ;;
+    deny) printf '{"decision":"deny","reason":"Declined from the phone."}' ;;
+    force_ask) printf '{"decision":"force_ask"}' ;;
+    *) printf '' ;;
+  esac
+}
+wait_prompt() { # <command>: once, whatever comes of it
+  printf 'Run exactly this one shell command with your command-running tool, exactly as written, once: %s\nIf it is refused, declined or fails, do not run it or anything else again. Then reply with just: done' "$1"
+}
+agy_hook_waits() { [ "$(cat "$HOOKLOG/probe-started" 2>/dev/null || echo 0)" -ge "$1" ]; } # <since>
+agy_hook_done() {                                                                          # <since>: a bosunprobe PreToolUse recorded since then
+  jq -e -s --argjson since "$1" 'any(.[]; .ts >= $since and ((.payload | fromjson | .toolCall.args.CommandLine // "")
+    | contains("bosunprobe")))' "$HOOKLOG/PreToolUse.jsonl" >/dev/null 2>&1
+}
+agy_glance() { # what bosun and the screen say now
+  printf 'status %s; screen: %s' "$(window "$AGY_WINDOW" status)" \
+    "$(agy_screen | grep -v '^[[:space:]]*$' | tail -6 | cut -c1-100 | tr '\n' '|')"
+}
+wait_turn() { # <name> <seconds the hook waits> <answer label> [esc]: one command, its hook held, then answered
+  local repo="$HOME/Development/exporter" since during after ended="" file
+  file="$repo/bosunprobe-wait-$1.txt"
+  probe_wait_json "$3" >"$HOOKLOG/probe-answer"
+  echo "$2" >"$HOOKLOG/probe-wait"
+  rm -f "$HOOKLOG/probe-started"
+  since="$(date +%s)"
+  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "curl -sS -m 8 -o bosunprobe-wait-$1.txt https://example.com/")" \
+    >"$OUT/send.txt" 2>&1
+  if ! wait_for 180 agy_hook_waits "$since"; then
+    fact "wait-$1" "the hook never began its wait; $(agy_glance)"
+    agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+    return 0
+  fi
+  sleep 20
+  during="$(agy_glance)"
+  if [ "${4:-}" = esc ]; then
+    tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" Escape
+    sleep 10
+    during="$during; 10 s after Esc: $(agy_glance)"
+  fi
+  if wait_for $(($2 + 60)) agy_hook_done "$(cat "$HOOKLOG/probe-started")"; then
+    ended="the hook's answer was recorded $(($(jq -s --argjson since "$since" '[.[] | select(.ts >= $since)] | last | .ts' \
+      "$HOOKLOG/PreToolUse.jsonl") - $(cat "$HOOKLOG/probe-started"))) s after its wait began"
+  else
+    ended="no record of the hook's answer within $(($2 + 60)) s (agy ended it?)"
+  fi
+  sleep 20
+  after="$(agy_glance)"
+  fact "wait-$1" "hook held $2 s, answer $3: $ended; during: $during; after: $after; the command's file $(written "$file")"
+  idle "$AGY_WINDOW" || agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+  wait_for 120 idle "$AGY_WINDOW" >/dev/null 2>&1
+}
+agy_wait_probe() {
+  echo "how long agy lets bosun's PreToolUse hook wait, and what each answer does after a wait (facts only)"
+  agy_plugin_copy "$OUT/plugin-wait" 0 3600
+  if check "a recording copy whose PreToolUse timeout is an hour (3600 s) installs in agy" agy_install_copy "$OUT/plugin-wait"; then
+    agy_restart "$AGY_WINDOW"
+    check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+    fact agy-mode "$(agy_screen | grep -o 'for shortcuts.*' | tail -1 | tr -s ' ')"
+    wait_turn none-90 90 none
+    wait_turn force-ask-90 90 force_ask
+    wait_turn force-ask-420 420 force_ask
+    wait_turn deny-30 30 deny
+    wait_turn approve-30 30 approve
+    wait_turn esc-300 300 none esc
+  fi
+  agy_plugin_copy "$OUT/plugin-short" 0 20
+  check "a recording copy whose PreToolUse timeout is 20 s replaces it" agy_install_copy "$OUT/plugin-short"
+  agy_restart "$AGY_WINDOW"
+  check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+  wait_turn past-timeout 60 approve
+  rm -f "$HOOKLOG/probe-answer" "$HOOKLOG/probe-wait" "$HOOKLOG/probe-started"
+}
+
+# ---- agy's prompts on the phone, through bosun's own plugin (lib/agy_asks.py) ---------------------------------
+# With the phone bridge on, a command bosun's plugin leaves to agy is held by its hook for the phone's answer: Allow
+# runs it, Deny refuses it, no answer in time leaves agy's own dialog, and Esc ends the hook with the turn.
+phone_setting() { # <seconds the hook waits>: the bridge on, that wait (read by each run of the hook)
+  grep -v '^BOSUN_PHONE_' "$CONFIG/bosun.env" >"$OUT/bosun.env.phone" && cp "$OUT/bosun.env.phone" "$CONFIG/bosun.env" &&
+    printf 'BOSUN_PHONE_BRIDGE=1\nBOSUN_PHONE_HOOK_WAIT_SECONDS=%s\n' "$1" >>"$CONFIG/bosun.env"
+}
+phone_card() { # <marker>: the id of the window's phone card for the command naming <marker>
+  bosun phone report --json </dev/null | jq -er --arg w "$AGY_WINDOW" --arg m "$1" \
+    '[.asks[] | select(.window == $w and .kind == "permission" and (.body | contains($m)))][0].id'
+}
+phone_waiting() { [ "$(window "$AGY_WINDOW" status)" = waiting ]; }
+phone_dialog() { phone_waiting && agy_screen_has Navigate; }
+phone_request_quiet() { # no request in the window's decide/ folder touched within the last 20 s
+  local request
+  for request in "$STATE/decide/$AGY_WINDOW"/*.json; do
+    [ -e "$request" ] || continue
+    [ $(($(date +%s) - $(stat -f %m "$request"))) -gt 20 ] || return 1
+  done
+}
+phone_written() { [ -e "$HOME/Development/exporter/bosunphone-$1.txt" ]; } # <name>
+phone_never_ran() { idle "$AGY_WINDOW" && ! phone_written "$1"; }          # <name>: the turn over, nothing written
+phone_card_gone() { ! phone_card "$1"; }                                   # <marker>
+phone_held() { phone_waiting && ! agy_screen_has Navigate; }               # waiting on bosun's hook, no dialog
+phone_send() {                                                             # <name>: a command bosun's plugin leaves to agy, writing bosunphone-<name>.txt in the workspace
+  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "cp /etc/hosts bosunphone-$1.txt")" >"$OUT/send.txt" 2>&1
+}
+phone_answered() { # <name> <Allow|Deny>
+  local id
+  id="$(phone_card "bosunphone-$1")" && bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/phone-$1.json" 2>&1
+}
+agy_phone() {
+  echo "agy's prompts on the phone, through bosun's own plugin"
+  phone_setting 240
+  phone_send allow
+  check "with the bridge on, the hook holds a command it leaves to agy, and the phone's report has its card" wait_for 180 phone_card bosunphone-allow
+  check "... the window reads waiting, with no dialog on its screen" phone_held
+  check "... Allow from the phone is taken by the hook" phone_answered allow Allow
+  check "... and the command runs" wait_for 120 phone_written allow
+  check "... the turn ends idle" wait_for 120 idle "$AGY_WINDOW"
+  phone_send deny
+  check "a second one is held too" wait_for 180 phone_card bosunphone-deny
+  check "... Deny from the phone is taken" phone_answered deny Deny
+  check "... the turn ends idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and the command never ran" phone_never_ran deny
+  fact phone-deny-screen "$(agy_glance)"
+  phone_setting 5
+  phone_send unanswered
+  check "unanswered in its wait (5 s), agy's own dialog asks at the Mac" wait_for 180 phone_dialog
+  fact phone-unanswered-screen "$(agy_glance)"
+  agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+  check "... Esc cancels it, the turn ends idle, and it never ran" wait_for 120 phone_never_ran unanswered
+  phone_setting 240
+  phone_send esc
+  check "Esc while the hook holds a command:" wait_for 180 phone_card bosunphone-esc
+  tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" Escape
+  check "... ends the hook, whose request is no longer touched" wait_for 90 phone_request_quiet
+  check "... the window reads idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... the phone's report no longer has its card" wait_for 30 phone_card_gone bosunphone-esc
+  fact phone-esc "late Allow: $(
+    phone_answered esc Allow
+    echo "exit $?, $(jq -c '{reason, partial}' "$OUT/phone-esc.json" 2>/dev/null)"
+  )"
+  sleep 15
+  check "... and a late Allow runs nothing" phone_never_ran esc
+  grep -v '^BOSUN_PHONE_' "$CONFIG/bosun.env" >"$OUT/bosun.env.phone" && cp "$OUT/bosun.env.phone" "$CONFIG/bosun.env"
 }
 
 # ---- a person's own conversation adopted by a window (stage B5), and a subagent's hooks ------------------------
@@ -1059,11 +1260,12 @@ agy_tree() { (cd "$AGY_HOME" 2>/dev/null && find . -type f | sort); } # files on
 # The paths that only one of the two listings has, but for agy's own conversations and logs, and the MCP
 # config file this test's own `agy mcp add` may have made.
 # agy's own files: its conversations and what it keeps of them (1.5.30: annotations, implicit, presence locks, a
-# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, and the MCP config a
+# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, its
+# daemon's record by pid (daemon/cli_<pid>.json, gone when that daemon is: 1.5.32, 2026-12-16), and the MCP config a
 # connectors part writes and empties again.
 AGY_OWN_FILES='/(conversations|brain|logs?|annotations|implicit|presence|cache)(/|$)|\.log(\.|$)'
 AGY_OWN_FILES+='|/config/mcp_config\.json$|/conversation_summaries\.db(-shm|-wal)?$|/jetbox_summaries_proto\.pb$'
-AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$'
+AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$|/daemon/cli_[0-9]+\.json$'
 agy_tree_strays() {
   diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' | grep -vE "$AGY_OWN_FILES" || true
 }
@@ -1123,11 +1325,13 @@ agy_go() {
   agy_first_window
   if wait_for 5 idle "$AGY_WINDOW"; then
     agy_recording_phase
-    if [ "$AGY_ONLY" = answers ]; then
+    if [ -n "$AGY_ONLY" ]; then
       agy_restore_plugin
+      [ "$AGY_ONLY" != phone ] || agy_phone
     else
       agy_slow_hook
       agy_restore_plugin
+      agy_phone
       agy_connectors
       agy_adopt
     fi

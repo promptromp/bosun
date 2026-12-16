@@ -240,6 +240,122 @@ Built as: `tests/unit/test_prompt_bridge.py`, `test_claude_bridge.py` (the bindi
 wait on an injected clock), `test_claude_prompts.py` (`TestWrappedQuestions`), `test_phone_answer.py`
 (`TestReasons`, `TestBridge`); the smoke section `phone-bridge`.
 
+## Relaxed commands
+
+(Added 2026-12-16.) An `agy` window has no hook that hands a prompt to the phone yet, so a command `agy` asks
+about waits for someone at the Mac. In a week of real work one window ran 56 distinct `aws` lines, none of which
+bosun's hook answered (what `agy` then asked by itself was not recorded); 37 were one plain command, and 36 of those
+were reads and spot cancels (`ssh` and `bash` ran more often, and no family can cover them). So I may name, per window, families of commands bosun's plugin approves outright
+(`lib/relaxed.py`); the guide is [configuration.md](../configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking).
+
+- **Families are code, the list is mine.** A family names one program (`aws`, or `git` for `git-local`, below) and
+  for `aws` exact (service, verb) rows, each with the options it takes; the CLI's global options are an allowlist (`--profile`, `--region`,
+  `--output`, `--query`, `--color`, `--no-cli-pager`, `--no-paginate`). So an option AWS adds later, an abbreviation
+  (`--endpoint`), `--debug` (which prints credentials), `--endpoint-url` and `--cli-input-*` are all no answer, as
+  is a value holding `file://`, `fileb://`, `http://`, `https://` or `@=` anywhere: the CLI's shorthand reads a
+  file for a key written `Key@=file://...` (`Name@=file:///etc/hosts` did, AWS CLI 2.44), and the global options'
+  values are checked the same way. Verbs that return a secret or write a
+  file (`get-secret-value`, `ssm get-parameter`, `ecr get-login-password`, `ec2 get-password-data`,
+  `describe-instance-attribute`, `s3 cp`, `s3api get-object`) are in no family; neither are `terminate-instances`
+  and S3 writes (decided 2026-12-16: no family for them). `aws-spot` holds `request-spot-instances`, the one row
+  that spends money and takes a launch specification of its own, none of the 36 measured lines: kept in the family
+  whatever its profile (decided 2026-12-16), with a pinned profile (`aws-spot@<profile>`) there for whoever wants
+  one.
+- **Who sets the list.** `BOSUN_RELAXED` in `bosun.env`, or `relaxed:` in a `sessions.yml` entry (`window_list`).
+  Neither is the orchestrator's: `BOSUN_RELAXED` is in `config_change.TERMINAL_ONLY`, `relaxed` is no field `bosun
+  config sessions` writes, `lib/settings.py` (what the phone changes) has no such key, and `lib/guard.py` refuses a
+  Bash command that sets or exports `BOSUN_RELAXED` (an assignment, `env`, `export`, `declare`), so the
+  orchestrator cannot set it for one `bosun launch` either; a window tmux starts gets none of its caller's environment
+  anyway, but `BOSUN_PASSTHROUGH_VARS`. A mere mention (a task's title, a `grep`) passes.
+- **How it reaches the hook.** `bosun launch` (`set_agy_relaxed`, `lib/launch/agy.sh`) reads the window's list,
+  checks it (`relaxed.py check`: a name that is no family stops the launch) and exports it to `agy` as
+  `BOSUN_RELAXED`, which the plugin's PreToolUse hook reads. The command an agent runs cannot change `agy`'s own
+  environment, and one with a variable before it gets no answer. A change applies at the window's next start:
+  the launch fingerprint does not include the list, so neither `bosun update` nor `bosun refresh` restarts a window
+  for it, and taking a family away now means restarting the window.
+- **What it never widens.** `gh` and `bosun` keep their shapes whatever the list; an `aws` family is checked only for
+  a program not among `git`, `gh` and `bosun` and named by its plain name. `git-local` (added 2026-12-16, after a
+  window stalled at `agy`'s dialog on `git bundle create <its scratch folder>/<repo>.bundle HEAD main`) is checked
+  only for a `git` command bosun's own table does not approve, and every verb of it but `bundle` must pass bosun's
+  git rules too (`relaxed.Where.git_rules`), so it is narrower than they are: no push in any form, no merge, reset,
+  rebase or clean, no checkout or switch that drops work (a force, `-B`, `-C`, `--discard-changes`, a path, or a
+  name that is also a path in the folder), no stash dropped or cleared, a pull only `--ff-only`. Its one new verb
+  is `git bundle create|verify|list-heads`: refs by plain names, `HEAD`, `--all`, `--branches` or `--tags`, the file
+  a plain `*.bundle`, no symlink, in a folder that resolves under the window's folder or its conversation's
+  scratch folder (`brain/<id>/scratch`, by the payload's `conversationId` and `rootConversationId`, of agy's id
+  shape, under bosun's own `CLI_HOME`), with no hidden folder below either. In a chain, the scratch folder only:
+  git writes a bundle through a symlink at its path (2.54), and a switch or pull earlier in the chain could put one
+  in the window's folder after the hook looked (a tracked symlink `acme.bundle` to `~/.zshrc`), while no git
+  command of the window touches the scratch folder. On real `agy` 1.5.32 (the live run's `gitlocal` probe,
+  2026-12-16), with `git-local` named: `git status && git bundle create <scratch>/exporter.bundle HEAD` and the
+  bundle's `git bundle verify` ran with `BypassSandbox`, no dialog, and the bundle verified; a bundle beside the
+  window's folder got no answer and was `agy`'s to ask about. No list lets a window push to main,
+  force-push or merge (`PreToolUseRelaxedTest` runs every hook test again with every family on). Every relaxed
+  command still has its program resolve outside the workspaces (`program_is_trusted`).
+- **Chains.** A chain of commands joined by `&&` or `;` alone (`plain_chain`: no `||`, pipe, `&`, redirection,
+  group or substitution, nothing hidden before a name) is approved only when every command of it is a git
+  family's (`relaxed_allowed`, git-local's), never an `aws` family's (made for a command alone, as 275 decided)
+  and never a command of bosun's own table, which approves a push, a merge or a
+  reset alone because what ran before it in the same line could change what its approval read. In a chain
+  `git checkout` asks too (`Where.chained`): a stash pop or a pull before it could make a name a path, which a
+  checkout restores over the work tree's changes; `git switch` takes only branches. A command alone goes by
+  bosun's table or the families (`command_allowed`).
+- **A pinned profile.** `aws-spot@<profile>` holds only when the command names exactly `--profile <profile>`
+  itself; the window's default (its `AWS_PROFILE`, its config) is no part of what the hook reads.
+- **What it does not do.** Pipes, redirections and chains with a command of no git family still ask, and so do
+  `ssh` (asked about more often than `aws`), `scp`, `bash` scripts and `make`: no family can say what those run. For
+  them the way on is the phone ([agy's prompts on the phone](#agys-prompts-on-the-phone)), not a wider list. Claude
+  Code and Codex windows do not read the list.
+
+## agy's prompts on the phone
+
+(Added 2026-12-16, plugin 1.1.0, `lib/agy_asks.py`.) `agy` has no PermissionRequest hook: its dialog comes after
+bosun's PreToolUse hook has answered, so while that hook runs no key the phone could send has anything to reach,
+and keys after it would race me at the Mac. So the hook asks first. While the phone relay is on
+(`BOSUN_PHONE_BRIDGE`, as for Claude Code), a command bosun's checks leave to `agy` is asked of the phone before
+`agy` shows anything:
+
+- **The request.** The hook writes a request in the same decision bridge (`decide/<window>/<call id>.json`,
+  `prompt_bridge.request`, keyed by `toolCall.id`) with the command, its folder and when it began, touches its
+  heartbeat and waits for an answer file, exactly as `bosun hook decide` does.
+- **How long.** At most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (900 by default, 15 minutes: decided 2026-12-16), and
+  never past the plugin's own timeout less a minute: the plugin's PreToolUse handler now has a timeout of an hour
+  (`TOOL_HOOK_TIMEOUT_SECONDS`) and passes it to the hook as `BOSUN_HOOK_TIMEOUT`. The relay off, the wait is 0 and nothing changes.
+- **The window reads waiting** while the request's heartbeat is fresh (`agy_state.settle` asks
+  `agy_asks.hook_waits`), though `agy`'s own status says busy and its screen shows the command running. The
+  status file names the request (`deciding`), and the phone's report gets the card from `agy`'s ask reader
+  (`Profile.asks`, `agy_asks.READER`): "<window> asks to run a command", the command, Allow and Deny.
+- **The answers.** Allow is `auto_approve` without lifting the sandbox (`agy_safe.KEEP_SANDBOX`): the command runs
+  once, as written, sandboxed where `agy` sandboxes it. Deny is `deny` with "Declined from the phone.", which `agy`
+  shows the model. `phone answer` hands either through the hook alone (`phone_answer.hook_steps`): an `agy`
+  reader has no keys, and a text answer is refused (`text-refused`), since `agy` has no way to take one with a
+  refusal.
+- **Never an approval the phone did not give.** The wait over, the turn ended (Esc, the window's Stop), a fault
+  anywhere: the hook answers nothing and `agy` shows its own dialog, as before; the request is removed in a
+  `finally`. A late answer finds no request and is `gone`.
+- **Not carded, straight to `agy`'s dialog:** a subagent's command (`rootConversationId` not the window's), one that
+  names `git`, `gh` or `bosun` anywhere (their hard limits stay at the Mac), and one the phone could not show whole
+  (over 2,000 characters, or changed by redaction). A window with nothing on screen to read (no status file, no
+  `BOSUN_WINDOW`) waits for nothing.
+
+The live run on `agy` 1.5.32 (`tests/sandbox.sh mac live agy` with `BOSUN_SANDBOX_AGY_ONLY=waits`, its facts
+`wait-*`) held the hook for each answer and read what `agy` did meanwhile and after:
+
+- **While the hook waits**, `agy`'s status says busy and its screen shows the command running ("Running
+  command..."), with no dialog, for 90, 300 and 420 s alike: so the window's `waiting` comes from the request's
+  heartbeat, never from the screen.
+- **No answer after a wait** (none, after 90 s): `agy`'s own dialog, all four choices, as with no wait. So the
+  fallback is the empty answer. `force_ask` after 90 or 420 s showed a dialog too, with only Yes and No: not used,
+  since it would take away the choices I have at the Mac today.
+- **Deny after 30 s**: the command refused ("failed"), its file not written. **auto_approve after 30 s**: it ran.
+- **Esc during the wait**: the turn was interrupted at once, the command not run, and the hook never got to answer:
+  `agy` ended it. So its `finally` may not run: the window reads `waiting` for up to `FRESH_SECONDS` (15 s) more,
+  until the heartbeat is stale, then idle from its screen; the request is left behind, and the next request in that
+  window prunes it after an hour (`prompt_bridge.prune`); a late answer from the phone is `gone`.
+- **A hook past its timeout** (20 s, holding 60): ended, and `agy` showed its own dialog. A timeout of 3600 s was
+  taken (the 420 s wait ran under it). So the hook's own deadline, a minute short of the timeout, is what ends a wait
+  that nobody answers, and `agy`'s timeout ends it only if bosun's code hangs: either way, the dialog.
+
 ## Limits as built
 
 - **A Bash call refused at the Mac and tried again** in the same turn may leave the first PreToolUse with no end

@@ -13,15 +13,18 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
+import agy_asks
 import agy_index
 import agy_safe
 import agy_state
+import prompt_bridge
+import relaxed
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +36,9 @@ APPROVAL = '{"decision":"auto_approve","overwrite":{"BypassSandbox":true}}'
 
 def payload(name: str, **changes: Any) -> dict[str, Any]:
     return {**json.loads((HOOKS / f"{name}.json").read_text()), **changes}
+
+
+CONVERSATION = "9dc2bdd8-ac7e-40ae-9a75-298c3ac5c91a"  # the recorded payload's conversation
 
 
 def command_payload(command: str) -> dict[str, Any]:
@@ -61,9 +67,15 @@ class PluginFilesTest(unittest.TestCase):
         self.assertEqual(list(hooks), ["bosun"])
         self.assertEqual(set(hooks["bosun"]), set(agy_state.HOOKS.events))
         self.assertEqual(hooks["bosun"]["PreToolUse"][0]["matcher"], "run_command")
-        for _event, handler in handlers():
+        for event, handler in handlers():
             self.assertEqual(handler["type"], "command")
-            self.assertEqual(handler["timeout"], 30)
+            if event == "PreToolUse":  # it may hold a command for the phone (lib/agy_asks.py)
+                timeout = agy_state.TOOL_HOOK_TIMEOUT_SECONDS
+                self.assertEqual(handler["timeout"], timeout)
+                self.assertIn(f"; BOSUN_HOOK_TIMEOUT={timeout} exec ", handler["command"])
+            else:
+                self.assertEqual(handler["timeout"], 30)
+                self.assertNotIn("BOSUN_HOOK_TIMEOUT", handler["command"])
 
     def test_every_hook_is_silent_outside_a_bosun_window(self) -> None:
         self.assertEqual(len(handlers()), 4)
@@ -1059,6 +1071,242 @@ class PreToolUseTest(HookCase):
         self.assert_no_answer("gh pr merge 5", "gh pr merge 5 --squash", "gh pr close 5", "gh pr ready 5")
         self.assert_no_answer("gh pr reopen 5", "gh issue close 7")
 
+    # How agy wrote a window's report on 2026-12-15 (fiction, same shape): bosun by its full path, one option
+    # a line with a continuation, and a dollar in the text escaped inside double quotes. agy's dialog asked.
+    REPORT = (
+        "{bosun} ledger report task:2026-01-05/abc123 \\\n"
+        '  --summary "Merged #12-#14 (make check 1,267 passed). Idle at \\$0/h & {{a,b}}/ \\"done\\"." \\\n'
+        '  --open "(1) next run ~\\$1.40; OR (2) the board listing" \\\n'
+        "  --ci green"
+    )
+
+    def test_a_report_as_agy_writes_it_is_approved(self) -> None:
+        self.assert_approved(
+            self.REPORT.format(bosun=self.bin / "bosun"),
+            self.REPORT.format(bosun="bosun"),
+            'bosun ledger note task:x --text "line one\nline two"',
+            "bosun ledger note task:x --text 'kept as written: \\\n'",
+        )
+
+    def test_bosun_by_its_hook_command_is_bosun(self) -> None:
+        """The install link the window's hooks run (BOSUN_HOOK_CMD) is bosun too, found on PATH or not."""
+        (self.root / "install").mkdir()
+        link = self.plant_program(self.root / "install", "bosun")
+        self.assertEqual(
+            self.answer("PreToolUse", self.body(f"{link} ledger list"), BOSUN_HOOK_CMD=str(link)), APPROVAL
+        )
+        self.assert_no_answer(f"{link} ledger list")  # the default BOSUN_HOOK_CMD names another file
+
+    def test_another_bosun_by_path_gets_no_answer(self) -> None:
+        """Only the very file of bosun's command: not a copy, not a link in the workspace, never git or gh by
+        a path."""
+        (self.root / "copy").mkdir()
+        copy = self.plant_program(self.root / "copy", "bosun")
+        (self.work / "bin").mkdir()
+        planted = self.work / "bin" / "bosun"
+        planted.symlink_to(self.bin / "bosun")
+        self.assert_no_answer(
+            f"{copy} ledger list",
+            f"{planted} ledger list",
+            f"{self.bin}/../bin/bosun-x ledger list",
+            f"{self.bin / 'git'} status",
+            f"{self.bin / 'gh'} pr view 5",
+            "./bosun ledger list",
+            f"{self.bin / 'bosun'} ledger approve x --quote e",
+        )
+
+    def test_relaxed_commands_only_with_the_windows_list(self) -> None:
+        """A family I named for the window (BOSUN_RELAXED, from its launch) is approved, the sandbox lifted;
+        without it, or with a name that is no family, the same command is left to agy."""
+        self.plant_program(self.bin, "aws")
+        read = "aws --profile acme-dev ec2 describe-instances --query 'Reservations[]' \\\n --output text"
+        cancel = "aws ec2 cancel-spot-instance-requests --spot-instance-request-ids sir-00000001"
+        self.assertEqual(self.answer("PreToolUse", self.body(read), BOSUN_RELAXED=""), "")
+        self.assertEqual(self.answer("PreToolUse", self.body(read), BOSUN_RELAXED="aws-read"), APPROVAL)
+        self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-read"), "")
+        self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-spot"), APPROVAL)
+        self.assertEqual(self.answer("PreToolUse", self.body(read), BOSUN_RELAXED="aws-read,aws-admin"), "")
+        for command in [
+            f"{read} | head",
+            f"{cancel} && git push origin main",
+            f"AWS_PROFILE=acme-prod {cancel}",
+            f"/usr/local/bin/{cancel}",  # by a path: no program bosun knows by name
+            "aws ec2 terminate-instances --instance-ids i-0000000000000001",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(
+                    self.answer("PreToolUse", self.body(command), BOSUN_RELAXED="aws-read,aws-spot"), ""
+                )
+        planted = self.plant_program(self.work, "aws")  # an aws the agent put first on PATH: never trusted
+        with mock.patch.dict(os.environ, {"PATH": f"{planted.parent}{os.pathsep}{os.environ['PATH']}"}):
+            self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-spot"), "")
+
+    def test_git_never_throws_work_away(self) -> None:
+        """My decision (2026-12-16): bosun's table leaves to agy what throws uncommitted work or a stash away,
+        so agy asks: reset --hard, a checkout that forces, resets a branch or restores a path, its switch
+        equivalents, and a stash dropped or cleared. The same commands without that are still approved."""
+        (self.work / "src").mkdir()
+        self.assert_no_answer(
+            "git reset --hard",
+            "git reset --hard origin/main",
+            "git reset --har HEAD",  # as git abbreviates it
+            "git checkout -f main",
+            "git checkout --force main",
+            "git checkout -qf main",
+            "git checkout -B feature",
+            "git checkout -B feature origin/main",
+            "git checkout -- src",
+            "git checkout main -- src/a.py",
+            "git checkout src",  # a path: restored over the work tree's changes
+            "git checkout .",
+            "git switch -f main",
+            "git switch --discard-changes main",
+            "git switch -C feature",
+            "git switch --force-create feature",
+            "git stash drop",
+            "git stash drop stash@{1}",
+            "git stash clear",
+        )
+        self.assert_approved(
+            "git reset",
+            "git reset main",
+            "git reset --soft main",
+            "git checkout main",
+            "git checkout -b fix",
+            "git switch main",
+            "git switch -c fix",
+            "git stash",
+            "git stash pop",
+            "git stash list",
+        )
+
+    def git_local(self, command: str, **changes: Any) -> str:
+        families = "aws-read,aws-spot,git-local"  # git-local with the others, which never widen a chain
+        return self.answer("PreToolUse", {**self.body(command), **changes}, BOSUN_RELAXED=families)
+
+    def scratch(self, conversation: str = CONVERSATION) -> Path:
+        folder = agy_state.CLI_HOME / "brain" / conversation / "scratch"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def test_git_local_bundles_and_chains_only_with_the_windows_list(self) -> None:
+        """The two things bosun's own git table never approves, a bundle and a chain: approved with git-local
+        named for the window, the sandbox lifted; left to agy without it."""
+        bundle = f"git bundle create {self.scratch()}/acme-main.bundle HEAD main"
+        chain = f"git fetch origin && git switch main && git pull --ff-only; {bundle}"
+        for command in (bundle, f"git bundle verify {self.scratch()}/acme-main.bundle", chain):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer("PreToolUse", self.body(command), BOSUN_RELAXED=""), "")
+                self.assertEqual(self.answer("PreToolUse", self.body(command), BOSUN_RELAXED="aws-read"), "")
+                self.assertEqual(self.git_local(command), APPROVAL)
+
+    def test_git_local_writes_a_bundle_only_in_the_window_or_its_conversations_scratch(self) -> None:
+        other = self.scratch("00000000-0000-0000-0000-000000000002")
+        self.assertEqual(self.git_local(f"git bundle create {other}/x.bundle HEAD"), "")
+        subagent = {
+            "conversationId": "00000000-0000-0000-0000-000000000003",
+            "rootConversationId": CONVERSATION,
+        }
+        self.assertEqual(
+            self.git_local(f"git bundle create {self.scratch()}/x.bundle HEAD", **subagent), APPROVAL
+        )
+        unshaped = self.scratch("..")  # no conversation's id: CLI_HOME/brain/../scratch is no place of its
+        self.assertEqual(
+            self.git_local(f"git bundle create {unshaped}/x.bundle HEAD", conversationId=".."), ""
+        )
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.work / "out").symlink_to(outside)
+        for command in (
+            f"git bundle create {self.root}/x.bundle HEAD",
+            "git bundle create out/x.bundle HEAD",
+            "git bundle create ~/x.bundle HEAD",
+            "git bundle create $HOME/x.bundle HEAD",
+            "git bundle create - HEAD",
+            "git bundle create x.bundle HEAD > x.txt",
+            "git bundle create x.bundle main..feature",
+            "git bundle create x.bundle refs/remotes/origin/main",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.git_local(command), "")
+
+    def test_git_local_chains_pass_only_when_every_part_does(self) -> None:
+        self.plant_program(self.bin, "aws")
+        self.assertEqual(self.git_local("aws sts get-caller-identity"), APPROVAL)  # alone: aws-read's
+        self.assertEqual(self.git_local("git status; git log -3 && git diff"), APPROVAL)
+        into_scratch = f"git switch main && git bundle create {self.scratch()}/x.bundle HEAD"
+        self.assertEqual(self.git_local(into_scratch), APPROVAL)
+        for command in (
+            "git fetch origin && git push origin feature",
+            "git checkout main && git merge feature",
+            "git status; git reset --hard",  # alone, bosun's own table approves it; in a chain, never
+            "git status && git checkout -f main",
+            "git stash && git stash drop",
+            "git pull origin main && git status",
+            "git status && gh pr list",
+            "git status && bosun ledger list",
+            "git status && ls",
+            "git status || git log",
+            "git status && git log | cat",
+            "git status;",
+            "; git status",
+            "git status && FOO=1 git log",
+            "git status && git -C .. log",
+            "git checkout docs && git status",
+            # git writes a bundle through a symlink at its path, which the checkout could put there first
+            "git switch main && git bundle create x.bundle HEAD",
+            # a stash pop or a pull could make a name a path, which a checkout would then restore
+            "git stash pop && git checkout docs",
+            "git status && git checkout main",
+            # the aws families are for a command alone, whatever else the list names
+            "aws sts get-caller-identity && aws sts get-caller-identity",
+            "aws sts get-caller-identity && git status",
+            "git status && aws sts get-caller-identity",
+            "git bundle create x.bundle HEAD; git status",
+        ):
+            with self.subTest(command=command):
+                if command.startswith("git checkout docs"):
+                    (self.work / "docs").mkdir(exist_ok=True)
+                self.assertEqual(self.git_local(command), "")
+
+    def test_git_local_changes_nothing_bosuns_own_table_answers(self) -> None:
+        """Push, gh and bosun, and every git command alone that bosun's table answers: the same answer with
+        git-local named as without it."""
+        for command in (
+            "git push origin feature",
+            "git push origin main",
+            "git push -f origin feature",
+            "git push origin feature:main",
+            "git merge main",
+            "git reset --hard",
+            "git checkout -f main",
+            "git stash drop",
+            "git clean -fd",
+            "gh pr view 5",
+            "gh pr merge 5",
+            "bosun ledger list",
+            "bosun send repo hi",
+        ):
+            with self.subTest(command=command):
+                without = self.answer("PreToolUse", self.body(command), BOSUN_RELAXED="")
+                self.assertEqual(self.git_local(command), without)
+
+    def test_continuations_and_escapes_stay_narrow(self) -> None:
+        """A continuation outside quotes is dropped as the shell drops it; any other backslash, an escape but
+        `\\$`, `\\"` and `\\\\` inside double quotes, and a bare newline outside quotes get no answer."""
+        self.assert_approved("git \\\n  status", 'bosun ledger note x --text "a\\\\b"')
+        self.assert_no_answer(
+            'bosun ledger note x --text "a\\" ; rm -rf x ; echo "b"',
+            'bosun ledger note x --text "\\\\$HOME"',
+            'bosun ledger note x --text "$HOME"',
+            'bosun ledger note x --text "\\`id\\`"',
+            'bosun ledger note x --text "a\\nb"',
+            "bosun ledger list \\\n; git push origin main",
+            "bosun ledger list\ngit push origin main",
+            "bosun ledger list \\",
+            "git status \\ x",
+        )
+
     def test_bosun_ledger_never_approves_a_proposal(self) -> None:
         self.assert_no_answer(
             "bosun ledger approve x --quote e",
@@ -1203,8 +1451,9 @@ class PreToolUseTest(HookCase):
             "{ git log; }",
             "! git log",
             "time git log",
-            "git log \\\ncurl x",
+            "git log \\\n; curl x",
         )
+        self.assert_approved("git log \\\ncurl x")  # a continuation: the shell runs `git log curl x`
 
     def test_a_pipe_gets_no_answer(self) -> None:
         self.assert_no_answer("git log --oneline | head -3", "gh pr list | gh pr view 5")
@@ -1243,6 +1492,118 @@ class PreToolUseTest(HookCase):
         self.assertEqual(self.answer("PreToolUse", body), "")
         self.assertEqual(self.answer("PreToolUse", {"toolCall": "git status"}), "")
         self.assertEqual(self.answer("PreToolUse", {}), "")
+
+
+class PhoneAskTest(HookCase):
+    """A command bosun's checks leave to agy, asked of the phone first while the relay is on
+    (lib/agy_asks.py): the window reads waiting while the hook waits, and only the phone's yes approves."""
+
+    PHONE: ClassVar[dict[str, str]] = {"BOSUN_PHONE_HOOK_WAIT": "300", "BOSUN_HOOK_TIMEOUT": "3600"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.state = self.root / "state"
+        self.waits: list[tuple[str, Any]] = []  # (what settle said, deciding) at each wait
+        self.decision: agent_files.Decision | None = agent_files.Decision("yes")
+        agy_state.write_status("repo-conv", status="busy", statusUpdatedAt=1000, conversationId=CONVERSATION)
+        patcher = mock.patch.object(prompt_bridge, "wait", self.wait)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def wait(self, ports: agy_asks.Waiting, seconds: float) -> agent_files.Decision | None:
+        status = agy_state.read_status("repo-conv")
+        self.waits.append((agy_state.settle("repo-conv", status)[0], status.get("deciding")))
+        self.assertEqual((ports.call.window, ports.call.session, seconds), ("repo", CONVERSATION, 300.0))
+        self.assertTrue(ports.still_asked())
+        return self.decision
+
+    def ask(self, command: str = "curl -sS https://example.com/", **changes: Any) -> str:
+        body = command_payload(command)
+        body.update({"cwd": str(self.root), "workspacePaths": [str(self.root)], **changes})
+        return self.answer("PreToolUse", body, **self.PHONE)
+
+    def test_the_phones_yes_and_no(self) -> None:
+        self.assertEqual(self.ask(), agy_safe.KEEP_SANDBOX)
+        self.assertEqual(self.waits, [("waiting", {"window": "repo", "key": "call_15515823327979401454"})])
+        self.decision = agent_files.Decision("no")
+        self.assertEqual(json.loads(self.ask())["decision"], "deny")
+        status = agy_state.read_status("repo-conv")
+        self.assertEqual((status["askedAt"], status.get("deciding")), (1234, None))
+        self.assertEqual(agy_state.settle("repo-conv", status)[0], "busy")  # the request went with the hook
+        self.assertEqual(list((self.state / "decide" / "repo").glob("*.json")), [])
+
+    def test_no_answer_is_agys_dialog(self) -> None:
+        self.decision = None
+        self.assertEqual(self.ask(), "")
+        self.assertEqual(len(self.waits), 1)
+
+    def test_what_is_never_asked(self) -> None:
+        cases: dict[str, tuple[str, dict[str, Any], dict[str, str]]] = {
+            "relay off": ("curl -sS https://example.com/", {}, {"BOSUN_PHONE_HOOK_WAIT": "0"}),
+            "an older plugin": ("curl -sS https://example.com/", {}, {"BOSUN_HOOK_TIMEOUT": ""}),
+            "git": ("git push --force origin main", {}, {}),
+            "a subagent": ("curl -sS https://example.com/", {"rootConversationId": "another"}, {}),
+            "a secret": (
+                "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuv' https://x.example/",  # gitleaks:allow
+                {},
+                {},
+            ),
+            "no call id": (
+                "curl -sS https://example.com/",
+                {
+                    "toolCall": {
+                        "name": "run_command",
+                        "args": {"CommandLine": "curl -sS https://example.com/"},
+                    }
+                },
+                {},
+            ),
+        }
+        for name, (command, changes, env) in cases.items():
+            with self.subTest(name):
+                body = command_payload(command)
+                body.update({"cwd": str(self.root), "workspacePaths": [str(self.root)], **changes})
+                self.assertEqual(self.answer("PreToolUse", body, **{**self.PHONE, **env}), "")
+        self.assertEqual(self.waits, [])
+
+    def test_what_bosun_approves_never_waits(self) -> None:
+        self.assertEqual(self.ask("ls"), agy_safe.KEEP_SANDBOX)
+        self.assertEqual(self.waits, [])
+
+    def test_a_fault_while_waiting_answers_nothing_and_leaves_no_note(self) -> None:
+        def broken(_ports: agy_asks.Waiting, _seconds: float) -> None:
+            raise OSError("disk gone")
+
+        with mock.patch.object(prompt_bridge, "wait", broken), self.assertRaises(OSError):
+            self.ask()  # hook.py's agent_hook prints nothing for it: agy's own dialog
+        self.assertIsNone(agy_state.read_status("repo-conv").get("deciding"))
+
+    def test_the_turn_ending_ends_the_wait(self) -> None:
+        def ended(ports: agy_asks.Waiting, _seconds: float) -> None:
+            agy_state.write_status("repo-conv", status="idle")
+            self.assertFalse(ports.still_asked())
+
+        with mock.patch.object(prompt_bridge, "wait", ended):
+            self.assertEqual(self.ask(), "")
+
+    def test_its_shell_ending_ends_the_wait(self) -> None:
+        # agy ends a waiting hook at Esc; this process, its shell's child, is then another's (launchd's).
+        def orphaned(ports: agy_asks.Waiting, _seconds: float) -> None:
+            self.assertTrue(ports.still_asked())
+            with mock.patch.object(os, "getppid", return_value=1):
+                self.assertFalse(ports.still_asked())
+
+        with mock.patch.object(prompt_bridge, "wait", orphaned):
+            self.assertEqual(self.ask(), "")
+
+
+class PreToolUseRelaxedTest(PreToolUseTest):
+    """Every test of PreToolUseTest again with every family of relaxed commands named for the window: git, gh
+    and bosun keep their shapes (no push to main, no force push, no merge), whatever the list."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.env["BOSUN_RELAXED"] = ",".join(relaxed.FAMILIES)
 
 
 class RealGitCase(HookCase):

@@ -1498,7 +1498,12 @@ def cmd_transition(args: argparse.Namespace) -> str:
         note = check_open_outreach(ledger, item, args.state, args.note, args.force_open_outreach)
         outcome = transition_item(item, args.state, note, args.evidence, fields)
         outcome += close_review_outreach(ledger, item, args.state) + drop_decisions(ledger, item, args.state)
-        return outcome + link_merged_into(ledger, item, args.state, args.note) + applied_hint(ledger, item)
+        return (
+            outcome
+            + link_merged_into(ledger, item, args.state, args.note)
+            + applied_hint(ledger, item)
+            + settled_producer_hints(ledger, item)
+        )
 
 
 def check_open_outreach(ledger: Ledger, item: Item, target: str, note: str, force: bool) -> str:
@@ -1613,6 +1618,41 @@ def link_merged_into(ledger: Ledger, item: Item, target: str, note: str) -> str:
     lineage.add_link(item, new)
     record(item, "linked", f"{rel} {other}")
     return f"; linked {item['id']} {rel} {other}"
+
+
+def settled_producer_hints(ledger: Ledger, item: Item) -> str:
+    """When <item> landed (a PR merged): each delegated task that produced it, now that all it
+    produced has landed and nothing it waits on is open, and the command that closes it."""
+    if item["state"] not in tickets.LANDED_STATES.get(item["kind"], set()):
+        return ""
+    items, index = ledger["items"], Index.of(ledger["items"])
+    producers = (
+        items[link.source] for link in index.into(item["id"], lineage.PRODUCES) if link.source in items
+    )
+    return "".join(settle_task_line(ledger, index, task, item) for task in producers)
+
+
+def settle_task_line(ledger: Ledger, index: Index, task: Item, landed: Item) -> str:
+    """The next: line that closes <task> now that <landed> landed, or "" while it may not close."""
+    if (
+        task["kind"] != TASK_KIND
+        or task["state"] != "delegated"
+        or not landed_products(ledger["items"], index, task["id"])
+    ):
+        return ""
+    waits = [*open_outreach(ledger, task["id"]), *open_decisions(ledger["items"], task["id"])]
+    waits += lineage.open_blockers(ledger["items"], index, task["id"], is_open)
+    if waits:
+        names = ", ".join(w["id"] for w in waits)
+        return f"\nnote: all {task['id']} produced has landed, but it still waits on {names}"
+    evidence = landed["url"] or landed["id"]
+    command = (
+        f"bosun ledger transition '{task['id']}' done --note 'all it produced landed' "
+        f"--evidence {shlex.quote(evidence)}"
+    )
+    left = (task.get("report") or {}).get("open")
+    caution = f" (its last report left open: {left}; close it once that is settled)" if left else ""
+    return f"\nnext: all {task['id']} produced has landed{caution}: {command}"
 
 
 def needs_work_hint(ledger: Ledger, item: Item) -> bool:
@@ -3494,7 +3534,17 @@ def cmd_decide(args: argparse.Namespace) -> str:
         ledger["items"][decision_id] = item
         if args.parent:
             record(ledger["items"][args.parent], "decision", f"{decision_id}: {args.subject}")
+    emit_decision(decision_id, asked, args.parent)
     return f"{decision_id}\n{decisions.asked(decision_id)}"
+
+
+def emit_decision(decision_id: str, asked: decisions.Question, parent: str | None) -> None:
+    """The decision's event: the orchestrator learns of it as soon as the phone does, with or without a
+    report, so both list it among what waits on me."""
+    on = f" (on {parent})" if parent else ""
+    options = f"options: {decisions.options_text(asked.options, asked.recommended)}"
+    detail = options + (f"; details: {asked.details}" if asked.details else "")
+    emit("decision", decision_id, summary=f"{asked.subject}{on}", detail=detail)
 
 
 def get_decision(ledger: Ledger, decision_id: str) -> Item:
@@ -4451,11 +4501,18 @@ def task_hints(items: dict[str, Item], index: Index, item: Item) -> list[str]:
 
 
 def landed_task_hint(items: dict[str, Item], index: Index, task_id: str) -> list[str]:
-    produced = [items[link.target] for link in index.out(task_id, lineage.PRODUCES) if link.target in items]
-    landed = [p for p in produced if p["state"] in tickets.LANDED_STATES.get(p["kind"], set())]
-    if not landed or any(is_open(p) for p in produced):
+    landed = landed_products(items, index, task_id)
+    if not landed:
         return []
     return [f"all {task_id} produced has landed ({landed[0]['id']}): transition it to done"]
+
+
+def landed_products(items: Mapping[str, Item], index: Index, item_id: str) -> list[Item]:
+    """What <item_id> produced that landed (a PR merged, a task done), once nothing it produced is
+    still open; [] while something is, or when nothing landed."""
+    produced = [items[link.target] for link in index.out(item_id, lineage.PRODUCES) if link.target in items]
+    landed = [p for p in produced if p["state"] in tickets.LANDED_STATES.get(p["kind"], set())]
+    return [] if any(is_open(p) for p in produced) else landed
 
 
 def tracked_tickets(index: Index, item_id: str) -> list[str]:

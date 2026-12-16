@@ -228,6 +228,62 @@ keeps, how many it switches off, and what it keeps for its connectors. An instal
 alert keep the Slack plugin their Slack server may come from). More:
 [design/connectors.md](design/connectors.md#plugins).
 
+### Relaxed commands: what an agy window runs without asking
+
+An `agy` window asks you before each command outside bosun's own list (`git`, `gh` and `bosun` in the shapes its
+tasks need), and a window whose question nobody answers waits. For commands you are happy to let a window run
+unasked, name a family of them for that window. (With the [phone relay](phone-app.md#the-relay) on, such a command
+is first asked on your phone, for up to `BOSUN_PHONE_HOOK_WAIT_SECONDS`, 900 by default; unanswered, `agy`'s own
+dialog asks at the Mac.) A family is a fixed list in bosun's code, exact verbs and the options each may take:
+
+| Family | What the window may run without asking |
+|---|---|
+| `aws-read` | AWS reads that return no secret and write no file: EC2's instances, spot prices and requests, instance types, subnets, key pairs, zones, regions, images, security groups, VPCs and volumes, `ec2 wait`, `s3 ls`, Cost Explorer's costs and forecast, service quotas, `sts get-caller-identity` |
+| `aws-spot` | EC2 spot requests: `ec2 request-spot-instances`, `ec2 cancel-spot-instance-requests`, and reading spot prices, requests and placement scores; never terminating an instance |
+| `git-local` | `git` in the window's own clone, beyond bosun's own list: `git bundle create`, `verify` and `list-heads` with the file a plain `*.bundle` in the window's folder or its conversation's scratch folder, and `status`, `log`, `diff`, `show`, `fetch`, `pull --ff-only`, `checkout` and `switch` of a branch, and `stash` (not `drop` or `clear`), chained with `&&` or `;`; never a push, merge, reset, rebase or clean |
+
+| Key | Whose list | Default |
+|---|---|---|
+| `BOSUN_RELAXED` | every `agy` window | empty: none |
+| `relaxed:` in a `sessions.yml` entry | that window, instead of `BOSUN_RELAXED` | (the key's) |
+
+A list is written as for connectors (comma-separated, or a YAML list, `[]` for none). `@<profile>` after a family's
+name pins it to an AWS profile (an `aws` family only): the command must then say `--profile <profile>` itself, since the
+window's default profile is no part of what it runs:
+
+```yaml
+sessions:
+  - name: trainer
+    dir: ~/Development/trainer
+    harness: agy
+    relaxed: [aws-read, aws-spot@acme-dev, git-local]
+```
+
+A chain (`&&` or `;`) runs without asking only when every command in it is `git-local`'s (the `aws` families are
+for a command alone, and in a chain `git checkout` asks: use `git switch`, which takes only branches). So `git fetch
+origin && git switch main && git pull --ff-only && git bundle create <scratch>/acme.bundle HEAD main` does,
+`<scratch>` being the conversation's scratch folder, `~/.gemini/antigravity-cli/brain/<id>/scratch`: in a chain a
+bundle goes only there, since git writes a bundle through a symlink at its path and an earlier switch or pull could
+put one in the window's folder. `git status && git push ...` still asks: a chain never takes a command of
+bosun's own list, which approves a push, a merge or a reset only alone.
+
+What still asks, whatever the list: a command chained otherwise, piped or redirected (`||`, `|`, `>`), one with a variable
+before it, one named by a path, any verb or option the family does not list, any value read from a file or a URL
+(`file://`, `fileb://`, `https://`, a shorthand key written `Key@=`), and AWS's own `--endpoint-url`, `--debug`, `--no-verify-ssl`, `--ca-bundle` and
+`--cli-input-*`. `gh` and `bosun` never read the list, and `git-local` only adds to what bosun's own `git` rules
+allow, never past them: a window still never pushes to main, force-pushes or merges. A bundle anywhere else (beside
+the window's folder, in your home, through a symlink) still asks. A describe can still show what your resources hold (an instance's tags, a filter's values); a family lists
+no verb that returns a secret by design, such as `get-secret-value` or `get-password-data`.
+
+Only you set it, in `bosun.env` or `sessions.yml`: `bosun config` refuses it from an agent's session and has no
+`sessions` field for it, `bosun settings` (and so the phone) does not offer it, and the orchestrator's guard refuses
+any command that sets `BOSUN_RELAXED`. A name bosun does not know stops the window's launch. The list is read when
+the window starts, so a change applies at its next start; bosun does not restart a window for it, so to take a family
+away now, restart the window. `aws-spot` can spend money (`request-spot-instances`); `@<profile>` holds it to one
+profile. Claude Code and Codex windows do not read it: their own
+allow rules (`BOSUN_CLAUDE_FLAGS`, `BOSUN_CODEX_FLAGS`) are the way there. More:
+[design/prompt-answers.md](design/prompt-answers.md#relaxed-commands).
+
 ### Priority: repo windows give way to you
 
 Several repo windows running tests side by side can take every core of the Mac (three, each with a test runner's

@@ -20,6 +20,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import activity
 import event_model
+import event_summary
 import events
 import ledger
 
@@ -323,6 +324,25 @@ class EventsQueuedTest(ActivityTestCase):
         self.assertEqual(queued[1].summary, "the template PR: go with b")
         self.assertEqual(queued[3].detail, "ask: same fix there")
         self.assertEqual((queued[0].item, queued[0].window), (PR, WINDOW))
+
+    def test_a_decision_is_queued_once_with_its_options(self) -> None:
+        ledger.configure(self.state_dir, events_enabled=True, caller_window=WINDOW)
+        subject = "Round per line or per invoice?"
+        ask = ("decide", PR, "--subject", subject, "--option", "line", "--option", "invoice")
+        decision_id = run(*ask, "--recommend", "line", "--details", "credit notes follow").splitlines()[0]
+        run(*ask)  # the same open decision again: unchanged, no second event
+        [queued] = self.queue()
+        self.assertEqual((queued.type, queued.item, queued.origin), ("decision", decision_id, WINDOW))
+        self.assertEqual(queued.summary, f"{subject} (on {PR})")
+        self.assertEqual(queued.detail, "options: line (recommended) | invoice; details: credit notes follow")
+
+    def test_a_decision_bosun_records_itself_names_bosun(self) -> None:
+        ledger.configure(self.state_dir, events_enabled=True)
+        run("decide", "--subject", "Your budget for the VM runs?")
+        [queued] = self.queue()
+        self.assertEqual((queued.origin, queued.detail), ("", "options: none: answered in my words"))
+        line = event_summary.compose([queued], event_summary.Render(600, 20))
+        self.assertIn(f"bosun put a decision to you, now on your phone, {queued.item}: Your budget", line)
 
     def test_a_queue_that_cannot_be_written_never_fails_the_command(self) -> None:
         ledger.configure(self.state_dir, events_enabled=True)

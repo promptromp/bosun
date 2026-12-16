@@ -162,10 +162,12 @@ TERMINAL_ONLY = (
     "BOSUN_*_FLAGS",
     "BOSUN_*CONNECTORS",
     "BOSUN_*PLUGINS",
+    "BOSUN_RELAXED",  # the commands an agy window runs without asking (lib/relaxed.py)
     "BOSUN_ORCHESTRATOR_SETTINGS",
     "BOSUN_ORCHESTRATOR",
     "BOSUN_ORCHESTRATOR_DIR",
     "BOSUN_PHONE_BRIDGE",
+    "BOSUN_PHONE_HOOK_WAIT_SECONDS",  # how long an agy command waits on the phone (lib/agy_asks.py)
     "BOSUN_DEPLOYMENT",
     "BOSUN_*_BIN",
     "BOSUN_SETUP_FILE",
@@ -316,8 +318,8 @@ def env_set(
 # ---- sessions.yml ------------------------------------------------------------------------------------------
 
 SESSIONS_FILE = "sessions.yml"
-# The keys of a window's entry `bosun config sessions` writes: one value each. `connectors` and `plugins`
-# (what a window may reach and load) are lists, and only I change them, by hand.
+# The keys of a window's entry `bosun config sessions` writes: one value each. `connectors`, `plugins` and
+# `relaxed` (what a window may reach, load and run without asking) are lists, and only I change them, by hand.
 SESSION_KEYS = ("dir", "harness", "model", "effort")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -332,7 +334,7 @@ def session_values(pairs: Sequence[str], harnesses: Sequence[str]) -> dict[str, 
         if key not in SESSION_KEYS:
             raise ConfigRefused(
                 f"{key!r} is not a field bosun config sets (it sets {', '.join(SESSION_KEYS)}; "
-                "connectors and plugins only by hand)"
+                "connectors, plugins and relaxed only by hand)"
             )
         values[key] = value or None
         problem = field_problem(key, value, harnesses)

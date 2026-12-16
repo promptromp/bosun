@@ -202,7 +202,21 @@ sandbox.
   substitution, wrapper or newline: what runs before a push in the same line could change what its approval
   read), and that command `git`, `gh` or `bosun` in one of the exact shapes of its allowlist (`GIT`, `GH` and
   `BOSUN` in `lib/agy_state.py`: no global option before the subcommand, no `cd`, no prefix, no glob, run in
-  the payload's own workspace), in bosun windows only; reads and small writes in the workspace get
+  the payload's own workspace), in bosun windows only. The line is read as every shell reads it: a line
+  continuation outside quotes (a backslash, then a newline) is taken out first, and inside double quotes only
+  the escapes `\$`, `\"` and `\\` are taken, each as its one character; any other backslash gets no answer.
+  `bosun` may also be named by a full path, but only the very file of the window's own command (its hooks'
+  `BOSUN_HOOK_CMD`, or what `PATH` finds), never a copy; `git` and `gh` go by their names only. (Changed
+  2026-12-15: a window's own `bosun ledger report`, written by `agy` as `/…/bin/bosun ledger report <id> \`
+  with one option a line and `\$0/h` in its text, got no answer and waited on `agy`'s dialog.) A command of
+  a family of relaxed commands I named for the window (`BOSUN_RELAXED`, `relaxed:`; `lib/relaxed.py`: `aws`, and
+  `git-local`, which adds `git bundle` and chains to bosun's git rules, never wider) gets the same answer, under the
+  same checks; `gh` and `bosun` never read that list
+  ([prompt-answers.md, "Relaxed commands"](prompt-answers.md#relaxed-commands)). `agy` makes a scratch folder for
+  every conversation, `antigravity-cli/brain/<conversation id>/scratch/`, where the model keeps files of its own
+  (a window wrote its repository's bundles there); `git-local` lets a bundle be written there or in the window's
+  folder. Reads and
+  small writes in the workspace get
   `auto_approve` with the sandbox kept (below), and every other command nothing. A
   program that does not resolve on the hook's `PATH` to a full path outside the payload's workspaces (a `git`
   the agent planted and put first) gets none either. `allow` is not enough: it still shows `agy`'s dialog, and
@@ -253,7 +267,10 @@ sandbox.
     `tag`, and no `--prune`, `--all`,
     `--multiple`, `--depth`, `-u` or `--recurse-submodules`, which can delete or overwrite local branches; `pull`
     also takes `--rebase`, `--no-rebase`, `--ff`, `--ff-only`, `--no-ff`). Never `tag`, `config`, `update-ref` or
-    `symbolic-ref`. These local approvals stay: the sessions on a Mac approved every git command through the
+    `symbolic-ref`. Nothing that throws uncommitted work or a stash away (my decision, 2026-12-16): no `reset
+    --hard`; no `checkout` with `-f`, `-B`, `--` or a name that is a file or folder in its folder (which it would
+    restore); no `switch` with `-f`, `--discard-changes` or `-C`; no `stash drop` or `clear`. `agy` asks about
+    those. `git restore <path>` stays approved (my decision, 2026-12-16: no need to ask before it). These local approvals stay: the sessions on a Mac approved every git command through the
     plugin, so no fact shows `agy`'s auto mode running them on its own (its sandbox keeps `.git` from being
     written); the VM run records it (`auto-local-git`), and they go if it shows auto runs them.
   - gh: `pr create` only as a draft (`-d`/`--draft`) and with `-H`/`--head <branch>`, once, a branch of the
@@ -291,6 +308,12 @@ sandbox.
     false or without `overwrite`, shows none, and then a write outside the workspace and the network both went
     through: in Default mode there is no sandbox to keep. So these checks stand on their own, never on the
     sandbox. Whether `BypassSandbox` false keeps Auto mode's sandbox needs a signed-in run.
+- **A command it leaves to `agy`, with the phone relay on** (plugin 1.1.0, decided 2026-12-15). The hook asks
+  the phone first and holds the command, the window reading `waiting`, for at most `BOSUN_PHONE_HOOK_WAIT_SECONDS`;
+  Allow runs it once, its sandbox kept where it has one, Deny refuses it, and anything else leaves `agy`'s own
+  dialog. So the plugin's PreToolUse handler has a timeout of an hour, its others stay at 30 s. The design, and
+  what the live run saw `agy` do after each held answer, are in
+  [prompt-answers.md, "agy's prompts on the phone"](prompt-answers.md#agys-prompts-on-the-phone).
 - **Trust.** Each launch passes the folder, as given, in `--settings` (`trustedWorkspaces`), so the trust
   screen never shows and `agy`'s settings are never written. `agy` compares the folder as given, not its
   resolved path, and a trusted folder does not cover the folders under it. `bosun trust` has nothing to do for
@@ -413,7 +436,9 @@ window on `agy`.
   - a dialog (in default mode, from `--settings`): `waiting`; its third choice would save to `agy`'s
     settings.json, so it was cancelled with Esc, which leaves `Interrupted` too;
   - typed text is read as typed, a queued message as busy, a background task's footer as `shell`;
-  - a hook past its timeout (2 s, against a sleep of 8) is killed, and its tool fails: a refusal;
+  - a hook past its timeout (2 s, against a sleep of 8) is killed, and its tool fails: a refusal (1.5.32, the
+    live run of 2026-12-16: killed, and `agy` shows its own dialog instead, as 1.5.25's notes say: a hook's
+    timeout or error fails open; and Esc while a hook waits ends the hook too);
   - each `run_command` starts a shell of its own (no variable or function carries over);
   - a resume by id keeps the conversation and fires no SessionStart; an unknown id is "not found, ignoring
     --conversation flag" in `agy`'s log, a new conversation whose SessionStart fires, which bosun's hook

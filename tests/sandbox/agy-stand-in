@@ -24,7 +24,8 @@ pasted into the box (bracketed paste, as `bosun send` pastes) with the hint blan
 trustedWorkspaces is an error, as `hooks` is for agy), --log-file, --model, --effort, --remote-control (exit 2
 on a Gemini API key: modelProvider "gemini" in its settings.json and GEMINI_API_KEY set, as agy 1.5.30 does).
 A conversation is antigravity-cli/conversations/<id>.db (written at its first prompt), with
-presence/<id>.lock held open (flock) while open and left behind, empty, after, and a row in
+presence/<id>.lock held open (flock) while open and left behind, empty, after, brain/<id>/scratch (the folder
+agy makes for every conversation, for the model's own files), and a row in
 antigravity-cli/conversation_summaries.db (1.5.30's schema, tests/fixtures/agy/), whose workspace is the
 folder the stand-in started in; a subagent's row names its parent, its depth and its agent.
 
@@ -313,7 +314,8 @@ def index_row(conversation_id: str, folder: str, title: str, parent: str = "", a
 
 
 class Conversation:
-    """antigravity-cli/conversations/<id>.db, presence/<id>.lock held while it is open, and its index row."""
+    """antigravity-cli/conversations/<id>.db, presence/<id>.lock held while it is open, brain/<id>/scratch,
+    and its index row."""
 
     def __init__(self, conversation_id: str, folder: str) -> None:
         self.id = conversation_id
@@ -328,7 +330,7 @@ class Conversation:
         return (CLI / "conversations" / f"{conversation_id}.db").is_file()
 
     def open(self) -> None:
-        for folder in (self.db_path.parent, self.lock.parent):
+        for folder in (self.db_path.parent, self.lock.parent, CLI / "brain" / self.id / "scratch"):
             folder.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.db_path)
         self.db.execute("create table if not exists steps (n integer primary key, kind text, text text)")
@@ -372,18 +374,22 @@ def handlers_of(event: str, tool: str | None) -> list[tuple[Path, str, int]]:
 
 
 def run_hooks(event: str, payload: dict[str, Any], tool: str | None = None) -> list[tuple[int, str]]:
-    """Each handler's exit status and output."""
+    """Each handler's exit status and output. One past its timeout is killed and gives no answer, as agy
+    1.5.32 does (its own dialog then asks)."""
     answers = []
     for folder, shell_command, timeout in handlers_of(event, tool):
-        done = subprocess.run(
-            ["sh", "-c", shell_command],
-            cwd=folder,
-            input=json.dumps(payload, sort_keys=True, separators=(",", ":")),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                ["sh", "-c", shell_command],
+                cwd=folder,
+                input=json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            continue
         answers.append((done.returncode, done.stdout.strip()))
     return answers
 

@@ -38,7 +38,9 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
     4) and agent. workspace_uris is a JSON list of file:// URIs, the first the folder agy ran in. bosun adopt
     reads it read-only (`find_conversation`). presence/<id>.lock is there for every person's conversation,
     open or not (empty; a held lock is unseen: no agy ran), beside annotations/<id>.pbtxt (its title),
-    brain/<id>/ and worktrees/<id>/. cache/conversation_metadata.json is a stale copy of the index.
+    brain/<id>/ and worktrees/<id>/. brain/<id>/ holds scratch/ for every conversation (520 of 520 on the
+    owner's Mac, 1.5.30), where the model keeps files of its own (a git bundle, say; `scratch_folders`),
+    beside .system_generated/ (the transcript). cache/conversation_metadata.json is a stale copy of the index.
     `agy conversations clean` deletes conversations with their subagents and `compact` rewrites them,
     keeping backups (1.5.19, 1.5.20), skipping those held open; a window's conversation can therefore go.
   - From the changelog (1.5.13 to 1.5.30, not yet seen in a run): hooks fire in a subagent's session too,
@@ -74,7 +76,8 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
     modelName and hookEventName, Stop's terminationReason, executionNum and continuationActive,
     PreInvocation's invocationNum and initialNumSteps, and a run_command's args are CommandLine,
     WaitMsBeforeAsync and toolSummary (no folder). A hook runs in its plugin's folder; one past its timeout
-    (seconds) is killed and its tool fails ("signal: killed"), as a refusal. An auto_approve is final: agy's
+    (seconds) is killed: in 1.5.13 its tool failed ("signal: killed"), as a refusal; in 1.5.32 agy shows its
+    own dialog instead, and Esc while a hook waits ends the hook too. An auto_approve is final: agy's
     reviewer, which asked for a push to main in 1.5.5, asks nothing once a hook approved (its docs list allow,
     deny, ask and force_ask, not auto_approve, which still works). `--conversation` with an id agy does not
     have logs "not found, ignoring --conversation flag" and starts a new conversation, whose SessionStart
@@ -82,23 +85,25 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
 What passes the sandbox: in a bosun window the PreToolUse hook lifts agy's sandbox (network, writes anywhere)
 for a run_command only when the line reads the same to every shell, runs in the payload's workspace with no
 folder of its own in its args, and is one simple command alone (no `&&`, `||`, `;` or any other operator),
-`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN). A command that only reads
-or writes under the folder (lib/agy_safe.py) is approved with BypassSandbox false, keeping agy's sandbox where
-it has one (on a Gemini API key agy runs in Default mode, with no sandbox once a command is approved, and asks
-before every other command). Everything else gets no answer, and agy handles it as it would without bosun.
-Each program must also resolve, on the hook's PATH, to a full path outside the workspaces. Since agy 1.5.13
-takes the approval as final (its reviewer asks nothing after it), the allowlist holds only what the task files
-let a repo session do, and fails closed: a push only as `git push [-u] <remote> <branch>` of the branch
-checked out, a branch of the window's own (not on the remote yet, or there by this clone's push with nobody's
-since, read live with ls-remote), with no other ref of its name in another case, never main, master or the
-remote's default branch, never one whose commits touch .github or a symlink, and no config by which the push
-could reach another repository (`push_shape`); a fetch or pull only of branches by name (`fetch_shape`); git's
-local and read-only subcommands, `branch` only to make or list one; a draft PR from such a branch already
-pushed, a review that approves or comments, and reads from gh, with `gh api` only as GET (GH); bosun's ledger
-and reads, never `send` or `delegate`. In the sandbox (1.5.13) each run_command gets a shell of its own, a
-worktree's `.git` file cannot be written, the network answers through a proxy (403 for what it refuses), and
-git's environment pins reach an approved command (`git rev-parse --git-path hooks` printed /dev/null, a
-planted pre-commit hook did not run).
+`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN); its line continuations
+outside quotes are taken out first and only a backslash before a dollar, a double quote or another backslash
+is taken inside double quotes, as agy writes a report, and bosun may be named by the full path of its own
+command (`program_named`). A command that only reads or writes under the folder (lib/agy_safe.py) is approved
+with BypassSandbox false, keeping agy's sandbox where it has one (on a Gemini API key agy runs in Default
+mode, with no sandbox once a command is approved, and asks before every other command). Everything else gets
+no answer, and agy handles it as it would without bosun. Each program must also resolve, on the hook's PATH,
+to a full path outside the workspaces. Since agy 1.5.13 takes the approval as final (its reviewer asks nothing
+after it), the allowlist holds only what the task files let a repo session do, and fails closed: a push only
+as `git push [-u] <remote> <branch>` of the branch checked out, a branch of the window's own (not on the
+remote yet, or there by this clone's push with nobody's since, read live with ls-remote), with no other ref of
+its name in another case, never main, master or the remote's default branch, never one whose commits touch
+.github or a symlink, and no config by which the push could reach another repository (`push_shape`); a fetch
+or pull only of branches by name (`fetch_shape`); git's local and read-only subcommands, `branch` only to make
+or list one; a draft PR from such a branch already pushed, a review that approves or comments, and reads from
+gh, with `gh api` only as GET (GH); bosun's ledger and reads, never `send` or `delegate`. In the sandbox
+(1.5.13) each run_command gets a shell of its own, a worktree's `.git` file cannot be written, the network
+answers through a proxy (403 for what it refuses), and git's environment pins reach an approved command (`git
+rev-parse --git-path hooks` printed /dev/null, a planted pre-commit hook did not run).
 The screen:
   - The input box is the line starting with `>` between two lines of `─` (the rules, drawn grey,
     `ESC[90m`), and the lines under it down to the second rule. The empty box is the mark alone
@@ -142,7 +147,10 @@ from typing import Any, NamedTuple
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agy_asks
 import agy_safe
+import prompt_bridge
+import relaxed
 import run_locked
 from agent_files import (
     NOT_FOUND,
@@ -675,6 +683,8 @@ def settle(name: str, status: dict[str, Any]) -> tuple[str, Any]:
     shown, since = str(status.get("status") or ""), status.get("statusUpdatedAt")
     if shown != BUSY:
         return shown, since
+    if agy_asks.hook_waits(state_dir(), status.get("deciding"), str(status.get("conversationId") or "")):
+        return WAITING, wait_began(status)
     capture = screen_of(status)
     seen = screen_status(capture) if capture else None
     if seen == WAITING:
@@ -813,7 +823,10 @@ def prompt_history(_since: datetime) -> Iterator[tuple[str, datetime]]:
 # ---- bosun's plugin: its hooks -------------------------------------------------------------------
 
 PLUGIN_NAME = "bosun"
-PLUGIN_VERSION = "1.0.0"  # also the version in agents/agy-plugin/plugin.json: change both
+PLUGIN_VERSION = "1.1.0"  # also the version in agents/agy-plugin/plugin.json: change both
+# The timeout of the plugin's PreToolUse hook, which may hold a command for the phone (lib/agy_asks.py): in
+# agents/agy-plugin/hooks.json twice, as the hook's timeout and as the BOSUN_HOOK_TIMEOUT its command passes.
+TOOL_HOOK_TIMEOUT_SECONDS = 3600
 PLUGIN_COMMAND_TIMEOUT_SECONDS = 60
 # The one answer that approves a tool and lifts agy's sandbox for it.
 APPROVAL = json.dumps(
@@ -999,6 +1012,11 @@ def stop(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
 OUTSIDE_QUOTES_REFUSED = frozenset("#$`\\!{}()<>\n\r*?[]~")  # comments, expansions, escapes, groups,
 # redirections, globs (a file the agent named `-c` would become an option) and `~`
 IN_DOUBLE_QUOTES_REFUSED = frozenset("$`\\!")  # what the shell still reads inside "..."
+# the escapes inside "..." that every shell reads as the one character after the backslash: agy writes a
+# dollar in its text as `\$` (a report's "$0/h"); never `\``, which some read as the start of a command
+DOUBLE_QUOTED_ESCAPES = frozenset('$"\\')
+# a backslash, then a newline, outside quotes: the shell drops both (agy breaks a long command so)
+CONTINUATION = "\\\n"
 OPERATOR_RUNS = {"|": 2, "&": 2, ";": 1}  # only `||`, `&&` and `;` stay: no pipe, no background, no `;;`
 
 
@@ -1009,16 +1027,50 @@ def operator_step(command: str, index: int) -> int | None:
     return run if run == OPERATOR_RUNS[char] else None
 
 
+def double_quoted_end(command: str, index: int) -> int | None:
+    """Where the double quote at <index> closes (the index of the closing quote), None when it holds a `$`,
+    a backtick or a `!`, a backslash but in one of DOUBLE_QUOTED_ESCAPES, or never closes. An escaped quote
+    (`\"`) does not close it, as for the shell."""
+    position = index + 1
+    while position < len(command):
+        char = command[position]
+        if char == '"':
+            return position
+        if char == "\\" and command[position + 1 : position + 2] not in DOUBLE_QUOTED_ESCAPES:
+            return None
+        if char in IN_DOUBLE_QUOTES_REFUSED - {"\\"}:
+            return None
+        position += 2 if char == "\\" else 1
+    return None
+
+
 def quoted_end(command: str, index: int) -> int | None:
     """Where the quote opening at <index> ends (the index after it), None for one that is not plain: open,
-    empty or only operators (which the lexer below would take for an unquoted one), or holding a `$`, a
-    backtick, a backslash or a `!` inside double quotes. Single quotes hold anything else."""
+    empty or only operators (which the lexer below would take for an unquoted one), or inside double quotes
+    holding a `$`, a backtick, a `!` or a backslash but before `$`, `"` or another backslash
+    (`double_quoted_end`). Single quotes hold anything else."""
     quote = command[index]
-    end = command.find(quote, index + 1)
-    content = set(command[index + 1 : end])
-    if end < 0 or content <= set(PUNCTUATION) or (quote == '"' and content & IN_DOUBLE_QUOTES_REFUSED):
+    end = command.find(quote, index + 1) if quote == "'" else double_quoted_end(command, index)
+    if end is None or end < 0 or set(command[index + 1 : end]) <= set(PUNCTUATION):
         return None
     return end + 1
+
+
+def joined_lines(command: str) -> str:
+    """<command> with each line continuation outside quotes (a backslash, then a newline) taken out, as every
+    shell reads it before anything else. A continuation inside quotes, or a quote the scan cannot follow, is
+    left as written, and `reads_plainly` then refuses its backslash."""
+    parts: list[str] = []
+    index = 0
+    while index < len(command):
+        if command.startswith(CONTINUATION, index):
+            index += len(CONTINUATION)
+            continue
+        end = quoted_end(command, index) if command[index] in "'\"" else None
+        stop = end if end is not None else index + 1
+        parts.append(command[index:stop])
+        index = stop
+    return "".join(parts)
 
 
 def reads_plainly(command: str) -> bool:
@@ -1507,6 +1559,18 @@ def any_words(_words: list[str], _cwd: str) -> bool:
     return True
 
 
+def checkout_shape(words: list[str], cwd: str) -> bool:
+    """`git checkout` that throws no work away: no `--`, and no word but an option that is a file or folder in
+    <cwd>, which it would restore over the work tree's changes (`-f`, `-B`: the rule's letters)."""
+    names = [word for word in words if not word.startswith("-")]
+    return "--" not in words and not any(os.path.lexists(os.path.join(cwd, name)) for name in names)
+
+
+def stash_shape(words: list[str], _cwd: str) -> bool:
+    """`git stash` that drops no stash: not `drop` or `clear`."""
+    return words[:1] not in (["drop"], ["clear"])
+
+
 class GitRule(NamedTuple):
     """What an allowed git subcommand may not carry, beyond GIT_REFUSED_LONG."""
 
@@ -1544,16 +1608,18 @@ GIT: dict[str, GitRule] = {
     "rm": GitRule(),  # in the repository only
     "mv": GitRule(),  # in the repository only
     "restore": GitRule(),  # in the repository only
-    "reset": GitRule(),  # moves the branch and the index
+    "reset": GitRule(longs=(long_option("hard"),)),  # moves the branch and the index; never --hard
     "commit": GitRule("Ft", MESSAGE_FILE),  # -F/--file and -t (--template) read any file; -c reuses a commit
-    "checkout": GitRule(),  # in the repository only
-    "switch": GitRule(),  # its -c is --create
+    "checkout": GitRule("fB", (long_option("force"),), checkout_shape),  # never a force, -B or a path
+    "switch": GitRule(
+        "fC", tuple(map(long_option, ("force", "discard-changes", "force-create")))
+    ),  # -c: create
     "branch": GitRule(words=branch_shape),  # makes and lists branches, nothing else
     "merge": GitRule(STRATEGY + "F", MESSAGE_FILE),  # not -s (a strategy program) or -F (a message file)
     "rebase": GitRule(STRATEGY + "xi"),  # not -s, -x (--exec) or -i (--interactive)
     "cherry-pick": GitRule(STRATEGY),  # over-refuses its -s, --signoff here, a strategy in merge and rebase
     "revert": GitRule(STRATEGY),  # likewise
-    "stash": GitRule(),  # in the repository only
+    "stash": GitRule(words=stash_shape),  # in the repository only; never drop or clear
     "fetch": GitRule(words=partial(fetch_shape, FETCH_OPTIONS)),  # a remote and branches, by their names
     "pull": GitRule(STRATEGY, words=partial(fetch_shape, PULL_OPTIONS)),  # likewise
     "push": GitRule(words=push_shape),  # the branch checked out, to a remote by name, and nothing else
@@ -1803,10 +1869,56 @@ PROGRAMS: dict[str, Callable[[list[str], str], bool]] = {
 }
 
 
-def command_allowed(words: list[str], cwd: str) -> bool:
-    """Whether the simple command <words>, run in <cwd>, is one PROGRAMS allow."""
-    check = PROGRAMS.get(words[0])
-    return check is not None and len(words) > 1 and check(words[1:], cwd)
+def same_file(one: str, other: str) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
+def program_named(word: str, env: Mapping[str, str]) -> str:
+    """The name in PROGRAMS that <word>, a command's first word, runs: the name itself, or bosun's by a full
+    path to the very file its window runs (BOSUN_HOOK_CMD, the install link) or that PATH finds, which is how
+    agy writes it when a task names it so; any other path is no program of the list (another `bosun`, a copy:
+    ""). git and gh go by their names only."""
+    if word in PROGRAMS:
+        return word
+    if not os.path.isabs(word) or os.path.basename(word) != "bosun":
+        return ""
+    known = [path for path in (env.get("BOSUN_HOOK_CMD"), shutil.which("bosun")) if path]
+    return "bosun" if any(same_file(word, path) for path in known) else ""
+
+
+def command_allowed(words: list[str], cwd: str, env: Mapping[str, str], places: tuple[str, ...] = ()) -> bool:
+    """Whether the simple command <words>, run in <cwd>, is one PROGRAMS allow, or one of the families of
+    relaxed commands I named for this window (`relaxed_allowed`). gh and bosun go by their shapes alone,
+    whatever the list; git by its shape, or by a git family, which bosun's git rules bound
+    (lib/relaxed.py)."""
+    check = PROGRAMS.get(program_named(words[0], env))
+    if check is not None:
+        return len(words) > 1 and (check(words[1:], cwd) or relaxed_allowed(words, cwd, env, places))
+    if words[0] in PROGRAMS or os.path.basename(words[0]) in PROGRAMS:
+        return False
+    return relaxed_allowed(words, cwd, env, places)
+
+
+def relaxed_allowed(
+    words: list[str], cwd: str, env: Mapping[str, str], places: tuple[str, ...] = (), chained: bool = False
+) -> bool:
+    """Whether the simple command <words> is one of the families of relaxed commands I named for this window
+    (BOSUN_RELAXED, which its launch sets: lib/relaxed.py), run in <cwd>; a file a git family writes goes in
+    one of <places> (the conversation's scratch folders, `scratch_folders`), or, but in a chain, in <cwd>: git
+    writes a bundle through a symlink at its path, and a switch or pull earlier in the chain could put one
+    there after this check, which no command of the window's folder does to a scratch folder. In a chain,
+    only a git family's command (git-local's): the aws families were made for a command alone."""
+    grants, problems = relaxed.grants_in(env.get("BOSUN_RELAXED", ""))
+    if chained:
+        grants = [grant for grant in grants if relaxed.FAMILIES[grant.family].git is not None]
+    if problems or not grants:
+        return False
+    writable = places if chained else (cwd, *places)
+    where = relaxed.Where(cwd, writable, partial(git_allows, cwd=cwd), plain_branch, chained)
+    return relaxed.allows(words, grants, where)
 
 
 def hidden_before_a_name(firsts: list[str]) -> bool:
@@ -1817,30 +1929,73 @@ def hidden_before_a_name(firsts: list[str]) -> bool:
     return any(word in hidden or guard.ASSIGNMENT.match(word) for word in firsts)
 
 
-def one_plain_command(command: str) -> list[str] | None:
-    """The words of <command> when it is one simple command alone, read the same by every shell
-    (`reads_plainly`: no pipe, `&`, redirection, group, substitution or newline), with nothing hidden before
-    its name (a variable, `env`, `sudo`, a keyword), and exactly what lib/guard.py reads as its simple
-    command; None otherwise. No `&&`, `||` or `;` either, since what runs before a push could change what its
-    approval read (a workflow committed, a merge)."""
+CHAIN_OPERATORS = frozenset({"&&", ";"})  # what may join a chain's commands: never `||`, a pipe or `&`
+
+
+def plain_chain(command: str) -> list[list[str]] | None:
+    """The words of each simple command of <command> when it is such commands joined by `&&` or `;` alone
+    (none before the first or after the last), read the same by every shell (`reads_plainly`: no pipe, `&`,
+    redirection, group, substitution or newline), with nothing hidden before a name (a variable, `env`,
+    `sudo`, a keyword), and exactly what lib/guard.py reads as its simple commands; None otherwise."""
     import guard  # noqa: PLC0415
 
     if not reads_plainly(command) or guard.runs_substitution(command):
         return None
-    tokens = command_tokens(command)
-    if tokens is None or any(map(is_operator, tokens)):
-        return None  # one simple command alone, not even a `;` after it: a chain could change what was read
-    commands = command_words(command)
-    if not commands or len(commands) != 1 or hidden_before_a_name([words[0] for words in commands]):
+    commands = chained_words(command)
+    if not commands or hidden_before_a_name([words[0] for words in commands]):
         return None
-    return commands[0] if guard.simple_commands(command) == commands else None
+    return commands if guard.simple_commands(command) == commands else None
 
 
-def runs_only_bosuns_commands(command: str, cwd: str) -> bool:
-    """Whether <command>, run in <cwd>, is one simple command alone (`one_plain_command`), and one PROGRAMS
-    allow: a command a bosun window needs outside agy's sandbox."""
-    words = one_plain_command(command)
-    return words is not None and command_allowed(words, cwd)
+def chained_words(command: str) -> list[list[str]] | None:
+    """The words of each simple command of <command> when CHAIN_OPERATORS alone join them, one between each
+    two; None otherwise, or when it cannot be read."""
+    tokens = command_tokens(command)
+    if tokens is None:
+        return None
+    operators = [token for token in tokens if is_operator(token)]
+    commands = command_words(command)
+    if not commands or len(commands) != len(operators) + 1 or not set(operators) <= CHAIN_OPERATORS:
+        return None
+    return commands
+
+
+def one_plain_command(command: str) -> list[str] | None:
+    """The words of <command> when it is one simple command alone (`plain_chain`, with no `&&` or `;`, not
+    even one after it, since what runs before a push could change what its approval read: a workflow
+    committed, a merge); None otherwise."""
+    commands = plain_chain(command)
+    return commands[0] if commands is not None and len(commands) == 1 else None
+
+
+def runs_only_bosuns_commands(
+    command: str, cwd: str, env: Mapping[str, str], places: tuple[str, ...] = ()
+) -> bool:
+    """Whether <command>, run in <cwd>, is one simple command alone that PROGRAMS or the window's relaxed
+    families allow (`command_allowed`), or a chain (`plain_chain`) whose every command is one of its git
+    families (`relaxed_allowed`): never one of bosun's own table alone, which approves a merge, a reset or
+    a push, whose approval reads what an earlier command could change. A command a bosun window needs
+    outside agy's sandbox."""
+    commands = plain_chain(command)
+    if not commands:
+        return False
+    if len(commands) == 1:
+        return command_allowed(commands[0], cwd, env, places)
+    return all(relaxed_allowed(words, cwd, env, places, chained=True) for words in commands)
+
+
+# An agy conversation's id; its scratch folder is CLI_HOME/brain/<id>/scratch.
+CONVERSATION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def scratch_folders(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """The scratch folders of the conversation a hook's event comes from and of the one it serves (a
+    subagent's root), where agy has the model keep files of its own (brain/<id>/scratch): a relaxed git
+    family may write a bundle there. Only ids of agy's shape, under bosun's own CLI_HOME."""
+    ids = {str(payload.get(key) or "") for key in ("conversationId", "rootConversationId")}
+    return tuple(
+        str(CLI_HOME / "brain" / one / "scratch") for one in sorted(ids) if CONVERSATION_ID.fullmatch(one)
+    )
 
 
 # `<command> > <file>` or `>> <file>`: the one redirection a safe command may have, to a plain name.
@@ -1908,27 +2063,75 @@ def programs_are_trusted(command: str, folders: list[str]) -> bool:
 def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """The approval for a run_command that `runs_only_bosuns_commands` in its workspace, or that only reads or
     writes there (`safe_in_workspace`, the sandbox kept), with each program it names resolving to somewhere
-    outside the workspaces; no answer for anything else. A command left to
-    agy may come with its dialog, so its time is written (askedAt) for `wait_began`; that write never
-    changes the answer."""
-    answer = tool_answer(payload)
-    if not answer:
+    outside the workspaces. A command left to agy may come with its dialog, so its time is written (askedAt)
+    for `wait_began`; that write never changes the answer. While the phone relay is on, the phone is asked
+    first (`phone_answer`); anything else gets no answer, and agy's own dialog."""
+    answer = tool_answer(payload, env)
+    if answer:
+        return answer
+    asked_at = now_ms()
+    with contextlib.suppress(Exception):
+        write_status(env["BOSUN_CONVERSATION"], askedAt=asked_at)
+    return phone_answer(payload, env, asked_at)
+
+
+def phone_call(payload: Mapping[str, Any], env: Mapping[str, str]) -> agy_asks.Call | None:
+    """The command of <payload> as the phone is asked about it, or None for one it never is: a subagent's,
+    one with no call id or window, or one the phone does not get (`agy_asks.carded`)."""
+    found = command_and_folder(payload)
+    key = call_id(payload)
+    session, window = str(payload.get("conversationId") or ""), env.get("BOSUN_WINDOW") or ""
+    if not found or not key or in_subagent(payload) or not session or not window:
+        return None
+    command = joined_lines(found[0])
+    return agy_asks.Call(window, key, session, command, found[1]) if agy_asks.carded(command) else None
+
+
+def call_id(payload: Mapping[str, Any]) -> str:
+    """The id agy gives the tool call (toolCall.id), when it can name a file; "" otherwise."""
+    call = payload.get("toolCall")
+    key = str(call.get("id") or "") if isinstance(call, dict) else ""
+    return key if prompt_bridge.KEY.match(key) else ""
+
+
+def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: int) -> str:
+    """The phone's answer to a command bosun's checks left to agy, asked while the relay is on
+    (lib/agy_asks.py): an approval only for its yes, a refusal for its no, nothing otherwise. The window's
+    status file names the request while the hook waits (`deciding`), which `settle` reads as waiting. The
+    wait ends with the turn (a Stop hook writes idle) and with the shell that runs this hook: agy ends a
+    waiting hook at Esc, and this process, its shell's child, would otherwise outlive it."""
+    seconds = agy_asks.wait_seconds(env)
+    call = phone_call(payload, env) if seconds > 0 else None
+    if call is None:
+        return ""
+    name = env["BOSUN_CONVERSATION"]
+    parent = os.getppid()
+    write_status(name, deciding={"window": call.window, "key": call.key})
+    try:
+        ports = agy_asks.Waiting(state_dir(), call, lambda: os.getppid() == parent and still_busy(name))
+        return agy_asks.asked(ports, seconds, asked_at)
+    finally:
         with contextlib.suppress(Exception):
-            write_status(env["BOSUN_CONVERSATION"], askedAt=now_ms())
-    return answer
+            write_status(name, deciding=None)
 
 
-def tool_answer(payload: Mapping[str, Any]) -> str:
+def still_busy(name: str) -> bool:
+    """Whether the window's turn goes on: its status file still busy (a Stop hook writes idle)."""
+    return read_status(name).get("status") == BUSY
+
+
+def tool_answer(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """APPROVAL (the sandbox lifted) for a command of bosun's allowlist, KEEP_SANDBOX for one that reads or
     writes only in its workspace (`safe_in_workspace`), each only when the programs it names are trusted;
-    nothing for anything else."""
+    nothing for anything else. Its line continuations are read as the shell reads them (`joined_lines`)."""
     found = command_and_folder(payload)
     if not found:
         return ""
-    command, cwd = found
+    written, cwd = found
+    command = joined_lines(written)
     workspaces = payload.get("workspacePaths") or []
     folders = [cwd, *(path for path in workspaces if isinstance(path, str) and path)]
-    if runs_only_bosuns_commands(command, cwd):
+    if runs_only_bosuns_commands(command, cwd, env, scratch_folders(payload)):
         return APPROVAL if programs_are_trusted(command, folders) else ""
     body = safe_in_workspace(command, cwd)
     return agy_safe.KEEP_SANDBOX if body and programs_are_trusted(body, folders) else ""
@@ -2162,6 +2365,7 @@ PROFILE = Profile(
         "reaches no connector beyond its list: agy cannot be held to one."
     ),
     screen=SCREEN,
+    asks=agy_asks.READER,
     connectors="connectors_agy",
     plugins="connectors_agy",
     hooks=HOOKS,

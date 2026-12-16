@@ -35,7 +35,7 @@ showed where that breaks:
   emptied, no "Unknown command") within `BOSUN_SEND_CONFIRM_SECONDS`, else it fails so the
   caller resends: a hand-over once merged with a `/clear` typed at the same moment and was lost.
 - The check-in loop (`bosun checkin --loop`) sends `/bosun:chores check-in` when the
-  orchestrator has been idle for 5 minutes and I have not typed in tmux recently.
+  orchestrator has been idle for 5 minutes and I have not typed in its window recently.
 - Claude Code hooks: `UserPromptSubmit` gets the prompt as JSON (`session_id`, `transcript_path`,
   `prompt`, `session_title`, ...); `Stop` and `Notification` exist too.
 - Claude Code's own peer messaging: sessions on the machine are listed by name and can
@@ -83,7 +83,8 @@ thread, also against a mention's own id) or URL, and names it with the window ho
 
 **Events and the dispatcher.** With events on, the ledger appends an event to
 `$BOSUN_STATE_DIR/events/queue.jsonl` (append-only, one JSON object per line, time-ordered
-ids) for a report, something I said in a window, an outreach draft and a spawned task, each with
+ids) for a report, something I said in a window, an outreach draft, a spawned task and a decision put to
+me (`ledger decide`: the phone shows it at once, so the orchestrator must hear of it too), each with
 the window it came from (`bosun ledger` reads it from tmux's `TMUX_PANE`). The dispatcher,
 `bosun events`, runs from the check-in loop as it starts and every `BOSUN_EVENTS_INTERVAL_SECONDS` (30;
 the first run at the start is what tells the watchdog the dispatcher is alive in this session);
@@ -102,7 +103,7 @@ summary through `bosun send --no-item <orchestrator>`:
       rounding of credit notes; result: https://example.com/acme/exporter/pull/102; ci: green
 
 Each line carries what was recorded (`lib/event_summary.py`): a report's summary, open points,
-results and CI; what I typed; an outreach draft's details; a task's ask. The ledger passes them as
+results and CI; what I typed; an outreach draft's details; a task's ask; a decision's options. The ledger passes them as
 the event's `summary` and `detail` (the queue keeps up to 2000 characters of each); the line shows
 up to `BOSUN_EVENTS_INLINE_CHARS` (600) and a longer one ends with the command for the rest
 (`ledger show`, `ledger said --window`). So the orchestrator acts on the summary without reading
@@ -236,7 +237,7 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
 - Lanes (`lib/event_lanes.py`). The fast lane holds the event types in `BOSUN_EVENTS_FAST_KINDS`
   (`slack waiting phone-answer`: something for me on Slack, a window stuck at a prompt, my answer
   to a proposal on the phone, which is decided before the lanes, below, so its place there no longer
-  matters); the routine lane the rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
+  matters); the routine lane the rest (reports, what I said, outreach drafts, tasks, decisions, reviews). A lane is due once its newest event
   is its debounce old (a burst is one delivery), or its oldest has waited its longest wait (a
   steady trickle still goes). A delivery takes every pending event, whichever lane made it due, so
   a fast event brings the routine ones along at no extra turn.
@@ -244,8 +245,13 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
   the routine lane uses the away timings: nobody reads the orchestrator's answer meanwhile. The fast
   lane keeps its own.
 - Only to an orchestrator idle for `..._MIN_IDLE_SECONDS` (60; check-ins wait 5 minutes) on today's
-  conversation, never busy or waiting, and not while I typed in tmux within
-  `BOSUN_ACTIVE_CLIENT_MINUTES`. `shell` counts as idle: the turn is over and only a background
+  conversation, never busy or waiting, and not while I typed in its window within
+  `BOSUN_ACTIVE_CLIENT_MINUTES`: tmux keeps no time of a pane's last input, so this is the last keystroke from a
+  client showing the orchestrator's window (`client_activity` of the clients whose `window_id` is its window).
+  Typing in another window holds nothing back: it once held a report for five minutes because I had answered a
+  permission prompt in a repo window, until my next prompt took it. A keystroke there that was followed by a
+  switch to another window no longer counts either: the paste cannot land in my draft then. Whether I am away
+  (above) still goes by every client. `shell` counts as idle: the turn is over and only a background
   command runs (a long reviewer wait once kept the orchestrator there for hours, and every check-in
   and event waited); the idle time counts from `statusUpdatedAt`, which is when that turn ended.
 - At most `..._MAX_PER_HOUR` (24) deliveries in any hour, a rolling hour: the next goes once the oldest of them is an

@@ -839,6 +839,46 @@ sample `phone-report-decision.json` (`tools/contract_samples.py`), and `tests/ll
 recorded as a decision), D2 (my answer in chat recorded and handed over) and D3 (a repo window leaving a choice for me
 as a decision, not outreach). Phone: `RelayReportTests.testTheDecisionSampleIsAChoiceWithItsButtons`.
 
+## One list of what waits on me
+
+**Found (2026-12-16, task:2026-12-16/gfgss6).** My phone's Needs you and the orchestrator's list of what waits on me differed, now and then.
+That morning the phone showed a decision the bosun window had put to me at 07:49 (`ledger decide`, on an item it
+held, with no report), while the orchestrator listed two proposals and never named the decision. Both read the same
+ledger, but differently:
+
+- the phone reads it live: every `bosun phone report` sends each open decision and each proposal that needs me;
+- the orchestrator learns of a change from an event, or at the next check-in; `ledger decide` queued no event
+  (`event_model.TYPES` had none for it), so a decision a window recorded between reports reached the orchestrator
+  only if a later report named it, or a check-in ran `ledger decisions`, and its recap of what "waits from before"
+  (`policy.md`) did not name open decisions at all.
+
+The other way had no gap: tk4npc's and PR 259's proposals, pending for about a minute and a half, were in the phone's
+report (`phone-sent.json` holds both asks). The orchestrator also lists things the phone leaves out on purpose: a
+report's `open:` point or a window's last reply that asks me something until it is recorded as a decision, an
+outreach draft until it is proposed, a proposal I approved (once, or ahead with a pre-approval) or approved on a
+condition, and a decision I answered that waits to be applied. Those are the ordinary differences.
+
+**The fix.**
+
+- `ledger decide` queues a `decision` event (summary: the subject and its item; detail: the options, the recommended
+  one marked, and the details), so the orchestrator hears of it with the usual events delay, like an outreach draft
+  or a follow-up task. A decision the orchestrator records itself is its own (dropped as such); one bosun records
+  (the worktree offer) reads "bosun put a decision to you".
+- `bosun phone waiting` (`lib/phone_waiting.py`, pure) prints the phone's own list from the ledger, one line each,
+  made by the very functions the report uses (`phone_proposals.proposal_facts`, `phone_decisions.decision_facts`),
+  then what the ledger holds that the phone leaves out, with why (`approvals.label_now`; a decision "decided (<the
+  answer>), not yet applied"). `bosun context` prints it, so a check-in's **Needs your approval** is made from the
+  phone's list, and any difference comes with its reason. A window waiting at a prompt is on the phone too, from
+  the windows rather than the ledger; the context's window list shows its status.
+- `policy.md` names a decision among what the event lines bring and among what waits from before, and says a
+  decision line is already on my phone: list it, never record it again or answer it for me. `chores.md` step 2
+  names the context's list.
+
+**Tests.** `tests/unit/test_ledger_activity.py` (the event, once, with its options; bosun's own),
+`tests/unit/test_phone_waiting.py` (both lists, at the Mac or on the phone, what is left out and why, a closed item
+in neither), the smoke sections `phone-report` and `context`, and `tests/llm/cases.py` E5b (a decision line listed,
+not recorded again, not answered) and E5c (an open decision listed while the lines bring nothing new).
+
 ## What settled a request (task:2026-12-14/6km46j)
 
 A request handled elsewhere left the phone's Lock Screen card and History saying only that it was handled at the

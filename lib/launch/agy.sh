@@ -52,6 +52,21 @@ check_agy_workspace() { # <name>
   agy_workspace_window="$1"
 }
 
+# Exports BOSUN_RELAXED, the families of relaxed commands I named for window <name> (lib/relaxed.py): its
+# sessions.yml `relaxed`, else BOSUN_RELAXED (window_list), as the plugin's PreToolUse hook reads it, once per
+# process. A name that is no family, or a list that cannot be read, stops the launch, as the connectors' do:
+# a window never starts with less or more than its list. Read at launch, so a change needs a restart.
+set_agy_relaxed() { # <name>
+  [ "${agy_relaxed_window-}" = "$1" ] && return 0
+  local list grants
+  list="$(window_list "$1" relaxed "" BOSUN_RELAXED)" || die "could not read the relaxed commands of '$1' in $BOSUN_SESSIONS_FILE"
+  grants="$(python3 "$BOSUN_ROOT/lib/relaxed.py" check --list="$list" 2>&1)" ||
+    launch_refused "$1" "its relaxed commands name no family bosun knows: ${grants%%$'\n'*}" lib/relaxed.py
+  [ -z "$grants" ] || log "$1: bosun's plugin approves its relaxed commands: $grants"
+  export BOSUN_RELAXED="$grants"
+  agy_relaxed_window="$1"
+}
+
 # Exports what makes a git or gh command run by an agy window safe and unattended, for agy and whatever it
 # starts (the launch's own commands after it are unaffected in effect). Git's environment config
 # (GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n>, GIT_CONFIG_VALUE_<n>) outranks every repo's config file and reaches
@@ -150,6 +165,7 @@ build_agent_args() { # <window> <session name> <model> <effort>
   # Here, in the launch's own shell: each runs once, and a refusal stops the launch.
   check_agy_workspace "$1"
   check_agy_connectors "$1"
+  set_agy_relaxed "$1"
   return 0
 }
 
@@ -178,7 +194,7 @@ note_agy_launch() { # [<conversation id it resumes>]
   local var version i key tmux_socket
   if [ "$BOSUN_LAUNCH_DRY_RUN" = "1" ]; then
     printf 'dry-run: would set:'
-    for var in BOSUN_WINDOW BOSUN_CONVERSATION BOSUN_HOOK_CMD BOSUN_RESUMED AGY_CLI_DISABLE_AUTO_UPDATE \
+    for var in BOSUN_WINDOW BOSUN_CONVERSATION BOSUN_HOOK_CMD BOSUN_RESUMED BOSUN_RELAXED AGY_CLI_DISABLE_AUTO_UPDATE \
       GIT_EDITOR GIT_PAGER GH_EDITOR GH_PAGER GH_PROMPT_DISABLED GIT_CONFIG_COUNT; do
       [ -n "${!var+x}" ] && printf ' %s=%q' "$var" "${!var}"
     done

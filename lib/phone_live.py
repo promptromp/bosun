@@ -55,6 +55,7 @@ import phone_notes
 import phone_proposals
 import phone_report
 import phone_settled
+import phone_waiting
 import run_locked
 import update_check
 import update_lookup
@@ -822,6 +823,7 @@ def build_parser() -> argparse.ArgumentParser:
     chosen.add_argument("--text", choices=("-",))
     answering.add_argument("--json", action="store_true")
     answering.add_argument("--answer", default="")  # the phone's Answer record, kept with a proposal's
+    commands.add_parser("waiting")
     commands.add_parser("due")
     commands.add_parser("refresh-slow").add_argument("--wake", choices=("yes", "no", "skip"), required=True)
     commands.add_parser("forget-wake")
@@ -856,16 +858,16 @@ def main(argv: Sequence[str]) -> int:
         return 0
     if args.command == "answer":
         return answer_command(os.environ, args)
-    if args.command == "due":
-        update_due, wake_due = due(
-            read_slow(Path(os.environ["BOSUN_STATE_DIR"])), now, wake=wake_set(os.environ)
-        )
+    state_dir = Path(os.environ["BOSUN_STATE_DIR"])
+    if args.command == "waiting":
+        print("\n".join(phone_waiting.lines(ledger_items(state_dir))))
+    elif args.command == "due":
+        update_due, wake_due = due(read_slow(state_dir), now, wake=wake_set(os.environ))
         print(" ".join(name for name, is_due in (("update", update_due), ("wake", wake_due)) if is_due))
-        return 0
-    if args.command == "forget-wake":
-        forget_wake(Path(os.environ["BOSUN_STATE_DIR"]))
-        return 0
-    refresh_slow(os.environ, args.wake, now)
+    elif args.command == "forget-wake":
+        forget_wake(state_dir)
+    else:
+        refresh_slow(os.environ, args.wake, now)
     return 0
 
 

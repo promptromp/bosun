@@ -79,7 +79,7 @@ kind through:
   restart from yesterday's into today's (a new day's, or an update's) saves the waits for today's conversation in
   `carried-waits/<window>.json`, or clears what an earlier one saved.
 - **The hand-over.** Each tick of the check-in loop (`carried_waits_once`), once the orchestrator runs today's
-  conversation, its turn has been over 5 minutes (the morning chores done) and nobody typed in tmux lately, sends
+  conversation, its turn has been over 5 minutes (the morning chores done) and nobody typed in its window lately, sends
   it one prompt that names each wait whole and asks it to start again in the background, as the policy says
   for waiting on PRs, each that still needs doing and is not already running. The file goes once the send went through; one saved for another conversation is dropped. The
   orchestrator decides what to do with each wait's last line, as before.

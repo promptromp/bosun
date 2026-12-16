@@ -20,6 +20,7 @@
       "Bash(bosun queue-watch:*)",
       "Bash(bosun pr-wait:*)",
       "Bash(bosun my-prs:*)",
+      "Bash(bosun phone waiting)",
       "Bash(bosun update note:*)",
       "Bash(bosun config:*)",
       "Bash(gh pr list:*)",

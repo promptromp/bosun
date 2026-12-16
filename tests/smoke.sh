@@ -999,7 +999,7 @@ EOF
 # installed one in ~/.local/bin, and not from the settings file.
 runs_this_guard() { # <settings JSON>: its PreToolUse hooks run this checkout's `bosun guard`, and no other bosun's
   jq -e --arg guard "$(printf '%q' "$ROOT/bin/bosun") guard" '[.hooks.PreToolUse[].hooks[].command] as $c
-    | ($c | index($guard)) and ($c | map(select(test("local/bin/bosun"))) | length == 0)' <<<"$1" >/dev/null ||
+    | ($c | index($guard)) and ($c | map(select(test("/\\.local/bin/bosun"))) | length == 0)' <<<"$1" >/dev/null ||
     { echo "$1" | jq -c .hooks.PreToolUse && return 1; }
 }
 lock_taken() { # <lock file>: someone holds it (exit 75, busy), not merely that the probe failed
@@ -1519,6 +1519,8 @@ for url in git@github.com:acme/api.git https://github.com/acme/api.git https://g
   check "repo_slug_of_dir reads $url" test "$(fn repo_slug_of_dir "$slug_dir")" = acme/api
 done
 check "minutes since the latest client keystroke" test "$(bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo $(( $(date +%s) - 600 )); echo $(( $(date +%s) - 125 )); }; minutes_since_client_input' _ "$ROOT")" = 2
+check "with a window: only keystrokes from a client showing it count" test "$(bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo "$(( $(date +%s) - 60 )) @2"; echo "$(( $(date +%s) - 900 )) @1"; }; minutes_since_client_input @1' _ "$ROOT")" = 15
+check "with a window no client shows: no answer" bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo "$(( $(date +%s) - 60 )) @2"; }; ! minutes_since_client_input @1' _ "$ROOT"
 check "no attached client means no answer" bash -c 'source "$1/lib/common.sh"; tmux_cmd() { :; }; ! minutes_since_client_input' _ "$ROOT"
 check "only idle, busy and shell sessions take input" bash -c 'source "$1/lib/common.sh"; agent_takes_input idle && agent_takes_input busy && agent_takes_input shell && ! agent_takes_input waiting && ! agent_takes_input ""' _ "$ROOT"
 # (A command that runs past its timeout ends killed, its status 143 (TERM); one left to run would end 0. The sleep's
@@ -1916,7 +1918,7 @@ check "--since accepts a date" grep -qx -- "--updated=>=2026-05-01" "$WORK/fake-
 check "--since rejects nonsense" fails_with "bad window" "$BOSUN" my-prs --since soon
 rm "$HOME/.local/bin/gh"
 
-section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context'
+section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,lib/phone_waiting.py'
 printf '#!/bin/sh\necho octo-me\n' >"$HOME/.local/bin/gh"
 chmod +x "$HOME/.local/bin/gh"
 for slug in acme/api personal/x; do
@@ -1927,6 +1929,7 @@ check "context shows the chores config and my GitHub login" bash -c 'grep -qx --
 check "context maps only the repos within the mask" bash -c 'grep -q "^- acme/api -> .*/context-repos/api$" <<<"$1" && ! grep -q "personal/x" <<<"$1"' _ "$out"
 check "context says when the session is not running" contains "$out" "(session not running)"
 check "context lists the open ledger items" contains "$out" "slack:C9/1"
+check "context lists what waits on me as my phone shows it" bash -c 'grep -q "^## What waits on me, as my phone shows it" <<<"$1" && grep -q "^On my phone now" <<<"$1"' _ "$out"
 rm "$HOME/.local/bin/gh"
 
 section orchestrator "orchestrator" covers 'libexec/bosun-delegate,libexec/bosun-guard,libexec/bosun-launch,libexec/bosun-send,libexec/bosun-update'
@@ -2739,7 +2742,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_diagnostics.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_waiting.py,lib/phone_diagnostics.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2825,12 +2828,18 @@ check "an open decision is a question ask with its options, no recommendation, i
     and .options == ["6a: per line", "6b: once"] and .recommended == null and .category == "ASK_CHOICE_NOREC"
     and (.id | startswith("decision:")))' "$WORK/phone-decision.json"
 decision_ask="$(jq -r --arg d "$decision_id" '[.asks[] | select(.item == $d)][0].id' "$WORK/phone-decision.json")"
+check "phone waiting lists the open decision among what the phone shows" bash -c '
+  BOSUN_STATE_DIR="$2" "$1" phone waiting | sed -n "/^On my phone now/,/^In the ledger/p" | grep -qF -- "- $3: Round per line or once? (options: 6a: per line | 6b: once)"' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_id"
 check "... an option from the phone decides it, the phone's record as its evidence" bash -c '
   BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone answer "$3" --choice "6b: once" --answer answer-rec-7 --json </dev/null >/dev/null &&
     jq -e --arg d "$4" ".items[\$d] | .state == \"decided\" and .fields.answer == \"6b: once\" and .fields.reply_ref == \"phone: answer-rec-7\"" "$2/ledger.json" >/dev/null' \
   _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_ask" "$decision_id"
 pp phone report --json </dev/null >"$WORK/phone-decision-2.json"
 check "... and leaves the report" jq -e --arg d "$decision_id" '[.asks[] | select(.item == $d)] == []' "$WORK/phone-decision-2.json"
+check "... phone waiting then lists it as decided, not on the phone" bash -c '
+  BOSUN_STATE_DIR="$2" "$1" phone waiting | sed -n "/^In the ledger, not on my phone/,\$p" | grep -qF -- "- $3: decided (6b: once), not yet applied"' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_id"
 # Compose on the phone (bosun phone compose, the relay's): a task filed and accepted by bosun, a reply, the thread.
 check "compose files a task accepted on the phone, its words the ask, in one JSON object" bash -c '
   out="$(printf "%s" "{\"text\":\"Find why the nightly export fails on large files.\",\"hint\":\"task\",\"project\":\"acme-web\"}" |
@@ -7168,7 +7177,7 @@ for line in sys.stdin:
   check "a Codex window with plugins: [] switches every plugin off, and nothing else, for connectors: all" bash -c '
     grep -qF -- " --disable plugins" <<<"$1" && ! grep -qF mcp_servers <<<"$1" && ! grep -qF -- "--disable apps" <<<"$1"' _ "$out"
 
-  section agy-launch "a window on agy (launch, with a stand-in that records what it was started with)" needs codex-launch,setup-steps covers 'libexec/bosun-launch,libexec/bosun-morning,libexec/bosun-preflight,libexec/bosun-sessions,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/connectors_agy.py,libexec/bosun-doctor'
+  section agy-launch "a window on agy (launch, with a stand-in that records what it was started with)" needs codex-launch,setup-steps covers 'libexec/bosun-launch,libexec/bosun-morning,libexec/bosun-preflight,libexec/bosun-sessions,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/connectors_agy.py,lib/relaxed.py,libexec/bosun-doctor'
   AGY_REPO="$WORK/agy-repo"
   mkdir -p "$AGY_REPO"
   git -C "$AGY_REPO" init -q
@@ -7201,7 +7210,7 @@ printf '%s\n' "$@" >"$AGY_STAND_IN_RECORD.args"
 env >"$AGY_STAND_IN_RECORD.env"
 FAKE
   chmod +x "$WORK/fake-agy"
-  printf 'sessions:\n  - name: agyw\n    dir: %s\n    harness: agy\n  - name: agy-docs\n    dir: %s\n    harness: agy\n    connectors: [acme-docs]\n' "$AGY_REPO" "$AGY_REPO" >"$WORK/agy-sessions.yml"
+  printf 'sessions:\n  - name: agyw\n    dir: %s\n    harness: agy\n  - name: agy-docs\n    dir: %s\n    harness: agy\n    connectors: [acme-docs]\n  - name: agy-aws\n    dir: %s\n    harness: agy\n    relaxed: [aws-read]\n  - name: agy-calm\n    dir: %s\n    harness: agy\n    relaxed: []\n' "$AGY_REPO" "$AGY_REPO" "$AGY_REPO" "$AGY_REPO" >"$WORK/agy-sessions.yml"
   AGY() { (cd "$AGY_REPO" && BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_SESSIONS_FILE="$WORK/agy-sessions.yml" BOSUN_EVENTS_ENABLED=0 "$BOSUN" "$@" 2>&1); }
   AGYD() { BOSUN_LAUNCH_DRY_RUN=1 AGY "$@"; }
   # (the suite exports BOSUN_LAUNCH_DRY_RUN=1: a real launch of the stand-in says BOSUN_LAUNCH_DRY_RUN=0)
@@ -7232,6 +7241,19 @@ FAKE
   check "... the effort the window is configured with (BOSUN_EFFORT)" contains "$out" "--effort medium"
   check "the dry run shows the environment it would set: git's config that outranks every repo's" contains "$out" "dry-run: would set:"
   check "... with the hooks off" bash -c 'grep -q "GIT_CONFIG_VALUE_[0-9]*=/dev/null" <<<"$1" && grep -q "GIT_CONFIG_KEY_[0-9]*=core.hooksPath" <<<"$1"' _ "$out"
+  # The relaxed commands I name for a window (lib/relaxed.py) reach its hooks in BOSUN_RELAXED; a name that is no
+  # family stops the launch.
+  check "... and no relaxed commands unless named" contains "$out" "BOSUN_RELAXED=''"
+  out_relaxed="$(BOSUN_RELAXED=' aws-read, aws-spot@acme-dev' AGYD launch agyw 2>&1)"
+  check "the relaxed commands named for an agy window reach its hooks, as one list" contains "$out_relaxed" "BOSUN_RELAXED=aws-read\\,aws-spot@acme-dev"
+  check "... and the launch says so" contains "$out_relaxed" "bosun's plugin approves its relaxed commands: aws-read,aws-spot@acme-dev"
+  relaxed_launch() { BOSUN_RELAXED="$1" AGYD launch agyw; } # <list>
+  check "a relaxed name that is no family stops an agy window's launch" fails_with "'aws-admin' is no family" relaxed_launch aws-admin
+  check "... and so does a profile after a git family's name" fails_with "only an aws family takes a profile" relaxed_launch git-local@acme-dev
+  check "git-local reaches an agy window's hooks too" contains "$(BOSUN_RELAXED=git-local AGYD launch agyw 2>&1)" "BOSUN_RELAXED=git-local "
+  check "a window's own relaxed: in sessions.yml is its list" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agy-aws 2>&1)" "BOSUN_RELAXED=aws-read "
+  check "... and relaxed: [] is none, whatever BOSUN_RELAXED says" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agy-calm 2>&1)" "BOSUN_RELAXED=''"
+  check "... while a window without the key takes BOSUN_RELAXED" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agyw 2>&1)" "BOSUN_RELAXED=aws-spot "
   check "a dry run records nothing about a start" test ! -e "$BOSUN_STATE_DIR/agy/agyw.json"
   check "... and installs no plugin" test ! -e "$HOME/.gemini/config/plugins/bosun"
   # The effort and the model are arguments of their own (build_agent_args): one launch shows one of each.
@@ -7344,13 +7366,13 @@ FAKE
   out="$(BOSUN_SESSIONS_FILE="$WORK/agy-sessions.yml" BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_CONFIG_DIR="$SETUP_CFG" BOSUN_NETWORK_PROBE_URL=file:///dev/null "$BOSUN" morning --dry-run --awake-minutes 5 2>&1)"
   check "the morning run would update agy with its own command" contains "$out" "dry-run: would run $WORK/fake-agy update"
 
-  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py'
+  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"
   AL_STATE="$BOSUN_STATE_DIR"
   AL_HOME="$HOME/.gemini/antigravity-cli"
   rm -rf "$HOME/.gemini" "$AL_STATE/agy" "$AL_STATE/agy-sessions.json" # the stand-in installs bosun's plugin itself
-  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
+  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n    relaxed: [aws-read, git-local]\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
   AL=(env BOSUN_TMUX_SOCKET="$AL_SOCKET" BOSUN_SESSION_NAME=agy-live BOSUN_SESSIONS_FILE="$WORK/agy-live-sessions.yml"
     BOSUN_AGY_BIN="$AGY_STAND_IN" BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=0 BOSUN_ORCHESTRATOR="")
   al() { (cd "$AGY_REPO" && "${AL[@]}" "$BOSUN" "$@" 2>&1); }
@@ -7386,9 +7408,45 @@ FAKE
   al_window agyl "run git status" Enter
   check "a git command through bosun's plugin is approved, with the sandbox lifted, as bosun's hook answers it" wait_for 60 grep -qF "PreToolUse git status: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_window agyl "run aws ec2 describe-instances --region us-east-1" Enter
+  check "a command of a family named in the window's relaxed: is approved by its hook, as agy runs it" wait_for 60 grep -qF "PreToolUse aws ec2 describe-instances --region us-east-1: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_scratch="$AL_HOME/brain/$conversation/scratch"
+  git -C "$AGY_REPO" -c user.name=Acme -c user.email=acme@example.com commit -q --allow-empty -m seed # a bundle needs one
+  check "agy keeps a scratch folder for the conversation" test -d "$al_scratch"
+  al_window agyl "run git status && git bundle create $al_scratch/acme.bundle HEAD" Enter
+  check "a git-local chain that bundles into the conversation's scratch folder is approved by its hook" wait_for 60 grep -qF "PreToolUse git status && git bundle create $al_scratch/acme.bundle HEAD: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  check "... the bundle written there, as git reads it" git -C "$AGY_REPO" bundle verify -q "$al_scratch/acme.bundle"
+  al_window agyl "run aws ec2 terminate-instances --instance-ids i-0" Enter
+  check "... while one outside its families gets no answer" wait_for 60 grep -qF "PreToolUse aws ec2 terminate-instances --instance-ids i-0: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
+  al_window agyl Escape
+  check "... Esc cancels its dialog, and the window reads idle again" wait_for 60 al_has agyl idle
   al_window agyl "run date" Enter
   check "a command outside its allow-list gets no answer" wait_for 60 grep -q "PreToolUse date: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  # With the phone bridge on, the hook asks the phone first about such a command and holds it (lib/agy_asks.py).
+  cp "$BOSUN_CONFIG_DIR/bosun.env" "$WORK/agy-phone-bosun.env" 2>/dev/null || rm -f "$WORK/agy-phone-bosun.env"
+  printf 'BOSUN_PHONE_BRIDGE=1\nBOSUN_PHONE_HOOK_WAIT_SECONDS=120\n' >>"$BOSUN_CONFIG_DIR/bosun.env"
+  al_card() { al phone report --json </dev/null | jq -er '[.asks[] | select(.window == "agyl" and .kind == "permission" and .body == "uname -a")][0].id'; }
+  al_window agyl "run uname -a" Enter
+  check "with the phone bridge on, its hook holds a command bosun's checks leave to agy, and the window reads waiting" wait_for 60 al_has agyl waiting
+  check "... the phone's report has its card, which the phone may answer" wait_for 30 al_card
+  check "... Allow from the phone runs it once, the sandbox kept, through the hook alone" al phone answer "$(al_card)" --choice Allow --json
+  check "... as agy read the hook's answer" wait_for 30 grep -qF "PreToolUse uname -a: auto_approve, BypassSandbox not true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_window agyl "run uname -m" Enter
+  check "a second one waits too" wait_for 60 al_has agyl waiting
+  al_card_m() { al phone report --json </dev/null | jq -er '[.asks[] | select(.window == "agyl" and .body == "uname -m")][0].id'; }
+  check "... with its card" wait_for 30 al_card_m
+  check "... and Deny from the phone refuses it" al phone answer "$(al_card_m)" --choice Deny --json
+  check "... which agy reads as a refusal" wait_for 30 grep -qF "PreToolUse uname -m: refused" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  printf 'BOSUN_PHONE_HOOK_WAIT_SECONDS=2\n' >>"$BOSUN_CONFIG_DIR/bosun.env"
+  al_window agyl "run uname -s" Enter
+  check "no answer in time approves nothing: agy's own way, as before" wait_for 60 grep -qF "PreToolUse uname -s: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  if [ -f "$WORK/agy-phone-bosun.env" ]; then cp "$WORK/agy-phone-bosun.env" "$BOSUN_CONFIG_DIR/bosun.env"; else rm -f "$BOSUN_CONFIG_DIR/bosun.env"; fi
   al_window agyl "run ls" Enter
   check "a read in the workspace is approved, with agy's sandbox kept" wait_for 60 grep -qF "PreToolUse ls: auto_approve, BypassSandbox not true" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle

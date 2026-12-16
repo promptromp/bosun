@@ -13,8 +13,9 @@ With `BOSUN_EVENTS_ENABLED=1`:
   recorded on the item the window holds, so the orchestrator checks it before asking you anything and never asks
   again what you answered there. Prompts bosun pasted, slash commands and messages from other sessions are skipped,
   and secrets are redacted. `bosun ledger said [<id>]` shows them, as do `ledger show` and `ledger reports --since`.
-- **Events reach the orchestrator.** Reports, what you said in a window, outreach drafts, follow-up tasks, repo
-  windows waiting at a prompt (for 2 minutes), and what you answer or send on the [phone](phone-app.md) (a proposal
+- **Events reach the orchestrator.** Reports, what you said in a window, outreach drafts, follow-up tasks, a decision
+  put to you (`bosun ledger decide`, which your phone shows at once), repo windows waiting at a prompt (for 2
+  minutes), and what you answer or send on the [phone](phone-app.md) (a proposal
   approved or rejected, a note about one, a decision answered, new work from Compose) go to an event queue. The
   check-in loop delivers them as one summary, only to an orchestrator that is idle on today's conversation while you
   are not typing. Each line carries what was recorded (a report's open points, results and CI, what you typed, the
@@ -55,7 +56,7 @@ what the events bring. That turn happens anyway, so it costs no extra turn, and 
 
 **On their own.** While nobody prompts the orchestrator, the check-in loop runs `bosun events` as it starts and
 every `BOSUN_EVENTS_INTERVAL_SECONDS` (30). It delivers once the orchestrator has been idle for a minute and nobody
-typed in tmux for `BOSUN_ACTIVE_CLIENT_MINUTES` (10), and at most `BOSUN_EVENTS_MAX_PER_HOUR` (24) summaries in any
+typed in its window for `BOSUN_ACTIVE_CLIENT_MINUTES` (10), and at most `BOSUN_EVENTS_MAX_PER_HOUR` (24) summaries in any
 hour; the rest wait until the oldest of them is an hour old. Slack activity and windows stuck at a prompt take a
 fast lane, the rest a routine lane. By default both lanes use the same timing: a delivery once the newest event is
 45 seconds old or the oldest 5 minutes.

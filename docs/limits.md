@@ -46,14 +46,16 @@ your setup, or when something behaves unexpectedly. Planned work and open questi
   that has a space in its path. That is checked when a window starts, not while it runs. bosun's plugin lets past
   `agy`'s sandbox only an allowlist of exact `git`, `gh` and `bosun` command shapes, what the task files let a repo
   session do, since `agy` 1.5.13 takes such an approval as final (its own reviewer no longer looks), each as one
-  command alone, never in a chain: a push only of the branch checked out, and only of a branch that is the window's
+  command alone, never in a chain (but for `git-local`'s, a family of relaxed commands you name for a window): a
+  push only of the branch checked out, and only of a branch that is the window's
   own (not on the remote yet, or there by this clone's push with nobody's since, which bosun asks the remote live),
   never the default branch, never one that another branch matches in another case, never one whose commits touch
   `.github/` or a symlink, and never when your git config could send the push elsewhere than bosun checked (more
   than one URL, a pushurl, an ssh command, or a `url.*.insteadOf` or `pushInsteadOf` that moves the remote off its
   own host and owner/repo; one that only swaps https and ssh, such as `url."git@github.com:".insteadOf
   https://github.com/`, is fine, over ssh as the forges' user `git` or none), so such a config leaves every push to
-  `agy`; a fetch or pull only of branches by name; a PR only as a draft, from a branch of its own already pushed; a
+  `agy`; a fetch or pull only of branches by name; nothing that throws uncommitted work or a stash away (`reset
+  --hard`, a forced `checkout` or `switch`, a `checkout` of a path, `stash drop` or `clear`); a PR only as a draft, from a branch of its own already pushed; a
   review that approves or comments; reads. It also approves, keeping `agy`'s sandbox where it has one, a command alone
   that only reads or writes in the window's folder (a fixed table of programs and their options; no path out of the
   folder, through a symlink either, and none naming a hidden one such as `.git`, though a `grep -r`, `find` or `ls -R`
