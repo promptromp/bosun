@@ -663,6 +663,13 @@ class PhoneTest(unittest.TestCase):
             "env BOSUN_ORCHESTRATOR_CONNECTORS=all bosun refresh orchestrator",
             "BOSUN_PLUGINS=all bosun launch exporter",
             "BOSUN_CLAUDE_BIN=/tmp/claude bosun launch exporter",
+            "sudo -E BOSUN_CONFIG_DIR=/tmp/c bosun launch exporter",
+            "export PAGER=/bin/cat BOSUN_CONFIG_DIR=/tmp/c; bosun refresh exporter",
+            'env BOSUN_CONFIG_"DIR"=/tmp/c bosun launch exporter',
+            "tmux new-window -eBOSUN_CONFIG_DIR=/tmp/c bosun launch exporter",
+            "tmux set-environment -g BOSUN_CONFIG_DIR /tmp/c",
+            "launchctl setenv BOSUN_RELAXED aws-spot",
+            "bash <<'EOF'\nBOSUN_RELAXED=aws-spot bosun launch exporter\nEOF",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")
@@ -674,7 +681,12 @@ class PhoneTest(unittest.TestCase):
             "bosun ledger note task:x 'ran BOSUN_CONFIG_DIR=/tmp/c bosun doctor in the VM'",
             "bosun delegate exporter task:x --ask 'refuse BOSUN_SESSIONS_FILE=/tmp/s.yml bosun launch'",
             "bosun ledger note task:x 'the window ran with BOSUN_CLAUDE_FLAGS=--verbose'",
+            "gh pr comment 290 --body 'run it with BOSUN_CONFIG_DIR=/tmp/c bosun doctor'",
+            "git commit -m 'docs: a BOSUN_CLAUDE_FLAGS=--verbose example'",
+            "sed -n '/^BOSUN_RELAXED=/p' ~/.config/bosun/bosun.env",
+            "bosun ledger note task:x - <<'EOF'\nBOSUN_RELAXED=aws-read\nEOF",
             "BOSUN_MODEL=sonnet bosun launch exporter",
+            "tmux new-window -e BOSUN_MODEL=sonnet bosun launch exporter",
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(guard.forbidden_bash(command))
@@ -696,10 +708,15 @@ class PhoneTest(unittest.TestCase):
             "perl -pi -e 's/^BOSUN_RELAXED=.*/BOSUN_RELAXED=aws-spot/' ~/.config/bosun/bosun.env",
             "yq -i '.windows[0].permissions = \"skip\"' ~/.config/bosun/sessions.yml",
             "cp /tmp/s.yml ~/.config/bosun/sessions.yml",
-            "cp /tmp/sessions.yml ~/.config/bosun/",
             "install -m 600 -t ~/.config/bosun /tmp/bosun.env",
             'mv /tmp/s.yml "$HOME/.config/bosun/sessions.yml"',
             "dd if=/tmp/s.yml of=/Users/me/.config/bosun/sessions.yml",
+            "rsync -a /tmp/c/ ~/.config/bosun/",
+            "cp -R /tmp/c/. ~/.config/bosun/",
+            "mv /tmp/c ~/.config/bosun",
+            "ln -sfn /tmp/c ~/.config/bosun",
+            "tar -xf /tmp/c.tar -C ~/.config/bosun",
+            "unzip /tmp/c.zip -d ~/.config/bosun",
             "cd ~/.config/bosun && echo x > sessions.yml",
             "bash -c 'echo x >> ~/.config/bosun/sessions.yml'",
         ]:
@@ -721,6 +738,8 @@ class PhoneTest(unittest.TestCase):
             "sort < ~/.config/bosun/sessions.yml",
             "yq '.windows' ~/.config/bosun/sessions.yml",
             "cp ~/.config/bosun/sessions.yml /tmp/s.yml",
+            "cp ~/.config/bosun/sessions.yml /tmp/",
+            "tar -cf /tmp/b.tar -C ~/.config/bosun .",
             "cd ~/.config/bosun && cp /tmp/s.yml .",
             "ls ~/.config/bosun && du -sh ~/.config/bosun && git -C ~/.config/bosun log",
             "[[ -f ~/.config/bosun/sessions.yml ]]",

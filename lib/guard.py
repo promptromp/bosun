@@ -69,6 +69,7 @@ is run again through the install link with the same event, which prints the deci
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -242,11 +243,12 @@ MINE_VARIABLES = (
     "BOSUN_SESSIONS_FILE",
     "BOSUN_CONFIG_DIR",
 )
-SETS_VARIABLE = re.compile(r"(?:^|[\s;&|(])([A-Z][A-Z0-9_]*)\+?=")
+SETS_VARIABLE = re.compile(r"(?:^|[\s;&|(])([A-Z][A-Z0-9_]*)\+?=")  # in a script a shell reads from stdin
 DECLARES = frozenset({"export", "declare", "typeset", "readonly", "local"})
 # The two files of mine that say what each window may reach and run without asking: only I edit them, by hand,
 # and `bosun config` changes in them only what widens nothing.
 MINE_FILES = ("sessions.yml", "bosun.env")
+CONFIG_FOLDER = re.compile(r"(?:^|/)\.config/bosun/?$|^\$\{?BOSUN_CONFIG_DIR\}?/?$")
 NAMES_MINE_FILE = re.compile(r"(?:^|/)(?:sessions\.yml|bosun\.env)$|^\$\{?BOSUN_SESSIONS_FILE\}?$")
 MINE_FILE_IN_CODE = re.compile(r"sessions\.yml|bosun\.env|BOSUN_SESSIONS_FILE")
 MINE_FILES_ONLY_MINE = (
@@ -1285,30 +1287,63 @@ def named_variable(parsed: Parsed) -> str | None:
 
 
 def sets_mine(parsed: Parsed) -> str | None:
-    """The variable of MINE_VARIABLES the command sets, or None: an assignment before a command or in the
-    arguments of one that is no data command (env, export, tmux -e, the string bash -c runs), or a name that
-    export, declare or typeset is given. A data command's arguments are text (a title that quotes
-    `BOSUN_CONFIG_DIR=/tmp/c`, a grep), and code that reads a variable sets none."""
-    for words in [*parsed.written, *parsed.commands]:
-        for word in set_words(words):
-            names: list[str] = [*SETS_VARIABLE.findall(word)]
-            names += [word] if command_name(words[0]) in DECLARES else []
-            mine = next((name for name in names if is_mine(name)), None)
-            if mine:
-                return mine
-    return None
+    """The variable of MINE_VARIABLES the command sets, or None. Only where the shell or a program sets one:
+    an assignment before a command's name (`X=1 bosun ...`, `env X=1 ...`, `sudo X=1 ...`), what export,
+    declare or typeset are given, tmux's -e and set-environment, launchctl setenv, and in the script a shell
+    reads from its standard input (`bash <<'EOF'`). An argument is text (a title or a commit message that
+    quotes `BOSUN_CONFIG_DIR=/tmp/c`, a grep pattern), and the string bash -c runs is read as its own
+    command line."""
+    names = [name for part in parsed.parts for name in part_sets(part)]
+    return next((name for name in names if is_mine(name)), None)
+
+
+def part_sets(part: Part) -> list[str]:
+    """The variables one command line sets (set_names), and those its text sets when a shell runs what its
+    standard input holds."""
+    names = [
+        name for words in split_simple(ShellReader(part.text).read().words)[0] for name in set_names(words)
+    ]
+    if any(command_name(words[0]) in SHELLS and reads_stdin(words) for words in part.commands):
+        names += [str(name) for name in SETS_VARIABLE.findall(part.text)]
+    return names
 
 
 def is_mine(name: str) -> bool:
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in MINE_VARIABLES)
 
 
-def set_words(words: list[str]) -> list[str]:
-    """A simple command's words that can set a variable: all of them, but for a data command only those
-    before its name (`X=1 bosun ...`, `env X=1 bosun ...`), quotes taken out."""
-    plain = [word.strip("'\"") for word in words]
-    at = next((index for index, word in enumerate(plain) if command_name(word) in DATA_COMMANDS), len(plain))
-    return plain[:at]
+def set_names(words: list[str]) -> list[str]:
+    """The variables a simple command (its words as the shell has them) sets: its prefix's assignments, and
+    what its command sets for others (exports_names)."""
+    command = without_prefix(words)
+    prefix = words[: len(words) - len(command)]
+    appended = command[:1] if command and "+=" in command[0] else []  # NAME+=value, no name to without_prefix
+    return [assigned(word) for word in [*prefix, *appended, *exports_names(command)] if assigned(word)]
+
+
+def assigned(word: str) -> str:
+    """The name a word `NAME=value`, `NAME+=value` or `NAME` sets, or ""."""
+    found = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)(?:\+?=|$)", word)
+    return found.group(1) if found else ""
+
+
+def exports_names(command: list[str]) -> list[str]:
+    """The words a command sets variables by: export's, declare's or typeset's operands, tmux's -e values
+    and set-environment's name, launchctl setenv's name."""
+    name = command_name(command[0]) if command else ""
+    if name in DECLARES:
+        return [word for word in command[1:] if not word.startswith(("-", "+"))]
+    if name == "launchctl" and command[1:2] == ["setenv"]:
+        return command[2:3]
+    return tmux_sets(command[1:]) if name == "tmux" else []
+
+
+def tmux_sets(arguments: list[str]) -> list[str]:
+    """tmux's -e NAME=value (-eNAME=value too) and set-environment's (setenv's) NAME."""
+    values = [after for before, after in itertools.pairwise(arguments) if before == "-e"]
+    values += [word.removeprefix("-e") for word in arguments if word.startswith("-e") and word != "-e"]
+    operands = [word for word in arguments if not word.startswith("-")]
+    return values + (operands[1:2] if operands[:1] in (["set-environment"], ["setenv"]) else [])
 
 
 def not_the_orchestrators(parsed: Parsed) -> str | None:
@@ -1331,6 +1366,10 @@ def names_mine(word: str) -> bool:
     return NAMES_MINE_FILE.search(word) is not None
 
 
+def is_config_folder(word: str) -> bool:
+    return CONFIG_FOLDER.search(word) is not None
+
+
 def redirects_into_mine(words: list[str]) -> bool:
     """Whether a simple command's output redirection (>, >>, &>, 2>) goes into sessions.yml or bosun.env: its
     target the rest of the word, or the next word."""
@@ -1346,16 +1385,33 @@ def redirects_into_mine(words: list[str]) -> bool:
 
 
 def writes_named_mine(words: list[str]) -> bool:
-    """A command that writes sessions.yml or bosun.env by naming it: tee, mv, rm and the like (any operand),
-    cp and the like (the destination, or a source of that name copied into a folder), sed, perl, ruby or yq
-    with -i (any operand), dd (of=)."""
+    """A command that writes sessions.yml or bosun.env, or into the config folder, by naming it: tee, mv, rm
+    and the like (any operand; mv the folder too), cp and the like (a destination that names one or is the
+    folder), sed, perl, ruby or yq with -i (any operand), dd (of=), tar or unzip unpacking into the folder."""
     name = command_name(words[0])
     operands = [word for word in words[1:] if not word.startswith("-")]
     if writes_every_operand(name, words):
-        return any(names_mine(word) for word in operands)
+        return any(names_mine(word) or (name == "mv" and is_config_folder(word)) for word in operands)
+    checks: dict[str, Callable[[], bool]] = {
+        "tar": lambda: unpacks_into_folder(words),
+        "unzip": lambda: unzips_into_folder(words),
+        "dd": lambda: any(word.startswith("of=") and names_mine(word[3:]) for word in words),
+    }
     if name in WRITES_DESTINATION:
         return copies_into_mine(words, operands)
-    return name == "dd" and any(word.startswith("of=") and names_mine(word[3:]) for word in words)
+    return checks.get(name, lambda: False)()
+
+
+def unpacks_into_folder(words: list[str]) -> bool:
+    """tar extracting (x in its first option, or --extract) with -C (--directory) the config folder."""
+    extracts = "--extract" in words or "x" in (words[1:2] or [""])[0]
+    folders = [after for before, after in itertools.pairwise(words) if before in ("-C", "--directory")]
+    folders += [word.split("=", 1)[1] for word in words if word.startswith("--directory=")]
+    return extracts and any(is_config_folder(folder) for folder in folders)
+
+
+def unzips_into_folder(words: list[str]) -> bool:
+    return any(before == "-d" and is_config_folder(after) for before, after in itertools.pairwise(words))
 
 
 def writes_every_operand(name: str, words: list[str]) -> bool:
@@ -1364,12 +1420,10 @@ def writes_every_operand(name: str, words: list[str]) -> bool:
 
 
 def copies_into_mine(words: list[str], operands: list[str]) -> bool:
-    """Whether cp, ln, install and the like write sessions.yml or bosun.env: a destination that names one,
-    or a folder (-t DIR, ".", a path ending in /) a source of that name goes into."""
-    folder = target_directory(words)
-    destination = folder or (operands[-1] if len(operands) > 1 else "")
-    into_folder = bool(folder) or destination in (".", "./") or destination.endswith("/")
-    return names_mine(destination) or (into_folder and any(names_mine(word) for word in operands))
+    """Whether cp, ln, install and the like write sessions.yml or bosun.env, or into the config folder: a
+    destination (the last operand, or -t DIR) that names one or is the folder."""
+    destination = target_directory(words) or (operands[-1] if len(operands) > 1 else "")
+    return names_mine(destination) or is_config_folder(destination)
 
 
 def target_directory(words: list[str]) -> str:
