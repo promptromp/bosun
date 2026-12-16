@@ -8,6 +8,7 @@
 #        bosun phone at-mac (<window> | --pane <pane id>)
 #        bosun phone asks
 #        bosun phone (allow | deny) <ask id> --quote '<my words>'   (the orchestrator's, on my words)
+#        bosun phone pick <ask id> --option '<label>' --quote '<my words>'   (the same, for a question)
 #
 # What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
 # (running, since when, the schedule, each window's activity and agent version, bosun's version, whether a newer
@@ -77,9 +78,9 @@
 #           choices; it approves nothing. --pane is the key's way (prefix A on bosun's tmux server, which the
 #           window's border names while the hold lasts). Exit 0: released; 3: nothing held there.
 #   asks    what each waiting window asks that the orchestrator may answer on my words (a permission prompt: a
-#           command bosun holds for the phone, a Claude Code permission), plain text: the window, since when, the
-#           ask's id and what it asks, whole; how many other asks (questions, dialogs) only the phone or the Mac
-#           answers. It only reads.
+#           command bosun holds for the phone, a Claude Code permission; a question the phone answers), plain
+#           text: the window, since when, the ask's id and what it asks, whole, a question's every option; how
+#           many other asks (dialogs) only the phone or the Mac answers. It only reads.
 #   allow, deny  that ask answered in the orchestrator's chat (docs/design/prompt-answers.md, "Answered in the
 #           orchestrator's chat"), as the phone's Yes or No would answer it, only on my words: run by the
 #           orchestrator's own session (a terminal, launchd, another window or a detached process is refused),
@@ -88,6 +89,9 @@
 #           a message from the phone, and one prompt answers one ask ($BOSUN_STATE_DIR/phone-words.json keeps
 #           the prompts used). Exit 0: answered; 1: another answer held the lock; 2: usage; 3: the ask is gone
 #           or changed; 4: refused (the words, the session, an ask that is no permission prompt).
+#   pick    a question answered so, as the phone's option would answer it: --option exactly one of its options
+#           as asks lists them, the reply that showed it having shown every option. The rest as allow's; 4 also
+#           for an option that is not one of the question's, or an ask that is no question.
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
 #           signature whole) and placed at ~/.local/share/bosun-relay/BosunRelay.app, a warning when it is not
@@ -117,12 +121,25 @@ refresh_slow() {
   phone_live refresh-slow --wake "$wake"
 }
 
-# lib/phone_words_live.py (asks, allow, deny) with the config it reads: phone_live's, and the drain prompt, which
+# lib/phone_words_live.py (asks, allow, deny, pick) with the config it reads: phone_live's, and the drain prompt, which
 # is never my words.
 phone_words() { # <args...>
   BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_SESSION_NAME="$BOSUN_SESSION_NAME" BOSUN_TMUX_SOCKET="$BOSUN_TMUX_SOCKET" \
     BOSUN_ORCHESTRATOR="$BOSUN_ORCHESTRATOR" BOSUN_DRAIN_PROMPT="$BOSUN_DRAIN_PROMPT" \
     BOSUN_EVENTS_ENABLED="$BOSUN_EVENTS_ENABLED" python3 "$BOSUN_ROOT/lib/phone_words_live.py" "$@"
+}
+
+# allow|deny <ask id> --quote '<my words>', pick <ask id> --option '<label>' --quote '<my words>': the
+# orchestrator's answer in its chat, which what it types is bosun's own, never the phone's.
+on_my_words() { # <allow|deny|pick> <args...>
+  if [ "$1" = pick ]; then
+    [ $# -eq 6 ] && [ "$3" = --option ] && [ "$5" = --quote ] && [ "${2:0:1}" != - ] ||
+      die_usage "pick takes an ask id, --option '<label>' and --quote '<my words>'"
+  else
+    [ $# -eq 4 ] && [ "$3" = --quote ] && [ "${2:0:1}" != - ] || die_usage "$1 takes an ask id and --quote '<my words>'"
+  fi
+  unset BOSUN_VIA_RELAY
+  phone_words "$@"
 }
 
 # lib/phone_live.py with the config it reads, passed as it was loaded (load_config does not export it).
@@ -291,11 +308,7 @@ case "${1:-}" in
     [ $# -eq 1 ] || die_usage "asks takes no arguments"
     phone_words asks
     ;;
-  allow | deny)
-    [ $# -eq 4 ] && [ "$3" = --quote ] && [ "${2:0:1}" != - ] || die_usage "$1 takes an ask id and --quote '<my words>'"
-    unset BOSUN_VIA_RELAY # what it types is bosun's own, never the phone's
-    phone_words "$@"
-    ;;
+  allow | deny | pick) on_my_words "$@" ;;
   refresh-slow) refresh_slow ;;
   *) die_usage "unknown command $1" ;;
 esac

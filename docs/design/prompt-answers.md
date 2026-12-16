@@ -477,7 +477,8 @@ Asked 2026-12-16 (task 56znqx), the facts recorded on Codex 0.178.0 the same day
   key if it never comes, so a digit never lands in Codex's input box. `AskReader.keys_for` gives a question asked
   aside its own keys (shift-left, then the digit).
 - **The chat.** The edits card reaches `bosun phone asks` as a dialog at the Mac, so the orchestrator neither lists
-  nor answers it; a question is counted there, not listed, as Claude Code's are: the phone or the Mac answers it.
+  nor answers it; a question the phone answers is listed there, and `bosun phone pick` answers it on my words
+  (below).
 - **What else reads it.** Both panels are questions to `bosun send` (`CODEX_QUESTIONS`), and a window with a
   question open reads `waiting`: the watchdog's `waiting` check fires as for an approval, and `bosun send` refuses
   to paste into it.
@@ -489,35 +490,47 @@ Asked 2026-12-16 (task 56znqx), the facts recorded on Codex 0.178.0 the same day
 Asked 2026-12-16 (task js06n2): the owner may allow or deny a command bosun holds for the phone, or another
 window's permission prompt the phone shows, by answering the orchestrator in its chat, Remote Control
 included, never on the orchestrator's own judgment. The phone and prefix `A` at the Mac work as before.
+Asked 2026-12-16 too (task y2j5cc): a window's question (Claude Code's or Codex's), answered the same way by
+picking one of its options.
 
 - **Seeing it.** `bosun phone asks` (read-only, allowed in the orchestrator's settings, and in `bosun
   context`) lists each answerable permission prompt (`phone_words.answerable`: kind `permission`, with both
   labels): the window, since when, its id (the phone report's), what it asks, whole (`Ask.command` when the
-  body was cut), and its two answers with what each does (`Ask.effect`). Questions and dialogs the phone cannot
-  answer are counted, not listed: the phone or the Mac answers them.
+  body was cut), and its two answers with what each does (`Ask.effect`); and each question the phone answers
+  (kind `question` with options): its question, its details, and every option, one per line. Dialogs, and the
+  questions the phone cannot answer (the report makes them dialogs), are counted, not listed: the phone or the
+  Mac answers them.
 - **Answering it.** `bosun phone allow|deny <ask id> --quote '<my words>'` (`lib/phone_words_live.py`) gives
   the ask's own Yes or No through `phone_answer.answer`, as the phone's answer does: the ask read again before
   the first key, the screen checked before every key, or handed to the agent's hook (an `agy` hold, Claude
-  Code's bridge). It records nothing in `phone-typed.json`: that file says the phone answered.
+  Code's bridge). It records nothing in `phone-typed.json`: that file says the phone answered. A question:
+  `bosun phone pick <ask id> --option '<label>' --quote '<my words>'`, the option exactly one of the
+  question's own labels (`phone_words.label`), typed as the phone's option is (Codex's aside question:
+  shift-left, then its digit). Text, "Other" and "None of the above" stay the phone's or the Mac's. Which
+  option my words choose is the orchestrator's judgment, by its instructions; bosun checks that the label is
+  the question's, never my words against it.
 - **What makes it mine** (`phone_words.spoken`, pure): the quote is my words (`approval_quote_in`, the rule
   `ledger approve` follows) in a prompt `approvals.is_genuine` takes (never bosun's paste, an events line, the
   drain prompt, or a message from the phone), no older than `events.CLASSIFIED_HOURS`, typed after a reply of
   the same session that showed the ask: its id and what it asks, exactly (`approvals.shows`, as a plan's line
-  shows a proposal), that reply no earlier than the ask began. So the owner saw the command before saying yes.
+  shows a proposal; a question's every option too, `phone_words.shown_in`, so that I saw what I chose from),
+  that reply no earlier than the ask began. So the owner saw the command before saying yes.
   One prompt answers one ask: the prompt used is recorded (its digest, never its text, with the quote and the
-  ask) in `$BOSUN_STATE_DIR/phone-words.json` before any key, and a second ask on it is refused (`spent`);
+  ask, and pick's option) in `$BOSUN_STATE_DIR/phone-words.json` before any key, and a second ask on it is refused (`spent`);
   an unreadable list refuses everything.
 - **Only the orchestrator.** The command finds the session that runs it (`agent_state.calling_session`) and
   refuses unless it is the orchestrator window's agent (its pid in `bosun sessions --json`), one whose
   transcript bosun reads. A terminal, launchd or a detached process has no session and is refused: leaving
   the session never skips the check. The relay keeps `bosun phone answer`, which takes no quote; the guard
-  still denies that one to the orchestrator, and lets `phone allow|deny` through, refusing a `$(...)` in its
-  quote as in every text-carrying command. The check, the record and the answer run under the answer's lock,
+  still denies that one to the orchestrator, and lets `phone allow|deny|pick` through, refusing a `$(...)` in
+  its quote or option as in every text-carrying command. The check, the record and the answer run under the answer's lock,
   so neither a second `allow` nor the phone's answer races it.
-- **Auto mode.** `phone allow|deny` are among the approval records allowed at launch
+- **Auto mode.** `phone allow|deny|pick` are among the approval records allowed at launch
   (`APPROVAL_RECORD_COMMANDS` in `lib/common.sh`), with a line for the classifier saying what they are.
-- **The wording** the orchestrator acts on is `orchestrator/policy.md`, "A window's command waiting on me":
-  show it, ask, answer only on my reply that says allow or deny to it.
+- **The wording** the orchestrator acts on is `orchestrator/policy.md`, "A window's command or question waiting
+  on me": show it (a question with every option), ask, answer only on my reply that says allow or deny to it,
+  or plainly chooses one option; words that leave the choice to it, name two, or are no option mean asking
+  again. The free-text cases `H1` to `H6` (`tests/llm/cases.py`) hold it to that.
 
 ## Limits as built
 

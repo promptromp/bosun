@@ -1288,15 +1288,15 @@ orchestrator_extra_settings() { # [<conversation>]
 # said yes on the phone or on a condition that `approve --met` found holding (which only carries that yes, of a
 # plan or a learning change, never of an outward call); resolve and learn done|reject only close an item; config
 # changes one of bosun's own config files only with my words of yes from my last prompt (config_edit.my_yes), and
-# never a setting that widens what the agents may do (config_change.TERMINAL_ONLY); phone allow|deny answer a
-# window's permission prompt only on my words in this session after a reply that showed it, one prompt one ask
+# never a setting that widens what the agents may do (config_change.TERMINAL_ONLY); phone allow|deny|pick answer a
+# window's permission prompt or question only on my words in this session after a reply that showed it, one prompt one ask
 # (lib/phone_words.py), and only from the orchestrator's own session. And for a call the rules do not
 # cover, a line in the classifier's environment (autoMode, which Claude Code reads from --settings) says
 # what these records are; "$defaults" keeps its own.
 APPROVAL_RECORD_COMMANDS=("bosun ledger approve" "bosun ledger pre-approve" "bosun ledger resolve"
   "bosun learn apply" "bosun learn approve-once" "bosun learn done" "bosun learn reject" "bosun config"
-  "bosun phone allow" "bosun phone deny")
-APPROVAL_RECORD_ENVIRONMENT="bosun (the orchestrator's ledger): \`bosun ledger approve <id> --quote '<words>'\` and \`bosun ledger pre-approve\` record an approval the user gave in their own words; bosun refuses one whose quote is not the user's own message in this session's transcript, and its guard then lets exactly the approved call through once. Recording it is how the user's oversight is kept, not a way around it. \`bosun config ... --quote '<words>'\` makes a change the user asked for to bosun's own config files (policy.md, sessions.yml, bosun.env) and is refused unless the quote is the user's own words in their last message; editing files any other way stays refused. \`bosun phone allow|deny <ask id> --quote '<words>'\` answers a window's permission prompt (a command held for the user's phone) as the user's phone would, and is refused unless the quote is the user's own message in this session, typed after a reply that showed that prompt."
+  "bosun phone allow" "bosun phone deny" "bosun phone pick")
+APPROVAL_RECORD_ENVIRONMENT="bosun (the orchestrator's ledger): \`bosun ledger approve <id> --quote '<words>'\` and \`bosun ledger pre-approve\` record an approval the user gave in their own words; bosun refuses one whose quote is not the user's own message in this session's transcript, and its guard then lets exactly the approved call through once. Recording it is how the user's oversight is kept, not a way around it. \`bosun config ... --quote '<words>'\` makes a change the user asked for to bosun's own config files (policy.md, sessions.yml, bosun.env) and is refused unless the quote is the user's own words in their last message; editing files any other way stays refused. \`bosun phone allow|deny <ask id> --quote '<words>'\` answers a window's permission prompt (a command held for the user's phone) as the user's phone would, and \`bosun phone pick <ask id> --option '<label>' --quote '<words>'\` picks one of a window's question's own options as the phone would; each is refused unless the quote is the user's own message in this session, typed after a reply that showed that prompt or question."
 approval_record_settings() {
   # shellcheck disable=SC2016  # a jq program, not shell
   jq -cn --arg env "$APPROVAL_RECORD_ENVIRONMENT" '{permissions: {allow: [$ARGS.positional[] | "Bash(\(.):*)"]},

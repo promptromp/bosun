@@ -101,6 +101,9 @@ permission, with its id, the command, whole, and what Allow and Deny do, and ask
 Deny would (`bosun phone allow|deny`). bosun checks your words itself: only your own prompt in that chat, typed
 after the orchestrator showed you that command, counts; never its own judgment, an events line or a message from
 the phone, and one reply answers one prompt ([design](design/prompt-answers.md#answered-in-the-orchestrators-chat)).
+A window's question (Claude Code's or Codex's) the same way: the orchestrator shows you the question and every
+option, and your reply that plainly chooses one answers it as tapping that option would (`bosun phone pick`); if
+you leave the choice to it, it asks you again.
 
 **If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
 reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the

@@ -606,6 +606,7 @@ class PhoneTest(unittest.TestCase):
             "bosun phone asks",
             "bosun phone allow 'toolu_1:42:s' --quote 'yes, allow the cp'",
             "bosun phone deny 'toolu_1:42:s' --quote 'no'",
+            "bosun phone pick 'codex-q:42:s' --option 'Amber' --quote 'amber please'",
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(guard.forbidden_bash(command))
@@ -613,6 +614,7 @@ class PhoneTest(unittest.TestCase):
         for command in [
             "bosun phone allow 'toolu_1:42:s' --quote \"$(cat words.txt)\"",
             "w=$(cat words.txt); bosun phone deny 'toolu_1:42:s' --quote \"$w\"",
+            "bosun phone pick 'codex-q:42:s' --option \"$(cat option.txt)\" --quote 'amber'",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")

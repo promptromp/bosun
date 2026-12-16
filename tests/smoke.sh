@@ -2905,15 +2905,19 @@ check "... and takes a window or --pane (2)" fails_with_status 2 "at-mac takes a
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
-# bosun phone asks and allow|deny (the orchestrator's, on my words): gamma's dialog is no permission prompt, and
-# nothing but the orchestrator's own session answers; nothing typed into its pane.
+# bosun phone asks and allow|deny|pick (the orchestrator's, on my words): gamma's dialog is no permission prompt or
+# question, and nothing but the orchestrator's own session answers; nothing typed into its pane.
 check "phone asks lists no permission prompt while gamma waits at a dialog, and counts it" bash -c '
-  out="$("$1" phone asks)" && grep -qF "No window waits at a permission prompt." <<<"$out" &&
+  out="$("$1" phone asks)" && grep -qF "No window waits at a permission prompt or a question." <<<"$out" &&
     grep -qF "(1 other ask(s)" <<<"$out"' _ "$BOSUN"
 check "phone allow is refused outside the orchestrator's own session (4)" fails_with_status 4 "only the orchestrator" \
   "$BOSUN" phone allow "$gamma_ask" --quote 'yes, allow it'
 check "... and takes an ask id and --quote (2)" fails_with_status 2 "deny takes an ask id and --quote" \
   "$BOSUN" phone deny "$gamma_ask"
+check "phone pick is refused outside the orchestrator's own session too (4)" fails_with_status 4 "only the orchestrator" \
+  "$BOSUN" phone pick "$gamma_ask" --option Teal --quote 'teal'
+check "... and takes an ask id, --option and --quote (2)" fails_with_status 2 "pick takes an ask id, --option" \
+  "$BOSUN" phone pick "$gamma_ask" --quote 'teal'
 check "... and typed nothing into gamma's pane" bash -c '[ "$(tmux -L "$1" capture-pane -p -t =smoke:gamma)" = "$2" ]' \
   _ "$SOCKET" "$gamma_screen"
 check "answer's live ports read gamma's screen and its ask by the report's id" bash -c '
