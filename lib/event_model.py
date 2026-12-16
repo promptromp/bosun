@@ -30,11 +30,16 @@ TYPES = {
         "(Other…, never an approval), or answered a decision there (`bosun phone answer`), or sent new work "
         "or a reply on it from the phone's compose (`bosun phone compose`)"
     ),
+    "phone-diagnostics": (
+        "I sent the phone's diagnostics from its Status page (`bosun phone diagnostics`): what the "
+        "phone saw, never my words"
+    ),
 }
 SLACK = "slack"
 REVIEW = "review"
 MERGE_QUEUE = "merge-queue"
 PHONE_ANSWER = "phone-answer"
+PHONE_DIAGNOSTICS = "phone-diagnostics"
 # What is my word given away from the orchestrator's window (an answer on the phone): it reaches the
 # orchestrator like a prompt I typed, as soon as its turn is over, outside the lanes and the hourly budget.
 YOURS = frozenset({PHONE_ANSWER})

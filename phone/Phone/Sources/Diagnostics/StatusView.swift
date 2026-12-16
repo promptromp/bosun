@@ -4,6 +4,22 @@ struct StatusView: View {
   @EnvironmentObject var model: PhoneModel
 
   var body: some View {
+    ScrollViewReader { proxy in
+      list
+        .task {
+          await model.refresh()
+          // The demo's press (the gallery's and layout's diagnostics-send-failed): the section in view, since the
+          // UI tests cannot scroll this page (its rows carry no identifiers to see it move).
+          if AppMode.demo, DemoLaunch.pressDiagnostics, model.diagnostics.state == .idle {
+            await model.sendDiagnostics()
+            proxy.scrollTo(DiagnosticsSendSection.anchor, anchor: .top)
+          }
+        }
+    }
+    .navigationTitle("bosun POC")
+  }
+
+  private var list: some View {
     BosunList {
       Section {
         Button("Request permissions") { Task { await model.requestPermissions() } }
@@ -46,8 +62,7 @@ struct StatusView: View {
           }
         }
       }
+      DiagnosticsSendSection()
     }
-    .navigationTitle("bosun POC")
-    .task { await model.refresh() }
   }
 }

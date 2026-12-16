@@ -23,7 +23,9 @@ struct WhatHappens: Equatable, Sendable {
   /// nothing. A choice with a recommendation has no body line: its row names the option (`Recommendation`), and
   /// More shows the body.
   static func of(_ ask: Ask) -> WhatHappens? {
-    if let unsent = ask.unsent { return WhatHappens(text: AnswerUnsent.line(unsent), clamped: false) }
+    if let unsent = ask.unsent {
+      return WhatHappens(text: AnswerUnsent.line(unsent, attempt: ask.unsentTry), clamped: false)
+    }
     if let missed = ask.missed { return WhatHappens(text: AnswerMiss.line(missed), clamped: false) }
     let effect = Effect.clean(ask.effect)
     if !effect.isEmpty { return WhatHappens(text: effect, clamped: false) }

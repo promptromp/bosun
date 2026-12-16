@@ -328,7 +328,7 @@ final class MacControlsTests: XCTestCase {
       CommandText.stateLine(.failed, result: "exit 1", mac: "Home", macFresh: true), "Failed: exit 1")
     XCTAssertEqual(CommandText.stateLine(.failed, result: "", mac: "Home", macFresh: true), "Failed")
     XCTAssertEqual(CommandText.stateLine(.expired, result: "", mac: "Home", macFresh: true), "Expired")
-    XCTAssertEqual(CommandAction.allCases.count, 7)
+    XCTAssertEqual(CommandAction.allCases.count, 8)
     XCTAssertEqual(
       [CommandState.requested, .running, .done, .failed, .expired, .cancelled].map(CommandText.isFinal),
       [false, false, true, true, true, true])

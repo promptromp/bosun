@@ -49,7 +49,14 @@ enum CommandResult {
   static func meaning(_ action: CommandAction, _ code: Int32) -> String {
     if code == 2 { return "bosun refused the command's arguments" }
     if action == .compose { return composeMeaning(code) }
+    return knownMeaning(action, code) ?? "bosun's \(action.rawValue) failed"
+  }
+
+  /// The exits a command's usage names, other than 2 and compose's.
+  private static func knownMeaning(_ action: CommandAction, _ code: Int32) -> String? {
     switch (action, code) {
+    case (.diagnostics, 4): return "bosun refused the diagnostics"
+    case (.diagnostics, 5): return "kept on the Mac, but its orchestrator couldn't be told"
     case (.message, 1): return "not delivered: the window is busy, waiting for you, or gone"
     case (.refresh, 3): return "a window is waiting for you or being typed in; try again later"
     case (.refresh, 4):
@@ -58,7 +65,7 @@ enum CommandResult {
     case (.stop, 3): return "the wait for busy windows ran out; nothing was stopped"
     case (.start, 1): return "the morning start's job is not loaded, or launchd would not start it"
     case (.schedule, 1): return "bosun refused the setting"
-    default: return "bosun's \(action.rawValue) failed"
+    default: return nil
     }
   }
 

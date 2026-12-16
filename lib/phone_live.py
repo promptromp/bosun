@@ -50,6 +50,7 @@ import pane_input
 import phone_answer
 import phone_compose
 import phone_decisions
+import phone_diagnostics
 import phone_notes
 import phone_proposals
 import phone_report
@@ -836,9 +837,20 @@ def compose_command(env: Mapping[str, str], argv: Sequence[str]) -> int:
     return result.exit
 
 
+def diagnostics_command(env: Mapping[str, str], argv: Sequence[str]) -> int:
+    """`bosun phone diagnostics` (the relay's): one JSON object on every exit."""
+    result = phone_diagnostics.main(argv, sys.stdin.read(), env, send_from_phone)
+    print(json.dumps(result.json()))
+    return result.exit
+
+
+# The relay's commands, which print one JSON object on every exit (their own arguments, never argparse's).
+RELAY_COMMANDS = {"compose": compose_command, "diagnostics": diagnostics_command}
+
+
 def main(argv: Sequence[str]) -> int:
-    if argv[:1] == ["compose"]:
-        return compose_command(os.environ, argv[1:])
+    if argv and (relayed := RELAY_COMMANDS.get(argv[0])):
+        return relayed(os.environ, argv[1:])
     args = build_parser().parse_args(list(argv))
     now = datetime.now(UTC)
     if args.command == "report":

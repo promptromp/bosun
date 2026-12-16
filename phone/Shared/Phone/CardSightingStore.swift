@@ -87,6 +87,7 @@ enum WaitingSet {
   static func records() -> WaitingRecords {
     WaitingRecords(
       history: HistoryStore.load(), answered: AnsweredAsks.ids(), closed: ClosedAsksStore.load(),
-      missed: MissedAsksStore.load(), unsent: Outbox.unsentAnswers())
+      missed: MissedAsksStore.load(), unsent: Outbox.unsentAnswers(),
+      unsentTry: LastSendFailureStore.load().map { .failed($0.failure) })
   }
 }

@@ -141,7 +141,12 @@ struct CardActionRow: View {
       mainButton(CardActions.reviewLabel, id: "review", action: handlers.open)
     case .unsent:
       unsentNote
-      secondButton(AnswerUnsent.sendNow, id: "send-now", action: handlers.send)
+      // "Sending…" and waiting while a Send now runs, so a second tap starts nothing.
+      secondButton(
+        ask.unsentTry == .sending ? AnswerUnsent.sending : AnswerUnsent.sendNow, id: "send-now",
+        action: handlers.send
+      )
+      .disabled(ask.unsentTry == .sending)
     }
     switch actions.second {
     case .deny: secondButton(CardActions.denyLabel(ask), id: "deny") { handlers.answer("deny", "in-app") }

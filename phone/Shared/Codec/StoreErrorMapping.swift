@@ -15,10 +15,16 @@ enum CloudErrorCode {
   static let requestRateLimited = 7
   /// `CKError.Code.notAuthenticated`
   static let notAuthenticated = 9
+  /// `CKError.Code.permissionFailure`
+  static let permissionFailure = 10
+  /// `CKError.Code.invalidArguments`
+  static let invalidArguments = 12
   /// `CKError.Code.serverRecordChanged`
   static let serverRecordChanged = 14
   /// `CKError.Code.zoneBusy`
   static let zoneBusy = 23
+  /// `CKError.Code.quotaExceeded`
+  static let quotaExceeded = 25
   /// `CKError.Code.zoneNotFound`
   static let zoneNotFound = 26
   /// `CKError.Code.userDeletedZone`

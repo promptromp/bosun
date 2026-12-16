@@ -204,7 +204,9 @@ The buttons depend on the request:
   ("Didn't reach the window: …") and whether to check or answer it at the Mac.
 - **A request whose answer is not sent yet:** you answered it, but the phone has not got the answer to iCloud yet
   (no network, or the upload was cut short). It stays in Waiting with "Not sent yet" and what you answered in place
-  of the buttons, and a **Send now** that tries again; the phone also tries each time you open bosun. It takes no
+  of the buttons, and a **Send now** that tries again; the phone also tries each time you open bosun. While Send now
+  runs it says "Sending…"; when a try fails, the line says why ("iCloud didn't answer within 30 seconds", "The phone
+  couldn't reach iCloud", "iCloud wants you to sign in again", "Your iCloud storage is full"). It takes no
   second answer. The Lock Screen card says "Not sent yet" until the answer goes, then "Answered", and History says
   "Not sent yet" under the answer until then.
 
@@ -336,6 +338,15 @@ relay off on that Mac (`bosun phone relay off`).
 
 For debugging, tapping Version seven times within 3 seconds shows a fourth tab, Diagnostics, with the screens the
 app was first tested with; seven more taps hide it again.
+
+**Send diagnostics.** At the bottom of Diagnostics' Status page, Send diagnostics sends the app's state to your
+bosun orchestrator so it can tell what is happening: iCloud's account, the answers still in the outbox and whether a
+save of each is in flight, the Retry outbox caption, the last failed save and its CloudKit code, the Macs, the app's
+version and build, iOS's, and the log's last 200 lines (never an answer's words). It goes as a command to the Mac
+that reported last, whose relay takes it ("Waiting for the Mac…", then "Delivered: <Mac> handed them to its
+orchestrator."); the orchestrator gets it as a `phone-diagnostics` event and reads the file it names. When it can't
+get there (the save to iCloud fails, no Mac takes diagnostics yet, or the Mac doesn't take it within two minutes),
+the button says why and offers Share diagnostics… and Copy diagnostics, so you can still get them out another way.
 
 ## Compose
 

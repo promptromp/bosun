@@ -149,6 +149,8 @@ struct WaitingRecords: Sendable {
   var closed: [String: String]
   var missed: [String: String] = [:]
   var unsent: [String: String] = [:]
+  /// What the unsent requests say beside "Not sent yet": a Send now under way, or the last failed save.
+  var unsentTry: UnsentTry?
 }
 
 enum WaitingRule {
@@ -200,6 +202,7 @@ enum WaitingRule {
       if let text = notSent {
         var kept = ask
         kept.unsent = text
+        kept.unsentTry = records.unsentTry
         waiting.append(kept)
         continue
       }

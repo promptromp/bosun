@@ -258,6 +258,10 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
   hour old, or sooner with a prompt or a check-in. (It was 30 a day until 2026-12-05: once spent, by mid-afternoon,
   reports reached the orchestrator only with a prompt for the rest of the day; an update drops a set
   `BOSUN_EVENTS_MAX_PER_DAY`.)
+- The phone's diagnostics (`phone-diagnostics`, `bosun phone diagnostics`, task:2026-12-16/jwtfnb) are not in
+  `YOURS`: what the phone saw, sent when I press a button, never my words, so they take the routine lane. The event's
+  summary is one line and its detail the file under `phone-diagnostics/` that holds them, which the summary's tail
+  asks the orchestrator to read and tell me about (`DIAGNOSTICS_TAIL` in `lib/event_summary.py`).
 - My word given away from the window (`YOURS` in `lib/event_model.py`: a `phone-answer`) is a prompt I typed, not
   news: with one pending, the delivery goes at the dispatcher's next run once the orchestrator's turn is over (idle
   or shell, on today's conversation; never busy or waiting), taking everything pending, past the lanes, the idle

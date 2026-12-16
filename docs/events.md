@@ -66,6 +66,9 @@ once the orchestrator's turn is over, with whatever else is pending, past every 
 limit, which it does not count against. Only typing in the orchestrator's own window holds it: the prompt you are
 typing there takes it along.
 
+The phone's Send diagnostics (on its Status page) is not your word: its `phone-diagnostics` event takes the routine
+lane, and the orchestrator reads the file it names and tells you what it shows.
+
 To batch more, give the routine lane longer waits (`BOSUN_EVENTS_DEBOUNCE_SECONDS`, `BOSUN_EVENTS_MAX_WAIT_SECONDS`),
 and set `BOSUN_EVENTS_AWAY_MINUTES` so it waits longer still while you are away from tmux (away mode is off by
 default). Every timing and size is a setting in `bosun.env`; the design note's [Tuning](design/events.md#tuning)

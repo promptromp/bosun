@@ -1037,6 +1037,42 @@ its own. It holds only while `bosun phone compose` is the relay's: the guard ref
 same gap as `BOSUN_VIA_RELAY` above. The words are never a quote of mine: the genuine-prompt test still refuses
 phone text, and the note stays local.
 
+## Diagnostics from the phone (task:2026-12-16/jwtfnb)
+
+When the phone's answers stop reaching iCloud, what the phone knows (the outbox, the failed save's CloudKit code,
+its log) stays on the phone, and the owner copied it by hand. Send diagnostics, at the bottom of Diagnostics' Status
+page, carries it to the orchestrator.
+
+**The phone.** `DiagnosticsBundle` (`phone/Shared/Codec/Diagnostics.swift`, pure) is the state as one JSON object:
+the versions (app, build, iOS), the Status rows (iCloud's account read again, with a 10-second limit), the outbox's
+pending items with whether a save of each is in flight and the Retry outbox caption, the last failed save
+(`LastSendFailureStore`), the Macs, and the log's last 200 lines, an answer's line keeping its ask id and never its
+words. Over 48,000 bytes, the oldest quarter of the log goes until it fits, counted in `logLeftOut`. It goes as a
+`diagnostics` command (`CommandAction.diagnostics`, its one argument `bundle`, the JSON as text) to the Mac that
+reported last among those whose status lists `diagnostics` in its `actions` (`DiagnosticsSend.target`); an older
+relay, which would refuse an action it does not know, is never sent one. The save has the outbox's 30-second limit;
+then the phone reads the command back every 3 seconds: done (delivered), failed (the relay's reason), unclaimed
+after two minutes, or claimed but not done after the relay's own two minutes and one more. Every ending but
+delivered (no Mac that takes it, a failed save with its mapped CloudKit reason, no claim in time, a result it cannot
+read) says why on the button's line and offers Share diagnostics… and Copy diagnostics, the same JSON, so a broken
+upload path still lets it out.
+
+**The relay.** It runs `bosun phone diagnostics --command cmd-<commandId> --json` with the arguments JSON on stdin,
+as for compose (`CommandTable`); its state keeps none of a command's arguments but `photos`, and its log writes
+none, so the bundle is never in `relay.launchd.out`. Exit 4 is "bosun refused the diagnostics", 5 "kept on the Mac,
+but its orchestrator couldn't be told".
+
+**bosun** (`lib/phone_diagnostics.py`). It takes a JSON object of at most 64,000 bytes, redacts its strings
+(`lib/redact.py`), and keeps it in `phone-diagnostics/<record>.json` in the state folder (0700, written whole and
+renamed; the newest 20 stay). It then tells the orchestrator: with events on, a `phone-diagnostics` event whose
+summary is the headline (iCloud's account, the outbox, the last failed save, the versions) and whose detail names
+the file (an event holds 2,000 characters, the bundle up to 48,000); with events off, a phone message to its window
+saying the same. It queues the event itself (`ledger.emit` only warns when it cannot), and when the orchestrator
+could not be told it keeps the file and exits 5, so that the phone offers Share and Copy instead of Delivered. A
+retry of the same record keeps the file it has and tells no one again. It is never mine: not in `YOURS`, no
+approval, and the guard refuses `bosun phone diagnostics` and `lib/phone_diagnostics.py` to the orchestrator, as
+compose.
+
 ## The calls bosun's build made
 
 What the sections above left open, as bosun's side settled it (accepted by the owner, 2026-12-04):

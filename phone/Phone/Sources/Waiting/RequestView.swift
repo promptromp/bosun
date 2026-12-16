@@ -193,10 +193,13 @@ struct RequestView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AnswerUnsent.label)
         .accessibilityIdentifier("request-unsent")
-      Text(AnswerUnsent.line(text)).foregroundStyle(.secondary)
+      Text(AnswerUnsent.line(text, attempt: ask.unsentTry)).foregroundStyle(.secondary)
         .accessibilityIdentifier("request-unsent-line")
-      Button(AnswerUnsent.sendNow) { Task { await model.flushOutbox() } }
-        .accessibilityIdentifier("request-send-now")
+      Button(ask.unsentTry == .sending ? AnswerUnsent.sending : AnswerUnsent.sendNow) {
+        Task { await model.flushOutbox() }
+      }
+      .disabled(ask.unsentTry == .sending)
+      .accessibilityIdentifier("request-send-now")
     }
   }
 

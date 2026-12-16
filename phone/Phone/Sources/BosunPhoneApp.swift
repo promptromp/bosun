@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     guard !AppMode.demo else { return true }
     Task.detached { await PhoneCloud.registerAtLaunch() }
     CardRefresh.run(path: "launch", fetch: 3)
-    OutboxRetry.run(path: "launch", noteFailures: true)
+    OutboxRetry.run(path: "launch")
     return true
   }
 
