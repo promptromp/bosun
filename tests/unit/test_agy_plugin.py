@@ -1429,6 +1429,16 @@ class PhoneAskTest(HookCase):
         with mock.patch.object(prompt_bridge, "wait", ended):
             self.assertEqual(self.ask(), "")
 
+    def test_its_shell_ending_ends_the_wait(self) -> None:
+        # agy ends a waiting hook at Esc; this process, its shell's child, is then another's (launchd's).
+        def orphaned(ports: agy_asks.Waiting, _seconds: float) -> None:
+            self.assertTrue(ports.still_asked())
+            with mock.patch.object(os, "getppid", return_value=1):
+                self.assertFalse(ports.still_asked())
+
+        with mock.patch.object(prompt_bridge, "wait", orphaned):
+            self.assertEqual(self.ask(), "")
+
 
 class PreToolUseRelaxedTest(PreToolUseTest):
     """Every test of PreToolUseTest again with every family of relaxed commands named for the window: git, gh

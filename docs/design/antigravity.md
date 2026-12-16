@@ -429,7 +429,9 @@ window on `agy`.
   - a dialog (in default mode, from `--settings`): `waiting`; its third choice would save to `agy`'s
     settings.json, so it was cancelled with Esc, which leaves `Interrupted` too;
   - typed text is read as typed, a queued message as busy, a background task's footer as `shell`;
-  - a hook past its timeout (2 s, against a sleep of 8) is killed, and its tool fails: a refusal;
+  - a hook past its timeout (2 s, against a sleep of 8) is killed, and its tool fails: a refusal (1.5.32, the
+    live run of 2026-12-16: killed, and `agy` shows its own dialog instead, as 1.5.25's notes say: a hook's
+    timeout or error fails open; and Esc while a hook waits ends the hook too);
   - each `run_command` starts a shell of its own (no variable or function carries over);
   - a resume by id keeps the conversation and fires no SessionStart; an unknown id is "not found, ignoring
     --conversation flag" in `agy`'s log, a new conversation whose SessionStart fires, which bosun's hook

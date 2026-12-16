@@ -74,7 +74,8 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
     modelName and hookEventName, Stop's terminationReason, executionNum and continuationActive,
     PreInvocation's invocationNum and initialNumSteps, and a run_command's args are CommandLine,
     WaitMsBeforeAsync and toolSummary (no folder). A hook runs in its plugin's folder; one past its timeout
-    (seconds) is killed and its tool fails ("signal: killed"), as a refusal. An auto_approve is final: agy's
+    (seconds) is killed: in 1.5.13 its tool failed ("signal: killed"), as a refusal; in 1.5.32 agy shows its
+    own dialog instead, and Esc while a hook waits ends the hook too. An auto_approve is final: agy's
     reviewer, which asked for a push to main in 1.5.5, asks nothing once a hook approved (its docs list allow,
     deny, ask and force_ask, not auto_approve, which still works). `--conversation` with an id agy does not
     have logs "not found, ignoring --conversation flag" and starts a new conversation, whose SessionStart
@@ -2018,15 +2019,18 @@ def call_id(payload: Mapping[str, Any]) -> str:
 def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: int) -> str:
     """The phone's answer to a command bosun's checks left to agy, asked while the relay is on
     (lib/agy_asks.py): an approval only for its yes, a refusal for its no, nothing otherwise. The window's
-    status file names the request while the hook waits (`deciding`), which `settle` reads as waiting."""
+    status file names the request while the hook waits (`deciding`), which `settle` reads as waiting. The
+    wait ends with the turn (a Stop hook writes idle) and with the shell that runs this hook: agy ends a
+    waiting hook at Esc, and this process, its shell's child, would otherwise outlive it."""
     seconds = agy_asks.wait_seconds(env)
     call = phone_call(payload, env) if seconds > 0 else None
     if call is None:
         return ""
     name = env["BOSUN_CONVERSATION"]
+    parent = os.getppid()
     write_status(name, deciding={"window": call.window, "key": call.key})
     try:
-        ports = agy_asks.Waiting(state_dir(), call, lambda: still_busy(name))
+        ports = agy_asks.Waiting(state_dir(), call, lambda: os.getppid() == parent and still_busy(name))
         return agy_asks.asked(ports, seconds, asked_at)
     finally:
         with contextlib.suppress(Exception):

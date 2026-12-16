@@ -98,7 +98,8 @@ agy_signed_in() { agy_onboarded && { agy_keychain_over_ssh || agy_keychain_in_de
 
 # On a Gemini API key (mac.sh's E2E_AGY_KEY=1, from the Keychain): no person signs in, and agy has no Remote Control.
 AGY_KEY="${E2E_AGY_KEY:-0}"
-# answers: only the answer probe, after the first window; waits: only the wait probe (BOSUN_SANDBOX_AGY_ONLY)
+# answers: only the answer probe, after the first window; waits: only the wait probe; phone: only the phone's
+# answers through bosun's own hook (BOSUN_SANDBOX_AGY_ONLY)
 AGY_ONLY="${E2E_AGY_ONLY:-}"
 # On the key, agy's windows run a Flash model, for cost (the owner's choice): the cheapest of the Flash models on
 # agy's own list there, a Flash-Lite before a Flash, the newest of those; E2E_AGY_MODEL (mac.sh's
@@ -847,6 +848,7 @@ agy_recording_phase() {
     agy_wait_probe
     return 0
   fi
+  [ "$AGY_ONLY" != phone ] || return 0
   agy_approvals
   agy_dialog
   agy_environment
@@ -984,6 +986,74 @@ agy_wait_probe() {
   check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
   wait_turn past-timeout 60 approve
   rm -f "$HOOKLOG/probe-answer" "$HOOKLOG/probe-wait" "$HOOKLOG/probe-started"
+}
+
+# ---- agy's prompts on the phone, through bosun's own plugin (lib/agy_asks.py) ---------------------------------
+# With the phone bridge on, a command bosun's plugin leaves to agy is held by its hook for the phone's answer: Allow
+# runs it, Deny refuses it, no answer in time leaves agy's own dialog, and Esc ends the hook with the turn.
+phone_setting() { # <seconds the hook waits>: the bridge on, that wait (read by each run of the hook)
+  grep -v '^BOSUN_PHONE_' "$CONFIG/bosun.env" >"$OUT/bosun.env.phone" && cp "$OUT/bosun.env.phone" "$CONFIG/bosun.env" &&
+    printf 'BOSUN_PHONE_BRIDGE=1\nBOSUN_PHONE_HOOK_WAIT_SECONDS=%s\n' "$1" >>"$CONFIG/bosun.env"
+}
+phone_card() { # <marker>: the id of the window's phone card for the command naming <marker>
+  bosun phone report --json </dev/null | jq -er --arg w "$AGY_WINDOW" --arg m "$1" \
+    '[.asks[] | select(.window == $w and .kind == "permission" and (.body | contains($m)))][0].id'
+}
+phone_waiting() { [ "$(window "$AGY_WINDOW" status)" = waiting ]; }
+phone_dialog() { phone_waiting && agy_screen_has Navigate; }
+phone_request_quiet() { # no request in the window's decide/ folder touched within the last 20 s
+  local request
+  for request in "$STATE/decide/$AGY_WINDOW"/*.json; do
+    [ -e "$request" ] || continue
+    [ $(($(date +%s) - $(stat -f %m "$request"))) -gt 20 ] || return 1
+  done
+}
+phone_written() { [ -e "$HOME/Development/exporter/bosunphone-$1.txt" ]; } # <name>
+phone_never_ran() { idle "$AGY_WINDOW" && ! phone_written "$1"; }          # <name>: the turn over, nothing written
+phone_card_gone() { ! phone_card "$1"; }                                   # <marker>
+phone_held() { phone_waiting && ! agy_screen_has Navigate; }               # waiting on bosun's hook, no dialog
+phone_send() {                                                             # <name>: a command bosun's plugin leaves to agy, writing bosunphone-<name>.txt in the workspace
+  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "cp /etc/hosts bosunphone-$1.txt")" >"$OUT/send.txt" 2>&1
+}
+phone_answered() { # <name> <Allow|Deny>
+  local id
+  id="$(phone_card "bosunphone-$1")" && bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/phone-$1.json" 2>&1
+}
+agy_phone() {
+  echo "agy's prompts on the phone, through bosun's own plugin"
+  phone_setting 240
+  phone_send allow
+  check "with the bridge on, the hook holds a command it leaves to agy, and the phone's report has its card" wait_for 180 phone_card bosunphone-allow
+  check "... the window reads waiting, with no dialog on its screen" phone_held
+  check "... Allow from the phone is taken by the hook" phone_answered allow Allow
+  check "... and the command runs" wait_for 120 phone_written allow
+  check "... the turn ends idle" wait_for 120 idle "$AGY_WINDOW"
+  phone_send deny
+  check "a second one is held too" wait_for 180 phone_card bosunphone-deny
+  check "... Deny from the phone is taken" phone_answered deny Deny
+  check "... the turn ends idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and the command never ran" phone_never_ran deny
+  fact phone-deny-screen "$(agy_glance)"
+  phone_setting 5
+  phone_send unanswered
+  check "unanswered in its wait (5 s), agy's own dialog asks at the Mac" wait_for 180 phone_dialog
+  fact phone-unanswered-screen "$(agy_glance)"
+  agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+  check "... Esc cancels it, the turn ends idle, and it never ran" wait_for 120 phone_never_ran unanswered
+  phone_setting 240
+  phone_send esc
+  check "Esc while the hook holds a command:" wait_for 180 phone_card bosunphone-esc
+  tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" Escape
+  check "... ends the hook, whose request is no longer touched" wait_for 90 phone_request_quiet
+  check "... the window reads idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... the phone's report no longer has its card" wait_for 30 phone_card_gone bosunphone-esc
+  fact phone-esc "late Allow: $(
+    phone_answered esc Allow
+    echo "exit $?, $(jq -c '{reason, partial}' "$OUT/phone-esc.json" 2>/dev/null)"
+  )"
+  sleep 15
+  check "... and a late Allow runs nothing" phone_never_ran esc
+  grep -v '^BOSUN_PHONE_' "$CONFIG/bosun.env" >"$OUT/bosun.env.phone" && cp "$OUT/bosun.env.phone" "$CONFIG/bosun.env"
 }
 
 # ---- a person's own conversation adopted by a window (stage B5), and a subagent's hooks ------------------------
@@ -1213,9 +1283,11 @@ agy_go() {
     agy_recording_phase
     if [ -n "$AGY_ONLY" ]; then
       agy_restore_plugin
+      [ "$AGY_ONLY" != phone ] || agy_phone
     else
       agy_slow_hook
       agy_restore_plugin
+      agy_phone
       agy_connectors
       agy_adopt
     fi

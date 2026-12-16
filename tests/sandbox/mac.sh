@@ -671,7 +671,7 @@ agy_vm_env() { # what live_agy.sh is told of it: on the key, and a model to run 
   if [ -n "${BOSUN_SANDBOX_AGY_MODEL:-}" ]; then printf ' E2E_AGY_MODEL=%q' "$BOSUN_SANDBOX_AGY_MODEL"; fi
   case "${BOSUN_SANDBOX_AGY_ONLY:-}" in
     '') ;;
-    answers | waits) printf ' E2E_AGY_ONLY=%s' "$BOSUN_SANDBOX_AGY_ONLY" ;;
+    answers | waits | phone) printf ' E2E_AGY_ONLY=%s' "$BOSUN_SANDBOX_AGY_ONLY" ;;
     *) die "BOSUN_SANDBOX_AGY_ONLY is answers (the probe of agy's hook answers alone), waits (how long agy lets its hook wait) or unset" ;;
   esac
 }
