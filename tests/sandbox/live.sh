@@ -2388,12 +2388,17 @@ phone_answer_live() {
 ca_defaults() { # the part's window, and whether it started bosun's session for it
   CA="acme-asks"
   CA_STARTED=0
+  CA_ID=""
+  CA_CODE=""
 }
 ca_asked() { # <command>: the window's record names it as what Codex asks to run
   [ "$(window "$CA" askedCommand)" = "$1" ]
 }
 ca_screen() {
   tmux -L bosun capture-pane -p -J -S -60 -t "=bosun:=$CA" 2>/dev/null
+}
+ca_canceled() {
+  grep -qF "You canceled the request" <<<"$(ca_screen)"
 }
 ca_prompt() { # <name> <command>: sent until Codex asks about <command>, at most twice
   local try
@@ -2443,11 +2448,24 @@ codex_asks_teardown() {
     '! tmux -L bosun list-windows -t =bosun -F "#{window_name}" 2>/dev/null | grep -qx "$1" && cmp -s "$2" "$3" && cmp -s "$4" "$5"' \
     _ "$CA" "$OUT/asks-bosun.env" "$CONFIG/bosun.env" "$OUT/asks-sessions.yml" "$CONFIG/sessions.yml"
 }
-codex_asks_answer() { # <name> <choice>: the window's ask answered as the relay does; its exit
-  local id
-  id="$(bosun phone report --json </dev/null | jq -r --arg w "$CA" '[.asks[] | select(.window == $w)][0].id // empty')"
-  echo "  fact  ca-$1.ask: $(bosun phone report --json </dev/null | jq -c --arg w "$CA" '[.asks[] | select(.window == $w)][0] | {kind, title, body, yes, no, category}')"
-  bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/asks-$1.json" 2>&1
+codex_asks_card() { # <name>: the window's ask as the phone gets it, a fact; its id in CA_ID
+  local card
+  card="$(bosun phone report --json </dev/null | jq -c --arg w "$CA" '[.asks[] | select(.window == $w)][0] // {}')"
+  echo "  fact  ca-$1.ask: $(jq -c '{kind, title, body, yes, no, category}' <<<"$card")"
+  CA_ID="$(jq -r '.id // empty' <<<"$card")"
+}
+codex_asks_answer() { # <name> <choice>: the window's ask answered as the relay does; its exit in CA_CODE, a fact
+  codex_asks_card "$1"
+  bosun phone answer "$CA_ID" --choice "$2" --json </dev/null >"$OUT/asks-$1.json" 2>"$OUT/asks-$1.err"
+  CA_CODE=$?
+  echo "  fact  ca-$1.answer: $(jq -c --argjson code "$CA_CODE" '. + {exit: $code}' "$OUT/asks-$1.json" 2>/dev/null || echo "$CA_CODE")"
+}
+codex_asks_failed() { # <name>: what the clone would otherwise take with it: the screen, the record, the rollout's end
+  echo "  note  $1: the window $(window "$CA" status), asked $(window "$CA" askedCommand | head -c 200 | jq -Rsc .)"
+  ca_screen | grep -v '^[[:space:]]*$' | tail -15 | cut -c1-110 | sed "s/^/  $CA  /"
+  find "$HOME/.codex/sessions" -name 'rollout-*.jsonl' -newer "$OUT/asks-bosun.env" -print0 2>/dev/null |
+    xargs -0 tail -n 4 2>/dev/null | cut -c1-300 | sed 's/^/  rollout  /'
+  cat "$OUT/asks-$1.err" 2>/dev/null | sed 's/^/  stderr  /'
 }
 codex_asks_live() {
   local allowed="$HOME/cx-allowed" denied="$HOME/cx-denied"
@@ -2459,21 +2477,24 @@ codex_asks_live() {
       bosun phone report --json </dev/null | jq -e --arg w "$1" --arg c "$2" "[.asks[] | select(.window == \$w)] | length == 1 and
         (.[0] | .kind == \"permission\" and .body == \$c and .yes == \"Allow\" and .category != \"ASK_AT_MAC\")" >/dev/null' _ "$CA" "touch $allowed"
     codex_asks_answer allow Allow
-    check "Allow is answered" jq -e '.exit == 0' "$OUT/asks-allow.json"
+    check "bosun phone answer --choice Allow exits 0" test "$CA_CODE" = 0
     check "... the command ran" wait_for 60 test -f "$allowed"
     check "... and the turn goes on to its end" wait_for 120 idle "$CA"
+    if ! { [ -f "$allowed" ] && idle "$CA"; }; then codex_asks_failed allow; fi
     if ca_prompt deny "touch $denied"; then
       codex_asks_answer deny Deny
-      check "Deny is answered" jq -e '.exit == 0' "$OUT/asks-deny.json"
-      check "... Codex cancels the command" wait_for 30 bash -c 'tmux -L bosun capture-pane -p -J -S -60 -t "=bosun:=$1" | grep -qF "You canceled the request"' _ "$CA"
+      check "bosun phone answer --choice Deny exits 0" test "$CA_CODE" = 0
+      check "... Codex cancels the command" wait_for 30 ca_canceled
       check "... which never ran" test ! -e "$denied"
       check "... and the window reads idle" wait_for 60 idle "$CA"
+      if ! { ca_canceled && idle "$CA"; }; then codex_asks_failed deny; fi
     else
       check "Codex asked to run the second command" false
+      codex_asks_failed deny
     fi
   else
     check "Codex asked to run the command (in a mode that asks)" false
-    ca_screen | tail -15 | sed "s/^/  $CA  /"
+    codex_asks_failed allow
   fi
   codex_asks_teardown
 }
