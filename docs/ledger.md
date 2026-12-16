@@ -59,7 +59,9 @@ stateDiagram-v2
 
 A task starts as `proposed`. It is `accepted` only on your word, `delegated` when bosun hands it to the
 agent working in that repository, and `done` when what it produced has landed or its report answered
-the ask. From any state it can be `dropped`, with a note that says why.
+the ask. From any state it can be `dropped`, with a note that says why. When a pull request goes to `merged`,
+`bosun ledger transition` names each delegated task that produced it and now has nothing left to land, with the
+command that moves it to `done`; a task that still waits on outreach, a decision or a blocker gets a note instead.
 
 Outreach, something we asked and wait on, has a state machine of its own:
 

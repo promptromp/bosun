@@ -187,6 +187,14 @@ conflict with its base after merges ahead of it) as `queue-dropped` and, with ev
 `merge-queue` event with the next step (the window takes the base branch, then a fresh merge
 proposal); the check-in loop runs it after `review-watch` (`docs/design/events.md`).
 
+**Done (2026-12-16): a merged PR names the task it settles.** A task stayed `delegated` for 12 hours after its
+PR merged, until a `ledger-stuck` alert, though the policy says to settle it in the same turn. Now `bosun ledger
+transition '<mypr id>' merged` prints, for each delegated task that produced the PR and has nothing it produced
+still open, the `next:` command that moves it to `done`, saying what its last report left open; a task that still
+waits on outreach, a decision or a blocker gets a note instead. It prints, never closes: an open point of the
+report may still be work. Open: a `produces` link recorded after the PR merged gets the line only from `ledger
+tree`'s hint.
+
 **Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
 (shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
 Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an

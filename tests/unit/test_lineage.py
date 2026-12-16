@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -25,6 +26,7 @@ from minted import TASKS, forget, made, run
 
 PR = "mypr:acme/exporter#102"
 NEW_PR = "mypr:acme/pdf-renderer#7"
+OTHER_PR = "mypr:acme/pdf-renderer#8"
 MENTION = "slack:C0000000001/1700000001.000001"
 REPLY = "https://acme.slack.com/archives/C0000000003/p1700000042000042?thread_ts=1700000041.000041&cid=C0000000003"
 PR_URL = "https://github.com/acme/pdf-renderer/pull/7"
@@ -474,6 +476,72 @@ class TreeAndListTest(LineageTestCase):
             f"all {made(TASKS)} produced has landed ({NEW_PR}): transition it to done",
             run("tree", made(TASKS)),
         )
+
+    def produce(self, pr_id: str = NEW_PR, url: str = PR_URL) -> None:
+        run("upsert", pr_id, "--kind", "my-pr", *(["--url", url] if url else []))
+        run("link", made(TASKS), "produces", pr_id)
+
+    def test_merging_its_pr_names_the_close_of_the_task(self) -> None:
+        self.produce()
+        output = run("transition", NEW_PR, "merged", "--note", "merged")
+        note = "--note 'all it produced landed'"
+        close = f"bosun ledger transition '{made(TASKS)}' done {note} --evidence {PR_URL}"
+        self.assertIn(f"next: all {made(TASKS)} produced has landed: {close}", output)
+        argv = shlex.split(close)[2:]
+        self.assertTrue(run(*argv).startswith(f"ok: {made(TASKS)} delegated -> done"))
+        self.assertNotIn("next:", run("transition", NEW_PR, "merged", "--note", "again"))
+
+    def test_the_close_waits_for_every_pr_the_task_produced(self) -> None:
+        self.produce()
+        self.produce(OTHER_PR, url="")
+        self.assertNotIn("next:", run("transition", NEW_PR, "merged", "--note", "merged"))
+        output = run("transition", OTHER_PR, "merged", "--note", "merged")
+        self.assertIn(
+            f"transition '{made(TASKS)}' done --note 'all it produced landed' --evidence '{OTHER_PR}'", output
+        )
+
+    def test_a_closed_pr_lands_nothing(self) -> None:
+        self.produce()
+        self.assertNotIn("next:", run("transition", NEW_PR, "closed", "--note", "abandoned"))
+
+    def test_no_close_while_the_task_waits_on_something(self) -> None:
+        self.produce()
+        run("reach-out", made(TASKS), "--to", "Marco Rossi", "--subject", "Is rounding half-up right?")
+        output = run("transition", NEW_PR, "merged", "--note", "merged")
+        self.assertNotIn("next:", output)
+        self.assertIn(
+            f"note: all {made(TASKS)} produced has landed, but it still waits on {made(made(TASKS))}", output
+        )
+
+    def test_no_close_while_a_decision_of_the_task_is_open(self) -> None:
+        self.produce()
+        run(
+            "decide",
+            made(TASKS),
+            "--subject",
+            "Round half-up or half-even?",
+            "--option",
+            "up",
+            "--option",
+            "even",
+        )
+        self.assertNotIn("next:", run("transition", NEW_PR, "merged", "--note", "merged"))
+
+    def test_no_close_while_the_task_is_blocked(self) -> None:
+        self.produce()
+        run("link", made(TASKS), "blocked_by", PR)
+        self.assertNotIn("next:", run("transition", NEW_PR, "merged", "--note", "merged"))
+
+    def test_no_close_for_a_task_not_with_a_window(self) -> None:
+        self.produce()
+        run("transition", made(TASKS), "accepted", "--note", "taken back", "--evidence", "user: take it back")
+        self.assertNotIn("next:", run("transition", NEW_PR, "merged", "--note", "merged"))
+
+    def test_the_close_says_what_the_last_report_left_open(self) -> None:
+        self.produce()
+        run("report", made(TASKS), "--summary", "PR ready", "--open", "the live check waits for the owner")
+        output = run("transition", NEW_PR, "merged", "--note", "merged")
+        self.assertIn("(its last report left open: the live check waits for the owner; close it once", output)
 
 
 class AppliedHintTest(LineageTestCase):
