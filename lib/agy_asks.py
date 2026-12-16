@@ -12,6 +12,9 @@ dialog as it always did. Never an approval the phone did not give.
 While the hook waits the window reads waiting (agy_state's `settle`, through the request's heartbeat), and
 `read_ask` is the phone's card. No card for a subagent's command, for one that names git, gh or bosun (their
 hard limits stay at the Mac), or for one the phone could not show whole: those go to agy's dialog at once.
+agy's own dialog is a card of its own ("agy's own dialog, by keys" in the design note): when the record says
+the screen shows it about the command the hook left to agy (agy_state.dialog_command), Allow is Enter on its
+"Yes, run command" and Deny is Esc, the screen checked again before the key (`screen_shows`).
 This module imports no agent module but agy's own `agy_safe`; agy_state hands it what it read of the payload.
 """
 
@@ -21,7 +24,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,7 +32,8 @@ from typing import Any
 import agy_hold
 import agy_safe
 import prompt_bridge
-from agent_files import Ask, AskReader, Decision
+import screen_text
+from agent_files import AnswerKeys, Ask, AskReader, Decision
 from redact import redact
 
 
@@ -49,6 +53,22 @@ EFFECT = "Allow runs it once, as written. Deny refuses it, and the agent reads t
 DIALOG_BODY = "It asks something at the Mac."
 AT_THE_MAC = "Answer it at the Mac."
 GONE_BY = "bosun's hook no longer waits at it, so agy's own dialog asks: answer it at the Mac."
+# agy's own dialog about a command (1.5.32, tests/fixtures/agy/screens/dialog.ansi), answered by keys: Allow
+# is Enter on its highlighted "Yes, run command" row (once, as written), Deny is Esc ("esc to cancel"),
+# which cancels the command and ends agy's turn. Its "always allow" rows are never picked.
+DIALOG_KEY = "wait-"
+DIALOG_ASKS = "Requesting permission for:"
+DIALOG_QUESTION = "Run this command?"
+DIALOG_YES_ROW = re.compile(r"^\s*>\s*\d+\.\s*Yes, run command\s*$")
+DIALOG_FOOTER = "↑/↓ Navigate"
+DIALOG_CANCEL = "esc to cancel"
+DIALOG_YES_KEYS = ("Enter",)
+DIALOG_NO_KEYS = ("Escape",)
+DIALOG_EFFECT = (
+    'Allow picks agy\'s "Yes, run command": it runs once, as written. Deny cancels it (Esc), which ends '
+    'agy\'s turn. Its "always allow" choices are never picked.'
+)
+TOO_LONG_BODY = "agy asks to run a command too long to show whole here."
 
 
 @dataclass(frozen=True)
@@ -190,16 +210,20 @@ def command_ask(window: str, request: Mapping[str, Any]) -> Ask:
 
 
 def dialog_ask(agent: Mapping[str, Any], window: str) -> Ask:
-    """agy's own dialog, answered at the Mac: its key the wait's start (wait-<ms>), as before agy had a
-    reader."""
+    """agy's own dialog: its key the wait's start (wait-<ms>), as before agy had a reader. When the record
+    names the command bosun's hook left to agy at that start (`askedCommand`, only while the screen shows the
+    dialog about it), and the phone can show it whole, a permission its keys answer (`screen_shows` checks
+    the screen again before each); else answered at the Mac."""
     changed = agent.get("statusUpdatedAt")
     ms = int(changed) if isinstance(changed, (int, float)) and not isinstance(changed, bool) else 0
-    return Ask(
-        key=f"wait-{ms}",
+    command = agent.get("askedCommand")
+    command = command if isinstance(command, str) else ""
+    asked = Ask(
+        key=f"{DIALOG_KEY}{ms}",
         kind="dialog",
         tool="",
         title=f"{window} waits for you",
-        body=DIALOG_BODY,
+        body=TOO_LONG_BODY if command else DIALOG_BODY,
         options=(),
         yes=None,
         no=None,
@@ -208,6 +232,72 @@ def dialog_ask(agent: Mapping[str, Any], window: str) -> Ask:
         effect=AT_THE_MAC,
         started=stamp(changed) or datetime.now(UTC),
     )
+    if not command or not showable(command) or len(command) > BODY_CHARS:
+        return asked
+    return replace(
+        asked,
+        kind="permission",
+        tool=TOOL,
+        title=TITLE.format(window=window),
+        body=command,
+        yes=YES_LABEL,
+        no=NO_LABEL,
+        effect=DIALOG_EFFECT,
+    )
+
+
+def is_dialog(ask: Ask) -> bool:
+    """Whether <ask> is agy's own dialog about a command (answered by keys), not a command bosun's hook
+    holds (answered through the hook)."""
+    return ask.kind == "permission" and ask.tool == TOOL and ask.key.startswith(DIALOG_KEY)
+
+
+def squeezed(text: str) -> str:
+    """<text> with all its whitespace taken out: agy wraps a long command over the dialog's lines."""
+    return "".join(text.split())
+
+
+def plain(line: str) -> str:
+    """<line> without its escape sequences (a capture with -e), faint runs kept."""
+    return screen_text.SGR.sub("", screen_text.OTHER_ESCAPES.sub("", line)).rstrip()
+
+
+def dialog_rows(screen: str, command: str) -> list[str] | None:
+    """The lines below "Run this command?" when the last "Requesting permission for:" on <screen> asks
+    about <command> (wrapping aside); None when it does not."""
+    lines = [plain(line) for line in screen.splitlines()]
+    starts = [n for n, line in enumerate(lines) if line.strip() == DIALOG_ASKS]
+    if not starts or not command.strip():
+        return None
+    after = lines[starts[-1] + 1 :]
+    question = next((n for n, line in enumerate(after) if line.strip() == DIALOG_QUESTION), None)
+    if question is None or squeezed("\n".join(after[:question])) != squeezed(command):
+        return None
+    return after[question + 1 :]
+
+
+def dialog_on_screen(screen: str, command: str) -> bool:
+    """Whether <screen> shows agy's dialog about <command>, ready for its keys: the "Yes, run command" row
+    highlighted first under the question, and the dialog's footer ("↑/↓ Navigate", "esc to cancel")."""
+    rows = dialog_rows(screen, command)
+    if not rows:
+        return False
+    return (
+        DIALOG_YES_ROW.match(rows[0]) is not None
+        and any(DIALOG_FOOTER in line for line in rows)
+        and any(DIALOG_CANCEL in line for line in rows)
+    )
+
+
+def screen_shows(ask: Ask, screen: str) -> bool:
+    """Whether the pane (<screen>, a capture of it) still shows agy's dialog about <ask>'s command, ready for
+    its keys. A command bosun's hook holds is never shown: its answer goes through the hook alone."""
+    return is_dialog(ask) and dialog_on_screen(screen, ask.body)
+
+
+def verifiable(ask: Ask) -> bool:
+    """Whether the phone may answer <ask> by keys: agy's own dialog about a command it shows whole."""
+    return is_dialog(ask) and showable(ask.body) and len(ask.body) <= BODY_CHARS
 
 
 def read_ask(agent: Mapping[str, Any], state: Path, window: str) -> Ask | None:
@@ -221,7 +311,8 @@ def read_ask(agent: Mapping[str, Any], state: Path, window: str) -> Ask | None:
 
 
 def decidable(ask: Ask) -> bool:
-    return ask.kind == "permission" and ask.tool == TOOL
+    """Whether <ask> is a command bosun's hook holds, answered through the hook alone."""
+    return ask.kind == "permission" and ask.tool == TOOL and not is_dialog(ask)
 
 
 def why_at_mac(ask: Ask) -> str:
@@ -239,9 +330,21 @@ def hook_waits(state: Path, deciding: Any, session: str) -> bool:
     return prompt_bridge.waiting(state, window, key, session)
 
 
+KEYS = AnswerKeys(
+    yes=DIALOG_YES_KEYS,
+    no=DIALOG_NO_KEYS,
+    text_pick=(),
+    text_submit=(),
+    question=lambda _position: (),  # agy's questions are dialogs, answered at the Mac
+)
+
+
 READER = AskReader(
     read=read_ask,
     watch=prompt_bridge.watched,
+    keys=KEYS,
+    shows=screen_shows,
+    verifiable=verifiable,
     decide=prompt_bridge.DECIDER,
     decidable=decidable,
     why_at_mac=why_at_mac,

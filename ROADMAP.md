@@ -145,11 +145,15 @@ console, the ontology and learning.
 Slack's events API and wakes the orchestrator, which needs a host that is always on (see the cloud
 watchdog), and the claude.ai Slack connector as a second source for the watcher.
 
-**Done (2026-12-16): a window's permission prompt answered in the orchestrator's chat, on my words.** `bosun
-phone asks` (and `bosun context`) lists each one with its id and command; `bosun phone allow|deny <id> --quote
+**Done (2026-12-16): a window's permission prompt answered in the orchestrator's chat, on my words; agy's own
+dialog answered by keys.** `agy`'s "Run this command?" dialog (a `git push` or `gh pr create` included) is now a card
+on the phone and in the chat, Enter on its "Yes, run command" or Esc, the screen checked first
+(`docs/design/prompt-answers.md`, "agy's own dialog, by keys"). `bosun phone asks` (and `bosun context`) lists each
+prompt with its id and command; `bosun phone allow|deny <id> --quote
 '<my words>'` answers it as the phone would, only from the orchestrator's own session, on my prompt typed after its
 reply showed that prompt, one prompt for one ask (`docs/design/prompt-answers.md`, "Answered in the orchestrator's
-chat"). Open: a live run on real `agy` and Claude Code, through Remote Control.
+chat"). Open: a live run on real `agy` (do Enter and Esc do that at its dialog, and how long a command it shows
+whole) and on Claude Code through Remote Control; Codex has no ask reader yet.
 
 **Done (2026-12-16): an agy command held for the phone says so in its window, and is answered at the Mac too.**
 While the hook holds a command, the window's pane border says it waits for the phone, until when, the command, and

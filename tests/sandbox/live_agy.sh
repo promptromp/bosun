@@ -1067,6 +1067,17 @@ phone_answered() { # <name> <Allow|Deny>
   local id
   id="$(phone_card "bosunphone-$1")" && bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/phone-$1.json" 2>&1
 }
+phone_dialog_card() { # <marker>: the id of the phone card of agy's own dialog (wait-<ms>) about the command naming <marker>
+  local id
+  id="$(phone_card "$1")" && [ "${id#wait-}" != "$id" ] && echo "$id"
+}
+phone_dialog_answered() { # <name> <Allow|Deny>: by keys at agy's own dialog
+  local id
+  id="$(phone_dialog_card "bosunphone-$1")" && bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/phone-$1.json" 2>&1
+}
+phone_long() { # a command bosun's plugin leaves to agy, over the width of agy's dialog
+  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "cp /etc/hosts bosunphone-long.txt && echo $(printf 'acme%.0s' $(seq 1 60))")" >"$OUT/send.txt" 2>&1
+}
 agy_phone() {
   echo "agy's prompts on the phone, through bosun's own plugin"
   phone_setting 240
@@ -1090,15 +1101,27 @@ agy_phone() {
   check "... and agy's own dialog asks at the Mac at once" wait_for 60 phone_dialog
   fact phone-at-mac-screen "$(agy_glance)"
   check "... the border is down" wait_for 30 phone_border_down
-  check "... the phone's report no longer has its card" wait_for 30 phone_card_gone bosunphone-mac
-  agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
-  check "... Esc cancels the dialog, and it never ran" wait_for 120 phone_never_ran mac
+  check "... the phone's report has agy's own dialog as a card of its own, about that command" wait_for 30 phone_dialog_card bosunphone-mac
+  fact phone-dialog-card "$(bosun phone report --json </dev/null | jq -c --arg w "$AGY_WINDOW" '[.asks[] | select(.window == $w) | {id, kind, body, effect}]' 2>&1)"
+  check "... Deny from the phone is Esc at the dialog" phone_dialog_answered mac Deny
+  fact phone-dialog-deny "$(jq -c '{ok, confirmed, reason}' "$OUT/phone-mac.json" 2>&1); $(agy_glance)"
+  check "... which cancels it: the turn ends idle, and it never ran" wait_for 120 phone_never_ran mac
   phone_setting 5
   phone_send unanswered
   check "unanswered in its wait (5 s), agy's own dialog asks at the Mac" wait_for 180 phone_dialog
   fact phone-unanswered-screen "$(agy_glance)"
+  check "... and is a card on the phone" wait_for 30 phone_dialog_card bosunphone-unanswered
+  cp "$AGY_HOME/antigravity-cli/settings.json" "$OUT/agy-settings-before.json"
+  check "... Allow from the phone is Enter on its \"Yes, run command\"" phone_dialog_answered unanswered Allow
+  fact phone-dialog-allow "$(jq -c '{ok, confirmed, reason}' "$OUT/phone-unanswered.json" 2>&1); $(agy_glance)"
+  check "... and the command runs" wait_for 120 phone_written unanswered
+  check "... the turn ends idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy's settings are as they were: no \"always allow\" saved" cmp -s "$OUT/agy-settings-before.json" "$AGY_HOME/antigravity-cli/settings.json"
+  phone_long
+  check "a longer command, at agy's own dialog" wait_for 180 phone_dialog
+  fact phone-dialog-long "$(if phone_dialog_card bosunphone-long >/dev/null; then echo 'a card: the dialog shows it whole'; else echo 'no card: at the Mac'; fi); $(agy_glance)"
   agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
-  check "... Esc cancels it, the turn ends idle, and it never ran" wait_for 120 phone_never_ran unanswered
+  check "... Esc cancels it, and it never ran" wait_for 120 phone_never_ran long
   phone_setting 240
   phone_send esc
   check "Esc while the hook holds a command:" wait_for 180 phone_card bosunphone-esc
