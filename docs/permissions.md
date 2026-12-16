@@ -286,8 +286,10 @@ production credentials.
 - **A value bosun does not know stops the launch** (`permissions: off` reads as YAML's false, and is refused).
 - **Claude Code asks once per Mac** before it runs with `--dangerously-skip-permissions`. A `skip` window does not
   start until you have said yes to that: run `claude --dangerously-skip-permissions` once, choose Yes, then `/exit`.
-- **A change applies at the window's next start.** `bosun refresh --restart-idle <window>` restarts it once its
-  turn is over (and waits while you type in it); plain `bosun refresh` does not restart a window for this.
+- **A change applies at the window's next start.** `bosun refresh --restart-idle <window>` restarts it when it is
+  idle and has been for `BOSUN_RESTART_MIN_IDLE_SECONDS` (120 by default); a window that is busy, waits on you or
+  has just finished is left as it is ("restart deferred"), so run it again then. Plain `bosun refresh` does not
+  restart a window for this.
 
 ## The rules in full
 

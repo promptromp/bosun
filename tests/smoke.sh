@@ -7434,10 +7434,12 @@ FAKE
   check "a Claude Code window's allow is Claude Code's own allow rules in its launch settings" contains "$(perm_run "$out")" 'Bash\(make\ test:\*\)'
   check "... one a prefix" contains "$(perm_run "$out")" 'Bash\(npm\ run\ lint:\*\)'
   check "... and no skip" not_contains "$(perm_run "$out")" "--dangerously-skip-permissions"
-  out="$(BOSUN_SESSIONS_FILE="$WORK/perm-sessions.yml" "$BOSUN" doctor 2>&1)"
+  out="$(PERM doctor)"
   check "doctor warns of a window with permissions: skip" contains "$out" "warn  pa: permissions: skip"
   check "... lists one with allow" contains "$out" "ok    pb: allow: make test, npm run lint"
   check "... and fails one whose value would stop its launch" contains "$out" "ph: does not start: ph in sessions.yml: permissions must be one of"
+  check "... a Codex window with allow, as its launch refuses it" contains "$out" "pe: does not start: "
+  check "... and a Claude Code window with skip before its warning was accepted" contains "$out" "pf: does not start: "
   # What a launch shows on its window's border, and bosun context lists, on a pane of the suite's tmux server.
   tmux -L "$SOCKET" new-session -d -s perm-border -n pw "sleep 600"
   perm_pane="$(tmux -L "$SOCKET" display-message -p -t =perm-border:pw '#{pane_id}')"

@@ -286,6 +286,21 @@ check_connectors() {
 # Each repo window whose sessions.yml entry widens its permissions (lib/window_permissions.py; docs/permissions.md,
 # "Per-window permissions"): a warning for `permissions: skip`, a line for its `allow`, a failure for a value
 # bosun does not know, which stops its launch. Nothing for a window with the default.
+# Whether window <name>, whose entry widens its permissions, would start: its agent's launch may refuse them
+# (Codex takes no allow list; Claude Code runs skip only once its warning was accepted on this Mac). Asks the
+# launch itself (--fingerprint, which starts nothing), and says a refusal as the launch would.
+starts_with_permissions() { # <name>
+  local said code=0
+  said="$("$BOSUN" launch --fingerprint "$1" </dev/null 2>&1 >/dev/null)" || code=$?
+  [ "$code" = 0 ] && return 0
+  if [ "$code" = "$LAUNCH_REFUSED" ]; then
+    fail "$1: does not start: $(tail -n 1 <<<"$said")"
+  else
+    warn "$1: could not check that it starts with its permissions: $(tail -n 1 <<<"$said")"
+  fi
+  return 1
+}
+
 check_window_permissions() {
   local name kind found label
   [ "$SPECS_READ" = 1 ] || return 0
@@ -297,6 +312,7 @@ check_window_permissions() {
       continue
     fi
     label="$(jq -r .label <<<"$found")"
+    [ -z "$label" ] || starts_with_permissions "$name" || continue
     case "$(jq -r .mode <<<"$found")" in
       skip) warn "$name: permissions: skip: its agent runs every command without asking, with your credentials, and a prompt injection meets no check (docs/permissions.md)" ;;
       *) [ -z "$label" ] || ok "$name: $label (runs these without asking)" ;;

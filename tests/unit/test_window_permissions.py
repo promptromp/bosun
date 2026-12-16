@@ -15,7 +15,7 @@ import window_permissions as wp
 
 SESSIONS = """\
 sessions:
-  - name: onepass
+  - name: acme-tools
     dir: ~/src/acme
     harness: agy
     permissions: skip
@@ -105,7 +105,7 @@ class PrefixTest(unittest.TestCase):
 
 class WindowTest(unittest.TestCase):
     def test_each_window_as_its_entry_says(self) -> None:
-        self.assertEqual(wp.of_window(SESSIONS, "onepass"), wp.Permissions(wp.SKIP))
+        self.assertEqual(wp.of_window(SESSIONS, "acme-tools"), wp.Permissions(wp.SKIP))
         self.assertEqual(
             wp.of_window(SESSIONS, "tests"),
             wp.Permissions(wp.DEFAULT, (("make", "test"), ("npm", "run", "lint"))),
@@ -113,7 +113,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(wp.of_window(SESSIONS, "one").allow, (("make", "check"),))
         self.assertEqual(wp.of_window(SESSIONS, "plain"), wp.Permissions())
         self.assertEqual(wp.of_window(SESSIONS, "not-listed"), wp.Permissions())
-        self.assertEqual(wp.of_window("", "onepass"), wp.Permissions())
+        self.assertEqual(wp.of_window("", "acme-tools"), wp.Permissions())
 
     def test_a_value_bosun_does_not_know_names_the_window(self) -> None:
         text = "sessions:\n  - name: w\n    dir: x\n    permissions: off\n"
@@ -157,8 +157,8 @@ class MainTest(unittest.TestCase):
                 "label": "allow: make test, npm run lint",
             },
         )
-        self.assertEqual(json.loads(self.run_main(SESSIONS, "onepass")[1])["mode"], "skip")
-        self.assertEqual(json.loads(self.run_main(None, "onepass")[1])["mode"], "default")
+        self.assertEqual(json.loads(self.run_main(SESSIONS, "acme-tools")[1])["mode"], "skip")
+        self.assertEqual(json.loads(self.run_main(None, "acme-tools")[1])["mode"], "default")
 
     def test_a_problem_is_one_line_and_exit_1(self) -> None:
         code, out, err = self.run_main("sessions:\n  - name: w\n    dir: x\n    allow: [make; x]\n", "w")
