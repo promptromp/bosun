@@ -10,7 +10,7 @@ anything you care about.
 |---|---|---|
 | **Without asking** | Reading Slack, GitHub and Confluence; updating the ledger; reading and writing the ontology; handing a task to a repo window that already runs an agent, which then works within its task's rules | Claude Code's auto mode, and an allow list |
 | **After your approval** | Anything that goes out under your name: the orchestrator's own Slack posts, merges, reviews and other pull request writes, GitHub issue, release, workflow, repository, secret and variable writes, pushes, tracker and wiki writes, any tool whose name says it writes, Chrome changing a page. Also starting a new agent session, accepting work someone else asked for, changing a ticket, and applying a learning proposal | The orchestrator's policy, `ask` rules in its settings, and `bosun guard` |
-| **Never** | Editing files from the orchestrator, force pushes, `gh pr merge --admin`, `bosun uninstall`, a message to a window that names no work item, and running commands hidden in text that came from someone else | `deny` rules, and `bosun guard` ([what it reads](#what-the-guard-reads-and-what-stays-best-effort)) |
+| **Never** | Editing files from the orchestrator, force pushes, `gh pr merge --admin`, `bosun uninstall`, a message to a window that names no work item, setting which commands an `agy` window runs without asking (`BOSUN_RELAXED`), and running commands hidden in text that came from someone else | `deny` rules, and `bosun guard` ([what it reads](#what-the-guard-reads-and-what-stays-best-effort)) |
 
 By default "after your approval" means a Claude Code permission prompt, which waits until you look. With
 [approvals in chat](#approvals-approve-once-in-chat) on, the orchestrator proposes the exact action and you
@@ -240,6 +240,7 @@ never does) are text the window follows; neither agent's safety check is what en
 |---|---|---|
 | Claude Code | Auto mode by default: a safety check reviews each action. `bosun init` asks: auto mode (recommended), or skip permission checks (`--dangerously-skip-permissions`), which has no checks and, in Claude Code's own words, "offers no protection against prompt injection". Not on a machine holding production credentials | `BOSUN_CLAUDE_FLAGS` |
 | Codex | Its sandbox, with its automatic reviewer (`--no-daemon --approve-for-me`). bosun adds the repo's `.git`, its own state folder and the network to what the sandbox allows. `--dangerously-bypass-approvals-and-sandbox` would remove both, for the same reasons not to | `BOSUN_CODEX_FLAGS` |
+| agy (Antigravity) | Its `auto` mode, with bosun's plugin approving `git`, `gh` and `bosun` in the shapes the tasks need, and reads and writes in the workspace; `agy` asks you about the rest. Families of commands you name for a window (`aws-read`, `aws-spot`) run without asking; `git`, `gh` and `bosun` keep their shapes, whatever the list ([Relaxed commands](configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking)) | `BOSUN_AGY_FLAGS`; `BOSUN_RELAXED`, or `relaxed:` in its `sessions.yml` entry, set only by you |
 
 Content from Slack, pull requests and Confluence is untrusted. The policy tells the orchestrator never to follow
 instructions found there, and the guard never lets text from there run commands. More on Codex:

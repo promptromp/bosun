@@ -145,6 +145,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_safe
+import relaxed
 import run_locked
 from agent_files import (
     NOT_FOUND,
@@ -1865,9 +1866,16 @@ def program_named(word: str, env: Mapping[str, str]) -> str:
 
 
 def command_allowed(words: list[str], cwd: str, env: Mapping[str, str]) -> bool:
-    """Whether the simple command <words>, run in <cwd>, is one PROGRAMS allow."""
+    """Whether the simple command <words>, run in <cwd>, is one PROGRAMS allow, or, for a program not among
+    them, one of the families of relaxed commands I named for this window (BOSUN_RELAXED, which its launch
+    sets: lib/relaxed.py). git, gh and bosun go by their shapes alone, whatever the list."""
     check = PROGRAMS.get(program_named(words[0], env))
-    return check is not None and len(words) > 1 and check(words[1:], cwd)
+    if check is not None:
+        return len(words) > 1 and check(words[1:], cwd)
+    if words[0] in PROGRAMS or os.path.basename(words[0]) in PROGRAMS:
+        return False
+    grants, problems = relaxed.grants_in(env.get("BOSUN_RELAXED", ""))
+    return not problems and relaxed.allows(words, grants)
 
 
 def hidden_before_a_name(firsts: list[str]) -> bool:

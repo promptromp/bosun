@@ -208,7 +208,10 @@ sandbox.
   `bosun` may also be named by a full path, but only the very file of the window's own command (its hooks'
   `BOSUN_HOOK_CMD`, or what `PATH` finds), never a copy; `git` and `gh` go by their names only. (Changed
   2026-12-15: a window's own `bosun ledger report`, written by `agy` as `/…/bin/bosun ledger report <id> \`
-  with one option a line and `\$0/h` in its text, got no answer and waited on `agy`'s dialog.) Reads and
+  with one option a line and `\$0/h` in its text, got no answer and waited on `agy`'s dialog.) A command of
+  a family of relaxed commands I named for the window (`BOSUN_RELAXED`, `relaxed:`; `lib/relaxed.py`, `aws` only)
+  gets the same answer, under the same checks; `git`, `gh` and `bosun` never read that list
+  ([prompt-answers.md, "Relaxed commands"](prompt-answers.md#relaxed-commands)). Reads and
   small writes in the workspace get
   `auto_approve` with the sandbox kept (below), and every other command nothing. A
   program that does not resolve on the hook's `PATH` to a full path outside the payload's workspaces (a `git`

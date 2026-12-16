@@ -7156,7 +7156,7 @@ for line in sys.stdin:
   check "a Codex window with plugins: [] switches every plugin off, and nothing else, for connectors: all" bash -c '
     grep -qF -- " --disable plugins" <<<"$1" && ! grep -qF mcp_servers <<<"$1" && ! grep -qF -- "--disable apps" <<<"$1"' _ "$out"
 
-  section agy-launch "a window on agy (launch, with a stand-in that records what it was started with)" needs codex-launch,setup-steps covers 'libexec/bosun-launch,libexec/bosun-morning,libexec/bosun-preflight,libexec/bosun-sessions,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/connectors_agy.py,libexec/bosun-doctor'
+  section agy-launch "a window on agy (launch, with a stand-in that records what it was started with)" needs codex-launch,setup-steps covers 'libexec/bosun-launch,libexec/bosun-morning,libexec/bosun-preflight,libexec/bosun-sessions,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/connectors_agy.py,lib/relaxed.py,libexec/bosun-doctor'
   AGY_REPO="$WORK/agy-repo"
   mkdir -p "$AGY_REPO"
   git -C "$AGY_REPO" init -q
@@ -7189,7 +7189,7 @@ printf '%s\n' "$@" >"$AGY_STAND_IN_RECORD.args"
 env >"$AGY_STAND_IN_RECORD.env"
 FAKE
   chmod +x "$WORK/fake-agy"
-  printf 'sessions:\n  - name: agyw\n    dir: %s\n    harness: agy\n  - name: agy-docs\n    dir: %s\n    harness: agy\n    connectors: [acme-docs]\n' "$AGY_REPO" "$AGY_REPO" >"$WORK/agy-sessions.yml"
+  printf 'sessions:\n  - name: agyw\n    dir: %s\n    harness: agy\n  - name: agy-docs\n    dir: %s\n    harness: agy\n    connectors: [acme-docs]\n  - name: agy-aws\n    dir: %s\n    harness: agy\n    relaxed: [aws-read]\n  - name: agy-calm\n    dir: %s\n    harness: agy\n    relaxed: []\n' "$AGY_REPO" "$AGY_REPO" "$AGY_REPO" "$AGY_REPO" >"$WORK/agy-sessions.yml"
   AGY() { (cd "$AGY_REPO" && BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_SESSIONS_FILE="$WORK/agy-sessions.yml" BOSUN_EVENTS_ENABLED=0 "$BOSUN" "$@" 2>&1); }
   AGYD() { BOSUN_LAUNCH_DRY_RUN=1 AGY "$@"; }
   # (the suite exports BOSUN_LAUNCH_DRY_RUN=1: a real launch of the stand-in says BOSUN_LAUNCH_DRY_RUN=0)
@@ -7220,6 +7220,17 @@ FAKE
   check "... the effort the window is configured with (BOSUN_EFFORT)" contains "$out" "--effort medium"
   check "the dry run shows the environment it would set: git's config that outranks every repo's" contains "$out" "dry-run: would set:"
   check "... with the hooks off" bash -c 'grep -q "GIT_CONFIG_VALUE_[0-9]*=/dev/null" <<<"$1" && grep -q "GIT_CONFIG_KEY_[0-9]*=core.hooksPath" <<<"$1"' _ "$out"
+  # The relaxed commands I name for a window (lib/relaxed.py) reach its hooks in BOSUN_RELAXED; a name that is no
+  # family stops the launch.
+  check "... and no relaxed commands unless named" contains "$out" "BOSUN_RELAXED=''"
+  out_relaxed="$(BOSUN_RELAXED=' aws-read, aws-spot@acme-dev' AGYD launch agyw 2>&1)"
+  check "the relaxed commands named for an agy window reach its hooks, as one list" contains "$out_relaxed" "BOSUN_RELAXED=aws-read\\,aws-spot@acme-dev"
+  check "... and the launch says so" contains "$out_relaxed" "bosun's plugin approves its relaxed commands: aws-read,aws-spot@acme-dev"
+  relaxed_launch() { BOSUN_RELAXED="$1" AGYD launch agyw; } # <list>
+  check "a relaxed name that is no family stops an agy window's launch" fails_with "'aws-admin' is no family" relaxed_launch aws-admin
+  check "a window's own relaxed: in sessions.yml is its list" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agy-aws 2>&1)" "BOSUN_RELAXED=aws-read "
+  check "... and relaxed: [] is none, whatever BOSUN_RELAXED says" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agy-calm 2>&1)" "BOSUN_RELAXED=''"
+  check "... while a window without the key takes BOSUN_RELAXED" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agyw 2>&1)" "BOSUN_RELAXED=aws-spot "
   check "a dry run records nothing about a start" test ! -e "$BOSUN_STATE_DIR/agy/agyw.json"
   check "... and installs no plugin" test ! -e "$HOME/.gemini/config/plugins/bosun"
   # The effort and the model are arguments of their own (build_agent_args): one launch shows one of each.
@@ -7332,13 +7343,13 @@ FAKE
   out="$(BOSUN_SESSIONS_FILE="$WORK/agy-sessions.yml" BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_CONFIG_DIR="$SETUP_CFG" BOSUN_NETWORK_PROBE_URL=file:///dev/null "$BOSUN" morning --dry-run --awake-minutes 5 2>&1)"
   check "the morning run would update agy with its own command" contains "$out" "dry-run: would run $WORK/fake-agy update"
 
-  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py'
+  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"
   AL_STATE="$BOSUN_STATE_DIR"
   AL_HOME="$HOME/.gemini/antigravity-cli"
   rm -rf "$HOME/.gemini" "$AL_STATE/agy" "$AL_STATE/agy-sessions.json" # the stand-in installs bosun's plugin itself
-  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
+  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n    relaxed: [aws-read]\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
   AL=(env BOSUN_TMUX_SOCKET="$AL_SOCKET" BOSUN_SESSION_NAME=agy-live BOSUN_SESSIONS_FILE="$WORK/agy-live-sessions.yml"
     BOSUN_AGY_BIN="$AGY_STAND_IN" BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=0 BOSUN_ORCHESTRATOR="")
   al() { (cd "$AGY_REPO" && "${AL[@]}" "$BOSUN" "$@" 2>&1); }
@@ -7374,6 +7385,13 @@ FAKE
   al_window agyl "run git status" Enter
   check "a git command through bosun's plugin is approved, with the sandbox lifted, as bosun's hook answers it" wait_for 60 grep -qF "PreToolUse git status: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_window agyl "run aws ec2 describe-instances --region us-east-1" Enter
+  check "a command of a family named in the window's relaxed: is approved by its hook, as agy runs it" wait_for 60 grep -qF "PreToolUse aws ec2 describe-instances --region us-east-1: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_window agyl "run aws ec2 terminate-instances --instance-ids i-0" Enter
+  check "... while one outside its families gets no answer" wait_for 60 grep -qF "PreToolUse aws ec2 terminate-instances --instance-ids i-0: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
+  al_window agyl Escape
+  check "... Esc cancels its dialog, and the window reads idle again" wait_for 60 al_has agyl idle
   al_window agyl "run date" Enter
   check "a command outside its allow-list gets no answer" wait_for 60 grep -q "PreToolUse date: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle

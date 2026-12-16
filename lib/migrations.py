@@ -278,6 +278,12 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "bosun config env set 'BOSUN_STANDING_CLASSES=<the classes it names> ci-infra-retry' (this key caps "
         "the re-queues and re-runs, BOSUN_STANDING_INFRA_RETRY_HOURS the hours)",
     ),
+    AddedKey(
+        "BOSUN_RELAXED",
+        None,
+        "new: families of commands an agy window runs without asking you (aws-read, aws-spot); none until "
+        "you name them in bosun.env or in a window's relaxed: in sessions.yml",
+    ),
 )
 
 

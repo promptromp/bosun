@@ -143,6 +143,7 @@ class EnvTest(unittest.TestCase):
             "BOSUN_CONNECTORS",
             "BOSUN_ORCHESTRATOR_CONNECTORS",
             "BOSUN_PLUGINS",
+            "BOSUN_RELAXED",
             "BOSUN_ORCHESTRATOR_SETTINGS",
             "BOSUN_CLAUDE_BIN",
             "BOSUN_SETUP_FILE",
@@ -217,6 +218,7 @@ class SessionsTest(unittest.TestCase):
         for pairs, said in [
             (["connectors=all"], "only by hand"),
             (["plugins=x"], "only by hand"),
+            (["relaxed=aws-read"], "only by hand"),
             (["effort=huge"], "effort must be one of"),
             (["harness=other"], "harness must be one of"),
             (["model=a b"], "cannot be a model"),

@@ -234,7 +234,7 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   <event>` runs them, and always exits 0, since the agent takes another exit as a refusal of its tool; an
   agent that needs a one-time step (`agy`'s plugin, from `agents/agy-plugin/`) has `Profile.setup`, made by
   `bosun launch` and recorded in `lib/agent_changes.py`, and `Profile.update_args`, its update, run by `bosun
-  morning`. `lib/connectors_agy.py` refuses a window instead of limiting it.
+  morning`. `lib/connectors_agy.py` refuses a window instead of limiting it. `lib/relaxed.py` (pure): the families of relaxed commands I name for a window (`relaxed:`, `BOSUN_RELAXED`), which agy's launch exports to its hook (`set_agy_relaxed` in `lib/launch/agy.sh`) and `lib/agy_state.py`'s PreToolUse approves; never git, gh or bosun.
 - Console (`bosun console`, design: `docs/design/console.md`): `lib/console_server.py` (the
   HTTP server and its request checks: bind address, Host, token cookie, static allowlist,
   headers), `lib/console_data.py` (ledger snapshots, `/api/version`, what the views share),

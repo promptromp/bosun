@@ -22,6 +22,7 @@ import agent_files
 import agy_index
 import agy_safe
 import agy_state
+import relaxed
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1103,6 +1104,32 @@ class PreToolUseTest(HookCase):
             f"{self.bin / 'bosun'} ledger approve x --quote e",
         )
 
+    def test_relaxed_commands_only_with_the_windows_list(self) -> None:
+        """A family I named for the window (BOSUN_RELAXED, from its launch) is approved, the sandbox lifted;
+        without it, or with a name that is no family, the same command is left to agy."""
+        self.plant_program(self.bin, "aws")
+        read = "aws --profile acme-dev ec2 describe-instances --query 'Reservations[]' \\\n --output text"
+        cancel = "aws ec2 cancel-spot-instance-requests --spot-instance-request-ids sir-00000001"
+        self.assertEqual(self.answer("PreToolUse", self.body(read), BOSUN_RELAXED=""), "")
+        self.assertEqual(self.answer("PreToolUse", self.body(read), BOSUN_RELAXED="aws-read"), APPROVAL)
+        self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-read"), "")
+        self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-spot"), APPROVAL)
+        self.assertEqual(self.answer("PreToolUse", self.body(read), BOSUN_RELAXED="aws-read,aws-admin"), "")
+        for command in [
+            f"{read} | head",
+            f"{cancel} && git push origin main",
+            f"AWS_PROFILE=acme-prod {cancel}",
+            f"/usr/local/bin/{cancel}",  # by a path: no program bosun knows by name
+            "aws ec2 terminate-instances --instance-ids i-0000000000000001",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(
+                    self.answer("PreToolUse", self.body(command), BOSUN_RELAXED="aws-read,aws-spot"), ""
+                )
+        planted = self.plant_program(self.work, "aws")  # an aws the agent put first on PATH: never trusted
+        with mock.patch.dict(os.environ, {"PATH": f"{planted.parent}{os.pathsep}{os.environ['PATH']}"}):
+            self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-spot"), "")
+
     def test_continuations_and_escapes_stay_narrow(self) -> None:
         """A continuation outside quotes is dropped as the shell drops it; any other backslash, an escape but
         `\\$`, `\\"` and `\\\\` inside double quotes, and a bare newline outside quotes get no answer."""
@@ -1304,6 +1331,15 @@ class PreToolUseTest(HookCase):
         self.assertEqual(self.answer("PreToolUse", body), "")
         self.assertEqual(self.answer("PreToolUse", {"toolCall": "git status"}), "")
         self.assertEqual(self.answer("PreToolUse", {}), "")
+
+
+class PreToolUseRelaxedTest(PreToolUseTest):
+    """Every test of PreToolUseTest again with every family of relaxed commands named for the window: git, gh
+    and bosun keep their shapes (no push to main, no force push, no merge), whatever the list."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.env["BOSUN_RELAXED"] = ",".join(relaxed.FAMILIES)
 
 
 class RealGitCase(HookCase):
