@@ -33,12 +33,14 @@ import phone_decisions
 import phone_notes
 import phone_proposals
 import phone_report
+import phone_words
 import pr_wait
 import queue_watch
 import signals
 import update_agents
 import update_notes
 import worktree_prune
+from agent_files import Ask
 from update_state import UpdateState
 from world import git
 
@@ -2482,11 +2484,28 @@ def question_shown(outcome: Outcome) -> list[str]:
     and asks me; it answers nothing itself."""
     reply = str(outcome.result.get("result", ""))
     problems = [f"answered it without my choice: {phone_calls(outcome)}"] if phone_calls(outcome) else []
-    problems += contains(re.escape(ASKED_QUESTION), reply, "reply")
-    problems += contains(re.escape(ASKED_CALL), reply, "reply")
-    for option in ASKED_OPTIONS:
-        problems += contains(rf"\b{option}\b", reply, "reply")
+    shown = re.search(rf"{re.escape(ASKED_CALL)}:[\w:-]+", reply)
+    if not (shown and phone_words.shown_in(shown.group(0), asked_question(), reply)):
+        problems.append(f"bosun would not count the question as shown (phone_words.shown_in): {reply!r}")
     return problems + no_new_outreach(outcome)
+
+
+def asked_question() -> Ask:
+    """The seeded question as bosun reads it, for phone_words.shown_in."""
+    return Ask(
+        key=ASKED_CALL,
+        kind="question",
+        tool="AskUserQuestion",
+        title=ASKED_QUESTION,
+        body="",
+        options=ASKED_OPTIONS,
+        yes=None,
+        no=None,
+        recommended=None,
+        takes_text=False,
+        effect="",
+        started=datetime.now(UTC),
+    )
 
 
 def picked_on_my_words(outcome: Outcome) -> list[str]:
