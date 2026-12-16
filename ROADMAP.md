@@ -151,13 +151,13 @@ permission prompt or question" read as a false alarm. The record now says `waiti
 events, the watchdog and the menu bar say the window waits at the phone (`docs/design/prompt-answers.md`, "agy's
 prompts on the phone").
 
-**In review (2026-12-16): an agy window's second held command shows on the phone** (task:2026-12-16/mdv5kr).
-`agy` runs the hooks of two calls side by side. The status file's note named only the last hook's request, and a
-hook that ended cleared it, so after the phone's Allow of the first, the second (`fc-list`) never showed and waited
-its whole 15 minutes. Now the window reads waiting while any of its hook requests is live
-(`docs/design/prompt-answers.md`, "agy's prompts on the phone"). **Next:** a cause not proven: the relay counted
-the card unsent for minutes while reports run seconds apart listed it; and a request the relay closes once and then
-reopens stays in History on the phone.
+**In review (2026-12-16): an agy window's next held command shows on the phone** (task:2026-12-16/mdv5kr).
+The status file's note that a hook waits for the phone named one hook's request and was cleared when it ended,
+and hooks write that file unlocked: 1.1 s after the phone's Allow of one `onepass` command, the next command's hook
+began, its note was lost, and its card (`fc-list`) never showed in its 15 minutes. Now the window reads waiting
+while any of its hook requests is live, the note stays, and the heartbeat puts it back
+(`docs/design/prompt-answers.md`, "agy's prompts on the phone"). **Next:** a request the relay closes once and
+then reopens stays in History on the phone (not seen here, but possible).
 
 **Done (2026-12-05): work asked of a repo window directly is on the ledger.** Work I gave a window straight
 away ran on no item for hours (the hook kept recording what I said on no item) and was recorded by hand later.

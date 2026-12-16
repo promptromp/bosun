@@ -98,11 +98,13 @@ def answer_of(decision: Decision | None) -> str:
 @dataclass
 class Waiting:
     """The hook's ports while it waits (prompt_bridge.HookPorts): <still_asked> says whether the call still
-    waits (the turn not ended, agy still there)."""
+    waits (the turn not ended, agy still there); <beat> runs at each heartbeat (agy_state puts the window's
+    note back there, if another hook's write lost it)."""
 
     state: Path
     call: Call
     still_asked: Callable[[], bool]
+    beat: Callable[[], None] = lambda: None
 
     def now(self) -> float:
         return time.monotonic()
@@ -118,6 +120,7 @@ class Waiting:
 
     def touch(self) -> None:
         prompt_bridge.touch(self.state, self.call.window, self.call.key)
+        self.beat()
 
 
 def asked(ports: Waiting, seconds: float, asked_at: int) -> str:

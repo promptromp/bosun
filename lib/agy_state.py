@@ -2104,8 +2104,9 @@ def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: i
     """The phone's answer to a command bosun's checks left to agy, asked while the relay is on
     (lib/agy_asks.py): an approval only for its yes, a refusal for its no, nothing otherwise. The window's
     status file names the window's folder of requests (`deciding`), and `settle` reads the window as waiting
-    while a live hook's request is there. The note stays when the hook ends: two hooks wait side by side, and
-    one clearing it hid the other's card (task:2026-12-16/mdv5kr); with no live request it says nothing. The
+    while a live hook's request is there. The note stays when the hook ends, and with no live request it says
+    nothing: the hook before clearing it, or another hook's write of the file (unlocked) taking it back, hid
+    this one's card for its whole wait (task:2026-12-16/mdv5kr), so the heartbeat puts it back too. The
     wait ends with the turn (a Stop hook writes idle) and with the shell that runs this hook: agy ends a
     waiting hook at Esc, and this process, its shell's child, would otherwise outlive it."""
     seconds = agy_asks.wait_seconds(env)
@@ -2114,9 +2115,20 @@ def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: i
         return ""
     name = env["BOSUN_CONVERSATION"]
     parent = os.getppid()
-    write_status(name, deciding={"window": call.window})
-    ports = agy_asks.Waiting(state_dir(), call, lambda: os.getppid() == parent and still_busy(name))
+    note = {"window": call.window}
+    write_status(name, deciding=note)
+    ports = agy_asks.Waiting(
+        state_dir(), call, lambda: os.getppid() == parent and still_busy(name), lambda: keep_note(name, note)
+    )
     return agy_asks.asked(ports, seconds, asked_at)
+
+
+def keep_note(name: str, note: dict[str, str]) -> None:
+    """<note> back in the window's status file if a write by another hook took it away, never failing the
+    wait."""
+    with contextlib.suppress(Exception):
+        if read_status(name).get("deciding") != note:
+            write_status(name, deciding=note)
 
 
 def still_busy(name: str) -> bool:
