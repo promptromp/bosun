@@ -6,6 +6,8 @@ import UIKit
 struct DiagnosticsSendSection: View {
   @EnvironmentObject var model: PhoneModel
   @State private var copied = false
+  /// Its id in the Status list, which the demo's press scrolls to.
+  static let anchor = "diagnostics-send-section"
 
   var body: some View {
     Section {
@@ -20,6 +22,7 @@ struct DiagnosticsSendSection: View {
       }
       .disabled(DiagnosticsSend.busy(model.diagnostics.state))
       .accessibilityIdentifier("send-diagnostics")
+      .id(Self.anchor)
       if let line = DiagnosticsSend.line(model.diagnostics.state) {
         Text(line).font(.footnote)
           .foregroundStyle(
