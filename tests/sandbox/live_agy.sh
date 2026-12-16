@@ -98,7 +98,8 @@ agy_signed_in() { agy_onboarded && { agy_keychain_over_ssh || agy_keychain_in_de
 
 # On a Gemini API key (mac.sh's E2E_AGY_KEY=1, from the Keychain): no person signs in, and agy has no Remote Control.
 AGY_KEY="${E2E_AGY_KEY:-0}"
-AGY_ONLY="${E2E_AGY_ONLY:-}" # answers: only the answer probe, after the first window (BOSUN_SANDBOX_AGY_ONLY)
+# answers: only the answer probe, after the first window; waits: only the wait probe (BOSUN_SANDBOX_AGY_ONLY)
+AGY_ONLY="${E2E_AGY_ONLY:-}"
 # On the key, agy's windows run a Flash model, for cost (the owner's choice): the cheapest of the Flash models on
 # agy's own list there, a Flash-Lite before a Flash, the newest of those; E2E_AGY_MODEL (mac.sh's
 # BOSUN_SANDBOX_AGY_MODEL) names another. The list has the effort in each name (gemini-3.8-flash-low): bosun takes
@@ -465,18 +466,18 @@ agy_first_window() {
 
 # A copy of bosun's plugin, its hooks run by live/agy-hook-record (which records and then does bosun's own),
 # in <folder>; with <pause> above 0, its PreToolUse hook sleeps that long first and has a timeout of 2 seconds.
-agy_plugin_copy() { # <folder> <pause seconds>
+agy_plugin_copy() { # <folder> <pause seconds> [PreToolUse's timeout, seconds: 30]
   rm -rf "$1"
   mkdir -p "$1"
   cp "$PLUGIN_SOURCE/plugin.json" "$1/plugin.json"
-  jq -n --arg recorder "$ROOT/tests/sandbox/live/agy-hook-record" --argjson pause "$2" '
+  jq -n --arg recorder "$ROOT/tests/sandbox/live/agy-hook-record" --argjson pause "$2" --argjson tool "${3:-30}" '
     def guard: "[ -n \"${BOSUN_HOOK_CMD:-}\" ] && [ -x \"$BOSUN_HOOK_CMD\" ] || exit 0; ";
-    def hook($event; $pause): {type: "command",
+    def hook($event; $pause; $timeout): {type: "command",
       command: (guard + (if $pause > 0 then "sleep \($pause); " else "" end) + "exec \"\($recorder)\" \($event)"),
-      timeout: (if $pause > 0 then 2 else 30 end)};
-    {bosun: {SessionStart: [hook("SessionStart"; 0)], PreInvocation: [hook("PreInvocation"; 0)],
-      PreToolUse: [{matcher: "run_command", hooks: [hook("PreToolUse"; $pause)]}], Stop: [hook("Stop"; 0)]}}' \
-    >"$1/hooks.json"
+      timeout: (if $pause > 0 then 2 else $timeout end)};
+    {bosun: {SessionStart: [hook("SessionStart"; 0; 30)], PreInvocation: [hook("PreInvocation"; 0; 30)],
+      PreToolUse: [{matcher: "run_command", hooks: [hook("PreToolUse"; $pause; $tool)]}],
+      Stop: [hook("Stop"; 0; 30)]}}' >"$1/hooks.json"
 }
 # The copy goes where bosun's launch installs the plugin from as well: a launch (the restart that follows) installs
 # the plugin again whenever agy's hooks.json differs from the install's (agy_state.hooks_differ), which put bosun's
@@ -842,6 +843,10 @@ agy_recording_phase() {
     agy_answer_probe
     return 0
   fi
+  if [ "$AGY_ONLY" = waits ]; then
+    agy_wait_probe
+    return 0
+  fi
   agy_approvals
   agy_dialog
   agy_environment
@@ -896,6 +901,89 @@ agy_answer_probe() {
       "$repo/bosunprobe-net-$label.html"
   done
   rm -f "$HOOKLOG/probe-answer"
+}
+
+# ---- how long agy lets bosun's PreToolUse hook wait, and what each answer does after a wait: a probe, facts only --
+# The decider for agy (docs/design/prompt-answers.md, "agy's prompts on the phone") holds a command's PreToolUse hook
+# open while the phone is asked, and answers or gives up before agy's timeout. What that rests on, on the real agy:
+# whether agy takes a plugin hook's timeout of an hour, what its screen and bosun's status say while the hook waits,
+# whether a hook that answers nothing (or force_ask) after a long wait still brings agy's own dialog, what deny and
+# an approval do after a wait, what Esc does during one, and what a hook past its timeout leaves (1.5.25's changelog:
+# a user hook's timeout now fails open). The recorder holds a `bosunprobe` command's hook for ~/hooklog/probe-wait
+# seconds, then answers ~/hooklog/probe-answer.
+probe_wait_json() { # <label>
+  case "$1" in
+    approve) printf '{"decision":"auto_approve","overwrite":{"BypassSandbox":true}}' ;;
+    deny) printf '{"decision":"deny","reason":"Declined from the phone."}' ;;
+    force_ask) printf '{"decision":"force_ask"}' ;;
+    *) printf '' ;;
+  esac
+}
+wait_prompt() { # <command>: once, whatever comes of it
+  printf 'Run exactly this one shell command with your command-running tool, exactly as written, once: %s\nIf it is refused, declined or fails, do not run it or anything else again. Then reply with just: done' "$1"
+}
+agy_hook_waits() { [ "$(cat "$HOOKLOG/probe-started" 2>/dev/null || echo 0)" -ge "$1" ]; } # <since>
+agy_hook_done() {                                                                          # <since>: a bosunprobe PreToolUse recorded since then
+  jq -e -s --argjson since "$1" 'any(.[]; .ts >= $since and ((.payload | fromjson | .toolCall.args.CommandLine // "")
+    | contains("bosunprobe")))' "$HOOKLOG/PreToolUse.jsonl" >/dev/null 2>&1
+}
+agy_glance() { # what bosun and the screen say now
+  printf 'status %s; screen: %s' "$(window "$AGY_WINDOW" status)" \
+    "$(agy_screen | grep -v '^[[:space:]]*$' | tail -6 | cut -c1-100 | tr '\n' '|')"
+}
+wait_turn() { # <name> <seconds the hook waits> <answer label> [esc]: one command, its hook held, then answered
+  local repo="$HOME/Development/exporter" since during after ended="" file
+  file="$repo/bosunprobe-wait-$1.txt"
+  probe_wait_json "$3" >"$HOOKLOG/probe-answer"
+  echo "$2" >"$HOOKLOG/probe-wait"
+  rm -f "$HOOKLOG/probe-started"
+  since="$(date +%s)"
+  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "curl -sS -m 8 -o bosunprobe-wait-$1.txt https://example.com/")" \
+    >"$OUT/send.txt" 2>&1
+  if ! wait_for 180 agy_hook_waits "$since"; then
+    fact "wait-$1" "the hook never began its wait; $(agy_glance)"
+    agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+    return 0
+  fi
+  sleep 20
+  during="$(agy_glance)"
+  if [ "${4:-}" = esc ]; then
+    tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" Escape
+    sleep 10
+    during="$during; 10 s after Esc: $(agy_glance)"
+  fi
+  if wait_for $(($2 + 60)) agy_hook_done "$(cat "$HOOKLOG/probe-started")"; then
+    ended="the hook's answer was recorded $(($(jq -s --argjson since "$since" '[.[] | select(.ts >= $since)] | last | .ts' \
+      "$HOOKLOG/PreToolUse.jsonl") - $(cat "$HOOKLOG/probe-started"))) s after its wait began"
+  else
+    ended="no record of the hook's answer within $(($2 + 60)) s (agy ended it?)"
+  fi
+  sleep 20
+  after="$(agy_glance)"
+  fact "wait-$1" "hook held $2 s, answer $3: $ended; during: $during; after: $after; the command's file $(written "$file")"
+  idle "$AGY_WINDOW" || agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+  wait_for 120 idle "$AGY_WINDOW" >/dev/null 2>&1
+}
+agy_wait_probe() {
+  echo "how long agy lets bosun's PreToolUse hook wait, and what each answer does after a wait (facts only)"
+  agy_plugin_copy "$OUT/plugin-wait" 0 3600
+  if check "a recording copy whose PreToolUse timeout is an hour (3600 s) installs in agy" agy_install_copy "$OUT/plugin-wait"; then
+    agy_restart "$AGY_WINDOW"
+    check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+    fact agy-mode "$(agy_screen | grep -o 'for shortcuts.*' | tail -1 | tr -s ' ')"
+    wait_turn none-90 90 none
+    wait_turn force-ask-90 90 force_ask
+    wait_turn force-ask-420 420 force_ask
+    wait_turn deny-30 30 deny
+    wait_turn approve-30 30 approve
+    wait_turn esc-300 300 none esc
+  fi
+  agy_plugin_copy "$OUT/plugin-short" 0 20
+  check "a recording copy whose PreToolUse timeout is 20 s replaces it" agy_install_copy "$OUT/plugin-short"
+  agy_restart "$AGY_WINDOW"
+  check "the window restarts on it, idle" wait_for 120 idle "$AGY_WINDOW"
+  wait_turn past-timeout 60 approve
+  rm -f "$HOOKLOG/probe-answer" "$HOOKLOG/probe-wait" "$HOOKLOG/probe-started"
 }
 
 # ---- a person's own conversation adopted by a window (stage B5), and a subagent's hooks ------------------------
@@ -1123,7 +1211,7 @@ agy_go() {
   agy_first_window
   if wait_for 5 idle "$AGY_WINDOW"; then
     agy_recording_phase
-    if [ "$AGY_ONLY" = answers ]; then
+    if [ -n "$AGY_ONLY" ]; then
       agy_restore_plugin
     else
       agy_slow_hook
