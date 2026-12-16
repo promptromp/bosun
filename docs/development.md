@@ -38,7 +38,29 @@ logs never print what it matched.
 On GitHub, every pull request to `main` runs the same checks (`.github/workflows/ci.yml`), a gitleaks scan of the
 new commits and CodeQL (`.github/workflows/codeql.yml`). `main` only takes a pull request whose required checks
 pass, whose CodeQL results are clean and whose review threads are all resolved, and only through GitHub's merge
-queue. The rules are in `.github/rulesets/main.json`: a new or renamed required job goes in its list too.
+queue. The rules are in `.github/rulesets/main.json`: a new or renamed required job goes in its list too, and the
+file goes to GitHub with `gh api -X PUT repos/<owner>/<repo>/rulesets/<id> --input .github/rulesets/main.json`
+(`gh ruleset list` shows the id).
+
+**For now (since 2026-12-16), CI runs no macOS suite on pull requests or in the merge queue.** macOS runners were
+short, and merge groups waited hours for them. So the three smoke shards run only nightly and by hand, and `smoke`
+is not a required check; `Install`'s `clean-mac` does not run on pull requests (weekly and by hand it does). The
+required checks a pull request waits on are the Linux ones: `lint`, `test (3.13)`, `test (3.14)`, `gitleaks` and
+`changes`, with `app` and `phone`, which start a macOS runner only when `app/` or `phone/` changed. Run the macOS
+suites by hand when a change needs them, on its branch:
+
+- `gh workflow run CI --ref <branch>`: every job, the whole smoke suite in three shards and every unit test on macOS.
+- `gh workflow run Install --ref <branch>`: the install suite on a clean macOS runner, and the Docker sandbox.
+- Or on this Mac: `tests/smoke.sh --jobs 3` (the pre-push hook still runs the sections a push can reach), and
+  `tests/sandbox.sh mac run` in the VM.
+
+To bring them back: `merge_group` in the `if:` of `smoke-shard` and `smoke` in `.github/workflows/ci.yml`, the event
+test off `clean-mac` in `.github/workflows/install.yml`, and `smoke` back in the ruleset's required checks.
+
+**Merging past the queue.** A repository admin may bypass the ruleset for pull requests (its `bypass_actors`: the
+admin role, `bypass_mode` `pull_request`), so when the queue is stuck (no macOS runner, say), `gh pr merge <number>
+--squash --admin` merges a pull request at once, without the queue and its checks. `pull_request` and not `always`:
+an admin may skip the rules when merging a pull request, but a push straight to `main` is still refused.
 
 <details class="note" markdown>
 <summary>How the merge queue, the smoke shards, the app and phone jobs, a second try, CodeQL and Dependabot work</summary>
@@ -48,7 +70,7 @@ queue. The rules are in `.github/rulesets/main.json`: a new or renamed required 
   that commit (CI listens for `merge_group` as well as `pull_request`) and merges it when they pass, so nobody
   updates a branch by hand.
 - **The smoke suite** runs on macOS in the merge queue, for the sections the change can reach, and in full nightly,
-  split over three runners.
+  split over three runners. (For now only nightly and by hand: see above.)
 - **Unit tests** run on Linux (Python 3.13 and 3.14; on macOS too in the nightly run), with a floor under their
   coverage, measured through `sys.monitoring` (`COVERAGE_CORE=sysmon`) because 3.13's default, `sys.settrace`, made
   every test about a quarter slower.
@@ -93,7 +115,7 @@ bosun's own releases, which `bosun update` follows ([update channels](updating.m
 `v<YYYY.MM.DD>` (a second that day gets `.2`) and makes a GitHub release whose notes are the titles of the pull
 requests merged since the last one. It does nothing when `main` has no commit since the newest release tag, or when
 `main`'s head did not pass every required check (`tools/release.py gate`), so a failed nightly run holds the
-release. The menu bar app is released apart from bosun: see [Releasing bosun.app](#releasing-bosunapp).
+release. While `smoke` is not a required check (above), a nightly whose smoke suite failed does not. The menu bar app is released apart from bosun: see [Releasing bosun.app](#releasing-bosunapp).
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](../CONTRIBUTING.md) and the
 [code of conduct](../CODE_OF_CONDUCT.md). Report security problems privately, as
@@ -140,8 +162,8 @@ than 24 hours ago. Otherwise it runs only the sections the change can reach, whi
 need not wait for the whole 18 minutes, and the whole suite on every push comes back once the project is past its
 release. CI's `smoke` job makes the same choice in the merge queue, from the merge group's base (`tests/smoke.sh
 --changed`; when that selects no section, a docs-only change say, the shards are skipped, no macOS runner starts,
-and `smoke` passes), is skipped on pull requests (a skipped required check counts as passing), and runs the whole
-suite nightly on main, both split over three runners ([Split over machines](#split-over-machines)). The choice is
+and `smoke` passes; for now not in the merge queue, see [CI and the merge queue](#ci-and-the-merge-queue)), is
+skipped on pull requests (a skipped required check counts as passing), and runs the whole suite nightly on main, both split over three runners ([Split over machines](#split-over-machines)). The choice is
 described in [Which sections a push runs](#which-sections-a-push-runs) below. A whole run (none of `--only`,
 `--last-failed` or `-x`) that ends with no failure records, in `tests/.smoke-cache/passes`, the tree it tested: the
 files on disk before the first section runs, uncommitted changes included (what `git add -A` stages, taken in a

@@ -90,9 +90,11 @@ jobs:
             echo "sandbox=true" >>"$GITHUB_OUTPUT"
           fi
 
+  # TEMPORARY (2026-12-16, the repo owner's choice): not on pull requests while macOS runners are short; weekly and
+  # by hand (`gh workflow run Install --ref <branch>`) it still runs. To bring it back, drop the event test below.
   clean-mac:
     needs: install-select
-    if: ${{ needs.install-select.outputs.run == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && needs.install-select.outputs.run == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     env:
