@@ -2103,7 +2103,9 @@ def call_id(payload: Mapping[str, Any]) -> str:
 def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: int) -> str:
     """The phone's answer to a command bosun's checks left to agy, asked while the relay is on
     (lib/agy_asks.py): an approval only for its yes, a refusal for its no, nothing otherwise. The window's
-    status file names the request while the hook waits (`deciding`), which `settle` reads as waiting. The
+    status file names the window's folder of requests (`deciding`), and `settle` reads the window as waiting
+    while a live hook's request is there. The note stays when the hook ends: two hooks wait side by side, and
+    one clearing it hid the other's card (task:2026-12-16/mdv5kr); with no live request it says nothing. The
     wait ends with the turn (a Stop hook writes idle) and with the shell that runs this hook: agy ends a
     waiting hook at Esc, and this process, its shell's child, would otherwise outlive it."""
     seconds = agy_asks.wait_seconds(env)
@@ -2112,13 +2114,9 @@ def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: i
         return ""
     name = env["BOSUN_CONVERSATION"]
     parent = os.getppid()
-    write_status(name, deciding={"window": call.window, "key": call.key})
-    try:
-        ports = agy_asks.Waiting(state_dir(), call, lambda: os.getppid() == parent and still_busy(name))
-        return agy_asks.asked(ports, seconds, asked_at)
-    finally:
-        with contextlib.suppress(Exception):
-            write_status(name, deciding=None)
+    write_status(name, deciding={"window": call.window})
+    ports = agy_asks.Waiting(state_dir(), call, lambda: os.getppid() == parent and still_busy(name))
+    return agy_asks.asked(ports, seconds, asked_at)
 
 
 def still_busy(name: str) -> bool:

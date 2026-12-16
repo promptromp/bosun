@@ -151,6 +151,14 @@ permission prompt or question" read as a false alarm. The record now says `waiti
 events, the watchdog and the menu bar say the window waits at the phone (`docs/design/prompt-answers.md`, "agy's
 prompts on the phone").
 
+**In review (2026-12-16): an agy window's second held command shows on the phone** (task:2026-12-16/mdv5kr).
+`agy` runs the hooks of two calls side by side. The status file's note named only the last hook's request, and a
+hook that ended cleared it, so after the phone's Allow of the first, the second (`fc-list`) never showed and waited
+its whole 15 minutes. Now the window reads waiting while any of its hook requests is live
+(`docs/design/prompt-answers.md`, "agy's prompts on the phone"). **Next:** a cause not proven: the relay counted
+the card unsent for minutes while reports run seconds apart listed it; and a request the relay closes once and then
+reopens stays in History on the phone.
+
 **Done (2026-12-05): work asked of a repo window directly is on the ledger.** Work I gave a window straight
 away ran on no item for hours (the hook kept recording what I said on no item) and was recorded by hand later.
 Now the task rules (`orchestrator/tasks/_common.md`) have the window spawn and accept a task for new work no item

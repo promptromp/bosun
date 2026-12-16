@@ -226,14 +226,16 @@ def why_at_mac(ask: Ask) -> str:
 
 
 def hook_waits(state: Path, deciding: Any, session: str) -> bool:
-    """Whether the hook <deciding> names ({"window", "key"}, from the window's status file) still waits at
-    its request: what makes a busy window read waiting while no dialog is on its screen."""
+    """Whether a hook of <session> still waits at a request in the window <deciding> names ({"window"}, from
+    the window's status file): what makes a busy window read waiting while no dialog is on its screen. Any
+    live request counts, not only the last hook's: agy runs the hooks of two calls side by side, and the
+    first one's end must not hide the second's card (task:2026-12-16/mdv5kr)."""
     if not isinstance(deciding, Mapping) or not session:
         return False
-    window, key = deciding.get("window"), deciding.get("key")
-    if not isinstance(window, str) or not isinstance(key, str) or not prompt_bridge.KEY.match(key):
+    window = deciding.get("window")
+    if not isinstance(window, str) or not window:
         return False
-    return prompt_bridge.waiting(state, window, key, session)
+    return any(True for _ in live_requests(state, window, session))
 
 
 READER = AskReader(

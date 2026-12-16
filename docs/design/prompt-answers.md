@@ -321,10 +321,14 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
 - **How long.** At most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (900 by default, 15 minutes: decided 2026-12-16), and
   never past the plugin's own timeout less a minute: the plugin's PreToolUse handler now has a timeout of an hour
   (`TOOL_HOOK_TIMEOUT_SECONDS`) and passes it to the hook as `BOSUN_HOOK_TIMEOUT`. The relay off, the wait is 0 and nothing changes.
-- **The window reads waiting** while the request's heartbeat is fresh (`agy_state.settle` asks
+- **The window reads waiting** while a request's heartbeat is fresh (`agy_state.settle` asks
   `agy_asks.hook_waits`), though `agy`'s own status says busy and its screen shows the command running. The
-  status file names the request (`deciding`), and the phone's report gets the card from `agy`'s ask reader
-  (`Profile.asks`, `agy_asks.READER`): "<window> asks to run a command", the command, Allow and Deny.
+  status file names the window's folder of requests (`deciding`), and any live request of the conversation
+  there counts. `agy` runs the hooks of two calls side by side, and the note named the last hook's request
+  and was cleared when a hook ended, so the first call's answer hid the second's card for the rest of its wait
+  (task:2026-12-16/mdv5kr): now the note stays, and says nothing when no request is live. The phone's report
+  gets the card from `agy`'s ask reader (`Profile.asks`, `agy_asks.READER`), the oldest live request when two
+  wait: "<window> asks to run a command", the command, Allow and Deny.
 - **What the wait is called.** `agy` 1.5.32 shows "Running command... <time>" through the whole wait, though the
   command has not started (`agy`'s only child is bosun's hook), so the plain "waiting at a permission prompt or
   question" read as a false alarm on 2026-12-16 (task:2026-12-16/5x1t6d). The record a hook wait makes says
