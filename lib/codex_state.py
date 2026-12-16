@@ -30,8 +30,9 @@ goes by, seen in Codex 0.166.0 and not a public API:
   - A turn is `task_started` to `task_complete` or `turn_aborted`. With the default flags nothing asks
     a person; in a mode that asks, the file stops at the call that asks and says nothing of the dialog, so a
     window bosun launched (which records its tmux pane, `launched`) reads waiting while its turn runs, a call
-    has no output and its pane shows a question; one it did not still reads busy (lib/codex_asks.py; its
-    screen reader, below, reads the question for `bosun send`).
+    has no output (or the default mode's question, answered at once, has no reply) and its pane shows a
+    question; one it did not still reads busy (lib/codex_asks.py, lib/codex_questions.py, seen in 0.178.0;
+    its screen reader, below, reads the question for `bosun send`).
   - What servers a window reaches: `codex mcp list --json` lists the MCP servers Codex would start in a
     folder (configured, a trusted project's and plugin ones; not the built-ins `codex_apps`, ChatGPT's
     connectors, and `codex_worktrees`, which stay on), each with its name and, for a stdio server, its

@@ -52,6 +52,7 @@ What the code shows (file and line references are in the task's working notes; t
 - **On `agy`, tasks ask for commands its allowlist does not pass:** `git worktree`, `gh pr ready`, and the update's
   `bosun update note` with a here-document. What `agy` does then is unverified.
 - **Codex never reads as `waiting`,** so the watchdog, the menu bar and the phone never hear of a Codex question.
+  (Since 2026-12-16 a window bosun launched does, at its approvals and questions: `docs/design/prompt-answers.md`.)
   `agy` waits are reported as "asks something at the Mac"; only Claude Code's prompts can be answered from the phone.
   (`docs/design/phone-relay.md` says Codex and `agy` "have readers only"; the code has no reader for either.)
 - **Events differ in when.** What I type in a window becomes an event at Return on Claude Code, at the end of the

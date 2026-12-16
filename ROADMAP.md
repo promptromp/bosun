@@ -163,12 +163,13 @@ proceed" or Esc, the screen checked first (`docs/design/prompt-answers.md`, "Cod
 Codex 0.178.0; the live suite's `codex-asks` part answers a real one. Open: the relay sees a Codex ask at its
 30-second report, since Codex writes nothing while it asks.
 
-**Done (2026-12-16): Codex's edits and questions reach the phone and the chat.** Codex's approval of edits makes
+**Done (2026-12-16): Codex's edits and questions reach the phone.** Codex's approval of edits makes
 the window `waiting` with a card at the Mac naming the files (the owner's choice: as Claude Code's Edit, the dialog
 showing no changes). Its questions are answered from the phone: Plan mode's by the option's digit, the default
 mode's (the one bosun's windows meet) by shift-left and the digit, the screen checked before each key
 (`lib/codex_questions.py`; `docs/design/prompt-answers.md`, "Codex's edits and questions"). Recorded on Codex
-0.178.0. Open: an async question left open after its turn ended reads idle.
+0.178.0. The orchestrator's chat lists neither (`bosun phone asks` lists permissions only, for every agent).
+Open: an async question left open after its turn ended reads idle; a question answered from the chat.
 
 **Done (2026-12-16): an agy command held for the phone says so in its window, and is answered at the Mac too.**
 While the hook holds a command, the window's pane border says it waits for the phone, until when, the command, and

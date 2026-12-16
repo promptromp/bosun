@@ -1,5 +1,5 @@
-"""Codex's approval of a command, on the phone and in the orchestrator's chat (design:
-docs/design/prompt-answers.md, "Codex's approvals").
+"""Codex's approvals and questions, on the phone (a command's approval also in the orchestrator's chat;
+design: docs/design/prompt-answers.md, "Codex's approvals, by keys" and "Codex's edits and questions").
 
 Codex asks a person only in a mode that asks (`--ask-for-approval on-request` with a sandbox, say); bosun's
 default flags (`--approve-for-me`) never do, and then there is nothing here to read. When it asks, it draws a
@@ -21,8 +21,15 @@ So the window's record (codex_state.build_record) reads waiting while its turn r
 the pane shows a question; and it names the asked command (`askedCommand`, `askedCall`) only when exactly one
 command of the unanswered calls is the one the dialog shows, its whitespace aside (the screen wraps it), the
 command taken from the session file whole. The phone shows that command and answers it by keys, the screen
-checked again before each (`screen_shows`); any other question of Codex's (a patch to apply, the trust screen,
-one the dialog does not show whole) is answered at the Mac. This module imports no agent module.
+checked again before each (`screen_shows`).
+
+Its approval of edits ("Would you like to make the following edits?", a "Destination: " line per file; the
+call code mode's `tools.apply_patch("*** Begin Patch ...")` or the `apply_patch` tool) is named the same way
+(`askedEdits`) and answered at the Mac, the dialog showing the files but not the changes. Its questions, Plan
+mode's and the default mode's asked aside, are lib/codex_questions.py's: named (`askedQuestion`) when exactly
+one shows, answered by their digit (aside: shift-left first), the screen checked for each key (`ready_for`).
+Anything else of Codex's (the trust screen, a command the dialog does not show whole) is answered at the Mac.
+This module imports no agent module.
 """
 
 from __future__ import annotations

@@ -20,6 +20,7 @@ import codex_asks
 import codex_state
 import phone_answer
 import phone_live
+import phone_words
 from agent_files import Ask
 from codex_asks import Pending, Turn
 from test_codex_asks import APPROVAL, WINDOW, rollout, screen
@@ -129,6 +130,7 @@ class EditsCardTest(unittest.TestCase):
         self.assertEqual((shown.kind, shown.yes, shown.no), ("dialog", None, None))
         self.assertEqual(shown.effect, codex_asks.EDITS_AT_THE_MAC)
         self.assertEqual(shown.body, "\n".join(TWO))
+        self.assertFalse(phone_words.answerable(shown))  # nor does the orchestrator's chat list it to answer
 
     def test_allow_presses_nothing(self) -> None:
         ask = edits_card()

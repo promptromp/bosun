@@ -476,6 +476,8 @@ Asked 2026-12-16 (task 56znqx), the facts recorded on Codex 0.178.0 the same day
   before the digit. A key after the first waits up to 5 seconds for its screen (the panel opening), and gets no
   key if it never comes, so a digit never lands in Codex's input box. `AskReader.keys_for` gives a question asked
   aside its own keys (shift-left, then the digit).
+- **The chat.** The edits card reaches `bosun phone asks` as a dialog at the Mac, so the orchestrator neither lists
+  nor answers it; a question is counted there, not listed, as Claude Code's are: the phone or the Mac answers it.
 - **What else reads it.** Both panels are questions to `bosun send` (`CODEX_QUESTIONS`), and a window with a
   question open reads `waiting`: the watchdog's `waiting` check fires as for an approval, and `bosun send` refuses
   to paste into it.
