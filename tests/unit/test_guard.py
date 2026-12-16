@@ -598,6 +598,30 @@ class PhoneTest(unittest.TestCase):
                 self.assertEqual(decision("Bash", command=command), "deny")
                 self.assertIn("phone", guard.forbidden_bash(command) or "")
 
+    def test_guard_lets_through_an_answer_on_my_words(self) -> None:
+        """A window's permission prompt the orchestrator answers on my words: bosun phone allow|deny with
+        --quote, which checks the words itself (lib/phone_words_live.py); the listing too. Its quote may not
+        run a substitution, and bosun phone answer stays the relay's."""
+        for command in [
+            "bosun phone asks",
+            "bosun phone allow 'toolu_1:42:s' --quote 'yes, allow the cp'",
+            "bosun phone deny 'toolu_1:42:s' --quote 'no'",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.forbidden_bash(command))
+                self.assertNotEqual(decision("Bash", command=command), "deny")
+        for command in [
+            "bosun phone allow 'toolu_1:42:s' --quote \"$(cat words.txt)\"",
+            "w=$(cat words.txt); bosun phone deny 'toolu_1:42:s' --quote \"$w\"",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision("Bash", command=command), "deny")
+                self.assertIn("phone allow/deny", guard.forbidden_bash(command) or "")
+        self.assertIn(
+            "bosun phone allow|deny",
+            guard.forbidden_bash("bosun phone answer 'toolu_1:42:s' --choice Yes") or "",
+        )
+
     def test_guard_denies_naming_the_relaxed_commands(self) -> None:
         """Only I say which commands a window runs without asking me: the orchestrator never sets
         BOSUN_RELAXED, not even for one launch; it may still mention it."""

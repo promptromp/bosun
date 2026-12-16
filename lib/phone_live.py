@@ -194,7 +194,7 @@ def forget_wake(state_dir: Path) -> None:
 
 
 def _replace_slow(state_dir: Path, cache: Mapping[str, Any]) -> None:
-    _replace_json(state_dir, SLOW_FILE, cache)
+    replace_json(state_dir, SLOW_FILE, cache)
 
 
 def newer_version(answer: Mapping[str, Any]) -> str | None:
@@ -279,7 +279,7 @@ def ledger_items(state_dir: Path) -> list[Mapping[str, Any]]:
     )
 
 
-def _replace_json(state_dir: Path, name: str, data: Mapping[str, Any]) -> None:
+def replace_json(state_dir: Path, name: str, data: Mapping[str, Any]) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     temporary = state_dir / f".{name}.{os.getpid()}"
     try:
@@ -318,7 +318,7 @@ def settled_facts(
     after = phone_settled.resolve(phone_settled.update_sent(before, sent, now), call_ended, now)
     if after != before:
         with contextlib.suppress(OSError):
-            _replace_json(state_dir, SENT_FILE, phone_settled.sent_json(after))
+            replace_json(state_dir, SENT_FILE, phone_settled.sent_json(after))
     book = {str(item.get("id")): item for item in items if item.get("id")}
     typed = phone_settled.read_typed(_read_json(state_dir / TYPED_FILE))
     return phone_settled.settled(after, book, typed)
@@ -359,7 +359,7 @@ def record_typed(state_dir: Path, ask: str, now: datetime) -> None:
     this process holds; a note that cannot be written only leaves the place unsaid (read as the Mac)."""
     typed = phone_settled.read_typed(_read_json(state_dir / TYPED_FILE))
     with contextlib.suppress(OSError):
-        _replace_json(state_dir, TYPED_FILE, phone_settled.typed_json(typed, ask, now))
+        replace_json(state_dir, TYPED_FILE, phone_settled.typed_json(typed, ask, now))
 
 
 def _held_titles(items: Sequence[Mapping[str, Any]]) -> Callable[[str], str | None]:
