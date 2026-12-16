@@ -2105,10 +2105,10 @@ def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: i
     (lib/agy_asks.py): an approval only for its yes, a refusal for its no, nothing otherwise. The window's
     status file names the window's folder of requests (`deciding`), and `settle` reads the window as waiting
     while a live hook's request is there. The note stays when the hook ends, and with no live request it says
-    nothing: the hook before clearing it, or another hook's write of the file (unlocked) taking it back, hid
-    this one's card for its whole wait (task:2026-12-16/mdv5kr), so the heartbeat puts it back too. The
-    wait ends with the turn (a Stop hook writes idle) and with the shell that runs this hook: agy ends a
-    waiting hook at Esc, and this process, its shell's child, would otherwise outlive it."""
+    nothing: a hook clearing it, or another hook's write of the file (unlocked) taking it back, would hide
+    a waiting hook's card, so the heartbeat puts it back too. The wait ends with the turn (a Stop hook writes
+    idle) and with the shell that runs this hook: agy ends a waiting hook at Esc, and this process, its
+    shell's child, would otherwise outlive it."""
     seconds = agy_asks.wait_seconds(env)
     call = phone_call(payload, env) if seconds > 0 else None
     if call is None:

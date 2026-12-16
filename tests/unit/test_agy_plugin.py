@@ -1533,7 +1533,7 @@ class PhoneAskTest(HookCase):
         self.assertEqual(list((self.state / "decide" / "repo").glob("*.json")), [])
 
     def test_a_hook_that_ends_leaves_the_other_hooks_card(self) -> None:
-        # task:2026-12-16/mdv5kr: one call's hook ends (answered) while another's still waits
+        # one call's hook ends (answered) while another's still waits
         other = {"command": "fc-list : family", "cwd": str(self.root), "started": 1235}
         prompt_bridge.request(self.state, "repo", "call_2", CONVERSATION, agy_asks.TOOL, other)
         self.assertEqual(self.ask(), agy_safe.KEEP_SANDBOX)
@@ -1546,8 +1546,8 @@ class PhoneAskTest(HookCase):
         self.assertEqual(agy_state.settle("repo-conv", status)[0], "busy")
 
     def test_the_heartbeat_puts_back_a_note_another_hooks_write_took_away(self) -> None:
-        # task:2026-12-16/mdv5kr: the hook before, or its call's own later hooks, wrote the file it had read
-        # before this hook's note: the window read busy for the whole wait, and its card never showed
+        # another hook wrote back a copy of the file read before this hook's note: without the heartbeat the
+        # window would read busy for the whole wait, and its card never show
         def wait(ports: agy_asks.Waiting, _seconds: float) -> agent_files.Decision | None:
             agy_state.write_status("repo-conv", deciding=None)  # the other hook's copy, read before the note
             self.assertEqual(agy_state.settle("repo-conv", agy_state.read_status("repo-conv"))[0], "busy")

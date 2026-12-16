@@ -324,12 +324,11 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
 - **The window reads waiting** while a request's heartbeat is fresh (`agy_state.settle` asks
   `agy_asks.hook_waits`), though `agy`'s own status says busy and its screen shows the command running. The
   status file names the window's folder of requests (`deciding`), and any live request of the conversation
-  there counts. The note named one hook's request and was cleared when that hook ended; hooks write the file
-  unlocked, so a hook ending, or the call it let through, could write back a copy read before the next hook's
-  note. On 2026-12-16 the phone's Allow of one `onepass` command was followed 1.1 s later by the next command's
-  hook, and its card never showed in its 15 minutes (task:2026-12-16/mdv5kr). Now the note stays when a hook
-  ends, says nothing when no request is live, and the waiting hook's heartbeat puts it back if a write took
-  it away. The phone's report
+  there counts. The note used to name one hook's request and be cleared when that hook ended, and hooks write
+  the file unlocked, so a hook ending, or two waiting at once, could leave a live request unnamed. Now the
+  note stays when a hook ends, says nothing when no request is live, and the waiting hook's heartbeat puts it
+  back if a write took it away (task:2026-12-16/mdv5kr, where the cause turned out to be the report's window
+  read running out of time: [phone-relay.md](phone-relay.md), "Asks"). The phone's report
   gets the card from `agy`'s ask reader (`Profile.asks`, `agy_asks.READER`), the oldest live request when two
   wait: "<window> asks to run a command", the command, Allow and Deny.
 - **What the wait is called.** `agy` 1.5.32 shows "Running command... <time>" through the whole wait, though the

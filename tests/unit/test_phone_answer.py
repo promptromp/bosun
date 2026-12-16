@@ -597,6 +597,20 @@ class TestUnexpectedErrors(unittest.TestCase):
         self.assertEqual((outcome.exit, outcome.partial, outcome.error), (3, False, outcome.error))
         self.assertIn("TypeError", outcome.error or "")
 
+    def test_windows_unread_is_1_nothing_typed_never_gone(self) -> None:
+        # task:2026-12-16/mdv5kr: a loaded Mac's sessions read ran out of time, and the answer said gone of an
+        # ask its hook still held, so the phone sent its Allow to the Mac
+        class Unread(FakePorts):
+            def asks(self) -> Mapping[str, tuple[str, Ask]]:
+                raise phone_answer.WindowsUnread("bosun sessions --json took over 20 s")
+
+        ports = Unread(permission(), [screen("perm-digit-shown")])
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual(
+            (outcome.exit, outcome.partial, ports.pressed()), (phone_answer.NOT_LOCKED, False, [])
+        )
+        self.assertIn("took over 20 s; nothing typed", outcome.error or "")
+
     def test_changed_ask_leaves_no_note(self) -> None:
         ports = FakePorts(permission(), [screen("perm-digit-shown")], reads=[None])
         self.assertEqual(answer(ports, text="skip it").exit, 3)
@@ -709,7 +723,8 @@ class TestLivePorts(unittest.TestCase):
         self.assertEqual(events.phone_hashes(state, WINDOW, now), set())
 
     def test_reads_stay_within_the_answers_budget(self) -> None:
-        """Each read gets at most 10 s and never past the answer's 50 s; with nothing left it is not run."""
+        """Each read gets at most 10 s (the windows 20 s) and never past the answer's 50 s; with nothing left
+        it is not run."""
         ports = phone_live.LivePorts({"BOSUN_STATE_DIR": "/nonexistent"})
         with mock.patch("phone_live.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, "[]", "")
@@ -718,14 +733,13 @@ class TestLivePorts(unittest.TestCase):
             self.assertLessEqual(run.call_args.kwargs["timeout"], 3)
             ports.deadline = time.monotonic() + 300
             self.assertEqual(ports.entries(), [])
-            self.assertEqual(run.call_args.kwargs["timeout"], phone_live.COMMAND_SECONDS)
+            self.assertEqual(run.call_args.kwargs["timeout"], phone_live.SESSIONS_SECONDS)
             ports.deadline = time.monotonic() - 1
             calls = run.call_count
             with self.assertRaises(subprocess.TimeoutExpired):
                 ports.tmux("list-windows")
-            self.assertEqual(
-                ports.entries(), [], "sessions it cannot read in time: no windows, the ask is gone"
-            )
+            with self.assertRaises(phone_answer.WindowsUnread):  # never no windows (task:2026-12-16/mdv5kr)
+                ports.entries()
             self.assertEqual(run.call_count, calls)
 
     def test_the_bridge_goes_by_the_asks_own_key_and_session(self) -> None:

@@ -231,8 +231,7 @@ def why_at_mac(ask: Ask) -> str:
 def hook_waits(state: Path, deciding: Any, session: str) -> bool:
     """Whether a hook of <session> still waits at a request in the window <deciding> names ({"window"}, from
     the window's status file): what makes a busy window read waiting while no dialog is on its screen. Any
-    live request counts, not only the last hook's: agy runs the hooks of two calls side by side, and the
-    first one's end must not hide the second's card (task:2026-12-16/mdv5kr)."""
+    live request counts, not only the last hook's, so that one hook's end never hides another's card."""
     if not isinstance(deciding, Mapping) or not session:
         return False
     window = deciding.get("window")

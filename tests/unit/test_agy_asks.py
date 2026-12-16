@@ -269,7 +269,7 @@ class ReadAskTest(unittest.TestCase):
                 self.assertFalse(agy_asks.hook_waits(self.state, deciding, session))
 
     def test_a_hook_that_ended_does_not_hide_one_that_still_waits(self) -> None:
-        # task:2026-12-16/mdv5kr: two run_commands of one turn, their hooks side by side; the first answered
+        # two hooks of one window: the first answered and gone, the second still waits
         self.request("call_1", "kpsewhich article.cls", started=1_700_000_008_000)
         self.request("call_2", "fc-list : family", started=1_700_000_009_000)
         prompt_bridge.clear(self.state, WINDOW, "call_1")

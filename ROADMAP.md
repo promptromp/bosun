@@ -151,13 +151,14 @@ permission prompt or question" read as a false alarm. The record now says `waiti
 events, the watchdog and the menu bar say the window waits at the phone (`docs/design/prompt-answers.md`, "agy's
 prompts on the phone").
 
-**In review (2026-12-16): an agy window's next held command shows on the phone** (task:2026-12-16/mdv5kr).
-The status file's note that a hook waits for the phone named one hook's request and was cleared when it ended,
-and hooks write that file unlocked: 1.1 s after the phone's Allow of one `onepass` command, the next command's hook
-began, its note was lost, and its card (`fc-list`) never showed in its 15 minutes. Now the window reads waiting
-while any of its hook requests is live, the note stays, and the heartbeat puts it back
-(`docs/design/prompt-answers.md`, "agy's prompts on the phone"). **Next:** a request the relay closes once and
-then reopens stays in History on the phone (not seen here, but possible).
+**In review (2026-12-16): a loaded Mac no longer drops the phone's cards** (task:2026-12-16/mdv5kr). The report
+and the answer read the windows through `bosun sessions --json` within 10 s, and a read that failed counted as no
+windows. On a loaded Mac (load average 38) it ran longer, so `onepass`'s held commands went unsent for minutes
+or closed, and an Allow came back `gone` while bosun's hook still held the command: the phone said "Needs you at
+the Mac". Now the windows get 20 s, and a read that fails fails the report (the relay keeps what it had) or the
+answer (exit 1, nothing typed), never "no windows" (`docs/design/phone-relay.md`, "Asks"). agy's note that a hook
+waits for the phone also stays now, and its heartbeat puts it back. **Next:** why `bosun sessions --json` takes
+3 s on a quiet Mac; an answer that typed nothing is not tried again by the relay, so the phone shows it at the Mac.
 
 **Done (2026-12-05): work asked of a repo window directly is on the ledger.** Work I gave a window straight
 away ran on no item for hours (the hook kept recording what I said on no item) and was recorded by hand later.

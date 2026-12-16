@@ -55,6 +55,12 @@ TOTAL_SECONDS = 50.0
 
 Found = tuple[str, Ask]  # a waiting window and what it asks
 
+
+class WindowsUnread(Exception):
+    """The windows could not be read (`bosun sessions --json` failed or ran out of time): never "no window
+    waits", which read as gone on a loaded Mac and sent a live ask to the Mac (task:2026-12-16/mdv5kr)."""
+
+
 # Why an answer failed, as the phone shows it (`reason` in --json, on exits 3 and 4 only; never screen text).
 # Exit 3, nothing answered or not all of it: the ask is gone, it changed, the screen could not be read as it,
 # the text was not sent, or the answer stopped on an unexpected error. Exit 4, refused: the kind of prompt is
@@ -400,6 +406,8 @@ def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -
         reader = ports.reader(found[1][0]) if found else None
         hook_only = reader is not None and reader.decide is not None
         planned = plan(found, choice, text, reader.keys if reader else None, hook_only)
+    except WindowsUnread as error:  # nothing was typed, and the ask may well still wait: not gone
+        return Outcome(NOT_LOCKED, f"{error}; nothing typed")
     except Exception as error:  # noqa: BLE001 (broad on purpose: reading the windows can fail in many ways
         # before any key; the phone gets exit 3 as JSON, never a traceback)
         return Outcome(GONE, unexpected(error), reason=ERROR)
