@@ -317,7 +317,23 @@ outbox is sent again at launch and each time the app comes to the front (`Outbox
 `upload-failed` event, which reaches the Mac with the next upload that goes; a failed event upload is only logged on
 the phone. An answer whose outbox file could not be written is not recorded as answered (`enqueue-failed` in the
 phone's log): only the caller's upload sends it, and its request stays answerable until its Mac closes it. A retry
-skips the records this process is sending, so none goes twice at once. Before (task:2026-12-12/3skyc8), the request left Waiting at the answer, and an upload that never finished
+skips the records this process is sending, so none goes twice at once.
+
+**A save says how it ended** (task:2026-12-15/x89grr, after task:2026-12-15/3y86zh found Send now silent while an
+iOS update left iCloud's saves stalled). Each save of an outbox record has a timeout of 30 seconds
+(`OutboxSend.timed`, `SendFailure.timeout`); before, a save iCloud never answered left Send now hanging, its record in
+flight for the life of the process. The in-flight set keeps when each save started, and one older than the timeout
+no longer counts (`OutboxSend.busy`). A failed save is a `SendFailure`: its kind from the CloudKit code
+(`SendFailure.from`, over `StoreError.from` as the relay reads it, plus the storage quota), a sentence for the person
+(`reason`) and a tag for the Mac (`timeout`, `network`, `throttled`, `no-account`, `quota`, `ck-<code>`). The last one
+is kept in the App Group (`LastSendFailureStore`, cleared once an answer goes), whichever process failed, and the
+unsent requests carry it (`WaitingRecords.unsentTry`, `Ask.unsentTry`): their line says why, and while Send now runs,
+"Sending…", with the button waiting. A retry stops at the first failure that would stop the rest (a timeout, the
+network, the account, the quota; not one record refused), so Send now ends within one timeout. A failed retry leaves
+the Mac an `outbox-flush … error=<tag>` Event, queued for the next upload that goes, once per tag an hour
+(`SendFailureNotes`; before, once per launch, and none from Send now). Diagnostics' Status shows `outboxInFlight` and
+`outboxLastError`, and its Retry outbox caption the reason. The Lock Screen card is unchanged: it still says "Not
+sent yet". Before (task:2026-12-12/3skyc8), the request left Waiting at the answer, and an upload that never finished
 left nothing on the phone or the Mac to say so.
 
 **Snoozes sit over the rule.** A snoozed request is still waiting: `WaitingRule` does not change. A separate pure

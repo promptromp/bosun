@@ -8,9 +8,15 @@ enum Outbox {
     GroupFiles.outbox.appendingPathComponent(outgoing.recordName + ".json")
   }
 
-  /// The records this process is sending now (`send`), and the answers it is about to (`sending`): not unsent yet,
-  /// and never sent twice at once by a retry.
-  private static let inFlight = OSAllocatedUnfairLock(initialState: Set<String>())
+  /// The records this process is sending now (`send`), and the answers it is about to (`sending`), with when each
+  /// started: not unsent yet, and never sent twice at once by a retry. One older than a save's timeout no longer
+  /// counts (`OutboxSend.busy`), so a save the process lost track of never holds its answer back.
+  private static let inFlight = OSAllocatedUnfairLock(initialState: [String: Date]())
+
+  /// The record names `busy` counts as being sent now.
+  static func busy(now: Date = Date()) -> Set<String> {
+    OutboxSend.busy(inFlight.withLock { $0 }, now: now)
+  }
 
   /// One file per record, written before the save and removed after a confirmed one,
   /// so an extension killed mid-upload leaves it for the app to send later. False when it could not be written.
@@ -29,7 +35,7 @@ enum Outbox {
   /// An answer this process uploads next: until that upload ends (`send`), it is in flight, not unsent, so an answer
   /// that goes at once never shows "Not sent yet".
   static func sending(_ outgoing: Outgoing) {
-    _ = inFlight.withLock { $0.insert(outgoing.recordName) }
+    inFlight.withLock { $0[outgoing.recordName] = Date() }
   }
 
   static func pending() -> [Outgoing] {
@@ -42,24 +48,40 @@ enum Outbox {
     }
   }
 
-  /// Saves one record. Returns nil on success, else the error's description.
-  static func send(_ outgoing: Outgoing) async -> String? {
-    _ = inFlight.withLock { $0.insert(outgoing.recordName) }
-    defer { _ = inFlight.withLock { $0.remove(outgoing.recordName) } }
-    guard !BosunConfig.containerID.isEmpty else { return "no BosunContainerID in Info.plist" }
+  /// Saves one record, within `SendFailure.timeout` (`OutboxSend.timed`): a save iCloud never answers fails there,
+  /// and leaves the in-flight set with it. A failure is kept as the phone's last (`LastSendFailureStore`), which an
+  /// answer that went clears.
+  static func send(_ outgoing: Outgoing) async -> SendOutcome {
+    inFlight.withLock { $0[outgoing.recordName] = Date() }
+    defer { _ = inFlight.withLock { $0.removeValue(forKey: outgoing.recordName) } }
+    let outcome = await OutboxSend.timed { await save(outgoing) }
+    switch outcome {
+    case .sent:
+      if case .answer = outgoing { LastSendFailureStore.clear() }
+    case .failed(let failure):
+      LastSendFailureStore.save(LastSendFailure(failure: failure, at: Date()))
+    }
+    return outcome
+  }
+
+  /// The save itself, with no timeout of its own.
+  private static func save(_ outgoing: Outgoing) async -> SendOutcome {
+    guard !BosunConfig.containerID.isEmpty else {
+      return .failed(SendFailure(kind: .refused, code: nil, detail: "no BosunContainerID in Info.plist"))
+    }
     let db = CKContainer(identifier: BosunConfig.containerID).privateCloudDatabase
     do {
       _ = try await db.save(RecordCodec.record(outgoing))
       try? FileManager.default.removeItem(at: file(for: outgoing))
-      return nil
+      return .sent
     } catch let error as CKError where error.code == .serverRecordChanged {
       // Already saved by an earlier attempt whose reply was lost: done.
       try? FileManager.default.removeItem(at: file(for: outgoing))
-      return nil
+      return .sent
     } catch let error as CKError where error.code == .invalidArguments {
       // Production refuses fields its schema lacks: an Answer's `deployment` until the
       // build 5 schema is deployed. Save it without, so answers still flow.
-      guard case .answer(let answer) = outgoing else { return String(describing: error) }
+      guard case .answer(let answer) = outgoing else { return .failed(failure(error)) }
       do {
         _ = try await db.save(RecordCodec.legacyRecord(answer))
         try? FileManager.default.removeItem(at: file(for: outgoing))
@@ -68,27 +90,34 @@ enum Outbox {
           detail: "\(answer.id) without deployment=\(answer.deployment): \(error.localizedDescription)",
           at: Date(), source: "outbox", locked: !LockProbe.protectedDataAvailable())
         EventLog.append(LogLine(event: event))
-        return nil
+        return .sent
       } catch {
-        return String(describing: error)
+        return .failed(failure(error))
       }
     } catch {
-      return String(describing: error)
+      return .failed(failure(error))
     }
   }
 
-  /// Retries what is pending, answers first (`OutboxRule.order`), leaving out `excluding` (record names a caller is
-  /// sending itself); `answersOnly`, the answers alone. Returns (sent, failed). Records no Event of its own, so a retry
-  /// that fails never adds to what it retries.
-  static func flush(excluding: Set<String> = [], answersOnly: Bool = false) async -> (Int, Int) {
-    var sent = 0
-    var failed = 0
-    let busy = inFlight.withLock { $0 }
-    for outgoing in OutboxRule.order(pending(), excluding: excluding.union(busy)) {
-      if answersOnly, case .event = outgoing { continue }
-      if await send(outgoing) == nil { sent += 1 } else { failed += 1 }
+  /// A CloudKit error by its code (`SendFailure.from`); any other error as refused, its text kept for the log.
+  private static func failure(_ error: Error) -> SendFailure {
+    let detail = String(describing: error)
+    guard let ckError = error as? CKError else {
+      return SendFailure(kind: .refused, code: nil, detail: detail)
     }
-    return (sent, failed)
+    return SendFailure.from(code: ckError.code.rawValue, detail: detail)
+  }
+
+  /// Retries what is pending, answers first (`OutboxRule.order`), leaving out `excluding` (record names a caller is
+  /// sending itself) and what this process is sending now; `answersOnly`, the answers alone. Stops at the first
+  /// failure that would stop the rest (`OutboxSend.flush`), so it ends within one save's timeout. Records no Event of
+  /// its own, so a retry that fails never adds to what it retries.
+  static func flush(excluding: Set<String> = [], answersOnly: Bool = false) async -> FlushResult {
+    let records = OutboxRule.order(pending(), excluding: excluding.union(busy())).filter { outgoing in
+      if answersOnly, case .event = outgoing { return false }
+      return true
+    }
+    return await OutboxSend.flush(records) { await send($0) }
   }
 
   /// This phone's answers not sent yet, by ask id (`OutboxRule.unsent`), which keep their requests in Waiting: those
@@ -96,7 +125,7 @@ enum Outbox {
   /// `-bosunDemoUnsent` asks for its answers to stay unsent (the phone offline, for the screenshots and the UI tests).
   static func unsentAnswers() -> [String: String] {
     if BosunConfig.demo, !ProcessInfo.processInfo.arguments.contains("-bosunDemoUnsent") { return [:] }
-    let busy = inFlight.withLock { $0 }
+    let busy = busy()
     return OutboxRule.unsent(pending().filter { !busy.contains($0.recordName) })
   }
 }
@@ -190,8 +219,9 @@ enum Recorder {
   static func upload(_ items: [Outgoing], source: String) async -> Set<String> {
     var failed: Set<String> = []
     for outgoing in items {
-      guard let err = await Outbox.send(outgoing) else { continue }
+      guard let failure = await Outbox.send(outgoing).failure else { continue }
       failed.insert(outgoing.recordName)
+      let err = "\(failure.tag): \(failure.detail)"
       if case .answer(let answer) = outgoing {
         event("upload-failed", "\(outgoing.recordName) askId=\(answer.askId): \(err)", source: source)
       } else {

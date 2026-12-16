@@ -35,6 +35,10 @@ enum GroupFiles {
 
   static var log: URL { root.appendingPathComponent("events.jsonl") }
   static var outbox: URL { root.appendingPathComponent("outbox", isDirectory: true) }
+  /// The last failed save of an outbox record (`LastSendFailureStore`).
+  static var lastSendFailure: URL { root.appendingPathComponent("last-send-failure.json") }
+  /// When a failed retry of each kind last left the Mac a note (`SendFailureNotes`).
+  static var sendFailureNotes: URL { root.appendingPathComponent("send-failure-notes.json") }
   static var latestAsk: URL { root.appendingPathComponent("latest-ask.json") }
   static var recentAsks: URL { root.appendingPathComponent("recent-asks.json") }
   static var lockProbe: URL { root.appendingPathComponent("lock-probe.bin") }

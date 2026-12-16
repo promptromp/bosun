@@ -50,6 +50,22 @@ final class UnsentAnswerUITests: XCTestCase {
     }
   }
 
+  /// The last save failed (`-bosunDemoSendFailure`: it timed out): the row and the page say why, and Send now stays.
+  func testAFailedSaveSaysWhy() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-bosunDemo", "-bosunTab", "waiting", "-bosunDemoUnsent", "-bosunDemoSendFailure"]
+    app.launch()
+    approveAndSeeItUnsent(app)
+    let failed =
+      "You answered \u{201C}approve\u{201D}, but it hasn't reached bosun: iCloud didn't answer within 30 seconds. "
+      + "Send now tries again."
+    XCTAssertTrue(app.staticTexts[failed].waitForExistence(timeout: 5))
+    app.staticTexts["title-ask-demo-approve"].tap()
+    XCTAssertTrue(app.staticTexts["request-unsent-line"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts["request-unsent-line"].label, failed)
+    XCTAssertTrue(app.buttons["request-send-now"].isEnabled)
+  }
+
   func testHistorySaysTheAnswerIsNotSentYet() {
     let app = launch()
     approveAndSeeItUnsent(app)

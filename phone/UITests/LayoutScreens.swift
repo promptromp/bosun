@@ -39,6 +39,19 @@ enum LayoutScreens {
       args: [
         "-bosunTab", "waiting", "-bosunDemoUnsent", "ask-demo-approve", "-bosunOpen", "ask-demo-approve",
       ]),
+    // The last save failed: the line says why (task:2026-12-15/x89grr).
+    LayoutScreen(
+      name: "waiting-unsent-failed",
+      args: [
+        "-bosunTab", "waiting", "-bosunDemoUnsent", "ask-demo-approve", "-bosunDemoSendFailure",
+        "-bosunUnfold",
+      ], pages: 4),
+    LayoutScreen(
+      name: "request-unsent-failed",
+      args: [
+        "-bosunTab", "waiting", "-bosunDemoUnsent", "ask-demo-approve", "-bosunDemoSendFailure", "-bosunOpen",
+        "ask-demo-approve",
+      ]),
     LayoutScreen(name: "pending", args: ["-bosunTab", "waiting", "-bosunOpen", "pending"], pages: 2),
     LayoutScreen(name: "history", args: ["-bosunTab", "history"], pages: 5),
     LayoutScreen(name: "macs", args: ["-bosunTab", "macs"], pages: 4),

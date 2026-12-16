@@ -36,6 +36,8 @@ enum DemoLaunch {
   /// a request answered stays in Waiting, "Not sent yet" (`Outbox.unsentAnswers` reads the argument itself). With
   /// an ask id, that request is answered "approve" at launch, for the layout checks' screens.
   static var unsentAsk: String? { value(after: "-bosunDemoUnsent").flatMap { $0.hasPrefix("-") ? nil : $0 } }
+  // `-bosunDemoSendFailure`: with `-bosunDemoUnsent`, the last save timed out, so the unsent requests say why
+  // (`LastSendFailureStore.load` reads the argument itself, as it is compiled into the extensions too).
 
   /// `-bosunUnfold`: Waiting starts with every request shown, not the first few and "Show N more".
   static var unfold: Bool { arguments.contains("-bosunUnfold") }

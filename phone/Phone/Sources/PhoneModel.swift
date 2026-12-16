@@ -18,6 +18,8 @@ final class PhoneModel: ObservableObject {
   @Published var snoozes: [SnoozeEntry] = []
   /// This phone's answers not sent yet, by ask id (`Outbox.unsentAnswers`): History says so under them.
   @Published var unsentAnswers: [String: String] = [:]
+  /// A Send now is under way (`flushOutbox`): the unsent requests say "Sending…", and their Send now waits.
+  @Published var outboxSending = false
   /// The windows' activity, by Mac, with the waiting ones from `waiting` and `snoozed`.
   @Published var working = WorkingList(rows: [], idle: 0, working: 0, reported: false)
   /// The phone's own History (newest first, from `HistoryStore`, seeded in demo mode) and the Macs' reports
@@ -102,6 +104,8 @@ final class PhoneModel: ObservableObject {
     let seen = Set(asks.map(\.deployment) + [LatestAsk.load()?.deployment].compactMap { $0 })
     rows.append(("deploymentsSeen", seen.sorted().joined(separator: ", ")))
     rows.append(("outboxPending", "\(Outbox.pending().count)"))
+    rows.append(("outboxInFlight", "\(Outbox.busy().count)"))
+    rows.append(("outboxLastError", Self.describe(LastSendFailureStore.load())))
     status = rows
   }
 
@@ -253,8 +257,10 @@ final class PhoneModel: ObservableObject {
   /// Waiting from the asks, History and the Macs' closed lists. Requests that expired or were closed
   /// on their Mac go to History, and their notifications are removed.
   func recompute() {
+    var records = WaitingSet.records()
+    if outboxSending { records.unsentTry = .sending }
     let result = WaitingRule.split(
-      asks: asks, records: WaitingSet.records(), historyStartedAt: HistoryStore.startedAt(), now: Date())
+      asks: asks, records: records, historyStartedAt: HistoryStore.startedAt(), now: Date())
     for entry in result.add {
       HistoryStore.add(entry)
       Task { await DeliveredNotifications.remove(askId: entry.askId) }

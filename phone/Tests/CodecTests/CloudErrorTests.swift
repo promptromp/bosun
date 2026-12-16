@@ -52,6 +52,12 @@ final class CloudErrorTests: XCTestCase {
       (CloudErrorCode.notAuthenticated, .notAuthenticated),
       (CloudErrorCode.serverRecordChanged, .serverRecordChanged),
       (CloudErrorCode.zoneBusy, .zoneBusy),
+      (CloudErrorCode.permissionFailure, .permissionFailure),
+      (CloudErrorCode.invalidArguments, .invalidArguments),
+      (CloudErrorCode.quotaExceeded, .quotaExceeded),
+      (CloudErrorCode.zoneNotFound, .zoneNotFound),
+      (CloudErrorCode.userDeletedZone, .userDeletedZone),
+      (CloudErrorCode.accountTemporarilyUnavailable, .accountTemporarilyUnavailable),
     ]
     for (constant, code) in pairs { XCTAssertEqual(constant, code.rawValue, "\(code)") }
   }

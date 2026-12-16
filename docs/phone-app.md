@@ -196,7 +196,9 @@ The buttons depend on the request:
   ("Didn't reach the window: …") and whether to check or answer it at the Mac.
 - **A request whose answer is not sent yet:** you answered it, but the phone has not got the answer to iCloud yet
   (no network, or the upload was cut short). It stays in Waiting with "Not sent yet" and what you answered in place
-  of the buttons, and a **Send now** that tries again; the phone also tries each time you open bosun. It takes no
+  of the buttons, and a **Send now** that tries again; the phone also tries each time you open bosun. While Send now
+  runs it says "Sending…"; when a try fails, the line says why ("iCloud didn't answer within 30 seconds", "The phone
+  couldn't reach iCloud", "iCloud wants you to sign in again", "Your iCloud storage is full"). It takes no
   second answer. The Lock Screen card says "Not sent yet" until the answer goes, then "Answered", and History says
   "Not sent yet" under the answer until then.
 

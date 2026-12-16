@@ -211,6 +211,8 @@ struct Ask: Codable, Equatable, Sendable {
   /// to iCloud, so its Mac has not had it: the answer's words (`AnswerUnsent`). Never stored or sent: it is worked out
   /// again from the outbox.
   var unsent: String?
+  /// Set with `unsent`: a Send now under way, or why the last save failed (`UnsentTry`). Never stored or sent.
+  var unsentTry: UnsentTry?
 
   var meta: AskMeta {
     AskMeta(
