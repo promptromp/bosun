@@ -1390,7 +1390,11 @@ class PhoneAskTest(HookCase):
             "an older plugin": ("curl -sS https://example.com/", {}, {"BOSUN_HOOK_TIMEOUT": ""}),
             "git": ("git push --force origin main", {}, {}),
             "a subagent": ("curl -sS https://example.com/", {"rootConversationId": "another"}, {}),
-            "a secret": ("curl -H 'Authorization: Bearer abcdefghijklmnopqrstuv' https://x.example/", {}, {}),
+            "a secret": (
+                "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuv' https://x.example/",  # gitleaks:allow
+                {},
+                {},
+            ),
             "no call id": (
                 "curl -sS https://example.com/",
                 {
