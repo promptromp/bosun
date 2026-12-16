@@ -172,9 +172,10 @@ prompt shows. Their windows stay "Needs you at the Mac", as the ask requires.
   (`text_as_prompt`, fact 11).
 - **What `phone answer` does with it.** The plan is unchanged up to the steps: the lock, the ask found by id, the
   label or text checked. When `decide.waiting` is true, the step is `Decide(...)`, not `Press(...)`: it writes the
-  answer file and waits up to 5 s for `.taken`. With none it takes the answer back (renamed to `.withdrawn`); if the
-  hook took it first, the receipt says so and it is answered. Taken back, nothing was answered: exit 3 with reason
-  `gone` and `partial` false. The relay never retries.
+  answer file and waits up to 20 s for `.taken` (`HAND_OVER`; 5 s until task:2026-12-16/mdv5kr, when an `agy` hook
+  at the window's lowered priority, on a Mac loaded by xelatex, took longer, and every Allow came back `gone`). With
+  none it takes the answer back (renamed to `.withdrawn`); if the hook took it first, the receipt says so and it is
+  answered. Taken back, nothing was answered: exit 3 with reason `gone` and `partial` false. The relay never retries.
   With no live hook, the keys path runs as today, its check now B's.
 
 ### The fallback check (B)

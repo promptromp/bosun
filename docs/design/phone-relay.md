@@ -350,8 +350,8 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
       below) and keeps for 24 hours in
       its state file. The phone drops a closed ask from Waiting, as it does today.
     - A report that could not read the windows fails (exit 1), and the relay keeps what it had: it is never a
-      report of no windows. On 2026-12-16 a loaded Mac (load average 38) ran `bosun sessions --json` past its
-      10 s, read as no windows: agy's held commands went unsent for minutes or closed, and an Allow came back
+      report of no windows. On 2026-12-16 a loaded Mac (load average 38) most likely ran `bosun sessions --json` past
+      its 10 s, read as no windows: agy's held commands went unsent for minutes or closed, and an Allow came back
       `gone` while the hook still held its command (task:2026-12-16/mdv5kr). The windows now get 20 s
       (`phone_live.SESSIONS_SECONDS`, under the report's 30 s), and a read that still fails is
       `phone_answer.WindowsUnread`: the report fails, and an answer exits 1, nothing typed.

@@ -442,7 +442,23 @@ class TestBridge(unittest.TestCase):
         self.assertEqual((outcome.exit, outcome.partial, outcome.reason), (3, False, "gone"))
         self.assertIn(("withdraw", ID), ports.done)
         self.assertEqual(ports.pressed(), [])  # never falls back to keys once handed
-        self.assertLessEqual(ports.clock - T0, phone_answer.SETTLE + timedelta(seconds=1))
+        self.assertLessEqual(ports.clock - T0, phone_answer.HAND_OVER + timedelta(seconds=1))
+
+    def test_a_slow_hook_gets_the_hand_over_time(self) -> None:
+        # task:2026-12-16/mdv5kr: a hook at the window's lowered priority, on a loaded Mac, took over 5 s
+        class Slow(FakePorts):
+            def bridge_taken(self, window: str, ask_id: str) -> bool:
+                return bool(self.handed) and self.clock - T0 >= timedelta(seconds=12)
+
+        ports = Slow(permission(), ["any"], hook="ignores")
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual((outcome.exit, ports.handed), (0, [Decision("yes")]))
+        self.assertNotIn(("withdraw", ID), ports.done)
+
+    def test_the_budget_holds_the_lock_the_windows_and_the_hand_over(self) -> None:
+        hand_over = phone_answer.HAND_OVER.total_seconds()
+        within = phone_answer.LOCK_SECONDS + phone_live.SESSIONS_SECONDS + hand_over
+        self.assertLessEqual(within, phone_answer.TOTAL_SECONDS)
 
     def test_taken_just_before_the_withdrawal_counts(self) -> None:
         class Late(FakePorts):
