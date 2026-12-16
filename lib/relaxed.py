@@ -16,11 +16,11 @@ lib/launch/<harness>.sh; on agy, lib/agy_state.py's PreToolUse hook.
 The one git family, git-local, never widens what bosun's own git rules refuse: each of its verbs but `bundle`
 must also pass them (lib/agy_state.py's git_allows, handed in as `Where.git_rules`), and it is narrower still:
 no push in any form, no merge, reset, rebase or clean, no checkout or switch that throws work away (a force,
-`-B`, `-C`, a path), no stash dropped or cleared, a pull only with --ff-only. What it adds is `git bundle`,
-whose file is a plain `*.bundle` in the window's folder or its conversation's own scratch folder
-(`Where.places`; in a chain the scratch folder only), and commands chained with `&&` or `;`, each of them one
-of the families (lib/agy_state.py's runs_only_bosuns_commands): bosun's own table approves only a command
-alone, since it approves merges, resets and pushes. No family names gh or bosun. Pure but for the git
+`-B`, `-C`, a path; no checkout in a chain), no stash dropped or cleared, a pull only with --ff-only. What it
+adds is `git bundle`, whose file is a plain `*.bundle` in the window's folder or its conversation's own
+scratch folder (`Where.places`; in a chain the scratch folder only), and commands chained with `&&` or `;`,
+each of them git-local's (lib/agy_state.py's runs_only_bosuns_commands): bosun's own table approves only a
+command alone, since it approves merges, resets and pushes. No family names gh or bosun. Pure but for the git
 family's few looks at the disk (a path that exists, a symlink, where a folder resolves).
 Design: docs/design/prompt-answers.md, "Relaxed commands"."""
 
@@ -70,12 +70,14 @@ class Verb:
 class Where:
     """Where a git family's command runs: in <cwd>; a file it writes only under one of <places> (the window's
     folder, its conversation's scratch folders); each verb but `bundle` also within bosun's own git rules
-    (<git_rules>, over the words after `git`); a branch named as <plain_branch> takes it."""
+    (<git_rules>, over the words after `git`); a branch named as <plain_branch> takes it; <chained>, after or
+    before other commands in one line, whose effects the hook cannot see."""
 
     cwd: str
     places: tuple[str, ...]
     git_rules: Callable[[list[str]], bool]
     plain_branch: Callable[[str], bool]
+    chained: bool = False
 
 
 @dataclass(frozen=True)
@@ -173,11 +175,15 @@ def branch_move_fits(rest: list[str], flags: frozenset[str], create: frozenset[s
 
 
 def checkout_fits(rest: list[str], where: Where) -> bool:
-    """`git checkout [-b <new>] <branch>`: never a path, which a checkout would restore over the work tree's
-    changes (a name that is a file or folder in <cwd> is refused even when it is a branch too)."""
+    """`git checkout [-b <new>] <branch>`, alone: never a path, which a checkout would restore over the work
+    tree's changes (a name that is a file or folder in <cwd> is refused even when it is a branch too). Never
+    in a chain, where an earlier command (a stash pop, a pull) could make a name a path after this look:
+    `git switch` takes only branches."""
     names = [word for word in rest if not word.startswith("-")]
     on_disk = any(os.path.lexists(os.path.join(where.cwd, name)) for name in names)
-    return not on_disk and branch_move_fits(rest, CHECKOUT_FLAGS, frozenset({"-b"}), where)
+    return (
+        not where.chained and not on_disk and branch_move_fits(rest, CHECKOUT_FLAGS, frozenset({"-b"}), where)
+    )
 
 
 def switch_fits(rest: list[str], where: Where) -> bool:
@@ -393,8 +399,8 @@ FAMILIES: dict[str, Family] = {
     ),
     "git-local": Family(
         "git",
-        "git in the window's own clone: status, log, diff, show, fetch, `pull --ff-only`, checkout and "
-        "switch of branches (no force, no path), stash (no drop or clear), `git bundle create|verify|"
+        "git in the window's own clone: status, log, diff, show, fetch, `pull --ff-only`, checkout (alone) "
+        "and switch of branches (no force, no path), stash (no drop or clear), `git bundle create|verify|"
         "list-heads` with its file in the window's folder or its conversation's scratch folder, and those "
         "chained with && or ;. Never a push, merge, reset, rebase or clean",
         git=git_local,

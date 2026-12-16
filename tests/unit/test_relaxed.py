@@ -315,6 +315,13 @@ class GitLocalTest(unittest.TestCase):
             "git switch -c x a b",
         )
 
+    def test_no_checkout_in_a_chain(self) -> None:
+        """An earlier command of the line could make a name a path; switch takes only branches."""
+        chained = relaxed.Where(self.where.cwd, self.where.places, lambda _: True, plain_branch, chained=True)
+        grants = [Grant("git-local")]
+        self.assertFalse(relaxed.allows(["git", "checkout", "main"], grants, chained))
+        self.assertTrue(relaxed.allows(["git", "switch", "main"], grants, chained))
+
     def test_a_checkout_of_a_name_that_is_also_a_path_is_refused(self) -> None:
         (self.work / "docs").mkdir()
         self.assert_refused("git checkout docs")

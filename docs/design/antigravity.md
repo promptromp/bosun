@@ -267,7 +267,10 @@ sandbox.
     `tag`, and no `--prune`, `--all`,
     `--multiple`, `--depth`, `-u` or `--recurse-submodules`, which can delete or overwrite local branches; `pull`
     also takes `--rebase`, `--no-rebase`, `--ff`, `--ff-only`, `--no-ff`). Never `tag`, `config`, `update-ref` or
-    `symbolic-ref`. These local approvals stay: the sessions on a Mac approved every git command through the
+    `symbolic-ref`. Nothing that throws uncommitted work or a stash away (my decision, 2026-12-16): no `reset
+    --hard`; no `checkout` with `-f`, `-B`, `--` or a name that is a file or folder in its folder (which it would
+    restore); no `switch` with `-f`, `--discard-changes` or `-C`; no `stash drop` or `clear`. `agy` asks about
+    those. These local approvals stay: the sessions on a Mac approved every git command through the
     plugin, so no fact shows `agy`'s auto mode running them on its own (its sandbox keeps `.git` from being
     written); the VM run records it (`auto-local-git`), and they go if it shows auto runs them.
   - gh: `pr create` only as a draft (`-d`/`--draft`) and with `-H`/`--head <branch>`, once, a branch of the

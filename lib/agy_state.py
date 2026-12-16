@@ -1551,6 +1551,18 @@ def any_words(_words: list[str], _cwd: str) -> bool:
     return True
 
 
+def checkout_shape(words: list[str], cwd: str) -> bool:
+    """`git checkout` that throws no work away: no `--`, and no word but an option that is a file or folder in
+    <cwd>, which it would restore over the work tree's changes (`-f`, `-B`: the rule's letters)."""
+    names = [word for word in words if not word.startswith("-")]
+    return "--" not in words and not any(os.path.lexists(os.path.join(cwd, name)) for name in names)
+
+
+def stash_shape(words: list[str], _cwd: str) -> bool:
+    """`git stash` that drops no stash: not `drop` or `clear`."""
+    return words[:1] not in (["drop"], ["clear"])
+
+
 class GitRule(NamedTuple):
     """What an allowed git subcommand may not carry, beyond GIT_REFUSED_LONG."""
 
@@ -1588,16 +1600,18 @@ GIT: dict[str, GitRule] = {
     "rm": GitRule(),  # in the repository only
     "mv": GitRule(),  # in the repository only
     "restore": GitRule(),  # in the repository only
-    "reset": GitRule(),  # moves the branch and the index
+    "reset": GitRule(longs=(long_option("hard"),)),  # moves the branch and the index; never --hard
     "commit": GitRule("Ft", MESSAGE_FILE),  # -F/--file and -t (--template) read any file; -c reuses a commit
-    "checkout": GitRule(),  # in the repository only
-    "switch": GitRule(),  # its -c is --create
+    "checkout": GitRule("fB", (long_option("force"),), checkout_shape),  # never a force, -B or a path
+    "switch": GitRule(
+        "fC", tuple(map(long_option, ("force", "discard-changes", "force-create")))
+    ),  # -c: create
     "branch": GitRule(words=branch_shape),  # makes and lists branches, nothing else
     "merge": GitRule(STRATEGY + "F", MESSAGE_FILE),  # not -s (a strategy program) or -F (a message file)
     "rebase": GitRule(STRATEGY + "xi"),  # not -s, -x (--exec) or -i (--interactive)
     "cherry-pick": GitRule(STRATEGY),  # over-refuses its -s, --signoff here, a strategy in merge and rebase
     "revert": GitRule(STRATEGY),  # likewise
-    "stash": GitRule(),  # in the repository only
+    "stash": GitRule(words=stash_shape),  # in the repository only; never drop or clear
     "fetch": GitRule(words=partial(fetch_shape, FETCH_OPTIONS)),  # a remote and branches, by their names
     "pull": GitRule(STRATEGY, words=partial(fetch_shape, PULL_OPTIONS)),  # likewise
     "push": GitRule(words=push_shape),  # the branch checked out, to a remote by name, and nothing else
@@ -1886,13 +1900,16 @@ def relaxed_allowed(
     """Whether the simple command <words> is one of the families of relaxed commands I named for this window
     (BOSUN_RELAXED, which its launch sets: lib/relaxed.py), run in <cwd>; a file a git family writes goes in
     one of <places> (the conversation's scratch folders, `scratch_folders`), or, but in a chain, in <cwd>: git
-    writes a bundle through a symlink at its path, and a checkout earlier in the chain could put one there
-    after this check, which no command of the window's folder does to a scratch folder."""
+    writes a bundle through a symlink at its path, and a switch or pull earlier in the chain could put one
+    there after this check, which no command of the window's folder does to a scratch folder. In a chain,
+    only a git family's command (git-local's): the aws families were made for a command alone."""
     grants, problems = relaxed.grants_in(env.get("BOSUN_RELAXED", ""))
+    if chained:
+        grants = [grant for grant in grants if relaxed.FAMILIES[grant.family].git is not None]
     if problems or not grants:
         return False
     writable = places if chained else (cwd, *places)
-    where = relaxed.Where(cwd, writable, partial(git_allows, cwd=cwd), plain_branch)
+    where = relaxed.Where(cwd, writable, partial(git_allows, cwd=cwd), plain_branch, chained)
     return relaxed.allows(words, grants, where)
 
 
@@ -1947,7 +1964,7 @@ def runs_only_bosuns_commands(
     command: str, cwd: str, env: Mapping[str, str], places: tuple[str, ...] = ()
 ) -> bool:
     """Whether <command>, run in <cwd>, is one simple command alone that PROGRAMS or the window's relaxed
-    families allow (`command_allowed`), or a chain (`plain_chain`) whose every command is one of those
+    families allow (`command_allowed`), or a chain (`plain_chain`) whose every command is one of its git
     families (`relaxed_allowed`): never one of bosun's own table alone, which approves a merge, a reset or
     a push, whose approval reads what an earlier command could change. A command a bosun window needs
     outside agy's sandbox."""

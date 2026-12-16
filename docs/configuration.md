@@ -258,11 +258,12 @@ sessions:
     relaxed: [aws-read, aws-spot@acme-dev, git-local]
 ```
 
-A chain (`&&` or `;`) runs without asking only when every command in it is one of the window's families. With
-`git-local`, `git fetch origin && git checkout main && git pull --ff-only && git bundle create <scratch>/acme.bundle
-HEAD main` does, `<scratch>` being the conversation's scratch folder, `~/.gemini/antigravity-cli/brain/<id>/scratch`:
-in a chain a bundle goes only there, since git writes a bundle through a symlink at its path and an earlier checkout
-could put one in the window's folder. `git status && git push ...` still asks: a chain never takes a command of
+A chain (`&&` or `;`) runs without asking only when every command in it is `git-local`'s (the `aws` families are
+for a command alone, and in a chain `git checkout` asks: use `git switch`, which takes only branches). So `git fetch
+origin && git switch main && git pull --ff-only && git bundle create <scratch>/acme.bundle HEAD main` does,
+`<scratch>` being the conversation's scratch folder, `~/.gemini/antigravity-cli/brain/<id>/scratch`: in a chain a
+bundle goes only there, since git writes a bundle through a symlink at its path and an earlier switch or pull could
+put one in the window's folder. `git status && git push ...` still asks: a chain never takes a command of
 bosun's own list, which approves a push, a merge or a reset only alone.
 
 What still asks, whatever the list: a command chained otherwise, piped or redirected (`||`, `|`, `>`), one with a variable

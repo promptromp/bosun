@@ -1133,8 +1133,48 @@ class PreToolUseTest(HookCase):
         with mock.patch.dict(os.environ, {"PATH": f"{planted.parent}{os.pathsep}{os.environ['PATH']}"}):
             self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-spot"), "")
 
+    def test_git_never_throws_work_away(self) -> None:
+        """My decision (2026-12-16): bosun's table leaves to agy what throws uncommitted work or a stash away,
+        so agy asks: reset --hard, a checkout that forces, resets a branch or restores a path, its switch
+        equivalents, and a stash dropped or cleared. The same commands without that are still approved."""
+        (self.work / "src").mkdir()
+        self.assert_no_answer(
+            "git reset --hard",
+            "git reset --hard origin/main",
+            "git reset --har HEAD",  # as git abbreviates it
+            "git checkout -f main",
+            "git checkout --force main",
+            "git checkout -qf main",
+            "git checkout -B feature",
+            "git checkout -B feature origin/main",
+            "git checkout -- src",
+            "git checkout main -- src/a.py",
+            "git checkout src",  # a path: restored over the work tree's changes
+            "git checkout .",
+            "git switch -f main",
+            "git switch --discard-changes main",
+            "git switch -C feature",
+            "git switch --force-create feature",
+            "git stash drop",
+            "git stash drop stash@{1}",
+            "git stash clear",
+        )
+        self.assert_approved(
+            "git reset",
+            "git reset main",
+            "git reset --soft main",
+            "git checkout main",
+            "git checkout -b fix",
+            "git switch main",
+            "git switch -c fix",
+            "git stash",
+            "git stash pop",
+            "git stash list",
+        )
+
     def git_local(self, command: str, **changes: Any) -> str:
-        return self.answer("PreToolUse", {**self.body(command), **changes}, BOSUN_RELAXED="git-local")
+        families = "aws-read,aws-spot,git-local"  # git-local with the others, which never widen a chain
+        return self.answer("PreToolUse", {**self.body(command), **changes}, BOSUN_RELAXED=families)
 
     def scratch(self, conversation: str = CONVERSATION) -> Path:
         folder = agy_state.CLI_HOME / "brain" / conversation / "scratch"
@@ -1145,7 +1185,7 @@ class PreToolUseTest(HookCase):
         """The two things bosun's own git table never approves, a bundle and a chain: approved with git-local
         named for the window, the sandbox lifted; left to agy without it."""
         bundle = f"git bundle create {self.scratch()}/acme-main.bundle HEAD main"
-        chain = f"git fetch origin && git checkout main && git pull --ff-only; {bundle}"
+        chain = f"git fetch origin && git switch main && git pull --ff-only; {bundle}"
         for command in (bundle, f"git bundle verify {self.scratch()}/acme-main.bundle", chain):
             with self.subTest(command=command):
                 self.assertEqual(self.answer("PreToolUse", self.body(command), BOSUN_RELAXED=""), "")
@@ -1183,8 +1223,10 @@ class PreToolUseTest(HookCase):
                 self.assertEqual(self.git_local(command), "")
 
     def test_git_local_chains_pass_only_when_every_part_does(self) -> None:
+        self.plant_program(self.bin, "aws")
+        self.assertEqual(self.git_local("aws sts get-caller-identity"), APPROVAL)  # alone: aws-read's
         self.assertEqual(self.git_local("git status; git log -3 && git diff"), APPROVAL)
-        into_scratch = f"git checkout main && git bundle create {self.scratch()}/x.bundle HEAD"
+        into_scratch = f"git switch main && git bundle create {self.scratch()}/x.bundle HEAD"
         self.assertEqual(self.git_local(into_scratch), APPROVAL)
         for command in (
             "git fetch origin && git push origin feature",
@@ -1204,7 +1246,14 @@ class PreToolUseTest(HookCase):
             "git status && git -C .. log",
             "git checkout docs && git status",
             # git writes a bundle through a symlink at its path, which the checkout could put there first
-            "git checkout main && git bundle create x.bundle HEAD",
+            "git switch main && git bundle create x.bundle HEAD",
+            # a stash pop or a pull could make a name a path, which a checkout would then restore
+            "git stash pop && git checkout docs",
+            "git status && git checkout main",
+            # the aws families are for a command alone, whatever else the list names
+            "aws sts get-caller-identity && aws sts get-caller-identity",
+            "aws sts get-caller-identity && git status",
+            "git status && aws sts get-caller-identity",
             "git bundle create x.bundle HEAD; git status",
         ):
             with self.subTest(command=command):

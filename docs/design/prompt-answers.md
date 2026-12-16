@@ -284,16 +284,19 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   a plain `*.bundle`, no symlink, in a folder that resolves under the window's folder or its conversation's
   scratch folder (`brain/<id>/scratch`, by the payload's `conversationId` and `rootConversationId`, of agy's id
   shape, under bosun's own `CLI_HOME`), with no hidden folder below either. In a chain, the scratch folder only:
-  git writes a bundle through a symlink at its path (2.54), and a checkout earlier in the chain could put one
+  git writes a bundle through a symlink at its path (2.54), and a switch or pull earlier in the chain could put one
   in the window's folder after the hook looked (a tracked symlink `acme.bundle` to `~/.zshrc`), while no git
   command of the window touches the scratch folder. No list lets a window push to main,
   force-push or merge (`PreToolUseRelaxedTest` runs every hook test again with every family on). Every relaxed
   command still has its program resolve outside the workspaces (`program_is_trusted`).
 - **Chains.** A chain of commands joined by `&&` or `;` alone (`plain_chain`: no `||`, pipe, `&`, redirection,
-  group or substitution, nothing hidden before a name) is approved only when every command of it is one of the
-  window's families (`relaxed_allowed`), never a command of bosun's own table, which approves a push, a merge or a
-  reset alone because what ran before it in the same line could change what its approval read. A command alone
-  goes by bosun's table or the families (`command_allowed`).
+  group or substitution, nothing hidden before a name) is approved only when every command of it is a git
+  family's (`relaxed_allowed`, git-local's), never an `aws` family's (made for a command alone, as 275 decided)
+  and never a command of bosun's own table, which approves a push, a merge or a
+  reset alone because what ran before it in the same line could change what its approval read. In a chain
+  `git checkout` asks too (`Where.chained`): a stash pop or a pull before it could make a name a path, which a
+  checkout restores over the work tree's changes; `git switch` takes only branches. A command alone goes by
+  bosun's table or the families (`command_allowed`).
 - **A pinned profile.** `aws-spot@<profile>` holds only when the command names exactly `--profile <profile>`
   itself; the window's default (its `AWS_PROFILE`, its config) is no part of what the hook reads.
 - **What it does not do.** Pipes, redirections and chains with a command of no family still ask, and so do `ssh`
