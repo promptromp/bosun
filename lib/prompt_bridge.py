@@ -4,8 +4,9 @@ An agent's own hook that can answer its prompt (Claude Code's PermissionRequest:
 a request here while the prompt waits, and waits for an answer that `bosun phone answer` hands it. Neither
 side types a key or reads a screen. The files, in $BOSUN_STATE_DIR/decide/<window>/:
 
-- `<key>.json`: the request, while a hook waits: the session and the tool. Its modification time is the hook's
-  heartbeat, touched every few seconds; a request older than FRESH_SECONDS is no live hook's.
+- `<key>.json`: the request, while a hook waits: the session and the tool, and for agy the command. Its
+  modification time is the hook's heartbeat, touched every few seconds; a request older than FRESH_SECONDS is
+  no live hook's.
 - `<key>.answer`: the answer, written once (`hand`), never over another.
 - `<key>.taken`: the answer once the hook took it. The hook takes it by renaming `.answer` to `.taken`, and
   `withdraw` takes it back by renaming it away, so exactly one of them has it: an answer `phone answer`
@@ -24,7 +25,7 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -92,12 +93,16 @@ def read_json(file: Path) -> dict[str, Any] | None:
 # ---- the hook's side -------------------------------------------------------------------------------
 
 
-def request(state: Path, window: str, key: str, session: str, tool: str) -> None:
+def request(
+    state: Path, window: str, key: str, session: str, tool: str, detail: Mapping[str, Any] | None = None
+) -> None:
     """The hook's request: it waits at <key> of <session> (any answer left from before is dropped, and
-    receipts no phone answer read within RECEIPT_SECONDS)."""
+    receipts no phone answer read within RECEIPT_SECONDS). <detail>: what an agent whose ask is read from the
+    request itself keeps there (agy's command, lib/agy_asks.py)."""
     clear(state, window, key)
     prune(state, window)
-    write_new(path(state, window, key, "json"), {"key": key, "session": session, "tool": tool}, replace=True)
+    data = {**(detail or {}), "key": key, "session": session, "tool": tool}
+    write_new(path(state, window, key, "json"), data, replace=True)
 
 
 def touch(state: Path, window: str, key: str) -> None:
