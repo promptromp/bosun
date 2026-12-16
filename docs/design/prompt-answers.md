@@ -325,6 +325,13 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
   `agy_asks.hook_waits`), though `agy`'s own status says busy and its screen shows the command running. The
   status file names the request (`deciding`), and the phone's report gets the card from `agy`'s ask reader
   (`Profile.asks`, `agy_asks.READER`): "<window> asks to run a command", the command, Allow and Deny.
+- **What the wait is called.** `agy` 1.5.32 shows "Running command... <time>" through the whole wait, though the
+  command has not started (`agy`'s only child is bosun's hook), so the plain "waiting at a permission prompt or
+  question" read as a false alarm on 2026-12-16 (task:2026-12-16/5x1t6d). The record a hook wait makes says
+  `waitingFor: "phone hook"` (`agent_files.PHONE_HOOK`), and the event, the watchdog's alert and the menu bar
+  say the window waits at the phone, for a command bosun holds there, that its screen shows as running
+  though it has not started (`agent_files.PHONE_HOOK_WORDS`). A command that does run, with no hook holding it,
+  stays busy: its screen is no dialog (`screen_status`).
 - **The answers.** Allow is `auto_approve` without lifting the sandbox (`agy_safe.KEEP_SANDBOX`): the command runs
   once, as written, sandboxed where `agy` sandboxes it. Deny is `deny` with "Declined from the phone.", which `agy`
   shows the model. `phone answer` hands either through the hook alone (`phone_answer.hook_steps`): an `agy`

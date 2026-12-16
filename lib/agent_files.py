@@ -50,6 +50,15 @@ OWN_SCREENS = {
     START_SCREEN: "its agent's start screen (folder trust, sign-in or first run; only you can answer it)",
 }
 PROMPT_WORDS = "a permission prompt or question"
+# A command bosun's hook holds for the phone's Allow or Deny (agy's, lib/agy_asks.py): the agent waits on the
+# hook, and its screen meanwhile says the command runs (agy 1.5.32: "Running command..."), though it has not
+# started, and shows nothing to answer at the Mac until the wait ends. Not one of the agent's own screens: the
+# phone answers it.
+PHONE_HOOK = "phone hook"
+PHONE_HOOK_WORDS = (
+    "your phone (a command bosun holds for your Allow or Deny there; its screen shows the command as running"
+    " meanwhile, though it has not started, and nothing at the Mac answers it until the wait ends)"
+)
 
 
 def at_own_dialog(record: Mapping[str, Any] | None) -> bool:
@@ -60,10 +69,17 @@ def at_own_dialog(record: Mapping[str, Any] | None) -> bool:
     )
 
 
+def at_phone_hook(record: Mapping[str, Any] | None) -> bool:
+    """Whether <record> waits at a command bosun's hook holds for the phone (PHONE_HOOK)."""
+    return record is not None and record.get("status") == "waiting" and record.get("waitingFor") == PHONE_HOOK
+
+
 def waits_at(record: Mapping[str, Any] | None) -> str:
-    """What a waiting <record> waits at, in words: one of its agent's own screens, or a permission prompt or
-    question."""
-    return OWN_SCREENS[record["waitingFor"]] if record is not None and at_own_dialog(record) else PROMPT_WORDS
+    """What a waiting <record> waits at, in words: one of its agent's own screens, the phone's answer to a
+    command bosun's hook holds, or a permission prompt or question."""
+    if record is not None and at_own_dialog(record):
+        return OWN_SCREENS[record["waitingFor"]]
+    return PHONE_HOOK_WORDS if at_phone_hook(record) else PROMPT_WORDS
 
 
 def start_screen(

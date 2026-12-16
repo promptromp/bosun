@@ -154,6 +154,7 @@ import relaxed
 import run_locked
 from agent_files import (
     NOT_FOUND,
+    PHONE_HOOK,
     USAGE,
     AgentHooks,
     AgentSetup,
@@ -673,26 +674,30 @@ def screen_of(status: dict[str, Any]) -> str | None:
     return capture_pane(socket, pane) if isinstance(socket, str) and isinstance(pane, str) else None
 
 
-def settle(name: str, status: dict[str, Any]) -> tuple[str, Any]:
-    """The status and its time of a window, as the file says them unless it says busy: a turn that Esc
-    cancelled fires no hook, so then the screen is asked. A dialog on it is waiting since `wait_began`.
+def settle(name: str, status: dict[str, Any]) -> tuple[str, Any, str | None]:
+    """The status and its time of a window, and what a waiting one waits at when that is the phone
+    (agent_files.PHONE_HOOK), as the file says them unless it says busy. A hook that holds a command for the
+    phone is waiting since `wait_began`: agy waits on the hook, and its screen meanwhile says "Running
+    command..." (1.5.32) though the command has not started. Otherwise a turn that Esc cancelled fires no
+    hook, so then the screen is asked, and a dialog on it is waiting since `wait_began`; a command that runs
+    is busy (`screen_status`).
     Idle and shell are written to the file, with the time they were seen, and what the file says
     afterwards is the answer: if a hook wrote meanwhile (`write_status_if_unchanged`), that is its fresh
     status, not the screen's. Waiting is not written, so the next look reads the screen again. Whatever the
     screen cannot tell (no pane, a failed capture, a turn on it) stays busy."""
     shown, since = str(status.get("status") or ""), status.get("statusUpdatedAt")
     if shown != BUSY:
-        return shown, since
+        return shown, since, None
     if agy_asks.hook_waits(state_dir(), status.get("deciding"), str(status.get("conversationId") or "")):
-        return WAITING, wait_began(status)
+        return WAITING, wait_began(status), PHONE_HOOK
     capture = screen_of(status)
     seen = screen_status(capture) if capture else None
     if seen == WAITING:
-        return WAITING, wait_began(status)
+        return WAITING, wait_began(status), None
     if seen not in (IDLE, SHELL):
-        return BUSY, since
+        return BUSY, since, None
     written = write_status_if_unchanged(name, since, status=seen, statusUpdatedAt=now_ms())
-    return str(written.get("status") or ""), written.get("statusUpdatedAt")
+    return str(written.get("status") or ""), written.get("statusUpdatedAt"), None
 
 
 def wait_began(status: Mapping[str, Any]) -> Any:
@@ -710,10 +715,10 @@ def wait_began(status: Mapping[str, Any]) -> Any:
 
 def build_record(pid: int, name: str, status: dict[str, Any]) -> dict[str, Any]:
     conversation_id = str(status["conversationId"])
-    shown, since = settle(name, status)
+    shown, since, waiting_for = settle(name, status)
     entry = known_names().get(name)
     named_here = isinstance(entry, dict) and entry.get("id") == conversation_id
-    return {
+    built = {
         "pid": pid,
         "sessionId": conversation_id,
         "name": name,
@@ -723,6 +728,7 @@ def build_record(pid: int, name: str, status: dict[str, Any]) -> dict[str, Any]:
         "cwd": entry.get("cwd") if named_here and isinstance(entry, dict) else None,
         "transcript": str(conversation_file(conversation_id)),
     }
+    return {**built, "waitingFor": waiting_for} if waiting_for else built
 
 
 def record(pid: int | str) -> dict[str, Any] | None:

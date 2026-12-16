@@ -145,6 +145,12 @@ console, the ontology and learning.
 Slack's events API and wakes the orchestrator, which needs a host that is always on (see the cloud
 watchdog), and the claude.ai Slack connector as a second source for the watcher.
 
+**Done (2026-12-16): an agy command held for the phone is called that.** While bosun's hook holds an `agy` command
+for the phone's Allow or Deny, `agy` shows "Running command..." though the command has not started, so "waiting at a
+permission prompt or question" read as a false alarm. The record now says `waitingFor: "phone hook"`, and the
+events, the watchdog and the menu bar say the window waits at the phone (`docs/design/prompt-answers.md`, "agy's
+prompts on the phone").
+
 **Done (2026-12-05): work asked of a repo window directly is on the ledger.** Work I gave a window straight
 away ran on no item for hours (the hook kept recording what I said on no item) and was recorded by hand later.
 Now the task rules (`orchestrator/tasks/_common.md`) have the window spawn and accept a task for new work no item

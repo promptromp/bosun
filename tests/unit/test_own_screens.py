@@ -39,11 +39,23 @@ class OwnDialogTest(unittest.TestCase):
             # A dialog's field on a record that no longer waits says nothing.
             ({"status": "idle", "waitingFor": "dialog open"}, False, agent_files.PROMPT_WORDS),
             (None, False, agent_files.PROMPT_WORDS),
+            # A command bosun's hook holds for the phone: the phone answers it, so it is no screen of its own.
+            ({"status": "waiting", "waitingFor": "phone hook"}, False, agent_files.PHONE_HOOK_WORDS),
+            ({"status": "busy", "waitingFor": "phone hook"}, False, agent_files.PROMPT_WORDS),
         ]
         for record, own, words in cases:
             with self.subTest(record=record):
                 self.assertEqual(agent_files.at_own_dialog(record), own)
                 self.assertEqual(agent_files.waits_at(record), words)
+
+    def test_the_phone_hook_words_say_the_command_has_not_started(self) -> None:
+        """agy's screen says the command runs while the hook holds it: the words say why it waits, and where
+        the answer is (task:2026-12-16/5x1t6d)."""
+        record = {"status": "waiting", "waitingFor": agent_files.PHONE_HOOK}
+        self.assertTrue(agent_files.at_phone_hook(record))
+        words = agent_files.waits_at(record)
+        self.assertTrue(words.startswith("your phone"))
+        self.assertIn("has not started", words)
 
     def test_the_words_never_name_what_the_screen_shows(self) -> None:
         for words in agent_files.OWN_SCREENS.values():
