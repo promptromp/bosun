@@ -79,7 +79,7 @@ prompts](design/prompt-answers.md).
 On an `agy` window, with the relay on, a command bosun does not approve by itself comes to the phone before `agy`
 asks at the Mac: the window reads waiting, and its card shows the command with Allow (it runs once, as written)
 and Deny (the agent reads that you declined it). Nothing is typed; bosun's own hook holds the command until you
-answer, for at most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (300 by default). Unanswered by then, or ended at the Mac (Esc),
+answer, for at most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (900 by default). Unanswered by then, or ended at the Mac (Esc),
 the hook lets go and `agy`'s own dialog asks there, as before: no answer never approves anything. A typed reply is
 refused, and a subagent's command, one that names `git`, `gh` or `bosun`, or one too long to show whole goes
 straight to the Mac. Windows get this at their next start ([design](design/prompt-answers.md#agys-prompts-on-the-phone)).

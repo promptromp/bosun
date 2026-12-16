@@ -282,7 +282,7 @@ CONFIG_ADDED: tuple[AddedKey, ...] = (
         "BOSUN_PHONE_HOOK_WAIT_SECONDS",
         None,
         "with the phone relay on, an agy window now asks the phone first about a command bosun's plugin "
-        "does not approve: its card on the phone for up to 5 minutes, the window waiting and no dialog at "
+        "does not approve: its card on the phone for up to 15 minutes, the window waiting and no dialog at "
         "the Mac meanwhile, then agy's own dialog if no answer came; BOSUN_PHONE_HOOK_WAIT_SECONDS=0 keeps "
         "the dialog alone (a restarted window has it)",
     ),

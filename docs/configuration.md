@@ -233,7 +233,7 @@ alert keep the Slack plugin their Slack server may come from). More:
 An `agy` window asks you before each command outside bosun's own list (`git`, `gh` and `bosun` in the shapes its
 tasks need), and a window whose question nobody answers waits. For commands you are happy to let a window run
 unasked, name a family of them for that window. (With the [phone relay](phone-app.md#the-relay) on, such a command
-is first asked on your phone, for up to `BOSUN_PHONE_HOOK_WAIT_SECONDS`, 300 by default; unanswered, `agy`'s own
+is first asked on your phone, for up to `BOSUN_PHONE_HOOK_WAIT_SECONDS`, 900 by default; unanswered, `agy`'s own
 dialog asks at the Mac.) A family is a fixed list in bosun's code, exact verbs and the options each may take:
 
 | Family | What the window may run without asking |

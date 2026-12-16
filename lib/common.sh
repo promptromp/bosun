@@ -490,7 +490,7 @@ set_phone_defaults() {
   # phone's answer while BOSUN_PHONE_BRIDGE is on, in seconds (docs/design/prompt-answers.md, "agy's prompts
   # on the phone"): the window waits meanwhile, with no dialog at the Mac; no answer leaves agy's own
   # dialog, never an approval. At most the plugin's timeout less a minute; 0: never asks the phone.
-  BOSUN_PHONE_HOOK_WAIT_SECONDS="300"
+  BOSUN_PHONE_HOOK_WAIT_SECONDS="900"
 }
 
 set_impact_defaults() {

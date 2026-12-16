@@ -295,9 +295,9 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
 - **The request.** The hook writes a request in the same decision bridge (`decide/<window>/<call id>.json`,
   `prompt_bridge.request`, keyed by `toolCall.id`) with the command, its folder and when it began, touches its
   heartbeat and waits for an answer file, exactly as `bosun hook decide` does.
-- **How long.** At most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (300 by default), and never past the plugin's own timeout
-  less a minute: the plugin's PreToolUse handler now has a timeout of an hour (`TOOL_HOOK_TIMEOUT_SECONDS`) and
-  passes it to the hook as `BOSUN_HOOK_TIMEOUT`. The relay off, the wait is 0 and nothing changes.
+- **How long.** At most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (900 by default, 15 minutes: decided 2026-12-16), and
+  never past the plugin's own timeout less a minute: the plugin's PreToolUse handler now has a timeout of an hour
+  (`TOOL_HOOK_TIMEOUT_SECONDS`) and passes it to the hook as `BOSUN_HOOK_TIMEOUT`. The relay off, the wait is 0 and nothing changes.
 - **The window reads waiting** while the request's heartbeat is fresh (`agy_state.settle` asks
   `agy_asks.hook_waits`), though `agy`'s own status says busy and its screen shows the command running. The
   status file names the request (`deciding`), and the phone's report gets the card from `agy`'s ask reader
