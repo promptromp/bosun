@@ -168,8 +168,13 @@ the window `waiting` with a card at the Mac naming the files (the owner's choice
 showing no changes). Its questions are answered from the phone: Plan mode's by the option's digit, the default
 mode's (the one bosun's windows meet) by shift-left and the digit, the screen checked before each key
 (`lib/codex_questions.py`; `docs/design/prompt-answers.md`, "Codex's edits and questions"). Recorded on Codex
-0.178.0. The orchestrator's chat lists neither (`bosun phone asks` lists permissions only, for every agent).
-Open: an async question left open after its turn ended reads idle; a question answered from the chat.
+0.178.0. Open: an async question left open after its turn ended reads idle.
+
+**Done (2026-12-16): a window's question is answered from the orchestrator's chat, on my words.** `bosun phone
+asks` lists each question the phone answers (Claude Code's and Codex's) with every option, and `bosun phone pick
+<id> --option '<label>' --quote '<my words>'` picks one as the phone would, only after a reply that showed the
+question and every option, one prompt one ask (`docs/design/prompt-answers.md`, "Answered in the orchestrator's
+chat"). The policy's wording is held by the free-text cases H4 to H6.
 
 **Done (2026-12-16): an agy command held for the phone says so in its window, and is answered at the Mac too.**
 While the hook holds a command, the window's pane border says it waits for the phone, until when, the command, and

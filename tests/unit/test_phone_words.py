@@ -140,19 +140,74 @@ class SpokenTest(unittest.TestCase):
         self.assertEqual(found.digest, phone_words.digest(first))
 
 
+QUESTION = "Which colour should the acme invoice header use?"
+OPTIONS = ("Teal", "Amber")
+SHOWN_QUESTION = f"exporter asks (id {ASK_ID}): {QUESTION}\n- Teal\n- Amber\nWhich one?"
+
+
+def question(body: str = "", **changes: object) -> Ask:
+    kinds: dict[str, object] = {"kind": "question", "tool": "Codex question", "title": QUESTION, "yes": None}
+    return ask(body, START, **{**kinds, "options": OPTIONS, "no": None, **changes})
+
+
+class QuestionTest(unittest.TestCase):
+    def test_my_reply_after_the_question_and_its_options_were_shown_answers_it(self) -> None:
+        found = spoken([typed("Amber", 30)], [Reply(at(20), SHOWN_QUESTION)], quote="Amber", asked=question())
+        self.assertIsInstance(found, phone_words.Spoken)
+
+    def test_a_reply_that_left_an_option_out_showed_nothing(self) -> None:
+        partial = f"exporter asks (id {ASK_ID}): {QUESTION}\n- Teal\nTeal?"
+        found = spoken([typed("Teal", 30)], [Reply(at(20), partial)], quote="Teal", asked=question())
+        self.assertEqual(found, phone_words.NOT_SHOWN)
+
+    def test_a_reply_without_the_question_showed_nothing(self) -> None:
+        options_only = f"id {ASK_ID}: Teal or Amber?"
+        found = spoken([typed("Teal", 30)], [Reply(at(20), options_only)], quote="Teal", asked=question())
+        self.assertEqual(found, phone_words.NOT_SHOWN)
+
+    def test_pick_takes_one_of_its_own_options_exactly(self) -> None:
+        self.assertEqual(phone_words.label(question(), phone_words.PICK, "Amber"), "Amber")
+        for option in ("amber", "Amber ", "Other", None):
+            with self.subTest(option=option):
+                self.assertIsNone(phone_words.label(question(), phone_words.PICK, option))
+
+    def test_allow_and_deny_never_answer_a_question_nor_pick_a_permission(self) -> None:
+        self.assertIsNone(phone_words.label(question(), phone_words.ALLOW))
+        self.assertIsNone(phone_words.label(question(), phone_words.DENY))
+        self.assertIsNone(phone_words.label(ask(), phone_words.PICK, "Allow"))
+
+    def test_a_question_without_options_is_not_answered_here(self) -> None:
+        self.assertFalse(phone_words.answerable(question(options=())))
+        self.assertIsNone(phone_words.label(question(options=()), phone_words.PICK, "Teal"))
+
+
 class ListingTest(unittest.TestCase):
     def test_a_permission_with_its_id_and_command_and_the_rest_counted(self) -> None:
-        question = ask(kind="question", yes=None, no=None, options=("a", "b"))
-        printed = "\n".join(
-            phone_words.lines({ASK_ID: ("exporter", ask()), OTHER_ID: ("renderer", question)})
-        )
+        dialog = ask(kind="dialog", yes=None, no=None)
+        printed = "\n".join(phone_words.lines({ASK_ID: ("exporter", ask()), OTHER_ID: ("renderer", dialog)}))
         self.assertIn(phone_words.LISTING_HEAD, printed)
         self.assertIn("- exporter waits since", printed)
         self.assertIn(f"  id: {ASK_ID}", printed)
         self.assertIn(f"  asks: {COMMAND}", printed)
         self.assertIn("  answers: allow (Allow) or deny (Deny): ", printed)
         self.assertNotIn("renderer", printed)
-        self.assertIn("(1 other ask(s)", printed)
+        self.assertIn("(1 other ask(s): a dialog", printed)
+
+    def test_a_question_with_its_id_question_and_every_option(self) -> None:
+        printed = phone_words.lines({ASK_ID: ("exporter", question(body="the header's background"))})
+        self.assertEqual(
+            printed[1:],
+            [
+                f"- exporter waits since {START.astimezone().strftime('%H:%M')} with a question",
+                f"  id: {ASK_ID}",
+                f"  asks: {QUESTION}",
+                "  details: the header's background",
+                "  option: Teal",
+                "  option: Amber",
+                "  answers: pick one of its options (bosun phone pick)",
+            ],
+        )
+        self.assertIn("bosun phone pick '<id>' --option", printed[0])
 
     def test_none_waiting(self) -> None:
         self.assertEqual(phone_words.lines({}), [phone_words.NONE_WAITING])

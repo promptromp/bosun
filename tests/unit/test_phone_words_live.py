@@ -1,5 +1,5 @@
-"""lib/phone_words_live.py: `bosun phone allow|deny` answers a window's ask only from the orchestrator's own
-session, on my words in its transcript, one prompt for one ask; nothing is typed otherwise."""
+"""lib/phone_words_live.py: `bosun phone allow|deny|pick` answers a window's ask only from the orchestrator's
+own session, on my words in its transcript, one prompt for one ask; nothing is typed otherwise."""
 
 from __future__ import annotations
 
@@ -87,7 +87,9 @@ class FakePorts(phone_words_live.WordPorts):
         return self.waiting
 
 
-class AnswerTest(unittest.TestCase):
+class WordsCase(unittest.TestCase):
+    """A scratch state, the orchestrator's transcript, the asks, and phone_answer's typing mocked."""
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -124,6 +126,8 @@ class AnswerTest(unittest.TestCase):
         asked = phone_words_live.Asked(answer, ask_id, quote)
         return phone_words_live.answer(self.env, asked, FakePorts(self.env, self.asks), lambda: self.session)
 
+
+class AnswerTest(WordsCase):
     def test_my_words_after_it_was_shown_answer_it_as_the_phone_would(self) -> None:
         self.shown_then(YES)
         self.assertEqual(self.answer().exit, phone_answer.OK)
@@ -197,6 +201,76 @@ class AnswerTest(unittest.TestCase):
             with self.subTest(length=len(quote)):
                 self.assertEqual(self.answer(quote=quote).exit, phone_answer.REFUSED)
         self.typed.assert_not_called()
+
+
+QUESTION = "Which colour should the acme invoice header use?"
+
+
+def question(started: datetime, options: tuple[str, ...] = ("Teal", "Amber")) -> Ask:
+    return Ask(
+        key="codex-q",
+        kind="question",
+        tool="Codex question aside",
+        title=QUESTION,
+        body="",
+        options=options,
+        yes=None,
+        no=None,
+        recommended=None,
+        takes_text=False,
+        effect="",
+        started=started,
+    )
+
+
+class PickTest(WordsCase):
+    """pick: a question's option, on my words after a reply that showed the question and every option."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.asks[ASK_ID] = ("exporter", question(self.start))
+        self.shown = f"exporter asks (id {ASK_ID}): {QUESTION}\n- Teal\n- Amber\nWhich?"
+
+    def pick(self, option: str, quote: str = "amber please", ask_id: str = ASK_ID) -> phone_answer.Outcome:
+        asked = phone_words_live.Asked(phone_words.PICK, ask_id, quote, option)
+        return phone_words_live.answer(self.env, asked, FakePorts(self.env, self.asks), lambda: self.session)
+
+    def test_my_words_pick_the_option_as_the_phone_would(self) -> None:
+        self.shown_then("amber please", self.shown)
+        self.assertEqual(self.pick("Amber").exit, phone_answer.OK)
+        self.assertEqual(self.typed.call_args.args[:3], (ASK_ID, "Amber", None))
+        spent = phone_words_live.read_spent(self.state)
+        self.assertEqual([(e["answer"], e["option"]) for e in spent], [("pick", "Amber")])
+
+    def test_an_option_that_is_not_the_questions_types_nothing(self) -> None:
+        self.shown_then("amber please", self.shown)
+        for option in ("amber", "Other", "Magenta"):
+            with self.subTest(option=option):
+                self.assertEqual(self.pick(option).error, phone_words_live.NOT_AN_OPTION)
+        self.typed.assert_not_called()
+        self.assertFalse((self.state / phone_words_live.WORDS_FILE).exists())
+
+    def test_a_reply_that_did_not_show_every_option_types_nothing(self) -> None:
+        self.shown_then("amber please", f"exporter asks (id {ASK_ID}): {QUESTION} Amber?")
+        self.assertEqual(self.pick("Amber").error, phone_words.NOT_SHOWN)
+        self.typed.assert_not_called()
+
+    def test_allow_never_answers_a_question_nor_pick_a_permission(self) -> None:
+        self.shown_then("amber please", self.shown)
+        self.assertEqual(self.answer(quote="amber please").error, phone_words_live.NOT_ANSWERED_SO)
+        self.assertEqual(self.pick("Allow", ask_id=OTHER_ID).error, phone_words_live.NOT_ANSWERED_SO)
+        self.typed.assert_not_called()
+
+    def test_the_command_line(self) -> None:
+        args = phone_words_live.build_parser().parse_args(
+            ["pick", ASK_ID, "--option", "Teal", "--quote", "teal"]
+        )
+        self.assertEqual((args.command, args.id, args.option, args.quote), ("pick", ASK_ID, "Teal", "teal"))
+        said = phone_words_live.said(
+            phone_answer.Outcome(phone_answer.OK, window="exporter"),
+            phone_words_live.Asked(phone_words.PICK, ASK_ID, "teal", "Teal"),
+        )
+        self.assertEqual(said, "ok: exporter's ask answered 'Teal' on your words ('teal')")
 
 
 class PortsTest(unittest.TestCase):

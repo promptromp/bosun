@@ -193,7 +193,8 @@ LEDGER_TEXT_COMMANDS = {
 # `bosun kg` subcommands that take a quote of my words, or a name, alias, summary, value or note that may
 # hold text from Slack, a PR or a ticket.
 KG_TEXT_COMMANDS = {"add-entity", "propose", "supersede", "confirm", "reject", "batch"}
-PHONE_TEXT_COMMANDS = {"allow", "deny"}  # bosun phone allow|deny's --quote: my words
+# bosun phone allow|deny|pick: its --quote (my words), and pick's --option (a window's text).
+PHONE_TEXT_COMMANDS = {"allow", "deny", "pick"}
 SEND_ITEM_FLAGS = {"--id", "--no-item"}
 SEND_INFO_FLAGS = {"--list", "-h", "--help"}
 SEND_START_WITHOUT_MESSAGE = 2  # send --start <window>
@@ -219,9 +220,10 @@ PHONE_ONLY = (
     "compose, which accepts it as mine), hands on the phone's diagnostics (bosun phone diagnostics, which "
     "tells you as from the phone), turns the relay on or off (bosun phone relay "
     "on|off; I do that at the Mac) or sends as the relay (BOSUN_VIA_RELAY): a message so sent would count "
-    "as mine, from the phone. Ask me instead. A window's permission prompt (a command held for my phone) "
-    "you answer only on my words: bosun phone asks shows its id and what it asks; show me both, ask me, and "
-    "on my reply run bosun phone allow|deny '<id>' --quote '<my words>'"
+    "as mine, from the phone. Ask me instead. A window's permission prompt (a command held for my phone) or "
+    "question you answer only on my words: bosun phone asks shows its id and what it asks; show me both (a "
+    "question's every option too), ask me, and on my reply run bosun phone allow|deny '<id>' --quote '<my "
+    "words>', or bosun phone pick '<id>' --option '<option>' --quote '<my words>'"
 )
 # The commands an agy window runs without asking me (lib/relaxed.py): only I name them, in bosun.env or
 # sessions.yml, never the orchestrator, also not for one run (`BOSUN_RELAXED=... bosun launch <window>`; a
@@ -1507,7 +1509,8 @@ def text_command_risk(words: list[str], command: str) -> str | None:
         return (
             "text passed to bosun delegate/send/config, to ledger reach-out/ask/replied/propose/approve/"
             "spawn/link/unlink/fold/ticket-sync, or to kg add-entity/propose/supersede/confirm/reject/batch "
-            "(its --name, --alias, --summary, --value or --quote), or to phone allow/deny (its --quote), "
+            "(its --name, --alias, --summary, --value or --quote), or to phone allow/deny/pick (its --quote "
+            "or --option), "
             "must not be able to run commands. "
             "This checks the "
             "whole Bash call: a $(...) or backticks anywhere in it count, also in another step joined "

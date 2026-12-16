@@ -1,5 +1,6 @@
-"""`bosun phone asks` and `bosun phone allow|deny <ask id> --quote '<my words>'`: the live side of
-lib/phone_words.py (design: docs/design/prompt-answers.md, "Answered in the orchestrator's chat").
+"""`bosun phone asks`, `bosun phone allow|deny <ask id> --quote '<my words>'` and `bosun phone pick <ask id>
+--option '<label>' --quote '<my words>'`: the live side of lib/phone_words.py
+(design: docs/design/prompt-answers.md, "Answered in the orchestrator's chat").
 
 Only the orchestrator answers so, in the session where I typed the words: the session that runs the command
 (agent_state.calling_session) must be the orchestrator's window, an agent whose prompts bosun reads, with its
@@ -46,11 +47,12 @@ SessionOf = Callable[[], "agent_state.CallingSession | None"]
 
 @dataclass(frozen=True)
 class Asked:
-    """One `bosun phone allow|deny`: the answer, the ask's id, my quoted words."""
+    """One `bosun phone allow|deny|pick`: the answer, the ask's id, my quoted words, and pick's option."""
 
-    answer: str  # phone_words.ALLOW or DENY
+    answer: str  # phone_words.ALLOW, DENY or PICK
     ask_id: str
     quote: str
+    option: str | None = None
 
 
 class WordPorts(phone_live.LivePorts):
@@ -126,6 +128,7 @@ def spend(state_dir: Path, asked: Asked, window: str, words: phone_words.Spoken)
         "ask": asked.ask_id,
         "window": window,
         "answer": asked.answer,
+        **({"option": asked.option} if asked.option is not None else {}),
         "quote": asked.quote,
         "at": datetime.now(UTC).isoformat(),
     }
@@ -136,7 +139,11 @@ def refusal(why: str, window: str | None = None) -> phone_answer.Outcome:
     return phone_answer.Outcome(phone_answer.REFUSED, why, window, reason=phone_answer.TEXT_REFUSED)
 
 
-NOT_ANSWERED_SO = "only a window's permission prompt is answered so; the phone or the Mac answers it"
+NOT_ANSWERED_SO = (
+    "only a window's permission prompt (allow or deny) or question (pick one of its options) is answered so; "
+    "the phone or the Mac answers it"
+)
+NOT_AN_OPTION = "--option is not one of the question's options, exactly as bosun phone asks lists them"
 
 
 def found_ask(ports: WordPorts, asked: Asked) -> tuple[str, Ask, str] | phone_answer.Outcome:
@@ -147,10 +154,13 @@ def found_ask(ports: WordPorts, asked: Asked) -> tuple[str, Ask, str] | phone_an
             phone_answer.GONE, "no window waits at that ask now", reason=phone_answer.GONE_REASON
         )
     window, ask = located[1]
-    choice = phone_words.label(ask, asked.answer)
-    if not phone_words.answerable(ask) or not choice:
-        return refusal(NOT_ANSWERED_SO, window)
-    return window, ask, choice
+    choice = phone_words.label(ask, asked.answer, asked.option)
+    if choice:
+        return window, ask, choice
+    fits = phone_words.answerable(ask) and (asked.answer == phone_words.PICK) == (
+        ask.kind == phone_words.QUESTION
+    )
+    return refusal(NOT_AN_OPTION if fits else NOT_ANSWERED_SO, window)
 
 
 def answer(
@@ -181,7 +191,8 @@ def answer(
 
 def said(outcome: phone_answer.Outcome, asked: Asked) -> str:
     if outcome.exit == phone_answer.OK:
-        return f"ok: {outcome.window}'s ask answered {asked.answer} on your words ('{asked.quote}')"
+        answered = f"'{asked.option}'" if asked.answer == phone_words.PICK else asked.answer
+        return f"ok: {outcome.window}'s ask answered {answered} on your words ('{asked.quote}')"
     return f"bosun: {outcome.error or 'not answered'}"
 
 
@@ -193,6 +204,10 @@ def build_parser() -> argparse.ArgumentParser:
         answering = commands.add_parser(name)
         answering.add_argument("id")
         answering.add_argument("--quote", required=True)
+    picking = commands.add_parser(phone_words.PICK)
+    picking.add_argument("id")
+    picking.add_argument("--option", required=True)
+    picking.add_argument("--quote", required=True)
     return parser
 
 
@@ -202,7 +217,7 @@ def main(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     if args.command == "asks":
         print("\n".join(phone_words.lines(phone_live.LivePorts(env).asks())))
         return 0
-    asked = Asked(args.command, args.id, approvals.normalize(args.quote))
+    asked = Asked(args.command, args.id, approvals.normalize(args.quote), getattr(args, "option", None))
     try:
         outcome = answer(env, asked)
     except Exception as error:  # noqa: BLE001 (a backstop: one line, never a traceback with screen text)
