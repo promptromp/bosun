@@ -9,19 +9,29 @@ guard refuses a command that names BOSUN_RELAXED. The launch reads the list once
 Each family names one program and the exact verbs it may run there, each verb with the options it may take;
 any other verb or option, any value read from a file or a URL (file://, fileb://, http://, https://) and
 anything a shell could read in more than one way get no answer, and the agent asks as it would without the
-family. No family names git, gh or bosun, whose shapes (the push to a window's own branch, never main, never a
-force push, never a merge) never read this list. A name may pin an AWS profile, `aws-spot@<profile>`: the
-command must then say `--profile <profile>` itself, since the window's default profile is no part of the
-command. Which agents read the list: lib/launch/<harness>.sh; on agy, lib/agy_state.py's PreToolUse hook.
+family. A name may pin an AWS profile, `aws-spot@<profile>`: the command must then say `--profile <profile>`
+itself, since the window's default profile is no part of the command. Which agents read the list:
+lib/launch/<harness>.sh; on agy, lib/agy_state.py's PreToolUse hook.
+
+The one git family, git-local, never widens what bosun's own git rules refuse: each of its verbs but `bundle`
+must also pass them (lib/agy_state.py's git_allows, handed in as `Where.git_rules`), and it is narrower still:
+no push in any form, no merge, reset, rebase or clean, no checkout or switch that throws work away (a force,
+`-B`, `-C`, a path), no stash dropped or cleared, a pull only with --ff-only. What it adds is `git bundle`,
+whose file is a plain `*.bundle` in the window's folder or its conversation's own scratch folder
+(`Where.places`), and commands chained with `&&` or `;`, each of them one of the families (lib/agy_state.py's
+runs_only_bosuns_commands): bosun's own table approves only a command alone, since it approves merges, resets
+and pushes. No family names gh or bosun. Pure but for the git family's few looks at the disk (a path that
+exists, a symlink, where a folder resolves).
 Design: docs/design/prompt-answers.md, "Relaxed commands"."""
 
 from __future__ import annotations
 
 import argparse
 import itertools
+import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 
@@ -57,12 +67,26 @@ class Verb:
 
 
 @dataclass(frozen=True)
+class Where:
+    """Where a git family's command runs: in <cwd>; a file it writes only under one of <places> (the window's
+    folder, its conversation's scratch folders); each verb but `bundle` also within bosun's own git rules
+    (<git_rules>, over the words after `git`); a branch named as <plain_branch> takes it."""
+
+    cwd: str
+    places: tuple[str, ...]
+    git_rules: Callable[[list[str]], bool]
+    plain_branch: Callable[[str], bool]
+
+
+@dataclass(frozen=True)
 class Family:
-    """A family I may name for a window: <summary> says what it lets the window run, <verbs> exactly that."""
+    """A family I may name for a window: <summary> says what it lets the window run, <verbs> exactly that (an
+    aws family's), or <git> (a git family's: whether `git ...` is one of its commands, `Where` it runs)."""
 
     program: str
     summary: str
     verbs: tuple[Verb, ...] = field(default=())
+    git: Callable[[list[str], Where], bool] | None = None
 
 
 def ec2(verb: str, *options: str, flags: frozenset[str] = DRY_RUN) -> Verb:
@@ -100,6 +124,175 @@ WAITERS = frozenset(
         "system-status-ok",
     }
 )
+# git-local: what a window does with its own clone without asking, and nothing that leaves it or throws work
+# away. A verb's shape here comes on top of bosun's own git rules (`Where.git_rules`), but for `bundle`, which
+# those have no rule for and which is read here alone.
+QUIET = frozenset({"-q", "--quiet"})
+TRACKING = frozenset({"-t", "--track", "--no-track"})
+CHECKOUT_FLAGS = QUIET | TRACKING  # never -f/--force, -B, -m/--merge, -p, --ours/--theirs, --orphan, `--`
+SWITCH_FLAGS = CHECKOUT_FLAGS | {"-d", "--detach"}  # never -f/--force, --discard-changes, -C, --orphan
+STASH_SAVES = QUIET | {"-u", "--include-untracked", "-k", "--keep-index"}  # never -p, -a, a pathspec
+STASH_MESSAGE = frozenset({"-m", "--message"})
+STASH_RESTORES = QUIET | {"--index"}
+STASH_SHOWS = frozenset({"-p", "--patch", "--stat"})
+STASH_REF = re.compile(r"stash@\{[0-9]+\}|[0-9]+")
+PULL_FLAGS = QUIET | {"--ff-only"}  # never --rebase, --no-ff, a merge
+BUNDLE_FLAGS = QUIET | {"--progress", "--no-progress"}
+BUNDLE_SETS = frozenset({"--all", "--branches", "--tags"})  # which refs a bundle takes, read only
+# A bundle's file: the strict characters (no glob, `~`, `=`, `$` or space), a name ending in .bundle.
+CREATED = 2  # the most names a checkout or switch that makes a branch takes: the new one and where it starts
+GIT_VERB = 2  # `git <verb>`: the fewest words a git command of the family has
+BUNDLE_FILE = re.compile(r"[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.bundle")
+
+
+def bosuns_rules_alone(_rest: list[str], _where: Where) -> bool:
+    """A read (status, log, diff, show) or a fetch: bosun's own rules are the whole check."""
+    return True
+
+
+def names_fit(names: list[str], creating: bool, where: Where) -> bool:
+    """Whether a checkout or switch's <names> are one branch to go to, or with <creating> a new branch and at
+    most where it starts (a branch, or HEAD)."""
+    if creating:
+        new, *start = names
+        return (
+            len(names) <= CREATED
+            and where.plain_branch(new)
+            and all(name == "HEAD" or where.plain_branch(name) for name in start)
+        )
+    return len(names) == 1 and where.plain_branch(names[0])
+
+
+def branch_move_fits(rest: list[str], flags: frozenset[str], create: frozenset[str], where: Where) -> bool:
+    """Whether a checkout or switch's words are only <flags>, at most one of <create>, and `names_fit`."""
+    names = [word for word in rest if not word.startswith("-")]
+    options = [word for word in rest if word.startswith("-")]
+    creating = [word for word in options if word in create]
+    known = set(options) <= flags | create
+    return known and len(creating) <= 1 and bool(names) and names_fit(names, bool(creating), where)
+
+
+def checkout_fits(rest: list[str], where: Where) -> bool:
+    """`git checkout [-b <new>] <branch>`: never a path, which a checkout would restore over the work tree's
+    changes (a name that is a file or folder in <cwd> is refused even when it is a branch too)."""
+    names = [word for word in rest if not word.startswith("-")]
+    on_disk = any(os.path.lexists(os.path.join(where.cwd, name)) for name in names)
+    return not on_disk and branch_move_fits(rest, CHECKOUT_FLAGS, frozenset({"-b"}), where)
+
+
+def switch_fits(rest: list[str], where: Where) -> bool:
+    """`git switch [-c <new>] <branch>`, `--detach` but no force."""
+    return branch_move_fits(rest, SWITCH_FLAGS, frozenset({"-c", "--create"}), where)
+
+
+def stash_saves(args: list[str]) -> bool:
+    """`git stash [push] [-m <message>] ...`: STASH_SAVES and one message, no pathspec."""
+    index = 0
+    while index < len(args):
+        word = args[index]
+        if word in STASH_MESSAGE:
+            index += 1
+            if index >= len(args):
+                return False
+        elif word.partition("=")[0] != "--message" and word not in STASH_SAVES:
+            return False
+        index += 1
+    return True
+
+
+def stash_picks(args: list[str], options: frozenset[str]) -> bool:
+    """A stash's <options> and at most one stash by its index (`stash@{1}`, `1`)."""
+    refs = [word for word in args if not word.startswith("-")]
+    others = [word for word in args if word.startswith("-")]
+    return len(refs) <= 1 and all(map(STASH_REF.fullmatch, refs)) and set(others) <= options
+
+
+def stash_fits(rest: list[str], _where: Where) -> bool:
+    """`git stash` saves, lists, shows and puts back (push, list, show, apply, pop); never drop, clear,
+    branch, store or create."""
+    if not rest or rest[0].startswith("-"):
+        return stash_saves(rest)
+    verb, args = rest[0], rest[1:]
+    picks = {"show": STASH_SHOWS, "apply": STASH_RESTORES, "pop": STASH_RESTORES}
+    if verb == "push":
+        return stash_saves(args)
+    if verb == "list":
+        return not args
+    return verb in picks and stash_picks(args, picks[verb])
+
+
+def pull_fits(rest: list[str], _where: Where) -> bool:
+    """`git pull --ff-only ...`: a fast-forward or nothing, never a merge commit or a rebase."""
+    options = {word for word in rest if word.startswith("-")}
+    return "--ff-only" in options and options <= PULL_FLAGS
+
+
+def under_place(path: str, place: str) -> bool:
+    """Whether <path> (its folder resolved) is under <place> as resolved, by no hidden name below it."""
+    relative = os.path.relpath(path, os.path.realpath(place))
+    parts = relative.split(os.sep)
+    return relative != "." and parts[0] != ".." and not any(part.startswith(".") for part in parts)
+
+
+def bundle_file(word: str, where: Where) -> bool:
+    """Whether <word> names a plain `*.bundle` (BUNDLE_FILE) that is no symlink, in a folder that resolves
+    under one of the window's places (`under_place`). git writes it through a lock file renamed over it, so
+    a symlink put there later is replaced, not written through."""
+    if not BUNDLE_FILE.fullmatch(word):
+        return False
+    path = os.path.join(where.cwd, word)
+    if os.path.islink(path):
+        return False
+    resolved = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    return any(under_place(resolved, place) for place in where.places)
+
+
+def revision_fits(word: str, where: Where) -> bool:
+    return word == "HEAD" or word in BUNDLE_SETS or where.plain_branch(word)
+
+
+def bundle_fits(rest: list[str], where: Where) -> bool:
+    """`git bundle create [<flags>] <file> <ref>...`, `git bundle verify [-q] <file>`, `git bundle list-heads
+    <file> [<ref>...]`: refs by plain names, HEAD or the sets of BUNDLE_SETS, a file `bundle_file` takes."""
+    if not rest:
+        return False
+    verb, args = rest[0], rest[1:]
+    flags = {"create": BUNDLE_FLAGS, "verify": QUIET, "list-heads": frozenset()}.get(verb)
+    options = list(itertools.takewhile(lambda word: word.startswith("-"), args))
+    after = args[len(options) :]
+    if flags is None or not set(options) <= flags or not after or not bundle_file(after[0], where):
+        return False
+    refs = after[1:]
+    if verb == "verify":
+        return not refs
+    return (bool(refs) or verb == "list-heads") and all(revision_fits(ref, where) for ref in refs)
+
+
+GIT_LOCAL: dict[str, Callable[[list[str], Where], bool]] = {
+    "status": bosuns_rules_alone,
+    "log": bosuns_rules_alone,
+    "diff": bosuns_rules_alone,
+    "show": bosuns_rules_alone,
+    "fetch": bosuns_rules_alone,  # a configured remote and plain branches, bosun's fetch shape
+    "pull": pull_fits,
+    "checkout": checkout_fits,
+    "switch": switch_fits,
+    "stash": stash_fits,
+}
+
+
+def git_local(words: list[str], where: Where) -> bool:
+    """Whether `git <verb> ...` is git-local's: `bundle` by `bundle_fits` alone, any other verb of GIT_LOCAL
+    by its shape there and bosun's own git rules (`Where.git_rules`)."""
+    if len(words) < GIT_VERB or words[0] != "git":
+        return False
+    verb, rest = words[1], words[2:]
+    if verb == "bundle":
+        return bundle_fits(rest, where)
+    shape = GIT_LOCAL.get(verb)
+    return shape is not None and shape(rest, where) and where.git_rules(words[1:])
+
+
 FAMILIES: dict[str, Family] = {
     "aws-read": Family(
         "aws",
@@ -197,6 +390,14 @@ FAMILIES: dict[str, Family] = {
             Verb("ec2", "cancel-spot-instance-requests", frozenset({"--spot-instance-request-ids"}), DRY_RUN),
         ),
     ),
+    "git-local": Family(
+        "git",
+        "git in the window's own clone: status, log, diff, show, fetch, `pull --ff-only`, checkout and "
+        "switch of branches (no force, no path), stash (no drop or clear), `git bundle create|verify|"
+        "list-heads` with its file in the window's folder or its conversation's scratch folder, and those "
+        "chained with && or ;. Never a push, merge, reset, rebase or clean",
+        git=git_local,
+    ),
 }
 
 
@@ -224,6 +425,8 @@ def grants_in(text: str) -> tuple[list[Grant], list[str]]:
             problems.append(
                 f"{family!r} is no family of relaxed commands (bosun knows {', '.join(FAMILIES)})"
             )
+        elif at and FAMILIES[family].program != "aws":
+            problems.append(f"{name!r}: only an aws family takes a profile after an @")
         elif at and not PROFILE_NAME.fullmatch(profile):
             problems.append(f"{name!r}: after the @ comes an AWS profile's name")
         else:
@@ -361,22 +564,31 @@ def granted(grant: Grant, profiles: list[str]) -> bool:
     return grant.profile is None or profiles == [grant.profile]
 
 
-def allows(words: Sequence[str], grants: Sequence[Grant]) -> bool:
-    """Whether the simple command <words> is one of the families <grants> name, within their profiles."""
+def aws_allows(family: Family, grant: Grant, read: Read) -> bool:
+    """Whether the aws command <read> is one of <family>'s verbs, within <grant>'s profile."""
+    for verb in family.verbs:
+        profiles = verb_fits(verb, read)
+        if profiles is not None and granted(grant, profiles):
+            return True
+    return False
+
+
+def allows(words: Sequence[str], grants: Sequence[Grant], where: Where | None = None) -> bool:
+    """Whether the simple command <words> is one of the families <grants> name, within their profiles; a git
+    family's only when it is told `Where` the command runs."""
     words = list(words)
     if not words:
         return False
     read = read_aws(words) if words[0] == "aws" else None
-    if read is None:
-        return False
     for grant in grants:
         family = FAMILIES[grant.family]
         if family.program != words[0]:
             continue
-        for verb in family.verbs:
-            profiles = verb_fits(verb, read)
-            if profiles is not None and granted(grant, profiles):
+        if family.git is not None:
+            if where is not None and family.git(words, where):
                 return True
+        elif read is not None and aws_allows(family, grant, read):
+            return True
     return False
 
 

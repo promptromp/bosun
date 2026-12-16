@@ -248,8 +248,8 @@ bosun's hook answered (what `agy` then asked by itself was not recorded); 37 wer
 were reads and spot cancels (`ssh` and `bash` ran more often, and no family can cover them). So I may name, per window, families of commands bosun's plugin approves outright
 (`lib/relaxed.py`); the guide is [configuration.md](../configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking).
 
-- **Families are code, the list is mine.** A family names one program (`aws` only, so far) and exact (service, verb)
-  rows, each with the options it takes; the CLI's global options are an allowlist (`--profile`, `--region`,
+- **Families are code, the list is mine.** A family names one program (`aws`, or `git` for `git-local`, below) and
+  for `aws` exact (service, verb) rows, each with the options it takes; the CLI's global options are an allowlist (`--profile`, `--region`,
   `--output`, `--query`, `--color`, `--no-cli-pager`, `--no-paginate`). So an option AWS adds later, an abbreviation
   (`--endpoint`), `--debug` (which prints credentials), `--endpoint-url` and `--cli-input-*` are all no answer, as
   is a value holding `file://`, `fileb://`, `http://`, `https://` or `@=` anywhere: the CLI's shorthand reads a
@@ -273,14 +273,28 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   environment, and one with a variable before it gets no answer. A change applies at the window's next start:
   the launch fingerprint does not include the list, so neither `bosun update` nor `bosun refresh` restarts a window
   for it, and taking a family away now means restarting the window.
-- **What it never widens.** A family is checked only for a program not among `git`, `gh` and `bosun` and named by
-  its plain name; those three keep their shapes, so no list lets a window push to main, force-push or merge
-  (`PreToolUseRelaxedTest` runs every hook test again with every family on). Every relaxed command still has to be
-  one plain command (`one_plain_command`) whose program resolves outside the workspaces (`program_is_trusted`).
+- **What it never widens.** `gh` and `bosun` keep their shapes whatever the list; an `aws` family is checked only for
+  a program not among `git`, `gh` and `bosun` and named by its plain name. `git-local` (added 2026-12-16, after a
+  window stalled at `agy`'s dialog on `git bundle create <its scratch folder>/<repo>.bundle HEAD main`) is checked
+  only for a `git` command bosun's own table does not approve, and every verb of it but `bundle` must pass bosun's
+  git rules too (`relaxed.Where.git_rules`), so it is narrower than they are: no push in any form, no merge, reset,
+  rebase or clean, no checkout or switch that drops work (a force, `-B`, `-C`, `--discard-changes`, a path, or a
+  name that is also a path in the folder), no stash dropped or cleared, a pull only `--ff-only`. Its one new verb
+  is `git bundle create|verify|list-heads`: refs by plain names, `HEAD`, `--all`, `--branches` or `--tags`, the file
+  a plain `*.bundle`, no symlink, in a folder that resolves under the window's folder or its conversation's
+  scratch folder (`brain/<id>/scratch`, by the payload's `conversationId` and `rootConversationId`, of agy's id
+  shape, under bosun's own `CLI_HOME`), with no hidden folder below either. No list lets a window push to main,
+  force-push or merge (`PreToolUseRelaxedTest` runs every hook test again with every family on). Every relaxed
+  command still has its program resolve outside the workspaces (`program_is_trusted`).
+- **Chains.** A chain of commands joined by `&&` or `;` alone (`plain_chain`: no `||`, pipe, `&`, redirection,
+  group or substitution, nothing hidden before a name) is approved only when every command of it is one of the
+  window's families (`relaxed_allowed`), never a command of bosun's own table, which approves a push, a merge or a
+  reset alone because what ran before it in the same line could change what its approval read. A command alone
+  goes by bosun's table or the families (`command_allowed`).
 - **A pinned profile.** `aws-spot@<profile>` holds only when the command names exactly `--profile <profile>`
   itself; the window's default (its `AWS_PROFILE`, its config) is no part of what the hook reads.
-- **What it does not do.** Chains, pipes and redirections still ask, and so do `ssh` (asked about more often than
-  `aws`), `scp`, `bash` scripts and `make`: no family can say what those run. For them the
+- **What it does not do.** Pipes, redirections and chains with a command of no family still ask, and so do `ssh`
+  (asked about more often than `aws`), `scp`, `bash` scripts and `make`: no family can say what those run. For them the
   way on is the phone (the decider for `agy`, next), not a wider list. Claude Code and Codex windows do not read the
   list.
 

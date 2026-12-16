@@ -239,6 +239,7 @@ options each may take:
 |---|---|
 | `aws-read` | AWS reads that return no secret and write no file: EC2's instances, spot prices and requests, instance types, subnets, key pairs, zones, regions, images, security groups, VPCs and volumes, `ec2 wait`, `s3 ls`, Cost Explorer's costs and forecast, service quotas, `sts get-caller-identity` |
 | `aws-spot` | EC2 spot requests: `ec2 request-spot-instances`, `ec2 cancel-spot-instance-requests`, and reading spot prices, requests and placement scores; never terminating an instance |
+| `git-local` | `git` in the window's own clone, beyond bosun's own list: `git bundle create`, `verify` and `list-heads` with the file a plain `*.bundle` in the window's folder or its conversation's scratch folder, and `status`, `log`, `diff`, `show`, `fetch`, `pull --ff-only`, `checkout` and `switch` of a branch, and `stash` (not `drop` or `clear`), chained with `&&` or `;`; never a push, merge, reset, rebase or clean |
 
 | Key | Whose list | Default |
 |---|---|---|
@@ -246,22 +247,28 @@ options each may take:
 | `relaxed:` in a `sessions.yml` entry | that window, instead of `BOSUN_RELAXED` | (the key's) |
 
 A list is written as for connectors (comma-separated, or a YAML list, `[]` for none). `@<profile>` after a family's
-name pins it to an AWS profile: the command must then say `--profile <profile>` itself, since the window's default
-profile is no part of what it runs:
+name pins it to an AWS profile (an `aws` family only): the command must then say `--profile <profile>` itself, since the
+window's default profile is no part of what it runs:
 
 ```yaml
 sessions:
   - name: trainer
     dir: ~/Development/trainer
     harness: agy
-    relaxed: [aws-read, aws-spot@acme-dev]
+    relaxed: [aws-read, aws-spot@acme-dev, git-local]
 ```
 
-What still asks, whatever the list: a command chained, piped or redirected (`&&`, `|`, `>`), one with a variable
+A chain (`&&` or `;`) runs without asking only when every command in it is one of the window's families: with
+`git-local`, `git fetch origin && git checkout main && git pull --ff-only && git bundle create acme.bundle HEAD main`
+does; `git status && git push ...` still asks, since a chain never takes a command of bosun's own list, which
+approves a push, a merge or a reset only alone.
+
+What still asks, whatever the list: a command chained otherwise, piped or redirected (`||`, `|`, `>`), one with a variable
 before it, one named by a path, any verb or option the family does not list, any value read from a file or a URL
 (`file://`, `fileb://`, `https://`, a shorthand key written `Key@=`), and AWS's own `--endpoint-url`, `--debug`, `--no-verify-ssl`, `--ca-bundle` and
-`--cli-input-*`. `git`, `gh` and `bosun` never read the list: a window still never pushes to main, force-pushes or
-merges. A describe can still show what your resources hold (an instance's tags, a filter's values); a family lists
+`--cli-input-*`. `gh` and `bosun` never read the list, and `git-local` only adds to what bosun's own `git` rules
+allow, never past them: a window still never pushes to main, force-pushes or merges. A bundle anywhere else (beside
+the window's folder, in your home, through a symlink) still asks. A describe can still show what your resources hold (an instance's tags, a filter's values); a family lists
 no verb that returns a secret by design, such as `get-secret-value` or `get-password-data`.
 
 Only you set it, in `bosun.env` or `sessions.yml`: `bosun config` refuses it from an agent's session and has no

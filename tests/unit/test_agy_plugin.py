@@ -36,6 +36,9 @@ def payload(name: str, **changes: Any) -> dict[str, Any]:
     return {**json.loads((HOOKS / f"{name}.json").read_text()), **changes}
 
 
+CONVERSATION = "9dc2bdd8-ac7e-40ae-9a75-298c3ac5c91a"  # the recorded payload's conversation
+
+
 def command_payload(command: str) -> dict[str, Any]:
     """The PreToolUse payload of a run_command asking for <command>."""
     base = payload("pre-tool-use")
@@ -1129,6 +1132,104 @@ class PreToolUseTest(HookCase):
         planted = self.plant_program(self.work, "aws")  # an aws the agent put first on PATH: never trusted
         with mock.patch.dict(os.environ, {"PATH": f"{planted.parent}{os.pathsep}{os.environ['PATH']}"}):
             self.assertEqual(self.answer("PreToolUse", self.body(cancel), BOSUN_RELAXED="aws-spot"), "")
+
+    def git_local(self, command: str, **changes: Any) -> str:
+        return self.answer("PreToolUse", {**self.body(command), **changes}, BOSUN_RELAXED="git-local")
+
+    def scratch(self, conversation: str = CONVERSATION) -> Path:
+        folder = agy_state.CLI_HOME / "brain" / conversation / "scratch"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def test_git_local_bundles_and_chains_only_with_the_windows_list(self) -> None:
+        """The two things bosun's own git table never approves, a bundle and a chain: approved with git-local
+        named for the window, the sandbox lifted; left to agy without it."""
+        bundle = f"git bundle create {self.scratch()}/acme-main.bundle HEAD main"
+        chain = (
+            "git fetch origin && git checkout main && git pull --ff-only; git bundle create acme.bundle HEAD"
+        )
+        for command in (bundle, f"git bundle verify {self.scratch()}/acme-main.bundle", chain):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer("PreToolUse", self.body(command), BOSUN_RELAXED=""), "")
+                self.assertEqual(self.answer("PreToolUse", self.body(command), BOSUN_RELAXED="aws-read"), "")
+                self.assertEqual(self.git_local(command), APPROVAL)
+
+    def test_git_local_writes_a_bundle_only_in_the_window_or_its_conversations_scratch(self) -> None:
+        other = self.scratch("00000000-0000-0000-0000-000000000002")
+        self.assertEqual(self.git_local(f"git bundle create {other}/x.bundle HEAD"), "")
+        subagent = {
+            "conversationId": "00000000-0000-0000-0000-000000000003",
+            "rootConversationId": CONVERSATION,
+        }
+        self.assertEqual(
+            self.git_local(f"git bundle create {self.scratch()}/x.bundle HEAD", **subagent), APPROVAL
+        )
+        unshaped = self.scratch("..")  # no conversation's id: CLI_HOME/brain/../scratch is no place of its
+        self.assertEqual(
+            self.git_local(f"git bundle create {unshaped}/x.bundle HEAD", conversationId=".."), ""
+        )
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.work / "out").symlink_to(outside)
+        for command in (
+            f"git bundle create {self.root}/x.bundle HEAD",
+            "git bundle create out/x.bundle HEAD",
+            "git bundle create ~/x.bundle HEAD",
+            "git bundle create $HOME/x.bundle HEAD",
+            "git bundle create - HEAD",
+            "git bundle create x.bundle HEAD > x.txt",
+            "git bundle create x.bundle main..feature",
+            "git bundle create x.bundle refs/remotes/origin/main",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.git_local(command), "")
+
+    def test_git_local_chains_pass_only_when_every_part_does(self) -> None:
+        self.assertEqual(self.git_local("git status; git log -3 && git diff"), APPROVAL)
+        for command in (
+            "git fetch origin && git push origin feature",
+            "git checkout main && git merge feature",
+            "git status; git reset --hard",  # alone, bosun's own table approves it; in a chain, never
+            "git status && git checkout -f main",
+            "git stash && git stash drop",
+            "git pull origin main && git status",
+            "git status && gh pr list",
+            "git status && bosun ledger list",
+            "git status && ls",
+            "git status || git log",
+            "git status && git log | cat",
+            "git status;",
+            "; git status",
+            "git status && FOO=1 git log",
+            "git status && git -C .. log",
+            "git checkout docs && git status",
+        ):
+            with self.subTest(command=command):
+                if command.startswith("git checkout docs"):
+                    (self.work / "docs").mkdir(exist_ok=True)
+                self.assertEqual(self.git_local(command), "")
+
+    def test_git_local_changes_nothing_bosuns_own_table_answers(self) -> None:
+        """Push, gh and bosun, and every git command alone that bosun's table answers: the same answer with
+        git-local named as without it."""
+        for command in (
+            "git push origin feature",
+            "git push origin main",
+            "git push -f origin feature",
+            "git push origin feature:main",
+            "git merge main",
+            "git reset --hard",
+            "git checkout -f main",
+            "git stash drop",
+            "git clean -fd",
+            "gh pr view 5",
+            "gh pr merge 5",
+            "bosun ledger list",
+            "bosun send repo hi",
+        ):
+            with self.subTest(command=command):
+                without = self.answer("PreToolUse", self.body(command), BOSUN_RELAXED="")
+                self.assertEqual(self.git_local(command), without)
 
     def test_continuations_and_escapes_stay_narrow(self) -> None:
         """A continuation outside quotes is dropped as the shell drops it; any other backslash, an escape but

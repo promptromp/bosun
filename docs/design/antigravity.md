@@ -209,9 +209,13 @@ sandbox.
   `BOSUN_HOOK_CMD`, or what `PATH` finds), never a copy; `git` and `gh` go by their names only. (Changed
   2026-12-15: a window's own `bosun ledger report`, written by `agy` as `/…/bin/bosun ledger report <id> \`
   with one option a line and `\$0/h` in its text, got no answer and waited on `agy`'s dialog.) A command of
-  a family of relaxed commands I named for the window (`BOSUN_RELAXED`, `relaxed:`; `lib/relaxed.py`, `aws` only)
-  gets the same answer, under the same checks; `git`, `gh` and `bosun` never read that list
-  ([prompt-answers.md, "Relaxed commands"](prompt-answers.md#relaxed-commands)). Reads and
+  a family of relaxed commands I named for the window (`BOSUN_RELAXED`, `relaxed:`; `lib/relaxed.py`: `aws`, and
+  `git-local`, which adds `git bundle` and chains to bosun's git rules, never wider) gets the same answer, under the
+  same checks; `gh` and `bosun` never read that list
+  ([prompt-answers.md, "Relaxed commands"](prompt-answers.md#relaxed-commands)). `agy` makes a scratch folder for
+  every conversation, `antigravity-cli/brain/<conversation id>/scratch/`, where the model keeps files of its own
+  (a window wrote its repository's bundles there); `git-local` lets a bundle be written there or in the window's
+  folder. Reads and
   small writes in the workspace get
   `auto_approve` with the sandbox kept (below), and every other command nothing. A
   program that does not resolve on the hook's `PATH` to a full path outside the payload's workspaces (a `git`

@@ -935,8 +935,8 @@ which has not passed yet; until it does, windows on `agy` stay a preview. Then O
 
 **Done (2026-12-16): fewer `agy` dialogs.** A window's own `bosun ledger report`, as `agy` writes it (bosun by its
 full path, one option a line, `\$` in its text), passes bosun's hook. Families of commands I name for a window
-(`relaxed:` or `BOSUN_RELAXED`: `aws-read`, `aws-spot`) run without asking, set only by me, with `git`, `gh` and
-`bosun` kept to their shapes ([design](docs/design/prompt-answers.md#relaxed-commands)). **Next:** `agy`'s prompts
+(`relaxed:` or `BOSUN_RELAXED`: `aws-read`, `aws-spot`, and `git-local` for bundles and local git chains) run
+without asking, set only by me, with `git`, `gh` and `bosun` kept to their shapes ([design](docs/design/prompt-answers.md#relaxed-commands)). **Next:** `agy`'s prompts
 on the phone through its PreToolUse hook (a live run first, to learn how long `agy` lets a hook wait).
 `terminate-instances` and S3 writes stay in no family (decided 2026-12-16).
 
