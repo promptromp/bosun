@@ -60,6 +60,9 @@ enum LayoutScreens {
       name: "schedule", args: ["-bosunTab", "macs", "-bosunOpenMac", "Home", "-bosunOpenScheduleEdit"]),
     LayoutScreen(name: "settings", args: ["-bosunTab", "settings"], pages: 4),
     LayoutScreen(name: "diagnostics", args: ["-bosunTab", "diagnostics"]),
+    // Send diagnostics pressed in the demo, which sends nothing: failed, with share and copy (task:2026-12-16/jwtfnb).
+    LayoutScreen(
+      name: "diagnostics-send-failed", args: ["-bosunTab", "diagnostics", "-bosunDemoDiagnostics"], pages: 8),
     LayoutScreen(
       name: "card", args: ["-bosunTab", "diagnostics", "-bosunDiagnosticsPage", "Card"], pages: 8),
   ]

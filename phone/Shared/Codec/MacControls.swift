@@ -180,7 +180,7 @@ enum CommandText {
     case .update: return "Update"
     case .start: return "Start"
     case .stop: return "Stop"
-    case .message, .compose: return "Send"
+    case .message, .compose, .diagnostics: return "Send"
     }
   }
 
@@ -204,6 +204,7 @@ enum CommandText {
     case .compose:
       return command.args["item"] == nil
         ? "Send this to \(mac): bosun files it as yours." : "Send your reply to \(mac)."
+    case .diagnostics: return "Send this phone's diagnostics to \(mac), for its orchestrator."
     }
   }
 

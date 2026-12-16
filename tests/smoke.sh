@@ -2739,7 +2739,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_diagnostics.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2868,6 +2868,20 @@ check "the report says compose with photos is taken (2), and carries the item wi
     .mac.status.compose == 2 and (.mac.status.items | map(.id) | index(\$i) != null) and
     ([.mac.status.items[] | select(.id == \$i)][0] | .hint == \"task\" and .project == \"acme-web\"
       and ([.thread[] | .from] == [\"you\", \"bosun\"]))" >/dev/null' _ "$BOSUN" "$WORK/phone-proposal-state" "$compose_item"
+# The phone's diagnostics (bosun phone diagnostics, the relay's): kept in a file, the orchestrator told by an event.
+check "diagnostics are kept in a file and queue a phone-diagnostics event, in one JSON object" bash -c '
+  bundle="{\"versions\":{\"app\":\"1.0\",\"build\":\"1\",\"system\":\"27.2\"},\"status\":[{\"name\":\"cloudKitAccount\",\"value\":\"available\"}],\"outbox\":[]}"
+  out="$(jq -cn --arg b "$bundle" "{bundle: \$b}" |
+    BOSUN_STATE_DIR="$2" BOSUN_EVENTS_ENABLED=1 "$1" phone diagnostics --command cmd-smoke-diag --json)" &&
+    jq -e --arg f "$2/phone-diagnostics/cmd-smoke-diag.json" ".exit == 0 and .repeat == false and .file == \$f" <<<"$out" >/dev/null &&
+    jq -e ".status[0].value == \"available\"" "$2/phone-diagnostics/cmd-smoke-diag.json" >/dev/null &&
+    grep -rq "phone-diagnostics" "$2/events"' _ "$BOSUN" "$WORK/phone-proposal-state"
+check "... a retry of the same record tells nobody again" bash -c '
+  jq -cn "{bundle: \"{}\"}" | BOSUN_STATE_DIR="$2" "$1" phone diagnostics --command cmd-smoke-diag --json | jq -e ".repeat == true" >/dev/null' \
+  _ "$BOSUN" "$WORK/phone-proposal-state"
+check "... and a bundle that is not a JSON object is refused (4)" bash -c '
+  jq -cn "{bundle: \"[1]\"}" | BOSUN_STATE_DIR="$2" "$1" phone diagnostics --command cmd-smoke-diag2 --json >/dev/null; [ $? -eq 4 ]' \
+  _ "$BOSUN" "$WORK/phone-proposal-state"
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"

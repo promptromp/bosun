@@ -39,6 +39,10 @@ enum DemoLaunch {
   // `-bosunDemoSendFailure`: with `-bosunDemoUnsent`, the last save timed out, so the unsent requests say why
   // (`LastSendFailureStore.load` reads the argument itself, as it is compiled into the extensions too).
 
+  /// `-bosunDemoDiagnostics`: Diagnostics' Send diagnostics pressed once the Status page shows (the demo sends
+  /// nothing, so it ends failed, with share and copy offered).
+  static var pressDiagnostics: Bool { arguments.contains("-bosunDemoDiagnostics") }
+
   /// `-bosunUnfold`: Waiting starts with every request shown, not the first few and "Show N more".
   static var unfold: Bool { arguments.contains("-bosunUnfold") }
 

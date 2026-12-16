@@ -46,8 +46,14 @@ struct StatusView: View {
           }
         }
       }
+      DiagnosticsSendSection()
     }
     .navigationTitle("bosun POC")
-    .task { await model.refresh() }
+    .task {
+      await model.refresh()
+      if AppMode.demo, DemoLaunch.pressDiagnostics, model.diagnostics.state == .idle {
+        await model.sendDiagnostics()
+      }
+    }
   }
 }

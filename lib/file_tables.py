@@ -77,6 +77,8 @@ STATE_FILES = (
     # Photos sent from the phone, kept with their item (lib/phone_photos.py) until 14 days after it ends:
     # working state, so an update's backup does not hold them, and uninstall removes them.
     ("phone-attachments", WORKING),
+    # The phone's diagnostics, sent from its Status page (lib/phone_diagnostics.py): the newest 20.
+    ("phone-diagnostics", WORKING),
     ("update-skip.json", WORKING),  # the release `--skip` said not to offer
     (".update-skip.json.tmp", WORKING),
     ("quit.json", WORKING),  # bosun is stopped until started (lib/quit_state.py)

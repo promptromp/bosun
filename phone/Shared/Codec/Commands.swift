@@ -3,7 +3,7 @@
 import Foundation
 
 enum CommandAction: String, Codable, CaseIterable, Sendable {
-  case schedule, refresh, update, start, stop, message, compose
+  case schedule, refresh, update, start, stop, message, compose, diagnostics
 }
 
 /// `cancelled`: the phone took back a command the Mac had not claimed (a conditional save that loses to the claim);
@@ -71,6 +71,7 @@ enum CommandTable {
     case .stop: return stop(command.args)
     case .message: return message(command.args)
     case .compose: return compose(command, late: late)
+    case .diagnostics: return diagnostics(command)
     }
   }
 
@@ -83,7 +84,7 @@ enum CommandTable {
     switch command.action {
     case .update: true
     case .stop: command.args["letFinish"] == "true"
-    case .schedule, .refresh, .start, .message, .compose: false
+    case .schedule, .refresh, .start, .message, .compose, .diagnostics: false
     }
   }
 
@@ -92,7 +93,7 @@ enum CommandTable {
   static func input(_ command: Command) -> String? {
     switch command.action {
     case .message: command.args["text"]
-    case .compose: command.argsJSON
+    case .compose, .diagnostics: command.argsJSON
     case .schedule, .refresh, .update, .start, .stop: nil
     }
   }
@@ -110,6 +111,25 @@ enum CommandTable {
       return refuse("a message can't start with /")
     }
     return .success(["bosun", "send", "--no-item", window, "-"])
+  }
+
+  /// `bundle` only: the phone's diagnostics as a JSON object, at most `DiagnosticsBundle.byteLimit` bytes.
+  private static func diagnostics(_ command: Command) -> Result<[String], CommandRefusal> {
+    if let extra = command.args.keys.sorted().first(where: { $0 != "bundle" }) {
+      return refuse("diagnostics takes only bundle, not \(extra)")
+    }
+    guard let bundle = command.args["bundle"], !bundle.isEmpty else {
+      return refuse("diagnostics needs bundle")
+    }
+    if bundle.utf8.count > DiagnosticsBundle.byteLimit {
+      return refuse("the diagnostics are over \(DiagnosticsBundle.byteLimit) bytes")
+    }
+    guard (try? JSONSerialization.jsonObject(with: Data(bundle.utf8))) is [String: Any] else {
+      return refuse("the diagnostics are not a JSON object")
+    }
+    return .success([
+      "bosun", "phone", "diagnostics", "--command", Command.recordName(command.commandId), "--json",
+    ])
   }
 
   static func refuse(_ reason: String) -> Result<[String], CommandRefusal> {

@@ -333,7 +333,8 @@ network, the account, the quota; not one record refused), so Send now ends withi
 the Mac an `outbox-flush … error=<tag>` Event, queued for the next upload that goes, once per tag an hour
 (`SendFailureNotes`; before, once per launch, and none from Send now). Diagnostics' Status shows `outboxInFlight` and
 `outboxLastError`, and its Retry outbox caption the reason. The Lock Screen card is unchanged: it still says "Not
-sent yet". Before (task:2026-12-12/3skyc8), the request left Waiting at the answer, and an upload that never finished
+sent yet". Below the Status rows, Send diagnostics sends all of it to the orchestrator, with Share and Copy when that
+fails ([phone-relay.md](phone-relay.md#diagnostics-from-the-phone-task2026-12-16jwtfnb)). Before (task:2026-12-12/3skyc8), the request left Waiting at the answer, and an upload that never finished
 left nothing on the phone or the Mac to say so.
 
 **Snoozes sit over the rule.** A snoozed request is still waiting: `WaitingRule` does not change. A separate pure

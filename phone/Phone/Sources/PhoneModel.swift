@@ -20,6 +20,8 @@ final class PhoneModel: ObservableObject {
   @Published var unsentAnswers: [String: String] = [:]
   /// A Send now is under way (`flushOutbox`): the unsent requests say "Sending…", and their Send now waits.
   @Published var outboxSending = false
+  /// Diagnostics' Send diagnostics: where it stands (`DiagnosticsSend`), and the text it sent or offers to share.
+  @Published var diagnostics = DiagnosticsSend.Progress()
   /// The windows' activity, by Mac, with the waiting ones from `waiting` and `snoozed`.
   @Published var working = WorkingList(rows: [], idle: 0, working: 0, reported: false)
   /// The phone's own History (newest first, from `HistoryStore`, seeded in demo mode) and the Macs' reports

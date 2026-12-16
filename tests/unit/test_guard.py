@@ -609,6 +609,9 @@ class PhoneTest(unittest.TestCase):
             "python3 lib/phone_live.py compose --command cmd-1 --json",
             "python3 -I /Users/me/bosun/lib/phone_compose.py",
             'echo \'{"text": "x"}\' | bosun phone compose --command cmd-1 --late',
+            # the phone's diagnostics (task:2026-12-16/jwtfnb): with events off, a message from the phone
+            "bosun phone diagnostics --command cmd-1 --json",
+            "python3 lib/phone_diagnostics.py",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")

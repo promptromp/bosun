@@ -2,6 +2,7 @@
 # Usage: bosun phone report [--json]
 #        bosun phone answer <ask id> (--choice <label> | --text -) [--answer <record>] [--json]
 #        bosun phone compose --command <record> [--late] [--photos <folder>] [--json]   (the relay's, on stdin)
+#        bosun phone diagnostics --command <record> [--json]   (the relay's, on stdin)
 #        bosun phone relay on [--bundle <path>] | off | status [--json]
 #
 # What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
@@ -54,6 +55,15 @@
 #           0: filed or noted; 1: the ledger takes no writes now; 2: usage; 3: the reply's item is gone or was not
 #           composed on the phone; 4: the words refused (empty, over 2,000 characters, starting with /, ! or #);
 #           5: the photos are not right (another number, not a JPEG, too big) or cannot be kept.
+#   diagnostics  the phone's diagnostics, sent from its Status page (Send diagnostics), run only by the relay: the
+#           command's arguments as a JSON object on stdin, whose bundle is the phone's state as a JSON object (at
+#           most 64,000 bytes: iCloud's account, the outbox and what is in flight, the last failed save, the Macs,
+#           the versions, the log's last lines; never an answer's words), --command the phone's Command record. Kept,
+#           its strings redacted, in $BOSUN_STATE_DIR/phone-diagnostics/<record>.json (the newest 20 stay), and
+#           the orchestrator told: a phone-diagnostics event, or with events off a phone message to its window.
+#           What the phone saw, never my words: it approves nothing. A retry of the same record tells nobody again.
+#           Always one JSON object: {exit, file, repeat, error}. Exit 0: kept; 2: usage; 4: the bundle refused
+#           (not a JSON object, or too big).
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
 #           signature whole) and placed at ~/.local/share/bosun-relay/BosunRelay.app, a warning when it is not
@@ -223,6 +233,11 @@ case "${1:-}" in
     shift
     unset BOSUN_VIA_RELAY # what it records is bosun's own, never a message sent as the relay
     phone_live compose "$@"
+    ;;
+  diagnostics)
+    shift
+    unset BOSUN_VIA_RELAY # what it records is bosun's own, never a message sent as the relay
+    phone_live diagnostics "$@"
     ;;
   relay)
     shift

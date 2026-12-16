@@ -667,6 +667,10 @@ code), a retry stops at the first failure that would stop the rest, a save the p
 its answer back, and a failed retry leaves the Mac an `outbox-flush … error=<tag>` Event once per kind an hour.
 Open: reaches the phone with the next TestFlight build; the Mac shows the phone's Events only through the relay's
 own `watch`.
+With it (task:2026-12-16/jwtfnb), Send diagnostics at the bottom of Diagnostics' Status page sends the phone's
+state (iCloud's account, the outbox, the last failed save, the Macs, the versions, the log) to the orchestrator as a
+`phone-diagnostics` event naming a file under the state folder, with Share and Copy when it can't get there. Open:
+it needs a TestFlight build, the relay rebuilt and turned on with `relay on --bundle`, and `bosun update`.
 
 **In review (2026-12-14): a card button on a request handled elsewhere says so** (task:2026-12-14/yfcxr4). A Live
 Activity button on a request already answered at the Mac did nothing: the press was refused and the card left as it

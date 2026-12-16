@@ -195,7 +195,7 @@ final class CommandsTests: XCTestCase {
   }
 
   func testOtherActionsHaveNoInput() {
-    for action in CommandAction.allCases where action != .message && action != .compose {
+    for action in CommandAction.allCases where ![.message, .compose, .diagnostics].contains(action) {
       XCTAssertNil(CommandTable.input(cmd(action, ["text": "hi"])), action.rawValue)
     }
   }
