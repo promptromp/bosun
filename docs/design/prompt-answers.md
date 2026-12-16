@@ -267,7 +267,8 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   config sessions` writes, `lib/settings.py` (what the phone changes) has no such key, and `lib/guard.py` refuses a
   Bash command that sets or exports `BOSUN_RELAXED` (an assignment, `env`, `export`, `declare`), so the
   orchestrator cannot set it for one `bosun launch` either, nor point bosun at another `sessions.yml`
-  (`BOSUN_SESSIONS_FILE`, `BOSUN_CONFIG_DIR`) or write one (`writes_sessions`, as far as it reads a write); a window tmux starts gets none of its caller's environment
+  (`BOSUN_SESSIONS_FILE`, `BOSUN_CONFIG_DIR`) or write it or `bosun.env` (`sets_mine`, `writes_mine`, as far as it
+  reads a write); a window tmux starts gets none of its caller's environment
   anyway, but `BOSUN_PASSTHROUGH_VARS`. A mere mention (a task's title, a `grep`) passes.
 - **How it reaches the hook.** `bosun launch` (`set_agy_relaxed`, `lib/launch/agy.sh`) reads the window's list,
   checks it (`relaxed.py check`: a name that is no family stops the launch) and exports it to `agy` as
