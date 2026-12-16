@@ -1,0 +1,46 @@
+# One shard of the end-to-end smoke suite on macOS (.github/workflows/ci.yml): its first try, `smoke (K of N)`, and
+# its second when the first never got a runner, `smoke (K of N), again` (tools/ci_retry.py). The job checks out
+# the repository with its whole history (the merge group's base, for the selection) before it uses this.
+name: Smoke shard
+description: One shard of tests/smoke.sh on macOS, with the unit tests first when asked.
+inputs:
+  shard:
+    description: K/N, the shard and the shards in all.
+    required: true
+  base:
+    description: The merge group's base commit; empty runs the whole suite.
+    required: false
+    default: ""
+  unit-tests:
+    description: '"true": run every unit test first (nightly and by hand, in the first shard).'
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-uv
+      with:
+        python-version: "3.13"
+    - shell: bash
+      run: uv sync --locked
+    - name: Install tmux
+      shell: bash
+      run: brew install tmux
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    - name: Unit tests
+      if: inputs.unit-tests == 'true'
+      shell: bash
+      run: uv run pytest -n auto
+    - name: End to end
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        SHARD: ${{ inputs.shard }}
+      run: |
+        if [ -n "$BASE" ]; then
+          tests/smoke.sh --changed "$BASE" --shard "$SHARD"
+        else
+          tests/smoke.sh --shard "$SHARD"
+        fi

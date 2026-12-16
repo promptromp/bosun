@@ -20,6 +20,12 @@ on:
 permissions:
   contents: read
 
+# A pull request pushed again stops the run of its earlier push: its clean-mac job holds a macOS runner for 7-10
+# minutes, and those runners are scarce, wanted by the merge queue's groups at the same time.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Which parts of tests/install_e2e.sh the pull request reaches: `run` is false when it reaches none, `parts` the
   # ones to run (with what they need), empty for the whole suite. Not a pull request: the whole suite. Only an

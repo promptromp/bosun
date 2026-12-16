@@ -195,6 +195,17 @@ waits on outreach, a decision or a blocker gets a note instead. It prints, never
 report may still be work. Open: a `produces` link recorded after the PR merged gets the line only from `ledger
 tree`'s hint.
 
+**Done (2026-12-14): a queue run no longer fails for want of a macOS runner.** GitHub gave up 39 macOS jobs in two
+weeks without a runner ("not acquired", after 15-45 minutes): 14 of 31 failed merge-group runs and all 7 failed
+nightlies, each dropping a PR from the queue or holding the release though nothing was tested. CI now tries a job
+that never got a runner once more in the same run (`tools/ci_retry.py`, `docs/development.md` "CI and the merge
+queue"); Swift's CodeQL scan no longer runs on every push to main, and Install stops a superseded PR run. The
+queue's check timeout went from 60 to 90 minutes (the owner's choice), room for a lost job's second try; groups
+built at once stay 5. Seen live on 2026-12-14: a lost smoke shard passed on its second try; with no macOS
+runner for over an hour the second tries of `app` and `phone` were lost too and their checks failed, as before.
+Open: a second try on another pool (Intel macOS) when arm64 has none, not yet probed; `bosun pr-wait --until
+ready` still counts a lost first try's cancelled check as failed.
+
 **Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
 (shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
 Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an

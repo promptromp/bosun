@@ -2,13 +2,16 @@
 # alerts). It was GitHub's default setup, which scanned every language on every pull request: the Swift scan of
 # the menu bar app took 11-17 minutes on a macOS runner even for a pull request that did not touch app/, and every
 # pull request waited for it. Here the languages that need no build (the workflows, the console's JavaScript, the
-# Python) are scanned on every pull request, in about a minute, and Swift on a push to main, weekly, and on a pull
-# request that changes app/ (or this file), the only ones whose Swift alerts can differ from main's.
+# Python) are scanned on every pull request, in about a minute, and Swift weekly, and on a pull request or a push to
+# main that changes app/ (or this file), the only ones whose Swift alerts can differ from main's last scan. Not on
+# every push to main: each merge started a 9-19 minute scan on a macOS runner just as the merge queue's next group
+# wanted those runners, which are scarce (two of three such scans on 2026-12-14 were never given one).
 #
 # The ruleset's rule needs every configuration main has on the pull request too: a pull request without a Swift
 # result shows "1 configuration not found: /language:swift" and cannot merge (#69). So a pull request that does not
 # change app/ gets main's latest Swift result, carried over (its Swift code is main's), in about a minute; one when
-# main has none yet gets the scan.
+# main has none yet gets the scan. A push to main that does not change app/ carries main's last result over to the new
+# head the same way.
 name: CodeQL
 
 on:
@@ -28,8 +31,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Whether the Swift scan has anything to do: always on main and by schedule; on a pull request only when the
-  # app (or this workflow) changed. A diff that cannot be made scans.
+  # Whether the Swift scan has anything to do: always by schedule and by hand; on a pull request or a push to main
+  # only when the app (or this workflow) changed. A diff that cannot be made scans.
   swift-changed:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -48,17 +51,23 @@ jobs:
         id: changed
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.after }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -u
-          if [ "$EVENT" != pull_request ]; then
+          if [ "$EVENT" != pull_request ] && [ "$EVENT" != push ]; then
             echo "scan=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! files=$(git diff --name-only --no-renames "$BASE...$HEAD"); then
+          # A push's range is what it added to main (before..after); a new branch's `before` is all zeros, which
+          # makes no diff, and scans.
+          range="$BASE...$HEAD"
+          if [ "$EVENT" = push ]; then
+            range="$BASE..$HEAD"
+          fi
+          if ! files=$(git diff --name-only --no-renames "$range"); then
             echo "No diff with the base branch: scanning."
             echo "scan=true" >>"$GITHUB_OUTPUT"
             exit 0
