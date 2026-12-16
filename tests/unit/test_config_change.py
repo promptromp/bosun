@@ -216,9 +216,13 @@ class SessionsTest(unittest.TestCase):
 
     def test_refusals(self) -> None:
         for pairs, said in [
-            (["connectors=all"], "only by hand"),
-            (["plugins=x"], "only by hand"),
-            (["relaxed=aws-read"], "only by hand"),
+            (["connectors=all"], "only I set it, by hand"),
+            (["plugins=x"], "only I set it, by hand"),
+            (["relaxed=aws-read"], "only I set it, by hand"),
+            (["permissions=skip"], "permissions widens what the window may do, so only I set it, by hand"),
+            (["permissions="], "only I set it, by hand"),
+            (["allow=make test"], "allow widens what the window may do"),
+            (["unknown=1"], "is not a field.*allow only by hand"),
             (["effort=huge"], "effort must be one of"),
             (["harness=other"], "harness must be one of"),
             (["model=a b"], "cannot be a model"),
