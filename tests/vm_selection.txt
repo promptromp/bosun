@@ -68,6 +68,7 @@ none pyproject.toml
 none uv.lock
 none .secrets.baseline
 none .gitleaks.toml
+none .gitleaksignore
 none .editorconfig
 none .shellcheckrc
 none _typos.toml
