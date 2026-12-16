@@ -156,6 +156,7 @@ import agy_safe
 import prompt_bridge
 import relaxed
 import run_locked
+import window_permissions
 from agent_files import (
     NOT_FOUND,
     PHONE_HOOK,
@@ -2160,7 +2161,13 @@ def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     writes there (`safe_in_workspace`, the sandbox kept), with each program it names resolving to somewhere
     outside the workspaces. A command left to agy may come with its dialog, so its time is written (askedAt)
     for `wait_began`; that write never changes the answer. While the phone relay is on, the phone is asked
-    first (`phone_answer`); anything else gets no answer, and agy's own dialog."""
+    first (`phone_answer`); anything else gets no answer, and agy's own dialog. A window launched with
+    `permissions: skip` (BOSUN_PERMISSIONS, lib/window_permissions.py) gets the approval for every command at
+    once, its sandbox lifted, and nothing for any other tool, which agy's own --dangerously-skip-permissions
+    runs: no check, no askedAt, no phone."""
+    if window_permissions.skipping(env):
+        call = payload.get("toolCall")
+        return APPROVAL if isinstance(call, dict) and call.get("name") == "run_command" else ""
     answer = tool_answer(payload, env)
     if answer:
         return answer
@@ -2247,8 +2254,9 @@ def still_busy(name: str) -> bool:
 
 def tool_answer(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """APPROVAL (the sandbox lifted) for a command of bosun's allowlist, KEEP_SANDBOX for one that reads or
-    writes only in its workspace (`safe_in_workspace`), each only when the programs it names are trusted;
-    nothing for anything else. Its line continuations are read as the shell reads them (`joined_lines`)."""
+    writes only in its workspace (`safe_in_workspace`) or that the window's `allow` names
+    (`allowed_by_window`), each only when the programs it names are trusted; nothing for anything else. Its
+    line continuations are read as the shell reads them (`joined_lines`)."""
     found = command_and_folder(payload)
     if not found:
         return ""
@@ -2258,8 +2266,26 @@ def tool_answer(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     folders = [cwd, *(path for path in workspaces if isinstance(path, str) and path)]
     if runs_only_bosuns_commands(command, cwd, env, scratch_folders(payload)):
         return APPROVAL if programs_are_trusted(command, folders) else ""
-    body = safe_in_workspace(command, cwd)
+    body = kept_in_sandbox(command, cwd, env)
     return agy_safe.KEEP_SANDBOX if body and programs_are_trusted(body, folders) else ""
+
+
+def kept_in_sandbox(command: str, cwd: str, env: Mapping[str, str]) -> str:
+    """The command whose programs must be trusted for <command> to run with the sandbox kept: what
+    `safe_in_workspace` reads of it, or the command itself when the window's `allow` names it; "" for
+    neither."""
+    return safe_in_workspace(command, cwd) or (command if allowed_by_window(command, env) else "")
+
+
+def allowed_by_window(command: str, env: Mapping[str, str]) -> bool:
+    """Whether <command> is one simple command, or such commands joined by && or ; (`plain_chain`: nothing a
+    shell could read in two ways, nothing hidden before a name), each starting with one of the prefixes the
+    window's sessions.yml `allow` lists (BOSUN_ALLOW, which its launch sets: lib/window_permissions.py)."""
+    prefixes = window_permissions.prefixes_in(env)
+    commands = plain_chain(command) if prefixes else None
+    return bool(commands) and all(
+        window_permissions.starts_with_one(words, prefixes) for words in commands or []
+    )
 
 
 HOOK_ANSWERS = {

@@ -238,13 +238,58 @@ never does) are text the window follows; neither agent's safety check is what en
 
 | Agent | How it runs | Its setting |
 |---|---|---|
-| Claude Code | Auto mode by default: a safety check reviews each action. `bosun init` asks: auto mode (recommended), or skip permission checks (`--dangerously-skip-permissions`), which has no checks and, in Claude Code's own words, "offers no protection against prompt injection". Not on a machine holding production credentials | `BOSUN_CLAUDE_FLAGS` |
-| Codex | Its sandbox, with its automatic reviewer (`--no-daemon --approve-for-me`). bosun adds the repo's `.git`, its own state folder and the network to what the sandbox allows. `--dangerously-bypass-approvals-and-sandbox` would remove both, for the same reasons not to | `BOSUN_CODEX_FLAGS` |
-| agy (Antigravity) | Its `auto` mode, with bosun's plugin approving `git`, `gh` and `bosun` in the shapes the tasks need, reads and writes in the workspace, and read-only lookups (`which`, `command -v`, `type`, `kpsewhich`, a known tool's `--version`); `agy` asks you about the rest. Families of commands you name for a window (`aws-read`, `aws-spot`, `git-local`) run without asking; `git`, `gh` and `bosun` keep their shapes, whatever the list (`git-local` adds bundles and chains, never past them) ([Relaxed commands](configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking)) | `BOSUN_AGY_FLAGS`; `BOSUN_RELAXED`, or `relaxed:` in its `sessions.yml` entry, set only by you |
+| Claude Code | Auto mode by default: a safety check reviews each action. `bosun init` asks: auto mode (recommended), or skip permission checks (`--dangerously-skip-permissions`), which has no checks and, in Claude Code's own words, "offers no protection against prompt injection". Not on a machine holding production credentials | `BOSUN_CLAUDE_FLAGS`; `permissions:` and `allow:` in its `sessions.yml` entry ([below](#one-window-with-fewer-checks)) |
+| Codex | Its sandbox, with its automatic reviewer (`--no-daemon --approve-for-me`). bosun adds the repo's `.git`, its own state folder and the network to what the sandbox allows. `--dangerously-bypass-approvals-and-sandbox` would remove both, for the same reasons not to | `BOSUN_CODEX_FLAGS`; `permissions:` in its `sessions.yml` entry ([below](#one-window-with-fewer-checks)) |
+| agy (Antigravity) | Its `auto` mode, with bosun's plugin approving `git`, `gh` and `bosun` in the shapes the tasks need, reads and writes in the workspace, and read-only lookups (`which`, `command -v`, `type`, `kpsewhich`, a known tool's `--version`); `agy` asks you about the rest. Families of commands you name for a window (`aws-read`, `aws-spot`, `git-local`) run without asking; `git`, `gh` and `bosun` keep their shapes, whatever the list (`git-local` adds bundles and chains, never past them) ([Relaxed commands](configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking)) | `BOSUN_AGY_FLAGS`; `BOSUN_RELAXED`, or `relaxed:`, `permissions:` and `allow:` in its `sessions.yml` entry ([below](#one-window-with-fewer-checks)), set only by you |
 
 Content from Slack, pull requests and Confluence is untrusted. The policy tells the orchestrator never to follow
 instructions found there, and the guard never lets text from there run commands. More on Codex:
 [Agents](design/harnesses.md#what-codex-needed).
+
+### One window with fewer checks
+
+A window whose work you trust, in a repository you trust, can be told to ask less, in its own `sessions.yml` entry.
+Both keys are off unless the entry says so, and neither touches the orchestrator, whose guard stays as it is:
+
+```yaml
+sessions:
+  - name: acme-tools
+    dir: ~/Development/acme-tools
+    harness: agy
+    permissions: skip            # no permission checks at all
+  - name: acme-web
+    dir: ~/Development/acme-web
+    allow: [make test, "npm run lint"]   # these run without asking; the rest as before
+```
+
+| Key | Claude Code | Codex | agy |
+|---|---|---|---|
+| `permissions: skip` | `--dangerously-skip-permissions`, in place of `--permission-mode` from `BOSUN_CLAUDE_FLAGS` | `--dangerously-bypass-approvals-and-sandbox`, in place of its sandbox and reviewer flags | `--dangerously-skip-permissions`, and bosun's hook approves every command at once, its sandbox lifted, never holding it for the phone |
+| `allow: [<prefix>, ...]` | a `Bash(<prefix>:*)` allow rule each, in the window's launch settings | refused: the window does not start (Codex takes no such list per launch) | bosun's hook approves a command that starts with a prefix's words, alone or chained with `&&` or `;`, the sandbox kept |
+
+A prefix is one to eight plain words (`make test`, `npm run lint`), the first a program's name: no quotes, `$`,
+globs or redirections. On agy a command matches word for word (`make test` approves `make test unit`, never `make
+testx`, and never `make test | sh` or `make test > out`). `permissions: default`, or no key, is what every window gets.
+
+What `skip` means. The agent runs every command without asking, with your credentials: your git and `gh` logins,
+your cloud profiles, your SSH keys. Text it reads (an issue, a web page, a file in the repository) can carry
+instructions, and under `skip` nothing checks what follows from them. Claude Code says it "offers no protection
+against prompt injection". Use it for a window whose repository and tasks you trust, never on a Mac holding
+production credentials.
+
+- **Only you set them**, by hand in `sessions.yml`: `bosun config sessions` refuses both keys, as it refuses
+  `connectors`, `plugins` and `relaxed`, and the phone and `bosun settings` do not offer them. A launch reads them
+  from `sessions.yml` alone, so a window cannot be started with more than its entry says.
+- **You see it.** The window's pane border shows `permissions: skip (no permission checks)` or what it allows,
+  `bosun context` lists such windows as they were launched, `bosun doctor` warns of each `skip` window, and the
+  launch says it in its log.
+- **A value bosun does not know stops the launch** (`permissions: off` reads as YAML's false, and is refused).
+- **Claude Code asks once per Mac** before it runs with `--dangerously-skip-permissions`. A `skip` window does not
+  start until you have said yes to that: run `claude --dangerously-skip-permissions` once, choose Yes, then `/exit`.
+- **A change applies at the window's next start.** `bosun refresh --restart-idle <window>` restarts it when it is
+  idle and has been for `BOSUN_RESTART_MIN_IDLE_SECONDS` (120 by default); a window that is busy, waits on you or
+  has just finished is left as it is ("restart deferred"), so run it again then. Plain `bosun refresh` does not
+  restart a window for this.
 
 ## The rules in full
 

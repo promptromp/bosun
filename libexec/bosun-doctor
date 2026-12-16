@@ -283,6 +283,43 @@ check_connectors() {
   fi
 }
 
+# Each repo window whose sessions.yml entry widens its permissions (lib/window_permissions.py; docs/permissions.md,
+# "Per-window permissions"): a warning for `permissions: skip`, a line for its `allow`, a failure for a value
+# bosun does not know, which stops its launch. Nothing for a window with the default.
+# Whether window <name>, whose entry widens its permissions, would start: its agent's launch may refuse them
+# (Codex takes no allow list; Claude Code runs skip only once its warning was accepted on this Mac). Asks the
+# launch itself (--fingerprint, which starts nothing), and says a refusal as the launch would.
+starts_with_permissions() { # <name>
+  local said code=0
+  said="$("$BOSUN" launch --fingerprint "$1" </dev/null 2>&1 >/dev/null)" || code=$?
+  [ "$code" = 0 ] && return 0
+  if [ "$code" = "$LAUNCH_REFUSED" ]; then
+    fail "$1: does not start: $(tail -n 1 <<<"$said")"
+  else
+    warn "$1: could not check that it starts with its permissions: $(tail -n 1 <<<"$said")"
+  fi
+  return 1
+}
+
+check_window_permissions() {
+  local name kind found label
+  [ "$SPECS_READ" = 1 ] || return 0
+  while IFS=$'\t' read -r name _ kind _; do
+    [ "$kind" = session ] || continue
+    if ! found="$(python3 "$BOSUN_ROOT/lib/window_permissions.py" --sessions-file "$BOSUN_SESSIONS_FILE" \
+      --window "$name" </dev/null 2>&1)"; then
+      fail "$name: does not start: ${found%%$'\n'*}"
+      continue
+    fi
+    label="$(jq -r .label <<<"$found")"
+    [ -z "$label" ] || starts_with_permissions "$name" || continue
+    case "$(jq -r .mode <<<"$found")" in
+      skip) warn "$name: permissions: skip: its agent runs every command without asking, with your credentials, and a prompt injection meets no check (docs/permissions.md)" ;;
+      *) [ -z "$label" ] || ok "$name: $label (runs these without asking)" ;;
+    esac
+  done <<<"$SPECS"
+}
+
 # One of lib/connectors.py's or lib/plugins.py's doctor lines (<said>: `ok` or `warn`, a tab, the line) as doctor's own; anything
 # else as a warning that <window>'s <what> could not be checked.
 say_window_line() { # <window> <what> <said>
@@ -748,6 +785,8 @@ report() {
   fi
   heading "Connectors (what each window may reach)"
   part check_connectors
+  heading "Permissions (windows that run commands without asking)"
+  part check_window_permissions
   heading "Models and effort"
   part check_models
   heading "Schedule"

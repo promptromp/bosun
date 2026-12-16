@@ -72,6 +72,23 @@ codex_disables() { # <index> <feature>: codex_connector_args from <index> are `-
   [ "${codex_connector_args[$1]-}" = --disable ] && [ "${codex_connector_args[$(($1 + 1))]-}" = "$2" ]
 }
 
+# Sets window_flags to BOSUN_CODEX_FLAGS, as every window gets them; with `permissions: skip` (set_window_permissions,
+# lib/common.sh; docs/permissions.md, "Per-window permissions"), without their approval and sandbox flags and with
+# --dangerously-bypass-approvals-and-sandbox: no reviewer, no sandbox, no question. Codex takes no list of commands
+# a launch could allow, so a window with `allow` does not start rather than start with less than it says.
+# shellcheck disable=SC2154  # set_window_permissions and flags_without (lib/common.sh) set what it reads
+set_window_flags() { # <window>
+  set_window_permissions "$1"
+  [ "${permissions_allow:-[]}" = "[]" ] ||
+    launch_refused "$1" "it has allow: in sessions.yml, and Codex takes no list of commands to allow per window (permissions: skip, or no allow)"
+  # shellcheck disable=SC2206  # the flags are words, on purpose
+  window_flags=($BOSUN_CODEX_FLAGS)
+  [ "$permissions_mode" = skip ] || return 0
+  flags_without "$BOSUN_CODEX_FLAGS" "-a --ask-for-approval -s --sandbox" \
+    "--approve-for-me --full-auto --dangerously-bypass-approvals-and-sandbox"
+  window_flags=(${kept_flags[@]+"${kept_flags[@]}"} --dangerously-bypass-approvals-and-sandbox)
+}
+
 # What Codex's sandbox must let a session reach. It keeps a repo's .git read-only by default, so nothing
 # could be committed; a task also goes through bosun's state, and the network for git and gh; a worktree
 # it makes goes in the window's worktrees folder (worktrees_folder, lib/common.sh; the new-work rule).
@@ -85,8 +102,8 @@ build_agent_args() { # <window> <session name> <model> <effort>
     --arg worktrees "$(worktrees_folder)" '[$state, $logs, $git, $worktrees] | map(select(. != ""))')"
   notify="$(jq -cn --arg bosun "$BOSUN_CMD" --arg window "$1" --arg name "$2" \
     '[$bosun, "hook", "turn-end", "--harness", "codex", "--window", $window, "--conversation", $name]')"
-  # shellcheck disable=SC2206  # the flags are words, on purpose
-  agent_args=($BOSUN_CODEX_FLAGS
+  set_window_flags "$1"
+  agent_args=(${window_flags[@]+"${window_flags[@]}"}
     -c "sandbox_workspace_write.writable_roots=$roots"
     -c "sandbox_workspace_write.network_access=true"
     -c "check_for_update_on_startup=false"

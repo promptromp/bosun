@@ -284,6 +284,10 @@ profile. Claude Code and Codex windows do not read it: their own
 allow rules (`BOSUN_CLAUDE_FLAGS`, `BOSUN_CODEX_FLAGS`) are the way there. More:
 [design/prompt-answers.md](design/prompt-answers.md#relaxed-commands).
 
+For less than a family names, or more: `allow:` in a window's entry lists command prefixes it runs without asking
+(`make test`), on Claude Code and agy, and `permissions: skip` turns the window's permission checks off, on every
+agent. Both are in [Permissions](permissions.md#one-window-with-fewer-checks).
+
 ### Priority: repo windows give way to you
 
 Several repo windows running tests side by side can take every core of the Mac (three, each with a test runner's
