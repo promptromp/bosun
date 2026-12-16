@@ -39,7 +39,8 @@ amended after a run of the real `agy` in the macOS VM (2026-11-11), and approved
   `spend-limit`. `agy`'s transcript store is undocumented (SQLite since 1.0.4); this leaves them out, as for
   Codex.
 - Business accounts. `auto` is offered to personal accounts only; a business account would need
-  `--dangerously-skip-permissions`, which this does not offer.
+  `--dangerously-skip-permissions` on every window. bosun gives it only to a window whose `sessions.yml` entry says
+  `permissions: skip` ([Permissions](../permissions.md#one-window-with-fewer-checks)), never as the default.
 - OpenCode, Copilot CLI, and a generic ACP adapter.
 
 ## Anti-goals

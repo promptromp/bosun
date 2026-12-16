@@ -946,7 +946,9 @@ a command (none, `auto_approve` with and without `BypassSandbox`, `allow`), and 
 with `BOSUN_SANDBOX_AGY_ONLY=waits`, only a probe of how long `agy` lets bosun's hook wait and what each answer does
 after a wait (the `wait-*` facts, about 40 minutes); with `BOSUN_SANDBOX_AGY_ONLY=gitlocal`, only a probe of the
 `git-local` family on real `agy`: a chain that bundles the repository into the conversation's scratch folder, its
-verify, and a bundle outside both places, which bosun leaves to `agy`.
+verify, and a bundle outside both places, which bosun leaves to `agy`; with `BOSUN_SANDBOX_AGY_ONLY=permissions`,
+only a probe of a window's permissions: `allow: [date]` in its sessions.yml entry, then `permissions: skip`, which
+starts `agy` with `--dangerously-skip-permissions` (that it still starts unattended, and still runs bosun's hook).
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:
