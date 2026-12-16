@@ -906,7 +906,8 @@ class RealSplitTest(unittest.TestCase):
         shards = sh.split(self.sections, ids, self.weights, 3)
         owned = [i for s in shards for i in s.own if i not in sh.EVERY_SHARD]
         self.assertCountEqual(owned, [i for i in ids if i not in sh.EVERY_SHARD])
-        whole = sum(self.weights.get(i, 0) for i in ids)
+        median = round(statistics.median(self.weights.values()))  # what split counts an unlisted section as
+        whole = sum(self.weights.get(i, median) for i in ids)
         self.assertLess(max(s.seconds for s in shards), whole * 0.36, [s.seconds for s in shards])
 
 
