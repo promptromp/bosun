@@ -130,7 +130,7 @@ phone_words() { # <args...>
 }
 
 # allow|deny <ask id> --quote '<my words>', pick <ask id> --option '<label>' --quote '<my words>': the
-# orchestrator's answer in its chat, which what it types is bosun's own, never the phone's.
+# orchestrator's answer in its chat. What it types is bosun's own, never the phone's.
 on_my_words() { # <allow|deny|pick> <args...>
   if [ "$1" = pick ]; then
     [ $# -eq 6 ] && [ "$3" = --option ] && [ "$5" = --quote ] && [ "${2:0:1}" != - ] ||
