@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
 import agy_index
 import agy_state
+import prompt_bridge
 import run_locked
 from screen_text import SGR
 
@@ -561,6 +562,38 @@ class BusyWindowTest(AdapterCase):
         agy_state.write_status("repo-a", askedAt=2000, lastSaid="hello")
         agy_state.launched("repo-a", "1.5.24")
         self.assertEqual(agy_state.read_status("repo-a"), {"lastSaid": "hello", "version": "1.5.24"})
+
+    def test_a_running_command_with_a_message_queued_is_busy(self) -> None:
+        """agy's "Running command..." with my next message queued under it is a turn at work, no wait
+        (task:2026-12-16/5x1t6d): nothing on it is a dialog, and no hook holds the command."""
+        self.window(48, "repo-a", "busy")
+        self.screens["%48"] = plain("queued")
+        entry = agy_state.record(48)
+        assert entry is not None
+        self.assertEqual(entry["status"], "busy")
+        self.assertNotIn("waitingFor", entry)
+
+    def test_a_command_held_for_the_phone_waits_at_the_phone(self) -> None:
+        """While bosun's PreToolUse hook holds a command for the phone, agy waits on the hook and its screen
+        says "Running command..." though the command has not started: waiting, at the phone, since the
+        hook asked; the screen is not read."""
+        self.window(49, "repo-a", "busy")
+        self.screens["%49"] = plain("queued")
+        prompt_bridge.request(self.state, "repo-a", "call_1", "id-repo-a", "run_command", {"started": 2000})
+        agy_state.write_status("repo-a", askedAt=2000, deciding={"window": "repo-a", "key": "call_1"})
+        entry = agy_state.record(49)
+        assert entry is not None
+        self.assertEqual(
+            (entry["status"], entry["statusUpdatedAt"], entry["waitingFor"]),
+            ("waiting", 2000, agent_files.PHONE_HOOK),
+        )
+        self.assertEqual(agent_files.waits_at(entry), agent_files.PHONE_HOOK_WORDS)
+        self.assertEqual(self.captured, [])
+        prompt_bridge.clear(self.state, "repo-a", "call_1")  # the phone answered: the command runs
+        entry = agy_state.record(49)
+        assert entry is not None
+        self.assertEqual(entry["status"], "busy")
+        self.assertNotIn("waitingFor", entry)
 
     def test_a_busy_window_that_is_still_working_is_busy(self) -> None:
         self.window(44, "repo-a", "busy")
