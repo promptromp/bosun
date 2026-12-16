@@ -192,3 +192,30 @@ def test_what_it_refuses(state: Path, argv: list[str], raw: str, code: int, erro
     assert error in (result.error or "")
     assert not (state / "phone-diagnostics").exists()
     assert result.json()["exit"] == code
+
+
+class Refused(Sent):
+    def __call__(self, window: str, text: str) -> bool:
+        super().__call__(window, text)
+        return False
+
+
+@pytest.mark.parametrize(
+    ("env", "sent"),
+    [
+        (OFF, Refused()),  # the message not taken
+        ({"BOSUN_EVENTS_ENABLED": "0"}, Sent()),  # no orchestrator to tell
+    ],
+)
+def test_kept_but_not_told_is_exit_5(state: Path, env: dict[str, str], sent: Sent) -> None:
+    result = send(state, env=env, sent=sent)
+    assert result.exit == phone_diagnostics.NOT_TOLD
+    assert result.file and Path(result.file).exists()
+    assert "could not be told" in (result.error or "")
+
+
+def test_an_event_that_cannot_be_queued_is_exit_5(state: Path) -> None:
+    (state / "events").write_text("not a folder")
+    result = send(state)
+    assert result.exit == phone_diagnostics.NOT_TOLD
+    assert result.file and Path(result.file).exists()

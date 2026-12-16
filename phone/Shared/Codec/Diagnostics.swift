@@ -124,6 +124,9 @@ enum DiagnosticsSend {
   static let copyTitle = "Copy diagnostics"
   /// How long the button waits for a Mac to take the command before it offers to share or copy instead.
   static let claimWait: TimeInterval = 120
+  /// How long a claimed command may run before the phone gives up on it: the relay's own limit, and a minute for
+  /// its result to come back.
+  static let finishWait: TimeInterval = claimWait + RelayEngine.commandTimeout + 60
 
   /// Where a send stands, and the text it sent or offers to share or copy.
   struct Progress: Equatable, Sendable {
@@ -164,6 +167,8 @@ enum DiagnosticsSend {
       return .failed(reason: "\(mac) didn't take them: \(words).")
     case .requested where waited >= claimWait:
       return .failed(reason: "\(mac) hasn't picked them up yet; its relay may be off or asleep.")
+    case .running where waited >= finishWait:
+      return .failed(reason: "\(mac) took them but hasn't said how it went.")
     case .requested, .running: return .waiting(mac: mac)
     }
   }

@@ -77,7 +77,9 @@ extension PhoneModel {
 
   /// What the Status pane shows, iCloud's account read again (within a timeout), and the rest of the phone's state.
   func diagnosticsBundle() async -> DiagnosticsBundle {
-    let account = await withTimeout(10) { await PhoneCloud.accountStatus() } ?? "no answer within 10 s"
+    let account =
+      AppMode.demo
+      ? "demo" : await withTimeout(10) { await PhoneCloud.accountStatus() } ?? "no answer within 10 s"
     var rows = status.map { DiagnosticsBundle.Row(name: $0.0, value: $0.1) }
     rows.removeAll { $0.name == "cloudKitAccount" }
     rows.insert(.init(name: "cloudKitAccount", value: account), at: 0)

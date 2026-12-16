@@ -8,7 +8,8 @@ diagnostics/<record>.json, its strings redacted (the newest KEEP files stay), an
 told: a `phone-diagnostics` event with events on, else a phone message to its window. It is what the phone
 saw, never my words: it approves nothing. A retry of the same record keeps the file it has and tells
 nobody again. It prints one JSON object on every exit: {exit, file, repeat, error}. Exit 0: kept; 2:
-usage; 4: refused (not a JSON object, or over BYTE_LIMIT)."""
+usage; 4: refused (not a JSON object, or over BYTE_LIMIT); 5: kept, but the orchestrator could not be
+told (its event not queued, or with events off no window or the message not taken)."""
 
 from __future__ import annotations
 
@@ -22,13 +23,14 @@ from pathlib import Path
 from typing import Any
 
 import event_model
-import ledger
+import events
 import redact
 
 
 OK = 0
 USAGE = 2
 REFUSED = 4
+NOT_TOLD = 5
 FOLDER = "phone-diagnostics"
 # The most the bundle may take (the phone sends at most 48,000 bytes: `DiagnosticsBundle.byteLimit`).
 BYTE_LIMIT = 64_000
@@ -171,12 +173,18 @@ def message(path: Path, line: str) -> str:
     )
 
 
-def _tell(path: Path, line: str, env: Mapping[str, str], deliver: Deliver) -> None:
+def _tell(state_dir: Path, path: Path, line: str, env: Mapping[str, str], deliver: Deliver) -> bool:
+    """Whether the orchestrator was told: the event queued (not `ledger.emit`, which only warns when it
+    cannot), or with events off the message taken."""
     window = env.get("BOSUN_ORCHESTRATOR") or ""
     if env.get("BOSUN_EVENTS_ENABLED") == "1":
-        ledger.emit(EVENT, window=window, summary=line, detail=f"file {path}")
-    elif window:
-        deliver(window, message(path, line))
+        try:
+            event = event_model.new_event(EVENT, window=window, summary=line, detail=f"file {path}")
+            events.append(state_dir, event)
+        except (OSError, event_model.EventsError):
+            return False
+        return True
+    return bool(window) and deliver(window, message(path, line))
 
 
 def write(
@@ -190,8 +198,8 @@ def write(
     kept = redacted(bundle)
     _keep(path, kept)
     prune(path.parent)
-    ledger.configure(state_dir, events_enabled=env.get("BOSUN_EVENTS_ENABLED") == "1")
-    _tell(path, headline(kept), env, deliver)
+    if not _tell(state_dir, path, headline(kept), env, deliver):
+        return Result(NOT_TOLD, file=str(path), error="kept, but the orchestrator could not be told")
     return Result(OK, file=str(path))
 
 

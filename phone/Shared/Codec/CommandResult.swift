@@ -56,6 +56,7 @@ enum CommandResult {
   private static func knownMeaning(_ action: CommandAction, _ code: Int32) -> String? {
     switch (action, code) {
     case (.diagnostics, 4): return "bosun refused the diagnostics"
+    case (.diagnostics, 5): return "kept on the Mac, but its orchestrator couldn't be told"
     case (.message, 1): return "not delivered: the window is busy, waiting for you, or gone"
     case (.refresh, 3): return "a window is waiting for you or being typed in; try again later"
     case (.refresh, 4):

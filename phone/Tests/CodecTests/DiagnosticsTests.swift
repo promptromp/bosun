@@ -98,7 +98,10 @@ final class DiagnosticsTests: XCTestCase {
       XCTFail("a command nobody claimed in time fails")
     }
     command.state = .running
-    XCTAssertEqual(DiagnosticsSend.state(of: command, mac: "work", waited: 500), .waiting(mac: "work"))
+    XCTAssertEqual(DiagnosticsSend.state(of: command, mac: "work", waited: 200), .waiting(mac: "work"))
+    XCTAssertTrue(
+      DiagnosticsSend.offersFallback(DiagnosticsSend.state(of: command, mac: "work", waited: 300)),
+      "a claimed command that never finishes ends, with Share and Copy")
     command.state = .done
     XCTAssertEqual(DiagnosticsSend.state(of: command, mac: "work", waited: 5), .delivered(mac: "work"))
     command.state = .failed

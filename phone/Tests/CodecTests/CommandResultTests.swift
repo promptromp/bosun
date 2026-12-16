@@ -35,6 +35,10 @@ final class CommandResultTests: XCTestCase {
     XCTAssertEqual(
       CommandResult.failure(.message, run(2, "x")), "bosun refused the command's arguments (exit 2)")
     XCTAssertEqual(CommandResult.failure(.refresh, run(1, "x")), "bosun's refresh failed (exit 1)")
+    XCTAssertEqual(CommandResult.failure(.diagnostics, run(4, "x")), "bosun refused the diagnostics (exit 4)")
+    XCTAssertEqual(
+      CommandResult.failure(.diagnostics, run(5, "x")),
+      "kept on the Mac, but its orchestrator couldn't be told (exit 5)")
   }
 
   func testARunWithoutAnExitKeepsTheRunnersOwnWords() {

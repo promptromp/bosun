@@ -63,7 +63,7 @@
 #           the orchestrator told: a phone-diagnostics event, or with events off a phone message to its window.
 #           What the phone saw, never my words: it approves nothing. A retry of the same record tells nobody again.
 #           Always one JSON object: {exit, file, repeat, error}. Exit 0: kept; 2: usage; 4: the bundle refused
-#           (not a JSON object, or too big).
+#           (not a JSON object, or too big); 5: kept, but the orchestrator could not be told.
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
 #           signature whole) and placed at ~/.local/share/bosun-relay/BosunRelay.app, a warning when it is not
