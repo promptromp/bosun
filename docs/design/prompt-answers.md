@@ -172,9 +172,10 @@ prompt shows. Their windows stay "Needs you at the Mac", as the ask requires.
   (`text_as_prompt`, fact 11).
 - **What `phone answer` does with it.** The plan is unchanged up to the steps: the lock, the ask found by id, the
   label or text checked. When `decide.waiting` is true, the step is `Decide(...)`, not `Press(...)`: it writes the
-  answer file and waits up to 5 s for `.taken`. With none it takes the answer back (renamed to `.withdrawn`); if the
-  hook took it first, the receipt says so and it is answered. Taken back, nothing was answered: exit 3 with reason
-  `gone` and `partial` false. The relay never retries.
+  answer file and waits up to 20 s for `.taken` (`HAND_OVER`; 5 s until task:2026-12-16/mdv5kr, when an `agy` hook
+  at the window's lowered priority, on a Mac loaded by xelatex, took longer, and every Allow came back `gone`). With
+  none it takes the answer back (renamed to `.withdrawn`); if the hook took it first, the receipt says so and it is
+  answered. Taken back, nothing was answered: exit 3 with reason `gone` and `partial` false. The relay never retries.
   With no live hook, the keys path runs as today, its check now B's.
 
 ### The fallback check (B)
@@ -321,10 +322,16 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
 - **How long.** At most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (900 by default, 15 minutes: decided 2026-12-16), and
   never past the plugin's own timeout less a minute: the plugin's PreToolUse handler now has a timeout of an hour
   (`TOOL_HOOK_TIMEOUT_SECONDS`) and passes it to the hook as `BOSUN_HOOK_TIMEOUT`. The relay off, the wait is 0 and nothing changes.
-- **The window reads waiting** while the request's heartbeat is fresh (`agy_state.settle` asks
+- **The window reads waiting** while a request's heartbeat is fresh (`agy_state.settle` asks
   `agy_asks.hook_waits`), though `agy`'s own status says busy and its screen shows the command running. The
-  status file names the request (`deciding`), and the phone's report gets the card from `agy`'s ask reader
-  (`Profile.asks`, `agy_asks.READER`): "<window> asks to run a command", the command, Allow and Deny.
+  status file names the window's folder of requests (`deciding`), and any live request of the conversation
+  there counts. The note used to name one hook's request and be cleared when that hook ended, and hooks write
+  the file unlocked, so a hook ending, or two waiting at once, could leave a live request unnamed. Now the
+  note stays when a hook ends, says nothing when no request is live, and the waiting hook's heartbeat puts it
+  back if a write took it away (task:2026-12-16/mdv5kr, where the cause turned out to be the report's window
+  read running out of time: [phone-relay.md](phone-relay.md), "Asks"). The phone's report
+  gets the card from `agy`'s ask reader (`Profile.asks`, `agy_asks.READER`), the oldest live request when two
+  wait: "<window> asks to run a command", the command, Allow and Deny.
 - **What the wait is called.** `agy` 1.5.32 shows "Running command... <time>" through the whole wait, though the
   command has not started (`agy`'s only child is bosun's hook), so the plain "waiting at a permission prompt or
   question" read as a false alarm on 2026-12-16 (task:2026-12-16/5x1t6d). The record a hook wait makes says

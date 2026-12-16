@@ -270,16 +270,29 @@ class ReadAskTest(unittest.TestCase):
 
     def test_hook_waits_reads_the_status_files_note(self) -> None:
         self.request()
-        note = {"window": WINDOW, "key": KEY}
+        note = {"window": WINDOW}
         self.assertTrue(agy_asks.hook_waits(self.state, note, SESSION))
+        older = {"window": WINDOW, "key": "call_none"}  # an older hook's note, its key read no more
+        self.assertTrue(agy_asks.hook_waits(self.state, older, SESSION))
         for deciding, session in (
             (note, "another"),
             (None, SESSION),
-            ({"window": WINDOW, "key": "../x"}, SESSION),
-            ({"window": WINDOW, "key": "call_none"}, SESSION),
+            ({"window": ""}, SESSION),
+            ({"window": "other-window"}, SESSION),
         ):
             with self.subTest(deciding=deciding, session=session):
                 self.assertFalse(agy_asks.hook_waits(self.state, deciding, session))
+
+    def test_a_hook_that_ended_does_not_hide_one_that_still_waits(self) -> None:
+        # two hooks of one window: the first answered and gone, the second still waits
+        self.request("call_1", "kpsewhich article.cls", started=1_700_000_008_000)
+        self.request("call_2", "fc-list : family", started=1_700_000_009_000)
+        prompt_bridge.clear(self.state, WINDOW, "call_1")
+        self.assertTrue(agy_asks.hook_waits(self.state, {"window": WINDOW}, SESSION))
+        ask = agy_asks.read_ask(self.agent, self.state, WINDOW)
+        self.assertEqual((ask.key, ask.body) if ask else None, ("call_2", "fc-list : family"))
+        prompt_bridge.clear(self.state, WINDOW, "call_2")
+        self.assertFalse(agy_asks.hook_waits(self.state, {"window": WINDOW}, SESSION))
 
 
 if __name__ == "__main__":

@@ -1,11 +1,13 @@
 """lib/phone_live.py: the live facts behind `bosun phone report`: idle time, the slow cache, the windows."""
 
 import json
+import re
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import phone_answer
 import phone_live
 import pytest
 import update_lookup
@@ -189,18 +191,32 @@ def test_dialog_key_follows_the_status_time_when_there_is_one() -> None:
     assert ask.started == datetime.fromtimestamp(1_796_400_000, UTC)
 
 
-def test_sessions_failing_or_garbage_is_no_windows() -> None:
+def test_sessions_failing_or_garbage_is_never_no_windows() -> None:
+    # task:2026-12-16/mdv5kr: a loaded Mac's sessions read ran past its time; read as no windows, the report
+    # closed the phone's card and the answer said gone of an ask its hook still held
     def raising(_argv: list[str]) -> str:
         raise OSError("gone")
 
     def slow(_argv: list[str]) -> str:
-        raise subprocess.TimeoutExpired("bosun", 10)
+        raise subprocess.TimeoutExpired("bosun", 20)
 
-    assert phone_live.sessions(raising, "bosun") == []
-    assert phone_live.sessions(slow, "bosun") == []
-    assert phone_live.sessions(lambda _a: "not json", "bosun") == []
-    assert phone_live.sessions(lambda _a: '{"a": 1}', "bosun") == []
+    for run, why in (
+        (raising, "could not be read (OSError)"),
+        (slow, "took over 20 s"),
+        (lambda _a: "", "could not be read (JSONDecodeError)"),
+        (lambda _a: "not json", "could not be read (JSONDecodeError)"),
+        (lambda _a: '{"a": 1}', "printed no list"),
+    ):
+        with pytest.raises(phone_answer.WindowsUnread, match=re.escape(why)):
+            phone_live.sessions(run, "bosun")
+    assert phone_live.sessions(lambda _a: "[]", "bosun") == []
     assert phone_live.sessions(lambda _a: '[{"name": "a"}, 3]', "bosun") == [{"name": "a"}]
+
+
+def test_the_windows_get_longer_than_other_reads() -> None:
+    assert phone_live.seconds_for(["bosun", "sessions", "--json"]) == phone_live.SESSIONS_SECONDS
+    assert phone_live.seconds_for(["ioreg", "-c", "IOHIDSystem"]) == phone_live.COMMAND_SECONDS
+    assert phone_live.COMMAND_SECONDS < phone_live.SESSIONS_SECONDS < 30  # the relay's report timeout
 
 
 def test_bosun_version_without_git_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -211,13 +227,28 @@ def test_bosun_version_without_git_is_empty(monkeypatch: pytest.MonkeyPatch) -> 
     assert phone_live.bosun_version() == ""
 
 
-def test_facts_survive_a_failing_sessions_command(tmp_path: Path) -> None:
+def test_facts_survive_failing_reads_but_the_windows(tmp_path: Path) -> None:
     def run(argv: list[str]) -> str:
+        if argv[1:] == phone_live.SESSIONS:
+            return "[]"
         raise OSError("nothing runs")
 
     env = {"BOSUN_STATE_DIR": str(tmp_path)}
     found = phone_live.facts(env, NOW, run=run, spawn=lambda: None)
     assert found.windows == () and found.running is False and found.idle_seconds is None
+
+
+def test_a_report_without_its_windows_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unread(*_args: Any, **_kwargs: Any) -> Any:
+        raise phone_answer.WindowsUnread("bosun sessions --json took over 20 s")
+
+    monkeypatch.setenv("BOSUN_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(phone_live, "facts", unread)
+    assert phone_live.main(["report", "--json"]) == 1
+    out = capsys.readouterr()
+    assert out.out == "" and "took over 20 s" in out.err  # no report: the relay keeps its asks open
 
 
 def test_wake_password_only_with_bosun_wake(tmp_path: Path) -> None:
@@ -229,9 +260,13 @@ def test_wake_password_only_with_bosun_wake(tmp_path: Path) -> None:
     assert phone_live.wake_set({"BOSUN_WAKE": "1"}) and not phone_live.wake_set({"BOSUN_WAKE": "0"})
     assert not phone_live.wake_set({})
     env = {"BOSUN_STATE_DIR": str(tmp_path), "BOSUN_WAKE": "0"}
-    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_locked is None
+    assert phone_live.facts(env, NOW, run=_no_windows, spawn=lambda: None).wake_locked is None
     env["BOSUN_WAKE"] = "1"
-    assert phone_live.facts(env, NOW, run=lambda _a: "", spawn=lambda: None).wake_locked is True
+    assert phone_live.facts(env, NOW, run=_no_windows, spawn=lambda: None).wake_locked is True
+
+
+def _no_windows(argv: list[str]) -> str:
+    return "[]" if argv[1:] == phone_live.SESSIONS else ""
 
 
 def _claude_window(name: str = "w", status: str = "idle") -> dict[str, Any]:

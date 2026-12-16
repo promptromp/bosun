@@ -119,11 +119,13 @@ def answer_of(decision: Decision | None) -> str:
 @dataclass
 class Waiting:
     """The hook's ports while it waits (prompt_bridge.HookPorts): <still_asked> says whether the call still
-    waits (the turn not ended, agy still there)."""
+    waits (the turn not ended, agy still there); <beat> runs at each heartbeat (agy_state puts the window's
+    note back there, if another hook's write lost it)."""
 
     state: Path
     call: Call
     still_asked: Callable[[], bool]
+    beat: Callable[[], None] = lambda: None
 
     def now(self) -> float:
         return time.monotonic()
@@ -141,6 +143,7 @@ class Waiting:
 
     def touch(self) -> None:
         prompt_bridge.touch(self.state, self.call.window, self.call.key)
+        self.beat()
 
 
 def asked(ports: Waiting, seconds: float, asked_at: int) -> str:
@@ -320,14 +323,15 @@ def why_at_mac(ask: Ask) -> str:
 
 
 def hook_waits(state: Path, deciding: Any, session: str) -> bool:
-    """Whether the hook <deciding> names ({"window", "key"}, from the window's status file) still waits at
-    its request: what makes a busy window read waiting while no dialog is on its screen."""
+    """Whether a hook of <session> still waits at a request in the window <deciding> names ({"window"}, from
+    the window's status file): what makes a busy window read waiting while no dialog is on its screen. Any
+    live request counts, not only the last hook's, so that one hook's end never hides another's card."""
     if not isinstance(deciding, Mapping) or not session:
         return False
-    window, key = deciding.get("window"), deciding.get("key")
-    if not isinstance(window, str) or not isinstance(key, str) or not prompt_bridge.KEY.match(key):
+    window = deciding.get("window")
+    if not isinstance(window, str) or not window:
         return False
-    return prompt_bridge.waiting(state, window, key, session)
+    return any(True for _ in live_requests(state, window, session))
 
 
 KEYS = AnswerKeys(

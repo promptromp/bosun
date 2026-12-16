@@ -77,20 +77,29 @@ TAKES_INPUT = ("idle", "busy", "shell")  # agent_takes_input in lib/agents.sh
 UPDATE_EVERY = timedelta(hours=6)
 WAKE_EVERY = timedelta(minutes=10)
 COMMAND_SECONDS = 10
+# `bosun sessions --json`: about 3 s on a quiet Mac, past COMMAND_SECONDS on a loaded one (load average 38, on
+# 2026-12-16), which read as no windows; under the relay's 30 s kill of the report (RelayEngine.reportTimeout)
+SESSIONS_SECONDS = 20
+SESSIONS = ["sessions", "--json"]
 NANOSECONDS = 1e9
 IDLE = re.compile(r'"HIDIdleTime"\s*=\s*(\d+)')
 
 Run = Callable[[list[str]], str]
 
 
-def run_command(argv: list[str], timeout: float = COMMAND_SECONDS) -> str:
+def seconds_for(argv: list[str]) -> float:
+    """How long a read may take: SESSIONS_SECONDS for the windows, COMMAND_SECONDS for anything else."""
+    return float(SESSIONS_SECONDS if argv[1:] == SESSIONS else COMMAND_SECONDS)
+
+
+def run_command(argv: list[str], timeout: float | None = None) -> str:
     """<argv>'s output, no terminal for its input; OSError or TimeoutExpired when it cannot be had."""
     done = subprocess.run(  # our own read-only commands, no shell
         argv,
         capture_output=True,
         text=True,
         errors="replace",
-        timeout=timeout,
+        timeout=seconds_for(argv) if timeout is None else timeout,
         stdin=subprocess.DEVNULL,
         check=False,
     )
@@ -496,12 +505,20 @@ def watch_folders(entries: Sequence[Mapping[str, Any]], state_dir: Path) -> tupl
 
 
 def sessions(run: Run, bosun: str) -> list[Mapping[str, Any]]:
-    """`bosun sessions --json`'s windows; none when it cannot be had or is no list (the report goes on)."""
+    """`bosun sessions --json`'s windows. WindowsUnread when they cannot be had (a failure, a timeout, no
+    list): never none, since the report's no asks closed the phone's cards and the answer's said gone of an
+    ask that still waited (task:2026-12-16/mdv5kr). The report fails then, and the relay keeps what it had."""
     try:
-        found = json.loads(run([bosun, "sessions", "--json"]) or "[]")
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return []
-    return [entry for entry in found if isinstance(entry, Mapping)] if isinstance(found, list) else []
+        found = json.loads(run([bosun, *SESSIONS]))
+    except subprocess.TimeoutExpired as error:
+        raise phone_answer.WindowsUnread(f"bosun sessions --json took over {error.timeout:.0f} s") from error
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        raise phone_answer.WindowsUnread(
+            f"bosun sessions --json could not be read ({type(error).__name__})"
+        ) from error
+    if not isinstance(found, list):
+        raise phone_answer.WindowsUnread("bosun sessions --json printed no list")
+    return [entry for entry in found if isinstance(entry, Mapping)]
 
 
 REPO_WINDOW_KINDS = frozenset({"session", "extra"})  # `bosun sessions --json`'s kinds of a repo window
@@ -576,7 +593,7 @@ class LivePorts:
     def command_seconds(self, argv: list[str]) -> float:
         """How long a read may take: COMMAND_SECONDS, never past the answer's whole budget (TOTAL_SECONDS);
         TimeoutExpired once nothing is left, which ends the answer (exit 3) before the relay's kill would."""
-        left = min(float(COMMAND_SECONDS), self.deadline - time.monotonic())
+        left = min(seconds_for(argv), self.deadline - time.monotonic())
         if left <= 0:
             raise subprocess.TimeoutExpired(argv, 0)
         return left
@@ -844,6 +861,17 @@ def diagnostics_command(env: Mapping[str, str], argv: Sequence[str]) -> int:
     return result.exit
 
 
+def report_command(env: Mapping[str, str], now: datetime) -> int:
+    """`bosun phone report`: exit 1, and no report, when the windows could not be read, rather than a report
+    with no windows (the relay keeps what it had)."""
+    try:
+        print(report_text(phone_report.report(facts(env, now))))
+    except phone_answer.WindowsUnread as error:
+        print(f"bosun phone report: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 # The relay's commands, which print one JSON object on every exit (their own arguments, never argparse's).
 RELAY_COMMANDS = {"compose": compose_command, "diagnostics": diagnostics_command}
 
@@ -854,8 +882,7 @@ def main(argv: Sequence[str]) -> int:
     args = build_parser().parse_args(list(argv))
     now = datetime.now(UTC)
     if args.command == "report":
-        print(report_text(phone_report.report(facts(os.environ, now))))
-        return 0
+        return report_command(os.environ, now)
     if args.command == "answer":
         return answer_command(os.environ, args)
     state_dir = Path(os.environ["BOSUN_STATE_DIR"])
