@@ -301,6 +301,12 @@ sandbox.
     false or without `overwrite`, shows none, and then a write outside the workspace and the network both went
     through: in Default mode there is no sandbox to keep. So these checks stand on their own, never on the
     sandbox. Whether `BypassSandbox` false keeps Auto mode's sandbox needs a signed-in run.
+- **A command it leaves to `agy`, with the phone relay on** (plugin 1.1.0, decided 2026-12-15). The hook asks
+  the phone first and holds the command, the window reading `waiting`, for at most `BOSUN_PHONE_HOOK_WAIT_SECONDS`;
+  Allow runs it once, its sandbox kept where it has one, Deny refuses it, and anything else leaves `agy`'s own
+  dialog. So the plugin's PreToolUse handler has a timeout of an hour, its others stay at 30 s. The design, and
+  what the live run saw `agy` do after each held answer, are in
+  [prompt-answers.md, "agy's prompts on the phone"](prompt-answers.md#agys-prompts-on-the-phone).
 - **Trust.** Each launch passes the folder, as given, in `--settings` (`trustedWorkspaces`), so the trust
   screen never shows and `agy`'s settings are never written. `agy` compares the folder as given, not its
   resolved path, and a trusted folder does not cover the folders under it. `bosun trust` has nothing to do for
@@ -423,7 +429,9 @@ window on `agy`.
   - a dialog (in default mode, from `--settings`): `waiting`; its third choice would save to `agy`'s
     settings.json, so it was cancelled with Esc, which leaves `Interrupted` too;
   - typed text is read as typed, a queued message as busy, a background task's footer as `shell`;
-  - a hook past its timeout (2 s, against a sleep of 8) is killed, and its tool fails: a refusal;
+  - a hook past its timeout (2 s, against a sleep of 8) is killed, and its tool fails: a refusal (1.5.32, the
+    live run of 2026-12-16: killed, and `agy` shows its own dialog instead, as 1.5.25's notes say: a hook's
+    timeout or error fails open; and Esc while a hook waits ends the hook too);
   - each `run_command` starts a shell of its own (no variable or function carries over);
   - a resume by id keeps the conversation and fires no SessionStart; an unknown id is "not found, ignoring
     --conversation flag" in `agy`'s log, a new conversation whose SessionStart fires, which bosun's hook

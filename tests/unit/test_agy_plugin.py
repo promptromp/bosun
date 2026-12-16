@@ -13,15 +13,17 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
+import agy_asks
 import agy_index
 import agy_safe
 import agy_state
+import prompt_bridge
 import relaxed
 
 
@@ -62,9 +64,15 @@ class PluginFilesTest(unittest.TestCase):
         self.assertEqual(list(hooks), ["bosun"])
         self.assertEqual(set(hooks["bosun"]), set(agy_state.HOOKS.events))
         self.assertEqual(hooks["bosun"]["PreToolUse"][0]["matcher"], "run_command")
-        for _event, handler in handlers():
+        for event, handler in handlers():
             self.assertEqual(handler["type"], "command")
-            self.assertEqual(handler["timeout"], 30)
+            if event == "PreToolUse":  # it may hold a command for the phone (lib/agy_asks.py)
+                timeout = agy_state.TOOL_HOOK_TIMEOUT_SECONDS
+                self.assertEqual(handler["timeout"], timeout)
+                self.assertIn(f"; BOSUN_HOOK_TIMEOUT={timeout} exec ", handler["command"])
+            else:
+                self.assertEqual(handler["timeout"], 30)
+                self.assertNotIn("BOSUN_HOOK_TIMEOUT", handler["command"])
 
     def test_every_hook_is_silent_outside_a_bosun_window(self) -> None:
         self.assertEqual(len(handlers()), 4)
@@ -1331,6 +1339,109 @@ class PreToolUseTest(HookCase):
         self.assertEqual(self.answer("PreToolUse", body), "")
         self.assertEqual(self.answer("PreToolUse", {"toolCall": "git status"}), "")
         self.assertEqual(self.answer("PreToolUse", {}), "")
+
+
+class PhoneAskTest(HookCase):
+    """A command bosun's checks leave to agy, asked of the phone first while the relay is on
+    (lib/agy_asks.py): the window reads waiting while the hook waits, and only the phone's yes approves."""
+
+    PHONE: ClassVar[dict[str, str]] = {"BOSUN_PHONE_HOOK_WAIT": "300", "BOSUN_HOOK_TIMEOUT": "3600"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.state = self.root / "state"
+        self.waits: list[tuple[str, Any]] = []  # (what settle said, deciding) at each wait
+        self.decision: agent_files.Decision | None = agent_files.Decision("yes")
+        agy_state.write_status("repo-conv", status="busy", statusUpdatedAt=1000, conversationId=CONVERSATION)
+        patcher = mock.patch.object(prompt_bridge, "wait", self.wait)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def wait(self, ports: agy_asks.Waiting, seconds: float) -> agent_files.Decision | None:
+        status = agy_state.read_status("repo-conv")
+        self.waits.append((agy_state.settle("repo-conv", status)[0], status.get("deciding")))
+        self.assertEqual((ports.call.window, ports.call.session, seconds), ("repo", CONVERSATION, 300.0))
+        self.assertTrue(ports.still_asked())
+        return self.decision
+
+    def ask(self, command: str = "curl -sS https://example.com/", **changes: Any) -> str:
+        body = command_payload(command)
+        body.update({"cwd": str(self.root), "workspacePaths": [str(self.root)], **changes})
+        return self.answer("PreToolUse", body, **self.PHONE)
+
+    def test_the_phones_yes_and_no(self) -> None:
+        self.assertEqual(self.ask(), agy_safe.KEEP_SANDBOX)
+        self.assertEqual(self.waits, [("waiting", {"window": "repo", "key": "call_15515823327979401454"})])
+        self.decision = agent_files.Decision("no")
+        self.assertEqual(json.loads(self.ask())["decision"], "deny")
+        status = agy_state.read_status("repo-conv")
+        self.assertEqual((status["askedAt"], status.get("deciding")), (1234, None))
+        self.assertEqual(agy_state.settle("repo-conv", status)[0], "busy")  # the request went with the hook
+        self.assertEqual(list((self.state / "decide" / "repo").glob("*.json")), [])
+
+    def test_no_answer_is_agys_dialog(self) -> None:
+        self.decision = None
+        self.assertEqual(self.ask(), "")
+        self.assertEqual(len(self.waits), 1)
+
+    def test_what_is_never_asked(self) -> None:
+        cases: dict[str, tuple[str, dict[str, Any], dict[str, str]]] = {
+            "relay off": ("curl -sS https://example.com/", {}, {"BOSUN_PHONE_HOOK_WAIT": "0"}),
+            "an older plugin": ("curl -sS https://example.com/", {}, {"BOSUN_HOOK_TIMEOUT": ""}),
+            "git": ("git push --force origin main", {}, {}),
+            "a subagent": ("curl -sS https://example.com/", {"rootConversationId": "another"}, {}),
+            "a secret": (
+                "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuv' https://x.example/",  # gitleaks:allow
+                {},
+                {},
+            ),
+            "no call id": (
+                "curl -sS https://example.com/",
+                {
+                    "toolCall": {
+                        "name": "run_command",
+                        "args": {"CommandLine": "curl -sS https://example.com/"},
+                    }
+                },
+                {},
+            ),
+        }
+        for name, (command, changes, env) in cases.items():
+            with self.subTest(name):
+                body = command_payload(command)
+                body.update({"cwd": str(self.root), "workspacePaths": [str(self.root)], **changes})
+                self.assertEqual(self.answer("PreToolUse", body, **{**self.PHONE, **env}), "")
+        self.assertEqual(self.waits, [])
+
+    def test_what_bosun_approves_never_waits(self) -> None:
+        self.assertEqual(self.ask("ls"), agy_safe.KEEP_SANDBOX)
+        self.assertEqual(self.waits, [])
+
+    def test_a_fault_while_waiting_answers_nothing_and_leaves_no_note(self) -> None:
+        def broken(_ports: agy_asks.Waiting, _seconds: float) -> None:
+            raise OSError("disk gone")
+
+        with mock.patch.object(prompt_bridge, "wait", broken), self.assertRaises(OSError):
+            self.ask()  # hook.py's agent_hook prints nothing for it: agy's own dialog
+        self.assertIsNone(agy_state.read_status("repo-conv").get("deciding"))
+
+    def test_the_turn_ending_ends_the_wait(self) -> None:
+        def ended(ports: agy_asks.Waiting, _seconds: float) -> None:
+            agy_state.write_status("repo-conv", status="idle")
+            self.assertFalse(ports.still_asked())
+
+        with mock.patch.object(prompt_bridge, "wait", ended):
+            self.assertEqual(self.ask(), "")
+
+    def test_its_shell_ending_ends_the_wait(self) -> None:
+        # agy ends a waiting hook at Esc; this process, its shell's child, is then another's (launchd's).
+        def orphaned(ports: agy_asks.Waiting, _seconds: float) -> None:
+            self.assertTrue(ports.still_asked())
+            with mock.patch.object(os, "getppid", return_value=1):
+                self.assertFalse(ports.still_asked())
+
+        with mock.patch.object(prompt_bridge, "wait", orphaned):
+            self.assertEqual(self.ask(), "")
 
 
 class PreToolUseRelaxedTest(PreToolUseTest):

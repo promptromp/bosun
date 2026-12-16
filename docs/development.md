@@ -930,7 +930,9 @@ tried against the real agents with one command.
 has no Remote Control there; its windows run the cheapest Flash model on `agy models` there, a Flash-Lite before a
 Flash, which the run says among its facts, or the one `BOSUN_SANDBOX_AGY_MODEL` names). With
 `BOSUN_SANDBOX_AGY_ONLY=answers` it runs only a probe of what `agy` does with each answer bosun's plugin could give
-a command (none, `auto_approve` with and without `BypassSandbox`, `allow`), and says what ran and what asked.
+a command (none, `auto_approve` with and without `BypassSandbox`, `allow`), and says what ran and what asked;
+with `BOSUN_SANDBOX_AGY_ONLY=waits`, only a probe of how long `agy` lets bosun's hook wait and what each answer does
+after a wait (the `wait-*` facts, about 40 minutes).
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:

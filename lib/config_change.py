@@ -167,6 +167,7 @@ TERMINAL_ONLY = (
     "BOSUN_ORCHESTRATOR",
     "BOSUN_ORCHESTRATOR_DIR",
     "BOSUN_PHONE_BRIDGE",
+    "BOSUN_PHONE_HOOK_WAIT_SECONDS",  # how long an agy command waits on the phone (lib/agy_asks.py)
     "BOSUN_DEPLOYMENT",
     "BOSUN_*_BIN",
     "BOSUN_SETUP_FILE",

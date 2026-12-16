@@ -74,7 +74,8 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
     modelName and hookEventName, Stop's terminationReason, executionNum and continuationActive,
     PreInvocation's invocationNum and initialNumSteps, and a run_command's args are CommandLine,
     WaitMsBeforeAsync and toolSummary (no folder). A hook runs in its plugin's folder; one past its timeout
-    (seconds) is killed and its tool fails ("signal: killed"), as a refusal. An auto_approve is final: agy's
+    (seconds) is killed: in 1.5.13 its tool failed ("signal: killed"), as a refusal; in 1.5.32 agy shows its
+    own dialog instead, and Esc while a hook waits ends the hook too. An auto_approve is final: agy's
     reviewer, which asked for a push to main in 1.5.5, asks nothing once a hook approved (its docs list allow,
     deny, ask and force_ask, not auto_approve, which still works). `--conversation` with an id agy does not
     have logs "not found, ignoring --conversation flag" and starts a new conversation, whose SessionStart
@@ -144,7 +145,9 @@ from typing import Any, NamedTuple
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agy_asks
 import agy_safe
+import prompt_bridge
 import relaxed
 import run_locked
 from agent_files import (
@@ -678,6 +681,8 @@ def settle(name: str, status: dict[str, Any]) -> tuple[str, Any]:
     shown, since = str(status.get("status") or ""), status.get("statusUpdatedAt")
     if shown != BUSY:
         return shown, since
+    if agy_asks.hook_waits(state_dir(), status.get("deciding"), str(status.get("conversationId") or "")):
+        return WAITING, wait_began(status)
     capture = screen_of(status)
     seen = screen_status(capture) if capture else None
     if seen == WAITING:
@@ -816,7 +821,10 @@ def prompt_history(_since: datetime) -> Iterator[tuple[str, datetime]]:
 # ---- bosun's plugin: its hooks -------------------------------------------------------------------
 
 PLUGIN_NAME = "bosun"
-PLUGIN_VERSION = "1.0.0"  # also the version in agents/agy-plugin/plugin.json: change both
+PLUGIN_VERSION = "1.1.0"  # also the version in agents/agy-plugin/plugin.json: change both
+# The timeout of the plugin's PreToolUse hook, which may hold a command for the phone (lib/agy_asks.py): in
+# agents/agy-plugin/hooks.json twice, as the hook's timeout and as the BOSUN_HOOK_TIMEOUT its command passes.
+TOOL_HOOK_TIMEOUT_SECONDS = 3600
 PLUGIN_COMMAND_TIMEOUT_SECONDS = 60
 # The one answer that approves a tool and lifts agy's sandbox for it.
 APPROVAL = json.dumps(
@@ -1977,14 +1985,61 @@ def programs_are_trusted(command: str, folders: list[str]) -> bool:
 def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """The approval for a run_command that `runs_only_bosuns_commands` in its workspace, or that only reads or
     writes there (`safe_in_workspace`, the sandbox kept), with each program it names resolving to somewhere
-    outside the workspaces; no answer for anything else. A command left to
-    agy may come with its dialog, so its time is written (askedAt) for `wait_began`; that write never
-    changes the answer."""
+    outside the workspaces. A command left to agy may come with its dialog, so its time is written (askedAt)
+    for `wait_began`; that write never changes the answer. While the phone relay is on, the phone is asked
+    first (`phone_answer`); anything else gets no answer, and agy's own dialog."""
     answer = tool_answer(payload, env)
-    if not answer:
+    if answer:
+        return answer
+    asked_at = now_ms()
+    with contextlib.suppress(Exception):
+        write_status(env["BOSUN_CONVERSATION"], askedAt=asked_at)
+    return phone_answer(payload, env, asked_at)
+
+
+def phone_call(payload: Mapping[str, Any], env: Mapping[str, str]) -> agy_asks.Call | None:
+    """The command of <payload> as the phone is asked about it, or None for one it never is: a subagent's,
+    one with no call id or window, or one the phone does not get (`agy_asks.carded`)."""
+    found = command_and_folder(payload)
+    key = call_id(payload)
+    session, window = str(payload.get("conversationId") or ""), env.get("BOSUN_WINDOW") or ""
+    if not found or not key or in_subagent(payload) or not session or not window:
+        return None
+    command = joined_lines(found[0])
+    return agy_asks.Call(window, key, session, command, found[1]) if agy_asks.carded(command) else None
+
+
+def call_id(payload: Mapping[str, Any]) -> str:
+    """The id agy gives the tool call (toolCall.id), when it can name a file; "" otherwise."""
+    call = payload.get("toolCall")
+    key = str(call.get("id") or "") if isinstance(call, dict) else ""
+    return key if prompt_bridge.KEY.match(key) else ""
+
+
+def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: int) -> str:
+    """The phone's answer to a command bosun's checks left to agy, asked while the relay is on
+    (lib/agy_asks.py): an approval only for its yes, a refusal for its no, nothing otherwise. The window's
+    status file names the request while the hook waits (`deciding`), which `settle` reads as waiting. The
+    wait ends with the turn (a Stop hook writes idle) and with the shell that runs this hook: agy ends a
+    waiting hook at Esc, and this process, its shell's child, would otherwise outlive it."""
+    seconds = agy_asks.wait_seconds(env)
+    call = phone_call(payload, env) if seconds > 0 else None
+    if call is None:
+        return ""
+    name = env["BOSUN_CONVERSATION"]
+    parent = os.getppid()
+    write_status(name, deciding={"window": call.window, "key": call.key})
+    try:
+        ports = agy_asks.Waiting(state_dir(), call, lambda: os.getppid() == parent and still_busy(name))
+        return agy_asks.asked(ports, seconds, asked_at)
+    finally:
         with contextlib.suppress(Exception):
-            write_status(env["BOSUN_CONVERSATION"], askedAt=now_ms())
-    return answer
+            write_status(name, deciding=None)
+
+
+def still_busy(name: str) -> bool:
+    """Whether the window's turn goes on: its status file still busy (a Stop hook writes idle)."""
+    return read_status(name).get("status") == BUSY
 
 
 def tool_answer(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
@@ -2232,6 +2287,7 @@ PROFILE = Profile(
         "reaches no connector beyond its list: agy cannot be held to one."
     ),
     screen=SCREEN,
+    asks=agy_asks.READER,
     connectors="connectors_agy",
     plugins="connectors_agy",
     hooks=HOOKS,
