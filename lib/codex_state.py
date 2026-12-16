@@ -137,7 +137,13 @@ from screen_text import NBSP, SGR, is_rule, visible
 CODEX_MARK = "\u203a"  # the input line's prompt mark
 # A line at the bottom of each kind of question: an approval, the trust screen, and the screen of a
 # conversation open in another app (0.174: its keys r, f and q, never Enter, and no box behind it).
-CODEX_QUESTIONS = ("Press enter to confirm", "enter continue", "press R to continue here")
+CODEX_QUESTIONS = (
+    "Press enter to confirm",
+    "enter continue",
+    "press R to continue here",
+    "enter to submit answer",  # Plan mode's question (lib/codex_questions.py)
+    "\u2303] skip",  # the default mode's question, opened
+)
 CODEX_QUESTION_LINES = 6  # how far up from the bottom of the screen it can be
 
 
@@ -453,17 +459,16 @@ def asking(rollout: Path, window: str) -> dict[str, Any]:
     turn has no output and its pane shows a question (no file records one), and the command that question asks
     about when it is one call's (codex_asks.asked); nothing otherwise. The pane is looked at only while a call
     waits for its output."""
-    pending = codex_asks.unanswered(rollout)
-    screen = window_screen(window) if pending else None
-    if not screen or not codex_question(screen):
+    turn = codex_asks.read_turn(rollout)
+    screen = window_screen(window) if turn.pending or turn.questions else None
+    if not screen:
         return {}
-    since = max((call.at for call in pending if call.at), default=None)
-    found = codex_asks.asked(screen, pending)
-    return {
-        "status": WAITING,
-        "statusUpdatedAt": since,
-        **(codex_asks.record_fields(*found) if found else {}),
-    }
+    fields = codex_asks.asked_fields(screen, turn)
+    if not fields and not codex_question(screen):
+        return {}
+    times = [call.at for call in turn.pending] + [question.at for question in turn.questions]
+    since = max((at for at in times if at), default=None)
+    return {"status": WAITING, "statusUpdatedAt": since, **fields}
 
 
 def record(pid: int | str) -> dict[str, Any] | None:

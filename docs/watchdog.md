@@ -129,8 +129,8 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 </details>
 
 **On Codex windows,** some checks cannot fire yet. Codex's session file records only busy or idle, so a question it
-waits on reads as busy (`waiting` fires only for its approval of a command, which bosun reads from the window's
-screen, and with bosun's default flags Codex never asks for one) and a background command does not show
+waits on reads as busy (`waiting` fires only for its approvals and its questions, which bosun reads from the
+window's screen; with bosun's default flags Codex never asks for an approval) and a background command does not show
 (`long-shell`); `spend-limit`,
 `context-size` and `no-credit` read Claude Code's transcripts; and `login-expired` does not see a revoked Codex login.
 See [what windows do not have yet](design/harnesses.md#what-windows-do-not-have-yet).

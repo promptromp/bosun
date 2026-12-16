@@ -289,8 +289,8 @@ vm_env() {
   printf 'E2E_PARTS=%s E2E_EXITFIRST=%s%s' "$PARTS" "$EXITFIRST" "${year:+ E2E_YEAR_DAYS=$year}"
   case "${BOSUN_SANDBOX_CODEX_FX_ONLY:-}" in
     '') ;;
-    question) printf ' E2E_FX_ONLY=question' ;;
-    *) die "BOSUN_SANDBOX_CODEX_FX_ONLY is question (adopt-facts' probe of Codex's question alone) or unset" ;;
+    question | edits | questions) printf ' E2E_FX_ONLY=%s' "$BOSUN_SANDBOX_CODEX_FX_ONLY" ;;
+    *) die "BOSUN_SANDBOX_CODEX_FX_ONLY is question, edits or questions (adopt-facts' probe of Codex's approval of a command, of its edits and questions, or of its questions, alone) or unset" ;;
   esac
 }
 

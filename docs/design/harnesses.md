@@ -425,6 +425,34 @@ its folder, on 2026-12-16. The recorded screens and rollouts are in `tests/fixtu
   stays busy). The phone answers it by keys (`docs/design/prompt-answers.md`, "Codex's approvals, by keys"). A Codex
   window started before this change has no pane on record and reads busy as before, until it restarts.
 
+### What Codex 0.178 showed: its edits and its questions
+
+The same probe's edits and questions parts (`BOSUN_SANDBOX_CODEX_FX_ONLY=edits` and `questions`), on 2026-12-16.
+The recorded screens and rollouts are in `tests/fixtures/codex/` (`edits-*`, `question-*`).
+
+- **Edits.** `apply_patch` outside the folder is a pending `exec` call whose JavaScript is `tools.apply_patch("***
+  Begin Patch ...")`; two files are one patch with two `*** Add File:` lines. The dialog: "Would you like to make the
+  following edits?", "Description: Apply proposed file edits", a "Destination: <absolute path>" line per file, "1.
+  Yes, proceed (y)", "2. Yes, and don't ask again for these files (a)", "3. No, and tell Codex what to do
+  differently (esc)" and the same footer as a command's. The diff shows above it. Enter writes the files; Esc writes
+  none. In a short pane the whole dialog still shows. The file does not grow while Codex asks.
+- **Plan mode's question** (`/plan` turns Plan mode on; its tool exists only there): a pending `exec` call,
+  `tools.message_user__request_user_input({questions: [{header, id, question, options: [{label, description}]}]})`,
+  and a panel: "Question 1/1 (1 unanswered)", the question, the options numbered with "None of the above" last, and
+  "tab to add notes | enter to submit answer | esc to interrupt". A digit picks that option and submits it in one
+  key. Its output is `{"answers": {"<id>": {"answers": ["<label>"]}}}`; Esc ends it with "aborted by user".
+- **The default mode's question** (`request_user_input_async`): a `function_call` whose JSON arguments are
+  `{"questions": [{"title", "options": [<strings>]}]}`, answered at once with `{"accepted":true}`; the model then
+  sleeps (`sleep` calls). The transcript shows "? <question>" and its options as bullets, and above the input box,
+  which stays open, "? 1 question" and "⇧← to answer". Shift-left opens a panel (the question, the options numbered
+  with "Other" last, "enter submit   ⌃] skip   ⇧→ main prompt"), and a digit picks and submits. The answer arrives
+  as a user message, `<send_user_message_question_reply>` with `[{"answer", "question", "questionItemId":
+  "[\"request_user_input_async\",\"<call id>\",0]"}]`, and interrupts the sleep.
+- **What bosun does with them.** A busy window whose turn has a pending call or an open question reads `waiting`
+  when its pane shows that dialog or question (`lib/codex_asks.py`, `lib/codex_questions.py`). The phone answers
+  questions by their digit and leaves edits at the Mac (`docs/design/prompt-answers.md`, "Codex's edits and
+  questions").
+
 ### Whose a session is
 
 One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose
@@ -472,7 +500,7 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
 | Remote Control from your phone | No such thing: drive the window from a terminal | Asked for with `--remote-control`; the live run has not shown it yet |
 | A revoked login | Not reported. `codex login status` only says a key is there, and a failed request shows on the screen but not in the session file | Not reported: bosun checks that the Keychain item exists, with no model call |
 | What you said in a window | Recorded when the turn ends, not when you press Return, because that is when Codex reports it | Recorded at the first `PreInvocation` that carries a new `lastUserInput`, so when the turn starts |
-| The watchdog's `waiting`, `spend-limit`, `context-size` and `no-credit` | `waiting` fires only for Codex's approval of a command, read from the window's screen while a call in the session file has no output yet (below). With bosun's default flags (`--approve-for-me`) Codex never asks a person, so it does not fire. Codex's other questions read as busy; `bosun send` reads them from the screen (above). The other three read Claude Code's transcripts | `waiting` fires from `agy`'s dialogs, read from the screen while a window is busy. `spend-limit`, `context-size` and `no-credit` read Claude Code's transcripts, so not for `agy` |
+| The watchdog's `waiting`, `spend-limit`, `context-size` and `no-credit` | `waiting` fires for Codex's approvals (a command's, edits') and its questions, read from the window's screen while a call in the session file has no output yet or a question has no answer (below). With bosun's default flags (`--approve-for-me`) Codex never asks for an approval, but it can still ask a question. Its other dialogs read as busy; `bosun send` reads them from the screen (above). The other three read Claude Code's transcripts | `waiting` fires from `agy`'s dialogs, read from the screen while a window is busy. `spend-limit`, `context-size` and `no-credit` read Claude Code's transcripts, so not for `agy` |
 | Impact stats and daily learning | Read Claude Code's transcripts, so Codex sessions are not counted. `lib/learn_digest.py`'s `Harness` protocol is where an adapter goes | Not counted: `agy`'s transcript store is undocumented |
 | Autocompact | Claude Code only: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing on a Codex window | None: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing |
 | `shell`, `idle-bg` and the watchdog's `long-shell` | Codex's session file records only idle or busy, so a background command left running does not show | `shell` shows at a `Stop` with `fullyIdle` false (a background command still runs) |

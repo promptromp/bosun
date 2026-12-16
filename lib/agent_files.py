@@ -359,6 +359,16 @@ class AskReader:
     # (the record its `sessions --json` agent entry names as `transcript`, an ask's key) -> how a person
     # answered that prompt once it closed; None when the record does not say (yet); None here: never told
     ended: Callable[[str, str], CallEnd | None] | None = None
+    # (an ask) -> the keys that answer that one, when they differ by ask; None: `keys`
+    keys_for: Callable[[Ask], AnswerKeys] | None = None
+    # (an ask, a capture of its pane, the key to press next) -> whether the screen is ready for that key, when
+    # an answer's keys each need a screen of their own (one opens what the next answers); None: `shows`. A key
+    # after the first then waits a moment for its screen.
+    ready: Callable[[Ask, str, str], bool] | None = None
+
+    def keys_of(self, ask: Ask) -> AnswerKeys | None:
+        """The keys that answer <ask>."""
+        return self.keys_for(ask) if self.keys_for is not None and self.keys is not None else self.keys
 
     def answerable(self, ask: Ask, hook_waits: Callable[[], bool] = lambda: False) -> bool:
         """Whether the phone may answer <ask>: keys to type it and a screen check that can verify it, or, in

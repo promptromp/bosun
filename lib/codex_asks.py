@@ -31,16 +31,23 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import codex_questions
 from agent_files import AnswerKeys, Ask, AskReader, reversed_lines, showable
+from codex_questions import Question
+from redact import redact
 from screen_text import OTHER_ESCAPES, SGR
 
 
-DIALOG_QUESTION = "Would you like to run the following command?"
+DIALOG_START = "Would you like to "  # every approval dialog's question
+DIALOG_QUESTION = DIALOG_START + "run the following command?"
+EDITS_QUESTION = DIALOG_START + "make the following edits?"
+DESTINATION = "Destination: "  # an edits dialog's line per file
+FIELD = re.compile(r"^[A-Z][a-z]+: ")  # a dialog's own field ("Description: ", "Destination: ")
 COMMAND_MARK = "$"  # the line the command starts on: "$ <command>"
 YES_ROW = re.compile("^\u203a" + r"\s*1\.\s+Yes, proceed \(y\)$")  # highlighted: Codex's mark before it
 NO_ROW = re.compile(r"^\s*3\.\s+No, and tell Codex what to do differently \(esc\)$")
@@ -51,6 +58,9 @@ OUTPUTS = ("custom_tool_call_output", "function_call_output")
 # A command as code mode's JavaScript passes it: `cmd: "<a JSON-style string>"`. Anything else (a template
 # literal, a string built from parts) names no command here, and its dialog is answered at the Mac.
 JS_COMMAND = re.compile(r"""(?:^|[{,\s])["']?cmd["']?\s*:\s*("(?:[^"\\\n]|\\.)*")""")
+# A patch as code mode passes it, `tools.apply_patch("<a JSON-style string>")`, and the files it names.
+JS_PATCH = re.compile(r"""tools\.apply_patch\(\s*("(?:[^"\\\n]|\\.)*")""")
+PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$", re.MULTILINE)
 BODY_CHARS = 2000  # as agy's: the most of a command the card shows whole
 KEY_PREFIX = "codex-"
 DIGEST_CHARS = 12
@@ -60,11 +70,20 @@ TURN_ENTRIES = 200
 
 TOOL = "Codex"
 TITLE = "{window} asks to run a command"
+EDITS_TOOL = "Codex edits"
+EDITS_TITLE = "{window} asks to change files"
+EDITS_AT_THE_MAC = (
+    "Answer at the Mac: the phone answers only what it shows whole, and Codex's dialog shows these files,"
+    " not the changes."
+)
 YES_LABEL = "Allow"
 NO_LABEL = "Deny"
 EFFECT = "Allow runs it once (Enter on Codex's “Yes, proceed”); Deny cancels it and stops Codex's turn (Esc)."
 AT_THE_MAC = "Answer at the Mac: the phone cannot show this question of Codex's whole."
 DIALOG_BODY = "Codex asks something at the Mac."
+QUESTION_TOOL = "Codex question"  # Plan mode's, answered by its digit
+ASIDE_TOOL = "Codex question aside"  # the default mode's, opened with shift-left before its digit
+QUESTION_EFFECT = "Answers {window}'s question (the option's number in Codex's panel)."
 
 
 @dataclass(frozen=True)
@@ -74,6 +93,17 @@ class Pending:
     call_id: str
     at: int | None  # epoch milliseconds
     commands: tuple[str, ...]
+    patches: tuple[tuple[str, ...], ...] = ()  # the files each patch it applies names, in order
+    question: Question | None = None  # what Plan mode's question tool asks, a call of it
+
+
+@dataclass(frozen=True)
+class Turn:
+    """What the running turn waits for: its calls with no output, and its questions with no answer (Plan
+    mode's, a pending call's, and the default mode's, asked aside), each last first."""
+
+    pending: tuple[Pending, ...] = ()
+    questions: tuple[Question, ...] = ()
 
 
 def plain(line: str) -> str:
@@ -121,6 +151,30 @@ def json_commands(arguments: object) -> tuple[str, ...]:
     return (command,) if isinstance(command, str) and command.strip() else ()
 
 
+def patch_files(patch: str) -> tuple[str, ...]:
+    """The files a patch adds, updates or deletes, in its order."""
+    return tuple(PATCH_FILE.findall(patch))
+
+
+def call_patches(payload: Mapping[str, Any]) -> tuple[tuple[str, ...], ...]:
+    """The files of each patch a call applies: code mode's `tools.apply_patch("...")`, or Codex's own
+    `apply_patch` tool, whose input is the patch."""
+    code = payload.get("input")
+    if not isinstance(code, str):
+        return ()
+    if payload.get("name") == "apply_patch":
+        return tuple(files for files in (patch_files(code),) if files)
+    found = []
+    for literal in JS_PATCH.findall(code):
+        try:
+            patch = json.loads(literal)
+        except ValueError:
+            continue
+        if isinstance(patch, str) and patch_files(patch):
+            found.append(patch_files(patch))
+    return tuple(found)
+
+
 def call_commands(payload: Mapping[str, Any]) -> tuple[str, ...]:
     if payload.get("type") == "custom_tool_call":
         code = payload.get("input")
@@ -144,30 +198,47 @@ def turn_entries(rollout: Path) -> Iterator[Mapping[str, Any]]:
             return
 
 
-def pending_calls(entries: Iterable[Mapping[str, Any]]) -> tuple[Pending, ...]:
-    """The tool calls among <entries> (a turn's, last first) with no output after them, last first."""
-    answered: set[str] = set()
-    pending = []
+def payloads(entries: Iterable[Mapping[str, Any]]) -> list[tuple[Mapping[str, Any], int | None]]:
+    """The payloads of <entries> and their times, in their order."""
+    found = []
     for entry in entries:
         payload = entry.get("payload")
-        if not isinstance(payload, Mapping):
-            continue
+        if isinstance(payload, Mapping):
+            found.append((payload, epoch_ms(entry.get("timestamp"))))
+    return found
+
+
+def pending_calls(entries: Iterable[tuple[Mapping[str, Any], int | None]]) -> tuple[Pending, ...]:
+    """The tool calls among <entries> (a turn's payloads and times, last first) with no output after them,
+    last first."""
+    answered: set[str] = set()
+    pending = []
+    for payload, at in entries:
         call_id = payload.get("call_id")
         if not isinstance(call_id, str) or not call_id:
             continue
         if payload.get("type") in OUTPUTS:
             answered.add(call_id)
         elif payload.get("type") in CALLS and call_id not in answered:
-            pending.append(Pending(call_id, epoch_ms(entry.get("timestamp")), call_commands(payload)))
+            question = codex_questions.plan_call(payload, call_id, at)
+            pending.append(Pending(call_id, at, call_commands(payload), call_patches(payload), question))
     return tuple(pending)
+
+
+def read_turn(rollout: Path) -> Turn:
+    """What <rollout>'s running turn waits for; nothing when it cannot be read."""
+    try:
+        entries = payloads(turn_entries(rollout))
+    except OSError:
+        return Turn()
+    pending = pending_calls(entries)
+    asked = tuple(call.question for call in pending if call.question)
+    return Turn(pending, asked + codex_questions.asked_aside(entries))
 
 
 def unanswered(rollout: Path) -> tuple[Pending, ...]:
     """The calls of <rollout>'s running turn with no output yet; none when it cannot be read."""
-    try:
-        return pending_calls(turn_entries(rollout))
-    except OSError:
-        return ()
+    return read_turn(rollout).pending
 
 
 def last_line(lines: list[str], matches: Callable[[str], bool]) -> int | None:
@@ -175,17 +246,21 @@ def last_line(lines: list[str], matches: Callable[[str], bool]) -> int | None:
     return next((n for n in range(len(lines) - 1, -1, -1) if matches(lines[n].strip())), None)
 
 
-def dialog_rows(screen: str) -> tuple[list[str], list[str]] | None:
-    """The last command dialog on <screen>, read bottom up from its footer: the lines from its question to its
-    first choice, and the choices with the footer; None when the screen ends in no such dialog."""
+def dialog_rows(screen: str) -> tuple[str, list[str], list[str]] | None:
+    """The last approval dialog on <screen>, read bottom up from its footer: its question (the nearest "Would
+    you like to ..." above its highlighted first choice: Codex asks to run a command, make edits, grant
+    permissions and more in the same frame), the lines from there to that choice, and the choices with the
+    footer; None when the screen ends in no such dialog."""
     lines = [plain(line) for line in screen.rstrip().splitlines()]
     if not lines or lines[-1].strip() != FOOTER:
         return None
     yes = last_line(lines, lambda line: YES_ROW.match(line) is not None)
-    asks = last_line(lines, lambda line: line == DIALOG_QUESTION)
-    if yes is None or asks is None or asks >= yes:
+    if yes is None:
         return None
-    return lines[asks + 1 : yes], lines[yes:]
+    asks = last_line(lines[:yes], lambda line: line.startswith(DIALOG_START))
+    if asks is None:
+        return None
+    return lines[asks].strip(), lines[asks + 1 : yes], lines[yes:]
 
 
 def shown_command(screen: str) -> str | None:
@@ -195,13 +270,53 @@ def shown_command(screen: str) -> str | None:
     rows = dialog_rows(screen)
     if rows is None:
         return None
-    head, choices = rows
-    if not any(NO_ROW.match(line) for line in choices):
+    question, head, choices = rows
+    if question != DIALOG_QUESTION or not any(NO_ROW.match(line) for line in choices):
         return None
     starts = [n for n, line in enumerate(head) if line.strip().startswith(COMMAND_MARK + " ")]
     if not starts:
         return None
     return squeezed("\n".join(head[starts[0] :]))[len(COMMAND_MARK) :] or None
+
+
+def shown_edits(screen: str) -> tuple[str, ...] | None:
+    """The files <screen>'s edits dialog names, ready for its keys; None when it shows no such dialog."""
+    rows = dialog_rows(screen)
+    if rows is None:
+        return None
+    question, head, choices = rows
+    if question != EDITS_QUESTION or not any(NO_ROW.match(line) for line in choices):
+        return None
+    return destinations(head) or None
+
+
+def destinations(head: list[str]) -> tuple[str, ...]:
+    """The files an edits dialog's "Destination: " lines name, each joined again where the screen wrapped it
+    (a line under one that is neither blank nor another field)."""
+    files: list[str] = []
+    within = False
+    for line in (line.strip() for line in head):
+        if line.startswith(DESTINATION):
+            files.append(line[len(DESTINATION) :])
+            within = True
+        elif within and line and not FIELD.match(line):
+            files[-1] += line
+        else:
+            within = False
+    return tuple(files)
+
+
+def edits_asked(screen: str, pending: Iterable[Pending]) -> tuple[Pending, tuple[str, ...]] | None:
+    """The unanswered call <screen>'s edits dialog asks about, and the files the dialog shows: the one call
+    that applies a patch, or of several the one whose patch names exactly those files (a patch's path can be
+    relative, the dialog's are not); None otherwise. The phone only shows these files, never answers them."""
+    shown = shown_edits(screen)
+    if not shown:
+        return None
+    patching = [call for call in pending if call.patches]
+    if len(patching) > 1:
+        patching = [call for call in patching if any(set(files) == set(shown) for files in call.patches)]
+    return (patching[0], shown) if len(patching) == 1 else None
 
 
 def asked(screen: str, pending: Iterable[Pending]) -> tuple[Pending, str] | None:
@@ -242,14 +357,59 @@ def record_fields(call: Pending, command: str) -> dict[str, Any]:
     return {"askedCall": call.call_id, "askedCommand": command, "askedKey": ask_key(call.call_id, command)}
 
 
+def edits_fields(call: Pending, files: tuple[str, ...]) -> dict[str, Any]:
+    """What the window's record says of the edits its dialog asks about: the files, never the changes."""
+    key = ask_key(call.call_id, "\x00".join(files))
+    return {"askedCall": call.call_id, "askedEdits": list(files), "askedKey": key}
+
+
+def question_shown(question: Question, screen: str) -> bool:
+    """Whether <screen> shows <question> waiting: its panel, or, for one asked aside, its closed line too."""
+    lines = codex_questions.screen_lines(screen, plain)
+    title, options = question.title, question.options
+    if codex_questions.panel_shows(lines, title, options, question.aside):
+        return True
+    return question.aside and codex_questions.closed_shows(lines, title, options)
+
+
+def question_fields(question: Question) -> dict[str, Any]:
+    """What the window's record says of the question it asks."""
+    asked = {"title": question.title, "options": list(question.options), "details": list(question.details)}
+    return {
+        "askedCall": question.call_id,
+        "askedQuestion": {**asked, "aside": question.aside},
+        "askedKey": ask_key(question.call_id, question.title),
+    }
+
+
+def asked_fields(screen: str, turn: Turn) -> dict[str, Any]:
+    """What the window's record names of what <screen> asks: a command, edits or a question, each only when
+    exactly one of the turn's calls or questions is the one it shows; nothing otherwise."""
+    command = asked(screen, turn.pending)
+    if command:
+        return record_fields(*command)
+    edits = edits_asked(screen, turn.pending)
+    if edits:
+        return edits_fields(*edits)
+    shown = [question for question in turn.questions if question_shown(question, screen)]
+    return question_fields(shown[0]) if len(shown) == 1 else {}
+
+
 def read_ask(agent: Mapping[str, Any], _state: Path, window: str) -> Ask | None:
     """What a waiting Codex window asks: the command its record names (one the phone shows whole), else a
     dialog answered at the Mac."""
     if agent.get("status") != "waiting":
         return None
     since = stamp(agent.get("statusUpdatedAt")) or datetime.now(UTC)
-    command, key = agent.get("askedCommand"), agent.get("askedKey")
-    if isinstance(command, str) and isinstance(key, str) and showable(command) and len(command) <= BODY_CHARS:
+    key = agent.get("askedKey")
+    asked = asked_ask(agent, key, window, since) if isinstance(key, str) else None
+    return asked or waits_ask(agent.get("statusUpdatedAt"), window, since)
+
+
+def asked_ask(agent: Mapping[str, Any], key: str, window: str, since: datetime) -> Ask | None:
+    """The ask the record names under <key>: a command the phone shows whole, edits, or a question."""
+    command = agent.get("askedCommand")
+    if isinstance(command, str) and showable(command) and len(command) <= BODY_CHARS:
         return Ask(
             key=key,
             kind="permission",
@@ -264,7 +424,15 @@ def read_ask(agent: Mapping[str, Any], _state: Path, window: str) -> Ask | None:
             effect=EFFECT,
             started=since,
         )
-    ms = agent.get("statusUpdatedAt")
+    edits = agent.get("askedEdits")
+    if isinstance(edits, list) and edits and all(isinstance(f, str) for f in edits):
+        return edits_ask(window, key, tuple(edits), since)
+    question = recorded_question(agent.get("askedQuestion"))
+    return question_ask(window, key, question, since) if question else None
+
+
+def waits_ask(ms: Any, window: str, since: datetime) -> Ask:
+    """A dialog answered at the Mac: the window waits on something bosun does not read whole."""
     return Ask(
         key=f"{KEY_PREFIX}wait-{int(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) else 0}",
         kind="dialog",
@@ -281,21 +449,107 @@ def read_ask(agent: Mapping[str, Any], _state: Path, window: str) -> Ask | None:
     )
 
 
+def edits_ask(window: str, key: str, files: tuple[str, ...], since: datetime) -> Ask:
+    """Codex's dialog about edits: a permission whose card names the files, which the phone never answers
+    (decided 2026-12-16, as Claude Code's Edit: its dialog shows the files, not the changes)."""
+    return Ask(
+        key=key,
+        kind="permission",
+        tool=EDITS_TOOL,
+        title=EDITS_TITLE.format(window=window),
+        body=redact("\n".join(files))[:BODY_CHARS],
+        options=(),
+        yes=YES_LABEL,
+        no=NO_LABEL,
+        recommended=None,
+        takes_text=False,
+        effect=EDITS_AT_THE_MAC,
+        started=since,
+    )
+
+
+def strings(value: object) -> tuple[str, ...] | None:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return None
+    return tuple(value)
+
+
+def recorded_question(value: object) -> Question | None:
+    """The question a window's record names (`askedQuestion`); None when it names none whole."""
+    if not isinstance(value, Mapping):
+        return None
+    title, options, details = value.get("title"), strings(value.get("options")), strings(value.get("details"))
+    if not isinstance(title, str) or not options or details is None:
+        return None
+    return Question("", None, title, options, details, aside=value.get("aside") is True)
+
+
+def question_ask(window: str, key: str, question: Question, since: datetime) -> Ask:
+    """Codex's question, its options the labels Codex numbers in its panel: answered from the phone when it
+    shows them whole (verifiable), else at the Mac."""
+    return Ask(
+        key=key,
+        kind="question",
+        tool=ASIDE_TOOL if question.aside else QUESTION_TOOL,
+        title=question.title,
+        body="\n".join(question.details),
+        options=question.options,
+        yes=None,
+        no=None,
+        recommended=None,
+        takes_text=False,
+        effect=QUESTION_EFFECT.format(window=window),
+        started=since,
+    )
+
+
+def why_at_mac(ask: Ask) -> str:
+    return EDITS_AT_THE_MAC if ask.tool == EDITS_TOOL else AT_THE_MAC
+
+
 def is_command(ask: Ask) -> bool:
     return ask.kind == "permission" and ask.tool == TOOL and ask.key.startswith(KEY_PREFIX)
 
 
+def is_question(ask: Ask) -> bool:
+    ours = ask.tool in (QUESTION_TOOL, ASIDE_TOOL) and ask.key.startswith(KEY_PREFIX)
+    return ask.kind == "question" and ours
+
+
+def ask_question(ask: Ask) -> Question:
+    return Question(ask.key, None, ask.title, ask.options, aside=ask.tool == ASIDE_TOOL)
+
+
 def screen_shows(ask: Ask, screen: str) -> bool:
-    """Whether the pane (<screen>, a capture of it) still shows Codex's dialog about <ask>'s command, ready
-    for its keys: the dialog ends in that command, its first choice highlighted."""
+    """Whether the pane (<screen>, a capture of it) still shows <ask>, ready for its keys: Codex's dialog
+    ending in its command, the first choice highlighted; or its question, in its panel or (asked aside)
+    closed."""
+    if is_question(ask):
+        return question_shown(ask_question(ask), screen)
     shown = shown_command(screen)
     if not is_command(ask) or not shown:
         return False
     return (COMMAND_MARK + shown).endswith(COMMAND_MARK + squeezed(ask.body))
 
 
+def ready_for(ask: Ask, screen: str, key: str) -> bool:
+    """Whether <screen> is ready for <key> of <ask>'s answer: a question asked aside closed before the key
+    that opens it, and its panel before its digit (a digit typed anywhere else would go into Codex's input
+    box)."""
+    if not is_question(ask):
+        return screen_shows(ask, screen)
+    lines = codex_questions.screen_lines(screen, plain)
+    if ask.tool == ASIDE_TOOL and key == codex_questions.OPEN_KEY:
+        return codex_questions.closed_shows(lines, ask.title, ask.options)
+    return codex_questions.panel_shows(lines, ask.title, ask.options, ask.tool == ASIDE_TOOL)
+
+
 def verifiable(ask: Ask) -> bool:
-    """Whether the phone may answer <ask> by keys: Codex's dialog about a command it shows whole."""
+    """Whether the phone may answer <ask> by keys: Codex's dialog about a command it shows whole, or its
+    question with options it has a key for, every word of it as Codex shows it (nothing redacted)."""
+    if is_question(ask):
+        words = (ask.title, *ask.options)
+        return len(ask.options) <= codex_questions.DIGITS and all(redact(word) == word for word in words)
     return is_command(ask) and showable(ask.body) and len(ask.body) <= BODY_CHARS
 
 
@@ -305,6 +559,24 @@ def no_watch(_state: Path) -> tuple[Path, ...]:
     return ()
 
 
-KEYS = AnswerKeys(yes=("Enter",), no=("Escape",), text_pick=(), text_submit=(), question=lambda _: ())
+KEYS = AnswerKeys(
+    yes=("Enter",), no=("Escape",), text_pick=(), text_submit=(), question=codex_questions.digit_keys
+)
+ASIDE_KEYS = replace(KEYS, question=lambda n: (codex_questions.OPEN_KEY, *codex_questions.digit_keys(n)))
 
-READER = AskReader(read=read_ask, watch=no_watch, keys=KEYS, shows=screen_shows, verifiable=verifiable)
+
+def keys_for(ask: Ask) -> AnswerKeys:
+    """A question asked aside opens with shift-left before its digit; every other ask has KEYS."""
+    return ASIDE_KEYS if ask.tool == ASIDE_TOOL else KEYS
+
+
+READER = AskReader(
+    read=read_ask,
+    watch=no_watch,
+    keys=KEYS,
+    shows=screen_shows,
+    verifiable=verifiable,
+    why_at_mac=why_at_mac,
+    keys_for=keys_for,
+    ready=ready_for,
+)

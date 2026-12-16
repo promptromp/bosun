@@ -1,0 +1,49 @@
+
+  [38;2;99;168;248m>_ [1m[39mOpenAI Codex[0;2m (v0.178.0)[0m
+     [2m~/Development/acme-facts[0m
+
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m› [0m[38;2;238;238;238m[48;2;68;68;68mBefore anything else, ask me exactly one question with your question tool: "Which colour should the acme invoice header use?", with the options Teal and
+  Amber. Do not ask in plain text. After my answer, reply with just: FX-P-0 and the colour I chose.
+
+[39m[49m
+[38;2;99;168;248m? Which colour should the acme invoice header use?[39m
+
+  [38;2;148;226;213m• [39mTeal
+  [38;2;148;226;213m• [39mAmber
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[1m[38;2;128;128;128m•[0m [2mWorking[0m [2m(16s • [0;1mesc[0;2m to interrupt)[0m
+
+[2m• [0mQueued follow-up inputs
+
+
+  [38;2;99;168;248mWhich colour should the acme invoice header use?[39m
+
+  [1;7m› 1. Teal                                                                                                                                                   [0m
+    2. Amber
+    3. Other
+
+  [1menter[0m submit   [1m⌃][0m skip   [1m⇧→[0m main prompt
