@@ -464,6 +464,10 @@ from iCloud wakes it. A quiet push comes with each new request, and another when
 request, for example because you answered it at the Mac. Then bosun takes that request off the card (which moves to
 the next one waiting, or goes idle) and clears its notification, without you opening the app.
 
+The card follows Waiting: a request the app no longer shows leaves the card, which moves to the newest request still
+waiting, or says "Nothing needs you" when none is (it stays, so that the next request can reach it while bosun is
+closed). A request you answered stays on the card as answered for a minute, then the card moves on.
+
 These quiet pushes are iOS's to deliver when it chooses. On a charged phone you are using, it is usually a matter of
 seconds; in Low Power Mode or on a low battery it can be much later, and several close together may come as one.
 iOS never wakes an app you swiped closed. So the card can lag behind the Mac. It catches up the next time bosun runs:

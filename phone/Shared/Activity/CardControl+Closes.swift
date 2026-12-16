@@ -50,6 +50,18 @@ extension CardControl {
     return ("path=\(path) \(census) result=\(result) known=\(known.count)\(read) ms=\(ms)", closes)
   }
 
+  /// The card brought up to date from the app's own Waiting list, as the app shows it after a good read of the
+  /// requests (task:2026-12-16/tk4npc): the list is the whole truth, so a waiting card whose request it no longer
+  /// lists moves on as one that has left Waiting does. No network, and never a new card. The `la-update` detail.
+  static func follow(shown: [Ask], by path: String) async -> String {
+    let census = census()
+    let result: String = await CardGate.shared.run {
+      guard let card = observeLive() else { return "none" }
+      return await move(card, known: shown, by: path, listed: true)
+    }
+    return "path=\(path) \(census) result=\(result) known=\(shown.count)"
+  }
+
   /// The card's "Answered" turned into "Already handled at the Mac" when its Mac lists the answer as late.
   private static func late(_ current: CardState, known: [Ask], by path: String) -> CardState? {
     let more = CardPlan.more(for: current, known: known)
@@ -62,7 +74,10 @@ extension CardControl {
   /// that has left Waiting (closed at its Mac included), else set again when iOS reports something else. Before any
   /// of these but a newer request, an answer of this phone's that came after its Mac closed the request (the relay's
   /// `late`) turns the card's "Answered" into where it was handled (`CardHandled.late`).
-  private static func move(_ card: Card, known: [Ask], by path: String) async -> String {
+  /// `listed`: `known` is the app's own list (`follow`), so a request it leaves out has left Waiting.
+  private static func move(
+    _ card: Card, known: [Ask], by path: String, listed: Bool = false
+  ) async -> String {
     let current = state(card)
     let reported = reported(card)
     let planned = CardPlan.next(current, known: known, answered: answeredMap(), by: path, at: Date())
@@ -79,9 +94,11 @@ extension CardControl {
       }
       // The card shows a request that has left Waiting (closed at its Mac, dismissed, expired): it moves to the next
       // one waiting, or goes idle.
+      let unlisted = listed && !known.contains { $0.askId == current.askId }
       let hasLeftWaiting =
         current.state == .waiting
-        && WaitingSet.isGone(askId: current.askId, deployment: current.deployment, sentAt: current.sentAt)
+        && (unlisted
+          || WaitingSet.isGone(askId: current.askId, deployment: current.deployment, sentAt: current.sentAt))
       if hasLeftWaiting {
         let next = CardPlan.nextWaiting(current, known: known, by: path, at: Date())
         await set(card, next)

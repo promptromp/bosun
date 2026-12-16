@@ -243,6 +243,7 @@ final class PhoneModel: ObservableObject {
     do {
       asks = try await PhoneCloud.fetchAsks(answersGrace: nil)
       asksError = nil
+      CardFollowMemo.asksRead = true
       if let newest = asks.first { LatestAsk.save(newest) }
     } catch {
       asksError = String(describing: error)
@@ -276,6 +277,7 @@ final class PhoneModel: ObservableObject {
     unsentAnswers = Outbox.unsentAnswers()
     working = WorkingRule.list(
       macs: macs, shown: waiting, snoozed: snoozed, now: now, asksRead: asksError == nil)
+    followCard()
   }
 
   /// The Macs' reports; what they closed is saved for Waiting (per Mac, from the newer of its Mac and Closes

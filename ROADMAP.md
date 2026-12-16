@@ -712,6 +712,11 @@ included), and with it on a card starts by itself when bosun is open and a reque
 a swipe means "not now". Set aside: push-to-start from the relay, so that a card starts while the app is closed (an
 APNs key on the Mac; CloudKit cannot send that push).
 
+**Built (task:2026-12-16/tk4npc): the card follows Waiting.** An answered card whose request has left Waiting moves
+on a minute after its last change (to the newest request still waiting, or idle), and the app brings the card up to
+date whenever its own list changes. It stays idle, not ended, when nothing waits (the owner's choice). It reaches the
+phone with the next TestFlight build, the same one as task:2026-12-15/x89grr.
+
 **Done (2026-12-05): a request closed at the Mac leaves the card** (branch `phone-closes`). The relay saves a
 `Closes` record per Mac whenever its closed list changes, and its silent push wakes the app to take the request off
 the Lock Screen card and out of Notification Center without the app being opened; every other background refresh

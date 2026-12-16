@@ -83,7 +83,8 @@ final class CardNextTests: XCTestCase {
 
   func testAnAnsweredCardsCountIsCorrectedWhenTheWaitingSetChanges() {
     let card = answeredCard("a", 0, more: 3)
-    let later = when.addingTimeInterval(60)
+    // Within `answeredKept`: the card still says it was answered (after it, it follows Waiting: the tests below).
+    let later = when.addingTimeInterval(CardPlan.answeredKept - 1)
     // One request was dismissed in the app (or closed by its Mac, or expired): two are left.
     let fixed = CardPlan.next(
       card, known: [ask("b", -10), ask("c", -20)], answered: ["a": "approve"], by: "foreground",
@@ -125,6 +126,47 @@ final class CardNextTests: XCTestCase {
     XCTAssertEqual(next?.askId, "new")
     XCTAssertEqual(next?.state, .waiting)
     XCTAssertEqual(next?.more, 0)
+  }
+
+  // task:2026-12-16/tk4npc: the card follows Waiting, and drops an answered request the app no longer shows.
+  func testAnAnsweredCardFollowsWaitingOnceItsTimeIsUp() {
+    let card = answeredCard("a", 0, more: 2)
+    let later = when.addingTimeInterval(CardPlan.answeredKept)
+    let next = CardPlan.next(
+      card, known: [ask("c", -20), ask("b", -10)], answered: ["a": "approve"], by: "list", at: later)
+    XCTAssertEqual(next, CardState.waiting(ask("b", -10), by: "list", at: later), "the newest still waiting")
+  }
+
+  func testAnAnsweredCardWithNothingLeftGoesIdleAndStaysLive() {
+    let card = answeredCard("a", 0, more: 0)
+    let later = when.addingTimeInterval(CardPlan.answeredKept + 3600)
+    let next = CardPlan.next(card, known: [], answered: ["a": "approve"], by: "foreground", at: later)
+    XCTAssertEqual(next, CardState.idle(by: "foreground", at: later, deployment: "home"), "Nothing needs you")
+    XCTAssertNil(
+      CardPlan.next(card, known: [], answered: ["a": "approve"], by: "x", at: when), "just answered")
+  }
+
+  func testAHandledCardFollowsWaitingToo() {
+    let card = answeredCard("a", 0, more: 0).handled("Answered at the Mac", by: "closes", at: when, more: 0)
+    let later = when.addingTimeInterval(CardPlan.answeredKept)
+    XCTAssertEqual(CardPlan.next(card, known: [], answered: [:], by: "list", at: later)?.state, .idle)
+  }
+
+  func testAnAnsweredCardWhoseRequestStillWaitsStays() {
+    let later = when.addingTimeInterval(CardPlan.answeredKept * 10)
+    // Not sent yet: the request is still in Waiting, and the card keeps saying so.
+    var unsent = ask("a", 0)
+    unsent.unsent = "approve"
+    let notSent = CardState.waiting(ask("a", 0), by: "app", at: when).answered(
+      "approve", by: "app", at: when, more: 0, unsent: true)
+    XCTAssertNil(CardPlan.next(notSent, known: [unsent], answered: ["a": "approve"], by: "list", at: later))
+    // Its answer missed: it waits at the Mac again, and the card shows it waiting there.
+    var missed = ask("a", 0)
+    missed.missed = "late"
+    let back = CardPlan.next(
+      answeredCard("a", 0, more: 0), known: [missed], answered: ["a": "approve"], by: "x", at: later)
+    XCTAssertEqual(back?.askId, "a")
+    XCTAssertEqual(back?.state, .waiting)
   }
 
   func testTheCountsText() {
