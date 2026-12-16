@@ -1,5 +1,6 @@
 #!/bin/bash
 # Usage: bosun phone report [--json]
+#        bosun phone waiting
 #        bosun phone answer <ask id> (--choice <label> | --text -) [--answer <record>] [--json]
 #        bosun phone compose --command <record> [--late] [--photos <folder>] [--json]   (the relay's, on stdin)
 #        bosun phone relay on [--bundle <path>] | off | status [--json]
@@ -17,6 +18,10 @@
 #           task's acceptance, gh pr ready|merge on your own PR), and each open decision (`bosun ledger
 #           decide`): a question with its options as buttons and my own words (voice or typed), its id
 #           decision:<item>:<version>.
+#   waiting what waits on me from the ledger as the phone shows it, one line each (the report's proposals,
+#           pre-approval offers and open decisions), then the ledger's proposals and decisions the phone leaves
+#           out on purpose, with why (approved, pre-approved, approved once, decided but not yet applied). Plain
+#           text, for `bosun context`, so the orchestrator's list of what waits on me is the phone's.
 #   answer  types the phone's answer into the window that waits at <ask id> (the report's id), only while it
 #           still does: the ask read again just before the first key, the screen checked before every key.
 #           --choice is exactly one of the ask's own labels (a question's option, a permission's Yes or No);
@@ -214,6 +219,10 @@ case "${1:-}" in
       [ "$arg" = --json ] || die_usage "unknown argument $arg"
     done
     phone_live report "$@"
+    ;;
+  waiting)
+    [ $# -eq 1 ] || die_usage "waiting takes no arguments"
+    phone_live waiting
     ;;
   answer)
     shift
