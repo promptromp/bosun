@@ -18,6 +18,9 @@ through. This hook is the catch-all:
   form the settings' `ask` rules, prefixes of a command as written, do not see -> ask you, so it
   never runs on auto mode's judgement alone, and an approved one still reaches the PermissionRequest
   hook, which uses its approval up
+- a write to sessions.yml or bosun.env (a redirection into one, a command that writes what it names) or a
+  setting of a variable that widens a window or moves those files (MINE_VARIABLES) -> deny: only I say what
+  a window may reach and run without asking (writes_mine, sets_mine); code that names those files -> ask
 - what `bash|sh|zsh -c` or `eval` runs, when the guard cannot read it (a command named by a variable
   or a substitution, quotes that do not close) -> ask you
 
@@ -65,6 +68,8 @@ is run again through the install link with the same event, which prints the deci
 
 from __future__ import annotations
 
+import fnmatch
+import itertools
 import json
 import os
 import re
@@ -221,12 +226,42 @@ PHONE_ONLY = (
 # The commands an agy window runs without asking me (lib/relaxed.py): only I name them, in bosun.env or
 # sessions.yml, never the orchestrator, also not for one run (`BOSUN_RELAXED=... bosun launch <window>`; a
 # window that tmux starts gets none of its caller's environment but BOSUN_PASSTHROUGH_VARS anyway).
-RELAXED = "BOSUN_RELAXED"
-SETS_RELAXED = re.compile(r"\bBOSUN_RELAXED\+?=|\b(?:export|declare|typeset)\b[^\n;&|]*\bBOSUN_RELAXED\b")
-RELAXED_ONLY_MINE = (
-    "only I say which commands a window runs without asking me (BOSUN_RELAXED, or relaxed: in sessions.yml); "
-    "ask me instead"
+# The settings that say what a window may reach and run without asking me (its agent's flags, connectors,
+# plugins, relaxed commands, permissions, the programs bosun runs) or which sessions.yml and bosun.env
+# bosun reads (BOSUN_CONFIG_DIR, which build_launch_command passes on to a new window, and
+# BOSUN_SESSIONS_FILE): only I set them, in bosun.env or for a command, never the orchestrator, not even
+# for one launch. The widening ones of config_change.TERMINAL_ONLY.
+MINE_VARIABLES = (
+    "BOSUN_RELAXED",
+    "BOSUN_*_FLAGS",
+    "BOSUN_*CONNECTORS",
+    "BOSUN_*PLUGINS",
+    "BOSUN_PERMISSIONS",
+    "BOSUN_ALLOW",
+    "BOSUN_*_BIN",
+    "BOSUN_ORCHESTRATOR_SETTINGS",
+    "BOSUN_SESSIONS_FILE",
+    "BOSUN_CONFIG_DIR",
 )
+SETS_VARIABLE = re.compile(r"(?:^|[\s;&|(])([A-Z][A-Z0-9_]*)\+?=")  # in a script a shell reads from stdin
+DECLARES = frozenset({"export", "declare", "typeset", "readonly", "local"})
+# The two files of mine that say what each window may reach and run without asking: only I edit them, by hand,
+# and `bosun config` changes in them only what widens nothing.
+MINE_FILES = ("sessions.yml", "bosun.env")
+CONFIG_FOLDER = re.compile(r"(?:^|/)\.config/bosun/?$|^\$\{?BOSUN_CONFIG_DIR\}?/?$")
+NAMES_MINE_FILE = re.compile(r"(?:^|/)(?:sessions\.yml|bosun\.env)$|^\$\{?BOSUN_SESSIONS_FILE\}?$")
+MINE_FILE_IN_CODE = re.compile(r"sessions\.yml|bosun\.env|BOSUN_SESSIONS_FILE")
+MINE_FILES_ONLY_MINE = (
+    "only I change sessions.yml and bosun.env, by hand: they say what each window may reach and run without "
+    "asking me. Read them with cat, grep, head or jq; a change that widens nothing (a window's dir, harness, "
+    "model or effort, a setting) is `bosun config` on my yes; for anything else, ask me"
+)
+# The commands that write every file they name (mv takes it away), the ones that write only their destination
+# (the last operand, or -t DIR), and the editors that write what they name with -i.
+WRITES_OPERANDS = frozenset({"tee", "truncate", "touch", "rm", "unlink", "mv", "shred"})
+WRITES_DESTINATION = frozenset({"cp", "ln", "install", "rsync", "ditto", "scp"})
+EDITS_IN_PLACE = frozenset({"sed", "gsed", "perl", "ruby", "yq"})
+IN_PLACE = re.compile(r"^(?:-[A-Za-z]*i|--in-place)")
 # bosun phone answer's, compose's and diagnostics' code, which no command but those runs (the relay's, as
 # PHONE_ONLY).
 PHONE_ANSWER_CODE = frozenset(
@@ -1239,16 +1274,195 @@ def names_via_relay(parsed: Parsed) -> bool:
 
 def named_variable(parsed: Parsed) -> str | None:
     """Why the command may not name what it names: BOSUN_VIA_RELAY (the relay's own), or set what it sets:
-    BOSUN_RELAXED (mine)."""
+    one of MINE_VARIABLES (mine)."""
     if names_via_relay(parsed):
         return PHONE_ONLY
-    return RELAXED_ONLY_MINE if sets_relaxed(parsed) else None
+    name = sets_mine(parsed)
+    if name:
+        return (
+            f"only I set {name}, not even for one command: it says what a window may reach and run without "
+            "asking me, or which sessions.yml and bosun.env bosun reads; ask me instead"
+        )
+    return None
 
 
-def sets_relaxed(parsed: Parsed) -> bool:
-    """Whether the command sets or exports BOSUN_RELAXED outside its data (an assignment, `env`, `export`,
-    `declare -x`); a mere mention (a title, a grep) does not."""
-    return any(SETS_RELAXED.search(text) for text in outside_data(parsed))
+def sets_mine(parsed: Parsed) -> str | None:
+    """The variable of MINE_VARIABLES the command sets, or None. Only where the shell or a program sets one:
+    an assignment before a command's name (`X=1 bosun ...`, `env X=1 ...`, `sudo X=1 ...`), what export,
+    declare or typeset are given, tmux's -e and set-environment, launchctl setenv, and in the script a shell
+    reads from its standard input (`bash <<'EOF'`). An argument is text (a title or a commit message that
+    quotes `BOSUN_CONFIG_DIR=/tmp/c`, a grep pattern), and the string bash -c runs is read as its own
+    command line."""
+    names = [name for part in parsed.parts for name in part_sets(part)]
+    return next((name for name in names if is_mine(name)), None)
+
+
+def part_sets(part: Part) -> list[str]:
+    """The variables one command line sets (set_names), and those its text sets when a shell runs what its
+    standard input holds."""
+    names = [
+        name for words in split_simple(ShellReader(part.text).read().words)[0] for name in set_names(words)
+    ]
+    if any(command_name(words[0]) in SHELLS and reads_stdin(words) for words in part.commands):
+        names += [str(name) for name in SETS_VARIABLE.findall(part.text)]
+    return names
+
+
+def is_mine(name: str) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in MINE_VARIABLES)
+
+
+def set_names(words: list[str]) -> list[str]:
+    """The variables a simple command (its words as the shell has them) sets: its prefix's assignments, and
+    what its command sets for others (exports_names)."""
+    command = without_prefix(words)
+    prefix = words[: len(words) - len(command)]
+    appended = command[:1] if command and "+=" in command[0] else []  # NAME+=value, no name to without_prefix
+    return [assigned(word) for word in [*prefix, *appended, *exports_names(command)] if assigned(word)]
+
+
+def assigned(word: str) -> str:
+    """The name a word `NAME=value`, `NAME+=value` or `NAME` sets, or ""."""
+    found = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)(?:\+?=|$)", word)
+    return found.group(1) if found else ""
+
+
+def exports_names(command: list[str]) -> list[str]:
+    """The words a command sets variables by: export's, declare's or typeset's operands, tmux's -e values
+    and set-environment's name, launchctl setenv's name."""
+    name = command_name(command[0]) if command else ""
+    if name in DECLARES:
+        return [word for word in command[1:] if not word.startswith(("-", "+"))]
+    if name == "launchctl" and command[1:2] == ["setenv"]:
+        return command[2:3]
+    return tmux_sets(command[1:]) if name == "tmux" else []
+
+
+def tmux_sets(arguments: list[str]) -> list[str]:
+    """tmux's -e NAME=value (-eNAME=value too) and set-environment's (setenv's) NAME."""
+    values = [after for before, after in itertools.pairwise(arguments) if before == "-e"]
+    values += [word.removeprefix("-e") for word in arguments if word.startswith("-e") and word != "-e"]
+    operands = [word for word in arguments if not word.startswith("-")]
+    return values + (operands[1:2] if operands[:1] in (["set-environment"], ["setenv"]) else [])
+
+
+def not_the_orchestrators(parsed: Parsed) -> str | None:
+    """Why the command does what is the relay's or mine alone: a variable it names or sets (named_variable),
+    or a write to sessions.yml or bosun.env (writes_mine)."""
+    return named_variable(parsed) or (MINE_FILES_ONLY_MINE if writes_mine(parsed) else None)
+
+
+def writes_mine(parsed: Parsed) -> bool:
+    """Whether the command writes sessions.yml or bosun.env, as far as the guard reads it: a redirection into
+    one (whatever the command: `echo ... >> bosun.env`, `cat > sessions.yml`), or a command that writes what
+    it names (WRITES_OPERANDS, WRITES_DESTINATION, EDITS_IN_PLACE with -i, dd's of=). Reading one passes, and
+    so does code that names one (asked instead: code_names_mine). A path made by a variable or a pattern, or a
+    write by a script file, is beyond what it reads (docs/permissions.md)."""
+    lists = [[word.strip("'\"") for word in words] for words in [*parsed.commands, *parsed.written] if words]
+    return any(redirects_into_mine(words) or writes_named_mine(words) for words in lists)
+
+
+def names_mine(word: str) -> bool:
+    return NAMES_MINE_FILE.search(word) is not None
+
+
+def is_config_folder(word: str) -> bool:
+    return CONFIG_FOLDER.search(word) is not None
+
+
+def redirects_into_mine(words: list[str]) -> bool:
+    """Whether a simple command's output redirection (>, >>, &>, 2>) goes into sessions.yml or bosun.env: its
+    target the rest of the word, or the next word."""
+    for index, word in enumerate(words):
+        if not REDIRECTION.match(word) or ">" not in word:
+            continue
+        target = re.sub(r"^(?:\d*|&)>+&?\|?", "", word) or (
+            words[index + 1] if index + 1 < len(words) else ""
+        )
+        if names_mine(target):
+            return True
+    return False
+
+
+def writes_named_mine(words: list[str]) -> bool:
+    """A command that writes sessions.yml or bosun.env, or into the config folder, by naming it: tee, mv, rm
+    and the like (any operand; mv the folder too), cp and the like (a destination that names one or is the
+    folder), sed, perl, ruby or yq with -i (any operand), dd (of=), tar or unzip unpacking into the folder."""
+    name = command_name(words[0])
+    operands = [word for word in words[1:] if not word.startswith("-")]
+    if writes_every_operand(name, words):
+        return any(names_mine(word) or (name == "mv" and is_config_folder(word)) for word in operands)
+    checks: dict[str, Callable[[], bool]] = {
+        "tar": lambda: unpacks_into_folder(words),
+        "unzip": lambda: unzips_into_folder(words),
+        "dd": lambda: any(word.startswith("of=") and names_mine(word[3:]) for word in words),
+    }
+    if name in WRITES_DESTINATION:
+        return copies_into_mine(words, operands)
+    return checks.get(name, lambda: False)()
+
+
+def unpacks_into_folder(words: list[str]) -> bool:
+    """tar extracting (x in its first option, or --extract) with -C (--directory) the config folder."""
+    extracts = "--extract" in words or "x" in (words[1:2] or [""])[0]
+    folders = [after for before, after in itertools.pairwise(words) if before in ("-C", "--directory")]
+    folders += [word.split("=", 1)[1] for word in words if word.startswith("--directory=")]
+    return extracts and any(is_config_folder(folder) for folder in folders)
+
+
+def unzips_into_folder(words: list[str]) -> bool:
+    return any(before == "-d" and is_config_folder(after) for before, after in itertools.pairwise(words))
+
+
+def writes_every_operand(name: str, words: list[str]) -> bool:
+    in_place = name in EDITS_IN_PLACE and any(IN_PLACE.match(word) for word in words[1:])
+    return name in WRITES_OPERANDS or in_place
+
+
+def copies_into_mine(words: list[str], operands: list[str]) -> bool:
+    """Whether cp, ln, install and the like write sessions.yml or bosun.env, or into the config folder: a
+    destination (the last operand, or -t DIR) that names one or is the folder."""
+    destination = target_directory(words) or (operands[-1] if len(operands) > 1 else "")
+    return names_mine(destination) or is_config_folder(destination)
+
+
+def target_directory(words: list[str]) -> str:
+    """cp's, ln's or install's -t DIR (--target-directory=DIR), or ""."""
+    for index, word in enumerate(words):
+        if word.startswith("--target-directory="):
+            return word.split("=", 1)[1]
+        if word == "-t" and index + 1 < len(words):
+            return words[index + 1]
+    return ""
+
+
+def code_names_mine(parsed: Parsed) -> bool:
+    """Whether an interpreter is given code that names sessions.yml or bosun.env, on its command line
+    (python3 -c, ruby -e) or as its standard input (`python3 - <<'EOF'`): the guard cannot tell whether that
+    code reads or writes it, so it asks."""
+    for part in parsed.parts:
+        text = without_data(part.text, parsed)
+        for words in part.commands:
+            if VERSION_SUFFIX.sub("", command_name(words[0])) not in INLINE_CODE:
+                continue
+            code = inline_code(words) or (text if reads_script_from_stdin(words) else "")
+            if MINE_FILE_IN_CODE.search(code):
+                return True
+    return False
+
+
+def without_data(text: str, parsed: Parsed) -> str:
+    for body in parsed.data:
+        text = text.replace(body, "")
+    return text
+
+
+def reads_script_from_stdin(words: list[str]) -> bool:
+    """An interpreter given no script but `-` or nothing (`python3 - <<'EOF'`): its code is in the text it was
+    written in."""
+    return "-" in words or all(
+        (word.startswith("-") and word != "--") or REDIRECTION.match(word) for word in words[1:]
+    )
 
 
 def phone_only(words: list[str]) -> str | None:
@@ -1325,8 +1539,10 @@ def admin_merge(words: list[str]) -> str | None:
 def forbidden(parsed: Parsed) -> str | None:
     """Why what <parsed> runs is never allowed, or None (each command judged with the text it was
     written in, so a substitution inside `bash -c '...'` counts as the inner shell would run it). One that
-    names BOSUN_VIA_RELAY (see names_via_relay) is the relay's own, and one that sets BOSUN_RELAXED mine."""
-    named = named_variable(parsed)
+    names BOSUN_VIA_RELAY (see names_via_relay) is the relay's own, one that sets a variable of
+    MINE_VARIABLES (BOSUN_RELAXED, the agents' flags, BOSUN_CONFIG_DIR) mine (sets_mine), and one that
+    writes sessions.yml or bosun.env mine (writes_mine)."""
+    named = not_the_orchestrators(parsed)
     if named:
         return named
     for part in parsed.parts:
@@ -1512,6 +1728,13 @@ def bash_decision(command: str) -> dict[str, str] | None:
         )
     if parsed.unread:
         return ask(f"{parsed.unread}; confirm it")
+    if code_names_mine(parsed):
+        return ask(
+            "this runs code that names sessions.yml or bosun.env, which bosun guard cannot tell a read "
+            "from a "
+            f"write in; to read them, use cat, grep, head or jq ({MINE_FILES_ONLY_MINE.split(': ', 1)[0]}); "
+            "confirm it"
+        )
     tainted = taint(command, parsed)
     if tainted:
         return ask(
