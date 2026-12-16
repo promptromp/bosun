@@ -601,6 +601,14 @@ stores, and `bosun doctor` warns while it is set. The suite also keeps its files
 `tests/unit/test_smoke_state.py` fails on a `/tmp/<name>` path in the suite's scripts, so that suites of several
 worktrees can run side by side.
 
+**TEMPORARY (since 2026-12-16, the owner's choice while macOS runners are short): no macOS suite runs on pull
+requests or in the merge queue.** The smoke shards run only nightly and by hand, `smoke` is not a required check, and
+`Install`'s `clean-mac` skips pull requests; run them by hand when a change needs them (`gh workflow run CI --ref
+<branch>`, `gh workflow run Install --ref <branch>`, or `tests/smoke.sh --jobs 3` and `tests/sandbox.sh mac run`
+here). A repository admin may merge a pull request past the queue (`gh pr merge --squash --admin`: the ruleset's
+`bypass_actors`, `pull_request` mode). How to bring the suites back: `docs/development.md`, "CI and the merge
+queue". What follows describes CI with them.
+
 CI (`.github/workflows/ci.yml`) runs the same on every pull request to `main` and on every merge group
 of the merge queue (`merge_group`: without it the queue waits forever for checks that never report): all the hooks
 (`lint`; the forbidden-terms list comes from the `FORBIDDEN_TERMS` Actions secret, and the pull

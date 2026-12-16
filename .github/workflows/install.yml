@@ -5,7 +5,8 @@
 # request, `install-select` asks tools/vm_select.py which parts of the suite the change reaches (the parts' `covers`
 # and tests/vm_selection.txt, as `tests/sandbox.sh mac run --changed` does) and the runner runs those; the change
 # that reaches none starts no runner. The Docker sandbox runs when the suite does, or its own files changed. Weekly
-# and by hand, both whole, to notice when a new macOS or Homebrew breaks them. Not required checks: they run only
+# and by hand, both whole, to notice when a new macOS or Homebrew breaks them. (For now `clean-mac` skips pull
+# requests: TEMPORARY, at the job.) Not required checks: they run only
 # when the install could have changed, and a required check that does not run blocks a merge. (Not named `changes`:
 # that is ci.yml's job, a required check, and a second check of the same name would muddle which one counts.)
 name: Install
@@ -90,9 +91,11 @@ jobs:
             echo "sandbox=true" >>"$GITHUB_OUTPUT"
           fi
 
+  # TEMPORARY (2026-12-16, the repo owner's choice): not on pull requests while macOS runners are short; weekly and
+  # by hand (`gh workflow run Install --ref <branch>`) it still runs. To bring it back, drop the event test below.
   clean-mac:
     needs: install-select
-    if: ${{ needs.install-select.outputs.run == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && needs.install-select.outputs.run == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     env:
