@@ -268,7 +268,8 @@ Only you set it, in `bosun.env` or `sessions.yml`: `bosun config` refuses it fro
 `sessions` field for it, `bosun settings` (and so the phone) does not offer it, and the orchestrator's guard refuses
 any command that sets `BOSUN_RELAXED`. A name bosun does not know stops the window's launch. The list is read when
 the window starts, so a change applies at its next start; bosun does not restart a window for it, so to take a family
-away now, restart the window. `aws-spot` can spend money (`request-spot-instances`): pin it to a profile. Claude Code and Codex windows do not read it: their own
+away now, restart the window. `aws-spot` can spend money (`request-spot-instances`); `@<profile>` holds it to one
+profile. Claude Code and Codex windows do not read it: their own
 allow rules (`BOSUN_CLAUDE_FLAGS`, `BOSUN_CODEX_FLAGS`) are the way there. More:
 [design/prompt-answers.md](design/prompt-answers.md#relaxed-commands).
 

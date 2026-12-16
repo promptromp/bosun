@@ -256,10 +256,11 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   file for a key written `Key@=file://...` (`Name@=file:///etc/hosts` did, AWS CLI 2.44), and the global options'
   values are checked the same way. Verbs that return a secret or write a
   file (`get-secret-value`, `ssm get-parameter`, `ecr get-login-password`, `ec2 get-password-data`,
-  `describe-instance-attribute`, `s3 cp`, `s3api get-object`) are in no family; `terminate-instances` is in none
-  either. `aws-spot` holds `request-spot-instances`, the one row that spends money and takes a launch
-  specification of its own; none of the 36 measured lines was it, so pin the family to a profile
-  (`aws-spot@<profile>`) where that matters.
+  `describe-instance-attribute`, `s3 cp`, `s3api get-object`) are in no family; neither are `terminate-instances`
+  and S3 writes (decided 2026-12-16: no family for them). `aws-spot` holds `request-spot-instances`, the one row
+  that spends money and takes a launch specification of its own, none of the 36 measured lines: kept in the family
+  whatever its profile (decided 2026-12-16), with a pinned profile (`aws-spot@<profile>`) there for whoever wants
+  one.
 - **Who sets the list.** `BOSUN_RELAXED` in `bosun.env`, or `relaxed:` in a `sessions.yml` entry (`window_list`).
   Neither is the orchestrator's: `BOSUN_RELAXED` is in `config_change.TERMINAL_ONLY`, `relaxed` is no field `bosun
   config sessions` writes, `lib/settings.py` (what the phone changes) has no such key, and `lib/guard.py` refuses a
