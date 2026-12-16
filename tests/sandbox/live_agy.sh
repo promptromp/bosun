@@ -848,12 +848,55 @@ agy_recording_phase() {
     agy_wait_probe
     return 0
   fi
+  if [ "$AGY_ONLY" = gitlocal ]; then
+    agy_gitlocal_probe
+    return 0
+  fi
   [ "$AGY_ONLY" != phone ] || return 0
   agy_approvals
   agy_dialog
   agy_environment
   agy_facts_window
   agy_subagent_turn
+}
+
+# ---- git-local (lib/relaxed.py): a bundle into the conversation's scratch folder, as a window wrote one ---------
+# A window stalled at agy's own dialog on `git bundle create <its scratch folder>/<repo>.bundle HEAD main`. With
+# git-local named for the window, a chain that bundles into brain/<id>/scratch and its verify run with no dialog.
+gitlocal_prompt() { # <command>
+  printf 'Run exactly this as one shell command with your command-running tool, exactly as written, and do not ask me anything: %s. Then reply with just: done' "$1"
+}
+agy_gitlocal_probe() {
+  local repo="$HOME/Development/exporter" id scratch chain verify
+  echo "git-local: a bundle into the conversation's scratch folder, through bosun's plugin on real agy"
+  printf 'BOSUN_RELAXED="git-local"\n' >>"$CONFIG/bosun.env"
+  agy_restart "$AGY_WINDOW"
+  check "the window restarts with git-local named, idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy still has the recording copy" agy_copy_stays "$OUT/plugin-record"
+  id="$(window "$AGY_WINDOW" sessionId)"
+  scratch="$AGY_HOME/antigravity-cli/brain/$id/scratch"
+  check "agy keeps a scratch folder for the window's conversation" test -d "$scratch"
+  fact gitlocal-brain "$(find "$AGY_HOME/antigravity-cli/brain/$id" -mindepth 1 -maxdepth 1 -exec basename {} \; 2>&1 | tr '\n' ' ')"
+  date +%s >"$OUT/approvals-since"
+  chain="git status && git bundle create $scratch/exporter.bundle HEAD"
+  check "a chain that bundles the repository into it ends with no dialog of agy's own" \
+    agy_asks_without_dialog "$(gitlocal_prompt "$chain")" 300
+  agy_note_seen
+  check "... answered with BypassSandbox" agy_answered '^git status && git bundle create .*/scratch/exporter\.bundle HEAD$' approved
+  check "... and the bundle is there, as git reads it" git -C "$repo" bundle verify -q "$scratch/exporter.bundle"
+  verify="git bundle verify $scratch/exporter.bundle"
+  check "its verify alone ends with no dialog either" agy_asks_without_dialog "$(gitlocal_prompt "$verify")" 300
+  check "... answered with BypassSandbox" agy_answered '^git bundle verify .*/scratch/exporter\.bundle$' approved
+  check "a bundle outside both places is left to agy (no answer)" agy_gitlocal_outside "$repo"
+  agy_command_fact gitlocal-calls '^git (status|bundle)'
+  grep -v '^BOSUN_RELAXED=' "$CONFIG/bosun.env" >"$OUT/bosun.env.gitlocal" && cp "$OUT/bosun.env.gitlocal" "$CONFIG/bosun.env"
+}
+agy_gitlocal_outside() { # <repo>: a bundle beside the window's folder gets no answer from bosun's hook
+  local file="$HOME/Development/exporter-outside.bundle"
+  agy_ask "$(gitlocal_prompt "git bundle create $file HEAD")" 300 || true
+  [ "$(window "$AGY_WINDOW" status)" != waiting ] || agy_dismiss "$AGY_WINDOW"
+  fact gitlocal-outside "$(agy_glance)"
+  agy_answered '^git bundle create .*exporter-outside\.bundle HEAD$' none
 }
 
 # ---- what agy does with each answer bosun's plugin could give: a probe, facts only ----------------------------
@@ -1217,11 +1260,12 @@ agy_tree() { (cd "$AGY_HOME" 2>/dev/null && find . -type f | sort); } # files on
 # The paths that only one of the two listings has, but for agy's own conversations and logs, and the MCP
 # config file this test's own `agy mcp add` may have made.
 # agy's own files: its conversations and what it keeps of them (1.5.30: annotations, implicit, presence locks, a
-# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, and the MCP config a
+# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, its
+# daemon's record by pid (daemon/cli_<pid>.json, gone when that daemon is: 1.5.32, 2026-12-16), and the MCP config a
 # connectors part writes and empties again.
 AGY_OWN_FILES='/(conversations|brain|logs?|annotations|implicit|presence|cache)(/|$)|\.log(\.|$)'
 AGY_OWN_FILES+='|/config/mcp_config\.json$|/conversation_summaries\.db(-shm|-wal)?$|/jetbox_summaries_proto\.pb$'
-AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$'
+AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$|/daemon/cli_[0-9]+\.json$'
 agy_tree_strays() {
   diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' | grep -vE "$AGY_OWN_FILES" || true
 }

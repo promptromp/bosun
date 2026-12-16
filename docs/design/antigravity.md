@@ -209,9 +209,13 @@ sandbox.
   `BOSUN_HOOK_CMD`, or what `PATH` finds), never a copy; `git` and `gh` go by their names only. (Changed
   2026-12-15: a window's own `bosun ledger report`, written by `agy` as `/…/bin/bosun ledger report <id> \`
   with one option a line and `\$0/h` in its text, got no answer and waited on `agy`'s dialog.) A command of
-  a family of relaxed commands I named for the window (`BOSUN_RELAXED`, `relaxed:`; `lib/relaxed.py`, `aws` only)
-  gets the same answer, under the same checks; `git`, `gh` and `bosun` never read that list
-  ([prompt-answers.md, "Relaxed commands"](prompt-answers.md#relaxed-commands)). Reads and
+  a family of relaxed commands I named for the window (`BOSUN_RELAXED`, `relaxed:`; `lib/relaxed.py`: `aws`, and
+  `git-local`, which adds `git bundle` and chains to bosun's git rules, never wider) gets the same answer, under the
+  same checks; `gh` and `bosun` never read that list
+  ([prompt-answers.md, "Relaxed commands"](prompt-answers.md#relaxed-commands)). `agy` makes a scratch folder for
+  every conversation, `antigravity-cli/brain/<conversation id>/scratch/`, where the model keeps files of its own
+  (a window wrote its repository's bundles there); `git-local` lets a bundle be written there or in the window's
+  folder. Reads and
   small writes in the workspace get
   `auto_approve` with the sandbox kept (below), and every other command nothing. A
   program that does not resolve on the hook's `PATH` to a full path outside the payload's workspaces (a `git`
@@ -263,7 +267,10 @@ sandbox.
     `tag`, and no `--prune`, `--all`,
     `--multiple`, `--depth`, `-u` or `--recurse-submodules`, which can delete or overwrite local branches; `pull`
     also takes `--rebase`, `--no-rebase`, `--ff`, `--ff-only`, `--no-ff`). Never `tag`, `config`, `update-ref` or
-    `symbolic-ref`. These local approvals stay: the sessions on a Mac approved every git command through the
+    `symbolic-ref`. Nothing that throws uncommitted work or a stash away (my decision, 2026-12-16): no `reset
+    --hard`; no `checkout` with `-f`, `-B`, `--` or a name that is a file or folder in its folder (which it would
+    restore); no `switch` with `-f`, `--discard-changes` or `-C`; no `stash drop` or `clear`. `agy` asks about
+    those. `git restore <path>` stays approved (my decision, 2026-12-16: no need to ask before it). These local approvals stay: the sessions on a Mac approved every git command through the
     plugin, so no fact shows `agy`'s auto mode running them on its own (its sandbox keeps `.git` from being
     written); the VM run records it (`auto-local-git`), and they go if it shows auto runs them.
   - gh: `pr create` only as a draft (`-d`/`--draft`) and with `-H`/`--head <branch>`, once, a branch of the

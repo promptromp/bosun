@@ -12,8 +12,9 @@
 # or bare name: a list, [] for none, `all` for every one; default: BOSUN_PLUGINS in bosun.env (all). See
 # docs/configuration.md, "Plugins".
 # Optional per window on agy: `relaxed`, families of commands it runs without asking you (aws-read, aws-spot,
-# each optionally pinned to a profile: aws-spot@my-dev-profile): a list, [] for none; default: BOSUN_RELAXED in
-# bosun.env (empty: none). Only you set it. See docs/configuration.md, "Relaxed commands".
+# each optionally pinned to a profile: aws-spot@my-dev-profile; git-local: git bundles and local git chains): a
+# list, [] for none; default: BOSUN_RELAXED in bosun.env (empty: none). Only you set it. See
+# docs/configuration.md, "Relaxed commands".
 sessions:
   - name: my-service
     dir: ~/Development/my-service

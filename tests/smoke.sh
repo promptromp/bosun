@@ -999,7 +999,7 @@ EOF
 # installed one in ~/.local/bin, and not from the settings file.
 runs_this_guard() { # <settings JSON>: its PreToolUse hooks run this checkout's `bosun guard`, and no other bosun's
   jq -e --arg guard "$(printf '%q' "$ROOT/bin/bosun") guard" '[.hooks.PreToolUse[].hooks[].command] as $c
-    | ($c | index($guard)) and ($c | map(select(test("local/bin/bosun"))) | length == 0)' <<<"$1" >/dev/null ||
+    | ($c | index($guard)) and ($c | map(select(test("/\\.local/bin/bosun"))) | length == 0)' <<<"$1" >/dev/null ||
     { echo "$1" | jq -c .hooks.PreToolUse && return 1; }
 }
 lock_taken() { # <lock file>: someone holds it (exit 75, busy), not merely that the probe failed
@@ -7235,6 +7235,8 @@ FAKE
   check "... and the launch says so" contains "$out_relaxed" "bosun's plugin approves its relaxed commands: aws-read,aws-spot@acme-dev"
   relaxed_launch() { BOSUN_RELAXED="$1" AGYD launch agyw; } # <list>
   check "a relaxed name that is no family stops an agy window's launch" fails_with "'aws-admin' is no family" relaxed_launch aws-admin
+  check "... and so does a profile after a git family's name" fails_with "only an aws family takes a profile" relaxed_launch git-local@acme-dev
+  check "git-local reaches an agy window's hooks too" contains "$(BOSUN_RELAXED=git-local AGYD launch agyw 2>&1)" "BOSUN_RELAXED=git-local "
   check "a window's own relaxed: in sessions.yml is its list" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agy-aws 2>&1)" "BOSUN_RELAXED=aws-read "
   check "... and relaxed: [] is none, whatever BOSUN_RELAXED says" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agy-calm 2>&1)" "BOSUN_RELAXED=''"
   check "... while a window without the key takes BOSUN_RELAXED" contains "$(BOSUN_RELAXED=aws-spot AGYD launch agyw 2>&1)" "BOSUN_RELAXED=aws-spot "
@@ -7356,7 +7358,7 @@ FAKE
   AL_STATE="$BOSUN_STATE_DIR"
   AL_HOME="$HOME/.gemini/antigravity-cli"
   rm -rf "$HOME/.gemini" "$AL_STATE/agy" "$AL_STATE/agy-sessions.json" # the stand-in installs bosun's plugin itself
-  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n    relaxed: [aws-read]\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
+  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n    relaxed: [aws-read, git-local]\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
   AL=(env BOSUN_TMUX_SOCKET="$AL_SOCKET" BOSUN_SESSION_NAME=agy-live BOSUN_SESSIONS_FILE="$WORK/agy-live-sessions.yml"
     BOSUN_AGY_BIN="$AGY_STAND_IN" BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=0 BOSUN_ORCHESTRATOR="")
   al() { (cd "$AGY_REPO" && "${AL[@]}" "$BOSUN" "$@" 2>&1); }
@@ -7395,6 +7397,13 @@ FAKE
   al_window agyl "run aws ec2 describe-instances --region us-east-1" Enter
   check "a command of a family named in the window's relaxed: is approved by its hook, as agy runs it" wait_for 60 grep -qF "PreToolUse aws ec2 describe-instances --region us-east-1: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_scratch="$AL_HOME/brain/$conversation/scratch"
+  git -C "$AGY_REPO" -c user.name=Acme -c user.email=acme@example.com commit -q --allow-empty -m seed # a bundle needs one
+  check "agy keeps a scratch folder for the conversation" test -d "$al_scratch"
+  al_window agyl "run git status && git bundle create $al_scratch/acme.bundle HEAD" Enter
+  check "a git-local chain that bundles into the conversation's scratch folder is approved by its hook" wait_for 60 grep -qF "PreToolUse git status && git bundle create $al_scratch/acme.bundle HEAD: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  check "... the bundle written there, as git reads it" git -C "$AGY_REPO" bundle verify -q "$al_scratch/acme.bundle"
   al_window agyl "run aws ec2 terminate-instances --instance-ids i-0" Enter
   check "... while one outside its families gets no answer" wait_for 60 grep -qF "PreToolUse aws ec2 terminate-instances --instance-ids i-0: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   al_window agyl Escape

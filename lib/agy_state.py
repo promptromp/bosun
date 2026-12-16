@@ -38,7 +38,9 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
     4) and agent. workspace_uris is a JSON list of file:// URIs, the first the folder agy ran in. bosun adopt
     reads it read-only (`find_conversation`). presence/<id>.lock is there for every person's conversation,
     open or not (empty; a held lock is unseen: no agy ran), beside annotations/<id>.pbtxt (its title),
-    brain/<id>/ and worktrees/<id>/. cache/conversation_metadata.json is a stale copy of the index.
+    brain/<id>/ and worktrees/<id>/. brain/<id>/ holds scratch/ for every conversation (520 of 520 on the
+    owner's Mac, 1.5.30), where the model keeps files of its own (a git bundle, say; `scratch_folders`),
+    beside .system_generated/ (the transcript). cache/conversation_metadata.json is a stale copy of the index.
     `agy conversations clean` deletes conversations with their subagents and `compact` rewrites them,
     keeping backups (1.5.19, 1.5.20), skipping those held open; a window's conversation can therefore go.
   - From the changelog (1.5.13 to 1.5.30, not yet seen in a run): hooks fire in a subagent's session too,
@@ -1557,6 +1559,18 @@ def any_words(_words: list[str], _cwd: str) -> bool:
     return True
 
 
+def checkout_shape(words: list[str], cwd: str) -> bool:
+    """`git checkout` that throws no work away: no `--`, and no word but an option that is a file or folder in
+    <cwd>, which it would restore over the work tree's changes (`-f`, `-B`: the rule's letters)."""
+    names = [word for word in words if not word.startswith("-")]
+    return "--" not in words and not any(os.path.lexists(os.path.join(cwd, name)) for name in names)
+
+
+def stash_shape(words: list[str], _cwd: str) -> bool:
+    """`git stash` that drops no stash: not `drop` or `clear`."""
+    return words[:1] not in (["drop"], ["clear"])
+
+
 class GitRule(NamedTuple):
     """What an allowed git subcommand may not carry, beyond GIT_REFUSED_LONG."""
 
@@ -1594,16 +1608,18 @@ GIT: dict[str, GitRule] = {
     "rm": GitRule(),  # in the repository only
     "mv": GitRule(),  # in the repository only
     "restore": GitRule(),  # in the repository only
-    "reset": GitRule(),  # moves the branch and the index
+    "reset": GitRule(longs=(long_option("hard"),)),  # moves the branch and the index; never --hard
     "commit": GitRule("Ft", MESSAGE_FILE),  # -F/--file and -t (--template) read any file; -c reuses a commit
-    "checkout": GitRule(),  # in the repository only
-    "switch": GitRule(),  # its -c is --create
+    "checkout": GitRule("fB", (long_option("force"),), checkout_shape),  # never a force, -B or a path
+    "switch": GitRule(
+        "fC", tuple(map(long_option, ("force", "discard-changes", "force-create")))
+    ),  # -c: create
     "branch": GitRule(words=branch_shape),  # makes and lists branches, nothing else
     "merge": GitRule(STRATEGY + "F", MESSAGE_FILE),  # not -s (a strategy program) or -F (a message file)
     "rebase": GitRule(STRATEGY + "xi"),  # not -s, -x (--exec) or -i (--interactive)
     "cherry-pick": GitRule(STRATEGY),  # over-refuses its -s, --signoff here, a strategy in merge and rebase
     "revert": GitRule(STRATEGY),  # likewise
-    "stash": GitRule(),  # in the repository only
+    "stash": GitRule(words=stash_shape),  # in the repository only; never drop or clear
     "fetch": GitRule(words=partial(fetch_shape, FETCH_OPTIONS)),  # a remote and branches, by their names
     "pull": GitRule(STRATEGY, words=partial(fetch_shape, PULL_OPTIONS)),  # likewise
     "push": GitRule(words=push_shape),  # the branch checked out, to a remote by name, and nothing else
@@ -1873,17 +1889,36 @@ def program_named(word: str, env: Mapping[str, str]) -> str:
     return "bosun" if any(same_file(word, path) for path in known) else ""
 
 
-def command_allowed(words: list[str], cwd: str, env: Mapping[str, str]) -> bool:
-    """Whether the simple command <words>, run in <cwd>, is one PROGRAMS allow, or, for a program not among
-    them, one of the families of relaxed commands I named for this window (BOSUN_RELAXED, which its launch
-    sets: lib/relaxed.py). git, gh and bosun go by their shapes alone, whatever the list."""
+def command_allowed(words: list[str], cwd: str, env: Mapping[str, str], places: tuple[str, ...] = ()) -> bool:
+    """Whether the simple command <words>, run in <cwd>, is one PROGRAMS allow, or one of the families of
+    relaxed commands I named for this window (`relaxed_allowed`). gh and bosun go by their shapes alone,
+    whatever the list; git by its shape, or by a git family, which bosun's git rules bound
+    (lib/relaxed.py)."""
     check = PROGRAMS.get(program_named(words[0], env))
     if check is not None:
-        return len(words) > 1 and check(words[1:], cwd)
+        return len(words) > 1 and (check(words[1:], cwd) or relaxed_allowed(words, cwd, env, places))
     if words[0] in PROGRAMS or os.path.basename(words[0]) in PROGRAMS:
         return False
+    return relaxed_allowed(words, cwd, env, places)
+
+
+def relaxed_allowed(
+    words: list[str], cwd: str, env: Mapping[str, str], places: tuple[str, ...] = (), chained: bool = False
+) -> bool:
+    """Whether the simple command <words> is one of the families of relaxed commands I named for this window
+    (BOSUN_RELAXED, which its launch sets: lib/relaxed.py), run in <cwd>; a file a git family writes goes in
+    one of <places> (the conversation's scratch folders, `scratch_folders`), or, but in a chain, in <cwd>: git
+    writes a bundle through a symlink at its path, and a switch or pull earlier in the chain could put one
+    there after this check, which no command of the window's folder does to a scratch folder. In a chain,
+    only a git family's command (git-local's): the aws families were made for a command alone."""
     grants, problems = relaxed.grants_in(env.get("BOSUN_RELAXED", ""))
-    return not problems and relaxed.allows(words, grants)
+    if chained:
+        grants = [grant for grant in grants if relaxed.FAMILIES[grant.family].git is not None]
+    if problems or not grants:
+        return False
+    writable = places if chained else (cwd, *places)
+    where = relaxed.Where(cwd, writable, partial(git_allows, cwd=cwd), plain_branch, chained)
+    return relaxed.allows(words, grants, where)
 
 
 def hidden_before_a_name(firsts: list[str]) -> bool:
@@ -1894,30 +1929,73 @@ def hidden_before_a_name(firsts: list[str]) -> bool:
     return any(word in hidden or guard.ASSIGNMENT.match(word) for word in firsts)
 
 
-def one_plain_command(command: str) -> list[str] | None:
-    """The words of <command> when it is one simple command alone, read the same by every shell
-    (`reads_plainly`: no pipe, `&`, redirection, group, substitution or newline), with nothing hidden before
-    its name (a variable, `env`, `sudo`, a keyword), and exactly what lib/guard.py reads as its simple
-    command; None otherwise. No `&&`, `||` or `;` either, since what runs before a push could change what its
-    approval read (a workflow committed, a merge)."""
+CHAIN_OPERATORS = frozenset({"&&", ";"})  # what may join a chain's commands: never `||`, a pipe or `&`
+
+
+def plain_chain(command: str) -> list[list[str]] | None:
+    """The words of each simple command of <command> when it is such commands joined by `&&` or `;` alone
+    (none before the first or after the last), read the same by every shell (`reads_plainly`: no pipe, `&`,
+    redirection, group, substitution or newline), with nothing hidden before a name (a variable, `env`,
+    `sudo`, a keyword), and exactly what lib/guard.py reads as its simple commands; None otherwise."""
     import guard  # noqa: PLC0415
 
     if not reads_plainly(command) or guard.runs_substitution(command):
         return None
-    tokens = command_tokens(command)
-    if tokens is None or any(map(is_operator, tokens)):
-        return None  # one simple command alone, not even a `;` after it: a chain could change what was read
-    commands = command_words(command)
-    if not commands or len(commands) != 1 or hidden_before_a_name([words[0] for words in commands]):
+    commands = chained_words(command)
+    if not commands or hidden_before_a_name([words[0] for words in commands]):
         return None
-    return commands[0] if guard.simple_commands(command) == commands else None
+    return commands if guard.simple_commands(command) == commands else None
 
 
-def runs_only_bosuns_commands(command: str, cwd: str, env: Mapping[str, str]) -> bool:
-    """Whether <command>, run in <cwd>, is one simple command alone (`one_plain_command`), and one PROGRAMS
-    allow: a command a bosun window needs outside agy's sandbox."""
-    words = one_plain_command(command)
-    return words is not None and command_allowed(words, cwd, env)
+def chained_words(command: str) -> list[list[str]] | None:
+    """The words of each simple command of <command> when CHAIN_OPERATORS alone join them, one between each
+    two; None otherwise, or when it cannot be read."""
+    tokens = command_tokens(command)
+    if tokens is None:
+        return None
+    operators = [token for token in tokens if is_operator(token)]
+    commands = command_words(command)
+    if not commands or len(commands) != len(operators) + 1 or not set(operators) <= CHAIN_OPERATORS:
+        return None
+    return commands
+
+
+def one_plain_command(command: str) -> list[str] | None:
+    """The words of <command> when it is one simple command alone (`plain_chain`, with no `&&` or `;`, not
+    even one after it, since what runs before a push could change what its approval read: a workflow
+    committed, a merge); None otherwise."""
+    commands = plain_chain(command)
+    return commands[0] if commands is not None and len(commands) == 1 else None
+
+
+def runs_only_bosuns_commands(
+    command: str, cwd: str, env: Mapping[str, str], places: tuple[str, ...] = ()
+) -> bool:
+    """Whether <command>, run in <cwd>, is one simple command alone that PROGRAMS or the window's relaxed
+    families allow (`command_allowed`), or a chain (`plain_chain`) whose every command is one of its git
+    families (`relaxed_allowed`): never one of bosun's own table alone, which approves a merge, a reset or
+    a push, whose approval reads what an earlier command could change. A command a bosun window needs
+    outside agy's sandbox."""
+    commands = plain_chain(command)
+    if not commands:
+        return False
+    if len(commands) == 1:
+        return command_allowed(commands[0], cwd, env, places)
+    return all(relaxed_allowed(words, cwd, env, places, chained=True) for words in commands)
+
+
+# An agy conversation's id; its scratch folder is CLI_HOME/brain/<id>/scratch.
+CONVERSATION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def scratch_folders(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """The scratch folders of the conversation a hook's event comes from and of the one it serves (a
+    subagent's root), where agy has the model keep files of its own (brain/<id>/scratch): a relaxed git
+    family may write a bundle there. Only ids of agy's shape, under bosun's own CLI_HOME."""
+    ids = {str(payload.get(key) or "") for key in ("conversationId", "rootConversationId")}
+    return tuple(
+        str(CLI_HOME / "brain" / one / "scratch") for one in sorted(ids) if CONVERSATION_ID.fullmatch(one)
+    )
 
 
 # `<command> > <file>` or `>> <file>`: the one redirection a safe command may have, to a plain name.
@@ -2053,7 +2131,7 @@ def tool_answer(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     command = joined_lines(written)
     workspaces = payload.get("workspacePaths") or []
     folders = [cwd, *(path for path in workspaces if isinstance(path, str) and path)]
-    if runs_only_bosuns_commands(command, cwd, env):
+    if runs_only_bosuns_commands(command, cwd, env, scratch_folders(payload)):
         return APPROVAL if programs_are_trusted(command, folders) else ""
     body = safe_in_workspace(command, cwd)
     return agy_safe.KEEP_SANDBOX if body and programs_are_trusted(body, folders) else ""
