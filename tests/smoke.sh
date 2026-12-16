@@ -7428,8 +7428,19 @@ FAKE
   check "... since bosun's PreToolUse hook left the command to agy: its askedAt, the wait's own time" bash -c '[ "$(jq -r ".[] | select(.name == \"agyl\") | .agent.statusUpdatedAt" <<<"$1")" = "$(jq -r .askedAt "$2")" ]' _ "$(al sessions --json)" "$AL_STATE/agy/agyl.json"
   # Refused either way; which of its two refusals says so depends on whether its screen shows the dialog yet.
   check "... and bosun send refuses it, so a pasted Enter never answers it" wait_for 30 fails_with "asking something on its screen" al send --no-item agyl "go on"
-  al_window agyl Escape
-  check "... Esc cancels it, and the window reads idle again" wait_for 60 al_has agyl idle
+  # agy's own dialog about the command bosun's hook left to agy is a card answered by keys (lib/agy_asks.py).
+  al_dialog() { al phone report --json </dev/null | jq -er '[.asks[] | select(.window == "agyl" and .kind == "permission" and .body == "ask")][0].id | select(startswith("wait-"))'; }
+  check "... agy's own dialog is a card the phone may answer, about that command" wait_for 30 al_dialog
+  check "... Deny from the phone is Esc at the dialog" al phone answer "$(al_dialog)" --choice Deny --json
+  check "... which cancels it, and the window reads idle again" wait_for 60 al_has agyl idle
+  al_window agyl "please ask" Enter
+  al_allow() {
+    local id
+    id="$(al_dialog)" && al phone answer "$id" --choice Allow --json
+  }
+  check "... at the next dialog, Allow from the phone is Enter on its highlighted yes" wait_for 30 al_allow
+  check "... which runs the command, and the turn ends idle" wait_for 60 al_has agyl idle
+  check "... its hook having left the command to agy, never answered it" grep -qF "PreToolUse ask: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   al_window agyl "run git status" Enter
   check "a git command through bosun's plugin is approved, with the sandbox lifted, as bosun's hook answers it" wait_for 60 grep -qF "PreToolUse git status: auto_approve, BypassSandbox true" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle

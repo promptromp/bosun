@@ -326,7 +326,9 @@ sandbox.
   Allow runs it once, its sandbox kept where it has one, Deny refuses it, and anything else leaves `agy`'s own
   dialog. So the plugin's PreToolUse handler has a timeout of an hour, its others stay at 30 s. The design, and
   what the live run saw `agy` do after each held answer, are in
-  [prompt-answers.md, "agy's prompts on the phone"](prompt-answers.md#agys-prompts-on-the-phone).
+  [prompt-answers.md, "agy's prompts on the phone"](prompt-answers.md#agys-prompts-on-the-phone). `agy`'s own dialog
+  after it is a card as well (2026-12-16), answered by Enter on "Yes, run command" or Esc:
+  [prompt-answers.md, "agy's own dialog, by keys"](prompt-answers.md#agys-own-dialog-by-keys).
 - **Trust.** Each launch passes the folder, as given, in `--settings` (`trustedWorkspaces`), so the trust
   screen never shows and `agy`'s settings are never written. `agy` compares the folder as given, not its
   resolved path, and a trusted folder does not cover the folders under it. `bosun trust` has nothing to do for

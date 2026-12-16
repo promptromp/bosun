@@ -150,6 +150,7 @@ class ListingTest(unittest.TestCase):
         self.assertIn("- exporter waits since", printed)
         self.assertIn(f"  id: {ASK_ID}", printed)
         self.assertIn(f"  asks: {COMMAND}", printed)
+        self.assertIn("  answers: allow (Allow) or deny (Deny): ", printed)
         self.assertNotIn("renderer", printed)
         self.assertIn("(1 other ask(s)", printed)
 
