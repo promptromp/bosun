@@ -244,6 +244,13 @@ runner for over an hour the second tries of `app` and `phone` were lost too and 
 Open: a second try on another pool (Intel macOS) when arm64 has none, not yet probed; `bosun pr-wait --until
 ready` still counts a lost first try's cancelled check as failed.
 
+**Done, temporary (2026-12-16): no macOS suite on pull requests or in the merge queue.** Merge groups still waited
+hours for macOS runners, so the smoke shards now run only nightly and by hand, `smoke` is not a required check, and
+Install's `clean-mac` skips pull requests (the owner's choice: CI fast and cheap for now, the suites run by hand on
+occasion). An admin may merge a pull request past the queue (the ruleset's bypass, `pull_request` mode). **Next:**
+bring them back once runners or minutes allow (`docs/development.md`, "CI and the merge queue"); meanwhile a nightly
+whose smoke failed no longer holds the weekly release.
+
 **Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
 (shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
 Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an
