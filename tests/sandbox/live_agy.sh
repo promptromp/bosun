@@ -1260,11 +1260,12 @@ agy_tree() { (cd "$AGY_HOME" 2>/dev/null && find . -type f | sort); } # files on
 # The paths that only one of the two listings has, but for agy's own conversations and logs, and the MCP
 # config file this test's own `agy mcp add` may have made.
 # agy's own files: its conversations and what it keeps of them (1.5.30: annotations, implicit, presence locks, a
-# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, and the MCP config a
+# cache, the index's write-ahead files, its summaries, its prompt history), its logs, its own helper program, its
+# daemon's record by pid (daemon/cli_<pid>.json, gone when that daemon is: 1.5.32, 2026-12-16), and the MCP config a
 # connectors part writes and empties again.
 AGY_OWN_FILES='/(conversations|brain|logs?|annotations|implicit|presence|cache)(/|$)|\.log(\.|$)'
 AGY_OWN_FILES+='|/config/mcp_config\.json$|/conversation_summaries\.db(-shm|-wal)?$|/jetbox_summaries_proto\.pb$'
-AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$'
+AGY_OWN_FILES+='|/bin/agentapi$|/history\.jsonl$|/daemon/cli_[0-9]+\.json$'
 agy_tree_strays() {
   diff "$TREE_BEFORE" "$OUT/tree-after" | grep '^[<>]' | grep -vE "$AGY_OWN_FILES" || true
 }

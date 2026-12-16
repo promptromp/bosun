@@ -286,7 +286,10 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   shape, under bosun's own `CLI_HOME`), with no hidden folder below either. In a chain, the scratch folder only:
   git writes a bundle through a symlink at its path (2.54), and a switch or pull earlier in the chain could put one
   in the window's folder after the hook looked (a tracked symlink `acme.bundle` to `~/.zshrc`), while no git
-  command of the window touches the scratch folder. No list lets a window push to main,
+  command of the window touches the scratch folder. On real `agy` 1.5.32 (the live run's `gitlocal` probe,
+  2026-12-16), with `git-local` named: `git status && git bundle create <scratch>/exporter.bundle HEAD` and the
+  bundle's `git bundle verify` ran with `BypassSandbox`, no dialog, and the bundle verified; a bundle beside the
+  window's folder got no answer and was `agy`'s to ask about. No list lets a window push to main,
   force-push or merge (`PreToolUseRelaxedTest` runs every hook test again with every family on). Every relaxed
   command still has its program resolve outside the workspaces (`program_is_trusted`).
 - **Chains.** A chain of commands joined by `&&` or `;` alone (`plain_chain`: no `||`, pipe, `&`, redirection,
