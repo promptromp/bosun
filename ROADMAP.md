@@ -1235,6 +1235,11 @@ free-text cases A11 and A14 check that it is resolved then, not left open until 
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
 
+Since 2026-12-16 the guard also denies the orchestrator a write to `sessions.yml` and any setting of
+`BOSUN_SESSIONS_FILE` or `BOSUN_CONFIG_DIR`, as far as it reads them (task:2026-12-16/2eztgg): a window's entry says
+what it may reach and run without asking. `bosun.env` written from the shell is not watched yet (a proposed
+follow-up).
+
 **Next:**
 
 - Make it hard to show an outward call that is not recorded: a Stop hook on the orchestrator that checks

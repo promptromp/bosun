@@ -644,6 +644,66 @@ class PhoneTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(guard.forbidden_bash(command))
 
+    def test_guard_denies_another_sessions_file(self) -> None:
+        """sessions.yml says what each window may reach and run without asking, so the orchestrator never
+        points bosun at another one: neither BOSUN_SESSIONS_FILE nor BOSUN_CONFIG_DIR (whose sessions.yml a
+        window opened with it reads, since the launch passes it on), not even for one command. A mention
+        passes."""
+        for command in [
+            "BOSUN_SESSIONS_FILE=/tmp/s.yml bosun launch exporter",
+            "BOSUN_CONFIG_DIR=/tmp/c bosun delegate --new exporter 'task:x'",
+            "env BOSUN_SESSIONS_FILE=/tmp/s.yml bosun refresh exporter",
+            "export BOSUN_CONFIG_DIR=/tmp/c; bosun refresh exporter",
+            "declare -x BOSUN_SESSIONS_FILE; bosun launch exporter",
+            "bash -c 'BOSUN_CONFIG_DIR=/tmp/c bosun send --new exporter hi'",
+            "tmux new-window -e BOSUN_CONFIG_DIR=/tmp/c bosun launch exporter",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision("Bash", command=command), "deny")
+                self.assertIn("only I change sessions.yml", guard.forbidden_bash(command) or "")
+        for command in [
+            'echo "$BOSUN_CONFIG_DIR"',
+            "bosun ledger spawn task:x --title 'Refuse BOSUN_SESSIONS_FILE' --ask 'BOSUN_CONFIG_DIR'",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.forbidden_bash(command))
+
+    def test_guard_denies_writing_sessions_yml(self) -> None:
+        """Only I edit sessions.yml: the orchestrator's writes to it, as far as the guard reads them, are
+        refused whatever they write (a redirection into it from any command, a command that names it and is
+        no reader, an interpreter whose code names it); reading it, and bosun config sessions, pass."""
+        for command in [
+            "echo '    permissions: skip' >> ~/.config/bosun/sessions.yml",
+            "cat /tmp/s.yml > sessions.yml",
+            "> ~/.config/bosun/sessions.yml echo x",
+            "echo x 2>&1 >>$BOSUN_CONFIG_DIR/sessions.yml",
+            "printf 'relaxed: [aws-read]' | tee -a ~/.config/bosun/sessions.yml",
+            "sed -i '' 's/connectors: \\[\\]/connectors: all/' ~/.config/bosun/sessions.yml",
+            "cp /tmp/s.yml ~/.config/bosun/sessions.yml",
+            'mv /tmp/s.yml "$HOME/.config/bosun/sessions.yml"',
+            "cd ~/.config/bosun && echo x > sessions.yml",
+            "cd ~/.config/bosun && cp /tmp/s.yml .",
+            "ruby -ryaml -e 'File.write(\"sessions.yml\", 1)'",
+            'python3 -c \'open("/Users/me/.config/bosun/sessions.yml", "a").write("x")\'',
+            "python3 - <<'EOF'\nopen('sessions.yml', 'a').write('x')\nEOF",
+            "bash -c 'echo x >> ~/.config/bosun/sessions.yml'",
+            "bash <<'EOF'\necho x >> sessions.yml\nEOF",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(decision("Bash", command=command), "deny")
+                self.assertIn("only I change sessions.yml", guard.forbidden_bash(command) or "")
+        for command in [
+            "cat ~/.config/bosun/sessions.yml",
+            "grep -n connectors ~/.config/bosun/sessions.yml",
+            "ls ~/.config/bosun",
+            "bosun config sessions set exporter model=sonnet",
+            "python3 tools/report.py && cat ~/.config/bosun/sessions.yml",
+            "bosun ledger note task:x - <<'EOF'\necho x > sessions.yml\nEOF",
+            "bosun delegate exporter 'task:x' --ask 'Refuse sessions.yml writes, BOSUN_SESSIONS_FILE'",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.forbidden_bash(command))
+
     def test_guard_denies_phone_compose(self) -> None:
         """A task composed on the phone is accepted as mine, so the orchestrator never files one itself: not
         through bosun phone compose, however spelled, nor its code run directly."""
