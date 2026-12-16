@@ -89,6 +89,13 @@ the hook lets go and `agy`'s own dialog asks there, as before: no answer never a
 refused, and a subagent's command, one that names `git`, `gh` or `bosun`, or one too long to show whole goes
 straight to the Mac. Windows get this at their next start ([design](design/prompt-answers.md#agys-prompts-on-the-phone)).
 
+**Or answer it in the orchestrator's chat.** Ask the orchestrator what waits (at the Mac or by Remote Control): it
+lists each window's permission prompt, an `agy` command held for your phone or a Claude Code permission, with its
+id and the command, whole, and asks you. Your reply there that says allow or deny answers it as the phone's Allow or
+Deny would (`bosun phone allow|deny`). bosun checks your words itself: only your own prompt in that chat, typed
+after the orchestrator showed you that command, counts; never its own judgment, an events line or a message from
+the phone, and one reply answers one prompt ([design](design/prompt-answers.md#answered-in-the-orchestrators-chat)).
+
 **If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
 reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the
 window), it refused the answer, it was busy and typed nothing, or it can't tell. There is no answer button for it
