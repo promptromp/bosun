@@ -132,15 +132,19 @@ jobs:
   #   request (`test`). When it selects no section (a docs-only change, say), `changes` says so (smoke=false)
   #   and the shards are skipped, so no macOS runner starts only to find nothing to run.
   # - Nightly on main, and by hand: every unit test once, in parallel, in the first shard, and the whole
-  #   suite across the three. The weekly release's gate reads main's head checks, so a nightly that failed
-  #   holds the release.
-  # The ruleset requires `smoke` (below), which passes when every shard did, or when `changes` found nothing for
-  # them to run; the shards' own checks carry their number. Each shard works out the same split from the same
+  #   suite across the three. The weekly release's gate reads main's head checks for the required ones only, so
+  #   while `smoke` is not required (TEMPORARY, below) a nightly whose smoke failed no longer holds the release.
+  # TEMPORARY (2026-12-16, the repo owner's choice): the shards run only nightly and by hand (`gh workflow run CI
+  # --ref <branch>`), not in the merge queue, and `smoke` is not a required check, while macOS runners are short and
+  # merge groups waited hours for them. To bring them back: `merge_group` in the two `if:`s below and `smoke` in
+  # .github/rulesets/main.json's required checks (docs/development.md, "CI and the merge queue").
+  # `smoke` (below) passes when every shard did, or when `changes` found nothing for them to run; the shards' own
+  # checks carry their number. Each shard works out the same split from the same
   # files: N is the matrix's size. A shard that never got a runner gets a second try (`retry-plan`, below).
   smoke-shard:
     name: smoke (${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
-    if: github.event_name != 'pull_request' && needs.changes.outputs.smoke == 'true'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.smoke == 'true'
     runs-on: macos-latest
     timeout-minutes: 50
     strategy:
@@ -161,7 +165,7 @@ jobs:
           base: ${{ github.event.merge_group.base_sha }}
           unit-tests: ${{ github.event_name != 'merge_group' && matrix.shard == 1 }}
 
-  # The required check (.github/rulesets/main.json): whether every shard passed, on its first try or, when its first
+  # The shards' verdict (a required check in .github/rulesets/main.json, but for now: see TEMPORARY above): whether every shard passed, on its first try or, when its first
   # never got a runner, on its second (tools/ci_retry.py verdict). Skipped on pull requests, as the shards are, which a
   # required check counts as passing. Elsewhere it runs whatever became of the shards (`always()`): without it a
   # failed or cancelled shard would skip this job, and a skipped required check passes. Shards skipped pass it only
@@ -169,7 +173,7 @@ jobs:
   # or otherwise skipped shard job fails it, and so does a failed `changes`.
   smoke:
     needs: [changes, smoke-shard, retry-plan, smoke-shard-again]
-    if: always() && github.event_name != 'pull_request'
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -196,7 +200,7 @@ jobs:
   # - build: the menu bar app's job. Builds (build=true) unless it can show that nothing the app depends on changed.
   # - phone: the iPhone app's job, the same way for what the phone app depends on.
   # - smoke: the smoke shards, in a merge group. Runs them (smoke=true) unless the selection answers that the change
-  #   reaches no section.
+  #   reaches no section. (For now the shards skip merge groups whatever it says: TEMPORARY, at `smoke-shard`.)
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5

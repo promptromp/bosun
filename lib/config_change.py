@@ -318,9 +318,11 @@ def env_set(
 # ---- sessions.yml ------------------------------------------------------------------------------------------
 
 SESSIONS_FILE = "sessions.yml"
-# The keys of a window's entry `bosun config sessions` writes: one value each. `connectors`, `plugins` and
-# `relaxed` (what a window may reach, load and run without asking) are lists, and only I change them, by hand.
+# The keys of a window's entry `bosun config sessions` writes: one value each. `connectors`, `plugins`,
+# `relaxed`, `permissions` and `allow` (what a window may reach, load and run without asking) widen what it
+# may do, and only I change them, by hand (lib/window_permissions.py).
 SESSION_KEYS = ("dir", "harness", "model", "effort")
+WIDENING_KEYS = ("connectors", "plugins", "relaxed", "permissions", "allow")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -331,10 +333,15 @@ def session_values(pairs: Sequence[str], harnesses: Sequence[str]) -> dict[str, 
         key, sep, value = pair.partition("=")
         if not sep:
             raise ConfigRefused(f"say each field as <key>=<value>, not {pair!r}")
+        if key in WIDENING_KEYS:
+            raise ConfigRefused(
+                f"{key} widens what the window may do, so only I set it, by hand in sessions.yml "
+                f"(bosun config sets {', '.join(SESSION_KEYS)})"
+            )
         if key not in SESSION_KEYS:
             raise ConfigRefused(
                 f"{key!r} is not a field bosun config sets (it sets {', '.join(SESSION_KEYS)}; "
-                "connectors, plugins and relaxed only by hand)"
+                f"{', '.join(WIDENING_KEYS)} only by hand)"
             )
         values[key] = value or None
         problem = field_problem(key, value, harnesses)

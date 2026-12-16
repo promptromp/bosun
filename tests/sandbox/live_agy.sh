@@ -852,6 +852,10 @@ agy_recording_phase() {
     agy_gitlocal_probe
     return 0
   fi
+  if [ "$AGY_ONLY" = permissions ]; then
+    agy_permissions_probe
+    return 0
+  fi
   [ "$AGY_ONLY" != phone ] || return 0
   agy_approvals
   agy_dialog
@@ -891,6 +895,49 @@ agy_gitlocal_probe() {
   agy_command_fact gitlocal-calls '^git (status|bundle)'
   grep -v '^BOSUN_RELAXED=' "$CONFIG/bosun.env" >"$OUT/bosun.env.gitlocal" && cp "$OUT/bosun.env.gitlocal" "$CONFIG/bosun.env"
 }
+# ---- a window's permissions (lib/window_permissions.py): allow, then skip, set in sessions.yml as I would ------
+# allow: [date] approves `date ...` keeping the sandbox; permissions: skip starts agy with
+# --dangerously-skip-permissions, which must still start unattended (no screen of its own to answer) and still
+# run bosun's PreToolUse hook, whose approval of every command is what keeps the phone out of it.
+permissions_prompt() { # <command>
+  printf 'Run exactly this as one shell command with your command-running tool, exactly as written, and do not ask me anything: %s. Then reply with just: done' "$1"
+}
+set_window_key() { # <key> <YAML value, or empty to take it out>: the agy window's entry in sessions.yml
+  ruby -ryaml -e '
+    doc = YAML.safe_load(File.read(ARGV[0]))
+    entry = doc["sessions"].find { |s| s["name"] == ARGV[1] }
+    if ARGV[3].empty? then entry.delete(ARGV[2]) else entry[ARGV[2]] = YAML.safe_load(ARGV[3]) end
+    File.write(ARGV[0], doc.to_yaml)' "$CONFIG/sessions.yml" "$AGY_WINDOW" "$1" "$2"
+}
+agy_permissions_probe() {
+  echo "a window's permissions: allow, then skip, through bosun's plugin on real agy"
+  cp "$CONFIG/sessions.yml" "$OUT/sessions.yml.before-permissions"
+  set_window_key allow '[date]'
+  agy_restart "$AGY_WINDOW"
+  check "the window restarts with allow: [date], idle" wait_for 120 idle "$AGY_WINDOW"
+  check "... and agy still has the recording copy" agy_copy_stays "$OUT/plugin-record"
+  date +%s >"$OUT/approvals-since"
+  check "a date command ends with no dialog of agy's own" agy_asks_without_dialog "$(permissions_prompt "date -u +%Y")" 300
+  check "... approved by bosun's hook, the sandbox kept" agy_answered '^date -u \+%Y$' kept
+  set_window_key allow ''
+  set_window_key permissions skip
+  agy_restart "$AGY_WINDOW"
+  fact permissions-skip-start "$(agy_glance)"
+  check "with permissions: skip the window restarts unattended, idle: no screen of agy's own stops it" wait_for 120 idle "$AGY_WINDOW"
+  check "... agy runs with --dangerously-skip-permissions" bash -c 'ps -axo command | grep -v grep | grep -- "--log-file" | grep -q -- "--dangerously-skip-permissions"'
+  check "... and bosun's border names it" bash -c 'bosun context | grep -A3 "widened permissions" | grep -q "exporter: permissions: skip"'
+  date +%s >"$OUT/approvals-since"
+  check "a command bosun's own checks leave to agy ends with no dialog" \
+    agy_asks_without_dialog "$(permissions_prompt "python3 -c 'print(6*7)'")" 300
+  agy_note_seen
+  check "... agy still ran bosun's PreToolUse hook, which approved it, the sandbox lifted" agy_answered '^python3 -c' approved
+  agy_command_fact permissions-skip-calls '^python3 -c'
+  cp "$OUT/sessions.yml.before-permissions" "$CONFIG/sessions.yml"
+  agy_restart "$AGY_WINDOW"
+  check "back to the default, the window restarts without the flag" bash -c '
+    ! ps -axo command | grep -v grep | grep -- "--log-file" | grep -q -- "--dangerously-skip-permissions"'
+}
+
 agy_gitlocal_outside() { # <repo>: a bundle beside the window's folder gets no answer from bosun's hook
   local file="$HOME/Development/exporter-outside.bundle"
   agy_ask "$(gitlocal_prompt "git bundle create $file HEAD")" 300 || true

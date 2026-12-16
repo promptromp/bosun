@@ -273,6 +273,7 @@ lower_window_priority() {
 run_agent() {
   record_launch
   if [ "$BOSUN_LAUNCH_DRY_RUN" = "1" ]; then
+    [ -z "${permissions_label-}" ] || printf 'dry-run: %s\n' "$permissions_label"
     printf 'dry-run: would run:'
     printf ' %q' "$AGENT_BIN" "$@"
     printf '\n'
@@ -281,6 +282,7 @@ run_agent() {
   require_agent_bin "$name"
   make_worktrees_folder
   lower_window_priority
+  show_window_permissions "$name"
   # exec: no bash process stays behind reading this script while the agent runs, so editing the
   # script can never make a running launcher execute the wrong lines when the agent exits.
   exec "$AGENT_BIN" "$@"

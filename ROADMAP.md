@@ -265,6 +265,13 @@ runner for over an hour the second tries of `app` and `phone` were lost too and 
 Open: a second try on another pool (Intel macOS) when arm64 has none, not yet probed; `bosun pr-wait --until
 ready` still counts a lost first try's cancelled check as failed.
 
+**Done, temporary (2026-12-16): no macOS suite on pull requests or in the merge queue.** Merge groups still waited
+hours for macOS runners, so the smoke shards now run only nightly and by hand, `smoke` is not a required check, and
+Install's `clean-mac` skips pull requests (the owner's choice: CI fast and cheap for now, the suites run by hand on
+occasion). An admin may merge a pull request past the queue (the ruleset's bypass, `pull_request` mode). **Next:**
+bring them back once runners or minutes allow (`docs/development.md`, "CI and the merge queue"); meanwhile a nightly
+whose smoke failed no longer holds the weekly release.
+
 **Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
 (shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
 Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an
@@ -1010,6 +1017,13 @@ what differs at launch is in `lib/launch/<harness>.sh`. `tests/sandbox.sh mac li
 agents on a clean Mac. Design note: [docs/design/harnesses.md](docs/design/harnesses.md). The
 installer's checks are split by OS and by agent ([docs/design/init.md](docs/design/init.md)).
 
+**Done (2026-12-16): one window with fewer checks.** `permissions: skip` in a window's `sessions.yml` entry starts
+its agent with its own flag for no permission checks (on `agy` bosun's hook then approves every command and holds
+none for the phone), and `allow: [<prefix>, ...]` lists commands it runs without asking (Claude Code and `agy`;
+Codex refuses it). Only by hand, shown on the window's border, in `bosun context` and `bosun doctor`
+([docs/permissions.md](docs/permissions.md#one-window-with-fewer-checks)). Open: whether the orchestrator's guard
+should also refuse a write to `sessions.yml` that adds either key (today `bosun config` refuses both keys).
+
 **Done (2026-11-11): agents that say what they can do.** Each agent declares a `Profile` (its keys, statuses,
 screens, connectors, turn-end report and setup text), so shared code names no agent and a test keeps it so
 ([docs/design/antigravity.md](docs/design/antigravity.md), Part 1). Behaviour is unchanged.
@@ -1259,6 +1273,11 @@ done once the outward calls it needs are proposed, each then waiting as its own 
 free-text cases A11 and A14 check that it is resolved then, not left open until the message is sent.
 
 A PR counts as ready only on a report with `--ci green` and nothing open after its last hand-over.
+
+Since 2026-12-16 the guard also denies the orchestrator a write to `sessions.yml` or `bosun.env`, and setting what
+widens a window or points bosun at other such files (`BOSUN_*_FLAGS`, connectors, plugins, `BOSUN_RELAXED`,
+`BOSUN_SESSIONS_FILE`, `BOSUN_CONFIG_DIR`), even for one command, as far as it reads them (task:2026-12-16/2eztgg,
+task:2026-12-16/evjyec). Reading them passes; code that names them asks.
 
 **Next:**
 

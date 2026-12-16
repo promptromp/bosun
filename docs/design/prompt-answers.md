@@ -266,7 +266,9 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   Neither is the orchestrator's: `BOSUN_RELAXED` is in `config_change.TERMINAL_ONLY`, `relaxed` is no field `bosun
   config sessions` writes, `lib/settings.py` (what the phone changes) has no such key, and `lib/guard.py` refuses a
   Bash command that sets or exports `BOSUN_RELAXED` (an assignment, `env`, `export`, `declare`), so the
-  orchestrator cannot set it for one `bosun launch` either; a window tmux starts gets none of its caller's environment
+  orchestrator cannot set it for one `bosun launch` either, nor point bosun at another `sessions.yml`
+  (`BOSUN_SESSIONS_FILE`, `BOSUN_CONFIG_DIR`) or write it or `bosun.env` (`sets_mine`, `writes_mine`, as far as it
+  reads a write); a window tmux starts gets none of its caller's environment
   anyway, but `BOSUN_PASSTHROUGH_VARS`. A mere mention (a task's title, a `grep`) passes.
 - **How it reaches the hook.** `bosun launch` (`set_agy_relaxed`, `lib/launch/agy.sh`) reads the window's list,
   checks it (`relaxed.py check`: a name that is no family stops the launch) and exports it to `agy` as
@@ -307,6 +309,20 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   `ssh` (asked about more often than `aws`), `scp`, `bash` scripts and `make`: no family can say what those run. For
   them the way on is the phone ([agy's prompts on the phone](#agys-prompts-on-the-phone)), not a wider list. Claude
   Code and Codex windows do not read the list.
+- **A window's own keys** (added 2026-12-16, `lib/window_permissions.py`; the guide is
+  [permissions.md](../permissions.md#one-window-with-fewer-checks)). `allow:` in a window's entry is a list of
+  command prefixes, plain words only, which the launch exports as `BOSUN_ALLOW` (a prefix a line) on every launch,
+  empty when there is none. The hook approves a command when `plain_chain` reads it as simple commands joined by
+  `&&` or `;` and each starts with a prefix's words (`allowed_by_window`), with the sandbox kept (`KEEP_SANDBOX`)
+  and the programs it names trusted, as for a write in the workspace: the list says what may run, not where it may
+  write. `permissions: skip` starts `agy` with `--dangerously-skip-permissions` and exports `BOSUN_PERMISSIONS=skip`,
+  on which the PreToolUse hook answers every `run_command` with `APPROVAL` at once, before its own checks, the
+  stamp of when the window began to ask and the phone: under skip nothing is held for anyone, and the sandbox is
+  lifted, as the flag's name says. Both are exported on every launch from `sessions.yml` alone, so a window started
+  again with neither loses what an earlier launch had, and a caller's environment (`BOSUN_PERMISSIONS=skip bosun
+  launch ...`) changes nothing. Claude Code takes `allow` as `Bash(<prefix>:*)` rules in the launch's settings
+  and `skip` as `--dangerously-skip-permissions` in place of `--permission-mode`; Codex takes `skip` as
+  `--dangerously-bypass-approvals-and-sandbox` and refuses `allow`.
 
 ## agy's prompts on the phone
 

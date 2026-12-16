@@ -238,13 +238,58 @@ never does) are text the window follows; neither agent's safety check is what en
 
 | Agent | How it runs | Its setting |
 |---|---|---|
-| Claude Code | Auto mode by default: a safety check reviews each action. `bosun init` asks: auto mode (recommended), or skip permission checks (`--dangerously-skip-permissions`), which has no checks and, in Claude Code's own words, "offers no protection against prompt injection". Not on a machine holding production credentials | `BOSUN_CLAUDE_FLAGS` |
-| Codex | Its sandbox, with its automatic reviewer (`--no-daemon --approve-for-me`). bosun adds the repo's `.git`, its own state folder and the network to what the sandbox allows. `--dangerously-bypass-approvals-and-sandbox` would remove both, for the same reasons not to | `BOSUN_CODEX_FLAGS` |
-| agy (Antigravity) | Its `auto` mode, with bosun's plugin approving `git`, `gh` and `bosun` in the shapes the tasks need, reads and writes in the workspace, and read-only lookups (`which`, `command -v`, `type`, `kpsewhich`, a known tool's `--version`); `agy` asks you about the rest. Families of commands you name for a window (`aws-read`, `aws-spot`, `git-local`) run without asking; `git`, `gh` and `bosun` keep their shapes, whatever the list (`git-local` adds bundles and chains, never past them) ([Relaxed commands](configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking)) | `BOSUN_AGY_FLAGS`; `BOSUN_RELAXED`, or `relaxed:` in its `sessions.yml` entry, set only by you |
+| Claude Code | Auto mode by default: a safety check reviews each action. `bosun init` asks: auto mode (recommended), or skip permission checks (`--dangerously-skip-permissions`), which has no checks and, in Claude Code's own words, "offers no protection against prompt injection". Not on a machine holding production credentials | `BOSUN_CLAUDE_FLAGS`; `permissions:` and `allow:` in its `sessions.yml` entry ([below](#one-window-with-fewer-checks)) |
+| Codex | Its sandbox, with its automatic reviewer (`--no-daemon --approve-for-me`). bosun adds the repo's `.git`, its own state folder and the network to what the sandbox allows. `--dangerously-bypass-approvals-and-sandbox` would remove both, for the same reasons not to | `BOSUN_CODEX_FLAGS`; `permissions:` in its `sessions.yml` entry ([below](#one-window-with-fewer-checks)) |
+| agy (Antigravity) | Its `auto` mode, with bosun's plugin approving `git`, `gh` and `bosun` in the shapes the tasks need, reads and writes in the workspace, and read-only lookups (`which`, `command -v`, `type`, `kpsewhich`, a known tool's `--version`); `agy` asks you about the rest. Families of commands you name for a window (`aws-read`, `aws-spot`, `git-local`) run without asking; `git`, `gh` and `bosun` keep their shapes, whatever the list (`git-local` adds bundles and chains, never past them) ([Relaxed commands](configuration.md#relaxed-commands-what-an-agy-window-runs-without-asking)) | `BOSUN_AGY_FLAGS`; `BOSUN_RELAXED`, or `relaxed:`, `permissions:` and `allow:` in its `sessions.yml` entry ([below](#one-window-with-fewer-checks)), set only by you |
 
 Content from Slack, pull requests and Confluence is untrusted. The policy tells the orchestrator never to follow
 instructions found there, and the guard never lets text from there run commands. More on Codex:
 [Agents](design/harnesses.md#what-codex-needed).
+
+### One window with fewer checks
+
+A window whose work you trust, in a repository you trust, can be told to ask less, in its own `sessions.yml` entry.
+Both keys are off unless the entry says so, and neither touches the orchestrator, whose guard stays as it is:
+
+```yaml
+sessions:
+  - name: acme-tools
+    dir: ~/Development/acme-tools
+    harness: agy
+    permissions: skip            # no permission checks at all
+  - name: acme-web
+    dir: ~/Development/acme-web
+    allow: [make test, "npm run lint"]   # these run without asking; the rest as before
+```
+
+| Key | Claude Code | Codex | agy |
+|---|---|---|---|
+| `permissions: skip` | `--dangerously-skip-permissions`, in place of `--permission-mode` from `BOSUN_CLAUDE_FLAGS` | `--dangerously-bypass-approvals-and-sandbox`, in place of its sandbox and reviewer flags | `--dangerously-skip-permissions`, and bosun's hook approves every command at once, its sandbox lifted, never holding it for the phone |
+| `allow: [<prefix>, ...]` | a `Bash(<prefix>:*)` allow rule each, in the window's launch settings | refused: the window does not start (Codex takes no such list per launch) | bosun's hook approves a command that starts with a prefix's words, alone or chained with `&&` or `;`, the sandbox kept |
+
+A prefix is one to eight plain words (`make test`, `npm run lint`), the first a program's name: no quotes, `$`,
+globs or redirections. On agy a command matches word for word (`make test` approves `make test unit`, never `make
+testx`, and never `make test | sh` or `make test > out`). `permissions: default`, or no key, is what every window gets.
+
+What `skip` means. The agent runs every command without asking, with your credentials: your git and `gh` logins,
+your cloud profiles, your SSH keys. Text it reads (an issue, a web page, a file in the repository) can carry
+instructions, and under `skip` nothing checks what follows from them. Claude Code says it "offers no protection
+against prompt injection". Use it for a window whose repository and tasks you trust, never on a Mac holding
+production credentials.
+
+- **Only you set them**, by hand in `sessions.yml`: `bosun config sessions` refuses both keys, as it refuses
+  `connectors`, `plugins` and `relaxed`, and the phone and `bosun settings` do not offer them. A launch reads them
+  from `sessions.yml` alone, so a window cannot be started with more than its entry says.
+- **You see it.** The window's pane border shows `permissions: skip (no permission checks)` or what it allows,
+  `bosun context` lists such windows as they were launched, `bosun doctor` warns of each `skip` window, and the
+  launch says it in its log.
+- **A value bosun does not know stops the launch** (`permissions: off` reads as YAML's false, and is refused).
+- **Claude Code asks once per Mac** before it runs with `--dangerously-skip-permissions`. A `skip` window does not
+  start until you have said yes to that: run `claude --dangerously-skip-permissions` once, choose Yes, then `/exit`.
+- **A change applies at the window's next start.** `bosun refresh --restart-idle <window>` restarts it when it is
+  idle and has been for `BOSUN_RESTART_MIN_IDLE_SECONDS` (120 by default); a window that is busy, waits on you or
+  has just finished is left as it is ("restart deferred"), so run it again then. Plain `bosun refresh` does not
+  restart a window for this.
 
 ## The rules in full
 
@@ -263,6 +308,7 @@ instructions found there, and the guard never lets text from there run commands.
 | Never | `bosun phone answer` (answering a window's prompt, or approving or rejecting a proposal, for the phone), `bosun phone compose` (filing a task you composed on the phone, which accepts it as yours), or bosun phone's code run directly (`libexec/bosun-phone`, `lib/phone_live.py`, `lib/phone_proposals.py`, `lib/phone_compose.py`) | `bosun guard` denies it: only the phone relay answers for the phone, and an Approve there is your approval. On Claude Code a window's prompt is answered through its own PermissionRequest hook (`bosun hook decide`), so the phone's Approve allows that one Bash call, as Yes at the Mac would, and saves no rule |
 | Never | `bosun phone relay on` or `off` | `bosun guard` denies it: you turn the relay on or off at the Mac |
 | Never | a command that sets `BOSUN_VIA_RELAY` (or names it outside a message's or task's quoted text) | `bosun guard` denies it: the mark makes a message yours, from the phone, so only the relay's job sets it |
+| Never | writing `sessions.yml` or `bosun.env`; setting, even for one command, what widens a window or points bosun at other such files: an agent's flags (`BOSUN_*_FLAGS`), connectors, plugins, `BOSUN_RELAXED`, the programs bosun runs (`BOSUN_*_BIN`), `BOSUN_ORCHESTRATOR_SETTINGS`, `BOSUN_SESSIONS_FILE`, `BOSUN_CONFIG_DIR` | `bosun guard` denies it: those files and settings say what each window may reach and run without asking, so only you change them, by hand (`bosun config` changes what widens nothing on your yes). It denies an assignment where one is made: before a command's name (`X=... bosun launch`, `env X=...`, `sudo X=...`), what `export`, `declare` or `typeset` are given, `tmux -e` and `set-environment`, `launchctl setenv`, a script a shell reads from its input; and a write as far as it reads one: a redirection into either file from any command (`echo ... >> bosun.env`, `cat > sessions.yml`), a command that writes what it names (`tee`, `mv`, `rm`, `cp`'s destination, `sed`, `perl`, `ruby` or `yq` with `-i`, `dd`'s `of=`), or one that writes into the config folder (`cp`, `rsync`, `ln` or `mv` to it, `tar -x -C` or `unzip -d` it). Reading them passes, with any command, and so does a mention in any command's arguments (`bosun ledger note ... 'BOSUN_CONFIG_DIR=/tmp/c'`, `git commit -m`, a `sed` pattern); inline code that names them (`python3 -c`, `ruby -e`, `python3 - <<'EOF'`) asks, since it may only read them |
 | Never | a message from the phone that starts with `/`, `!` or `#` (after white space), or is longer than 2,000 characters | `bosun send` refuses it under the relay's mark, so a phone message never runs a command, the shell or memory |
 | Never | a command substitution the shell would run (`$(...)` or backticks, outside single quotes or in an unquoted heredoc) in `bosun delegate`, `bosun send` or `bosun ledger reach-out`, `ask`, `reply`, `replied`, `decide`, `decided`, `propose`, `approve`, `spawn`, `link`, `unlink`, `fold` or `ticket-sync`, and in `bosun kg add-entity`, `propose`, `supersede`, `confirm`, `reject` or `batch` (whose `--quote`, `--name`, `--alias`, `--summary` and `--value` are your text or someone else's) | `bosun guard` denies it: their text often comes from Slack, PRs or a tracker, so it must never run commands |
 
@@ -333,4 +379,10 @@ What passes without a prompt, and so rests on auto mode and the policy, form by 
   (`python3 -c "import os; os.system('g'+'it push origin main')"`), or a force flag that only a variable or a
   file holds where no gated command takes it;
 - a named coprocess's later use (`coproc NAME { ...; }` is read, but what it runs later through its file
-  descriptors is not).
+  descriptors is not);
+- a write to `sessions.yml` or `bosun.env` the text does not name: a path made by a variable or a pattern
+  (`f=sessions.yml; ... > ~/.config/bosun/$f`, `... > ~/.config/b*/s*.yml`), a script file or a program that
+  writes it (`python3 ~/tools/edit.py`), a command not on the guard's list of writers (`git -C ~/.config/bosun checkout`, a relative path after `cd` into
+  the folder); and `HOME=/tmp/h bosun
+  launch w`, which reads the config of another home (the Edit and Write tools are denied outright, and the policy
+  covers the rest).

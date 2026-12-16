@@ -277,12 +277,17 @@ no verb that returns a secret by design, such as `get-secret-value` or `get-pass
 
 Only you set it, in `bosun.env` or `sessions.yml`: `bosun config` refuses it from an agent's session and has no
 `sessions` field for it, `bosun settings` (and so the phone) does not offer it, and the orchestrator's guard refuses
-any command that sets `BOSUN_RELAXED`. A name bosun does not know stops the window's launch. The list is read when
+any command that sets `BOSUN_RELAXED` or the other settings that widen a window, or writes `sessions.yml` or
+`bosun.env` ([Permissions](permissions.md#the-rules-in-full)). A name bosun does not know stops the window's launch. The list is read when
 the window starts, so a change applies at its next start; bosun does not restart a window for it, so to take a family
 away now, restart the window. `aws-spot` can spend money (`request-spot-instances`); `@<profile>` holds it to one
 profile. Claude Code and Codex windows do not read it: their own
 allow rules (`BOSUN_CLAUDE_FLAGS`, `BOSUN_CODEX_FLAGS`) are the way there. More:
 [design/prompt-answers.md](design/prompt-answers.md#relaxed-commands).
+
+For less than a family names, or more: `allow:` in a window's entry lists command prefixes it runs without asking
+(`make test`), on Claude Code and agy, and `permissions: skip` turns the window's permission checks off, on every
+agent. Both are in [Permissions](permissions.md#one-window-with-fewer-checks).
 
 ### Priority: repo windows give way to you
 
