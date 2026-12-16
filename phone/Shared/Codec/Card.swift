@@ -331,8 +331,24 @@ enum CardPlan {
         text, by: by, at: at, more: more(for: card, known: known), unsent: unsent.contains(card.askId))
     case .answered, .fresh:
       if let back = backAtMac(card, known: known, missed: missed) { return show(back) }
+      if let left = leftWaiting(card, known: known, by: by, at: at) { return left }
       return recounted(card, known: known, unsent: unsent, by: by, at: at)
     }
+  }
+
+  /// How long an answered card (or one handled at the Mac) keeps saying so after its last change, before it follows
+  /// Waiting: long enough to read what was answered, then the card shows what the app shows (task:2026-12-16/tk4npc).
+  static let answeredKept: TimeInterval = 60
+
+  /// An answered card whose request has left Waiting (not in `known`, which keeps a request whose answer missed or is
+  /// not sent yet), `answeredKept` after its last change: the newest request still waiting, or idle ("Nothing needs
+  /// you") when none is. Else nil. The card stays live when nothing waits, so that a new request can still reach it
+  /// while the app is closed.
+  private static func leftWaiting(_ card: CardState, known: [Ask], by: String, at: Date) -> CardState? {
+    guard card.state == .answered, at.timeIntervalSince(card.updatedAt) >= answeredKept,
+      !known.contains(where: { $0.askId == card.askId })
+    else { return nil }
+    return nextWaiting(card, known: known, by: by, at: at)
   }
 
   /// The card's own request when its answer missed and the card doesn't yet show it waiting at the Mac; else nil.
