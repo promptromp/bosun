@@ -120,12 +120,14 @@ def clear(state: Path, window: str, key: str) -> None:
 
 
 def prune(state: Path, window: str, clock: Callable[[], float] = time.time) -> None:
-    """Receipts older than RECEIPT_SECONDS: a phone answer that stopped before it read its own."""
+    """Receipts and requests untouched for RECEIPT_SECONDS: a phone answer that stopped before it read its
+    own, and a hook killed before its `finally` (agy ends a waiting hook at Esc and at its timeout). A live
+    hook touches its request every HEARTBEAT_SECONDS."""
     with contextlib.suppress(OSError):
-        for receipt in window_dir(state, window).glob("*.taken"):
+        for left in [*window_dir(state, window).glob("*.taken"), *window_dir(state, window).glob("*.json")]:
             with contextlib.suppress(OSError):
-                if clock() - receipt.stat().st_mtime > RECEIPT_SECONDS:
-                    receipt.unlink()
+                if clock() - left.stat().st_mtime > RECEIPT_SECONDS:
+                    left.unlink()
 
 
 def decision_of(data: dict[str, Any] | None, key: str, session: str) -> Decision | None:

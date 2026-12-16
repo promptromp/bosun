@@ -318,7 +318,20 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
 The live run on `agy` 1.5.32 (`tests/sandbox.sh mac live agy` with `BOSUN_SANDBOX_AGY_ONLY=waits`, its facts
 `wait-*`) held the hook for each answer and read what `agy` did meanwhile and after:
 
-TODO-PROBE
+- **While the hook waits**, `agy`'s status says busy and its screen shows the command running ("Running
+  command..."), with no dialog, for 90, 300 and 420 s alike: so the window's `waiting` comes from the request's
+  heartbeat, never from the screen.
+- **No answer after a wait** (none, after 90 s): `agy`'s own dialog, all four choices, as with no wait. So the
+  fallback is the empty answer. `force_ask` after 90 or 420 s showed a dialog too, with only Yes and No: not used,
+  since it would take away the choices I have at the Mac today.
+- **Deny after 30 s**: the command refused ("failed"), its file not written. **auto_approve after 30 s**: it ran.
+- **Esc during the wait**: the turn was interrupted at once, the command not run, and the hook never got to answer:
+  `agy` ended it. So its `finally` may not run: the window reads `waiting` for up to `FRESH_SECONDS` (15 s) more,
+  until the heartbeat is stale, then idle from its screen; the request is left behind, and the next request in that
+  window prunes it after an hour (`prompt_bridge.prune`); a late answer from the phone is `gone`.
+- **A hook past its timeout** (20 s, holding 60): ended, and `agy` showed its own dialog. A timeout of 3600 s was
+  taken (the 420 s wait ran under it). So the hook's own deadline, a minute short of the timeout, is what ends a wait
+  that nobody answers, and `agy`'s timeout ends it only if bosun's code hangs: either way, the dialog.
 
 ## Limits as built
 

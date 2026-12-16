@@ -72,6 +72,16 @@ class Files(unittest.TestCase):
         prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "Bash")
         self.assertFalse(old.exists())
 
+    def test_a_new_request_prunes_a_killed_hooks_request(self) -> None:
+        # agy ends a waiting hook at Esc and at its timeout, before its finally: its request is left behind.
+        prompt_bridge.request(self.state, WINDOW, "call_old", SESSION, "run_command")
+        old = prompt_bridge.path(self.state, WINDOW, "call_old", "json")
+        stamp = old.stat().st_mtime - prompt_bridge.RECEIPT_SECONDS - 1
+        os.utime(old, (stamp, stamp))
+        prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "Bash")
+        self.assertFalse(old.exists())
+        self.assertTrue(prompt_bridge.path(self.state, WINDOW, KEY, "json").exists())
+
     def test_a_withdrawn_answer_is_never_taken(self) -> None:
         prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "Bash")
         prompt_bridge.hand(self.state, WINDOW, KEY, SESSION, Decision("yes"))
