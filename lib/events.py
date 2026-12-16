@@ -25,7 +25,8 @@ batched summary to the orchestrator, through `bosun send --no-item` (the transpo
   tmux for BOSUN_EVENTS_AWAY_MINUTES; a delivery takes every pending event;
 - the orchestrator is on today's conversation and its turn ended BOSUN_EVENTS_MIN_IDLE_SECONDS
   ago: idle, or shell (only a background command still runs; not busy, never at a prompt), and
-  nobody typed in tmux within BOSUN_ACTIVE_CLIENT_MINUTES;
+  nobody typed in its own window within BOSUN_ACTIVE_CLIENT_MINUTES (a tmux client showing that
+  window; typing in another window holds nothing back);
 - fewer than BOSUN_EVENTS_MAX_PER_HOUR deliveries went out in the last hour, a rolling hour (the
   rest go once the oldest of them is an hour old, or with the next prompt or check-in).
 With my word among the pending events (event_model.YOURS: a phone answer), only the turn gate applies: the
@@ -455,12 +456,16 @@ class Orchestrator:
     name: str = ""  # its Claude session's name
     expected_name: str = ""  # today's conversation
     blocked: str = ""  # why `bosun send` would not paste into its window now (paste_blocker), or ""
+    # minutes since a keystroke in a tmux client showing its window (None: no client shows it): typing in
+    # another window never holds a delivery
+    typed_minutes: float | None = None
 
 
 @dataclass(frozen=True)
 class Facts:
     """What `bosun events` saw of tmux: the orchestrator, the repo windows' Claude pids, and
-    minutes since the last keystroke in an attached client (None: no client attached)."""
+    minutes since the last keystroke in any attached client (None: no client attached), which says only
+    whether I am away (lib/event_lanes.py)."""
 
     orchestrator: Orchestrator = Orchestrator()
     windows: tuple[tuple[str, int], ...] = ()
@@ -470,21 +475,25 @@ class Facts:
     def from_json(cls, data: Mapping[str, Any]) -> Facts:
         orch = data.get("orchestrator") or {}
         pid = orch.get("pid")
-        idle = data.get("client_idle_minutes")
         return cls(
             Orchestrator(
                 pid if isinstance(pid, int) else None,
                 str(orch.get("name") or ""),
                 str(orch.get("expected_name") or ""),
                 str(orch.get("blocked") or ""),
+                minutes(orch.get("typed_minutes")),
             ),
             tuple(
                 (str(w["name"]), int(w["agent_pid"]))
                 for w in data.get("windows") or []
                 if isinstance(w.get("agent_pid"), int)
             ),
-            float(idle) if isinstance(idle, (int, float)) else None,
+            minutes(data.get("client_idle_minutes")),
         )
+
+
+def minutes(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 Record = Callable[[int], "dict[str, Any] | None"]
@@ -551,7 +560,8 @@ def typing_gate(facts: Facts) -> str | None:
 
 def orchestrator_gate(config: Config, facts: Facts, now: datetime, record: Record) -> str | None:
     """Why the orchestrator cannot take a summary now, or None if it can: its turn over for min_idle, and
-    nobody typed in tmux lately."""
+    nobody typed in its own window lately (typing in another window, such as answering a repo window's
+    prompt, holds nothing back)."""
     reason = turn_gate(facts, now, record)
     if reason:
         return reason
@@ -559,8 +569,9 @@ def orchestrator_gate(config: Config, facts: Facts, now: datetime, record: Recor
     status, idle = str(entry.get("status") or "unknown"), seconds_in_status(entry, now)
     if idle < config.min_idle:
         return f"the orchestrator has been {status} for only {idle:.0f}s (waits for {config.min_idle:.0f}s)"
-    if facts.client_idle_minutes is not None and facts.client_idle_minutes < config.active_client_minutes:
-        return f"you typed in tmux {facts.client_idle_minutes:.0f} minute(s) ago"
+    typed = facts.orchestrator.typed_minutes
+    if typed is not None and typed < config.active_client_minutes:
+        return f"you typed in the orchestrator's window {typed:.0f} minute(s) ago"
     return None
 
 
