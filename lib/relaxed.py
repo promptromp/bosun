@@ -18,10 +18,10 @@ must also pass them (lib/agy_state.py's git_allows, handed in as `Where.git_rule
 no push in any form, no merge, reset, rebase or clean, no checkout or switch that throws work away (a force,
 `-B`, `-C`, a path), no stash dropped or cleared, a pull only with --ff-only. What it adds is `git bundle`,
 whose file is a plain `*.bundle` in the window's folder or its conversation's own scratch folder
-(`Where.places`), and commands chained with `&&` or `;`, each of them one of the families (lib/agy_state.py's
-runs_only_bosuns_commands): bosun's own table approves only a command alone, since it approves merges, resets
-and pushes. No family names gh or bosun. Pure but for the git family's few looks at the disk (a path that
-exists, a symlink, where a folder resolves).
+(`Where.places`; in a chain the scratch folder only), and commands chained with `&&` or `;`, each of them one
+of the families (lib/agy_state.py's runs_only_bosuns_commands): bosun's own table approves only a command
+alone, since it approves merges, resets and pushes. No family names gh or bosun. Pure but for the git
+family's few looks at the disk (a path that exists, a symlink, where a folder resolves).
 Design: docs/design/prompt-answers.md, "Relaxed commands"."""
 
 from __future__ import annotations
@@ -236,8 +236,9 @@ def under_place(path: str, place: str) -> bool:
 
 def bundle_file(word: str, where: Where) -> bool:
     """Whether <word> names a plain `*.bundle` (BUNDLE_FILE) that is no symlink, in a folder that resolves
-    under one of the window's places (`under_place`). git writes it through a lock file renamed over it, so
-    a symlink put there later is replaced, not written through."""
+    under one of the window's places (`under_place`). git writes a bundle through a symlink at its path
+    (2.54), so what may change the path between this check and the run must not run first: in a chain,
+    lib/agy_state.py's places are the scratch folders alone."""
     if not BUNDLE_FILE.fullmatch(word):
         return False
     path = os.path.join(where.cwd, word)

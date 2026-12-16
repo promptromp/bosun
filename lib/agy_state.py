@@ -1880,14 +1880,19 @@ def command_allowed(words: list[str], cwd: str, env: Mapping[str, str], places: 
     return relaxed_allowed(words, cwd, env, places)
 
 
-def relaxed_allowed(words: list[str], cwd: str, env: Mapping[str, str], places: tuple[str, ...] = ()) -> bool:
+def relaxed_allowed(
+    words: list[str], cwd: str, env: Mapping[str, str], places: tuple[str, ...] = (), chained: bool = False
+) -> bool:
     """Whether the simple command <words> is one of the families of relaxed commands I named for this window
     (BOSUN_RELAXED, which its launch sets: lib/relaxed.py), run in <cwd>; a file a git family writes goes in
-    <cwd> or one of <places> (the conversation's scratch folders, `scratch_folders`)."""
+    one of <places> (the conversation's scratch folders, `scratch_folders`), or, but in a chain, in <cwd>: git
+    writes a bundle through a symlink at its path, and a checkout earlier in the chain could put one there
+    after this check, which no command of the window's folder does to a scratch folder."""
     grants, problems = relaxed.grants_in(env.get("BOSUN_RELAXED", ""))
     if problems or not grants:
         return False
-    where = relaxed.Where(cwd, (cwd, *places), partial(git_allows, cwd=cwd), plain_branch)
+    writable = places if chained else (cwd, *places)
+    where = relaxed.Where(cwd, writable, partial(git_allows, cwd=cwd), plain_branch)
     return relaxed.allows(words, grants, where)
 
 
@@ -1951,7 +1956,7 @@ def runs_only_bosuns_commands(
         return False
     if len(commands) == 1:
         return command_allowed(commands[0], cwd, env, places)
-    return all(relaxed_allowed(words, cwd, env, places) for words in commands)
+    return all(relaxed_allowed(words, cwd, env, places, chained=True) for words in commands)
 
 
 # An agy conversation's id; its scratch folder is CLI_HOME/brain/<id>/scratch.

@@ -1145,9 +1145,7 @@ class PreToolUseTest(HookCase):
         """The two things bosun's own git table never approves, a bundle and a chain: approved with git-local
         named for the window, the sandbox lifted; left to agy without it."""
         bundle = f"git bundle create {self.scratch()}/acme-main.bundle HEAD main"
-        chain = (
-            "git fetch origin && git checkout main && git pull --ff-only; git bundle create acme.bundle HEAD"
-        )
+        chain = f"git fetch origin && git checkout main && git pull --ff-only; {bundle}"
         for command in (bundle, f"git bundle verify {self.scratch()}/acme-main.bundle", chain):
             with self.subTest(command=command):
                 self.assertEqual(self.answer("PreToolUse", self.body(command), BOSUN_RELAXED=""), "")
@@ -1186,6 +1184,8 @@ class PreToolUseTest(HookCase):
 
     def test_git_local_chains_pass_only_when_every_part_does(self) -> None:
         self.assertEqual(self.git_local("git status; git log -3 && git diff"), APPROVAL)
+        into_scratch = f"git checkout main && git bundle create {self.scratch()}/x.bundle HEAD"
+        self.assertEqual(self.git_local(into_scratch), APPROVAL)
         for command in (
             "git fetch origin && git push origin feature",
             "git checkout main && git merge feature",
@@ -1203,6 +1203,9 @@ class PreToolUseTest(HookCase):
             "git status && FOO=1 git log",
             "git status && git -C .. log",
             "git checkout docs && git status",
+            # git writes a bundle through a symlink at its path, which the checkout could put there first
+            "git checkout main && git bundle create x.bundle HEAD",
+            "git bundle create x.bundle HEAD; git status",
         ):
             with self.subTest(command=command):
                 if command.startswith("git checkout docs"):

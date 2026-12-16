@@ -283,7 +283,10 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   is `git bundle create|verify|list-heads`: refs by plain names, `HEAD`, `--all`, `--branches` or `--tags`, the file
   a plain `*.bundle`, no symlink, in a folder that resolves under the window's folder or its conversation's
   scratch folder (`brain/<id>/scratch`, by the payload's `conversationId` and `rootConversationId`, of agy's id
-  shape, under bosun's own `CLI_HOME`), with no hidden folder below either. No list lets a window push to main,
+  shape, under bosun's own `CLI_HOME`), with no hidden folder below either. In a chain, the scratch folder only:
+  git writes a bundle through a symlink at its path (2.54), and a checkout earlier in the chain could put one
+  in the window's folder after the hook looked (a tracked symlink `acme.bundle` to `~/.zshrc`), while no git
+  command of the window touches the scratch folder. No list lets a window push to main,
   force-push or merge (`PreToolUseRelaxedTest` runs every hook test again with every family on). Every relaxed
   command still has its program resolve outside the workspaces (`program_is_trusted`).
 - **Chains.** A chain of commands joined by `&&` or `;` alone (`plain_chain`: no `||`, pipe, `&`, redirection,
