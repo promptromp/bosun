@@ -88,10 +88,7 @@ class CardTest(unittest.TestCase):
         self.assertEqual((ask.kind, ask.yes, ask.body), ("dialog", None, agy_asks.DIALOG_BODY))
 
     def test_a_command_too_long_or_with_a_secret_stays_at_the_mac(self) -> None:
-        for command in (
-            "echo " + "x" * agy_asks.BODY_CHARS,
-            "curl -H 'Authorization: Bearer abcdef0123456789abcdef'",
-        ):
+        for command in ("echo " + "x" * agy_asks.BODY_CHARS, REDACTED):
             with self.subTest(command=command[:20]):
                 ask = dialog(command)
                 self.assertEqual((ask.kind, ask.yes, ask.effect), ("dialog", None, agy_asks.AT_THE_MAC))
