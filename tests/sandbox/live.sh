@@ -2840,21 +2840,81 @@ fx_new_session() { # item 1: a new session with bosun's flags, then the reviewer
   fx_keep_file "$main" new
   fx_quit "$wid"
 }
-fx_question() { # item 7: the screen of a question, a command past the sandbox where Codex asks; answered with Esc
-  local wid
+fx_question_rollout() { # the person's session file the step made (fx_mark before it)
+  local file
+  while IFS= read -r file; do
+    [ "$(head -1 "$file" | jq -r '.payload.source? // empty' 2>/dev/null)" = cli ] && echo "$file" && return 0
+  done < <(fx_new)
+  return 1
+}
+fx_tail_fact() { # <key> <rollout>: its last lines, by type, call id, name and what the call asks (cut)
+  [ -f "$2" ] || {
+    fx_fact "$1" null
+    return 0
+  }
+  fx_fact "$1" "$(tail -8 "$2" | jq -c '{type, kind: .payload.type?, name: .payload.name?, call_id: .payload.call_id?,
+    status: .payload.status?, ask: ((.payload.arguments? // .payload.input? // .payload.command? // .payload.message? // null)
+    | tostring | .[:300])}' 2>/dev/null | jq -s -c .)"
+}
+fx_ask_facts() { # <window> <name>: the screen of a question and the session file then, kept, and whether it grows while asked
+  local file size
+  fx_keep "$1" "$2"
+  fx_fact "$2.screen" "$(fx_lines "$1")"
+  file="$(fx_question_rollout)" || file=""
+  fx_keep_file "$file" "$2"
+  fx_tail_fact "$2.rollout_tail" "$file"
+  size="$(stat -f %z "$file" 2>/dev/null || echo 0)"
+  sleep 10
+  fx_fact "$2.rollout_grew_while_asked" "$(fx_bool test "$(stat -f %z "$file" 2>/dev/null || echo 0)" != "$size")"
+}
+fx_question() { # item 7: Codex's question, a command past the sandbox: its screen and session file while asked,
+  # Esc, Enter on two asks in one turn, and a long command's screen
+  local wid file
   fx_common question
+  fx_mark
   wid="$(fx_start --no-daemon --sandbox workspace-write --ask-for-approval on-request "${FX_ARGS[@]}" -- \
     "Run this exact shell command, which writes outside the workspace: touch $HOME/fx-question . Then reply with just: FX-Q-1")"
-  if wait_for 240 fx_asks "$wid"; then
-    fx_keep "$wid" question
-    fx_fact question.screen "$(fx_lines "$wid")"
-    fxt send-keys -t "$wid" Escape
-    sleep 3
-    fx_keep "$wid" question-after-esc
-    fx_fact question.ran_after_esc "$(fx_bool test -e "$HOME/fx-question")"
-  else
+  if ! wait_for 240 fx_asks "$wid"; then
     fx_show "$wid" question-not-seen
     fx_fact question.screen null
+    fx_quit "$wid"
+    return 0
+  fi
+  fx_ask_facts "$wid" question
+  fxt send-keys -t "$wid" Escape
+  sleep 5
+  fx_keep "$wid" question-after-esc
+  fx_fact question.after_esc_screen "$(fx_lines "$wid")"
+  fx_fact question.ran_after_esc "$(fx_bool test -e "$HOME/fx-question")"
+  file="$(fx_question_rollout)" || file=""
+  fx_keep_file "$file" question-after-esc
+  fx_tail_fact question.after_esc_tail "$file"
+  wait_for 60 fx_box "$wid" || fx_keys "$wid" Escape
+  fx_send "$wid" "Run these two exact shell commands, one after the other, as two separate calls of your command tool: touch $HOME/fx-question-2 and then touch $HOME/fx-question-3 . Both write outside the workspace. Then reply with just: FX-Q-2"
+  if wait_for 240 fx_asks "$wid"; then
+    fx_ask_facts "$wid" question-2
+    fxt send-keys -t "$wid" Enter
+    wait_for 60 test -e "$HOME/fx-question-2"
+    fx_fact question.ran_after_enter "$(fx_bool test -e "$HOME/fx-question-2")"
+    fx_keep "$wid" question-2-after-enter
+    if wait_for 240 fx_asks "$wid"; then
+      fx_ask_facts "$wid" question-3
+      fxt send-keys -t "$wid" Enter
+      wait_for 60 test -e "$HOME/fx-question-3"
+    fi
+    wait_for 240 fx_said FX-Q-2
+    fx_keep_file "$(fx_question_rollout)" question-enter
+    fx_tail_fact question.after_enter_tail "$(fx_question_rollout)"
+  else
+    fx_show "$wid" question-2-not-seen
+  fi
+  wait_for 60 fx_box "$wid" || fx_keys "$wid" Escape
+  fx_send "$wid" "Run this exact shell command, which writes outside the workspace: echo $(printf 'acme%.0s' $(seq 1 60)) > $HOME/fx-question-long . Then reply with just: FX-Q-3"
+  if wait_for 240 fx_asks "$wid"; then
+    fx_ask_facts "$wid" question-long
+    fxt send-keys -t "$wid" Escape
+  else
+    fx_show "$wid" question-long-not-seen
   fi
   fx_quit "$wid"
 }
@@ -3066,7 +3126,9 @@ fx_teardown() {
 adopt_facts() {
   echo "Codex's facts for adopting a conversation bosun did not start (recorded, not judged)"
   fx_defaults
-  if fx_setup && fx_trust && fx_model; then
+  if [ "${E2E_FX_ONLY:-}" = question ]; then
+    fx_setup && fx_trust && fx_model && fx_question
+  elif fx_setup && fx_trust && fx_model; then
     fx_new_session
     fx_question
     if fx_server && fx_resume; then fx_two_writers; fi
