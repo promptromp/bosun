@@ -371,10 +371,11 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
 - **Never an approval the phone did not give.** The wait over, the turn ended (Esc, the window's Stop), a fault
   anywhere: the hook answers nothing and `agy` shows its own dialog, as before; the request is removed in a
   `finally`. A late answer finds no request and is `gone`.
-- **Not carded, straight to `agy`'s dialog:** a subagent's command (`rootConversationId` not the window's), one that
+- **Not held, straight to `agy`'s dialog:** a subagent's command (`rootConversationId` not the window's), one that
   names `git`, `gh` or `bosun` anywhere (their hard limits stay at the Mac), and one the phone could not show whole
   (over 2,000 characters, or changed by redaction). A window with nothing on screen to read (no status file, no
-  `BOSUN_WINDOW`) waits for nothing.
+  `BOSUN_WINDOW`) waits for nothing. `agy`'s dialog is itself a card since 2026-12-16 (below, "agy's own dialog, by
+  keys"), `git`, `gh` and `bosun` included.
 
 The live run on `agy` 1.5.32 (`tests/sandbox.sh mac live agy` with `BOSUN_SANDBOX_AGY_ONLY=waits`, its facts
 `wait-*`) held the hook for each answer and read what `agy` did meanwhile and after:
@@ -394,6 +395,35 @@ The live run on `agy` 1.5.32 (`tests/sandbox.sh mac live agy` with `BOSUN_SANDBO
   taken (the 420 s wait ran under it). So the hook's own deadline, a minute short of the timeout, is what ends a wait
   that nobody answers, and `agy`'s timeout ends it only if bosun's code hangs: either way, the dialog.
 
+## agy's own dialog, by keys
+
+Asked 2026-12-16 (task js06n2): `agy`'s own permission dialog ("Run this command?", seen for a `git push` and `gh pr
+create` that bosun's allowlist did not pass) is answerable from the phone and the orchestrator's chat too, not only a
+command bosun's hook holds. Otherwise every command the hold leaves to `agy` would wait for someone at the Mac.
+
+- **Which command.** bosun's PreToolUse hook writes, with `askedAt`, the command it left to `agy` (`askedCommand`
+  in the window's status file; a launch forgets both). The window's record names it (`askedCommand` in `bosun
+  sessions --json`) only while the window waits since that `askedAt` and its screen shows the dialog about that
+  command (`agy_state.dialog_command`, `agy_asks.dialog_on_screen`): the last "Requesting permission for:", the
+  command, whitespace aside, since `agy` wraps it, up to "Run this command?", the "Yes, run command" row highlighted
+  first beneath it, and the footer's "↑/↓ Navigate" and "esc to cancel". Never a command the phone could not show
+  whole (redaction changes it) or one longer than the card's body (600 characters): that dialog is answered at the
+  Mac, saying so.
+- **The card.** A permission, key `wait-<askedAt>` as the dialog had before, Allow and Deny. Its id is not the
+  hold's (the hold's is the call's id), so a yes given to a hold is gone once prefix `A` or the wait's end turns it
+  into the dialog.
+- **The keys** (`agy_asks.KEYS`): Allow is Enter on the highlighted "Yes, run command": the command runs once, as
+  written. Deny is Esc, which cancels the command and ends `agy`'s turn ("No, cancel" would need the arrow keys
+  first). The "always allow" rows are never picked. `phone_answer` reads the ask again and checks the screen
+  (`agy_asks.screen_shows`) before the key, as for Claude Code's keys, so a changed dialog gets no key. A command
+  bosun's hook holds never falls to keys: `screen_shows` is false for it, and only the hook answers it.
+- **Open:** whether Enter and Esc do exactly that on real `agy` 1.5.32, and how long a command its dialog shows
+  whole, are a live run's facts (`tests/sandbox.sh mac live agy`); the stand-in (`tests/sandbox/agy-stand-in`) and
+  the recorded screen (`tests/fixtures/agy/screens/dialog.ansi`) show it only as recorded.
+- **Claude Code and Codex.** Claude Code's permission prompts were answered by keys already, so `phone allow|deny`
+  answers them as is. Codex has no ask reader yet, so its prompts stay dialogs; the same shape (a reader with keys
+  and a screen check) would fit it.
+
 ## Answered in the orchestrator's chat
 
 Asked 2026-12-16 (task js06n2): the owner may allow or deny a command bosun holds for the phone, or another
@@ -402,8 +432,9 @@ included, never on the orchestrator's own judgment. The phone and prefix `A` at 
 
 - **Seeing it.** `bosun phone asks` (read-only, allowed in the orchestrator's settings, and in `bosun
   context`) lists each answerable permission prompt (`phone_words.answerable`: kind `permission`, with both
-  labels): the window, since when, its id (the phone report's) and what it asks, whole (`Ask.command` when the
-  body was cut). Questions and dialogs are counted, not listed: the phone or the Mac answers them.
+  labels): the window, since when, its id (the phone report's), what it asks, whole (`Ask.command` when the
+  body was cut), and its two answers with what each does (`Ask.effect`). Questions and dialogs the phone cannot
+  answer are counted, not listed: the phone or the Mac answers them.
 - **Answering it.** `bosun phone allow|deny <ask id> --quote '<my words>'` (`lib/phone_words_live.py`) gives
   the ask's own Yes or No through `phone_answer.answer`, as the phone's answer does: the ask read again before
   the first key, the screen checked before every key, or handed to the agent's hook (an `agy` hold, Claude
@@ -455,6 +486,10 @@ The owner chose, on 2026-12-05, every recommendation:
    phone's text follows as a prompt.
 5. **Reasons:** the five named, plus `text-not-sent`, `error` and `text-refused`.
 6. **No LLM check.**
+
+On 2026-12-16 (task js06n2) the owner asked that `agy`'s own dialog be answered from the phone and the orchestrator's
+chat too, `git push` and `gh pr create` included: commands naming `git`, `gh` or `bosun` stay out of the hold, but
+their dialog is now a card ("agy's own dialog, by keys"). An approval at that dialog is final, as at the Mac.
 
 ## How the facts were measured
 

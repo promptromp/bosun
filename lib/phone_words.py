@@ -124,7 +124,8 @@ NONE_WAITING = "No window waits at a permission prompt."
 
 def lines(asks: Mapping[str, tuple[str, Ask]]) -> list[str]:
     """`bosun phone asks`' text: one block per answerable ask (window, since when, the tool, the id, what it
-    asks whole), oldest first; and how many other asks only the phone or the Mac answers."""
+    asks whole, its two answers and what each does), oldest first; and how many other asks only the phone
+    or the Mac answers."""
     found = sorted(
         ((i, window, ask) for i, (window, ask) in asks.items() if answerable(ask)), key=lambda f: f[2].started
     )
@@ -136,6 +137,7 @@ def lines(asks: Mapping[str, tuple[str, Ask]]) -> list[str]:
             f"- {window} waits since {since} ({ask.tool or 'a tool'}): {ask.title}",
             f"  id: {ask_id}",
             f"  asks: {shown_text(ask)}",
+            f"  answers: allow ({ask.yes}) or deny ({ask.no}): {ask.effect}",
         ]
     if others:
         out.append(f"({others} other ask(s): a question or a dialog, answered on the phone or at the Mac)")

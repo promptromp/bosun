@@ -87,11 +87,17 @@ changed the prefix), or run `bosun phone at-mac <window>`, and `agy`'s own dialo
 choices; it approves nothing. Unanswered by the end of the wait, or ended at the Mac (Esc),
 the hook lets go and `agy`'s own dialog asks there, as before: no answer never approves anything. A typed reply is
 refused, and a subagent's command, one that names `git`, `gh` or `bosun`, or one too long to show whole goes
-straight to the Mac. Windows get this at their next start ([design](design/prompt-answers.md#agys-prompts-on-the-phone)).
+straight to `agy`'s dialog. Windows get this at their next start ([design](design/prompt-answers.md#agys-prompts-on-the-phone)).
+
+`agy`'s own dialog ("Run this command?") is a card too, `git push` and `gh pr create` included, when bosun can see
+on the window's screen that it asks about the command bosun's hook left to `agy`: Allow presses Enter on its "Yes,
+run command" (the command runs once), Deny presses Esc (cancelled, and `agy`'s turn ends); bosun checks the screen
+again before the key, and never picks "always allow". A command too long or with a secret in it stays at the Mac
+([design](design/prompt-answers.md#agys-own-dialog-by-keys)).
 
 **Or answer it in the orchestrator's chat.** Ask the orchestrator what waits (at the Mac or by Remote Control): it
-lists each window's permission prompt, an `agy` command held for your phone or a Claude Code permission, with its
-id and the command, whole, and asks you. Your reply there that says allow or deny answers it as the phone's Allow or
+lists each window's permission prompt, an `agy` command held for your phone, `agy`'s own dialog or a Claude Code
+permission, with its id, the command, whole, and what Allow and Deny do, and asks you. Your reply there that says allow or deny answers it as the phone's Allow or
 Deny would (`bosun phone allow|deny`). bosun checks your words itself: only your own prompt in that chat, typed
 after the orchestrator showed you that command, counts; never its own judgment, an events line or a message from
 the phone, and one reply answers one prompt ([design](design/prompt-answers.md#answered-in-the-orchestrators-chat)).
