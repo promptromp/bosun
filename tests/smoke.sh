@@ -7398,7 +7398,9 @@ FAKE
     BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in" \
       CODEX_STAND_IN_MCP_LIST="$WORK/cx-servers.json" CODEX_HOME="$CX_HOME" BOSUN_SESSIONS_FILE="$WORK/perm-sessions.yml" \
       BOSUN_LAUNCH_DRY_RUN=1 BOSUN_EVENTS_ENABLED=0 "$BOSUN" "$@" 2>&1
+    set -- "$?"
     cd - >/dev/null || return 1
+    return "$1"
   }
   perm_run() { grep "dry-run: would run:" <<<"$1"; } # <launch's output>: the agent's command line alone
   out="$(PERM launch pa)"
