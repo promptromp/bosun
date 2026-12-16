@@ -640,15 +640,16 @@ class PhoneTest(unittest.TestCase):
             "bosun refresh exporter",
             "grep -n BOSUN_RELAXED ~/.config/bosun/bosun.env",
             "bosun ledger spawn task:x --title 'Explain BOSUN_RELAXED to the team' --ask 'write it up'",
+            "bosun ledger note task:x 'it ran with BOSUN_RELAXED=aws-read'",
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(guard.forbidden_bash(command))
 
-    def test_guard_denies_another_sessions_file(self) -> None:
-        """sessions.yml says what each window may reach and run without asking, so the orchestrator never
-        points bosun at another one: neither BOSUN_SESSIONS_FILE nor BOSUN_CONFIG_DIR (whose sessions.yml a
-        window opened with it reads, since the launch passes it on), not even for one command. A mention
-        passes."""
+    def test_guard_denies_setting_what_widens_a_window(self) -> None:
+        """Only I set what a window may reach and run without asking, and which sessions.yml and bosun.env
+        bosun reads: the orchestrator never sets an agent's flags, connectors or plugins, BOSUN_SESSIONS_FILE
+        or BOSUN_CONFIG_DIR (which the launch passes on to a new window), not even for one command. A mention
+        in a data command's text passes, `=` and all, and so do the settings that widen nothing."""
         for command in [
             "BOSUN_SESSIONS_FILE=/tmp/s.yml bosun launch exporter",
             "BOSUN_CONFIG_DIR=/tmp/c bosun delegate --new exporter 'task:x'",
@@ -657,45 +658,72 @@ class PhoneTest(unittest.TestCase):
             "declare -x BOSUN_SESSIONS_FILE; bosun launch exporter",
             "bash -c 'BOSUN_CONFIG_DIR=/tmp/c bosun send --new exporter hi'",
             "tmux new-window -e BOSUN_CONFIG_DIR=/tmp/c bosun launch exporter",
+            "BOSUN_CLAUDE_FLAGS=--dangerously-skip-permissions bosun launch exporter",
+            "export BOSUN_CODEX_FLAGS='--yolo'; bosun refresh exporter",
+            "env BOSUN_ORCHESTRATOR_CONNECTORS=all bosun refresh orchestrator",
+            "BOSUN_PLUGINS=all bosun launch exporter",
+            "BOSUN_CLAUDE_BIN=/tmp/claude bosun launch exporter",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")
-                self.assertIn("only I change sessions.yml", guard.forbidden_bash(command) or "")
+                self.assertIn("not even for one command", guard.forbidden_bash(command) or "")
         for command in [
             'echo "$BOSUN_CONFIG_DIR"',
-            "bosun ledger spawn task:x --title 'Refuse BOSUN_SESSIONS_FILE' --ask 'BOSUN_CONFIG_DIR'",
+            "grep -rn 'BOSUN_CONFIG_DIR=' lib/",
+            "python3 -c 'import os; print(os.environ.get(\"BOSUN_CONFIG_DIR\"))'",
+            "bosun ledger note task:x 'ran BOSUN_CONFIG_DIR=/tmp/c bosun doctor in the VM'",
+            "bosun delegate exporter task:x --ask 'refuse BOSUN_SESSIONS_FILE=/tmp/s.yml bosun launch'",
+            "bosun ledger note task:x 'the window ran with BOSUN_CLAUDE_FLAGS=--verbose'",
+            "BOSUN_MODEL=sonnet bosun launch exporter",
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(guard.forbidden_bash(command))
 
-    def test_guard_denies_writing_sessions_yml(self) -> None:
-        """Only I edit sessions.yml: the orchestrator's writes to it, as far as the guard reads them, are
-        refused whatever they write (a redirection into it from any command, a command that names it and is
-        no reader, an interpreter whose code names it); reading it, and bosun config sessions, pass."""
+    def test_guard_denies_writing_sessions_yml_or_bosun_env(self) -> None:
+        """Only I edit sessions.yml and bosun.env: the orchestrator's writes to them, as far as the guard
+        reads them, are refused whatever they write (a redirection into one from any command, a command that
+        writes what it names); code that names them asks, since it may only read them; reading them
+        passes."""
         for command in [
             "echo '    permissions: skip' >> ~/.config/bosun/sessions.yml",
+            "echo 'BOSUN_RELAXED=aws-spot' >> ~/.config/bosun/bosun.env",
             "cat /tmp/s.yml > sessions.yml",
             "> ~/.config/bosun/sessions.yml echo x",
-            "echo x 2>&1 >>$BOSUN_CONFIG_DIR/sessions.yml",
+            "echo x 2>&1 >>$BOSUN_CONFIG_DIR/bosun.env",
+            'printf x > "$BOSUN_SESSIONS_FILE"',
             "printf 'relaxed: [aws-read]' | tee -a ~/.config/bosun/sessions.yml",
-            "sed -i '' 's/connectors: \\[\\]/connectors: all/' ~/.config/bosun/sessions.yml",
+            "sed -i '' 's/connectors: none/connectors: all/' ~/.config/bosun/sessions.yml",
+            "perl -pi -e 's/^BOSUN_RELAXED=.*/BOSUN_RELAXED=aws-spot/' ~/.config/bosun/bosun.env",
+            "yq -i '.windows[0].permissions = \"skip\"' ~/.config/bosun/sessions.yml",
             "cp /tmp/s.yml ~/.config/bosun/sessions.yml",
+            "cp /tmp/sessions.yml ~/.config/bosun/",
+            "install -m 600 -t ~/.config/bosun /tmp/bosun.env",
             'mv /tmp/s.yml "$HOME/.config/bosun/sessions.yml"',
+            "dd if=/tmp/s.yml of=/Users/me/.config/bosun/sessions.yml",
             "cd ~/.config/bosun && echo x > sessions.yml",
-            "cd ~/.config/bosun && cp /tmp/s.yml .",
-            "ruby -ryaml -e 'File.write(\"sessions.yml\", 1)'",
-            'python3 -c \'open("/Users/me/.config/bosun/sessions.yml", "a").write("x")\'',
-            "python3 - <<'EOF'\nopen('sessions.yml', 'a').write('x')\nEOF",
             "bash -c 'echo x >> ~/.config/bosun/sessions.yml'",
-            "bash <<'EOF'\necho x >> sessions.yml\nEOF",
         ]:
             with self.subTest(command=command):
                 self.assertEqual(decision("Bash", command=command), "deny")
-                self.assertIn("only I change sessions.yml", guard.forbidden_bash(command) or "")
+                self.assertIn("only I change sessions.yml and bosun.env", guard.forbidden_bash(command) or "")
+        for command in [
+            "ruby -ryaml -e 'File.write(\"sessions.yml\", 1)'",
+            'python3 -c \'open("/Users/me/.config/bosun/bosun.env", "a").write("x")\'',
+            "python3 - <<'EOF'\nopen('sessions.yml', 'a').write('x')\nEOF",
+        ]:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.forbidden_bash(command))
+                self.assertEqual(decision("Bash", command=command), "ask")
         for command in [
             "cat ~/.config/bosun/sessions.yml",
-            "grep -n connectors ~/.config/bosun/sessions.yml",
-            "ls ~/.config/bosun",
+            "grep -n connectors ~/.config/bosun/sessions.yml ~/.config/bosun/bosun.env",
+            "sed -n 1,20p ~/.config/bosun/bosun.env",
+            "sort < ~/.config/bosun/sessions.yml",
+            "yq '.windows' ~/.config/bosun/sessions.yml",
+            "cp ~/.config/bosun/sessions.yml /tmp/s.yml",
+            "cd ~/.config/bosun && cp /tmp/s.yml .",
+            "ls ~/.config/bosun && du -sh ~/.config/bosun && git -C ~/.config/bosun log",
+            "[[ -f ~/.config/bosun/sessions.yml ]]",
             "bosun config sessions set exporter model=sonnet",
             "python3 tools/report.py && cat ~/.config/bosun/sessions.yml",
             "bosun ledger note task:x - <<'EOF'\necho x > sessions.yml\nEOF",
@@ -703,6 +731,7 @@ class PhoneTest(unittest.TestCase):
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(guard.forbidden_bash(command))
+                self.assertNotEqual(decision("Bash", command=command), "deny")
 
     def test_guard_denies_phone_compose(self) -> None:
         """A task composed on the phone is accepted as mine, so the orchestrator never files one itself: not
