@@ -28,13 +28,14 @@ import json
 import re
 import shlex
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import activity
 import approval_words
+import ci_infra
 import claude_state
 from approval_words import QUOTE_RULE, approval_quote_in
 
@@ -309,6 +310,7 @@ class Verdict:
     reason: str = ""
     cls: str = ""
     comment: str = ""  # the standing PR comment body it allows (pr-housekeeping), recorded with it
+    why: str = ""  # why a standing call (ci-infra-retry: what the run's jobs showed), recorded with it
 
     @property
     def allowed(self) -> bool:
@@ -378,6 +380,7 @@ def approved(
 
 PR_REVIEW_TRAFFIC = "pr-review-traffic"
 PR_HOUSEKEEPING = "pr-housekeeping"
+CI_INFRA_RETRY = "ci-infra-retry"
 STANDING_CLASSES = {
     PR_REVIEW_TRAFFIC: (
         "a Slack message (send, not schedule; no broadcast) in a configured channel (never a DM), "
@@ -391,6 +394,12 @@ STANDING_CLASSES = {
         "<configured reviewers>, or gh pr comment <url> --body <a configured comment> (at most the "
         "configured number per PR), on my open, ready PR in the ledger (pr_ready); one plain "
         "command: no chains, pipes, substitutions or variables"
+    ),
+    CI_INFRA_RETRY: (
+        "the merge proposed again on my open, ready PR after the merge I approved left the merge queue for "
+        "infrastructure (or for a conflict, with its window's green report since); or gh run rerun <id> "
+        "--failed --repo <owner/repo> of a run of my open PR at its head that failed for infrastructure; at "
+        "most the configured number of each, within the configured hours (docs/design/approvals.md section 7)"
     ),
 }
 STANDING_PURPOSES = ("review", "info-ack", "fyi")
@@ -429,6 +438,8 @@ GH_COMMENT = ["gh", "pr", "comment"]
 GH_COMMENT_BODY_FLAGS = ("--body", "-b")
 COMMENT_SEPARATOR = "|"
 DEFAULT_COMMENTS_PER_PR = 3
+DEFAULT_INFRA_RETRIES = 2
+DEFAULT_INFRA_HOURS = 24
 # The ledger event a standing call records on its item (lib/ledger.py uses this one).
 AUTO_APPROVED = "auto-approved"
 GH_EDIT_TEXT_FLAGS = ("--title", "--body")
@@ -446,6 +457,8 @@ class Standing:
     gh_reviewers: frozenset[str] = frozenset()
     gh_comments: frozenset[str] = frozenset()  # exact PR comment bodies, e.g. a re-review command
     comments_per_pr: int = DEFAULT_COMMENTS_PER_PR  # standing comments per body and PR; 0: no cap
+    infra_retries: int = DEFAULT_INFRA_RETRIES  # ci-infra-retry: re-queues per merge on my yes; re-runs a PR
+    infra_hours: int = DEFAULT_INFRA_HOURS  # ci-infra-retry: how long after that yes; how old a run
 
     @classmethod
     def from_settings(
@@ -467,6 +480,21 @@ class Standing:
             comment_cap(comments_per_pr),
         )
 
+    def with_infra(self, retries: str, hours: str) -> Standing:
+        """With ci-infra-retry's settings (BOSUN_STANDING_INFRA_RETRIES, _RETRY_HOURS): whole numbers,
+        else the defaults."""
+        return replace(
+            self,
+            infra_retries=whole(retries, DEFAULT_INFRA_RETRIES),
+            infra_hours=whole(hours, DEFAULT_INFRA_HOURS),
+        )
+
+
+def whole(setting: str, default: int) -> int:
+    """A setting's whole number, else <default>."""
+    text = setting.strip()
+    return int(text) if text.isdigit() else default
+
 
 def comment_cap(setting: str) -> int:
     """BOSUN_STANDING_GH_COMMENTS_MAX_PER_PR: a whole number (0: no cap); else the default."""
@@ -481,6 +509,9 @@ class Call:
     tool: str
     tool_input: dict[str, Any]
     commands: list[list[str]] = field(default_factory=list)
+    run: ci_infra.RunFacts | None = (
+        None  # the run a `gh run rerun` names, as the guard read it (ci-infra-retry)
+    )
 
 
 def last_work_entry(item: Item) -> dict[str, Any] | None:
@@ -707,9 +738,17 @@ def standing_gh(items: dict[str, Item], call: Call, standing: Standing) -> Verdi
 
 def standing_verdict(items: dict[str, Item], call: Call, standing: Standing) -> Verdict:
     """The standing class that covers the call, or why none does."""
-    if call.tool == "Bash":
-        return standing_gh(items, call, standing)
-    return standing_slack(items, call, standing)
+    if call.tool != "Bash":
+        return standing_slack(items, call, standing)
+    verdict = standing_gh(items, call, standing)
+    if verdict.allowed or CI_INFRA_RETRY not in standing.classes:
+        return verdict
+    retry = standing_retry(items, call, standing, clock())
+    if retry.allowed or not retry.reason:
+        return verdict if not retry.allowed else retry
+    if PR_HOUSEKEEPING not in standing.classes:
+        return retry
+    return Verdict(REFUSED, reason=f"{verdict.reason}; {CI_INFRA_RETRY}: {retry.reason}")
 
 
 def clock() -> datetime:
@@ -1274,6 +1313,9 @@ def requeue_problem(item: Item, reported_at: str = "") -> str | None:
             f"its last merge run ({ran}) has neither failed nor left the merge queue (bosun queue-watch "
             "records a drop), so it may still be queued"
         )
+    drop = last_drop(history, last)
+    if drop is not None and drop.get("cause") == DROP_INFRA:
+        return None  # no fault of the change: nothing to fix, nothing to report
     if reported_at <= ran:
         return (
             f"its window has not reported CI green since its last merge run ({ran}): hand it the fix (or a "
@@ -1411,19 +1453,250 @@ def pre_approved(items: dict[str, Item], call: Call, moment: datetime, speaker: 
     return Verdict(REFUSED, reason="; ".join(problems))
 
 
+# After a number: a unit makes it a count or a length, not a PR ("3 runs", "2 days", "8h").
+_NOT_A_COUNT = r"(?!\s*(?:runs?|times?|h|hrs?|hours?|d|days?|m|mins?|minutes?|w|weeks?)\b)"
+
+
+def names_pr(words: str, item_id: str) -> bool:
+    """Whether <words> name the PR <item_id> (a `mypr:` id): by that id, its URL, or its number standing
+    alone ("253", "#253", "PR 253", "253," but not "2530", "v253", a time ("18:00") or a count or length
+    ("3 runs", "8 hours"))."""
+    if item_id in words or pr_url(item_id).casefold() in words.casefold():
+        return True
+    number = item_id.rsplit("#", 1)[-1]
+    return re.search(rf"(?<![\w/.:-])#?{re.escape(number)}(?![\w:-]){_NOT_A_COUNT}", words) is not None
+
+
 def grant_anchor(
-    ids: list[str], prompts: PromptSource, speaker: Speaker, replies: ReplySource, moment: datetime
+    ids: list[str],
+    prompts: PromptSource,
+    speaker: Speaker,
+    replies: ReplySource,
+    moment: datetime,
+    quote: str = "",
 ) -> datetime | None:
     """Where my words of a pre-approval may start: my last prompt before <moment> (within LATE_RECORD),
-    when the turn it answered named every one of <ids>; else None. A grant answers what I was shown."""
+    when every one of <ids> is named, in my own words (<quote>, which the caller checks are in that
+    prompt) or by its `mypr:` id in a reply of the turn they answered; else None. Whether the words say
+    yes is the orchestrator's reading, by policy.md."""
     mine = mine_before(prompts, speaker, moment)
     if not mine:
         return None
     before = mine_before(prompts, speaker, mine[-1])
     turn_start = before[-1] if before else mine[-1] - LATE_RECORD
-    shown = [r for r in replies() if turn_start < r.at < mine[-1]]
-    named = all(any(item_id in normalize(r.text) for r in shown) for item_id in ids)
-    return mine[-1] if shown and named else None
+    shown = [normalize(r.text) for r in replies() if turn_start < r.at < mine[-1]]
+    named = all(names_pr(quote, item_id) or any(item_id in text for text in shown) for item_id in ids)
+    return mine[-1] if named else None
+
+
+# ---- ci-infra-retry: a re-queue or re-run after an infrastructure failure -----------------------------
+# docs/design/approvals.md section 7. A standing class, so off unless BOSUN_STANDING_CLASSES names it.
+
+GH_RERUN = ["gh", "run", "rerun"]
+RERUN_ACTION = "run: gh run rerun "
+DROP_INFRA = ci_infra.INFRA  # bosun queue-watch's causes (lib/queue_watch.py)
+PULL_REQUEST_EVENT = "pull_request"
+REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
+
+
+def last_drop(history: list[dict[str, Any]], after: int) -> dict[str, Any] | None:
+    """The last `queue-dropped` record in <history> after index <after>, or None."""
+    drops = [entry for entry in history[after + 1 :] if entry.get("event") == QUEUE_DROPPED]
+    return drops[-1] if drops else None
+
+
+def yes_merge_run(history: list[dict[str, Any]]) -> int | None:
+    """The index of the last merge run made on my yes (in chat, on the phone, or ahead), or None."""
+    runs = [
+        i
+        for i, entry in enumerate(history)
+        if str(entry.get("action") or "").startswith(MERGE_ACTION)
+        and (
+            entry.get("event") == APPROVAL_USED
+            or (entry.get("event") == AUTO_APPROVED and entry.get("note") == PRE_APPROVAL)
+        )
+    ]
+    return runs[-1] if runs else None
+
+
+def is_retry(entry: dict[str, Any], prefix: str) -> bool:
+    """<entry> records a call ci-infra-retry let through whose action starts with <prefix>."""
+    return (
+        entry.get("event") == AUTO_APPROVED
+        and entry.get("note") == CI_INFRA_RETRY
+        and str(entry.get("action") or "").startswith(prefix)
+    )
+
+
+def too_old(at: str, moment: datetime, hours: int) -> bool:
+    """<at> is more than <hours> before <moment>, or not a time (which counts as too old)."""
+    try:
+        when = datetime.fromisoformat(at)
+    except ValueError:
+        return True
+    when = when if when.tzinfo else when.replace(tzinfo=UTC)
+    return moment - when > timedelta(hours=hours)
+
+
+def requeue_bounds_problem(history: list[dict[str, Any]], standing: Standing, moment: datetime) -> str | None:
+    """Why the merge on my yes no longer covers re-queues under ci-infra-retry (none, too old, its re-queues
+    used), or None."""
+    yes = yes_merge_run(history)
+    if yes is None:
+        return "has no merge that ran on your yes (in chat, on the phone or ahead of time)"
+    at = str(history[yes].get("at") or "")
+    if too_old(at, moment, standing.infra_hours):
+        return f"had its merge on your yes at {at}, more than {standing.infra_hours} hours ago"
+    if any(entry.get("event") == PRE_APPROVAL_REVOKED for entry in history[yes + 1 :]):
+        return "had its pre-approval taken back since the merge on your yes"
+    used = sum(1 for entry in history[yes + 1 :] if is_retry(entry, MERGE_ACTION))
+    if used >= standing.infra_retries:
+        cap = standing.infra_retries
+        return f"has had {used} re-queues under {CI_INFRA_RETRY} since your yes (at most {cap})"
+    return None
+
+
+def drop_problem(item: Item, items: dict[str, Item], drop: dict[str, Any], command: str) -> str | None:
+    """Why <drop> (the record after the last merge run) does not let <command> re-queue the PR, or None."""
+    if plain_words(str(drop.get("command") or "")) != plain_words(command):
+        return "this is not the merge its drop recorded, word for word"
+    if phone_gh_problem(item, command):
+        return (
+            "only `gh pr merge <its URL>` with no flag but its merge method, --delete-branch or --auto goes "
+        )
+        "again on its own"
+    # infrastructure: nothing to fix; a conflict or a real failure: the window's green report since
+    return requeue_problem(item, str((pr_report(item, items) or {}).get("at") or ""))
+
+
+def infra_requeue_problem(
+    item: Item, items: dict[str, Item], command: str, standing: Standing, moment: datetime
+) -> str | None:
+    """Why ci-infra-retry does not let <item>'s merge proposal (<command>) re-queue it now, or None."""
+    if item.get("kind") != MY_PR_KIND or not pr_ready(item, items):
+        return "is not my open PR with a CI-green report after its last hand-over"
+    history = item.get("history") or []
+    bounds = requeue_bounds_problem(history, standing, moment)
+    if bounds:
+        return bounds
+    last = last_merge_run(history)
+    drop = last_drop(history, last) if last is not None else None
+    if last is None or drop is None:
+        return "has not left the merge queue since its last merge run (bosun queue-watch records a drop)"
+    return drop_problem(item, items, drop, command)
+
+
+def standing_requeue(items: dict[str, Item], call: Call, standing: Standing, moment: datetime) -> Verdict:
+    """The pending merge proposal ci-infra-retry lets this call carry out, or why there is none."""
+    problems = []
+    for item, proposal in pending_specs(items):
+        spec = proposal["spec"]
+        if spec_action(spec) != "merge" or not call_matches(spec, call.tool, call.tool_input):
+            continue
+        if proposal.get("approval") or proposal.get("auto_approved") or used_grant(proposal):
+            continue
+        problem = infra_requeue_problem(item, items, str(spec.get("command") or ""), standing, moment)
+        if problem is None:
+            return Verdict(
+                STANDING, item["id"], cls=CI_INFRA_RETRY, why="re-queued after an infrastructure drop"
+            )
+        problems.append(f"{item['id']} {problem}")
+    return Verdict(REFUSED, reason="; ".join(problems) or "no pending merge proposal has exactly this call")
+
+
+def rerun_target(words: list[str]) -> tuple[str, str] | None:
+    """(owner/repo, run id) of exactly `gh run rerun <id> --failed --repo <owner/repo>` (the flags in any
+    order, --repo or -R, with or without =), else None."""
+    rest = words[len(GH_RERUN) :]
+    if words[: len(GH_RERUN)] != GH_RERUN or not rest or not rest[0].isdigit():
+        return None
+    repo = rerun_repo(rest[1:])
+    return (repo, rest[0]) if repo else None
+
+
+def rerun_repo(flags: list[str]) -> str:
+    """The repository of `--failed --repo <owner/repo>` (either order, -R, = or not), when that is all of
+    <flags>; else ""."""
+    words = [part for flag in flags for part in (flag.split("=", 1) if "=" in flag else [flag])]
+    words = ["--repo" if word == "-R" else word for word in words]
+    if words[:1] == ["--failed"]:
+        words = words[1:] + words[:1]
+    shape = words[::2] == ["--repo", "--failed"] and len(words[1::2]) == 1  # --repo <it> --failed, no more
+    found = REPO_NAME.match(words[1]) if shape else None
+    return found.group(0) if found else ""
+
+
+def rerun_item(items: dict[str, Item], ci: ci_infra.RunFacts) -> Item | None:
+    """The open my-pr item of the PR <ci>'s run is for, or None."""
+    item = items.get(f"mypr:{ci.repo}#{ci.pr_number}") if ci.pr_number else None
+    if item is None or item.get("kind") != MY_PR_KIND:
+        return None
+    return None if item.get("state") in TERMINAL_STATES[MY_PR_KIND] else item
+
+
+def run_problem(ci: ci_infra.RunFacts, standing: Standing, moment: datetime) -> str | None:
+    """Why <ci>'s run may not be re-run on its own (not a PR's run at its head, not done, too old, a real
+    failure), or None."""
+    run = ci.run_id
+    if ci.event != PULL_REQUEST_EVENT:
+        return f"run {run} is a {ci.event or 'non-PR'} run: only a PR's own runs are re-run on their own"
+    if ci.pr_state != "open" or not ci.head_sha or ci.head_sha != ci.pr_head:
+        return f"run {run} is not a run of the open PR's current head"
+    if ci.status != "completed":
+        return f"run {run} has not finished"
+    if too_old(ci.created_at, moment, standing.infra_hours):
+        return f"run {run} started at {ci.created_at}, more than {standing.infra_hours} hours ago"
+    if ci.verdict.kind != ci_infra.INFRA:
+        return f"run {run} did not fail for infrastructure ({ci.verdict.why}): that goes to you"
+    return None
+
+
+def standing_rerun(
+    items: dict[str, Item],
+    words: list[str],
+    standing: Standing,
+    ci: ci_infra.RunFacts | None,
+    moment: datetime,
+) -> Verdict:
+    """Whether ci-infra-retry lets `gh run rerun` through: a run of my open PR at its head that failed for
+    infrastructure (<ci>, as the guard read it), within the re-runs and hours allowed."""
+    target = rerun_target(words)
+    if target is None:
+        return Verdict(
+            REFUSED, reason="only `gh run rerun <run id> --failed --repo <owner/repo>` can go on its own"
+        )
+    if ci is None or (ci.repo, ci.run_id) != target:
+        return Verdict(REFUSED, reason=f"bosun could not read run {target[1]} of {target[0]}")
+    item = rerun_item(items, ci)
+    if item is None:
+        return Verdict(REFUSED, reason=f"run {ci.run_id} is not a run of an open PR of mine in the ledger")
+    problem = run_problem(ci, standing, moment) or reruns_problem(item, standing, moment)
+    if problem:
+        return Verdict(REFUSED, reason=problem)
+    return Verdict(STANDING, item["id"], cls=CI_INFRA_RETRY, why=ci.verdict.why)
+
+
+def reruns_problem(item: Item, standing: Standing, moment: datetime) -> str | None:
+    """Why <item> has no re-run left under ci-infra-retry (those in the last hours), or None."""
+    hours = standing.infra_hours
+    recent = [
+        entry
+        for entry in item.get("history") or []
+        if is_retry(entry, RERUN_ACTION) and not too_old(str(entry.get("at") or ""), moment, hours)
+    ]
+    if len(recent) < standing.infra_retries:
+        return None
+    return f"{item['id']} has had {len(recent)} re-runs under {CI_INFRA_RETRY} in {hours} hours"
+
+
+def standing_retry(items: dict[str, Item], call: Call, standing: Standing, moment: datetime) -> Verdict:
+    """ci-infra-retry's verdict on a re-run or a merge; no reason for any other call (not its kind)."""
+    words = plain_command(call)
+    if words and words[: len(GH_RERUN)] == GH_RERUN:
+        return standing_rerun(items, words, standing, call.run, moment)
+    if words and words[: len(GH_MERGE)] == GH_MERGE:
+        return standing_requeue(items, call, standing, moment)
+    return Verdict(REFUSED)
 
 
 # ---- a grant offered on the phone -----------------------------------------------------------------------

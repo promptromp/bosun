@@ -53,17 +53,20 @@ import phone_decisions
 import phone_notes
 import phone_proposals
 import phone_report
+import phone_settled
 import run_locked
 import update_check
 import update_lookup
 import versions
-from agent_files import Ask, AskReader, Decider, Decision
+from agent_files import Ask, AskReader, CallEnd, Decider, Decision
 from phone_ids import ask_id, is_decision_id, is_proposal_id
 from phone_report import PhoneFacts, WindowFacts
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SLOW_FILE = "phone-slow.json"
+SENT_FILE = "phone-sent.json"  # the asks the report sent (phone_settled)
+TYPED_FILE = "phone-typed.json"  # the window prompts the phone answered, written by `bosun phone answer`
 AT_THE_MAC = "Answer it at the Mac."
 ANSWER_LOCK = "phone-answer.lock"  # one answer at a time, Mac-wide
 SEND_SECONDS = 30  # the most `bosun send` gets for an answer's text (phone_answer.TOTAL_SECONDS)
@@ -189,14 +192,7 @@ def forget_wake(state_dir: Path) -> None:
 
 
 def _replace_slow(state_dir: Path, cache: Mapping[str, Any]) -> None:
-    state_dir.mkdir(parents=True, exist_ok=True)
-    temporary = state_dir / f".{SLOW_FILE}.{os.getpid()}"
-    try:
-        temporary.write_text(json.dumps(cache) + "\n")
-        os.replace(temporary, state_dir / SLOW_FILE)
-    except BaseException:  # cut short (a full disk, a refused rename, a signal): no temporary file left
-        temporary.unlink(missing_ok=True)
-        raise
+    _replace_json(state_dir, SLOW_FILE, cache)
 
 
 def newer_version(answer: Mapping[str, Any]) -> str | None:
@@ -279,6 +275,89 @@ def ledger_items(state_dir: Path) -> list[Mapping[str, Any]]:
     return (
         [item for item in found.values() if isinstance(item, Mapping)] if isinstance(found, Mapping) else []
     )
+
+
+def _replace_json(state_dir: Path, name: str, data: Mapping[str, Any]) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    temporary = state_dir / f".{name}.{os.getpid()}"
+    try:
+        temporary.write_text(json.dumps(data) + "\n")
+        os.replace(temporary, state_dir / name)
+    except BaseException:  # cut short (a full disk, a refused rename, a signal): no temporary file left
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _read_json(path: Path) -> object:
+    """<path>'s JSON, or None when it cannot be read: the caches only add detail."""
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def call_ended(call: phone_settled.SentCall) -> CallEnd | None:
+    """How a person answered a window's prompt, through its agent's reader (AskReader.ended)."""
+    module = agent_state.AGENTS.get(call.harness)
+    reader = module.PROFILE.asks if module else None
+    return reader.ended(call.transcript, call.key) if reader and reader.ended else None
+
+
+def settled_facts(
+    state_dir: Path,
+    items: Sequence[Mapping[str, Any]],
+    sent: Sequence[tuple[str, phone_settled.Asked]],
+    now: datetime,
+) -> tuple[phone_report.SettledFacts, ...]:
+    """What settled each ask that left the report (phone_settled), with <sent> (ask id, what it is about) what
+    this report sends; `phone-sent.json` is written again only when it changes. A cache that cannot be read or
+    written leaves the detail out, never the report."""
+    before = phone_settled.read_sent(_read_json(state_dir / SENT_FILE))
+    after = phone_settled.resolve(phone_settled.update_sent(before, sent, now), call_ended, now)
+    if after != before:
+        with contextlib.suppress(OSError):
+            _replace_json(state_dir, SENT_FILE, phone_settled.sent_json(after))
+    book = {str(item.get("id")): item for item in items if item.get("id")}
+    typed = phone_settled.read_typed(_read_json(state_dir / TYPED_FILE))
+    return phone_settled.settled(after, book, typed)
+
+
+def window_sending(
+    entries: Sequence[Mapping[str, Any]], windows: Sequence[WindowFacts]
+) -> tuple[tuple[str, phone_settled.Asked], ...]:
+    """What a report sends of the windows' prompts about a call (an ask with a tool: a permission, a question
+    or one only the Mac answers), when the window's agent tells how they were answered: (ask id, the call)."""
+    transcripts = {
+        str(e.get("name") or ""): str(e["agent"].get("transcript") or "")
+        for e in entries
+        if isinstance(e.get("agent"), Mapping)
+    }
+    return tuple(
+        (phone_report.window_ask_id(window, window.ask), phone_settled.Asked(call=call))
+        for window in windows
+        if window.ask is not None
+        and (call := _sent_call(window, window.ask, transcripts.get(window.name, "")))
+    )
+
+
+def _sent_call(window: WindowFacts, ask: Ask, transcript: str) -> phone_settled.SentCall | None:
+    """<ask> as a prompt about a call to read the answer of later, when it is one and its agent tells."""
+    module = agent_state.AGENTS.get(window.agent)
+    reader = module.PROFILE.asks if module else None
+    told = reader is not None and reader.ended is not None
+    return (
+        phone_settled.SentCall(window.agent, transcript, ask.key)
+        if told and ask.tool and transcript
+        else None
+    )
+
+
+def record_typed(state_dir: Path, ask: str, now: datetime) -> None:
+    """Note that the phone answered window prompt <ask> (`phone-typed.json`), under the answer's lock, which
+    this process holds; a note that cannot be written only leaves the place unsaid (read as the Mac)."""
+    typed = phone_settled.read_typed(_read_json(state_dir / TYPED_FILE))
+    with contextlib.suppress(OSError):
+        _replace_json(state_dir, TYPED_FILE, phone_settled.typed_json(typed, ask, now))
 
 
 def _held_titles(items: Sequence[Mapping[str, Any]]) -> Callable[[str], str | None]:
@@ -448,6 +527,10 @@ def facts(
         state_dir, now, spawn or (lambda: start_refresh(bosun)), wake=wake_set(env)
     )
     since = session_created(env, run)
+    proposals = phone_proposals.proposal_facts(items)
+    decisions = phone_decisions.decision_facts(items)
+    windows = window_facts(entries, state_dir, _held_titles(items), now)
+    sending = phone_settled.sending(proposals, decisions) + window_sending(entries, windows)
     return PhoneFacts(
         deployment=env.get("BOSUN_DEPLOYMENT") or None,
         mac_name=env.get("BOSUN_MAC_NAME") or None,
@@ -459,13 +542,14 @@ def facts(
         update_available=update_available,
         idle_seconds=idle_seconds(run),
         now=now,
-        windows=window_facts(entries, state_dir, _held_titles(items), now),
+        windows=windows,
         watch=watch_folders(entries, state_dir),
         window=env.get("BOSUN_ORCHESTRATOR") or "",
-        proposals=phone_proposals.proposal_facts(items),
-        decisions=phone_decisions.decision_facts(items),
+        proposals=proposals,
+        decisions=decisions,
         composed=phone_compose.composed_facts(items, now),
         projects=projects(entries),
+        settled=settled_facts(state_dir, items, sending, now),
     )
 
 
@@ -634,6 +718,9 @@ class LivePorts:
 
     def now(self) -> datetime:
         return datetime.now(UTC)
+
+    def answered(self, ask_id: str) -> None:
+        record_typed(self.state_dir, ask_id, self.now())
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)

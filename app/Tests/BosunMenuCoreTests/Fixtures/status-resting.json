@@ -21,6 +21,7 @@
     "next_start": "2026-11-11T08:00+00:00"
   },
   "sentence": "Resting outside your hours until Wed 08:00",
+  "setup_waits": null,
   "starting": false,
   "stopped": null,
   "update": {

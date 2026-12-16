@@ -11,8 +11,8 @@
 # the routine lane after BOSUN_EVENTS_DEBOUNCE_SECONDS (at most BOSUN_EVENTS_MAX_WAIT_SECONDS;
 # the AWAY_ ones while nobody typed in tmux for BOSUN_EVENTS_AWAY_MINUTES). Only while the
 # orchestrator has been idle (or in "shell": turn over, only a background command running)
-# BOSUN_EVENTS_MIN_IDLE_SECONDS on today's conversation and nobody typed in tmux within
-# BOSUN_ACTIVE_CLIENT_MINUTES, at most BOSUN_EVENTS_MAX_PER_HOUR times in any hour (a rolling
+# BOSUN_EVENTS_MIN_IDLE_SECONDS on today's conversation and nobody typed in its window within
+# BOSUN_ACTIVE_CLIENT_MINUTES (typing in another window holds nothing back), at most BOSUN_EVENTS_MAX_PER_HOUR times in any hour (a rolling
 # hour: the rest go when the oldest is an hour old, or with the next prompt). Each line
 # carries up to BOSUN_EVENTS_INLINE_CHARS of what was recorded. Events the orchestrator caused
 # itself are never sent back to it.
@@ -45,21 +45,23 @@ while [ $# -gt 0 ]; do
 done
 
 # What the dispatcher needs from tmux: the orchestrator's Claude (pid, session name, today's name),
-# the repo windows' Claude pids, minutes since the last keystroke in an attached client, and why
-# `bosun send` would not paste into the orchestrator's window now (paste_blocker: typing there, unsent text).
+# the repo windows' Claude pids, minutes since the last keystroke in any attached client (am I away) and in
+# one showing the orchestrator's window (the typing hold), and why `bosun send` would not paste into the
+# orchestrator's window now (paste_blocker: typing there, unsent text).
 collect_facts() {
-  local pane_pid window_id pane_id pid="" name="" blocked="" idle windows
+  local pane_pid window_id pane_id pid="" name="" blocked="" typed="" idle windows
   read -r pane_pid window_id pane_id <<<"$(find_window --pane "$BOSUN_ORCHESTRATOR")"
   if [ -n "${pane_pid:-}" ] && pid="$(agent_pid_under "$pane_pid")"; then
     name="$(agent_session_field "$pid" name)"
     blocked="$(paste_blocker "$window_id" "$pane_id")" || blocked=""
+    typed="$(minutes_since_client_input "$window_id")" || typed=""
   fi
   idle="$(minutes_since_client_input)" || idle=""
   windows="$(window_agent_pids)"
   jq -n --arg pid "$pid" --arg name "$name" --arg expected "$(expected_session_name "$BOSUN_ORCHESTRATOR")" \
-    --arg blocked "$blocked" --arg idle "$idle" --arg windows "$windows" '{
+    --arg blocked "$blocked" --arg typed "$typed" --arg idle "$idle" --arg windows "$windows" '{
       orchestrator: {pid: (if $pid == "" then null else ($pid | tonumber) end), name: $name, expected_name: $expected,
-        blocked: $blocked},
+        blocked: $blocked, typed_minutes: (if $typed == "" then null else ($typed | tonumber) end)},
       client_idle_minutes: (if $idle == "" then null else ($idle | tonumber) end),
       windows: [$windows | split("\n")[] | select(length > 0) | split("\t")
         | {name: .[0], agent_pid: ((.[1] // "") | if . == "" then null else tonumber end)}]

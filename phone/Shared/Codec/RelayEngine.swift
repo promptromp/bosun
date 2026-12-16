@@ -46,6 +46,10 @@ actor RelayEngine {
   var reportHealth = RelayHealth.ok
   var lastGoodPoll: Date?
   var lastError: String?
+  /// The errors logged since the last fully good pass: each is logged once until then.
+  var loggedErrors: Set<String> = []
+  /// Since when `health` has been what it is, for the log's line when it changes.
+  var healthSince: Date
   /// The last report's Mac id can't name an iCloud record: nothing is saved or polled for this Mac.
   var reportMacRefused = false
   /// A tick is running: another one returns at once, keeping its watch event and any wake for the next.
@@ -71,6 +75,7 @@ actor RelayEngine {
     self.build = build
     self.log = log
     self.inbox = inbox
+    healthSince = clock.now()
     state = states.load()
     // A claim still running was left by a relay that died before it finished: it ends failed, never run again.
     state.failInterruptedClaims(at: clock.now())
@@ -85,17 +90,20 @@ actor RelayEngine {
       return
     }
     busy = true
+    let before = health
     let watched = watchFired || watchLatched
     watchLatched = false
     pass = RelayPass()
     let due = schedule.due(
-      now: clock.now(), openAsks: !openAsks.isEmpty, holdEnds: holdEnds, watchFired: watched)
+      now: clock.now(), openAsks: !openAsks.isEmpty || !RelayAsks.lateWatch(state, now: clock.now()).isEmpty,
+      holdEnds: holdEnds, watchFired: watched)
     for work in RelayWork.allCases where due.contains(work) && pass.stop == nil {
       await run(work)
       // A sweep a network error cut short isn't stamped, so the day's sweep doesn't slip a day.
       if work != .sweep || pass.stop != .network { schedule.ran(work, at: clock.now()) }
     }
     endPass(due: due)
+    logHealth(from: before)
     busy = false
   }
 
@@ -145,6 +153,8 @@ actor RelayEngine {
     case .throttled(let retryAfter)?:
       schedule.throttled(retryAfter: retryAfter, now: now)
       storeHealth = .throttled
+      let until = now.addingTimeInterval(retryAfter)
+      log.line(HealthLog.throttled(retryAfter: retryAfter, until: until, at: now))
     case .network?:
       // Every kind of work that was due waits out the backoff, not only the one that failed. The sweep keeps its
       // own day, and the backoff from `failedAt` holds it back meanwhile.
@@ -177,6 +187,8 @@ actor RelayEngine {
     await saveClosesIfDue(now: now)
     guard pass.stop == nil else { return }
     await saveMacIfDue(report)
+    guard pass.stop == nil else { return }
+    await saveLateClosesIfDue(now: now)
   }
 
   /// The report, or nil with the report's health and `lastError` set; the state is left alone.
@@ -238,6 +250,7 @@ actor RelayEngine {
     update {
       $0.macDigest = digest
       $0.macSavedAt = now
+      $0.lateInMac = Set(missed.filter { $0.value == AnswerOutcome.late.rawValue }.keys)
     }
   }
 
@@ -258,12 +271,16 @@ actor RelayEngine {
       return .success(value)
     } catch {
       let error = error as? StoreError ?? .other("not a store error")
+      // A throttle, network or account error is the health line's cause, not a line of its own.
+      var logged = true
       switch error {
-      case .throttled, .network, .noAccount: pass.stop = pass.stop ?? error
+      case .throttled, .network, .noAccount:
+        pass.stop = pass.stop ?? error
+        logged = false
       case .exists: pass.reachedStore()
       case .changed, .other: pass.storeFailed(error)
       }
-      if error != .exists { noteError("\(what): \(Self.reason(error))") }
+      if error != .exists { noteError("\(what): \(Self.reason(error))", logged: logged) }
       return .failure(error)
     }
   }
@@ -295,10 +312,12 @@ actor RelayEngine {
     }
   }
 
-  /// Every error goes through here, so a pass knows whether it was fully good.
-  func noteError(_ reason: String) {
+  /// Every error goes through here, so a pass knows whether it was fully good. Each is logged once until a fully
+  /// good pass, so an error that every pass meets (iCloud refusing a write) is one line, not one every few seconds.
+  func noteError(_ reason: String, logged: Bool = true) {
     lastError = reason
     pass.errored = true
+    if logged, loggedErrors.insert(reason).inserted { log.line(HealthLog.error(reason, at: clock.now())) }
   }
 
   func saveEvent(_ name: String, _ detail: String) async {

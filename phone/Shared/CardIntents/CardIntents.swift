@@ -33,7 +33,7 @@ enum CardButton {
     // 11 on device: Approve answered an old local ask). Check it against the newest
     // asks known (the cache, and CloudKit for about 1 s) before answering.
     let known = await CardControl.knownAsks(fetch: 1)
-    if let stale = await CardControl.staleness(askId: askId, known: known) {
+    if let stale = await CardControl.staleness(askId: askId, deployment: deployment, known: known) {
       let event = Recorder.event(
         "la-button", detail + " result=stale \(stale)", source: Source.app,
         locked: !protectedData)

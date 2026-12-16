@@ -2,7 +2,9 @@
 """Everything bosun reads or writes in Google's Antigravity CLI (`agy`)'s own files and on its screen, as
 lib/claude_state.py and lib/codex_state.py do for the other agents. Design: docs/design/harnesses.md.
 
-Usage: agy_state.py logged-in                      exit 0 if agy has a login and its onboarding is done
+Usage: agy_state.py logged-in                      exit 0 if agy has a login and its onboarding is done,
+                                                   or runs on a Gemini API key
+       agy_state.py api-key                        exit 0 if agy runs on a Gemini API key (no Remote Control)
        agy_state.py resolve <workdir> <name>       print the conversation bosun knows by <name> there
        agy_state.py live <conversation-id>         print the pid of a running agy holding it
        agy_state.py launched <name> <version> [<pane> <socket> <folder> [<conversation>]]
@@ -28,7 +30,23 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
     turn and fires no hook, so while the file says busy the window's screen says what it is doing
     (`screen_status`).
   - agy keeps each conversation as <home>/conversations/<id>.db, and resumes one only by its id, so bosun
-    keeps its own table of names, filled in by the hooks.
+    keeps its own table of names, filled in by the hooks, and by `bosun adopt` for one bosun did not start.
+  - 1.5.30, read on a Mac on 2026-12-14 without starting agy: <cli>/conversation_summaries.db (SQLite, WAL)
+    indexes every conversation (schema: tests/fixtures/agy/conversation-summaries-1.5.30.sql). A person's
+    has no parent_conversation_id, nesting_depth 0 and no agent_name; agy's subagents (self, research,
+    browser, teamwork...) each have a conversation of their own there, with their parent, depth (seen up to
+    4) and agent. workspace_uris is a JSON list of file:// URIs, the first the folder agy ran in. bosun adopt
+    reads it read-only (`find_conversation`). presence/<id>.lock is there for every person's conversation,
+    open or not (empty; a held lock is unseen: no agy ran), beside annotations/<id>.pbtxt (its title),
+    brain/<id>/ and worktrees/<id>/. cache/conversation_metadata.json is a stale copy of the index.
+    `agy conversations clean` deletes conversations with their subagents and `compact` rewrites them,
+    keeping backups (1.5.19, 1.5.20), skipping those held open; a window's conversation can therefore go.
+  - From the changelog (1.5.13 to 1.5.30, not yet seen in a run): hooks fire in a subagent's session too,
+    with its own conversationId and rootConversationId, the conversation it serves (1.5.22), so the hooks
+    go by `root_of` and a subagent's event writes nothing; a PreToolUse answer with no decision, and a hook
+    that fails, now leave the tool to agy's own checks instead of refusing it (1.5.25, 1.5.30), which bosun's
+    hook never relied on: it approves or says nothing; `agy login --status` exits 0 when signed in (1.5.28);
+    an interactive or -p launch no longer resumes unrelated conversations in the background (1.5.24).
   - Its login is a Keychain item with service `gemini` (looked for without reading the secret) and an
     onboarding that is done when cache/onboarding.json says `"onboardingComplete": true`. Either of
     SSH_CLIENT and SSH_CONNECTION makes agy keep its sign-in in a file instead ("Using file-based token
@@ -49,7 +67,8 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
     PreInvocation before each model call, Stop at the end of a turn with fullyIdle false while a background
     command runs. A PreToolUse answer approves the tool (and lifts the sandbox) only as exactly
     {"decision":"auto_approve","overwrite":{"BypassSandbox":true}}: {}, a blank decision and any exit but 0
-    refuse the tool. PreInvocation's {"injectSteps":[{"errorMessage":{"userMessage":...}}],
+    refused the tool (1.5.5; 1.5.30's changelog says they now leave it to agy's own checks). PreInvocation's
+    {"injectSteps":[{"errorMessage":{"userMessage":...}}],
     "terminationBehavior":"terminate"} ends the turn before its model call. In 1.5.13 (a session, the payloads
     in tests/fixtures/agy/hooks/*-1.5.13.json) every payload also has transcriptPath, artifactDirectoryPath,
     modelName and hookEventName, Stop's terminationReason, executionNum and continuationActive,
@@ -63,20 +82,23 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
 What passes the sandbox: in a bosun window the PreToolUse hook lifts agy's sandbox (network, writes anywhere)
 for a run_command only when the line reads the same to every shell, runs in the payload's workspace with no
 folder of its own in its args, and is one simple command alone (no `&&`, `||`, `;` or any other operator),
-`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN). Everything else gets no
-answer, and agy handles it as it would without bosun. Each of the three must also resolve, on the hook's PATH,
-to a full path outside the workspaces. Since agy 1.5.13 takes the approval as final (its reviewer asks nothing
-after it), the allowlist holds only what the task files let a repo session do, and fails closed: a push only
-as `git push [-u] <remote> <branch>` of the branch checked out, a branch of the window's own (not on the
-remote yet, or there by this clone's push with nobody's since, read live with ls-remote), with no other ref of
-its name in another case, never main, master or the remote's default branch, never one whose commits touch
-.github or a symlink, and no config by which the push could reach another repository (`push_shape`); a fetch
-or pull only of branches by name (`fetch_shape`); git's local and read-only subcommands, `branch` only to make
-or list one; a draft PR from such a branch already pushed, a review that approves or comments, and reads from
-gh, with `gh api` only as GET (GH); bosun's ledger and reads, never `send` or `delegate`. In the sandbox
-(1.5.13) each run_command gets a shell of its own, a worktree's `.git` file cannot be written, the network
-answers through a proxy (403 for what it refuses), and git's environment pins reach an approved command (`git
-rev-parse --git-path hooks` printed /dev/null, a planted pre-commit hook did not run).
+`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN). A command that only reads
+or writes under the folder (lib/agy_safe.py) is approved with BypassSandbox false, keeping agy's sandbox where
+it has one (on a Gemini API key agy runs in Default mode, with no sandbox once a command is approved, and asks
+before every other command). Everything else gets no answer, and agy handles it as it would without bosun.
+Each program must also resolve, on the hook's PATH, to a full path outside the workspaces. Since agy 1.5.13
+takes the approval as final (its reviewer asks nothing after it), the allowlist holds only what the task files
+let a repo session do, and fails closed: a push only as `git push [-u] <remote> <branch>` of the branch
+checked out, a branch of the window's own (not on the remote yet, or there by this clone's push with nobody's
+since, read live with ls-remote), with no other ref of its name in another case, never main, master or the
+remote's default branch, never one whose commits touch .github or a symlink, and no config by which the push
+could reach another repository (`push_shape`); a fetch or pull only of branches by name (`fetch_shape`); git's
+local and read-only subcommands, `branch` only to make or list one; a draft PR from such a branch already
+pushed, a review that approves or comments, and reads from gh, with `gh api` only as GET (GH); bosun's ledger
+and reads, never `send` or `delegate`. In the sandbox (1.5.13) each run_command gets a shell of its own, a
+worktree's `.git` file cannot be written, the network answers through a proxy (403 for what it refuses), and
+git's environment pins reach an approved command (`git rev-parse --git-path hooks` printed /dev/null, a
+planted pre-commit hook did not run).
 The screen:
   - The input box is the line starting with `>` between two lines of `─` (the rules, drawn grey,
     `ESC[90m`), and the lines under it down to the second rule. The empty box is the mark alone
@@ -107,6 +129,7 @@ import os
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -119,12 +142,13 @@ from typing import Any, NamedTuple
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agy_safe
+import run_locked
 from agent_files import (
     NOT_FOUND,
     USAGE,
     AgentHooks,
     AgentSetup,
-    ClaimError,
     Command,
     Conversation,
     Found,
@@ -135,6 +159,7 @@ from agent_files import (
     SetupError,
     Whose,
     emit,
+    holders_of,
     names_recording,
     never_rejects,
     plain_id,
@@ -153,8 +178,22 @@ AGY_CONFIG = AGY_HOME / "config"
 CLI_HOME = AGY_HOME / "antigravity-cli"
 BIN_KEY = "BOSUN_AGY_BIN"  # the setting that names its command
 NAMES_FILE = "agy-sessions.json"  # in bosun's state dir
+NAMES_LOCK = "agy-sessions.lock"  # beside it: held while one writer reads and replaces it
+LOCK_WAIT_SECONDS = 10.0  # how long bosun adopt's claim or --forget's unclaim waits for it
+HOOK_LOCK_WAIT_SECONDS = 2.0  # how long a SessionStart hook waits, before it writes without it
+SUMMARIES_DB = "conversation_summaries.db"  # in CLI_HOME: agy's index of its conversations
+SUMMARY_QUERY = (  # what bosun adopt reads of a conversation's row
+    "select workspace_uris, parent_conversation_id, nesting_depth, agent_name, title, last_modified_time"
+    " from conversation_summaries where conversation_id = ?"
+)
+SQLITE_TIMEOUT_SECONDS = 2.0  # waiting for agy's own writer of the index
+ROOT_DEPTH = 8  # how many parents up agy's index is followed to a subagent's root (seen: 4)
+PRESENCE_DIR = "presence"  # in CLI_HOME: <id>.lock, held by every agy that has the conversation open
 STATUS_DIR = "agy"  # in bosun's state dir: a status file per window
 KEYCHAIN_SERVICE = "gemini"  # the Keychain item agy's login is
+# With modelProvider "gemini" in agy's settings, the key in this variable: the Gemini API, no sign-in.
+API_KEY_VAR = "GEMINI_API_KEY"  # pragma: allowlist secret (a variable's name)
+API_KEY_PROVIDER = "gemini"  # pragma: allowlist secret (a provider's name)
 IDLE, BUSY, SHELL, WAITING = "idle", "busy", "shell", "waiting"
 # What a launch forgets of the last run (and writes again: the pane and the socket, if it has them).
 RUN_FIELDS = ("status", "statusUpdatedAt", "askedAt", "conversationId", "pane", "socket", "folder")
@@ -315,11 +354,28 @@ def known_names() -> dict[str, Any]:
     return read_object(names_path()) or {}
 
 
-def remember(name: str, conversation_id: str, workdir: str) -> None:
-    """A lost race here only loses a name until the next turn ends, so no lock."""
-    names = known_names()
-    names[name] = {"id": conversation_id, "cwd": os.path.realpath(workdir)}
+@contextlib.contextmanager
+def names_locked(wait: float) -> Iterator[bool]:
+    """The table's lock, waited for up to <wait> seconds: whether it was had. Every writer reads the table
+    under it, so that a claim and another window's SessionStart never lose each other's entry."""
+    path = names_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(NAMES_LOCK).open("a") as lock:
+        yield run_locked.lock(lock.fileno(), wait)
+
+
+def write_names(names: Mapping[str, Any]) -> None:
     write_atomically(names_path(), json.dumps(names, indent=1))
+
+
+def remember(name: str, conversation_id: str, workdir: str) -> bool:
+    """Record <name> as <conversation_id> in <workdir>, from a hook: under the table's lock, but never failing
+    for it (a hook must not), so past HOOK_LOCK_WAIT_SECONDS it writes without it. Whether it was had."""
+    with names_locked(HOOK_LOCK_WAIT_SECONDS) as locked:
+        names = known_names()
+        names[name] = {"id": conversation_id, "cwd": os.path.realpath(workdir)}
+        write_names(names)
+        return locked
 
 
 def conversation_file(conversation_id: str) -> Path:
@@ -335,32 +391,146 @@ def resolve(workdir: str, name: str) -> str | None:
     return conversation_id if conversation_id and conversation_file(conversation_id).exists() else None
 
 
+# ---- whose a conversation is, for `bosun adopt` (1.5.30, this Mac's store, 2026-12-14) ----------------
+
+
+def summary_rows(path: Path, conversation_id: str) -> list[dict[str, Any]]:
+    """<conversation_id>'s row of agy's index at <path>, read-only: first as a reader beside agy (`mode=ro`,
+    which reads the write-ahead log and never writes the database or the log; as every reader, it takes its
+    read mark in the log's shared-memory index, `-shm`), then, when that cannot open it, as a file nothing
+    changes (`immutable=1`, which reads the database alone)."""
+    for mode in ("mode=ro", "immutable=1"):
+        uri = f"{path.resolve().as_uri()}?{mode}"
+        try:
+            with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=SQLITE_TIMEOUT_SECONDS)) as db:
+                db.row_factory = sqlite3.Row
+                return [dict(row) for row in db.execute(SUMMARY_QUERY, (conversation_id,))]
+        except sqlite3.Error:
+            continue
+    raise OSError(f"agy's {SUMMARIES_DB} could not be read")
+
+
+def conversation_summary(conversation_id: str) -> dict[str, Any] | None:
+    """What agy's index (<cli>/conversation_summaries.db) says of <conversation_id>: its folders, the
+    conversation it is a subagent of, how deep, the agent's name, the title, when it last changed. None when
+    the index has no row of it; OSError when the index is not there or cannot be read."""
+    path = CLI_HOME / SUMMARIES_DB
+    if not path.is_file():
+        raise OSError(f"agy keeps no {SUMMARIES_DB}")
+    rows = summary_rows(path, conversation_id)
+    return rows[0] if rows else None
+
+
+def folders_of(summary: Mapping[str, Any]) -> list[str]:
+    """The folders of a conversation's workspace, from the index's `workspace_uris` (a JSON list of file://
+    URIs), in its order."""
+    try:
+        uris = json.loads(str(summary.get("workspace_uris") or "[]"))
+    except ValueError:
+        return []
+    folders = []
+    for uri in uris if isinstance(uris, list) else []:
+        parsed = urllib.parse.urlparse(str(uri))
+        if parsed.scheme == "file" and parsed.path:
+            folders.append(urllib.parse.unquote(parsed.path))
+    return folders
+
+
+def whose_by(summary: Mapping[str, Any]) -> Conversation:
+    """A person's: a conversation with no parent, at depth 0, with no agent's name. agy's subagents (its
+    teamwork, research, browser and `self` agents) each have a conversation of their own, which the index
+    names with the agent, its parent and its depth."""
+    parent = str(summary.get("parent_conversation_id") or "")
+    agent = str(summary.get("agent_name") or "")
+    if parent or agent or int(summary.get("nesting_depth") or 0) > 0:
+        return Conversation(Whose.HELPER, f"an agy subagent's ({agent or 'unnamed'}, of {parent or 'none'})")
+    return Conversation(Whose.PERSON)
+
+
 def whose_conversation(conversation_id: str) -> Conversation:
-    """Not supported yet: agy keeps a conversation as <home>/conversations/<id>.db, and bosun has not yet
-    seen what in it, if anything, tells a person's from one agy ran for itself, so it says only whether agy
-    has one under that id."""
+    """Whose <conversation_id> is, by agy's index (whose_by); missing when agy keeps no file of it, and
+    unsupported when the index has no row of it or cannot be read."""
     if not plain_id(conversation_id) or not conversation_file(conversation_id).exists():
         return Conversation(Whose.MISSING)
-    return Conversation(Whose.UNSUPPORTED, "bosun cannot tell yet whose an agy conversation is")
+    try:
+        summary = conversation_summary(conversation_id)
+    except OSError as error:
+        return Conversation(Whose.UNSUPPORTED, f"not known: {error}")
+    if summary is None:
+        return Conversation(Whose.UNSUPPORTED, f"not in agy's {SUMMARIES_DB}")
+    return whose_by(summary)
 
 
-CANNOT_ADOPT = (
-    "bosun cannot adopt an agy conversation yet: it cannot tell whose one is, nor see an agy it did not "
-    "start running it (stage B5 of docs/design/projects.md)"
-)
+def presence_lock(conversation_id: str) -> Path:
+    return CLI_HOME / PRESENCE_DIR / f"{conversation_id}.lock"
+
+
+def conversation_holders(conversation_id: str) -> tuple[int, ...] | None:
+    """The processes holding <conversation_id> open now: its file, or its presence lock, which every agy
+    that has the conversation open takes (1.5.30: the remote-control daemon's too). None: not known."""
+    holders: set[int] = set()
+    for path in (conversation_file(conversation_id), presence_lock(conversation_id)):
+        if path.exists():
+            found = holders_of(path)
+            if found is None:
+                return None
+            holders.update(found)
+    return tuple(sorted(holders))
+
+
+CLOSE = "/quit, or Ctrl-C twice, in the agy that has it open"
+
+
+def summary_notes(conversation_id: str, summary: Mapping[str, Any], folders: list[str]) -> tuple[str, ...]:
+    notes = []
+    if summary.get("title"):
+        changed = summary.get("last_modified_time") or "?"
+        notes.append(f'titled "{summary["title"]}", last changed {changed}')
+    if len(folders) > 1:
+        notes.append(f"the window gets only the first folder of its workspace, not {', '.join(folders[1:])}")
+    if (CLI_HOME / "worktrees" / conversation_id).is_dir():
+        notes.append(f"agy keeps a worktrees folder of it ({CLI_HOME / 'worktrees' / conversation_id})")
+    return tuple(notes)
 
 
 def find_conversation(conversation_id: str) -> Found:
-    """Whose <conversation_id> is (unsupported, for one agy has), and that bosun cannot adopt it yet."""
+    """What `bosun adopt` asks of a conversation: whose it is and its folder (the first of its workspace),
+    both from agy's index, and the processes holding it now. The conversation's own file is never opened."""
     conversation = whose_conversation(conversation_id)
     if conversation.whose is Whose.MISSING:
         return Found(conversation)
-    return Found(conversation, file=str(conversation_file(conversation_id)), problem=CANNOT_ADOPT)
+    file = str(conversation_file(conversation_id))
+    try:
+        summary = conversation_summary(conversation_id)
+    except OSError:
+        summary = None
+    if summary is None:
+        return Found(conversation, file=file, holders=conversation_holders(conversation_id), close=CLOSE)
+    folders = folders_of(summary)
+    return Found(
+        conversation,
+        folder=folders[0] if folders else "",
+        file=file,
+        holders=conversation_holders(conversation_id),
+        close=CLOSE,
+        notes=summary_notes(conversation_id, summary, folders),
+    )
 
 
-def claim(_name: str, _window: str, _conversation_id: str, _folder: str) -> None:
-    """Refused: see CANNOT_ADOPT."""
-    raise ClaimError(CANNOT_ADOPT)
+def busy() -> TimeoutError:
+    return TimeoutError(f"{NAMES_LOCK} stayed taken for {LOCK_WAIT_SECONDS:g} s (a window starting): retry")
+
+
+def claim(name: str, _window: str, conversation_id: str, folder: str) -> None:
+    """Record <conversation_id> as the conversation bosun knows by <name> in <folder>, for `bosun adopt`: the
+    window's launch then resumes it (`resolve`), and its hooks stop a turn that is not on it (pre_invocation).
+    agy's hooks write the table only at a new conversation's SessionStart, never on a resume."""
+    with names_locked(LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            raise busy()
+        names = known_names()
+        names[name] = {"id": conversation_id, "cwd": os.path.realpath(folder)}
+        write_names(names)
 
 
 def on_record(name: str) -> Recorded | None:
@@ -373,20 +543,26 @@ def names_of(conversation_id: str) -> tuple[str, ...]:
 
 def restore(name: str, entry: Mapping[str, Any]) -> None:
     """<entry> back under <name>, as the table had it."""
-    names = known_names()
-    names[name] = dict(entry)
-    write_atomically(names_path(), json.dumps(names, indent=1))
+    with names_locked(LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            raise busy()
+        names = known_names()
+        names[name] = dict(entry)
+        write_names(names)
 
 
 def unclaim(name: str, conversation_id: str) -> bool:
     """Take <name>'s entry out of the table, when it records <conversation_id>; False when it does not."""
-    names = known_names()
-    found = recorded_in(names, name)
-    if found is None or found.id != conversation_id:
-        return False
-    del names[name]
-    write_atomically(names_path(), json.dumps(names, indent=1))
-    return True
+    with names_locked(LOCK_WAIT_SECONDS) as locked:
+        if not locked:
+            raise busy()
+        names = known_names()
+        found = recorded_in(names, name)
+        if found is None or found.id != conversation_id:
+            return False
+        del names[name]
+        write_names(names)
+        return True
 
 
 def keep(_window: str, _workdir: str, _name: str, _session_id: str, _dry_run: bool = False) -> bool:
@@ -705,12 +881,46 @@ def session_folder(payload: Mapping[str, Any], name: str) -> str:
     )
 
 
+def parent_in_index(conversation_id: str) -> str:
+    """The conversation <conversation_id> is a subagent of, by agy's index; "" for none, or not known."""
+    try:
+        summary = conversation_summary(conversation_id)
+    except OSError:
+        return ""
+    return str((summary or {}).get("parent_conversation_id") or "")
+
+
+def root_of(payload: Mapping[str, Any]) -> str:
+    """The conversation a hook's event belongs to. agy runs its hooks in a subagent's session too (1.5.22's
+    changelog), with the subagent's own conversationId and the conversation it serves as rootConversationId;
+    without that field, agy's index says whose subagent it is (up to ROOT_DEPTH levels)."""
+    own = str(payload.get("conversationId") or "")
+    root = str(payload.get("rootConversationId") or "")
+    if root or not own:
+        return root or own
+    current = own
+    for _ in range(ROOT_DEPTH):
+        parent = parent_in_index(current)
+        if not parent or parent == current:
+            break
+        current = parent
+    return current
+
+
+def in_subagent(payload: Mapping[str, Any]) -> bool:
+    """Whether a hook's event is a subagent's: then it says nothing of the window, which is its root's."""
+    own = str(payload.get("conversationId") or "")
+    return bool(own) and root_of(payload) != own
+
+
 def session_start(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """Remember the conversation by the window's name: in <cwd>, or in the first workspace when cwd is empty
     (as in the one capture, which came after a trust screen), or in the folder the launch recorded in the
     window's status file. None of the three is an ERROR. Nothing is remembered when the window was launched to
     resume another conversation than the payload's (BOSUN_RESUMED): the name must not move to the fresh one,
-    which pre_invocation stops before its model call."""
+    which pre_invocation stops before its model call. A subagent's session is never remembered."""
+    if in_subagent(payload):
+        return ""
     name = env["BOSUN_CONVERSATION"]
     resumed = env.get("BOSUN_RESUMED")
     if resumed and str(payload.get("conversationId") or "") != resumed:
@@ -721,7 +931,8 @@ def session_start(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
             env, f"agy SessionStart in {env.get('BOSUN_WINDOW')} has no cwd, no workspace and no folder"
         )
         return ""
-    remember(name, str(payload["conversationId"]), str(folder))
+    if not remember(name, str(payload["conversationId"]), str(folder)):
+        hook_error(env, f"{NAMES_LOCK} stayed taken; {name} was recorded without it")
     return ""
 
 
@@ -753,11 +964,15 @@ def refuse_resume(conversation_id: str, resumed: str, env: Mapping[str, str]) ->
 def pre_invocation(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """Busy before a model call, unless the window resumed another conversation than bosun asked for. With
     events on, what was said (lastUserInput, which agy repeats on every model call of a turn) is recorded
-    once, in the background, through the path the user-prompt hook uses."""
+    once, in the background, through the path the user-prompt hook uses. A subagent's model call is checked
+    by the conversation it serves (root_of), and writes nothing: the window's status is its root's."""
     name, conversation_id = env["BOSUN_CONVERSATION"], str(payload.get("conversationId") or "")
     resumed = env.get("BOSUN_RESUMED")
-    if resumed and conversation_id != resumed:
-        return refuse_resume(conversation_id, resumed, env)
+    root = root_of(payload)
+    if resumed and root != resumed:
+        return refuse_resume(root, resumed, env)
+    if root != conversation_id:
+        return ""
     fields: dict[str, Any] = {"status": BUSY, "statusUpdatedAt": now_ms(), "conversationId": conversation_id}
     said = str(payload.get("lastUserInput") or "")
     new = bool(said) and env.get("BOSUN_EVENTS_ENABLED") == "1" and said != read_status(name).get("lastSaid")
@@ -771,7 +986,9 @@ def pre_invocation(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
 
 
 def stop(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
-    """Idle at the end of a turn, shell while a background command still runs."""
+    """Idle at the end of a turn, shell while a background command still runs; nothing at a subagent's."""
+    if in_subagent(payload):
+        return ""
     status = IDLE if payload.get("fullyIdle") is not False else SHELL
     write_status(env["BOSUN_CONVERSATION"], status=status, statusUpdatedAt=now_ms())
     return ""
@@ -1001,8 +1218,9 @@ def git_answer(
 def push_config(remote: str, cwd: str) -> list[tuple[str, str]] | None:
     """The config a push and the live check read differently or that widens a push, as (lower-case name,
     value) pairs, every value of a key kept: git's push settings, submodule.recurse, core.sshCommand, every
-    url.*.insteadOf and pushInsteadOf, and <remote>'s url, push, pushurl, mirror, receivepack and uploadpack
-    (the window's environment included); None when it cannot be read."""
+    url.*.insteadOf and pushInsteadOf (which `rewrite_keeps_repository` then asks git about), and
+    <remote>'s url, push, pushurl, mirror, receivepack and uploadpack (the window's environment included);
+    None when it cannot be read."""
     pattern = (
         r"^(push\.|submodule\.recurse$|core\.sshcommand$|url\..*\.(insteadof|pushinsteadof)$"
         rf"|remote\.{re.escape(remote)}\.(url|push|pushurl|mirror|receivepack|uploadpack)$)"
@@ -1023,16 +1241,75 @@ SSH_VARIABLES = ("GIT_SSH_COMMAND", "GIT_SSH")
 def push_reaches_elsewhere(pairs: list[tuple[str, str]], remote: str) -> bool:
     """Whether the push could reach another repository than the live check reads: more than one URL for the
     remote (a push goes to each), a pushurl, a program of its own at the other end (receivepack, which only
-    the push runs; uploadpack), any URL rewrite, or an ssh command of the config's or the environment's."""
+    the push runs; uploadpack), or an ssh command of the config's or the environment's. A URL rewrite is
+    `rewrite_keeps_repository`'s: it asks git where the rewrites send the remote's URL."""
     keys = [key for key, _ in pairs]
     prefix = f"remote.{remote.casefold()}."
     return (
         keys.count(f"{prefix}url") > 1
         or any(f"{prefix}{name}" in keys for name in ("pushurl", "receivepack", "uploadpack"))
         or "core.sshcommand" in keys
-        or any(REWRITES.fullmatch(key) for key in keys)
         or any(os.environ.get(name) for name in SSH_VARIABLES)
     )
+
+
+# A repository's URL as https://host/path, ssh://[git@]host/path or scp's [git@]host:path, and nothing else:
+# no port, no user in an https URL and none but `git` over ssh (a forge's: on a plain ssh host scp's path is
+# under the user's home, so another user is another repository), no other scheme (http, git, file; scp's form
+# never takes `:/`), no local path.
+HTTPS_OR_SSH = re.compile(r"(?:https://|ssh://(?:git@)?)(?P<host>[^/:@]+)/(?P<path>.+)")
+SCP_LIKE = re.compile(r"(?:git@)?(?P<host>[^/:@]+):(?!/)(?P<path>.+)")
+REPOSITORY_PATH = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+")
+
+
+def repository_of(url: str) -> tuple[str, str] | None:
+    """The host (in lower case) and the path (owner/repo, as written, without `.git` or slashes at its ends)
+    of an https, ssh or scp-like URL; None for any other URL, one with a port or a user but `git` over ssh,
+    or a path that is not owner/repo (one name at least under another, no `..`)."""
+    found = HTTPS_OR_SSH.fullmatch(url) or SCP_LIKE.fullmatch(url)
+    if found is None:
+        return None
+    path = found["path"].strip("/").removesuffix(".git")
+    if not REPOSITORY_PATH.fullmatch(path) or ".." in path.split("/"):
+        return None
+    return found["host"].casefold(), path
+
+
+def same_repository(*urls: str) -> bool:
+    """Whether every URL names one repository, by `repository_of`: the same host and owner/repo, over https
+    or ssh in any mix."""
+    repositories = {repository_of(url) for url in urls}
+    return len(repositories) == 1 and None not in repositories
+
+
+def rewrite_keeps_repository(remote: str, cwd: str) -> bool:
+    """Whether git's URL rewrites (insteadOf, pushInsteadOf) leave <remote> on its own repository: its URL as
+    configured, the one the live check (ls-remote) reads and the one a push goes to all name the same host
+    and owner/repo (`same_repository`), or are one URL, which no rule rewrote. Git resolves the rewrites
+    itself, by its own longest-match rules; a URL that cannot be read refuses."""
+    asked = (
+        ("config", "--get-all", f"remote.{remote}.url"),
+        ("ls-remote", "--get-url", remote),
+        ("remote", "get-url", "--push", remote),
+    )
+    urls: list[str] = []
+    for args in asked:
+        code, out = git_answer(cwd, *args)
+        lines = out.splitlines()
+        if code != 0 or len(lines) != 1:
+            return False
+        urls.append(lines[0].strip())
+    return len(set(urls)) == 1 or same_repository(*urls)
+
+
+def push_widened(remote: str, cwd: str) -> bool:
+    """Whether git's config would widen `git push <remote> <branch>` (`widens_push`), or a URL rewrite in it
+    sends the remote anywhere but its own repository, or the config cannot be read."""
+    pairs = push_config(remote, cwd)
+    if pairs is None or widens_push(pairs, remote):
+        return True
+    rewrites = any(REWRITES.fullmatch(key) for key, _ in pairs)
+    return rewrites and not rewrite_keeps_repository(remote, cwd)
 
 
 def widens_push(pairs: list[tuple[str, str]], remote: str) -> bool:
@@ -1157,11 +1434,10 @@ def push_context(remote: str, branch: str, cwd: str) -> PushContext:
     tip = None if state.heads is None else state.heads.get(branch, "")
     tracked = made_by_this_clones_push(remote, branch, cwd) if tip else ""
     names = local_branch_names(remote, cwd)
-    pairs = push_config(remote, cwd)
     return PushContext(
         current=current,
         default=state.default,
-        widened=pairs is None or widens_push(pairs, remote),
+        widened=push_widened(remote, cwd),
         remote_tip=tip,
         own=bool(tracked) and tracked == tip,
         workflows=changes_workflows(state.default_tip, branch, cwd),
@@ -1541,24 +1817,48 @@ def hidden_before_a_name(firsts: list[str]) -> bool:
     return any(word in hidden or guard.ASSIGNMENT.match(word) for word in firsts)
 
 
-def runs_only_bosuns_commands(command: str, cwd: str) -> bool:
-    """Whether <command>, run in <cwd>, is one simple command alone, and one PROGRAMS allow: a command a bosun
-    window needs outside agy's sandbox. No `&&`, `||` or `;` either, since what runs before a push could
-    change what its approval read (a workflow committed, a merge). It must read the same to every shell
-    (`reads_plainly`: no pipe, `&`, redirection, group, substitution or newline), nothing is hidden
-    before its name (a variable, `env`, `sudo`, a keyword), and what lib/guard.py reads as its simple
-    command is exactly what is checked here."""
+def one_plain_command(command: str) -> list[str] | None:
+    """The words of <command> when it is one simple command alone, read the same by every shell
+    (`reads_plainly`: no pipe, `&`, redirection, group, substitution or newline), with nothing hidden before
+    its name (a variable, `env`, `sudo`, a keyword), and exactly what lib/guard.py reads as its simple
+    command; None otherwise. No `&&`, `||` or `;` either, since what runs before a push could change what its
+    approval read (a workflow committed, a merge)."""
     import guard  # noqa: PLC0415
 
     if not reads_plainly(command) or guard.runs_substitution(command):
-        return False
+        return None
     tokens = command_tokens(command)
     if tokens is None or any(map(is_operator, tokens)):
-        return False  # one simple command alone, not even a `;` after it: a chain could change what was read
+        return None  # one simple command alone, not even a `;` after it: a chain could change what was read
     commands = command_words(command)
     if not commands or len(commands) != 1 or hidden_before_a_name([words[0] for words in commands]):
-        return False
-    return guard.simple_commands(command) == commands and command_allowed(commands[0], cwd)
+        return None
+    return commands[0] if guard.simple_commands(command) == commands else None
+
+
+def runs_only_bosuns_commands(command: str, cwd: str) -> bool:
+    """Whether <command>, run in <cwd>, is one simple command alone (`one_plain_command`), and one PROGRAMS
+    allow: a command a bosun window needs outside agy's sandbox."""
+    words = one_plain_command(command)
+    return words is not None and command_allowed(words, cwd)
+
+
+# `<command> > <file>` or `>> <file>`: the one redirection a safe command may have, to a plain name.
+REDIRECTED = re.compile(r"(?P<body>[^\n]*\S)[ \t]+>>?[ \t]*(?P<target>[A-Za-z0-9_./-]+)[ \t]*")
+
+
+def safe_in_workspace(command: str, cwd: str) -> str | None:
+    """The command part of <command> (without its redirection) when it is one simple command alone
+    (`one_plain_command`) that reads or writes only under <cwd> (lib/agy_safe.py): bosun approves it and
+    leaves it in agy's sandbox. None otherwise."""
+    redirected = REDIRECTED.fullmatch(command)
+    body = redirected["body"] if redirected else command
+    words = one_plain_command(body)
+    if words is None:
+        return None
+    if redirected:
+        return body if agy_safe.writes_safely(words, redirected["target"], cwd) else None
+    return body if agy_safe.safe_command(words, cwd) else None
 
 
 RUN_COMMAND_ARGS = frozenset({"CommandLine", "WaitMsBeforeAsync", "toolSummary", "BypassSandbox"})
@@ -1606,8 +1906,9 @@ def programs_are_trusted(command: str, folders: list[str]) -> bool:
 
 
 def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
-    """The approval for a run_command that `runs_only_bosuns_commands` in its workspace, with each program
-    it names resolving to somewhere outside the workspaces; no answer for anything else. A command left to
+    """The approval for a run_command that `runs_only_bosuns_commands` in its workspace, or that only reads or
+    writes there (`safe_in_workspace`, the sandbox kept), with each program it names resolving to somewhere
+    outside the workspaces; no answer for anything else. A command left to
     agy may come with its dialog, so its time is written (askedAt) for `wait_began`; that write never
     changes the answer."""
     answer = tool_answer(payload)
@@ -1618,13 +1919,19 @@ def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
 
 
 def tool_answer(payload: Mapping[str, Any]) -> str:
+    """APPROVAL (the sandbox lifted) for a command of bosun's allowlist, KEEP_SANDBOX for one that reads or
+    writes only in its workspace (`safe_in_workspace`), each only when the programs it names are trusted;
+    nothing for anything else."""
     found = command_and_folder(payload)
-    if not found or not runs_only_bosuns_commands(*found):
+    if not found:
         return ""
     command, cwd = found
     workspaces = payload.get("workspacePaths") or []
     folders = [cwd, *(path for path in workspaces if isinstance(path, str) and path)]
-    return APPROVAL if programs_are_trusted(command, folders) else ""
+    if runs_only_bosuns_commands(command, cwd):
+        return APPROVAL if programs_are_trusted(command, folders) else ""
+    body = safe_in_workspace(command, cwd)
+    return agy_safe.KEEP_SANDBOX if body and programs_are_trusted(body, folders) else ""
 
 
 HOOK_ANSWERS = {
@@ -1769,10 +2076,20 @@ def onboarded() -> bool:
     return done is not None and done.get("onboardingComplete") is True
 
 
+def api_key_mode(env: Mapping[str, str] | None = None) -> bool:
+    """Whether agy runs on a Gemini API key instead of a person's sign-in: `modelProvider` "gemini" in its
+    settings.json and GEMINI_API_KEY in <env> (this process's by default), as its changelog says. agy then
+    has no Remote Control: `--remote-control` makes it exit with code 2 at launch."""
+    settings = read_object(CLI_HOME / "settings.json") or {}
+    environment = os.environ if env is None else env
+    return settings.get("modelProvider") == API_KEY_PROVIDER and bool(environment.get(API_KEY_VAR))
+
+
 def logged_in() -> bool:
-    """Whether agy has its login and has been through its onboarding. Whether the login still works is
-    only found out when it is used."""
-    return keychain_item() and onboarded()
+    """Whether agy has its login, its sign-in or a Gemini API key, and has been through its onboarding: a key
+    skips the sign-in but not the first-run screens (1.5.30), at which an unattended window would wait for
+    ever. Whether the login still works is only found out when it is used."""
+    return onboarded() and (api_key_mode() or keychain_item())
 
 
 def install_finding(agent_bin: str) -> tuple[str, str] | None:
@@ -1809,6 +2126,10 @@ def cmd_logged_in(_args: list[str]) -> int:
     return 0 if logged_in() else NOT_FOUND
 
 
+def cmd_api_key(_args: list[str]) -> int:
+    return 0 if api_key_mode() else NOT_FOUND
+
+
 PROFILE = Profile(
     bin_key=BIN_KEY,
     flags_key="BOSUN_AGY_FLAGS",
@@ -1818,7 +2139,7 @@ PROFILE = Profile(
     remote_control=True,
     autocompact=False,
     subagents=False,
-    state_files=(NAMES_FILE, STATUS_DIR),
+    state_files=(NAMES_FILE, NAMES_LOCK, STATUS_DIR),
     # the window's --log-file (lib/launch/agy.sh), and the agy-<window>-<date>-<n>.log agy rolls it over to
     log_files=("agy-*.log",),
     display_name="Antigravity",
@@ -1850,6 +2171,7 @@ PROFILE = Profile(
 
 COMMANDS: dict[str, Command] = {
     "logged-in": (0, cmd_logged_in),
+    "api-key": (0, cmd_api_key),
     "launched": (None, cmd_launched),
     "resolve": (2, lambda args: emit(resolve(args[0], args[1]))),
     "live": (1, lambda args: emit(live_pid(args[0]))),

@@ -104,14 +104,20 @@ request for that PR goes out meanwhile. For any other state, handle the PR as ch
 
 Its `merge-queue` lines are my PRs whose approved merge was run but that GitHub took out of the merge
 queue (`bosun queue-watch`, recorded on the item as `queue-dropped`, no state change): a failed queue
-run, or a conflict with the base branch after merges ahead of it. The approval is used up. Do the
-line's next step: for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
+run, a queue run that failed for infrastructure (no runner picked up a job: no fault of the change),
+or a conflict with the base branch after merges ahead of it. The approval is used up. Do the
+line's next step: for infrastructure, nothing needs fixing: propose the same merge again (with the
+standing class `ci-infra-retry` make the call, as for any standing approval below), and when the line
+says its head is the one its window reported CI green, send the window no update:
+its report stands, and a `bosun delegate --update` would hand the work over again, so the re-queue
+would wait for another report; for a conflict, `bosun delegate --update '<mypr id>'` to its window to merge the base
 branch in (no force-push) and re-test; for a failed run, read it, and hand a real failure to the window
 the same way. Once its checks are green on the new head, propose the same merge again and list it
 under **Needs your approval**; never run it again on the used approval. When the line says auto-merge
 is still on, no new proposal is needed: it queues itself once the checks pass. When it says a
-pre-approval covers the re-queue, propose the same merge once the window reports green and make the
-call without asking (approved ahead of time, under Outward calls).
+pre-approval covers the re-queue, propose the same merge once the window reports green (after a drop
+for infrastructure, at once) and make the call without asking (approved ahead of time, under Outward
+calls).
 
 A prompt that starts with `bosun will restart this session for an update` or `bosun was updated`
 comes from bosun during an update. It may ask you to list your background work and save it with
@@ -485,11 +491,11 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
 - **Approved ahead of time.** I may approve a merge, or marking a PR ready, before it can be made, for
   several of my PRs at once ("approve now, re-queue these as they come", "merge 3 and 5 once they're green,
   you don't need to ask again", "mark 7 ready when it's green"). The calls it may cover are `merge` and
-  `ready` (`--action merge`, `ready` or `merge,ready`): only the ones I named. When my words answer your
-  reply that named each of those PRs by its `mypr:` id, record it at once with the defaults (24 hours, 3
-  runs per PR and call: each queue drop costs a merge run) or what I said, and say the scope back in one
-  line: the PRs, the calls, until when, the runs. Otherwise (I named them only in my words, or "all my
-  PRs") first show the scope as one plan entry that names each PR by its `mypr:` id, the calls, until when
+  `ready` (`--action merge`, `ready` or `merge,ready`): only the ones I named. When my words name each of
+  those PRs themselves (its number will do: "pre approve 253, 258 and 260") or answer your reply that named
+  each by its `mypr:` id, record it at once with the defaults (24 hours, 3 runs per PR and call: each queue
+  drop costs a merge run) or what I said, and say the scope back in one line: the PRs, the calls, until
+  when, the runs. Otherwise ("all my PRs", "these", a PR neither of us named) first show the scope as one plan entry that names each PR by its `mypr:` id, the calls, until when
   (at most 7 days) and the runs, and record it once I say yes: `bosun ledger pre-approve '<mypr id>'
   ['<mypr id>' ...] --quote '<my words, copied exactly>' [--action merge|ready|merge,ready] [--until
   8h|2d|HH:MM] [--runs N]`. Read my yes as for any approval (the do's and don'ts above): only the PRs and
@@ -503,7 +509,8 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   where allowed, or `--run 'gh pr ready <url>'`) and make it at once, with no new yes; list it under
   **Handled automatically**, not **Needs your approval**. After a queue drop the same grant covers the
   re-queue once the window has reported green again after the drop (for a flaky failed run, ask it to
-  re-check and report). If the guard denies the call, its reason says why (not ready yet, still queued,
+  re-check and report), and at once after a drop for infrastructure, which has nothing to fix (on the
+  head its window reported green, the window gets no update). If the guard denies the call, its reason says why (not ready yet, still queued,
   its runs used, the time past): wait for the PR, or, for runs or time, propose it and ask me again. `bosun
   ledger pre-approvals` lists what holds and what waits on the phone; when I take it back ("stop
   re-queueing 5"), `bosun ledger pre-approve '<mypr id>' --revoke`. Never record one without my words in
@@ -515,7 +522,15 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
 - Standing approvals (configured for this machine) cover some routine traffic on my own PRs
   without my word: review requests, re-review bumps and "merged" notes proposed as outreach, and
   `gh pr ready` / `gh pr edit`. Propose them the same way and make the call; if the guard denies
-  it, list it under **Needs your approval**.
+  it, list it under **Needs your approval**. With `ci-infra-retry`, two calls after a failure that was
+  not the change's own also go without my word, within the limits the guard holds: the merge I approved,
+  proposed again after it left the merge queue for infrastructure, or for a conflict or a failed run once
+  the window reported green after it (it took the base branch in, fixed the failure or re-checked a flaky
+  one); and `gh run rerun <run id> --failed --repo <owner/repo>` (exactly that, no proposal needed) when a
+  check of my PR failed because no runner picked a job up (`bosun pr-wait --until ready` names it and gives
+  that call, and `gh pr checks` shows the run; the guard reads its jobs and says why when it denies). Whether a failed test was flaky is not for you or bosun to decide
+  on its own: hand it to the PR's window to re-check; a failed test is never re-run, and a denial goes to
+  me as before.
 
 Read GitHub with `gh pr view --json ...` (`reviews` has review bodies, `comments` the
 conversation), `gh pr diff`, `gh pr checks`, `gh search prs` and `bosun pr-threads` (inline
@@ -529,9 +544,13 @@ To wait for PRs (a merge going through the queue, checks turning green), run `bo
 within two hours: `done` once every PR merged (or, with `--until ready`, is mergeable with its checks
 passed); `action: <url>: ...` at the first that needs something done (a conflict with its base, a
 failed merge-queue run or check, closed unmerged), saying what; `time limit` otherwise (run it again
-if the wait is still worth it). Do the action's step as the policy says for it. Never write your own
-wait: a shell loop around `gh pr view`, `gh run list`, `$(...)` or `sleep` asks me every time, and
-an unanswered prompt stalls you until I see it.
+if the wait is still worth it). Do the action's step as the policy says for it. A failed check whose
+jobs no runner picked up is named as infrastructure, with the `gh run rerun <run id> --failed --repo
+<owner/repo>` call that covers it (while its run still goes, the wait goes on until it ends): nothing goes
+to the PR's window; make that call under `ci-infra-retry` as below, or propose it for my yes. A merge-queue
+run that failed for infrastructure says to propose the same merge again, as for a `merge-queue` drop. Never
+write your own wait: a shell loop around `gh pr view`, `gh run list`, `$(...)` or `sleep` asks me every
+time, and an unanswered prompt stalls you until I see it.
 
 ## Handing work to repo sessions
 

@@ -433,7 +433,16 @@ still waiting, with Approve and Deny (or the recommended answer and Choose) and 
 Mac" for one of the agent's own dialogs or a request whose answer didn't reach its window. For a long command it says
 "Review command" and has no buttons: tapping it opens the command's page in bosun. When you answer the request it
 shows, the card says so and, with more waiting, offers Next. On a locked phone its buttons ask for Face
-ID first. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
+ID first.
+
+If you tap a button on a request that was already taken care of, at the Mac for example, before the card caught up,
+the card says so: "Already handled at the Mac" (or "Already dismissed on this phone", "Expired: no longer waiting"),
+with Next when more wait. For a proposal or a decision it says how it was settled and when: "Approved at the Mac,
+09:24", "Rejected on another device, 09:24" or "Answered at the Mac, 09:21: 6b", and History shows the same line
+under it for a day. So it does for a Claude Code window's own permission or question: "Allowed at the Mac, 09:24",
+"Denied at the Mac, 09:24" or "Answered at the Mac, 09:21: Banana" (Codex and agy windows still say only where). Nothing is sent. If your answer had already gone when the Mac closed the request, bosun does
+not use it: the card turns from "Answered" to "Already handled at the Mac", and History says under your answer that
+it was not used. iOS keeps a card for 8 hours, and up to 4 more on the Lock Screen, then ends it.
 
 **Show the card** in Settings decides whether there is a card at all. On (the default), a card starts by itself when
 you open bosun and a request is waiting that no card has shown yet, or when one arrives while bosun is open. Swiping
@@ -526,12 +535,18 @@ $R status --json [--state DIR]                                # whether it runs,
   registered` or `not found`. Without a label it leaves `loginItem` out.
 - **The state folder** of the launchd job is `relay` in bosun's state folder (`~/.local/state/bosun/relay`), private
   to you. A relay run by hand without `--state` uses `~/Library/Application Support/BosunRelay`.
-- **Its log of commands** is `relay.launchd.out` in bosun's log folder: for each command, one line when it was
-  claimed (with when the phone sent it, and how many seconds that took) and one when it finished (its result, and
-  how long bosun took), and one more if its outcome reached iCloud late. A command that expired or was refused gets
-  one line. When a sheet sat at "Sent" for
-  minutes, a long claim time means the Mac was slow to pick it up. A short one means the phone saw the answer late.
-  The lines carry ids, actions, times and results, never a message's text.
+- **Its log** is `relay.launchd.out` in bosun's log folder. Every line starts with its time (UTC).
+  - **Commands:** for each command, one line when it was claimed (with when the phone sent it, and how many seconds
+    that took) and one when it finished (its result, and how long bosun took), and one more if its outcome reached
+    iCloud late. A command that expired or was refused gets one line. When a sheet sat at "Sent" for minutes, a long
+    claim time means the Mac was slow to pick it up. A short one means the phone saw the answer late.
+  - **How iCloud and bosun answer it:** a line each time its health changes (`health offline (was ok for 3600 s):
+    saving an ask: no network; trying again after 5, 10, 20, 40, then every 60 s`, then `health ok (was offline for
+    74 s)` when iCloud answers again), one for each time iCloud asks it to wait (`iCloud asked to wait 30 s: nothing
+    runs until ...`), and any other error (iCloud refusing a write, `bosun phone report` failing) once, until a poll
+    goes through with no error. A healthy relay writes nothing about its polls.
+  - The lines carry ids, actions, times, results and the relay's own reasons, never a message's text or a record's
+    contents.
 
 ### The old stand-in commands
 

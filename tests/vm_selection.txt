@@ -95,6 +95,7 @@ none tests/sandbox/agy-stand-in
 none tests/sandbox/live_agy.sh
 none agents/**
 none lib/agy_state.py
+none lib/agy_safe.py
 none lib/agy_workspace.py
 none lib/connectors_agy.py
 none lib/launch/agy.sh
@@ -124,6 +125,7 @@ none lib/console_stats.py
 none lib/impact*.py
 none lib/pr_threads.py
 none lib/queue_watch.py
+none lib/ci_infra.py
 none lib/pr_wait.py
 none lib/review_watch.py
 none lib/workstreams.py
@@ -256,5 +258,6 @@ minutes live/update 2.3
 minutes live/connectors 1.2
 minutes live/plugins-windows 0.4
 minutes live/headless 0.5
+minutes live/carried-waits 30.0
 minutes live/adopt-facts 30.0
 minutes live/off-again 0.7

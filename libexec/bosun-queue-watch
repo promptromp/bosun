@@ -6,7 +6,9 @@
 # day), or the --id ones, read the PR with `gh pr view` and its merge groups with `gh run list
 # --event merge_group`, and its place in the queue from its issue events with `gh api` (all read-only). The PR is dropped when it is still open, no merge
 # group for it is running, and either GitHub says it conflicts with its base (conflict, also with
-# auto-merge on) or, with auto-merge off, its latest group since the merge failed (failed run); UNKNOWN
+# auto-merge on) or, with auto-merge off, its latest group since the merge failed (failed run, or
+# infrastructure when the failed jobs never got a runner, read with `gh api`; then also whether its head is
+# the commit its window reported CI green on, from the head's runs, so the window needs no update); UNKNOWN
 # is read again next time. Each drop
 # is recorded once per merge run on the item as a `queue-dropped` history entry (no state change) and,
 # with BOSUN_EVENTS_ENABLED=1, queued as a `merge-queue` event for the orchestrator. Prints one line
@@ -30,5 +32,5 @@ caller="${BOSUN_CALLER_WINDOW:-}"
 if [ "$BOSUN_EVENTS_ENABLED" = "1" ] && [ -z "$caller" ]; then caller="$(caller_window)"; fi
 BOSUN_STATE_DIR="$BOSUN_STATE_DIR" BOSUN_REPO_MASK="$BOSUN_REPO_MASK" \
   BOSUN_EVENTS_ENABLED="$BOSUN_EVENTS_ENABLED" BOSUN_CALLER_WINDOW="$caller" \
-  BOSUN_CONFIG_DIR="$BOSUN_CONFIG_DIR" \
+  BOSUN_CONFIG_DIR="$BOSUN_CONFIG_DIR" BOSUN_STANDING_CLASSES="$BOSUN_STANDING_CLASSES" \
   exec python3 "$BOSUN_ROOT/lib/queue_watch.py" "$@"

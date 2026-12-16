@@ -10,7 +10,7 @@ struct DiagnosticsView: View {
     case card = "Card"
   }
 
-  @State private var page = Page.status
+  @State private var page = DemoLaunch.diagnosticsPage.flatMap(Page.init(rawValue:)) ?? .status
 
   var body: some View {
     VStack(spacing: 0) {

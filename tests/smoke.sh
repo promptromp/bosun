@@ -1519,6 +1519,8 @@ for url in git@github.com:acme/api.git https://github.com/acme/api.git https://g
   check "repo_slug_of_dir reads $url" test "$(fn repo_slug_of_dir "$slug_dir")" = acme/api
 done
 check "minutes since the latest client keystroke" test "$(bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo $(( $(date +%s) - 600 )); echo $(( $(date +%s) - 125 )); }; minutes_since_client_input' _ "$ROOT")" = 2
+check "with a window: only keystrokes from a client showing it count" test "$(bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo "$(( $(date +%s) - 60 )) @2"; echo "$(( $(date +%s) - 900 )) @1"; }; minutes_since_client_input @1' _ "$ROOT")" = 15
+check "with a window no client shows: no answer" bash -c 'source "$1/lib/common.sh"; tmux_cmd() { echo "$(( $(date +%s) - 60 )) @2"; }; ! minutes_since_client_input @1' _ "$ROOT"
 check "no attached client means no answer" bash -c 'source "$1/lib/common.sh"; tmux_cmd() { :; }; ! minutes_since_client_input' _ "$ROOT"
 check "only idle, busy and shell sessions take input" bash -c 'source "$1/lib/common.sh"; agent_takes_input idle && agent_takes_input busy && agent_takes_input shell && ! agent_takes_input waiting && ! agent_takes_input ""' _ "$ROOT"
 # (A command that runs past its timeout ends killed, its status 143 (TERM); one left to run would end 0. The sleep's
@@ -2739,7 +2741,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -3109,6 +3111,7 @@ check "after start, a restart and stop, none is left behind" no_helpers_left
 helpers_left | awk '{ print $1 }' | xargs kill 2>/dev/null
 export SHELL="$saved_shell"
 if [ -n "$saved_zdotdir" ]; then export ZDOTDIR="$saved_zdotdir"; else unset ZDOTDIR; fi
+unset HELPER_PIDS
 rm -f "$HOME/.zshrc" "$HOME"/helper.*
 
 section orphans "orphans (fake processes adopted by launchd)" covers 'libexec/bosun-launch,libexec/bosun-orphans'
@@ -3169,7 +3172,7 @@ check "... while a window with no agent and no launch is relaunched as before" c
 # From here on the session has an orchestrator window.
 always_run
 export BOSUN_ORCHESTRATOR=orch BOSUN_ORCHESTRATOR_DIR="$REPO_A"
-section orchestrator-refresh "orchestrator refresh and check-ins" covers 'libexec/bosun-checkin,libexec/bosun-doctor,libexec/bosun-learn,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-update,libexec/bosun-watchdog,lib/update_state.py'
+section orchestrator-refresh "orchestrator refresh and check-ins" covers 'libexec/bosun-checkin,libexec/bosun-doctor,libexec/bosun-learn,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-start,libexec/bosun-update,libexec/bosun-watchdog,lib/update_state.py,lib/carried_waits.py,lib/signals.py'
 no_session
 "$BOSUN" start >/dev/null 2>&1
 check "start opens the orchestrator first and checkin last" wait_for 30 has_windows "orch alpha beta gamma checkin "
@@ -3282,7 +3285,65 @@ check "a background command alone (shell) does not hold the check-in back" conta
 orch_status shell 30
 check "... but its turn must have ended 5 minutes ago" bash -c 'grep -qE "skip: orchestrator is shell \(for [0-9]+s\)" <<<"$1"' _ "$("$BOSUN" checkin --dry-run 2>&1)"
 orch_status shell 1440 orch-2000-01-01
-check "... and yesterday's conversation is not restarted under it" bash -c 'grep -q "background command runs (shell); today.s starts once it is idle" <<<"$1" && ! grep -q "would start today" <<<"$1"' _ "$("$BOSUN" checkin --dry-run 2>&1)"
+check "... and yesterday's conversation is not restarted under it" bash -c 'grep -q "background command runs (shell: .*); today.s starts once it is idle" <<<"$1" && ! grep -q "would start today" <<<"$1"' _ "$("$BOSUN" checkin --dry-run 2>&1)"
+# Only `bosun pr-wait` runs in the background (the last turn's Stop signal of the running conversation): today's
+# conversation starts anyway, and the waits are saved for it, which the check-in loop hands them to.
+orch_session=33333333-0000-0000-0000-000000000003
+pr_wait_cmd="bosun pr-wait https://github.com/acme/exporter/pull/102 --until ready"
+orch_waits() { # <command>...: the orchestrator's last turn ended with these still running
+  jq -cn --arg s "$orch_session" '{session_id: $s, hook_event_name: "Stop",
+    background_tasks: ($ARGS.positional | map({type: "shell", status: "running", command: .}))}' --args "$@" |
+    python3 "$ROOT/lib/signals.py" record --window orch
+}
+orch_in_shell() { # <name>: in shell for 24 minutes on conversation <name>, its record naming its session
+  printf '{"pid":%d,"status":"shell","version":"2.0.0","statusUpdatedAt":%d,"name":"%s","sessionId":"%s"}' \
+    "$orch_pid" $((($(date +%s) - 1440) * 1000)) "$1" "$orch_session" >"$HOME/.claude/sessions/$orch_pid.json"
+}
+orch_in_shell orch-2000-01-01
+orch_waits "$pr_wait_cmd" "make watch"
+check "a background command besides bosun pr-wait still holds yesterday's conversation, saying which" contains \
+  "$("$BOSUN" checkin --dry-run 2>&1)" "background command runs (shell: not only bosun pr-wait: shell \`make watch\`)"
+check "... and refresh leaves it running" contains "$("$BOSUN" refresh --dry-run orch 2>&1)" "orch: restart deferred (status shell"
+orch_waits "$pr_wait_cmd"
+check "only bosun pr-wait running: checkin starts today's conversation anyway" contains "$("$BOSUN" checkin --dry-run 2>&1)" \
+  "would start today's conversation (bosun refresh orch), carrying its 1 bosun pr-wait run(s) into it"
+check "... and refresh restarts it in shell, carrying the wait" contains "$("$BOSUN" refresh --dry-run orch 2>&1)" \
+  "orch: would restart (new day: orch-2000-01-01 -> orch-$(date +%F); only bosun pr-wait runs in the background, carried into today's conversation; shell "
+check "... writing nothing in a dry run" test ! -e "$BOSUN_STATE_DIR/carried-waits/orch.json"
+orch_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:orch" '#{pane_pid}')"
+out="$("$BOSUN" refresh orch 2>&1)"
+check "refresh restarts yesterday's conversation in shell when only bosun pr-wait runs" contains "$out" \
+  "orch: saved for today's conversation, which the check-in loop hands them to: $pr_wait_cmd"
+check "... into today's, with the morning chores" wait_for 30 launched_with_morning_chores "$orch_pane"
+check "... the wait saved for today's conversation" bash -c '[ "$(jq -r ".conversation, .waits[0]" "$1")" = "$2" ]' _ \
+  "$BOSUN_STATE_DIR/carried-waits/orch.json" "orch-$(date +%F)"$'\n'"$pr_wait_cmd"
+wait_for 30 bash -c '[ -z "$(pgrep -P "$(tmux -L "$1" display -p -t =smoke:orch "#{pane_pid}")")" ]' _ "$SOCKET"
+orch_pid="$(fake_claude orch busy 2.0.0 3600)"
+orch_status busy 3600
+check "the check-in loop hands it over only once today's first turn is over" not_contains "$("$BOSUN" checkin --dry-run 2>&1)" "would hand"
+orch_status idle 3600
+check "... then hands today's conversation the waits yesterday's left running" contains "$("$BOSUN" checkin --dry-run 2>&1)" \
+  "dry-run: would hand today's conversation the bosun pr-wait runs yesterday's left running"
+check "... the prompt naming each wait whole" contains "$(python3 "$ROOT/lib/carried_waits.py" prompt --state-dir "$BOSUN_STATE_DIR" \
+  --window orch --conversation "orch-$(date +%F)")" "- \`$pr_wait_cmd\`"
+jq '.conversation = "orch-2000-01-02"' "$BOSUN_STATE_DIR/carried-waits/orch.json" >"$WORK/stale-waits.json"
+mv "$WORK/stale-waits.json" "$BOSUN_STATE_DIR/carried-waits/orch.json"
+check "waits saved for another conversation are never handed over" not_contains "$("$BOSUN" checkin --dry-run 2>&1)" "would hand"
+check "... and a dry run leaves them" test -e "$BOSUN_STATE_DIR/carried-waits/orch.json"
+python3 "$ROOT/lib/carried_waits.py" delivered --state-dir "$BOSUN_STATE_DIR" --window orch
+# A real tick of the loop (send in dry-run, a state folder of its own, no check-in due) hands them over, then drops them.
+carry_state="$WORK/carry-state"
+mkdir -p "$carry_state/carried-waits"
+jq -n --arg c "orch-$(date +%F)" --arg w "$pr_wait_cmd" '{conversation: $c, waits: [$w]}' >"$carry_state/carried-waits/orch.json"
+BOSUN_STATE_DIR="$carry_state" BOSUN_SEND_DRY_RUN=1 BOSUN_EVENTS_ENABLED=1 BOSUN_EVENTS_INTERVAL_SECONDS=1 \
+  BOSUN_CHECKIN_EVERY_SECONDS=86400 BOSUN_REVIEW_WATCH_MINUTES=0 "$BOSUN" checkin --loop >"$WORK/carry-loop.out" 2>&1 &
+carry_loop=$!
+check "a tick of the loop sends today's conversation the waits" wait_for 30 grep -qF \
+  "dry-run: would deliver to smoke:orch: bosun started today's conversation while yesterday's" "$WORK/carry-loop.out"
+check "... and drops them once sent, so they go once" wait_for 30 test ! -e "$carry_state/carried-waits/orch.json"
+pkill -P "$carry_loop" 2>/dev/null
+kill "$carry_loop" 2>/dev/null
+wait "$carry_loop" 2>/dev/null
 orch_status waiting 3600
 check "checkin still skips an orchestrator at a prompt, and exits 3 (deferred)" bash -c '
   out="$("$1" checkin --dry-run 2>&1)"
@@ -3571,8 +3632,13 @@ check "a bad member id is refused" fails_with "must be a Slack member id" env BO
 check "without a member id, only a notification" contains "$(BOSUN_ALERT_SLACK_USER='' "$BOSUN" alert hi 2>&1)" "notification only"
 check "send dry-run only logs" contains "$(BOSUN_SEND_DRY_RUN=1 "$BOSUN" send orch hello 2>&1)" "dry-run: would deliver to smoke:orch: hello"
 check "send --new dry-run opens nothing" bash -c 'BOSUN_SEND_DRY_RUN=1 "$1" send --new extra "$2" hi >/dev/null && ! tmux -L "$3" list-windows -t =smoke -F "#{window_name}" | grep -qx extra' _ "$BOSUN" "$REPO_A" "$SOCKET"
+# Its exports end with it: a run with this section but not the next (a shard, --only) gave every later
+# section a Slack member id, and setup-steps' alert then tried a DM.
+unset BOSUN_WATCHDOG_NOW BOSUN_DAYS BOSUN_ALERT_SLACK_USER
 
 section watchdog "watchdog (pinned clock, fake alert Claude)" needs alerts covers 'libexec/bosun-status,libexec/bosun-stop,libexec/bosun-watchdog,lib/disk_space.py'
+# The clock and the member id the alerts section had, its own now (that section unsets them at its end).
+export BOSUN_ALERT_SLACK_USER=U0TEST BOSUN_WATCHDOG_NOW="$NOON" BOSUN_DAYS=MTWRFSU
 # A label with no launchd job, so `launchctl print` (read-only) finds nothing.
 export BOSUN_LAUNCHD_LABEL="com.bosun.smoke-watchdog"
 TODAY="$(date +%F)"
@@ -4694,7 +4760,7 @@ check "... with the guardrails and the overhead fix date" bash -c 'jq -e "(.guar
 check "impact collect refuses a bad --since" fails_with "--since takes a date" "$BOSUN" impact collect --since yesterday
 rm "$HOME/.local/bin/gh"
 
-section worktrees "worktrees: which may go, the offer as one decision, the answer carried out (real git, fake gh and lsof)" covers 'libexec/bosun-worktrees,lib/worktree_prune.py,lib/worktree_prune_live.py,libexec/bosun-checkin,libexec/bosun-ledger'
+section worktrees "worktrees: which may go, the offer as one decision, the answer carried out (real git, fake gh and lsof)" covers 'libexec/bosun-worktrees,lib/worktree_prune.py,lib/worktree_prune_live.py,lib/findings.py,libexec/bosun-checkin,libexec/bosun-ledger'
 WTP="$WORK/wt-prune"
 mkdir -p "$WTP"
 git init -q --bare -b main "$WTP/origin.git"
@@ -4713,6 +4779,16 @@ wtp_pr() { # <number> <state> <branch>
     "$1" "$2" "$3" "$(git -C "$WTP_REPO.worktrees/$3" rev-parse HEAD)"
 }
 printf '[%s,%s]' "$(wtp_pr 7 MERGED landed)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+# The merged one holds the findings its window reported: the report keeps a copy (lib/findings.py), so the file
+# does not keep the worktree. HOME is the run's folder here, so that the worktrees are in a home folder.
+printf 'what I found\n' >"$WTP_REPO.worktrees/landed/findings-wtp.md"
+"$BOSUN" ledger upsert "slack:C00000000/1.000007" --kind mention --title "where the export stalls" >/dev/null
+# The window reports from its worktree, naming the file as it sees it there.
+out="$(cd "$WTP_REPO.worktrees/landed" && HOME="$WORK" "$BOSUN" ledger report "slack:C00000000/1.000007" \
+  --summary "found it" --result findings-wtp.md 2>&1)"
+wtp_copy="$BOSUN_STATE_DIR/findings/slack-C00000000-1.000007/findings-wtp.md"
+check "a report keeps a copy of the file it names, and says where" contains "$out" "at $wtp_copy"
+check "... and records the copy as its result" bash -c '"$1" ledger show "slack:C00000000/1.000007" | jq -e --arg copy "$2" ".report.results == [\$copy]" >/dev/null' _ "$BOSUN" "$wtp_copy"
 cat >"$HOME/.local/bin/gh" <<FAKE
 #!/bin/sh
 case "\$1 \$2" in
@@ -4726,7 +4802,7 @@ chmod +x "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 printf 'sessions:\n  - name: acme\n    dir: %s\n' "$WTP_REPO" >"$WTP/sessions.yml"
 WTPS() { BOSUN_SESSIONS_FILE="$WTP/sessions.yml" "$BOSUN" worktrees "$@" 2>&1; }
 out="$(WTPS)"
-check "worktrees lists the merged one as one that may go, and says why" contains "$out" "acme.worktrees/landed: pull request #7 merged"
+check "worktrees lists the merged one as one that may go, and says why" contains "$out" "acme.worktrees/landed: pull request #7 merged; 1 file bosun keeps a copy of goes with it"
 check "... and the open one as one that stays" contains "$out" "acme.worktrees/open: open pull request #8"
 check "--json says the same" bash -c 'jq -e "map(select(.removable)) | map(.branch) == [\"landed\"]" <<<"$1" >/dev/null' _ "$(WTPS --json)"
 check "worktrees refuses --dry-run without offer" fails_with "--dry-run goes with offer" env BOSUN_SESSIONS_FILE="$WTP/sessions.yml" "$BOSUN" worktrees --dry-run
@@ -4744,6 +4820,7 @@ check "the check-in loop would carry it out while it waits" contains "$("$BOSUN"
 out="$(WTPS apply)"
 check "once answered, apply removes the offered worktree" bash -c '[ ! -e "$1/landed" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
 check "... keeps its branch" bash -c 'git -C "$1" rev-parse --verify -q refs/heads/landed >/dev/null' _ "$WTP_REPO"
+check "... and the copy of its findings" contains "$(cat "$wtp_copy")" "what I found"
 check "... says what it did" contains "$out" "bosun removed 1 worktree"
 check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"applied\"" >/dev/null' _ "$BOSUN" "$wtp_decision"
 check "nothing waits afterwards" contains "$(WTPS apply)" "no offer waits"
@@ -4767,6 +4844,8 @@ case "\$*" in
   "sts get-caller-identity --profile books-"*) [ -f "$WORK/aws.corp-login" ] ;;
   "sso login --sso-session corp")
     echo "open https://oidc.example.com/authorize?state=secret-state&code_challenge=secret"
+    # what the morning's record says while this login waits (the step empties it once it ends)
+    [ -z "\${BOSUN_SETUP_WAITS_FILE:-}" ] || cp "\$BOSUN_SETUP_WAITS_FILE" "$WORK/sso-waits-seen"
     # FAKE_SSO_WAIT=alert: a login no one approves yet, until setup has said it alerts you: a line of its own log past
     # the FAKE_SSO_ALERTS_BEFORE it held before (no clock; the 30 s are only hang protection)
     if [ "\${FAKE_SSO_WAIT:-}" = alert ]; then
@@ -4829,7 +4908,8 @@ SSO_CFG="$WORK/sso-config"
 mkdir -p "$SSO_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$SSO_CFG/"
 printf 'setup_steps() {\n  ensure_aws_sso books-dev\n  ensure_aws_sso books-prod\n}\n' >"$SSO_CFG/setup.sh"
-SSO() { BOSUN_CONFIG_DIR="$SSO_CFG" BOSUN_LOGIN_TIMEOUT=60 "$BOSUN" setup "$@" 2>&1; } # (hang protection)
+# (The timeout is hang protection; no Slack member id, so an alert is a notification only.)
+SSO() { BOSUN_CONFIG_DIR="$SSO_CFG" BOSUN_LOGIN_TIMEOUT=60 BOSUN_ALERT_SLACK_USER="" "$BOSUN" setup "$@" 2>&1; }
 logins() { grep -c "sso login --sso-session corp" "$WORK/aws.log"; }
 : >"$WORK/aws.log"
 out="$(SSO --dry-run)"
@@ -4837,10 +4917,11 @@ check "setup --dry-run plans one login per SSO session" bash -c 'grep -q "would 
 out="$(FAKE_SSO_APPROVE=1 SSO)"
 check "one login covers every profile of its SSO session" bash -c 'grep -q "aws profile books-dev logged in" <<<"$1" && grep -q "aws profile books-prod is valid, no login needed" <<<"$1" && [ "$2" = 1 ]' _ "$out" "$(logins)"
 check "... and the login's OAuth parameters stay out of the log" bash -c 'grep -q "authorize?<masked>" <<<"$1" && ! grep -q secret <<<"$1"' _ "$out"
-rm -f "$WORK/aws.corp-login" "$WORK/sso-waits"
+rm -f "$WORK/aws.corp-login" "$WORK/sso-waits" "$WORK/sso-waits-seen"
 : >"$WORK/aws.log"
 out="$(BOSUN_SETUP_WAITS_FILE="$WORK/sso-waits" SSO)"
-check "a login that may wait on the browser says so first, for the morning to start the windows meanwhile (once: the next profile does not log in)" bash -c '[ "$(wc -l <"$1" | tr -d " ")" = 1 ] && grep -qx "the AWS SSO login for SSO session corp (approve it in the browser), until [0-9][0-9]:[0-9][0-9]" "$1"' _ "$WORK/sso-waits"
+check "a login that may wait on the browser says so first, for the morning to start the windows meanwhile" bash -c '[ "$(wc -l <"$1" | tr -d " ")" = 1 ] && grep -qxE "[0-9]+[[:blank:]]the AWS SSO login for SSO session corp \(approve it in the browser\)" "$1"' _ "$WORK/sso-waits-seen"
+check "... and once it ended nothing waits (once: the next profile does not log in)" bash -c '[ -f "$1" ] && [ ! -s "$1" ]' _ "$WORK/sso-waits"
 check "a session whose login failed is not logged in again for its next profile" bash -c '[ "$2" = 1 ] && grep -q "FAIL: aws profile books-prod: its SSO session corp still needs a login (see above); run: aws sso login --sso-session corp" <<<"$1"' _ "$out" "$(logins)"
 check "... the failure says what to run" contains "$out" "no browser approval within 60s. Run: aws sso login --sso-session corp"
 : >"$WORK/aws.log"
@@ -5005,7 +5086,7 @@ section status-json "status --json (the menu bar app's one source of how bosun i
 said_has() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(not eval(sys.argv[2]))' "$1" "$2"; }
 status_out="$("$BOSUN" status --json </dev/null)"
 status_rc=$?
-check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting keep_awake_until keep_awake stopped schedule update console problems attention clearable orchestrator logs".split())'
+check "it prints one object with contract 1 and the documented fields, and exits 0" said_has "$status_out" 'd["contract"] == 1 and sorted(d) == sorted("contract level sentence detail windows running starting waiting setup_waits keep_awake_until keep_awake stopped schedule update console problems attention clearable orchestrator logs".split())'
 check "... exit 0" test "$status_rc" -eq 0
 check "... its console is not running and the address, which carries the token, is never in it" said_has "$status_out" 'd["console"] == {"running": False, "url": None} and "?t=" not in json.dumps(d)'
 away_from_midnight() {
@@ -5301,7 +5382,7 @@ check "an unknown word is a usage error" fails_with_status 2 "unknown argument: 
 "$BOSUN" stop >/dev/null 2>&1
 plain_fake caffeinate
 
-section morning-now "morning --now (the morning run at any hour or day, and a sign-in that waits for you)" needs quit covers 'libexec/bosun-morning,lib/setup-helpers.sh,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
+section morning-now "morning --now (the morning run at any hour or day, and a sign-in that waits for you)" needs quit covers 'libexec/bosun-morning,lib/setup-helpers.sh,lib/setup_waits.py,libexec/bosun-status,libexec/bosun-quit,libexec/bosun-stop,libexec/bosun-ledger,lib/keep_awake.py,lib/login_start.py,lib/awake.py'
 today_letter="$(printf MTWRFSU | cut -c "$(date +%u)")"
 yesterday_letter="$(printf MTWRFSU | cut -c "$(date -v-1d +%u)")"
 unscheduled_days="$(printf MTWRFSU | tr -d "$today_letter$yesterday_letter")"
@@ -5437,9 +5518,11 @@ sign_in_run=$!
 wait_for 60 grep -q "the windows are up; setup still waits for you: acme sign-in, until [0-9][0-9]:[0-9][0-9]" "$WORK/sign-in-morning.out"
 check "a sign-in waiting for you does not keep the windows from starting: the session is up while it waits" bash -c 'tmux -L "$1" has-session -t =smoke && [ ! -e "$2" ] && [ ! -e "$3" ]' _ "$SOCKET" "$WORK/sign-in.release" "$WORK/after-sign-in"
 check "... the run said what waits when it started them" grep -q "setup waits for you: acme sign-in, until [0-9:]*; starting the windows meanwhile" "$WORK/sign-in-morning.out"
+check "... and status names it, in its own field and in a line of the menu's detail, while it waits" status_has 'd["setup_waits"]["what"] == "acme sign-in" and any(line.startswith("Setup waits for you: acme sign-in, until ") for line in d["detail"])'
 touch "$WORK/sign-in.release"
 wait "$sign_in_run"
 sign_in_rc=$?
+check "... once setup is over its record is gone, and status names nothing" bash -c '[ ! -e "$1" ] && "$2" status --json </dev/null | python3 -I -c "import json, sys; sys.exit(json.load(sys.stdin)[\"setup_waits\"] is not None)"' _ "$BOSUN_STATE_DIR/setup-waits-smoke.txt" "$BOSUN"
 check "... once the sign-in ends the steps after it run, and its failure is still the run's problem" bash -c '[ -e "$1" ] && [ "$2" = 1 ] && grep -q "FAIL: acme sign-in" "$3" && grep -q "morning run finished with problems: setup" "$3"' _ "$WORK/after-sign-in" "$sign_in_rc" "$WORK/sign-in-morning.out"
 check "... and the run's end is its last line, after setup's" bash -c 'tail -n 1 "$1" | grep -q "morning run finished with problems"' _ "$WORK/sign-in-morning.out"
 now_clean
@@ -7122,6 +7205,16 @@ FAKE
     grep -q "dry-run: would run:" <<<"$1" && ! grep -q -- "--append-system-prompt" <<<"$1" && ! grep -qE "Look.before.asking|The.ontology" <<<"$1"' _ "$out"
   check "... a log file named for its conversation, and Remote Control" bash -c 'grep -qF -- "--log-file $2/agy-agyw.log --remote-control" <<<"$1"' _ "$out" "$BOSUN_LOG_DIR"
   check "... and a first prompt of its own, ready to be answered" contains "$out" "--prompt-interactive=This\\ is\\ bosun\\'s\\ agyw\\ window"
+  # On a Gemini API key (modelProvider "gemini" in agy's settings, GEMINI_API_KEY in the environment) agy has no
+  # Remote Control, and exits at the flag: the launch leaves it out, and says so.
+  ak_settings="$HOME/.gemini/antigravity-cli/settings.json"
+  [ ! -e "$ak_settings" ] || mv "$ak_settings" "$ak_settings.smoke-kept"
+  mkdir -p "${ak_settings%/*}" && printf '{"modelProvider": "gemini"}\n' >"$ak_settings"
+  out_key="$(GEMINI_API_KEY=smoke-not-a-key AGYD launch agyw)"
+  check "on a Gemini API key, an agy window's launch has no --remote-control" bash -c 'run="$(grep "dry-run: would run:" <<<"$1")" && ! grep -q -- "--remote-control" <<<"$run" || { tail -5 <<<"$1"; exit 1; }' _ "$out_key"
+  check "... and says why" contains "$out_key" "runs on a Gemini API key, which has no Remote Control"
+  check "... the key alone, without modelProvider, keeps it" bash -c 'grep "dry-run: would run:" <<<"$1" | grep -q -- "--remote-control"' _ "$(rm -f "$ak_settings" && GEMINI_API_KEY=smoke-not-a-key AGYD launch agyw)"
+  [ ! -e "$ak_settings.smoke-kept" ] || mv "$ak_settings.smoke-kept" "$ak_settings"
   check "... none of the flags an agy window never gets" bash -c '! grep -qE -- " (--add-dir|--mode|-c|--continue|--dangerously-skip-permissions)( |$)" <<<"$1"' _ "$out"
   check "... and the model only if one is set" not_contains "$out" "--model"
   check "... the effort the window is configured with (BOSUN_EFFORT)" contains "$out" "--effort medium"
@@ -7284,6 +7377,9 @@ FAKE
   al_window agyl "run date" Enter
   check "a command outside its allow-list gets no answer" wait_for 60 grep -q "PreToolUse date: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_window agyl "run ls" Enter
+  check "a read in the workspace is approved, with agy's sandbox kept" wait_for 60 grep -qF "PreToolUse ls: auto_approve, BypassSandbox not true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
   # A person's own agy, in the same folder with bosun's plugin installed: no BOSUN_* in its environment.
   al_tmux new-window -d -n person -c "$AGY_REPO" "env -u BOSUN_HOOK_CMD -u BOSUN_WINDOW -u BOSUN_CONVERSATION '$AGY_STAND_IN' --log-file '$WORK/person-agy.log' '--prompt-interactive=run git status'"
   check "a person's own agy run gets no answer from any hook, not even for git" wait_for 60 grep -q "PreToolUse git status: no answer" "$WORK/person-agy.log"
@@ -7322,6 +7418,51 @@ FAKE
   check "... so it never answered" bash -c '! tmux -L "$1" capture-pane -p -t "=agy-live:=guard" | grep -q "stand-in\] ok"' _ "$AL_SOCKET"
   al stop >/dev/null
   al_tmux kill-server 2>/dev/null
+
+  section adopt-agy "bosun adopt: an agy conversation of mine handed to an agy window (the agy stand-in)" needs agy-windows covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/agy_state.py,lib/agy_workspace.py,lib/launch/agy.sh,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-sessions,libexec/bosun-send,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**'
+  # A conversation I had with agy myself, in the repository, with a subagent: adopted by an agy window, which resumes
+  # it with the adoption prompt and lets its subagents' turns through (agy runs its hooks in a subagent's session too).
+  rm -f "$AL_STATE/adopted.json"
+  printf 'sessions:\n  - name: agyl\n    dir: %s\n    harness: agy\n' "$AGY_REPO" >"$WORK/agy-live-sessions.yml"
+  cp "$WORK/agy-live-sessions.yml" "$WORK/agy-adopt-sessions-before.yml"
+  aa_repo="$(cd "$AGY_REPO" && pwd -P)"                                                                                                                                         # as agy records its workspace
+  aa_index() { python3 -c 'import sqlite3, sys; print("\n".join(r[0] for r in sqlite3.connect(sys.argv[1]).execute(sys.argv[2])))' "$AL_HOME/conversation_summaries.db" "$1"; } # <query>
+  aa_held() { [ -n "$(lsof -t -- "$AL_HOME/presence/$1.lock" 2>/dev/null)" ]; }                                                                                                 # <id>
+  aa_before="$(aa_index "select conversation_id from conversation_summaries")"
+  al_tmux new-session -d -s agy-live -n mine -c "$AGY_REPO" "env -u BOSUN_HOOK_CMD -u BOSUN_WINDOW -u BOSUN_CONVERSATION '$AGY_STAND_IN' --log-file '$WORK/mine-agy.log' '--prompt-interactive=start a subagent'"
+  check "my own agy conversation, with a subagent of its own, is in agy's index" wait_for 60 grep -q "subagent Stop: went on" "$WORK/mine-agy.log"
+  aa_id="$(aa_index "select conversation_id from conversation_summaries where nesting_depth = 0" | grep -vxF -- "$aa_before" | head -1)"
+  aa_helper="$(aa_index "select conversation_id from conversation_summaries where parent_conversation_id = '$aa_id'")"
+  check "... and agy holds it open" aa_held "$aa_id"
+  check "adopt of an agy conversation agy holds open is refused, saying how to close it" fails_with "close it there first (/quit" al adopt agy-mine "$aa_id" --harness agy --add
+  al_window mine "/exit" Enter
+  check "... until it is closed" wait_for 60 bash -c '! lsof -t -- "$1" >/dev/null 2>&1' _ "$AL_HOME/presence/$aa_id.lock"
+  : >"$AL_HOME/conversations/$aa_helper.db" # the stand-in keeps no file of a subagent's
+  check "adopt of an agy subagent's conversation is refused" fails_with "not a person's" al adopt agy-mine "$aa_helper" --harness agy
+  check "adopt of an id agy does not have is refused" fails_with "has no conversation" al adopt agy-mine 00000000-0000-4000-8000-00000000ffff --harness agy
+  aa_dry="$(al adopt agy-mine "$aa_id" --harness agy --add --dry-run)"
+  check "adopt --dry-run says it is a person's agy conversation" contains "$aa_dry" "conversation  $aa_id: a person's"
+  check "... held by no process" contains "$aa_dry" "held by       no process"
+  check "... in the repository, from agy's index" contains "$aa_dry" "folder        $aa_repo"
+  check "... and writes nothing" bash -c 'cmp -s "$1" "$2" && [ ! -e "$3" ]' _ "$WORK/agy-live-sessions.yml" "$WORK/agy-adopt-sessions-before.yml" "$AL_STATE/adopted.json"
+  aa_out="$(al adopt agy-mine "$aa_id" --harness agy --add)"
+  check "adopt --add adds the window's entry" contains "$aa_out" "sessions.yml  added agy-mine's entry"
+  check "... and records the conversation as the window's, in its folder" bash -c 'jq -e --arg id "$2" --arg cwd "$3" ".\"agy-mine\" == {id: \$id, cwd: \$cwd}" "$1" >/dev/null' _ "$AL_STATE/agy-sessions.json" "$aa_id" "$aa_repo"
+  al_tmux kill-server 2>/dev/null
+  aa_count="$(al_conversations)"
+  al start >/dev/null
+  check "the adopted window resumes my conversation" wait_for 90 grep -q "resumed conversation $aa_id" "$BOSUN_LOG_DIR/agy-agy-mine.log"
+  check "... with the adoption prompt as its first turn" wait_for 60 bash -c 'python3 -c "import sqlite3, sys; sys.exit(not any(\"bosun now runs this conversation\" in (t or \"\") for (t,) in sqlite3.connect(sys.argv[1]).execute(\"select text from steps\")))" "$1"' _ "$AL_HOME/conversations/$aa_id.db"
+  check "... and reads idle once that turn ended" wait_for 90 al_has agy-mine idle
+  check "... with no new conversation" test "$(al_conversations)" = "$aa_count"
+  check "... under its name still" test "$(al_conversation agy-mine)" = "$aa_id"
+  check "a subagent's turn in the adopted window goes on (agy runs hooks in a subagent's session too)" al send --no-item agy-mine "start a subagent"
+  check "... its model call is not stopped as another conversation" wait_for 60 grep -q "subagent PreInvocation: went on" "$BOSUN_LOG_DIR/agy-agy-mine.log"
+  check "... the turn ends idle" wait_for 90 al_has agy-mine idle
+  check "... and the window's name stays on my conversation" test "$(al_conversation agy-mine)" = "$aa_id"
+  al stop >/dev/null
+  al_tmux kill-server 2>/dev/null
+  check "... and nothing of it is left running" wait_for 60 bash -c '! pgrep -f "$1 -c.*$2/state/logs" >/dev/null' _ "$AGY_STAND_IN" "$WORK"
 
   section get-sh "get.sh (a dry run: it changes nothing)" covers 'get.sh,install.sh,libexec/bosun-init,libexec/bosun-update'
   check "it is plain sh" sh -n "$ROOT/get.sh"

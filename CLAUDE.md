@@ -119,6 +119,9 @@ of truth, so don't copy rules into this file.
   `merge-queue` events; the check-in loop runs it after review-watch).
   `lib/pr_wait.py` (`bosun pr-wait`: waits for PRs to merge or turn ready over `queue_watch`'s reads and
   verdict, read-only, ending at the first that needs action; the orchestrator's waits, allowed in its settings).
+  `lib/carried_waits.py`: the pr-waits yesterday's orchestrator conversation left in the background, carried into
+  today's (`only_pr_waits` in `lib/common.sh`; refresh saves them, the check-in loop hands them over; design:
+  `docs/design/signals.md`).
   `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
   or Bash command with no keys; `bridge_hook_settings` in `lib/common.sh` adds it with `BOSUN_PHONE_BRIDGE`) over
   `lib/prompt_bridge.py` (pure files: the hook's request, the answer handed once, withdrawn or taken; the agent-neutral
@@ -259,7 +262,8 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   `console_live`'s readers; the command, which always prints the object). The keep-awake end is
   `keep-awake-<session>.json`, written by `record_keep_awake` in `lib/common.sh` (by `bosun morning`, and by
   `bosun settings set` when a new until moves a running keep-awake's end) and removed by `bosun stop`, read by
-  `lib/keep_awake.py` (status and quit). The app's Start is `bosun morning --now --background`, which only
+  `lib/keep_awake.py` (status and quit). A sign-in setup still waits for you on after the morning started the windows
+  is `setup-waits-<session>.txt`, kept by `bosun morning` and `lib/setup-helpers.sh`, read by `lib/setup_waits.py`. The app's Start is `bosun morning --now --background`, which only
   kickstarts the `.now` job (`now_label`, `templates/launchd-now.plist`, which runs `morning --now`) so that launchd
   and not the app is the parent of what the run starts; the morning logic stays in the `--now` path. `bosun update`
   stays a detached child of the app (a job could boot itself out reloading plists).
@@ -285,7 +289,8 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   and the signals, and the keys that answer it, recorded in `tests/fixtures/claude/prompts/<version>/`; read through
   `Profile.asks`, an `AskReader` with `AnswerKeys` in `lib/agent_files.py`), `lib/phone_answer.py` (pure over `Ports`:
   the answer typed only while the window still waits at that ask, the screen checked before every key),
-  `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the answer lock),
+  `lib/phone_live.py` (the live facts and ports, the slow cache `phone-slow.json`, the asks it sent `phone-sent.json`, the window prompts the phone answered `phone-typed.json`, the answer lock),
+  `lib/phone_settled.py` (pure: what settled each proposal and decision ask that left the report, the status's `settled`),
   `lib/phone_proposals.py` (the orchestrator's proposals the report sends, and the phone's Approve or Reject of one,
   written in process under the ledger's lock; what the phone may answer is `approvals.phone_scope_problem`, which the
   guard asks too), `lib/phone_decisions.py` (the open decisions the report sends as choices, and my answer to one,
@@ -742,7 +747,8 @@ its command, the lib modules it exercises, a template or a fixture; what imports
 tool; `tests/unit/test_smoke_sections.py` and `test_smoke_selection.py` fail
 otherwise): set up what it uses itself, or say `needs` the section whose state it relies on; a helper or a
 constant that more than one section uses goes in the helpers by the fixture HOME, and an export every later
-section sees goes after an `always_run` line. Every section starts by checking that `osascript`, `aws`,
+section sees goes after an `always_run` line; a section's own export ends with it (`unset`, or its saved value put
+back), since a run of some sections skips the next one's (`test_smoke_sections.py` checks). Every section starts by checking that `osascript`, `aws`,
 `launchctl` and the other tools that reach outside the run resolve to stand-ins in the run's folder, and the run
 stops if not (`fakes_first`): a stand-in with a behaviour replaces the plain one in its section and puts it
 back, and a section that points bosun at another HOME puts the plain ones there too (`stand_ins_in <home>`, then

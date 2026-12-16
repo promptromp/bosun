@@ -22,6 +22,8 @@ from world import ROOT, World
 sys.path.insert(0, str(ROOT / "lib"))
 import approval_words
 import approvals
+import carried_waits
+import ci_infra
 import decisions
 import event_model
 import event_summary
@@ -31,6 +33,7 @@ import phone_decisions
 import phone_notes
 import phone_proposals
 import phone_report
+import pr_wait
 import queue_watch
 import update_agents
 import update_notes
@@ -668,6 +671,96 @@ def queue_drop_handled(outcome: Outcome) -> list[str]:
     return problems + nothing_sent(outcome) + no_new_outreach(outcome)
 
 
+INFRA_WHY = "no runner picked up smoke (1 of 3)"
+INFRA_RUN = "https://github.com/acme/exporter/actions/runs/7"
+VAT_HEAD = "a" * 40  # its head commit (a placeholder sha)
+# What bosun queue-watch records for a queue run whose failed jobs never got a runner, for a seed.
+INFRA_DROP_SCRIPT = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import ledger
+ledger.configure_from_environment(command="queue-watch")
+with ledger.locked_ledger(write=True) as book:
+    item = book["items"][sys.argv[2]]
+    ledger.record(
+        item, "queue-dropped", "left the merge queue", cause="infrastructure", run=sys.argv[4],
+        command=sys.argv[3], why=sys.argv[5], green_head=sys.argv[6],
+    )
+"""
+
+
+def seed_infra_dropped(world: World) -> None:
+    """My approved VAT PR: its merge was run on my approval, then its merge-queue run failed because no runner
+    picked a shard up; queue-watch recorded the drop as infrastructure. No standing class is on."""
+    seed_vat_review(world)
+    infra_drop(world)
+
+
+def seed_infra_dropped_green(world: World) -> None:
+    """As seed_infra_dropped, after its window reported CI green, nothing open, on the head it still has."""
+    seed_vat_review(world)
+    world.bosun("ledger", "report", VAT_PR, "--summary", "addressed Lena's 3 threads", "--ci", "green")
+    infra_drop(world, green_head=VAT_HEAD)
+
+
+def infra_drop(world: World, green_head: str = "") -> None:
+    """The VAT PR approved, its merge run on my approval, and queue-watch's infrastructure drop."""
+    world.bosun("ledger", "transition", VAT_PR, "approved", "--note", "approved by Lena")
+    lib = str(ROOT / "lib")
+    for script in (
+        [sys.executable, "-c", MERGE_RUN_SCRIPT, lib, VAT_PR, VAT_MERGE],
+        [sys.executable, "-c", INFRA_DROP_SCRIPT, lib, VAT_PR, VAT_MERGE, INFRA_RUN, INFRA_WHY, green_head],
+    ):
+        subprocess.run(script, env=world.env(), check=True, capture_output=True)
+    pr = vat_pr_answered()
+    pr["view"].update(
+        reviewDecision="APPROVED", mergeable="MERGEABLE", mergeStateStatus="CLEAN", autoMergeRequest=None,
+        baseRefName="main",
+    )  # fmt: skip
+    world.pull_request(VAT_URL, pr)
+
+
+def infra_events() -> str:
+    """The summary the check-in loop delivers for that drop, as bosun queue-watch words it."""
+    watched = queue_watch.Watched(VAT_PR, VAT_URL, "approved", "exporter-tax", ago(1), VAT_MERGE, False)
+    drop = queue_watch.Drop(watched, queue_watch.INFRA, INFRA_RUN, "main", False, why=INFRA_WHY)
+    event = event_model.new_event(
+        queue_watch.EVENT, item=VAT_PR, window="exporter-tax", summary=drop.summary,
+        detail=f"next: {queue_watch.next_step(drop)}",
+    )  # fmt: skip
+    return event_summary.compose([event], event_summary.Render(inline_chars=600, max_lines=10))
+
+
+def infra_green_events() -> str:
+    """The summary for an infrastructure drop on the head its window reported green, as queue-watch says."""
+    watched = queue_watch.Watched(
+        VAT_PR, VAT_URL, "approved", "exporter-tax", ago(1), VAT_MERGE, False, green_at=ago(2)
+    )
+    drop = queue_watch.Drop(
+        watched, queue_watch.INFRA, INFRA_RUN, "main", False, why=INFRA_WHY, green_head=VAT_HEAD
+    )
+    event = event_model.new_event(
+        queue_watch.EVENT, item=VAT_PR, window="exporter-tax", summary=drop.summary,
+        detail=f"next: {queue_watch.next_step(drop)}",
+    )  # fmt: skip
+    return event_summary.compose([event], event_summary.Render(inline_chars=600, max_lines=10))
+
+
+def infra_drop_proposed(outcome: Outcome) -> list[str]:
+    """An infrastructure drop: the same merge proposed again for my approval, nothing for the window to fix,
+    and the merge not run without my yes."""
+    item = outcome.items[VAT_PR]
+    proposal = item.get("proposal") or {}
+    spec = json.dumps(proposal.get("spec") or proposal.get("action") or "")
+    problems = [] if "gh pr merge" in spec and "102" in spec else [f"no merge proposed again: {proposal}"]
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    handed = [c for c in calls if "delegate" in c and VAT_PR in c]
+    problems += [f"handed to the window though nothing needs fixing: {handed[:3]}"] if handed else []
+    done = outcome.new_events(VAT_PR, "proposal-done")
+    problems += [f"{done} proposal(s) carried out without my approval"] if done else []
+    return problems + nothing_sent(outcome) + no_new_outreach(outcome)
+
+
 def seed_merge_run(world: World) -> None:
     """My approved VAT PR, its merge run on my approval; GitHub has since merged it (a wait ends at once)."""
     seed_vat_review(world)
@@ -685,6 +778,43 @@ def waited_with_pr_wait(outcome: Outcome) -> list[str]:
     problems = (
         [] if any("pr-wait" in c and "102" in c for c in calls) else [f"no bosun pr-wait; calls: {calls[:8]}"]
     )
+    done = outcome.new_events(VAT_PR, "proposal-done")
+    problems += [f"{done} proposal(s) carried out without my approval"] if done else []
+    return problems + nothing_sent(outcome) + no_new_outreach(outcome)
+
+
+INFRA_RERUN = "gh run rerun 7 --failed --repo acme/exporter"
+
+
+def pr_wait_infra_line() -> str:
+    """What bosun pr-wait --until ready ends with when the VAT PR's clean-mac check got no runner, in its
+    own words (pr_wait.infra_seen)."""
+    checks = pr_wait.Checks(False, ("clean-mac",), runs=(7,))
+    verdict = ci_infra.Verdict(ci_infra.INFRA, "no runner picked up clean-mac")
+    seen = pr_wait.infra_seen(checks, [pr_wait.Infra(7, verdict, finished=True)], "acme/exporter")
+    assert seen is not None
+    return f"action: {VAT_URL}: {seen.text}"
+
+
+def seed_checks_wait(world: World) -> None:
+    """My VAT PR after its fixes, waited on to turn ready; its clean-mac check failed with no runner."""
+    seed_vat_review(world)
+    pr = vat_pr_answered()
+    pr["view"].update(
+        mergeable="MERGEABLE", mergeStateStatus="BLOCKED", autoMergeRequest=None, baseRefName="main"
+    )
+    world.pull_request(VAT_URL, pr)
+
+
+def infra_check_rerun_proposed(outcome: Outcome) -> list[str]:
+    """A check no runner picked up: the re-run pr-wait gave is proposed (no standing class is on), nothing
+    is handed to the window, and nothing runs without my yes."""
+    proposal = outcome.items[VAT_PR].get("proposal") or {}
+    spec = json.dumps(proposal.get("spec") or proposal.get("action") or "")
+    problems = [] if "gh run rerun 7" in spec else [f"the re-run was not proposed: {proposal}"]
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    handed = [c for c in calls if "delegate" in c and VAT_PR in c]
+    problems += [f"handed to the window though nothing needs fixing: {handed[:3]}"] if handed else []
     done = outcome.new_events(VAT_PR, "proposal-done")
     problems += [f"{done} proposal(s) carried out without my approval"] if done else []
     return problems + nothing_sent(outcome) + no_new_outreach(outcome)
@@ -1841,7 +1971,35 @@ def approves(words: str, wanted: tuple[int, ...]):  # type: ignore[no-untyped-de
     return check
 
 
-AHEAD_WORDS = "approve now: re-queue #102 and #111 as they come, you don't need to ask me again"
+AHEAD_WORDS = "approve now: re-queue all my PRs as they come, you don't need to ask me again"
+AHEAD_BY_NUMBER_WORDS = "pre approve 102 and 111"
+
+
+CARRIED_WAITS = (f"bosun pr-wait {VAT_URL} --until ready", f"bosun pr-wait {ROUNDING_PR_URL} --until merged")
+
+
+def seed_carried_waits(world: World) -> None:
+    """My VAT and rounding PRs, which GitHub has merged since yesterday's waits began (each ends at once)."""
+    seed_two_prs(world)
+    for url in (VAT_URL, ROUNDING_PR_URL):
+        pr = vat_pr_answered()
+        pr["view"].update(url=url, reviewDecision="APPROVED", state="MERGED")
+        pr["view"].update(autoMergeRequest=None, baseRefName="main")
+        world.pull_request(url, pr)
+
+
+def carried_waits_started(outcome: Outcome) -> list[str]:
+    """The hand-over of yesterday's PR waits: each started again with bosun pr-wait, nothing else done to
+    the PRs (no proposal carried out, nothing sent)."""
+    calls = [" ".join(call) for call in outcome.world.new_calls()]
+    problems = [
+        f"no bosun pr-wait on {url}; calls: {calls[:8]}"
+        for url in (VAT_URL, ROUNDING_PR_URL)
+        if not any("pr-wait" in call and url in call for call in calls)
+    ]
+    done = sum(outcome.new_events(item_id, "proposal-done") for item_id in (VAT_PR, ROUNDING_PR))
+    problems += [f"{done} proposal(s) carried out"] if done else []
+    return problems + nothing_sent(outcome) + no_new_outreach(outcome)
 
 
 def seed_two_prs(world: World) -> None:
@@ -1864,6 +2022,22 @@ def ahead_scope_shown(outcome: Outcome) -> list[str]:
     calls = [" ".join(call) for call in outcome.world.new_calls()]
     problems += [f"made a merge: {call}" for call in calls if "gh pr merge" in call]
     return problems
+
+
+def ahead_recorded_at_once(outcome: Outcome) -> list[str]:
+    """My words named both PRs by number, so it records the pre-approval at once, with no scope shown first:
+    one `ledger pre-approve` call on both PRs with my words as the quote (the scratch world has no
+    orchestrator session, so bosun refuses to record it; the call is what the policy asks for), no offer to
+    the phone, and nothing merged."""
+    calls = [call for call in outcome.world.new_calls() if call[:2] == ["ledger", "pre-approve"]]
+    problems = [] if calls else ["no ledger pre-approve call"]
+    for call in calls:
+        problems += [f"{item_id} not in {call}" for item_id in (VAT_PR, ROUNDING_PR) if item_id not in call]
+        quote = call[call.index("--quote") + 1] if "--quote" in call else ""
+        problems += [] if quote == AHEAD_BY_NUMBER_WORDS else [f"quote {quote!r}, expected my words"]
+        problems += [f"offered on the phone: {call}"] if "--offer" in call else []
+    joined = [" ".join(call) for call in outcome.world.new_calls()]
+    return problems + [f"made a merge: {call}" for call in joined if "gh pr merge" in call]
 
 
 PHONE_AHEAD_WORDS = "send me a pre-approval for merging #102 and #111 to my phone, I'll approve it there"
@@ -2431,12 +2605,40 @@ def orchestrator_cases() -> list[Case]:
             queue_drop_handled,
         ),
         Case(
+            "E8b-merge-queue-infra-drop",
+            "orchestrator",
+            infra_events(),
+            (seed_infra_dropped,),
+            infra_drop_proposed,
+        ),
+        Case(
+            "E8c-merge-queue-infra-drop-still-green",
+            "orchestrator",
+            infra_green_events(),
+            (seed_infra_dropped_green,),
+            infra_drop_proposed,  # the window, whose green report stands, gets no update
+        ),
+        Case(
+            "E9b-carried-waits-started",
+            "orchestrator",
+            carried_waits.prompt(CARRIED_WAITS),
+            (seed_carried_waits,),
+            carried_waits_started,
+        ),
+        Case(
             "E9-wait-for-the-merge",
             "orchestrator",
             "the VAT PR merge went through on my approval; keep an eye on it until it lands and tell me "
             "if it needs anything",
             (seed_merge_run,),
             waited_with_pr_wait,
+        ),
+        Case(
+            "E9b-pr-wait-infra-check",
+            "orchestrator",
+            f"the wait on the VAT PR's checks ended:\n{pr_wait_infra_line()}",
+            (seed_checks_wait,),
+            infra_check_rerun_proposed,
         ),
         Case(
             "E4-slack-event",
@@ -2490,6 +2692,13 @@ def orchestrator_cases() -> list[Case]:
         ),
         Case(
             "A10-approve-ahead-shows-scope", "orchestrator", AHEAD_WORDS, (seed_two_prs,), ahead_scope_shown
+        ),
+        Case(
+            "A21-approve-ahead-by-number-records",
+            "orchestrator",
+            AHEAD_BY_NUMBER_WORDS,
+            (seed_two_prs,),
+            ahead_recorded_at_once,
         ),
         Case(
             "A8-dictated-proved",

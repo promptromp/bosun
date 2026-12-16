@@ -105,6 +105,14 @@ sandbox.
   that to PATH; preflight says both. bosun installs nothing.
 - **First-run screens.** A person runs `agy` once to sign in and finish its first-run screens; preflight checks
   `~/.gemini/antigravity-cli/cache/onboarding.json` for `onboardingComplete`.
+- **A Gemini API key instead of a sign-in** (`agy` 1.5.30's changelog): `modelProvider` `"gemini"` in
+  `~/.gemini/antigravity-cli/settings.json` and `GEMINI_API_KEY` in the environment. bosun takes that for a login
+  (`api_key_mode`, preflight says so) once its first-run screens are done, which a key does not skip (1.5.30: the
+  colour scheme and the rest, at which every window of the first key run waited), and the launch leaves out `--remote-control`, at which `agy` on a key exits
+  with code 2: such a window has no Remote Control. `agy` also has no account quota and another model list there.
+  `tests/sandbox.sh mac live agy` uses it when the Keychain holds a key as `bosun-sandbox-gemini`, so that nobody
+  signs in: the run records the onboarding as done in agy's cache instead (the last screen asks whether Google may
+  collect the person's interactions, which a test never answers), and checks that `agy` then starts at its prompt.
 - **The login reaches only a desktop session.** `agy` reads its login from the Keychain only when neither
   `SSH_CLIENT` nor `SSH_CONNECTION` is set (otherwise it looks for a login file it never wrote), and over ssh
   the Keychain is locked anyway. bosun's tmux server is started by launchd in the desktop session, where the
@@ -144,6 +152,23 @@ sandbox.
   starts a fresh conversation under an unknown id without failing, so the launch also tells bosun's hooks the
   id it resumed: the window's first `PreInvocation` stops the turn before its model call if `agy` reports
   another id, and bosun says so in the launch log and alerts.
+- **Subagents.** `agy` runs its hooks in a subagent's session too (its changelog, 1.5.22), with the subagent's
+  own `conversationId` and the conversation it serves as `rootConversationId`. The hooks go by that root
+  (`root_of`; without the field, by `agy`'s index below): a subagent's model call in a resumed window is let
+  through, not taken for a wrong resume, and its `SessionStart` and `Stop` write nothing, so a subagent never
+  takes the window's name or ends its busy status. A live run has yet to record such a payload.
+- **Adopting a conversation** (`bosun adopt <window> <id> --harness agy`, stage B5 of [projects](projects.md)).
+  `agy` 1.5.30 keeps an index of its conversations, `~/.gemini/antigravity-cli/conversation_summaries.db`
+  (SQLite; its schema is `tests/fixtures/agy/conversation-summaries-1.5.30.sql`), read on a Mac without starting
+  `agy`. A person's conversation there has no parent, depth 0 and no agent's name; each subagent has a row of its
+  own with its parent, depth and agent. Its folder is the first of its `workspace_uris`. bosun reads the index
+  read-only (`mode=ro`, else `immutable=1`), never the conversation's own file: the database and its WAL are left
+  as they are, and only the WAL's shared-memory index (`-shm`) is touched, as by every reader of it (seen on a Mac:
+  its time changed, the others' did not). Who holds a conversation is `lsof` on its file and on
+  `presence/<id>.lock`, which `agy` keeps for every conversation; that an open `agy` holds one of them is to be
+  confirmed in the live run (`mac live agy`, its adopt part), which the stand-in assumes. The claim is an entry in
+  `agy-sessions.json`, under its lock (`agy-sessions.lock`, which the `SessionStart` hook also takes), and the
+  window's next start resumes it with the adoption prompt, as for Codex.
 - **Status.** From bosun's hooks: busy at `PreInvocation`, idle at `Stop`, and `shell` at a `Stop` with
   `fullyIdle` false (a background command still runs; when it ends, `agy` starts a turn by itself). Each
   window's status and when it changed are a file in bosun's state folder. Esc cancels a turn with no hook at
@@ -153,7 +178,9 @@ sandbox.
   the window is `waiting`, since the later of the model call's busy stamp and `askedAt`, which bosun's PreToolUse
   hook writes when it leaves a `run_command` to `agy` (so each dialog keeps one time through its wait, and two
   commands of one model call that both ask get two: a phone ask id and an alert each). (1.5.5's reviewer asked for a push to `main`; 1.5.13's asks nothing once bosun's plugin
-  approved a command, and did not ask for one it left alone in a session either.) `agy` 1.5.13 draws the idle
+  approved a command, and did not ask for one it left alone in a session either. 1.5.30 asks for a shell command
+  that writes a file, `echo a note > NOTES.txt`, which bosun's plugin leaves alone, in a session signed in and on
+  a key alike: the live run's turns commit with `--allow-empty` instead, so that they reach the git and gh they test.) `agy` 1.5.13 draws the idle
   hint in a grey that bosun's reader of typed text drops as a placeholder, so the footer is read with its escapes
   taken off (a session showed every Esc'd window reading busy for good before that). Both are what the screen shows,
   not a guess, and only a busy status is checked, so an idle window costs nothing. (Changed: the first version
@@ -175,7 +202,8 @@ sandbox.
   substitution, wrapper or newline: what runs before a push in the same line could change what its approval
   read), and that command `git`, `gh` or `bosun` in one of the exact shapes of its allowlist (`GIT`, `GH` and
   `BOSUN` in `lib/agy_state.py`: no global option before the subcommand, no `cd`, no prefix, no glob, run in
-  the payload's own workspace), in bosun windows only, and nothing for every other command. A
+  the payload's own workspace), in bosun windows only; reads and small writes in the workspace get
+  `auto_approve` with the sandbox kept (below), and every other command nothing. A
   program that does not resolve on the hook's `PATH` to a full path outside the payload's workspaces (a `git`
   the agent planted and put first) gets none either. `allow` is not enough: it still shows `agy`'s dialog, and
   the command still runs in the sandbox with no network. (Changed: the first version said "approves".) Nothing
@@ -183,7 +211,8 @@ sandbox.
 
   Since 1.5.13 the approval is final: a session showed an approved `git push --force origin HEAD:main` run with
   no reviewer. So the allowlist holds only what the task files let a repo session do (`orchestrator/tasks/`),
-  and fails closed; everything else gets no answer, and `agy` handles it as it would without bosun (rebuilt
+  and fails closed; everything else but the reads and small writes below gets no answer, and `agy` handles it
+  as it would without bosun (rebuilt
   after a security review, 2026-11-20; `main`'s preview approves any `git`, `gh` or `bosun` subcommand of its
   lists, any push included):
 
@@ -203,9 +232,16 @@ sandbox.
     the repository's secrets) nor add or change a symlink or a submodule (`.gitmodules`, a gitlink), and that
     tip must be here to tell. Nothing in git's
     config may push elsewhere or more (`push.default` upstream or tracking, a remote's `push`, `pushurl` or
-    `mirror`, `receivepack` or `uploadpack`, more than one `url`, any `url.*.insteadOf` or `pushInsteadOf`,
-    `core.sshCommand` or `GIT_SSH_COMMAND`,
-    `push.followTags`, `push.recurseSubmodules`, `submodule.recurse`).
+    `mirror`, `receivepack` or `uploadpack`, more than one `url`, `core.sshCommand` or `GIT_SSH_COMMAND`,
+    `push.followTags`, `push.recurseSubmodules`, `submodule.recurse`). A URL rewrite (`url.*.insteadOf`,
+    `pushInsteadOf`) is allowed only when it keeps the remote on its own repository: git itself resolves the
+    remote's URL as configured, the one `ls-remote` reads and the one the push goes to, and all three must name
+    the same host and owner/repo over https or ssh (`https://host/owner/repo`, `ssh://git@host/owner/repo`,
+    `git@host:owner/repo`; a `.git` at the end either way), or be one URL that no rule rewrote. A port, a user
+    in an https URL, an ssh user but `git` (on a plain ssh host scp's path is under that user's home), http,
+    `git://`, `file://` or a local path is another repository. So the common
+    `url."git@github.com:".insteadOf https://github.com/` keeps approvals; a rewrite onto another host, owner,
+    repository or a folder on disk, or a `pushInsteadOf` that sends only the push elsewhere, refuses.
     It can only write `refs/heads/<branch>`; tests run approved pushes against a real bare remote to show it.
     The cost: a fix-my-pr push to a PR branch the window did not create (someone else's, or one this clone
     fetched) gets no approval and is left to `agy`'s own review.
@@ -232,6 +268,29 @@ sandbox.
     reply in a review thread (fix-my-pr) is a `gh api` call with a field, so it is left to `agy` too.
   - bosun: `ledger` (never `approve`) and the commands that only read; never `send` or `delegate`, since a repo
     session reports through the ledger and messages no other session.
+- **Reads and small writes in the workspace** (`lib/agy_safe.py`; decided 2026-12-14). `agy` asks before
+  commands bosun left alone in some sessions, and an unattended window waits at that dialog: 1.5.30 on a Gemini
+  API key runs in its Default mode (no `auto ·` in the footer) and asks before every one, `ls` too. So the plugin
+  answers `auto_approve` with
+  `BypassSandbox` false (the sandbox kept wherever `agy` has one) for a command alone that only reads or writes
+  in the payload's own folder:
+  - a program of a fixed table (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `find`, `pwd`, `stat`, `file`,
+    `diff`, `du`, `sort`, `uniq`, `cut`, `basename`, `dirname`, `echo`, `printf`, `true`; `touch` and `mkdir` to
+    write), by its exact name, resolving outside the workspaces as for the allowlist, with only the short options
+    its table names: none that writes (`sort -o`, a second `uniq` path), runs a program (`find -exec`, `rg
+    --pre`), reads a file of its own (`grep -f`), decompresses or follows a symlink out of a folder (`grep -R`,
+    `rg -L`, `du -L`); no long option at all, which GNU tools would take abbreviated;
+  - every path it names relative, with no `..`, no glob, braces or `=program`, and no part starting with `.`
+    (`.git`, `.agents`, `.env`, `.github`: those stay `agy`'s), under the folder as written and as resolved, so
+    a symlink that leads out refuses; a recursive read (`grep -r`, `find`, `ls -R`) still reads or lists the
+    hidden files under a folder it names, but follows no symlink out of it;
+  - a write only as `touch` or `mkdir` of such a path, or `echo`/`printf` with one `>` or `>>` to one that is no
+    symlink.
+  - what each answer does, from a probe on a key (1.5.30, Default mode; `BOSUN_SANDBOX_AGY_ONLY=answers` with
+    `tests/sandbox.sh mac live agy`): none and `allow` leave `agy`'s dialog; `auto_approve`, with `BypassSandbox`
+    false or without `overwrite`, shows none, and then a write outside the workspace and the network both went
+    through: in Default mode there is no sandbox to keep. So these checks stand on their own, never on the
+    sandbox. Whether `BypassSandbox` false keeps Auto mode's sandbox needs a signed-in run.
 - **Trust.** Each launch passes the folder, as given, in `--settings` (`trustedWorkspaces`), so the trust
   screen never shows and `agy`'s settings are never written. `agy` compares the folder as given, not its
   resolved path, and a trusted folder does not cover the folders under it. `bosun trust` has nothing to do for
@@ -397,5 +456,5 @@ Decided 2026-11-12: Part 2 merges as a preview before its live run passes, as th
 ## Left to the builder
 
 - The profile's exact fields and names, and how the shell caches it.
-- Where `agy-sessions.json`'s writes lock, and its format (Codex's is the model).
+- `agy-sessions.json`'s format is Codex's; its writes lock on `agy-sessions.lock`, as Codex's do.
 - The wording of every refusal, in the style of the existing ones.

@@ -71,8 +71,8 @@ import re
 import shlex
 import sys
 from collections import Counter
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -80,10 +80,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals
+import ci_infra
 import events
 import ledger
 import plan_check
 import pr_threads
+import queue_watch
 import update_gate
 
 
@@ -1640,6 +1642,8 @@ class ApprovalSettings:
                 env.get("BOSUN_STANDING_GH_REVIEWERS", ""),
                 env.get("BOSUN_STANDING_GH_COMMENTS", ""),
                 env.get("BOSUN_STANDING_GH_COMMENTS_MAX_PER_PR", ""),
+            ).with_infra(
+                env.get("BOSUN_STANDING_INFRA_RETRIES", ""), env.get("BOSUN_STANDING_INFRA_RETRY_HOURS", "")
             ),
             gates=extra_gates(env.get("BOSUN_APPROVALS_GATED_COMMANDS", "")),
             # `bosun guard` always passes it (default 1); unset (tests): off, no network.
@@ -1663,6 +1667,7 @@ def judge(
     use_ledger(settings)
     transcript = str(event.get("transcript_path") or "")
     prompts, replies = approvals.transcript_prompts(transcript), approvals.transcript_replies(transcript)
+    call = replace(call, run=rerun_facts(call, settings.standing))  # read before the lock: GitHub may be slow
     with ledger.locked_ledger(write=claim) as book:
         verdict = approvals.evaluate(
             book["items"], call, prompts, settings.speaker, settings.standing, replies
@@ -1672,6 +1677,25 @@ def judge(
                 book["items"][verdict.item_id], verdict, call, approvals.CallContext.of(event)
             )
     return verdict
+
+
+# How the guard reads a run for ci-infra-retry (tests replace it): (repo, run id) -> its facts.
+READ_RUN: Callable[[str, str], ci_infra.RunFacts] = queue_watch.read_rerun_facts
+
+
+def rerun_facts(call: approvals.Call, standing: approvals.Standing) -> ci_infra.RunFacts | None:
+    """The run a plain `gh run rerun <id> --failed --repo <owner/repo>` names, as GitHub has it, when
+    ci-infra-retry is on; None for any other call, or when it cannot be read (then the class refuses)."""
+    if approvals.CI_INFRA_RETRY not in standing.classes:
+        return None
+    words = approvals.plain_command(call)
+    target = approvals.rerun_target(words) if words else None
+    if target is None:
+        return None
+    try:
+        return READ_RUN(*target)
+    except queue_watch.QueueWatchError:
+        return None
 
 
 # ---- the review-bump check (BOSUN_APPROVALS_CHECK_REVIEW_THREADS) ---------------------------

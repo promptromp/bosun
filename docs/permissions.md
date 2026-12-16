@@ -161,21 +161,32 @@ Some routine traffic can be approved once, for good. None is, unless you configu
   `BOSUN_STANDING_GH_COMMENTS` (`|`-separated; for example the command that asks an automated reviewer for another
   round), at most `BOSUN_STANDING_GH_COMMENTS_MAX_PER_PR` times (3; 0 for no cap) per text and pull request, after
   which each needs your word.
+- **`ci-infra-retry`**: a failure that was not your change's own, tried again without asking you. The merge you
+  approved, proposed again after it left the merge queue because no runner picked up a job of its queue run (`bosun
+  queue-watch` reads the run's jobs and records the cause), or because it conflicted with its base or a test failed
+  and its window has since taken the base in or fixed the failure and reported green; and `gh run rerun <run id> --failed --repo <owner/repo>` of your open
+  pull request's run, at its current head, whose failed jobs never got a runner (the guard reads the run from GitHub
+  at the call). At most `BOSUN_STANDING_INFRA_RETRIES` (2) re-queues after each merge you approved and as many re-runs
+  per pull request, within `BOSUN_STANDING_INFRA_RETRY_HOURS` (24) of that merge and of the run. A failed test is
+  never re-run: its window fixes it or re-checks a flaky one, and a merge you never approved (or whose pre-approval
+  you took back) still comes to you.
 
-Never DMs, merges, `gh api` or tracker writes. Each standing action is listed in the next check-in (`bosun ledger
+Never DMs, a merge you did not approve, `gh api` or tracker writes. Each standing action is listed in the next check-in (`bosun ledger
 approvals --auto`).
 
 ### Approving ahead of time
 
 You can approve merges, and marking a pull request ready, before they can be made: "approve now, re-queue these as
-they come", in answer to a plan that named those pull requests. The orchestrator records it with your words and
-says the scope back: the pull requests by their `mypr:` ids, the calls (merge, ready or both: only what you named),
-until when and how many runs each. If they were not just named, it shows that scope first and records it on your
-yes (`bosun ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until
+they come", in answer to a plan that named those pull requests, or naming each one yourself ("pre approve 253 and
+258": its number will do). The orchestrator records it with your words and says the scope back: the pull requests
+by their `mypr:` ids, the calls (merge, ready or both: only what you named), until when and how many runs each. If
+neither of you named them ("all my PRs"), it shows that scope first and records it on your yes (`bosun ledger pre-approve <id>... --quote '<your words>' [--action merge|ready|merge,ready] [--until
 8h|2d|HH:MM|<ISO time>] [--runs N]`). Then, whenever one of them is ready (its window reported `--ci green` with
 nothing open), the orchestrator proposes the exact call and makes it with no new question, and lists it under
 *Handled automatically*. After a merge-queue drop (`bosun queue-watch`), the same yes covers the re-queue once the
-window has fixed the conflict or failure and reported green again.
+window has fixed the conflict or failure and reported green again, and at once after a drop for infrastructure (no
+runner picked up a job): when the pull request's head is still the commit its window reported green on, the window
+is not asked again.
 
 **On the phone.** Ask for it there ("send it to my phone") and the orchestrator offers it (`bosun ledger pre-approve
 <id>... --offer`): bosun's iPhone app shows a card that lists every pull request it covers, the calls and when it

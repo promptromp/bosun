@@ -53,7 +53,7 @@ pmset wake 08:01 ─> launchd runs the 08:00 job it missed during sleep ──> 
                    ├─ caffeinate -i -s until 20:00
                    ├─ wait for network
                    ├─ setup.sh: ensure_claude_login, ensure_aws_sso my-dev-profile, ...
-                   │    (a sign-in waiting on the browser: the windows start meanwhile, and it says what waits)
+                   │    (a sign-in waiting on the browser: the windows start meanwhile; the menu bar says what waits)
                    └─ bosun start ──> tmux -L bosun "bosun"  (exists? -> bosun refresh)
                                            ├─ orchestrator  fresh daily conversation: /bosun:chores morning
                                            │                  ├─ reads Slack, GitHub, Confluence; updates the ledger
@@ -85,6 +85,9 @@ A worktree may go when nothing in it would be lost and nobody works in it:
 
 - **On a branch:** its newest pull request is merged or closed; nothing is uncommitted or untracked; it has no
   commit beyond the pull request's last push; and no process runs in it and no window is set to start there.
+  An untracked file that a report named (a window's findings) does not count: the report
+  [kept a copy](ledger.md#handing-work-to-an-agent-and-hearing-back) in bosun's state folder, so the file goes with
+  the worktree as long as it still matches that copy byte for byte.
 - **Detached** (a build's checkout): its name matches one of `BOSUN_WORKTREE_PRUNE_DETACHED`'s globs (`testflight-*
   tf-*`; `*` for any); it was untouched for `BOSUN_WORKTREE_PRUNE_DETACHED_DAYS` (2) days; its commit is on a remote
   branch; and it is clean, with nothing running in it.
@@ -93,8 +96,9 @@ A locked worktree (`git worktree lock`) stays, and so does one whose state, pull
 read. `bosun worktrees` lists them all, each with why it may go or why it stays; what the morning's look found is in
 the day's `worktrees-<date>.log` in bosun's logs folder.
 
-**Remove them:** the check-in loop carries it out within minutes. It checks each worktree again and removes it with
-`git worktree remove` (never `--force`, and the branch stays), then `git worktree prune`. A worktree that changed
+**Remove them:** the check-in loop carries it out within minutes. It checks each worktree again, deletes the files whose copy bosun keeps (each compared with its copy
+again first), and removes it with `git worktree remove` (never `--force`, and the branch stays), then `git worktree
+prune`. A worktree that changed
 since the offer stays, and the decision's note says which. The orchestrator leaves this decision to bosun: it
 hands nothing over and removes nothing itself. **Keep them for now:** nothing goes, and no offer comes
 for 7 days. An answer in words, or a dropped decision, removes nothing; the next morning offers again. The
@@ -204,7 +208,7 @@ window on its own.
 | Agent `busy` (in the middle of a turn) | Leaves it alone |
 | Agent `waiting` (at a permission prompt or a question to you, or at one of the agent's own screens: a dialog such as auto mode's setup, or folder trust or sign-in before its session) | Leaves it alone: a pasted Enter could answer it |
 | Window split into several panes | Leaves it alone and reports it, since restarting could kill the other pane's process |
-| Agent idle for at least `BOSUN_RESTART_MIN_IDLE_SECONDS` (120), and on an older version than the one installed, or started with another model or effort than the configured one; for the orchestrator also when it is still on yesterday's conversation | Restarts it: SIGTERM (Claude exits cleanly in about 2 seconds), then starts it on the installed version with the configured model and effort, in the same conversation (the orchestrator's new-day restart starts today's instead), and on Claude Code with a fresh Remote Control connection |
+| Agent idle for at least `BOSUN_RESTART_MIN_IDLE_SECONDS` (120), and on an older version than the one installed, or started with another model or effort than the configured one; for the orchestrator also when it is still on yesterday's conversation, and then also in `shell` when only `bosun pr-wait` runs in the background, which today's conversation is handed to start again ([how](design/signals.md#waits-carried-into-todays-conversation)) | Restarts it: SIGTERM (Claude exits cleanly in about 2 seconds), then starts it on the installed version with the configured model and effort, in the same conversation (the orchestrator's new-day restart starts today's instead), and on Claude Code with a fresh Remote Control connection |
 | Agent idle and due a restart, but someone is typing in it (typed within `BOSUN_SEND_TYPING_MINUTES`, or unsent text in its input box) | Puts the restart off and says why, as `send` waits |
 | Anything else (idle and current, idle too briefly, or `shell`: its turn over but a background command still running) | Sends the drain prompt, if the window has something in flight (below) |
 

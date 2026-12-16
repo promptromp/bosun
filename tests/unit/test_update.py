@@ -1491,11 +1491,19 @@ class AgentsCommandTest(World):
             (code, update_notes.read_note(self.state, "api", "stock")), (0, "sleep 900: the CI wait")
         )
 
+    def test_a_dash_says_stdin_as_other_commands_spell_it(self) -> None:
+        code, _, _ = self.main("note", "--window", "api", "--status", "-", stdin="carried on")
+        self.assertEqual((code, update_notes.read_note(self.state, "api", "status")), (0, "carried on"))
+        code, _, _ = self.main("note", "--window", "api", "--stock", "-", stdin="pr-wait on #7")
+        self.assertEqual((code, update_notes.read_note(self.state, "api", "stock")), (0, "pr-wait on #7"))
+
     def test_a_note_refuses_an_unknown_kind_no_window_and_nothing_to_say(self) -> None:
         for argv in (
             ("note", "--window", "api", "--mood"),
             ("note", "--window", "api"),
             ("note", "--status"),
+            ("note", "--window", "api", "--status", "notes.txt"),
+            ("note", "--window", "api", "--status", "-", "--stock", "-"),
         ):
             with (
                 self.assertRaises(SystemExit, msg=str(argv)) as caught,

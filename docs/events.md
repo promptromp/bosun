@@ -30,7 +30,9 @@ With `BOSUN_EVENTS_ENABLED=1`:
   no merge-queue run going, and which conflicts with its base or (auto-merge off) whose latest queue run since the
   merge failed, is recorded on the item (`queue-dropped`, once per merge run, no state change) and becomes a
   `merge-queue` event with the next step: its window takes the base branch or fixes the failure, then a fresh merge
-  proposal for you, since the approval was used (none while auto-merge is still on). GitHub says nothing when a
+  proposal for you, since the approval was used (none while auto-merge is still on). A queue run that failed only
+  because no runner picked up a job needs no fix, and when the pull request's head is still the commit its window
+  reported CI green on, the line says to send the window nothing: its report stands. GitHub says nothing when a
   merge ahead makes a queued pull request conflict, so without it such a pull request just stays open.
 
 ### Turning them on
@@ -53,7 +55,7 @@ what the events bring. That turn happens anyway, so it costs no extra turn, and 
 
 **On their own.** While nobody prompts the orchestrator, the check-in loop runs `bosun events` as it starts and
 every `BOSUN_EVENTS_INTERVAL_SECONDS` (30). It delivers once the orchestrator has been idle for a minute and nobody
-typed in tmux for `BOSUN_ACTIVE_CLIENT_MINUTES` (10), and at most `BOSUN_EVENTS_MAX_PER_HOUR` (24) summaries in any
+typed in its window for `BOSUN_ACTIVE_CLIENT_MINUTES` (10), and at most `BOSUN_EVENTS_MAX_PER_HOUR` (24) summaries in any
 hour; the rest wait until the oldest of them is an hour old. Slack activity and windows stuck at a prompt take a
 fast lane, the rest a routine lane. By default both lanes use the same timing: a delivery once the newest event is
 45 seconds old or the oldest 5 minutes.

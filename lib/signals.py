@@ -52,6 +52,9 @@ DETAIL_CHARS = 200
 WAITING_SLACK = timedelta(seconds=30)
 TASK_CHARS = 80
 MAX_TASKS = 5
+# A background shell's whole command, kept beside its short `what` so that a command bosun may start again
+# (lib/carried_waits.py) is on record as it ran. A longer one keeps only its `what`.
+COMMAND_CHARS = 2000
 
 NOTIFICATION = "Notification"
 PERMISSION_REQUEST = "PermissionRequest"
@@ -101,11 +104,22 @@ def input_digest(tool_input: object) -> str:
 
 
 def running_tasks(tasks: object) -> list[dict[str, str]]:
-    """The background tasks a Stop event lists as still running: type and a short description."""
+    """The background tasks a Stop event lists as still running: type and a short description, and a
+    shell's whole command (redacted) when it is at most COMMAND_CHARS long."""
     if not isinstance(tasks, list):
         return []
     running = [t for t in tasks if isinstance(t, Mapping) and t.get("status") == "running"]
-    return [{"type": str(t.get("type") or "?"), "what": task_what(t)} for t in running[:MAX_TASKS]]
+    return [running_task(t) for t in running[:MAX_TASKS]]
+
+
+def running_task(task: Mapping[str, Any]) -> dict[str, str]:
+    entry = {"type": str(task.get("type") or "?"), "what": task_what(task)}
+    command = task.get("command")
+    if isinstance(command, str) and command:
+        whole = redact(command)
+        if len(whole) <= COMMAND_CHARS:
+            entry["command"] = whole
+    return entry
 
 
 def task_what(task: Mapping[str, Any]) -> str:

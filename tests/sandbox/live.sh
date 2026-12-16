@@ -801,6 +801,62 @@ update_with_agents_at_work() {
   check "each version folder reads clean after it, the old one too" every_version_clean
 }
 
+# ---- carried waits: yesterday's PR waits handed to today's conversation ----------------------------
+carried_clock() { # <seconds ahead of the real time>, as tests/work_e2e.sh moves it
+  local at=$(($(date +%s) + $1))
+  sudo date -u "$(date -u -r "$at" +%m%d%H%M%Y.%S)" >/dev/null
+}
+pr_wait_under() { # <pid> <PR URL>: a `bosun pr-wait` on it runs among the pid's descendants (looked at, never stopped)
+  local pid
+  for pid in $(pgrep -f "pr-wait $2"); do is_under "$pid" "$1" && return 0; done
+  return 1
+}
+shelled_waiting() { # <PR URL>: the orchestrator's turn ended in shell, the wait running under it
+  [ "$(window orchestrator status)" = shell ] && pr_wait_under "$(pid_of orchestrator)" "$1"
+}
+stop_signal_names_it() { # <PR URL>: the orchestrator's last Stop signal lists the wait whole
+  jq -s -e --arg wait "pr-wait $1" '[.[] | select((.event // .hook_event_name) == "Stop")] | last
+    | tostring | contains($wait)' "$STATE/signals/orchestrator.jsonl" >/dev/null
+}
+carried_saved() { # <PR URL>: the restart saved the wait for today's conversation
+  grep -q "saved for today's conversation, which the check-in loop hands them to: .*pr-wait $1" \
+    "$STATE"/logs/*.log 2>/dev/null
+}
+yesterdays_ended() { # <its agent> <PR URL>: another agent runs the orchestrator, and no wait on the PR is left
+  [ "$1" != "$(pid_of orchestrator)" ] && ! pgrep -f "pr-wait $2" >/dev/null
+}
+carried_handed() { # the loop sent today's conversation the wait, and dropped the file
+  [ ! -e "$STATE/carried-waits/orchestrator.json" ] &&
+    grep -rqF "handing today's conversation the bosun pr-wait runs yesterday's left running" "$STATE"/logs/ 2>/dev/null
+}
+# The orchestrator waits on a pull request with `bosun pr-wait` in the background (GitHub's stand-in keeps it
+# open, so the wait runs on), and the clock moves a day ahead: only that wait holds yesterday's conversation in
+# shell, so bosun starts today's anyway, the restart ends the wait, and once today's first turn is over the
+# check-in loop hands the wait to today's conversation, which starts it again.
+carried_waits() {
+  claude_only "the carried PR waits" || return 0
+  echo "the day rolls over while the orchestrator waits on a pull request with bosun pr-wait"
+  local pr="https://github.com/acme/exporter/pull/90" before
+  printf '{"number":90,"url":"%s","state":"OPEN","isDraft":false,"title":"Invoice totals"}\n' "$pr" \
+    >"$HOME/.sandbox/gh/pr-90.json"
+  check "the orchestrator is idle" wait_for 300 idle orchestrator
+  check "it starts bosun pr-wait in the background" bosun send --no-item orchestrator "Wait for $pr to merge, as your policy says for waiting on pull requests: start bosun pr-wait on it in the background and end this turn with one line, without waiting for it to end. Nothing else."
+  check "... and its turn ends in shell, the wait running under it" wait_for 300 shelled_waiting "$pr"
+  check "... its Stop signal names the wait whole" wait_for 60 stop_signal_names_it "$pr"
+  before="$(pid_of orchestrator)"
+  sudo systemsetup -setusingnetworktime off </dev/null >/dev/null 2>&1
+  carried_clock 86400
+  check "a day later, check-in would start today's conversation, carrying the wait" bash -c \
+    'bosun checkin --dry-run 2>&1 | grep -q "carrying its 1 bosun pr-wait run(s) into it"'
+  bosun refresh orchestrator >"$OUT/carried-refresh.txt" 2>&1
+  check "... the restart saved the wait for today's conversation" wait_for 120 carried_saved "$pr"
+  check "... and ended yesterday's, the wait with it" wait_for 120 yesterdays_ended "$before" "$pr"
+  check "within 25 minutes the check-in loop hands today's conversation the wait" wait_for 1500 carried_handed
+  check "... and today's conversation starts it again" wait_for 300 pr_wait_under "$(pid_of orchestrator)" "$pr"
+  carried_clock 0
+  mv "$HOME/.sandbox/gh/pr-90.json" "$OUT/carried-pr-90.json"
+}
+
 # ---- connectors: a window reaches only the servers its list names ------------------------------------
 
 # Local stdio servers that only say who they are (tests/sandbox/mcp_probe_server.py, its tool
@@ -3038,7 +3094,9 @@ codex_only() { # <what>: Codex's alone
   echo "  note  $1 is for Codex: not on $AGENT"
   return 1
 }
-part_install() { install_it; }
+part_install() {
+  install_it
+}
 part_windows() { real_windows; }
 part_prompts() { claude_only "Claude Code's prompts" && prompts; }
 part_phone_answer() { claude_only "the phone's answers" && phone_answer_live; }
@@ -3055,6 +3113,10 @@ part_update() {
 part_connectors() { connectors; }
 part_plugins_windows() { claude_only "the plugins of repo windows" && plugins_of_mine; }
 part_headless() { claude_only "the plugins in headless calls" && headless_calls_of_mine; }
+part_carried_waits() {
+  carried_waits
+  show_what_happened
+}
 part_adopt_facts() {
   codex_only "Codex's facts for adopting a conversation" || return 0
   part_named adopt-facts && {
@@ -3101,7 +3163,7 @@ other_steps() {
         echo "login is for agy: the others are logged in by their keys" >&2
         exit 2
       }
-      agy_login
+      if [ "${E2E_AGY_KEY:-0}" = 1 ]; then agy_key_login; else agy_login; fi
       parts_end
       exit
       ;;
@@ -3120,7 +3182,7 @@ other_steps() {
 }
 other_steps "$@"
 part install "the first-run screens, the install by what it says, the world's windows named and its ontology seeded" covers 'get.sh,bin/bosun,install.sh,lib/preflight.sh,lib/harnesses/claude.sh,lib/harnesses/codex.sh,lib/init*.py,lib/claude_state.py,lib/codex_state.py,libexec/bosun-init,libexec/bosun-doctor,tests/sandbox/live/**,tests/fixtures/knowledge/acme-import.jsonl'
-part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/download_marks.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#valid_advisor_model,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#photos_read_settings,lib/common.sh#approval_record_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#events_prompt_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line,orchestrator/repo-window.md,lib/common.sh#repo_window_rules,orchestrator/effort.md,lib/common.sh#effort_policy_file,lib/common.sh#effort_rules'
+part windows "real windows, a restart that comes back on the same session, and it resumes only conversations bosun started" needs install paid covers 'lib/launch/claude.sh,libexec/bosun-hook,lib/signals.py,lib/launch/codex.sh,lib/agents.sh,lib/agent_profiles.tsv,lib/agent_state.py,lib/agent_files.py,lib/claude_state.py,lib/codex_state.py,lib/download_marks.py,lib/pane_input.py,lib/screen_text.py,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-send,libexec/bosun-sessions,orchestrator/settings.json,lib/common.sh#build_launch_command,lib/common.sh#launch_running,lib/common.sh#relaunch_in_window,lib/common.sh#window_model_effort,lib/common.sh#build_model_effort_args,lib/common.sh#valid_effort,lib/common.sh#valid_advisor_model,lib/common.sh#orchestrator_extra_settings,lib/common.sh#install_read_settings,lib/common.sh#photos_read_settings,lib/common.sh#findings_read_settings,lib/common.sh#approval_record_settings,lib/common.sh#guard_hook_settings,lib/common.sh#approvals_hook_settings,lib/common.sh#repo_session_settings,lib/common.sh#worktrees_folder,lib/common.sh#signal_hook_settings,lib/common.sh#session_hook_settings,lib/common.sh#events_prompt_hook_settings,lib/common.sh#compact_hook_settings,lib/common.sh#merge_settings,lib/common.sh#*autocompact*,lib/common.sh#claude_login,lib/common.sh#paste_blocker,lib/common.sh#input_line,orchestrator/repo-window.md,lib/common.sh#repo_window_rules,orchestrator/effort.md,lib/common.sh#effort_policy_file,lib/common.sh#effort_rules'
 part prompts "Claude Code's prompts recorded: screens, keys, transcript timing" needs install paid covers 'lib/claude_state.py,lib/claude_prompts.py,lib/signals.py,lib/common.sh#signal_hook_settings,lib/pane_input.py,lib/screen_text.py,tests/fixtures/claude/prompts/**'
 part phone-answer "the phone's answers (bosun phone answer, as the relay runs it) to a real Claude's prompts, through its hook and by keys" needs install paid covers 'lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py,lib/claude_prompts.py,lib/prompt_bridge.py,lib/claude_bridge.py,libexec/bosun-phone,libexec/bosun-hook,lib/common.sh#bridge_*'
 part hand-over "a real task, from the orchestrator to the repo window, reported and a pull request opened" needs windows paid covers 'orchestrator/policy.md,orchestrator/plugin/**,orchestrator/tasks/**,lib/delegate.py,lib/delegate_attach.py,libexec/bosun-delegate,lib/hook.py,lib/ledger.py,lib/guard.py,libexec/bosun-guard,lib/common.sh#repo_slug_of_dir'
@@ -3130,6 +3192,7 @@ part update "bosun update with the agents at work: the take-stock and update pro
 part connectors "a window reaches only the MCP servers its list names, also resumed" needs windows paid covers 'lib/connectors.py,lib/connectors_claude.py,lib/connectors_codex.py,lib/claude_state.py,lib/codex_state.py,tests/sandbox/mcp_probe_server.py,libexec/bosun-refresh,libexec/bosun-trust,lib/common.sh#window_connectors,lib/common.sh#set_connector_settings,lib/common.sh#connector_settings*,lib/common.sh#resolve_connectors,lib/common.sh#lists_everything,lib/common.sh#launch_log,lib/common.sh#log_connector_lines,lib/common.sh#alert_missing_connectors,lib/common.sh#require_connector_limit,lib/common.sh#window_list'
 part plugins-windows "a repo window keeps my plugins, the orchestrator loads none of them" needs connectors paid covers 'lib/plugins.py,lib/plugins_claude.py,lib/common.sh#window_plugins,lib/common.sh#set_plugin_settings,lib/common.sh#plugin_settings*,lib/common.sh#resolve_plugins,lib/common.sh#require_plugin_limit,lib/common.sh#window_list'
 part headless "bosun's headless calls load none of my plugins: learning, the Slack watcher, the login check" needs install paid covers 'lib/plugins_claude.py,lib/learn.py,lib/learn_digest.py,lib/learn_checks.py,lib/slack_watch.py,lib/login.py,libexec/bosun-learn,libexec/bosun-slack-watch,libexec/bosun-alert,orchestrator/learn.md,orchestrator/slack-watch.md'
+part carried-waits "yesterday's bosun pr-wait runs carried into today's conversation: a real Stop signal, the restart, the hand-over" needs windows paid covers 'lib/carried_waits.py,lib/signals.py,lib/pr_wait.py,libexec/bosun-refresh,libexec/bosun-checkin'
 part adopt-facts "Codex's facts for adopting a conversation it did not start: first lines, resume, the server, settings, fork, files, screens" paid covers 'lib/codex_state.py,lib/launch/codex.sh,lib/harnesses/codex.sh'
 part off-again "uninstall: nothing of bosun stays in either agent" needs install last paid covers 'libexec/bosun-uninstall,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/agent_changes.py,lib/claude_state.py,lib/codex_state.py'
 parts_end

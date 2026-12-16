@@ -35,7 +35,7 @@ showed where that breaks:
   emptied, no "Unknown command") within `BOSUN_SEND_CONFIRM_SECONDS`, else it fails so the
   caller resends: a hand-over once merged with a `/clear` typed at the same moment and was lost.
 - The check-in loop (`bosun checkin --loop`) sends `/bosun:chores check-in` when the
-  orchestrator has been idle for 5 minutes and I have not typed in tmux recently.
+  orchestrator has been idle for 5 minutes and I have not typed in its window recently.
 - Claude Code hooks: `UserPromptSubmit` gets the prompt as JSON (`session_id`, `transcript_path`,
   `prompt`, `session_title`, ...); `Stop` and `Notification` exist too.
 - Claude Code's own peer messaging: sessions on the machine are listed by name and can
@@ -244,8 +244,13 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
   the routine lane uses the away timings: nobody reads the orchestrator's answer meanwhile. The fast
   lane keeps its own.
 - Only to an orchestrator idle for `..._MIN_IDLE_SECONDS` (60; check-ins wait 5 minutes) on today's
-  conversation, never busy or waiting, and not while I typed in tmux within
-  `BOSUN_ACTIVE_CLIENT_MINUTES`. `shell` counts as idle: the turn is over and only a background
+  conversation, never busy or waiting, and not while I typed in its window within
+  `BOSUN_ACTIVE_CLIENT_MINUTES`: tmux keeps no time of a pane's last input, so this is the last keystroke from a
+  client showing the orchestrator's window (`client_activity` of the clients whose `window_id` is its window).
+  Typing in another window holds nothing back: it once held a report for five minutes because I had answered a
+  permission prompt in a repo window, until my next prompt took it. A keystroke there that was followed by a
+  switch to another window no longer counts either: the paste cannot land in my draft then. Whether I am away
+  (above) still goes by every client. `shell` counts as idle: the turn is over and only a background
   command runs (a long reviewer wait once kept the orchestrator there for hours, and every check-in
   and event waited); the idle time counts from `statusUpdatedAt`, which is when that turn ended.
 - At most `..._MAX_PER_HOUR` (24) deliveries in any hour, a rolling hour: the next goes once the oldest of them is an
@@ -517,7 +522,7 @@ the check-in loop runs it right after review-watch, in the same background job, 
 `BOSUN_REVIEW_WATCH_MINUTES`: both are reads of my PRs on GitHub, so one timer serves both. It watches
 every open `mypr:` item whose history has a **merge run**, a `proposal-done` entry whose action is `run:
 gh pr merge ...`, and reads GitHub only through `gh pr view --json
-state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number` and, for an open PR, `gh run list
+state,mergeable,mergeStateStatus,autoMergeRequest,baseRefName,number,headRefOid,headRefName` and, for an open PR, `gh run list
 --event merge_group --created >=<day of the earliest merge run>` once per repository (`gh api` would ask
 me, since it can also write). GitHub shows no "in the queue" field: `autoMergeRequest` is empty while a
 PR is queued, as it is once the PR was dropped. So a drop is read from what it leaves, and only from the
@@ -534,8 +539,9 @@ time of the last merge run (a re-queue starts again):
 
 A drop is recorded once per merge run on the item, a `queue-dropped` history entry with `merge_at`,
 `cause`, the failed run's link, `command` (the merge to propose again, word for word), `auto_merge`
-(`on` while it still is) and `pre_approved` (until when a pre-approval covers the re-queue, if one does),
-with no state change. A pre-approval's guard check reads that record: a re-queue goes only after the last
+(`on` while it still is), `pre_approved` (until when a pre-approval covers the re-queue, if one does), for
+infrastructure `why` and `green_head` (below), and `next`, the whole next step (the event's line may be cut
+at `BOSUN_EVENTS_INLINE_CHARS`, and its pointer is to this entry), with no state change. A pre-approval's guard check reads that record: a re-queue goes only after the last
 merge run failed or left the queue ([approvals.md](approvals.md#6-approved-ahead-of-time)). With events on, it becomes a `merge-queue` event
 whose detail is the next step:
 
@@ -546,13 +552,22 @@ whose detail is the next step:
 - a conflict: `bosun delegate --update` to the PR's window to merge the base branch in (no force-push),
   resolve and re-test; once its checks are green on the new head, `bosun ledger propose '<id>' --run
   '<the same merge command>'` for me;
-- a failed run: read it; a flaky failure, propose the same merge again; a real one, the window fixes it
-  first.
+- a failed run: read it; the window fixes a real failure or re-checks a flaky one, and once it reports
+  green the same merge is proposed again;
+- a failed run whose failed jobs never got a runner (infrastructure, `lib/ci_infra.py`): nothing to fix,
+  the same merge proposed again at once (with the standing class `ci-infra-retry`, no new yes). When the
+  PR's head is still the commit its window reported CI green on, the line says so (the drop records it as
+  `green_head`) and that the window gets no update: its report still makes the PR ready, which a hand-over
+  (`delegate --update`) would undo until it reported again. The ledger's report names no commit, so the
+  watcher reads it from GitHub: the head (`headRefOid`, in the `gh pr view` it makes anyway) counts as
+  reported green when a workflow run on that commit and the PR's branch was created before the report
+  (the commit was the head by then), read with one `gh api` call for an infrastructure drop with such a
+  report only; when it cannot be read, the drop is recorded without it, as before.
 
 With auto-merge still on, a conflict needs no new proposal: once the window took the base branch and the
 checks pass, auto-merge queues the PR again, and the line says so. While a pre-approval covers the
 re-queue, the next step says to propose the same merge once the window reports green and to make the call
-with no new yes. Once a new merge proposal waits, the line says so instead. The watcher only records and raises: it
+with no new yes (after an infrastructure drop on the head the window reported green, at once). Once a new merge proposal waits, the line says so instead. The watcher only records and raises: it
 never delegates, proposes or re-queues itself. `--quiet` (the loop) prints only new drops, `--dry-run`
 records and queues nothing.
 

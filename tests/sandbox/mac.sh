@@ -8,7 +8,9 @@
 # A real, throwaway Mac: macOS in a Tart VM on this machine, for what the Docker sandbox cannot show.
 # Each run clones a base image, which takes no time and no disk, and deletes the clone afterwards.
 #   setup   pull the image (about 29 GB) and prepare the two base images: bosun-mac-new, a new Mac (no
-#           Homebrew, no Apple tools), and bosun-mac-dev, a developer's Mac (the same with Homebrew)
+#           Homebrew, no Apple tools), and bosun-mac-dev, a developer's Mac (the same with Homebrew, and the Tart
+#           Guest Agent, which shares the clipboard with a clone's window); both with macOS's automatic updates
+#           off. Run setup again to bring images made before up to date
 #   run     on a clone of the developer's Mac: this checkout's installer on the default releases (its origin
 #           has a release tag), real launchd, the console's job, `bosun quit`, an update to the next release,
 #           a real wake schedule and uninstall (tests/install_e2e.sh). --from-nothing: on the new Mac instead.
@@ -34,8 +36,12 @@
 #           live agy needs you: its login is a browser sign-in, in the desktop session. The clone boots with
 #           its window, agy is installed with Google's installer, and you are told to open Terminal there,
 #           run ~/.local/bin/agy, sign in with Google (a personal account's free quota) and quit it; the run
-#           waits up to 15 minutes for that. The orchestrator stays on Claude Code (the Anthropic key only).
-#           Your sign-in stays in the clone, which is deleted at the end; no image is ever saved
+#           waits up to 15 minutes for that (BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES=<minutes>: another wait). The
+#           orchestrator stays on Claude Code (the Anthropic key only).
+#           Your sign-in stays in the clone, which is deleted at the end; no image is ever saved.
+#           With a Gemini API key in your Keychain as BOSUN_SANDBOX_GEMINI_ITEM (bosun-sandbox-gemini), agy runs on
+#           it instead and nobody signs in (no Remote Control then: agy has none on a key), its windows on the
+#           cheapest Flash model on agy's list there, or BOSUN_SANDBOX_AGY_MODEL
 #   shell   a clone with a window, to try things as a new user would; a restart in it keeps it, and it is
 #           deleted when you leave its shell
 #   try     the same, with bosun already set up and running in it, signed in: Claude Code (and Codex with
@@ -66,6 +72,16 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 IMAGE="ghcr.io/cirruslabs/macos-golden-gate-vanilla:latest"
+# The Tart Guest Agent, which shares the clipboard between this Mac and a clone's window (tart run shares it by
+# default, but a macOS guest needs the agent running as a global LaunchAgent) and runs `tart exec`. Cirrus Labs'
+# -base images ship it, with Homebrew, gh, node, awscli and more, which a new Mac must not have: so the vanilla
+# image, and setup adds only the agent, only to the developer's Mac. Pinned: its release and the archive's SHA-256.
+GUEST_AGENT_VERSION="0.16.0"
+GUEST_AGENT_SHA256="eba1075696c9ef92fd9da6a7d66e2fcaf999f12ea313d83630dea994cfbc459d" # pragma: allowlist secret
+GUEST_AGENT_URL="https://github.com/openai/tart-guest-agent/releases/download/v$GUEST_AGENT_VERSION/tart-guest-agent-darwin-all.tar.gz"
+GUEST_AGENT="/usr/local/bin/tart-guest-agent"
+GUEST_AGENT_LABEL="org.cirruslabs.tart-guest-agent"
+GUEST_AGENT_LOG="/tmp/tart-guest-agent.log" # its plist's StandardOutPath
 NEW_MAC="bosun-mac-new"
 DEV_MAC="bosun-mac-dev"
 CLONE="bosun-mac-run-$$"
@@ -87,6 +103,7 @@ PICTURES_PIDS=""
 PICTURES_ENV=""
 ANTHROPIC_ITEM="${BOSUN_SANDBOX_ANTHROPIC_ITEM:-bosun-sandbox-anthropic}"
 OPENAI_ITEM="${BOSUN_SANDBOX_OPENAI_ITEM:-bosun-sandbox-openai}"
+GEMINI_ITEM="${BOSUN_SANDBOX_GEMINI_ITEM:-bosun-sandbox-gemini}" # live agy: a Gemini API key, so nobody signs in
 KEY_SHAPE='s/sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_*-]+/[KEY]/g'
 # Google's token shapes (agy's sign-in), and the query string of any URL, which a pairing link of agy's
 # Remote Control or a sign-in redirect would carry: masked in what comes back from the VM, as keys are.
@@ -127,16 +144,56 @@ to_vm() { # <vm> <local file> <remote path>
 
 # Without sound (--no-audio): no test needs it, and the VM's sound device waits on the Mac's audio service. Once
 # that service had restarted, every boot hung before the guest started: no IP, and nothing in tart's output.
+# The clipboard is shared only with a clone that has a window (a person at it): a run with --no-graphics gets
+# --no-clipboard, so that what you copy here never reaches a clone where a suite or a real agent runs on its own.
 boot() { # <vm> [tart run flags...]: start it and wait for ssh
-  local vm="$1" deadline=$((SECONDS + BOOT_SECONDS))
+  local vm="$1" deadline=$((SECONDS + BOOT_SECONDS)) clipboard=()
   shift
-  tart run --no-audio "$@" "$vm" >"$WORK/run.log" 2>&1 &
+  case " $* " in *" --no-graphics "*) clipboard=(--no-clipboard) ;; esac
+  tart run --no-audio ${clipboard[@]+"${clipboard[@]}"} "$@" "$vm" >"$WORK/run.log" 2>&1 &
   VM_PID=$!
   tart ip "$vm" --wait "$BOOT_SECONDS" >/dev/null 2>&1 || boot_failed "$vm got no IP address"
   until logged_in "$vm"; do
     [ "$SECONDS" -ge "$deadline" ] && boot_failed "$vm did not finish starting"
     sleep 2
   done
+  [ ${#clipboard[@]} -gt 0 ] || clipboard_up "$vm"
+}
+
+# A window's clipboard, up before a person uses it. The guest agent's clipboard part (vdagent) can fail at boot
+# ("failed to run vdagent: unexpected EOF", while the VM's clipboard channel comes up) and retries after a delay that
+# grows by half each time, up to a minute, and is never reset (v0.16.0): copy and paste could stay off for minutes.
+# Once the desktop is up the agent is restarted, so its delay starts again, and the clipboard is up when its vdagent
+# has run 10 seconds without failing; three tries, then a warning (the run goes on: the clipboard is a convenience).
+# A clone without the agent (bosun-mac-new's) is left alone.
+clipboard_up() { # <vm>
+  local try lines
+  in_vm "$1" "test -f /Library/LaunchAgents/$GUEST_AGENT_LABEL.plist" || return 0
+  for try in 1 2 3; do
+    lines="$(in_vm "$1" "cat $GUEST_AGENT_LOG 2>/dev/null | wc -l" | tr -d ' ')"
+    in_vm "$1" "launchctl kickstart -k \"gui/\$(id -u)/$GUEST_AGENT_LABEL\"" >/dev/null 2>&1 || break
+    vdagent_steady "$1" "${lines:-0}" && say "the clipboard is shared with $1's window (try $try)" && return 0
+  done
+  say "the clipboard did not come up in $1's window ($GUEST_AGENT_LOG there): copy and paste may not work"
+}
+
+# Its vdagent ran after line <lines> of the agent's log, and 10 seconds later no later vdagent line (a failure) came.
+vdagent_steady() { # <vm> <lines>
+  local deadline=$((SECONDS + 45)) last
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    last="$(last_vdagent_line "$@")"
+    case "$last" in
+      *'running vdagent'*)
+        sleep 10
+        [ "$(last_vdagent_line "$@")" = "$last" ] && return 0
+        ;;
+    esac
+    sleep 3
+  done
+  return 1
+}
+last_vdagent_line() { # <vm> <lines>
+  in_vm "$1" "tail -n +$(($2 + 1)) $GUEST_AGENT_LOG 2>/dev/null | grep vdagent | tail -1"
 }
 boot_failed() { # <message>: what tart run printed (the cleanup deletes it), then the message
   [ -s "$WORK/run.log" ] && say "tart run printed:" && tail -20 "$WORK/run.log" >&2
@@ -157,6 +214,11 @@ stop() { # <vm>
 
 need_tart() {
   command -v tart >/dev/null || die "needs Tart: brew install openai/tools/tart"
+  # The help read whole first: grep -q stops reading at its match, and under pipefail tart's SIGPIPE fails the pipe.
+  case "$(tart run --help 2>/dev/null)" in
+    *--no-clipboard*) ;;
+    *) die "needs a newer Tart (with run --no-clipboard): brew upgrade tart" ;;
+  esac
 }
 
 # ---- which parts a run runs (tools/vm_select.py; see the header) ----
@@ -238,6 +300,7 @@ setup() {
     in_vm "$NEW_MAC" 'sudo touch /etc/bosun-sandbox' || die "could not mark the image"
     stop "$NEW_MAC"
   fi
+  image_current "$NEW_MAC" # before the developer's Mac is cloned from it, whose Homebrew boot outlasts 5 minutes
   if ! tart get "$DEV_MAC" >/dev/null 2>&1; then
     say "preparing $DEV_MAC: Homebrew and Apple's tools, a few minutes"
     tart clone "$NEW_MAC" "$DEV_MAC"
@@ -247,7 +310,98 @@ setup() {
       die "Homebrew did not install"
     stop "$DEV_MAC"
   fi
+  image_current "$DEV_MAC" --guest-agent
   say "ready: $NEW_MAC, $DEV_MAC"
+}
+
+# What every base image has, also one made before: macOS's automatic updates off, and on the developer's Mac the
+# guest agent. Booted to look and change what is missing, then shut down.
+image_current() { # <vm> [--guest-agent]
+  boot "$1" --no-graphics
+  updates_off "$1" || die "could not turn macOS's automatic updates off in $1"
+  [ "${2:-}" = "--guest-agent" ] && guest_agent_on "$1"
+  stop "$1"
+}
+
+# A clone that runs for a while (an app run, a live run) found the update the vanilla image offers (macOS 27.2.1
+# for its 27.2) and downloaded it: about 4 GB into /System/Library/AssetsV2 some 5 minutes after boot, which filled
+# the clone's own 50 GB disk (10 GB free) in the app suite and ended its reboot part with "No space left on
+# device". Turned off as System Settings' Automatic Updates does, which nothing bosun does depends on. The keys
+# are read at boot: a clone of the image has them from its start.
+SOFTWARE_UPDATE_KEYS="AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall CriticalUpdateInstall"
+updates_off() { # <vm>, booted
+  local prefs=/Library/Preferences/com.apple.SoftwareUpdate key
+  for key in $SOFTWARE_UPDATE_KEYS; do
+    in_vm "$1" "sudo defaults write $prefs $key -bool false" || return 1
+  done
+  in_vm "$1" "sudo defaults write /Library/Preferences/com.apple.commerce AutoUpdate -bool false" &&
+    [ "$(in_vm "$1" "sudo defaults read $prefs AutomaticDownload")" = 0 ] &&
+    say "$1: macOS's automatic updates are off"
+}
+
+# The guest agent on <vm> (see GUEST_AGENT_VERSION), booted: installed when it is not this version, then checked
+# running in the desktop session's launchd domain. In a clone booted with --no-clipboard its log gets "failed to
+# initialize vdagent" at a growing interval, up to a minute: expected (about 17 KB in an app run), its RPC part (tart
+# exec) runs all the same.
+guest_agent_on() { # <vm>
+  if in_vm "$1" "test -f /Library/LaunchAgents/$GUEST_AGENT_LABEL.plist && $GUEST_AGENT --version 2>&1 | grep -qF $GUEST_AGENT_VERSION"; then
+    say "$1 has the Tart Guest Agent $GUEST_AGENT_VERSION"
+  else
+    say "adding the Tart Guest Agent $GUEST_AGENT_VERSION to $1 (the clipboard between this Mac and a clone's window)"
+    install_guest_agent "$1" || die "the Tart Guest Agent did not install in $1"
+  fi
+  in_vm "$1" "launchctl print \"gui/\$(id -u)/$GUEST_AGENT_LABEL\" | grep -q 'state = running'" ||
+    die "the Tart Guest Agent is not running in $1 (its log: $GUEST_AGENT_LOG there)"
+}
+
+# The release's archive, checked against its pinned SHA-256 here, its program root's in /usr/local/bin (not
+# Homebrew's folder, which is the Mac's own Homebrew's), and Cirrus Labs' LaunchAgent for it (their images' plist,
+# data/tart-guest-agent.plist in cirruslabs/macos-image-templates, with that path): --run-agent, the clipboard
+# and `tart exec`. Not their daemon, which only grows a disk whose recovery partition was removed.
+install_guest_agent() { # <vm>, booted
+  local plist="/Library/LaunchAgents/$GUEST_AGENT_LABEL.plist"
+  curl -fsSL -o "$WORK/guest-agent.tgz" "$GUEST_AGENT_URL" || return 1
+  [ "$(shasum -a 256 "$WORK/guest-agent.tgz" | cut -d' ' -f1)" = "$GUEST_AGENT_SHA256" ] ||
+    { say "the Tart Guest Agent's archive is not the one pinned (GUEST_AGENT_SHA256)" && return 1; }
+  tar -xzf "$WORK/guest-agent.tgz" -C "$WORK" tart-guest-agent || return 1
+  guest_agent_plist >"$WORK/guest-agent.plist"
+  to_vm "$1" "$WORK/tart-guest-agent" tart-guest-agent && to_vm "$1" "$WORK/guest-agent.plist" guest-agent.plist &&
+    in_vm "$1" "sudo mkdir -p ${GUEST_AGENT%/*} && sudo install -o root -g wheel -m 755 tart-guest-agent $GUEST_AGENT &&
+      sudo install -o root -g wheel -m 644 guest-agent.plist $plist && rm tart-guest-agent guest-agent.plist &&
+      { launchctl bootout \"gui/\$(id -u)/$GUEST_AGENT_LABEL\" 2>/dev/null; launchctl bootstrap \"gui/\$(id -u)\" $plist; }"
+}
+
+guest_agent_plist() {
+  cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$GUEST_AGENT_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$GUEST_AGENT</string>
+    <string>--run-agent</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/bin:/usr/bin:/usr/sbin:/usr/local/bin:/opt/homebrew/bin</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>/Users/admin</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>$GUEST_AGENT_LOG</string>
+  <key>StandardErrorPath</key>
+  <string>$GUEST_AGENT_LOG</string>
+</dict>
+</plist>
+PLIST
 }
 
 # This checkout as it is now, also what is not committed, as a git bundle a new Mac can clone. A
@@ -492,14 +646,55 @@ keys_into_vm() { # <agent>
     cat >~/.config/sandbox/anthropic-key
     printf "{\"apiKeyHelper\": \"cat %s/.config/sandbox/anthropic-key\"}\n" "$HOME" >~/.claude/settings.json' ||
     die "could not put the Anthropic key in the VM"
+  [ "$1" != "agy" ] || ! agy_on_key || gemini_key_into_vm
   [ "$1" = "codex" ] || return 0
   security find-generic-password -s "$OPENAI_ITEM" -w | in_vm "$CLONE" '/opt/homebrew/bin/codex login --with-api-key >/dev/null 2>&1' ||
     die "could not log Codex in"
 }
 
+# live agy on a Gemini API key, when the Keychain has one as GEMINI_ITEM: agy's own way to run with no sign-in
+# (modelProvider "gemini" in its settings.json, GEMINI_API_KEY in the environment; its changelog). The key goes
+# into a file only the VM's user can read, and every zsh there (ssh's, and the windows' login shells) exports it.
+agy_on_key() { security find-generic-password -s "$GEMINI_ITEM" >/dev/null 2>&1; }
+gemini_key_into_vm() {
+  # shellcheck disable=SC2016 # expands in the VM
+  security find-generic-password -s "$GEMINI_ITEM" -w | in_vm "$CLONE" 'umask 077; mkdir -p ~/.config/sandbox ~/.gemini/antigravity-cli
+    cat >~/.config/sandbox/gemini-key
+    printf "%s\n" "[ -r ~/.config/sandbox/gemini-key ] && export GEMINI_API_KEY=\"\$(cat ~/.config/sandbox/gemini-key)\"" >>~/.zshenv
+    f=~/.gemini/antigravity-cli/settings.json
+    [ -s "$f" ] || echo "{}" >"$f"
+    /usr/bin/python3 -c "import json, sys; p = sys.argv[1]; s = json.load(open(p)); s[\"modelProvider\"] = \"gemini\"; json.dump(s, open(p, \"w\"))" "$f"' ||
+    die "could not put the Gemini key in the VM"
+}
+agy_vm_env() { # what live_agy.sh is told of it: on the key, and a model to run on there other than its Flash choice
+  if agy_on_key; then printf ' E2E_AGY_KEY=1'; fi
+  if [ -n "${BOSUN_SANDBOX_AGY_MODEL:-}" ]; then printf ' E2E_AGY_MODEL=%q' "$BOSUN_SANDBOX_AGY_MODEL"; fi
+  case "${BOSUN_SANDBOX_AGY_ONLY:-}" in
+    '') ;;
+    answers) printf ' E2E_AGY_ONLY=answers' ;;
+    *) die "BOSUN_SANDBOX_AGY_ONLY is answers (the probe of agy's hook answers alone) or unset" ;;
+  esac
+}
+sign_in_minutes() { # how long live agy waits for the person's sign-in: BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES, 15
+  local minutes="${BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES:-15}"
+  case "$minutes" in '' | *[!0-9]* | 0) die "BOSUN_SANDBOX_AGY_SIGN_IN_MINUTES is a number of minutes, not '$minutes'" ;; esac
+  printf '%s' "$minutes"
+}
+
 in_vm_masked() { # <live.sh step> <agent> [model]; VM_ENV: what goes before it (vm_env, for `go`)
   in_vm "$CLONE" "${VM_ENV:-}${VM_ENV:+ }BOSUN_BRANCH=$TREE_BRANCH e2e/tests/sandbox/live.sh $*" </dev/null | sed -l -E -e "$KEY_SHAPE" -e "$TOKEN_SHAPE"
   return "${PIPESTATUS[0]}"
+}
+
+boot_for() { # <agent>: a clone with a window only for a person's sign-in to agy (the desktop session is there either way)
+  if [ "$1" = "agy" ] && agy_on_key; then
+    say "Antigravity runs on the Gemini API key in your Keychain as $GEMINI_ITEM: nobody signs in"
+  elif [ "$1" = "agy" ]; then
+    say "a window opens with the clone: you will be asked to sign in to Antigravity in it, in a few minutes"
+    boot "$CLONE"
+    return
+  fi
+  boot "$CLONE" --no-graphics
 }
 
 live() { # [claude|codex|agy]
@@ -520,18 +715,14 @@ live() { # [claude|codex|agy]
   [ "$agent" = "codex" ] && need_key "$OPENAI_ITEM"
   prepare_clone "$DEV_MAC"
   say "booting a clone of $DEV_MAC, for real $agent"
-  if [ "$agent" = "agy" ]; then # a person signs in to it in the desktop session, so the VM has its window
-    say "a window opens with the clone: you will be asked to sign in to Antigravity in it, in a few minutes"
-    boot "$CLONE"
-  else
-    boot "$CLONE" --no-graphics
-  fi
+  boot_for "$agent"
   copy_checkout
   in_vm_masked prepare "$agent" || die "preparing it failed"
   # The keys first: a failure of theirs, or a Keychain prompt on this Mac, never comes after the sign-in.
   keys_into_vm "$agent"
-  [ "$agent" = "agy" ] && { in_vm_masked login agy || die "the sign-in to Antigravity did not finish"; }
-  VM_ENV="$(vm_env)" in_vm_masked go "$agent" "${BOSUN_SANDBOX_CODEX_MODEL:-}"
+  [ "$agent" = "agy" ] && { VM_ENV="E2E_AGY_SIGN_IN_MINUTES=$(sign_in_minutes)$(agy_vm_env)" in_vm_masked login agy ||
+    die "the sign-in to Antigravity did not finish"; }
+  VM_ENV="$(vm_env)$(agy_vm_env)" in_vm_masked go "$agent" "${BOSUN_SANDBOX_CODEX_MODEL:-}"
 }
 
 # A clone with its window, and your shell in it, until you leave it. A restart in the clone (to try Open at Login,

@@ -8,12 +8,14 @@ acme's invoice exporter."""
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +43,8 @@ CREATED = "2026-01-05T08:00:00+00:00"
 MERGE_RUN = "2026-01-05T10:00:00+00:00"
 MERGE_AGAIN = "2026-01-05T12:00:00+00:00"
 QUEUE = "gh-readonly-queue/main/pr-102-"
+HEAD = "c0ffee0000000000000000000000000000000001"
+BRANCH = "footer-fix"
 RUN_URL = "https://github.com/acme/exporter/actions/runs/1"
 NEW_RUN_URL = "https://github.com/acme/exporter/actions/runs/2"
 
@@ -62,6 +66,7 @@ def pr(
     state: str = "OPEN",
     auto: bool = False,
     number: int = 102,
+    head: str = HEAD,
 ) -> dict[str, Any]:
     return {
         "state": state,
@@ -70,6 +75,8 @@ def pr(
         "autoMergeRequest": {"mergeMethod": "SQUASH"} if auto else None,
         "baseRefName": "main",
         "number": number,
+        "headRefOid": head,
+        "headRefName": BRANCH,
     }
 
 
@@ -100,23 +107,48 @@ def entry(added: str = "", queued: bool = False) -> str:
     return "".join(json.dumps({"event": e, "created_at": at}) + "\n" for e, at in events)
 
 
+def job(name: str, conclusion: str, runner: int = 7, steps: int = 4) -> dict[str, Any]:
+    """A job as GitHub's actions/runs/<id>/jobs lists it (the fields bosun reads)."""
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "runner_id": runner,
+        "steps": [{"number": n} for n in range(steps)],
+    }
+
+
+TEST_FAILED = {"jobs": [job("lint", "success"), job("test", "failure")]}
+NO_RUNNER = {"jobs": [job("lint", "success"), job("smoke (macos)", "cancelled", runner=0, steps=0)]}
+
+
+def head_runs(*created: str, branch: str = BRANCH) -> dict[str, Any]:
+    """GitHub's actions/runs?head_sha=<sha> answer: a run on <branch> created at each of <created>."""
+    return {"workflow_runs": [{"head_branch": branch, "created_at": at} for at in created]}
+
+
 def number_of(args: list[str]) -> int:
     return int(args[1].split("/issues/", 1)[1].split("/", 1)[0])
 
 
 class FakeGh:
     """gh pr view answers from <prs> by URL (a string: gh fails with it), gh run list with <runs>, gh api
-    with each PR's merge-queue events from <entries> by number (none: never queued)."""
+    with each PR's merge-queue events from <entries> by number (none: never queued), a run's jobs from
+    <jobs> by run id (none: a test failed; a string: gh fails with it), and a commit's workflow runs from
+    <heads> by sha (none: no run; a string: gh fails with it)."""
 
     def __init__(
         self,
         prs: dict[str, dict[str, Any] | str],
         runs: list[dict[str, str]] | None = None,
         entries: dict[int, str] | None = None,
+        jobs: dict[str, dict[str, Any] | str] | None = None,
+        heads: dict[str, dict[str, Any] | str] | None = None,
     ) -> None:
         self.prs = prs
         self.runs = runs or []
         self.entries = entries or {}
+        self.jobs = jobs or {}
+        self.heads = heads or {}
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str], seconds: float) -> str:
@@ -128,9 +160,22 @@ class FakeGh:
             return json.dumps(found)
         if args[:2] == ["run", "list"]:
             return json.dumps(self.runs)
-        if args[0] == "api" and "/issues/" in args[1]:
-            return self.entries.get(number_of(args), entry())
+        if args[0] == "api":
+            return self.api(args)
         raise AssertionError(f"unexpected gh {args}")
+
+    def api(self, args: list[str]) -> str:
+        if "/issues/" in args[1]:
+            return self.entries.get(number_of(args), entry())
+        if "/jobs?" in args[1]:
+            found = self.jobs.get(args[1].split("/runs/", 1)[1].split("/", 1)[0], TEST_FAILED)
+        elif "/actions/runs?head_sha=" in args[1]:
+            found = self.heads.get(args[1].split("head_sha=", 1)[1].split("&", 1)[0], head_runs())
+        else:
+            raise AssertionError(f"unexpected gh {args}")
+        if isinstance(found, str):
+            raise queue_watch.QueueWatchError(found)
+        return json.dumps(found)
 
 
 class QueueWatchTest(unittest.TestCase):
@@ -199,8 +244,141 @@ class QueueWatchTest(unittest.TestCase):
         runs = [group_run("2026-01-05T10:05:00Z", "failure"), group_run("2026-01-05T10:05:01Z", "success")]
         lines = self.watch(FakeGh({PR_URL: pr()}, runs))
         self.assertIn(f"its merge-queue run failed ({RUN_URL})", lines[0])
-        self.assertIn("a flaky failure: bosun ledger propose", lines[0])
+        self.assertIn(
+            "to fix a real failure or re-check a flaky one; once it reports green, bosun ledger", lines[0]
+        )
         self.assertEqual(self.dropped()[0]["run"], RUN_URL)
+
+    def test_a_queue_run_no_runner_picked_up_is_an_infrastructure_drop(self) -> None:
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        lines = self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER}))
+        self.assertIn(
+            "failed for infrastructure (no runner picked up smoke (macos)), which took it out", lines[0]
+        )
+        propose = f"bosun ledger propose '{PR}' --run '{MERGE}'"
+        self.assertIn(f"no fault of the change, so nothing to fix: {propose} for my approval", lines[0])
+        self.assertNotIn("ci-infra-retry", lines[0])
+        [entry] = self.dropped()
+        self.assertEqual((entry["cause"], entry["run"]), (queue_watch.INFRA, RUN_URL))
+        self.assertEqual(entry["why"], "no runner picked up smoke (macos)")
+
+    def test_with_ci_infra_retry_on_the_next_step_makes_the_call(self) -> None:
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        with mock.patch.dict(os.environ, {"BOSUN_STANDING_CLASSES": "pr-housekeeping ci-infra-retry"}):
+            lines = self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER}))
+        self.assertIn(
+            f"--run '{MERGE}' and make the call: the standing class ci-infra-retry covers the re-queue",
+            lines[0],
+        )
+
+    def reported_green(self, moment: str = "2026-01-05T09:30:00+00:00", ci: str = "green") -> None:
+        """Its window's report after its hand-over: CI <ci> with nothing open."""
+        with at(moment):
+            run("report", PR, "--summary", "pushed the footer fix", "--ci", ci)
+
+    def infra_drop(self, **heads: dict[str, Any] | str) -> tuple[list[str], FakeGh]:
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        gh = FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER}, heads=heads or None)
+        return self.watch(gh), gh
+
+    def test_an_infrastructure_drop_on_the_head_its_window_reported_green_needs_no_update(self) -> None:
+        """The window's green report came after the head was pushed (its first run on the branch): the
+        report is on this head, so the re-queue needs nothing of the window."""
+        self.reported_green()
+        lines, gh = self.infra_drop(**{HEAD: head_runs("2026-01-05T09:12:00Z", "2026-01-05T09:00:00Z")})
+        self.assertIn(
+            f"next: nothing to fix, and {queue_watch.STILL_GREEN}: bosun ledger propose '{PR}'", lines[0]
+        )
+        self.assertNotIn("delegate --update", lines[0])
+        [entry] = self.dropped()
+        self.assertEqual((entry["cause"], entry["green_head"]), (queue_watch.INFRA, HEAD))
+        [call] = [c for c in gh.calls if "head_sha=" in c[1]]
+        self.assertEqual(call, ["api", f"repos/acme/exporter/actions/runs?head_sha={HEAD}&per_page=100"])
+        self.assertEqual(entry["next"], lines[0].split("\n  next: ", 1)[1])  # whole, where the event's is cut
+        [event] = self.queued()
+        self.assertIn(queue_watch.STILL_GREEN, event.detail)
+
+    def test_the_green_infrastructure_line_fits_the_event_s_inline_length(self) -> None:
+        """At the default BOSUN_EVENTS_INLINE_CHARS (600), with a run id, three shards and a pre-approval or
+        the standing class as long as the drops that led here: the event's line is not cut (a longer one is,
+        and its whole next step is on the entry: test_an_infrastructure_drop_on_the_head_...)."""
+        url = "https://github.com/acme/exporter-api/pull/1234"
+        merge = f"gh pr merge {url} --squash --auto"
+        w = queue_watch.Watched(
+            "mypr:acme/exporter-api#1234", url, "approved", "invoice-exporter",
+            "2026-01-05T10:00:00+00:00", merge, False, green_at="2026-01-05T09:30:00+00:00",
+        )  # fmt: skip
+        why = "no runner picked up smoke (3 of 3), smoke (1 of 3), smoke (2 of 3)"
+        run_url = "https://github.com/acme/exporter-api/actions/runs/49397313525"
+        drop = queue_watch.Drop(w, queue_watch.INFRA, run_url, "main", False, True, why, green_head=HEAD)
+        render = event_summary.Render(inline_chars=600, max_lines=10)
+        for watched in (
+            w,
+            replace(w, pre_approved="2026-01-06T10:00:00+00:00"),
+            replace(w, infra_retry=True),
+        ):
+            with self.subTest(watched=watched):
+                one = replace(drop, watched=watched)
+                detail = f"next: {queue_watch.next_step(one)}"
+                event = event_model.new_event(
+                    queue_watch.EVENT, item=w.item_id, summary=one.summary, detail=detail
+                )
+                self.assertNotIn("(cut;", event_summary.compose([event], render))
+
+    def test_a_head_pushed_after_the_green_report_is_not_still_green(self) -> None:
+        self.reported_green()
+        lines, _ = self.infra_drop(**{HEAD: head_runs("2026-01-05T09:45:00Z")})
+        self.assertNotIn("green_head", self.dropped()[0])
+        self.assertNotIn(queue_watch.STILL_GREEN, lines[0])
+
+    def test_runs_of_the_commit_on_another_branch_do_not_count(self) -> None:
+        self.reported_green()
+        self.infra_drop(**{HEAD: head_runs("2026-01-05T09:00:00Z", branch="main")})
+        self.assertNotIn("green_head", self.dropped()[0])
+
+    def test_without_a_report_since_the_hand_over_the_head_is_not_read(self) -> None:
+        lines, gh = self.infra_drop()
+        self.assertNotIn("green_head", self.dropped()[0])
+        self.assertFalse([c for c in gh.calls if "head_sha=" in c[1]])
+        self.assertIn("no fault of the change, so nothing to fix: bosun ledger propose", lines[0])
+
+    def test_a_red_report_is_no_green_one(self) -> None:
+        self.reported_green(ci="red")
+        _, gh = self.infra_drop(**{HEAD: head_runs("2026-01-05T09:00:00Z")})
+        self.assertNotIn("green_head", self.dropped()[0])
+        self.assertFalse([c for c in gh.calls if "head_sha=" in c[1]])
+
+    def test_an_unreadable_head_leaves_the_infrastructure_drop_as_it_was(self) -> None:
+        self.reported_green()
+        lines, _ = self.infra_drop(**{HEAD: "HTTP 502"})
+        [entry] = self.dropped()
+        self.assertEqual(entry["cause"], queue_watch.INFRA)
+        self.assertNotIn("green_head", entry)
+        self.assertEqual(len(lines), 1)  # no warning: the drop stands
+
+    def test_a_real_failure_on_the_reported_head_is_no_green_one(self) -> None:
+        self.reported_green()
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        heads: dict[str, dict[str, Any] | str] = {HEAD: head_runs("2026-01-05T09:00:00Z")}
+        self.watch(FakeGh({PR_URL: pr()}, runs, heads=heads))
+        self.assertEqual(self.dropped()[0]["cause"], queue_watch.FAILED_RUN)
+        self.assertNotIn("green_head", self.dropped()[0])
+
+    def test_a_group_with_one_real_failure_is_no_infrastructure_drop(self) -> None:
+        second = "https://github.com/acme/exporter/actions/runs/3"
+        runs = [
+            group_run("2026-01-05T10:05:00Z", "failure"),
+            group_run("2026-01-05T10:05:01Z", "failure", url=second),
+        ]
+        self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER, "3": TEST_FAILED}))
+        self.assertEqual(self.dropped()[0]["cause"], queue_watch.FAILED_RUN)
+        self.assertNotIn("why", self.dropped()[0])
+
+    def test_unreadable_jobs_leave_a_failed_run(self) -> None:
+        """A failed queue run whose jobs gh cannot read is recorded as a failed run, never lost."""
+        runs = [group_run("2026-01-05T10:05:00Z", "failure")]
+        self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": "gh api failed: HTTP 502"}))
+        self.assertEqual(self.dropped()[0]["cause"], queue_watch.FAILED_RUN)
 
     def test_a_group_from_before_the_merge_run_does_not_count(self) -> None:
         """A failure that an earlier drop already raised says nothing about the merge run after it."""

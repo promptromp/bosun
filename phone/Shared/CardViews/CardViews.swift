@@ -41,11 +41,11 @@ struct LockScreenCard: View {
         KnotLabel(header).font(.caption).lineLimit(1)
         Spacer()
         RequestTime(state: state)
-        PhaseChip(phase: state.state, unsent: state.unsent)
+        PhaseChip(phase: state.state, unsent: state.unsent, elsewhere: state.elsewhere)
       }
       Text(state.title).font(BosunType.cardTitle).lineLimit(1)
       if state.state == .answered {
-        Text(AnswerUnsent.cardLine(state.answer, unsent: state.unsent)).font(.subheadline).lineLimit(1)
+        Text(CardHandled.answerLine(state)).font(.subheadline).lineLimit(1)
           .accessibilityIdentifier("card-answer")
         CardMoreRow(state: state)
       } else if let label = state.recommendedLabel, state.state == .waiting {
@@ -182,15 +182,23 @@ struct PhaseChip: View {
   /// Answered, the answer not sent yet (`CardState.unsent`): amber, "not sent", since it still needs the phone to
   /// get through.
   var unsent = false
+  /// Handled somewhere else (`CardState.elsewhere`): "handled", in the answered colors.
+  var elsewhere = false
 
   var body: some View {
-    Text(phase == .answered && unsent ? "not sent" : phase.rawValue)
+    Text(label)
       .font(.caption2.bold())
       .lineLimit(1)
       .fixedSize()
       .padding(.horizontal, 6).padding(.vertical, 2)
       .foregroundStyle(text)
       .background(ground.opacity(0.22), in: Capsule())
+  }
+
+  private var label: String {
+    guard phase == .answered else { return phase.rawValue }
+    if elsewhere { return "handled" }
+    return unsent ? "not sent" : phase.rawValue
   }
 
   /// Amber while it waits on you, teal once answered, quiet when idle (the card is navy in both appearances).

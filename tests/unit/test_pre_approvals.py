@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -117,6 +118,32 @@ class RecordTest(PreApprovalTestCase):
                 with self.assertRaisesRegex(ledger.LedgerError, "does not count as my pre-approval"):
                     run("pre-approve", PR, OTHER_PR, "--quote", quote)
         self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
+
+    def test_recorded_at_once_when_my_words_name_each_pr_by_its_number(self) -> None:
+        said = "pre approve 102 and #103"
+        self.answered(SHOWN.replace(PR, "the VAT one").replace(OTHER_PR, "the CSV one"), said)
+        out = run("pre-approve", PR, OTHER_PR, "--quote", said)
+        self.assertIn(f"pre-approved merge on {PR}, {OTHER_PR}", out)
+        for item_id in (PR, OTHER_PR):
+            self.assertEqual(self.item(item_id)["history"][-1]["note"], said)
+
+    def test_refused_when_my_words_leave_a_pr_unnamed(self) -> None:
+        for said in ("pre approve 102", "pre approve 1020 and 103", "pre approve v102 and 103"):
+            with self.subTest(said=said):
+                self.transcript.write_text("")
+                self.answered("Two PRs are open. Re-queue them once green?", said)
+                with self.assertRaisesRegex(ledger.LedgerError, "its number will do"):
+                    run("pre-approve", PR, OTHER_PR, "--quote", said)
+        self.assertEqual(run("pre-approvals"), "no pre-approval holds now")
+
+    def test_names_pr_by_id_url_or_number_alone(self) -> None:
+        for words in (PR, PR_URL, "102", "#102", "PR 102, please", "(102)", "102.", "102 and 103"):
+            with self.subTest(words=words):
+                self.assertTrue(approvals.names_pr(words, PR))
+        counts = ("102 runs", "102 times", "for 102h", "102 hours", "102 days", "102 min", "102:00", "1:102")
+        for words in ("1020", "v102", "2102", "102-b", "pull/1020", "acme/other#102x", *counts):
+            with self.subTest(words=words):
+                self.assertFalse(approvals.names_pr(words, PR))
 
     def test_verified_when_recording_takes_into_the_next_second(self) -> None:
         later = (datetime.now(UTC) + timedelta(seconds=1)).isoformat(timespec="seconds")
@@ -273,6 +300,35 @@ class QueueWatchStepTest(PreApprovalTestCase):
         self.assertIn(
             "re-check a flaky one and report; once it reports CI green", queue_watch.next_step(failed)
         )
+
+    def test_a_re_proposal_after_an_infrastructure_drop_on_the_green_head_goes_now(self) -> None:
+        """Pre-approved and proposed again: on the head its window reported green, the call goes now and the
+        window gets no update (a hand-over would make the guard wait for another report)."""
+        self.grant()
+        w = replace(self.watched(), reproposed=True, green_at="2026-01-05T09:30:00+00:00")
+        infra = queue_watch.Drop(w, queue_watch.INFRA, "https://example.com/run/1", "main", auto_merge=False)
+        self.assertIn("once its window reports CI green on the new head", queue_watch.next_step(infra))
+        step = queue_watch.next_step(replace(infra, green_head="c0ffee" * 7))
+        self.assertIn(f"make the call now ({queue_watch.STILL_GREEN})", step)
+        self.assertNotIn("delegate --update", step)
+
+    def test_before_the_re_proposal_the_step_on_the_green_head_proposes_and_calls(self) -> None:
+        self.grant()
+        w = replace(self.watched(), green_at="2026-01-05T09:30:00+00:00")
+        infra = queue_watch.Drop(
+            w,
+            queue_watch.INFRA,
+            "https://example.com/run/1",
+            "main",
+            auto_merge=False,
+            green_head="c0ffee" * 7,
+        )
+        step = queue_watch.next_step(infra)
+        self.assertTrue(
+            step.startswith(f"nothing to fix, and {queue_watch.STILL_GREEN}: bosun ledger propose")
+        )
+        self.assertIn("make the call: a pre-approval covers the re-queue until", step)
+        self.assertNotIn("delegate --update", step)
 
     def test_without_one_it_asks_for_my_approval(self) -> None:
         w = self.watched()

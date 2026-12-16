@@ -38,6 +38,21 @@
         "start": "09:00",
         "startAtLogin": true
       },
+      "settled": [
+        {
+          "answer": "6b: total first, round once",
+          "ask": "decision:ffbaa9376694b337750ccbff99b59196:3c3a43b94b3b6902",
+          "at": "2026-12-04T09:21:00Z",
+          "choice": true,
+          "where": "mac"
+        },
+        {
+          "answer": "Rejected",
+          "ask": "proposal:79009fc88d4b0f5a2691dd3cec9b5a2d:bd8fd49b6242bfdb",
+          "at": "2026-12-04T09:24:30Z",
+          "where": "phone"
+        }
+      ],
       "since": "2026-12-04T08:00:00Z",
       "version": 1,
       "windows": []

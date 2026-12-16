@@ -26,6 +26,7 @@ import keep_awake
 import menu_status
 import menu_status_live
 import quit_state
+import setup_waits
 import update_state
 import watchdog
 from console_live import LiveError
@@ -410,6 +411,23 @@ class StateTestCase(unittest.TestCase):
         until = datetime.fromisoformat(out["keep_awake"]["until"])
         self.assertEqual(until.astimezone().replace(tzinfo=None), NOW.replace(hour=20, minute=5))
 
+    def test_a_sign_in_that_waits_for_you_is_a_line_and_a_field_and_sets_no_level(self) -> None:
+        wait = setup_waits.SetupWait("the AWS SSO login for SSO session corp", NOW.replace(hour=10, minute=5))
+        out = snap(windows=[window("orch")], setup_wait=wait)
+        self.assertIn(
+            "Setup waits for you: the AWS SSO login for SSO session corp, until 10:05", out["detail"]
+        )
+        self.assertEqual(out["setup_waits"]["what"], "the AWS SSO login for SSO session corp")
+        until = datetime.fromisoformat(out["setup_waits"]["until"])
+        self.assertEqual(until.astimezone().replace(tzinfo=None), NOW.replace(hour=10, minute=5))
+        self.assertEqual(out["level"], "ok")
+
+    def test_nothing_waiting_in_setup_is_null_and_no_line(self) -> None:
+        out = snap(windows=[window("orch")])
+        self.assertIsNone(out["setup_waits"])
+        self.assertFalse(any(line.startswith("Setup waits") for line in out["detail"]))
+        self.assertIsNone(menu_status.failure("x")["setup_waits"])
+
     def test_one_window_waiting_is_said_by_name(self) -> None:
         out = snap(windows=[window("orch"), window("exporter", "waiting")])
         self.assertEqual(out["detail"][1], "exporter is waiting for you")
@@ -601,6 +619,7 @@ KEYS = [
     "keep_awake_until",
     "stopped",
     "schedule",
+    "setup_waits",
     "update",
     "console",
     "problems",

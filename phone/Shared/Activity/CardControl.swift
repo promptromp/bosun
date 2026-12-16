@@ -262,22 +262,30 @@ enum CardControl {
     await refreshReporting(path: path, fetch: fetch, resume: resume).detail
   }
 
-  /// For a card button: nil to act on the press, else why not (and the card is moved to
-  /// what is current). A newer ask from the card's deployment, or an answered ask, or a
-  /// card that has moved on since it was drawn, makes the press stale.
-  static func staleness(askId: String, known: [Ask]) async -> String? {
+  /// For a card button: nil to act on the press, else why not, with the card moved to what is current, so that a
+  /// tap is never silent (task:2026-12-14/yfcxr4). A request that has left Waiting (answered at the Mac, dismissed,
+  /// expired: `CardHandled`) shows where it went; a newer ask from the card's deployment, or one this phone answered,
+  /// or a card that has moved on since it was drawn, makes the press stale too.
+  static func staleness(askId: String, deployment: String, known: [Ask]) async -> String? {
     await CardGate.shared.run {
       let answered = answeredMap()
-      // No live card (a button on an ended card still on the Lock Screen): refuse only
-      // an ask this phone already answered.
-      guard let liveCard = live() else { return answered[askId] == nil ? nil : "reason=answered card=none" }
+      // No live card (a button on an ended card still on the Lock Screen, which can no longer change): refuse an ask
+      // this phone already answered, or one its Mac closed, which bosun would no longer take.
+      guard let liveCard = live() else {
+        return endedCard(askId: askId, deployment: deployment, answered: answered)
+      }
       let card = state(liveCard)
-      guard card.askId == askId else { return "reason=card-moved card=\(card.askId)" }
+      guard card.askId == askId else {
+        // Drawn before the card moved on: draw what it shows now, in case iOS still shows the older one.
+        await redraw(liveCard, card)
+        return "reason=card-moved card=\(card.askId)"
+      }
+      if answered[askId] == nil, let gone = await handledElsewhere(liveCard, card, known: known) {
+        return gone
+      }
       switch CardFreshness.check(card, known: known, answered: Set(answered.keys), sameDeployment: true) {
       case .fresh:
-        // An ask that has left Waiting (dismissed, closed by its Mac, expired) is no longer the one to act on.
-        return WaitingSet.isGone(askId: askId, deployment: card.deployment, sentAt: card.sentAt)
-          ? "reason=not-waiting" : nil
+        return nil
       case .answered:
         if card.state != .answered {
           await set(
@@ -285,6 +293,8 @@ enum CardControl {
             card.answered(
               answered[askId] ?? "answered", by: "button-stale", at: Date(),
               more: CardPlan.more(for: card, known: known)))
+        } else {
+          await redraw(liveCard, card)
         }
         return "reason=answered"
       case .newer(let ask):
@@ -297,6 +307,40 @@ enum CardControl {
         return "reason=newer newest=\(ask.askId)"
       }
     }
+  }
+
+  /// The press's refusal for a button on an ended card: this phone answered the ask, or its Mac closed it.
+  private static func endedCard(askId: String, deployment: String, answered: [String: String]) -> String? {
+    if answered[askId] != nil { return "reason=answered card=none" }
+    let closed = WaitingSet.records().closed[ClosedKey.key(deployment: deployment, askId: askId)] != nil
+    return closed ? "reason=not-waiting place=mac card=none" : nil
+  }
+
+  /// Inside the gate: when the card's request has left Waiting, the card says where it went (the answered layout,
+  /// with Next when others wait: never another request's Approve under the finger) and the press is refused.
+  private static func handledElsewhere(_ liveCard: Card, _ card: CardState, known: [Ask]) async -> String? {
+    guard
+      let place = CardHandled.place(
+        askId: card.askId, deployment: card.deployment, sentAt: card.sentAt, records: WaitingSet.records(),
+        now: Date())
+    else { return nil }
+    if !card.elsewhere {
+      let settled = SettledAsksStore.load()[ClosedKey.key(deployment: card.deployment, askId: card.askId)]
+      await set(
+        liveCard,
+        card.handled(
+          CardHandled.line(place, settled: settled, now: Date()), by: "button-stale", at: Date(),
+          more: CardPlan.more(for: card, known: known)))
+    } else {
+      await redraw(liveCard, card)
+    }
+    return "reason=not-waiting place=\(place)"
+  }
+
+  /// A button pressed on a card already moved on: iOS still draws an older state (a late update), so the state this
+  /// phone set is set again rather than leave the press with nothing to show for it.
+  private static func redraw(_ liveCard: Card, _ card: CardState) async {
+    if liveCard.content.state != card { await set(liveCard, card) }
   }
 
   /// One path's update (nse, bg), as its `la-update` detail: the path's switch, the
