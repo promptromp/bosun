@@ -1059,6 +1059,66 @@ class PreToolUseTest(HookCase):
         self.assert_no_answer("gh pr merge 5", "gh pr merge 5 --squash", "gh pr close 5", "gh pr ready 5")
         self.assert_no_answer("gh pr reopen 5", "gh issue close 7")
 
+    # How agy wrote a window's report on 2026-12-15 (fiction, same shape): bosun by its full path, one option
+    # a line with a continuation, and a dollar in the text escaped inside double quotes. agy's dialog asked.
+    REPORT = (
+        "{bosun} ledger report task:2026-01-05/abc123 \\\n"
+        '  --summary "Merged #12-#14 (make check 1,267 passed). Idle at \\$0/h & {{a,b}}/ \\"done\\"." \\\n'
+        '  --open "(1) next run ~\\$1.40; OR (2) the board listing" \\\n'
+        "  --ci green"
+    )
+
+    def test_a_report_as_agy_writes_it_is_approved(self) -> None:
+        self.assert_approved(
+            self.REPORT.format(bosun=self.bin / "bosun"),
+            self.REPORT.format(bosun="bosun"),
+            'bosun ledger note task:x --text "line one\nline two"',
+            "bosun ledger note task:x --text 'kept as written: \\\n'",
+        )
+
+    def test_bosun_by_its_hook_command_is_bosun(self) -> None:
+        """The install link the window's hooks run (BOSUN_HOOK_CMD) is bosun too, found on PATH or not."""
+        (self.root / "install").mkdir()
+        link = self.plant_program(self.root / "install", "bosun")
+        self.assertEqual(
+            self.answer("PreToolUse", self.body(f"{link} ledger list"), BOSUN_HOOK_CMD=str(link)), APPROVAL
+        )
+        self.assert_no_answer(f"{link} ledger list")  # the default BOSUN_HOOK_CMD names another file
+
+    def test_another_bosun_by_path_gets_no_answer(self) -> None:
+        """Only the very file of bosun's command: not a copy, not a link in the workspace, never git or gh by
+        a path."""
+        (self.root / "copy").mkdir()
+        copy = self.plant_program(self.root / "copy", "bosun")
+        (self.work / "bin").mkdir()
+        planted = self.work / "bin" / "bosun"
+        planted.symlink_to(self.bin / "bosun")
+        self.assert_no_answer(
+            f"{copy} ledger list",
+            f"{planted} ledger list",
+            f"{self.bin}/../bin/bosun-x ledger list",
+            f"{self.bin / 'git'} status",
+            f"{self.bin / 'gh'} pr view 5",
+            "./bosun ledger list",
+            f"{self.bin / 'bosun'} ledger approve x --quote e",
+        )
+
+    def test_continuations_and_escapes_stay_narrow(self) -> None:
+        """A continuation outside quotes is dropped as the shell drops it; any other backslash, an escape but
+        `\\$`, `\\"` and `\\\\` inside double quotes, and a bare newline outside quotes get no answer."""
+        self.assert_approved("git \\\n  status", 'bosun ledger note x --text "a\\\\b"')
+        self.assert_no_answer(
+            'bosun ledger note x --text "a\\" ; rm -rf x ; echo "b"',
+            'bosun ledger note x --text "\\\\$HOME"',
+            'bosun ledger note x --text "$HOME"',
+            'bosun ledger note x --text "\\`id\\`"',
+            'bosun ledger note x --text "a\\nb"',
+            "bosun ledger list \\\n; git push origin main",
+            "bosun ledger list\ngit push origin main",
+            "bosun ledger list \\",
+            "git status \\ x",
+        )
+
     def test_bosun_ledger_never_approves_a_proposal(self) -> None:
         self.assert_no_answer(
             "bosun ledger approve x --quote e",
@@ -1203,8 +1263,9 @@ class PreToolUseTest(HookCase):
             "{ git log; }",
             "! git log",
             "time git log",
-            "git log \\\ncurl x",
+            "git log \\\n; curl x",
         )
+        self.assert_approved("git log \\\ncurl x")  # a continuation: the shell runs `git log curl x`
 
     def test_a_pipe_gets_no_answer(self) -> None:
         self.assert_no_answer("git log --oneline | head -3", "gh pr list | gh pr view 5")

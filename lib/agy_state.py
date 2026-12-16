@@ -82,23 +82,25 @@ showed with no login (2026-11-20, `tests/fixtures/agy/no-login-1.5.13.txt`) is m
 What passes the sandbox: in a bosun window the PreToolUse hook lifts agy's sandbox (network, writes anywhere)
 for a run_command only when the line reads the same to every shell, runs in the payload's workspace with no
 folder of its own in its args, and is one simple command alone (no `&&`, `||`, `;` or any other operator),
-`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN). A command that only reads
-or writes under the folder (lib/agy_safe.py) is approved with BypassSandbox false, keeping agy's sandbox where
-it has one (on a Gemini API key agy runs in Default mode, with no sandbox once a command is approved, and asks
-before every other command). Everything else gets no answer, and agy handles it as it would without bosun.
-Each program must also resolve, on the hook's PATH, to a full path outside the workspaces. Since agy 1.5.13
-takes the approval as final (its reviewer asks nothing after it), the allowlist holds only what the task files
-let a repo session do, and fails closed: a push only as `git push [-u] <remote> <branch>` of the branch
-checked out, a branch of the window's own (not on the remote yet, or there by this clone's push with nobody's
-since, read live with ls-remote), with no other ref of its name in another case, never main, master or the
-remote's default branch, never one whose commits touch .github or a symlink, and no config by which the push
-could reach another repository (`push_shape`); a fetch or pull only of branches by name (`fetch_shape`); git's
-local and read-only subcommands, `branch` only to make or list one; a draft PR from such a branch already
-pushed, a review that approves or comments, and reads from gh, with `gh api` only as GET (GH); bosun's ledger
-and reads, never `send` or `delegate`. In the sandbox (1.5.13) each run_command gets a shell of its own, a
-worktree's `.git` file cannot be written, the network answers through a proxy (403 for what it refuses), and
-git's environment pins reach an approved command (`git rev-parse --git-path hooks` printed /dev/null, a
-planted pre-commit hook did not run).
+`git`, `gh` or `bosun` in one of the exact shapes of the allowlist (GIT, GH, BOSUN); its line continuations
+outside quotes are taken out first and only a backslash before a dollar, a double quote or another backslash
+is taken inside double quotes, as agy writes a report, and bosun may be named by the full path of its own
+command (`program_named`). A command that only reads or writes under the folder (lib/agy_safe.py) is approved
+with BypassSandbox false, keeping agy's sandbox where it has one (on a Gemini API key agy runs in Default
+mode, with no sandbox once a command is approved, and asks before every other command). Everything else gets
+no answer, and agy handles it as it would without bosun. Each program must also resolve, on the hook's PATH,
+to a full path outside the workspaces. Since agy 1.5.13 takes the approval as final (its reviewer asks nothing
+after it), the allowlist holds only what the task files let a repo session do, and fails closed: a push only
+as `git push [-u] <remote> <branch>` of the branch checked out, a branch of the window's own (not on the
+remote yet, or there by this clone's push with nobody's since, read live with ls-remote), with no other ref of
+its name in another case, never main, master or the remote's default branch, never one whose commits touch
+.github or a symlink, and no config by which the push could reach another repository (`push_shape`); a fetch
+or pull only of branches by name (`fetch_shape`); git's local and read-only subcommands, `branch` only to make
+or list one; a draft PR from such a branch already pushed, a review that approves or comments, and reads from
+gh, with `gh api` only as GET (GH); bosun's ledger and reads, never `send` or `delegate`. In the sandbox
+(1.5.13) each run_command gets a shell of its own, a worktree's `.git` file cannot be written, the network
+answers through a proxy (403 for what it refuses), and git's environment pins reach an approved command (`git
+rev-parse --git-path hooks` printed /dev/null, a planted pre-commit hook did not run).
 The screen:
   - The input box is the line starting with `>` between two lines of `─` (the rules, drawn grey,
     `ESC[90m`), and the lines under it down to the second rule. The empty box is the mark alone
@@ -999,6 +1001,11 @@ def stop(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
 OUTSIDE_QUOTES_REFUSED = frozenset("#$`\\!{}()<>\n\r*?[]~")  # comments, expansions, escapes, groups,
 # redirections, globs (a file the agent named `-c` would become an option) and `~`
 IN_DOUBLE_QUOTES_REFUSED = frozenset("$`\\!")  # what the shell still reads inside "..."
+# the escapes inside "..." that every shell reads as the one character after the backslash: agy writes a
+# dollar in its text as `\$` (a report's "$0/h"); never `\``, which some read as the start of a command
+DOUBLE_QUOTED_ESCAPES = frozenset('$"\\')
+# a backslash, then a newline, outside quotes: the shell drops both (agy breaks a long command so)
+CONTINUATION = "\\\n"
 OPERATOR_RUNS = {"|": 2, "&": 2, ";": 1}  # only `||`, `&&` and `;` stay: no pipe, no background, no `;;`
 
 
@@ -1009,16 +1016,50 @@ def operator_step(command: str, index: int) -> int | None:
     return run if run == OPERATOR_RUNS[char] else None
 
 
+def double_quoted_end(command: str, index: int) -> int | None:
+    """Where the double quote at <index> closes (the index of the closing quote), None when it holds a `$`,
+    a backtick or a `!`, a backslash but in one of DOUBLE_QUOTED_ESCAPES, or never closes. An escaped quote
+    (`\"`) does not close it, as for the shell."""
+    position = index + 1
+    while position < len(command):
+        char = command[position]
+        if char == '"':
+            return position
+        if char == "\\" and command[position + 1 : position + 2] not in DOUBLE_QUOTED_ESCAPES:
+            return None
+        if char in IN_DOUBLE_QUOTES_REFUSED - {"\\"}:
+            return None
+        position += 2 if char == "\\" else 1
+    return None
+
+
 def quoted_end(command: str, index: int) -> int | None:
     """Where the quote opening at <index> ends (the index after it), None for one that is not plain: open,
-    empty or only operators (which the lexer below would take for an unquoted one), or holding a `$`, a
-    backtick, a backslash or a `!` inside double quotes. Single quotes hold anything else."""
+    empty or only operators (which the lexer below would take for an unquoted one), or inside double quotes
+    holding a `$`, a backtick, a `!` or a backslash but before `$`, `"` or another backslash
+    (`double_quoted_end`). Single quotes hold anything else."""
     quote = command[index]
-    end = command.find(quote, index + 1)
-    content = set(command[index + 1 : end])
-    if end < 0 or content <= set(PUNCTUATION) or (quote == '"' and content & IN_DOUBLE_QUOTES_REFUSED):
+    end = command.find(quote, index + 1) if quote == "'" else double_quoted_end(command, index)
+    if end is None or end < 0 or set(command[index + 1 : end]) <= set(PUNCTUATION):
         return None
     return end + 1
+
+
+def joined_lines(command: str) -> str:
+    """<command> with each line continuation outside quotes (a backslash, then a newline) taken out, as every
+    shell reads it before anything else. A continuation inside quotes, or a quote the scan cannot follow, is
+    left as written, and `reads_plainly` then refuses its backslash."""
+    parts: list[str] = []
+    index = 0
+    while index < len(command):
+        if command.startswith(CONTINUATION, index):
+            index += len(CONTINUATION)
+            continue
+        end = quoted_end(command, index) if command[index] in "'\"" else None
+        stop = end if end is not None else index + 1
+        parts.append(command[index:stop])
+        index = stop
+    return "".join(parts)
 
 
 def reads_plainly(command: str) -> bool:
@@ -1803,9 +1844,29 @@ PROGRAMS: dict[str, Callable[[list[str], str], bool]] = {
 }
 
 
-def command_allowed(words: list[str], cwd: str) -> bool:
+def same_file(one: str, other: str) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
+def program_named(word: str, env: Mapping[str, str]) -> str:
+    """The name in PROGRAMS that <word>, a command's first word, runs: the name itself, or bosun's by a full
+    path to the very file its window runs (BOSUN_HOOK_CMD, the install link) or that PATH finds, which is how
+    agy writes it when a task names it so; any other path is no program of the list (another `bosun`, a copy:
+    ""). git and gh go by their names only."""
+    if word in PROGRAMS:
+        return word
+    if not os.path.isabs(word) or os.path.basename(word) != "bosun":
+        return ""
+    known = [path for path in (env.get("BOSUN_HOOK_CMD"), shutil.which("bosun")) if path]
+    return "bosun" if any(same_file(word, path) for path in known) else ""
+
+
+def command_allowed(words: list[str], cwd: str, env: Mapping[str, str]) -> bool:
     """Whether the simple command <words>, run in <cwd>, is one PROGRAMS allow."""
-    check = PROGRAMS.get(words[0])
+    check = PROGRAMS.get(program_named(words[0], env))
     return check is not None and len(words) > 1 and check(words[1:], cwd)
 
 
@@ -1836,11 +1897,11 @@ def one_plain_command(command: str) -> list[str] | None:
     return commands[0] if guard.simple_commands(command) == commands else None
 
 
-def runs_only_bosuns_commands(command: str, cwd: str) -> bool:
+def runs_only_bosuns_commands(command: str, cwd: str, env: Mapping[str, str]) -> bool:
     """Whether <command>, run in <cwd>, is one simple command alone (`one_plain_command`), and one PROGRAMS
     allow: a command a bosun window needs outside agy's sandbox."""
     words = one_plain_command(command)
-    return words is not None and command_allowed(words, cwd)
+    return words is not None and command_allowed(words, cwd, env)
 
 
 # `<command> > <file>` or `>> <file>`: the one redirection a safe command may have, to a plain name.
@@ -1911,24 +1972,25 @@ def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     outside the workspaces; no answer for anything else. A command left to
     agy may come with its dialog, so its time is written (askedAt) for `wait_began`; that write never
     changes the answer."""
-    answer = tool_answer(payload)
+    answer = tool_answer(payload, env)
     if not answer:
         with contextlib.suppress(Exception):
             write_status(env["BOSUN_CONVERSATION"], askedAt=now_ms())
     return answer
 
 
-def tool_answer(payload: Mapping[str, Any]) -> str:
+def tool_answer(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     """APPROVAL (the sandbox lifted) for a command of bosun's allowlist, KEEP_SANDBOX for one that reads or
     writes only in its workspace (`safe_in_workspace`), each only when the programs it names are trusted;
-    nothing for anything else."""
+    nothing for anything else. Its line continuations are read as the shell reads them (`joined_lines`)."""
     found = command_and_folder(payload)
     if not found:
         return ""
-    command, cwd = found
+    written, cwd = found
+    command = joined_lines(written)
     workspaces = payload.get("workspacePaths") or []
     folders = [cwd, *(path for path in workspaces if isinstance(path, str) and path)]
-    if runs_only_bosuns_commands(command, cwd):
+    if runs_only_bosuns_commands(command, cwd, env):
         return APPROVAL if programs_are_trusted(command, folders) else ""
     body = safe_in_workspace(command, cwd)
     return agy_safe.KEEP_SANDBOX if body and programs_are_trusted(body, folders) else ""
