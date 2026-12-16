@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import agy_hold
 import agy_safe
 import prompt_bridge
 from agent_files import Ask, AskReader, Decision
@@ -113,7 +114,9 @@ class Waiting:
         time.sleep(seconds)
 
     def ended(self) -> bool:
-        return not self.still_asked()
+        """The turn over, agy gone, or the hold released at the Mac (lib/agy_hold.py): agy's own dialog
+        then."""
+        return not self.still_asked() or agy_hold.released(self.state, self.call.window, self.call.key)
 
     def claim(self) -> Decision | None:
         return prompt_bridge.claim(self.state, self.call.window, self.call.key, self.call.session)

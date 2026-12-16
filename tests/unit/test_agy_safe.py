@@ -147,6 +147,97 @@ class ReadsTest(SafeCase):
                 self.assertFalse(self.safe(command))
 
 
+class LookupsTest(SafeCase):
+    """Read-only lookups (task 0ppxk4): where a program or a TeX file is, a known tool's version, alone or
+    chained, with `2>&1` and `|| true` after each."""
+
+    # The two commands an agy window held for the phone's Allow, 15 minutes each.
+    KPSEWHICH = (
+        "kpsewhich tcolorbox.sty booktabs.sty tikz.sty microtype.sty fancyhdr.sty titlesec.sty "
+        "geometry.sty amsmath.sty amssymb.sty fontspec.sty enumitem.sty tabularx.sty colortbl.sty "
+        "hyperref.sty mdframed.sty 2>&1 || true"
+    )
+    WHICH = "which pdflatex xelatex lualatex typst weasyprint pandoc pdftoppm gs 2>&1 || true"
+    WHICH_AND_PYTHON = (
+        f"{WHICH}; uv run python -c "
+        "\"for pkg in ('jinja2', 'yaml'):\n    try: __import__(pkg); print(pkg, 'ok')\n"
+        "    except Exception: print(pkg, 'missing')\""
+    )
+
+    def test_lookups_are_safe(self) -> None:
+        for command in (
+            self.KPSEWHICH,
+            self.WHICH,
+            "which pdflatex",
+            "which -a python3",
+            "type -a python3",
+            "command -v pdflatex",
+            "command -V uv || true",
+            "kpsewhich article.cls fontawesome5.sty texgyre.otf",
+            "python3 --version",
+            "pdflatex --version 2>&1",
+            "uv --version && python3 --version",
+            "which pdflatex 2>&1 || true; kpsewhich tcolorbox.sty 2>&1 || true",
+            "which pdflatex;kpsewhich tcolorbox.sty",
+        ):
+            with self.subTest(command):
+                self.assertTrue(self.safe(command))
+
+    def test_the_held_python_import_is_still_left_to_agy(self) -> None:
+        """An import runs the module's own code, the folder first on sys.path, and `uv run` may sync and
+        build: no shape of `python -c` bounds it, so a chain with one is left to agy, whatever else it has."""
+        self.assertFalse(self.safe(self.WHICH_AND_PYTHON))
+        for command in ("python3 -c 'import yaml'", "uv run python -c 'import yaml; print(yaml.__file__)'"):
+            with self.subTest(command):
+                self.assertFalse(self.safe(command))
+
+    def test_what_runs_writes_or_hides_is_left_to_agy(self) -> None:
+        for command in (
+            "command pdflatex",  # runs it
+            "command -p pdflatex",
+            "command -v",
+            "which",
+            "which ./tool",
+            "which /usr/bin/env",
+            "which -c x",
+            "type --all python3",
+            "kpsewhich cmr10.tfm",  # TeX would make the font on a miss
+            "kpsewhich cmr10.pk",
+            "kpsewhich latex.fmt",
+            "kpsewhich -mktex=tex x.sty",
+            "kpsewhich --var-value TEXMFHOME",
+            "kpsewhich ../x.sty",
+            "kpsewhich",
+            "latexmk --version",  # reads the folder's latexmkrc first
+            "yarn --version",
+            "go --version",
+            "cargo --version",
+            "date --version",
+            "git --version",  # git and gh have their own tables
+            "python3 --version --help",
+            "python3 -V",
+            "which x || rm -rf src",  # `||` only before true
+            "which x; true",
+            "which x && ls src",  # a chain of lookups only
+            "which x | sh",
+            "which x 2>&1 > out.txt",
+            "which x 2>/dev/null",
+            "which x 2>&1&",
+            "which x 2>&12>&1",
+            "which x 2>&1& true",
+            "which 'x'",
+            'which "x"',
+            "which $(echo sh)",
+            "which `echo sh`",
+            "X=1 which x",
+            "env which x",
+            "|| true",
+            "which x ||",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.safe(command))
+
+
 class WritesTest(SafeCase):
     def test_small_writes_in_the_workspace_are_safe(self) -> None:
         for command in (

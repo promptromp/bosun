@@ -11,6 +11,9 @@ Usage: agy_state.py logged-in                      exit 0 if agy has a login and
                                                    record that window <name> starts on agy <version>,
                                                    in tmux pane <pane> of the server at <socket>,
                                                    in <folder>, resuming <conversation> if one is given
+       agy_state.py hold-release (<name> | --pane <pane>)
+                                                   release the command the window's hook holds for the
+                                                   phone: agy's own dialog asks (lib/agy_hold.py)
 
 Exit status 3: not found.
 
@@ -148,6 +151,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_asks
+import agy_hold
 import agy_safe
 import prompt_bridge
 import relaxed
@@ -686,9 +690,12 @@ def settle(name: str, status: dict[str, Any]) -> tuple[str, Any, str | None]:
     status, not the screen's. Waiting is not written, so the next look reads the screen again. Whatever the
     screen cannot tell (no pane, a failed capture, a turn on it) stays busy."""
     shown, since = str(status.get("status") or ""), status.get("statusUpdatedAt")
+    conversation = str(status.get("conversationId") or "")
+    hook_waits = agy_asks.hook_waits(state_dir(), status.get("deciding"), conversation)
+    take_down_stale_hold(name, status, hook_waits)
     if shown != BUSY:
         return shown, since, None
-    if agy_asks.hook_waits(state_dir(), status.get("deciding"), str(status.get("conversationId") or "")):
+    if hook_waits:
         return WAITING, wait_began(status), PHONE_HOOK
     capture = screen_of(status)
     seen = screen_status(capture) if capture else None
@@ -698,6 +705,17 @@ def settle(name: str, status: dict[str, Any]) -> tuple[str, Any, str | None]:
         return BUSY, since, None
     written = write_status_if_unchanged(name, since, status=seen, statusUpdatedAt=now_ms())
     return str(written.get("status") or ""), written.get("statusUpdatedAt"), None
+
+
+def take_down_stale_hold(name: str, status: Mapping[str, Any], hook_waits: bool) -> None:
+    """A hold's border no hook holds any more (agy ended the hook at Esc, before its `finally`), taken down,
+    and the note of it gone (lib/agy_hold.py)."""
+    held = status.get("held")
+    if held is None or not agy_hold.stale(held, hook_waits, now_ms()):
+        return
+    with contextlib.suppress(Exception):
+        agy_hold.take_down(held)
+    write_status_if_unchanged(name, status.get("statusUpdatedAt"), held=None)
 
 
 def wait_began(status: Mapping[str, Any]) -> Any:
@@ -1953,15 +1971,15 @@ def plain_chain(command: str) -> list[list[str]] | None:
     return commands if guard.simple_commands(command) == commands else None
 
 
-def chained_words(command: str) -> list[list[str]] | None:
-    """The words of each simple command of <command> when CHAIN_OPERATORS alone join them, one between each
-    two; None otherwise, or when it cannot be read."""
+def chained_words(command: str, joins: frozenset[str] = CHAIN_OPERATORS) -> list[list[str]] | None:
+    """The words of each simple command of <command> when <joins> (CHAIN_OPERATORS) alone join them, one
+    between each two; None otherwise, or when it cannot be read."""
     tokens = command_tokens(command)
     if tokens is None:
         return None
     operators = [token for token in tokens if is_operator(token)]
     commands = command_words(command)
-    if not commands or len(commands) != len(operators) + 1 or not set(operators) <= CHAIN_OPERATORS:
+    if not commands or len(commands) != len(operators) + 1 or not set(operators) <= joins:
         return None
     return commands
 
@@ -2010,16 +2028,58 @@ REDIRECTED = re.compile(r"(?P<body>[^\n]*\S)[ \t]+>>?[ \t]*(?P<target>[A-Za-z0-9
 
 def safe_in_workspace(command: str, cwd: str) -> str | None:
     """The command part of <command> (without its redirection) when it is one simple command alone
-    (`one_plain_command`) that reads or writes only under <cwd> (lib/agy_safe.py): bosun approves it and
-    leaves it in agy's sandbox. None otherwise."""
+    (`one_plain_command`) that reads or writes only under <cwd> (lib/agy_safe.py), or read-only lookups
+    (`lookup_chain`): bosun approves it and leaves it in agy's sandbox. None otherwise."""
     redirected = REDIRECTED.fullmatch(command)
     body = redirected["body"] if redirected else command
     words = one_plain_command(body)
-    if words is None:
-        return None
-    if redirected:
+    if words is not None and redirected:
         return body if agy_safe.writes_safely(words, redirected["target"], cwd) else None
-    return body if agy_safe.safe_command(words, cwd) else None
+    if words is not None and agy_safe.safe_command(words, cwd):
+        return body
+    return lookup_chain(command)
+
+
+# `2>&1` as a word of its own at the end of a simple command: stderr joined to stdout, nothing else.
+STDERR_JOINED = re.compile(r"(?<=[ \t])2>&1(?=[ \t]|;|&&|\|\||$)")
+LOOKUP_JOINS = frozenset({"&&", ";", "||"})  # `||` only before `true`
+
+
+def guard_reading(commands: list[list[str]]) -> list[list[str]]:
+    """<commands> as lib/guard.py reads them: `command -v <names>` as the names, `command` being one of its
+    wrappers (`command <program>` runs it), which with `-v` only prints where they are."""
+    return [words[2:] if words[0] == "command" else words for words in commands]
+
+
+def lookup_chain(command: str) -> str | None:
+    """<command> without its `2>&1` words when it is read-only lookups (`agy_safe.looks_up`) alone or joined
+    by `&&` or `;`, each with `|| true` after it if it likes; None otherwise. No quote at all (a name needs
+    none), read the same by every shell once the `2>&1` words are out (`reads_plainly`), nothing hidden before
+    a name, and exactly the simple commands lib/guard.py reads (`guard_reading`)."""
+    body = STDERR_JOINED.sub("", command)
+    commands = lookup_commands(command, body)
+    if commands is None or not agy_safe.looks_up(commands[0]):
+        return None
+    joins = [token for token in command_tokens(body) or [] if is_operator(token)]
+    for join, words in zip(joins, commands[1:], strict=True):
+        if (join == "||") != (words == ["true"]) or not (words == ["true"] or agy_safe.looks_up(words)):
+            return None
+    return body
+
+
+def lookup_commands(command: str, body: str) -> list[list[str]] | None:
+    """The simple commands of <body> (<command> without its `2>&1` words) when <command> has no quote,
+    <body> reads plainly, LOOKUP_JOINS alone join them, nothing hides before a name, and lib/guard.py reads
+    the same."""
+    import guard  # noqa: PLC0415  (it imports the stores)
+
+    if any(quote in command for quote in "'\"") or not reads_plainly(body) or guard.runs_substitution(body):
+        return None
+    commands = chained_words(body, LOOKUP_JOINS)
+    if not commands or guard.simple_commands(body) != guard_reading(commands):
+        return None
+    named = [words[0] for words in commands if words[0] != "command"]
+    return None if hidden_before_a_name(named) else commands
 
 
 RUN_COMMAND_ARGS = frozenset({"CommandLine", "WaitMsBeforeAsync", "toolSummary", "BypassSandbox"})
@@ -2061,9 +2121,12 @@ def program_is_trusted(name: str, folders: list[str]) -> bool:
 
 
 def programs_are_trusted(command: str, folders: list[str]) -> bool:
-    """Whether <command> names a program and each one it names passes `program_is_trusted`."""
+    """Whether <command> names a program and each one it names passes `program_is_trusted`, or is a shell's
+    own (`command`, `type`: agy_safe.SHELL_BUILTINS), which no file on PATH replaces."""
     names = set(command_starts(command) or ())
-    return bool(names) and all(program_is_trusted(name, folders) for name in names)
+    return bool(names) and all(
+        name in agy_safe.SHELL_BUILTINS or program_is_trusted(name, folders) for name in names
+    )
 
 
 def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
@@ -2103,32 +2166,51 @@ def call_id(payload: Mapping[str, Any]) -> str:
 def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: int) -> str:
     """The phone's answer to a command bosun's checks left to agy, asked while the relay is on
     (lib/agy_asks.py): an approval only for its yes, a refusal for its no, nothing otherwise. The window's
-    status file names the window's folder of requests (`deciding`), and `settle` reads the window as waiting
-    while a live hook's request is there. The note stays when the hook ends, and with no live request it says
-    nothing: a hook clearing it, or another hook's write of the file (unlocked) taking it back, would hide
-    a waiting hook's card, so the heartbeat puts it back too. The wait ends with the turn (a Stop hook writes
-    idle) and with the shell that runs this hook: agy ends a waiting hook at Esc, and this process, its
-    shell's child, would otherwise outlive it."""
+    status file names the window's folder of requests and this call (`deciding`, the call for `bosun phone
+    at-mac`), and `settle` reads the window as waiting while any live hook's request is there. The note stays
+    when the hook ends, and with no live request it says nothing: a hook clearing it, or another hook's write
+    of the file (unlocked) taking it back, would hide a waiting hook's card, so the heartbeat puts it back
+    too. The wait ends with the turn (a Stop hook writes idle) and with the shell that runs this hook: agy
+    ends a waiting hook at Esc, and this process, its shell's child, would otherwise outlive it."""
     seconds = agy_asks.wait_seconds(env)
     call = phone_call(payload, env) if seconds > 0 else None
     if call is None:
         return ""
     name = env["BOSUN_CONVERSATION"]
     parent = os.getppid()
-    note = {"window": call.window}
+    note = {"window": call.window, "key": call.key}
     write_status(name, deciding=note)
-    ports = agy_asks.Waiting(
-        state_dir(), call, lambda: os.getppid() == parent and still_busy(name), lambda: keep_note(name, note)
-    )
-    return agy_asks.asked(ports, seconds, asked_at)
+    held = show_hold(name, call.window, call.command, seconds)
+    try:
+        alive = lambda: os.getppid() == parent and still_busy(name)  # noqa: E731 - read once a beat
+        ports = agy_asks.Waiting(state_dir(), call, alive, lambda: keep_note(name, note))
+        return agy_asks.asked(ports, seconds, asked_at)
+    finally:
+        with contextlib.suppress(Exception):
+            write_status(name, held=None)
+        with contextlib.suppress(Exception):
+            agy_hold.take_down(held)
 
 
 def keep_note(name: str, note: dict[str, str]) -> None:
-    """<note> back in the window's status file if a write by another hook took it away, never failing the
-    wait."""
+    """<note> back in the window's status file if a write by another hook took it away or named its own
+    call, never failing the wait."""
     with contextlib.suppress(Exception):
         if read_status(name).get("deciding") != note:
             write_status(name, deciding=note)
+
+
+def show_hold(name: str, window: str, command: str, seconds: float) -> dict[str, Any] | None:
+    """The hold on the window's pane border (lib/agy_hold.py), noted in its status file (`held`) for `settle`
+    to take down when agy ends the hook before its `finally`. Never a fault: the hook's answer does not
+    depend on it."""
+    try:
+        held = agy_hold.show(read_status(name), window, command, seconds)
+        if held is not None:
+            write_status(name, held=held)
+    except Exception:  # noqa: BLE001 - a border it could not draw changes nothing of the answer
+        return None
+    return held
 
 
 def still_busy(name: str) -> bool:
@@ -2389,7 +2471,19 @@ PROFILE = Profile(
     update_args=("update",),
 )
 
+
+def statuses() -> dict[str, dict[str, Any]]:
+    """Every window's status file, by the window's name."""
+    found: dict[str, dict[str, Any]] = {}
+    for file in sorted((state_dir() / STATUS_DIR).glob("*.json")):
+        data = read_object(file)
+        if data is not None:
+            found[file.stem] = data
+    return found
+
+
 COMMANDS: dict[str, Command] = {
+    "hold-release": (None, lambda args: agy_hold.release_command(state_dir(), statuses(), args)),
     "logged-in": (0, cmd_logged_in),
     "api-key": (0, cmd_api_key),
     "launched": (None, cmd_launched),

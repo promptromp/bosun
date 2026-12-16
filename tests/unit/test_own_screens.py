@@ -56,6 +56,7 @@ class OwnDialogTest(unittest.TestCase):
         words = agent_files.waits_at(record)
         self.assertTrue(words.startswith("your phone"))
         self.assertIn("has not started", words)
+        self.assertIn("bosun phone at-mac", words)  # task:2026-12-16/jz0ta4: answered at the Mac too
 
     def test_the_words_never_name_what_the_screen_shows(self) -> None:
         for words in agent_files.OWN_SCREENS.values():

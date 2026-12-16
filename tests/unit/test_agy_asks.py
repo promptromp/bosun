@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agy_asks
+import agy_hold
 import agy_safe
 import prompt_bridge
 from agent_files import Decision
@@ -147,6 +148,20 @@ class AskedTest(unittest.TestCase):
     def test_the_call_ending_first_answers_nothing(self) -> None:
         ports = self.ports(answer=Decision("yes"), after=60, ends_after=30)
         self.assertEqual(agy_asks.asked(ports, 300, 1234), "")
+        self.assert_cleared()
+
+    def test_a_release_at_the_mac_is_agys_dialog_even_with_a_yes_handed_after(self) -> None:
+        ports = self.ports(answer=Decision("yes"), after=40)
+
+        def release_at_20(seconds: float) -> None:
+            FakeWaiting.sleep(ports, seconds)
+            if ports.clock >= 20:
+                agy_hold.release(self.state, WINDOW, KEY)
+
+        ports.sleep = release_at_20  # type: ignore[method-assign]
+        self.assertEqual(agy_asks.asked(ports, 300, 1234), "")
+        self.assertLess(ports.clock, 21 + prompt_bridge.POLL_SECONDS)
+        self.assertFalse(agy_hold.released(self.state, WINDOW, KEY))  # the marker went with the request
         self.assert_cleared()
 
     def test_an_answer_for_another_session_decides_nothing(self) -> None:

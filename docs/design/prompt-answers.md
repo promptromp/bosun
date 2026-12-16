@@ -339,6 +339,29 @@ and keys after it would race me at the Mac. So the hook asks first. While the ph
   say the window waits at the phone, for a command bosun holds there, that its screen shows as running
   though it has not started (`agent_files.PHONE_HOOK_WORDS`). A command that does run, with no hook holding it,
   stays busy: its screen is no dialog (`screen_status`).
+- **The hold at the Mac** (task:2026-12-16/jz0ta4, `lib/agy_hold.py`). The window's own screen said nothing of
+  the hold, and nothing at the Mac could answer it until the wait ended. So while the hook waits, the window's pane
+  border in bosun's tmux server (top, reversed) says that bosun holds the command for my phone, until when (the
+  wait's end, so it needs no refresh), the command on one line cut to 80 characters, and how to answer it at the
+  Mac. Whether agy 1.5.32 shows a waiting hook's stderr was not tried (its answer is its stdout, read once the
+  hook ends, and the live run saw only "Running command..."); the border is bosun's own and needs nothing of agy.
+  The command is the model's text: it reaches tmux only as a pane option's value (`@bosun-hold`), under the
+  border's fixed format, which tmux does not expand again, so `#(...)` in it runs nothing and `#{...}` stays text
+  (a unit test on a real tmux server); every `#` in it is doubled, since tmux does apply a style (`#[...]`) in it
+  when it draws the border (seen with a client attached), and draws `##` as `#`. The window's own border options are noted in its status
+  file (`held`) and put back by the hook's `finally`; agy ends a hook at Esc before it, so the next look at the
+  window (`settle`) takes down a border that no live request holds (`agy_hold.stale`).
+  **Answering at the Mac**: `bosun phone at-mac <window>`, or prefix `A` in the window, which `set_window_hooks`
+  binds on bosun's tmux server when the key is free (it runs `phone at-mac --pane <the pane>`). It leaves a marker
+  of its own beside the request (`<call id>.mac`), never an answer file, so it cannot become a yes; the wait reads
+  it as the call ended (`agy_asks.Waiting.ended`), the hook answers nothing, and agy shows its own dialog at once,
+  all four choices, as after a wait nobody answered (the live run's fact). It names the call in `deciding`, so a
+  late press never releases the next command's hold; `prompt_bridge.clear` and `prune` take the marker with the
+  request. The phone's card goes with the request, and a phone answer after it is `gone`. A request Esc left
+  behind (stale) is no hold. The orchestrator's settings do not allow `phone at-mac`, so it asks me first.
+  Limits: the border shows only in a terminal on bosun's tmux server, not in Remote Control's view; it takes a
+  line from the pane during the hold, so `agy` redraws at its start and end; and the key is bound at the next
+  `bosun start`, `send --new` or `refresh` that sets the server's hooks.
 - **The answers.** Allow is `auto_approve` without lifting the sandbox (`agy_safe.KEEP_SANDBOX`): the command runs
   once, as written, sandboxed where `agy` sandboxes it. Deny is `deny` with "Declined from the phone.", which `agy`
   shows the model. `phone answer` hands either through the hook alone (`phone_answer.hook_steps`): an `agy`
