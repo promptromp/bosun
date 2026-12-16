@@ -5,6 +5,7 @@
 #        bosun phone compose --command <record> [--late] [--photos <folder>] [--json]   (the relay's, on stdin)
 #        bosun phone diagnostics --command <record> [--json]   (the relay's, on stdin)
 #        bosun phone relay on [--bundle <path>] | off | status [--json]
+#        bosun phone at-mac (<window> | --pane <pane id>)
 #
 # What the phone relay sends the phone (design: docs/design/phone-relay.md), as one JSON object: the Mac's status
 # (running, since when, the schedule, each window's activity and agent version, bosun's version, whether a newer
@@ -69,6 +70,10 @@
 #           What the phone saw, never my words: it approves nothing. A retry of the same record tells nobody again.
 #           Always one JSON object: {exit, file, repeat, error}. Exit 0: kept; 2: usage; 4: the bundle refused
 #           (not a JSON object, or too big); 5: kept, but the orchestrator could not be told.
+#   at-mac  an agy window's command that bosun holds for the phone (docs/design/prompt-answers.md, "The hold at
+#           the Mac"), answered at the Mac instead: the hold ends at once and agy shows its own dialog, all its
+#           choices; it approves nothing. --pane is the key's way (prefix A on bosun's tmux server, which the
+#           window's border names while the hold lasts). Exit 0: released; 3: nothing held there.
 #   relay   the relay, the helper that carries the report and the phone's answers through iCloud, as a launchd job.
 #           on: the bundle (phone/build.sh relay makes it) checked (its bundle id the publisher's plus .probe, its
 #           signature whole) and placed at ~/.local/share/bosun-relay/BosunRelay.app, a warning when it is not
@@ -251,6 +256,14 @@ case "${1:-}" in
   relay)
     shift
     relay "$@"
+    ;;
+  at-mac)
+    shift
+    case "$#:${1:-}" in
+      1:[!-]* | 2:--pane) ;;
+      *) die_usage "at-mac takes a window, or --pane and a pane id" ;;
+    esac
+    BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/agy_state.py" hold-release "$@"
     ;;
   refresh-slow) refresh_slow ;;
   *) die_usage "unknown command $1" ;;

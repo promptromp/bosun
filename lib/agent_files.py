@@ -57,7 +57,8 @@ PROMPT_WORDS = "a permission prompt or question"
 PHONE_HOOK = "phone hook"
 PHONE_HOOK_WORDS = (
     "your phone (a command bosun holds for your Allow or Deny there; its screen shows the command as running"
-    " meanwhile, though it has not started, and nothing at the Mac answers it until the wait ends)"
+    " meanwhile, though it has not started; its border says so, and prefix A in the window or"
+    " `bosun phone at-mac <window>` hands it to agy's own dialog at the Mac)"
 )
 
 

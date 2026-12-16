@@ -11,6 +11,9 @@ Usage: agy_state.py logged-in                      exit 0 if agy has a login and
                                                    record that window <name> starts on agy <version>,
                                                    in tmux pane <pane> of the server at <socket>,
                                                    in <folder>, resuming <conversation> if one is given
+       agy_state.py hold-release (<name> | --pane <pane>)
+                                                   release the command the window's hook holds for the
+                                                   phone: agy's own dialog asks (lib/agy_hold.py)
 
 Exit status 3: not found.
 
@@ -148,6 +151,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agy_asks
+import agy_hold
 import agy_safe
 import prompt_bridge
 import relaxed
@@ -686,9 +690,12 @@ def settle(name: str, status: dict[str, Any]) -> tuple[str, Any, str | None]:
     status, not the screen's. Waiting is not written, so the next look reads the screen again. Whatever the
     screen cannot tell (no pane, a failed capture, a turn on it) stays busy."""
     shown, since = str(status.get("status") or ""), status.get("statusUpdatedAt")
+    conversation = str(status.get("conversationId") or "")
+    hook_waits = agy_asks.hook_waits(state_dir(), status.get("deciding"), conversation)
+    take_down_stale_hold(name, status, hook_waits)
     if shown != BUSY:
         return shown, since, None
-    if agy_asks.hook_waits(state_dir(), status.get("deciding"), str(status.get("conversationId") or "")):
+    if hook_waits:
         return WAITING, wait_began(status), PHONE_HOOK
     capture = screen_of(status)
     seen = screen_status(capture) if capture else None
@@ -698,6 +705,17 @@ def settle(name: str, status: dict[str, Any]) -> tuple[str, Any, str | None]:
         return BUSY, since, None
     written = write_status_if_unchanged(name, since, status=seen, statusUpdatedAt=now_ms())
     return str(written.get("status") or ""), written.get("statusUpdatedAt"), None
+
+
+def take_down_stale_hold(name: str, status: Mapping[str, Any], hook_waits: bool) -> None:
+    """A hold's border no hook holds any more (agy ended the hook at Esc, before its `finally`), taken down,
+    and the note of it gone (lib/agy_hold.py)."""
+    held = status.get("held")
+    if held is None or not agy_hold.stale(held, hook_waits, now_ms()):
+        return
+    with contextlib.suppress(Exception):
+        agy_hold.take_down(held)
+    write_status_if_unchanged(name, status.get("statusUpdatedAt"), held=None)
 
 
 def wait_began(status: Mapping[str, Any]) -> Any:
@@ -2113,12 +2131,28 @@ def phone_answer(payload: Mapping[str, Any], env: Mapping[str, str], asked_at: i
     name = env["BOSUN_CONVERSATION"]
     parent = os.getppid()
     write_status(name, deciding={"window": call.window, "key": call.key})
+    held = show_hold(name, call.window, call.command, seconds)
     try:
         ports = agy_asks.Waiting(state_dir(), call, lambda: os.getppid() == parent and still_busy(name))
         return agy_asks.asked(ports, seconds, asked_at)
     finally:
         with contextlib.suppress(Exception):
-            write_status(name, deciding=None)
+            write_status(name, deciding=None, held=None)
+        with contextlib.suppress(Exception):
+            agy_hold.take_down(held)
+
+
+def show_hold(name: str, window: str, command: str, seconds: float) -> dict[str, Any] | None:
+    """The hold on the window's pane border (lib/agy_hold.py), noted in its status file (`held`) for `settle`
+    to take down when agy ends the hook before its `finally`. Never a fault: the hook's answer does not
+    depend on it."""
+    try:
+        held = agy_hold.show(read_status(name), window, command, seconds)
+        if held is not None:
+            write_status(name, held=held)
+    except Exception:  # noqa: BLE001 - a border it could not draw changes nothing of the answer
+        return None
+    return held
 
 
 def still_busy(name: str) -> bool:
@@ -2379,7 +2413,19 @@ PROFILE = Profile(
     update_args=("update",),
 )
 
+
+def statuses() -> dict[str, dict[str, Any]]:
+    """Every window's status file, by the window's name."""
+    found: dict[str, dict[str, Any]] = {}
+    for file in sorted((state_dir() / STATUS_DIR).glob("*.json")):
+        data = read_object(file)
+        if data is not None:
+            found[file.stem] = data
+    return found
+
+
 COMMANDS: dict[str, Command] = {
+    "hold-release": (None, lambda args: agy_hold.release_command(state_dir(), statuses(), args)),
     "logged-in": (0, cmd_logged_in),
     "api-key": (0, cmd_api_key),
     "launched": (None, cmd_launched),
