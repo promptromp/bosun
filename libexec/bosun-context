@@ -50,6 +50,12 @@ echo "## tmux windows in '$BOSUN_SESSION_NAME' (name, agent and status, version,
 echo "(<agent>:<status>, with <agent> one of $(known_harnesses | sed 's/ /, /g'), means that agent runs there: idle, busy, waiting at a prompt, a question or one of its own screens, or idle-bg: its turn is over and a background command it started still runs. no-agent: no agent, only a shell.)"
 if session_exists; then "$BOSUN" send --list; else echo "(session not running)"; fi
 echo
+echo "## Windows with widened permissions, as launched (permissions: or allow: in sessions.yml)"
+echo "(skip: its agent runs every command without asking; allow: these commands run without asking. Only I set either, by hand.)"
+widened="$(session_exists && tmux_cmd list-windows -t "=$BOSUN_SESSION_NAME" -F "#{window_name}"$'\t'"#{$PERMISSIONS_OPTION}" 2>/dev/null |
+  awk -F'\t' '$2 != "" { print "- " $1 ": " $2 }')"
+echo "${widened:-(none)}"
+echo
 echo "## Repositories within the repo mask (owner/repo -> directory)"
 find "$BOSUN_REPOS_DIR" -mindepth 2 -maxdepth 2 -name .git 2>/dev/null | sort | while read -r git_dir; do
   dir="$(dirname "$git_dir")"

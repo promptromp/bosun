@@ -1544,6 +1544,74 @@ window_autocompact() { # <name>
     printf '%s\n' "$BOSUN_AUTOCOMPACT_TOKENS"
 }
 
+# Sets permissions_mode (default or skip), permissions_allow (a JSON list of command prefixes),
+# permissions_env_allow (the same, a prefix a line) and permissions_label ("" for the default) for window <name>,
+# from its sessions.yml entry's `permissions` and `allow` alone (lib/window_permissions.py; docs/permissions.md,
+# "Per-window permissions"); the orchestrator's are always the default. Once per process, in the launch's own
+# shell: a value bosun does not know stops the launch (launch_refused), as a connectors list does.
+set_window_permissions() { # <name>
+  [ "${permissions_window-}" = "$1" ] && return 0
+  local found='{"mode": "default", "allow": [], "env_allow": "", "label": ""}'
+  if ! is_orchestrator "$1"; then
+    found="$(python3 "$BOSUN_ROOT/lib/window_permissions.py" --sessions-file "$BOSUN_SESSIONS_FILE" \
+      --window "$1" 2>&1)" || launch_refused "$1" "${found%%$'\n'*}" lib/window_permissions.py
+  fi
+  if ! permissions_mode="$(jq -r .mode <<<"$found")" || ! permissions_allow="$(jq -c .allow <<<"$found")" ||
+    ! permissions_env_allow="$(jq -r .env_allow <<<"$found")" || ! permissions_label="$(jq -r .label <<<"$found")"; then
+    launch_refused "$1" "could not read its permissions" lib/window_permissions.py
+  fi
+  permissions_window="$1"
+}
+
+# Sets kept_flags to the words of <flags> without each of the options <valued> (and the value after it, or given
+# as <option>=<value>) and without each of the flags <bare>: what a window with `permissions: skip` keeps of the
+# flags BOSUN_<AGENT>_FLAGS gives every window, so that its agent's own permission flags never meet the skip flag.
+flags_without() { # <flags> <valued options, space-separated> <bare flags, space-separated>
+  local word words=() drop_next=0
+  kept_flags=()
+  read -ra words <<<"$1"
+  for word in ${words[@]+"${words[@]}"}; do
+    if [ "$drop_next" = 1 ]; then
+      drop_next=0
+      continue
+    fi
+    case " $2 " in *" $word "*)
+      drop_next=1
+      continue
+      ;;
+    esac
+    case "$word" in *=*) case " $2 " in *" ${word%%=*} "*) continue ;; esac ;; esac
+    case " $3 " in *" $word "*) continue ;; esac
+    kept_flags+=("$word")
+  done
+}
+
+# What a launch of window <name> says of its permissions (set_window_permissions), just before its agent starts:
+# a warning in the log for any but the default, and the window's pane border, which shows it as long as the
+# window runs; a default launch takes an earlier launch's border off. The label is kept in the window option
+# @bosun-permissions, which `bosun context` lists. Outside tmux, only the log. Never fails the launch.
+PERMISSIONS_OPTION="@bosun-permissions"
+show_window_permissions() { # <name>
+  local pane="${TMUX_PANE-}" label="${permissions_label-}"
+  if [ "${permissions_mode-}" = skip ]; then
+    log "WARN: '$1' runs with no permission checks (permissions: skip in sessions.yml): its agent runs every command and edit without asking, with your credentials, and a prompt injection meets no check (docs/permissions.md)"
+  elif [ -n "$label" ]; then
+    log "'$1' runs these commands without asking ($label in sessions.yml)"
+  fi
+  [ -n "$pane" ] || return 0
+  if [ -n "$label" ]; then
+    tmux_cmd set-option -w -t "$pane" "$PERMISSIONS_OPTION" "$label" \; \
+      set-option -w -t "$pane" pane-border-format " #[reverse] #{$PERMISSIONS_OPTION} #[default] " \; \
+      set-option -w -t "$pane" pane-border-status top >/dev/null 2>&1 ||
+      log "warning: '$1': could not show its permissions on its pane border"
+  else
+    tmux_cmd show-options -w -v -t "$pane" "$PERMISSIONS_OPTION" 2>/dev/null | grep -q . || return 0
+    tmux_cmd set-option -w -u -t "$pane" "$PERMISSIONS_OPTION" \; \
+      set-option -w -u -t "$pane" pane-border-format \; \
+      set-option -w -u -t "$pane" pane-border-status >/dev/null 2>&1 || true
+  fi
+}
+
 # Window <name>'s list of the MCP servers and connectors it may reach (docs/design/connectors.md): the
 # orchestrator's BOSUN_ORCHESTRATOR_CONNECTORS; else its sessions.yml `connectors`; else BOSUN_CONNECTORS
 # (window_list).

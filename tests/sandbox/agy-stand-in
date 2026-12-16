@@ -22,7 +22,8 @@ pasted into the box (bracketed paste, as `bosun send` pastes) with the hint blan
 --prompt-interactive (a first prompt), --conversation <id> (an unknown id prints `warning: conversation
 "<id>" not found` and starts a fresh conversation), --settings <json> (a key other than agentMode and
 trustedWorkspaces is an error, as `hooks` is for agy), --log-file, --model, --effort, --remote-control (exit 2
-on a Gemini API key: modelProvider "gemini" in its settings.json and GEMINI_API_KEY set, as agy 1.5.30 does).
+on a Gemini API key: modelProvider "gemini" in its settings.json and GEMINI_API_KEY set, as agy 1.5.30 does),
+--dangerously-skip-permissions (no dialog: a command no hook answered runs; the hooks still run).
 A conversation is antigravity-cli/conversations/<id>.db (written at its first prompt), with
 presence/<id>.lock held open (flock) while open and left behind, empty, after, brain/<id>/scratch (the folder
 agy makes for every conversation, for the model's own files), and a row in
@@ -252,6 +253,7 @@ class Options:
 
     def __init__(self, argv: list[str]) -> None:
         self.values: dict[str, str] = {}
+        self.skip = False  # --dangerously-skip-permissions: no dialog, the hooks still run
         index = 0
         while index < len(argv):
             word = argv[index]
@@ -263,6 +265,8 @@ class Options:
                         raise UsageError(f"flag needs an argument: {flag.lstrip('-')}")
                     value = argv[index]
                 self.values[flag] = value
+            elif word == "--dangerously-skip-permissions":
+                self.skip = True
             elif word != "--remote-control":
                 raise UsageError(f"flags provided but not defined: -{word.lstrip('-')}")
             index += 1
@@ -770,7 +774,7 @@ class Session:
         fields = {"stepIdx": self.conversation.steps(), "toolCall": call}
         decided = verdict(run_hooks("PreToolUse", self.payload("PreToolUse", **fields), tool="run_command"))
         self.log(f"PreToolUse {shell_command}: {ANSWERS[decided]}")
-        if decided is None and shell_command == "ask":
+        if decided is None and shell_command == "ask" and not self.options.skip:
             self.dialog(shell_command)
         if decided == "refuse":
             denied = "The shell command execution was denied by a pre-tool hook."

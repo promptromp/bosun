@@ -7380,6 +7380,76 @@ FAKE
   out="$(BOSUN_SESSIONS_FILE="$WORK/agy-sessions.yml" BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_CONFIG_DIR="$SETUP_CFG" BOSUN_NETWORK_PROBE_URL=file:///dev/null "$BOSUN" morning --dry-run --awake-minutes 5 2>&1)"
   check "the morning run would update agy with its own command" contains "$out" "dry-run: would run $WORK/fake-agy update"
 
+  section window-permissions "a window's permissions: skip and allow in sessions.yml, on each agent" needs agy-launch covers 'lib/window_permissions.py,lib/launch/*.sh,libexec/bosun-launch,libexec/bosun-context,libexec/bosun-doctor,tests/sandbox/agy-stand-in,tests/sandbox/codex-stand-in'
+  # Each agent's window with permissions: skip, with an allow list, with the default, and with a value bosun
+  # does not know (off is YAML's false), all in the same folder.
+  perm_entry() { # <name> <harness> <skip|off|allow|->: a window's entry in perm-sessions.yml
+    printf '  - name: %s\n    dir: %s\n    harness: %s\n' "$1" "$AGY_REPO" "$2" >>"$WORK/perm-sessions.yml"
+    case "$3" in
+      skip | off) printf '    permissions: %s\n' "$3" >>"$WORK/perm-sessions.yml" ;;
+      allow) printf '    allow: [make test, "npm run lint"]\n' >>"$WORK/perm-sessions.yml" ;;
+    esac
+  }
+  printf 'sessions:\n' >"$WORK/perm-sessions.yml"
+  perm_entry pa agy skip && perm_entry pb agy allow && perm_entry pc agy - && perm_entry pd codex skip
+  perm_entry pe codex allow && perm_entry pf claude skip && perm_entry pg claude allow && perm_entry ph agy off
+  PERM() { # <bosun command...>: in the agy repo, on perm-sessions.yml, a dry-run launch with the stand-ins
+    cd "$AGY_REPO" || return 1
+    BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in" \
+      CODEX_STAND_IN_MCP_LIST="$WORK/cx-servers.json" CODEX_HOME="$CX_HOME" BOSUN_SESSIONS_FILE="$WORK/perm-sessions.yml" \
+      BOSUN_LAUNCH_DRY_RUN=1 BOSUN_EVENTS_ENABLED=0 "$BOSUN" "$@" 2>&1
+    cd - >/dev/null || return 1
+  }
+  perm_run() { grep "dry-run: would run:" <<<"$1"; } # <launch's output>: the agent's command line alone
+  out="$(PERM launch pa)"
+  check "an agy window with permissions: skip starts with agy's --dangerously-skip-permissions" bash -c 'grep "dry-run: would run:" <<<"$1" | grep -q -- " --dangerously-skip-permissions "' _ "$out"
+  check "... tells its hook so, which approves every command without the phone" contains "$out" "BOSUN_PERMISSIONS=skip"
+  check "... and the launch says it" contains "$out" "dry-run: permissions: skip (no permission checks)"
+  out="$(BOSUN_PERMISSIONS=skip BOSUN_ALLOW=rm PERM launch pc)"
+  check "a default agy window started from an environment that held skip gets the default" contains "$out" "BOSUN_PERMISSIONS=default"
+  check "... no allow" contains "$out" "BOSUN_ALLOW=''"
+  check "... and not agy's skip flag" not_contains "$out" "--dangerously-skip-permissions"
+  check "... and nothing said of its permissions" not_contains "$out" "dry-run: permissions"
+  out="$(PERM launch pb)"
+  check "an agy window's allow reaches its hook, a prefix a line" contains "$out" "make test\\nnpm run lint"
+  check "... without agy's skip flag" not_contains "$(perm_run "$out")" "--dangerously-skip-permissions"
+  check "... and the launch says what it allows" contains "$out" "dry-run: allow: make test, npm run lint"
+  check "a permissions value bosun does not know stops the launch" fails_with "permissions must be one of default, skip, not False (YAML reads on, off" PERM launch ph
+  out="$(PERM launch pd)"
+  check "a Codex window with permissions: skip bypasses Codex's approvals and sandbox" contains "$(perm_run "$out")" "--dangerously-bypass-approvals-and-sandbox"
+  check "... in place of the reviewer every window gets" bash -c 'run="$(grep "dry-run: would run:" <<<"$1")" && ! grep -q -- "--approve-for-me" <<<"$run" && grep -q -- "--no-daemon" <<<"$run"' _ "$out"
+  check "a Codex window with allow does not start: Codex takes no such list" fails_with "Codex takes no list of commands to allow" PERM launch pe
+  claude_settings="$HOME/.claude/settings.json"
+  [ ! -e "$claude_settings" ] || cp "$claude_settings" "$claude_settings.perm-kept"
+  mkdir -p "$HOME/.claude" && printf '{}\n' >"$claude_settings"
+  check "a Claude Code window with permissions: skip does not start before its warning was accepted on this Mac" fails_with "run claude --dangerously-skip-permissions once" PERM launch pf
+  printf '{"skipDangerousModePermissionPrompt": true}\n' >"$claude_settings"
+  out="$(BOSUN_CLAUDE_FLAGS='--permission-mode auto --chrome' PERM launch pf)"
+  check "... and once accepted, starts with --dangerously-skip-permissions in place of its --permission-mode" bash -c '
+    run="$(grep "dry-run: would run:" <<<"$1")" && grep -q -- " --chrome --dangerously-skip-permissions " <<<"$run" && ! grep -q -- "--permission-mode" <<<"$run"' _ "$out"
+  if [ -e "$claude_settings.perm-kept" ]; then mv "$claude_settings.perm-kept" "$claude_settings"; else rm -f "$claude_settings"; fi
+  out="$(PERM launch pg)"
+  check "a Claude Code window's allow is Claude Code's own allow rules in its launch settings" contains "$(perm_run "$out")" 'Bash\(make\ test:\*\)'
+  check "... one a prefix" contains "$(perm_run "$out")" 'Bash\(npm\ run\ lint:\*\)'
+  check "... and no skip" not_contains "$(perm_run "$out")" "--dangerously-skip-permissions"
+  out="$(BOSUN_SESSIONS_FILE="$WORK/perm-sessions.yml" "$BOSUN" doctor 2>&1)"
+  check "doctor warns of a window with permissions: skip" contains "$out" "warn  pa: permissions: skip"
+  check "... lists one with allow" contains "$out" "ok    pb: allow: make test, npm run lint"
+  check "... and fails one whose value would stop its launch" contains "$out" "ph: does not start: ph in sessions.yml: permissions must be one of"
+  # What a launch shows on its window's border, and bosun context lists, on a pane of the suite's tmux server.
+  tmux -L "$SOCKET" new-session -d -s perm-border -n pw "sleep 600"
+  perm_pane="$(tmux -L "$SOCKET" display-message -p -t =perm-border:pw '#{pane_id}')"
+  perm_show() { TMUX_PANE="$perm_pane" bash -c 'source "$1/lib/common.sh"; load_config; permissions_mode="$2" permissions_label="$3"; show_window_permissions pw' _ "$ROOT" "$@"; }
+  perm_option() { tmux -L "$SOCKET" show-options -w -v -t "$perm_pane" "$1" 2>/dev/null; }
+  perm_show skip "permissions: skip (no permission checks)" >/dev/null 2>&1
+  check "a skip window's pane border names its permissions" test "$(perm_option pane-border-status)" = top
+  check "... from the window's own option" test "$(perm_option @bosun-permissions)" = "permissions: skip (no permission checks)"
+  check "bosun context lists the window, as launched" contains "$(BOSUN_SESSION_NAME=perm-border "$BOSUN" context 2>&1)" "- pw: permissions: skip (no permission checks)"
+  perm_show default "" >/dev/null 2>&1
+  check "a default launch takes the border off again" test -z "$(perm_option @bosun-permissions)$(perm_option pane-border-status)"
+  check "... and bosun context lists none" contains "$(BOSUN_SESSION_NAME=perm-border "$BOSUN" context 2>&1 | grep -A2 "widened permissions")" "(none)"
+  tmux -L "$SOCKET" kill-session -t =perm-border 2>/dev/null
+
   section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"

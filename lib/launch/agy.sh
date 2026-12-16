@@ -67,6 +67,19 @@ set_agy_relaxed() { # <name>
   agy_relaxed_window="$1"
 }
 
+# Exports the window's permissions (set_window_permissions, lib/common.sh; docs/permissions.md, "Per-window
+# permissions") for the plugin's PreToolUse hook, every launch, so that a window started again with the default
+# never keeps what the tmux server's environment or an earlier launch held: BOSUN_PERMISSIONS, `skip` or
+# `default`, and BOSUN_ALLOW, the `allow` prefixes a line each (lib/window_permissions.py). Sets skip_flag to
+# agy's --dangerously-skip-permissions for a skip window, else none.
+# shellcheck disable=SC2154  # set_window_permissions (lib/common.sh) sets the permissions_* variables
+set_agy_permissions() { # <name>
+  set_window_permissions "$1"
+  export BOSUN_PERMISSIONS="$permissions_mode" BOSUN_ALLOW="$permissions_env_allow"
+  skip_flag=()
+  [ "$permissions_mode" != skip ] || skip_flag=(--dangerously-skip-permissions)
+}
+
 # Exports what makes a git or gh command run by an agy window safe and unattended, for agy and whatever it
 # starts (the launch's own commands after it are unaffected in effect). Git's environment config
 # (GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n>, GIT_CONFIG_VALUE_<n>) outranks every repo's config file and reaches
@@ -143,15 +156,18 @@ agy_base_model() {
 #   --log-file   named for the conversation: the adapter's marker, which also keeps agy from adding a log of
 #                its own under ~/.gemini at every start.
 #   --remote-control  but on a Gemini API key, where agy has none and exits with code 2 at the flag.
-# No --add-dir, -c, --mode or --dangerously-skip-permissions, ever. An effort above high is passed as high:
-# agy switched a model to another on xhigh.
+#   --dangerously-skip-permissions  only for a window whose sessions.yml entry says `permissions: skip`, which I
+#                set by hand (set_agy_permissions).
+# No --add-dir, -c or --mode, ever. An effort above high is passed as high: agy switched a model to another on
+# xhigh.
 build_agent_args() { # <window> <session name> <model> <effort>
   local settings effort="$4"
   set_agy_environment "$1" "$2"
+  set_agy_permissions "$1"
   settings="$(jq -cn --arg dir "$PWD" '{agentMode: "auto", trustedWorkspaces: [$dir]}')" ||
     launch_refused "$1" "could not make agy's settings"
   # shellcheck disable=SC2206  # the flags are words, on purpose
-  agent_args=($BOSUN_AGY_FLAGS
+  agent_args=($BOSUN_AGY_FLAGS ${skip_flag[@]+"${skip_flag[@]}"}
     --settings "$settings"
     --log-file "$BOSUN_LOG_DIR/agy-$2.log")
   if python3 "$BOSUN_ROOT/lib/agy_state.py" api-key; then
@@ -194,7 +210,8 @@ note_agy_launch() { # [<conversation id it resumes>]
   local var version i key tmux_socket
   if [ "$BOSUN_LAUNCH_DRY_RUN" = "1" ]; then
     printf 'dry-run: would set:'
-    for var in BOSUN_WINDOW BOSUN_CONVERSATION BOSUN_HOOK_CMD BOSUN_RESUMED BOSUN_RELAXED AGY_CLI_DISABLE_AUTO_UPDATE \
+    for var in BOSUN_WINDOW BOSUN_CONVERSATION BOSUN_HOOK_CMD BOSUN_RESUMED BOSUN_RELAXED BOSUN_PERMISSIONS BOSUN_ALLOW \
+      AGY_CLI_DISABLE_AUTO_UPDATE \
       GIT_EDITOR GIT_PAGER GH_EDITOR GH_PAGER GH_PROMPT_DISABLED GIT_CONFIG_COUNT; do
       [ -n "${!var+x}" ] && printf ' %s=%q' "$var" "${!var}"
     done
