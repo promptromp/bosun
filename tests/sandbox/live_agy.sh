@@ -1058,6 +1058,11 @@ phone_held() { phone_waiting && ! agy_screen_has Navigate; }               # wai
 phone_send() {                                                             # <name>: a command bosun's plugin leaves to agy, writing bosunphone-<name>.txt in the workspace
   bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "cp /etc/hosts bosunphone-$1.txt")" >"$OUT/send.txt" 2>&1
 }
+phone_border() { # <marker>: the window's border says bosun holds the command naming <marker> for the phone
+  tmux -L bosun show-options -pv -t "=bosun:=$AGY_WINDOW" @bosun-hold 2>/dev/null | grep -F "for your phone" | grep -qF "$1"
+}
+phone_border_down() { [ -z "$(tmux -L bosun show-options -pv -t "=bosun:=$AGY_WINDOW" @bosun-hold 2>/dev/null)" ]; }
+phone_at_mac() { bosun phone at-mac "$AGY_WINDOW" >"$OUT/phone-at-mac.txt" 2>&1; }
 phone_answered() { # <name> <Allow|Deny>
   local id
   id="$(phone_card "bosunphone-$1")" && bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/phone-$1.json" 2>&1
@@ -1077,6 +1082,17 @@ agy_phone() {
   check "... the turn ends idle" wait_for 120 idle "$AGY_WINDOW"
   check "... and the command never ran" phone_never_ran deny
   fact phone-deny-screen "$(agy_glance)"
+  phone_send mac
+  check "a held command is on the window's border (the command, the phone, the time)" wait_for 180 phone_border bosunphone-mac
+  fact phone-border "$(tmux -L bosun show-options -pv -t "=bosun:=$AGY_WINDOW" @bosun-hold 2>&1)"
+  fact phone-border-screen "$(agy_glance)"
+  check "... bosun phone at-mac releases it" phone_at_mac
+  check "... and agy's own dialog asks at the Mac at once" wait_for 60 phone_dialog
+  fact phone-at-mac-screen "$(agy_glance)"
+  check "... the border is down" wait_for 30 phone_border_down
+  check "... the phone's report no longer has its card" wait_for 30 phone_card_gone bosunphone-mac
+  agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+  check "... Esc cancels the dialog, and it never ran" wait_for 120 phone_never_ran mac
   phone_setting 5
   phone_send unanswered
   check "unanswered in its wait (5 s), agy's own dialog asks at the Mac" wait_for 180 phone_dialog
