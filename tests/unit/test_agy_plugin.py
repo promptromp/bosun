@@ -452,6 +452,30 @@ class PreToolUseTest(HookCase):
         with mock.patch.dict(os.environ, {"PATH": f"{bin_folder}:{os.environ['PATH']}"}):
             self.assertEqual(self.asked("ls"), "")
 
+    def test_read_only_lookups_are_approved_keeping_the_sandbox(self) -> None:
+        """The lookups a window held for the phone's Allow (task 0ppxk4): approved with the sandbox kept,
+        their programs outside the workspace; `command` and `type` are the shell's own, on no PATH."""
+        tools = self.root / "tools"
+        tools.mkdir()
+        for name in ("kpsewhich", "which", "true", "python3"):
+            self.plant_program(tools, name)
+        with mock.patch.dict(os.environ, {"PATH": str(tools)}):
+            for command in (
+                "kpsewhich tcolorbox.sty booktabs.sty 2>&1 || true",
+                "which pdflatex xelatex 2>&1 || true",
+                "command -v pdflatex && type -a python3",
+                "python3 --version 2>&1",
+            ):
+                with self.subTest(command):
+                    self.assertEqual(self.asked(command), agy_safe.KEEP_SANDBOX)
+            self.assertNotIn("askedAt", agy_state.read_status("repo-conv"))
+            self.assertEqual(self.asked("which pdflatex; uv run python -c 'import yaml'"), "")
+        planted = self.work / "bin"
+        planted.mkdir()
+        self.plant_program(planted, "kpsewhich")
+        with mock.patch.dict(os.environ, {"PATH": f"{planted}:{tools}"}):
+            self.assertEqual(self.asked("kpsewhich tcolorbox.sty 2>&1 || true"), "")
+
     def test_a_failed_stamp_never_changes_the_answer(self) -> None:
         with mock.patch.object(agy_state, "write_status", side_effect=OSError("read-only")):
             self.assertEqual(self.asked("date"), "")

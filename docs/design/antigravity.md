@@ -215,8 +215,8 @@ sandbox.
   ([prompt-answers.md, "Relaxed commands"](prompt-answers.md#relaxed-commands)). `agy` makes a scratch folder for
   every conversation, `antigravity-cli/brain/<conversation id>/scratch/`, where the model keeps files of its own
   (a window wrote its repository's bundles there); `git-local` lets a bundle be written there or in the window's
-  folder. Reads and
-  small writes in the workspace get
+  folder. Reads,
+  small writes in the workspace and read-only lookups get
   `auto_approve` with the sandbox kept (below), and every other command nothing. A
   program that does not resolve on the hook's `PATH` to a full path outside the payload's workspaces (a `git`
   the agent planted and put first) gets none either. `allow` is not enough: it still shows `agy`'s dialog, and
@@ -225,7 +225,7 @@ sandbox.
 
   Since 1.5.13 the approval is final: a session showed an approved `git push --force origin HEAD:main` run with
   no reviewer. So the allowlist holds only what the task files let a repo session do (`orchestrator/tasks/`),
-  and fails closed; everything else but the reads and small writes below gets no answer, and `agy` handles it
+  and fails closed; everything else but the reads, small writes and lookups below gets no answer, and `agy` handles it
   as it would without bosun (rebuilt
   after a security review, 2026-11-20; `main`'s preview approves any `git`, `gh` or `bosun` subcommand of its
   lists, any push included):
@@ -302,7 +302,19 @@ sandbox.
     a symlink that leads out refuses; a recursive read (`grep -r`, `find`, `ls -R`) still reads or lists the
     hidden files under a folder it names, but follows no symlink out of it;
   - a write only as `touch` or `mkdir` of such a path, or `echo`/`printf` with one `>` or `>>` to one that is no
-    symlink.
+    symlink;
+  - or read-only lookups (2026-12-16, after a window held `kpsewhich tcolorbox.sty ... 2>&1 || true` and a
+    `which` for the phone's Allow, 15 minutes each; `agy_safe.looks_up`, `agy_state.lookup_chain`): `which` and
+    `type` of bare names, `command -v` or `-V` of them (`command` alone runs its program), `kpsewhich` of TeX
+    source and font files (`.sty`, `.cls`, `.tex`, `.bib`, `.otf`...; never `.tfm`, `.pk`, `.mf` or `.fmt`, which
+    TeX would make on a miss, and no option, `-mktex=` among them), and `--version` of a tool in a fixed list
+    (`VERSIONED`): not any tool, since one that ignores its arguments would just run, and some read the folder's
+    own files first (`latexmkrc`, `.yarnrc.yml`'s `yarnPath`, or a `go.mod` or `rust-toolchain.toml` that
+    downloads a toolchain). Each may end in `2>&1` and be followed by `|| true` (`||` only before `true`), and
+    they chain with `&&` or `;`, every part a lookup; no quote at all. `command` and `type` are the shell's own,
+    so their trust check looks for no file on `PATH`. Never `python -c` or `uv run python -c`: an import runs the
+    module's code, the folder first on `sys.path`, and `uv run` may sync and build the environment, so no shape
+    bounds it, and a chain with one stays `agy`'s whole.
   - what each answer does, from a probe on a key (1.5.30, Default mode; `BOSUN_SANDBOX_AGY_ONLY=answers` with
     `tests/sandbox.sh mac live agy`): none and `allow` leave `agy`'s dialog; `auto_approve`, with `BypassSandbox`
     false or without `overwrite`, shows none, and then a write outside the workspace and the network both went
