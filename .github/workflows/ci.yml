@@ -200,7 +200,7 @@ jobs:
   # - build: the menu bar app's job. Builds (build=true) unless it can show that nothing the app depends on changed.
   # - phone: the iPhone app's job, the same way for what the phone app depends on.
   # - smoke: the smoke shards, in a merge group. Runs them (smoke=true) unless the selection answers that the change
-  #   reaches no section.
+  #   reaches no section. (For now the shards skip merge groups whatever it says: TEMPORARY, at `smoke-shard`.)
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5

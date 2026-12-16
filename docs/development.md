@@ -46,8 +46,9 @@ file goes to GitHub with `gh api -X PUT repos/<owner>/<repo>/rulesets/<id> --inp
 short, and merge groups waited hours for them. So the three smoke shards run only nightly and by hand, and `smoke`
 is not a required check; `Install`'s `clean-mac` does not run on pull requests (weekly and by hand it does). The
 required checks a pull request waits on are the Linux ones: `lint`, `test (3.13)`, `test (3.14)`, `gitleaks` and
-`changes`, with `app` and `phone`, which start a macOS runner only when `app/` or `phone/` changed. Run the macOS
-suites by hand when a change needs them, on its branch:
+`changes`, and `app` and `phone`, which still start a macOS runner when a change reaches the app or the phone app:
+anything under `app/` or `phone/`, but also `.github/workflows/ci.yml` and, for `app`, `uv.lock` and `pyproject.toml`
+(their lists are in `changes`). Run the macOS suites by hand when a change needs them, on its branch:
 
 - `gh workflow run CI --ref <branch>`: every job, the whole smoke suite in three shards and every unit test on macOS.
 - `gh workflow run Install --ref <branch>`: the install suite on a clean macOS runner, and the Docker sandbox.
@@ -58,9 +59,13 @@ To bring them back: `merge_group` in the `if:` of `smoke-shard` and `smoke` in `
 test off `clean-mac` in `.github/workflows/install.yml`, and `smoke` back in the ruleset's required checks.
 
 **Merging past the queue.** A repository admin may bypass the ruleset for pull requests (its `bypass_actors`: the
-admin role, `bypass_mode` `pull_request`), so when the queue is stuck (no macOS runner, say), `gh pr merge <number>
---squash --admin` merges a pull request at once, without the queue and its checks. `pull_request` and not `always`:
-an admin may skip the rules when merging a pull request, but a push straight to `main` is still refused.
+admin role, `bypass_mode` `pull_request`), so that when the queue is stuck (no macOS runner, say), `gh pr merge
+<number> --squash --admin` merges a pull request at once, without the queue and its checks. `pull_request` and not
+`always`: GitHub's docs say such an actor "can then choose to bypass any branch protections and merge that pull
+request", while a push straight to `main` is still refused. They do not name the merge queue rule: if `--admin` is
+still told "Changes must be made through the merge queue", the mode is `always`. `gh api
+repos/<owner>/<repo>/rulesets/<id> --jq .current_user_can_bypass` says whether you may (`never` when not). A merge
+past the queue has no merge group's checks on `main`'s head, so the weekly release waits for the nightly run on it.
 
 <details class="note" markdown>
 <summary>How the merge queue, the smoke shards, the app and phone jobs, a second try, CodeQL and Dependabot work</summary>
@@ -92,7 +97,7 @@ an admin may skip the rules when merging a pull request, but a push straight to 
   release. So once the macOS jobs' first tries are over, `retry-plan` reads the run's own job listing
   (`tools/ci_retry.py plan`) and names the ones that never started, no runner and no step; those run once more (`smoke
   (K of 3), again`, `app (macOS), again`, `phone (macOS), again`, the same steps from `.github/actions/`), and the
-  required checks `smoke`, `app` and `phone` pass when each job passed on its first try or, never having started, on
+  checks `smoke`, `app` and `phone` pass when each job passed on its first try or, never having started, on
   its second (`tools/ci_retry.py verdict`). A job that ran and failed is never tried again, and a listing that cannot
   be read tries nothing again. A run by hand (Actions, CI, Run workflow) takes `lose`, the jobs whose first try fails
   at once and counts as lost (`smoke-2,app`, say), to see the second try work. The second try waits for the slowest
@@ -206,7 +211,8 @@ test's own suite run takes none.
 run, not the whole suite: ...)`); a shard that no section falls in says so and exits 0. `--shard` combines with
 `-x`, `--with-unit` and the three ways to choose sections, not with `--pre-push`; anything but `K/N` with
 `1 <= K <= N` is a usage error (exit 2). CI's `smoke` runs `--shard 1/3`, `2/3` and `3/3` on three macOS runners at
-once (the `smoke-shard` matrix) and a small job named `smoke`, the required check, passes only when all three did
+once (the `smoke-shard` matrix) and a small job named `smoke`, the required check (for now not required: see
+[CI and the merge queue](#ci-and-the-merge-queue)), passes only when all three did
 (a shard that never got a runner on its second try), or, in the merge queue, when the Linux job `changes` found that
 the change reaches no section and skipped them.
 
