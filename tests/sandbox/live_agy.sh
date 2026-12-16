@@ -1055,8 +1055,30 @@ phone_written() { [ -e "$HOME/Development/exporter/bosunphone-$1.txt" ]; } # <na
 phone_never_ran() { idle "$AGY_WINDOW" && ! phone_written "$1"; }          # <name>: the turn over, nothing written
 phone_card_gone() { ! phone_card "$1"; }                                   # <marker>
 phone_held() { phone_waiting && ! agy_screen_has Navigate; }               # waiting on bosun's hook, no dialog
-phone_send() {                                                             # <name>: a command bosun's plugin leaves to agy, writing bosunphone-<name>.txt in the workspace
-  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "cp /etc/hosts bosunphone-$1.txt")" >"$OUT/send.txt" 2>&1
+phone_send() { phone_prompt "$1" "cp /etc/hosts bosunphone-$1.txt"; }      # <name>: a command bosun's plugin leaves to agy, writing bosunphone-<name>.txt
+phone_dialog_text() {                                                      # the dialog on the window's screen, from agy's last "Requesting permission for:" down
+  local screen
+  screen="$(agy_screen)"
+  awk '/Requesting permission for:/ { text = "" } { text = text $0 "\n" } END { printf "%s", text }' <<<"$screen"
+}
+phone_stray() { # <name>: agy's own dialog asks about another command than the one sent for <name>
+  local text
+  phone_dialog || return 1
+  text="$(phone_dialog_text)"
+  ! grep -qF -- "bosunphone-$1" <<<"$text"
+}
+phone_reacted() { phone_card "bosunphone-$1" >/dev/null || phone_dialog || phone_written "$1"; } # <name>
+phone_prompt() {                                                                                 # <name> <command>: the prompt to run <command>, and once more if the model ran something else first
+  # The model once ran `ps aux | grep -i bosun` instead (2026-12-16): bosun's hook leaves a command naming
+  # bosun to agy, whose dialog then stood unanswered under every later step. Such a dialog is noted, cancelled
+  # with Esc, and the prompt sent again, once; the checks then go by the command sent.
+  phone_dialog && agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1 && wait_for 60 idle "$AGY_WINDOW"
+  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "$2")" >"$OUT/send.txt" 2>&1
+  wait_for 90 phone_reacted "$1" && phone_stray "$1" || return 0
+  fact "phone-stray-$1" "$(phone_dialog_text | tr -s ' \n' ' ' | cut -c1-300)"
+  agy_dismiss "$AGY_WINDOW" >/dev/null 2>&1
+  wait_for 120 idle "$AGY_WINDOW"
+  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "$2")" >"$OUT/send.txt" 2>&1
 }
 phone_border() { # <marker>: the window's border says bosun holds the command naming <marker> for the phone
   tmux -L bosun show-options -pv -t "=bosun:=$AGY_WINDOW" @bosun-hold 2>/dev/null | grep -F "for your phone" | grep -qF "$1"
@@ -1076,7 +1098,7 @@ phone_dialog_answered() { # <name> <Allow|Deny>: by keys at agy's own dialog
   id="$(phone_dialog_card "bosunphone-$1")" && bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/phone-$1.json" 2>&1
 }
 phone_long() { # a command bosun's plugin leaves to agy, over the width of agy's dialog
-  bosun send --no-item "$AGY_WINDOW" "$(wait_prompt "cp /etc/hosts bosunphone-long.txt && echo $(printf 'acme%.0s' $(seq 1 60))")" >"$OUT/send.txt" 2>&1
+  phone_prompt long "cp /etc/hosts bosunphone-long.txt && echo $(printf 'acme%.0s' $(seq 1 60))"
 }
 agy_phone() {
   echo "agy's prompts on the phone, through bosun's own plugin"
