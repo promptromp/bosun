@@ -20,8 +20,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"${BOSUN_HOOK_CMD:-}\" ] && [ -f \"$BOSUN_HOOK_CMD\" ] && [ -x \"$BOSUN_HOOK_CMD\" ] || exit 0; exec \"$BOSUN_HOOK_CMD\" hook agent --harness agy --event PreToolUse",
-            "timeout": 30
+            "command": "[ -n \"${BOSUN_HOOK_CMD:-}\" ] && [ -f \"$BOSUN_HOOK_CMD\" ] && [ -x \"$BOSUN_HOOK_CMD\" ] || exit 0; BOSUN_HOOK_TIMEOUT=3600 exec \"$BOSUN_HOOK_CMD\" hook agent --harness agy --event PreToolUse",
+            "timeout": 3600
           }
         ]
       }

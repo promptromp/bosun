@@ -7345,7 +7345,7 @@ FAKE
   out="$(BOSUN_SESSIONS_FILE="$WORK/agy-sessions.yml" BOSUN_AGY_BIN="$WORK/fake-agy" BOSUN_CONFIG_DIR="$SETUP_CFG" BOSUN_NETWORK_PROBE_URL=file:///dev/null "$BOSUN" morning --dry-run --awake-minutes 5 2>&1)"
   check "the morning run would update agy with its own command" contains "$out" "dry-run: would run $WORK/fake-agy update"
 
-  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py'
+  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"
   AL_STATE="$BOSUN_STATE_DIR"
@@ -7404,6 +7404,28 @@ FAKE
   al_window agyl "run date" Enter
   check "a command outside its allow-list gets no answer" wait_for 60 grep -q "PreToolUse date: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  # With the phone bridge on, the hook asks the phone first about such a command and holds it (lib/agy_asks.py).
+  cp "$BOSUN_CONFIG_DIR/bosun.env" "$WORK/agy-phone-bosun.env" 2>/dev/null || rm -f "$WORK/agy-phone-bosun.env"
+  printf 'BOSUN_PHONE_BRIDGE=1\nBOSUN_PHONE_HOOK_WAIT_SECONDS=120\n' >>"$BOSUN_CONFIG_DIR/bosun.env"
+  al_card() { al phone report --json </dev/null | jq -er '[.asks[] | select(.window == "agyl" and .kind == "permission" and .body == "uname -a")][0].id'; }
+  al_window agyl "run uname -a" Enter
+  check "with the phone bridge on, its hook holds a command bosun's checks leave to agy, and the window reads waiting" wait_for 60 al_has agyl waiting
+  check "... the phone's report has its card, which the phone may answer" wait_for 30 al_card
+  check "... Allow from the phone runs it once, the sandbox kept, through the hook alone" al phone answer "$(al_card)" --choice Allow --json
+  check "... as agy read the hook's answer" wait_for 30 grep -qF "PreToolUse uname -a: auto_approve, BypassSandbox not true" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  al_window agyl "run uname -m" Enter
+  check "a second one waits too" wait_for 60 al_has agyl waiting
+  al_card_m() { al phone report --json </dev/null | jq -er '[.asks[] | select(.window == "agyl" and .body == "uname -m")][0].id'; }
+  check "... with its card" wait_for 30 al_card_m
+  check "... and Deny from the phone refuses it" al phone answer "$(al_card_m)" --choice Deny --json
+  check "... which agy reads as a refusal" wait_for 30 grep -qF "PreToolUse uname -m: refused" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  printf 'BOSUN_PHONE_HOOK_WAIT_SECONDS=2\n' >>"$BOSUN_CONFIG_DIR/bosun.env"
+  al_window agyl "run uname -s" Enter
+  check "no answer in time approves nothing: agy's own way, as before" wait_for 60 grep -qF "PreToolUse uname -s: no answer" "$BOSUN_LOG_DIR/agy-agyl.log"
+  check "... and the turn ends idle" wait_for 60 al_has agyl idle
+  if [ -f "$WORK/agy-phone-bosun.env" ]; then cp "$WORK/agy-phone-bosun.env" "$BOSUN_CONFIG_DIR/bosun.env"; else rm -f "$BOSUN_CONFIG_DIR/bosun.env"; fi
   al_window agyl "run ls" Enter
   check "a read in the workspace is approved, with agy's sandbox kept" wait_for 60 grep -qF "PreToolUse ls: auto_approve, BypassSandbox not true" "$BOSUN_LOG_DIR/agy-agyl.log"
   check "... and the turn ends idle" wait_for 60 al_has agyl idle

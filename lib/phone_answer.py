@@ -229,20 +229,39 @@ def choice_steps(ask: Ask, choice: str, keys: AnswerKeys) -> Routes | Refusal:
     return picked if isinstance(picked, Refusal) else ((Press(picked),), (Decide(decision),))
 
 
+def hook_steps(ask: Ask, choice: str | None, text: str | None) -> Routes | Refusal:
+    """The answer of an agent whose prompts take no keys, only through its hook (agy's PreToolUse): a choice,
+    never text."""
+    if text is not None:
+        return Refusal(KIND_NOT_ANSWERED, "this agent's prompts take no text from the phone")
+    decision = choice_decision(ask, choice or "")
+    return decision if isinstance(decision, Refusal) else ((), (Decide(decision),))
+
+
 def plan(
-    found: tuple[str, Found] | None, choice: str | None, text: str | None, keys: AnswerKeys | None
+    found: tuple[str, Found] | None,
+    choice: str | None,
+    text: str | None,
+    keys: AnswerKeys | None,
+    hook_only: bool = False,
 ) -> Plan | Outcome:
-    """What answering means: the steps, or why there are none (an Outcome)."""
+    """What answering means: the steps, or why there are none (an Outcome). <hook_only>: the agent answers
+    through its hook alone, with no keys (its reader's `decide` and no `keys`)."""
     if found is None:
         return Outcome(GONE, "no window waits at that ask any more", reason=GONE_REASON)
     ask_id, (window, ask) = found
     if ask.kind not in ("permission", "question"):
         return refused(Refusal(KIND_NOT_ANSWERED, "this prompt waits for you at the Mac"), window)
-    if keys is None:
+    if keys is None and not hook_only:
         return refused(
             Refusal(KIND_NOT_ANSWERED, "this agent's prompts are not answered from the phone"), window
         )
-    routes = text_steps(ask, text, keys) if text is not None else choice_steps(ask, choice or "", keys)
+    if keys is None:
+        routes = hook_steps(ask, choice, text)
+    elif text is not None:
+        routes = text_steps(ask, text, keys)
+    else:
+        routes = choice_steps(ask, choice or "", keys)
     if isinstance(routes, Refusal):
         return refused(routes, window)
     return Plan(window, ask_id, ask, routes[0], text, routes[1])
@@ -325,16 +344,20 @@ def do_step(step: Step, typing: Typing, ports: Ports) -> Outcome | None:
     return None
 
 
+def hook_only(plan: Plan) -> bool:
+    """Whether <plan> answers only through the agent's hook, never by keys: a long command, or an agent whose
+    prompts take no keys."""
+    return bool(plan.ask.command) or not plan.steps
+
+
 def typed(typing: Typing, ports: Ports) -> Outcome:
     """The planned answer typed: the ask read again, the text noted, the steps, the confirmation."""
     plan = typing.plan
     if not same_ask(plan, ports.read_ask(plan.window)):
         return typing.gone("the window's prompt changed", CHANGED)
     waits = bool(plan.decided) and ports.bridge_waiting(plan.window, plan.ask_id)
-    if plan.ask.command and not waits:  # a long command is answered through the agent's hook only, never keys
-        return typing.gone(
-            "the prompt's hook no longer waits, and a long command takes no keys", UNVERIFIABLE
-        )
+    if hook_only(plan) and not waits:
+        return typing.gone("the prompt's hook no longer waits, and its answer takes no keys", UNVERIFIABLE)
     steps = plan.decided if waits else plan.steps
     if plan.text is not None:
         ports.note(plan.window, plan.text)  # before the first key, and only for the ask still there
@@ -375,7 +398,8 @@ def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -
     try:
         found = find(wanted_id, ports.asks())
         reader = ports.reader(found[1][0]) if found else None
-        planned = plan(found, choice, text, reader.keys if reader else None)
+        hook_only = reader is not None and reader.decide is not None
+        planned = plan(found, choice, text, reader.keys if reader else None, hook_only)
     except Exception as error:  # noqa: BLE001 (broad on purpose: reading the windows can fail in many ways
         # before any key; the phone gets exit 3 as JSON, never a traceback)
         return Outcome(GONE, unexpected(error), reason=ERROR)

@@ -68,6 +68,7 @@ none pyproject.toml
 none uv.lock
 none .secrets.baseline
 none .gitleaks.toml
+none .gitleaksignore
 none .editorconfig
 none .shellcheckrc
 none _typos.toml
@@ -95,6 +96,7 @@ none tests/sandbox/agy-stand-in
 none tests/sandbox/live_agy.sh
 none agents/**
 none lib/agy_state.py
+none lib/agy_asks.py
 none lib/agy_safe.py
 none lib/relaxed.py
 none lib/agy_workspace.py

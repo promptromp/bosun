@@ -153,6 +153,7 @@ impacted_map = [
     # Python test: a change there runs the rules' own check, as .github/* does.
     "tools/*.py=tests/unit/test_contract_samples.py",
     "tools/*.py=tests/unit/test_swift_coverage.py",
+    "tools/ci_retry.py=tests/unit/test_ci_retry.py",
     "lib/*.py=tools/contract_samples.py",
     "tools/*.sh=tests/unit/test_impacted_rules.py",
     "tools/swift_hook.sh=tests/unit/test_swift_hook.py",

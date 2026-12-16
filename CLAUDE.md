@@ -127,7 +127,8 @@ commit hook after the formatter has run. Before running tests, check the Python 
   `lib/carried_waits.py`: the pr-waits yesterday's orchestrator conversation left in the background, carried into
   today's (`only_pr_waits` in `lib/common.sh`; refresh saves them, the check-in loop hands them over; design:
   `docs/design/signals.md`).
-  `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
+  `lib/agy_asks.py` (an `agy` window's command asked of the phone by its PreToolUse hook first, over the same
+  files; `agy`'s `Profile.asks`) and `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
   or Bash command with no keys; `bridge_hook_settings` in `lib/common.sh` adds it with `BOSUN_PHONE_BRIDGE`) over
   `lib/prompt_bridge.py` (pure files: the hook's request, the answer handed once, withdrawn or taken; the agent-neutral
   `Decider` an agent's `AskReader.decide` names); design: `docs/design/prompt-answers.md`.
@@ -619,19 +620,26 @@ group's base, `tests/smoke.sh --changed`, failing closed to the whole suite, and
 (`tools/smoke_select.py`) and it reaches no section, the shards are skipped, no macOS runner starts and `smoke`
 passes; nightly on main (`schedule`, every job) and by hand the first shard runs every unit test on macOS and the
 three the whole suite, and since the weekly release's gate reads main's head checks, a failed nightly holds the
-release), the menu bar app (`app`, on macOS: `swift test`
+release), the menu bar app (`app (macOS)`, `.github/actions/app-build`: `swift test`
 with warnings as errors, the coverage floor, SwiftLint, `swift format lint --strict`, and an ad hoc build whose
-bundle must verify; a cheap Linux job, `changes`, compares the pull request or merge group with its base, and `app`
-`needs` it and is skipped (no macOS runner starts, and a skipped job counts as passing) when nothing under `app/`,
-`tools/contract_samples.py`, `tools/swift_coverage.py`, the workflow, `.github/actions/setup-uv/`, `uv.lock` or
-`pyproject.toml` changed, so it can be required on every pull request, as `changes` is, so that a failed `changes`
-cannot skip `app` past the ruleset), the iPhone app (`phone`, on `macos-26`, which `changes` decides the same way
-from its own list: `phone/`, `tools/phone_identity.py`, `tools/swift_hook.sh`, `app/publisher.json`,
-`app/.swift-format`, `app/.swiftlint.yml`, `app/Tests/.swiftlint.yml`, `lib/run_locked.py` and the workflow:
+bundle must verify; a cheap Linux job, `changes`, compares the pull request or merge group with its base, and `app
+(macOS)` `needs` it and is skipped (no macOS runner starts) when nothing under `app/`,
+`tools/contract_samples.py`, `tools/swift_coverage.py`, the workflow, `.github/actions/setup-uv/` or `app-build/`, `uv.lock` or
+`pyproject.toml` changed, and the required check `app`, a small Linux job, passes on that answer, so it can be
+required on every pull request, as `changes` is, so that a failed `changes` cannot skip `app` past the ruleset), the
+iPhone app (`phone (macOS)`, `.github/actions/phone-build`, on `macos-26`, gathered in the required check `phone` the
+same way, which `changes` decides from its own list: `phone/`, `tools/phone_identity.py`, `tools/swift_hook.sh`, `app/publisher.json`,
+`app/.swift-format`, `app/.swiftlint.yml`, `app/Tests/.swiftlint.yml`, `lib/run_locked.py`, the workflow and its action:
 a check of Xcode 26 or newer, xcodegen installed from its release zip at a version and SHA-256 the workflow pins,
 which Dependabot does not bump (change both together), `swift test` with warnings as errors in `phone/`, SwiftLint,
 `swift format lint` and `phone/build.sh ci`, the unsigned builds of the app (compiled together with its UI tests) and the
-relay; running the UI tests and TestFlight uploads stay local), and
+relay; running the UI tests and TestFlight uploads stay local), a second try for those macOS jobs when GitHub gave
+one up without a runner ("The job was not acquired by Runner of type hosted even after multiple attempts", after
+15-45 minutes: `retry-plan` reads the run's own job listing with `tools/ci_retry.py plan` and names the jobs with no
+runner and no step, which run once more as `..., again` from the same actions; `smoke`, `app` and `phone` pass by
+`tools/ci_retry.py verdict` when each passed on its first try or, never started, on its second; a job that ran and
+failed is never tried again; a run by hand takes `lose`, the jobs to count as lost; it rescues a passing
+shortage, not an hour without macOS runners), and
 gitleaks over the pull request's or merge group's commits (`gitleaks`; a made-up value in a test carries a
 `gitleaks:allow` comment). `.github/workflows/install.yml` runs the install for real on a clean macOS
 runner (`tests/install_e2e.sh`, the VM's `run` suite, from an origin with a release in it,
@@ -639,16 +647,17 @@ runner (`tests/install_e2e.sh`, the VM's `run` suite, from an origin with a rele
 that the change reaches a part of `run` (`tools/vm_select.py --suite run --changed`, and only those parts run; the
 Docker sandbox also when a file its first day runs changed: `docker` rules in `tests/vm_selection.txt`, held to at
 least the job's old `paths:` by `tests/unit/test_vm_selection.py`), and weekly whole (the job is not named `changes`, which is ci.yml's
-required check); those are not required checks, because a required check that did not run blocks a merge. `.github/workflows/release-app.yml`, on a tag
+required check; a pull request pushed again stops its earlier run, as CI and CodeQL do); those are not required
+checks, because a required check that did not run blocks a merge. `.github/workflows/release-app.yml`, on a tag
 `app-v<app/VERSION>`, signs, notarizes and publishes bosun.app (steps for the person: `docs/development.md`,
 "Releasing bosun.app"); it checks the signed bundle with `lib/app_release.py requirement` and its final zip
 with `lib/app_install.py verify-archive`, which is the install's own code, never a copy of it. `.github/workflows/docs.yml`
 publishes the docs site to GitHub Pages from `main` (the repository's Pages source is GitHub Actions). The
 logs are public, so neither check prints what it matched. `main` takes changes only through a pull
 request with those checks green, CodeQL's results clean (`.github/workflows/codeql.yml`: the workflows, the
-console's JavaScript and the Python on every pull request, the app's Swift on a push to `main`, weekly and on a pull
-request that changes `app/`, since a macOS scan took 11-17 minutes for every pull request, and a pull request
-that does not gets main's latest Swift result carried over, since the ruleset needs every configuration main has
+console's JavaScript and the Python on every pull request, the app's Swift weekly and on a pull request or a push to
+`main` that changes `app/`, since a macOS scan took 11-17 minutes and macOS runners are scarce, and a pull request
+or push that does not gets main's latest Swift result carried over, since the ruleset needs every configuration main has
 ("1 configuration not found" blocks the merge); no error alerts, no
 high or critical security alerts) and every review thread resolved (the ruleset also asks for a
 Copilot review on each push, which takes effect once Copilot code review is enabled for the
@@ -658,7 +667,7 @@ ahead of it, runs the required checks on that merge group's commit and squash-me
 pass (the ruleset's `merge_queue` rule; so `strict_required_status_checks_policy` is off, the queue
 being what "up to date with `main`" was for, and nobody updates a branch by hand; CodeQL does not run on merge groups, and GitHub's
 docs say the ruleset's code scanning protection does not apply to them, so CodeQL gates the pull
-request only; a merge group's checks may take 60 minutes, `check_response_timeout_minutes`, above the `app` job's
+request only; a merge group's checks may take 90 minutes, `check_response_timeout_minutes`, above the `app` job's
 30 and the wait for a macOS runner). The release gate
 (`tools/release.py gate`) therefore reads the required checks on main's head commit itself, the merge
 group's, and falls back to the pull request's for commits merged before the queue. The rules are

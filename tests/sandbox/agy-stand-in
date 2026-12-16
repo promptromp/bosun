@@ -374,18 +374,22 @@ def handlers_of(event: str, tool: str | None) -> list[tuple[Path, str, int]]:
 
 
 def run_hooks(event: str, payload: dict[str, Any], tool: str | None = None) -> list[tuple[int, str]]:
-    """Each handler's exit status and output."""
+    """Each handler's exit status and output. One past its timeout is killed and gives no answer, as agy
+    1.5.32 does (its own dialog then asks)."""
     answers = []
     for folder, shell_command, timeout in handlers_of(event, tool):
-        done = subprocess.run(
-            ["sh", "-c", shell_command],
-            cwd=folder,
-            input=json.dumps(payload, sort_keys=True, separators=(",", ":")),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                ["sh", "-c", shell_command],
+                cwd=folder,
+                input=json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            continue
         answers.append((done.returncode, done.stdout.strip()))
     return answers
 

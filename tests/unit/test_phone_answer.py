@@ -286,7 +286,7 @@ class TestAnswer(unittest.TestCase):
         self.assertEqual([kind for kind, _ in ports.done], ["lock"])  # not even noted
 
     def test_agent_without_keys_refuses(self) -> None:
-        for reader in (None, replace(CLAUDE, keys=None)):
+        for reader in (None, replace(CLAUDE, keys=None, decide=None)):
             with self.subTest(reader=reader):
                 ports = FakePorts(permission(), [screen("perm-digit-shown")], reader_=reader)
                 self.assertEqual(answer(ports, choice="Yes").exit, 4)
@@ -467,6 +467,37 @@ class TestBridge(unittest.TestCase):
     def test_refusals_hand_nothing(self) -> None:
         ports = FakePorts(question(), ["any"], hook="takes")
         self.assertEqual(answer(ports, choice="Durian").exit, 4)
+        self.assertEqual(ports.handed, [])
+
+
+class TestHookOnly(unittest.TestCase):
+    """An agent whose prompts take no keys, only its hook's answer (agy: lib/agy_asks.py): a choice handed to
+    the waiting hook, never a key, never text."""
+
+    reader = replace(CLAUDE, keys=None, shows=None, verifiable=None)
+
+    def test_handed_to_the_waiting_hook(self) -> None:
+        for choice, handed in (("Yes", "yes:None"), ("No", "no:None")):
+            with self.subTest(choice=choice):
+                ports = FakePorts(permission(), ["no screen at all"], reader_=self.reader, hook="takes")
+                self.assertEqual(answer(ports, choice=choice).exit, 0)
+                self.assertEqual((ports.pressed(), ports.done[-1]), ([], ("hand", handed)))
+
+    def test_no_waiting_hook_is_3_unverifiable_and_nothing_done(self) -> None:
+        ports = FakePorts(permission(), [screen("perm-digit-shown")], reader_=self.reader)
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual((outcome.exit, outcome.partial, outcome.reason), (3, False, "unverifiable"))
+        self.assertEqual([kind for kind, _ in ports.done if kind != "lock"], [])
+
+    def test_text_is_refused(self) -> None:
+        ports = FakePorts(permission(), ["any"], reader_=self.reader, hook="takes")
+        outcome = answer(ports, text="Use another name.")
+        self.assertEqual((outcome.exit, outcome.reason), (4, "kind-not-answered"))
+        self.assertEqual(ports.handed, [])
+
+    def test_an_unknown_label_is_refused(self) -> None:
+        ports = FakePorts(permission(), ["any"], reader_=self.reader, hook="takes")
+        self.assertEqual(answer(ports, choice="Always").exit, 4)
         self.assertEqual(ports.handed, [])
 
 

@@ -1,0 +1,48 @@
+# The iPhone app's checks on macOS 26 (.github/workflows/ci.yml): its first try, `phone (macOS)`, and its second
+# when the first never got a runner, `phone (macOS), again` (tools/ci_retry.py). The job checks out the repository
+# first.
+name: iPhone app
+description: The iPhone app's tests, lint and unsigned builds of the app and the relay.
+runs:
+  using: composite
+  steps:
+    - name: Xcode 26 or newer
+      shell: bash
+      run: |
+        set -eu
+        xcodebuild -version
+        major=$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -n 1)
+        if [ -z "$major" ] || [ "$major" -lt 26 ]; then
+          echo "::error::the phone app needs Xcode 26 or newer (the iOS 26 SDK)"
+          exit 1
+        fi
+    # xcodegen, which phone/build.sh makes the project with. Not brew (unpinned): the release's xcodegen.zip, checked
+    # against the SHA-256 GitHub lists for it. Bump VERSION and SHA256 together (`gh api
+    # repos/yonaskolb/XcodeGen/releases/tags/<VERSION> --jq '.assets[] | select(.name=="xcodegen.zip") | .digest'`).
+    - name: Install xcodegen
+      shell: bash
+      env:
+        VERSION: 2.49.0
+        SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 # pragma: allowlist secret (a public checksum)
+      # The path written is a folder under RUNNER_TEMP named by the pinned VERSION above, nothing an event supplies; in
+      # ci.yml zizmor saw the triggers and passed it, in an action it cannot.
+      run: | # zizmor: ignore[github-env]
+        set -eu
+        curl -sSfLo "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+        echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+        mkdir "$RUNNER_TEMP/xcodegen-$VERSION"
+        unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-$VERSION"
+        echo "$RUNNER_TEMP/xcodegen-$VERSION/xcodegen/bin" >>"$GITHUB_PATH"
+    - name: Tests, warnings as errors
+      shell: bash
+      working-directory: phone
+      run: swift test -Xswiftc -warnings-as-errors
+    - name: SwiftLint
+      shell: bash
+      run: tools/swift_hook.sh lint phone
+    - name: swift format lint
+      shell: bash
+      run: tools/swift_hook.sh format phone
+    - name: Build the app and the relay, unsigned
+      shell: bash
+      run: phone/build.sh ci

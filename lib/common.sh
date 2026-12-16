@@ -486,6 +486,11 @@ set_phone_defaults() {
   # docs/design/prompt-answers.md): a question or a Bash command answered with no keys and no screen.
   # auto: on in windows launched while the phone relay is on; 1: always; 0: never (keys only). Read at launch.
   BOSUN_PHONE_BRIDGE="auto"
+  # How long an agent's hook that runs before its own prompt (agy's PreToolUse) holds a command for the
+  # phone's answer while BOSUN_PHONE_BRIDGE is on, in seconds (docs/design/prompt-answers.md, "agy's prompts
+  # on the phone"): the window waits meanwhile, with no dialog at the Mac; no answer leaves agy's own
+  # dialog, never an approval. At most the plugin's timeout less a minute; 0: never asks the phone.
+  BOSUN_PHONE_HOOK_WAIT_SECONDS="900"
 }
 
 set_impact_defaults() {
@@ -1438,13 +1443,19 @@ signal_hook_settings() { # <window>
 # that prints nothing or times out leaves the dialog to the keyboard, which answers it as before.
 BRIDGE_TOOLS="Bash|AskUserQuestion"
 BRIDGE_TIMEOUT_SECONDS=3600 # lib/claude_bridge.py's HOOK_TIMEOUT_SECONDS
-bridge_wanted() {
-  [ "$BOSUN_HOOK_SIGNALS" = "1" ] || return 1
+bridge_wanted() { [ "$BOSUN_HOOK_SIGNALS" = "1" ] && phone_bridge_on; }
+# Whether bosun's hooks ask the phone (BOSUN_PHONE_BRIDGE): 1, or auto while the phone relay is installed.
+phone_bridge_on() {
   case "$BOSUN_PHONE_BRIDGE" in
     1) return 0 ;;
     auto) [ -e "$(relay_plist)" ] ;;
     *) return 1 ;;
   esac
+}
+# The seconds an agent's hook that runs before its own prompt holds a command for the phone, now: 0 unless
+# the phone bridge is on (read by each run of the hook, so the relay going on or off counts at once).
+phone_hook_wait() {
+  if phone_bridge_on; then echo "${BOSUN_PHONE_HOOK_WAIT_SECONDS:-0}"; else echo 0; fi
 }
 bridge_hook_settings() { # <window>
   bridge_wanted || return 0

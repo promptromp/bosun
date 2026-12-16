@@ -195,6 +195,17 @@ waits on outreach, a decision or a blocker gets a note instead. It prints, never
 report may still be work. Open: a `produces` link recorded after the PR merged gets the line only from `ledger
 tree`'s hint.
 
+**Done (2026-12-14): a queue run no longer fails for want of a macOS runner.** GitHub gave up 39 macOS jobs in two
+weeks without a runner ("not acquired", after 15-45 minutes): 14 of 31 failed merge-group runs and all 7 failed
+nightlies, each dropping a PR from the queue or holding the release though nothing was tested. CI now tries a job
+that never got a runner once more in the same run (`tools/ci_retry.py`, `docs/development.md` "CI and the merge
+queue"); Swift's CodeQL scan no longer runs on every push to main, and Install stops a superseded PR run. The
+queue's check timeout went from 60 to 90 minutes (the owner's choice), room for a lost job's second try; groups
+built at once stay 5. Seen live on 2026-12-14: a lost smoke shard passed on its second try; with no macOS
+runner for over an hour the second tries of `app` and `phone` were lost too and their checks failed, as before.
+Open: a second try on another pool (Intel macOS) when arm64 has none, not yet probed; `bosun pr-wait --until
+ready` still counts a lost first try's cancelled check as failed.
+
 **Done (2026-12-05): the orchestrator waits without prompts.** It used to write its own waits for PRs
 (shell loops around `gh pr view` and `gh run list`), which no allow rule matches, so each stopped at an
 Allow-once prompt, which reached the phone only as answer-at-the-Mac (the command was longer than an
@@ -829,8 +840,8 @@ whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read
 started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
 hook (`bosun hook decide`, `BOSUN_PHONE_BRIDGE`), with no keys; the keys stay the fallback, their check reading a
 wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left for later: other tools' permissions
-and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
-once they have a decision hook.
+and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex once it has a
+decision hook (agy's: below, under agy).
 
 **Done (2026-12-05): a request that comes late arrives quietly** (branch `phone-late-asks`,
 [design](docs/design/phone.md#a-request-that-comes-late)). A request more than 10 minutes past its `sentAt` (the relay
@@ -936,9 +947,18 @@ which has not passed yet; until it does, windows on `agy` stay a preview. Then O
 **Done (2026-12-16): fewer `agy` dialogs.** A window's own `bosun ledger report`, as `agy` writes it (bosun by its
 full path, one option a line, `\$` in its text), passes bosun's hook. Families of commands I name for a window
 (`relaxed:` or `BOSUN_RELAXED`: `aws-read`, `aws-spot`, and `git-local` for bundles and local git chains) run
-without asking, set only by me, with `git`, `gh` and `bosun` kept to their shapes ([design](docs/design/prompt-answers.md#relaxed-commands)). **Next:** `agy`'s prompts
-on the phone through its PreToolUse hook (a live run first, to learn how long `agy` lets a hook wait).
+without asking, set only by me, with `git`, `gh` and `bosun` kept to their shapes
+([design](docs/design/prompt-answers.md#relaxed-commands)). bosun's own git rules no longer approve what throws
+uncommitted work or a stash away (`reset --hard`, a forced or path `checkout`, `stash drop`), so `agy` asks;
+`git restore` stays approved (both decided 2026-12-16).
 `terminate-instances` and S3 writes stay in no family (decided 2026-12-16).
+
+**Done (2026-12-16): `agy`'s prompts on the phone.** With the relay on, a command bosun's plugin leaves to `agy` is
+asked of the phone first: its PreToolUse hook holds it (plugin 1.1.0, an hour's timeout) for up to
+`BOSUN_PHONE_HOOK_WAIT_SECONDS`, Allow runs it once, Deny refuses it, and no answer leaves `agy`'s own dialog
+([design](docs/design/prompt-answers.md#agys-prompts-on-the-phone)). A live run on `agy` 1.5.32 measured how long a
+hook may wait and what each answer does after one. **Next:** a subagent's commands, and the same for Codex once
+it has a decision hook.
 
 **Done (2026-12-05), against the stand-in: each `agy` dialog has its own wait.** A waiting `agy` window said it
 waited since its last model call, so two commands of one model call that `agy` asked about shared a phone ask id
