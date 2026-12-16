@@ -932,7 +932,9 @@ Flash, which the run says among its facts, or the one `BOSUN_SANDBOX_AGY_MODEL` 
 `BOSUN_SANDBOX_AGY_ONLY=answers` it runs only a probe of what `agy` does with each answer bosun's plugin could give
 a command (none, `auto_approve` with and without `BypassSandbox`, `allow`), and says what ran and what asked;
 with `BOSUN_SANDBOX_AGY_ONLY=waits`, only a probe of how long `agy` lets bosun's hook wait and what each answer does
-after a wait (the `wait-*` facts, about 40 minutes).
+after a wait (the `wait-*` facts, about 40 minutes); with `BOSUN_SANDBOX_AGY_ONLY=gitlocal`, only a probe of the
+`git-local` family on real `agy`: a chain that bundles the repository into the conversation's scratch folder, its
+verify, and a bundle outside both places, which bosun leaves to `agy`.
 Use keys made for this, with a spend limit. Copy each to the clipboard and store it like this, because
 `security add-generic-password -w` with no value silently cuts what you type at 128 characters and a key is
 longer. It also keeps the key out of the process list, and clears the clipboard:
