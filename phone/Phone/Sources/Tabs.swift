@@ -138,6 +138,8 @@ struct RootView: View {
       if phase == .active { Task { await reload() } }
     }
     .onReceive(NotificationCenter.default.publisher(for: .bosunAsksChanged)) { _ in Task { await reload() } }
+    // The card follows the list (task:2026-12-16/tk4npc).
+    .onChange(of: model.cardFollowKey) { _, _ in model.followCard() }
     .sheet(isPresented: $router.settingsShown) {
       NavigationStack {
         SettingsView().toolbar {

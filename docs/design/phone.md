@@ -150,8 +150,8 @@ Apple's guidance is to end a Live Activity when its task ends: an idle card is t
 Lock Screen card while the app is closed, since a live card can be updated from the background and a new one cannot
 be started there.
 
-The card shows the newest request still waiting. Answered stays answered: every way of answering records the answer
-before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
+The card shows the newest request still waiting. Answered stays answered while its request waits, and for a minute
+after (below): every way of answering records the answer before the card changes, and a refresh reads the card as the later of what iOS reports and what the phone last set.
 After an answer, with more waiting, the card offers Next.
 
 **The card follows Waiting** (task:2026-12-16/tk4npc). The owner saw a card keep a decision that had closed at the Mac
@@ -163,9 +163,9 @@ Now:
 - an answered card (or one handled at the Mac) whose request has left Waiting keeps saying so for
   `CardPlan.answeredKept` (60 s) after its last change, then shows the newest request still waiting, or goes idle
   ("Nothing needs you"); a request whose answer is not sent yet or missed is still in Waiting and stays;
-- whenever the list the app shows changes, after a good read of the requests, the card follows that list
-  (`CardControl.follow`, `la-update path=list`), and once more after `answeredKept`; a waiting card whose request the
-  list leaves out moves on too.
+- whenever the list the app shows changes, the card's own refresh runs (`la-update path=list`, with no fetch), and
+  once more after `answeredKept`. It reads the stores the list was made from (the cached requests, the Macs' closes,
+  History), not the list in memory, which can be older than the card after the app was suspended.
 
 The card still goes idle, not away, when nothing waits (the owner's choice, decision 5z6kvx): ended, it could not
 come back from the background for the next request.
