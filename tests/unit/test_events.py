@@ -98,7 +98,9 @@ class DispatcherTestCase(unittest.TestCase):
         self.counter = 0
 
     def facts(self, **extra: Any) -> Facts:
-        orchestrator = Orchestrator(ORCH_PID, extra.pop("name", TODAY), TODAY, extra.pop("blocked", ""))
+        orchestrator = Orchestrator(
+            ORCH_PID, extra.pop("name", TODAY), TODAY, extra.pop("blocked", ""), extra.pop("typed", None)
+        )
         return Facts(orchestrator, ((ORCH, ORCH_PID), ("exporter", REPO_PID)), extra.pop("client", None))
 
     def transport(self, _config: Config, message: str) -> str | None:
@@ -192,6 +194,11 @@ class LanesThroughTheDispatcherTest(DispatcherTestCase):
         self.assertIn("skip: away lane debouncing", self.dispatch(client=90))
         self.assertEqual(self.dispatch(client=20), f"delivered 1 event(s) to {ORCH}")
 
+    def test_typing_in_another_window_is_not_away(self) -> None:
+        """Away goes by every client, while the typing hold goes by the orchestrator's window only."""
+        self.event(700)
+        self.assertEqual(self.dispatch(client=20, typed=None), f"delivered 1 event(s) to {ORCH}")
+
     def test_each_line_carries_the_detail(self) -> None:
         with events.locked(self.state_dir) as directory:
             events.write(
@@ -236,11 +243,28 @@ class GatesTest(DispatcherTestCase):
 
     def test_not_while_you_type_or_on_yesterdays_conversation(self) -> None:
         self.event(100)
-        self.assertEqual(self.dispatch(client=3), "skip: you typed in tmux 3 minute(s) ago")
+        self.assertEqual(
+            self.dispatch(client=3, typed=3), "skip: you typed in the orchestrator's window 3 minute(s) ago"
+        )
         self.assertIn("yesterday's conversation", self.dispatch(name="orchestrator-2026-01-04"))
         del self.records[ORCH_PID]
         self.assertEqual(self.dispatch(), "skip: the orchestrator's Claude is not running")
         self.assertEqual(self.sent, [])
+
+    def test_typing_in_another_window_holds_nothing_back(self) -> None:
+        """Answering a repo window's prompt is a keystroke in tmux, but not in the orchestrator's window: the
+        report waiting for the orchestrator goes (it once waited for my next prompt, five minutes on)."""
+        self.event(100)
+        self.assertEqual(self.dispatch(client=1, typed=None), f"delivered 1 event(s) to {ORCH}")
+        self.event(100)
+        self.assertEqual(self.dispatch(client=1, typed=40), f"delivered 1 event(s) to {ORCH}")
+
+    def test_typing_in_the_orchestrators_window_still_holds_it(self) -> None:
+        self.event(100)
+        self.assertEqual(
+            self.dispatch(client=9, typed=9), "skip: you typed in the orchestrator's window 9 minute(s) ago"
+        )
+        self.assertEqual(self.dispatch(client=10, typed=10), f"delivered 1 event(s) to {ORCH}")
 
     def test_a_repeated_reason_is_logged_once(self) -> None:
         self.event(100)
@@ -602,7 +626,13 @@ class QueueTest(unittest.TestCase):
 
     def test_facts_from_json(self) -> None:
         data = {
-            "orchestrator": {"pid": 7, "name": "o-1", "expected_name": "o-2", "blocked": "typing"},
+            "orchestrator": {
+                "pid": 7,
+                "name": "o-1",
+                "expected_name": "o-2",
+                "blocked": "typing",
+                "typed_minutes": 4,
+            },
             "client_idle_minutes": None,
             "windows": [{"name": "exporter", "agent_pid": 8}, {"name": "shell", "agent_pid": None}],
         }
@@ -611,6 +641,9 @@ class QueueTest(unittest.TestCase):
             (facts.orchestrator.pid, facts.windows, facts.client_idle_minutes), (7, (("exporter", 8),), None)
         )
         self.assertEqual(facts.orchestrator.blocked, "typing")
+        self.assertEqual(facts.orchestrator.typed_minutes, 4.0)
+        text = Facts.from_json({"orchestrator": {"typed_minutes": "4"}})
+        self.assertIsNone(text.orchestrator.typed_minutes)
 
 
 if __name__ == "__main__":

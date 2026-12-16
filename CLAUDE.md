@@ -3,6 +3,11 @@
 Notes for changing this repo. They point to where things live; the files themselves are the source
 of truth, so don't copy rules into this file.
 
+**Line limit: 110 characters** in Python (ruff's E501, `line-length` in `pyproject.toml`), comments,
+docstrings and the strings of tests included. `ruff format` does not wrap those, so a long one fails the
+commit hook after the formatter has run. Before running tests, check the Python files you changed with
+`uv run ruff check --select E501 <files>` and wrap what it names.
+
 ## Where things live
 
 - `bin/bosun` dispatches `bosun <cmd>` to `libexec/bosun-<cmd>`. Each command's

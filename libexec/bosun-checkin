@@ -9,7 +9,8 @@
 # its Claude finished its turn CHECKIN_MIN_IDLE_SECONDS ago (so it is not in the middle of a
 # conversation with you): idle, or "shell" (only a background command still runs, e.g. a wait for a
 # review to settle; the check-in goes in ahead of that command's completion notice), never busy or
-# at a prompt; and nobody typed in an attached tmux client within BOSUN_ACTIVE_CLIENT_MINUTES.
+# at a prompt; and nobody typed in the orchestrator's window (a tmux client showing it) within
+# BOSUN_ACTIVE_CLIENT_MINUTES: typing in another window holds nothing back.
 # --loop checks every BOSUN_CHECKIN_MINUTES, the first one interval after it starts (the
 # `checkin` window runs this); time asleep does not count. A check-in held back only by timing (the
 # orchestrator busy, or idle too briefly, or you typing) stays due: the loop retries it every tick
@@ -117,8 +118,8 @@ checkin_once() {
     log "skip: orchestrator is ${status:-unknown} (for ${idle:-?}s)"
     return "$CHECKIN_DEFERRED"
   fi
-  if minutes="$(minutes_since_client_input)" && [ "$minutes" -lt "$BOSUN_ACTIVE_CLIENT_MINUTES" ]; then
-    log "skip: you typed in tmux $minutes minute(s) ago"
+  if minutes="$(minutes_since_client_input "$window_id")" && [ "$minutes" -lt "$BOSUN_ACTIVE_CLIENT_MINUTES" ]; then
+    log "skip: you typed in the orchestrator's window $minutes minute(s) ago"
     return "$CHECKIN_DEFERRED"
   fi
   if [ "$(agent_session_field "$agent_pid" name)" != "$(expected_session_name "$BOSUN_ORCHESTRATOR")" ]; then
@@ -197,7 +198,7 @@ start_todays_conversation() { # <status> <agent_pid>
 
 # Hand today's conversation the `bosun pr-wait` runs that yesterday's left running, which its start ended
 # (saved by refresh: lib/carried_waits.py), once: when the orchestrator runs today's conversation, its turn
-# has been over for CHECKIN_MIN_IDLE_SECONDS (the morning chores done) and nobody typed in tmux lately, as a
+# has been over for CHECKIN_MIN_IDLE_SECONDS (the morning chores done) and nobody typed in its window lately, as a
 # check-in goes. Waits saved for another conversation are dropped. Kept until a send went through.
 carried_waits_once() {
   local pane_pid window_id agent_pid status idle minutes prompt dry=()
@@ -208,7 +209,9 @@ carried_waits_once() {
   status="$(agent_session_field "$agent_pid" status)"
   idle="$(agent_seconds_in_status "$agent_pid")"
   agent_turn_over "$status" && [ "${idle:-0}" -ge "$CHECKIN_MIN_IDLE_SECONDS" ] || return 0
-  if minutes="$(minutes_since_client_input)" && [ "$minutes" -lt "$BOSUN_ACTIVE_CLIENT_MINUTES" ]; then return 0; fi
+  if minutes="$(minutes_since_client_input "$window_id")" && [ "$minutes" -lt "$BOSUN_ACTIVE_CLIENT_MINUTES" ]; then
+    return 0
+  fi
   [ "$DRY_RUN" = "1" ] && dry=(--dry-run)
   prompt="$(python3 "$BOSUN_ROOT/lib/carried_waits.py" prompt --state-dir "$BOSUN_STATE_DIR" --window "$BOSUN_ORCHESTRATOR" \
     --conversation "$(expected_session_name "$BOSUN_ORCHESTRATOR")" ${dry[@]+"${dry[@]}"})" || return 0

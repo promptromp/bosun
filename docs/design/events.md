@@ -35,7 +35,7 @@ showed where that breaks:
   emptied, no "Unknown command") within `BOSUN_SEND_CONFIRM_SECONDS`, else it fails so the
   caller resends: a hand-over once merged with a `/clear` typed at the same moment and was lost.
 - The check-in loop (`bosun checkin --loop`) sends `/bosun:chores check-in` when the
-  orchestrator has been idle for 5 minutes and I have not typed in tmux recently.
+  orchestrator has been idle for 5 minutes and I have not typed in its window recently.
 - Claude Code hooks: `UserPromptSubmit` gets the prompt as JSON (`session_id`, `transcript_path`,
   `prompt`, `session_title`, ...); `Stop` and `Notification` exist too.
 - Claude Code's own peer messaging: sessions on the machine are listed by name and can
@@ -244,8 +244,13 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
   the routine lane uses the away timings: nobody reads the orchestrator's answer meanwhile. The fast
   lane keeps its own.
 - Only to an orchestrator idle for `..._MIN_IDLE_SECONDS` (60; check-ins wait 5 minutes) on today's
-  conversation, never busy or waiting, and not while I typed in tmux within
-  `BOSUN_ACTIVE_CLIENT_MINUTES`. `shell` counts as idle: the turn is over and only a background
+  conversation, never busy or waiting, and not while I typed in its window within
+  `BOSUN_ACTIVE_CLIENT_MINUTES`: tmux keeps no time of a pane's last input, so this is the last keystroke from a
+  client showing the orchestrator's window (`client_activity` of the clients whose `window_id` is its window).
+  Typing in another window holds nothing back: it once held a report for five minutes because I had answered a
+  permission prompt in a repo window, until my next prompt took it. A keystroke there that was followed by a
+  switch to another window no longer counts either: the paste cannot land in my draft then. Whether I am away
+  (above) still goes by every client. `shell` counts as idle: the turn is over and only a background
   command runs (a long reviewer wait once kept the orchestrator there for hours, and every check-in
   and event waited); the idle time counts from `statusUpdatedAt`, which is when that turn ended.
 - At most `..._MAX_PER_HOUR` (24) deliveries in any hour, a rolling hour: the next goes once the oldest of them is an
