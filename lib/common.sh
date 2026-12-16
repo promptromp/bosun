@@ -792,6 +792,14 @@ set_window_hooks() {
   esac
   tmux_cmd set-hook -g window-unlinked "run-shell -b \"'$BOSUN_CMD' hook window-closed --socket #{q:socket_path} --session #{q:hook_session_name} --window #{q:hook_window_name} --server-pid #{pid}\"" ||
     log "WARN: could not set tmux's window-unlinked hook: a window closed by hand may come back at the next bosun start"
+  # prefix A: an agy command bosun holds for the phone, answered at the Mac instead (lib/agy_hold.py), when A is
+  # free or already this; the hold's border names it.
+  case "$(tmux_cmd list-keys -T prefix A 2>/dev/null)" in
+    "" | *"phone at-mac"*)
+      tmux_cmd bind-key -T prefix A run-shell -b "'$BOSUN_CMD' phone at-mac --pane #{pane_id} >/dev/null 2>&1" ||
+        log "WARN: could not bind prefix A on tmux: a held agy command is answered at the Mac with bosun phone at-mac"
+      ;;
+  esac
 }
 
 # The windows outside the window list that were open when bosun's tmux server went (lib/launch_record.py reopen), a

@@ -39,6 +39,8 @@ HEARTBEAT_SECONDS = 5.0  # how often a waiting hook touches its request
 POLL_SECONDS = 1.0  # how often a waiting hook looks for an answer, or for its call to have ended
 KEY = re.compile(r"^[A-Za-z0-9_-]{1,128}$")  # a call id, as an agent names it: a file name, never a path
 CHOICES = ("yes", "no", "option")
+# A hold released at the Mac (lib/agy_hold.py): a marker of its own, never an answer, so it approves nothing.
+RELEASED = "mac"
 
 
 def window_dir(state: Path, window: str) -> Path:
@@ -114,17 +116,18 @@ def clear(state: Path, window: str, key: str) -> None:
     """The hook's files, gone: it no longer waits. A taken answer's receipt (`.taken`) stays, for `bosun phone
     answer` to read (`taken`, `withdraw`) after the hook printed and left: without it, an answer the hook took
     would read as withdrawn."""
-    for suffix in ("json", "answer"):
+    for suffix in ("json", "answer", RELEASED):
         with contextlib.suppress(OSError):
             path(state, window, key, suffix).unlink()
 
 
 def prune(state: Path, window: str, clock: Callable[[], float] = time.time) -> None:
-    """Receipts and requests untouched for RECEIPT_SECONDS: a phone answer that stopped before it read its
-    own, and a hook killed before its `finally` (agy ends a waiting hook at Esc and at its timeout). A live
-    hook touches its request every HEARTBEAT_SECONDS."""
+    """Receipts, requests and releases untouched for RECEIPT_SECONDS: a phone answer that stopped before it
+    read its own, and a hook killed before its `finally` (agy ends a waiting hook at Esc and at its timeout).
+    A live hook touches its request every HEARTBEAT_SECONDS."""
     with contextlib.suppress(OSError):
-        for left in [*window_dir(state, window).glob("*.taken"), *window_dir(state, window).glob("*.json")]:
+        folder = window_dir(state, window)
+        for left in [*folder.glob("*.taken"), *folder.glob("*.json"), *folder.glob(f"*.{RELEASED}")]:
             with contextlib.suppress(OSError):
                 if clock() - left.stat().st_mtime > RECEIPT_SECONDS:
                     left.unlink()

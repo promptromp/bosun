@@ -81,7 +81,10 @@ asks at the Mac: the window reads waiting, and its card shows the command with A
 and Deny (the agent reads that you declined it). Nothing is typed; bosun's own hook holds the command until you
 answer, for at most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (900 by default). Meanwhile `agy`'s screen at the Mac says
 "Running command...", though the command has not started, and bosun's events and alerts say the window waits at
-your phone. Unanswered by then, or ended at the Mac (Esc),
+your phone. The window's top border says so too: that bosun holds the command for your phone, until when, the
+command, and how to answer at the Mac instead. Press the tmux prefix and `A` in the window (`Ctrl-b A` unless you
+changed the prefix), or run `bosun phone at-mac <window>`, and `agy`'s own dialog asks at once, with all its
+choices; it approves nothing. Unanswered by the end of the wait, or ended at the Mac (Esc),
 the hook lets go and `agy`'s own dialog asks there, as before: no answer never approves anything. A typed reply is
 refused, and a subagent's command, one that names `git`, `gh` or `bosun`, or one too long to show whole goes
 straight to the Mac. Windows get this at their next start ([design](design/prompt-answers.md#agys-prompts-on-the-phone)).

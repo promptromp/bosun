@@ -145,6 +145,11 @@ console, the ontology and learning.
 Slack's events API and wakes the orchestrator, which needs a host that is always on (see the cloud
 watchdog), and the claude.ai Slack connector as a second source for the watcher.
 
+**Done (2026-12-16): an agy command held for the phone says so in its window, and is answered at the Mac too.**
+While the hook holds a command, the window's pane border says it waits for the phone, until when, the command, and
+how to answer at the Mac: prefix `A` or `bosun phone at-mac <window>` ends the hold and `agy`'s own dialog asks at
+once, approving nothing (`docs/design/prompt-answers.md`, "agy's prompts on the phone").
+
 **Done (2026-12-16): an agy command held for the phone is called that.** While bosun's hook holds an `agy` command
 for the phone's Allow or Deny, `agy` shows "Running command..." though the command has not started, so "waiting at a
 permission prompt or question" read as a false alarm. The record now says `waitingFor: "phone hook"`, and the

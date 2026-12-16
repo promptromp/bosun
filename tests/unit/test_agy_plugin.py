@@ -5,6 +5,7 @@ plugin (with a fake `agy` and a scratch ~/.gemini)."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import subprocess
@@ -20,11 +21,13 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
 import agy_asks
+import agy_hold
 import agy_index
 import agy_safe
 import agy_state
 import prompt_bridge
 import relaxed
+from test_agy_hold import FakeTmux
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1619,6 +1622,63 @@ class PhoneAskTest(HookCase):
 
         with mock.patch.object(prompt_bridge, "wait", orphaned):
             self.assertEqual(self.ask(), "")
+
+
+SOCKET_PATH = "/private/tmp/tmux-501/bosun"
+
+
+class HoldBorderTest(PhoneAskTest):
+    """The hold on the window's pane border while the hook waits (lib/agy_hold.py), and gone afterwards: by
+    the hook's own `finally`, or by the next look when agy ended the hook before it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        agy_state.write_status("repo-conv", pane="%3", socket=SOCKET_PATH)
+        self.tmux = FakeTmux()
+        for name in ("show", "take_down"):
+            faked = functools.partial(getattr(agy_hold, name), run=self.tmux)
+            patcher = mock.patch.object(agy_hold, name, faked)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_border_is_up_while_the_hook_waits_and_down_after(self) -> None:
+        borders: list[Any] = []
+
+        def look(ports: agy_asks.Waiting, seconds: float) -> agent_files.Decision | None:
+            borders.append(agy_state.read_status("repo-conv").get("held"))
+            return self.wait(ports, seconds)
+
+        with mock.patch.object(prompt_bridge, "wait", look):
+            self.assertEqual(self.ask(), agy_safe.KEEP_SANDBOX)
+        self.assertEqual(borders[0]["pane"], "%3")
+        shown = [call for call in self.tmux.calls if call[:2] == ["set-option", "-p"]]
+        self.assertIn("curl -sS https://example.com/", shown[0][-1])
+        self.assertEqual(self.tmux.calls[-1], ["set-option", "-pu", "-t", "%3", agy_hold.HOLD_OPTION])
+        self.assertIsNone(agy_state.read_status("repo-conv").get("held"))
+
+    def test_a_border_no_hook_holds_comes_down_at_the_next_look(self) -> None:
+        since = agy_state.now_ms() - agy_hold.STALE_MS - 1
+        before = {"pane-border-status": "bottom"}
+        held = {"socket": SOCKET_PATH, "pane": "%3", "since": since, "before": before}
+        agy_state.write_status("repo-conv", held=held)
+        agy_state.settle("repo-conv", agy_state.read_status("repo-conv"))
+        self.assertIn(["set-option", "-w", "-t", "%3", "pane-border-status", "bottom"], self.tmux.calls)
+        self.assertIsNone(agy_state.read_status("repo-conv").get("held"))
+
+    def test_a_border_a_hook_holds_stays(self) -> None:
+        prompt_bridge.request(self.state, "repo", "call_1", CONVERSATION, "run_command")
+        held = {"socket": SOCKET_PATH, "pane": "%3", "since": 5, "before": {}}
+        agy_state.write_status("repo-conv", held=held, deciding={"window": "repo", "key": "call_1"})
+        agy_state.settle("repo-conv", agy_state.read_status("repo-conv"))
+        self.assertEqual(self.tmux.calls, [])
+        self.assertEqual(agy_state.read_status("repo-conv")["held"], held)
+
+    def test_tmux_failing_never_changes_the_answer(self) -> None:
+        def broken(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("tmux gone")
+
+        with mock.patch.object(agy_hold, "show", broken), mock.patch.object(agy_hold, "take_down", broken):
+            self.assertEqual(self.ask(), agy_safe.KEEP_SANDBOX)
 
 
 class PreToolUseRelaxedTest(PreToolUseTest):
