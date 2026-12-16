@@ -7,6 +7,8 @@ Usage: codex_state.py trusted <dir>                  exit 0 if Codex trusts <dir
        codex_state.py logged-in                      exit 0 if `codex login status` says so
        codex_state.py resolve <workdir> <name>       print the session bosun knows by <name> there
        codex_state.py live <session-id>              print the pid of a running Codex holding it
+       codex_state.py launched <window> <pane> <socket>
+                                                     record the tmux pane a launch runs Codex in
 
 Exit status 3: not found.
 
@@ -26,8 +28,10 @@ goes by, seen in Codex 0.166.0 and not a public API:
   - The file only appears with the first prompt, so `bosun launch` always gives a new session one, and
     like Claude Code's screens, a Codex with no session file is at a screen or still starting.
   - A turn is `task_started` to `task_complete` or `turn_aborted`. With the default flags nothing asks
-    a person; in a mode that asks, a turn waiting for you still reads as busy, because
-    the file does not record it (its screen reader, below, reads that).
+    a person; in a mode that asks, the file stops at the call that asks and says nothing of the dialog, so a
+    window bosun launched (which records its tmux pane, `launched`) reads waiting while its turn runs, a call
+    has no output and its pane shows a question; one it did not still reads busy (lib/codex_asks.py; its
+    screen reader, below, reads the question for `bosun send`).
   - What servers a window reaches: `codex mcp list --json` lists the MCP servers Codex would start in a
     folder (configured, a trusted project's and plugin ones; not the built-ins `codex_apps`, ChatGPT's
     connectors, and `codex_worktrees`, which stay on), each with its name and, for a stdio server, its
@@ -100,6 +104,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import codex_asks
 import download_marks
 import run_locked
 from agent_files import (
@@ -204,6 +209,9 @@ BOSUN_LAUNCHED = re.compile(
     r'"(?:codex-)?turn-end"'
 )  # in bosun's notify= at launch (`codex-turn-end` before it was `turn-end`)
 NAME_ARGUMENT = re.compile(r'"--conversation","([^"]+)"')  # in bosun's notify= at launch
+WINDOW_ARGUMENT = re.compile(r'"--window","([^"]+)"')  # in bosun's notify= at launch
+PANES_DIR = "codex"  # in bosun's state dir: <window>.json, the tmux pane bosun's launch runs Codex in
+CAPTURE_TIMEOUT_SECONDS = 5
 LOGIN_TIMEOUT_SECONDS = 30
 # The most of a session file's first line read: its session_meta, some tens of KB. A file grows to hundreds of
 # MB, and nothing here reads it whole (a line past this is no session_meta bosun can use).
@@ -218,7 +226,7 @@ RELEASE_FOLDER = re.compile(
     r"/releases/(\d+\.\d+\.\d+[^/]*?)-(?:aarch64|arm64|x86_64)-[^/]+/|/Caskroom/codex/(\d+\.\d+\.\d+[^/]*)/"
 )
 WRITER_LOCKS = "thread-writer-locks"  # in CODEX_HOME: <id>.lock while a process writes that session (0.174.0)
-IDLE, BUSY = "idle", "busy"
+IDLE, BUSY, WAITING = "idle", "busy", "waiting"
 
 
 def codex_bin() -> str:
@@ -382,7 +390,9 @@ def running_version(program: Path | None, meta: Mapping[str, Any]) -> str | None
 def build_record(pid: int | str, rollout: Path, program: Path | None) -> dict[str, Any]:
     meta = session_meta(rollout)
     status, since = turn_state(rollout)
-    name = NAME_ARGUMENT.search(command_line(pid))
+    line = command_line(pid)
+    name = NAME_ARGUMENT.search(line)
+    window = WINDOW_ARGUMENT.search(line)
     return {
         "pid": int(pid),
         "sessionId": meta.get("id"),
@@ -392,6 +402,67 @@ def build_record(pid: int | str, rollout: Path, program: Path | None) -> dict[st
         "version": running_version(program, meta),
         "cwd": meta.get("cwd"),
         "transcript": str(rollout),
+        **(asking(rollout, window.group(1)) if status == BUSY and window else {}),
+    }
+
+
+# ---- the window's pane, and what it asks there (lib/codex_asks.py)
+
+
+def pane_path(window: str) -> Path:
+    return names_path().parent / PANES_DIR / f"{window}.json"
+
+
+def launched(window: str, pane: str, socket: str) -> None:
+    """A launch of the window <window> in tmux pane <pane> of the server at <socket>; both empty outside tmux,
+    where its screen is never looked at. The last launch's pane goes with it either way."""
+    if "/" in window or window in ("", ".", ".."):
+        raise ValueError(f"no window name: {window!r}")
+    where = {"pane": pane, "socket": socket} if pane and socket else {}
+    path = pane_path(window)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomically(path, json.dumps(where))
+
+
+def capture_pane(socket: str, pane: str) -> str | None:
+    """The screen of tmux pane <pane>, its text alone; None if it could not be read."""
+    try:
+        result = subprocess.run(
+            ["tmux", "-S", socket, "capture-pane", "-p", "-t", pane],
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=CAPTURE_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def window_screen(window: str) -> str | None:
+    """The screen of the pane bosun's launch recorded for <window>; None without one."""
+    where = read_object(pane_path(window)) if "/" not in window else None
+    socket, pane = (where or {}).get("socket"), (where or {}).get("pane")
+    return capture_pane(socket, pane) if isinstance(socket, str) and isinstance(pane, str) else None
+
+
+def asking(rollout: Path, window: str) -> dict[str, Any]:
+    """What a busy window's record says besides: waiting, since its last unanswered call, while a call of its
+    turn has no output and its pane shows a question (no file records one), and the command that question asks
+    about when it is one call's (codex_asks.asked); nothing otherwise. The pane is looked at only while a call
+    waits for its output."""
+    pending = codex_asks.unanswered(rollout)
+    screen = window_screen(window) if pending else None
+    if not screen or not codex_question(screen):
+        return {}
+    since = max((call.at for call in pending if call.at), default=None)
+    found = codex_asks.asked(screen, pending)
+    return {
+        "status": WAITING,
+        "statusUpdatedAt": since,
+        **(codex_asks.record_fields(*found) if found else {}),
     }
 
 
@@ -922,11 +993,11 @@ PROFILE = Profile(
     model_key="BOSUN_CODEX_MODEL",
     reads_worktrees_folder=True,  # a writable root (codex_args, lib/launch/codex.sh)
     names_sessions=False,
-    statuses=frozenset({"idle", "busy"}),
+    statuses=frozenset({"idle", "busy", "waiting"}),
     remote_control=False,
     autocompact=False,
     subagents=False,
-    state_files=(NAMES_FILE, NAMES_LOCK),
+    state_files=(NAMES_FILE, NAMES_LOCK, PANES_DIR),
     display_name="Codex",
     setup_preview=(
         (
@@ -945,6 +1016,7 @@ PROFILE = Profile(
         "Claude Code."
     ),
     screen=Screen(codex_typed_text, codex_question, never_rejects),
+    asks=codex_asks.READER,
     connectors="connectors_codex",
     plugins="connectors_codex",
     turn_end=TurnEnd(turn_report, remember, legacy_event="codex-turn-end"),
@@ -982,6 +1054,11 @@ def prompt_history(since: datetime) -> Iterator[tuple[str, datetime]]:
             continue  # vanished or unreadable
 
 
+def cmd_launched(args: list[str]) -> int:
+    launched(args[0], args[1], args[2])
+    return 0
+
+
 def cmd_logged_in(_args: list[str]) -> int:
     return 0 if logged_in() else NOT_FOUND
 
@@ -997,6 +1074,7 @@ COMMANDS: dict[str, Command] = {
     "logged-in": (0, cmd_logged_in),
     "resolve": (2, lambda args: emit(resolve(args[0], args[1]))),
     "live": (1, lambda args: emit(live_pid(args[0]))),
+    "launched": (3, cmd_launched),
 }
 
 

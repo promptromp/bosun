@@ -23,7 +23,13 @@ turn records a thread_settings_applied event carrying this start's approvals and
 replace the settings the conversation last ran with; `fork <id>` starts a new session whose first line names
 the parent in forked_from_id and leaves the parent's file alone, its turn-end reports listing the parent's
 prompts before its own; and while ~/.sandbox/codex-key-expired exists, a turn fails as an expired key's does:
-task_complete with an error and no reply, and no turn-end report."""
+task_complete with an error and no reply, and no turn-end report.
+
+In a mode that asks a person (no --approve-for-me), a prompt `ask <command>` asks to run <command> as
+0.178.0 does (lib/codex_asks.py; tests/fixtures/codex/screens/approval-0.178.0.txt): the session file ends at
+an `exec` call with no output, and the dialog is drawn under it, its footer last. Enter runs the command once
+and the turn ends as any does; Esc cancels it: no output, "You canceled the request", and the turn aborted
+(turn_aborted) with no turn-end report."""
 
 import itertools
 import json
@@ -31,8 +37,10 @@ import os
 import re
 import subprocess
 import sys
+import termios
 import time
 import tomllib
+import tty
 import uuid
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
@@ -196,7 +204,12 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
     said = {"type": "message", "role": "user", "text": prompt}
     print(json.dumps({"timestamp": now(), "type": "response_item", "payload": said}), file=file)
     event(file, {"type": "task_started"})
-    if (Path.home() / ".sandbox" / "codex-key-expired").exists():
+    if prompt.startswith("ask ") and start.settings["approvals_reviewer"] == "user":
+        if not approved(file, prompt.removeprefix("ask ").strip()):
+            event(file, {"type": "turn_aborted"})
+            print(f"\u25a0 Conversation interrupted\n\n{prompt_box()}", end="", flush=True)
+            return
+    elif (Path.home() / ".sandbox" / "codex-key-expired").exists():
         error = "unexpected status 401 Unauthorized: Your API key has expired."
         event(file, {"type": "task_complete", "last_agent_message": None, "error": {"message": error}})
         print(f"■ {error}\n\n{prompt_box()}", end="", flush=True)
@@ -216,6 +229,49 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
         subprocess.run([*notify, json.dumps(helper)], check=False)
         subprocess.run([*notify, json.dumps(subagent_report(session, payload))], check=False)
     print(f"• ok\n\n{prompt_box()}", end="", flush=True)
+
+
+def response(file: object, payload: dict[str, object]) -> None:
+    entry = {"timestamp": now(), "type": "response_item", "payload": payload}
+    print(json.dumps(entry), file=file, flush=True)
+
+
+def approved(file: object, command: str) -> bool:
+    """Asks to run <command> as 0.178.0 does, and runs it on Enter: whether it was allowed."""
+    call = f"call_{uuid.uuid4().hex}"
+    asked = f'{{cmd:{json.dumps(command)},sandbox_permissions:"require_escalated"}}'
+    code = f"text(await tools.exec_command({asked}))\n"
+    asking = {"type": "custom_tool_call", "status": "completed", "call_id": call, "name": "exec"}
+    response(file, {**asking, "input": code})
+    dialog = (
+        f"\u2022 I'll request approval to run it.\n  Would you like to run the following command?\n"
+        f"  Environment: local\n  Reason: Allow it to run outside the workspace?\n  $ {command}\n"
+        f"{MARK} 1. Yes, proceed (y)\n"
+        f"  2. Yes, and don't ask again for commands that start with `{command}` (p)\n"
+        "  3. No, and tell Codex what to do differently (esc)\n  Press enter to confirm or esc to cancel"
+    )
+    print(dialog, end="", flush=True)
+    key = read_key()
+    print(CLEAR_BELOW, end="")
+    if key not in ("\r", "\n"):
+        print(f"\r\x1b[J\n\u2717 You canceled the request to run {command}", flush=True)
+        return False
+    done = subprocess.run(["sh", "-c", command], stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    response(file, {"type": "custom_tool_call_output", "call_id": call, "output": f"exit {done.returncode}"})
+    print(f"\r\x1b[J\n\u2714 You approved codex to run {command} this time\n", flush=True)
+    return True
+
+
+def read_key() -> str:
+    """One key, as the dialog reads it, out of line mode while it waits; a line when there is no terminal."""
+    if not os.isatty(0):
+        return sys.stdin.readline()[:1]
+    saved = termios.tcgetattr(0)
+    try:
+        tty.setcbreak(0)
+        return os.read(0, 1).decode(errors="replace")
+    finally:
+        termios.tcsetattr(0, termios.TCSADRAIN, saved)
 
 
 HANDED_OVER = re.compile(r"^Ledger ids?: \S", re.MULTILINE)  # the header of a task bosun delegate renders

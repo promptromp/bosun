@@ -68,6 +68,7 @@ uninstall 7
 init 10
 codex-launch 9
 codex-connectors 14
+codex-asks 17
 agy-launch 21
 agy-windows 17
 adopt-agy 11

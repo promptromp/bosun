@@ -57,9 +57,9 @@ class AgentProfileTest(unittest.TestCase):
             "BOSUN_CODEX_MODEL",
         )
         assert not codex.names_sessions
-        assert codex.statuses == {"idle", "busy"}
+        assert codex.statuses == {"idle", "busy", "waiting"}  # waiting: an approval on its screen
         assert not (codex.remote_control or codex.autocompact or codex.subagents)
-        assert codex.state_files == ("codex-sessions.json", "codex-sessions.lock")
+        assert codex.state_files == ("codex-sessions.json", "codex-sessions.lock", "codex")
         assert codex.setup_sessions == "Codex, with its automatic reviewer"
         assert codex.setup_note.startswith("Repo sessions run on Codex")
 
@@ -98,7 +98,7 @@ class AgentProfileTest(unittest.TestCase):
             assert agent_state.main(["profiles"]) == 0
         assert captured.getvalue().splitlines() == [
             "claude\tBOSUN_CLAUDE_BIN\tBOSUN_CLAUDE_FLAGS\tBOSUN_MODEL\tyes\tyes\tyes\tyes\tidle,busy,shell,waiting\t-\tyes",
-            "codex\tBOSUN_CODEX_BIN\tBOSUN_CODEX_FLAGS\tBOSUN_CODEX_MODEL\tno\tno\tno\tno\tidle,busy\t-\tno",
+            "codex\tBOSUN_CODEX_BIN\tBOSUN_CODEX_FLAGS\tBOSUN_CODEX_MODEL\tno\tno\tno\tno\tidle,busy,waiting\t-\tno",
             "agy\tBOSUN_AGY_BIN\tBOSUN_AGY_FLAGS\tBOSUN_AGY_MODEL\tno\tyes\tno\tno\tidle,busy,shell,waiting\tupdate\tno",
         ]
 

@@ -179,6 +179,7 @@ from agent_files import (
     read_object,
     recorded_in,
     run_command,
+    showable,
     write_atomically,
 )
 from screen_text import NBSP, OTHER_ESCAPES, SGR, is_rule, visible
@@ -764,12 +765,12 @@ def build_record(pid: int, name: str, status: dict[str, Any]) -> dict[str, Any]:
 def dialog_command(status: dict[str, Any], shown: str, since: Any) -> str | None:
     """The command agy's own dialog on the window's screen asks about: the one bosun's hook last left to agy
     (askedCommand), when the wait began then (askedAt) and the screen shows the dialog about it, ready for its
-    keys (agy_asks.dialog_on_screen), and the phone may show it whole (agy_asks.showable); None otherwise,
+    keys (agy_asks.dialog_on_screen), and the phone may show it whole (agent_files.showable); None otherwise,
     and the dialog is answered at the Mac."""
     command = status.get("askedCommand")
     if shown != WAITING or not isinstance(command, str) or since != status.get("askedAt"):
         return None
-    if not agy_asks.showable(command):  # never a command with a secret in it, in the record or on the phone
+    if not showable(command):  # never a command with a secret in it, in the record or on the phone
         return None
     capture = screen_of(status)
     return command if capture and agy_asks.dialog_on_screen(capture, command) else None

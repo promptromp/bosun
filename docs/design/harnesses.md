@@ -403,6 +403,28 @@ with `gpt-6.3-astra`, which only 0.177.0 and later offer. That run had 61 passes
   so a run tested whatever Codex was current when the image was made. `tests/sandbox/live.sh` now runs `brew update`
   before `brew install codex`, and prints the version it installed.
 
+### What Codex 0.178 showed: its approval of a command
+
+The live suite's `adopt-facts` question probe (`BOSUN_SANDBOX_CODEX_FX_ONLY=question`) ran Codex 0.178.0 in a mode
+that asks a person (`--sandbox workspace-write --ask-for-approval on-request`) and asked it to run a command outside
+its folder, on 2026-12-16. The recorded screens and rollouts are in `tests/fixtures/codex/`.
+
+- **The session file says a call is pending, not that Codex asks.** While the dialog is up, the rollout's last entry
+  of the turn is a `custom_tool_call` named `exec` whose input is JavaScript (`tools.exec_command({cmd: "...",
+  sandbox_permissions: "require_escalated", justification: "..."})`), with no `custom_tool_call_output` for its call
+  id yet. The file does not grow while Codex asks. A command that runs long looks the same, so the screen decides.
+- **The dialog.** "Would you like to run the following command?", "Reason: ...", the command after `$ ` (wrapped over
+  lines when long), the rows "1. Yes, proceed (y)", "2. Yes, and don't ask again ... (p)", "3. No, and tell Codex
+  what to do differently (esc)", and the footer "Press enter to confirm or esc to cancel" last.
+- **The keys.** Enter runs the command once ("You approved codex to run ... this time"). Esc cancels it ("You
+  canceled the request to run ...") and interrupts the turn, so the command never runs. Two asks in one turn have
+  two call ids.
+- **What bosun does with it.** `bosun launch` records a Codex window's tmux pane (`codex_state.py launched`, in
+  `$BOSUN_STATE_DIR/codex/<window>.json`), and a busy window whose turn has an unanswered call reads `waiting` when
+  its pane shows the dialog with that call's command at its end (`lib/codex_asks.py`; one command only, else it
+  stays busy). The phone answers it by keys (`docs/design/prompt-answers.md`, "Codex's approvals, by keys"). A Codex
+  window started before this change has no pane on record and reads busy as before, until it restarts.
+
 ### Whose a session is
 
 One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose
@@ -450,7 +472,7 @@ with the facts and their reasons in [the design note](antigravity.md#part-2-agy-
 | Remote Control from your phone | No such thing: drive the window from a terminal | Asked for with `--remote-control`; the live run has not shown it yet |
 | A revoked login | Not reported. `codex login status` only says a key is there, and a failed request shows on the screen but not in the session file | Not reported: bosun checks that the Keychain item exists, with no model call |
 | What you said in a window | Recorded when the turn ends, not when you press Return, because that is when Codex reports it | Recorded at the first `PreInvocation` that carries a new `lastUserInput`, so when the turn starts |
-| The watchdog's `waiting`, `spend-limit`, `context-size` and `no-credit` | `waiting` never fires, whatever the flags: the session file records only idle or busy, so a question reads as busy. Only `bosun send` reads a question, from the screen (above). The other three read Claude Code's transcripts | `waiting` fires from `agy`'s dialogs, read from the screen while a window is busy. `spend-limit`, `context-size` and `no-credit` read Claude Code's transcripts, so not for `agy` |
+| The watchdog's `waiting`, `spend-limit`, `context-size` and `no-credit` | `waiting` fires only for Codex's approval of a command, read from the window's screen while a call in the session file has no output yet (below). With bosun's default flags (`--approve-for-me`) Codex never asks a person, so it does not fire. Codex's other questions read as busy; `bosun send` reads them from the screen (above). The other three read Claude Code's transcripts | `waiting` fires from `agy`'s dialogs, read from the screen while a window is busy. `spend-limit`, `context-size` and `no-credit` read Claude Code's transcripts, so not for `agy` |
 | Impact stats and daily learning | Read Claude Code's transcripts, so Codex sessions are not counted. `lib/learn_digest.py`'s `Harness` protocol is where an adapter goes | Not counted: `agy`'s transcript store is undocumented |
 | Autocompact | Claude Code only: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing on a Codex window | None: `BOSUN_AUTOCOMPACT_TOKENS` and `autocompact:` do nothing |
 | `shell`, `idle-bg` and the watchdog's `long-shell` | Codex's session file records only idle or busy, so a background command left running does not show | `shell` shows at a `Stop` with `fullyIdle` false (a background command still runs) |

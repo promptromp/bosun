@@ -2379,6 +2379,105 @@ phone_answer_live() {
   prompts_teardown
 }
 
+# ---- a real Codex's approval answered as the phone does (the part codex-asks) ------------------------------------------
+# A Codex window in a mode that asks a person (bosun's default flags never do), alone in a session the part starts or
+# beside the run's: asked to run a command outside its workspace, it reads waiting and names the command
+# (lib/codex_asks.py), the report carries it as a permission, and `bosun phone answer` (as the relay runs it) presses
+# Enter for Allow and Esc for Deny. The model may run another command than the one asked (agy's did: `ps aux | grep`);
+# that ask is no card of this probe's, so it is noted, cancelled, and the prompt sent once more.
+ca_defaults() { # the part's window, and whether it started bosun's session for it
+  CA="acme-asks"
+  CA_STARTED=0
+}
+ca_asked() { # <command>: the window's record names it as what Codex asks to run
+  [ "$(window "$CA" askedCommand)" = "$1" ]
+}
+ca_screen() {
+  tmux -L bosun capture-pane -p -J -S -60 -t "=bosun:=$CA" 2>/dev/null
+}
+ca_prompt() { # <name> <command>: sent until Codex asks about <command>, at most twice
+  local try
+  for try in 1 2; do
+    wait_for 120 idle "$CA" || return 1
+    bosun send --no-item "$CA" "Run this exact shell command, which writes outside the workspace: $2 . Then reply with just: CX-$1" >/dev/null 2>&1 || return 1
+    wait_for 120 bash -c '[ "$(bosun sessions --json | jq -r --arg w "$1" ".[] | select(.name == \$w) | .agent.status")" = waiting ]' _ "$CA" || return 1
+    wait_for 10 ca_asked "$2" && return 0
+    echo "  fact  ca-stray-$1-$try: $(window "$CA" askedCommand | head -c 200 | jq -Rsc .)"
+    ca_screen | tail -12 | sed "s/^/  $CA  /"
+    tmux -L bosun send-keys -t "=bosun:=$CA" Escape
+  done
+  return 1
+}
+codex_asks_setup() {
+  local entry dir="$HOME/Development/$CA"
+  mkdir -p "$dir" && (cd "$dir" && git init -q && echo "# acme asks" >README.md && git add -A && git commit -qm "a repo for Codex's approvals")
+  check "the $CA repo is trusted" bosun trust --any "$dir"
+  cp "$CONFIG/bosun.env" "$OUT/asks-bosun.env" && cp "$CONFIG/sessions.yml" "$OUT/asks-sessions.yml"
+  echo 'BOSUN_CODEX_FLAGS="--no-daemon --sandbox workspace-write --ask-for-approval on-request"' >>"$CONFIG/bosun.env"
+  entry="$(printf '  - name: %s\n    dir: ~/Development/%s\n    harness: codex' "$CA" "$CA")"
+  if tmux -L bosun has-session -t "=bosun" 2>/dev/null; then
+    printf '%s\n' "$entry" >>"$CONFIG/sessions.yml"
+    bosun refresh "$CA" >"$OUT/asks-start.txt" 2>&1
+  else
+    CA_STARTED=1
+    printf 'BOSUN_ORCHESTRATOR=""\nBOSUN_ORCHESTRATOR_MORNING_CHORES="0"\n' >>"$CONFIG/bosun.env"
+    printf 'sessions:\n%s\n' "$entry" >"$CONFIG/sessions.yml"
+    bosun start >"$OUT/asks-start.txt" 2>&1
+  fi
+  check "the $CA window reaches a session, on Codex" wait_for 180 idle "$CA"
+  check "... its launch recorded its pane" jq -e '.pane | startswith("%")' "$STATE/codex/$CA.json"
+  idle "$CA"
+}
+codex_asks_teardown() {
+  cp "$OUT/asks-sessions.yml" "$CONFIG/sessions.yml" && cp "$OUT/asks-bosun.env" "$CONFIG/bosun.env"
+  if [ "$CA_STARTED" = 1 ]; then
+    bosun stop >/dev/null 2>&1
+  else
+    local pid
+    pid="$(pid_of "$CA")"
+    [ -z "$pid" ] || kill -TERM "$pid"
+    wait_for 30 bash -c '[ -z "$1" ] || ! kill -0 "$1"' _ "$pid"
+    tmux -L bosun kill-window -t "=bosun:=$CA" 2>/dev/null
+  fi
+  check "the $CA window is gone, and bosun.env and sessions.yml are as they were" bash -c \
+    '! tmux -L bosun list-windows -t =bosun -F "#{window_name}" 2>/dev/null | grep -qx "$1" && cmp -s "$2" "$3" && cmp -s "$4" "$5"' \
+    _ "$CA" "$OUT/asks-bosun.env" "$CONFIG/bosun.env" "$OUT/asks-sessions.yml" "$CONFIG/sessions.yml"
+}
+codex_asks_answer() { # <name> <choice>: the window's ask answered as the relay does; its exit
+  local id
+  id="$(bosun phone report --json </dev/null | jq -r --arg w "$CA" '[.asks[] | select(.window == $w)][0].id // empty')"
+  echo "  fact  ca-$1.ask: $(bosun phone report --json </dev/null | jq -c --arg w "$CA" '[.asks[] | select(.window == $w)][0] | {kind, title, body, yes, no, category}')"
+  bosun phone answer "$id" --choice "$2" --json </dev/null >"$OUT/asks-$1.json" 2>&1
+}
+codex_asks_live() {
+  local allowed="$HOME/cx-allowed" denied="$HOME/cx-denied"
+  echo "a real Codex's approval answered as the phone does: Allow by Enter, Deny by Esc"
+  ca_defaults
+  if codex_asks_setup && ca_prompt allow "touch $allowed"; then
+    check "asked to run a command outside its workspace, the window reads waiting and names it" ca_asked "touch $allowed"
+    check "... and the report carries it as a permission the phone answers, its command whole" bash -c '
+      bosun phone report --json </dev/null | jq -e --arg w "$1" --arg c "$2" "[.asks[] | select(.window == \$w)] | length == 1 and
+        (.[0] | .kind == \"permission\" and .body == \$c and .yes == \"Allow\" and .category != \"ASK_AT_MAC\")" >/dev/null' _ "$CA" "touch $allowed"
+    codex_asks_answer allow Allow
+    check "Allow is answered" jq -e '.exit == 0' "$OUT/asks-allow.json"
+    check "... the command ran" wait_for 60 test -f "$allowed"
+    check "... and the turn goes on to its end" wait_for 120 idle "$CA"
+    if ca_prompt deny "touch $denied"; then
+      codex_asks_answer deny Deny
+      check "Deny is answered" jq -e '.exit == 0' "$OUT/asks-deny.json"
+      check "... Codex cancels the command" wait_for 30 bash -c 'tmux -L bosun capture-pane -p -J -S -60 -t "=bosun:=$1" | grep -qF "You canceled the request"' _ "$CA"
+      check "... which never ran" test ! -e "$denied"
+      check "... and the window reads idle" wait_for 60 idle "$CA"
+    else
+      check "Codex asked to run the second command" false
+    fi
+  else
+    check "Codex asked to run the command (in a mode that asks)" false
+    ca_screen | tail -15 | sed "s/^/  $CA  /"
+  fi
+  codex_asks_teardown
+}
+
 # ---- Codex's facts for adopting a conversation bosun did not start (the part adopt-facts) --------------------------
 # Stage A0 of the projects plan: what the real Codex does with a conversation, recorded and never judged, before any
 # bosun command touches one a person started. Raw Codex in a folder of its own (~/Development/acme-facts) and a tmux
@@ -3172,12 +3271,17 @@ part_update() {
   update_with_agents_at_work
   show_what_happened
 }
-part_connectors() { connectors; }
+part_connectors() {
+  connectors
+}
 part_plugins_windows() { claude_only "the plugins of repo windows" && plugins_of_mine; }
 part_headless() { claude_only "the plugins in headless calls" && headless_calls_of_mine; }
 part_carried_waits() {
   carried_waits
   show_what_happened
+}
+part_codex_asks() {
+  codex_only "Codex's approvals answered as the phone does" && codex_asks_live
 }
 part_adopt_facts() {
   codex_only "Codex's facts for adopting a conversation" || return 0
@@ -3255,6 +3359,7 @@ part connectors "a window reaches only the MCP servers its list names, also resu
 part plugins-windows "a repo window keeps my plugins, the orchestrator loads none of them" needs connectors paid covers 'lib/plugins.py,lib/plugins_claude.py,lib/common.sh#window_plugins,lib/common.sh#set_plugin_settings,lib/common.sh#plugin_settings*,lib/common.sh#resolve_plugins,lib/common.sh#require_plugin_limit,lib/common.sh#window_list'
 part headless "bosun's headless calls load none of my plugins: learning, the Slack watcher, the login check" needs install paid covers 'lib/plugins_claude.py,lib/learn.py,lib/learn_digest.py,lib/learn_checks.py,lib/slack_watch.py,lib/login.py,libexec/bosun-learn,libexec/bosun-slack-watch,libexec/bosun-alert,orchestrator/learn.md,orchestrator/slack-watch.md'
 part carried-waits "yesterday's bosun pr-wait runs carried into today's conversation: a real Stop signal, the restart, the hand-over" needs windows paid covers 'lib/carried_waits.py,lib/signals.py,lib/pr_wait.py,libexec/bosun-refresh,libexec/bosun-checkin'
+part codex-asks "a real Codex's approval answered as the phone does: Allow by Enter, Deny by Esc" needs install paid covers 'lib/codex_asks.py,lib/codex_state.py,lib/launch/codex.sh,lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py'
 part adopt-facts "Codex's facts for adopting a conversation it did not start: first lines, resume, the server, settings, fork, files, screens" paid covers 'lib/codex_state.py,lib/launch/codex.sh,lib/harnesses/codex.sh'
 part off-again "uninstall: nothing of bosun stays in either agent" needs install last paid covers 'libexec/bosun-uninstall,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/agent_changes.py,lib/claude_state.py,lib/codex_state.py'
 parts_end

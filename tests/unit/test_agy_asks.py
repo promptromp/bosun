@@ -15,6 +15,7 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import agent_files
 import agy_asks
 import agy_hold
 import agy_safe
@@ -47,7 +48,7 @@ class WaitSecondsTest(unittest.TestCase):
 class CardedTest(unittest.TestCase):
     def test_a_plain_command_gets_a_card(self) -> None:
         self.assertTrue(agy_asks.carded(COMMAND))
-        self.assertTrue(agy_asks.carded("echo " + "x" * (agy_asks.COMMAND_CHARS - 5)))
+        self.assertTrue(agy_asks.carded("echo " + "x" * (agent_files.WHOLE_COMMAND_CHARS - 5)))
 
     def test_hard_limited_programs_stay_at_the_mac(self) -> None:
         for command in (
@@ -69,7 +70,7 @@ class CardedTest(unittest.TestCase):
         for command in (
             "",
             "   ",
-            "echo " + "x" * agy_asks.COMMAND_CHARS,
+            "echo " + "x" * agent_files.WHOLE_COMMAND_CHARS,
             "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123' https://example.com/",
             "mail someone@example.com < notes.txt",
         ):

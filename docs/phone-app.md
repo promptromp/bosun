@@ -124,7 +124,9 @@ orchestrator's proposal, which needs your words at the Mac or in Remote Control.
   once it has checked on the Mac's screen that the prompt is the one asked about, and it can check only a
   command's;
 - a prompt from a subagent, and anything bosun can't read exactly (a prompt it doesn't know fails closed);
-- prompts in Codex and agy windows: bosun reads that they wait, but answers only Claude Code's;
+- prompts in Codex windows other than an approval to run a command, and in agy windows other than its command
+  dialog. A Codex window asks you at all only if its flags say so: with bosun's default
+  (`BOSUN_CODEX_FLAGS="--no-daemon --approve-for-me"`) Codex's own reviewer decides and nothing reaches the phone;
 - the "Type something." row of a question, which takes no text from the phone yet;
 - the orchestrator's proposals that the phone may not answer (a message to send to someone, any other outward
   call): they show with what they would do, and you approve them at the Mac, in the orchestrator's window;
