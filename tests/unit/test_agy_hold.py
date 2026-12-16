@@ -5,6 +5,7 @@ without approving anything."""
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import subprocess
 import sys
@@ -66,6 +67,11 @@ class BorderTextTest(unittest.TestCase):
         self.assertIn("for your phone until 13:05", text)
         self.assertIn("pytest -q tests/", text)
         self.assertIn("answer here instead: C-b A", text)
+
+    def test_every_hash_is_doubled_so_tmux_draws_the_command_as_written(self) -> None:
+        text = agy_hold.border_text("echo #[fg=black,bg=black] #{pane_id} #(id) a##b", "13:05", "C-b A")
+        self.assertIn("echo ##[fg=black,bg=black] ##{pane_id} ##(id) a####b", text)
+        self.assertNotRegex(text.replace("##", ""), "#")
 
     def test_the_command_is_one_line_with_no_control_characters_cut_to_length(self) -> None:
         flat = agy_hold.one_line("echo a\n\techo b\x1b[31m\r\n" + "x" * 200)
@@ -216,6 +222,19 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("agy asks about the command in its window now", out)
 
+    def test_the_window_its_hook_names_is_found_too(self) -> None:
+        statuses = {"repo-conv": {"pane": PANE, "deciding": {"window": WINDOW, "key": KEY}}}
+        prompt_bridge.request(self.state, WINDOW, KEY, SESSION, "run_command")
+        self.assertEqual(self.run_release(statuses, WINDOW)[0], 0)
+
+    def test_a_request_esc_left_behind_is_no_hold(self) -> None:
+        statuses = self.hold()
+        request = prompt_bridge.path(self.state, WINDOW, KEY, "json")
+        stale = time.time() - prompt_bridge.FRESH_SECONDS - 1
+        os.utime(request, (stale, stale))
+        self.assertEqual(self.run_release(statuses, WINDOW)[0], 3)
+        self.assertFalse(agy_hold.released(self.state, WINDOW, KEY))
+
     def test_the_command_says_when_nothing_is_held(self) -> None:
         statuses = self.hold()
         prompt_bridge.clear(self.state, WINDOW, KEY)  # the hook ended: its status file may still say so
@@ -254,7 +273,8 @@ class RealTmuxTest(unittest.TestCase):
         held = agy_hold.show({"socket": self.socket, "pane": self.pane}, WINDOW, command, 900)
         assert held is not None
         shown = self.tmux("display-message", "-p", "-t", self.pane, agy_hold.BORDER_FORMAT)
-        self.assertIn(f"#(touch {planted}) #{{pane_id}} ## end", shown)
+        # the option's value, not expanded again (tmux draws its doubled # as one, seen with a client on)
+        self.assertIn(f"##(touch {planted}) ##{{pane_id}} #### end", shown)
         border = self.tmux("show-options", "-wv", "-t", self.pane, "pane-border-status")
         self.assertEqual(border.strip(), "top")
         self.assertFalse(planted.exists())

@@ -4206,6 +4206,7 @@ check "a window opened with send --new" open_new scratch
 check "... is on record as open" record_says scratch true
 check "... and the session's windows of the list too (their launch ran in a pane of the session)" record_says alpha true
 check "tmux's window-unlinked hook is set on the server" bash -c 'tmux -L "$1" show-hooks -g window-unlinked | grep -q "hook window-closed"' _ "$SOCKET"
+check "... and prefix A, which answers at the Mac an agy command held for the phone" bash -c 'tmux -L "$1" list-keys -T prefix A | grep -qF "phone at-mac --pane #{pane_id}"' _ "$SOCKET"
 lose_server
 reopen_log="$(cat "$BOSUN_LOG_DIR"/start-*.log | wc -l)"
 launch_log="$(cat "$BOSUN_LOG_DIR"/launch-*.log | wc -l)"
@@ -4233,7 +4234,9 @@ check "... while the session's other windows stay open on record" record_says al
 lose_server
 start_up
 check "... and does not come back after a loss" bash -c 'tmux -L "$1" has-session -t =smoke && ! tmux -L "$1" list-windows -t =smoke -F "#{window_name}" | grep -qx scratch' _ "$SOCKET"
+tmux -L "$SOCKET" bind-key -T prefix A display-message mine
 open_new scratch
+check "a prefix A of my own stays mine when bosun sets the server's hooks again" bash -c 'tmux -L "$1" list-keys -T prefix A | grep -qF "display-message mine"' _ "$SOCKET"
 "$BOSUN" stop >/dev/null 2>&1
 check "bosun stop marks every window of the session closed" bash -c 'jq -e ".open == false" "$1/scratch.json" "$1/alpha.json" >/dev/null' _ "$BOSUN_STATE_DIR/launches/smoke"
 start_up

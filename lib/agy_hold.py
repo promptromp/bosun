@@ -10,12 +10,13 @@ own dialog at once, all its choices, as after a wait nobody answered. A release 
 beside the request (`<call id>.mac`), never an answer file: it ends the wait and approves nothing, and it
 names the call it releases, so a late one never releases the next command's hold.
 
-The command is the model's text, so it reaches tmux only as a pane option's value (`@bosun-hold`), which a
-border shows as it is (`#(...)` and `#{...}` in it are plain text); the border's format is bosun's own and
-fixed. Every tmux call here fails quietly: the hook's answer is its stdout, and a border it could not draw
-changes nothing of it. agy ends a waiting hook at Esc with no `finally`, so the border is noted in the
-window's status file (`held`, with what the window's options were before) and the next look that finds no
-hook waiting takes it down (`stale`, through agy_state's `settle`).
+The command is the model's text, so it reaches tmux only as a pane option's value (`@bosun-hold`), which
+tmux does not expand again (`#(...)` runs nothing, `#{...}` stays text), with every `#` doubled, since tmux
+does apply a style (`#[...]`) in it when it draws; the border's format is bosun's own and fixed. Every tmux
+call here fails quietly: the hook's answer is its stdout, and a border it could not draw changes nothing of
+it. agy ends a waiting hook at Esc with no `finally`, so the border is noted in the window's status file
+(`held`, with what the window's options were before) and the next look that finds no hook waiting takes it
+down (`stale`, through agy_state's `settle`).
 """
 
 from __future__ import annotations
@@ -76,11 +77,12 @@ def released(state: Path, window: str, key: str) -> bool:
 
 
 def release(state: Path, window: str, key: str) -> bool:
-    """The marker that ends the hold of call <key>, if a hook holds it now (its request there); False when
-    none does. It never touches the request or an answer."""
+    """The marker that ends the hold of call <key>, if a live hook holds it now (its request there, touched
+    within FRESH_SECONDS); False when none does. It never touches the request or an answer."""
     try:
-        if not prompt_bridge.path(state, window, key, "json").exists():
-            return False
+        request = prompt_bridge.path(state, window, key, "json")
+        if time.time() - request.stat().st_mtime >= prompt_bridge.FRESH_SECONDS:
+            return False  # a request agy's Esc left behind: no hook waits there
         prompt_bridge.write_new(release_path(state, window, key), {"key": key}, replace=True)
     except (OSError, ValueError):
         return False
@@ -100,11 +102,15 @@ Statuses = Mapping[str, Mapping[str, Any]]  # the windows' status files by name 
 
 
 def find_hold(statuses: Statuses, window: str | None, pane: str | None) -> tuple[str, str] | None:
-    """The hold of the window named <window>, or of the one whose pane is <pane> (the key's way), among the
-    windows' status files by name (agy_state's)."""
+    """The hold of the window named <window> (its status file's name, or the window its hook names), or of
+    the one whose pane is <pane> (the key's way)."""
     for name, status in statuses.items():
-        if (window is not None and name == window) or (pane is not None and status.get("pane") == pane):
-            return holding(status)
+        held = holding(status)
+        if held is None:
+            continue
+        named = window is not None and window in (name, held[0])
+        if named or (pane is not None and status.get("pane") == pane):
+            return held
     return None
 
 
@@ -118,11 +124,13 @@ def one_line(command: str) -> str:
 
 
 def border_text(command: str, until: str, answer_here: str) -> str:
-    """What the border says while the hold lasts."""
-    return (
+    """What the border says while the hold lasts, every `#` doubled: tmux applies a style (`#[...]`) in an
+    option's value when it draws the border, and draws `##` as `#`, so the command shows as written."""
+    text = (
         f"bosun holds this command for your phone until {until}: {one_line(command)}"
         f"  ·  to answer here instead: {answer_here}"
     )
+    return text.replace("#", "##")
 
 
 def answer_here(socket: str, window: str, run: Tmux) -> str:
