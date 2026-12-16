@@ -1918,7 +1918,7 @@ check "--since accepts a date" grep -qx -- "--updated=>=2026-05-01" "$WORK/fake-
 check "--since rejects nonsense" fails_with "bad window" "$BOSUN" my-prs --since soon
 rm "$HOME/.local/bin/gh"
 
-section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context'
+section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,lib/phone_waiting.py'
 printf '#!/bin/sh\necho octo-me\n' >"$HOME/.local/bin/gh"
 chmod +x "$HOME/.local/bin/gh"
 for slug in acme/api personal/x; do
@@ -1929,6 +1929,7 @@ check "context shows the chores config and my GitHub login" bash -c 'grep -qx --
 check "context maps only the repos within the mask" bash -c 'grep -q "^- acme/api -> .*/context-repos/api$" <<<"$1" && ! grep -q "personal/x" <<<"$1"' _ "$out"
 check "context says when the session is not running" contains "$out" "(session not running)"
 check "context lists the open ledger items" contains "$out" "slack:C9/1"
+check "context lists what waits on me as my phone shows it" bash -c 'grep -q "^## What waits on me, as my phone shows it" <<<"$1" && grep -q "^On my phone now" <<<"$1"' _ "$out"
 rm "$HOME/.local/bin/gh"
 
 section orchestrator "orchestrator" covers 'libexec/bosun-delegate,libexec/bosun-guard,libexec/bosun-launch,libexec/bosun-send,libexec/bosun-update'
@@ -2741,7 +2742,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_waiting.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2827,12 +2828,18 @@ check "an open decision is a question ask with its options, no recommendation, i
     and .options == ["6a: per line", "6b: once"] and .recommended == null and .category == "ASK_CHOICE_NOREC"
     and (.id | startswith("decision:")))' "$WORK/phone-decision.json"
 decision_ask="$(jq -r --arg d "$decision_id" '[.asks[] | select(.item == $d)][0].id' "$WORK/phone-decision.json")"
+check "phone waiting lists the open decision among what the phone shows" bash -c '
+  BOSUN_STATE_DIR="$2" "$1" phone waiting | sed -n "/^On my phone now/,/^In the ledger/p" | grep -qF -- "- $3: Round per line or once? (options: 6a: per line | 6b: once)"' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_id"
 check "... an option from the phone decides it, the phone's record as its evidence" bash -c '
   BOSUN_STATE_DIR="$2" BOSUN_ORCHESTRATOR=orch "$1" phone answer "$3" --choice "6b: once" --answer answer-rec-7 --json </dev/null >/dev/null &&
     jq -e --arg d "$4" ".items[\$d] | .state == \"decided\" and .fields.answer == \"6b: once\" and .fields.reply_ref == \"phone: answer-rec-7\"" "$2/ledger.json" >/dev/null' \
   _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_ask" "$decision_id"
 pp phone report --json </dev/null >"$WORK/phone-decision-2.json"
 check "... and leaves the report" jq -e --arg d "$decision_id" '[.asks[] | select(.item == $d)] == []' "$WORK/phone-decision-2.json"
+check "... phone waiting then lists it as decided, not on the phone" bash -c '
+  BOSUN_STATE_DIR="$2" "$1" phone waiting | sed -n "/^In the ledger, not on my phone/,\$p" | grep -qF -- "- $3: decided (6b: once), not yet applied"' \
+  _ "$BOSUN" "$WORK/phone-proposal-state" "$decision_id"
 # Compose on the phone (bosun phone compose, the relay's): a task filed and accepted by bosun, a reply, the thread.
 check "compose files a task accepted on the phone, its words the ask, in one JSON object" bash -c '
   out="$(printf "%s" "{\"text\":\"Find why the nightly export fails on large files.\",\"hint\":\"task\",\"project\":\"acme-web\"}" |

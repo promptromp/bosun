@@ -10,9 +10,10 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
    `scan from` time.
 2. `bosun context`. It shows config (scan lookback, nudge rules, my GitHub login), tmux windows
    with Claude status, the `owner/repo` -> directory map, open ledger items and pending proposals,
-   and the end of the screen of each repo window that is idle (or idle-bg) and holds no working
-   item. When such a window's last reply asks me to decide or approve something, list it under
-   **Needs your approval** with a short recap (the window, what it asks, the options it gives),
+   what waits on me as my phone shows it (every proposal and open decision there, each under **Needs
+   your approval**, and what the ledger holds that the phone leaves out, with why), and the end of the
+   screen of each repo window that is idle (or idle-bg) and holds no working item. When such a window's
+   last reply asks me to decide or approve something, list it under **Needs your approval** with a short recap (the window, what it asks, the options it gives),
    unless `bosun ledger said` shows I already answered it there; when it asks me to choose between
    options, or asks me for something only I can say (a budget, a name), and no open decision covers it (`bosun ledger decisions`), record one (on the item the
    window last held, or on none), as the policy's "Decisions for me" says, so that it reaches my phone too.

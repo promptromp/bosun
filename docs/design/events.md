@@ -83,7 +83,8 @@ thread, also against a mention's own id) or URL, and names it with the window ho
 
 **Events and the dispatcher.** With events on, the ledger appends an event to
 `$BOSUN_STATE_DIR/events/queue.jsonl` (append-only, one JSON object per line, time-ordered
-ids) for a report, something I said in a window, an outreach draft and a spawned task, each with
+ids) for a report, something I said in a window, an outreach draft, a spawned task and a decision put to
+me (`ledger decide`: the phone shows it at once, so the orchestrator must hear of it too), each with
 the window it came from (`bosun ledger` reads it from tmux's `TMUX_PANE`). The dispatcher,
 `bosun events`, runs from the check-in loop as it starts and every `BOSUN_EVENTS_INTERVAL_SECONDS` (30;
 the first run at the start is what tells the watchdog the dispatcher is alive in this session);
@@ -102,7 +103,7 @@ summary through `bosun send --no-item <orchestrator>`:
       rounding of credit notes; result: https://example.com/acme/exporter/pull/102; ci: green
 
 Each line carries what was recorded (`lib/event_summary.py`): a report's summary, open points,
-results and CI; what I typed; an outreach draft's details; a task's ask. The ledger passes them as
+results and CI; what I typed; an outreach draft's details; a task's ask; a decision's options. The ledger passes them as
 the event's `summary` and `detail` (the queue keeps up to 2000 characters of each); the line shows
 up to `BOSUN_EVENTS_INLINE_CHARS` (600) and a longer one ends with the command for the rest
 (`ledger show`, `ledger said --window`). So the orchestrator acts on the summary without reading
@@ -236,7 +237,7 @@ calls per delivery are what costs less; the shell dispatcher itself is free.
 - Lanes (`lib/event_lanes.py`). The fast lane holds the event types in `BOSUN_EVENTS_FAST_KINDS`
   (`slack waiting phone-answer`: something for me on Slack, a window stuck at a prompt, my answer
   to a proposal on the phone, which is decided before the lanes, below, so its place there no longer
-  matters); the routine lane the rest (reports, what I said, outreach drafts, tasks, reviews). A lane is due once its newest event
+  matters); the routine lane the rest (reports, what I said, outreach drafts, tasks, decisions, reviews). A lane is due once its newest event
   is its debounce old (a burst is one delivery), or its oldest has waited its longest wait (a
   steady trickle still goes). A delivery takes every pending event, whichever lane made it due, so
   a fast event brings the routine ones along at no extra turn.

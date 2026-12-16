@@ -153,6 +153,13 @@ prompt `ledger said` still shows on no item. Every Claude Code repo window has t
 (`orchestrator/repo-window.md`, its system prompt). **Next:** Codex and agy windows get it only with their first
 task, as bosun gives them no system prompt.
 
+**Done (2026-12-16): the orchestrator and the phone list the same waiting items.** A decision a repo window put
+to me (`ledger decide`) showed on the phone at once but reached the orchestrator only through a later report or
+check-in, so the two lists of what waits on me differed. `ledger decide` now queues a `decision` event, and
+`bosun phone waiting`, which `bosun context` prints, lists the phone's own asks from the ledger and what the ledger
+holds that the phone leaves out, with why (`docs/design/phone-relay.md`, "One list of what waits on me"). Open: a
+window waiting at a prompt is compared only by its status line, not by the phone's ask.
+
 **Done (2026-12-05): events with the orchestrator's own prompts.** A report waited while I talked to the
 orchestrator (the paste waits for it to be idle and for me to stop typing): one waited 34 minutes while I
 prompted it a minute apart. Now its `UserPromptSubmit` hook (`bosun events --prompt`, `BOSUN_EVENTS_IN_PROMPTS=1`

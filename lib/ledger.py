@@ -3534,7 +3534,17 @@ def cmd_decide(args: argparse.Namespace) -> str:
         ledger["items"][decision_id] = item
         if args.parent:
             record(ledger["items"][args.parent], "decision", f"{decision_id}: {args.subject}")
+    emit_decision(decision_id, asked, args.parent)
     return f"{decision_id}\n{decisions.asked(decision_id)}"
+
+
+def emit_decision(decision_id: str, asked: decisions.Question, parent: str | None) -> None:
+    """The decision's event: the orchestrator learns of it as soon as the phone does, with or without a
+    report, so both list it among what waits on me."""
+    on = f" (on {parent})" if parent else ""
+    options = f"options: {decisions.options_text(asked.options, asked.recommended)}"
+    detail = options + (f"; details: {asked.details}" if asked.details else "")
+    emit("decision", decision_id, summary=f"{asked.subject}{on}", detail=detail)
 
 
 def get_decision(ledger: Ledger, decision_id: str) -> Item:
