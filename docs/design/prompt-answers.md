@@ -281,8 +281,44 @@ were reads and spot cancels (`ssh` and `bash` ran more often, and no family can 
   itself; the window's default (its `AWS_PROFILE`, its config) is no part of what the hook reads.
 - **What it does not do.** Chains, pipes and redirections still ask, and so do `ssh` (asked about more often than
   `aws`), `scp`, `bash` scripts and `make`: no family can say what those run. For them the
-  way on is the phone (the decider for `agy`, next), not a wider list. Claude Code and Codex windows do not read the
+  way on is the phone ([agy's prompts on the phone](#agys-prompts-on-the-phone)), not a wider list. Claude Code and Codex windows do not read the
   list.
+
+## agy's prompts on the phone
+
+(Added 2026-12-16, plugin 1.1.0, `lib/agy_asks.py`.) `agy` has no PermissionRequest hook: its dialog comes after
+bosun's PreToolUse hook has answered, so while that hook runs no key the phone could send has anything to reach,
+and keys after it would race me at the Mac. So the hook asks first. While the phone relay is on
+(`BOSUN_PHONE_BRIDGE`, as for Claude Code), a command bosun's checks leave to `agy` is asked of the phone before
+`agy` shows anything:
+
+- **The request.** The hook writes a request in the same decision bridge (`decide/<window>/<call id>.json`,
+  `prompt_bridge.request`, keyed by `toolCall.id`) with the command, its folder and when it began, touches its
+  heartbeat and waits for an answer file, exactly as `bosun hook decide` does.
+- **How long.** At most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (300 by default), and never past the plugin's own timeout
+  less a minute: the plugin's PreToolUse handler now has a timeout of an hour (`TOOL_HOOK_TIMEOUT_SECONDS`) and
+  passes it to the hook as `BOSUN_HOOK_TIMEOUT`. The relay off, the wait is 0 and nothing changes.
+- **The window reads waiting** while the request's heartbeat is fresh (`agy_state.settle` asks
+  `agy_asks.hook_waits`), though `agy`'s own status says busy and its screen shows the command running. The
+  status file names the request (`deciding`), and the phone's report gets the card from `agy`'s ask reader
+  (`Profile.asks`, `agy_asks.READER`): "<window> asks to run a command", the command, Allow and Deny.
+- **The answers.** Allow is `auto_approve` without lifting the sandbox (`agy_safe.KEEP_SANDBOX`): the command runs
+  once, as written, sandboxed where `agy` sandboxes it. Deny is `deny` with "Declined from the phone.", which `agy`
+  shows the model. `phone answer` hands either through the hook alone (`phone_answer.hook_steps`): an `agy`
+  reader has no keys, and a text answer is refused (`text-refused`), since `agy` has no way to take one with a
+  refusal.
+- **Never an approval the phone did not give.** The wait over, the turn ended (Esc, the window's Stop), a fault
+  anywhere: the hook answers nothing and `agy` shows its own dialog, as before; the request is removed in a
+  `finally`. A late answer finds no request and is `gone`.
+- **Not carded, straight to `agy`'s dialog:** a subagent's command (`rootConversationId` not the window's), one that
+  names `git`, `gh` or `bosun` anywhere (their hard limits stay at the Mac), and one the phone could not show whole
+  (over 2,000 characters, or changed by redaction). A window with nothing on screen to read (no status file, no
+  `BOSUN_WINDOW`) waits for nothing.
+
+The live run on `agy` 1.5.32 (`tests/sandbox.sh mac live agy` with `BOSUN_SANDBOX_AGY_ONLY=waits`, its facts
+`wait-*`) held the hook for each answer and read what `agy` did meanwhile and after:
+
+TODO-PROBE
 
 ## Limits as built
 

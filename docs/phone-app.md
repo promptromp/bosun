@@ -76,6 +76,14 @@ the relay on get it at their next restart (`bosun refresh`). Answering at the Ma
 then lets go, and a late answer from the phone changes nothing. Design: [Answering a window's
 prompts](design/prompt-answers.md).
 
+On an `agy` window, with the relay on, a command bosun does not approve by itself comes to the phone before `agy`
+asks at the Mac: the window reads waiting, and its card shows the command with Allow (it runs once, as written)
+and Deny (the agent reads that you declined it). Nothing is typed; bosun's own hook holds the command until you
+answer, for at most `BOSUN_PHONE_HOOK_WAIT_SECONDS` (300 by default). Unanswered by then, or ended at the Mac (Esc),
+the hook lets go and `agy`'s own dialog asks there, as before: no answer never approves anything. A typed reply is
+refused, and a subagent's command, one that names `git`, `gh` or `bosun`, or one too long to show whole goes
+straight to the Mac. Windows get this at their next start ([design](design/prompt-answers.md#agys-prompts-on-the-phone)).
+
 **If your answer doesn't reach the window**, its request comes back to Waiting as "Needs you at the Mac", with the
 reason: bosun no longer saw the request on screen and stopped (it may have pressed a key first, so check the
 window), it refused the answer, it was busy and typed nothing, or it can't tell. There is no answer button for it

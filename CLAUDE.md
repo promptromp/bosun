@@ -122,7 +122,8 @@ of truth, so don't copy rules into this file.
   `lib/carried_waits.py`: the pr-waits yesterday's orchestrator conversation left in the background, carried into
   today's (`only_pr_waits` in `lib/common.sh`; refresh saves them, the check-in loop hands them over; design:
   `docs/design/signals.md`).
-  `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
+  `lib/agy_asks.py` (an `agy` window's command asked of the phone by its PreToolUse hook first, over the same
+  files; `agy`'s `Profile.asks`) and `lib/claude_bridge.py` (`bosun hook decide`, the PermissionRequest hook that takes the phone's answer to a question
   or Bash command with no keys; `bridge_hook_settings` in `lib/common.sh` adds it with `BOSUN_PHONE_BRIDGE`) over
   `lib/prompt_bridge.py` (pure files: the hook's request, the answer handed once, withdrawn or taken; the agent-neutral
   `Decider` an agent's `AskReader.decide` names); design: `docs/design/prompt-answers.md`.

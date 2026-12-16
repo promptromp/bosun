@@ -821,8 +821,8 @@ whose title wraps on the screen (Claude Code 2.1.337 draws a bar before it) read
 started with the relay on takes the phone's answer to a question or a Bash command through its PermissionRequest
 hook (`bosun hook decide`, `BOSUN_PHONE_BRIDGE`), with no keys; the keys stay the fallback, their check reading a
 wrapped title, and `phone answer --json` names a `reason` on exits 3 and 4. Left for later: other tools' permissions
-and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex and agy
-once they have a decision hook.
+and cut or redacted commands through the hook (scope kept at today's limits), and the same bridge for Codex once it has a
+decision hook (agy's: below, under agy).
 
 **Done (2026-12-05): a request that comes late arrives quietly** (branch `phone-late-asks`,
 [design](docs/design/phone.md#a-request-that-comes-late)). A request more than 10 minutes past its `sentAt` (the relay
@@ -928,9 +928,15 @@ which has not passed yet; until it does, windows on `agy` stay a preview. Then O
 **Done (2026-12-16): fewer `agy` dialogs.** A window's own `bosun ledger report`, as `agy` writes it (bosun by its
 full path, one option a line, `\$` in its text), passes bosun's hook. Families of commands I name for a window
 (`relaxed:` or `BOSUN_RELAXED`: `aws-read`, `aws-spot`) run without asking, set only by me, with `git`, `gh` and
-`bosun` kept to their shapes ([design](docs/design/prompt-answers.md#relaxed-commands)). **Next:** `agy`'s prompts
-on the phone through its PreToolUse hook (a live run first, to learn how long `agy` lets a hook wait).
+`bosun` kept to their shapes ([design](docs/design/prompt-answers.md#relaxed-commands)).
 `terminate-instances` and S3 writes stay in no family (decided 2026-12-16).
+
+**Done (2026-12-16): `agy`'s prompts on the phone.** With the relay on, a command bosun's plugin leaves to `agy` is
+asked of the phone first: its PreToolUse hook holds it (plugin 1.1.0, an hour's timeout) for up to
+`BOSUN_PHONE_HOOK_WAIT_SECONDS`, Allow runs it once, Deny refuses it, and no answer leaves `agy`'s own dialog
+([design](docs/design/prompt-answers.md#agys-prompts-on-the-phone)). A live run on `agy` 1.5.32 measured how long a
+hook may wait and what each answer does after one. **Next:** a subagent's commands, and the same for Codex once
+it has a decision hook.
 
 **Done (2026-12-05), against the stand-in: each `agy` dialog has its own wait.** A waiting `agy` window said it
 waited since its last model call, so two commands of one model call that `agy` asked about shared a phone ask id
