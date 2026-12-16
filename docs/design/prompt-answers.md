@@ -393,13 +393,47 @@ The live run on `agy` 1.5.32 (`tests/sandbox.sh mac live agy` with `BOSUN_SANDBO
   taken (the 420 s wait ran under it). So the hook's own deadline, a minute short of the timeout, is what ends a wait
   that nobody answers, and `agy`'s timeout ends it only if bosun's code hangs: either way, the dialog.
 
+## Answered in the orchestrator's chat
+
+Asked 2026-12-16 (task js06n2): the owner may allow or deny a command bosun holds for the phone, or another
+window's permission prompt the phone shows, by answering the orchestrator in its chat, Remote Control
+included, never on the orchestrator's own judgment. The phone and prefix `A` at the Mac work as before.
+
+- **Seeing it.** `bosun phone asks` (read-only, allowed in the orchestrator's settings, and in `bosun
+  context`) lists each answerable permission prompt (`phone_words.answerable`: kind `permission`, with both
+  labels): the window, since when, its id (the phone report's) and what it asks, whole (`Ask.command` when the
+  body was cut). Questions and dialogs are counted, not listed: the phone or the Mac answers them.
+- **Answering it.** `bosun phone allow|deny <ask id> --quote '<my words>'` (`lib/phone_words_live.py`) gives
+  the ask's own Yes or No through `phone_answer.answer`, as the phone's answer does: the ask read again before
+  the first key, the screen checked before every key, or handed to the agent's hook (an `agy` hold, Claude
+  Code's bridge). It records nothing in `phone-typed.json`: that file says the phone answered.
+- **What makes it mine** (`phone_words.spoken`, pure): the quote is my words (`approval_quote_in`, the rule
+  `ledger approve` follows) in a prompt `approvals.is_genuine` takes (never bosun's paste, an events line, the
+  drain prompt, or a message from the phone), no older than `events.CLASSIFIED_HOURS`, typed after a reply of
+  the same session that showed the ask: its id and what it asks, exactly (`approvals.shows`, as a plan's line
+  shows a proposal), that reply no earlier than the ask began. So the owner saw the command before saying yes.
+  One prompt answers one ask: the prompt used is recorded (its digest, never its text, with the quote and the
+  ask) in `$BOSUN_STATE_DIR/phone-words.json` before any key, and a second ask on it is refused (`spent`);
+  an unreadable list refuses everything.
+- **Only the orchestrator.** The command finds the session that runs it (`agent_state.calling_session`) and
+  refuses unless it is the orchestrator window's agent (its pid in `bosun sessions --json`), one whose
+  transcript bosun reads. A terminal, launchd or a detached process has no session and is refused: leaving
+  the session never skips the check. The relay keeps `bosun phone answer`, which takes no quote; the guard
+  still denies that one to the orchestrator, and lets `phone allow|deny` through, refusing a `$(...)` in its
+  quote as in every text-carrying command. The check, the record and the answer run under the answer's lock,
+  so neither a second `allow` nor the phone's answer races it.
+- **Auto mode.** `phone allow|deny` are among the approval records allowed at launch
+  (`APPROVAL_RECORD_COMMANDS` in `lib/common.sh`), with a line for the classifier saying what they are.
+- **The wording** the orchestrator acts on is `orchestrator/policy.md`, "A window's command waiting on me":
+  show it, ask, answer only on my reply that says allow or deny to it.
+
 ## Limits as built
 
 - **A Bash call refused at the Mac and tried again** in the same turn may leave the first PreToolUse with no end
   line: the request then matches two open calls, binds nothing, and the keys answer it (a unit test pins this).
 - **The answer file is no new power.** Anything that can write `$BOSUN_STATE_DIR/decide/` (my own shell, a window
   allowed to) could already type into a window with `tmux send-keys`; `bosun phone answer` stays the guard's
-  "never" for the orchestrator.
+  "never" for the orchestrator, which answers only through `phone allow|deny` on my words.
 - **A window gets the hook when it starts.** Windows running before the relay was turned on use the keys until
   `bosun refresh` restarts them.
 

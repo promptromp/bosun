@@ -73,6 +73,8 @@ STATE_FILES = (
     ("phone-typed.json", WORKING),
     (".phone-typed.json.*", WORKING),
     ("phone-answer.lock", WORKING),  # one `bosun phone answer` at a time, Mac-wide
+    ("phone-words.json", WORKING),  # my prompts that answered a window's ask (phone allow|deny)
+    (".phone-words.json.*", WORKING),
     ("relay", WORKING),  # the phone relay's state (its --state: its lock, state.json, status.json, its inbox)
     # Photos sent from the phone, kept with their item (lib/phone_photos.py) until 14 days after it ends:
     # working state, so an update's backup does not hold them, and uninstall removes them.

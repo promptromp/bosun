@@ -2742,7 +2742,7 @@ kill "$CONSOLE_PID" 2>/dev/null
 check "... and it stops" wait_for 30 bash -c '! kill -0 "$1" 2>/dev/null' _ "$CONSOLE_PID"
 CONSOLE_PID=""
 
-section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_waiting.py,lib/phone_diagnostics.py,lib/agy_hold.py'
+section phone-report "bosun phone report: the Mac and its asks, also while stopped" needs refresh covers 'libexec/bosun-phone,libexec/bosun-ledger,lib/phone_live.py,lib/phone_report.py,lib/phone_proposals.py,lib/phone_notes.py,lib/phone_decisions.py,lib/phone_settled.py,lib/decisions.py,lib/approvals.py,lib/learn.py,lib/claude_prompts.py,lib/phone_ids.py,lib/phone_answer.py,lib/phone_compose.py,lib/phone_photos.py,lib/phone_waiting.py,lib/phone_diagnostics.py,lib/agy_hold.py,lib/phone_words.py,lib/phone_words_live.py'
 # refresh's fake windows: gamma waits at a prompt (its fake Claude has no transcript, so no call is pending)
 phone_check() { # <jq filter> [env assignment]: the report as `bosun phone report --json` prints it, with the filter true
   local report
@@ -2905,6 +2905,17 @@ check "... and takes a window or --pane (2)" fails_with_status 2 "at-mac takes a
 # bosun phone answer on gamma's dialog: refused, and nothing typed into its pane.
 gamma_ask="$("$BOSUN" phone report --json </dev/null | jq -r '[.asks[] | select(.kind != "proposal")][0].id')"
 gamma_screen="$(tmux -L "$SOCKET" capture-pane -p -t =smoke:gamma)"
+# bosun phone asks and allow|deny (the orchestrator's, on my words): gamma's dialog is no permission prompt, and
+# nothing but the orchestrator's own session answers; nothing typed into its pane.
+check "phone asks lists no permission prompt while gamma waits at a dialog, and counts it" bash -c '
+  out="$("$1" phone asks)" && grep -qF "No window waits at a permission prompt." <<<"$out" &&
+    grep -qF "(1 other ask(s)" <<<"$out"' _ "$BOSUN"
+check "phone allow is refused outside the orchestrator's own session (4)" fails_with_status 4 "only the orchestrator" \
+  "$BOSUN" phone allow "$gamma_ask" --quote 'yes, allow it'
+check "... and takes an ask id and --quote (2)" fails_with_status 2 "deny takes an ask id and --quote" \
+  "$BOSUN" phone deny "$gamma_ask"
+check "... and typed nothing into gamma's pane" bash -c '[ "$(tmux -L "$1" capture-pane -p -t =smoke:gamma)" = "$2" ]' \
+  _ "$SOCKET" "$gamma_screen"
 check "answer's live ports read gamma's screen and its ask by the report's id" bash -c '
   BOSUN_STATE_DIR="$2" python3 -c "
 import os, sys
