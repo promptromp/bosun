@@ -999,7 +999,7 @@ EOF
 # installed one in ~/.local/bin, and not from the settings file.
 runs_this_guard() { # <settings JSON>: its PreToolUse hooks run this checkout's `bosun guard`, and no other bosun's
   jq -e --arg guard "$(printf '%q' "$ROOT/bin/bosun") guard" '[.hooks.PreToolUse[].hooks[].command] as $c
-    | ($c | index($guard)) and ($c | map(select(test("local/bin/bosun"))) | length == 0)' <<<"$1" >/dev/null ||
+    | ($c | index($guard)) and ($c | map(select(test("/\\.local/bin/bosun"))) | length == 0)' <<<"$1" >/dev/null ||
     { echo "$1" | jq -c .hooks.PreToolUse && return 1; }
 }
 lock_taken() { # <lock file>: someone holds it (exit 75, busy), not merely that the probe failed
