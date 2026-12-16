@@ -29,7 +29,16 @@ In a mode that asks a person (no --approve-for-me), a prompt `ask <command>` ask
 0.178.0 does (lib/codex_asks.py; tests/fixtures/codex/screens/approval-0.178.0.txt): the session file ends at
 an `exec` call with no output, and the dialog is drawn under it, its footer last. Enter runs the command once
 and the turn ends as any does; Esc cancels it: no output, "You canceled the request", and the turn aborted
-(turn_aborted) with no turn-end report."""
+(turn_aborted) with no turn-end report. `edit <path>` asks to add <path> the same way (code mode's
+`tools.apply_patch`, tests/fixtures/codex/screens/edits-0.178.0.txt), Enter writing it.
+
+In any mode, `question <question>|<option>|<option>...` asks as Plan mode's question tool does
+(lib/codex_questions.py; tests/fixtures/codex/screens/question-plan-0.178.0.txt): an `exec` call with no
+output and the panel under it, where an option's digit answers and Esc interrupts; and
+`aside <question>|<option>...` as the default mode's does (question-aside-0.178.0.txt): a
+`request_user_input_async` call answered at once, the question waiting closed above the input box, shift-left
+opening its panel, the digit answering it with a `<send_user_message_question_reply>` message. The turn's
+reply is the option chosen."""
 
 import itertools
 import json
@@ -56,6 +65,8 @@ VALUE_FLAGS = ("-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--as
 VERSION = "0.174.0"
 RULE = chr(0x2500) * 60
 CLEAR_BELOW = "\x1b[J"
+CLEAR_SCREEN = "\x1b[2J\x1b[H"
+SHIFT_LEFT = "\x1b[1;2D"  # the key tmux sends for S-Left
 REVIEWER_SOURCE = {"subagent": {"other": "guardian"}}
 
 
@@ -182,7 +193,8 @@ def subagent_report(session: str, payload: dict[str, object]) -> dict[str, objec
 def earlier_prompts(session: str) -> list[str]:
     found = next(HOME.glob(f"sessions/*/*/*/rollout-*-{session}.jsonl"))
     entries = [json.loads(line) for line in found.read_text().splitlines()]
-    return [e["payload"]["text"] for e in entries if e["payload"].get("role") == "user"]
+    said = [e["payload"] for e in entries if e["payload"].get("role") == "user"]
+    return [payload["text"] for payload in said if "text" in payload]  # a question's reply is no prompt
 
 
 def event(file: object, payload: dict[str, object]) -> None:
@@ -204,12 +216,12 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
     said = {"type": "message", "role": "user", "text": prompt}
     print(json.dumps({"timestamp": now(), "type": "response_item", "payload": said}), file=file)
     event(file, {"type": "task_started"})
-    if prompt.startswith("ask ") and start.settings["approvals_reviewer"] == "user":
-        if not approved(file, prompt.removeprefix("ask ").strip()):
-            event(file, {"type": "turn_aborted"})
-            print(f"\u25a0 Conversation interrupted\n\n{prompt_box()}", end="", flush=True)
-            return
-    elif (Path.home() / ".sandbox" / "codex-key-expired").exists():
+    reply = asked(file, prompt, start)
+    if reply is None:
+        event(file, {"type": "turn_aborted"})
+        print(f"\u25a0 Conversation interrupted\n\n{prompt_box()}", end="", flush=True)
+        return
+    if (Path.home() / ".sandbox" / "codex-key-expired").exists():
         error = "unexpected status 401 Unauthorized: Your API key has expired."
         event(file, {"type": "task_complete", "last_agent_message": None, "error": {"message": error}})
         print(f"■ {error}\n\n{prompt_box()}", end="", flush=True)
@@ -228,7 +240,133 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
         helper = {**payload, "thread-id": str(uuid.uuid4()), "input-messages": ["Write a title for this"]}
         subprocess.run([*notify, json.dumps(helper)], check=False)
         subprocess.run([*notify, json.dumps(subagent_report(session, payload))], check=False)
-    print(f"• ok\n\n{prompt_box()}", end="", flush=True)
+    print(f"\u2022 {reply}\n\n{prompt_box()}", end="", flush=True)
+
+
+def asked(file: object, prompt: str, start: Start) -> str | None:
+    """What <prompt> asks a person, asked: the turn's reply, or None when it was cancelled."""
+    word, _, rest = prompt.partition(" ")
+    asks_person = start.settings["approvals_reviewer"] == "user"
+    if word == "ask" and asks_person:
+        return "ok" if approved(file, rest.strip()) else None
+    if word == "edit" and asks_person:
+        return "ok" if edited(file, rest.strip()) else None
+    if word in ("question", "aside") and "|" in rest:
+        title, *options = rest.strip().split("|")
+        return planned(file, title, options) if word == "question" else aside(file, title, options)
+    return "ok"
+
+
+def dialog_choices(what: str) -> str:
+    return (
+        f"{MARK} 1. Yes, proceed (y)\n  2. Yes, and don't ask again for {what}\n"
+        "  3. No, and tell Codex what to do differently (esc)\n  Press enter to confirm or esc to cancel"
+    )
+
+
+def edited(file: object, path: str) -> bool:
+    """Asks to add <path> as 0.178.0 does, and writes it on Enter: whether it was allowed."""
+    call = f"call_{uuid.uuid4().hex}"
+    patch = f"*** Begin Patch\n*** Add File: {path}\n+acme\n*** End Patch"
+    code = f"text(await tools.apply_patch({json.dumps(patch)}))\n"
+    response(
+        file,
+        {"type": "custom_tool_call", "status": "completed", "call_id": call, "name": "exec", "input": code},
+    )
+    where = os.path.realpath(path)
+    print(
+        "\u2022 I'll add it.\n  Would you like to make the following edits?\n"
+        "  Description: Apply proposed file edits\n"
+        f"  Destination: {where}\n{dialog_choices('these files (a)')}",
+        end="",
+        flush=True,
+    )
+    key = read_key()
+    print(f"\r{CLEAR_BELOW}", end="")
+    if key not in ("\r", "\n"):
+        return False
+    Path(where).write_text("acme\n")
+    response(file, {"type": "custom_tool_call_output", "call_id": call, "output": "Success."})
+    return True
+
+
+def panel(title: str, options: list[str], last: str, footer: str) -> str:
+    rows = [f"  {n}. {option}" for n, option in enumerate([*options, last], 1)]
+    rows[0] = MARK + rows[0][1:]
+    return f"  {title}\n" + "\n".join(rows) + f"\n  {footer}"
+
+
+def picked(options: list[str]) -> str | None:
+    """The option whose digit is pressed next; None for Esc."""
+    while True:
+        key = read_input()
+        if key == "\x1b":
+            return None
+        if key.isdigit() and 1 <= int(key) <= len(options):
+            return options[int(key) - 1]
+
+
+def planned(file: object, title: str, options: list[str]) -> str | None:
+    """Plan mode's question: a pending call and its panel; the option picked, or None on Esc."""
+    call = f"call_{uuid.uuid4().hex}"
+    labels = ",".join(
+        f"{{label:{json.dumps(o)},description:{json.dumps('Pick ' + o + '.')}}}" for o in options
+    )
+    question = f'{{header:"Pick",id:"pick",question:{json.dumps(title)},options:[{labels}]}}'
+    asking = f"{{questions:[{question}]}}"
+    code = f"text(await tools.message_user__request_user_input({asking}))\n"
+    response(
+        file,
+        {"type": "custom_tool_call", "status": "completed", "call_id": call, "name": "exec", "input": code},
+    )
+    footer = "tab to add notes | enter to submit answer | esc to interrupt"
+    rows = [f"{o}   Pick {o}." for o in options]
+    shown = panel(title, rows, "None of the above  Optionally, add details in notes (tab)", footer)
+    print(f"\n  Question 1/1 (1 unanswered)\n{shown}", end="", flush=True)
+    choice = picked(options)
+    print(CLEAR_SCREEN, end="")
+    if choice is None:
+        response(file, {"type": "custom_tool_call_output", "call_id": call, "output": "aborted by user"})
+        return None
+    answers = {"answers": {"pick": {"answers": [choice]}}}
+    response(file, {"type": "custom_tool_call_output", "call_id": call, "output": json.dumps(answers)})
+    print(f"\u2022 Questions 1/1 answered\n  \u2022 {title}\n    answer: {choice}\n", flush=True)
+    return choice
+
+
+def aside(file: object, title: str, options: list[str]) -> str | None:
+    """The default mode's question: asked aside and answered at once, then waiting closed until shift-left
+    opens its panel and a digit answers it; the option picked, or None on Esc."""
+    call = f"call_{uuid.uuid4().hex}"
+    arguments = json.dumps({"questions": [{"title": title, "options": options}]})
+    asking = {
+        "type": "function_call",
+        "name": "request_user_input_async",
+        "call_id": call,
+        "arguments": arguments,
+    }
+    response(file, asking)
+    response(file, {"type": "function_call_output", "call_id": call, "output": '{"accepted":true}'})
+    asked_lines = f"? {title}\n" + "\n".join(f"  \u2022 {o}" for o in options)
+    box = f"{RULE}\n{MARK} Ask Codex to do anything\n{RULE}\n  gpt-stand-in default\n  \u2190 for agents"
+    print(
+        f"{CLEAR_SCREEN}{asked_lines}\n  ? 1 question\n    \u21e7\u2190 to answer\n{box}", end="", flush=True
+    )
+    while (key := read_input()) != SHIFT_LEFT:
+        if key == "\x1b":
+            return None
+    footer = "enter submit   \u2303] skip   \u21e7\u2192 main prompt"
+    print(f"{CLEAR_SCREEN}{asked_lines}\n{panel(title, options, 'Other', footer)}", end="", flush=True)
+    choice = picked(options)
+    print(CLEAR_SCREEN, end="")
+    if choice is None:
+        return None
+    item = json.dumps(["request_user_input_async", call, 0])
+    reply = json.dumps([{"answer": choice, "question": title, "questionItemId": item}])
+    text = f"<send_user_message_question_reply>\n{reply}\n</send_user_message_question_reply>"
+    response(file, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]})
+    print(f"{asked_lines}\n\u21aa Re: {title}\n  {choice}\n", flush=True)
+    return choice
 
 
 def response(file: object, payload: dict[str, object]) -> None:
@@ -246,9 +384,7 @@ def approved(file: object, command: str) -> bool:
     dialog = (
         f"\u2022 I'll request approval to run it.\n  Would you like to run the following command?\n"
         f"  Environment: local\n  Reason: Allow it to run outside the workspace?\n  $ {command}\n"
-        f"{MARK} 1. Yes, proceed (y)\n"
-        f"  2. Yes, and don't ask again for commands that start with `{command}` (p)\n"
-        "  3. No, and tell Codex what to do differently (esc)\n  Press enter to confirm or esc to cancel"
+        + dialog_choices(f"commands that start with `{command}` (p)")
     )
     print(dialog, end="", flush=True)
     key = read_key()
@@ -260,6 +396,18 @@ def approved(file: object, command: str) -> bool:
     response(file, {"type": "custom_tool_call_output", "call_id": call, "output": f"exit {done.returncode}"})
     print(f"\r\x1b[J\n\u2714 You approved codex to run {command} this time\n", flush=True)
     return True
+
+
+def read_input() -> str:
+    """One key, or one key's whole escape sequence (shift-left's), as the panels read them."""
+    if not os.isatty(0):
+        return sys.stdin.readline()[:1]
+    saved = termios.tcgetattr(0)
+    try:
+        tty.setcbreak(0)
+        return os.read(0, 16).decode(errors="replace")
+    finally:
+        termios.tcsetattr(0, termios.TCSADRAIN, saved)
 
 
 def read_key() -> str:

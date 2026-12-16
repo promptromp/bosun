@@ -304,12 +304,21 @@ class Typing:
     plan: Plan
     shows: Callable[[Ask, str], bool] | None
     pressed: bool = field(default=False)
+    # the reader's check for each key (AskReader.ready); None: `shows` before every key
+    ready: Callable[[Ask, str, str], bool] | None = None
 
     def gone(self, why: str, reason: str) -> Outcome:
         return Outcome(GONE, why, self.plan.window, partial=self.pressed, reason=reason)
 
-    def screen_ok(self, ports: Ports) -> bool:
-        return self.shows is not None and self.shows(self.plan.ask, ports.screen(self.plan.window))
+    def screen_ok(self, ports: Ports, key: str) -> bool:
+        """Whether the screen is ready for <key>: one look, or, with the reader's check for each key and a key
+        pressed before, a wait of SETTLE at most for the screen that key opened."""
+        ask, window, ready = self.plan.ask, self.plan.window, self.ready
+        if ready is None:
+            return self.shows is not None and self.shows(ask, ports.screen(window))
+        if not self.pressed:
+            return ready(ask, ports.screen(window), key)
+        return wait_for(ports, lambda: ready(ask, ports.screen(window), key))
 
 
 def send_prompt(step: Prompt, typing: Typing, ports: Ports) -> Outcome | None:
@@ -344,7 +353,7 @@ def do_step(step: Step, typing: Typing, ports: Ports) -> Outcome | None:
         return hand_over(step, typing, ports)
     window = typing.plan.window
     for key in step.keys if isinstance(step, Press) else (step.text,):
-        if not typing.screen_ok(ports):
+        if not typing.screen_ok(ports, key):
             # before the first key the screen could not be read as the ask; after one, it moved on
             reason = CHANGED if typing.pressed else UNVERIFIABLE
             return typing.gone("the window's screen no longer shows that prompt", reason)
@@ -395,7 +404,7 @@ def unexpected(error: Exception) -> str:
 def run(plan: Plan, ports: Ports) -> Outcome:
     """Types the planned answer, checking before every key; never retried."""
     reader = ports.reader(plan.window)
-    typing = Typing(plan, reader.shows if reader else None)
+    typing = Typing(plan, reader.shows if reader else None, ready=reader.ready if reader else None)
     try:
         return typed(typing, ports)
     except Exception as error:  # noqa: BLE001 (broad on purpose: tmux, an agent's reader or a bad record can
@@ -403,15 +412,20 @@ def run(plan: Plan, ports: Ports) -> Outcome:
         return typing.gone(unexpected(error), ERROR)
 
 
+def planned_for(found: Any, choice: str | None, text: str | None, ports: Ports) -> Plan | Outcome:
+    """The plan for the ask <found> names, with its window's reader's keys for that ask."""
+    reader = ports.reader(found[1][0]) if found else None
+    hook_only = reader is not None and reader.decide is not None
+    keys = reader.keys_of(found[1][1]) if reader and found else None
+    return plan(found, choice, text, keys, hook_only)
+
+
 def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -> Outcome:
     """The whole answer: the lock, the ask found, the plan, the keys."""
     if not ports.lock(LOCK_SECONDS):
         return Outcome(NOT_LOCKED, f"another answer still runs after {LOCK_SECONDS:.0f} s; nothing typed")
     try:
-        found = find(wanted_id, ports.asks())
-        reader = ports.reader(found[1][0]) if found else None
-        hook_only = reader is not None and reader.decide is not None
-        planned = plan(found, choice, text, reader.keys if reader else None, hook_only)
+        planned = planned_for(find(wanted_id, ports.asks()), choice, text, ports)
     except WindowsUnread as error:  # nothing was typed, and the ask may well still wait: not gone
         return Outcome(NOT_LOCKED, f"{error}; nothing typed")
     except Exception as error:  # noqa: BLE001 (broad on purpose: reading the windows can fail in many ways

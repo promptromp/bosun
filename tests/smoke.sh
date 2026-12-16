@@ -8759,10 +8759,11 @@ if [ "$mx_safe" = 1 ]; then
 fi
 mx_tmux kill-server 2>/dev/null
 
-section codex-asks "a Codex window's approval answered from the phone: Allow runs it, Deny cancels it (the Codex stand-in)" covers 'libexec/bosun-phone,libexec/bosun-sessions,libexec/bosun-launch,libexec/bosun-trust,libexec/bosun-start,libexec/bosun-send,libexec/bosun-stop,lib/launch/codex.sh,lib/codex_asks.py,lib/codex_state.py,lib/phone_live.py,lib/phone_answer.py,tests/sandbox/codex-stand-in'
+section codex-asks "a Codex window's approval answered from the phone (Allow runs it, Deny cancels it), its edits at the Mac, its questions by their digit (the Codex stand-in)" covers 'libexec/bosun-phone,libexec/bosun-sessions,libexec/bosun-launch,libexec/bosun-trust,libexec/bosun-start,libexec/bosun-send,libexec/bosun-stop,lib/launch/codex.sh,lib/codex_asks.py,lib/codex_questions.py,lib/codex_state.py,lib/phone_live.py,lib/phone_answer.py,tests/sandbox/codex-stand-in'
 # A Codex window in a mode that asks a person (bosun's default flags never do): its stand-in asks as 0.178.0 does, the
 # record reads waiting and names the command, the report carries it as a permission, and `bosun phone answer` presses
-# Enter or Esc only while the screen shows that dialog.
+# Enter or Esc only while the screen shows that dialog. Its edits are a card at the Mac the phone never answers; its
+# questions, Plan mode's and the default mode's asked aside, are answered by their digit (aside: shift-left first).
 CA_SOCKET="$SOCKET-cxask"
 CA_REPO="$WORK/cxask/acme-web"
 mkdir -p "$CA_REPO" "$WORK/cxask/codex-home" && git -C "$CA_REPO" init -q
@@ -8808,6 +8809,37 @@ check "... which never ran" test ! -e "$WORK/cxask/denied"
 check "... and the window reads idle" wait_for 30 ca_status idle
 check "an answer to an ask that is gone presses nothing (3)" bash -c '
   "${@:2}" phone answer "$1" --choice Allow --json </dev/null >/dev/null; [ $? -eq 3 ]' _ "$ca_id" "${CA[@]}" "$BOSUN"
+ca_card() { ca phone report --json </dev/null | jq -e "[.asks[] | select(.window == \"ca-cx\")] | length == 1 and (.[0] | $1)" >/dev/null; } # <jq test>
+ca send --no-item ca-cx "edit ../cx-edited.txt" >/dev/null 2>&1
+check "asked to make edits (a relative path), it reads waiting and names the file" wait_for 30 bash -c \
+  '[ "$("${@:2}" sessions --json </dev/null | jq -r ".[] | select(.name == \"ca-cx\") | .agent.askedEdits[0] // empty")" = "$1" ]' \
+  _ "${CA_REPO%/*}/cx-edited.txt" "${CA[@]}" "$BOSUN"
+check "... the report's card is at the Mac, naming the file" ca_card \
+  '.category == "ASK_AT_MAC" and (.title | test("change files")) and (.body | test("cx-edited.txt"))'
+ca_id="$(ca_ask_id)"
+check "... and the phone's Allow is refused (4), pressing nothing" bash -c '
+  "${@:2}" phone answer "$1" --choice Allow --json </dev/null >/dev/null; [ $? -eq 4 ]' _ "$ca_id" "${CA[@]}" "$BOSUN"
+check "... the dialog still up" ca_shows "Would you like to make the following edits?"
+tmux -L "$CA_SOCKET" send-keys -t =cxask:=ca-cx Escape
+check "Esc at the Mac cancels it, and the window reads idle" wait_for 30 ca_status idle
+check "... the file never made" test ! -e "$WORK/cxask/cx-edited.txt"
+ca send --no-item ca-cx "aside Which colour should the acme invoice header use?|Teal|Amber" >/dev/null 2>&1
+check "asked a question aside (the default mode's), it reads waiting and names it" wait_for 30 bash -c \
+  '"${@}" sessions --json </dev/null | jq -e ".[] | select(.name == \"ca-cx\") | .agent.askedQuestion.aside == true" >/dev/null' \
+  _ "${CA[@]}" "$BOSUN"
+check "... the report carries it as a question the phone answers" ca_card \
+  '.kind == "question" and .options == ["Teal", "Amber"] and .category != "ASK_AT_MAC"'
+check "... answered from the phone: shift-left opens it, the digit picks Amber" bash -c \
+  '"${@:2}" phone answer "$1" --choice Amber --json </dev/null | jq -e ".exit == 0" >/dev/null' _ "$(ca_ask_id)" "${CA[@]}" "$BOSUN"
+check "... Codex goes on with Amber" wait_for 30 ca_shows "Re: Which colour should the acme invoice header use?"
+check "... and the window reads idle" wait_for 30 ca_status idle
+ca send --no-item ca-cx "question Which font should the acme invoice use?|Serif|Sans" >/dev/null 2>&1
+check "Plan mode's question reads waiting, the report carries it" wait_for 30 ca_card \
+  '.kind == "question" and .options == ["Serif", "Sans"] and .category != "ASK_AT_MAC"'
+check "... answered from the phone by its digit" bash -c \
+  '"${@:2}" phone answer "$1" --choice Sans --json </dev/null | jq -e ".exit == 0" >/dev/null' _ "$(ca_ask_id)" "${CA[@]}" "$BOSUN"
+check "... Codex has the answer" wait_for 30 ca_shows "answer: Sans"
+check "... and the window reads idle" wait_for 30 ca_status idle
 ca stop >/dev/null 2>&1
 tmux -L "$CA_SOCKET" kill-server 2>/dev/null
 

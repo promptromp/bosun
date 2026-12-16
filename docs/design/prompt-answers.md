@@ -462,8 +462,43 @@ dialog "Would you like to run the following command?" for a command outside its 
 - **When the phone hears of it.** Nothing is written while Codex asks, so the relay sees the ask at its next timed
   report (every 30 seconds), not at once as for Claude Code's prompts.
 - **Not covered:** a Codex window started before this change (no pane on record: it reads busy until a restart),
-  Codex's other questions (`request_user_input`, a patch's approval), which stay unread, and any dialog whose
-  command bosun cannot match whole.
+  and any dialog whose command bosun cannot match whole. Its edits and questions: below.
+
+## Codex's edits and questions
+
+Asked 2026-12-16 (task 56znqx), the facts recorded on Codex 0.178.0 the same day
+([Agents](harnesses.md#what-codex-0178-showed-its-edits-and-its-questions)).
+
+- **Edits stay at the Mac** (the owner's choice, decision mxvwc6: as Claude Code's Edit). Codex's dialog "Would you
+  like to make the following edits?" names the files ("Destination:") but not the changes, so the phone could not
+  show what Allow would write. The window reads `waiting` and the card is "<window> asks to change files", its body
+  the files, answered at the Mac (its line says why). The record names them (`askedEdits`) when one pending call
+  applies a patch (code mode's `tools.apply_patch`, or the `apply_patch` tool), or of several the one whose patch
+  names exactly those files; a path the screen wrapped is joined again.
+- **Questions are answered from the phone** (`lib/codex_questions.py`), one question with plain options:
+  - *Plan mode's* `request_user_input`: a pending `exec` call whose JavaScript asks it, and a panel at the bottom
+    ("Question 1/1", the question, the numbered options and "None of the above", "enter to submit answer"). The
+    option's digit picks it and submits it in one key.
+  - *The default mode's* `request_user_input_async`, the one bosun's windows meet, since they run in that mode: a
+    call answered at once (`{"accepted":true}`) while the model sleeps, the question shown in the transcript and,
+    above the input box, "? 1 question" and "⇧← to answer". The question is open until a
+    `<send_user_message_question_reply>` message names its call. Shift-left opens its panel (the numbered options
+    and "Other", "enter submit   ⌃] skip"), and the digit picks and submits.
+  - The card is a question, its options the labels, with no recommended option (Codex marks none). Text, "None of
+    the above" and "Other" are answered at the Mac. So are several questions in one call, a label that is not a
+    plain string in the call, more than nine options, and words that redaction would change.
+- **The screen before each key.** `AskReader.ready` checks the screen for the key about to be pressed: the closed
+  question with an empty input box before shift-left, and the panel showing this question with label N on row N
+  before the digit. A key after the first waits up to 5 seconds for its screen (the panel opening), and gets no
+  key if it never comes, so a digit never lands in Codex's input box. `AskReader.keys_for` gives a question asked
+  aside its own keys (shift-left, then the digit).
+- **The chat.** The edits card reaches `bosun phone asks` as a dialog at the Mac, so the orchestrator neither lists
+  nor answers it; a question is counted there, not listed, as Claude Code's are: the phone or the Mac answers it.
+- **What else reads it.** Both panels are questions to `bosun send` (`CODEX_QUESTIONS`), and a window with a
+  question open reads `waiting`: the watchdog's `waiting` check fires as for an approval, and `bosun send` refuses
+  to paste into it.
+- **Not covered:** an async question still open after the turn ended, which reads idle (the session file's turn
+  is over); recorded once, it was not seen.
 
 ## Answered in the orchestrator's chat
 

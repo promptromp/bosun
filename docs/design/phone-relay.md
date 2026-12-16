@@ -66,8 +66,9 @@ build guidance". The phone app is in [its design note](phone.md).
   30 seconds with no record, on its start screen (`bosun sessions` lists it `waiting` at `start screen`): a `dialog`,
   whose body says only that (never the screen's text, which the auto-mode setup's draft fills from local config).
 - **Buttons for Codex and agy windows.** Only Claude Code windows record what they ask. agy's prompts show as
-  "needs you at the Mac" until its module can read and answer them. Codex's never reach the phone at all: a Codex
-  turn waiting at a prompt reads busy (`lib/codex_state.py`), so the report sees no ask.
+  "needs you at the Mac" until its module can read and answer them. Codex's approvals and questions reach it since
+  2026-12-16 (`docs/design/prompt-answers.md`, "Codex's approvals, by keys" and "Codex's edits and questions"); its
+  other dialogs read busy (`lib/codex_state.py`), so the report sees no ask.
 - **Buttons for a prompt bosun can't check on the screen.** A Claude Code permission for another tool than Bash
   (Edit, Write, WebFetch, an MCP tool), or whose command was redacted or empty, is reported as a dialog
   (`AskReader.answerable`, `claude_prompts.ask_verifiable`): `bosun phone answer` could never verify its screen, so

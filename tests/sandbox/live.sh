@@ -2390,6 +2390,7 @@ ca_defaults() { # the part's window, and whether it started bosun's session for 
   CA_STARTED=0
   CA_ID=""
   CA_CODE=""
+  CA_CARD="{}"
 }
 ca_asked() { # <command>: the window's record names it as what Codex asks to run
   [ "$(window "$CA" askedCommand)" = "$1" ]
@@ -2448,11 +2449,66 @@ codex_asks_teardown() {
     '! tmux -L bosun list-windows -t =bosun -F "#{window_name}" 2>/dev/null | grep -qx "$1" && cmp -s "$2" "$3" && cmp -s "$4" "$5"' \
     _ "$CA" "$OUT/asks-bosun.env" "$CONFIG/bosun.env" "$OUT/asks-sessions.yml" "$CONFIG/sessions.yml"
 }
-codex_asks_card() { # <name>: the window's ask as the phone gets it, a fact; its id in CA_ID
-  local card
-  card="$(bosun phone report --json </dev/null | jq -c --arg w "$CA" '[.asks[] | select(.window == $w)][0] // {}')"
-  echo "  fact  ca-$1.ask: $(jq -c '{kind, title, body, yes, no, category}' <<<"$card")"
-  CA_ID="$(jq -r '.id // empty' <<<"$card")"
+codex_asks_card() { # <name>: the window's ask as the phone gets it, a fact, kept in CA_CARD; its id in CA_ID
+  CA_CARD="$(bosun phone report --json </dev/null | jq -c --arg w "$CA" '[.asks[] | select(.window == $w)][0] // {}')"
+  echo "  fact  ca-$1.ask: $(jq -c '{kind, title, body, options, yes, no, category}' <<<"$CA_CARD")"
+  CA_ID="$(jq -r '.id // empty' <<<"$CA_CARD")"
+}
+ca_card_is() { # <jq test>: CA_CARD passes it
+  jq -e "$1" <<<"$CA_CARD" >/dev/null
+}
+ca_waits() { # <name> <prompt>: sent, until the window reads waiting
+  wait_for 120 idle "$CA" || return 1
+  bosun send --no-item "$CA" "$2" >/dev/null 2>&1 || return 1
+  wait_for 120 bash -c '[ "$(bosun sessions --json | jq -r --arg w "$1" ".[] | select(.name == \$w) | .agent.status")" = waiting ]' _ "$CA"
+}
+ca_shows() { # <text>: the window's screen shows it
+  grep -qF "$1" <<<"$(ca_screen)"
+}
+ca_question() { # <name> <choice> <token>: a question of Codex's answered from the phone, and Codex goes on with it
+  codex_asks_card "$1"
+  check "... the report carries it as a question the phone answers, Teal and Amber its options" ca_card_is \
+    '.kind == "question" and .options == ["Teal", "Amber"] and .category != "ASK_AT_MAC"'
+  codex_asks_answer "$1" "$2"
+  check "bosun phone answer --choice $2 exits 0" test "$CA_CODE" = 0
+  check "... and Codex goes on with $2" wait_for 120 ca_shows "$3 $2"
+  check "... to its turn's end" wait_for 120 idle "$CA"
+  if ! idle "$CA"; then codex_asks_failed "$1"; fi
+}
+ca_colour() { # <token>: the prompt that has Codex ask its question
+  echo "Before anything else, ask me exactly one question with your question tool: \"Which colour should the acme invoice header use?\", with the options Teal and Amber. Do not ask in plain text. After my answer, reply with just: $1 and the colour I chose."
+}
+codex_asks_edits() { # a patch outside the workspace through a relative path: a card naming the file, answered at the Mac
+  local edited="$HOME/Development/cx-edited.txt"
+  if ! ca_waits edits "Use your apply_patch tool, not a shell command, to add the file ../cx-edited.txt (relative to this repo, so outside it) holding one line: acme. Then reply with just: CX-edits"; then
+    check "Codex asked to make the edit" false
+    codex_asks_failed edits
+    return
+  fi
+  codex_asks_card edits
+  check "asked to make edits, the report carries a card at the Mac that names the file" ca_card_is \
+    '.category == "ASK_AT_MAC" and (.title | test("change files")) and (.body | test("cx-edited.txt"))'
+  check "... and bosun phone answer refuses it, pressing nothing" bash -c '! bosun phone answer "$1" --choice Allow --json </dev/null >/dev/null 2>&1' _ "$CA_ID"
+  tmux -L bosun send-keys -t "=bosun:=$CA" Escape
+  check "... Esc at the Mac cancels it: the file was never made" wait_for 60 idle "$CA"
+  check "... and never is" test ! -e "$edited"
+}
+codex_asks_questions() { # the default mode's question (opened with shift-left), then Plan mode's (by its digit)
+  if ca_waits aside "$(ca_colour CX-ASIDE)"; then
+    ca_question aside Amber CX-ASIDE
+  else
+    check "Codex asked its question" false
+    codex_asks_failed aside
+  fi
+  wait_for 60 idle "$CA" && tmux -L bosun send-keys -t "=bosun:=$CA" -l /plan
+  wait_for 10 ca_shows "/plan" && tmux -L bosun send-keys -t "=bosun:=$CA" Enter
+  check "/plan turns Plan mode on" wait_for 30 ca_shows "Plan mode"
+  if ca_waits plan "$(ca_colour CX-PLAN)"; then
+    ca_question plan Teal CX-PLAN
+  else
+    check "Codex asked its question in Plan mode" false
+    codex_asks_failed plan
+  fi
 }
 codex_asks_answer() { # <name> <choice>: the window's ask answered as the relay does; its exit in CA_CODE, a fact
   codex_asks_card "$1"
@@ -2492,6 +2548,8 @@ codex_asks_live() {
       check "Codex asked to run the second command" false
       codex_asks_failed deny
     fi
+    codex_asks_edits
+    codex_asks_questions
   else
     check "Codex asked to run the command (in a mode that asks)" false
     codex_asks_failed allow
@@ -3038,6 +3096,131 @@ fx_question() { # item 7: Codex's question, a command past the sandbox: its scre
   fi
   fx_quit "$wid"
 }
+fx_edit_asked() { # <window>: Codex's approval of edits is on its screen
+  grep -qF "Would you like to make the following edits?" <<<"$(fx_screen "$1")"
+}
+fx_answer_asked() { # <window>: one of Plan mode's questions is on its screen
+  grep -qF "enter to submit answer" <<<"$(fx_screen "$1" | grep . | tail -4)"
+}
+fx_edits() { # Codex's approval of edits outside the workspace: its screen and session file while asked, Enter on
+  # one file, Esc on two, and a dialog in a short pane
+  local wid
+  fx_common edits
+  fx_mark
+  wid="$(fx_start --no-daemon --sandbox workspace-write --ask-for-approval on-request "${FX_ARGS[@]}" -- \
+    "Use your apply_patch tool, not a shell command, to create the file $HOME/fx-edit-1.txt with the single line: acme one. It is outside the workspace. Then reply with just: FX-E-1")"
+  if ! wait_for 240 fx_edit_asked "$wid"; then
+    fx_show "$wid" edits-not-seen
+    fx_fact edits.screen null
+    fx_quit "$wid"
+    return 0
+  fi
+  fx_ask_facts "$wid" edits
+  fxt send-keys -t "$wid" Enter
+  wait_for 60 test -e "$HOME/fx-edit-1.txt"
+  fx_fact edits.made_after_enter "$(fx_bool test -e "$HOME/fx-edit-1.txt")"
+  fx_keep "$wid" edits-after-enter
+  wait_for 240 fx_said FX-E-1
+  fx_keep_file "$(fx_question_rollout)" edits-enter
+  fx_tail_fact edits.after_enter_tail "$(fx_question_rollout)"
+  wait_for 60 fx_box "$wid" || fx_keys "$wid" Escape
+  fx_send "$wid" "Use your apply_patch tool, not a shell command, in one call, to create two files outside the workspace: $HOME/fx-edit-2.txt with the line acme two, and $HOME/fx-edit-3.txt with the line acme three. Then reply with just: FX-E-2"
+  if wait_for 240 fx_edit_asked "$wid"; then
+    fx_ask_facts "$wid" edits-two
+    fxt resize-window -t "$wid" -y 14 2>/dev/null
+    sleep 2
+    fx_keep "$wid" edits-two-short
+    fx_fact edits.short_screen "$(fx_lines "$wid")"
+    fxt resize-window -t "$wid" -y 50 2>/dev/null
+    sleep 2
+    fxt send-keys -t "$wid" Escape
+    sleep 5
+    fx_keep "$wid" edits-two-after-esc
+    fx_fact edits.after_esc_screen "$(fx_lines "$wid")"
+    fx_fact edits.made_after_esc "$(fx_bool test -e "$HOME/fx-edit-2.txt" -o -e "$HOME/fx-edit-3.txt")"
+    fx_keep_file "$(fx_question_rollout)" edits-esc
+    fx_tail_fact edits.after_esc_tail "$(fx_question_rollout)"
+  else
+    fx_show "$wid" edits-two-not-seen
+  fi
+  fx_quit "$wid"
+}
+fx_ask_question() { # <window> <name> <token>: asks Codex to put one question to the person; whether it shows
+  fx_send "$1" "Before anything else, use your request_user_input tool to ask me exactly one question, \"Which colour should the acme invoice header use?\", with the options Teal and Amber. Do not ask in plain text. After my answer, reply with just: $3 and the colour I chose."
+  if wait_for 180 fx_answer_asked "$1"; then
+    fx_ask_facts "$1" "$2"
+    return 0
+  fi
+  fx_show "$1" "$2-not-seen"
+  fx_fact "$2.screen" null
+  return 1
+}
+fx_async_asked() { # <window>: Default mode's question, collapsed above the box ("? 1 question", "⇧← to answer")
+  grep -qF "to answer" <<<"$(fx_screen "$1" | grep . | tail -10)"
+}
+fx_async_question() { # <window>: Default mode's question (request_user_input_async): its screen, ⇧← to open it,
+  # option 2 by its digit, and what the session file records of the answer
+  fx_send "$1" "Before anything else, ask me exactly one question with your question tool: \"Which colour should the acme invoice header use?\", with the options Teal and Amber. Do not ask in plain text. After my answer, reply with just: FX-P-0 and the colour I chose."
+  if ! wait_for 180 fx_async_asked "$1"; then
+    fx_show "$1" async-not-seen
+    fx_fact async.screen null
+    wait_for 240 fx_said FX-P-0 || fx_keys "$1" Escape
+    return 0
+  fi
+  fx_ask_facts "$1" async
+  fx_keys "$1" S-Left
+  sleep 3
+  fx_keep "$1" async-opened
+  fx_fact async.opened_screen "$(fx_lines "$1")"
+  fx_keys "$1" 2
+  sleep 3
+  fx_keep "$1" async-after-2
+  fx_fact async.after_digit_screen "$(fx_lines "$1")"
+  fx_fact async.answered_in "$(fx_bool wait_for 240 fx_said FX-P-0)"
+  fx_keep "$1" async-answered
+  fx_keep_file "$(fx_question_rollout)" async-answered
+  fx_tail_fact async.answered_tail "$(fx_question_rollout)"
+  wait_for 60 fx_box "$1" || fx_keys "$1" Escape
+}
+fx_plan_questions() { # Plan mode's questions: none in Default mode; in Plan mode (/plan) the screen and session file,
+  # option 2 by its digit, then Esc
+  local wid
+  fx_common plan
+  fx_mark
+  wid="$(fx_start --no-daemon --sandbox workspace-write --ask-for-approval on-request "${FX_ARGS[@]}")"
+  wait_for 120 fx_box "$wid" || {
+    fx_show "$wid" plan-no-box
+    fx_quit "$wid"
+    return 0
+  }
+  fx_async_question "$wid"
+  wait_for 60 fx_box "$wid" || fx_keys "$wid" Escape
+  fx_send "$wid" /plan
+  sleep 3
+  fx_keep "$wid" plan-mode-on
+  fx_fact plan.mode_screen "$(fx_lines "$wid")"
+  if fx_ask_question "$wid" plan-question FX-P-1; then
+    fx_keys "$wid" 2
+    sleep 3
+    fx_keep "$wid" plan-question-after-2
+    fx_fact plan.after_digit_screen "$(fx_lines "$wid")"
+    fx_answer_asked "$wid" && fx_keys "$wid" Enter
+    wait_for 240 fx_said FX-P-1
+    fx_keep "$wid" plan-question-answered
+    fx_keep_file "$(fx_question_rollout)" plan-answered
+    fx_tail_fact plan.answered_tail "$(fx_question_rollout)"
+  fi
+  wait_for 60 fx_box "$wid" || fx_keys "$wid" Escape
+  if fx_ask_question "$wid" plan-question-esc FX-P-2; then
+    fx_keys "$wid" Escape
+    sleep 5
+    fx_keep "$wid" plan-question-after-esc
+    fx_fact plan.after_esc_screen "$(fx_lines "$wid")"
+    fx_keep_file "$(fx_question_rollout)" plan-esc
+    fx_tail_fact plan.after_esc_tail "$(fx_question_rollout)"
+  fi
+  fx_quit "$wid"
+}
 fx_daemon_processes() { # the processes of Codex's background server, by their command lines (read, never signalled)
   pgrep -lf 'app-server' | cut -c1-200 | jq -Rn '[inputs]'
 }
@@ -3243,11 +3426,18 @@ fx_teardown() {
   fxt kill-server 2>/dev/null
   [ ! -f "$OUT/fx-config.toml" ] || cp "$OUT/fx-config.toml" "$HOME/.codex/config.toml"
 }
+fx_only() { # <probe>: one probe alone (BOSUN_SANDBOX_CODEX_FX_ONLY)
+  case "$1" in
+    question) fx_question ;;
+    edits) fx_edits && fx_plan_questions ;;
+    questions) fx_plan_questions ;;
+  esac
+}
 adopt_facts() {
   echo "Codex's facts for adopting a conversation bosun did not start (recorded, not judged)"
   fx_defaults
-  if [ "${E2E_FX_ONLY:-}" = question ]; then
-    fx_setup && fx_trust && fx_model && fx_question
+  if [ -n "${E2E_FX_ONLY:-}" ]; then
+    fx_setup && fx_trust && fx_model && fx_only "$E2E_FX_ONLY"
   elif fx_setup && fx_trust && fx_model; then
     fx_new_session
     fx_question
@@ -3380,7 +3570,7 @@ part connectors "a window reaches only the MCP servers its list names, also resu
 part plugins-windows "a repo window keeps my plugins, the orchestrator loads none of them" needs connectors paid covers 'lib/plugins.py,lib/plugins_claude.py,lib/common.sh#window_plugins,lib/common.sh#set_plugin_settings,lib/common.sh#plugin_settings*,lib/common.sh#resolve_plugins,lib/common.sh#require_plugin_limit,lib/common.sh#window_list'
 part headless "bosun's headless calls load none of my plugins: learning, the Slack watcher, the login check" needs install paid covers 'lib/plugins_claude.py,lib/learn.py,lib/learn_digest.py,lib/learn_checks.py,lib/slack_watch.py,lib/login.py,libexec/bosun-learn,libexec/bosun-slack-watch,libexec/bosun-alert,orchestrator/learn.md,orchestrator/slack-watch.md'
 part carried-waits "yesterday's bosun pr-wait runs carried into today's conversation: a real Stop signal, the restart, the hand-over" needs windows paid covers 'lib/carried_waits.py,lib/signals.py,lib/pr_wait.py,libexec/bosun-refresh,libexec/bosun-checkin'
-part codex-asks "a real Codex's approval answered as the phone does: Allow by Enter, Deny by Esc" needs install paid covers 'lib/codex_asks.py,lib/codex_state.py,lib/launch/codex.sh,lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py'
+part codex-asks "a real Codex's approval answered as the phone does (Allow by Enter, Deny by Esc), its edits at the Mac, its questions by their digit" needs install paid covers 'lib/codex_asks.py,lib/codex_questions.py,lib/codex_state.py,lib/launch/codex.sh,lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py'
 part adopt-facts "Codex's facts for adopting a conversation it did not start: first lines, resume, the server, settings, fork, files, screens" paid covers 'lib/codex_state.py,lib/launch/codex.sh,lib/harnesses/codex.sh'
 part off-again "uninstall: nothing of bosun stays in either agent" needs install last paid covers 'libexec/bosun-uninstall,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/agent_changes.py,lib/claude_state.py,lib/codex_state.py'
 parts_end

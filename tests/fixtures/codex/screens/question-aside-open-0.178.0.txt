@@ -1,0 +1,49 @@
+
+  >_ OpenAI Codex (v0.178.0)
+     ~/Development/acme-facts
+
+
+› Before anything else, ask me exactly one question with your question tool: "Which colour should the acme invoice header use?", with the options Teal and
+  Amber. Do not ask in plain text. After my answer, reply with just: FX-P-0 and the colour I chose.
+
+
+? Which colour should the acme invoice header use?
+
+  • Teal
+  • Amber
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+• Working (16s • esc to interrupt)
+
+• Queued follow-up inputs
+
+
+  Which colour should the acme invoice header use?
+
+  › 1. Teal
+    2. Amber
+    3. Other
+
+  enter submit   ⌃] skip   ⇧→ main prompt
