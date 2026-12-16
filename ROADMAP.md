@@ -153,7 +153,15 @@ prompt with its id and command; `bosun phone allow|deny <id> --quote
 '<my words>'` answers it as the phone would, only from the orchestrator's own session, on my prompt typed after its
 reply showed that prompt, one prompt for one ask (`docs/design/prompt-answers.md`, "Answered in the orchestrator's
 chat"). Open: a live run on real `agy` (do Enter and Esc do that at its dialog, and how long a command it shows
-whole) and on Claude Code through Remote Control; Codex has no ask reader yet.
+whole) and on Claude Code through Remote Control.
+
+**Done (2026-12-16): a Codex window's approval of a command reaches the phone and the chat.** In a Codex window
+launched to ask (`--ask-for-approval on-request`; bosun's default `--approve-for-me` never asks a person), Codex's
+"Would you like to run the following command?" makes the window `waiting`, read from its pane against the session
+file's unanswered call (`lib/codex_asks.py`), and the phone or `bosun phone allow|deny` answers it: Enter on "Yes,
+proceed" or Esc, the screen checked first (`docs/design/prompt-answers.md`, "Codex's approvals, by keys"). Recorded on
+Codex 0.178.0; the live suite's `codex-asks` part answers a real one. Open: Codex's other questions and a patch's
+approval; the relay sees a Codex ask at its 30-second report, since Codex writes nothing while it asks.
 
 **Done (2026-12-16): an agy command held for the phone says so in its window, and is answered at the Mac too.**
 While the hook holds a command, the window's pane border says it waits for the phone, until when, the command, and

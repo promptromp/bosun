@@ -861,7 +861,15 @@ as one prompt. Each fact is a line
 adopt-facts end` lines, taken back as the prompts record is. The facts go into [Agents](design/harnesses.md#what-codex-needed),
 the screens into `tests/fixtures/codex/screens/` (`<name>-<Codex version>.txt`). It checks first that a turn on the
 model gets an answer, and stops there when the OpenAI key does not work: an expired key answers every request with
-a 401, which costs nothing and tells nothing.
+a 401, which costs nothing and tells nothing. With `BOSUN_SANDBOX_CODEX_FX_ONLY=question` it runs only the question:
+its screen and session file while Codex asks, whether the file grows meanwhile, what Esc does, Enter on two asks in one
+turn, and a long command's screen (a few minutes).
+
+The `codex-asks` part (Codex, about 3 minutes) answers a real Codex's approval of a command as the phone does: a
+window launched to ask (`--ask-for-approval on-request`) is asked to run a command outside its folder, reads
+`waiting` with that command, the report carries it as a permission, and `bosun phone answer` presses Enter for
+Allow (the command runs) and Esc for Deny (Codex cancels it). A different command the model chose instead is noted
+as a fact, cancelled, and the prompt sent once more.
 
 Then an update with the agents at work. First, whether a running Claude picks up a changed command file of
 its plugin: a Claude on the smallest model runs with `--plugin-dir` through a link, as the orchestrator does

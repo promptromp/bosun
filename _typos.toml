@@ -15,6 +15,7 @@ confirmd = "confirmd"       # the same, of confirmed
 [type.swift.extend-words]
 fo = "fo" # a key of CloudKit's push payload, in the phone app's sample push
 
-# rough.js, vendored as published (its minified names are not words)
+# rough.js, vendored as published (its minified names are not words); Codex's session files, recorded as written
+# (their hex ids split into letters that read as typos)
 [files]
-extend-exclude = ["docs/assets/home/vendor/"]
+extend-exclude = ["docs/assets/home/vendor/", "tests/fixtures/codex/rollouts/"]

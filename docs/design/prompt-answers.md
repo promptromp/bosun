@@ -436,8 +436,34 @@ command bosun's hook holds. Otherwise every command the hold leaves to `agy` wou
   whole, are a live run's facts (`tests/sandbox.sh mac live agy`); the stand-in (`tests/sandbox/agy-stand-in`) and
   the recorded screen (`tests/fixtures/agy/screens/dialog.ansi`) show it only as recorded.
 - **Claude Code and Codex.** Claude Code's permission prompts were answered by keys already, so `phone allow|deny`
-  answers them as is. Codex has no ask reader yet, so its prompts stay dialogs; the same shape (a reader with keys
-  and a screen check) would fit it.
+  answers them as is, and Codex's approvals the same way since they have a reader (below).
+
+## Codex's approvals, by keys
+
+Asked 2026-12-16 (task kwgp1m). A Codex window asks a person only when its flags say so: with bosun's default
+`BOSUN_CODEX_FLAGS="--no-daemon --approve-for-me"` Codex's own reviewer decides and it never asks, so there is
+nothing for the phone. A window launched to ask (`--ask-for-approval on-request` or `untrusted`) shows Codex's
+dialog "Would you like to run the following command?" for a command outside its sandbox
+([Agents](harnesses.md#what-codex-0178-showed-its-approval-of-a-command) has the facts).
+
+- **The reader** (`lib/codex_asks.py`, `Profile.asks`). Codex's session file records the pending call (its call id
+  and command) but not the dialog, and does not change while Codex asks. So a busy window's record turns
+  `waiting`, with the command and the ask's key (`codex-` and a digest of the call id and the command), only when the
+  window's pane shows the dialog and the command at its end is that of exactly one unanswered call. A screen that
+  matches none, or two, keeps the window busy, and the phone shows nothing.
+- **The card.** A permission titled "<window> asks to run a command", its body the whole command, Allow and Deny.
+  A command over 2,000 characters, or one with a secret's shape in it, is a dialog "at the Mac" instead (the same
+  `agent_files.showable` rule as agy's).
+- **The keys.** Allow is Enter on "1. Yes, proceed (y)": the command runs once. Deny is Esc, which cancels it and
+  ends Codex's turn. "Don't ask again" is never picked. Before the key, `phone_answer` reads the ask again and checks
+  the screen (`codex_asks.screen_shows`: the dialog, its footer last, "Yes, proceed" selected, and the same
+  command), so a changed or gone dialog gets no key and the answer is `gone`.
+- **The chat.** `bosun phone allow|deny <id> --quote '<my words>'` answers it as the phone would (below).
+- **When the phone hears of it.** Nothing is written while Codex asks, so the relay sees the ask at its next timed
+  report (every 30 seconds), not at once as for Claude Code's prompts.
+- **Not covered:** a Codex window started before this change (no pane on record: it reads busy until a restart),
+  Codex's other questions (`request_user_input`, a patch's approval), which stay unread, and any dialog whose
+  command bosun cannot match whole.
 
 ## Answered in the orchestrator's chat
 

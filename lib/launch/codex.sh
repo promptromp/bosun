@@ -97,6 +97,7 @@ set_window_flags() { # <window>
 # stalls an unattended start and which the Enter `bosun send` presses would answer.
 build_agent_args() { # <window> <session name> <model> <effort>
   local git_dir roots notify
+  codex_window="$1"
   git_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
   roots="$(jq -cn --arg state "$BOSUN_STATE_DIR" --arg logs "$BOSUN_LOG_DIR" --arg git "$git_dir" \
     --arg worktrees "$(worktrees_folder)" '[$state, $logs, $git, $worktrees] | map(select(. != ""))')"
@@ -126,10 +127,28 @@ first_prompt() { # <window> <prompt given, or empty>
   fi
 }
 
+# Records the tmux pane this launch runs Codex in, and the server's socket (the path in $TMUX before its first
+# comma), where its record looks at the screen while a call waits (a question there reads waiting:
+# lib/codex_asks.py); none outside tmux. A failure to record it costs only that, never the start. Only here,
+# never while the arguments are built, which `--fingerprint` and the window list do for a window that keeps
+# running.
+note_codex_launch() {
+  local tmux_socket="${TMUX:-}"
+  [ "$BOSUN_LAUNCH_DRY_RUN" = "1" ] && return 0
+  tmux_socket="${tmux_socket%%,*}"
+  env BOSUN_STATE_DIR="$BOSUN_STATE_DIR" python3 "$BOSUN_ROOT/lib/codex_state.py" launched "$codex_window" \
+    "${TMUX_PANE:-}" "$tmux_socket" ||
+    log "WARNING: '$codex_window' starts without its pane on record: its approvals read busy, not waiting"
+}
+
 # Prompts go after `--`, so one that starts with "-" is not read as an option.
-run_new() { run_agent "${agent_args[@]}" -- "$1"; } # <prompt>
+run_new() { # <prompt>
+  note_codex_launch
+  run_agent "${agent_args[@]}" -- "$1"
+}
 
 run_resumed() { # <session id> [prompt]
+  note_codex_launch
   if [ -n "${2:-}" ]; then
     run_agent resume "${agent_args[@]}" "$1" -- "$2"
   else

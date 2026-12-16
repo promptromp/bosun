@@ -17,6 +17,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from redact import redact
+
 
 NOT_FOUND = 3
 USAGE = 2
@@ -252,6 +254,16 @@ class Ask:
     # a permission's whole command when its body was cut (the phone shows all of it, scrollable, and only the
     # agent's own hook may answer it: AskReader.decidable); "" otherwise
     command: str = ""
+
+
+# The longest command the phone shows whole (scrollable).
+WHOLE_COMMAND_CHARS = 2000
+
+
+def showable(command: str) -> bool:
+    """Whether the phone can show <command> whole, as it would run: nothing in it redacted, at most
+    WHOLE_COMMAND_CHARS. A prompt about one it cannot is answered at the Mac, whichever agent asks."""
+    return bool(command.strip()) and len(command) <= WHOLE_COMMAND_CHARS and redact(command) == command
 
 
 @dataclass(frozen=True)

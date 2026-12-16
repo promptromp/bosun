@@ -8759,6 +8759,58 @@ if [ "$mx_safe" = 1 ]; then
 fi
 mx_tmux kill-server 2>/dev/null
 
+section codex-asks "a Codex window's approval answered from the phone: Allow runs it, Deny cancels it (the Codex stand-in)" covers 'libexec/bosun-phone,libexec/bosun-sessions,libexec/bosun-launch,libexec/bosun-trust,libexec/bosun-start,libexec/bosun-send,libexec/bosun-stop,lib/launch/codex.sh,lib/codex_asks.py,lib/codex_state.py,lib/phone_live.py,lib/phone_answer.py,tests/sandbox/codex-stand-in'
+# A Codex window in a mode that asks a person (bosun's default flags never do): its stand-in asks as 0.178.0 does, the
+# record reads waiting and names the command, the report carries it as a permission, and `bosun phone answer` presses
+# Enter or Esc only while the screen shows that dialog.
+CA_SOCKET="$SOCKET-cxask"
+CA_REPO="$WORK/cxask/acme-web"
+mkdir -p "$CA_REPO" "$WORK/cxask/codex-home" && git -C "$CA_REPO" init -q
+CA_REPO="$(cd "$CA_REPO" && pwd -P)"
+printf 'sessions:\n  - name: ca-cx\n    dir: %s\n    harness: codex\n' "$CA_REPO" >"$WORK/cxask/sessions.yml"
+CA=(env BOSUN_TMUX_SOCKET="$CA_SOCKET" BOSUN_SESSION_NAME=cxask BOSUN_SESSIONS_FILE="$WORK/cxask/sessions.yml"
+  BOSUN_CODEX_BIN="$ROOT/tests/sandbox/codex-stand-in" CODEX_HOME="$WORK/cxask/codex-home"
+  BOSUN_CODEX_FLAGS="--no-daemon --sandbox workspace-write --ask-for-approval on-request"
+  BOSUN_LAUNCH_DRY_RUN=0 BOSUN_EVENTS_ENABLED=0 BOSUN_ORCHESTRATOR="" BOSUN_AGENT_SETTLE_SECONDS=0.5)
+ca() { "${CA[@]}" "$BOSUN" "$@"; }
+ca_agent() { ca sessions --json </dev/null | jq -c '.[] | select(.name == "ca-cx") | .agent // {}'; }
+ca_status() { [ "$(ca_agent | jq -r '.status // "none"')" = "$1" ]; }    # <status>
+ca_asks() { [ "$(ca_agent | jq -r '.askedCommand // empty')" = "$1" ]; } # <command>
+ca_ask_id() { ca phone report --json </dev/null | jq -r '[.asks[] | select(.window == "ca-cx")][0].id // empty'; }
+ca_shows() { grep -qF -- "$1" <<<"$(tmux -L "$CA_SOCKET" capture-pane -p -J -S -100 -t =cxask:=ca-cx)"; } # <text>
+ca trust --any "$CA_REPO" >/dev/null
+ca start >/dev/null 2>&1
+check "a Codex window that asks starts, and reads idle once its first prompt is answered" wait_for 60 ca_status idle
+check "... its launch recorded its pane" jq -e '.pane | startswith("%")' "$BOSUN_STATE_DIR/codex/ca-cx.json"
+ca send --no-item ca-cx "ask touch $WORK/cxask/allowed" >/dev/null 2>&1
+check "asked to run a command, it reads waiting and names the command" wait_for 30 ca_asks "touch $WORK/cxask/allowed"
+check "... and is waiting" ca_status waiting
+ca phone report --json </dev/null >"$WORK/cxask/report.json"
+check "the report carries it as a permission the phone answers, its command whole" jq -e --arg c "touch $WORK/cxask/allowed" '
+  [.asks[] | select(.window == "ca-cx")] | length == 1 and (.[0] | .kind == "permission" and .body == $c and
+  .yes == "Allow" and .no == "Deny" and .category != "ASK_AT_MAC")' "$WORK/cxask/report.json"
+check "... and the orchestrator's list of permission prompts has it" bash -c '"${@:2}" phone asks | grep -qF -- "$1"' _ \
+  "touch $WORK/cxask/allowed" "${CA[@]}" "$BOSUN"
+ca_id="$(ca_ask_id)"
+check "Allow from the phone is answered" bash -c '"${@:2}" phone answer "$1" --choice Allow --json </dev/null | jq -e ".exit == 0" >/dev/null' \
+  _ "$ca_id" "${CA[@]}" "$BOSUN"
+check "... the command runs once" wait_for 30 test -f "$WORK/cxask/allowed"
+check "... Codex says it was approved" wait_for 30 ca_shows "You approved codex to run touch $WORK/cxask/allowed"
+check "... and the window reads idle again" wait_for 30 ca_status idle
+ca send --no-item ca-cx "ask touch $WORK/cxask/denied" >/dev/null 2>&1
+check "a second ask names its own command" wait_for 30 ca_asks "touch $WORK/cxask/denied"
+ca_first="$ca_id" ca_id="$(ca_ask_id)"
+check "... under another ask id" bash -c '[ -n "$2" ] && [ "$2" != "$1" ]' _ "$ca_first" "$ca_id"
+check "Deny from the phone is answered" bash -c '"${@:2}" phone answer "$1" --choice Deny --json </dev/null | jq -e ".exit == 0" >/dev/null' \
+  _ "$ca_id" "${CA[@]}" "$BOSUN"
+check "... Codex cancels the command and ends its turn" wait_for 30 ca_shows "You canceled the request to run touch $WORK/cxask/denied"
+check "... which never ran" test ! -e "$WORK/cxask/denied"
+check "... and the window reads idle" wait_for 30 ca_status idle
+check "an answer to an ask that is gone presses nothing (3)" bash -c '
+  "${@:2}" phone answer "$1" --choice Allow --json </dev/null >/dev/null; [ $? -eq 3 ]' _ "$ca_id" "${CA[@]}" "$BOSUN"
+ca stop >/dev/null 2>&1
+tmux -L "$CA_SOCKET" kill-server 2>/dev/null
+
 section adopt "bosun adopt: a conversation of mine handed to a Codex window (the Codex stand-in)" covers 'libexec/bosun-adopt,lib/adopt.py,lib/adoption.py,lib/sessions_file.py,libexec/bosun-window,lib/window_set.py,libexec/bosun-settings,lib/settings.py,libexec/bosun-doctor,libexec/bosun-launch,libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-trust,libexec/bosun-sessions,libexec/bosun-hook,lib/hook.py,lib/codex_state.py,lib/agent_files.py,tests/sandbox/codex-stand-in'
 # A Codex conversation I started myself, in an editor (source vscode), handed to a window with bosun adopt and none of
 # my files edited by hand: the preflight, the repository mask widened with bosun settings set, the window's entry

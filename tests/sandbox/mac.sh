@@ -287,6 +287,11 @@ vm_env() {
   local year="${BOSUN_SANDBOX_YEAR_DAYS:-$YEAR_DAYS}"
   case "$year" in *[!0-9]*) die "BOSUN_SANDBOX_YEAR_DAYS is a number of days, not '$year'" ;; esac
   printf 'E2E_PARTS=%s E2E_EXITFIRST=%s%s' "$PARTS" "$EXITFIRST" "${year:+ E2E_YEAR_DAYS=$year}"
+  case "${BOSUN_SANDBOX_CODEX_FX_ONLY:-}" in
+    '') ;;
+    question) printf ' E2E_FX_ONLY=question' ;;
+    *) die "BOSUN_SANDBOX_CODEX_FX_ONLY is question (adopt-facts' probe of Codex's question alone) or unset" ;;
+  esac
 }
 
 setup() {

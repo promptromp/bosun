@@ -33,8 +33,7 @@ import agy_hold
 import agy_safe
 import prompt_bridge
 import screen_text
-from agent_files import AnswerKeys, Ask, AskReader, Decision
-from redact import redact
+from agent_files import AnswerKeys, Ask, AskReader, Decision, showable
 
 
 TOOL = "run_command"
@@ -44,7 +43,6 @@ MARGIN_SECONDS = 60.0  # the wait ends this long before agy's timeout of the hoo
 DENY = json.dumps({"decision": "deny", "reason": "Declined from the phone."})
 HARD_LIMITED = re.compile(r"(?<![\w.-])(?:git|gh|bosun)(?![\w.-])")
 BODY_CHARS = 600  # what the card shows of a command, as for Claude Code's
-COMMAND_CHARS = 2000  # the longest command the phone shows whole (scrollable)
 ELLIPSIS = "…"
 YES_LABEL = "Allow"
 NO_LABEL = "Deny"
@@ -93,12 +91,6 @@ def wait_seconds(env: Mapping[str, str]) -> float:
     except ValueError:
         return 0.0
     return max(0.0, min(wanted, limit - MARGIN_SECONDS))
-
-
-def showable(command: str) -> bool:
-    """Whether the phone can show <command> whole, as it would run: nothing in it redacted, at most
-    COMMAND_CHARS. One it cannot is answered at the Mac."""
-    return bool(command.strip()) and len(command) <= COMMAND_CHARS and redact(command) == command
 
 
 def carded(command: str) -> bool:
