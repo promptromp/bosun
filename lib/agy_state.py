@@ -210,7 +210,16 @@ API_KEY_VAR = "GEMINI_API_KEY"  # pragma: allowlist secret (a variable's name)
 API_KEY_PROVIDER = "gemini"  # pragma: allowlist secret (a provider's name)
 IDLE, BUSY, SHELL, WAITING = "idle", "busy", "shell", "waiting"
 # What a launch forgets of the last run (and writes again: the pane and the socket, if it has them).
-RUN_FIELDS = ("status", "statusUpdatedAt", "askedAt", "conversationId", "pane", "socket", "folder")
+RUN_FIELDS = (
+    "status",
+    "statusUpdatedAt",
+    "askedAt",
+    "askedCommand",
+    "conversationId",
+    "pane",
+    "socket",
+    "folder",
+)
 # The log file's flag, a word of its own with its value one word after it, in agy's command line at launch.
 LOG_FILE = re.compile(r"(?<!\S)--log-file[= ](\S+)")
 LOG_NAME = re.compile(r"agy-(.+)\.log")  # the log file's name: the conversation name in it
@@ -747,7 +756,24 @@ def build_record(pid: int, name: str, status: dict[str, Any]) -> dict[str, Any]:
         "cwd": entry.get("cwd") if named_here and isinstance(entry, dict) else None,
         "transcript": str(conversation_file(conversation_id)),
     }
-    return {**built, "waitingFor": waiting_for} if waiting_for else built
+    if waiting_for:
+        return {**built, "waitingFor": waiting_for}
+    asked = dialog_command(status, shown, since)
+    return {**built, "askedCommand": asked} if asked else built
+
+
+def dialog_command(status: dict[str, Any], shown: str, since: Any) -> str | None:
+    """The command agy's own dialog on the window's screen asks about: the one bosun's hook last left to agy
+    (askedCommand), when the wait began then (askedAt) and the screen shows the dialog about it, ready for its
+    keys (agy_asks.dialog_on_screen), and the phone may show it whole (agy_asks.showable); None otherwise,
+    and the dialog is answered at the Mac."""
+    command = status.get("askedCommand")
+    if shown != WAITING or not isinstance(command, str) or since != status.get("askedAt"):
+        return None
+    if not agy_asks.showable(command):  # never a command with a secret in it, in the record or on the phone
+        return None
+    capture = screen_of(status)
+    return command if capture and agy_asks.dialog_on_screen(capture, command) else None
 
 
 def record(pid: int | str) -> dict[str, Any] | None:
@@ -2146,8 +2172,9 @@ def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:
     if answer:
         return answer
     asked_at = now_ms()
+    found = command_and_folder(payload)
     with contextlib.suppress(Exception):
-        write_status(env["BOSUN_CONVERSATION"], askedAt=asked_at)
+        write_status(env["BOSUN_CONVERSATION"], askedAt=asked_at, askedCommand=found[0] if found else None)
     return phone_answer(payload, env, asked_at)
 
 

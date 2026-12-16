@@ -1,3 +1,4 @@
 # Findings gitleaks may pass, by fingerprint: made-up values in commits that a pull request still carries
 # (the line that added each was marked gitleaks:allow in a later commit of the same pull request).
 409d0c19da82cf43604e12a611ef591919341b68:tests/unit/test_agy_plugin.py:curl-auth-header:1389
+aff01f380be5a773f37572cd648339ea36ff9b45:tests/unit/test_agy_dialog.py:curl-auth-header:93
