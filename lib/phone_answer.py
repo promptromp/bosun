@@ -48,12 +48,24 @@ GONE = 3
 REFUSED = 4
 LOCK_SECONDS = 10.0
 SETTLE = timedelta(seconds=5)  # how long the window gets to take the answer, or to take input again
+# How long an agent's hook gets to take a handed answer. Its hook runs at the window's lowered priority
+# (BOSUN_WINDOW_NICE), polling every second, and on a loaded Mac (xelatex, load average 38, 2026-12-16) 5 s
+# was not enough: the answer was taken back and reported gone, and the phone sent the request to the Mac while
+# the hook still held it (task:2026-12-16/mdv5kr). The lock (10 s), the windows (20 s) and this stay within
+# TOTAL_SECONDS.
+HAND_OVER = timedelta(seconds=20)
 POLL_SECONDS = 0.2
 # The whole answer's budget, under the relay's 60 s kill (RelayEngine.answerTimeout): the lock (10 s), the
 # reads, the waits (5 s each) and the text's send (lib/phone_live.py: at most 30 s, and only what is left).
 TOTAL_SECONDS = 50.0
 
 Found = tuple[str, Ask]  # a waiting window and what it asks
+
+
+class WindowsUnread(Exception):
+    """The windows could not be read (`bosun sessions --json` failed or ran out of time): never "no window
+    waits", which read as gone on a loaded Mac and sent a live ask to the Mac (task:2026-12-16/mdv5kr)."""
+
 
 # Why an answer failed, as the phone shows it (`reason` in --json, on exits 3 and 4 only; never screen text).
 # Exit 3, nothing answered or not all of it: the ask is gone, it changed, the screen could not be read as it,
@@ -275,9 +287,9 @@ def same_ask(plan: Plan, again: tuple[str, Ask] | None) -> bool:
     return (ask_id, ask.kind, ask.options) == (plan.ask_id, plan.ask.kind, plan.ask.options)
 
 
-def wait_for(ports: Ports, done: Callable[[], bool]) -> bool:
-    """Whether <done> comes true within SETTLE on the ports' clock."""
-    deadline = ports.now() + SETTLE
+def wait_for(ports: Ports, done: Callable[[], bool], within: timedelta = SETTLE) -> bool:
+    """Whether <done> comes true within <within> on the ports' clock."""
+    deadline = ports.now() + within
     while not done():
         if ports.now() >= deadline:
             return False
@@ -314,10 +326,10 @@ def send_prompt(step: Prompt, typing: Typing, ports: Ports) -> Outcome | None:
 
 
 def hand_over(step: Decide, typing: Typing, ports: Ports) -> Outcome | None:
-    """The answer handed to the agent's hook, which takes it within SETTLE; else taken back, unanswered."""
+    """The answer handed to the agent's hook, which takes it within HAND_OVER; else taken back, unanswered."""
     window, ask_id = typing.plan.window, typing.plan.ask_id
     ports.bridge_hand(window, ask_id, step.decision)
-    took = wait_for(ports, lambda: ports.bridge_taken(window, ask_id))
+    took = wait_for(ports, lambda: ports.bridge_taken(window, ask_id), HAND_OVER)
     if took or not ports.bridge_withdraw(window, ask_id):  # taken back too late: the hook had it
         typing.pressed = True
         return None
@@ -400,6 +412,8 @@ def answer(wanted_id: str, choice: str | None, text: str | None, ports: Ports) -
         reader = ports.reader(found[1][0]) if found else None
         hook_only = reader is not None and reader.decide is not None
         planned = plan(found, choice, text, reader.keys if reader else None, hook_only)
+    except WindowsUnread as error:  # nothing was typed, and the ask may well still wait: not gone
+        return Outcome(NOT_LOCKED, f"{error}; nothing typed")
     except Exception as error:  # noqa: BLE001 (broad on purpose: reading the windows can fail in many ways
         # before any key; the phone gets exit 3 as JSON, never a traceback)
         return Outcome(GONE, unexpected(error), reason=ERROR)

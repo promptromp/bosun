@@ -220,7 +220,7 @@ it still waits at that ask: the same agent, session and tool call. Right before 
 | Exit | Meaning |
 |---|---|
 | 0 | it typed the answer |
-| 1 | it typed nothing: another answer held the lock for 10 s |
+| 1 | it typed nothing: another answer held the lock for 10 s, or the windows could not be read (`bosun sessions --json` failed or took over 20 s) |
 | 2 | usage: no id, or not exactly one of `--choice` and `--text` |
 | 3 | the ask is gone or changed |
 | 4 | it refuses: a `dialog`, a `proposal` the phone may not answer (or text, or a label other than Approve or Reject for one it may), a label not among the options, or text where the prompt takes none |
@@ -349,6 +349,12 @@ this is only wording: Quit's and uninstall's text say the relay stays, and how t
     - An ask that is gone goes into the Mac record's `closed` list, which the relay owns (as it owns `missed`,
       below) and keeps for 24 hours in
       its state file. The phone drops a closed ask from Waiting, as it does today.
+    - A report that could not read the windows fails (exit 1), and the relay keeps what it had: it is never a
+      report of no windows. On 2026-12-16 a loaded Mac (load average 38) most likely ran `bosun sessions --json` past
+      its 10 s, read as no windows: agy's held commands went unsent for minutes or closed, and an Allow came back
+      `gone` while the hook still held its command (task:2026-12-16/mdv5kr). The windows now get 20 s
+      (`phone_live.SESSIONS_SECONDS`, under the report's 30 s), and a read that still fails is
+      `phone_answer.WindowsUnread`: the report fails, and an answer exits 1, nothing typed.
   - **The Closes record** (`closes-<id>`, the default zone, never a custom one, where the alerting subscription
     would fire) holds the same closed asks with when each closed. It is saved in the pass that changes them, right
     after the closing and before the Mac record, so its silent push reaches the phone at once and takes the ask off

@@ -1551,13 +1551,40 @@ class PhoneAskTest(HookCase):
 
     def test_the_phones_yes_and_no(self) -> None:
         self.assertEqual(self.ask(), agy_safe.KEEP_SANDBOX)
-        self.assertEqual(self.waits, [("waiting", {"window": "repo", "key": "call_15515823327979401454"})])
+        [(said, note)] = self.waits
+        self.assertEqual((said, note["window"], set(note)), ("waiting", "repo", {"window", "key"}))
         self.decision = agent_files.Decision("no")
         self.assertEqual(json.loads(self.ask())["decision"], "deny")
         status = agy_state.read_status("repo-conv")
-        self.assertEqual((status["askedAt"], status.get("deciding")), (1234, None))
+        self.assertEqual((status["askedAt"], status["deciding"]["window"]), (1234, "repo"))  # the note stays
         self.assertEqual(agy_state.settle("repo-conv", status)[0], "busy")  # the request went with the hook
         self.assertEqual(list((self.state / "decide" / "repo").glob("*.json")), [])
+
+    def test_a_hook_that_ends_leaves_the_other_hooks_card(self) -> None:
+        # one call's hook ends (answered) while another's still waits
+        other = {"command": "fc-list : family", "cwd": str(self.root), "started": 1235}
+        prompt_bridge.request(self.state, "repo", "call_2", CONVERSATION, agy_asks.TOOL, other)
+        self.assertEqual(self.ask(), agy_safe.KEEP_SANDBOX)
+        status = agy_state.read_status("repo-conv")
+        self.assertEqual(agy_state.settle("repo-conv", status)[0], "waiting")
+        agent = {"status": "waiting", "sessionId": CONVERSATION, "statusUpdatedAt": 1000}
+        ask = agy_asks.read_ask(agent, self.state, "repo")
+        self.assertEqual(ask.key if ask else None, "call_2")
+        prompt_bridge.clear(self.state, "repo", "call_2")
+        self.assertEqual(agy_state.settle("repo-conv", status)[0], "busy")
+
+    def test_the_heartbeat_puts_back_a_note_another_hooks_write_took_away(self) -> None:
+        # another hook wrote back a copy of the file read before this hook's note: without the heartbeat the
+        # window would read busy for the whole wait, and its card never show
+        def wait(ports: agy_asks.Waiting, _seconds: float) -> agent_files.Decision | None:
+            agy_state.write_status("repo-conv", deciding=None)  # the other hook's copy, read before the note
+            self.assertEqual(agy_state.settle("repo-conv", agy_state.read_status("repo-conv"))[0], "busy")
+            ports.touch()
+            self.assertEqual(agy_state.settle("repo-conv", agy_state.read_status("repo-conv"))[0], "waiting")
+            return None
+
+        with mock.patch.object(prompt_bridge, "wait", wait):
+            self.assertEqual(self.ask(), "")
 
     def test_no_answer_is_agys_dialog(self) -> None:
         self.decision = None
@@ -1603,7 +1630,8 @@ class PhoneAskTest(HookCase):
 
         with mock.patch.object(prompt_bridge, "wait", broken), self.assertRaises(OSError):
             self.ask()  # hook.py's agent_hook prints nothing for it: agy's own dialog
-        self.assertIsNone(agy_state.read_status("repo-conv").get("deciding"))
+        status = agy_state.read_status("repo-conv")
+        self.assertEqual(agy_state.settle("repo-conv", status)[0], "busy")  # its request went with it
 
     def test_the_turn_ending_ends_the_wait(self) -> None:
         def ended(ports: agy_asks.Waiting, _seconds: float) -> None:

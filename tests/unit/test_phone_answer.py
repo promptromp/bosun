@@ -442,7 +442,23 @@ class TestBridge(unittest.TestCase):
         self.assertEqual((outcome.exit, outcome.partial, outcome.reason), (3, False, "gone"))
         self.assertIn(("withdraw", ID), ports.done)
         self.assertEqual(ports.pressed(), [])  # never falls back to keys once handed
-        self.assertLessEqual(ports.clock - T0, phone_answer.SETTLE + timedelta(seconds=1))
+        self.assertLessEqual(ports.clock - T0, phone_answer.HAND_OVER + timedelta(seconds=1))
+
+    def test_a_slow_hook_gets_the_hand_over_time(self) -> None:
+        # task:2026-12-16/mdv5kr: a hook at the window's lowered priority, on a loaded Mac, took over 5 s
+        class Slow(FakePorts):
+            def bridge_taken(self, window: str, ask_id: str) -> bool:
+                return bool(self.handed) and self.clock - T0 >= timedelta(seconds=12)
+
+        ports = Slow(permission(), ["any"], hook="ignores")
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual((outcome.exit, ports.handed), (0, [Decision("yes")]))
+        self.assertNotIn(("withdraw", ID), ports.done)
+
+    def test_the_budget_holds_the_lock_the_windows_and_the_hand_over(self) -> None:
+        hand_over = phone_answer.HAND_OVER.total_seconds()
+        within = phone_answer.LOCK_SECONDS + phone_live.SESSIONS_SECONDS + hand_over
+        self.assertLessEqual(within, phone_answer.TOTAL_SECONDS)
 
     def test_taken_just_before_the_withdrawal_counts(self) -> None:
         class Late(FakePorts):
@@ -597,6 +613,20 @@ class TestUnexpectedErrors(unittest.TestCase):
         self.assertEqual((outcome.exit, outcome.partial, outcome.error), (3, False, outcome.error))
         self.assertIn("TypeError", outcome.error or "")
 
+    def test_windows_unread_is_1_nothing_typed_never_gone(self) -> None:
+        # task:2026-12-16/mdv5kr: a loaded Mac's sessions read ran out of time, and the answer said gone of an
+        # ask its hook still held, so the phone sent its Allow to the Mac
+        class Unread(FakePorts):
+            def asks(self) -> Mapping[str, tuple[str, Ask]]:
+                raise phone_answer.WindowsUnread("bosun sessions --json took over 20 s")
+
+        ports = Unread(permission(), [screen("perm-digit-shown")])
+        outcome = answer(ports, choice="Yes")
+        self.assertEqual(
+            (outcome.exit, outcome.partial, ports.pressed()), (phone_answer.NOT_LOCKED, False, [])
+        )
+        self.assertIn("took over 20 s; nothing typed", outcome.error or "")
+
     def test_changed_ask_leaves_no_note(self) -> None:
         ports = FakePorts(permission(), [screen("perm-digit-shown")], reads=[None])
         self.assertEqual(answer(ports, text="skip it").exit, 3)
@@ -709,7 +739,8 @@ class TestLivePorts(unittest.TestCase):
         self.assertEqual(events.phone_hashes(state, WINDOW, now), set())
 
     def test_reads_stay_within_the_answers_budget(self) -> None:
-        """Each read gets at most 10 s and never past the answer's 50 s; with nothing left it is not run."""
+        """Each read gets at most 10 s (the windows 20 s) and never past the answer's 50 s; with nothing left
+        it is not run."""
         ports = phone_live.LivePorts({"BOSUN_STATE_DIR": "/nonexistent"})
         with mock.patch("phone_live.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, "[]", "")
@@ -718,14 +749,13 @@ class TestLivePorts(unittest.TestCase):
             self.assertLessEqual(run.call_args.kwargs["timeout"], 3)
             ports.deadline = time.monotonic() + 300
             self.assertEqual(ports.entries(), [])
-            self.assertEqual(run.call_args.kwargs["timeout"], phone_live.COMMAND_SECONDS)
+            self.assertEqual(run.call_args.kwargs["timeout"], phone_live.SESSIONS_SECONDS)
             ports.deadline = time.monotonic() - 1
             calls = run.call_count
             with self.assertRaises(subprocess.TimeoutExpired):
                 ports.tmux("list-windows")
-            self.assertEqual(
-                ports.entries(), [], "sessions it cannot read in time: no windows, the ask is gone"
-            )
+            with self.assertRaises(phone_answer.WindowsUnread):  # never no windows (task:2026-12-16/mdv5kr)
+                ports.entries()
             self.assertEqual(run.call_count, calls)
 
     def test_the_bridge_goes_by_the_asks_own_key_and_session(self) -> None:
