@@ -16,6 +16,14 @@ is checked on its own, and fails closed.
   out refuses), with no `..` and no part starting with `.` (`.git`, `.agents`, `.env`, `.github`...): those
   are left to agy.
 - A write only as `touch` or `mkdir` of such a path, or `echo`/`printf` with one `>` or `>>` to one.
+- A read-only lookup (task 0ppxk4), alone or in a chain of lookups (`agy_state.lookup_chain`), each with
+  `2>&1` after it if it likes and `|| true` after it: where a program is (`which`, `command -v`, `type`, by
+  bare names), where TeX finds a source file (`kpsewhich`, no option: `-mktex=` makes files, and so would a
+  font name, `.tfm` or `.pk`, by TeX's defaults), and `--version` of a tool from a fixed list (VERSIONED). Not
+  any tool: one that ignores its arguments would just run, and some read the folder's own files first
+  (`latexmkrc`, `.yarnrc.yml`'s `yarnPath`, a `go.mod` or `rust-toolchain.toml` that downloads a toolchain).
+  Never `python -c`: an import runs the module's code, the folder first on `sys.path`, and `uv run` may sync
+  and build the environment, so no shape bounds what it runs.
 
 This module is pure over the words (agy_state's lexer reads the line, refuses anything the shell could read
 otherwise, and asks here); only the paths are looked up on disk.
@@ -25,6 +33,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from collections.abc import Callable
 from typing import NamedTuple
 
 
@@ -88,6 +98,54 @@ FIND_TESTS = {
     "-newer": "path", "-empty": "", "-print": "", "-print0": "", "-prune": "", "-depth": "", "-not": "",
     "-and": "", "-or": "", "-a": "", "-o": "", "!": "", "(": "", ")": "",
 }  # fmt: skip
+
+
+# ---- read-only lookups: where a program or a TeX file is, and a known tool's version -----------------------
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+.-]*")  # a program's bare name: no path, no option
+# A TeX source or font file by name: never a .tfm, .pk, .mf or .fmt, which kpsewhich would make on a miss.
+TEX_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+.-]*\.(?:sty|cls|tex|bib|bst|cfg|def|fd|clo|ldf|lua|otf|ttf)")
+WHERE_IS = {"which": Rule(letters="as"), "type": Rule(letters="afptP")}  # then bare names
+SHELL_BUILTINS = frozenset({"command", "type"})  # every shell runs its own, before PATH
+# Tools whose --version prints and exits before running anything of the folder. Not git, gh or bosun (their
+# own tables), nor a tool that runs the folder's files first or fetches a toolchain by them (latexmk, npm,
+# yarn, pnpm, go, cargo, rustc, gradle). A version manager's shim (pyenv, nvm, rbenv, jenv) still reads the
+# folder's version file to pick which installed tool answers; one set to install a missing version on use
+# could fetch it, which bosun does not see.
+VERSIONED = frozenset({
+    "python", "python3", "uv", "node", "ruby", "perl", "java", "make", "cmake", "clang", "gcc", "swift",
+    "pdflatex", "xelatex", "lualatex", "latex", "tex", "bibtex", "biber", "kpsewhich", "pandoc", "jq", "rg",
+    "docker", "aws",
+})  # fmt: skip
+
+
+def all_match(pattern: re.Pattern[str], words: list[str] | None) -> bool:
+    """Whether there are <words> and each is all <pattern>."""
+    return bool(words) and all(pattern.fullmatch(word) for word in words or ())
+
+
+def command_looks_up(args: list[str]) -> bool:
+    """`command -v` (or `-V`) of bare names: never `command <program>`, which runs it."""
+    return len(args) > 1 and args[0] in ("-v", "-V") and all_match(NAME, args[1:])
+
+
+LOOKUPS: dict[str, Callable[[list[str]], bool]] = {
+    "command": command_looks_up,
+    "which": lambda args: all_match(NAME, options_and_words(args, WHERE_IS["which"])),
+    "type": lambda args: all_match(NAME, options_and_words(args, WHERE_IS["type"])),
+    "kpsewhich": lambda args: all_match(TEX_FILE, args),  # no option at all
+}
+
+
+def looks_up(words: list[str]) -> bool:
+    """Whether the simple command <words> is a read-only lookup: `which` or `type` of bare names, `command -v`
+    (or `-V`) of them, `kpsewhich` of TeX source or font files with no option, or `<tool> --version` of a tool
+    in VERSIONED."""
+    name, args = words[0], words[1:]
+    if args == ["--version"]:
+        return name in VERSIONED
+    check = LOOKUPS.get(name)
+    return check is not None and check(args)
 
 
 def plain_path(word: str, folder: str) -> bool:

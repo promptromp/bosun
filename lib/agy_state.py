@@ -1953,15 +1953,15 @@ def plain_chain(command: str) -> list[list[str]] | None:
     return commands if guard.simple_commands(command) == commands else None
 
 
-def chained_words(command: str) -> list[list[str]] | None:
-    """The words of each simple command of <command> when CHAIN_OPERATORS alone join them, one between each
-    two; None otherwise, or when it cannot be read."""
+def chained_words(command: str, joins: frozenset[str] = CHAIN_OPERATORS) -> list[list[str]] | None:
+    """The words of each simple command of <command> when <joins> (CHAIN_OPERATORS) alone join them, one
+    between each two; None otherwise, or when it cannot be read."""
     tokens = command_tokens(command)
     if tokens is None:
         return None
     operators = [token for token in tokens if is_operator(token)]
     commands = command_words(command)
-    if not commands or len(commands) != len(operators) + 1 or not set(operators) <= CHAIN_OPERATORS:
+    if not commands or len(commands) != len(operators) + 1 or not set(operators) <= joins:
         return None
     return commands
 
@@ -2010,16 +2010,58 @@ REDIRECTED = re.compile(r"(?P<body>[^\n]*\S)[ \t]+>>?[ \t]*(?P<target>[A-Za-z0-9
 
 def safe_in_workspace(command: str, cwd: str) -> str | None:
     """The command part of <command> (without its redirection) when it is one simple command alone
-    (`one_plain_command`) that reads or writes only under <cwd> (lib/agy_safe.py): bosun approves it and
-    leaves it in agy's sandbox. None otherwise."""
+    (`one_plain_command`) that reads or writes only under <cwd> (lib/agy_safe.py), or read-only lookups
+    (`lookup_chain`): bosun approves it and leaves it in agy's sandbox. None otherwise."""
     redirected = REDIRECTED.fullmatch(command)
     body = redirected["body"] if redirected else command
     words = one_plain_command(body)
-    if words is None:
-        return None
-    if redirected:
+    if words is not None and redirected:
         return body if agy_safe.writes_safely(words, redirected["target"], cwd) else None
-    return body if agy_safe.safe_command(words, cwd) else None
+    if words is not None and agy_safe.safe_command(words, cwd):
+        return body
+    return lookup_chain(command)
+
+
+# `2>&1` as a word of its own at the end of a simple command: stderr joined to stdout, nothing else.
+STDERR_JOINED = re.compile(r"(?<=[ \t])2>&1(?=[ \t]|;|&&|\|\||$)")
+LOOKUP_JOINS = frozenset({"&&", ";", "||"})  # `||` only before `true`
+
+
+def guard_reading(commands: list[list[str]]) -> list[list[str]]:
+    """<commands> as lib/guard.py reads them: `command -v <names>` as the names, `command` being one of its
+    wrappers (`command <program>` runs it), which with `-v` only prints where they are."""
+    return [words[2:] if words[0] == "command" else words for words in commands]
+
+
+def lookup_chain(command: str) -> str | None:
+    """<command> without its `2>&1` words when it is read-only lookups (`agy_safe.looks_up`) alone or joined
+    by `&&` or `;`, each with `|| true` after it if it likes; None otherwise. No quote at all (a name needs
+    none), read the same by every shell once the `2>&1` words are out (`reads_plainly`), nothing hidden before
+    a name, and exactly the simple commands lib/guard.py reads (`guard_reading`)."""
+    body = STDERR_JOINED.sub("", command)
+    commands = lookup_commands(command, body)
+    if commands is None or not agy_safe.looks_up(commands[0]):
+        return None
+    joins = [token for token in command_tokens(body) or [] if is_operator(token)]
+    for join, words in zip(joins, commands[1:], strict=True):
+        if (join == "||") != (words == ["true"]) or not (words == ["true"] or agy_safe.looks_up(words)):
+            return None
+    return body
+
+
+def lookup_commands(command: str, body: str) -> list[list[str]] | None:
+    """The simple commands of <body> (<command> without its `2>&1` words) when <command> has no quote,
+    <body> reads plainly, LOOKUP_JOINS alone join them, nothing hides before a name, and lib/guard.py reads
+    the same."""
+    import guard  # noqa: PLC0415  (it imports the stores)
+
+    if any(quote in command for quote in "'\"") or not reads_plainly(body) or guard.runs_substitution(body):
+        return None
+    commands = chained_words(body, LOOKUP_JOINS)
+    if not commands or guard.simple_commands(body) != guard_reading(commands):
+        return None
+    named = [words[0] for words in commands if words[0] != "command"]
+    return None if hidden_before_a_name(named) else commands
 
 
 RUN_COMMAND_ARGS = frozenset({"CommandLine", "WaitMsBeforeAsync", "toolSummary", "BypassSandbox"})
@@ -2061,9 +2103,12 @@ def program_is_trusted(name: str, folders: list[str]) -> bool:
 
 
 def programs_are_trusted(command: str, folders: list[str]) -> bool:
-    """Whether <command> names a program and each one it names passes `program_is_trusted`."""
+    """Whether <command> names a program and each one it names passes `program_is_trusted`, or is a shell's
+    own (`command`, `type`: agy_safe.SHELL_BUILTINS), which no file on PATH replaces."""
     names = set(command_starts(command) or ())
-    return bool(names) and all(program_is_trusted(name, folders) for name in names)
+    return bool(names) and all(
+        name in agy_safe.SHELL_BUILTINS or program_is_trusted(name, folders) for name in names
+    )
 
 
 def pre_tool_use(payload: Mapping[str, Any], env: Mapping[str, str]) -> str:

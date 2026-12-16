@@ -981,7 +981,9 @@ full path, one option a line, `\$` in its text), passes bosun's hook. Families o
 without asking, set only by me, with `git`, `gh` and `bosun` kept to their shapes
 ([design](docs/design/prompt-answers.md#relaxed-commands)). bosun's own git rules no longer approve what throws
 uncommitted work or a stash away (`reset --hard`, a forced or path `checkout`, `stash drop`), so `agy` asks;
-`git restore` stays approved (both decided 2026-12-16).
+`git restore` stays approved (both decided 2026-12-16). Read-only lookups (`which`, `command -v`, `type`,
+`kpsewhich` of TeX sources, a listed tool's `--version`), alone or chained, with `2>&1` and `|| true`, run with
+the sandbox kept and never wait for the phone; `python -c` stays `agy`'s to ask about, since an import runs code.
 `terminate-instances` and S3 writes stay in no family (decided 2026-12-16).
 
 **Done (2026-12-16): `agy`'s prompts on the phone.** With the relay on, a command bosun's plugin leaves to `agy` is
