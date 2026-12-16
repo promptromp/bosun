@@ -152,9 +152,14 @@ class LookupsTest(SafeCase):
     chained, with `2>&1` and `|| true` after each."""
 
     # The two commands an agy window held for the phone's Allow, 15 minutes each.
-    KPSEWHICH = "kpsewhich tcolorbox.sty booktabs.sty enumitem.sty fontspec.sty 2>&1 || true"
+    KPSEWHICH = (
+        "kpsewhich tcolorbox.sty booktabs.sty tikz.sty microtype.sty fancyhdr.sty titlesec.sty "
+        "geometry.sty amsmath.sty amssymb.sty fontspec.sty enumitem.sty tabularx.sty colortbl.sty "
+        "hyperref.sty mdframed.sty 2>&1 || true"
+    )
+    WHICH = "which pdflatex xelatex lualatex typst weasyprint pandoc pdftoppm gs 2>&1 || true"
     WHICH_AND_PYTHON = (
-        "which pdflatex xelatex lualatex latexmk 2>&1 || true; uv run python -c "
+        f"{WHICH}; uv run python -c "
         "\"for pkg in ('jinja2', 'yaml'):\n    try: __import__(pkg); print(pkg, 'ok')\n"
         "    except Exception: print(pkg, 'missing')\""
     )
@@ -162,7 +167,7 @@ class LookupsTest(SafeCase):
     def test_lookups_are_safe(self) -> None:
         for command in (
             self.KPSEWHICH,
-            "which pdflatex xelatex lualatex latexmk 2>&1 || true",
+            self.WHICH,
             "which pdflatex",
             "which -a python3",
             "type -a python3",

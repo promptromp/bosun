@@ -107,9 +107,11 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+.-]*")  # a program's bare name: no p
 TEX_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+.-]*\.(?:sty|cls|tex|bib|bst|cfg|def|fd|clo|ldf|lua|otf|ttf)")
 WHERE_IS = {"which": Rule(letters="as"), "type": Rule(letters="afptP")}  # then bare names
 SHELL_BUILTINS = frozenset({"command", "type"})  # every shell runs its own, before PATH
-# Tools whose --version prints and exits before reading anything of the folder. Not git, gh or bosun (their
-# own tables), nor a tool that reads the folder's files first or fetches a toolchain by them (latexmk, npm,
-# yarn, pnpm, go, cargo, rustc, gradle).
+# Tools whose --version prints and exits before running anything of the folder. Not git, gh or bosun (their
+# own tables), nor a tool that runs the folder's files first or fetches a toolchain by them (latexmk, npm,
+# yarn, pnpm, go, cargo, rustc, gradle). A version manager's shim (pyenv, nvm, rbenv, jenv) still reads the
+# folder's version file to pick which installed tool answers; one set to install a missing version on use
+# could fetch it, which bosun does not see.
 VERSIONED = frozenset({
     "python", "python3", "uv", "node", "ruby", "perl", "java", "make", "cmake", "clang", "gcc", "swift",
     "pdflatex", "xelatex", "lualatex", "latex", "tex", "bibtex", "biber", "kpsewhich", "pandoc", "jq", "rg",

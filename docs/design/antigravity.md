@@ -310,7 +310,8 @@ sandbox.
     TeX would make on a miss, and no option, `-mktex=` among them), and `--version` of a tool in a fixed list
     (`VERSIONED`): not any tool, since one that ignores its arguments would just run, and some read the folder's
     own files first (`latexmkrc`, `.yarnrc.yml`'s `yarnPath`, or a `go.mod` or `rust-toolchain.toml` that
-    downloads a toolchain). Each may end in `2>&1` and be followed by `|| true` (`||` only before `true`), and
+    downloads a toolchain); a version manager's shim still reads the folder's version file to pick the tool, and
+    one set to install a missing version on use could fetch it. Each may end in `2>&1` and be followed by `|| true` (`||` only before `true`), and
     they chain with `&&` or `;`, every part a lookup; no quote at all. `command` and `type` are the shell's own,
     so their trust check looks for no file on `PATH`. Never `python -c` or `uv run python -c`: an import runs the
     module's code, the folder first on `sys.path`, and `uv run` may sync and build the environment, so no shape
