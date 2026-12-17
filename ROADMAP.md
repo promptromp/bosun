@@ -246,6 +246,12 @@ conflict with its base after merges ahead of it) as `queue-dropped` and, with ev
 `merge-queue` event with the next step (the window takes the base branch, then a fresh merge
 proposal); the check-in loop runs it after `review-watch` (`docs/design/events.md`).
 
+**Done (2026-12-17): a PR's update goes by the task that produced it.** The next step of `queue-watch` and
+`review-watch` named `bosun delegate --update '<mypr id>'` for a PR that was never handed over itself (its task's
+window opened it), which `delegate` refused, while the PR sat out of the queue. Now both name the open task whose
+work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
+which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
+
 **Done (2026-12-16): a merged PR names the task it settles.** A task stayed `delegated` for 12 hours after its
 PR merged, until a `ledger-stuck` alert, though the policy says to settle it in the same turn. Now `bosun ledger
 transition '<mypr id>' merged` prints, for each delegated task that produced the PR and has nothing it produced

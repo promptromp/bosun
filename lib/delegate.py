@@ -808,17 +808,37 @@ def move(args: argparse.Namespace, delegation: dict[str, Any], details: str) -> 
     return 0
 
 
+def update_target(args: argparse.Namespace) -> tuple[dict[str, Any], str]:
+    """The delegation an update of args.update goes to, and what its text starts with. An item never handed
+    over itself (a PR) goes by the open task whose work produced it (`ledger delegation --follow-produces`):
+    args.update becomes that task's id, said on stderr, and the text names the item ("" otherwise). A move
+    (--window) never follows that link: it would move the whole task, which may have produced other PRs."""
+    follow = [] if args.window else ["--follow-produces"]
+    found = ledger("delegation", args.update, *follow)
+    if found.returncode != 0:
+        raise DelegateError(found.stderr.strip().removeprefix("ledger: ") or f"no ledger item {args.update}")
+    delegation: dict[str, Any] = json.loads(found.stdout)
+    holder = str(delegation.get("id") or args.update)
+    if holder == args.update:
+        return delegation, ""
+    print(
+        f"note: {args.update} was never handed over; the update goes to {holder}, whose work produced it, in "
+        f"window {delegation['window']}",
+        file=sys.stderr,
+    )
+    about = f"About {args.update}, which {holder} produced:\n\n"
+    args.update = holder
+    return delegation, about
+
+
 def send_update(args: argparse.Namespace) -> int:
     """Deliver an update to the window the item was delegated to (or move the item to --window),
-    and record it."""
+    and record it (an item never handed over itself: update_target)."""
     check_update_request(args)
     if args.update.startswith(ANSWERED_PREFIXES):
         return send_reply(args)
-    found = ledger("delegation", args.update)
-    if found.returncode != 0:
-        raise DelegateError(found.stderr.strip().removeprefix("ledger: ") or f"no ledger item {args.update}")
-    delegation = json.loads(found.stdout)
-    details = read_details(args.details)
+    delegation, about = update_target(args)
+    details = about + read_details(args.details)
     listed, copies = (
         ([], [])
         if args.print

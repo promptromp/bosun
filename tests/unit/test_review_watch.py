@@ -256,6 +256,35 @@ class ReviewWatchTest(unittest.TestCase):
         lines = review_watch.watch([OTHER_PR], False, fetch)
         self.assertEqual(lines, [f"warn: {OTHER_PR}: gh timed out after 20s"])
 
+    def test_a_pr_never_handed_over_goes_by_the_task_that_produced_it(self) -> None:
+        """Its own id would be refused by `delegate --update` (never handed over): the next step names the
+        delegated task whose work produced it, and its window."""
+        other_url = "https://github.com/acme/exporter/pull/103"
+        with at(CREATED):
+            run("upsert", OTHER_PR, "--kind", "my-pr", "--title", "rounding", "--url", other_url)
+            run("transition", OTHER_PR, "changes-requested", "--note", "comments")
+            run("transition", OTHER_PR, "addressing", "--note", "fixing")
+        fetch = FakeFetch({other_url: pr_threads.PullRequest(other_url, AUTHOR, (ROUND_2,), ())})
+        [alone] = review_watch.watch([OTHER_PR], True, fetch)
+        self.assertIn(f"{OTHER_PR} [addressing]: new review", alone)  # no window holds it
+        self.assertIn(f"bosun delegate --update '{OTHER_PR}'", alone)  # nothing better to name
+        with at(CREATED):
+            task = run(
+                "spawn", "--title", "rounding", "--ask", "fix it", "--via", "user: fix it"
+            ).splitlines()[0]
+            run("link", task, "produces", OTHER_PR)
+            run("transition", task, "accepted", "--note", "go", "--evidence", "user: fix it")
+            run("record-delegation", task, "--window", "rounding", "--task", "new-work")
+        [line] = review_watch.watch([OTHER_PR], False, fetch)
+        self.assertIn(f"{OTHER_PR} [addressing] (held by rounding through {task}): new review", line)
+        self.assertIn(f"bosun delegate --update '{task}'", line)
+        self.assertNotIn(f"--update '{OTHER_PR}'", line)
+        (event,) = self.queued()
+        self.assertEqual((event.item, event.window), (OTHER_PR, "rounding"))
+        with at("2026-01-05T10:30:00+00:00"):  # the hint followed: the update is recorded on the task
+            run("record-update", task, "--text", "the threads of round 2")
+        self.assertEqual(review_watch.watch([OTHER_PR], False, fetch), ["no new reviews on 1 PR(s)"])
+
     def test_the_recorded_review_does_not_end_the_hand_over(self) -> None:
         self.watch(pull(ROUND_2))
         self.assertTrue(ledger.awaiting_report(self.item()))

@@ -33,8 +33,11 @@
 #                move; a moved task does not carry earlier attachments, so attach them again there.
 #   --update     add to or correct a task already handed over: the text goes to the window the
 #                ledger recorded for the item, framed as "Update to ledger item <id>", and is kept
-#                in the item's history. Refused if the item was never delegated or is finished;
-#                fails if that window is gone or not taking input.
+#                in the item's history. An item never delegated itself (a PR) goes to the open task
+#                whose work produced it (`ledger link <task> produces <mypr>`), the one handed over
+#                last, which is then the item updated (said on stderr, and the update names the
+#                item); a move (--window) never follows that link. Refused if neither was delegated
+#                or the item is finished; fails if that window is gone or not taking input.
 #   --update <id> --window <window>
 #                move the item to another window that runs Claude: it gets the whole task again
 #                (from the header the ledger kept), led by the move and the update text. Nothing

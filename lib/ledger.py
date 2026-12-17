@@ -1931,6 +1931,33 @@ def active_delegation(item: Item) -> dict[str, Any]:
     return delegation
 
 
+def update_holder(item: Item, items: Mapping[str, Item]) -> Item:
+    """The item an update about <item> goes to (`bosun delegate --update`): <item> itself once it was handed
+    over; else the open item a window holds whose work produced it (`produces`: the task whose PR it is), the
+    one handed over last; else <item> (whose update is then refused: never handed over)."""
+    if item.get("delegation"):
+        return item
+    makers = (items.get(link.source) for link in Index.of(items).into(item["id"], lineage.PRODUCES))
+    held = [maker for maker in makers if maker and maker.get("delegation") and is_open(maker)]
+    return max(held, key=lambda maker: str(maker["delegation"].get("at") or ""), default=item)
+
+
+def held_where(item: Item, items: Mapping[str, Item] | None = None) -> tuple[str, str]:
+    """(the window, the item id) an update about <item> goes to (update_holder; the window "" when none holds
+    it). <items>: the ledger's, where the task that produced it may be; only <item> when None."""
+    holder = update_holder(item, {item["id"]: item} if items is None else items)
+    return str((holder.get("delegation") or {}).get("window") or ""), str(holder["id"])
+
+
+def held_by(window: str, item_id: str, holder_id: str) -> str:
+    """How a watch's line names the window an update about <item_id> goes to, and the item it goes by
+    (update_holder) when that is another: " (held by <window> through <holder_id>)"; "" for no window."""
+    if not window:
+        return ""
+    through = f" through {holder_id}" if holder_id != item_id else ""
+    return f" (held by {window}{through})"
+
+
 def awaiting_report(item: Item) -> bool:
     """Whether the latest hand-over (delegated, update, moved) has had neither a report nor a
     transition to a state that shows the work done (`work_done` or terminal) since. History order,
@@ -1948,14 +1975,18 @@ def awaiting_report(item: Item) -> bool:
 
 def cmd_delegation(args: argparse.Namespace) -> str:
     """Where the item was handed over, whether that hand-over awaits a report, and whether its
-    window is working on it now (its window is free only when none of its items is working)."""
+    window is working on it now (its window is free only when none of its items is working). With
+    --follow-produces, an item never handed over answers for the task that produced it (update_holder):
+    `id` is then that task's."""
     with locked_ledger(write=False) as ledger:
         item = get_item(ledger, args.id)
+        if args.follow_produces:
+            item = update_holder(item, ledger["items"])
         delegation = active_delegation(item)
         working = is_working(item, ledger["items"])
     return json.dumps(
         {
-            "id": args.id,
+            "id": item["id"],
             "state": item["state"],
             "awaiting_report": awaiting_report(item),
             "working": working,
@@ -5644,7 +5675,7 @@ COMMANDS: dict[str, tuple[Handler, Arguments]] = {
     ),
     "reports": (cmd_reports, [(("--since",), {})]),
     "keep-findings": (cmd_keep_findings, []),
-    "delegation": (cmd_delegation, [(("id",), {})]),
+    "delegation": (cmd_delegation, [(("id",), {}), (("--follow-produces",), {"action": "store_true"})]),
     "said": (
         cmd_said,
         [(("id",), {"nargs": "?"}), (("--since",), {}), (("--window",), {})],

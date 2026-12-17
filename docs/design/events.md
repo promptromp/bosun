@@ -554,6 +554,11 @@ whose detail is the next step:
       2026-01-05T10:00:00+00:00, but the PR is still open: it conflicts with main, which took it out of
       the merge queue
 
+A PR never handed over itself (its task's window made it: `ledger link <task> produces <mypr>`) goes by that
+task, the open one handed over last (`ledger.update_holder`): the line says `(held by <window> through <task
+id>)`, and the next step's `bosun delegate --update` names the task, since an update to the PR's id would be
+refused; `bosun delegate --update '<mypr id>'` follows the same link. Review-watch's lines do the same.
+
 - a conflict: `bosun delegate --update` to the PR's window to merge the base branch in (no force-push),
   resolve and re-test; once its checks are green on the new head, `bosun ledger propose '<id>' --run
   '<the same merge command>'` for me;

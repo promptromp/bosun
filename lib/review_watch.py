@@ -14,7 +14,9 @@ Each such review is recorded once on the item, as a `review-arrived` history ent
 change), and with BOSUN_EVENTS_ENABLED=1 queued as a `review` event, so the orchestrator hears
 of it even while the item's window is still working. The output has one line per review still to
 act on (new or recorded before, until the next hand-over), with the next step: for `addressing`,
-forward the threads to the window with `bosun delegate --update`; otherwise chores step 4.
+forward the threads to the window with `bosun delegate --update`; otherwise chores step 4. A PR never
+handed over itself goes by the open task whose work produced it (`produces`, ledger.update_holder): its
+window, and its id in that `delegate --update`.
 --dry-run records and queues nothing. A write the update gate refuses (lib/update_gate.py: bosun was
 updated since this started, or an update was cut short) runs the whole watch again on the installed
 version: what it records is recorded once, so a second read changes nothing.
@@ -58,6 +60,12 @@ class Finding:
     window: str  # the window holding the item, if any
     awaiting: int  # threads awaiting the author now
     new: bool  # not recorded on the item yet
+    update_id: str = ""  # what `delegate --update` takes (ledger.update_holder): its task if not handed over
+
+    @property
+    def updated(self) -> str:
+        """The id the next step's `bosun delegate --update` names."""
+        return self.update_id or self.item_id
 
     @property
     def still_open(self) -> bool:
@@ -76,12 +84,24 @@ def pr_url(item: dict[str, Any]) -> str:
     return str(item.get("url") or approvals.pr_url(str(item["id"])))
 
 
-def reference_time(item: dict[str, Any]) -> str:
-    """Reviews after this are new to the item's window (see the module docstring)."""
+def reference_time(item: dict[str, Any], holder: dict[str, Any] | None = None) -> str:
+    """Reviews after this are new to the item's window (see the module docstring). <holder>: the item an
+    update about it goes to (ledger.update_holder), whose hand-overs (and reports) count too: the task that
+    produced a PR never handed over itself, where the update its review asked for is recorded."""
     counted = ledger.HANDOVER_EVENTS if item.get("state") == ADDRESSING else (*ledger.HANDOVER_EVENTS, REPORT)
-    times = [str(item.get("created_at") or "")]
-    times += [str(h["at"]) for h in item.get("history") or [] if h.get("event") in counted and h.get("at")]
+    histories = [item] if holder is None or holder is item else [item, holder]
+    times = [str(item.get("created_at") or ""), *event_times(histories, counted)]
     return max((t for t in times if t), key=pr_threads.parse_time, default=EPOCH)
+
+
+def event_times(items: list[dict[str, Any]], events: tuple[str, ...]) -> list[str]:
+    """When each of <events> happened in the histories of <items>."""
+    return [
+        str(h["at"])
+        for one in items
+        for h in one.get("history") or []
+        if h.get("event") in events and h.get("at")
+    ]
 
 
 def recorded(item: dict[str, Any]) -> set[str]:
@@ -97,14 +117,28 @@ def summary(pr: pr_threads.PullRequest, review: pr_threads.Review) -> str:
     )
 
 
-def findings(item: dict[str, Any], pr: pr_threads.PullRequest) -> list[Finding]:
-    """The reviews to raise on <item>, oldest first."""
+def findings(
+    item: dict[str, Any], pr: pr_threads.PullRequest, items: dict[str, Any] | None = None
+) -> list[Finding]:
+    """The reviews to raise on <item>, oldest first. <items>: the ledger's, where the task that produced the
+    PR may be (an update goes to its window when the PR was never handed over); only <item> when not given."""
     known = recorded(item)
-    window = str((item.get("delegation") or {}).get("window") or "")
+    holder = ledger.update_holder(item, {item["id"]: item} if items is None else items)
+    window = str((holder.get("delegation") or {}).get("window") or "")
     waiting = len(pr_threads.awaiting(pr))
     return [
-        Finding(item["id"], item["state"], pr.url, r, summary(pr, r), window, waiting, r.url not in known)
-        for r in pr_threads.reviews_after(pr, reference_time(item))
+        Finding(
+            item["id"],
+            item["state"],
+            pr.url,
+            r,
+            summary(pr, r),
+            window,
+            waiting,
+            r.url not in known,
+            holder["id"],
+        )
+        for r in pr_threads.reviews_after(pr, reference_time(item, holder))
         if r.state in RAISED_STATES
     ]
 
@@ -127,7 +161,7 @@ def next_step(finding: Finding) -> str:
     if finding.state == ADDRESSING:
         return (
             f"bosun pr-threads '{finding.url}' --awaiting-author, then send what it lists with "
-            f"bosun delegate --update '{finding.item_id}'"
+            f"bosun delegate --update '{finding.updated}'"
         )
     if finding.review.state == CHANGES_REQUESTED:
         return f"chores step 4 for {finding.item_id} (changes requested: changes-requested, then fix-my-pr)"
@@ -136,7 +170,7 @@ def next_step(finding: Finding) -> str:
 
 
 def line(finding: Finding) -> str:
-    held = f" (held by {finding.window})" if finding.window else ""
+    held = ledger.held_by(finding.window, finding.item_id, finding.updated)
     mark = "new review" if finding.new else "review (recorded before)"
     return (
         f"{finding.item_id} [{finding.state}]{held}: {mark} {finding.summary}\n  next: {next_step(finding)}"
@@ -164,7 +198,9 @@ def read_prs(
 def find_all(prs: dict[str, pr_threads.PullRequest]) -> list[Finding]:
     with ledger.locked_ledger(write=False) as book:
         items = book["items"]
-        return [f for item_id, pr in prs.items() if item_id in items for f in findings(items[item_id], pr)]
+        return [
+            f for item_id, pr in prs.items() if item_id in items for f in findings(items[item_id], pr, items)
+        ]
 
 
 def raise_new(new: list[Finding]) -> None:
