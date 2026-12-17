@@ -719,6 +719,20 @@ class UpdateTest(unittest.TestCase):
             ledger.call_args.args, ("record-update", "slack:C1/1", "--text", "match the ERP connector fields")
         )
 
+    def test_an_item_never_handed_over_goes_to_the_task_that_produced_it(self) -> None:
+        """The ledger answers for the producing task (`delegation --follow-produces`): the update goes to its
+        window, framed with its id and recorded on it, and stderr says which task it used."""
+        task = "task:2026-01-05/abc123"
+        ledger = self.ledger_answers(completed(stdout=json.dumps({**DELEGATION, "id": task})))
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            send, _ = self.update(["--details", "merge main"], ledger)
+        self.assertEqual(ledger.call_args_list[0].args, ("delegation", "slack:C1/1", "--follow-produces"))
+        window, text = send.call_args.args
+        self.assertEqual(window, "exports")
+        self.assertTrue(text.startswith(f"Update to ledger item {task} "))
+        self.assertEqual(ledger.call_args.args, ("record-update", task, "--text", "merge main"))
+        self.assertIn(f"slack:C1/1 was never handed over; the update goes to {task}", err.getvalue())
+
     def test_an_attachment_goes_to_the_items_window_and_into_the_update(self) -> None:
         ledger = self.ledger_answers(completed(stdout=json.dumps(DELEGATION)))
         copy = Path("/Users/me/Development/exporter.worktrees/.bosun-attachments/x/shot.png")

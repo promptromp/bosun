@@ -810,14 +810,23 @@ def move(args: argparse.Namespace, delegation: dict[str, Any], details: str) -> 
 
 def send_update(args: argparse.Namespace) -> int:
     """Deliver an update to the window the item was delegated to (or move the item to --window),
-    and record it."""
+    and record it. An item never handed over (a PR) goes by the open task whose work produced it, which is
+    then the item updated, said on stderr."""
     check_update_request(args)
     if args.update.startswith(ANSWERED_PREFIXES):
         return send_reply(args)
-    found = ledger("delegation", args.update)
+    found = ledger("delegation", args.update, "--follow-produces")
     if found.returncode != 0:
         raise DelegateError(found.stderr.strip().removeprefix("ledger: ") or f"no ledger item {args.update}")
     delegation = json.loads(found.stdout)
+    holder = str(delegation.get("id") or args.update)
+    if holder != args.update:
+        print(
+            f"note: {args.update} was never handed over; the update goes to {holder}, whose work produced "
+            f"it, in window {delegation['window']}",
+            file=sys.stderr,
+        )
+        args.update = holder
     details = read_details(args.details)
     listed, copies = (
         ([], [])

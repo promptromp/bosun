@@ -38,9 +38,11 @@
 #   keep-findings                                the same copies of the files earlier reports
 #                                                named, each latest report then naming its
 #                                                copy, with a note (bosun worktrees offer runs it)
-#   delegation <id>                              where the item was delegated and whether it awaits
+#   delegation <id> [--follow-produces]          where the item was delegated and whether it awaits
 #                                                a report (JSON); fails if it never was or is
-#                                                finished
+#                                                finished. --follow-produces: an item never
+#                                                delegated (a PR) answers for the open task whose
+#                                                work produced it (`produces`); `id` is the task's
 #   said [<id>] [--since T] [--window W]         what I typed in repo windows (recorded by the
 #                                                UserPromptSubmit hook), oldest first, verbatim
 #   working <id> [--window W] [--note N]         a window works on the item now (its active item);

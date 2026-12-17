@@ -165,6 +165,40 @@ class DelegationTest(ProtocolTestCase):
         with self.assertRaisesRegex(ledger.LedgerError, "is done; a finished item takes no updates"):
             run("record-update", MENTION_ID, "--text", "x")
 
+    def producing_task(self, window: str, title: str = "api fix") -> str:
+        """An accepted task handed to <window> whose work produced MYPR_ID (`produces`)."""
+        task = str(run("spawn", "--title", title, "--ask", "fix it", "--via", "user: fix it")).splitlines()[0]
+        run("link", task, "produces", MYPR_ID)
+        run("transition", task, "accepted", "--note", "go", "--evidence", "user: fix it")
+        run("record-delegation", task, "--window", window, "--task", "new-work")
+        return task
+
+    def test_follow_produces_answers_for_the_task_that_produced_a_pr_never_handed_over(self) -> None:
+        with self.assertRaisesRegex(ledger.LedgerError, "never handed"):
+            run("delegation", MYPR_ID, "--follow-produces")  # nothing produced it
+        task = self.producing_task("api")
+        with self.assertRaisesRegex(ledger.LedgerError, "never handed"):
+            run("delegation", MYPR_ID)  # only with the flag
+        delegation = json.loads(run("delegation", MYPR_ID, "--follow-produces"))
+        self.assertEqual((delegation["id"], delegation["window"]), (task, "api"))
+
+    def test_follow_produces_prefers_the_pr_own_hand_over_and_skips_finished_tasks(self) -> None:
+        with mock.patch.object(ledger, "now", return_value="2026-01-05T08:00:00+00:00"):
+            earlier = self.producing_task("api", "first")
+        with mock.patch.object(ledger, "now", return_value="2026-01-05T09:00:00+00:00"):
+            later = self.producing_task("api-2", "second")
+        items = json.loads(ledger.STORE.ledger_file.read_text())["items"]
+        self.assertEqual(ledger.update_holder(items[MYPR_ID], items)["id"], later)  # the last handed over
+        run("transition", later, "done", "--note", "landed")
+        self.assertEqual(json.loads(run("delegation", MYPR_ID, "--follow-produces"))["id"], earlier)
+        run("record-delegation", MYPR_ID, "--window", "api-3", "--task", "fix-my-pr")
+        self.assertEqual(json.loads(run("delegation", MYPR_ID, "--follow-produces"))["id"], MYPR_ID)
+
+    def test_held_by_names_the_task_an_update_goes_by(self) -> None:
+        self.assertEqual(ledger.held_by("", MYPR_ID, MYPR_ID), "")
+        self.assertEqual(ledger.held_by("api", MYPR_ID, MYPR_ID), " (held by api)")
+        self.assertEqual(ledger.held_by("api", MYPR_ID, "task:x"), " (held by api through task:x)")
+
     def test_list_shows_where_open_work_is(self) -> None:
         run("record-delegation", MENTION_ID, "--window", "exports", "--task", "new-work")
         self.assertIn(f"{MENTION_ID}  [mention: new] @exports (awaiting report)", run("list"))

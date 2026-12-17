@@ -38,7 +38,9 @@ the PR's window takes its base branch (conflict) or fixes it (a real failure), t
 me, since the approval was used; for infrastructure nothing needs fixing, and with the standing class
 ci-infra-retry the guard lets the re-queue through (docs/design/approvals.md section 7). An infrastructure
 drop on the head its window reported green also needs nothing of the window: its report still stands, and
-a hand-over (`delegate --update`) would make the re-queue wait for another one. The output has one
+a hand-over (`delegate --update`) would make the re-queue wait for another one. A PR never handed over itself
+goes by the open task whose work produced it (`produces`, ledger.update_holder): its window, and its id in the
+next step's `delegate --update`, since an update to the PR's id would be refused. The output has one
 line per drop still standing (--quiet: only the ones new in this run). --dry-run records and queues
 nothing. GitHub is only read, through `gh pr view`, `gh api` (the PR's issue events, a failed run's
 jobs and its head's runs) and `gh run list`. A write the update gate refuses (lib/update_gate.py) runs
@@ -109,6 +111,12 @@ class Watched:
     pre_approved: str = ""  # until when a pre-approval covers its re-queue (approvals.requeue_grant)
     infra_retry: bool = False  # the standing class ci-infra-retry is on (BOSUN_STANDING_CLASSES)
     green_at: str = ""  # when its window reported CI green with nothing open, after its last hand-over
+    update_id: str = ""  # what `delegate --update` takes (ledger.update_holder): its task if not handed over
+
+    @property
+    def updated(self) -> str:
+        """The id the next step's `bosun delegate --update` names."""
+        return self.update_id or self.item_id
 
 
 @dataclass(frozen=True)
@@ -212,13 +220,15 @@ def watched(
     state = str(item.get("state") or "")
     if (item["id"] not in ids) if ids else not ledger.is_open(item):
         return None
-    window = str((item.get("delegation") or {}).get("window") or "")
+    window, holder = ledger.held_where(item, items)
     url = str(item.get("url") or approvals.pr_url(str(item["id"])))
     grant = approvals.requeue_grant(item, approvals.clock())
     ahead = grant.until if grant else ""
     on = approvals.CI_INFRA_RETRY in os.environ.get("BOSUN_STANDING_CLASSES", "").split()
     green = green_report(item, items)
-    return Watched(item["id"], url, state, window, merge[0], merge[1], reproposed(item), ahead, on, green)
+    return Watched(
+        item["id"], url, state, window, merge[0], merge[1], reproposed(item), ahead, on, green, holder
+    )
 
 
 def recorded(item: dict[str, Any], merge_at: str) -> bool:
@@ -447,7 +457,7 @@ def next_step(drop: Drop) -> str:
         return f"a new merge proposal on {w.item_id} waits for my approval"
     holder = w.window or "its repo window"
     take_base = (
-        f"bosun delegate --update '{w.item_id}' to {holder} to merge {drop.base} into its branch (no "
+        f"bosun delegate --update '{w.updated}' to {holder} to merge {drop.base} into its branch (no "
         "force-push), resolve and re-test"
     )
     if drop.auto_merge:
@@ -473,7 +483,7 @@ def fresh_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
         return f"{infra_note(drop)}: {then}"
     if drop.cause == FAILED_RUN:
         return (
-            f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder} to fix a real "
+            f"read the failed run, then bosun delegate --update '{w.updated}' to {holder} to fix a real "
             f"failure or re-check a flaky one; once it reports green, {then}"
         )
     return f"{take_base}; once its checks are green on the new head, {then}"
@@ -490,7 +500,7 @@ def ahead_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
         return f"{infra_note(drop)}: {then}"
     if drop.cause == FAILED_RUN:
         return (
-            f"read the failed run, then bosun delegate --update '{w.item_id}' to {holder}: to fix a real "
+            f"read the failed run, then bosun delegate --update '{w.updated}' to {holder}: to fix a real "
             f"failure, or to re-check a flaky one and report; once it reports CI green, {then}"
         )
     return f"{take_base}; once it reports CI green on the new head, {then}"
@@ -498,7 +508,7 @@ def ahead_step(drop: Drop, propose: str, take_base: str, holder: str) -> str:
 
 def line(drop: Drop) -> str:
     w = drop.watched
-    held = f" (held by {w.window})" if w.window else ""
+    held = ledger.held_by(w.window, w.item_id, w.updated)
     mark = "left the merge queue" if drop.new else "left the merge queue (recorded before)"
     return f"{w.item_id} [{w.state}]{held}: {mark}: {drop.summary}\n  next: {next_step(drop)}"
 

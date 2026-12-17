@@ -249,6 +249,43 @@ class QueueWatchTest(unittest.TestCase):
         )
         self.assertEqual(self.dropped()[0]["run"], RUN_URL)
 
+    def test_a_pr_never_handed_over_goes_by_the_task_that_produced_it(self) -> None:
+        """`delegate --update` refuses a PR's id that was never handed over: the next step names the
+        delegated task whose work produced it, and its window; the PR's own id only when there is none."""
+        with at(CREATED):
+            run("upsert", OTHER_PR, "--kind", "my-pr", "--title", "rounding", "--url", OTHER_URL)
+        command = f"gh pr merge {OTHER_URL} --squash"
+        self.merge_run(MERGE_RUN, OTHER_PR, command)
+        gh = FakeGh({OTHER_URL: pr("CONFLICTING", "DIRTY", number=103)})
+        [alone] = self.watch(gh, OTHER_PR, dry_run=True)
+        self.assertIn(f"{OTHER_PR} [awaiting-review]: left the merge queue", alone)
+        self.assertIn(f"bosun delegate --update '{OTHER_PR}' to its repo window", alone)
+        with at(CREATED):
+            task = run(
+                "spawn", "--title", "rounding", "--ask", "fix it", "--via", "user: fix it"
+            ).splitlines()[0]
+            run("link", task, "produces", OTHER_PR)
+            run("transition", task, "accepted", "--note", "go", "--evidence", "user: fix it")
+            run("record-delegation", task, "--window", "rounding", "--task", "new-work")
+        [line] = self.watch(gh, OTHER_PR)
+        self.assertIn(
+            f"{OTHER_PR} [awaiting-review] (held by rounding through {task}): left the merge queue", line
+        )
+        self.assertIn(f"bosun delegate --update '{task}' to rounding to merge main", line)
+        self.assertIn(
+            f"bosun ledger propose '{OTHER_PR}' --run '{command}'", line
+        )  # the merge stays the PR's
+        self.assertNotIn(f"--update '{OTHER_PR}'", line)
+        [event] = self.queued()
+        self.assertEqual((event.item, event.window), (OTHER_PR, "rounding"))
+        with ledger.locked_ledger(write=False) as book:
+            watched = queue_watch.watched(book["items"][OTHER_PR], [OTHER_PR], book["items"])
+        assert watched is not None
+        failed = queue_watch.next_step(
+            queue_watch.Drop(watched, queue_watch.FAILED_RUN, RUN_URL, "main", False)
+        )
+        self.assertIn(f"read the failed run, then bosun delegate --update '{task}' to rounding", failed)
+
     def test_a_queue_run_no_runner_picked_up_is_an_infrastructure_drop(self) -> None:
         runs = [group_run("2026-01-05T10:05:00Z", "failure")]
         lines = self.watch(FakeGh({PR_URL: pr()}, runs, jobs={"1": NO_RUNNER}))
