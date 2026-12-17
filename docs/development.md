@@ -26,6 +26,12 @@ waits for them; CI's `lint` job runs every hook to the end, so it reports every 
 - **Tests:** the unit tests the change can reach. Pushes also run the smoke sections the change can reach
   ([Running the tests](#running-the-tests)).
 
+One check comes earlier for a Claude Code window started in this checkout: the repository's `.claude/settings.json`
+runs `tools/edit_lint_hook.py` after every Edit, Write or MultiEdit, which checks a Python file just edited for lines
+over the 110-character limit (`ruff check --select E501`, under the `pyproject.toml` of the file's own checkout or
+worktree) and tells the window the lines at once, so a long comment, docstring or test string is wrapped as it is
+written rather than at the commit. A file outside such a project, or a ruff that cannot run, passes in silence.
+
 The forbidden-terms check (`tools/forbidden_terms.py`) refuses staged files and commit messages that contain a term
 from `~/.config/bosun/forbidden-terms.txt` (one case-insensitive regex per line, `#` comments): a list you keep
 outside the repo of names that must never be committed, such as your organization, products, repos, colleagues,
