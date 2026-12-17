@@ -84,12 +84,24 @@ def pr_url(item: dict[str, Any]) -> str:
     return str(item.get("url") or approvals.pr_url(str(item["id"])))
 
 
-def reference_time(item: dict[str, Any]) -> str:
-    """Reviews after this are new to the item's window (see the module docstring)."""
+def reference_time(item: dict[str, Any], holder: dict[str, Any] | None = None) -> str:
+    """Reviews after this are new to the item's window (see the module docstring). <holder>: the item an
+    update about it goes to (ledger.update_holder), whose hand-overs (and reports) count too: the task that
+    produced a PR never handed over itself, where the update its review asked for is recorded."""
     counted = ledger.HANDOVER_EVENTS if item.get("state") == ADDRESSING else (*ledger.HANDOVER_EVENTS, REPORT)
-    times = [str(item.get("created_at") or "")]
-    times += [str(h["at"]) for h in item.get("history") or [] if h.get("event") in counted and h.get("at")]
+    histories = [item] if holder is None or holder is item else [item, holder]
+    times = [str(item.get("created_at") or ""), *event_times(histories, counted)]
     return max((t for t in times if t), key=pr_threads.parse_time, default=EPOCH)
+
+
+def event_times(items: list[dict[str, Any]], events: tuple[str, ...]) -> list[str]:
+    """When each of <events> happened in the histories of <items>."""
+    return [
+        str(h["at"])
+        for one in items
+        for h in one.get("history") or []
+        if h.get("event") in events and h.get("at")
+    ]
 
 
 def recorded(item: dict[str, Any]) -> set[str]:
@@ -111,7 +123,8 @@ def findings(
     """The reviews to raise on <item>, oldest first. <items>: the ledger's, where the task that produced the
     PR may be (an update goes to its window when the PR was never handed over); only <item> when not given."""
     known = recorded(item)
-    window, holder = ledger.held_where(item, items)
+    holder = ledger.update_holder(item, {item["id"]: item} if items is None else items)
+    window = str((holder.get("delegation") or {}).get("window") or "")
     waiting = len(pr_threads.awaiting(pr))
     return [
         Finding(
@@ -123,9 +136,9 @@ def findings(
             window,
             waiting,
             r.url not in known,
-            holder,
+            holder["id"],
         )
-        for r in pr_threads.reviews_after(pr, reference_time(item))
+        for r in pr_threads.reviews_after(pr, reference_time(item, holder))
         if r.state in RAISED_STATES
     ]
 

@@ -730,8 +730,17 @@ class UpdateTest(unittest.TestCase):
         window, text = send.call_args.args
         self.assertEqual(window, "exports")
         self.assertTrue(text.startswith(f"Update to ledger item {task} "))
-        self.assertEqual(ledger.call_args.args, ("record-update", task, "--text", "merge main"))
+        about = f"About slack:C1/1, which {task} produced:\n\nmerge main"
+        self.assertIn(about, text)
+        self.assertEqual(ledger.call_args.args, ("record-update", task, "--text", about))
         self.assertIn(f"slack:C1/1 was never handed over; the update goes to {task}", err.getvalue())
+
+    def test_a_move_does_not_follow_the_produces_link(self) -> None:
+        refused = completed(1, stderr="ledger: slack:C1/1 was never handed to a repo session\n")
+        ledger = self.ledger_answers(refused)
+        with self.assertRaisesRegex(delegate.DelegateError, "never handed"):
+            self.update(["--details", "x", "--window", "other"], ledger)
+        self.assertEqual(ledger.call_args_list[0].args, ("delegation", "slack:C1/1"))
 
     def test_an_attachment_goes_to_the_items_window_and_into_the_update(self) -> None:
         ledger = self.ledger_answers(completed(stdout=json.dumps(DELEGATION)))

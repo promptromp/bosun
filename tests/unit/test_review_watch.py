@@ -281,6 +281,9 @@ class ReviewWatchTest(unittest.TestCase):
         self.assertNotIn(f"--update '{OTHER_PR}'", line)
         (event,) = self.queued()
         self.assertEqual((event.item, event.window), (OTHER_PR, "rounding"))
+        with at("2026-01-05T10:30:00+00:00"):  # the hint followed: the update is recorded on the task
+            run("record-update", task, "--text", "the threads of round 2")
+        self.assertEqual(review_watch.watch([OTHER_PR], False, fetch), ["no new reviews on 1 PR(s)"])
 
     def test_the_recorded_review_does_not_end_the_hand_over(self) -> None:
         self.watch(pull(ROUND_2))
