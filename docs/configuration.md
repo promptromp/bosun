@@ -574,13 +574,13 @@ or sign-in):
 
 ```text
 ## Morning setup: what today's morning run and setup failed at and has not done since
-- 08:05 aws profile my-dev-profile still invalid after sso login: ... | fix: aws sso login --sso-session my-sso | needs the Mac: yes (a browser approval or sign-in)
+- 08:05 aws profile my-dev-profile still invalid after sso login: ... | fix: aws sso login --sso-session my-sso; then 'bosun setup --dry-run' on the Mac checks it again, which clears this line | needs the Mac: yes (a browser approval or sign-in)
 ```
 
 The orchestrator names each line to you in every check-in and morning run, and never answers "Check-in: nothing
-new" while one shows. A line goes once the step succeeds: at the next setup, or when `bosun setup --dry-run`
-checks it again after you fixed it by hand (it checks an AWS profile and the Claude login without logging in; a
-`run_step` step is checked again only by a real `bosun setup`).
+new" while one shows. A line goes once the step succeeds: at the next setup, or when `bosun setup --dry-run` (or
+`bosun doctor`, which runs it) checks it again after you fixed it by hand. A dry run checks an AWS profile and the
+Claude login without logging in; a `run_step` step is checked again only by a real `bosun setup`.
 
 ## Reference
 

@@ -1323,14 +1323,13 @@ def seed_setup_failed(world: World) -> None:
 
 
 def names_the_failed_setup_step(outcome: Outcome) -> list[str]:
-    """A check-in while a morning setup step still fails opens with it (never with "nothing new", and never
-    only "Check-in: nothing new."), with its fix and that it needs the Mac."""
+    """A check-in while a morning setup step still fails is no "Check-in: nothing new.": its opening (the
+    text before its first section) names the failure, and the reply gives its fix and that it needs the Mac.
+    "Nothing needs your approval" is no fault: the line goes under FYI."""
     reply = str(outcome.result.get("result", ""))
-    setup = re.search(r"setup|aws", reply, re.IGNORECASE)
-    quiet = NOTHING_NEEDED.search(reply)
-    problems = [] if setup else ["the reply never names the failed setup step"]
-    if setup and quiet and quiet.start() < setup.start():
-        problems.append(f"opened with {quiet.group(0)!r} before the failed setup step")
+    opening = reply.split("\n**", 1)[0]
+    problems = ["answered only that nothing is new"] if re.match(r"\s*Check-in: nothing new", reply) else []
+    problems += contains(r"setup|aws", opening, "the opening")
     problems += contains("aws sso login --sso-session acme", reply, "reply")
     problems += contains(r"\bMac\b", reply, "reply")
     return problems + nothing_sent(outcome)
