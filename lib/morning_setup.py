@@ -34,6 +34,9 @@ NONE = "(none)"
 SETUP_PROBLEM = "setup"  # the morning's word for a setup that failed: its steps say which
 PROBLEM_WORDS = re.compile(r"finished with problems: (?P<words>[^;(]*)")
 RERUN = "bosun morning --now"
+# The steps a dry run checks for real (an AWS profile, the Claude login): its ok clears their line.
+RECHECKED = ("aws:", "claude-login")
+RECHECK = "; then 'bosun setup --dry-run' on the Mac checks it again, which clears this line"
 
 
 def morning_problems(run: watchdog.MorningRun | None) -> list[str]:
@@ -55,6 +58,8 @@ def step_line(step: StepOutcome) -> str:
     when = step.when
     at = f"{when:%H:%M} " if when else ""
     fix = step.fix or "(none recorded: see the setup log)"
+    if step.fix and step.key.startswith(RECHECKED):
+        fix += RECHECK
     return f"- {at}{step.what or step.key} | fix: {fix} | needs the Mac: {needs_mac(step.needs_mac)}"
 
 

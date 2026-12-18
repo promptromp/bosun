@@ -50,8 +50,9 @@ class SectionTest(unittest.TestCase):
             [
                 (
                     "- 08:05 aws profile acme-dev still invalid after sso login: no browser approval within"
-                    " 300s | fix: aws sso login --sso-session acme | needs the Mac: yes (a browser approval"
-                    " or sign-in)"
+                    " 300s | fix: aws sso login --sso-session acme; then 'bosun setup --dry-run' on the Mac"
+                    " checks it again, which clears this line | needs the Mac: yes (a browser approval or"
+                    " sign-in)"
                 )
             ],
         )

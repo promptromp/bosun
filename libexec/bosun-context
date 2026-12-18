@@ -39,7 +39,7 @@ echo "## Now"
 date '+%F %T %Z (%A)'
 echo
 echo "## Morning setup: what today's morning run and setup failed at and has not done since"
-echo "(Each line is pending until it is gone: name it to me in every check-in and morning run, with its fix and whether it needs the Mac itself. A step fixed by hand stays listed until setup checks it again: say that 'bosun setup --dry-run' on the Mac does, without logging in, for an AWS profile or the Claude login.)"
+echo "(Each line is pending until it is gone: name it to me in every check-in and morning run, with its fix and whether it needs the Mac itself. A step fixed by hand stays listed until setup checks it again, as its fix says.)"
 python3 "$BOSUN_ROOT/lib/morning_setup.py" --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" \
   --log-dir "$BOSUN_LOG_DIR" --days "$BOSUN_DAYS" --start "$BOSUN_START_TIME" --until "$BOSUN_AWAKE_UNTIL" ||
   echo "(could not read it)"
