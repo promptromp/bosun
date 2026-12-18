@@ -4876,7 +4876,7 @@ check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".st
 check "nothing waits afterwards" contains "$(WTPS apply)" "no offer waits"
 rm "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 
-section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,lib/setup-helpers.sh,examples/generic/setup.sh'
+section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,libexec/bosun-context,lib/setup-helpers.sh,lib/setup_steps.py,lib/morning_setup.py,examples/generic/setup.sh'
 SETUP_CFG="$WORK/setup-config"
 mkdir -p "$SETUP_CFG"
 cp "$BOSUN_CONFIG_DIR/sessions.yml" "$SETUP_CFG/"
@@ -4974,12 +4974,22 @@ check "a login that may wait on the browser says so first, for the morning to st
 check "... and once it ended nothing waits (once: the next profile does not log in)" bash -c '[ -f "$1" ] && [ ! -s "$1" ]' _ "$WORK/sso-waits"
 check "a session whose login failed is not logged in again for its next profile" bash -c '[ "$2" = 1 ] && grep -q "FAIL: aws profile books-prod: its SSO session corp still needs a login (see above); run: aws sso login --sso-session corp" <<<"$1"' _ "$out" "$(logins)"
 check "... the failure says what to run" contains "$out" "no browser approval within 60s. Run: aws sso login --sso-session corp"
+ctx="$(BOSUN_CONFIG_DIR="$SSO_CFG" "$BOSUN" context 2>&1)"
+check "context lists the failed login under Morning setup, with its fix and that it needs the Mac" contains "$ctx" "aws profile books-dev still invalid after sso login: no browser approval within 60s. Run: aws sso login --sso-session corp | fix: aws sso login --sso-session corp; then 'bosun setup --dry-run' on the Mac checks it again, which clears this line | needs the Mac: yes"
+# The login made by hand (the stand-in's file), then a dry run's check: it clears the line, as the fix says.
+touch "$WORK/aws.corp-login"
+SSO --dry-run >/dev/null
+ctx="$(BOSUN_CONFIG_DIR="$SSO_CFG" "$BOSUN" context 2>&1)"
+check "... a login made by hand, once a dry run checked it, leaves the list" bash -c 'grep -q "^## Morning setup" <<<"$1" && ! grep -q "aws profile books-" <<<"$1"' _ "$ctx"
+rm -f "$WORK/aws.corp-login"
 : >"$WORK/aws.log"
 sso_alerts="$(cat "$BOSUN_LOG_DIR"/setup-*.log 2>/dev/null | grep -c "alerting you")"
 out="$(FAKE_SSO_WAIT=alert FAKE_SSO_ALERTS_BEFORE="$sso_alerts" BOSUN_AWS_SSO_ALERT_AFTER=1 SSO)"
 check "a login still waiting for its browser approval alerts you" bash -c 'grep -q "still waits for a browser approval after 1s; alerting you" <<<"$1" && grep -q "alert (notification only; BOSUN_ALERT_SLACK_USER is empty): AWS SSO login for SSO session corp waits for your approval" <<<"$1"' _ "$out"
 out="$(FAKE_SSO_APPROVE=1 BOSUN_AWS_SSO_ALERT_AFTER=60 SSO)"
 check "... but a login the browser approves at once does not" bash -c '! grep -q "alerting you" <<<"$1"' _ "$out"
+ctx="$(BOSUN_CONFIG_DIR="$SSO_CFG" "$BOSUN" context 2>&1)"
+check "... and once a later run logged in, context no longer lists it" bash -c 'grep -q "^## Morning setup" <<<"$1" && ! grep -q "aws profile books-" <<<"$1"' _ "$ctx"
 rm -f "$WORK/aws.corp-login"
 LOGIN_CFG="$WORK/login-config"
 mkdir -p "$LOGIN_CFG"

@@ -8,7 +8,9 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
 
 1. `bosun ledger mark-run $ARGUMENTS`. It prints when this kind of run last happened and the
    `scan from` time.
-2. `bosun context`. It shows config (scan lookback, nudge rules, my GitHub login), tmux windows
+2. `bosun context`. It shows what today's morning run and setup failed at and has not done since (its
+   **Morning setup** section: while it shows a line, open the report with it and list each line under
+   **FYI**, with its fix and whether it needs the Mac itself, in every run), config (scan lookback, nudge rules, my GitHub login), tmux windows
    with Claude status, the `owner/repo` -> directory map, open ledger items and pending proposals,
    what waits on me as my phone shows it (every proposal and open decision there, each under **Needs
    your approval**, and what the ledger holds that the phone leaves out, with why), and the end of the
@@ -321,4 +323,4 @@ list`), from `bosun ledger summary --ws '<ws>' --since <the previous Monday> --m
 it as a draft under **Needs your approval** (record a proposal with the exact Slack call if I
 should post it). In `check-in` mode,
 if nothing changed and nothing is pending (no proposal I have not answered, no idle window whose last
-reply waits on me), reply only: "Check-in: nothing new."
+reply waits on me, and `bosun context`'s **Morning setup** shows `(none)`), reply only: "Check-in: nothing new."

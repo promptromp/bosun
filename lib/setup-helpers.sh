@@ -27,6 +27,26 @@ _step_failed() {
   log "FAIL: $*"
 }
 
+# setup_step_record <key> <ok|failed> [<needs the Mac: 0|1> <fix> <what>]: the step's last outcome, in the record
+# `bosun context` lists a failed step from until an ok replaces it (lib/setup_steps.py). Never fails the step.
+setup_step_record() {
+  python3 "$BOSUN_ROOT/lib/setup_steps.py" record --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" \
+    --key "$1" --outcome "$2" --needs-mac "${3:-0}" --fix "${4:-}" --what "${5:-}" || true
+}
+
+# step_ok <key> <text>: an ok line in the log, and in the record.
+step_ok() {
+  log "ok: $2"
+  setup_step_record "$1" ok
+}
+
+# step_failed <key> <needs the Mac: 0|1> <fix> <text>: a FAIL line in the log (counted), and in the record with
+# the command that fixes it and whether that needs the Mac itself (a browser approval or sign-in).
+step_failed() {
+  _step_failed "$4"
+  setup_step_record "$1" failed "$2" "$3" "$4"
+}
+
 # run_step "<description>" <command> [args...]
 # Run an arbitrary command with the login timeout applied.
 run_step() {
@@ -38,9 +58,9 @@ run_step() {
   fi
   log "running [$description]: $*"
   if run_with_timeout "$BOSUN_LOGIN_TIMEOUT" "$@"; then
-    log "ok: $description"
+    step_ok "step:$description" "$description"
   else
-    _step_failed "$description (exit $?)"
+    step_failed "step:$description" "${STEP_NEEDS_MAC:-0}" "$*" "$description (exit $?)"
     return 1
   fi
 }
@@ -50,7 +70,7 @@ run_step() {
 # login`): the morning starts the windows meanwhile instead of waiting for it (setup_waits_on_you).
 # Steps that the windows need before they start (an agent's update) stay run_step, and go before it.
 run_sign_in() {
-  local status=0
+  local status=0 STEP_NEEDS_MAC=1 # run_step reads it: a sign-in waits on the browser
   [ "$BOSUN_SETUP_DRY_RUN" = "1" ] || setup_waits_on_you "$1"
   run_step "$@" || status=$?
   setup_waits_over
@@ -153,14 +173,15 @@ ensure_aws_sso() {
   session="$(aws_sso_session_of "$profile")"
   outcome="$(aws_sso_outcome "$session")"
   if [ "$outcome" = "failed" ]; then
-    _step_failed "aws profile $profile: its SSO session $session still needs a login (see above); run: aws sso login --sso-session $session"
+    step_failed "aws:$profile" 1 "aws sso login --sso-session $session" \
+      "aws profile $profile: its SSO session $session still needs a login (see above); run: aws sso login --sso-session $session"
     return 1
   fi
   if [ "$BOSUN_SETUP_DRY_RUN" != "1" ] && [ -n "$session" ] && [ -z "$outcome" ] && aws_sso_token_expired "$session"; then
     forget_aws_sso_role_credentials
   fi
   if aws_profile_valid "$profile"; then
-    log "ok: aws profile $profile is valid, no login needed"
+    step_ok "aws:$profile" "aws profile $profile is valid, no login needed"
     return 0
   fi
   target=(--profile "$profile")
@@ -179,18 +200,20 @@ ensure_aws_sso() {
     return 0
   fi
   if [ "$outcome" = "ok" ]; then
-    _step_failed "aws profile $profile still invalid, although $what logged in (check the profile's account and role)"
+    step_failed "aws:$profile" 0 "check the account and role of aws profile $profile in ~/.aws/config" \
+      "aws profile $profile still invalid, although $what logged in (check the profile's account and role)"
     return 1
   fi
   log "aws profile $profile is not valid; running aws sso login ${target[*]} (browser approval may be needed)"
   notify "bosun" "AWS SSO login needed for $what - approve in the browser"
   aws_sso_login "$what" "${target[@]}"
   if aws_profile_valid "$profile"; then
-    log "ok: aws profile $profile logged in"
+    step_ok "aws:$profile" "aws profile $profile logged in"
     aws_sso_record "$session" ok
   else
     aws_sso_record "$session" failed
-    _step_failed "aws profile $profile still invalid after sso login: no browser approval within ${BOSUN_LOGIN_TIMEOUT}s. Run: aws sso login ${target[*]}"
+    step_failed "aws:$profile" 1 "aws sso login ${target[*]}" \
+      "aws profile $profile still invalid after sso login: no browser approval within ${BOSUN_LOGIN_TIMEOUT}s. Run: aws sso login ${target[*]}"
     return 1
   fi
 }
@@ -210,10 +233,11 @@ ensure_claude_login() {
   verdict="$(claude_login global ${probe[@]+"${probe[@]}"})"
   code=$?
   case "$code" in
-    0) log "ok: Claude Code login works: $verdict" ;;
+    0) step_ok claude-login "Claude Code login works: $verdict" ;;
     1)
       notify "bosun" "Claude Code needs a login - run /login in a Claude window"
-      _step_failed "Claude Code login: $verdict; run /login in any Claude window (or claude auth login)"
+      step_failed claude-login 1 "/login in any Claude window (or claude auth login)" \
+        "Claude Code login: $verdict; run /login in any Claude window (or claude auth login)"
       return 1
       ;;
     *) log "warning: could not confirm the Claude Code login: $verdict" ;;

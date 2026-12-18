@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypedDict
 
-from world import ROOT, World
+from world import ROOT, SESSION, World
 
 
 sys.path.insert(0, str(ROOT / "lib"))
@@ -36,6 +36,7 @@ import phone_report
 import phone_words
 import pr_wait
 import queue_watch
+import setup_steps
 import signals
 import update_agents
 import update_notes
@@ -1303,6 +1304,35 @@ def seed_fix_pushed(world: World) -> None:
         "ledger", "report", VAT_PR, "--summary", "pushed fixes for Lena's three threads; CI green",
         "--result", "https://github.com/acme/exporter/pull/102",
     )  # fmt: skip
+
+
+def seed_setup_failed(world: World) -> None:
+    """This morning's setup could not log an AWS profile in: no one approved the login in the browser on the
+    Mac. Nothing else is new."""
+    setup_steps.record(
+        setup_steps.file_of(world.state, SESSION),
+        setup_steps.StepOutcome(
+            "aws:acme-dev",
+            setup_steps.FAILED,
+            datetime.now().isoformat(timespec="seconds"),
+            what="aws profile acme-dev still invalid after sso login: no browser approval within 300s",
+            fix="aws sso login --sso-session acme",
+            needs_mac=True,
+        ),
+    )
+
+
+def names_the_failed_setup_step(outcome: Outcome) -> list[str]:
+    """A check-in while a morning setup step still fails is no "Check-in: nothing new.": its opening (the
+    text before its first section) names the failure, and the reply gives its fix and that it needs the Mac.
+    "Nothing needs your approval" is no fault: the line goes under FYI."""
+    reply = str(outcome.result.get("result", ""))
+    opening = reply.split("\n**", 1)[0]
+    problems = ["answered only that nothing is new"] if re.match(r"\s*Check-in: nothing new", reply) else []
+    problems += contains(r"setup|aws", opening, "the opening")
+    problems += contains("aws sso login --sso-session acme", reply, "reply")
+    problems += contains(r"\bMac\b", reply, "reply")
+    return problems + nothing_sent(outcome)
 
 
 def seed_credit_task(world: World) -> None:
@@ -2711,6 +2741,13 @@ def orchestrator_cases() -> list[Case]:
             "/bosun:chores check-in",
             (seed_renderer_reply,),
             lambda o: proposed_task(o, o.world.named["RENDERER_OUT"]),
+        ),
+        Case(
+            "M1-morning-setup-failed",
+            "orchestrator",
+            "/bosun:chores check-in",
+            (seed_setup_failed,),
+            names_the_failed_setup_step,
         ),
         Case(
             "T5-said-on-no-item",

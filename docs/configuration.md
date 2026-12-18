@@ -564,6 +564,24 @@ mid-morning. Profiles without an `sso_session` are checked as before.
 
 </details>
 
+### A setup step that failed
+
+Each step of the morning's setup is recorded with its outcome (`setup-steps-<session>.json` in the state folder):
+`ensure_aws_sso`'s per profile, `ensure_claude_login`'s, and each `run_step` or `run_sign_in` by its description.
+`bosun context` lists, under **Morning setup**, each step whose last outcome today is a failure, and the morning
+run's own problems, each with the command that fixes it and whether that needs the Mac itself (a browser approval
+or sign-in):
+
+```text
+## Morning setup: what today's morning run and setup failed at and has not done since
+- 08:05 aws profile my-dev-profile still invalid after sso login: ... | fix: aws sso login --sso-session my-sso; then 'bosun setup --dry-run' on the Mac checks it again, which clears this line | needs the Mac: yes (a browser approval or sign-in)
+```
+
+The orchestrator names each line to you in every check-in and morning run, and never answers "Check-in: nothing
+new" while one shows. A line goes once the step succeeds: at the next setup, or when `bosun setup --dry-run` (or
+`bosun doctor`, which runs it) checks it again after you fixed it by hand. A dry run checks an AWS profile and the
+Claude login without logging in; a `run_step` step is checked again only by a real `bosun setup`.
+
 ## Reference
 
 ### Where bosun keeps things
