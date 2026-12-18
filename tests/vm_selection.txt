@@ -146,6 +146,7 @@ none lib/repo_mask.py
 none libexec/bosun-attach
 none libexec/bosun-chores
 none libexec/bosun-context
+none lib/morning_setup.py
 none libexec/bosun-impact
 none libexec/bosun-my-prs
 none libexec/bosun-orphans

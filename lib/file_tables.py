@@ -113,6 +113,8 @@ STATE_FILES = (
     ("keep-awake-*.json", WORKING),  # when the hold ends, and its pid (bosun status --json)
     (".keep-awake-*.json.*", WORKING),  # what writing it left, cut short
     ("setup-waits-*.txt", WORKING),  # a sign-in the morning's setup waits for you on (bosun status --json)
+    ("setup-steps-*.json", WORKING),  # each setup step's last outcome (lib/setup_steps.py; bosun context)
+    (".setup-steps-*.json.*", WORKING),  # what writing it left, cut short
     # what each window was launched with (lib/launch_record.py), and a launch's last error (<window>.error)
     ("launches", WORKING),
     ("logs", WORKING),

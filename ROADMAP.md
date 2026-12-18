@@ -252,6 +252,13 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
+**Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
+day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
+(learn:2026-12-17/kxjkpk). Now the setup helpers record each step's last outcome (`lib/setup_steps.py`),
+`bosun context` lists under **Morning setup** each step failed today and not succeeded since, and the morning run's
+own problems, with the fix and whether it needs the Mac (`lib/morning_setup.py`), and the chores count a line
+there as pending.
+
 **Done (2026-12-16): a merged PR names the task it settles.** A task stayed `delegated` for 12 hours after its
 PR merged, until a `ledger-stuck` alert, though the policy says to settle it in the same turn. Now `bosun ledger
 transition '<mypr id>' merged` prints, for each delegated task that produced the PR and has nothing it produced

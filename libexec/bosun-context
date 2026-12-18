@@ -1,7 +1,8 @@
 #!/bin/bash
 # Usage: bosun context
 #
-# Print what the orchestrator needs at the start of a chores run: the time, chores config, my GitHub login,
+# Print what the orchestrator needs at the start of a chores run: the time, what today's morning setup failed at
+# and has not done since (each with its fix and whether that needs the Mac itself), chores config, my GitHub login,
 # tmux windows with each one's agent and status, the owner/repo -> directory map (limited to
 # BOSUN_REPO_MASK), the open ledger items with pending proposals, what waits on me as my phone shows it
 # (bosun phone waiting), the windows waiting at a permission prompt or question (bosun phone asks), and the end of the
@@ -36,6 +37,12 @@ esac
 
 echo "## Now"
 date '+%F %T %Z (%A)'
+echo
+echo "## Morning setup: what today's morning run and setup failed at and has not done since"
+echo "(Each line is pending until it is gone: name it to me in every check-in and morning run, with its fix and whether it needs the Mac itself. A step fixed by hand stays listed until setup checks it again: say that 'bosun setup --dry-run' on the Mac does, without logging in, for an AWS profile or the Claude login.)"
+python3 "$BOSUN_ROOT/lib/morning_setup.py" --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" \
+  --log-dir "$BOSUN_LOG_DIR" --days "$BOSUN_DAYS" --start "$BOSUN_START_TIME" --until "$BOSUN_AWAKE_UNTIL" ||
+  echo "(could not read it)"
 echo
 echo "## Chores config"
 echo "- slack_lookback_hours: $BOSUN_SLACK_LOOKBACK_HOURS (max $BOSUN_SLACK_MAX_LOOKBACK_HOURS; 'bosun ledger mark-run' prints the scan start)"
