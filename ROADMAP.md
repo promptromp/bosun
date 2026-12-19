@@ -258,6 +258,14 @@ ten check-ins, and a `ledger-stuck` alert, before anyone settled the task (learn
 that the `ledger-stuck` check finds, with the report's time and `bosun ledger reports --since` (`lib/stuck_items.py`,
 over the watchdog's own `stuck_candidates`), and the chores act on each line and count it as pending.
 
+**Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
+window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the
+Mac, those helpers leave the pane's shell at once (launchd adopts them), and on the mornings before the same restarts
+waited about a second. That morning the windows' shells were still in their startup files: the orchestrator's own
+launch shell had hung there for hours, and all of them got past them in the same second. A hung startup file is a
+command running, so the refusal stands; its log lines now say which process it was, its pid and how long it ran.
+Open: whether a restart's shell stuck in its startup files should get the `stalled-start` alert.
+
 **Done (2026-12-19): worktrees that are done can go without a question.** With `BOSUN_WORKTREE_PRUNE_AUTO=1` (off by
 default) the morning run removes the worktrees `bosun worktrees` finds done, by the same rules and the same check just
 before each, instead of recording the decision, and logs each one it removed or kept; an offer still open then is
