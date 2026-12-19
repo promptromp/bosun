@@ -692,8 +692,8 @@ def restart_finding(ctx: Context, window: WindowFact) -> Finding | None:
         f"bosun restarted the {window.name} window {int(waited // SECONDS_PER_MINUTE)} min ago, but its "
         "shell was still running a command after the agent stopped, most likely your startup files (a "
         "question, or a command that hangs), and no agent has started there since. Look in the window "
-        f"({attach_hint(window.name)}); once its shell is free, bosun refresh {shlex.quote(window.name)} "
-        "starts it."
+        f"({attach_hint(window.name)}); once its shell is free, "
+        f"bosun send --start {shlex.quote(window.name)} starts it."
     )
     return Finding(f"stalled-start:{window.name}:restart:{pane}:{int(at)}", message, window=window.name)
 

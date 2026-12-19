@@ -23,6 +23,8 @@
 #                                 check-in loop hands them to, to start again.
 #   otherwise                  -> send the drain prompt (idle and up to date, idle too briefly
 #                                 to restart, or "shell": turn over, background shell running)
+# A restart whose pane's shell still runs a command once the agent stopped (its startup files) starts nothing, and
+# leaves a mark for the watchdog's stalled-start, which names the window after 5 minutes with no agent there.
 # A restart (or a fresh conversation) waits, as `send` does, while someone is typing in the window:
 # typed within BOSUN_SEND_TYPING_MINUTES, or unsent text in its input box.
 #

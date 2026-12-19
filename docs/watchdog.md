@@ -79,8 +79,8 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   starts it again only once the window's shell is free. When the shell still runs a command after the settle time
   (most likely its startup files, which hang or ask something), the restart starts nothing and leaves a mark
   (`launches/<session>/<window>.restart-blocked` in the state folder). Five minutes later with still no agent there,
-  this alert names the window. Once the shell is free, `bosun refresh <window>` starts it, and any launch in the
-  window clears the mark.
+  this alert names the window. Once the shell is free, `bosun send --start <window>` starts it, and any launch in
+  the window clears the mark.
 - **`waiting`**: any Claude window, the orchestrator or a repo window, with what it was asked when a hook signal says
   ([signals](design/signals.md)). The check-in loop runs this check itself (`bosun watchdog --only waiting`, the same
   state) until the watchdog's job is installed, then leaves it to the job.

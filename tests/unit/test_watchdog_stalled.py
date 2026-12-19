@@ -113,7 +113,7 @@ class RestartBlockedTest(unittest.TestCase):
         self.assertIn("bosun restarted the api window 6 min ago", finding.message)
         self.assertIn("startup files", finding.message)
         self.assertIn("(bosun attach api)", finding.message)
-        self.assertIn("bosun refresh api starts it", finding.message)
+        self.assertIn("bosun send --start api starts it", finding.message)
 
     def test_it_waits_as_long_as_any_start(self) -> None:
         self.at = NOW.timestamp() - 60

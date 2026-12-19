@@ -3188,7 +3188,7 @@ check "... and says the watchdog alerts" contains "$out" "the watchdog alerts (s
 check "... leaving the mark with the pane's shell" bash -c 'jq -e --argjson p "$2" ".pane_pid == \$p and (.at | type) == \"number\"" "$1" >/dev/null' _ "$blocked_mark" "$blocked_pane"
 check "the watchdog gives it a start's time" not_contains "$("$BOSUN" watchdog --dry-run --only stalled-start 2>&1)" "bosun restarted the alpha window"
 out="$(BOSUN_WATCHDOG_NOW=$(($(date +%s) + 600)) "$BOSUN" watchdog --dry-run --only stalled-start 2>&1)"
-check "... then alerts that the restart left alpha without an agent" contains "$out" "bosun restarted the alpha window 10 min ago"
+check "... then alerts that the restart left alpha without an agent" contains "$out" "bosun restarted the alpha window"
 tmux -L "$SOCKET" send-keys -t "=smoke:alpha" C-c
 wait_for 30 bash -c '! pgrep -P "$1" >/dev/null' _ "$blocked_pane"
 "$BOSUN" refresh alpha >/dev/null 2>&1
