@@ -203,7 +203,7 @@ window on its own.
 |---|---|
 | Its folder is gone (moved or deleted) | Skips it, as `bosun start` does, and says so in the log, which the watchdog alerts on. It never opens the window in another folder |
 | Missing | Creates it and starts its agent |
-| Agent not running | Starts it again in the window's folder, resuming its session |
+| Agent not running | Starts it again in the window's folder, resuming its session. Helpers your shell's startup files forked off and left under the pane's shell (a prompt theme's git-status daemon) are no command: it stops them and starts the agent. Only a command that really runs there (one you typed, or one in the foreground) makes it leave the window alone, with an ERROR in the log |
 | Still starting (its launch runs, but its agent has no session yet: a start a moment before, as when a second morning run follows the first) | Leaves it alone and says so: there is nothing to start again. One that stays so for 5 minutes is on a screen only you can answer, which the watchdog's `stalled-start` alert says |
 | Agent `busy` (in the middle of a turn) | Leaves it alone |
 | Agent `waiting` (at a permission prompt or a question to you, or at one of the agent's own screens: a dialog such as auto mode's setup, or folder trust or sign-in before its session) | Leaves it alone: a pasted Enter could answer it |

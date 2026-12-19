@@ -1090,7 +1090,8 @@ RELAUNCH_SETTLE_SECONDS="${BOSUN_RELAUNCH_SETTLE_SECONDS:-8}" # the variable is 
 # Replace the process in a window's pane with a fresh `bosun launch`, in <dir> (default: the
 # pane's current directory), with [model], [effort] and [harness] if given; with kind "checkin", the
 # check-in loop (build_launch_command). Refuses split windows and panes that run anything besides
-# their shell, so it never kills your work.
+# their shell, so it never kills your work; the helpers your startup files forked off are not a command
+# (lib/orphans.py's `commands`), and it stops them.
 relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [model] [effort] [harness]
   local window_id="$1" panes pane_id pane_pid children workdir
   panes="$(tmux_cmd list-panes -t "$window_id" -F '#{pane_id} #{pane_pid}')" || return 1
@@ -1099,11 +1100,13 @@ relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [mod
     return 1
   fi
   read -r pane_id pane_pid <<<"$panes"
-  # Right after Claude exits, the pane's shell restarts as a login shell and briefly runs helpers
-  # (prompt and git-status workers); give it a few seconds to settle before calling it busy, saying so once.
+  # Right after Claude exits, the pane's shell restarts as a login shell and reads your startup files. The
+  # helpers they fork off (a prompt theme's git-status daemon) stay under it for a while, and are no command:
+  # orphans' `commands` leaves them out. What else runs (a startup file's own command) gets a few seconds to
+  # end before the pane is called busy, saying so once.
   local deadline=$((SECONDS + RELAUNCH_SETTLE_SECONDS)) said=0
   while :; do
-    children="$(descendants "$pane_pid")" || {
+    children="$(orphans commands "$pane_pid")" || {
       log "$2: could not list the pane's processes; not replacing it"
       return 1
     }
