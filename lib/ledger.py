@@ -3593,13 +3593,15 @@ def cmd_decided(args: argparse.Namespace) -> str:
         raise LedgerError(why)
     with locked_ledger(write=True) as ledger:
         item = get_decision(ledger, args.id)
-        fields = {"answer": args.choice, "reply_ref": args.evidence, "replied_at": now()}
+        # The option itself when the answer names one, so whatever carries it out matches it.
+        choice = decisions.as_option(args.choice, item["fields"].get("options") or [])
+        fields = {"answer": choice, "reply_ref": args.evidence, "replied_at": now()}
         if item["state"] == decisions.DECIDED:
             item["fields"].update(fields)
-            record(item, "answer-updated", args.choice, evidence=args.evidence)
+            record(item, "answer-updated", choice, evidence=args.evidence)
             outcome = f"ok: answer on {args.id} updated"
         else:
-            outcome = transition_item(item, decisions.DECIDED, args.choice, args.evidence, fields)
+            outcome = transition_item(item, decisions.DECIDED, choice, args.evidence, fields)
         return f"{outcome}\n{handover_hint(ledger, item)}"
 
 

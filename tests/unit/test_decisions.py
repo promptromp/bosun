@@ -121,6 +121,26 @@ def test_a_changed_mind_before_the_handover_updates_the_answer(state: Path) -> N
     assert "answer on" in again and items(state)[decision_id]["fields"]["answer"] == OPTIONS[0]
 
 
+@pytest.mark.parametrize(
+    "choice", [f"{OPTIONS[1]} (recommended)", f"  {OPTIONS[1].upper()}  ", f"{OPTIONS[1]}  (Recommended)"]
+)
+def test_an_answer_copied_from_the_list_is_kept_as_its_option(state: Path, choice: str) -> None:
+    """sdrmtt: "Remove them (recommended)", copied from `ledger decisions`, was taken for my words, and the
+    answered worktree offer was dropped."""
+    decision_id = decide()
+    run("decided", decision_id, "--choice", choice, "--evidence", "user: the second, approved")
+    item = items(state)[decision_id]
+    assert item["fields"]["answer"] == OPTIONS[1]
+    assert item["history"][-1]["note"] == OPTIONS[1]
+
+
+def test_my_own_words_are_kept_as_said(state: Path) -> None:
+    decision_id = decide()
+    words = "6b, but (recommended) only for the export"
+    run("decided", decision_id, "--choice", words, "--evidence", "user: 6b, but only for the export")
+    assert items(state)[decision_id]["fields"]["answer"] == words
+
+
 @pytest.mark.parametrize("evidence", ["", "user:", "phone: rec-1", "the window said so"])
 def test_only_my_words_decide_it_in_chat(state: Path, evidence: str) -> None:
     decision_id = decide()

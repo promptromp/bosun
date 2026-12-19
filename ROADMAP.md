@@ -252,6 +252,11 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
+**Done (2026-12-19): an answer copied with "(recommended)" is the option.** `bosun ledger decided` keeps an answer
+that names an option (with the list's "(recommended)" mark, or another case or spacing) as the option itself, and the
+worktree offer's apply reads an older answer the same way; "Remove them (recommended)" had been taken for words, and an
+answered offer was dropped with nothing removed.
+
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
 (learn:2026-12-17/kxjkpk). Now the setup helpers record each step's last outcome (`lib/setup_steps.py`),

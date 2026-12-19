@@ -221,9 +221,11 @@ def answer_action(state: str, answer: str) -> str:
     if state == decisions.OPEN:
         return WAIT
     if state in (decisions.DECIDED, decisions.APPLIED):
-        if answer.strip() == REMOVE:
+        # As the option it names: one recorded before `ledger decided` did so kept "(recommended)".
+        chosen = decisions.as_option(answer, (REMOVE, KEEP))
+        if chosen == REMOVE:
             return DO_REMOVE
-        if answer.strip() == KEEP:
+        if chosen == KEEP:
             return DO_KEEP
     return FORGET
 
