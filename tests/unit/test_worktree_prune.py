@@ -120,6 +120,9 @@ class OfferTest(unittest.TestCase):
         self.assertEqual(wp.answer_action(decisions.APPLIED, wp.REMOVE), wp.DO_REMOVE)
         self.assertEqual(wp.answer_action(decisions.DECIDED, wp.KEEP), wp.DO_KEEP)
         self.assertEqual(wp.answer_action(decisions.DECIDED, "only the phone ones"), wp.FORGET)
+        # sdrmtt: an answer recorded with the list's mark, before `ledger decided` took the option itself
+        self.assertEqual(wp.answer_action(decisions.DECIDED, "Remove them (recommended)"), wp.DO_REMOVE)
+        self.assertEqual(wp.answer_action(decisions.DECIDED, "keep them for now"), wp.DO_KEEP)
         self.assertEqual(wp.answer_action(decisions.DROPPED, ""), wp.FORGET)
 
     def test_an_offered_worktree_goes_only_unchanged_and_still_removable(self) -> None:

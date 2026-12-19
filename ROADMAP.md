@@ -277,6 +277,12 @@ default) the morning run removes the worktrees `bosun worktrees` finds done, by 
 before each, instead of recording the decision, and logs each one it removed or kept; an offer still open then is
 dropped.
 
+**Done (2026-12-19): an answer copied with "(recommended)" is the option.** `bosun ledger decided` keeps an answer
+that names an option (with the list's "(recommended)" mark, or another case or spacing) as the option itself, and the
+worktree offer's apply reads an older answer the same way; "Remove them (recommended)" had been taken for words, and an
+answered offer was dropped with nothing removed. The next morning's offer carries out such a lost "Remove them" for the
+worktrees it named.
+
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
 (learn:2026-12-17/kxjkpk). Now the setup helpers record each step's last outcome (`lib/setup_steps.py`),
