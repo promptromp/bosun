@@ -252,6 +252,12 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
+**Done (2026-12-19): a restart that finds the shell still busy is a stalled start.** A refresh or an update stopped a
+window's agent and then found the pane's shell still running its startup files after the settle time. It started
+nothing, and nothing said so until someone looked. Now the restart leaves a mark
+(`launches/<session>/<window>.restart-blocked`), and the watchdog's `stalled-start` names the window once it has had
+no agent for 5 minutes. A launch there clears the mark.
+
 **Done (2026-12-19): a report nobody acted on stays in front of the check-ins.** A task's report sat for more than
 ten check-ins, and a `ledger-stuck` alert, before anyone settled the task (learn:2026-12-18/061btg). Now
 `bosun context` lists under **Stuck** each delegated item that reported since its last hand-over or state change, or
@@ -264,7 +270,7 @@ Mac, those helpers leave the pane's shell at once (launchd adopts them), and on 
 waited about a second. That morning the windows' shells were still in their startup files: the orchestrator's own
 launch shell had hung there for hours, and all of them got past them in the same second. A hung startup file is a
 command running, so the refusal stands; its log lines now say which process it was, its pid and how long it ran.
-Open: whether a restart's shell stuck in its startup files should get the `stalled-start` alert.
+It now gets the `stalled-start` alert (the entry above, a restart that finds the shell still busy).
 
 **Done (2026-12-19): worktrees that are done can go without a question.** With `BOSUN_WORKTREE_PRUNE_AUTO=1` (off by
 default) the morning run removes the worktrees `bosun worktrees` finds done, by the same rules and the same check just

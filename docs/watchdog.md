@@ -36,7 +36,7 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `session-missing` | After today's morning run, there is no tmux session, unless you ran `bosun stop` today or quit bosun | day |
 | `checkin-missing` | The session runs, but the `checkin` window is gone or not running the check-in loop | day |
 | `orchestrator-down` | After the morning run, the orchestrator's window is gone, or no Claude runs in it, for `BOSUN_WATCHDOG_ORCHESTRATOR_DOWN_MINUTES` (15) awake minutes; it restarts it once per outage | outage |
-| `stalled-start` | A window has been starting for 5 minutes: its agent is on a first-run, trust or similar screen only you can answer, or its shell is waiting at a question of your startup files | process (window and pid) |
+| `stalled-start` | A window has been starting for 5 minutes: its agent is on a first-run, trust or similar screen only you can answer, or its shell is waiting at a question of your startup files; or a restart (a refresh's or an update's) found the shell still running a command after the agent stopped, and no agent has started there for 5 minutes | process (window and pid) |
 | `waiting` | A Claude window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at a permission prompt or a question, or at a dialog of Claude Code's own (such as auto mode's setup), which the alert names as such | prompt (pid and status time) |
 | `log-errors` | New `ERROR` or `FAIL` lines in bosun's logs since the last look, mainly the check-in logs and `launchd.err`, grouped into one alert | batch of lines |
 | `ledger-stuck` | A ledger item has been `delegated` to a repo window for `BOSUN_WATCHDOG_DELEGATED_HOURS` (8) awake hours without a report or a new hand-over | item and delegation |
@@ -75,7 +75,12 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   can answer (`bosun attach <window>` opens it); or its shell never got as far as starting the agent, because your
   shell's startup files wait for an answer (an update question, zsh's insecure directories; bosun turns oh-my-zsh's
   update question off in its windows). Don't just press Return: on several of Claude Code's screens the default is to
-  exit, and on Codex's it says yes.
+  exit, and on Codex's it says yes. A restart (`bosun refresh`, or the one after `bosun update`) stops the agent and
+  starts it again only once the window's shell is free. When the shell still runs a command after the settle time
+  (most likely its startup files, which hang or ask something), the restart starts nothing and leaves a mark
+  (`launches/<session>/<window>.restart-blocked` in the state folder). Five minutes later with still no agent there,
+  this alert names the window. Once the shell is free, `bosun send --start <window>` starts it, and any launch in
+  the window clears the mark.
 - **`waiting`**: any Claude window, the orchestrator or a repo window, with what it was asked when a hook signal says
   ([signals](design/signals.md)). The check-in loop runs this check itself (`bosun watchdog --only waiting`, the same
   state) until the watchdog's job is installed, then leaves it to the job.

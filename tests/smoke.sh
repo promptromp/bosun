@@ -3170,6 +3170,31 @@ if [ -n "$saved_zdotdir" ]; then export ZDOTDIR="$saved_zdotdir"; else unset ZDO
 unset HELPER_PIDS
 rm -f "$HOME/.zshrc" "$HOME"/helper.*
 
+section restart-blocked "a restart that finds the shell still running a command: the watchdog's stalled-start" covers 'libexec/bosun-refresh,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-watchdog,lib/watchdog.py'
+no_session
+"$BOSUN" start >/dev/null 2>&1
+wait_for 30 has_windows "alpha beta gamma "
+# As a shell whose startup files hang: once the "Claude" (the first sleep) stops, the shell runs a command of its own.
+blocked_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:alpha" '#{pane_pid}')"
+tmux -L "$SOCKET" send-keys -t "=smoke:alpha" "sleep 600; sleep 601" Enter
+wait_for 30 bash -c 'pgrep -P "$1" -xf "sleep 600" >/dev/null' _ "$blocked_pane"
+blocked_claude="$(pgrep -P "$blocked_pane" -xf "sleep 600")"
+printf '{"pid":%d,"status":"idle","version":"1.0.0","statusUpdatedAt":%d,"name":"alpha"}' \
+  "$blocked_claude" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$blocked_claude.json"
+blocked_mark="$BOSUN_STATE_DIR/launches/smoke/alpha.restart-blocked"
+out="$(BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" refresh alpha 2>&1)"
+check "a restart whose pane still runs a command after the agent stopped starts nothing" contains "$out" "running another command"
+check "... and says the watchdog alerts" contains "$out" "the watchdog alerts (stalled-start) if no agent starts there"
+check "... leaving the mark with the pane's shell" bash -c 'jq -e --argjson p "$2" ".pane_pid == \$p and (.at | type) == \"number\"" "$1" >/dev/null' _ "$blocked_mark" "$blocked_pane"
+check "the watchdog gives it a start's time" not_contains "$("$BOSUN" watchdog --dry-run --only stalled-start 2>&1)" "bosun restarted the alpha window"
+out="$(BOSUN_WATCHDOG_NOW=$(($(date +%s) + 600)) "$BOSUN" watchdog --dry-run --only stalled-start 2>&1)"
+check "... then alerts that the restart left alpha without an agent" contains "$out" "bosun restarted the alpha window"
+tmux -L "$SOCKET" send-keys -t "=smoke:alpha" C-c
+wait_for 30 bash -c '! pgrep -P "$1" >/dev/null' _ "$blocked_pane"
+"$BOSUN" refresh alpha >/dev/null 2>&1
+check "a launch in the window clears the mark" wait_for 30 bash -c '[ ! -e "$1" ]' _ "$blocked_mark"
+"$BOSUN" stop >/dev/null 2>&1
+
 section orphans "orphans (fake processes adopted by launchd)" covers 'libexec/bosun-launch,libexec/bosun-orphans'
 FAKE_PIDS="$WORK/fake-orphan-pids"
 fake_process() { # <command line> [child]: a process launchd adopts that shows <command line>; with "child", it has one

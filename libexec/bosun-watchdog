@@ -10,7 +10,8 @@
 #   checkin-missing  the checkin window is gone or not running the check-in loop
 #   orchestrator-down the orchestrator's Claude has not run for BOSUN_WATCHDOG_ORCHESTRATOR_DOWN_MINUTES
 #                    awake minutes; relaunches it once per outage (BOSUN_WATCHDOG_ORCHESTRATOR_RESTART)
-#   stalled-start    a window has been starting 5+ min: a first-run or trust screen, or a question in your shell's startup files
+#   stalled-start    a window has been starting 5+ min: a first-run or trust screen, or a question in your shell's startup files;
+#                    or a restart found its shell still running a command (its startup files) and no agent started since
 #   waiting          a Claude window has waited BOSUN_ALERT_WAITING_MINUTES at a prompt
 #   log-errors       new ERROR lines in the check-in and launchd logs (the first run only baselines)
 #   ledger-stuck     a ledger item delegated for BOSUN_WATCHDOG_DELEGATED_HOURS awake hours
