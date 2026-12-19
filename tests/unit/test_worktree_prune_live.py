@@ -57,6 +57,11 @@ class Fakes:
             return live.Ran(0, "decision:2026-01-05/abcd\nrecorded")
         if args[0] == "show":
             return live.Ran(0, json.dumps(self.decision))
+        if args[0] == "decisions":  # as decisions.line has it: id [state] subject  options: ...
+            if not self.decision:
+                return live.Ran(0, "")
+            decision = self.decision
+            return live.Ran(0, f"{decision['id']} [{decision['state']}] {wp.SUBJECT}  options: ...\n")
         if args[0] == "transition":
             self.decision["state"] = args[2]
             return live.Ran(0, "ok")
@@ -237,6 +242,48 @@ class OfferAndApplyTest(WorktreesCase):
         self.answer("only the old ones")
         self.assertIn("answered in words: nothing removed", self.apply())
         self.assertTrue((self.folder / "done").exists())
+
+    def lose_the_offer(self, answer: str, named: str) -> None:
+        """sdrmtt: the decision answered, its offer forgotten by an apply that took the answer for words."""
+        self.offer()
+        state = json.loads((self.state_dir / wp.STATE_FILE).read_text())
+        state["offer"] = None
+        (self.state_dir / wp.STATE_FILE).write_text(json.dumps(state))
+        details = f"1 worktree is done: remove them to free the space?\n\n- {named}: pull request #1 merged"
+        self.fakes.decision.update(state="decided", fields={"answer": answer, "details": details})
+
+    def test_an_answer_whose_offer_was_lost_is_carried_out_the_next_morning(self) -> None:
+        done = self.branch("done")
+        other = self.branch("other")
+        self.lose_the_offer("Remove them (recommended)", "acme.worktrees/done")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=False)
+        self.assertFalse(done.exists())
+        self.assertTrue(other.exists())  # not named in that offer: offered anew, never removed unasked
+        self.assertIn(
+            "decision:2026-01-05/abcd (answered, its offer lost before): bosun removed 1", out.getvalue()
+        )
+        [applied] = [call for call in self.fakes.calls if call[:3] == ["bosun", "ledger", "transition"]]
+        self.assertEqual(applied[3:5], ["decision:2026-01-05/abcd", "applied"])
+        self.assertTrue(applied[6].startswith("carried out late: bosun removed 1 worktree"))
+
+    def test_a_lost_answer_in_words_removes_nothing(self) -> None:
+        done = self.branch("done")
+        self.lose_the_offer("only the old ones", "acme.worktrees/done")
+        with redirect_stdout(io.StringIO()):
+            live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=False)
+        self.assertTrue(done.exists())
+
+    def test_a_lost_answer_leaves_what_changed_since(self) -> None:
+        done = self.branch("done")
+        self.lose_the_offer("Remove them", "acme.worktrees/done")
+        (done / "notes.txt").write_text("new work\n")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=False)
+        self.assertTrue(done.exists())
+        self.assertIn("bosun removed 0 worktrees; kept 1", out.getvalue())
 
     def test_apply_leaves_it_for_next_time_while_another_run_holds_the_lock(self) -> None:
         self.branch("done")

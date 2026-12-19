@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import decisions
 import disk_space
 import findings
 import worktree_prune as wp
@@ -326,14 +327,19 @@ class Ledger:
     def call(self, *args: str) -> Ran:
         return self.runner([self.bosun, "ledger", *args], None)
 
-    def decision(self, decision_id: str) -> tuple[str, str] | None:
-        """The decision's state and answer, or None when it could not be read."""
-        shown = self.call("show", decision_id)
+    def item(self, item_id: str) -> dict[str, Any] | None:
+        """The ledger item, or None when it could not be read."""
+        shown = self.call("show", item_id)
         try:
             item = json.loads(shown.out) if shown.code == 0 else None
         except json.JSONDecodeError:
             return None
-        if not isinstance(item, dict):
+        return item if isinstance(item, dict) else None
+
+    def decision(self, decision_id: str) -> tuple[str, str] | None:
+        """The decision's state and answer, or None when it could not be read."""
+        item = self.item(decision_id)
+        if item is None:
             return None
         return str(item.get("state") or ""), str((item.get("fields") or {}).get("answer") or "")
 
@@ -440,10 +446,39 @@ def no_offer_now(state: Mapping[str, Any], today: date) -> str | None:
 
 
 def apply_first(world: World, ledger: Ledger, state_dir: Path, today: date) -> None:
-    """An answered offer carried out before the next is made, saying what it did."""
+    """An answered offer carried out before the next is made, saying what it did; then any whose answer was
+    lost (carry_out_lost)."""
     done = apply(world, ledger, state_dir, today)
     if done != "no offer waits":
         print(done)
+    carry_out_lost(world, ledger, state_dir)
+
+
+def carry_out_lost(world: World, ledger: Ledger, state_dir: Path) -> None:
+    """Each earlier offer answered "Remove them" whose state was forgotten (wp.lost_offers), carried out now:
+    of the worktrees it named, those the rules still let go are removed, and the decision is applied."""
+    with locked_state(state_dir) as state:
+        if isinstance(state.get("offer"), dict):
+            return  # the state holds an offer: apply carries out its answer
+        listed = ledger.call("decisions")
+        for decision_id in wp.lost_offers(listed.out) if listed.code == 0 else []:
+            if said := carry_out_one_lost(world, ledger, state, decision_id):
+                print(said)
+
+
+def carry_out_one_lost(world: World, ledger: Ledger, state: dict[str, Any], decision_id: str) -> str | None:
+    """Lost offer <decision_id> carried out when its answer is "Remove them"; what it did, or None."""
+    fields = (ledger.item(decision_id) or {}).get("fields") or {}
+    if decisions.as_option(str(fields.get("answer") or ""), (wp.REMOVE, wp.KEEP)) != wp.REMOVE:
+        return None  # words, or a Keep: nothing to remove
+    named = wp.answered_names(str(fields.get("details") or ""))
+    going, staying = wp.split_named(named, wp.plan(read_all(world), world.rules))
+    removed, kept = remove(world, wp.offered(going))
+    kept += staying
+    state["last"] = {"at": datetime.now().isoformat(timespec="seconds"), "removed": removed, "kept": kept}
+    note = outcome_note(removed, kept)
+    ledger.call("transition", decision_id, decisions.APPLIED, "--note", f"carried out late: {note}")
+    return f"{decision_id} (answered, its offer lost before): {note}"
 
 
 def keep_reported(ledger: Ledger) -> None:

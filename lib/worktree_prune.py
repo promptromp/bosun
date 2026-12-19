@@ -230,6 +230,35 @@ def answer_action(state: str, answer: str) -> str:
     return FORGET
 
 
+def lost_offers(listing: str) -> list[str]:
+    """The offers `bosun ledger decisions` lists as answered and not yet carried out. Each one the state no
+    longer holds lost its answer: before `ledger decided` took the option itself, an answer copied as "Remove
+    them (recommended)" was read as words, and its offer forgotten."""
+    marked = f" [{decisions.DECIDED}] {SUBJECT}"
+    return [line.split(" ", 1)[0] for line in listing.splitlines() if marked in line]
+
+
+def answered_names(details: str) -> set[str]:
+    """The worktrees an offer's details named (`- <shown>: <why>`): a lost answer removes only those."""
+    return {
+        line[2:].split(": ", 1)[0] for line in details.splitlines() if line.startswith("- ") and ": " in line
+    }
+
+
+def split_named(named: Iterable[str], verdicts: Sequence[Verdict]) -> tuple[list[Verdict], list[str]]:
+    """Of the worktrees <named>, those that may go now, and why each other one stays."""
+    by_name = {v.worktree.shown: v for v in verdicts}
+    going: list[Verdict] = []
+    staying: list[str] = []
+    for name in sorted(named):
+        verdict = by_name.get(name)
+        if verdict is not None and verdict.removable:
+            going.append(verdict)
+        else:
+            staying.append(f"{name}: {verdict.why if verdict else 'no longer there'}")
+    return going, staying
+
+
 def offered(verdicts: Sequence[Verdict]) -> list[dict[str, str]]:
     """What the state file keeps of an offer's worktrees: what is removed later is these, unchanged."""
     return [{"path": v.worktree.path, "repo": v.worktree.repo, "head": v.worktree.head} for v in verdicts]
