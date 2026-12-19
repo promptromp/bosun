@@ -209,6 +209,9 @@ set_housekeeping_defaults() {
   BOSUN_WORKTREE_PRUNE="1"
   BOSUN_WORKTREE_PRUNE_DETACHED="testflight-* tf-*"
   BOSUN_WORKTREE_PRUNE_DETACHED_DAYS="2"
+  # 1: instead of the decision, the morning run removes them itself, each checked again just before, and logs
+  # each one it removed (worktrees-<date>.log). 0: it asks.
+  BOSUN_WORKTREE_PRUNE_AUTO="0"
 }
 
 set_feature_defaults() {

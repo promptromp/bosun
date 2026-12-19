@@ -4874,6 +4874,18 @@ check "... and the copy of its findings" contains "$(cat "$wtp_copy")" "what I f
 check "... says what it did" contains "$out" "bosun removed 1 worktree"
 check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"applied\"" >/dev/null' _ "$BOSUN" "$wtp_decision"
 check "nothing waits afterwards" contains "$(WTPS apply)" "no offer waits"
+# BOSUN_WORKTREE_PRUNE_AUTO=1: the morning's offer asks nothing and removes what may go itself, saying each one.
+wtp_git "$WTP_REPO" worktree add -q -b shipped "$WTP_REPO.worktrees/shipped"
+wtp_git "$WTP_REPO.worktrees/shipped" commit -q --allow-empty -m shipped
+wtp_git "$WTP_REPO.worktrees/shipped" push -q origin HEAD:shipped
+printf '[%s,%s]' "$(wtp_pr 9 CLOSED shipped)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+check "with BOSUN_WORKTREE_PRUNE_AUTO=1, offer --dry-run says it would remove without asking" \
+  contains "$(BOSUN_WORKTREE_PRUNE_AUTO=1 WTPS offer --dry-run)" "dry-run: would remove without asking 1 worktree(s)"
+out="$(BOSUN_WORKTREE_PRUNE_AUTO=1 WTPS offer)"
+check "... and offer removes it, saying so" contains "$out" "removed (without asking, BOSUN_WORKTREE_PRUNE_AUTO=1): "
+check "... naming it" contains "$out" "acme.worktrees/shipped"
+check "... gone, and the open one kept" bash -c '[ ! -e "$1/shipped" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
+check "... with no decision recorded, only what it removed" jq -e '.offer == null and (.last.removed | length) == 1' "$BOSUN_STATE_DIR/worktree-prune.json"
 rm "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 
 section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,libexec/bosun-context,lib/setup-helpers.sh,lib/setup_steps.py,lib/morning_setup.py,examples/generic/setup.sh'

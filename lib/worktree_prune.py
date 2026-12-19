@@ -11,7 +11,10 @@ when nothing in it would be lost and nobody works in it:
   BOSUN_WORKTREE_PRUNE_DETACHED_DAYS, its commit on a remote branch, clean and with nothing running in it.
 A locked worktree (`git worktree lock`) always stays. Whatever could not be read keeps the worktree: a rule
 that cannot be checked never removes one. Removing is `git worktree remove` without --force, which keeps the
-branch and itself refuses a worktree with changes; the rules are checked again just before it."""
+branch and itself refuses a worktree with changes; the rules are checked again just before it.
+
+With BOSUN_WORKTREE_PRUNE_AUTO=1 the morning run removes them itself, by the same rules and the same check
+just before, and records no decision: the log says each one it removed and each it kept (AUTO_*)."""
 
 from __future__ import annotations
 
@@ -32,6 +35,10 @@ DETAILS_MAX = 3900  # under the ledger's 4,000 characters for --details
 STATE_FILE = "worktree-prune.json"
 LOCK_FILE = "worktree-prune.lock"
 MERGED, CLOSED, OPEN = "MERGED", "CLOSED", "OPEN"
+
+# BOSUN_WORKTREE_PRUNE_AUTO=1: removed without a decision. An offer still open then is dropped with this note.
+AUTO_SETTING = "BOSUN_WORKTREE_PRUNE_AUTO=1"
+AUTO_DROPPED = f"bosun removes the worktrees that are done without asking now ({AUTO_SETTING})"
 
 # What an answer to the offer means.
 WAIT, DO_REMOVE, DO_KEEP, FORGET = "wait", "remove", "keep", "forget"
@@ -231,6 +238,24 @@ def answer_action(state: str, answer: str) -> str:
 def offered(verdicts: Sequence[Verdict]) -> list[dict[str, str]]:
     """What the state file keeps of an offer's worktrees: what is removed later is these, unchanged."""
     return [{"path": v.worktree.path, "repo": v.worktree.repo, "head": v.worktree.head} for v in verdicts]
+
+
+def nothing_text(auto: bool) -> str:
+    return f"no worktree may go: nothing to {'remove' if auto else 'offer'}"
+
+
+def dry_run_text(count: int, size: str, auto: bool) -> str:
+    how = "remove without asking" if auto else "offer to remove"
+    return f"dry-run: would {how} {count} worktree(s) ({size or 'size unknown'})"
+
+
+def auto_report(removed: Sequence[str], kept: Sequence[str], size: str) -> str:
+    """What the morning run removed without asking, for its log: one line per worktree, then the count."""
+    lines = [f"removed (without asking, {AUTO_SETTING}): {shown}" for shown in removed]
+    lines += [f"kept, changed since bosun looked: {why}" for why in kept]
+    count = len(removed)
+    summary = f"removed {count} worktree{'s' if count != 1 else ''}{f' ({size})' if size and count else ''}"
+    return "\n".join([*lines, summary + (f"; kept {len(kept)}" if kept else "")])
 
 
 def still_removable(entry: Mapping[str, str], verdict: Verdict | None) -> str | None:

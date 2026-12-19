@@ -15,7 +15,11 @@
 #   offer    what the morning run runs (with BOSUN_WORKTREE_PRUNE=1, in the background): first carries out an
 #            answered offer, then, when none is open and you did not keep them in the last 7 days, records one
 #            decision for you ("Remove them" / "Keep them for now"), which reaches your phone, for those that may
-#            go; nothing when none may. --dry-run says what it would offer and records nothing
+#            go; nothing when none may. --dry-run says what it would offer and records nothing.
+#            With BOSUN_WORKTREE_PRUNE_AUTO=1 (off by default) it asks nothing: those that may go are removed at
+#            once, each checked again first and removed as apply does, and it prints each one it removed or kept
+#            (the morning run's worktrees-<date>.log); an offer still open is dropped. "Keep them for now",
+#            answered before, still holds for its 7 days
 #   apply    what the check-in loop runs while an offer waits: once you answered "Remove them", each offered
 #            worktree is checked again and removed with `git worktree remove` (never --force: its branch stays),
 #            then `git worktree prune`; one that changed since the offer stays. The decision is then applied
@@ -51,6 +55,7 @@ if [ "$command" = offer ] && [ "$BOSUN_WORKTREE_PRUNE" != "1" ]; then
 fi
 
 args=()
+if [ "$command" = offer ] && [ "${BOSUN_WORKTREE_PRUNE_AUTO:-0}" = "1" ]; then args+=(--auto); fi
 while IFS=$'\t' read -r top folder; do
   args+=(--repo "$top=$folder")
 done < <(window_repos)

@@ -252,6 +252,11 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
+**Done (2026-12-19): worktrees that are done can go without a question.** With `BOSUN_WORKTREE_PRUNE_AUTO=1` (off by
+default) the morning run removes the worktrees `bosun worktrees` finds done, by the same rules and the same check just
+before each, instead of recording the decision, and logs each one it removed or kept; an offer still open then is
+dropped.
+
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
 (learn:2026-12-17/kxjkpk). Now the setup helpers record each step's last outcome (`lib/setup_steps.py`),

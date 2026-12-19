@@ -71,7 +71,7 @@ commands print JSON for it, as described there.
 | Command | What it does |
 |---|---|
 | `bosun watchdog [--once\|--dry-run\|--status\|--list\|--facts] [--only <check>,...]` | Look for problems that need you and alert you once per problem: a missing or failed morning run, a missing session or check-in loop, an agent stopped at a screen or waiting at a prompt, errors in the logs, stuck ledger items, an expired login, a window whose every reply is "Credit balance too low", and more. Its launchd job runs it every 5 minutes. `--list` prints the checks, `--status` each one's current result; `--facts` prints what it reads of tmux, ps and launchd, as JSON (what the console reads). See [Watchdog](watchdog.md#watchdog) |
-| `bosun worktrees [--json]` / `worktrees offer [--dry-run]` / `worktrees apply` | The windows' worktrees (in `<repo>.worktrees` beside each window's repository), and which are done and may go, each with why, or why it stays. `offer` is what the morning run runs: one decision for you to remove those that may go; `apply` is what the check-in loop runs: your answer carried out, each worktree checked again. Nothing is removed before you answer ([Worktrees that are done](day.md#worktrees-that-are-done)) |
+| `bosun worktrees [--json]` / `worktrees offer [--dry-run]` / `worktrees apply` | The windows' worktrees (in `<repo>.worktrees` beside each window's repository), and which are done and may go, each with why, or why it stays. `offer` is what the morning run runs: one decision for you to remove those that may go; `apply` is what the check-in loop runs: your answer carried out, each worktree checked again. Nothing is removed before you answer, unless `BOSUN_WORKTREE_PRUNE_AUTO=1`, with which `offer` removes them itself and logs each one ([Worktrees that are done](day.md#worktrees-that-are-done)) |
 | `bosun orphans [--apply]` | List the helpers that earlier window starts left behind: what a pane's launch shell (`<shell> -lic <checkout>/bin/bosun launch ...` or `... checkin --loop ...`) forked off while reading your startup files (a prompt theme's git-status daemon, say), adopted by launchd, with no children and not tmux itself. `--apply` stops them (SIGTERM, after checking the pid again). `launch`, `checkin --loop`, `refresh` and `stop` stop such helpers themselves |
 | `bosun resolve <dir> <name>` / `<dir> --list` / `--live <uuid>` | Show the Claude Code conversation bosun recorded under a name in a folder, from its own record `claude-sessions.json`, never a title (exit 3: no such conversation, or none live). Codex windows are not covered: bosun's table for those is `codex-sessions.json` |
 
@@ -121,7 +121,8 @@ A setup step that waits for you (`ensure_aws_sso`'s browser login, a `run_sign_i
 back: the run logs what waits and until when, starts them, notifies you of what still waits, and ends once setup
 does, its failure still a problem of the run's.
 With `BOSUN_WORKTREE_PRUNE=1` (the default) it then offers, in the background, to remove the worktrees that are done
-(`bosun worktrees offer`), and never counts that as a problem of the run.
+(`bosun worktrees offer`; with `BOSUN_WORKTREE_PRUNE_AUTO=1` it removes them without asking and logs each one), and
+never counts that as a problem of the run.
 
 - **After a `bosun quit`** that paused the morning start, it logs that and exits 0 before doing anything, until
   `bosun start`. Its line, `morning run skipped: ...`, ends the run for the watchdog, as a quit during the run does.
