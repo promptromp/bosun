@@ -389,6 +389,16 @@ class KeptFindingsTest(OfferAndApplyTest):
         self.offer()
         self.assertIn(["bosun", "ledger", "keep-findings"], self.fakes.calls)
 
+    def test_removing_without_asking_keeps_the_copy(self) -> None:
+        done = self.branch("done")
+        (done / "findings-ab12cd.md").write_text("what I found\n")
+        copy = self.keep(done / "findings-ab12cd.md")
+        with redirect_stdout(io.StringIO()):
+            said = live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=False, auto=True)
+        self.assertIn("removed 1 worktree", said)
+        self.assertFalse(done.exists())
+        self.assertEqual(copy.read_text(), "what I found\n")
+
 
 class StatusEntriesTest(unittest.TestCase):
     def test_a_rename_s_origin_is_no_entry_of_its_own(self) -> None:
