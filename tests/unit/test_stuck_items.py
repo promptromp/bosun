@@ -1,0 +1,140 @@
+"""`bosun context`'s Stuck section (lib/stuck_items.py)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import unittest
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import stuck_items
+from watchdog import Config
+
+
+MONDAY = datetime(2026, 12, 14)
+
+
+def at(day: datetime, hhmm: str) -> datetime:
+    hour, minute = map(int, hhmm.split(":"))
+    return day.replace(hour=hour, minute=minute)
+
+
+def iso(local: datetime) -> str:
+    """A local naive time as the ledger records it: ISO in UTC."""
+    return local.astimezone(UTC).isoformat(timespec="seconds")
+
+
+def config(hours: float = 8) -> Config:
+    return Config(
+        state_dir=Path("/nonexistent/state"),
+        log_dir=Path("/nonexistent/logs"),
+        session="main",
+        orchestrator="orch",
+        days="MTWRF",
+        start=time(8, 0),
+        wake_delay_minutes=1,
+        awake_until=time(20, 0),
+        grace_minutes=15,
+        waiting_minutes=30,
+        checkin_minutes=60,
+        delegated_hours=hours,
+    )
+
+
+def task(item_id: str, delegated: datetime, *events: tuple[str, datetime]) -> dict[str, Any]:
+    history = [{"at": iso(delegated), "event": "transition", "from": "accepted", "to": "delegated"}]
+    history += [{"at": iso(moment), "event": event, "note": "x"} for event, moment in events]
+    return {
+        "id": item_id,
+        "kind": "task",
+        "title": "Fix the export",
+        "state": "delegated",
+        "created_at": iso(delegated - timedelta(hours=1)),
+        "history": history,
+    }
+
+
+def section(now: datetime, *items: dict[str, Any], hours: float = 8) -> list[str]:
+    return stuck_items.section(config(hours), now, {item["id"]: item for item in items})
+
+
+class StuckSectionTest(unittest.TestCase):
+    def test_a_report_nobody_acted_on_is_listed_at_once_with_the_reports_command(self) -> None:
+        reported = at(MONDAY, "10:00")
+        item = task("task:2026-12-14/aaaaaa", at(MONDAY, "09:00"), ("report", reported))
+        self.assertEqual(
+            section(at(MONDAY, "10:05"), item),
+            [
+                (
+                    "- task:2026-12-14/aaaaaa (Fix the export): reported at Mon 10:00 and nothing has moved"
+                    f" it on since | read it: bosun ledger reports --since {iso(reported)}"
+                    " | then settle its state, or bring its open points to me"
+                )
+            ],
+        )
+
+    def test_a_hand_over_after_the_report_settles_it(self) -> None:
+        item = task(
+            "task:2026-12-14/aaaaaa",
+            at(MONDAY, "09:00"),
+            ("report", at(MONDAY, "10:00")),
+            ("update", at(MONDAY, "10:30")),
+        )
+        self.assertEqual(section(at(MONDAY, "11:00"), item), ["(none)"])
+
+    def test_a_settled_task_is_not_listed(self) -> None:
+        item = task("task:2026-12-14/aaaaaa", at(MONDAY, "09:00"), ("report", at(MONDAY, "10:00")))
+        item["state"] = "done"
+        self.assertEqual(section(at(MONDAY, "11:00"), item), ["(none)"])
+
+    def test_a_task_with_no_report_is_listed_once_the_watchdog_would_alert(self) -> None:
+        item = task("task:2026-12-14/bbbbbb", at(MONDAY, "08:30"))
+        self.assertEqual(section(at(MONDAY, "16:00"), item), ["(none)"])
+        (line,) = section(at(MONDAY, "16:30"), item)
+        self.assertTrue(line.startswith("- task:2026-12-14/bbbbbb (Fix the export) has been delegated for 8"))
+        self.assertIn("with no report", line)
+
+    def test_with_the_alert_off_only_reports_are_listed(self) -> None:
+        silent = task("task:2026-12-14/bbbbbb", at(MONDAY, "08:30"))
+        reported = task("task:2026-12-14/aaaaaa", at(MONDAY, "08:30"), ("report", at(MONDAY, "09:00")))
+        lines = section(at(MONDAY, "19:00"), silent, reported, hours=0)
+        self.assertEqual([line.split(" ", 2)[1] for line in lines], ["task:2026-12-14/aaaaaa"])
+
+    def test_a_task_waiting_on_outreach_is_left_to_the_nudges(self) -> None:
+        item = task("task:2026-12-14/aaaaaa", at(MONDAY, "09:00"), ("report", at(MONDAY, "10:00")))
+        outreach = {
+            "id": "out:2026-12-14/cccccc",
+            "kind": "outreach",
+            "state": "sent",
+            "created_at": iso(at(MONDAY, "10:00")),
+            "fields": {"parent": item["id"]},
+            "history": [],
+        }
+        self.assertEqual(section(at(MONDAY, "11:00"), item, outreach), ["(none)"])
+
+    def test_a_task_whose_pr_waits_on_review_is_not_listed(self) -> None:
+        item = task("task:2026-12-14/aaaaaa", at(MONDAY, "09:00"), ("report", at(MONDAY, "10:00")))
+        item["links"] = [{"rel": "produces", "id": "mypr:acme/api#7"}]
+        pr = {
+            "id": "mypr:acme/api#7",
+            "kind": "my-pr",
+            "state": "awaiting-review",
+            "created_at": iso(at(MONDAY, "10:00")),
+            "history": [],
+        }
+        self.assertEqual(section(at(MONDAY, "11:00"), item, pr), ["(none)"])
+
+
+class MainTest(unittest.TestCase):
+    def test_without_the_watchdog_settings_it_says_it_could_not_read_them(self) -> None:
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", {}, clear=True), contextlib.redirect_stdout(out):
+            self.assertEqual(stuck_items.main(), 0)
+        self.assertTrue(out.getvalue().startswith("(could not read it: BOSUN_STATE_DIR is not set"))
+
+
+if __name__ == "__main__":
+    unittest.main()

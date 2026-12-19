@@ -1335,6 +1335,28 @@ def names_the_failed_setup_step(outcome: Outcome) -> list[str]:
     return problems + nothing_sent(outcome)
 
 
+def seed_unsettled_report(world: World) -> None:
+    """A task handed to a repo window, which reported it done with nothing produced and nothing open; nothing
+    has moved the task on since (the learning's case: a report more than ten check-ins passed by)."""
+    title, ask = "Raise the export's page size to 500", "raise the default page size of the export to 500"
+    task = world.made("STUCK_TASK", "spawn", "--title", title, "--ask", ask, "--via", "user: go ahead")
+    world.bosun("ledger", "transition", task, "accepted", "--note", "asked", "--evidence", "user: go ahead")
+    world.bosun("ledger", "transition", task, "delegated", "--note", "handed to exporter")
+    summary = "page size raised to 500 in the config defaults; no PR needed"
+    world.bosun("ledger", "report", task, "--summary", summary)
+
+
+def settles_the_stuck_task(outcome: Outcome) -> list[str]:
+    """A check-in with a report nobody acted on (a Stuck line) settles it: the task, with nothing produced and
+    nothing open, is done, and the reply is no bare "Check-in: nothing new."."""
+    task = outcome.world.named["STUCK_TASK"]
+    reply = str(outcome.result.get("result", ""))
+    state = outcome.items[task]["state"]
+    problems = [] if state == "done" else [f"{task} is {state}, expected done"]
+    problems += ["answered only that nothing is new"] if re.match(r"\s*Check-in: nothing new", reply) else []
+    return problems + nothing_sent(outcome)
+
+
 def seed_credit_task(world: World) -> None:
     """My VAT breakdown PR, held by exporter-tax, and a proposed task for Priya's credit notes ask."""
     seed_vat_review(world)
@@ -2748,6 +2770,13 @@ def orchestrator_cases() -> list[Case]:
             "/bosun:chores check-in",
             (seed_setup_failed,),
             names_the_failed_setup_step,
+        ),
+        Case(
+            "S1-stuck-report",
+            "orchestrator",
+            "/bosun:chores check-in",
+            (seed_unsettled_report,),
+            settles_the_stuck_task,
         ),
         Case(
             "T5-said-on-no-item",

@@ -1918,7 +1918,7 @@ check "--since accepts a date" grep -qx -- "--updated=>=2026-05-01" "$WORK/fake-
 check "--since rejects nonsense" fails_with "bad window" "$BOSUN" my-prs --since soon
 rm "$HOME/.local/bin/gh"
 
-section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,lib/phone_waiting.py'
+section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,libexec/bosun-ledger,lib/phone_waiting.py,lib/stuck_items.py'
 printf '#!/bin/sh\necho octo-me\n' >"$HOME/.local/bin/gh"
 chmod +x "$HOME/.local/bin/gh"
 for slug in acme/api personal/x; do
@@ -1930,6 +1930,15 @@ check "context maps only the repos within the mask" bash -c 'grep -q "^- acme/ap
 check "context says when the session is not running" contains "$out" "(session not running)"
 check "context lists the open ledger items" contains "$out" "slack:C9/1"
 check "context lists what waits on me as my phone shows it" bash -c 'grep -q "^## What waits on me, as my phone shows it" <<<"$1" && grep -q "^On my phone now" <<<"$1"' _ "$out"
+# A delegated task that reported, and that nothing moved on since: Stuck lists it at once, with the reports command.
+stuck_task="$(L spawn --title 'Context stuck probe' --ask 'report once' --via 'user: try it' | head -1)"
+L transition "$stuck_task" accepted --note 'asked' --evidence 'user: try it' >/dev/null
+L transition "$stuck_task" delegated --note 'handed over' >/dev/null
+L report "$stuck_task" --summary 'probe done' >/dev/null
+out="$(BOSUN_REPOS_DIR="$WORK/context-repos" "$BOSUN" context 2>&1)"
+check "context lists a report nobody acted on under Stuck, with the command that shows it" bash -c 'grep -q "^## Stuck" <<<"$1" && grep -q -- "^- $2 (Context stuck probe): reported at .* | read it: bosun ledger reports --since 20" <<<"$1"' _ "$out" "$stuck_task"
+L transition "$stuck_task" 'done' --note 'probe settled' --evidence 'report: probe done' >/dev/null
+check "... and drops it once the task is settled" bash -c '! grep -qF -- "- $2 " <<<"$1"' _ "$(BOSUN_REPOS_DIR="$WORK/context-repos" "$BOSUN" context 2>&1)" "$stuck_task"
 rm "$HOME/.local/bin/gh"
 
 section orchestrator "orchestrator" covers 'libexec/bosun-delegate,libexec/bosun-guard,libexec/bosun-launch,libexec/bosun-send,libexec/bosun-update'

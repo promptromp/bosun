@@ -147,6 +147,7 @@ none libexec/bosun-attach
 none libexec/bosun-chores
 none libexec/bosun-context
 none lib/morning_setup.py
+none lib/stuck_items.py
 none libexec/bosun-impact
 none libexec/bosun-my-prs
 none libexec/bosun-orphans

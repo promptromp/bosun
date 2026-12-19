@@ -252,6 +252,12 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
+**Done (2026-12-19): a report nobody acted on stays in front of the check-ins.** A task's report sat for more than
+ten check-ins, and a `ledger-stuck` alert, before anyone settled the task (learn:2026-12-18/061btg). Now
+`bosun context` lists under **Stuck** each delegated item that reported since its last hand-over or state change, or
+that the `ledger-stuck` check finds, with the report's time and `bosun ledger reports --since` (`lib/stuck_items.py`,
+over the watchdog's own `stuck_candidates`), and the chores act on each line and count it as pending.
+
 **Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
 window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the
 Mac, those helpers leave the pane's shell at once (launchd adopts them), and on the mornings before the same restarts
