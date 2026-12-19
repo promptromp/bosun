@@ -4,7 +4,8 @@
 # Print what the orchestrator needs at the start of a chores run: the time, what today's morning setup failed at
 # and has not done since (each with its fix and whether that needs the Mac itself), chores config, my GitHub login,
 # tmux windows with each one's agent and status, the owner/repo -> directory map (limited to
-# BOSUN_REPO_MASK), the open ledger items with pending proposals, what waits on me as my phone shows it
+# BOSUN_REPO_MASK), the open ledger items with pending proposals, the delegated items nobody moved on (Stuck: a
+# report not acted on, or no report for BOSUN_WATCHDOG_DELEGATED_HOURS awake hours), what waits on me as my phone shows it
 # (bosun phone waiting), the windows waiting at a permission prompt or question (bosun phone asks), and the end of the
 # screen of each repo window that is idle (or idle-bg) and holds no working item: its last reply may ask me
 # to decide something that no report or prompt carries.
@@ -72,6 +73,14 @@ done | repo_mask_filter "" | awk -F'\t' '{ print "- " $1 " -> " $2 }'
 echo
 echo "## Open ledger items"
 "$BOSUN" ledger list --open
+echo
+echo "## Stuck: delegated items nobody moved on (a report not acted on, or no report for hours)"
+echo "(Each line is pending until it is gone: act on each in this run, by settling the item's state or bringing its open points to me.)"
+# lib/stuck_items.py reads the watchdog's settings (load_config does not export them).
+watchdog_env=()
+# shellcheck disable=SC2086  # one name per word, on purpose
+while IFS= read -r line; do watchdog_env+=("$line"); done < <(settings_lines $WATCHDOG_SETTINGS)
+env "${watchdog_env[@]}" python3 "$BOSUN_ROOT/lib/stuck_items.py" || echo "(could not read it)"
 echo
 echo "## What waits on me, as my phone shows it (bosun phone waiting)"
 echo "(The phone's list of proposals and decisions, from the same ledger: what waits on me is this list, plus a window waiting at a prompt. What the ledger holds but the phone leaves out is listed below it, with why.)"

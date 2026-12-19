@@ -11,7 +11,8 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
 2. `bosun context`. It shows what today's morning run and setup failed at and has not done since (its
    **Morning setup** section: while it shows a line, open the report with it and list each line under
    **FYI**, with its fix and whether it needs the Mac itself, in every run), config (scan lookback, nudge rules, my GitHub login), tmux windows
-   with Claude status, the `owner/repo` -> directory map, open ledger items and pending proposals,
+   with Claude status, the `owner/repo` -> directory map, open ledger items and pending proposals, the
+   delegated items nobody moved on (its **Stuck** section: a report not acted on, or no report for hours),
    what waits on me as my phone shows it (every proposal and open decision there, each under **Needs
    your approval**, and what the ledger holds that the phone leaves out, with why), and the end of the
    screen of each repo window that is idle (or idle-bg) and holds no working item. When such a window's
@@ -280,6 +281,12 @@ clear, a proposal when it is not). In `morning` mode, run `bosun ledger lint` an
 
 ## 8. Report
 
+`bosun context`'s **Stuck** section lists each delegated item nobody moved on. Act on every line in this run:
+read its report (the line names the `bosun ledger reports --since` command), then settle the item's state as
+step 7 and "A task's PR" below say, or bring its open points to me (under **Needs your approval**, or as a
+decision). One you settle is listed under **Handled automatically**; one with no report, under **FYI** with what
+you did about it.
+
 Present the plan as the policy describes. A proposal `ledger list` marks `approved on the phone,
 not yet made`: make exactly that call now, once (the policy's outward calls), and list it under
 **Handled automatically** (after a merge, wait for it with `bosun pr-wait` in the background, as
@@ -323,4 +330,4 @@ list`), from `bosun ledger summary --ws '<ws>' --since <the previous Monday> --m
 it as a draft under **Needs your approval** (record a proposal with the exact Slack call if I
 should post it). In `check-in` mode,
 if nothing changed and nothing is pending (no proposal I have not answered, no idle window whose last
-reply waits on me, and `bosun context`'s **Morning setup** shows `(none)`), reply only: "Check-in: nothing new."
+reply waits on me, and `bosun context`'s **Morning setup** and **Stuck** both show `(none)`), reply only: "Check-in: nothing new."
