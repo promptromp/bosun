@@ -278,7 +278,24 @@ restart_in() { # <window_id> <dir> <name> <agent_pid> [prompt]
     relaunch_in_window "$window_id" "$name" "$5" "$2" "" "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"
   else
     relaunch_in_window "$window_id" "$name" "" "$2" "$(launch_mode "$name")" "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"
-  fi
+  fi || {
+    mark_restart_blocked "$window_id" "$name"
+    return 1
+  }
+}
+
+# After a restart stopped window <name>'s agent but did not start one: when the pane's one shell still runs a
+# command, which here (the agent stopped a moment ago, by this restart) is that shell's startup files, mark it for
+# the watchdog, whose stalled-start alerts once no agent started there for a while (restart_blocked_file).
+mark_restart_blocked() { # <window_id> <name>
+  local panes pane_pid
+  panes="$(tmux_cmd list-panes -t "$1" -F '#{pane_pid}' 2>/dev/null)" || return 0
+  [ "$(grep -c . <<<"$panes")" -eq 1 ] || return 0
+  pane_pid="$panes"
+  [ -n "$(descendants "$pane_pid")" ] || return 0
+  mkdir -p "$(dirname "$(restart_blocked_file "$2")")" &&
+    printf '{"pane_pid": %s, "at": %s}\n' "$pane_pid" "$(date +%s)" >"$(restart_blocked_file "$2")" &&
+    log "$2: its shell still runs a command after the restart stopped its agent; the watchdog alerts (stalled-start) if no agent starts there"
 }
 
 # Start a fresh conversation in repo window <name>: record its new name, then restart into it.

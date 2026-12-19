@@ -651,6 +651,10 @@ launch_refused() { # <window> <why> [module]
   exit "$LAUNCH_REFUSED"
 }
 launch_error_file() { echo "$BOSUN_STATE_DIR/launches/${BOSUN_SESSION_NAME//\//_}/${1//\//_}.error"; } # <window>
+# The mark a refresh's restart leaves when it stopped the window's agent and the pane's shell still ran a command
+# (its startup files, which hang or ask something), so the restart did not start one: the watchdog's stalled-start
+# alerts once no agent started there for a while (lib/watchdog.py's restart_blocked_file); bosun launch clears it.
+restart_blocked_file() { echo "$BOSUN_STATE_DIR/launches/${BOSUN_SESSION_NAME//\//_}/${1//\//_}.restart-blocked"; } # <window>
 
 # Print a script's leading comment block (its `# Usage:` header): what --help shows. Reads one file and
 # nothing else: `bin/bosun` answers `bosun <command> --help` with it before any command runs, so
