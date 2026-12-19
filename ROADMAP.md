@@ -252,10 +252,17 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
+**Done (2026-12-19): a report nobody acted on stays in front of the check-ins.** A task's report sat for more than
+ten check-ins, and a `ledger-stuck` alert, before anyone settled the task (learn:2026-12-18/061btg). Now
+`bosun context` lists under **Stuck** each delegated item that reported since its last hand-over or state change, or
+that the `ledger-stuck` check finds, with the report's time and `bosun ledger reports --since` (`lib/stuck_items.py`,
+over the watchdog's own `stuck_candidates`), and the chores act on each line and count it as pending.
+
 **Done (2026-12-19): an answer copied with "(recommended)" is the option.** `bosun ledger decided` keeps an answer
 that names an option (with the list's "(recommended)" mark, or another case or spacing) as the option itself, and the
 worktree offer's apply reads an older answer the same way; "Remove them (recommended)" had been taken for words, and an
-answered offer was dropped with nothing removed.
+answered offer was dropped with nothing removed. The next morning's offer carries out such a lost "Remove them" for the
+worktrees it named.
 
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it

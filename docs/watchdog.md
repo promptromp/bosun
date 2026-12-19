@@ -87,7 +87,8 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 - **`ledger-stuck`**: nights and weekends do not count (0 turns it off). The clock restarts at each hand-over to the
   window (`delegate`, `delegate --update`, a move) and each report. Items that wait on someone else are left to the
   nudges: open outreach, or a reported task whose open pull requests all wait on their reviewers or their merge
-  (`awaiting-review`, `approved`).
+  (`awaiting-review`, `approved`). `bosun context` lists the same items under **Stuck**, and a reported one there at
+  once, with no threshold: a check-in never says "nothing new" while one shows, and acts on each.
 - **`long-shell`**: the orchestrator or a repo window. Meanwhile `refresh` does not restart that Claude. Turns in
   between (a check-in, an event) do not end it; any other status does (0 turns it off).
 - **`learn`**: with `BOSUN_LEARN_ENABLED=1`. Not on a day its job was loaded after `BOSUN_LEARN_AT`
