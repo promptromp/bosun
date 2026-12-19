@@ -81,6 +81,12 @@ checkout, often with its build. With `BOSUN_WORKTREE_PRUNE=1` (the default), the
 done and, when any are, records one decision for you, "Remove the worktrees bosun found finished?", which reaches
 your phone. Nothing is removed before you answer.
 
+With `BOSUN_WORKTREE_PRUNE_AUTO=1` (off by default), the morning run asks nothing: it removes those that are done
+itself, by the same rules and with the same check just before each one as after your "Remove them" (below), and
+writes each one it removed, and each that changed since it looked and stays, in the day's `worktrees-<date>.log`.
+An offer still open when you turn it on is dropped; a "Keep them for now" you gave still holds for its 7 days.
+`bosun config env set BOSUN_WORKTREE_PRUNE_AUTO=1` turns it on.
+
 A worktree may go when nothing in it would be lost and nobody works in it:
 
 - **On a branch:** its newest pull request is merged or closed; nothing is uncommitted or untracked; it has no
@@ -210,6 +216,7 @@ window on its own.
 | Window split into several panes | Leaves it alone and reports it, since restarting could kill the other pane's process |
 | Its shell runs a command (its agent gone, and something runs under the pane's shell: a command you typed, or a startup file of your shell that has not finished) | Waits up to 8 seconds for it to end, then leaves the window alone and reports it with an ERROR. The log names what runs there (its pid, how long it has run and its command line), so that a startup file that hangs can be found |
 | Agent idle for at least `BOSUN_RESTART_MIN_IDLE_SECONDS` (120), and on an older version than the one installed, or started with another model or effort than the configured one; for the orchestrator also when it is still on yesterday's conversation, and then also in `shell` when only `bosun pr-wait` runs in the background, which today's conversation is handed to start again ([how](design/signals.md#waits-carried-into-todays-conversation)) | Restarts it: SIGTERM (Claude exits cleanly in about 2 seconds), then starts it on the installed version with the configured model and effort, in the same conversation (the orchestrator's new-day restart starts today's instead), and on Claude Code with a fresh Remote Control connection |
+| A restart stopped the agent, but the pane's shell still runs a command after the settle time (most likely its startup files, which hang or ask something) | Starts nothing, says so, and leaves a mark: the watchdog's [`stalled-start`](watchdog.md) names the window once it has had no agent for 5 minutes. `bosun send --start <window>` starts it once the shell is free |
 | Agent idle and due a restart, but someone is typing in it (typed within `BOSUN_SEND_TYPING_MINUTES`, or unsent text in its input box) | Puts the restart off and says why, as `send` waits |
 | Anything else (idle and current, idle too briefly, or `shell`: its turn over but a background command still running) | Sends the drain prompt, if the window has something in flight (below) |
 

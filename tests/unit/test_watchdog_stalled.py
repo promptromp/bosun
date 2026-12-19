@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -19,8 +21,9 @@ import watchdog
 NOW = datetime(2026, 11, 2, 9, 0)
 
 
-def context(*windows: watchdog.WindowFact) -> Any:
-    return SimpleNamespace(now=NOW, facts=SimpleNamespace(windows=windows))
+def context(*windows: watchdog.WindowFact, state_dir: Path = Path("/nonexistent")) -> Any:
+    config = SimpleNamespace(state_dir=state_dir, session="bosun")
+    return SimpleNamespace(now=NOW, facts=SimpleNamespace(windows=windows), config=config)
 
 
 class StalledStartTest(unittest.TestCase):
@@ -80,6 +83,62 @@ class StalledStartTest(unittest.TestCase):
 
     def test_it_is_in_the_table(self) -> None:
         self.assertIn("stalled-start", [check.name for check in watchdog.CHECKS])
+
+
+class RestartBlockedTest(unittest.TestCase):
+    """94wg94: a refresh or update restart stopped the agent, and the pane's shell still ran its startup
+    files, so the restart started nothing."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state_dir = Path(tmp.name)
+        self.at = NOW.timestamp() - 6 * 60
+
+    def mark(self, window: str = "api", pane: int = 789) -> None:
+        config = context(state_dir=self.state_dir).config
+        path = watchdog.restart_blocked_file(config, window)
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"pane_pid": pane, "at": int(self.at)}))
+
+    def check(self, window: watchdog.WindowFact, shell_started: float | None) -> list[watchdog.Finding]:
+        with mock.patch.object(agent_files, "process_start", return_value=shell_started):
+            return watchdog.check_stalled_start(context(window, state_dir=self.state_dir)).findings
+
+    def test_a_restart_left_without_an_agent_is_a_stall(self) -> None:
+        self.mark()
+        [finding] = self.check(watchdog.WindowFact("api", None), self.at - 3600)
+        self.assertEqual(finding.key, f"stalled-start:api:restart:789:{int(self.at)}")
+        self.assertEqual(finding.window, "api")
+        self.assertIn("bosun restarted the api window 6 min ago", finding.message)
+        self.assertIn("startup files", finding.message)
+        self.assertIn("(bosun attach api)", finding.message)
+        self.assertIn("bosun send --start api starts it", finding.message)
+
+    def test_it_waits_as_long_as_any_start(self) -> None:
+        self.at = NOW.timestamp() - 60
+        self.mark(window="web")
+        self.assertEqual(self.check(watchdog.WindowFact("web", None), self.at - 3600), [])
+
+    def test_an_agent_there_since_or_a_shell_gone_or_replaced_is_none(self) -> None:
+        self.mark()
+        self.assertEqual(self.check(watchdog.WindowFact("api", 123), self.at - 3600), [])
+        self.assertEqual(self.check(watchdog.WindowFact("api", None), None), [])
+        self.assertEqual(self.check(watchdog.WindowFact("api", None), self.at + 10), [])  # its pid reused
+
+    def test_no_mark_or_an_unreadable_one_is_none(self) -> None:
+        self.assertEqual(self.check(watchdog.WindowFact("api", None), self.at - 3600), [])
+        config = context(state_dir=self.state_dir).config
+        path = watchdog.restart_blocked_file(config, "api")
+        path.parent.mkdir(parents=True)
+        path.write_text("{not json")
+        self.assertEqual(self.check(watchdog.WindowFact("api", None), self.at - 3600), [])
+
+    def test_the_mark_is_where_lib_common_sh_writes_it(self) -> None:
+        config: Any = SimpleNamespace(state_dir=Path("/state"), session="bosun")
+        self.assertEqual(
+            watchdog.restart_blocked_file(config, "a/b"), Path("/state/launches/bosun/a_b.restart-blocked")
+        )
 
 
 if __name__ == "__main__":

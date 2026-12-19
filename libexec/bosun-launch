@@ -203,7 +203,7 @@ reap_shell_helpers "$PPID" --wrapper-only >/dev/null
 name="$1"
 # What this launch fails with goes to its window's file (note_error in lib/common.sh), cleared as it starts.
 LAUNCH_ERROR_FILE="$(launch_error_file "$name")"
-mkdir -p "$(dirname "$LAUNCH_ERROR_FILE")" && rm -f "$LAUNCH_ERROR_FILE"
+mkdir -p "$(dirname "$LAUNCH_ERROR_FILE")" && rm -f "$LAUNCH_ERROR_FILE" "$(restart_blocked_file "$name")"
 initial_prompt="${2:-}"
 if [ "$initial_prompt" = "--prompt-file" ]; then
   prompt_file="${3:?prompt file}"

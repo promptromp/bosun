@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from collections.abc import Sequence
 from contextlib import redirect_stdout
 from datetime import date
@@ -293,6 +294,90 @@ class OfferAndApplyTest(WorktreesCase):
         self.assertEqual(said, "another bosun worktrees runs: next time")
 
 
+class AutoRemoveTest(OfferAndApplyTest):
+    """BOSUN_WORKTREE_PRUNE_AUTO=1: the morning run removes what may go itself, same rules, no decision."""
+
+    def auto(self, dry_run: bool = False) -> tuple[str, str]:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            said = live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=dry_run, auto=True)
+        return said, out.getvalue()
+
+    def decides(self) -> list[list[str]]:
+        return [call for call in self.fakes.calls if call[:3] == ["bosun", "ledger", "decide"]]
+
+    def test_removes_what_may_go_and_says_each_one_with_no_decision(self) -> None:
+        done = self.branch("done")
+        closed = self.branch("closed", state=wp.CLOSED)
+        still_open = self.branch("still-open", state=wp.OPEN)
+        said, _ = self.auto()
+        self.assertFalse(done.exists())
+        self.assertFalse(closed.exists())
+        self.assertTrue(still_open.exists())
+        self.assertEqual(self.decides(), [])
+        lines = said.splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith("removed (without asking, BOSUN_WORKTREE_PRUNE_AUTO=1): "))
+        self.assertTrue(any(line.endswith("acme.worktrees/done") for line in lines))
+        self.assertEqual(lines[-1], "removed 2 worktrees (about 4.0 GB)")
+        self.assertIn("done", git(self.repo, "branch", "--list", "done"))  # the branch stays
+        state = json.loads((self.state_dir / wp.STATE_FILE).read_text())
+        self.assertEqual(len(state["last"]["removed"]), 2)
+
+    def test_a_worktree_with_uncommitted_work_or_a_process_stays(self) -> None:
+        dirty = self.branch("dirty")
+        (dirty / "notes.txt").write_text("work in progress\n")
+        busy = self.branch("busy")
+        self.fakes.cwds.append(str(busy))
+        said, _ = self.auto()
+        self.assertTrue(dirty.exists())
+        self.assertTrue(busy.exists())
+        self.assertEqual(said, "no worktree may go: nothing to remove")
+
+    def test_one_that_changed_after_the_look_stays_and_is_said(self) -> None:
+        moved = self.branch("moved")
+        real_read_all = live.read_all
+        looks = []
+
+        def read_then_move(world: live.World) -> list[wp.Worktree]:
+            looks.append(1)
+            found = real_read_all(world)
+            if len(looks) == 1:  # a commit lands between the look and the removal's own check
+                git(moved, "commit", "-q", "--allow-empty", "-m", "more work")
+            return found
+
+        with unittest.mock.patch.object(live, "read_all", read_then_move):
+            said, _ = self.auto()
+        self.assertTrue(moved.exists())
+        self.assertIn("kept, changed since bosun looked: ", said)
+        self.assertTrue(said.endswith("removed 0 worktrees; kept 1"))
+
+    def test_a_dry_run_says_what_it_would_remove_and_removes_nothing(self) -> None:
+        done = self.branch("done")
+        said, _ = self.auto(dry_run=True)
+        self.assertEqual(said, "dry-run: would remove without asking 1 worktree(s) (about 2.0 GB)")
+        self.assertTrue(done.exists())
+
+    def test_an_open_offer_is_dropped_first(self) -> None:
+        done = self.branch("done")
+        self.offer()
+        said, out = self.auto()
+        self.assertEqual(self.fakes.decision["state"], "dropped")
+        self.assertIn("dropped decision:2026-01-05/abcd: ", out)
+        self.assertFalse(done.exists())
+        self.assertIn("removed 1 worktree", said)
+        self.assertEqual(self.apply(), "no offer waits")
+
+    def test_an_answered_offer_is_carried_out_as_answered(self) -> None:
+        done = self.branch("done")
+        self.offer()
+        self.answer(wp.KEEP)
+        said, out = self.auto()
+        self.assertIn("kept; no offer before 2026-01-12", out)
+        self.assertEqual(said, "you kept them: no offer before 2026-01-12")
+        self.assertTrue(done.exists())
+
+
 class KeptFindingsTest(OfferAndApplyTest):
     """A worktree held only by files bosun keeps a copy of (lib/findings.py) may go, and they go with it."""
 
@@ -350,6 +435,16 @@ class KeptFindingsTest(OfferAndApplyTest):
     def test_the_offer_first_keeps_what_reports_named(self) -> None:
         self.offer()
         self.assertIn(["bosun", "ledger", "keep-findings"], self.fakes.calls)
+
+    def test_removing_without_asking_keeps_the_copy(self) -> None:
+        done = self.branch("done")
+        (done / "findings-ab12cd.md").write_text("what I found\n")
+        copy = self.keep(done / "findings-ab12cd.md")
+        with redirect_stdout(io.StringIO()):
+            said = live.offer(self.world, self.ledger, self.state_dir, TODAY, dry_run=False, auto=True)
+        self.assertIn("removed 1 worktree", said)
+        self.assertFalse(done.exists())
+        self.assertEqual(copy.read_text(), "what I found\n")
 
 
 class StatusEntriesTest(unittest.TestCase):

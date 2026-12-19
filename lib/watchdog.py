@@ -656,6 +656,48 @@ def waiting_finding(ctx: Context, window: WindowFact, record: dict[str, Any]) ->
     )
 
 
+def restart_blocked_file(config: Config, window: str) -> Path:
+    """The mark a refresh's restart leaves when the window's shell still ran a command after it stopped
+    the agent (lib/common.sh's restart_blocked_file; bosun launch clears it): JSON with pane_pid and at."""
+    session = config.session.replace("/", "_")
+    return config.state_dir / "launches" / session / f"{window.replace('/', '_')}.restart-blocked"
+
+
+def restart_blocked(config: Config, window: str) -> tuple[int, float] | None:
+    """The pane's shell a restart found still running a command, and when, while that shell still runs."""
+    try:
+        mark = json.loads(restart_blocked_file(config, window).read_text())
+    except (OSError, ValueError):
+        return None
+    pane, at = (mark.get("pane_pid"), mark.get("at")) if isinstance(mark, dict) else (None, None)
+    if not isinstance(pane, int) or not isinstance(at, (int, float)):
+        return None
+    started = agent_files.process_start(pane)
+    # gone, or another process took its pid since
+    return (pane, float(at)) if started is not None and started <= at else None
+
+
+def restart_finding(ctx: Context, window: WindowFact) -> Finding | None:
+    """A window with no agent that a refresh or an update restarted while its shell still ran a command after
+    the agent stopped: most likely its startup files, which hang or ask something. The restart left it so,
+    and nothing starts it again until someone looks."""
+    blocked = restart_blocked(ctx.config, window.name)
+    if blocked is None:
+        return None
+    pane, at = blocked
+    waited = ctx.now.timestamp() - at
+    if waited < STALLED_START_MINUTES * SECONDS_PER_MINUTE:
+        return None
+    message = (
+        f"bosun restarted the {window.name} window {int(waited // SECONDS_PER_MINUTE)} min ago, but its "
+        "shell was still running a command after the agent stopped, most likely your startup files (a "
+        "question, or a command that hangs), and no agent has started there since. Look in the window "
+        f"({attach_hint(window.name)}); once its shell is free, "
+        f"bosun send --start {shlex.quote(window.name)} starts it."
+    )
+    return Finding(f"stalled-start:{window.name}:restart:{pane}:{int(at)}", message, window=window.name)
+
+
 def stalled_finding(ctx: Context, window: WindowFact) -> Finding | None:
     """A window that has been starting for a while is waiting for a person. An agent that never wrote its
     session record is on a screen only a person can answer: every screen before a session has none, and a
@@ -664,7 +706,7 @@ def stalled_finding(ctx: Context, window: WindowFact) -> Finding | None:
     zsh's off). Both also cover what nobody has seen yet, so nothing here reads what is on the screen."""
     pid = window.starting_pid if window.starting_pid is not None else window.launching_pid
     if pid is None:
-        return None
+        return restart_finding(ctx, window) if window.agent_pid is None else None
     started = agent_files.process_start(pid)
     if started is None:
         return None
@@ -1617,7 +1659,8 @@ CHECKS: tuple[Check, ...] = (
         "stalled-start",
         "error",
         f"a window has been starting for {STALLED_START_MINUTES}+ min: its agent never reached a session (a "
-        "first-run or trust screen), or its shell never started the agent (a question in your startup files)",
+        "first-run or trust screen), or its shell never started the agent (a question in your startup "
+        "files), or a restart found its shell still running a command and it has had no agent since",
         check_stalled_start,
     ),
     Check(

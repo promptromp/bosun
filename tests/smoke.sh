@@ -3170,6 +3170,31 @@ if [ -n "$saved_zdotdir" ]; then export ZDOTDIR="$saved_zdotdir"; else unset ZDO
 unset HELPER_PIDS
 rm -f "$HOME/.zshrc" "$HOME"/helper.*
 
+section restart-blocked "a restart that finds the shell still running a command: the watchdog's stalled-start" covers 'libexec/bosun-refresh,libexec/bosun-launch,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-watchdog,lib/watchdog.py'
+no_session
+"$BOSUN" start >/dev/null 2>&1
+wait_for 30 has_windows "alpha beta gamma "
+# As a shell whose startup files hang: once the "Claude" (the first sleep) stops, the shell runs a command of its own.
+blocked_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:alpha" '#{pane_pid}')"
+tmux -L "$SOCKET" send-keys -t "=smoke:alpha" "sleep 600; sleep 601" Enter
+wait_for 30 bash -c 'pgrep -P "$1" -xf "sleep 600" >/dev/null' _ "$blocked_pane"
+blocked_claude="$(pgrep -P "$blocked_pane" -xf "sleep 600")"
+printf '{"pid":%d,"status":"idle","version":"1.0.0","statusUpdatedAt":%d,"name":"alpha"}' \
+  "$blocked_claude" $((($(date +%s) - 3600) * 1000)) >"$HOME/.claude/sessions/$blocked_claude.json"
+blocked_mark="$BOSUN_STATE_DIR/launches/smoke/alpha.restart-blocked"
+out="$(BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" refresh alpha 2>&1)"
+check "a restart whose pane still runs a command after the agent stopped starts nothing" contains "$out" "running another command"
+check "... and says the watchdog alerts" contains "$out" "the watchdog alerts (stalled-start) if no agent starts there"
+check "... leaving the mark with the pane's shell" bash -c 'jq -e --argjson p "$2" ".pane_pid == \$p and (.at | type) == \"number\"" "$1" >/dev/null' _ "$blocked_mark" "$blocked_pane"
+check "the watchdog gives it a start's time" not_contains "$("$BOSUN" watchdog --dry-run --only stalled-start 2>&1)" "bosun restarted the alpha window"
+out="$(BOSUN_WATCHDOG_NOW=$(($(date +%s) + 600)) "$BOSUN" watchdog --dry-run --only stalled-start 2>&1)"
+check "... then alerts that the restart left alpha without an agent" contains "$out" "bosun restarted the alpha window"
+tmux -L "$SOCKET" send-keys -t "=smoke:alpha" C-c
+wait_for 30 bash -c '! pgrep -P "$1" >/dev/null' _ "$blocked_pane"
+"$BOSUN" refresh alpha >/dev/null 2>&1
+check "a launch in the window clears the mark" wait_for 30 bash -c '[ ! -e "$1" ]' _ "$blocked_mark"
+"$BOSUN" stop >/dev/null 2>&1
+
 section orphans "orphans (fake processes adopted by launchd)" covers 'libexec/bosun-launch,libexec/bosun-orphans'
 FAKE_PIDS="$WORK/fake-orphan-pids"
 fake_process() { # <command line> [child]: a process launchd adopts that shows <command line>; with "child", it has one
@@ -4890,18 +4915,41 @@ check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".st
 check "nothing waits afterwards" contains "$(WTPS apply)" "no offer waits"
 # An answered offer whose state was forgotten (sdrmtt: an earlier apply took the answer for words) is carried
 # out by the next morning's offer, for the worktrees it named.
-wtp_git "$WTP_REPO" worktree add -q -b shipped "$WTP_REPO.worktrees/shipped"
-wtp_git "$WTP_REPO.worktrees/shipped" commit -q --allow-empty -m shipped
-wtp_git "$WTP_REPO.worktrees/shipped" push -q origin HEAD:shipped
-printf '[%s,%s]' "$(wtp_pr 9 MERGED shipped)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+wtp_git "$WTP_REPO" worktree add -q -b forgotten "$WTP_REPO.worktrees/forgotten"
+wtp_git "$WTP_REPO.worktrees/forgotten" commit -q --allow-empty -m forgotten
+wtp_git "$WTP_REPO.worktrees/forgotten" push -q origin HEAD:forgotten
+printf '[%s,%s]' "$(wtp_pr 11 MERGED forgotten)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
 WTPS offer >/dev/null
 wtp_lost="$(jq -r '.offer.decision' "$BOSUN_STATE_DIR/worktree-prune.json")"
 "$BOSUN" ledger decided "$wtp_lost" --choice "Remove them" --evidence "user: remove them" >/dev/null
 jq '.offer = null' "$BOSUN_STATE_DIR/worktree-prune.json" >"$WTP/state.json" && mv "$WTP/state.json" "$BOSUN_STATE_DIR/worktree-prune.json"
 out="$(WTPS offer)"
 check "the next offer carries out an answer whose offer was lost" contains "$out" "$wtp_lost (answered, its offer lost before): bosun removed 1 worktree"
-check "... removing the worktree it named" bash -c '[ ! -e "$1/shipped" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
+check "... removing the worktree it named" bash -c '[ ! -e "$1/forgotten" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
 check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"applied\"" >/dev/null' _ "$BOSUN" "$wtp_lost"
+# BOSUN_WORKTREE_PRUNE_AUTO=1: the morning's offer asks nothing and removes what may go itself, saying each one.
+wtp_git "$WTP_REPO" worktree add -q -b shipped "$WTP_REPO.worktrees/shipped"
+wtp_git "$WTP_REPO.worktrees/shipped" commit -q --allow-empty -m shipped
+wtp_git "$WTP_REPO.worktrees/shipped" push -q origin HEAD:shipped
+printf '[%s,%s]' "$(wtp_pr 9 CLOSED shipped)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+check "with BOSUN_WORKTREE_PRUNE_AUTO=1, offer --dry-run says it would remove without asking" \
+  contains "$(BOSUN_WORKTREE_PRUNE_AUTO=1 WTPS offer --dry-run)" "dry-run: would remove without asking 1 worktree(s)"
+out="$(BOSUN_WORKTREE_PRUNE_AUTO=1 WTPS offer)"
+check "... and offer removes it, saying so" contains "$out" "removed (without asking, BOSUN_WORKTREE_PRUNE_AUTO=1): "
+check "... naming it" contains "$out" "acme.worktrees/shipped"
+check "... gone, and the open one kept" bash -c '[ ! -e "$1/shipped" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
+check "... with no decision recorded, only what it removed" jq -e '.offer == null and (.last.removed | length) == 1' "$BOSUN_STATE_DIR/worktree-prune.json"
+# An offer still open when the setting is turned on is dropped, and what it offered removed.
+wtp_git "$WTP_REPO" worktree add -q -b delivered "$WTP_REPO.worktrees/delivered"
+wtp_git "$WTP_REPO.worktrees/delivered" commit -q --allow-empty -m delivered
+wtp_git "$WTP_REPO.worktrees/delivered" push -q origin HEAD:delivered
+printf '[%s,%s]' "$(wtp_pr 10 MERGED delivered)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+WTPS offer >/dev/null
+wtp_open="$(jq -r '.offer.decision' "$BOSUN_STATE_DIR/worktree-prune.json")"
+out="$(BOSUN_WORKTREE_PRUNE_AUTO=1 WTPS offer)"
+check "turned on with an offer open, offer drops the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"dropped\"" >/dev/null' _ "$BOSUN" "$wtp_open"
+check "... says so" contains "$out" "dropped $wtp_open: "
+check "... and removes the worktree" bash -c '[ ! -e "$1/delivered" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
 rm "$HOME/.local/bin/gh" "$HOME/.local/bin/lsof"
 
 section setup-steps "setup steps (fake aws)" covers 'libexec/bosun-setup,libexec/bosun-alert,libexec/bosun-send,libexec/bosun-context,lib/setup-helpers.sh,lib/setup_steps.py,lib/morning_setup.py,examples/generic/setup.sh'

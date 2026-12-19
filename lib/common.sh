@@ -205,10 +205,14 @@ set_housekeeping_defaults() {
   # The morning run offers, as one decision for you, to remove the repo windows' worktrees that are done
   # (`bosun worktrees`): a pull request merged or closed, nothing uncommitted, no commits past the pull
   # request, nothing running in it; and detached ones named like these globs (space-separated; `*`: any)
-  # untouched for this many days whose commit is on a remote branch. Nothing goes before you answer. 0: no offer.
+  # untouched for this many days whose commit is on a remote branch. Nothing goes before you answer (but see
+  # _AUTO below). 0: no offer.
   BOSUN_WORKTREE_PRUNE="1"
   BOSUN_WORKTREE_PRUNE_DETACHED="testflight-* tf-*"
   BOSUN_WORKTREE_PRUNE_DETACHED_DAYS="2"
+  # 1: instead of the decision, the morning run removes them itself, each checked again just before, and logs
+  # each one it removed (worktrees-<date>.log). 0: it asks.
+  BOSUN_WORKTREE_PRUNE_AUTO="0"
 }
 
 set_feature_defaults() {
@@ -651,6 +655,10 @@ launch_refused() { # <window> <why> [module]
   exit "$LAUNCH_REFUSED"
 }
 launch_error_file() { echo "$BOSUN_STATE_DIR/launches/${BOSUN_SESSION_NAME//\//_}/${1//\//_}.error"; } # <window>
+# The mark a refresh's restart leaves when it stopped the window's agent and the pane's shell still ran a command
+# (its startup files, which hang or ask something), so the restart did not start one: the watchdog's stalled-start
+# alerts once no agent started there for a while (lib/watchdog.py's restart_blocked_file); bosun launch clears it.
+restart_blocked_file() { echo "$BOSUN_STATE_DIR/launches/${BOSUN_SESSION_NAME//\//_}/${1//\//_}.restart-blocked"; } # <window>
 
 # Print a script's leading comment block (its `# Usage:` header): what --help shows. Reads one file and
 # nothing else: `bin/bosun` answers `bosun <command> --help` with it before any command runs, so
