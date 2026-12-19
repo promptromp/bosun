@@ -270,7 +270,7 @@ Mac, those helpers leave the pane's shell at once (launchd adopts them), and on 
 waited about a second. That morning the windows' shells were still in their startup files: the orchestrator's own
 launch shell had hung there for hours, and all of them got past them in the same second. A hung startup file is a
 command running, so the refusal stands; its log lines now say which process it was, its pid and how long it ran.
-Open: whether a restart's shell stuck in its startup files should get the `stalled-start` alert.
+It now gets the `stalled-start` alert (the entry above, a restart that finds the shell still busy).
 
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
