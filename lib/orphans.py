@@ -3,9 +3,7 @@
 
 Usage: orphans.py helpers <pid> [--wrapper <prefix>]... [--kill]
        orphans.py launch-shells --wrapper <prefix>... [--kill]
-       orphans.py commands <pid>
-       (each with --ps <file>: read that `ps -Ao pid=,ppid=,tty=,command=` listing, with `stat=` before
-       `command=` for `commands`; for tests)
+       (either with --ps <file>: read that `ps -Ao pid=,ppid=,tty=,command=` listing; for tests)
 
 A pane runs its command in an interactive login shell (`<shell> -lic '<bosun> launch <window>
 ; exec <shell> -l'`, see build_launch_command), so the user's startup files run there. Some fork
@@ -24,13 +22,6 @@ leaves a helper behind for good: a fork of it, so with its exact command line, o
 - `launch-shells`: launch wrappers' helpers that outlived their pane (what `bosun orphans`
   lists): ppid 1, a command line starting with a prefix, no children, not a tmux process (the tmux
   server's own command line can hold the same text: `new-session ... -- <shell> -lic ...`).
-
-- `commands <pid>`: what runs in shell <pid>'s pane besides those helpers: its descendants, less each
-  helper and what runs under one (powerlevel10k's gitstatusd runs under its `zsh -l` fork), unless that
-  is in the terminal's foreground (a `( make )` you typed is a fork with the shell's command line too).
-  `relaunch_in_window` (lib/common.sh) replaces a pane only while this lists nothing: right after an
-  agent exits, the pane's fallback shell reads your startup files, and the helpers they fork off sit
-  under it for a while, which is no command of yours.
 
 --kill sends SIGTERM to each, after checking once more that the pid still has the same parent,
 terminal and command line. Prints one "<pid>\t<command>" line per process found.
@@ -52,9 +43,6 @@ LAUNCHD_PID = 1
 NO_TTY = ("??", "?", "-", "")
 PS_FIELDS = "pid=,ppid=,tty=,command="
 PS_COLUMNS = 4  # pid, ppid, tty, command (which may be empty)
-# `commands` also reads each process's state, whose "+" marks the terminal's foreground process group.
-PS_STAT_FIELDS = "pid=,ppid=,tty=,stat=,command="
-FOREGROUND = "+"
 TMUX = "tmux"
 USAGE = 2
 
@@ -65,29 +53,25 @@ class Proc:
     ppid: int
     tty: str
     command: str
-    foreground: bool = False  # read only with `stat=` (parse_ps(..., stat=True))
 
 
-def parse_ps(text: str, stat: bool = False) -> list[Proc]:
-    """Rows of `ps -o pid=,ppid=,tty=,command=` (with <stat>: `stat=` before `command=`); unreadable
-    rows are skipped."""
-    columns = PS_COLUMNS + stat
+def parse_ps(text: str) -> list[Proc]:
+    """Rows of `ps -o pid=,ppid=,tty=,command=`; unreadable rows are skipped."""
     procs = []
     for line in text.splitlines():
-        fields = line.split(None, columns - 1)
-        if len(fields) < columns - 1 or not (fields[0].isdigit() and fields[1].isdigit()):
+        fields = line.split(None, PS_COLUMNS - 1)
+        if len(fields) < PS_COLUMNS - 1 or not (fields[0].isdigit() and fields[1].isdigit()):
             continue
-        command = fields[columns - 1] if len(fields) == columns else ""
-        foreground = stat and FOREGROUND in fields[3]
-        procs.append(Proc(int(fields[0]), int(fields[1]), fields[2], command.rstrip(), foreground))
+        command = fields[PS_COLUMNS - 1] if len(fields) == PS_COLUMNS else ""
+        procs.append(Proc(int(fields[0]), int(fields[1]), fields[2], command.rstrip()))
     return procs
 
 
-def read_ps(*args: str, fields: str = PS_FIELDS) -> str:
+def read_ps(*args: str) -> str:
     # Any process on the Mac is listed, and a foreign command line may not be UTF-8: decode
     # tolerantly. A replaced character can only stop a foreign line matching, never make it match.
     done = subprocess.run(
-        ["ps", *args, "-o", fields], capture_output=True, text=True, errors="replace", check=False
+        ["ps", *args, "-o", PS_FIELDS], capture_output=True, text=True, errors="replace", check=False
     )
     return done.stdout
 
@@ -118,31 +102,6 @@ def helpers(procs: Sequence[Proc], pid: int, wrappers: Sequence[str] = ()) -> li
     # Adopted by launchd already, or still under the subshell that forked it off (or the shell).
     parents = {LAUNCHD_PID, pid, *forks}
     return [p for p in procs if p.pid in forks and p.ppid in parents]
-
-
-def under(procs: Sequence[Proc], roots: Iterable[int]) -> list[Proc]:
-    """The processes below any of <roots>, at any depth (not the roots themselves)."""
-    children: dict[int, list[Proc]] = {}
-    for proc in procs:
-        children.setdefault(proc.ppid, []).append(proc)
-    found: dict[int, Proc] = {}
-    todo = [child for root in roots for child in children.get(root, []) if child.pid != root]
-    while todo:
-        proc = todo.pop()
-        if proc.pid not in found:
-            found[proc.pid] = proc
-            todo += children.get(proc.pid, [])
-    return list(found.values())
-
-
-def commands(procs: Sequence[Proc], pid: int) -> list[Proc]:
-    """What runs in shell <pid>'s pane besides the helpers its startup files forked off (see the module
-    docstring), in pid order."""
-    quiet = helpers(procs, pid)
-    quiet_pids = {p.pid for p in [*quiet, *under(procs, [p.pid for p in quiet])]}
-    return sorted(
-        (p for p in under(procs, [pid]) if p.foreground or p.pid not in quiet_pids), key=lambda p: p.pid
-    )
 
 
 def launch_shells(procs: Sequence[Proc], wrappers: Sequence[str]) -> list[Proc]:
@@ -182,13 +141,12 @@ def stop(found: Sequence[Proc], check: Callable[[Proc], bool] = unchanged) -> li
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="orphans.py", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("helpers", "launch-shells", "commands"):
+    for name in ("helpers", "launch-shells"):
         command = sub.add_parser(name)
-        if name != "launch-shells":
+        if name == "helpers":
             command.add_argument("pid", type=int)
-        if name != "commands":
-            command.add_argument("--wrapper", action="append", default=[])
-            command.add_argument("--kill", action="store_true")
+        command.add_argument("--wrapper", action="append", default=[])
+        command.add_argument("--kill", action="store_true")
         command.add_argument("--ps", type=Path, help="a ps listing to read instead (tests)")
     return parser
 
@@ -198,11 +156,6 @@ def main(argv: list[str]) -> int:
     if args.command == "launch-shells" and not args.wrapper:
         print("orphans.py: launch-shells needs at least one --wrapper prefix", file=sys.stderr)
         return USAGE
-    if args.command == "commands":
-        text = args.ps.read_text() if args.ps else read_ps("-A", fields=PS_STAT_FIELDS)
-        for proc in commands(parse_ps(text, stat=True), args.pid):
-            print(f"{proc.pid}\t{proc.command}")
-        return 0
     procs = parse_ps(args.ps.read_text() if args.ps else read_ps("-A"))
     if args.command == "helpers":
         found = helpers(procs, args.pid, args.wrapper)

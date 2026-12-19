@@ -3107,7 +3107,7 @@ check "... in the record, for the window" jq -e --arg d "$(cd "$REPO_B" && pwd -
   '."beta-2026-01-05-1" == {id: "22222222-0000-0000-0000-000000000003", cwd: $d, window: "beta"}' "$BOSUN_STATE_DIR/claude-sessions.json"
 "$BOSUN" stop >/dev/null 2>&1
 
-section restart-shells "restarts leave no shells behind (zsh with a prompt helper in its startup file)" covers 'libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop,lib/orphans.py'
+section restart-shells "restarts leave no shells behind (zsh with a prompt helper in its startup file)" covers 'libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-stop'
 no_session
 # Like a prompt theme's git-status daemon: interactive startup forks a helper off (detached, so
 # launchd adopts it at once), and only the shell's first prompt lets it exit. A pane's launch shell
@@ -3124,11 +3124,6 @@ if [[ -o interactive ]]; then
   } &! )
   _helper_prompt() { rm -f "$_helper_marker"; precmd_functions=(${precmd_functions:#_helper_prompt}); }
   precmd_functions+=(_helper_prompt)
-  # With HELPER_STAYS (a file): a helper that stays under the shell, out of the foreground, while that file
-  # does, as powerlevel10k's forks do for a while after the shell starts.
-  if [[ -n ${HELPER_STAYS-} && -e $HELPER_STAYS ]]; then
-    { print $sysparams[pid] >>"$HELPER_STAYS.pids"; repeat 1500; do [[ -e $HELPER_STAYS ]] || exit 0; zselect -t 20; done } &!
-  fi
 fi
 ZSHRC
 saved_shell="$SHELL" saved_zdotdir="${ZDOTDIR-}"
@@ -3161,24 +3156,6 @@ no_helpers_left() {
 wait_for 30 no_helpers_left
 check "after start, a restart and stop, none is left behind" no_helpers_left
 helpers_left | awk '{ print $1 }' | xargs kill 2>/dev/null
-# A restart right after the agent exits: the pane's fallback shell has just read the startup files, and their
-# helper is still under it. That is no command of yours: the restart goes ahead and stops it, never "running
-# another command" (the settle time of 1 s would have run out on it before).
-export HELPER_STAYS="$WORK/helper-stays"
-: >"$HELPER_STAYS"
-"$BOSUN" start >/dev/null 2>&1
-wait_for 30 launched_in alpha
-stay_pane="$(tmux -L "$SOCKET" display -p -t "=smoke:alpha" '#{pane_pid}')"
-fake_claude alpha idle 1.0.0 3600 >/dev/null
-staying_helper() { ps -o ppid= -p "$(tail -1 "$HELPER_STAYS.pids" 2>/dev/null)" 2>/dev/null | grep -qw "$1"; }
-wait_for 30 staying_helper "$stay_pane"
-out="$(BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" refresh alpha 2>&1)"
-check "a restart takes a startup file's helper still under the pane's shell for no command, and stops it" bash -c '
-  ! grep -q "running another command" <<<"$1" && grep -q "alpha: stopped [0-9]* helper(s) its shell" <<<"$1"' _ "$out"
-check "... and the pane is replaced" wait_for 30 bash -c '[ "$(tmux -L "$1" display -p -t "=smoke:alpha" "#{pane_pid}")" != "$2" ]' _ "$SOCKET" "$stay_pane"
-"$BOSUN" stop >/dev/null 2>&1
-rm -f "$HELPER_STAYS"
-unset HELPER_STAYS
 export SHELL="$saved_shell"
 if [ -n "$saved_zdotdir" ]; then export ZDOTDIR="$saved_zdotdir"; else unset ZDOTDIR; fi
 unset HELPER_PIDS
@@ -3973,7 +3950,10 @@ check "... and Claude starts there" contains "$out" "Claude is running in smoke:
 tmux -L "$SOCKET" send-keys -t "=smoke:gamma" "sleep 600" Enter
 pane_has_children() { [ -n "$(pgrep -P "$(tmux -L "$SOCKET" display -p -t "=smoke:$1" '#{pane_pid}')")" ]; }
 wait_for 30 pane_has_children gamma
-check "--start never replaces a running command" fails_with "running another command" env BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" send --start gamma x
+check "--start never replaces a running command, and names it" fails_with "running another command (pid " env BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" send --start gamma x
+check "... with its pid, how long it ran and its command line" bash -c '
+  out="$(BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$1" send --start gamma x 2>&1)"
+  grep -q "gamma: the window is running another command (pid [0-9]*, [0-9:]*: sleep 600); not replacing it" <<<"$out"' _ "$BOSUN"
 tmux -L "$SOCKET" send-keys -t "=smoke:gamma" C-c
 wait_for 30 bash -c '! pgrep -P "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")" >/dev/null' _ "$SOCKET"
 # A shell busy until the test lets it go (a file it waits on), not for a fixed time: --start waits, and starts once
@@ -3990,7 +3970,7 @@ BOSUN_RELAUNCH_SETTLE_SECONDS=120 live --start gamma 'after the shell settled' >
 gamma_start=$!
 bg_started "$gamma_start"
 check "--start waits for a briefly busy shell, saying so" \
-  wait_for 30 grep -q "gamma: the pane runs a command; waiting up to 120s for it to end" "$WORK/gamma-start.out"
+  wait_for 30 grep -q "gamma: the pane runs a command (pid [0-9]*, [0-9:]*: bash -c while .*); waiting up to 120s for it to end" "$WORK/gamma-start.out"
 rm -f "$WORK/gamma-busy"
 bg_done "$gamma_start"
 check "... and starts once it settled" contains "$(cat "$WORK/gamma-start.out")" "Claude is running in smoke:gamma"

@@ -252,12 +252,13 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
-**Done (2026-12-19): a restart is not refused for the helpers a shell's startup files leave.** The morning refresh
-logged "7 window(s) could not be refreshed" (learn:2026-12-18/gg2s4a): each window whose agent had exited held only
-its fallback shell and the prompt theme's git-status helpers under it, which the busy check counted as a command
-before the sweep that stops them ran. Now `orphans.py commands` leaves those helpers, and what runs under them, out
-of the check unless they are in the terminal's foreground, and `relaunch_in_window` stops them and restarts; a real
-command still keeps the window, with the ERROR.
+**Done (2026-12-19): a window refresh leaves alone names what runs there.** One morning's refresh logged "7
+window(s) could not be refreshed" (learn:2026-12-18/gg2s4a), read as leftover prompt-theme helpers. Measured on the
+Mac, those helpers leave the pane's shell at once (launchd adopts them), and on the mornings before the same restarts
+waited about a second. That morning the windows' shells were still in their startup files: the orchestrator's own
+launch shell had hung there for hours, and all of them got past them in the same second. A hung startup file is a
+command running, so the refusal stands; its log lines now say which process it was, its pid and how long it ran.
+Open: whether a restart's shell stuck in its startup files should get the `stalled-start` alert.
 
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it

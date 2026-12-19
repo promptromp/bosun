@@ -1090,8 +1090,7 @@ RELAUNCH_SETTLE_SECONDS="${BOSUN_RELAUNCH_SETTLE_SECONDS:-8}" # the variable is 
 # Replace the process in a window's pane with a fresh `bosun launch`, in <dir> (default: the
 # pane's current directory), with [model], [effort] and [harness] if given; with kind "checkin", the
 # check-in loop (build_launch_command). Refuses split windows and panes that run anything besides
-# their shell, so it never kills your work; the helpers your startup files forked off are not a command
-# (lib/orphans.py's `commands`), and it stops them.
+# their shell, so it never kills your work.
 relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [model] [effort] [harness]
   local window_id="$1" panes pane_id pane_pid children workdir
   panes="$(tmux_cmd list-panes -t "$window_id" -F '#{pane_id} #{pane_pid}')" || return 1
@@ -1100,22 +1099,20 @@ relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [mod
     return 1
   fi
   read -r pane_id pane_pid <<<"$panes"
-  # Right after Claude exits, the pane's shell restarts as a login shell and reads your startup files. The
-  # helpers they fork off (a prompt theme's git-status daemon) stay under it for a while, and are no command:
-  # orphans' `commands` leaves them out. What else runs (a startup file's own command) gets a few seconds to
-  # end before the pane is called busy, saying so once.
+  # Right after Claude exits, the pane's shell restarts as a login shell and briefly runs helpers
+  # (prompt and git-status workers); give it a few seconds to settle before calling it busy, saying so once.
   local deadline=$((SECONDS + RELAUNCH_SETTLE_SECONDS)) said=0
   while :; do
-    children="$(orphans commands "$pane_pid")" || {
+    children="$(descendants "$pane_pid")" || {
       log "$2: could not list the pane's processes; not replacing it"
       return 1
     }
     [ -z "$children" ] && break
     if [ "$SECONDS" -ge "$deadline" ]; then
-      log "$2: the window is running another command; not replacing it"
+      log "$2: the window is running another command ($(describe_processes "$children")); not replacing it"
       return 1
     fi
-    [ "$said" = 1 ] || log "$2: the pane runs a command; waiting up to ${RELAUNCH_SETTLE_SECONDS}s for it to end"
+    [ "$said" = 1 ] || log "$2: the pane runs a command ($(describe_processes "$children")); waiting up to ${RELAUNCH_SETTLE_SECONDS}s for it to end"
     said=1
     sleep 0.5
   done
@@ -1123,6 +1120,24 @@ relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [mod
   build_launch_command "$2" "${3:-}" "${6:-}" "${7:-}" "${8:-}" "${5:-}" "${9:-}"
   log_reaped "$2" "$(reap_shell_helpers "$pane_pid")"
   tmux_cmd respawn-pane -k -t "$pane_id" -c "$workdir" "${launch_cmd[@]}"
+}
+
+# Processes <pids> (one argument: whitespace-separated, as descendants prints them) for a log line, so that one can tell afterwards what kept a window: "pid <pid>, <elapsed>:
+# <command>", the command line cut to 80 characters, at most three, then how many more. A shell's startup file that
+# hangs (waiting on a prompt or a lock) shows here as its command, where the window's shell never reached its prompt.
+describe_processes() { # <pids>
+  local list
+  list="$(tr -s ' \n' ',,' <<<"$1")"
+  list="${list#,}"
+  ps -o pid=,etime=,command= -p "${list%,}" 2>/dev/null | awk -v total="$(wc -w <<<"$1")" '
+    NR <= 3 {
+      pid = $1; elapsed = $2; $1 = ""; $2 = ""; sub(/^ +/, "")
+      line = line (NR > 1 ? "; " : "") "pid " pid ", " elapsed ": " substr($0, 1, 80)
+    }
+    END {
+      if (total > 3) line = line "; and " total - 3 " more"
+      printf "%s", (line == "" ? "gone by now" : line)
+    }'
 }
 
 # lib/orphans.py: the helpers a pane's shell forked off while reading your startup files, which
