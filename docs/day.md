@@ -81,6 +81,12 @@ checkout, often with its build. With `BOSUN_WORKTREE_PRUNE=1` (the default), the
 done and, when any are, records one decision for you, "Remove the worktrees bosun found finished?", which reaches
 your phone. Nothing is removed before you answer.
 
+With `BOSUN_WORKTREE_PRUNE_AUTO=1` (off by default), the morning run asks nothing: it removes those that are done
+itself, by the same rules and with the same check just before each one as after your "Remove them" (below), and
+writes each one it removed, and each that changed since it looked and stays, in the day's `worktrees-<date>.log`.
+An offer still open when you turn it on is dropped; a "Keep them for now" you gave still holds for its 7 days.
+`bosun config env set BOSUN_WORKTREE_PRUNE_AUTO=1` turns it on.
+
 A worktree may go when nothing in it would be lost and nobody works in it:
 
 - **On a branch:** its newest pull request is merged or closed; nothing is uncommitted or untracked; it has no

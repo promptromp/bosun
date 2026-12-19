@@ -266,6 +266,11 @@ launch shell had hung there for hours, and all of them got past them in the same
 command running, so the refusal stands; its log lines now say which process it was, its pid and how long it ran.
 Open: whether a restart's shell stuck in its startup files should get the `stalled-start` alert.
 
+**Done (2026-12-19): worktrees that are done can go without a question.** With `BOSUN_WORKTREE_PRUNE_AUTO=1` (off by
+default) the morning run removes the worktrees `bosun worktrees` finds done, by the same rules and the same check just
+before each, instead of recording the decision, and logs each one it removed or kept; an offer still open then is
+dropped.
+
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
 (learn:2026-12-17/kxjkpk). Now the setup helpers record each step's last outcome (`lib/setup_steps.py`),

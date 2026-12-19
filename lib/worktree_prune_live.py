@@ -3,7 +3,9 @@ morning run records as a decision, and its answer carried out (docs/commands.md,
 
   list   [--json]     read-only: each worktree of the windows' worktrees folders, whether it may go and why
   offer  [--dry-run]  the morning run's: carry out an answered offer, then, with none open or kept, record one
-                      decision offering to remove those that may go (nothing when none may)
+                      decision offering to remove those that may go (nothing when none may); with --auto
+                      (BOSUN_WORKTREE_PRUNE_AUTO=1) no decision: those that may go are removed at once, each
+                      checked again first, and an offer still open is dropped
   apply               the check-in loop's: carry out an answered offer, each worktree checked again first
 
 The windows' repositories come from the shell (`--repo <main working tree>=<worktrees folder>`,
@@ -28,6 +30,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import decisions
 import disk_space
 import findings
 import worktree_prune as wp
@@ -430,9 +433,9 @@ def carry_out(world: World, ledger: Ledger, state_dir: Path, today: date, wait: 
         return f"{offer['decision']}: {note}"
 
 
-def no_offer_now(state: Mapping[str, Any], today: date) -> str | None:
-    """Why no offer is made today: one is open, or you kept them a while ago."""
-    if isinstance(state.get("offer"), dict):
+def no_offer_now(state: Mapping[str, Any], today: date, auto: bool = False) -> str | None:
+    """Why no offer is made today: one is open (but for <auto>, which drops it), or you kept them lately."""
+    if not auto and isinstance(state.get("offer"), dict):
         return f"{state['offer'].get('decision')} is still open: no new offer"
     if str(state.get("kept_until") or "") > today.isoformat():
         return f"you kept them: no offer before {state['kept_until']}"
@@ -463,24 +466,62 @@ def total_size(world: World, removable: list[wp.Verdict]) -> str:
     return f"about {disk_space.size_text(total)}" if total else ""
 
 
-def offer(world: World, ledger: Ledger, state_dir: Path, today: date, dry_run: bool) -> str:
-    """The morning run's offer: one decision for the worktrees that may go, when none is open or kept."""
+def offer(
+    world: World, ledger: Ledger, state_dir: Path, today: date, dry_run: bool, auto: bool = False
+) -> str:
+    """The morning run's offer: one decision for the worktrees that may go, when none is open or kept. With
+    <auto> (BOSUN_WORKTREE_PRUNE_AUTO=1) no decision: they are removed at once (remove_now)."""
     if not dry_run:
         apply_first(world, ledger, state_dir, today)
         keep_reported(ledger)
         world.kept = None  # the copies it made count from here
     with locked_state(state_dir) as state:
-        if why := no_offer_now(state, today):
+        if why := no_offer_now(state, today, auto):
             return why
     # Read without the lock: gh and du take minutes over a big folder, and the check-in loop's apply would
     # wait.
     removable = [v for v in wp.plan(read_all(world), world.rules) if v.removable]
     if not removable:
-        return "no worktree may go: nothing to offer"
+        return wp.nothing_text(auto)
     size = total_size(world, removable)
     if dry_run:
-        return f"dry-run: would offer to remove {len(removable)} worktree(s) ({size or 'size unknown'})"
+        return wp.dry_run_text(len(removable), size, auto)
+    if auto:
+        return remove_now(world, ledger, state_dir, removable, size)
     return record_offer(ledger, state_dir, today, removable, size)
+
+
+def remove_now(world: World, ledger: Ledger, state_dir: Path, removable: list[wp.Verdict], size: str) -> str:
+    """<removable> removed without a decision, under the lock, each checked again first as an answered
+    offer's are (remove); an offer still open is dropped first, since it would ask about what is gone. Its
+    log lines."""
+    with locked_state(state_dir) as state:
+        if why := drop_open_offer(ledger, state):
+            return why
+        removed, kept = remove(world, wp.offered(removable))
+        state["last"] = {"at": datetime.now().isoformat(timespec="seconds"), "removed": removed, "kept": kept}
+    return wp.auto_report(removed, kept, size)
+
+
+def drop_open_offer(ledger: Ledger, state: dict[str, Any]) -> str | None:
+    """An offer the state holds, dropped when its decision is still open, and forgotten. Why nothing is
+    removed now, when it could not be: unread, or answered since apply_first looked (the next apply carries
+    it out)."""
+    offer = state.get("offer")
+    if not isinstance(offer, dict) or not offer.get("decision"):
+        return None
+    decision_id = str(offer["decision"])
+    read = ledger.decision(decision_id)
+    if read is None:
+        return f"could not read {decision_id}; removing nothing until it is"
+    if read[0] != decisions.OPEN:
+        return f"{decision_id} was answered: the check-in loop carries it out"
+    dropped = ledger.call("transition", decision_id, decisions.DROPPED, "--note", wp.AUTO_DROPPED)
+    if dropped.code != 0:
+        return f"could not drop {decision_id}: {dropped.out.strip()[:200]}"
+    print(f"dropped {decision_id}: {wp.AUTO_DROPPED}")
+    state["offer"] = None
+    return None
 
 
 def record_offer(ledger: Ledger, state_dir: Path, today: date, removable: list[wp.Verdict], size: str) -> str:
@@ -529,6 +570,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("command", nargs="?", default="list", choices=("list", "offer", "apply"))
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--auto", action="store_true", help="offer: remove at once, no decision")
     parser.add_argument("--repo", action="append")
     parser.add_argument("--window", action="append")
     parser.add_argument("--state-dir", default="")
@@ -555,7 +597,7 @@ def main(argv: Sequence[str]) -> int:
     if args.command == "apply":
         print(apply(world, ledger, Path(args.state_dir), today, wait=False))
     else:
-        print(offer(world, ledger, Path(args.state_dir), today, args.dry_run))
+        print(offer(world, ledger, Path(args.state_dir), today, args.dry_run, args.auto))
     return 0
 
 
