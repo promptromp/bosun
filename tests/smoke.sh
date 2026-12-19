@@ -3959,7 +3959,10 @@ check "... and Claude starts there" contains "$out" "Claude is running in smoke:
 tmux -L "$SOCKET" send-keys -t "=smoke:gamma" "sleep 600" Enter
 pane_has_children() { [ -n "$(pgrep -P "$(tmux -L "$SOCKET" display -p -t "=smoke:$1" '#{pane_pid}')")" ]; }
 wait_for 30 pane_has_children gamma
-check "--start never replaces a running command" fails_with "running another command" env BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" send --start gamma x
+check "--start never replaces a running command, and names it" fails_with "running another command (pid " env BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$BOSUN" send --start gamma x
+check "... with its pid, how long it ran and its command line" bash -c '
+  out="$(BOSUN_RELAUNCH_SETTLE_SECONDS=1 "$1" send --start gamma x 2>&1)"
+  grep -q "gamma: the window is running another command (pid [0-9]*, [0-9:]*: sleep 600); not replacing it" <<<"$out"' _ "$BOSUN"
 tmux -L "$SOCKET" send-keys -t "=smoke:gamma" C-c
 wait_for 30 bash -c '! pgrep -P "$(tmux -L "$1" display -p -t =smoke:gamma "#{pane_pid}")" >/dev/null' _ "$SOCKET"
 # A shell busy until the test lets it go (a file it waits on), not for a fixed time: --start waits, and starts once
@@ -3976,7 +3979,7 @@ BOSUN_RELAUNCH_SETTLE_SECONDS=120 live --start gamma 'after the shell settled' >
 gamma_start=$!
 bg_started "$gamma_start"
 check "--start waits for a briefly busy shell, saying so" \
-  wait_for 30 grep -q "gamma: the pane runs a command; waiting up to 120s for it to end" "$WORK/gamma-start.out"
+  wait_for 30 grep -q "gamma: the pane runs a command (pid [0-9]*, [0-9:]*: bash -c while .*); waiting up to 120s for it to end" "$WORK/gamma-start.out"
 rm -f "$WORK/gamma-busy"
 bg_done "$gamma_start"
 check "... and starts once it settled" contains "$(cat "$WORK/gamma-start.out")" "Claude is running in smoke:gamma"
