@@ -252,6 +252,12 @@ window opened it), which `delegate` refused, while the PR sat out of the queue. 
 work produced it (`produces`) and its window, and `delegate --update '<mypr id>'` follows the same link, saying
 which task it used (`ledger.update_holder`, `ledger delegation --follow-produces`).
 
+**Done (2026-12-19): a report nobody acted on stays in front of the check-ins.** A task's report sat for more than
+ten check-ins, and a `ledger-stuck` alert, before anyone settled the task (learn:2026-12-18/061btg). Now
+`bosun context` lists under **Stuck** each delegated item that reported since its last hand-over or state change, or
+that the `ledger-stuck` check finds, with the report's time and `bosun ledger reports --since` (`lib/stuck_items.py`,
+over the watchdog's own `stuck_candidates`), and the chores act on each line and count it as pending.
+
 **Done (2026-12-19): worktrees that are done can go without a question.** With `BOSUN_WORKTREE_PRUNE_AUTO=1` (off by
 default) the morning run removes the worktrees `bosun worktrees` finds done, by the same rules and the same check just
 before each, instead of recording the decision, and logs each one it removed or kept; an offer still open then is
