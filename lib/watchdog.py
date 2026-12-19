@@ -958,15 +958,15 @@ def last_moved_at(item: dict[str, Any]) -> datetime:
     return max(entered, handed) if handed else entered
 
 
-def stuck_finding(ctx: Context, item: dict[str, Any]) -> Finding | None:
+def stuck_finding(config: Config, now: datetime, item: dict[str, Any]) -> Finding | None:
     """An item in a hand-over state with no progress for the threshold: counted from the latest
     hand-over or the session's latest report, whichever is later, so a session that keeps reporting
     is not stuck, nor is one just handed more work, and one that reported long ago with nothing
     since (nobody moved the item on) is."""
     moved, reported = last_moved_at(item), last_report_at(item)
     since = max(moved, reported) if reported else moved
-    hours = awake_seconds(ctx.config, since, ctx.now) / SECONDS_PER_HOUR
-    if hours < ctx.config.delegated_hours:
+    hours = awake_seconds(config, since, now) / SECONDS_PER_HOUR
+    if hours < config.delegated_hours:
         return None
     if reported and reported >= moved:
         what = f"reported at {reported:%a %H:%M} and nothing has moved it on since"
@@ -994,6 +994,15 @@ def waits_on_review(item: dict[str, Any], items: dict[str, dict[str, Any]]) -> b
     return bool(still_open) and all(pr.get("state") in PR_WAIT_STATES for pr in still_open)
 
 
+def stuck_candidates(by_id: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The items the stuck check looks at: in a hand-over state, and not waiting on someone else. An item
+    that waits is followed by the nudges instead: open outreach, or a reported task whose open PRs all wait
+    on their reviewers or their merge. `bosun context`'s Stuck section (lib/stuck_items.py) reads the same."""
+    items = list(by_id.values())
+    waiting = set(ledger.outreach_by_parent(items)) | {i["id"] for i in items if waits_on_review(i, by_id)}
+    return [i for i in items if i.get("state") in STUCK_STATES and i["id"] not in waiting]
+
+
 def check_ledger_stuck(ctx: Context) -> Result:
     if ctx.config.delegated_hours <= 0:
         return Result("off (BOSUN_WATCHDOG_DELEGATED_HOURS=0)")
@@ -1002,15 +1011,7 @@ def check_ledger_stuck(ctx: Context) -> Result:
         by_id = ledger.load()["items"]
     except ledger.LedgerError as exc:
         return Result(f"cannot read the ledger: {exc}")
-    items = list(by_id.values())
-    # An item that waits on someone else is followed by the nudges instead: open outreach, or a
-    # reported task whose open PRs all wait on their reviewers or their merge.
-    waiting = set(ledger.outreach_by_parent(items)) | {i["id"] for i in items if waits_on_review(i, by_id)}
-    findings = [
-        f
-        for i in items
-        if i.get("state") in STUCK_STATES and i["id"] not in waiting and (f := stuck_finding(ctx, i))
-    ]
+    findings = [f for i in stuck_candidates(by_id) if (f := stuck_finding(ctx.config, ctx.now, i))]
     hours = f"{ctx.config.delegated_hours:g}"
     return Result(f"no item {'/'.join(STUCK_STATES)} for {hours}+ awake hours", findings)
 

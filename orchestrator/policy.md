@@ -75,8 +75,8 @@ more than it says, as before you ask me to decide. Then tell me briefly what cha
 propose next, grouped as in a plan; tier-2 actions stay proposals. Lead with what still waits on me:
 the decisions these lines bring (a report's open points, an outreach draft, a proposed task, a decision
 put to me, a window waiting at a prompt) and the ones waiting from before (proposals I have not answered,
-open decisions (`bosun ledger decisions`), `bosun context`'s PENDING lines, its Morning setup lines and its
-list of what my phone shows, and the idle windows whose last reply asks me something), each as a short recap; a decision line
+open decisions (`bosun ledger decisions`), `bosun context`'s PENDING lines, its Morning setup and Stuck lines and
+its list of what my phone shows, and the idle windows whose last reply asks me something), each as a short recap; a decision line
 is already on my phone and the ledger: list it with its options, never record it again or answer it for
 me; leave out what I already answered (a `you said` line, `bosun ledger said`): report it as
 settled by my answer, never restated as a question. Say that nothing needs me, in one line, only when
