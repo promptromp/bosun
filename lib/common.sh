@@ -1109,10 +1109,10 @@ relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [mod
     }
     [ -z "$children" ] && break
     if [ "$SECONDS" -ge "$deadline" ]; then
-      log "$2: the window is running another command; not replacing it"
+      log "$2: the window is running another command ($(describe_processes "$children")); not replacing it"
       return 1
     fi
-    [ "$said" = 1 ] || log "$2: the pane runs a command; waiting up to ${RELAUNCH_SETTLE_SECONDS}s for it to end"
+    [ "$said" = 1 ] || log "$2: the pane runs a command ($(describe_processes "$children")); waiting up to ${RELAUNCH_SETTLE_SECONDS}s for it to end"
     said=1
     sleep 0.5
   done
@@ -1120,6 +1120,24 @@ relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [mod
   build_launch_command "$2" "${3:-}" "${6:-}" "${7:-}" "${8:-}" "${5:-}" "${9:-}"
   log_reaped "$2" "$(reap_shell_helpers "$pane_pid")"
   tmux_cmd respawn-pane -k -t "$pane_id" -c "$workdir" "${launch_cmd[@]}"
+}
+
+# Processes <pids> (one argument: whitespace-separated, as descendants prints them) for a log line, so that one can tell afterwards what kept a window: "pid <pid>, <elapsed>:
+# <command>", the command line cut to 80 characters, at most three, then how many more. A shell's startup file that
+# hangs (waiting on a prompt or a lock) shows here as its command, where the window's shell never reached its prompt.
+describe_processes() { # <pids>
+  local list
+  list="$(tr -s ' \n' ',,' <<<"$1")"
+  list="${list#,}"
+  ps -o pid=,etime=,command= -p "${list%,}" 2>/dev/null | awk -v total="$(wc -w <<<"$1")" '
+    NR <= 3 {
+      pid = $1; elapsed = $2; $1 = ""; $2 = ""; sub(/^ +/, "")
+      line = line (NR > 1 ? "; " : "") "pid " pid ", " elapsed ": " substr($0, 1, 80)
+    }
+    END {
+      if (total > 3) line = line "; and " total - 3 " more"
+      printf "%s", (line == "" ? "gone by now" : line)
+    }'
 }
 
 # lib/orphans.py: the helpers a pane's shell forked off while reading your startup files, which
