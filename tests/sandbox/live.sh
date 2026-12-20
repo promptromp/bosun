@@ -2618,12 +2618,54 @@ ca_hide_sidebar() { # the sidebar given the keys, then closed with Esc; back at 
   ca_close_sidebar
   ca_size 80
 }
+ca_panel_open() { # the default mode's question panel is on the screen as it is now
+  grep -qF "⌃] skip" <<<"$(ca_frame)"
+}
+ca_skip_panel() { # a question's panel an answer left open skipped, so that the next step starts at the box
+  ca_panel_open || return 0
+  tmux -L bosun send-keys -t "=bosun:=$CA" C-]
+  wait_for 60 idle "$CA"
+}
+ca_keys_back() { # the conversation's keys back from the sidebar, if it took them
+  ca_foot_says "focus sidebar" && return 0
+  tmux -L bosun send-keys -t "=bosun:=$CA" C-x s
+  wait_for 10 ca_foot_says "focus sidebar"
+}
+# With the default mode's question panel open beside the sidebar, the sidebar's hint is gone, so its foot says
+# nothing of the keys. Where a key goes then, after ⌃x s too, is seen with tmux's own keys, so that bosun's rule
+# does not test itself; the screens are facts.
+codex_asks_panel_keys() {
+  if ! ca_waits probe "$(ca_colour CX-PROBE)"; then
+    check "Codex asked its question again" false
+    codex_asks_failed probe
+    return
+  fi
+  tmux -L bosun send-keys -t "=bosun:=$CA" S-Left
+  check "shift-left opens its panel beside the sidebar" wait_for 10 ca_panel_open
+  ca_sidebar_fact probe-open
+  tmux -L bosun send-keys -t "=bosun:=$CA" C-x s
+  sleep 1
+  ca_sidebar_fact probe-cx
+  tmux -L bosun send-keys -t "=bosun:=$CA" 1
+  check "after ⌃x s with the panel open, a digit still reaches the panel: Codex goes on with Teal" \
+    wait_for 120 ca_shows "CX-PROBE Teal"
+  check "... to its turn's end" wait_for 120 idle "$CA"
+  if ! idle "$CA"; then
+    codex_asks_failed probe
+    ca_skip_panel
+  fi
+}
 codex_asks_questions() { # the default mode's question (opened with shift-left), then Plan mode's (by its digit)
   if ca_waits aside "$(ca_colour CX-ASIDE)"; then
     ca_question aside Amber CX-ASIDE
   else
     check "Codex asked its question" false
     codex_asks_failed aside
+  fi
+  ca_skip_panel
+  if [ "${CA_BESIDE:-0}" != 0 ]; then
+    codex_asks_panel_keys
+    ca_keys_back
   fi
   wait_for 60 idle "$CA" && tmux -L bosun send-keys -t "=bosun:=$CA" -l /plan
   wait_for 10 ca_shows "/plan" && tmux -L bosun send-keys -t "=bosun:=$CA" Enter

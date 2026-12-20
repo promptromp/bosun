@@ -562,8 +562,8 @@ def ready_for(ask: Ask, screen: str, key: str) -> bool:
 
 def aside_panel_open(screen: str) -> bool:
     """Whether the pane (<screen>) ends in the default mode's question panel, which takes the keys from a
-    sidebar beside it and blanks the sidebar's hints (a live 0.179; lib/codex_panes.py). Codex's dialog and
-    Plan mode's panel were only seen over the whole screen, the sidebar hidden, so they are not counted."""
+    sidebar beside it, the sidebar's hint gone (a live 0.179; lib/codex_panes.py). Codex's dialog and Plan
+    mode's panel were only seen over the whole screen, the sidebar hidden, so they are not counted."""
     lines = codex_questions.screen_lines(screen, plain)
     return bool(lines) and codex_questions.ASIDE_FOOTER in lines[-1]
 

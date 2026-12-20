@@ -42,7 +42,10 @@ BESIDE = "touch /Users/admin/cx-beside"
 CLOSED_BESIDE = screen("question-aside-sidebar-0.179.0.ansi")
 OPEN_BESIDE = screen("question-aside-open-sidebar-0.179.0.ansi")
 PLAN_SIDEBAR_OPEN = screen("question-plan-sidebar-0.179.0.ansi")  # Plan mode's panel: the sidebar hidden
-BLANK_FOOT = [*SIDEBAR[:-1], ""]  # the sidebar's hints gone
+# The same with a file longer than the screen (the next live run): with the panel open, the file's rows and
+# its scroll mark take the hint's place.
+CLOSED_LONG = screen("question-aside-long-sidebar-0.179.0.ansi")
+OPEN_LONG = screen("question-aside-open-long-sidebar-0.179.0.ansi")
 
 
 def never_modal(pane: str) -> bool:
@@ -76,20 +79,18 @@ class KeysTest(unittest.TestCase):
         self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, FOCUSED), shows, never_modal))
         self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, UNKNOWN_FOOT), shows, never_modal))
 
-    def test_a_blank_foot_lacks_the_keys_only_beside_codex_s_own_panel(self) -> None:
+    def test_beside_codex_s_own_panel_a_pane_has_the_keys_only_if_it_names_its_own(self) -> None:
         def shows(pane: str) -> bool:
             return "Would you like" in pane
 
-        shown = beside(APPROVAL, BLANK_FOOT)
-        self.assertTrue(codex_panes.shown_with_keys(shown, shows, lambda pane: True))
-        self.assertFalse(codex_panes.shown_with_keys(shown, shows, never_modal))
-        self.assertFalse(
-            codex_panes.shown_with_keys(beside(APPROVAL, UNKNOWN_FOOT), shows, lambda pane: True)
-        )
+        def panel(pane: str) -> bool:
+            return True
 
-    def test_the_empty_rows_under_a_screen_are_no_blank_foot(self) -> None:
-        shown = beside(APPROVAL, UNKNOWN_FOOT) + "\n" * 4
-        self.assertFalse(codex_panes.shown_with_keys(shown, lambda pane: "Would" in pane, lambda pane: True))
+        for other in (UNKNOWN_FOOT, [*SIDEBAR[:-1], ""], SIDEBAR):
+            with self.subTest(other=other[-1]):
+                self.assertTrue(codex_panes.shown_with_keys(beside(APPROVAL, other), shows, panel))
+        self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, FOCUSED), shows, panel))
+        self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, UNKNOWN_FOOT), shows, never_modal))
 
     def test_nothing_shown_has_no_keys(self) -> None:
         self.assertFalse(
@@ -134,6 +135,12 @@ class LiveQuestionTest(unittest.TestCase):
         self.assertTrue(codex_asks.ready_for(question_card(True), OPEN_BESIDE, "2"))
         self.assertTrue(codex_asks.aside_panel_open(codex_panes.pane_screens(OPEN_BESIDE)[0]))
         self.assertFalse(codex_asks.aside_panel_open(codex_panes.pane_screens(CLOSED_BESIDE)[0]))
+
+    def test_beside_a_file_longer_than_the_screen(self) -> None:
+        self.assertEqual(len(codex_panes.pane_screens(CLOSED_LONG)), 2)
+        self.assertTrue(codex_asks.ready_for(question_card(True), CLOSED_LONG, "S-Left"))
+        self.assertEqual(len(codex_panes.pane_screens(OPEN_LONG)), 2)
+        self.assertTrue(codex_asks.ready_for(question_card(True), OPEN_LONG, "2"))
 
     def test_plan_mode_s_panel_hides_the_sidebar(self) -> None:
         self.assertEqual(len(codex_panes.pane_screens(PLAN_SIDEBAR_OPEN)), 1)
