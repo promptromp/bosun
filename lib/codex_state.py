@@ -139,6 +139,7 @@ from agent_files import (
     run_command,
     write_atomically,
 )
+from codex_panes import others_without_keys
 from screen_text import NBSP, SGR, is_rule, panes, visible
 
 
@@ -179,8 +180,8 @@ def codex_typed_text(lines: list[str]) -> str | None:
 # search. In a pane narrower than 100 columns the sidebar with the keys fills the screen, and so do Codex's
 # other views (a search in it, the transcript): the box is drawn whenever it has the keys, so a screen without
 # one (and no question) is one where a paste would go elsewhere. The live suite saw both: a paste into the
-# sidebar's chooser opened a side chat, one into its find field searched the file.
-SIDEBAR_UNFOCUSED = "focus sidebar"
+# sidebar's chooser opened a side chat, one into its find field searched the file. Which pane has the keys is
+# lib/codex_panes.py's, which the phone's answers share.
 KEYS_ELSEWHERE = (
     "a pane beside its input box (Codex's sidebar, Command Center or a side chat) may have the keys, so a "
     "paste could go there; nothing is pasted until that pane is closed, or says at its foot that it does not "
@@ -196,22 +197,15 @@ def codex_keys_elsewhere(lines: list[str]) -> str | None:
     """Why a paste would not reach Codex's box on this screen, or None if it would. With panes side by side
     (screen_text.panes) the keys go to the pane that has the focus, which Codex shows only at the foot of a
     pane beside the conversation's: a paste goes ahead when exactly one pane holds a box and every other
-    pane says it does not have the keys (SIDEBAR_UNFOCUSED). A screen with no box has another view on it
-    (BOX_HIDDEN), unless it asks a question, whose answer is the question readers'."""
+    pane says it does not have the keys (codex_panes.others_without_keys). A screen with no box has another
+    view on it (BOX_HIDDEN), unless it asks a question, whose answer is the question readers'."""
     split = panes(lines)
     holding = [pane for pane in split if box_in(pane) is not None]
     if not holding:
         return None if codex_question("\n".join(lines)) else BOX_HIDDEN
-    others = [pane for pane in split if box_in(pane) is None]
-    if len(holding) == 1 and all(SIDEBAR_UNFOCUSED in foot(pane) for pane in others):
+    if len(holding) == 1 and others_without_keys(split, split.index(holding[0])):
         return None
     return KEYS_ELSEWHERE
-
-
-def foot(pane: list[str]) -> str:
-    """The last two lines with anything on them in <pane>, as shown."""
-    shown = [text for line in pane if (text := visible(line).strip())]
-    return "\n".join(shown[-2:])
 
 
 def box_in(lines: list[str]) -> tuple[int, str] | None:

@@ -491,9 +491,22 @@ beside the conversation at 180 columns, without and with the keys (`sidebar-besi
 `sidebar-beside-focused-0.179.0.ansi`), and filling an 80-column pane (`sidebar-full-0.179.0.ansi`, its chooser;
 `sidebar-file-full-0.179.0.ansi`, a file). The live `codex-asks` part opens a file in a real Codex's sidebar, side
 by side at 180 columns and filling the screen at 80, and checks that send delivers beside it and refuses once it has
-the keys, side by side and filling the screen; its screens are facts of the run. The
-phone's readers of a window's dialogs and questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole
-rows, a follow-up.
+the keys, side by side and filling the screen; its screens are facts of the run.
+
+The phone's readers (`lib/codex_asks.py`, [Prompt answers](prompt-answers.md#codexs-edits-and-questions)) read
+Codex's dialog and its questions pane by pane too, and press a key only while the pane that shows the ask has the
+keys by the same rule, which `lib/codex_panes.py` holds for both (`others_without_keys`). The live `codex-asks` part
+showed what else to know there: the approval dialog is drawn over the whole screen, the sidebar hidden, and Esc and
+Enter reach it even after `⌃x s` gave the hidden sidebar the keys (Codex routes keys to its own dialogs and panels
+first); afterwards the sidebar comes back, with the keys or without. Plan mode's question panel hides it the same
+way. The default mode's question stays beside the sidebar, and once its panel is open the panel keeps the keys
+(`⌃x s` there only types its `s` into the panel's Other answer) and the sidebar drops its hint, the file's rows
+taking its place. So beside that panel a pane counts as one without the keys unless its foot names keys of its
+own (`esc close`); anywhere else, and for `send`, only a foot that says so counts. The part answers the approval
+with the sidebar open, and both questions beside it, the sidebar's file longer than the screen; its screens are
+fixtures (`approval-sidebar-open-0.179.0.ansi`, `question-aside-sidebar-0.179.0.ansi`,
+`question-aside-open-sidebar-0.179.0.ansi`, `question-aside-long-sidebar-0.179.0.ansi`,
+`question-aside-open-long-sidebar-0.179.0.ansi`, `question-plan-sidebar-0.179.0.ansi`).
 
 ### Whose a session is
 

@@ -233,7 +233,8 @@ by `tests/unit/test_term_look.py`; design: `docs/design/init.md`, "The look"), `
   runs. `bosun hook turn-end --harness <agent>` (`lib/hook.py`) is what an agent runs when a turn ends, by
   its profile's `turn_end` (`codex-turn-end` is its alias for Codex windows started before, whose launch
   command outlives the bosun that wrote it); each agent's profile has a `Screen` (its readers for its input
-  box, questions and rejected pastes, with `lib/screen_text.py`'s helpers), which `lib/pane_input.py` asks.
+  box, questions and rejected pastes, with `lib/screen_text.py`'s helpers; Codex's panes side by side and which
+  has the keys are `lib/codex_panes.py`'s, which its screen and its asks' reader share), which `lib/pane_input.py` asks.
   An agent with hooks of its own (`agy`) names them in its profile: `bosun hook agent --harness <agent> --event
   <event>` runs them, and always exits 0, since the agent takes another exit as a refusal of its tool; an
   agent that needs a one-time step (`agy`'s plugin, from `agents/agy-plugin/`) has `Profile.setup`, made by

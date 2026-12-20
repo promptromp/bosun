@@ -492,6 +492,18 @@ Asked 2026-12-16 (task 56znqx), the facts recorded on Codex 0.178.0 the same day
   before the digit. A key after the first waits up to 5 seconds for its screen (the panel opening), and gets no
   key if it never comes, so a digit never lands in Codex's input box. `AskReader.keys_for` gives a question asked
   aside its own keys (shift-left, then the digit).
+- **Beside a sidebar** (Codex 0.179, task y3bbrx; [Agents](harnesses.md#what-codex-0179-showed-a-sidebar-beside-the-conversation)).
+  What a live 0.179 showed: its approval dialog is drawn over the whole screen, the sidebar hidden, and takes the
+  keys even after `⌃x s` gave them to the hidden sidebar, and so is Plan mode's question panel. The default
+  mode's question stays beside the sidebar, closed and with its panel open; while the panel is open it keeps the
+  keys (`⌃x s` only types its `s` into the panel's Other answer), and the sidebar drops its hint, the file's rows
+  taking its place. So the dialog and the questions are read in the pane that shows them (`lib/codex_panes.py`
+  splits the screen at Codex's divider), and the record names the ask whichever pane has the keys. A key is
+  pressed only while every other pane lacks the keys: its foot says so (`⌃x s focus sidebar`), or, beside the
+  default mode's question panel (`codex_asks.aside_panel_open`), it does not name keys of its own (`esc close`).
+  Once the sidebar has the keys (shift-left would go there), or beside a pane whose foot says anything else (the
+  Command Center, a side chat) with no panel open, no further key is pressed: the answer exits 3 (`unverifiable`
+  before its first key, `changed` after one), and the ask waits at the Mac.
 - **The chat.** The edits card reaches `bosun phone asks` as a dialog at the Mac, so the orchestrator neither lists
   nor answers it; a question the phone answers is listed there, and `bosun phone pick` answers it on my words
   (below).

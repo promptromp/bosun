@@ -29,7 +29,8 @@ call code mode's `tools.apply_patch("*** Begin Patch ...")` or the `apply_patch`
 mode's and the default mode's asked aside, are lib/codex_questions.py's: named (`askedQuestion`) when exactly
 one shows, answered by their digit (aside: shift-left first), the screen checked for each key (`ready_for`).
 Anything else of Codex's (the trust screen, a command the dialog does not show whole) is answered at the Mac.
-This module imports no agent module.
+Beside 0.179's sidebar each is read in the pane that shows it, and a key pressed only while that pane has the
+keys (lib/codex_panes.py). This module imports no agent module.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ from typing import Any
 
 import codex_questions
 from agent_files import AnswerKeys, Ask, AskReader, reversed_lines, showable
+from codex_panes import pane_screens, shown_with_keys
 from codex_questions import Question
 from redact import redact
 from screen_text import OTHER_ESCAPES, SGR
@@ -390,8 +392,15 @@ def question_fields(question: Question) -> dict[str, Any]:
 
 
 def asked_fields(screen: str, turn: Turn) -> dict[str, Any]:
-    """What the window's record names of what <screen> asks: a command, edits or a question, each only when
-    exactly one of the turn's calls or questions is the one it shows; nothing otherwise."""
+    """What the window's record names of what <screen> asks, read in each of its panes (a sidebar beside the
+    conversation, lib/codex_panes.py) until one shows it: the record says what Codex asks whichever pane has
+    the keys, and the phone's answer checks that before every key (`screen_shows`, `ready_for`)."""
+    return next((fields for pane in pane_screens(screen) if (fields := pane_asks(pane, turn))), {})
+
+
+def pane_asks(screen: str, turn: Turn) -> dict[str, Any]:
+    """What one pane (<screen>) asks: a command, edits or a question, each only when exactly one of the
+    turn's calls or questions is the one it shows; nothing otherwise."""
     command = asked(screen, turn.pending)
     if command:
         return record_fields(*command)
@@ -528,9 +537,15 @@ def ask_question(ask: Ask) -> Question:
 
 
 def screen_shows(ask: Ask, screen: str) -> bool:
-    """Whether the pane (<screen>, a capture of it) still shows <ask>, ready for its keys: Codex's dialog
-    ending in its command, the first choice highlighted; or its question, in its panel or (asked aside)
-    closed."""
+    """Whether the window (<screen>, a capture of its tmux pane) still shows <ask> where a key would reach it:
+    in a pane of Codex's that has the keys (lib/codex_panes.py: beside a sidebar, only while the sidebar says
+    at its foot that it does not have them, or a key would go there)."""
+    return shown_with_keys(screen, lambda pane: pane_shows(ask, pane), aside_panel_open)
+
+
+def pane_shows(ask: Ask, screen: str) -> bool:
+    """Whether one pane (<screen>) shows <ask>, ready for its keys: Codex's dialog ending in its command, the
+    first choice highlighted; or its question, in its panel or (asked aside) closed."""
     if is_question(ask):
         return question_shown(ask_question(ask), screen)
     shown = shown_command(screen)
@@ -540,11 +555,25 @@ def screen_shows(ask: Ask, screen: str) -> bool:
 
 
 def ready_for(ask: Ask, screen: str, key: str) -> bool:
-    """Whether <screen> is ready for <key> of <ask>'s answer: a question asked aside closed before the key
-    that opens it, and its panel before its digit (a digit typed anywhere else would go into Codex's input
-    box)."""
+    """Whether <screen> is ready for <key> of <ask>'s answer, in a pane of Codex's that has the keys (as
+    `screen_shows`)."""
+    return shown_with_keys(screen, lambda pane: pane_ready(ask, pane, key), aside_panel_open)
+
+
+def aside_panel_open(screen: str) -> bool:
+    """Whether the pane (<screen>) ends in the default mode's question panel, which takes the keys from a
+    sidebar beside it, the sidebar's hint gone (a live 0.179; lib/codex_panes.py). Codex's dialog and Plan
+    mode's panel were only seen over the whole screen, the sidebar hidden, so they are not counted."""
+    lines = codex_questions.screen_lines(screen, plain)
+    return bool(lines) and codex_questions.ASIDE_FOOTER in lines[-1]
+
+
+def pane_ready(ask: Ask, screen: str, key: str) -> bool:
+    """Whether one pane (<screen>) is ready for <key> of <ask>'s answer: a question asked aside closed before
+    the key that opens it, and its panel before its digit (a digit typed anywhere else would go into Codex's
+    input box)."""
     if not is_question(ask):
-        return screen_shows(ask, screen)
+        return pane_shows(ask, screen)
     lines = codex_questions.screen_lines(screen, plain)
     if ask.tool == ASIDE_TOOL and key == codex_questions.OPEN_KEY:
         return codex_questions.closed_shows(lines, ask.title, ask.options)
