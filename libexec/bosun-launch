@@ -24,6 +24,10 @@
 # writable root). Launch makes that folder before the agent starts (never in a dry run or for --fingerprint),
 # and puts one it made on record for `bosun uninstall`, which removes it while it is empty.
 #
+# Before that, a repo window's checkout on its default branch is fetched and fast-forwarded to it, so the window
+# reads the current CLAUDE.md and project settings: never with changes in tracked files, never the folder bosun
+# runs from, and the log says what it did (BOSUN_FAST_FORWARD_CHECKOUTS=0: never; docs/configuration.md).
+#
 # The orchestrator window is special: it runs a fresh conversation named <name>-YYYY-MM-DD each
 # day (the ledger carries state across days), uses BOSUN_ORCHESTRATOR_FLAGS instead of
 # BOSUN_CLAUDE_FLAGS, loads the orchestrator settings, plugin and policy, and starts each day
@@ -254,6 +258,18 @@ make_worktrees_folder() {
     log "warning: '$name': ${why:-could not make $folder, so the window starts without it}"
 }
 
+# A repo window's checkout brought up to its default branch before its agent reads CLAUDE.md and its project
+# settings there (lib/window_checkout.py update): a fetch, then a fast-forward, only on that branch, with no
+# changes in tracked files, and never the folder bosun runs from. What it did, or why not, is a line in the log;
+# the window starts whatever happens. Never for the orchestrator, nothing with BOSUN_FAST_FORWARD_CHECKOUTS=0.
+update_checkout() {
+  local said
+  is_orchestrator "$name" && return 0
+  [ "$BOSUN_FAST_FORWARD_CHECKOUTS" != 0 ] || return 0
+  said="$(python3 "$BOSUN_ROOT/lib/window_checkout.py" update --dir "$PWD" --bosun-root "$BOSUN_ROOT" </dev/null 2>&1)"
+  [ -z "$said" ] || log "'$name': $said"
+}
+
 # A repo window's agent runs at BOSUN_WINDOW_NICE, and so does all it starts (its tests, its builds): under load
 # they give way to your apps and the orchestrator (docs/configuration.md, "Priority"). Set, not added to, so that
 # a window launched again does not sink further; a launch already at that or lower never rises (it cannot, unless
@@ -280,6 +296,7 @@ run_agent() {
     return 0
   fi
   require_agent_bin "$name"
+  update_checkout
   make_worktrees_folder
   lower_window_priority
   show_window_permissions "$name"

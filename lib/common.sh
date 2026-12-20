@@ -42,6 +42,11 @@ set_harness_defaults() {
   # launch from a window for a prompt nobody answers: Codex's programs, Claude Code). 0: leave the marks; bosun
   # doctor warns.
   BOSUN_CLEAR_DOWNLOAD_MARKS="1"
+  # 1: before a repo window starts, bosun launch fetches its checkout's default branch and fast-forwards the
+  # checkout to it, when it is on that branch with no changes in tracked files and is not where bosun runs from
+  # (lib/window_checkout.py): the window reads CLAUDE.md and its project settings from there. 0: leave checkouts
+  # as they are; bosun doctor warns of one behind.
+  BOSUN_FAST_FORWARD_CHECKOUTS="1"
 }
 
 # What each window may reach (docs/configuration.md, "Connectors"): a comma-separated list of MCP servers and

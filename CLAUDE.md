@@ -140,7 +140,9 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   left running, StopFailure); design: `docs/design/signals.md`. `lib/login.py`: whether the login
   works and a window gets real replies (signals combined, the check-in gate, `login.json`). `lib/orphans.py`:
   the helpers a pane's shell leaves behind (`bosun orphans`). `lib/repo_mask.py`:
-  the one repo-mask implementation. `lib/watchdog.py`: the watchdog's table of checks (`CHECKS`),
+  the one repo-mask implementation. `lib/window_checkout.py`: a repo window's checkout brought up to its default branch at
+  launch (`update_checkout` in `libexec/bosun-launch`, `BOSUN_FAST_FORWARD_CHECKOUTS`) and doctor's line for one behind
+  (`check_window_checkouts`); design `docs/design/window-checkouts.md`. `lib/watchdog.py`: the watchdog's table of checks (`CHECKS`),
   awake window, de-dup state and alert sinks; `libexec/bosun-watchdog` only collects the live
   facts (tmux windows, the Claude in each, the check-in loop, launchd) for it; `lib/disk_space.py` is its disk
   checks' side (the free space, bosun's biggest folders, `du` only for an alert about to go out).

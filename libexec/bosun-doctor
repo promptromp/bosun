@@ -320,6 +320,22 @@ check_window_permissions() {
   done <<<"$SPECS"
 }
 
+# Each repo window's checkout, when it is on its default branch (lib/window_checkout.py): a warning when that
+# branch moved on upstream (as of its last fetch, never fetching here), since the window reads its CLAUDE.md and
+# .claude/settings.json from there when it starts; nothing for another branch, which is the window's own work.
+check_window_checkouts() {
+  local name dir kind said told=0
+  [ "$SPECS_READ" = 1 ] || return 0
+  while IFS=$'\t' read -r name dir kind _; do
+    [ "$kind" = session ] || continue
+    said="$(python3 "$BOSUN_ROOT/lib/window_checkout.py" doctor --window "$name" --dir "$dir" </dev/null 2>&1)"
+    [ -n "$said" ] || continue
+    say_window_line "$name" checkout "$said"
+    told=1
+  done <<<"$SPECS"
+  [ "$told" = 1 ] || ok "no repo window starts in a checkout of its default branch"
+}
+
 # One of lib/connectors.py's or lib/plugins.py's doctor lines (<said>: `ok` or `warn`, a tab, the line) as doctor's own; anything
 # else as a warning that <window>'s <what> could not be checked.
 say_window_line() { # <window> <what> <said>
@@ -787,6 +803,8 @@ report() {
   part check_connectors
   heading "Permissions (windows that run commands without asking)"
   part check_window_permissions
+  heading "Checkouts (what each repo window reads when it starts)"
+  part check_window_checkouts
   heading "Models and effort"
   part check_models
   heading "Schedule"

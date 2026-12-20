@@ -1155,7 +1155,7 @@ check "answers from bosun's record, not a newer or longer title" test "$("$BOSUN
 check "--live finds a running holder" test "$("$BOSUN" resolve --live 22222222-0000-0000-0000-000000000001)" = "$$"
 check "unknown names exit 3, distinct from failures" bash -c '"$1" resolve "$2" gamma 2>/dev/null; [ $? -eq 3 ]' _ "$BOSUN" "$REPO_B"
 
-section launch-dry-run "launch (dry run)" covers 'libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send,lib/claude_state.py,lib/signals.py,lib/download_marks.py,libexec/bosun-doctor,tests/sandbox/macos/codesign,tests/sandbox/macos/xattr'
+section launch-dry-run "launch (dry run)" covers 'lib/window_checkout.py,libexec/bosun-launch,libexec/bosun-hook,libexec/bosun-status,libexec/bosun-send,lib/claude_state.py,lib/signals.py,lib/download_marks.py,libexec/bosun-doctor,tests/sandbox/macos/codesign,tests/sandbox/macos/xattr'
 # alpha's and gamma's launches with the defaults, each made once and read by every check of what it holds.
 alpha_default="$(cd "$REPO_A" && "$BOSUN" launch alpha 2>&1)"
 out="$alpha_default"
@@ -1234,6 +1234,38 @@ printf 'mine\n' >"$WT_THERE.worktrees"
 out="$(wt_launch "$WT_THERE" alpha)"
 check "one that cannot be made is a line, and the window starts anyway" bash -c '
   grep -q "warning: .alpha.: $2.worktrees is there, but is not a folder, so the window starts without it" <<<"$1" && [ -e "$3" ]' _ "$out" "$WT_THERE" "$WORK/worktrees-agent-ran"
+# A repo window's checkout on its default branch, behind it upstream: a real launch fast-forwards it before the agent
+# starts (lib/window_checkout.py update), and bosun doctor warns of one behind until then.
+FF_ORIGIN="$WORK/checkouts/origin.git"
+FF_REPO="$WORK/checkouts/exporter"
+FF_OTHER="$WORK/checkouts/other"
+ff_git() { git -c user.name=t -c user.email=t@example.com -c init.defaultBranch=main "$@"; }
+ff_git init -q --bare "$FF_ORIGIN"
+ff_git clone -q "$FF_ORIGIN" "$FF_OTHER" 2>/dev/null
+echo first >"$FF_OTHER/README.md"
+ff_git -C "$FF_OTHER" add README.md && ff_git -C "$FF_OTHER" commit -qm first && ff_git -C "$FF_OTHER" push -q origin main
+ff_git clone -q "$FF_ORIGIN" "$FF_REPO" 2>/dev/null
+FF_REPO="$(cd "$FF_REPO" && pwd -P)"
+echo later >"$FF_OTHER/CLAUDE.md"
+ff_git -C "$FF_OTHER" add CLAUDE.md && ff_git -C "$FF_OTHER" commit -qm later && ff_git -C "$FF_OTHER" push -q origin main
+git -C "$FF_REPO" fetch -q
+printf 'sessions:\n  - name: exporter\n    dir: %s\n' "$FF_REPO" >"$WORK/checkouts-sessions.yml"
+out="$(BOSUN_SESSIONS_FILE="$WORK/checkouts-sessions.yml" "$BOSUN" doctor 2>&1)"
+check "doctor warns of a repo window's checkout behind its default branch, with the pull that fixes it" contains "$out" \
+  "exporter: $FF_REPO is 1 commit(s) behind origin/main (as of its last fetch, "
+out="$(BOSUN_FAST_FORWARD_CHECKOUTS=0 wt_launch "$FF_REPO" alpha)"
+check "BOSUN_FAST_FORWARD_CHECKOUTS=0: a launch leaves the checkout as it is" bash -c '[ ! -e "$1/CLAUDE.md" ]' _ "$FF_REPO"
+out="$(wt_launch "$FF_REPO" alpha)"
+check "a real launch fast-forwards the checkout to its default branch before the agent starts, saying so" bash -c '
+  grep -q "fast-forwarded $2 to origin/main (1 commit(s))" <<<"$1" && [ -e "$2/CLAUDE.md" ] && [ "$(git -C "$2" rev-parse HEAD)" = "$(git -C "$3" rev-parse HEAD)" ]' _ "$out" "$FF_REPO" "$FF_OTHER"
+out="$(BOSUN_SESSIONS_FILE="$WORK/checkouts-sessions.yml" "$BOSUN" doctor 2>&1)"
+check "... and doctor then says it is current" contains "$out" "exporter: $FF_REPO is current with origin/main"
+echo again >>"$FF_OTHER/CLAUDE.md"
+ff_git -C "$FF_OTHER" commit -qam again && ff_git -C "$FF_OTHER" push -q origin main
+echo mine >>"$FF_REPO/README.md"
+out="$(wt_launch "$FF_REPO" alpha)"
+check "one with changes in tracked files is left as it is, and the window starts anyway" bash -c '
+  grep -q "$2 is 1 commit(s) behind origin/main but has uncommitted changes: left as it is" <<<"$1" && [ "$(tail -1 "$2/CLAUDE.md")" = later ] && grep -q mine "$2/README.md"' _ "$out" "$FF_REPO"
 # The priority a window's agent runs at (BOSUN_WINDOW_NICE): a real launch, of an agent that writes down its own.
 printf '#!/bin/sh\nps -o nice= -p $$ | tr -d " " >"%s"\nexit 0\n' "$WORK/nice-seen" >"$WORK/nice-claude"
 chmod +x "$WORK/nice-claude"
