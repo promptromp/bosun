@@ -1,7 +1,9 @@
-"""Codex's panes side by side (lib/codex_panes.py) and the phone's readers beside a sidebar
-(lib/codex_asks.py): the dialog and the questions read in the conversation's pane, and answered only while the
-sidebar says at its foot that it does not have the keys. The screens are 0.178.0's dialog and questions
-beside 0.179.0's sidebar showing a file (tests/unit/test_pane_input.py's), its foot unfocused or focused."""
+"""Codex's panes side by side (lib/codex_panes.py) and the phone's readers with a sidebar open
+(lib/codex_asks.py). A live 0.179.0 draws its approval dialog over the whole screen, the sidebar hidden, and
+the dialog takes the keys whatever the focus (approval-sidebar-open-0.179.0.ansi, from the live part
+codex-asks). Anything drawn beside the sidebar is read in its own pane and answered only while the sidebar
+says at its foot that it does not have the keys: built here from 0.178.0's dialog and questions beside
+0.179.0's sidebar showing a file (tests/unit/test_pane_input.py's), its foot unfocused or focused."""
 
 from __future__ import annotations
 
@@ -30,6 +32,8 @@ from test_phone_answer import ID, FakePorts
 
 
 CANCELLED = screen("approval-cancelled-0.178.0.txt")
+SIDEBAR_OPEN = screen("approval-sidebar-open-0.179.0.ansi")  # the dialog with the sidebar open, hidden
+BESIDE = "touch /Users/admin/cx-beside"
 UNKNOWN_FOOT = [*SIDEBAR[:-1], "Command Center"]  # a pane whose foot says nothing of the keys
 
 
@@ -64,6 +68,22 @@ class KeysTest(unittest.TestCase):
         self.assertNotIn("Spread", conversation)
         self.assertIn("focus sidebar", sidebar)
         self.assertEqual(codex_panes.pane_screens(APPROVAL), [APPROVAL.rstrip("\n")])
+
+
+class LiveDialogTest(unittest.TestCase):
+    """0.179.0's dialog with the sidebar open: one pane, read and answered as 0.178.0's."""
+
+    def test_it_is_one_pane_that_names_its_command(self) -> None:
+        self.assertEqual(len(codex_panes.pane_screens(SIDEBAR_OPEN)), 1)
+        turn = codex_asks.Turn(pending=(codex_asks.Pending("call_1", 1, (BESIDE,)),))
+        self.assertEqual(codex_asks.asked_fields(SIDEBAR_OPEN, turn)["askedCommand"], BESIDE)
+
+    def test_the_phone_answers_it(self) -> None:
+        self.assertTrue(codex_asks.screen_shows(command_card(BESIDE), SIDEBAR_OPEN))
+        ports = FakePorts(command_card(BESIDE), [SIDEBAR_OPEN, CANCELLED], reader_=codex_asks.READER)
+        ports.reads = [(ID, ports.ask), None]
+        self.assertEqual(phone_answer.answer(ID, "Allow", None, ports).exit, 0)
+        self.assertEqual(ports.pressed(), ["Enter"])
 
 
 class RecordTest(unittest.TestCase):

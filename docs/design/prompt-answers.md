@@ -492,6 +492,12 @@ Asked 2026-12-16 (task 56znqx), the facts recorded on Codex 0.178.0 the same day
   before the digit. A key after the first waits up to 5 seconds for its screen (the panel opening), and gets no
   key if it never comes, so a digit never lands in Codex's input box. `AskReader.keys_for` gives a question asked
   aside its own keys (shift-left, then the digit).
+- **Beside a sidebar** (Codex 0.179, task y3bbrx; [Agents](harnesses.md#what-codex-0179-showed-a-sidebar-beside-the-conversation)).
+  The dialog and the questions are read in the conversation's pane (`lib/codex_panes.py` splits the screen at
+  Codex's divider), so a file in the sidebar neither hides them nor reads as one, and the record names the ask
+  whichever pane has the keys. A key is pressed only while every other pane says at its foot that it does not have
+  them (`⌃x s focus sidebar`): once the sidebar has them, or beside a pane whose foot says nothing of the keys (the
+  Command Center, a side chat), the answer gets no key and is `gone`, and the ask waits at the Mac.
 - **The chat.** The edits card reaches `bosun phone asks` as a dialog at the Mac, so the orchestrator neither lists
   nor answers it; a question the phone answers is listed there, and `bosun phone pick` answers it on my words
   (below).

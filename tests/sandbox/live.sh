@@ -2566,10 +2566,11 @@ codex_asks_sidebar() {
   check "Esc closes the sidebar, the conversation's box back" ca_close_sidebar
   check "... no side chat started, and the window reads idle" wait_for 60 ca_unforked
 }
-# The phone's answers beside the sidebar (lib/codex_asks.py reads each pane, lib/codex_panes.py which has the keys):
-# Codex's dialog read in the conversation's pane, answered while the sidebar's foot says it lacks the keys, and
-# refused once ⌃x s gives them to it, the dialog still up. Whether ⌃x s reaches the sidebar while a dialog is up, and
-# what its foot says then, are facts (the screens, as ca_sidebar_fact). Then the questions are asked beside it too.
+# The phone's answers with the sidebar open (lib/codex_asks.py reads each pane, lib/codex_panes.py which has the
+# keys). What a live 0.179 showed (2026-12-20): its approval dialog is drawn over the whole screen, the sidebar
+# hidden, and takes the keys even after ⌃x s gave them to the hidden sidebar (the phone's Esc cancelled it); the
+# sidebar comes back after it, with the keys if it had them. So the dialog is answered from the phone after ⌃x s,
+# the sidebar closed and opened again, and the questions asked beside it. The screens are facts (ca_sidebar_fact).
 ca_sidebar_keys() { # the sidebar has the keys: its foot no longer says how to give them to it
   ca_lacks "focus sidebar"
 }
@@ -2581,36 +2582,28 @@ codex_asks_beside() { # <command>
     return 1
   fi
   if ! ca_prompt beside "$1"; then
-    check "beside the sidebar, Codex asked to run the command" false
+    check "with the sidebar open, Codex asked to run the command" false
     codex_asks_failed beside
     return 1
   fi
   ca_sidebar_fact ask-beside
-  check "beside the sidebar, the window reads waiting and names the command" ca_asked "$1"
-  check "... the sidebar's foot still says the conversation has the keys" ca_foot_says "focus sidebar"
+  check "with the sidebar open, the window reads waiting and names the command" ca_asked "$1"
+  check "... its dialog drawn over the whole screen, the sidebar hidden" ca_sidebar_keys
   tmux -L bosun send-keys -t "=bosun:=$CA" C-x s
-  if wait_for 10 ca_sidebar_keys; then
-    ca_sidebar_fact ask-beside-focused
-    codex_asks_card beside-focused
-    check "with the dialog up, ⌃x s gives the sidebar the keys, and bosun phone answer refuses Deny, pressing nothing" bash -c \
-      '! bosun phone answer "$1" --choice Deny --json </dev/null >/dev/null 2>&1' _ "$CA_ID"
-    check "... the dialog still waits, the sidebar still open" bash -c '[ "$(bosun sessions --json | jq -r --arg w "$1" ".[] | select(.name == \$w) | .agent.status")" = waiting ]' _ "$CA"
-    check "... with the keys" ca_sidebar_keys
-    tmux -L bosun send-keys -t "=bosun:=$CA" C-x s
-    wait_for 10 ca_foot_says "focus sidebar" || echo "  note  ⌃x s did not give the conversation the keys back"
-  else
-    echo "  fact  ca-beside-dialog-keeps-keys: ⌃x s with the dialog up left the sidebar's foot unfocused"
-  fi
+  sleep 1 # nothing on the screen changes: ⌃x s with the dialog up gives the hidden sidebar the keys
+  ca_sidebar_fact ask-beside-focused
+  codex_asks_answer beside Allow
+  check "after ⌃x s, bosun phone answer --choice Allow still reaches the dialog: it exits 0" test "$CA_CODE" = 0
+  check "... the command ran" wait_for 60 test -f "$made"
+  check "... the turn goes on to its end" wait_for 120 idle "$CA"
+  check "... and the sidebar comes back with the keys" wait_for 30 ca_foot_says "esc close"
   ca_sidebar_fact ask-beside-back
-  if ca_foot_says "focus sidebar"; then
-    codex_asks_answer beside Allow
-    check "beside the sidebar without the keys, bosun phone answer --choice Allow exits 0" test "$CA_CODE" = 0
-    check "... the command ran" wait_for 60 test -f "$made"
-    check "... and the turn goes on to its end" wait_for 120 idle "$CA"
-    if ! idle "$CA"; then codex_asks_failed beside; fi
-  else
-    check "the conversation has the keys again, beside the sidebar" false
+  if ! { [ -f "$made" ] && idle "$CA"; }; then codex_asks_failed beside; fi
+  check "Esc closes it" ca_close_sidebar
+  if ! ca_open_sidebar CX-BESIDE-AGAIN; then
+    check "Codex opened Findings.md in its sidebar for the questions" false
     codex_asks_failed beside
+    return 1
   fi
 }
 ca_hide_sidebar() { # the sidebar given the keys, then closed with Esc; back at 80 columns

@@ -491,9 +491,13 @@ beside the conversation at 180 columns, without and with the keys (`sidebar-besi
 `sidebar-beside-focused-0.179.0.ansi`), and filling an 80-column pane (`sidebar-full-0.179.0.ansi`, its chooser;
 `sidebar-file-full-0.179.0.ansi`, a file). The live `codex-asks` part opens a file in a real Codex's sidebar, side
 by side at 180 columns and filling the screen at 80, and checks that send delivers beside it and refuses once it has
-the keys, side by side and filling the screen; its screens are facts of the run. The
-phone's readers of a window's dialogs and questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole
-rows, a follow-up.
+the keys, side by side and filling the screen; its screens are facts of the run.
+
+The phone's readers (`lib/codex_asks.py`, [Prompt answers](prompt-answers.md#codexs-edits-and-questions)) read
+Codex's dialog and its questions pane by pane too, and press a key only while the pane that shows the ask has the
+keys by the same rule, which `lib/codex_panes.py` holds for both (`others_without_keys`). The live `codex-asks` part
+answers an approval beside a real sidebar, checks that `bosun phone answer` refuses once `⌃x s` gives the sidebar
+the keys with the dialog up, and asks both questions beside it.
 
 ### Whose a session is
 

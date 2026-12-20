@@ -29,7 +29,8 @@ call code mode's `tools.apply_patch("*** Begin Patch ...")` or the `apply_patch`
 mode's and the default mode's asked aside, are lib/codex_questions.py's: named (`askedQuestion`) when exactly
 one shows, answered by their digit (aside: shift-left first), the screen checked for each key (`ready_for`).
 Anything else of Codex's (the trust screen, a command the dialog does not show whole) is answered at the Mac.
-This module imports no agent module.
+Beside 0.179's sidebar each is read in the pane that shows it, and a key pressed only while that pane has the
+keys (lib/codex_panes.py). This module imports no agent module.
 """
 
 from __future__ import annotations
