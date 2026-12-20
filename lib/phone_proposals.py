@@ -192,15 +192,16 @@ def _describe(item: Mapping[str, Any]) -> Card:
     )
 
 
-def facts_of(item: Mapping[str, Any]) -> ProposalFacts | None:
+def facts_of(item: Mapping[str, Any], book: Mapping[str, Any] | None = None) -> ProposalFacts | None:
     """<item>'s pending proposal as the report sends it, when it needs me on an open item
-    (approvals.needs_you_now: not one a pre-approval covers, which bosun makes once the PR is ready);
-    its texts redacted."""
+    (approvals.needs_you_now: not one a pre-approval covers, which bosun makes once the PR is ready, nor,
+    given the ledger's items <book>, a learning change being made in a task spawned from it); its texts
+    redacted."""
     proposal = item.get("proposal")
     if not isinstance(proposal, dict) or not console_ledger.item_open(dict(item)):
         return None
     proposed = _moment(proposal.get("proposed_at"))
-    if proposed is None or not approvals.needs_you_now(dict(item)):
+    if proposed is None or not approvals.needs_you_now(dict(item), items=book):
         return None
     grant = approvals.used_grant(proposal) or {}
     card = describe(item)
@@ -264,8 +265,8 @@ def offer_facts(item: Mapping[str, Any], offer: approvals.Offer) -> ProposalFact
 def proposal_facts(items: Sequence[Mapping[str, Any]]) -> tuple[ProposalFacts, ...]:
     """Each open item's pending proposal that needs me (facts_of), and each pre-approval offered for my
     yes."""
-    found = (facts_of(item) for item in items if item.get("id"))
     book = {str(item["id"]): dict(item) for item in items if item.get("id")}
+    found = (facts_of(item, book) for item in items if item.get("id"))
     offers = (offer_facts(item, offer) for item, offer in approvals.open_offers(book, approvals.clock()))
     return tuple(proposal for proposal in found if proposal is not None) + tuple(offers)
 
@@ -277,7 +278,7 @@ def find(items: Mapping[str, Any], ask_id: str) -> dict[str, Any] | None:
         if not isinstance(item, dict) or not item.get("id"):
             continue
         found: dict[str, Any] = item
-        facts = facts_of(found)
+        facts = facts_of(found, items)
         if facts is not None and proposal_ask_id(facts) == ask_id:
             return found
     return None

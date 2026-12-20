@@ -32,12 +32,15 @@
 #                   $BOSUN_CONFIG_DIR/policy.md or $BOSUN_CONFIG_DIR/tasks/_common.md. Only with
 #                   my yes: from an agent's session (the orchestrator) --quote with my words, checked
 #                   in its transcript as `ledger approve` checks them, unless I said yes on the phone;
-#                   from a terminal it is mine
+#                   from a terminal it is mine. On a change made by hand (repo-change, setup,
+#                   outreach, ledger) it only records that yes: no longer waiting for me, nor asked
+#                   on the phone; done closes it once made
 #   approve-once <id>  my yes to the change once <condition> holds ("yes, once X"), my words checked as for
 #                   apply: nothing is applied, and the item is listed apart as approved once <condition>
 #                   (FYI), not as waiting for me. Once it holds: `bosun ledger approve <id> --met <what
 #                   shows it>`, then apply (it needs no quote then) or done
-#   done <id>       you made the change yourself (repo, sessions.yml, outreach)
+#   done <id>       the change made by hand is made (repo: merged and bosun update run; sessions.yml,
+#                   outreach)
 #   reject <id>     declined; the finding is never proposed again
 set -uo pipefail
 source "$(dirname "$0")/../lib/common.sh"

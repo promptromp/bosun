@@ -2427,6 +2427,34 @@ def learning_yes(item_id: str, quote: str | None) -> str:
     return f"my yes: '{words}'"
 
 
+TERMINAL_YES = "run by me in a terminal"
+
+
+def approve_by_hand(item_id: str, quote: str | None) -> str:
+    """My yes to a learning change I make by hand (bosun's code, setup, outreach, the ledger: `bosun learn
+    apply` on one), recorded on its proposal as `ledger approve` records a plan (approvals.plan_approval): it
+    no longer waits on me (approved, not yet carried out), the phone withdraws its card, and `bosun learn
+    done` closes it once made. From an agent's session my words are checked as for `ledger approve`; from a
+    terminal the run is mine. One approved already (on the phone, in chat, or once a condition held) is left
+    as it is."""
+    session = approving_session()
+    words = quoted_words(quote) if session is not None or quote else TERMINAL_YES
+    with locked_ledger(write=True) as ledger:
+        item = get_item(ledger, item_id)
+        proposal = item.get("proposal")
+        if not proposal:
+            raise LedgerError(f"{item_id} has no pending proposal")
+        if approvals.proposal_status(proposal) == approvals.APPROVED_UNUSED:
+            label = approvals.proposal_label(proposal)
+            return f"ok: {item_id} is approved already ({label}); nothing recorded"
+        approval = approvals.plan_approval(now(), str(proposal["action"]), words)
+        checked = check_approval_quote(item, approval, session)
+        proposal["approval"] = approval
+        verified = {approvals.VERIFIED_KEY: approval["at"]} if checked else {}
+        record(item, approvals.APPROVED_EVENT, words, action=proposal["action"], **verified)
+    return f"ok: {item_id} approved ('{words}')"
+
+
 def met_yes(item: Item) -> str | None:
     """My yes on a condition to <item>'s proposal, whose condition `ledger approve --met` found holding: the
     approval it recorded, still unused and for this very proposal, as its approved entry says."""
@@ -2460,7 +2488,7 @@ def approvable(item: Item) -> dict[str, Any]:
     if not proposal.get("spec") and item["kind"] == LEARNING_KIND:
         raise LedgerError(
             f"{item_id} is a learning proposal: record my yes with bosun learn apply '{item_id}' --quote "
-            "'<my words of yes>' (or done for a change made by hand)"
+            "'<my words of yes>' (for a change made by hand too; done closes that one once made)"
         )
     if not proposal.get("spec") and is_outreach(item):
         raise LedgerError(
@@ -3484,7 +3512,7 @@ def window_rows(items: dict[str, Item], window: str) -> list[str]:
 
 def pending_approval_rows(items: dict[str, Item]) -> list[str]:
     """One row per proposal waiting for my approval, oldest item first: the item and the action."""
-    pending = by_creation(item for item in items.values() if approvals.needs_you_now(item))
+    pending = by_creation(item for item in items.values() if approvals.needs_you_now(item, items=items))
     return [shorten(f"{item['id']}: {item['proposal']['action']}") for item in pending]
 
 
@@ -3935,15 +3963,20 @@ def waiting_marker(item: Item, view: View) -> str:
     return marker
 
 
-def pending_marker(item: Item) -> str:
+def pending_marker(item: Item, items: dict[str, Item]) -> str:
     """' | PENDING: <action>' for a proposal awaiting my approval; one I approved, whose approved call
-    failed, or that a pre-approval covers, says so: ' | PENDING (carried out, closing): <action>'."""
+    failed, or that a pre-approval covers, says so: ' | PENDING (carried out, closing): <action>'. A learning
+    change being made in a task spawned from it waits on that task, not on me: ' | in progress in <task>:
+    <its first line>'."""
     proposal = item.get("proposal")
     if not proposal:
         return ""
     once = approvals.once_entry(item)
     if once:
         return f" | {approvals.once_label(once)}: {proposal['action'].splitlines()[0]}"
+    task = approvals.making_task(item, items) if approvals.needs_you(proposal) else None
+    if task:
+        return f" | {approvals.IN_PROGRESS_LABEL.format(task=task)}: {proposal['action'].splitlines()[0]}"
     plain = approvals.needs_you_now(item) and not (approvals.used_grant(proposal) or {}).get("failed")
     label = "" if plain else f" ({approvals.label_now(item)})"
     return f" | PENDING{label}: {proposal['action']}{recap_marker(proposal)}"
@@ -3956,7 +3989,7 @@ def recap_marker(proposal: Item) -> str:
 
 
 def item_row(item: Item, view: View) -> str:
-    pending = pending_marker(item)
+    pending = pending_marker(item, view.items)
     title = f" - {item['title']}" if item["title"] else ""
     return (
         f"{item['id']}  [{item['kind']}: {item['state']}]{delegation_marker(item, view.items)}{title}"
@@ -4094,8 +4127,9 @@ def cmd_kinds(_args: argparse.Namespace) -> str:
     return "\n".join(line for kind, spec in KINDS.items() for line in describe_kind(kind, spec))
 
 
-def render_pending(open_items: list[Item]) -> list[str]:
-    """Proposals awaiting my approval; then those I approved (not made yet, or closing), if any."""
+def render_pending(open_items: list[Item], items: dict[str, Item]) -> list[str]:
+    """Proposals awaiting my approval; then those I approved (not made yet, or closing) or that are being made
+    in a task (approvals.making_task), if any."""
     with_proposal, once = apart_once(i for i in open_items if i.get("proposal"))
     pending = [
         f"- **{i['id']}**: {i['proposal']['action']} (since {i['proposal']['proposed_at']})"
@@ -4105,12 +4139,12 @@ def render_pending(open_items: list[Item]) -> list[str]:
             else f" ({approvals.proposal_label(i['proposal'])})"
         )
         for i in with_proposal
-        if approvals.needs_you_now(i)
+        if approvals.needs_you_now(i, items=items)
     ]
     approved = [
-        f"- **{i['id']}**: {i['proposal']['action']} ({approvals.label_now(i)})"
+        f"- **{i['id']}**: {i['proposal']['action']} ({approvals.label_now(i, items=items)})"
         for i in with_proposal
-        if not approvals.needs_you_now(i)
+        if not approvals.needs_you_now(i, items=items)
     ]
     lines = ["## Awaiting your approval", "", *(pending or ["- none"])]
     lines += ["", "## Approved", "", *approved] if approved else []
@@ -4158,7 +4192,7 @@ def render(ledger: Ledger) -> str:
             "",
             f"_Generated {now()}. Do not edit; use `bosun ledger`._",
             "",
-            *render_pending(open_items),
+            *render_pending(open_items, ledger["items"]),
             *render_kinds(open_items, View.of(ledger["items"])),
             "",
             footer,

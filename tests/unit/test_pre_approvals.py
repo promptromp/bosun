@@ -266,7 +266,7 @@ class ListsTest(PreApprovalTestCase):
         self.assertFalse(approvals.needs_you_now(item))
         self.assertIn("pre-approved until", approvals.label_now(item))
         self.assertEqual(ledger.pending_approval_rows(self.items()), [])
-        self.assertIn("pre-approved until", ledger.pending_marker(item))
+        self.assertIn("pre-approved until", ledger.pending_marker(item, {}))
 
     def test_one_it_does_not_cover_still_needs_me(self) -> None:
         self.grant("--runs", "1")

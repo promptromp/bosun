@@ -1369,13 +1369,45 @@ def requeue_grant(item: Item, moment: datetime) -> Grant | None:
     return grant
 
 
-def needs_you_now(item: Item, moment: datetime | None = None) -> bool:
-    """needs_you, unless a pre-approval covers the proposal (covered) or I said yes to it once a condition
-    holds (approved_once)."""
+# A learning change being made in a task spawned from it (`ledger spawn <learn-id>`): the task's states that
+# say it is under way (accepted, which only my word does, delegated) or made (done; `bosun learn done` then
+# closes the learn). A task only proposed, declined or dropped makes nothing, so the learn waits on me again.
+MAKING_TASK_STATES = ("accepted", "delegated", "done")
+SPAWNED_EVENT = "spawned"
+IN_PROGRESS_LABEL = "in progress in {task}"
+
+
+def making_task(item: Item, items: Mapping[str, Item] | None) -> str | None:
+    """The task a learning change of <item>'s is made in: the newest one spawned from it since its proposal,
+    while that task is accepted, delegated or done (MAKING_TASK_STATES). None without <items>."""
+    proposal = item.get("proposal") or {}
+    if items is None or item.get("kind") != LEARNING_KIND or not proposal:
+        return None
+    for task_id in spawned_since(item, str(proposal.get("proposed_at") or "")):
+        if (items.get(task_id) or {}).get("state") in MAKING_TASK_STATES:
+            return task_id
+    return None
+
+
+def spawned_since(item: Item, since: str) -> list[str]:
+    """The tasks spawned from <item> (its history's spawned entries: '<task id>: <title>') at or after
+    <since>, newest first."""
+    entries = reversed(item.get("history") or [])
+    found = (e for e in entries if e.get("event") == SPAWNED_EVENT and str(e.get("at") or "") >= since)
+    return [str(e.get("note") or "").split(": ", 1)[0] for e in found]
+
+
+def needs_you_now(
+    item: Item, moment: datetime | None = None, items: Mapping[str, Item] | None = None
+) -> bool:
+    """needs_you, unless a pre-approval covers the proposal (covered), I said yes to it once a condition
+    holds (approved_once) or, given the ledger's <items>, a learning change is being made in a task spawned
+    from it (making_task)."""
     return (
         needs_you(item.get("proposal"))
         and covered(item, moment or clock()) is None
         and not approved_once(item)
+        and making_task(item, items) is None
     )
 
 
@@ -1383,12 +1415,15 @@ def ahead_label(grant: Grant) -> str:
     return f"pre-approved until {grant.until}: bosun makes the call once the PR is ready"
 
 
-def label_now(item: Item, moment: datetime | None = None) -> str:
-    """proposal_label, or what a covering pre-approval (ahead_label) or a yes on a condition (once_label)
-    makes of it."""
+def label_now(item: Item, moment: datetime | None = None, items: Mapping[str, Item] | None = None) -> str:
+    """proposal_label, or what a covering pre-approval (ahead_label), a yes on a condition (once_label) or,
+    for a learning change not yet approved, the task it is made in (making_task) makes of it."""
     grant = covered(item, moment or clock())
     if grant:
         return ahead_label(grant)
+    task = making_task(item, items) if needs_you(item.get("proposal")) else None
+    if task:
+        return IN_PROGRESS_LABEL.format(task=task)
     once = once_entry(item)
     return once_label(once) if once else proposal_label(item.get("proposal"))
 

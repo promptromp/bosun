@@ -8,6 +8,7 @@ import argparse
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -29,6 +30,7 @@ import journal  # noqa: E402
 import learn  # noqa: E402
 import learn_world  # noqa: E402
 import ledger  # noqa: E402
+import phone_proposals  # noqa: E402
 import update_gate  # noqa: E402
 
 
@@ -836,10 +838,80 @@ class ApplyTest(LearnCase):
         )
         [learn_id] = self.proposed(setup)
         code, out = self.main("apply", learn_id)
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0, out)
         self.assertIn(f"bosun learn done '{learn_id}'", out)
+        self.assertEqual(self.items()[learn_id]["state"], "proposed", "approved, not yet made")
         self.assertEqual(self.main("done", learn_id, "--note", "edited sessions.yml")[0], 0)
         self.assertEqual(self.items()[learn_id]["state"], "applied")
+
+    REPO_CHANGE = finding(
+        "learn-chat-yes",
+        STALL_QUOTE,
+        {"target": "repo-change", "text": "Let learn apply record a chat yes.", "rationale": "r"},
+    )
+
+    def test_a_chat_yes_to_a_repo_change_is_recorded_and_no_longer_asked(self) -> None:
+        """learn:2026-12-19/2af2gq: `learn apply --quote` on a change made by hand records my yes (approved,
+        not yet carried out), so the phone drops its card; `learn done` closes it once made."""
+        [learn_id] = self.proposed(self.REPO_CHANGE)
+        self.assertIn("If yes: bosun learn apply", self.items()[learn_id]["proposal"]["action"])
+        transcript = self.from_agent_session()
+        self.assertIsNotNone(phone_proposals.facts_of(self.items()[learn_id]), "on the phone before")
+        refused = self.main("apply", learn_id)
+        self.assertEqual(refused[0], 1, refused[1])
+        self.assertIn("--quote takes my exact words", refused[1])
+        unsaid = self.main("apply", learn_id, "--quote", "yes, make it")
+        self.assertEqual(unsaid[0], 1, unsaid[1])
+        self.assertIn("does not count", unsaid[1])
+        approval = self.items()[learn_id]["proposal"].get("approval")
+        self.assertIsNone(approval, "a refused quote records nothing")
+        self.i_typed(transcript, "yes, make it")
+        code, out = self.main("apply", learn_id, "--quote", "yes, make it")
+        self.assertEqual(code, 0, out)
+        self.assertIn("approved ('yes, make it')", out)
+        self.assertIn(f"bosun learn done '{learn_id}'", out)
+        item = self.items()[learn_id]
+        self.assertEqual(item["state"], "proposed")
+        self.assertEqual(approvals.label_now(item), approvals.APPROVED_TEXT_LABEL)
+        self.assertFalse(approvals.needs_you_now(item))
+        self.assertIsNone(phone_proposals.facts_of(item), "the phone no longer asks")
+        status = self.main("status")[1]
+        self.assertIn("waiting for your approval: none", status)
+        self.assertIn(f"{learn_id}: {item['title']} ({approvals.APPROVED_TEXT_LABEL})", status)
+        again = self.main("apply", learn_id, "--quote", "yes, make it")
+        self.assertEqual(again[0], 0, again[1])
+        self.assertIn("approved already", again[1])
+        self.assertEqual(self.main("done", learn_id, "--note", "merged")[0], 0)
+        self.assertEqual(self.items()[learn_id]["state"], "applied")
+
+    def test_a_chat_approved_change_can_still_be_rejected(self) -> None:
+        [learn_id] = self.proposed(self.REPO_CHANGE)
+        self.assertEqual(self.main("apply", learn_id)[0], 0)  # from a terminal: the run is mine
+        self.assertIn(ledger.TERMINAL_YES, self.items()[learn_id]["history"][-1]["note"])
+        self.assertEqual(self.main("reject", learn_id, "--note", "changed my mind")[0], 0)
+        self.assertEqual(self.items()[learn_id]["state"], "rejected")
+
+    def test_a_learn_made_in_a_spawned_task_no_longer_waits_on_me(self) -> None:
+        """One with a task spawned from it, accepted: `ledger list --proposals` and `learn status` show it in
+        progress there, not pending; a dropped task puts it back."""
+        [learn_id] = self.proposed(self.REPO_CHANGE)
+        spawn = ledger.build_parser().parse_args(
+            ["spawn", learn_id, "--title", "Make it", "--ask", "make the change", "--via", "user: yes"]
+        )
+        task_id = re.search(r"task:\S+?/\w+", spawn.func(spawn))[0]  # type: ignore[index]
+        accept = ledger.build_parser().parse_args(
+            ["transition", task_id, "accepted", "--note", "n", "--evidence", "user: yes"]
+        )
+        accept.func(accept)
+        listing = ledger.build_parser().parse_args(["list", "--proposals"])
+        row = next(line for line in listing.func(listing).splitlines() if line.startswith(learn_id))
+        self.assertIn(f" | in progress in {task_id}: ", row)
+        self.assertNotIn("PENDING", row)
+        self.assertIn("waiting for your approval: none", self.main("status")[1])
+        drop = ledger.build_parser().parse_args(["transition", task_id, "dropped", "--note", "not now"])
+        drop.func(drop)
+        row = next(line for line in listing.func(listing).splitlines() if line.startswith(learn_id))
+        self.assertIn(" | PENDING: ", row)
 
     def test_ledger_resolve_refuses_a_learning_proposal(self) -> None:
         [learn_id] = self.proposed(STALL)

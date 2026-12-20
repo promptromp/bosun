@@ -1188,5 +1188,39 @@ class TranscriptTest(unittest.TestCase):
         )
 
 
+class MakingTaskTest(unittest.TestCase):
+    """A learning change being made in a task spawned from it waits on that task, not on me."""
+
+    PROPOSED = "2026-12-19T10:00:00+00:00"
+
+    def learn(self, spawned_at: str = "2026-12-19T11:00:00+00:00", kind: str = "learning") -> dict[str, Any]:
+        history = [{"at": spawned_at, "event": "spawned", "note": "task:2026-12-19/aaaaaa: Make it"}]
+        proposal = {"action": "[learn: repo-change] x", "proposed_at": self.PROPOSED}
+        return {"id": "learn:2026-12-19/bbbbbb", "kind": kind, "proposal": proposal, "history": history}
+
+    def items(self, state: str) -> dict[str, Any]:
+        return {"task:2026-12-19/aaaaaa": {"id": "task:2026-12-19/aaaaaa", "kind": "task", "state": state}}
+
+    def test_an_accepted_delegated_or_done_task_makes_it(self) -> None:
+        for state in ("accepted", "delegated", "done"):
+            with self.subTest(state=state):
+                item = self.learn()
+                self.assertEqual(approvals.making_task(item, self.items(state)), "task:2026-12-19/aaaaaa")
+                self.assertFalse(approvals.needs_you_now(item, items=self.items(state)))
+                label = approvals.label_now(item, items=self.items(state))
+                self.assertEqual(label, "in progress in task:2026-12-19/aaaaaa")
+
+    def test_a_task_only_proposed_or_dropped_does_not(self) -> None:
+        for state in ("proposed", "declined", "dropped"):
+            with self.subTest(state=state):
+                self.assertTrue(approvals.needs_you_now(self.learn(), items=self.items(state)))
+
+    def test_nor_one_spawned_before_the_proposal_another_kind_or_no_items(self) -> None:
+        accepted = self.items("accepted")
+        self.assertIsNone(approvals.making_task(self.learn(spawned_at="2026-12-18T10:00:00+00:00"), accepted))
+        self.assertIsNone(approvals.making_task(self.learn(kind="task"), accepted))
+        self.assertTrue(approvals.needs_you_now(self.learn()))
+
+
 if __name__ == "__main__":
     unittest.main()

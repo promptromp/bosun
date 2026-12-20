@@ -723,7 +723,8 @@ def change_of(item: Mapping[str, Any]) -> dict[str, str]:
 def action_text(learn_id: str, finding: Finding, change: dict[str, Any]) -> str:
     proposal = finding.proposal or {}
     how = (
-        f"do it, then: bosun learn done '{learn_id}'"
+        f"bosun learn apply '{learn_id}' --quote '<my words of yes>' records it; make it, then: "
+        f"bosun learn done '{learn_id}'"
         if change["target"] in APPLIED_BY_HAND
         else f"bosun learn apply '{learn_id}' --quote '<my words of yes>' (no quote after a yes on the phone)"
     )
@@ -1175,15 +1176,28 @@ def cmd_apply(config: Config, args: argparse.Namespace) -> int:
         change = pending_change(args.id, state.findings.get(key or ""), windows, config.orchestrator)
         applier = APPLIERS.get(change["target"])
         if applier is None:
-            raise LearnError(
-                f"{args.id} is a change you make yourself ({TARGET_TEXT[change['target']]}); "
-                f"once done: bosun learn done '{args.id}'"
-            )
+            return approve_by_hand(config, args.id, change, args.quote)
         ledger.check_writable()  # before the change: a refused close would have it applied twice
         yes = my_yes(args.id, args.quote)
         what = applier(config, args.id, change)
         close_item(config, args.id, "applied", f"applied: {what} ({yes})")
     log(config, f"{args.id}: {what}")
+    return 0
+
+
+def approve_by_hand(config: Config, learn_id: str, change: Mapping[str, Any], quote: str | None) -> int:
+    """`apply` on a change made by hand (APPLIED_BY_HAND): my yes recorded on its proposal
+    (ledger.approve_by_hand), so it no longer waits on me and the phone drops its card; nothing is applied,
+    and the item stays open until `bosun learn done` once the change is made."""
+    try:
+        said = ledger.approve_by_hand(learn_id, quote)
+    except ledger.LedgerError as exc:
+        raise LearnError(str(exc)) from exc
+    print(
+        f"{said}. {learn_id} is a change you make yourself ({TARGET_TEXT[change['target']]}): make it, "
+        f"and once it is made (for bosun's code: merged, and bosun update run): bosun learn done '{learn_id}'"
+    )
+    log(config, f"{learn_id}: approved, made by hand")
     return 0
 
 
@@ -1245,17 +1259,26 @@ def status_counts(state: State) -> str:
 
 
 def waiting_lines() -> list[str]:
-    """The learning proposals waiting for my approval; then, apart (FYI), those I said yes to once a
-    condition holds, which wait on that condition and not on me."""
-    items = ledger.by_creation(ledger.load()["items"].values())
+    """The learning proposals waiting for my approval; then those approved or being made in a task
+    (approvals.needs_you_now), not waiting on me; then, apart (FYI), those I said yes to once a condition
+    holds, which wait on that condition and not on me."""
+    book = ledger.load()["items"]
+    items = ledger.by_creation(book.values())
     rest, once = ledger.apart_once(i for i in items if i["kind"] == KIND and i.get("proposal"))
-    waiting = [f"  {i['id']}: {i['title']}" for i in rest]
+    asking = [i for i in rest if approvals.needs_you_now(i, items=book)]
+    made = [i for i in rest if i not in asking]
+    waiting = [f"  {i['id']}: {i['title']}" for i in asking]
     lines = ["waiting for your approval:", *waiting] if waiting else ["waiting for your approval: none"]
-    if not once:
-        return lines
-    return [*lines, ONCE_HEADER, *(f"  {i['id']}: {i['title']} ({approvals.label_now(i)})" for i in once)]
+    return [*lines, *labelled(MADE_HEADER, made, book), *labelled(ONCE_HEADER, once, book)]
 
 
+def labelled(header: str, items: list[dict[str, Any]], book: Mapping[str, Any]) -> list[str]:
+    """<header> and a line per item with what it waits on (approvals.label_now); nothing for none."""
+    rows = [f"  {i['id']}: {i['title']} ({approvals.label_now(i, items=book)})" for i in items]
+    return [header, *rows] if rows else []
+
+
+MADE_HEADER = "approved or being made (not waiting for you):"
 ONCE_HEADER = "FYI, approved once a condition holds (not waiting for you):"
 
 

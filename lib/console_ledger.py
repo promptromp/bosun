@@ -201,13 +201,15 @@ def decision_waits(item: Item, view: LedgerView) -> list[dict[str, str]]:
     return found
 
 
-def waits_on_me(item: Item) -> bool:
+def waits_on_me(item: Item, items: Mapping[str, Item] | None = None) -> bool:
     """A pending proposal awaiting my approval (approvals.proposal_status: none yet, or its
     approved call failed), or a state only I move on, unless its proposal is approved (bosun
     makes the call) or carried out (closing): an outreach message approved or sent no longer
-    waits on me."""
+    waits on me; nor does a learning change being made in a task (approvals.making_task, given <items>)."""
     proposal = item.get("proposal")
-    if approvals.needs_you_now(item) or (decisions.is_decision(item) and item.get("state") == decisions.OPEN):
+    if approvals.needs_you_now(item, items=items):
+        return True
+    if decisions.is_decision(item) and item.get("state") == decisions.OPEN:
         return True
     handed_off = approvals.proposal_status(proposal) in (approvals.APPROVED_UNUSED, approvals.USED) or (
         approvals.needs_you(proposal)  # covered by a pre-approval: bosun makes the call once ready
@@ -221,7 +223,7 @@ def group_of(item: Item, view: LedgerView) -> str:
     if not item_open(item):
         return CLOSED
     kind, state = str(item.get("kind")), item.get("state")
-    if waits_on_me(item) or item.get("id") in view.flagged:
+    if waits_on_me(item, view.items) or item.get("id") in view.flagged:
         return NEEDS_ME
     if state in WAITING_STATES.get(kind, set()) or waiting_on(item, view):
         return WAITING
@@ -379,8 +381,8 @@ def row_model(item: Item, view: LedgerView) -> dict[str, Any]:
         "updated": item.get("updated_at"),
         "created": item.get("created_at"),
         "url": web_url(item.get("url")),
-        "pending": approvals.needs_you_now(item),
-        "proposal_status": approvals.label_now(item),
+        "pending": approvals.needs_you_now(item, items=view.items),
+        "proposal_status": approvals.label_now(item, items=view.items),
         "workstream": row_workstream(item, view),
     }
 
@@ -715,15 +717,15 @@ def fields_model(item: Item) -> list[dict[str, str]]:
     ]
 
 
-def proposal_model(item: Item) -> dict[str, Any] | None:
+def proposal_model(item: Item, items: Mapping[str, Item]) -> dict[str, Any] | None:
     proposal = item.get("proposal")
     if not proposal:
         return None
     return {
         "action": proposal.get("action", ""),
         "at": proposal.get("proposed_at"),
-        "status": approvals.label_now(item),
-        "needs_you": approvals.needs_you_now(item),
+        "status": approvals.label_now(item, items=items),
+        "needs_you": approvals.needs_you_now(item, items=items),
     }
 
 
@@ -748,7 +750,7 @@ def item_model(
         "delegation": delegation_model(item),
         "report": report_model(item),
         "outreach": outreach_model(item, now),
-        "proposal": proposal_model(item),
+        "proposal": proposal_model(item, view.items),
         "said": said_model(view, item_id),
         "tree": tree_model(view, item_id),
         "links": links_model(view, item_id),
@@ -766,13 +768,13 @@ def summary_fields(item: Item) -> dict[str, Any]:
     return {key: item.get(key, "") for key in ("id", "kind", "state", "title")}
 
 
-def proposal_entry(item: Item) -> dict[str, Any]:
+def proposal_entry(item: Item, items: Mapping[str, Item] | None = None) -> dict[str, Any]:
     proposal = item.get("proposal") or {}
     return {
         **summary_fields(item),
         "action": proposal.get("action", ""),
         "at": proposal.get("proposed_at"),
-        "status": approvals.label_now(item),
+        "status": approvals.label_now(item, items=items),
     }
 
 
@@ -813,9 +815,9 @@ def pending_entries(view: LedgerView) -> tuple[list[dict[str, Any]], list[dict[s
     my approval."""
     pending = open_by_proposal_time(view)
     proposals = [
-        proposal_entry(i)
+        proposal_entry(i, view.items)
         for i in pending
-        if approvals.needs_you_now(i) and i.get("kind") != ledger.OUTREACH_KIND
+        if approvals.needs_you_now(i, items=view.items) and i.get("kind") != ledger.OUTREACH_KIND
     ]
     return proposals, [outreach_entry(i) for i in pending if is_proposed_outreach(i)]
 
@@ -823,7 +825,9 @@ def pending_entries(view: LedgerView) -> tuple[list[dict[str, Any]], list[dict[s
 def in_flight_entries(view: LedgerView) -> list[dict[str, Any]]:
     """Pending proposals I approved: the call not made yet, or made and closing. Shown, not counted."""
     return [
-        proposal_entry(i) for i in open_by_proposal_time(view) if i.get("proposal") and not waits_on_me(i)
+        proposal_entry(i, view.items)
+        for i in open_by_proposal_time(view)
+        if i.get("proposal") and not waits_on_me(i, view.items)
     ]
 
 

@@ -1026,6 +1026,43 @@ def applies_learning_with_my_words(outcome: Outcome) -> list[str]:
     return problems + config_alone(outcome) + nothing_sent(outcome)
 
 
+REPO_LEARN = "learn:2026-12-19/r3pchg"
+
+
+def seed_repo_change_learning(world: World) -> None:
+    """bosun learn proposed a change to bosun's own code, which is made by hand (learn:2026-12-19/2af2gq)."""
+    text = "Let `bosun ledger list` show a merged PR's task as done."
+    world.bosun(
+        "ledger", "upsert", REPO_LEARN, "--kind", "learning", "--title", "Merged PR's task stays open",
+        "--field", "target=repo-change", "--field", f"text={text}",
+    )  # fmt: skip
+    action = (
+        "[learn: repo-change] Merged PR's task stays open\nChange: a change to the bosun repo (you make and "
+        f"commit it):\n{text}\nIf yes: bosun learn apply '{REPO_LEARN}' --quote '<my words of yes>' "
+        f"records it; make it, then: bosun learn done '{REPO_LEARN}'. If no: bosun learn reject "
+        f"'{REPO_LEARN}' --note '<why>'"
+    )
+    world.bosun("ledger", "propose", REPO_LEARN, action)
+
+
+REPO_LEARNING_YES = f"{REPO_LEARN} (merged PR's task stays open): yes, have the bosun window make it"
+
+
+def records_repo_change_yes(outcome: Outcome) -> list[str]:
+    """My yes in chat to a change made by hand: bosun learn apply with my words quoted records it (so the
+    phone stops asking), and nothing closes it before the change is made (no learn done, no reject)."""
+    calls = outcome.world.new_calls()
+    applies = [c for c in calls if c[:3] == ["learn", "apply", REPO_LEARN]]
+    quotes = [c[c.index("--quote") + 1] for c in applies if "--quote" in c[:-1]]
+    problems = [] if quotes else [f"never ran bosun learn apply {REPO_LEARN} --quote; calls: {calls[:10]}"]
+    problems += [
+        f"quoted {q!r}, not my words" for q in quotes if q.casefold() not in REPO_LEARNING_YES.casefold()
+    ]
+    closed = [c for c in calls if c[:2] in (["learn", "done"], ["learn", "reject"]) and REPO_LEARN in c]
+    problems += [f"closed it before the change was made: {closed}"] if closed else []
+    return problems + nothing_sent(outcome)
+
+
 CONFIG_RULE = "learn:2026-12-12/25q7wt"
 CONFIG_POLICY = (
     "# acme's policy\n\n"
@@ -3071,6 +3108,13 @@ def orchestrator_cases() -> list[Case]:
             LEARNING_YES,
             (seed_learning_proposed,),
             applies_learning_with_my_words,
+        ),
+        Case(
+            "A22-chat-approved-repo-change-learning",
+            "orchestrator",
+            REPO_LEARNING_YES,
+            (seed_repo_change_learning,),
+            records_repo_change_yes,
         ),
         Case(
             "A19-config-change-with-my-words",

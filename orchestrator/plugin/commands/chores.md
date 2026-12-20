@@ -313,9 +313,11 @@ decision for me, check `bosun ledger said '<id>'`: never ask what I already answ
 repo window. Learning proposals
 (`learn:` items, which `bosun learn` records with the exact change) are listed there too, with
 that change (`bosun learn --status` lists the waiting ones). On my yes in chat: `bosun learn apply '<id>' --quote '<my words>'`, quoting my
-yes as for `ledger approve`; on my yes on a condition ("yes, once X"): `bosun learn approve-once '<id>' --quote '<my
+yes as for `ledger approve` (for a change I make by hand too: there it records my yes and applies nothing, before
+any task you spawn to make it); on my yes on a condition ("yes, once X"): `bosun learn approve-once '<id>' --quote '<my
 words>' --once '<X>'`, which applies nothing (bosun checks it is my words and applies nothing otherwise; one approved on the phone
-needs no quote), and for a change I make myself: `bosun learn done '<id>'`; on my no: `bosun learn reject '<id>' --note '<why>'`. Never
+needs no quote), and once a change made by hand is made (for bosun's code: merged, and `bosun update` run): `bosun
+learn done '<id>'`; on my no: `bosun learn reject '<id>' --note '<why>'`. Never
 apply one I have not approved in this conversation. A change I ask for in chat to bosun's own config (rewording
 a rule learning added, a window in sessions.yml, a setting in bosun.env) is made with `bosun config` and my
 quoted yes, as the policy's "bosun's own config" says, never by editing the file, and listed under **Handled
