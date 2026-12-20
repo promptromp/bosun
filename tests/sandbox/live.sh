@@ -2596,10 +2596,10 @@ codex_asks_beside() { # <command>
   check "after ⌃x s, bosun phone answer --choice Allow still reaches the dialog: it exits 0" test "$CA_CODE" = 0
   check "... the command ran" wait_for 60 test -f "$made"
   check "... the turn goes on to its end" wait_for 120 idle "$CA"
-  check "... and the sidebar comes back with the keys" wait_for 30 ca_foot_says "esc close"
+  check "... and the sidebar comes back" wait_for 30 ca_foot_says $'focus sidebar\nesc close' # either foot: grep -F takes each line
   ca_sidebar_fact ask-beside-back
   if ! { [ -f "$made" ] && idle "$CA"; }; then codex_asks_failed beside; fi
-  check "Esc closes it" ca_close_sidebar
+  check "it closes, the conversation's box back" ca_hide_sidebar
   if ! ca_open_sidebar CX-BESIDE-AGAIN; then
     check "Codex opened Findings.md in its sidebar for the questions" false
     codex_asks_failed beside
@@ -2639,6 +2639,7 @@ codex_asks_answer() { # <name> <choice>: the window's ask answered as the relay 
 }
 codex_asks_failed() { # <name>: what the clone would otherwise take with it: the screen, the record, the rollout's end
   echo "  note  $1: the window $(window "$CA" status), asked $(window "$CA" askedCommand | head -c 200 | jq -Rsc .)"
+  [ "${CA_BESIDE:-0}" = 0 ] || ca_sidebar_fact "$1-failed"
   ca_screen | grep -v '^[[:space:]]*$' | tail -15 | cut -c1-110 | sed "s/^/  $CA  /"
   find "$HOME/.codex/sessions" -name 'rollout-*.jsonl' -newer "$OUT/asks-bosun.env" -print0 2>/dev/null |
     xargs -0 tail -n 4 2>/dev/null | cut -c1-300 | sed 's/^/  rollout  /'
