@@ -75,13 +75,70 @@ def test_no_ruff_config_means_no_check(tmp_path: Path) -> None:
     assert run_hook(edit_of(source)).returncode == 0
 
 
-def test_the_repository_settings_run_it_after_every_edit() -> None:
+def test_the_repository_settings_run_it_after_every_edit_and_bash_command() -> None:
     settings = json.loads((REPO / ".claude" / "settings.json").read_text())
     entries = settings["hooks"]["PostToolUse"]
-    commands = [
-        hook["command"]
-        for entry in entries
-        if entry["matcher"] == "Edit|Write|MultiEdit"
-        for hook in entry["hooks"]
-    ]
-    assert commands == ['cd "$CLAUDE_PROJECT_DIR" && uv run --quiet python tools/edit_lint_hook.py']
+    for matcher in ("Edit|Write|MultiEdit", "Bash"):
+        commands = [
+            hook["command"] for entry in entries if entry["matcher"] == matcher for hook in entry["hooks"]
+        ]
+        assert commands == ['cd "$CLAUDE_PROJECT_DIR" && uv run --quiet python tools/edit_lint_hook.py'], (
+            matcher
+        )
+
+
+def test_an_edit_is_formatted_before_the_check(tmp_path: Path) -> None:
+    source = project(tmp_path, config="[tool.ruff]\nline-length = 40\n") / "mod.py"
+    source.write_text("x = call(aaaaaaaaaa, bbbbbbbbbb, cccccccccc, dddddddddd)\n")
+    result = run_hook(edit_of(source))
+    assert (result.returncode, result.stderr) == (0, ""), (
+        "the formatter wraps code, so nothing is left to tell"
+    )
+    assert source.read_text().count("\n") > 1
+
+
+def git_project(tmp_path: Path) -> Path:
+    pkg = project(tmp_path)
+    git_project_at(tmp_path)
+    return pkg
+
+
+def git_project_at(tmp_path: Path) -> None:
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                 "commit", "-qm", "base"]):  # fmt: skip
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+
+def bash_in(cwd: Path, command: str) -> dict[str, object]:
+    return {"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}}
+
+
+def test_a_bash_command_naming_python_checks_the_changed_files(tmp_path: Path) -> None:
+    pkg = git_project(tmp_path)
+    (pkg / "new.py").write_text(LONG)  # untracked
+    (pkg / "fine.py").write_text("x = 1\n")
+    result = run_hook(bash_in(pkg, "python3 - <<'EOF'\nopen('pkg/new.py', 'w')\nEOF"))
+    assert result.returncode == 2, result.stderr
+    assert "in the Python files changed here" in result.stderr
+    assert "new.py:1:" in result.stderr and "fine.py" not in result.stderr
+    assert (pkg / "new.py").read_text() == LONG, "a Bash command's files are checked, never formatted"
+
+
+def test_a_bash_command_not_naming_python_or_outside_git_passes(tmp_path: Path) -> None:
+    (tmp_path / "repo").mkdir()
+    pkg = git_project(tmp_path / "repo")
+    (pkg / "new.py").write_text(LONG)
+    assert run_hook(bash_in(pkg, "ls -la")).returncode == 0
+    elsewhere = tmp_path / "plain"
+    elsewhere.mkdir()
+    (elsewhere / "pyproject.toml").write_text("[tool.ruff]\nline-length = 20\n")
+    (elsewhere / "mod.py").write_text(LONG)
+    assert run_hook(bash_in(elsewhere, "python3 mod.py")).returncode == 0
+    assert run_hook({"tool_name": "Bash", "tool_input": {"command": "python3 x.py"}}).returncode == 0
+
+
+def test_a_committed_long_line_is_not_told_after_bash(tmp_path: Path) -> None:
+    pkg = project(tmp_path)
+    (pkg / "old.py").write_text(LONG)
+    git_project_at(tmp_path)
+    assert run_hook(bash_in(pkg, "uv run pytest pkg/old.py")).returncode == 0
