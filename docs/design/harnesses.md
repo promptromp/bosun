@@ -486,8 +486,10 @@ the reader (`paste_blocker <window> [pane] [agent]`); a reader asked with no age
 it sees, since a screen without one says nothing of whose it is.
 
 The screens in the unit tests are built from that source, one whole frame from Codex's own snapshots
-(`tests/fixtures/codex/screens/sidebar-chooser-0.179.0.txt`), and the sidebar filling an 80-column pane as the live
-suite recorded it (`sidebar-full-0.179.0.ansi`). The live `codex-asks` part opens a file in a real Codex's sidebar, side
+(`tests/fixtures/codex/screens/sidebar-chooser-0.179.0.txt`), and the screens the live suite recorded: the sidebar
+beside the conversation at 180 columns, without and with the keys (`sidebar-beside-0.179.0.ansi`,
+`sidebar-beside-focused-0.179.0.ansi`), and filling an 80-column pane (`sidebar-full-0.179.0.ansi`, its chooser;
+`sidebar-file-full-0.179.0.ansi`, a file). The live `codex-asks` part opens a file in a real Codex's sidebar, side
 by side at 180 columns and filling the screen at 80, and checks that send delivers beside it and refuses once it has
 the keys, side by side and filling the screen; its screens are facts of the run. The
 phone's readers of a window's dialogs and questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole

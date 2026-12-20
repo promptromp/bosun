@@ -193,6 +193,21 @@ class CodexPanesTest(unittest.TestCase):
         self.assertIsNone(codex_typed(capture))
         self.assertEqual(keys_elsewhere(capture), codex_state.BOX_HIDDEN)
 
+    def test_the_live_suites_sidebar_screens(self) -> None:
+        # Recorded by the live suite (codex-asks) on 0.179.0: Findings.md in the sidebar of a 180-column pane,
+        # the conversation with the keys, then the sidebar (⌃x s); then the pane at 80 columns, the file
+        # filling it.
+        beside, focused, full = (
+            (CODEX_SCREENS / f"sidebar-{name}-0.179.0.ansi").read_text()
+            for name in ("beside", "beside-focused", "file-full")
+        )
+        self.assertEqual(codex_typed(beside), "")
+        self.assertIsNone(keys_elsewhere(beside))
+        self.assertEqual(codex_typed(focused), "")
+        self.assertEqual(keys_elsewhere(focused), codex_state.KEYS_ELSEWHERE)
+        self.assertIsNone(codex_typed(full))
+        self.assertEqual(keys_elsewhere(full), codex_state.BOX_HIDDEN)
+
     def test_a_search_in_the_sidebar_has_the_keys(self) -> None:
         # Also from the live suite: a "/" typed into the sidebar opened its find field, which a paste filled.
         rows = [" Findings.md        \u00d7           +  \u203a", " Snapshot", " # Timings", ""]
