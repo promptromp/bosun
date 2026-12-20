@@ -191,8 +191,16 @@ class CodexPanesTest(unittest.TestCase):
         capture = (CODEX_SCREENS / "sidebar-full-0.179.0.ansi").read_text()
         self.assertEqual(screen_text.divider_columns(capture.splitlines()), [])
         self.assertIsNone(codex_typed(capture))
-        self.assertEqual(keys_elsewhere(capture), codex_state.KEYS_ELSEWHERE)
-        self.assertIsNone(keys_elsewhere("• OK\n\n  loading\n"))  # no box and no sidebar: not read
+        self.assertEqual(keys_elsewhere(capture), codex_state.BOX_HIDDEN)
+
+    def test_a_search_in_the_sidebar_has_the_keys(self) -> None:
+        # Also from the live suite: a "/" typed into the sidebar opened its find field, which a paste filled.
+        rows = [" Findings.md        \u00d7           +  \u203a", " Snapshot", " # Timings", ""]
+        rows += [" Find: with just: CX-PLAN", " No matches \u00b7 full transcript \u00b7 esc cancel"]
+        screen = "\n".join(rows)
+        self.assertEqual(keys_elsewhere(screen), codex_state.BOX_HIDDEN)
+        # Unless the agent is named, a screen without a box is no agent's to judge: a plain shell, Claude's.
+        self.assertIsNone(pane_input.keys_elsewhere(screen))
 
     def test_a_question_beside_a_sidebar_is_still_a_question(self) -> None:
         asking = [

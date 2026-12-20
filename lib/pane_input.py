@@ -55,10 +55,12 @@ def typed_text(capture: str, harness: str | None = None) -> str | None:
 
 
 def keys_elsewhere(capture: str, harness: str | None = None) -> str | None:
-    """Why a paste would not reach the input box of <capture> (another pane may have the keys); None if it
-    would."""
+    """Why a paste would not reach the input box of <capture> (another pane or view may have the keys); None
+    if it would. With no agent named, only one whose box is on the screen is asked: a screen without a box
+    says nothing of whose it is."""
     lines = capture.splitlines()
-    return next((why for screen in screens(harness) if (why := screen.elsewhere(lines))), None)
+    asked = [screen for screen in screens(harness) if harness or screen.typed(lines) is not None]
+    return next((why for screen in asked if (why := screen.elsewhere(lines))), None)
 
 
 def rejected_lines(capture: str, harness: str | None = None) -> list[str]:

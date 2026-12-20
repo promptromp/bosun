@@ -2497,7 +2497,7 @@ codex_asks_edits() { # a patch outside the workspace through a relative path: a 
 # pane 100 columns wide or more it is drawn beside the conversation, behind a dim divider; in a narrower one it is
 # hidden while the conversation has the keys, and fills the screen once it has them. send pastes while the sidebar's
 # foot says the conversation has the keys, and refuses once ⌃x s gives them to the sidebar, side by side or filling
-# the screen; ⌃x - hides it. Its screens are facts, whole and with their escape sequences (base64), for the unit
+# the screen; Esc closes it. Its screens are facts, whole and with their escape sequences (base64), for the unit
 # tests' fixtures.
 ca_frame() { # the window's screen as it is now, no history
   tmux -L bosun capture-pane -p -t "=bosun:=$CA" 2>/dev/null
@@ -2507,6 +2507,15 @@ ca_foot_says() { # <text>: the screen's last rows show it
 }
 ca_box_back() { # the conversation's box fills the foot again: no sidebar's keys there
   ca_foot_says "for shortcuts" && ! ca_foot_says "focus sidebar"
+}
+ca_close_sidebar() { # Esc until the conversation's box is back, at most three times
+  local _
+  for _ in 1 2 3; do
+    ca_box_back && return 0
+    tmux -L bosun send-keys -t "=bosun:=$CA" Escape
+    wait_for 5 ca_box_back && return 0
+  done
+  return 1
 }
 ca_lacks() { # <text>: the screen as it is now does not show it
   ! grep -qF -- "$1" <<<"$(ca_frame)"
@@ -2548,8 +2557,7 @@ codex_asks_sidebar() {
   check "narrower than 100 columns, the sidebar with the keys fills the screen" wait_for 10 ca_lacks "for shortcuts"
   ca_sidebar_fact full
   check "... and send refuses there too" ca_refused
-  tmux -L bosun send-keys -t "=bosun:=$CA" C-x -
-  check "⌃x - hides the sidebar, the conversation's box back" wait_for 10 ca_box_back
+  check "Esc closes the sidebar, the conversation's box back" ca_close_sidebar
   check "... no side chat started, and the window reads idle" wait_for 60 ca_unforked
 }
 codex_asks_questions() { # the default mode's question (opened with shift-left), then Plan mode's (by its digit)

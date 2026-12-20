@@ -2511,21 +2511,26 @@ INPUT_ELSEWHERE=5 # lib/pane_input.py typed: a paste would not reach the input l
 # The text in the agent's input line in window or pane <id> (lib/pane_input.py); exit 0 empty, 3 text, 4 no
 # input line found (not a screen we can read: the checks are skipped), 5 a paste would not reach it (another
 # pane beside it may have the keys), printing why.
-input_line() { tmux_cmd capture-pane -e -p -t "$1" 2>/dev/null | python3 "$BOSUN_ROOT/lib/pane_input.py" typed; }
+input_line() { # <pane> [agent]: read as that agent shows its screen; with none, as any agent does
+  local args=(typed)
+  [ -z "${2:-}" ] || args+=(--harness "$2")
+  tmux_cmd capture-pane -e -p -t "$1" 2>/dev/null | python3 "$BOSUN_ROOT/lib/pane_input.py" "${args[@]}"
+}
 
 # Prints why nothing should be pasted into window <window_id> now, or fails if it may be: someone typed
 # there within BOSUN_SEND_TYPING_MINUTES (their text and our Enter would merge into one prompt), or
 # the input line of its pane <pane_id> (by default the active one) holds unsent text, or a paste would not
-# reach that line (another pane beside it may have the keys). `send` waits on it; an update's restart leaves
-# the window be.
-paste_blocker() { # <window_id> [pane_id]
+# reach that line (another pane beside it, or a view in its place, may have the keys; read as <agent> shows
+# its screen, which a caller passes when it knows it). `send` waits on it; an update's restart leaves the
+# window be.
+paste_blocker() { # <window_id> [pane_id] [agent]
   local minutes typed
   if [ "$BOSUN_SEND_TYPING_MINUTES" -gt 0 ] && minutes="$(minutes_since_client_input "$1")" &&
     [ "$minutes" -lt "$BOSUN_SEND_TYPING_MINUTES" ]; then
     echo "someone typed in it $minutes minute(s) ago"
     return 0
   fi
-  typed="$(input_line "${2:-$1}")"
+  typed="$(input_line "${2:-$1}" "${3:-}")"
   case $? in
     "$INPUT_TYPED")
       echo "its input line holds unsent text ($(printf '%s' "$typed" | head -c 80 | tr '\n' ' '))"

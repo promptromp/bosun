@@ -1217,13 +1217,15 @@ Code stand-in read a paste as one prompt too, and the Claude Code and Codex stan
 stand-in does, so each window files its own report; the section keeps only the restarts no other section makes (refresh's
 of the Codex window, Codex's and `agy`'s for an update), about half its time (158 s to 74 s, run back to back).
 
-**Done (2026-12-20), from Codex 0.179's source and against the stand-in: a Codex window with its sidebar open.**
+**Done (2026-12-20), from Codex 0.179's source, against the stand-in and a live Codex 0.179: a Codex window with its
+sidebar open.**
 0.179 draws its sidebar (a file it shows, a side chat) and its Command Center beside the conversation, behind a dim
 `│` on every row. `send` and `refresh --restart-idle` read the box's row with the sidebar's text on it as unsent
 text, and refused until the sidebar was closed by hand. bosun now reads the box in its own pane, and pastes only
 while every pane beside it says at its foot that the conversation has the keys: a sidebar with them takes a paste
-in its search, so then `send` refuses and says why ([Agents](docs/design/harnesses.md#what-codex-0179-showed-a-sidebar-beside-the-conversation)).
-Open: a live run with a sidebar open (`mac live codex`), what the Command Center and a side chat say at their foot
+in its search, so then `send` refuses and says why. In a pane narrower than 100 columns the sidebar with the keys
+fills the screen; there, and with any other view in the box's place, `send` refuses too ([Agents](docs/design/harnesses.md#what-codex-0179-showed-a-sidebar-beside-the-conversation)).
+Open: what the Command Center and a side chat say at their foot
 (until then `send` refuses beside them), and the phone's readers of a window's dialogs, which still read whole rows.
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its

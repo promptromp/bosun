@@ -53,7 +53,7 @@ collect_facts() {
   read -r pane_pid window_id pane_id <<<"$(find_window --pane "$BOSUN_ORCHESTRATOR")"
   if [ -n "${pane_pid:-}" ] && pid="$(agent_pid_under "$pane_pid")"; then
     name="$(agent_session_field "$pid" name)"
-    blocked="$(paste_blocker "$window_id" "$pane_id")" || blocked=""
+    blocked="$(paste_blocker "$window_id" "$pane_id" "$(agent_session_field "$pid" harness)")" || blocked=""
     typed="$(minutes_since_client_input "$window_id")" || typed=""
   fi
   idle="$(minutes_since_client_input)" || idle=""

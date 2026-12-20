@@ -479,14 +479,17 @@ A pane narrower than 100 columns (`MIN_SPLIT_WIDTH`) never shows the two side by
 conversation has the keys, and fills the screen once it has them, with no box in sight and its keys at its foot
 (`enter open · esc back · ↑/↓ move · ⌃x - hide pane` for its chooser). The live suite saw what a paste does there: with
 the chooser filling an 80-column pane, a `bosun send` (whose reader found no box) went to the chooser, and its Enter
-opened a side chat with the prompt. So a screen with no box whose foot names the sidebar's keys (`SIDEBAR_KEYS`) is
-refused the same way.
+opened a side chat with the prompt; once a `/` typed there had opened its find field, a paste went into the search.
+Codex draws its box whenever the box has the keys, so a screen of a Codex window with no box and no question is
+refused (`BOX_HIDDEN`): a view of Codex's has the keys there. `send`, `refresh` and the events pass the window's agent to
+the reader (`paste_blocker <window> [pane] [agent]`); a reader asked with no agent judges only an agent whose box
+it sees, since a screen without one says nothing of whose it is.
 
 The screens in the unit tests are built from that source, one whole frame from Codex's own snapshots
 (`tests/fixtures/codex/screens/sidebar-chooser-0.179.0.txt`), and the sidebar filling an 80-column pane as the live
 suite recorded it (`sidebar-full-0.179.0.ansi`). The live `codex-asks` part opens a file in a real Codex's sidebar, side
 by side at 180 columns and filling the screen at 80, and checks that send delivers beside it and refuses once it has
-the keys; its screens are facts of the run. The
+the keys, side by side and filling the screen; its screens are facts of the run. The
 phone's readers of a window's dialogs and questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole
 rows, a follow-up.
 
