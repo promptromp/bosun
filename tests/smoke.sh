@@ -4903,7 +4903,9 @@ check "... with its two answers, removing them recommended" bash -c '"$1" ledger
 check "a second offer while it is open records none" contains "$(WTPS offer)" "$wtp_decision is still open: no new offer"
 check "apply waits for my answer" contains "$(WTPS apply)" "$wtp_decision waits for your answer"
 check "the check-in loop would carry it out while it waits" contains "$("$BOSUN" checkin --dry-run 2>&1)" "would carry out an answered worktree offer"
-"$BOSUN" ledger decided "$wtp_decision" --choice "Remove them" --evidence "user: remove them" >/dev/null
+# Answered as the options are listed, with the recommended one's mark (sdrmtt): it is still that option.
+"$BOSUN" ledger decided "$wtp_decision" --choice "Remove them (recommended)" --evidence "user: remove them" >/dev/null
+check "an answer copied with its (recommended) mark is recorded as the option" bash -c '"$1" ledger show "$2" | jq -e ".fields.answer == \"Remove them\"" >/dev/null' _ "$BOSUN" "$wtp_decision"
 out="$(WTPS apply)"
 check "once answered, apply removes the offered worktree" bash -c '[ ! -e "$1/landed" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
 check "... keeps its branch" bash -c 'git -C "$1" rev-parse --verify -q refs/heads/landed >/dev/null' _ "$WTP_REPO"
@@ -4911,6 +4913,20 @@ check "... and the copy of its findings" contains "$(cat "$wtp_copy")" "what I f
 check "... says what it did" contains "$out" "bosun removed 1 worktree"
 check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"applied\"" >/dev/null' _ "$BOSUN" "$wtp_decision"
 check "nothing waits afterwards" contains "$(WTPS apply)" "no offer waits"
+# An answered offer whose state was forgotten (sdrmtt: an earlier apply took the answer for words) is carried
+# out by the next morning's offer, for the worktrees it named.
+wtp_git "$WTP_REPO" worktree add -q -b forgotten "$WTP_REPO.worktrees/forgotten"
+wtp_git "$WTP_REPO.worktrees/forgotten" commit -q --allow-empty -m forgotten
+wtp_git "$WTP_REPO.worktrees/forgotten" push -q origin HEAD:forgotten
+printf '[%s,%s]' "$(wtp_pr 11 MERGED forgotten)" "$(wtp_pr 8 OPEN open)" >"$WTP/prs.json"
+WTPS offer >/dev/null
+wtp_lost="$(jq -r '.offer.decision' "$BOSUN_STATE_DIR/worktree-prune.json")"
+"$BOSUN" ledger decided "$wtp_lost" --choice "Remove them" --evidence "user: remove them" >/dev/null
+jq '.offer = null' "$BOSUN_STATE_DIR/worktree-prune.json" >"$WTP/state.json" && mv "$WTP/state.json" "$BOSUN_STATE_DIR/worktree-prune.json"
+out="$(WTPS offer)"
+check "the next offer carries out an answer whose offer was lost" contains "$out" "$wtp_lost (answered, its offer lost before): bosun removed 1 worktree"
+check "... removing the worktree it named" bash -c '[ ! -e "$1/forgotten" ] && [ -d "$1/open" ]' _ "$WTP_REPO.worktrees"
+check "... and applies the decision" bash -c '"$1" ledger show "$2" | jq -e ".state == \"applied\"" >/dev/null' _ "$BOSUN" "$wtp_lost"
 # BOSUN_WORKTREE_PRUNE_AUTO=1: the morning's offer asks nothing and removes what may go itself, saying each one.
 wtp_git "$WTP_REPO" worktree add -q -b shipped "$WTP_REPO.worktrees/shipped"
 wtp_git "$WTP_REPO.worktrees/shipped" commit -q --allow-empty -m shipped

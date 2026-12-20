@@ -133,12 +133,22 @@ def same_open(
 
 
 WORDS_ONLY = "none: answered in my words"
+RECOMMENDED_MARK = " (recommended)"
 
 
 def options_text(options: Sequence[str], recommended: str | None = None) -> str:
     """The options in one line, the recommended one marked."""
-    marked = [f"{option} (recommended)" if option == recommended else option for option in options]
+    marked = [f"{option}{RECOMMENDED_MARK}" if option == recommended else option for option in options]
     return f" {SEPARATOR} ".join(marked) if options else WORDS_ONLY
+
+
+def as_option(answer: str, options: Sequence[str]) -> str:
+    """<answer> as the option it names, written as the option is: an answer copied from options_text keeps
+    the recommended mark, or differs in case or spaces. Any other answer as given (my words)."""
+    wanted = " ".join(answer.split())
+    if wanted.casefold().endswith(RECOMMENDED_MARK.casefold()):
+        wanted = wanted[: -len(RECOMMENDED_MARK)].rstrip()
+    return next((option for option in options if option.casefold() == wanted.casefold()), answer)
 
 
 def recommended_index(fields: Mapping[str, Any]) -> int | None:
