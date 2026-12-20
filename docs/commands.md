@@ -237,7 +237,9 @@ that agent instead of the configured one): only a conversation bosun started for
 `--model` or `--effort` it was given, and a fingerprint of the agent's arguments and the files they name (with the
 conversation's name and the orchestrator's policy text left out). A repo window's launch first makes the folder its
 worktrees go in, beside its repository (`<repository>.worktrees`;
-[Permissions](permissions.md#what-each-window-can-reach)). `--fingerprint` prints the fingerprint a launch would
+[Permissions](permissions.md#what-each-window-can-reach)), and before that brings a checkout on its default branch up
+to date with it, a fetch (at most 15 seconds) and a fast-forward
+([Checkouts](configuration.md#checkouts-a-repo-window-starts-on-the-current-default-branch)). `--fingerprint` prints the fingerprint a launch would
 record now, and launches nothing; one the launch would refuse exits 4 with the reason last on stderr, which an update
 shows for a window it leaves running.
 
@@ -359,8 +361,8 @@ last run, the Mac's last wake and its boot (a time later than now, after the clo
 
 It checks, in order: the tools (on launchd's PATH), the Claude Code login, the config, names, the schedule, the
 watchdog's and learning's jobs, power (on AC, the lid open), the login keychain, shells left behind by earlier window
-starts, the setup steps, the ontology and the ledger against their journals, what each window may reach, and what
-the last `bosun update` left to you. It judges the watchdog as `bosun status` does: it skips runs while bosun is quit
+starts, the setup steps, the ontology and the ledger against their journals, what each window may reach, whether each repo window's checkout is behind
+its default branch, and what the last `bosun update` left to you. It judges the watchdog as `bosun status` does: it skips runs while bosun is quit
 or an update holds it, and a watchdog job that never ran warns three intervals after it was loaded.
 
 <details class="note" markdown>

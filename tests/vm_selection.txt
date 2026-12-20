@@ -96,6 +96,7 @@ none tests/sandbox/agy-stand-in
 none tests/sandbox/live_agy.sh
 none agents/**
 none lib/agy_state.py
+none lib/window_checkout.py
 none lib/agy_asks.py
 none lib/agy_hold.py
 none lib/phone_words.py

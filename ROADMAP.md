@@ -1537,6 +1537,24 @@ worktree held only by its findings file may go too (`ledger keep-findings` for t
 - The VM suites' kept runs are pruned to the newest five by `tests/sandbox/mac.sh`; the disk alert names their
   folder but nothing offers to remove more.
 
+### Repo windows start on the current default branch (2026-12-20)
+
+**Why:** a repo window reads `CLAUDE.md` and its project settings (hooks) from the checkout it starts in; the bosun
+window's checkout sat a week behind `main` on `main`, so it never ran the edit hook merged in between, and broke the
+line limit again. Design: [design/window-checkouts.md](docs/design/window-checkouts.md).
+
+**Done:** `bosun launch` fetches a repo window's default branch and fast-forwards its checkout before the agent
+starts (`lib/window_checkout.py`; on its default branch only, no changes in tracked files, never the folder bosun
+runs from; `BOSUN_FAST_FORWARD_CHECKOUTS`, on by default, your choice of 2026-12-20); `bosun doctor` warns of a
+checkout behind its default branch.
+
+**Open:**
+
+- A window that runs for days still reads the files it started with; nothing restarts it when `main` moves (a
+  `bosun refresh` does, and fast-forwards on the way).
+- A checkout on another branch is never touched, whatever it is behind; a finished branch left checked out keeps
+  its window on it until you switch.
+
 ### Watchdog follow-ups
 
 **Why:** the watchdog (`lib/watchdog.py`) started deliberately narrow, to keep false alarms out.

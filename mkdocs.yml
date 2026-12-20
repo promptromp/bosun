@@ -132,6 +132,7 @@ nav:
       - Events: design/events.md
       - Signals: design/signals.md
       - Resuming only bosun's own conversations: design/own-conversations.md
+      - Repo windows on the current default branch: design/window-checkouts.md
       - Projects, and windows on any mix of agents: design/projects.md
       - Lineage and trackers: design/lineage.md
       - Workstreams: design/workstreams.md
