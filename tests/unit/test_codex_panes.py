@@ -34,6 +34,17 @@ from test_phone_answer import ID, FakePorts
 CANCELLED = screen("approval-cancelled-0.178.0.txt")
 SIDEBAR_OPEN = screen("approval-sidebar-open-0.179.0.ansi")  # the dialog with the sidebar open, hidden
 BESIDE = "touch /Users/admin/cx-beside"
+# A live 0.179.0's default-mode question with a file in the sidebar: closed beside it (the sidebar's foot says
+# the conversation has the keys), then its panel open, the sidebar's hints gone.
+CLOSED_BESIDE = screen("question-aside-sidebar-0.179.0.ansi")
+OPEN_BESIDE = screen("question-aside-open-sidebar-0.179.0.ansi")
+BLANK_FOOT = [*SIDEBAR[:-1], ""]  # the sidebar's hints gone
+
+
+def never_modal(pane: str) -> bool:
+    return False
+
+
 UNKNOWN_FOOT = [*SIDEBAR[:-1], "Command Center"]  # a pane whose foot says nothing of the keys
 
 
@@ -49,18 +60,37 @@ def beside(conversation: str, sidebar: list[str]) -> str:
 
 class KeysTest(unittest.TestCase):
     def test_one_pane_has_the_keys(self) -> None:
-        self.assertTrue(codex_panes.shown_with_keys(APPROVAL, lambda pane: "Would you like" in pane))
+        self.assertTrue(
+            codex_panes.shown_with_keys(APPROVAL, lambda pane: "Would you like" in pane, never_modal)
+        )
 
     def test_the_conversation_has_them_beside_a_sidebar_that_says_it_does_not(self) -> None:
         def shows(pane: str) -> bool:
             return "Would you like" in pane
 
-        self.assertTrue(codex_panes.shown_with_keys(beside(APPROVAL, SIDEBAR), shows))
-        self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, FOCUSED), shows))
-        self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, UNKNOWN_FOOT), shows))
+        self.assertTrue(codex_panes.shown_with_keys(beside(APPROVAL, SIDEBAR), shows, never_modal))
+        self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, FOCUSED), shows, never_modal))
+        self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, UNKNOWN_FOOT), shows, never_modal))
+
+    def test_a_blank_foot_lacks_the_keys_only_beside_codex_s_own_panel(self) -> None:
+        def shows(pane: str) -> bool:
+            return "Would you like" in pane
+
+        shown = beside(APPROVAL, BLANK_FOOT)
+        self.assertTrue(codex_panes.shown_with_keys(shown, shows, lambda pane: True))
+        self.assertFalse(codex_panes.shown_with_keys(shown, shows, never_modal))
+        self.assertFalse(
+            codex_panes.shown_with_keys(beside(APPROVAL, UNKNOWN_FOOT), shows, lambda pane: True)
+        )
+
+    def test_the_empty_rows_under_a_screen_are_no_blank_foot(self) -> None:
+        shown = beside(APPROVAL, UNKNOWN_FOOT) + "\n" * 4
+        self.assertFalse(codex_panes.shown_with_keys(shown, lambda pane: "Would" in pane, lambda pane: True))
 
     def test_nothing_shown_has_no_keys(self) -> None:
-        self.assertFalse(codex_panes.shown_with_keys(beside(APPROVAL, SIDEBAR), lambda pane: False))
+        self.assertFalse(
+            codex_panes.shown_with_keys(beside(APPROVAL, SIDEBAR), lambda pane: False, never_modal)
+        )
 
     def test_each_pane_is_a_screen_of_its_own(self) -> None:
         conversation, sidebar = codex_panes.pane_screens(beside(APPROVAL, SIDEBAR))
@@ -84,6 +114,30 @@ class LiveDialogTest(unittest.TestCase):
         ports.reads = [(ID, ports.ask), None]
         self.assertEqual(phone_answer.answer(ID, "Allow", None, ports).exit, 0)
         self.assertEqual(ports.pressed(), ["Enter"])
+
+
+class LiveQuestionTest(unittest.TestCase):
+    """0.179.0's question beside a sidebar: named, opened by shift-left, its panel ready for the digit."""
+
+    def test_the_closed_question_beside_the_sidebar(self) -> None:
+        self.assertEqual(len(codex_panes.pane_screens(CLOSED_BESIDE)), 2)
+        turn = codex_asks.read_turn(rollout("question-aside-0.178.0.jsonl"))
+        self.assertIn("askedQuestion", codex_asks.asked_fields(CLOSED_BESIDE, turn))
+        self.assertTrue(codex_asks.ready_for(question_card(True), CLOSED_BESIDE, "S-Left"))
+
+    def test_its_panel_beside_the_sidebar_without_hints(self) -> None:
+        self.assertEqual(len(codex_panes.pane_screens(OPEN_BESIDE)), 2)
+        self.assertTrue(codex_asks.ready_for(question_card(True), OPEN_BESIDE, "2"))
+        self.assertTrue(codex_asks.codex_modal(codex_panes.pane_screens(OPEN_BESIDE)[0]))
+        self.assertFalse(codex_asks.codex_modal(codex_panes.pane_screens(CLOSED_BESIDE)[0]))
+
+    def test_the_phone_answers_it(self) -> None:
+        ask = question_card(True)
+        ports = FakePorts(ask, [CLOSED_BESIDE, OPEN_BESIDE, ASIDE_ANSWERED], reader_=codex_asks.READER)
+        ports.reads = [(ID, ask), None]
+        outcome = phone_answer.answer(ID, "Amber", None, ports)
+        self.assertEqual((outcome.exit, outcome.confirmed), (0, True))
+        self.assertEqual(ports.pressed(), ["S-Left", "2"])
 
 
 class RecordTest(unittest.TestCase):
