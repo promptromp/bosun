@@ -216,11 +216,6 @@ def panel_shows(lines: list[str], title: str, options: tuple[str, ...], aside: b
     return title_above(body[:first], title, None if aside else PLAN_HEADING)
 
 
-def panel_footer(line: str) -> bool:
-    """Whether <line> is the last line of a question's panel, Plan mode's or the default mode's."""
-    return PLAN_FOOTER in line or ASIDE_FOOTER in line
-
-
 def closed_shows(lines: list[str], title: str, options: tuple[str, ...]) -> bool:
     """Whether the screen (<lines>) shows the default mode's question waiting, closed, ready for ⇧←: "? 1
     question" and "⇧← to answer" above an empty input box at the bottom, and the question with its options as

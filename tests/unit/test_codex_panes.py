@@ -1,9 +1,12 @@
 """Codex's panes side by side (lib/codex_panes.py) and the phone's readers with a sidebar open
-(lib/codex_asks.py). A live 0.179.0 draws its approval dialog over the whole screen, the sidebar hidden, and
-the dialog takes the keys whatever the focus (approval-sidebar-open-0.179.0.ansi, from the live part
-codex-asks). Anything drawn beside the sidebar is read in its own pane and answered only while the sidebar
-says at its foot that it does not have the keys: built here from 0.178.0's dialog and questions beside
-0.179.0's sidebar showing a file (tests/unit/test_pane_input.py's), its foot unfocused or focused."""
+(lib/codex_asks.py). What the live part codex-asks showed of a 0.179.0: its approval dialog and Plan mode's
+question panel are drawn over the whole screen, the sidebar hidden, and the dialog takes the keys whatever the
+focus (approval-sidebar-open-0.179.0.ansi, question-plan-sidebar-0.179.0.ansi); the default mode's question
+stays beside the sidebar, and with its panel open the sidebar's hints are gone
+(question-aside-sidebar-0.179.0.ansi, question-aside-open-sidebar-0.179.0.ansi). Anything drawn beside the
+sidebar is read in its own pane and answered only while the sidebar lacks the keys: built here too from
+0.178.0's dialog and questions beside 0.179.0's sidebar showing a file (tests/unit/test_pane_input.py's), its
+foot unfocused, focused, blank or unknown."""
 
 from __future__ import annotations
 
@@ -129,8 +132,8 @@ class LiveQuestionTest(unittest.TestCase):
     def test_its_panel_beside_the_sidebar_without_hints(self) -> None:
         self.assertEqual(len(codex_panes.pane_screens(OPEN_BESIDE)), 2)
         self.assertTrue(codex_asks.ready_for(question_card(True), OPEN_BESIDE, "2"))
-        self.assertTrue(codex_asks.codex_modal(codex_panes.pane_screens(OPEN_BESIDE)[0]))
-        self.assertFalse(codex_asks.codex_modal(codex_panes.pane_screens(CLOSED_BESIDE)[0]))
+        self.assertTrue(codex_asks.aside_panel_open(codex_panes.pane_screens(OPEN_BESIDE)[0]))
+        self.assertFalse(codex_asks.aside_panel_open(codex_panes.pane_screens(CLOSED_BESIDE)[0]))
 
     def test_plan_mode_s_panel_hides_the_sidebar(self) -> None:
         self.assertEqual(len(codex_panes.pane_screens(PLAN_SIDEBAR_OPEN)), 1)

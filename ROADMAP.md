@@ -1228,7 +1228,8 @@ fills the screen; there, and with any other view in the box's place, `send` refu
 The phone's readers of a window's dialogs and questions read them in the pane that shows them too, and press a key
 only while the sidebar lacks the keys ([Prompt answers](docs/design/prompt-answers.md#codexs-edits-and-questions)).
 Open: what the Command Center and a side chat say at their foot (until then `send` and the phone refuse beside
-them).
+them, but for the phone beside a question's panel, where a pane with a blank foot counts as one without the
+keys).
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;

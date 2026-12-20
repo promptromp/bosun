@@ -499,10 +499,11 @@ Asked 2026-12-16 (task 56znqx), the facts recorded on Codex 0.178.0 the same day
   sidebar's hints at its foot are gone. So the dialog
   and the questions are read in the pane that shows them (`lib/codex_panes.py` splits the screen at Codex's
   divider), and the record names the ask whichever pane has the keys. A key is pressed only while every other pane
-  lacks the keys: its foot says so (`⌃x s focus sidebar`), or, beside Codex's own panel or dialog
-  (`codex_asks.codex_modal`), it shows no hints at all. Once the sidebar has the keys (shift-left would go there),
-  or beside a pane whose foot says anything else (the Command Center, a side chat), the answer gets no key and is
-  `gone`, and the ask waits at the Mac.
+  lacks the keys: its foot says so (`⌃x s focus sidebar`), or, beside the default mode's question panel
+  (`codex_asks.aside_panel_open`), it shows no hints at all. Once the sidebar has the keys (shift-left would go
+  there), or beside a pane whose foot says anything else (the Command Center, a side chat), no further key is
+  pressed: the answer exits 3 (`unverifiable` before its first key, `changed` after one), and the ask waits at
+  the Mac.
 - **The chat.** The edits card reaches `bosun phone asks` as a dialog at the Mac, so the orchestrator neither lists
   nor answers it; a question the phone answers is listed there, and `bosun phone pick` answers it on my words
   (below).

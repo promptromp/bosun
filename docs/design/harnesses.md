@@ -500,8 +500,8 @@ showed what else to know there: the approval dialog is drawn over the whole scre
 Enter reach it even after `⌃x s` gave the hidden sidebar the keys (Codex routes keys to its own dialogs and panels
 first); afterwards the sidebar comes back, with the keys or without. Plan mode's question panel hides it the same
 way. The default mode's question stays beside the
-sidebar, and once its panel is open the sidebar's hints at its foot go blank. So beside Codex's own panel or
-dialog a pane with no hints at its foot counts as one without the keys; for `send`, with no panel up, it does not.
+sidebar, and once its panel is open the sidebar's hints at its foot go blank. So beside that panel a pane with
+no hints at its foot counts as one without the keys; anywhere else, and for `send`, it does not.
 The part answers the approval with the sidebar open, and both questions beside it; its screens are fixtures
 (`approval-sidebar-open-0.179.0.ansi`, `question-aside-sidebar-0.179.0.ansi`,
 `question-aside-open-sidebar-0.179.0.ansi`, `question-plan-sidebar-0.179.0.ansi`).

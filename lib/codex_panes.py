@@ -4,11 +4,12 @@
 Codex draws its sidebar (a file, a side chat, its chooser) and its Command Center beside the conversation,
 behind a dim divider (screen_text.panes splits a screen there). The focus shows only at a pane's foot: a
 sidebar without the keys says how to give it them ("⌃x s focus sidebar"), one with them names its own ("esc
-close · c copy path"). While Codex's own panel or dialog is up, which takes the keys from the sidebar, the
-sidebar shows no hints at all (a live 0.179: its file stays, its last rows go blank; a dialog hides it whole).
-So a pane has the keys when every other pane says at its foot that it does not, or, beside Codex's panel or
-dialog, shows no hints there; nothing else counts: what the Command Center and a side chat say at their foot
-is not known, so beside them (but for that blank foot) no pane has the keys.
+close · c copy path"). While a panel of Codex's own takes the keys from the sidebar (a live 0.179's
+default-mode question panel), the sidebar shows no hints at all: its file stays, its last rows go blank (its
+dialog and Plan mode's panel hide the sidebar whole). So a pane has the keys when every other pane says at
+its foot that it does not, or, beside such a panel, shows no hints there; nothing else counts: what the
+Command Center and a side chat say at their foot is not known, so beside them no pane has the keys, but for
+that blank foot.
 
 Pure; the agent modules that read a Codex window's screen (lib/codex_state.py for send's paste,
 lib/codex_asks.py for the phone's answers) use it, and it imports neither.
@@ -37,8 +38,8 @@ def hints_gone(pane: list[str]) -> bool:
 
 
 def without_keys(pane: list[str], modal: bool) -> bool:
-    """Whether <pane> says at its foot that it lacks the keys, or, while Codex's own panel or dialog is up
-    beside it (<modal>), shows no hints there."""
+    """Whether <pane> says at its foot that it lacks the keys, or, while a panel of Codex's that takes the
+    keys is up beside it (<modal>), shows no hints there."""
     return SIDEBAR_UNFOCUSED in foot(pane) or (modal and hints_gone(pane))
 
 
@@ -62,8 +63,8 @@ def pane_screens(screen: str) -> list[str]:
 
 def shown_with_keys(screen: str, shows: Callable[[str], bool], modal: Callable[[str], bool]) -> bool:
     """Whether a pane of <screen> <shows> what is looked for and has the keys (others_without_keys), so that
-    a key pressed now reaches it: the first pane that shows it decides, and whether it shows Codex's own
-    panel or dialog (<modal>) says whether the other panes' blank feet count."""
+    a key pressed now reaches it: the first pane that shows it decides, and whether it shows a panel of
+    Codex's that takes the keys (<modal>) says whether the other panes' blank feet count."""
     split = panes(drawn_rows(screen.splitlines()))
     index = next((n for n, pane in enumerate(split) if shows("\n".join(pane))), None)
     return index is not None and others_without_keys(split, index, modal("\n".join(split[index])))

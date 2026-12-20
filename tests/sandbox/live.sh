@@ -2538,8 +2538,11 @@ ca_size() { # <columns>: the window's width, 30 rows
   tmux -L bosun resize-window -t "=bosun:=$CA" -x "$1" -y 30
 }
 ca_open_sidebar() { # <token>: Findings.md opened in the sidebar by the model, at 180 columns, the conversation's keys
-  printf '# Timings\n\n| run | A / B | Spread %% |\n|-----|-------|----------|\n| 1 | 0:55.44 / 1:04.43 | 50 -> 54 |\n' \
-    >"$HOME/Development/$CA/Findings.md"
+  # Longer than the screen, as most files are, so the sidebar's last rows hold the file unless Codex blanks them.
+  {
+    printf '# Timings\n\n| run | A / B | Spread %% |\n|-----|-------|----------|\n'
+    for n in $(seq 1 120); do printf '| %s | 0:55.44 / 1:04.43 | 50 -> 54 |\n' "$n"; done
+  } >"$HOME/Development/$CA/Findings.md"
   ca_size 180
   wait_for 120 idle "$CA" && bosun send --no-item "$CA" "Open the file Findings.md of this repo in the sidebar with your open_in_codex tool. Then reply with just: $1" >/dev/null 2>&1 &&
     wait_for 120 ca_shows "$1" && wait_for 60 idle "$CA" && wait_for 30 ca_foot_says "focus sidebar"
