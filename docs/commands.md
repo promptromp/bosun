@@ -204,7 +204,8 @@ and never restart what is being stopped), takes away the console job's `console/
 
 `bosun refresh` handles each window on its own, as [Steady state](day.md#steady-state-the-session-already-exists)
 describes. A restart waits while someone is typing in the window (typed in it within `BOSUN_SEND_TYPING_MINUTES`, or
-unsent text in its input box), as `send` does.
+unsent text in its input box), or while a pane beside its input box, or a view in its place, may have the keys (Codex's sidebar), as
+`send` does.
 
 With no window named, it also goes over every other window open in the session. A window that `send --new` or
 `delegate --new` opened is restarted the same way when it is idle and on an outdated agent. It is started again with
@@ -266,8 +267,9 @@ shows for a window it leaves running.
   `no-agent`).
 - **`send <window> <msg>`** hands work to a running window as a bracketed paste, so multi-line text arrives as one
   prompt. It is refused while Claude waits at a permission prompt, a question or a dialog of its own, also one that
-  opens while `send` waits. It waits while someone typed in that window within `BOSUN_SEND_TYPING_MINUTES` or its
-  input line holds unsent text, up to `BOSUN_SEND_WAIT_SECONDS`, and fails unless Claude took the prompt, so the
+  opens while `send` waits. It waits while someone typed in that window within `BOSUN_SEND_TYPING_MINUTES`, its
+  input line holds unsent text or a pane beside it, or a view in its place, may have the keys (a Codex window's
+  sidebar with the keys takes a paste in its search, and fills a pane narrower than 100 columns), up to `BOSUN_SEND_WAIT_SECONDS`, and fails unless Claude took the prompt, so the
   caller resends. A busy Claude queues the message and keeps showing it in its input line until its turn ends; when
   the session's transcript has it, queued since the paste, it counts as delivered (the log says "queued"), so
   `delegate` records the hand-over. A message of `-` is read from stdin.

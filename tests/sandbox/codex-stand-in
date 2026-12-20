@@ -23,7 +23,13 @@ turn records a thread_settings_applied event carrying this start's approvals and
 replace the settings the conversation last ran with; `fork <id>` starts a new session whose first line names
 the parent in forked_from_id and leaves the parent's file alone, its turn-end reports listing the parent's
 prompts before its own; and while ~/.sandbox/codex-key-expired exists, a turn fails as an expired key's does:
-task_complete with an error and no reply, and no turn-end report.
+task_complete with an error and no reply, and no turn-end report. After a turn whose prompt holds
+`sidebar:open`, the box is drawn as 0.179 draws it with a file open in its sidebar: the whole screen, a dim
+`\u2502` on every row, the file's table row beside the box's mark, and at the sidebar's foot that the
+conversation has the keys; after one with `sidebar:focused`, the same with the sidebar's own keys at its foot
+(docs/design/harnesses.md, "What Codex 0.179 showed"); after one with `sidebar:full`, the sidebar
+alone with its own keys, filling the screen as in a pane narrower than 100 columns, no box in sight. Any
+other turn closes it.
 
 In a mode that asks a person (no --approve-for-me), a prompt `ask <command>` asks to run <command> as
 0.178.0 does (lib/codex_asks.py; tests/fixtures/codex/screens/approval-0.178.0.txt): the session file ends at
@@ -44,6 +50,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import termios
@@ -201,17 +208,71 @@ def event(file: object, payload: dict[str, object]) -> None:
     print(json.dumps({"timestamp": now(), "type": "event_msg", "payload": payload}), file=file)
 
 
-def prompt_box() -> str:
+def prompt_box(sidebar: str = "") -> str:
     """0.174's input box, empty: the mark between two rules, the status lines right under the lower one, and
-    the cursor put back after the mark, so that what is typed (the terminal's echo) shows in the box."""
+    the cursor put back after the mark, so that what is typed (the terminal's echo) shows in the box. With
+    <sidebar> ("open" or "focused"), the whole screen, a file in the sidebar beside it (sidebar_screen); with
+    "full", the sidebar alone (full_sidebar_screen)."""
     folder = os.path.basename(os.path.realpath("."))
     status = f"  gpt-stand-in default {chr(0xB7)} {folder}\n  ? for shortcuts"
+    if sidebar == "full":
+        return full_sidebar_screen(SIDEBAR_FOOT[sidebar])
+    if sidebar:
+        return sidebar_screen(
+            ["", f"{RULE}", f"{MARK} ", f"{RULE}", *status.split("\n")], SIDEBAR_FOOT[sidebar]
+        )
     return f"{RULE}\n{MARK} \n{RULE}\n{status}\x1b[3A\r\x1b[2C"
+
+
+SIDEBAR_TABLE = "\u2502  A / B \u2502 0:55.44 / 1:04.43 \u2502  Spread %  50 \u2192 54"
+# What the sidebar says at its foot: how to give it the keys, or with them its own.
+SIDEBAR_FOOT = {
+    "open": "\u2303x s focus sidebar",
+    "focused": "esc close \u00b7 c copy path \u00b7 p show path",
+    "full": "esc close \u00b7 c copy path \u00b7 p show path",
+}
+
+
+SHOWN = {"sidebar": ""}  # the sidebar the screen shows now
+
+
+def sidebar_after(prompt: str) -> str:
+    """The sidebar the screen shows after a turn on <prompt>: "open", "focused", "full" or none."""
+    return next((state for state in ("open", "focused", "full") if f"sidebar:{state}" in prompt), "")
+
+
+def sidebar_screen(box: list[str], foot: str) -> str:
+    """0.179's screen with a file in its sidebar (docs/design/harnesses.md, "What Codex 0.179 showed"): the
+    conversation on the left, its box (<box>, the mark on its third line) at the bottom; then a `\u2502` drawn
+    dim on every row and one column of padding; then the file, whose table's row sits beside the box's mark,
+    and <foot> on its last row. The cursor is put back after the mark."""
+    columns, rows = shutil.get_terminal_size()
+    left = max(30, columns // 2)
+    conversation = [""] * (rows - len(box)) + [line[:left] for line in box]
+    mark = rows - len(box) + 2
+    sidebar = ["\u2039  1:Findings.md \u00d7  +  \u203a", "## Timings", *[""] * (rows - 2)]
+    sidebar[mark] = SIDEBAR_TABLE
+    sidebar[-1] = foot
+    width = columns - left - 3  # so that no row wraps
+    lines = [
+        f"{a.ljust(left)}\x1b[2m\u2502\x1b[0m {b[:width]}" for a, b in zip(conversation, sidebar, strict=True)
+    ]
+    return f"{CLEAR_SCREEN}" + "\n".join(lines) + f"\x1b[{mark + 1};3H"
+
+
+def full_sidebar_screen(foot: str) -> str:
+    """0.179's sidebar with the keys in a pane narrower than 100 columns: the file alone on the whole screen,
+    <foot> on its last row, no box (tests/fixtures/codex/screens/sidebar-file-full-0.179.0.ansi)."""
+    rows = shutil.get_terminal_size().lines
+    lines = ["\u2039  1:Findings.md \u00d7  +  \u203a", "## Timings", SIDEBAR_TABLE, *[""] * (rows - 4), foot]
+    return CLEAR_SCREEN + "\n".join(lines)
 
 
 def turn(session: str, file: object, prompt: str, start: Start) -> None:
     notify = start.notify
-    print(CLEAR_BELOW, end="", flush=True)  # the box's lower rule and status lines, under the line entered
+    # The box's lower rule and status lines, under the line entered; the whole screen if it showed a sidebar.
+    print(CLEAR_SCREEN if SHOWN["sidebar"] else CLEAR_BELOW, end="", flush=True)
+    SHOWN["sidebar"] = sidebar_after(prompt)
     event(file, {"type": "thread_settings_applied", "thread_id": session, "thread_settings": start.settings})
     said = {"type": "message", "role": "user", "text": prompt}
     print(json.dumps({"timestamp": now(), "type": "response_item", "payload": said}), file=file)
@@ -240,7 +301,7 @@ def turn(session: str, file: object, prompt: str, start: Start) -> None:
         helper = {**payload, "thread-id": str(uuid.uuid4()), "input-messages": ["Write a title for this"]}
         subprocess.run([*notify, json.dumps(helper)], check=False)
         subprocess.run([*notify, json.dumps(subagent_report(session, payload))], check=False)
-    print(f"\u2022 {reply}\n\n{prompt_box()}", end="", flush=True)
+    print(f"\u2022 {reply}\n\n{prompt_box(sidebar_after(prompt))}", end="", flush=True)
 
 
 def asked(file: object, prompt: str, start: Start) -> str | None:

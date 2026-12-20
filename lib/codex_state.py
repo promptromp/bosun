@@ -85,6 +85,13 @@ check_for_update_on_startup, notify, model_reasoning_effort, mcp_servers.<name>'
 and features, which --disable writes), and using one prints nothing. The notify payload, SessionMeta and the
 state database's migrations are as in 0.174.0. 0.176's manual approval review by default does not reach a
 window, which --approve-for-me sets to auto_review.
+
+Seen in Codex 0.179.0 (its source, tui/src/app/side_pane.rs, and a window on 2026-12-20): its sidebar (a
+file it shows, in tabs) and its Command Center sit beside the conversation, behind a `│` drawn dim on every
+row, so a row of the screen holds the conversation's text and then the sidebar's. The box and the questions
+are read in the conversation's pane (screen_text.panes); read whole, a file's table beside the empty box was
+taken for typed text. A sidebar with the keys takes a paste in its search, and says so only at its foot
+(codex_keys_elsewhere).
 """
 
 from __future__ import annotations
@@ -132,7 +139,7 @@ from agent_files import (
     run_command,
     write_atomically,
 )
-from screen_text import NBSP, SGR, is_rule, visible
+from screen_text import NBSP, SGR, is_rule, panes, visible
 
 
 CODEX_MARK = "\u203a"  # the input line's prompt mark
@@ -159,9 +166,56 @@ CODEX_QUESTION_LINES = 6  # how far up from the bottom of the screen it can be
 def codex_typed_text(lines: list[str]) -> str | None:
     """The text in Codex's box, if this screen has one. A question (the trust screen, an approval) has none:
     its chosen option is drawn behind the same mark (CODEX_MARK, then `1. Trust and continue`), and it is
-    no typed text."""
+    no typed text. With a sidebar or the Command Center open beside the conversation (screen_text.panes),
+    the box is read in the pane that holds it, the lowest on the screen, never with the sidebar's text."""
     if codex_question("\n".join(SGR.sub("", line) for line in lines)):
         return None
+    boxes = [box for pane in panes(lines) if (box := box_in(pane)) is not None]
+    return max(boxes)[1] if boxes else None
+
+
+# 0.179's sidebar says at its foot how to give it the keys while the conversation has them ("⌃x s focus
+# sidebar"); with them its foot names its own keys ("esc close · c copy path"), and a paste goes to its
+# search. In a pane narrower than 100 columns the sidebar with the keys fills the screen, and so do Codex's
+# other views (a search in it, the transcript): the box is drawn whenever it has the keys, so a screen without
+# one (and no question) is one where a paste would go elsewhere. The live suite saw both: a paste into the
+# sidebar's chooser opened a side chat, one into its find field searched the file.
+SIDEBAR_UNFOCUSED = "focus sidebar"
+KEYS_ELSEWHERE = (
+    "a pane beside its input box (Codex's sidebar, Command Center or a side chat) may have the keys, so a "
+    "paste could go there; nothing is pasted until that pane is closed, or says at its foot that it does not "
+    "have them"
+)
+BOX_HIDDEN = (
+    "its input box is not on the screen, so another view of Codex's (its sidebar filling the pane, a search, "
+    "the transcript) has the keys and a paste would go there; nothing is pasted until the box is back"
+)
+
+
+def codex_keys_elsewhere(lines: list[str]) -> str | None:
+    """Why a paste would not reach Codex's box on this screen, or None if it would. With panes side by side
+    (screen_text.panes) the keys go to the pane that has the focus, which Codex shows only at the foot of a
+    pane beside the conversation's: a paste goes ahead when exactly one pane holds a box and every other
+    pane says it does not have the keys (SIDEBAR_UNFOCUSED). A screen with no box has another view on it
+    (BOX_HIDDEN), unless it asks a question, whose answer is the question readers'."""
+    split = panes(lines)
+    holding = [pane for pane in split if box_in(pane) is not None]
+    if not holding:
+        return None if codex_question("\n".join(lines)) else BOX_HIDDEN
+    others = [pane for pane in split if box_in(pane) is None]
+    if len(holding) == 1 and all(SIDEBAR_UNFOCUSED in foot(pane) for pane in others):
+        return None
+    return KEYS_ELSEWHERE
+
+
+def foot(pane: list[str]) -> str:
+    """The last two lines with anything on them in <pane>, as shown."""
+    shown = [text for line in pane if (text := visible(line).strip())]
+    return "\n".join(shown[-2:])
+
+
+def box_in(lines: list[str]) -> tuple[int, str] | None:
+    """Codex's box in <lines> (one pane): the row it starts at and its text; None if it has none."""
     start = next(
         (i for i in range(len(lines) - 1, -1, -1) if SGR.sub("", lines[i]).startswith(CODEX_MARK)),
         None,
@@ -171,7 +225,7 @@ def codex_typed_text(lines: list[str]) -> str | None:
     end = next((i for i in range(start + 1, len(lines)) if box_ends(lines[i])), len(lines))
     texts = [visible(line).replace(NBSP, " ") for line in lines[start:end]]
     texts[0] = texts[0].removeprefix(CODEX_MARK)
-    return "\n".join(texts).strip()
+    return start, "\n".join(texts).strip()
 
 
 def box_ends(line: str) -> bool:
@@ -181,8 +235,15 @@ def box_ends(line: str) -> bool:
 
 
 def codex_question(capture: str) -> bool:
-    """Whether Codex is asking something on this screen."""
-    lines = [line for line in capture.splitlines() if line.strip()]
+    """Whether Codex is asking something on this screen: near the bottom of one of its panes
+    (screen_text.panes), so that a sidebar's text neither hides a question in the conversation nor reads as
+    one."""
+    return any(asks_in(pane) for pane in panes(capture.splitlines()))
+
+
+def asks_in(pane: list[str]) -> bool:
+    """Whether a question's words are in the last CODEX_QUESTION_LINES lines of <pane> that are not blank."""
+    lines = [line for line in pane if line.strip()]
     return any(question in line for line in lines[-CODEX_QUESTION_LINES:] for question in CODEX_QUESTIONS)
 
 
@@ -1021,7 +1082,7 @@ PROFILE = Profile(
         "check that decides when something may go past it, with no prompts. The orchestrator stays on "
         "Claude Code."
     ),
-    screen=Screen(codex_typed_text, codex_question, never_rejects),
+    screen=Screen(codex_typed_text, codex_question, never_rejects, codex_keys_elsewhere),
     asks=codex_asks.READER,
     connectors="connectors_codex",
     plugins="connectors_codex",

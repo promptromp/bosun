@@ -14,7 +14,9 @@ window's agent, without it every agent's reader. The capture of `typed` keeps it
 
     pane_input.py typed [--harness <h>]      stdin: `tmux capture-pane -e -p`; prints the typed text.
                                              Exit 0: the box is empty; 3: it holds text; 4: no input box
-                                             found (without --harness: the first agent's box found)
+                                             found (without --harness: the first agent's box found); 5: a
+                                             paste would not reach the box (another pane may have the keys),
+                                             printing why
     pane_input.py rejected [--harness <h>]   stdin: a plain capture; prints the lines saying a pasted
                                              prompt ran as an unknown command
     pane_input.py question [--harness <h>]   stdin: a plain capture; exit 0 if the agent is asking
@@ -34,7 +36,7 @@ from agent_files import Screen
 from agent_state import AGENTS
 
 
-EXIT_EMPTY, EXIT_TYPED, EXIT_NO_BOX, EXIT_USAGE = 0, 3, 4, 2
+EXIT_EMPTY, EXIT_TYPED, EXIT_NO_BOX, EXIT_ELSEWHERE, EXIT_USAGE = 0, 3, 4, 5, 2
 COMMANDS = ("typed", "rejected", "question")
 USAGE = "usage: pane_input.py typed|rejected|question [--harness <agent>] < capture"
 
@@ -50,6 +52,15 @@ def typed_text(capture: str, harness: str | None = None) -> str | None:
     """The text typed in the input box of <capture> ("" when empty); None if no box is found."""
     lines = capture.splitlines()
     return next((text for screen in screens(harness) if (text := screen.typed(lines)) is not None), None)
+
+
+def keys_elsewhere(capture: str, harness: str | None = None) -> str | None:
+    """Why a paste would not reach the input box of <capture> (another pane or view may have the keys); None
+    if it would. With no agent named, only one whose box is on the screen is asked: a screen without a box
+    says nothing of whose it is."""
+    lines = capture.splitlines()
+    asked = [screen for screen in screens(harness) if harness or screen.typed(lines) is not None]
+    return next((why for screen in asked if (why := screen.elsewhere(lines))), None)
 
 
 def rejected_lines(capture: str, harness: str | None = None) -> list[str]:
@@ -78,6 +89,9 @@ def parse(argv: list[str]) -> tuple[str, str | None] | None:
 def run(command: str, capture: str, harness: str | None) -> int:
     """Carry out <command> (one of COMMANDS) and give its exit status."""
     if command == "typed":
+        if why := keys_elsewhere(capture, harness):
+            print(why)
+            return EXIT_ELSEWHERE
         text = typed_text(capture, harness)
         if text is None:
             return EXIT_NO_BOX

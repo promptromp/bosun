@@ -1,0 +1,12 @@
+                                                                               │                                  +  ›
+                                                                               │
+                                                                               │ Open in sidebar
+                                                                               │
+                                                                               │ › + New side chat
+                                                                               │     Start from this conversation
+                                                                               │
+                                                                               │
+› parent draft                                                                 │
+                                                                               │
+  gpt-test default                                                             │
+                                                                               │ f5 g open · esc back · ↑/↓ move …

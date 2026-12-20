@@ -392,7 +392,7 @@ restart_reason() { # <name> <agent_pid> <want_model> <want_effort>
 restarted=0
 maybe_restart() { # <name> <dir> <window_id> <agent_pid> <status> <idle_seconds> <reason>
   local typing=""
-  if may_restart "$5" && typing="$(paste_blocker "$3")"; then
+  if may_restart "$5" && typing="$(paste_blocker "$3" "" "$(agent_session_field "$4" harness)")"; then
     [ -n "$7" ] || return 0
     log "$1: restart deferred ($typing)"
     restarted=1 # nor the drain prompt: send would wait on the same typing, then fail
@@ -452,12 +452,12 @@ refresh_agent() { # <name> <dir> <window_id> <agent_pid> <want_model> <want_effo
 # Prints why an update must leave the agent in window <window_id>, in <status>, running for now, or
 # fails if it may restart it: its turn is not over (busy, or a prompt waits for you), or someone is
 # typing there (paste_blocker, the check `send` makes).
-update_blocker() { # <window_id> <status>
+update_blocker() { # <window_id> <status> [agent]
   if ! agent_turn_over "$2"; then
     echo "${2:-unknown status}"
     return 0
   fi
-  paste_blocker "$1"
+  paste_blocker "$1" "" "${3:-}"
 }
 
 # What window <name>'s next conversation starts with, as its launch would start it: nothing for the
@@ -535,7 +535,7 @@ choose_start_prompt() { # <name> <dir>
 update_restart_agent() { # <name> <dir> <window_id> <agent_pid>
   local status why start="with the update's prompt"
   status="$(agent_session_field "$4" status)"
-  if why="$(update_blocker "$3" "$status")"; then
+  if why="$(update_blocker "$3" "$status" "$(agent_session_field "$4" harness)")"; then
     log "$1: $why; left running (an update restarts a window only when idle or in shell, and nobody is typing there)"
     left_running=1
     return 0

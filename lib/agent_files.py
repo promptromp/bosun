@@ -118,6 +118,11 @@ def never_rejects(_capture: str) -> list[str]:
     return []
 
 
+def keys_in_box(_lines: list[str]) -> str | None:
+    """For an agent whose screen has one pane: what is typed or pasted goes to its input box."""
+    return None
+
+
 @dataclass(frozen=True)
 class Screen:
     """How an agent's window is read from a capture of its pane (pure; lib/screen_text.py has the helpers)."""
@@ -125,6 +130,9 @@ class Screen:
     typed: Callable[[list[str]], str | None]  # the text in its input box from a capture's lines; None: no box
     question: Callable[[str], bool]  # whether it is asking something that Enter would answer
     rejected: Callable[[str], list[str]]  # its replies saying a pasted prompt ran as an unknown command
+    # why a paste would not reach its input box though the screen shows one (another pane may have the keys),
+    # from a capture's lines; None: it would
+    elsewhere: Callable[[list[str]], str | None] = keys_in_box
 
 
 class Whose(StrEnum):

@@ -7,7 +7,11 @@ so the capture must keep its escape sequences (`capture-pane -e`): dim or grey r
 
 from __future__ import annotations
 
+import math
 import re
+import unicodedata
+from collections import Counter
+from collections.abc import Iterator
 
 
 RULE_CHAR = "─"
@@ -82,3 +86,99 @@ def box_lines(lines: list[str], mark: str) -> list[str] | None:
             end = next((i for i in range(start + 1, len(lines)) if is_rule(lines[i])), len(lines))
             return lines[start:end]
     return None
+
+
+# ---- panes side by side --------------------------------------------------------------------------------
+# An agent can split its screen into panes side by side, with a vertical line between them on every row of
+# the screen: Codex 0.179 draws its sidebar (a file it shows, its tabs) to the right of the conversation, and
+# its Command Center to the left, each behind a `│` drawn dim on every row (paint_divider, in Codex's
+# tui/src/app/side_pane.rs). Read whole, a row is the conversation's text and then the sidebar's: the input
+# line, whose placeholder is dim, read as the sidebar's text. A column is a divider when it holds DIVIDER on
+# nearly every row.
+DIVIDER = "\u2502"
+DIVIDER_SHARE = 0.9  # of the screen's rows (a table's column in the conversation reaches only a few)
+MIN_DIVIDER_ROWS = 3
+TOKENS = re.compile(f"{SGR.pattern}|{OTHER_ESCAPES.pattern}|.", re.DOTALL)
+
+
+def tokens(line: str) -> list[str]:
+    """<line> as its escape sequences and its characters, in order."""
+    return [match.group(0) for match in TOKENS.finditer(line)]
+
+
+def width(char: str) -> int:
+    """How many columns a terminal gives <char>: 0 for a combining mark, 2 for a wide one."""
+    if unicodedata.combining(char):
+        return 0
+    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
+def cells(line: str) -> dict[int, str]:
+    """Each character of <line>, escape sequences taken out, by the column it starts at."""
+    found, column = {}, 0
+    for token in tokens(line):
+        if token.startswith("\x1b") and len(token) > 1:
+            continue
+        found[column] = token
+        column += width(token)
+    return found
+
+
+def divider_columns(lines: list[str]) -> list[int]:
+    """The columns that hold DIVIDER on nearly every row of <lines> (a screen) down to its last row with
+    anything on it, and on that row, left to right; none for a screen of one pane. A table in the
+    conversation can be tall, but the box and the status lines are drawn below it."""
+    rows = drawn([cells(line) for line in lines])
+    last = rows[-1] if rows else {}
+    needed = max(MIN_DIVIDER_ROWS, math.ceil(DIVIDER_SHARE * len(rows)))
+    counts = Counter(column for row in rows for column, char in row.items() if char == DIVIDER and column > 0)
+    return sorted(column for column, n in counts.items() if n >= needed and last.get(column) == DIVIDER)
+
+
+def drawn(rows: list[dict[int, str]]) -> list[dict[int, str]]:
+    """<rows> (cells by column) down to the last with anything on it."""
+    end = next((i for i in range(len(rows), 0, -1) if "".join(rows[i - 1].values()).strip()), 0)
+    return rows[:end]
+
+
+def placed(line: str) -> Iterator[tuple[str, int | None]]:
+    """Each token of <line> with the column it is drawn at; None for an escape sequence, which takes none."""
+    column = 0
+    for token in tokens(line):
+        if token.startswith("\x1b") and len(token) > 1:
+            yield token, None
+        else:
+            yield token, column
+            column += width(token)
+
+
+def split_row(line: str, columns: list[int]) -> list[str]:
+    """<line> cut at <columns> into one piece per pane, without the dividers and the one column of padding
+    after each; every piece starts with the colours set before it, so that what is drawn faint stays faint."""
+    pieces: list[str] = []
+    current: list[str] = []
+    colours: list[str] = []
+    padding_at = -1
+    for token, at in placed(line):
+        if at is None:
+            current.append(token)
+            colours += [token] if SGR.fullmatch(token) else []
+            continue
+        if len(pieces) < len(columns) and at >= columns[len(pieces)]:
+            pieces.append("".join(current))
+            current = list(colours)
+        if token == DIVIDER and at in columns:
+            padding_at = at + 1
+        elif not (at == padding_at and token.isspace()):
+            current.append(token)
+    pieces.append("".join(current))
+    return pieces + [""] * (len(columns) + 1 - len(pieces))
+
+
+def panes(lines: list[str]) -> list[list[str]]:
+    """The panes of a screen, left to right, each as its own lines; the screen itself when it has one."""
+    columns = divider_columns(lines)
+    if not columns:
+        return [lines]
+    rows = [split_row(line, columns) for line in lines]
+    return [[row[index] for row in rows] for index in range(len(columns) + 1)]

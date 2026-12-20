@@ -270,6 +270,6 @@ minutes live/connectors 1.2
 minutes live/plugins-windows 0.4
 minutes live/headless 0.5
 minutes live/carried-waits 30.0
-minutes live/codex-asks 5.0
+minutes live/codex-asks 6.0
 minutes live/adopt-facts 30.0
 minutes live/off-again 0.7

@@ -453,6 +453,48 @@ The recorded screens and rollouts are in `tests/fixtures/codex/` (`edits-*`, `qu
   questions by their digit and leaves edits at the Mac (`docs/design/prompt-answers.md`, "Codex's edits and
   questions").
 
+### What Codex 0.179 showed: a sidebar beside the conversation
+
+Codex 0.179's sidebar (a file it shows, in tabs, opened from a link in the conversation or by the model; a side chat;
+its chooser) and its Command Center (the agents' list) are panes beside the conversation, each behind a `│` drawn dim
+on every row of the screen (`paint_divider`, in its `tui/src/app/side_pane.rs`), with one column of padding after it.
+A capture of the pane gives each row whole, the conversation's text and then the sidebar's. On 2026-12-20 a window with
+`Findings.md` in its sidebar refused every `bosun send` and `refresh --restart-idle`, saying its input line held unsent
+text: the box's placeholder and the divider are dim, so the box's row read as the sidebar's table row beside it, until
+the sidebar was closed by hand.
+
+Which pane takes the keys is the focus, and the screen shows it only at the sidebar's foot: without the keys it says how
+to give it them (`⌃x s focus sidebar`), with them it names its own (`esc close · c copy path`, `esc back`), and the
+conversation's composer looks the same either way. A paste while a file in the sidebar has the keys goes to that file's
+search (`TuiEvent::Paste` in its `tui/src/app/sidebar_document.rs`), and Enter follows a link; a side chat has a
+composer of its own. So bosun splits a screen at a column that holds `│` on nearly every row and on its last row with
+anything on it (`panes` in `lib/screen_text.py`; a table in the conversation stops above the box), reads the box in the
+pane that holds it and a question pane by pane (`codex_typed_text`, `codex_question` in `lib/codex_state.py`), and
+pastes only while exactly one pane holds a box and every other pane says at its foot that it does not have the keys
+(`codex_keys_elsewhere`, the agent's `Screen.elsewhere`). Otherwise `pane_input.py typed` exits 5 with the reason, and
+`send` waits and then refuses, and `refresh` puts the restart off, saying that a pane beside the input box may have the
+keys. What the Command Center and a side chat say at their foot is not known yet, so bosun refuses beside them too.
+
+A pane narrower than 100 columns (`MIN_SPLIT_WIDTH`) never shows the two side by side: the sidebar is hidden while the
+conversation has the keys, and fills the screen once it has them, with no box in sight and its keys at its foot
+(`enter open · esc back · ↑/↓ move · ⌃x - hide pane` for its chooser). The live suite saw what a paste does there: with
+the chooser filling an 80-column pane, a `bosun send` (whose reader found no box) went to the chooser, and its Enter
+opened a side chat with the prompt; once a `/` typed there had opened its find field, a paste went into the search.
+Codex draws its box whenever the box has the keys, so a screen of a Codex window with no box and no question is
+refused (`BOX_HIDDEN`): a view of Codex's has the keys there. `send`, `refresh` and the events pass the window's agent to
+the reader (`paste_blocker <window> [pane] [agent]`); a reader asked with no agent judges only an agent whose box
+it sees, since a screen without one says nothing of whose it is.
+
+The screens in the unit tests are built from that source, one whole frame from Codex's own snapshots
+(`tests/fixtures/codex/screens/sidebar-chooser-0.179.0.txt`), and the screens the live suite recorded: the sidebar
+beside the conversation at 180 columns, without and with the keys (`sidebar-beside-0.179.0.ansi`,
+`sidebar-beside-focused-0.179.0.ansi`), and filling an 80-column pane (`sidebar-full-0.179.0.ansi`, its chooser;
+`sidebar-file-full-0.179.0.ansi`, a file). The live `codex-asks` part opens a file in a real Codex's sidebar, side
+by side at 180 columns and filling the screen at 80, and checks that send delivers beside it and refuses once it has
+the keys, side by side and filling the screen; its screens are facts of the run. The
+phone's readers of a window's dialogs and questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole
+rows, a follow-up.
+
 ### Whose a session is
 
 One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose

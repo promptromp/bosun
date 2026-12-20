@@ -135,7 +135,7 @@ wait_until_pasteable() { # <window> <window_id> <pane_id> <pane_pid> <agent_pid>
   local deadline=$((SECONDS + BOSUN_SEND_WAIT_SECONDS)) why
   while :; do
     refuse_unless_takes_input "$1" "$3" "$4" "$5" "$6" "not pasting into it, nothing sent"
-    why="$(paste_blocker "$2" "$3")" || return 0
+    why="$(paste_blocker "$2" "$3" "$6")" || return 0
     [ "$SECONDS" -lt "$deadline" ] ||
       die "not pasting into window '$1': $why, still after ${BOSUN_SEND_WAIT_SECONDS}s; nothing sent, try again later"
     log "waiting to paste into $SESSION:$1: $why"
@@ -152,7 +152,7 @@ confirm_taken() { # <window> <pane_id> <rejected count before> <agent> <agent_pi
   while :; do
     [ "$(rejected_count "$2" "$4")" -gt "$3" ] &&
       die "window '$1' ran the paste as an unknown command, so the message was not delivered; send it again"
-    input_line "$2" >/dev/null
+    input_line "$2" "$4" >/dev/null
     status=$?
     [ "$status" -ne "$INPUT_TYPED" ] && echo taken && return 0
     printf '%s' "$7" | agent_state received "$5" "$6" && echo queued && return 0

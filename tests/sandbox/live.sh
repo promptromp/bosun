@@ -2493,6 +2493,74 @@ codex_asks_edits() { # a patch outside the workspace through a relative path: a 
   check "... Esc at the Mac cancels it: the file was never made" wait_for 60 idle "$CA"
   check "... and never is" test ! -e "$edited"
 }
+# Codex 0.179's sidebar (docs/design/harnesses.md, "What Codex 0.179 showed"): a file the model opens there. In a
+# pane 100 columns wide or more it is drawn beside the conversation, behind a dim divider; in a narrower one it is
+# hidden while the conversation has the keys, and fills the screen once it has them. send pastes while the sidebar's
+# foot says the conversation has the keys, and refuses once ⌃x s gives them to the sidebar, side by side or filling
+# the screen; Esc closes it. Its screens are facts, whole and with their escape sequences (base64), for the unit
+# tests' fixtures.
+ca_frame() { # the window's screen as it is now, no history
+  tmux -L bosun capture-pane -p -t "=bosun:=$CA" 2>/dev/null
+}
+ca_foot_says() { # <text>: the screen's last rows show it
+  grep -qF -- "$1" <<<"$(ca_frame | grep -v '^[[:space:]]*$' | tail -3)"
+}
+ca_box_back() { # the conversation's box fills the foot again: no sidebar's keys there
+  ca_foot_says "for shortcuts" && ! ca_foot_says "focus sidebar"
+}
+ca_close_sidebar() { # Esc until the conversation's box is back, at most three times
+  local _
+  for _ in 1 2 3; do
+    ca_box_back && return 0
+    tmux -L bosun send-keys -t "=bosun:=$CA" Escape
+    wait_for 5 ca_box_back && return 0
+  done
+  return 1
+}
+ca_lacks() { # <text>: the screen as it is now does not show it
+  ! grep -qF -- "$1" <<<"$(ca_frame)"
+}
+ca_unforked() { # idle, in its own conversation: no side chat was started
+  idle "$CA" && ! grep -qF "Side from main thread" <<<"$(ca_screen)"
+}
+ca_sidebar_fact() { # <name>: the screen whole, as a fact
+  echo "  fact  ca-sidebar-$1.ansi: $(tmux -L bosun capture-pane -e -p -t "=bosun:=$CA" | base64 | tr -d '\n')"
+}
+ca_refused() { # send refuses, saying why nothing is pasted (the sidebar beside the box, or a view in its place)
+  local out
+  out="$(BOSUN_SEND_WAIT_SECONDS=0 bosun send --no-item "$CA" "Reply with just: CX-NOT-SENT" 2>&1)" && return 1
+  echo "$out"
+  grep -qF "nothing is pasted until" <<<"$out"
+}
+ca_size() { # <columns>: the window's width, 30 rows
+  tmux -L bosun resize-window -t "=bosun:=$CA" -x "$1" -y 30
+}
+codex_asks_sidebar() {
+  printf '# Timings\n\n| run | A / B | Spread %% |\n|-----|-------|----------|\n| 1 | 0:55.44 / 1:04.43 | 50 -> 54 |\n' \
+    >"$HOME/Development/$CA/Findings.md"
+  ca_size 180
+  if ! { wait_for 120 idle "$CA" && bosun send --no-item "$CA" "Open the file Findings.md of this repo in the sidebar with your open_in_codex tool. Then reply with just: CX-SIDEBAR" >/dev/null 2>&1 &&
+    wait_for 120 ca_shows CX-SIDEBAR && wait_for 60 idle "$CA" && wait_for 30 ca_foot_says "focus sidebar"; }; then
+    check "Codex opened Findings.md in its sidebar, beside the conversation" false
+    codex_asks_failed sidebar
+    ca_size 80
+    return
+  fi
+  ca_sidebar_fact beside
+  check "with a file in its sidebar beside the conversation, send delivers there" bosun send --no-item "$CA" "Reply with just: CX-BESIDE"
+  check "... which Codex answers" wait_for 120 ca_shows CX-BESIDE
+  wait_for 60 idle "$CA"
+  tmux -L bosun send-keys -t "=bosun:=$CA" C-x s
+  check "⌃x s gives the sidebar the keys, its foot naming its own" wait_for 10 ca_lacks "focus sidebar"
+  ca_sidebar_fact beside-focused
+  check "... and send refuses then, saying the sidebar may have the keys" ca_refused
+  ca_size 80
+  check "narrower than 100 columns, the sidebar with the keys fills the screen" wait_for 10 ca_lacks "for shortcuts"
+  ca_sidebar_fact full
+  check "... and send refuses there too" ca_refused
+  check "Esc closes the sidebar, the conversation's box back" ca_close_sidebar
+  check "... no side chat started, and the window reads idle" wait_for 60 ca_unforked
+}
 codex_asks_questions() { # the default mode's question (opened with shift-left), then Plan mode's (by its digit)
   if ca_waits aside "$(ca_colour CX-ASIDE)"; then
     ca_question aside Amber CX-ASIDE
@@ -2549,6 +2617,7 @@ codex_asks_live() {
       codex_asks_failed deny
     fi
     codex_asks_edits
+    codex_asks_sidebar
     codex_asks_questions
   else
     check "Codex asked to run the command (in a mode that asks)" false
@@ -3570,7 +3639,7 @@ part connectors "a window reaches only the MCP servers its list names, also resu
 part plugins-windows "a repo window keeps my plugins, the orchestrator loads none of them" needs connectors paid covers 'lib/plugins.py,lib/plugins_claude.py,lib/common.sh#window_plugins,lib/common.sh#set_plugin_settings,lib/common.sh#plugin_settings*,lib/common.sh#resolve_plugins,lib/common.sh#require_plugin_limit,lib/common.sh#window_list'
 part headless "bosun's headless calls load none of my plugins: learning, the Slack watcher, the login check" needs install paid covers 'lib/plugins_claude.py,lib/learn.py,lib/learn_digest.py,lib/learn_checks.py,lib/slack_watch.py,lib/login.py,libexec/bosun-learn,libexec/bosun-slack-watch,libexec/bosun-alert,orchestrator/learn.md,orchestrator/slack-watch.md'
 part carried-waits "yesterday's bosun pr-wait runs carried into today's conversation: a real Stop signal, the restart, the hand-over" needs windows paid covers 'lib/carried_waits.py,lib/signals.py,lib/pr_wait.py,libexec/bosun-refresh,libexec/bosun-checkin'
-part codex-asks "a real Codex's approval answered as the phone does (Allow by Enter, Deny by Esc), its edits at the Mac, its questions by their digit" needs install paid covers 'lib/codex_asks.py,lib/codex_questions.py,lib/codex_state.py,lib/launch/codex.sh,lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py'
+part codex-asks "a real Codex's approval answered as the phone does (Allow by Enter, Deny by Esc), its edits at the Mac, a file in its sidebar, its questions by their digit" needs install paid covers 'lib/codex_asks.py,lib/codex_questions.py,lib/codex_state.py,lib/screen_text.py,lib/pane_input.py,lib/common.sh#paste_blocker,lib/common.sh#input_line,lib/launch/codex.sh,lib/phone_answer.py,lib/phone_live.py,lib/phone_report.py'
 part adopt-facts "Codex's facts for adopting a conversation it did not start: first lines, resume, the server, settings, fork, files, screens" paid covers 'lib/codex_state.py,lib/launch/codex.sh,lib/harnesses/codex.sh'
 part off-again "uninstall: nothing of bosun stays in either agent" needs install last paid covers 'libexec/bosun-uninstall,lib/uninstall.py,lib/uninstall_detect.py,lib/uninstall_plan.py,lib/agent_changes.py,lib/claude_state.py,lib/codex_state.py'
 parts_end
