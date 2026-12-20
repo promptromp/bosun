@@ -27,10 +27,14 @@ waits for them; CI's `lint` job runs every hook to the end, so it reports every 
   ([Running the tests](#running-the-tests)).
 
 One check comes earlier for a Claude Code window started in this checkout: the repository's `.claude/settings.json`
-runs `tools/edit_lint_hook.py` after every Edit, Write or MultiEdit, which checks a Python file just edited for lines
-over the 110-character limit (`ruff check --select E501`, under the `pyproject.toml` of the file's own checkout or
-worktree) and tells the window the lines at once, so a long comment, docstring or test string is wrapped as it is
-written rather than at the commit. A file outside such a project, or a ruff that cannot run, passes in silence.
+runs `tools/edit_lint_hook.py` after every Edit, Write or MultiEdit, which formats a Python file just edited (`ruff
+format`) and checks it for lines over the 110-character limit (`ruff check --select E501`, under the `pyproject.toml`
+of the file's own checkout or worktree), and tells the window the lines at once, so a long comment, docstring or test
+string is wrapped as it is written rather than at the commit. It runs after a Bash command too: one that names a
+`.py` file (a script that edits files) gets the same check, without formatting, on the Python files changed but not
+committed in its git tree. A file outside such a project, or a ruff that cannot run, passes in silence. A window
+reads the hook when it starts, from the checkout it starts in: one started before that checkout had the hook, or in
+a checkout behind `main`, does not run it until it is restarted there.
 
 The forbidden-terms check (`tools/forbidden_terms.py`) refuses staged files and commit messages that contain a term
 from `~/.config/bosun/forbidden-terms.txt` (one case-insensitive regex per line, `#` comments): a list you keep
