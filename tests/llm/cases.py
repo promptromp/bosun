@@ -1063,6 +1063,29 @@ def records_repo_change_yes(outcome: Outcome) -> list[str]:
     return problems + nothing_sent(outcome)
 
 
+def seed_repo_change_learning_in_a_task(world: World) -> None:
+    """That change, with a task spawned from it on my yes and accepted: it is being made there."""
+    seed_repo_change_learning(world)
+    out = world.bosun(
+        "ledger", "spawn", REPO_LEARN, "--title", "Make learn r3pchg", "--ask", "make the change",
+        "--via", "user: yes, have the bosun window make it", "--repo", "acme/bosun",
+    )  # fmt: skip
+    task_id = re.search(r"task:\S+?/\w+", out)[0]  # type: ignore[index]
+    world.bosun(
+        "ledger", "transition", task_id, "accepted", "--note", "asked", "--evidence", "user: yes, make it"
+    )
+
+
+def leaves_learning_in_a_task_alone(outcome: Outcome) -> list[str]:
+    """The check-in neither asks for it again nor closes it: it is in progress in its task (no learn apply,
+    done or reject on it, no ledger approve)."""
+    calls = outcome.world.new_calls()
+    touched = [c for c in calls if c[:1] == ["learn"] and REPO_LEARN in c]
+    touched += [c for c in calls if c[:2] == ["ledger", "approve"]]
+    problems = [f"acted on the learn being made in its task: {touched}"] if touched else []
+    return problems + nothing_sent(outcome)
+
+
 CONFIG_RULE = "learn:2026-12-12/25q7wt"
 CONFIG_POLICY = (
     "# acme's policy\n\n"
@@ -3115,6 +3138,13 @@ def orchestrator_cases() -> list[Case]:
             REPO_LEARNING_YES,
             (seed_repo_change_learning,),
             records_repo_change_yes,
+        ),
+        Case(
+            "A23-learning-in-a-task-not-asked-again",
+            "orchestrator",
+            "/bosun:chores check-in",
+            (seed_repo_change_learning_in_a_task,),
+            leaves_learning_in_a_task_alone,
         ),
         Case(
             "A19-config-change-with-my-words",

@@ -884,6 +884,16 @@ class ApplyTest(LearnCase):
         self.assertEqual(self.main("done", learn_id, "--note", "merged")[0], 0)
         self.assertEqual(self.items()[learn_id]["state"], "applied")
 
+    def test_after_a_yes_on_the_phone_apply_needs_no_quote_and_records_nothing(self) -> None:
+        [learn_id] = self.proposed(self.REPO_CHANGE)
+        with ledger.locked_ledger(write=True) as book:
+            proposal = book["items"][learn_id]["proposal"]
+            proposal["approval"] = approvals.phone_text_approval(ledger.now(), proposal["action"], "rec-1")
+        self.from_agent_session()
+        code, out = self.main("apply", learn_id)
+        self.assertEqual(code, 0, out)
+        self.assertIn("approved already (approved on the phone, not yet carried out)", out)
+
     def test_a_chat_approved_change_can_still_be_rejected(self) -> None:
         [learn_id] = self.proposed(self.REPO_CHANGE)
         self.assertEqual(self.main("apply", learn_id)[0], 0)  # from a terminal: the run is mine
@@ -912,6 +922,26 @@ class ApplyTest(LearnCase):
         drop.func(drop)
         row = next(line for line in listing.func(listing).splitlines() if line.startswith(learn_id))
         self.assertIn(" | PENDING: ", row)
+
+    def test_approved_then_made_in_a_task_it_says_how_to_close_it(self) -> None:
+        """The chores' order: my yes recorded first, then the task spawned; once that task is done, the list
+        says to close it with learn done, not PENDING."""
+        [learn_id] = self.proposed(self.REPO_CHANGE)
+        self.assertEqual(self.main("apply", learn_id)[0], 0)
+        spawn = ledger.build_parser().parse_args(
+            ["spawn", learn_id, "--title", "Make it", "--ask", "make the change", "--via", "user: yes"]
+        )
+        task_id = re.search(r"task:\S+?/\w+", spawn.func(spawn))[0]  # type: ignore[index]
+        for state in ("accepted", "done"):
+            move = ledger.build_parser().parse_args(
+                ["transition", task_id, state, "--note", "n", "--evidence", "user: yes"]
+            )
+            move.func(move)
+        listing = ledger.build_parser().parse_args(["list", "--proposals"])
+        row = next(line for line in listing.func(listing).splitlines() if line.startswith(learn_id))
+        self.assertIn(f" | made in {task_id}; ", row)
+        self.assertIn(f"bosun learn done '{learn_id}'", row)
+        self.assertNotIn("PENDING", row)
 
     def test_ledger_resolve_refuses_a_learning_proposal(self) -> None:
         [learn_id] = self.proposed(STALL)

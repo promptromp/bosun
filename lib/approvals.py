@@ -1375,18 +1375,43 @@ def requeue_grant(item: Item, moment: datetime) -> Grant | None:
 MAKING_TASK_STATES = ("accepted", "delegated", "done")
 SPAWNED_EVENT = "spawned"
 IN_PROGRESS_LABEL = "in progress in {task}"
+# Its task done: what it made has landed or is ready, so the learn waits to be closed, not on my yes.
+MADE_LABEL = (
+    "made in {task}; once in effect (bosun's code: merged, bosun update run): bosun learn done '{id}'"
+)
+# The learning targets made by hand, which a task makes (lib/learn.py's APPLIED_BY_HAND; a test checks
+# they agree); the others `bosun learn apply` makes itself.
+BY_HAND_TARGETS = ("repo-change", "setup", "outreach", "ledger")
+
+
+def made_by_hand(item: Item) -> bool:
+    """Whether <item> is a learning change made by hand (BY_HAND_TARGETS), which a task makes."""
+    return item.get("kind") == LEARNING_KIND and (item.get("fields") or {}).get("target") in BY_HAND_TARGETS
 
 
 def making_task(item: Item, items: Mapping[str, Item] | None) -> str | None:
-    """The task a learning change of <item>'s is made in: the newest one spawned from it since its proposal,
-    while that task is accepted, delegated or done (MAKING_TASK_STATES). None without <items>."""
+    """The task a learning change of <item>'s is made in: the newest one spawned from it since its proposal
+    (`ledger spawn <learn-id>`, which records it in the learn's history; a link made otherwise does not
+    count), while that task is accepted, delegated or done (MAKING_TASK_STATES). None without <items>."""
     proposal = item.get("proposal") or {}
-    if items is None or item.get("kind") != LEARNING_KIND or not proposal:
+    if items is None or not proposal or not made_by_hand(item):
         return None
     for task_id in spawned_since(item, str(proposal.get("proposed_at") or "")):
         if (items.get(task_id) or {}).get("state") in MAKING_TASK_STATES:
             return task_id
     return None
+
+
+def making_label(item: Item, items: Mapping[str, Item] | None) -> str | None:
+    """How a learning change made in a task reads (making_task), whether or not my yes to it is recorded: in
+    progress there, or, once that task is done, made and waiting for `bosun learn done`; None when no task
+    makes it."""
+    task = making_task(item, items)
+    if task is None:
+        return None
+    if ((items or {}).get(task) or {}).get("state") == "done":
+        return MADE_LABEL.format(task=task, id=item.get("id"))
+    return IN_PROGRESS_LABEL.format(task=task)
 
 
 def spawned_since(item: Item, since: str) -> list[str]:
@@ -1421,9 +1446,9 @@ def label_now(item: Item, moment: datetime | None = None, items: Mapping[str, It
     grant = covered(item, moment or clock())
     if grant:
         return ahead_label(grant)
-    task = making_task(item, items) if needs_you(item.get("proposal")) else None
-    if task:
-        return IN_PROGRESS_LABEL.format(task=task)
+    making = making_label(item, items)
+    if making:
+        return making
     once = once_entry(item)
     return once_label(once) if once else proposal_label(item.get("proposal"))
 

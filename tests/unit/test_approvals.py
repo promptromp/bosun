@@ -1193,10 +1193,22 @@ class MakingTaskTest(unittest.TestCase):
 
     PROPOSED = "2026-12-19T10:00:00+00:00"
 
-    def learn(self, spawned_at: str = "2026-12-19T11:00:00+00:00", kind: str = "learning") -> dict[str, Any]:
+    def learn(
+        self,
+        spawned_at: str = "2026-12-19T11:00:00+00:00",
+        kind: str = "learning",
+        target: str = "repo-change",
+    ) -> dict[str, Any]:
         history = [{"at": spawned_at, "event": "spawned", "note": "task:2026-12-19/aaaaaa: Make it"}]
         proposal = {"action": "[learn: repo-change] x", "proposed_at": self.PROPOSED}
-        return {"id": "learn:2026-12-19/bbbbbb", "kind": kind, "proposal": proposal, "history": history}
+        fields = {"target": target}
+        return {
+            "id": "learn:2026-12-19/bbbbbb",
+            "kind": kind,
+            "fields": fields,
+            "proposal": proposal,
+            "history": history,
+        }
 
     def items(self, state: str) -> dict[str, Any]:
         return {"task:2026-12-19/aaaaaa": {"id": "task:2026-12-19/aaaaaa", "kind": "task", "state": state}}
@@ -1207,8 +1219,38 @@ class MakingTaskTest(unittest.TestCase):
                 item = self.learn()
                 self.assertEqual(approvals.making_task(item, self.items(state)), "task:2026-12-19/aaaaaa")
                 self.assertFalse(approvals.needs_you_now(item, items=self.items(state)))
-                label = approvals.label_now(item, items=self.items(state))
-                self.assertEqual(label, "in progress in task:2026-12-19/aaaaaa")
+        label = approvals.label_now(self.learn(), items=self.items("delegated"))
+        self.assertEqual(label, "in progress in task:2026-12-19/aaaaaa")
+
+    def test_approved_in_chat_first_it_still_shows_its_task(self) -> None:
+        """The chores' order: my yes recorded (learn apply --quote), then the task spawned."""
+        item = self.learn()
+        item["proposal"]["approval"] = approvals.plan_approval(
+            self.PROPOSED, item["proposal"]["action"], "yes"
+        )
+        self.assertEqual(approvals.label_now(item), approvals.APPROVED_TEXT_LABEL)
+        self.assertTrue(approvals.label_now(item, items=self.items("done")).startswith("made in task:"))
+
+    def test_a_change_learn_applies_itself_is_not_hidden_by_a_task(self) -> None:
+        for target in ("policy", "memory", "task-rule"):
+            with self.subTest(target=target):
+                item = self.learn(target=target)
+                self.assertIsNone(approvals.making_task(item, self.items("accepted")))
+                self.assertTrue(approvals.needs_you_now(item, items=self.items("accepted")))
+
+    def test_the_by_hand_targets_are_learn_s(self) -> None:
+        import learn
+
+        self.assertEqual(approvals.BY_HAND_TARGETS, learn.APPLIED_BY_HAND)
+
+    def test_once_its_task_is_done_it_says_how_to_close_it(self) -> None:
+        """Not left reading "in progress" forever: done, it waits for `bosun learn done`."""
+        label = approvals.label_now(self.learn(), items=self.items("done"))
+        self.assertEqual(
+            label,
+            "made in task:2026-12-19/aaaaaa; once in effect (bosun's code: merged, bosun update run): "
+            "bosun learn done 'learn:2026-12-19/bbbbbb'",
+        )
 
     def test_a_task_only_proposed_or_dropped_does_not(self) -> None:
         for state in ("proposed", "declined", "dropped"):

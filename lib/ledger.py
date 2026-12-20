@@ -2438,7 +2438,6 @@ def approve_by_hand(item_id: str, quote: str | None) -> str:
     terminal the run is mine. One approved already (on the phone, in chat, or once a condition held) is left
     as it is."""
     session = approving_session()
-    words = quoted_words(quote) if session is not None or quote else TERMINAL_YES
     with locked_ledger(write=True) as ledger:
         item = get_item(ledger, item_id)
         proposal = item.get("proposal")
@@ -2447,6 +2446,7 @@ def approve_by_hand(item_id: str, quote: str | None) -> str:
         if approvals.proposal_status(proposal) == approvals.APPROVED_UNUSED:
             label = approvals.proposal_label(proposal)
             return f"ok: {item_id} is approved already ({label}); nothing recorded"
+        words = quoted_words(quote) if session is not None or quote else TERMINAL_YES
         approval = approvals.plan_approval(now(), str(proposal["action"]), words)
         checked = check_approval_quote(item, approval, session)
         proposal["approval"] = approval
@@ -3974,9 +3974,9 @@ def pending_marker(item: Item, items: dict[str, Item]) -> str:
     once = approvals.once_entry(item)
     if once:
         return f" | {approvals.once_label(once)}: {proposal['action'].splitlines()[0]}"
-    task = approvals.making_task(item, items) if approvals.needs_you(proposal) else None
-    if task:
-        return f" | {approvals.IN_PROGRESS_LABEL.format(task=task)}: {proposal['action'].splitlines()[0]}"
+    making = approvals.making_label(item, items)
+    if making:
+        return f" | {making}: {proposal['action'].splitlines()[0]}"
     plain = approvals.needs_you_now(item) and not (approvals.used_grant(proposal) or {}).get("failed")
     label = "" if plain else f" ({approvals.label_now(item)})"
     return f" | PENDING{label}: {proposal['action']}{recap_marker(proposal)}"

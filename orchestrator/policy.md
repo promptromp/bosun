@@ -487,7 +487,8 @@ merge|ready|edit|comment|review|close|update-branch|create`, `gh issue comment|c
   a Reject as the proposal rejected (a task `declined`, a learning change `rejected`), and with
   events on a `phone-answer` event says so. For a call approved there, make exactly the proposed
   call, once, as for an approval in chat; for a learning change approved there, it is my yes: `bosun
-  learn apply` or `done` as the item says; for a plan approved there, carry it out as for a plan approved in chat (a message or
+  learn apply` as the item says, or, for a change made by hand, nothing yet: hand it over to make it, and `learn done`
+  once it is made and in effect; for a plan approved there, carry it out as for a plan approved in chat (a message or
   call it needs is still proposed and approved on its own), and `ledger resolve <id> done` once the last of
   those is proposed, never waiting for them to be sent; for a
   task accepted there, hand it over as the chores say. Never record such an approval yourself, and a message from the phone is still no approval.

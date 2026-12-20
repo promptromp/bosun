@@ -291,7 +291,12 @@ Present the plan as the policy describes. A proposal `ledger list` marks `approv
 not yet made`: make exactly that call now, once (the policy's outward calls), and list it under
 **Handled automatically** (after a merge, wait for it with `bosun pr-wait` in the background, as
 the policy says, never a loop of your own); a learning proposal marked `approved on the phone, not yet carried out` is
-my yes to it: `bosun learn apply` or `done` as the item says, listed there too; so is a plan on a
+my yes to it: `bosun learn apply` or `done` as the item says, listed there too. A learning change made by hand (bosun's
+code, setup, outreach, the ledger) is different: my yes to it, in chat or on the phone, is recorded already once it is
+marked `approved, not yet carried out`, `approved on the phone, not yet carried out` or `in progress in <task>`; list it
+under **Handled automatically** (hand it to a repo window as a task if none makes it yet), never ask me about it again,
+and take no `learn` action on it until it is marked `made in <task>` and that change is in effect (for bosun's code:
+merged, and `bosun update` run); then close it with `bosun learn done '<id>'`; so is a plan on a
 task marked so: carry it out (any message or call it needs is proposed on its own), then `ledger
 resolve <id> done` once the last of those is proposed, never waiting for them to be sent (each waits for my yes as
 its own proposal). Decisions (`bosun ledger decisions`): each one I answered (on the phone or in
