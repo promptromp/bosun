@@ -2526,10 +2526,11 @@ ca_unforked() { # idle, in its own conversation: no side chat was started
 ca_sidebar_fact() { # <name>: the screen whole, as a fact
   echo "  fact  ca-sidebar-$1.ansi: $(tmux -L bosun capture-pane -e -p -t "=bosun:=$CA" | base64 | tr -d '\n')"
 }
-ca_refused() { # send refuses, saying the sidebar may have the keys
+ca_refused() { # send refuses, saying why nothing is pasted (the sidebar beside the box, or a view in its place)
   local out
   out="$(BOSUN_SEND_WAIT_SECONDS=0 bosun send --no-item "$CA" "Reply with just: CX-NOT-SENT" 2>&1)" && return 1
-  grep -qF "may have the keys, so a paste could go there" <<<"$out"
+  echo "$out"
+  grep -qF "nothing is pasted until" <<<"$out"
 }
 ca_size() { # <columns>: the window's width, 30 rows
   tmux -L bosun resize-window -t "=bosun:=$CA" -x "$1" -y 30
