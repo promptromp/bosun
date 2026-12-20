@@ -256,6 +256,40 @@ def test_a_recommendation_that_is_no_option_is_refused(
     assert items(state) == before
 
 
+AS_BUILT = ("Name the command only (as built)", "Also skip helpers under the shell")
+
+
+@pytest.mark.parametrize("recommend", [AS_BUILT[0], None, AS_BUILT[1]])
+def test_a_repo_window_may_not_offer_its_departure_as_built(state: Path, recommend: str | None) -> None:
+    """sd4bd8: from a repo window, an option labelled "as built", recommended or not, is refused."""
+    ledger.STORE.caller_window, ledger.STORE.orchestrator = "bosun", "orchestrator"
+    before = items(state)
+    argv = ["decide", TASK, "--subject", "Refresh?", "--option", AS_BUILT[0], "--option", AS_BUILT[1]]
+    with pytest.raises(ledger.LedgerError, match="recommend the option that does what was asked") as refused:
+        run(*argv, *(["--recommend", recommend] if recommend else []))
+    assert 'name the departure as "You chose/asked X; I built Y because ..." in --details' in str(
+        refused.value
+    )
+    assert items(state) == before
+
+
+@pytest.mark.parametrize("window", ["orchestrator", ""])
+def test_the_orchestrator_and_a_terminal_are_not_refused(state: Path, window: str) -> None:
+    ledger.STORE.caller_window, ledger.STORE.orchestrator = window, "orchestrator"
+    assert decide(*AS_BUILT).startswith("decision:")
+
+
+def test_a_repo_window_without_the_label_is_not_refused(state: Path) -> None:
+    ledger.STORE.caller_window, ledger.STORE.orchestrator = "bosun", "orchestrator"
+    assert decide().startswith("decision:")
+
+
+def test_the_departure_label_is_found_in_any_case() -> None:
+    assert decisions.departure_problem(["Keep it As Built", "b"], None)
+    assert decisions.departure_problem(["a", "b"], " as built ")
+    assert decisions.departure_problem(list(OPTIONS), OPTIONS[0]) is None
+
+
 def test_without_a_recommendation_there_is_no_index() -> None:
     assert decisions.recommended_index({"options": list(OPTIONS)}) is None
     assert decisions.recommended_index({"options": list(OPTIONS), "recommended": "gone"}) is None

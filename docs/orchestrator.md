@@ -297,7 +297,9 @@ records one for a choice that a report or a window's last reply puts to you, whe
 
 It takes 2 to 6 options, each a short label of at most 40 characters (the phone's buttons; the rest goes in
 `--details`, the decision's recap, whose first line your phone shows on its card). `--recommend '<option>'` names
-the option the orchestrator recommends: the phone stars it and offers it in one tap. A question only you can answer
+the option the orchestrator recommends: the phone stars it and offers it in one tap. From a repo window, an option
+labelled "as built" (its build's departure from what you chose or asked, offered as the default) is refused, with
+the rule to recommend what you asked and say in `--details` "You chose X; I built Y because ...". A question only you can answer
 in your own words (a budget, a name) takes no options:
 
     bosun ledger decide '<item id>' --subject 'What budget for the paid live runs?' --details '<what they cost>'
