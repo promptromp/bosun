@@ -41,7 +41,7 @@ def decision_line(decision: DecisionFacts) -> str:
     return f"- {decision.item_id}{on}: {decision.subject} (options: {options})"
 
 
-def held_back(item: Mapping[str, Any], shown: set[str]) -> str | None:
+def held_back(item: Mapping[str, Any], shown: set[str], book: Mapping[str, Any] | None = None) -> str | None:
     """Why the ledger's proposal or decision on <item> is not on the phone; None when it is, or has none."""
     item_id = str(item.get("id") or "")
     if item_id in shown or not console_ledger.item_open(dict(item)):
@@ -52,7 +52,14 @@ def held_back(item: Mapping[str, Any], shown: set[str]) -> str | None:
         return "its options do not fit on the phone" if item.get("state") == decisions.OPEN else None
     if not item.get("proposal"):
         return None
-    return approvals.label_now(dict(item))
+    return approvals.label_now(dict(item), items=book)
+
+
+def left_out_lines(items: Sequence[Mapping[str, Any]], shown: set[str]) -> list[str]:
+    """What the ledger holds that the phone leaves out (held_back), with why."""
+    book = {str(item["id"]): dict(item) for item in items if item.get("id")}
+    whys = ((item, held_back(item, shown, book)) for item in items)
+    return [f"- {item.get('id')}: {why}" for item, why in whys if why is not None]
 
 
 def lines(items: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -61,7 +68,7 @@ def lines(items: Sequence[Mapping[str, Any]]) -> list[str]:
     asked = phone_decisions.decision_facts(items)
     shown = {p.item_id for p in proposals} | {d.item_id for d in asked}
     on_phone = [*(proposal_line(p) for p in proposals), *(decision_line(d) for d in asked)]
-    left_out = [f"- {item.get('id')}: {why}" for item in items if (why := held_back(item, shown)) is not None]
+    left_out = left_out_lines(items, shown)
     return [
         f"{ON_PHONE} ({len(on_phone)}):" if on_phone else f"{ON_PHONE}: {NOTHING}",
         *on_phone,

@@ -495,6 +495,12 @@ adapter, for Codex windows. `learn apply` checks my yes itself (`--quote`, or a 
 `bosun.env` (design: docs/design/config.md). **Open:** a `bosun config history` view of `config-history.jsonl`, and
 an undo of one change from its backup.
 
+**Done (2026-12-20): a chat yes to a change made by hand.** `learn apply --quote` on a repo-change, setup, outreach or
+ledger learning records my yes (approved, not yet carried out) instead of failing, so the phone stopped asking again
+for what I had approved in chat; `learn done` closes it once made. A learning change with a task spawned from it,
+while that task is accepted, delegated or done, shows as in progress in that task in every list (`ledger list`,
+ledger.md, `learn --status`, the console, the phone) rather than as waiting for me.
+
 ### 6. Sync and sharing
 
 **Why:** everything bosun knows lives on one Mac, so losing it loses the ledger and the knowledge

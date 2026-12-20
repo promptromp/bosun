@@ -169,7 +169,12 @@ class LearningOnceTest(ApprovalsTestCase):
         self.assertIn(f"bosun learn apply '{LEARN}'", said)
         self.assertEqual(ledger.learning_yes(LEARN, None), f"my yes once {CONDITION}: '{WORDS}'")
         self.assertEqual(
-            learn.waiting_lines(), ["waiting for your approval:", f"  {LEARN}: Alerts reach me on Slack"]
+            learn.waiting_lines(),
+            [
+                "waiting for your approval: none",
+                learn.MADE_HEADER,
+                f"  {LEARN}: Alerts reach me on Slack ({approvals.APPROVED_TEXT_LABEL})",
+            ],
         )
 
     def test_a_plain_learning_proposal_still_waits_for_me(self) -> None:

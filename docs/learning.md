@@ -55,7 +55,11 @@ once <the condition>". Once the condition holds, `bosun ledger approve <id> --me
 recorded words into the approval, and `bosun learn apply <id>` needs no quote.
 
 Changes to bosun's own code, `sessions.yml` or `bosun.env`, outreach, and ledger corrections are yours to make (or
-to tell the orchestrator); then `bosun learn done <id>` closes the proposal. `bosun learn reject <id>` declines one
+to tell the orchestrator). Your yes to one is recorded the same way, `bosun learn apply <id> --quote '<your words>'`,
+which applies nothing: the proposal no longer waits for you, and the phone stops asking. One the orchestrator hands to
+a repo window as a task (`bosun ledger spawn <id>`) shows as in progress in that task while it is accepted, delegated
+or done. Once the change is made (for bosun's code: merged, and `bosun update` run), `bosun learn done <id>` closes the
+proposal. `bosun learn reject <id>` declines one
 for good: that finding is never proposed again.
 
 `apply` makes the change only if the item and its proposal are still exactly what learning proposed. It keeps

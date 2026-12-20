@@ -291,7 +291,12 @@ Present the plan as the policy describes. A proposal `ledger list` marks `approv
 not yet made`: make exactly that call now, once (the policy's outward calls), and list it under
 **Handled automatically** (after a merge, wait for it with `bosun pr-wait` in the background, as
 the policy says, never a loop of your own); a learning proposal marked `approved on the phone, not yet carried out` is
-my yes to it: `bosun learn apply` or `done` as the item says, listed there too; so is a plan on a
+my yes to it: `bosun learn apply` or `done` as the item says, listed there too. A learning change made by hand (bosun's
+code, setup, outreach, the ledger) is different: my yes to it, in chat or on the phone, is recorded already once it is
+marked `approved, not yet carried out`, `approved on the phone, not yet carried out` or `in progress in <task>`; list it
+under **Handled automatically** (hand it to a repo window as a task if none makes it yet), never ask me about it again,
+and take no `learn` action on it until it is marked `made in <task>` and that change is in effect (for bosun's code:
+merged, and `bosun update` run); then close it with `bosun learn done '<id>'`; so is a plan on a
 task marked so: carry it out (any message or call it needs is proposed on its own), then `ledger
 resolve <id> done` once the last of those is proposed, never waiting for them to be sent (each waits for my yes as
 its own proposal). Decisions (`bosun ledger decisions`): each one I answered (on the phone or in
@@ -313,9 +318,11 @@ decision for me, check `bosun ledger said '<id>'`: never ask what I already answ
 repo window. Learning proposals
 (`learn:` items, which `bosun learn` records with the exact change) are listed there too, with
 that change (`bosun learn --status` lists the waiting ones). On my yes in chat: `bosun learn apply '<id>' --quote '<my words>'`, quoting my
-yes as for `ledger approve`; on my yes on a condition ("yes, once X"): `bosun learn approve-once '<id>' --quote '<my
+yes as for `ledger approve` (for a change I make by hand too: there it records my yes and applies nothing, before
+any task you spawn to make it); on my yes on a condition ("yes, once X"): `bosun learn approve-once '<id>' --quote '<my
 words>' --once '<X>'`, which applies nothing (bosun checks it is my words and applies nothing otherwise; one approved on the phone
-needs no quote), and for a change I make myself: `bosun learn done '<id>'`; on my no: `bosun learn reject '<id>' --note '<why>'`. Never
+needs no quote), and once a change made by hand is made (for bosun's code: merged, and `bosun update` run): `bosun
+learn done '<id>'`; on my no: `bosun learn reject '<id>' --note '<why>'`. Never
 apply one I have not approved in this conversation. A change I ask for in chat to bosun's own config (rewording
 a rule learning added, a window in sessions.yml, a setting in bosun.env) is made with `bosun config` and my
 quoted yes, as the policy's "bosun's own config" says, never by editing the file, and listed under **Handled

@@ -21,6 +21,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import approvals
 import learn
 from console_data import Item
 from console_state import LearnFiles
@@ -97,7 +98,9 @@ def item_change(fields: Mapping[str, Any]) -> dict[str, Any] | None:
     return {name: fields.get(name, "") for name in ("target", *learn.CHANGE_FIELDS)}
 
 
-def item_model(item: Item) -> dict[str, Any]:
+def item_model(item: Item, items: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """One `learn:` item: waiting for me (pending) only while its proposal needs my yes, not once approved or
+    made in a task (approvals.needs_you_now over the ledger's <items>)."""
     found = item.get("fields")
     fields: Mapping[str, Any] = found if isinstance(found, dict) else {}
     action = action_text(item)
@@ -105,7 +108,7 @@ def item_model(item: Item) -> dict[str, Any]:
         "id": item.get("id"),
         "title": item.get("title", ""),
         "state": item.get("state", ""),
-        "pending": bool(item.get("proposal")),
+        "pending": bool(item.get("proposal")) and approvals.needs_you_now(item, items=items),
         "created": item.get("created_at"),
         "updated": item.get("updated_at"),
         **{key: fields.get(key, "") for key in ("key", "category", "target", "run")},
@@ -144,7 +147,7 @@ def learn_model(files: LearnFiles, data: Mapping[str, Any], reports: Mapping[str
         "error": files.error,
         "running": files.state.running,
         "runs": [run_model(r, reports.get(str(r.get("run_dir") or ""))) for r in files.runs],
-        "items": [item_model(i) for i in learn_items(data)],
+        "items": [item_model(i, data.get("items") or {}) for i in learn_items(data)],
         "findings": remembered,
         "statuses": dict(Counter(str(f["status"] or "?") for f in remembered)),
     }

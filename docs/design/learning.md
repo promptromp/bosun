@@ -105,7 +105,7 @@ orchestrator lists it under *Needs your approval* at the next check-in (one sent
 | `memory` | writes a Claude Code memory note for the named window's folder (default: the orchestrator's) and adds it to `MEMORY.md` | facts and preferences; Claude Code memory is the harness's own mechanism |
 | `policy` | appends the rule to `$BOSUN_CONFIG_DIR/policy.md` under a marker naming the id | the site overlay: no repo change, applies at the orchestrator's next conversation |
 | `task-rule` | appends it to `$BOSUN_CONFIG_DIR/tasks/_common.md` | every delegated task gets it; a site file named like a task type would replace that type, so only `_common.md` is appended to |
-| `repo-change`, `setup`, `outreach`, `ledger` | nothing: the user makes the change, then `learn done <id>` | repo changes must stay generic and go through review; `sessions.yml` and outreach are the user's call |
+| `repo-change`, `setup`, `outreach`, `ledger` | nothing (`apply` records the yes): the user makes the change, then `learn done <id>` | repo changes must stay generic and go through review; `sessions.yml` and outreach are the user's call |
 
 `learn reject <id>` declines a proposal for good. The change lives on the item, in its fields
 (`target`, `text`, `window`), so that another Mac sees it with the ledger. It lived in

@@ -421,7 +421,7 @@ def _decisions_on(items: Mapping[str, Any], item_id: str) -> list[dict[str, Any]
 
 
 def _waits_on_me(items: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
-    return approvals.needs_you_now(dict(item)) or bool(_decisions_on(items, str(item.get("id"))))
+    return approvals.needs_you_now(dict(item), items=items) or bool(_decisions_on(items, str(item.get("id"))))
 
 
 def _children(items: Mapping[str, Any], index: lineage.Index, item_id: str) -> tuple[ChildFacts, ...]:
