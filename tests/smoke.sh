@@ -8804,7 +8804,14 @@ check "... which gets it as a turn, after which the sidebar has the keys" wait_f
 check "send refuses while a pane beside the box may have the keys, saying so" fails_with "may have the keys, so a paste could go there" \
   "${MX[@]}" BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item mix-cx "say not-sent"
 check "... and refresh --restart-idle defers the restart for it" contains \
-  "$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --dry-run --restart-idle mix-cx)" "mix-cx: restart deferred (Codex's sidebar, Command Center or a side chat"
+  "$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --dry-run --restart-idle mix-cx)" "mix-cx: restart deferred (a pane beside its input box (Codex's sidebar"
+# Narrower than 100 columns, the sidebar with the keys fills the screen, no box in sight: send passes the window's
+# agent to the reader, which refuses a Codex screen without its box. Typed there by hand, as is what follows.
+mx_tmux send-keys -t "=mix:=mix-cx" "say sidebar:full" Enter
+mx_sidebar_full() { mx_codex_said "say sidebar:full" && ! grep -qF "for shortcuts" <<<"$(mx_tmux capture-pane -p -t "=mix:=mix-cx")"; }
+check "a Codex window whose sidebar fills the screen" wait_for 30 mx_sidebar_full
+check "... is refused by send, which says its box is not on the screen" fails_with "its input box is not on the screen" \
+  "${MX[@]}" BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item mix-cx "say not-sent"
 # Typed there by hand, as a person who closes the sidebar does.
 mx_tmux send-keys -t "=mix:=mix-cx" "say sidebar-closed" Enter
 mx_closed() { mx_codex_said "say sidebar-closed" && ! mx_tmux capture-pane -p -t "=mix:=mix-cx" | grep -qF "│"; }
