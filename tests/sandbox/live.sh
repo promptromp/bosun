@@ -2621,10 +2621,21 @@ ca_hide_sidebar() { # the sidebar given the keys, then closed with Esc; back at 
 ca_panel_open() { # the default mode's question panel is on the screen as it is now
   grep -qF "⌃] skip" <<<"$(ca_frame)"
 }
+ca_other_typed() { # <text>: typed into the question panel's Other answer
+  grep -qF "3. $1" <<<"$(ca_frame)"
+}
+ca_panel_closed() { # no question panel on the screen as it is now
+  ! ca_panel_open
+}
+ca_end_skipped() { # the question's panel skipped with ⌃]; Esc ends the turn, whose model waits on the answer
+  tmux -L bosun send-keys -t "=bosun:=$CA" C-]
+  wait_for 10 ca_panel_closed || return 1
+  idle "$CA" || tmux -L bosun send-keys -t "=bosun:=$CA" Escape
+  wait_for 60 idle "$CA"
+}
 ca_skip_panel() { # a question's panel an answer left open skipped, so that the next step starts at the box
   ca_panel_open || return 0
-  tmux -L bosun send-keys -t "=bosun:=$CA" C-]
-  wait_for 60 idle "$CA"
+  ca_end_skipped
 }
 ca_keys_back() { # the conversation's keys back from the sidebar, if it took them
   ca_foot_says "focus sidebar" && return 0
@@ -2632,8 +2643,9 @@ ca_keys_back() { # the conversation's keys back from the sidebar, if it took the
   wait_for 10 ca_foot_says "focus sidebar"
 }
 # With the default mode's question panel open beside the sidebar, the sidebar's hint is gone, so its foot says
-# nothing of the keys. Where a key goes then, after ⌃x s too, is seen with tmux's own keys, so that bosun's rule
-# does not test itself; the screens are facts.
+# nothing of the keys. Where a key goes then is seen with tmux's own keys, so that bosun's rule does not test
+# itself: a live 0.179 kept them with the panel, ⌃x s too, whose s it typed into the panel's Other answer. The
+# screens are facts.
 codex_asks_panel_keys() {
   if ! ca_waits probe "$(ca_colour CX-PROBE)"; then
     check "Codex asked its question again" false
@@ -2644,16 +2656,12 @@ codex_asks_panel_keys() {
   check "shift-left opens its panel beside the sidebar" wait_for 10 ca_panel_open
   ca_sidebar_fact probe-open
   tmux -L bosun send-keys -t "=bosun:=$CA" C-x s
-  sleep 1
+  check "⌃x s with the panel open leaves it the keys: its s typed into the panel's Other answer" \
+    wait_for 10 ca_other_typed s
   ca_sidebar_fact probe-cx
-  tmux -L bosun send-keys -t "=bosun:=$CA" 1
-  check "after ⌃x s with the panel open, a digit still reaches the panel: Codex goes on with Teal" \
-    wait_for 120 ca_shows "CX-PROBE Teal"
-  check "... to its turn's end" wait_for 120 idle "$CA"
-  if ! idle "$CA"; then
-    codex_asks_failed probe
-    ca_skip_panel
-  fi
+  check "... the sidebar's foot naming no keys of its own" ca_lacks "esc close"
+  check "⌃] skips the question, and Esc ends the turn that waited on it" ca_end_skipped
+  if ! idle "$CA"; then codex_asks_failed probe; fi
 }
 codex_asks_questions() { # the default mode's question (opened with shift-left), then Plan mode's (by its digit)
   if ca_waits aside "$(ca_colour CX-ASIDE)"; then

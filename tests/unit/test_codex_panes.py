@@ -220,6 +220,8 @@ class AnswerTest(unittest.TestCase):
         self.assertEqual(ports.pressed(), ["S-Left", "1"])
 
     def test_a_sidebar_that_takes_the_keys_between_two_stops_the_digit(self) -> None:
+        # No live run saw this (0.179 keeps the keys with the open panel, ⌃x s too): the rule's guard, should
+        # a later Codex let the sidebar say it has them there.
         ports = self.ports(question_card(True), [beside(ASIDE, SIDEBAR), beside(ASIDE_OPEN, FOCUSED)])
         outcome = phone_answer.answer(ID, "Amber", None, ports)
         self.assertEqual((outcome.exit, outcome.reason, outcome.partial), (3, "changed", True))
