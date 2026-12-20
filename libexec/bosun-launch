@@ -24,6 +24,10 @@
 # writable root). Launch makes that folder before the agent starts (never in a dry run or for --fingerprint),
 # and puts one it made on record for `bosun uninstall`, which removes it while it is empty.
 #
+# Before that, a repo window's checkout on its default branch is fetched and fast-forwarded to it, so the window
+# reads the current CLAUDE.md and project settings: never with changes in tracked files, never the folder bosun
+# runs from, and the log says what it did (BOSUN_FAST_FORWARD_CHECKOUTS=0: never; docs/configuration.md).
+#
 # The orchestrator window is special: it runs a fresh conversation named <name>-YYYY-MM-DD each
 # day (the ledger carries state across days), uses BOSUN_ORCHESTRATOR_FLAGS instead of
 # BOSUN_CLAUDE_FLAGS, loads the orchestrator settings, plugin and policy, and starts each day

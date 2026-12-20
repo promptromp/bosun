@@ -320,9 +320,9 @@ A repo window reads its repository's own instructions from the folder it starts 
 launch` fetches the checkout's default branch and fast-forwards the checkout to it (`git merge --ff-only`), and logs
 what it did. It does that only while the checkout is on its default branch (the branch `origin/HEAD` names), has no
 changes in tracked files and is not the folder bosun itself runs from; a checkout on another branch is the window's
-own work, and one with changes is left as it is, with a line in the log. A fetch never waits for a password: one
-that fails is a line too, and the window starts as it is. Never for the orchestrator. `BOSUN_FAST_FORWARD_CHECKOUTS=0`
-in `bosun.env` leaves checkouts alone. Either way, `bosun doctor` lists each repo window's checkout on its default
+own work, and one with changes is left as it is, with a line in the log. A fetch never waits for a password, nor
+more than 15 seconds: one that fails is a line too, and the window starts as it is. Never for the orchestrator.
+`BOSUN_FAST_FORWARD_CHECKOUTS=0` in `bosun.env` leaves checkouts alone. Either way, `bosun doctor` lists each repo window's checkout on its default
 branch, and warns of one behind it (as of its last fetch, since doctor fetches nothing), with the pull that brings
 it up to date. Design: [design/window-checkouts.md](design/window-checkouts.md).
 

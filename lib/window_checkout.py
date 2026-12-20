@@ -24,7 +24,8 @@ from pathlib import Path
 
 
 GIT_TIMEOUT = 10
-FETCH_TIMEOUT = 30
+# Well inside BOSUN_START_TIMEOUT (30 s), which bosun refresh and start wait for the agent after a launch.
+FETCH_TIMEOUT = 15
 # A fetch at launch never waits for a password or a passphrase nobody types: it fails, and the window starts.
 FETCH_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
 
@@ -44,9 +45,10 @@ class Facts:
 
 
 def git(
-    folder: Path, *args: str, timeout: int = GIT_TIMEOUT, env: dict[str, str] | None = None
+    folder: Path, *args: str, timeout: int | None = GIT_TIMEOUT, env: dict[str, str] | None = None
 ) -> str | None:
-    """A git command's output in <folder>, stripped; None when it fails or cannot run."""
+    """A git command's output in <folder>, stripped; None when it fails or cannot run (a timeout of None: no
+    limit, for a command that changes the checkout and must never be killed halfway)."""
     try:
         done = subprocess.run(
             ["git", "-C", str(folder), *args],
@@ -77,18 +79,21 @@ def fetched_at(top: Path) -> datetime | None:
 
 
 def facts(folder: Path) -> Facts | None:
-    """What git says of <folder>'s checkout; None for no git checkout or one with no remote default branch."""
+    """What git says of <folder>'s checkout; None for no git checkout, one with no remote default branch, or
+    one whose distance or changes git could not read (unknown: nothing is said of it, nor done to it)."""
     top = git(folder, "rev-parse", "--show-toplevel")
     ref = default_ref(Path(top)) if top else None
     if not top or not ref:
         return None
     behind = git(Path(top), "rev-list", "--count", f"HEAD..{ref}")
     status = git(Path(top), "status", "--porcelain", "--untracked-files=no")
+    if behind is None or not behind.isdigit() or status is None:
+        return None
     return Facts(
         top=Path(top),
         branch=git(Path(top), "symbolic-ref", "--short", "-q", "HEAD") or "",
         default_ref=ref,
-        behind=int(behind) if behind and behind.isdigit() else 0,
+        behind=int(behind),
         changed=bool(status),
         fetched=fetched_at(Path(top)),
     )
@@ -133,9 +138,12 @@ def blocked(found: Facts | None, bosun_root: Path) -> str | None:
     return None
 
 
-def fetch_env() -> dict[str, str]:
-    """This environment with FETCH_ENV, keeping a GIT_SSH_COMMAND already set."""
-    return {**os.environ, **{key: value for key, value in FETCH_ENV.items() if not os.environ.get(key)}}
+def fetch_env(top: Path) -> dict[str, str]:
+    """This environment with FETCH_ENV, keeping a GIT_SSH_COMMAND already set, and leaving out FETCH_ENV's
+    own where the checkout names its ssh command (core.sshCommand, which GIT_SSH_COMMAND would override)."""
+    own = {"GIT_SSH_COMMAND"} if git(top, "config", "--get", "core.sshCommand") else set()
+    added = {key: value for key, value in FETCH_ENV.items() if not os.environ.get(key) and key not in own}
+    return {**os.environ, **added}
 
 
 def update(folder: Path, bosun_root: Path) -> str:
@@ -145,12 +153,15 @@ def update(folder: Path, bosun_root: Path) -> str:
     if (why := blocked(found, bosun_root)) is not None or found is None:
         return why or ""
     branch = found.default_ref.split("/", 1)[-1]
-    if git(found.top, "fetch", "-q", "origin", branch, timeout=FETCH_TIMEOUT, env=fetch_env()) is None:
+    if (
+        git(found.top, "fetch", "-q", "origin", branch, timeout=FETCH_TIMEOUT, env=fetch_env(found.top))
+        is None
+    ):
         return f"could not fetch {found.default_ref} into {found.top}; it starts as it is"
     found = facts(folder)
     if found is None or not found.behind or (why := blocked(found, bosun_root)) is not None:
         return why or ""
-    if git(found.top, "merge", "-q", "--ff-only", found.default_ref) is None:
+    if git(found.top, "merge", "-q", "--ff-only", found.default_ref, timeout=None) is None:
         return f"could not fast-forward {found.top} to {found.default_ref}; it starts as it is"
     return f"fast-forwarded {found.top} to {found.default_ref} ({found.behind} commit(s))"
 

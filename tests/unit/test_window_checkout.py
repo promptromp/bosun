@@ -163,3 +163,29 @@ def test_a_fetch_that_fails_leaves_it_as_it_is(clones: tuple[Path, Path]) -> Non
 def test_update_says_nothing_outside_a_checkout(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert window_checkout.main(["update", "--dir", str(tmp_path), "--bosun-root", str(ELSEWHERE)]) == 0
     assert capsys.readouterr().out == ""
+
+
+def test_what_git_cannot_read_is_unknown(clones: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    window, other = clones
+    moved_on(window, other, 1)
+    real = window_checkout.git
+
+    def failing_status(folder: Path, *args: str, **kwargs: object) -> str | None:
+        return None if args[:1] == ("status",) else real(folder, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(window_checkout, "git", failing_status)
+    before = real(window, "rev-parse", "HEAD")
+    assert window_checkout.facts(window) is None
+    assert window_checkout.update(window, ELSEWHERE) == ""
+    assert real(window, "rev-parse", "HEAD") == before
+
+
+def test_a_checkouts_own_ssh_command_is_kept(
+    clones: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window, _ = clones
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    assert window_checkout.fetch_env(window)["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+    git(window, "config", "core.sshCommand", "ssh -i ~/.ssh/other")
+    assert "GIT_SSH_COMMAND" not in window_checkout.fetch_env(window)
+    assert window_checkout.fetch_env(window)["GIT_TERMINAL_PROMPT"] == "0"

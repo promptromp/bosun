@@ -33,8 +33,12 @@ with no such ref, or no git checkout, has nothing said of it.
   own code, and a launch must not change the code of the bosun running it.
 - The orchestrator's folder.
 
-A fetch runs with `GIT_TERMINAL_PROMPT=0` and ssh in batch mode, under a timeout, so a launch never waits for a
-password or a passphrase nobody types; a failed fetch is a line in the log.
+A fetch runs with `GIT_TERMINAL_PROMPT=0` and ssh in batch mode (unless the repository names its own
+`core.sshCommand`, which is kept), for at most 15 seconds, well inside `BOSUN_START_TIMEOUT`, which refresh and start
+wait for the agent after a launch: a launch never waits for a password or a passphrase nobody types, and a failed
+fetch is a line in the log. The merge has no time limit: killed halfway, it would leave the checkout half moved.
+Whatever git cannot read (the distance, the changes) counts as unknown: nothing is said of the checkout, nor done
+to it.
 
 ## Approaches
 
