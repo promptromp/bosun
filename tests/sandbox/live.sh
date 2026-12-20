@@ -2493,46 +2493,64 @@ codex_asks_edits() { # a patch outside the workspace through a relative path: a 
   check "... Esc at the Mac cancels it: the file was never made" wait_for 60 idle "$CA"
   check "... and never is" test ! -e "$edited"
 }
-# Codex 0.179's sidebar (docs/design/harnesses.md, "What Codex 0.179 showed"): a file the model opens there, beside
-# the conversation behind a dim divider. send pastes while the sidebar's foot says the conversation has the keys,
-# and refuses once ⌃x s gives them to the sidebar, whose search would take the paste. Both screens are facts, whole
-# and with their escape sequences (base64), for the unit tests' fixtures.
+# Codex 0.179's sidebar (docs/design/harnesses.md, "What Codex 0.179 showed"): a file the model opens there. In a
+# pane 100 columns wide or more it is drawn beside the conversation, behind a dim divider; in a narrower one it is
+# hidden while the conversation has the keys, and fills the screen once it has them. send pastes while the sidebar's
+# foot says the conversation has the keys, and refuses once ⌃x s gives them to the sidebar, side by side or filling
+# the screen; ⌃x - hides it. Its screens are facts, whole and with their escape sequences (base64), for the unit
+# tests' fixtures.
 ca_frame() { # the window's screen as it is now, no history
   tmux -L bosun capture-pane -p -t "=bosun:=$CA" 2>/dev/null
 }
 ca_foot_says() { # <text>: the screen's last rows show it
-  ca_frame | grep -v '^[[:space:]]*$' | tail -3 | grep -qF -- "$1"
+  grep -qF -- "$1" <<<"$(ca_frame | grep -v '^[[:space:]]*$' | tail -3)"
+}
+ca_box_back() { # the conversation's box fills the foot again: no sidebar's keys there
+  ca_foot_says "for shortcuts" && ! ca_foot_says "focus sidebar"
+}
+ca_lacks() { # <text>: the screen as it is now does not show it
+  ! grep -qF -- "$1" <<<"$(ca_frame)"
+}
+ca_unforked() { # idle, in its own conversation: no side chat was started
+  idle "$CA" && ! grep -qF "Side from main thread" <<<"$(ca_screen)"
 }
 ca_sidebar_fact() { # <name>: the screen whole, as a fact
   echo "  fact  ca-sidebar-$1.ansi: $(tmux -L bosun capture-pane -e -p -t "=bosun:=$CA" | base64 | tr -d '\n')"
 }
+ca_refused() { # send refuses, saying the sidebar may have the keys
+  local out
+  out="$(BOSUN_SEND_WAIT_SECONDS=0 bosun send --no-item "$CA" "Reply with just: CX-NOT-SENT" 2>&1)" && return 1
+  grep -qF "may have the keys, so a paste could go there" <<<"$out"
+}
+ca_size() { # <columns>: the window's width, 30 rows
+  tmux -L bosun resize-window -t "=bosun:=$CA" -x "$1" -y 30
+}
 codex_asks_sidebar() {
   printf '# Timings\n\n| run | A / B | Spread %% |\n|-----|-------|----------|\n| 1 | 0:55.44 / 1:04.43 | 50 -> 54 |\n' \
     >"$HOME/Development/$CA/Findings.md"
+  ca_size 180
   if ! { wait_for 120 idle "$CA" && bosun send --no-item "$CA" "Open the file Findings.md of this repo in the sidebar with your open_in_codex tool. Then reply with just: CX-SIDEBAR" >/dev/null 2>&1 &&
-    wait_for 120 ca_shows CX-SIDEBAR && wait_for 60 idle "$CA" && wait_for 30 bash -c 'tmux -L bosun capture-pane -p -t "$1" | grep -qF "Findings.md"' _ "=bosun:=$CA"; }; then
-    check "Codex opened Findings.md in its sidebar" false
+    wait_for 120 ca_shows CX-SIDEBAR && wait_for 60 idle "$CA" && wait_for 30 ca_foot_says "focus sidebar"; }; then
+    check "Codex opened Findings.md in its sidebar, beside the conversation" false
     codex_asks_failed sidebar
+    ca_size 80
     return
   fi
-  ca_sidebar_fact opened
-  if ! ca_foot_says "focus sidebar"; then # opened with the keys: give them back to the conversation
-    echo "  fact  ca-sidebar-opened-with-keys: $(ca_frame | grep -v '^[[:space:]]*$' | tail -2 | jq -Rsc .)"
-    tmux -L bosun send-keys -t "=bosun:=$CA" C-x c
-  fi
-  check "with a file in its sidebar, the sidebar's foot says the conversation has the keys" wait_for 10 ca_foot_says "focus sidebar"
-  check "... and send delivers there, reading the box beside it" bosun send --no-item "$CA" "Reply with just: CX-BESIDE"
+  ca_sidebar_fact beside
+  check "with a file in its sidebar beside the conversation, send delivers there" bosun send --no-item "$CA" "Reply with just: CX-BESIDE"
   check "... which Codex answers" wait_for 120 ca_shows CX-BESIDE
   wait_for 60 idle "$CA"
   tmux -L bosun send-keys -t "=bosun:=$CA" C-x s
-  check "⌃x s gives the sidebar the keys, its foot naming its own" wait_for 10 ca_foot_says "esc"
-  ca_sidebar_fact focused
-  check "... and send refuses then, saying a pane beside the box may have the keys" bash -c '
-    out="$(BOSUN_SEND_WAIT_SECONDS=0 bosun send --no-item "$1" "Reply with just: CX-NOT-SENT" 2>&1)"
-    [ $? -ne 0 ] && grep -qF "a pane beside its input box" <<<"$out"' _ "$CA"
-  tmux -L bosun send-keys -t "=bosun:=$CA" Escape
-  check "... until Esc closes the sidebar" wait_for 10 bash -c '! tmux -L bosun capture-pane -p -t "$1" | grep -qF "Findings.md"' _ "=bosun:=$CA"
-  check "... after which the window reads idle" wait_for 60 idle "$CA"
+  check "⌃x s gives the sidebar the keys, its foot naming its own" wait_for 10 ca_lacks "focus sidebar"
+  ca_sidebar_fact beside-focused
+  check "... and send refuses then, saying the sidebar may have the keys" ca_refused
+  ca_size 80
+  check "narrower than 100 columns, the sidebar with the keys fills the screen" wait_for 10 ca_lacks "for shortcuts"
+  ca_sidebar_fact full
+  check "... and send refuses there too" ca_refused
+  tmux -L bosun send-keys -t "=bosun:=$CA" C-x -
+  check "⌃x - hides the sidebar, the conversation's box back" wait_for 10 ca_box_back
+  check "... no side chat started, and the window reads idle" wait_for 60 ca_unforked
 }
 codex_asks_questions() { # the default mode's question (opened with shift-left), then Plan mode's (by its digit)
   if ca_waits aside "$(ca_colour CX-ASIDE)"; then

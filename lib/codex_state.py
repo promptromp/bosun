@@ -176,12 +176,15 @@ def codex_typed_text(lines: list[str]) -> str | None:
 
 # 0.179's sidebar says at its foot how to give it the keys while the conversation has them ("⌃x s focus
 # sidebar"); with them its foot names its own keys ("esc close · c copy path"), and a paste goes to its
-# search.
+# search. In a narrow pane (80 columns, the live VM) the sidebar with the keys takes the whole screen, no box
+# in sight, its foot "enter open · esc back · ↑/↓ move · ⌃x - hide pane": a paste and Enter there open a
+# new side chat.
 SIDEBAR_UNFOCUSED = "focus sidebar"
+SIDEBAR_KEYS = ("esc back", "esc close", "hide pane")
 KEYS_ELSEWHERE = (
-    "a pane beside its input box (Codex's sidebar, Command Center or a side chat) may have the keys, so a "
-    "paste could go there; nothing is pasted until that pane is closed, or says at its foot that it does not "
-    "have them"
+    "Codex's sidebar, Command Center or a side chat (beside its input box or in its place) may have the "
+    "keys, so a paste could go there; nothing is pasted until it is closed (\u2303x - hides it), or says at "
+    "its foot that it does not have them"
 )
 
 
@@ -189,13 +192,21 @@ def codex_keys_elsewhere(lines: list[str]) -> str | None:
     """Why a paste would not reach Codex's box on this screen, or None if it would. With panes side by side
     (screen_text.panes) the keys go to the pane that has the focus, which Codex shows only at the foot of a
     pane beside the conversation's: a paste goes ahead when exactly one pane holds a box and every other
-    pane says it does not have the keys (SIDEBAR_UNFOCUSED)."""
+    pane says it does not have the keys (SIDEBAR_UNFOCUSED). With no box on the screen, one whose foot names
+    the sidebar's own keys (SIDEBAR_KEYS) has them; any other is no screen of Codex's this reads."""
     split = panes(lines)
     holding = [pane for pane in split if box_in(pane) is not None]
+    if not holding:
+        return KEYS_ELSEWHERE if sidebar_has_keys(lines) else None
     others = [pane for pane in split if box_in(pane) is None]
     if len(holding) == 1 and all(SIDEBAR_UNFOCUSED in foot(pane) for pane in others):
         return None
-    return KEYS_ELSEWHERE if holding else None
+    return KEYS_ELSEWHERE
+
+
+def sidebar_has_keys(lines: list[str]) -> bool:
+    """Whether the screen's foot names the sidebar's own keys (SIDEBAR_KEYS)."""
+    return any(key in foot(lines).lower() for key in SIDEBAR_KEYS)
 
 
 def foot(pane: list[str]) -> str:

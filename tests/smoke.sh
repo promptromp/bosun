@@ -8801,10 +8801,10 @@ check "... beside its box, the sidebar's foot saying the conversation has the ke
 check "... and send delivers to it there, not taking the sidebar's text for unsent text" mx send --no-item mix-cx "say sidebar:focused"
 check "... which gets it as a turn, after which the sidebar has the keys" wait_for 30 mx_sidebar_foot "esc close"
 # A paste would go to the sidebar's search then (Codex's sidebar_document.rs), so send and refresh leave it.
-check "send refuses while a pane beside the box may have the keys, saying so" fails_with "a pane beside its input box" \
+check "send refuses while a pane beside the box may have the keys, saying so" fails_with "may have the keys, so a paste could go there" \
   "${MX[@]}" BOSUN_SEND_WAIT_SECONDS=0 "$BOSUN" send --no-item mix-cx "say not-sent"
 check "... and refresh --restart-idle defers the restart for it" contains \
-  "$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --dry-run --restart-idle mix-cx)" "mix-cx: restart deferred (a pane beside its input box"
+  "$(BOSUN_RESTART_MIN_IDLE_SECONDS=0 mx refresh --dry-run --restart-idle mix-cx)" "mix-cx: restart deferred (Codex's sidebar, Command Center or a side chat"
 # Typed there by hand, as a person who closes the sidebar does.
 mx_tmux send-keys -t "=mix:=mix-cx" "say sidebar-closed" Enter
 mx_closed() { mx_codex_said "say sidebar-closed" && ! mx_tmux capture-pane -p -t "=mix:=mix-cx" | grep -qF "│"; }

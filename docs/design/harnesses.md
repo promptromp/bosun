@@ -475,8 +475,18 @@ pastes only while exactly one pane holds a box and every other pane says at its 
 `send` waits and then refuses, and `refresh` puts the restart off, saying that a pane beside the input box may have the
 keys. What the Command Center and a side chat say at their foot is not known yet, so bosun refuses beside them too.
 
-The screens in the unit tests are built from that source and one whole frame from Codex's own snapshots
-(`tests/fixtures/codex/screens/sidebar-chooser-0.179.0.txt`); no live window with a sidebar has been recorded yet. The
+A pane narrower than 100 columns (`MIN_SPLIT_WIDTH`) never shows the two side by side: the sidebar is hidden while the
+conversation has the keys, and fills the screen once it has them, with no box in sight and its keys at its foot
+(`enter open · esc back · ↑/↓ move · ⌃x - hide pane` for its chooser). The live suite saw what a paste does there: with
+the chooser filling an 80-column pane, a `bosun send` (whose reader found no box) went to the chooser, and its Enter
+opened a side chat with the prompt. So a screen with no box whose foot names the sidebar's keys (`SIDEBAR_KEYS`) is
+refused the same way.
+
+The screens in the unit tests are built from that source, one whole frame from Codex's own snapshots
+(`tests/fixtures/codex/screens/sidebar-chooser-0.179.0.txt`), and the sidebar filling an 80-column pane as the live
+suite recorded it (`sidebar-full-0.179.0.ansi`). The live `codex-asks` part opens a file in a real Codex's sidebar, side
+by side at 180 columns and filling the screen at 80, and checks that send delivers beside it and refuses once it has
+the keys; its screens are facts of the run. The
 phone's readers of a window's dialogs and questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole
 rows, a follow-up.
 

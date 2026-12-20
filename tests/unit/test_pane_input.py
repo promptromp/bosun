@@ -184,6 +184,16 @@ class CodexPanesTest(unittest.TestCase):
         self.assertEqual(chooser[-1].strip(), "f5 g open · esc back · ↑/↓ move …")
         self.assertEqual(CODEX_SCREEN.elsewhere(lines), codex_state.KEYS_ELSEWHERE)
 
+    def test_a_sidebar_in_place_of_the_box_has_the_keys(self) -> None:
+        # Recorded by the live suite (codex-asks) on 0.179.0 in an 80-column pane: ⌃x s gave the sidebar
+        # the whole screen, its chooser's mark indented, no box in sight; a paste and Enter there open a side
+        # chat.
+        capture = (CODEX_SCREENS / "sidebar-full-0.179.0.ansi").read_text()
+        self.assertEqual(screen_text.divider_columns(capture.splitlines()), [])
+        self.assertIsNone(codex_typed(capture))
+        self.assertEqual(keys_elsewhere(capture), codex_state.KEYS_ELSEWHERE)
+        self.assertIsNone(keys_elsewhere("• OK\n\n  loading\n"))  # no box and no sidebar: not read
+
     def test_a_question_beside_a_sidebar_is_still_a_question(self) -> None:
         asking = [
             *CONVERSATION[:5],
