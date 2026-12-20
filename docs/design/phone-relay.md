@@ -836,7 +836,9 @@ note naming it); a dropped item takes its open decisions with it.
 
 **Recommended option:** `ledger decide --recommend '<option>'` keeps it on the decision (`recommended`, ledger
 format 2), and the report sends it as the ask's 1-based `recommended` with the category `ASK_CHOICE`, so the phone
-stars it. The decision's `--details` is its recap, and the card shows its first line, as it does a proposal's
+stars it. From a repo window (`BOSUN_CALLER_WINDOW` other than the orchestrator's), `decide` refuses an option
+labelled "as built", recommended or not (`decisions.departure_problem`): a window had offered its departure from my
+choice as the recommended default. The decision's `--details` is its recap, and the card shows its first line, as it does a proposal's
 `--recap` (`proposal.recap`, put first in the proposal ask's body). **Not yet:** a follow-up.
 
 **Tests.** bosun: `tests/unit/test_decisions.py` (the commands, the option checks, the states, my words only),

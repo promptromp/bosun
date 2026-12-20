@@ -3567,12 +3567,24 @@ def decision_parent(ledger: Ledger, parent_id: str | None) -> None:
         raise LedgerError(f"{parent_id} is {parent['state']}; a decision belongs to open work")
 
 
+def from_repo_window() -> bool:
+    """Whether this command runs in a repo window: a bosun window (BOSUN_CALLER_WINDOW) other than the
+    orchestrator's; never from a terminal."""
+    return bool(STORE.caller_window) and STORE.caller_window != STORE.orchestrator
+
+
+def decide_problem(options: list[str], recommended: str | None) -> str | None:
+    """Why these options cannot be put to me, or None: the phone's limits, a recommendation that is no option,
+    and from a repo window an option labelled "as built" (decisions.departure_problem)."""
+    if why := decisions.option_problem(options) or decisions.recommended_problem(options, recommended):
+        return why
+    return decisions.departure_problem(options, recommended) if from_repo_window() else None
+
+
 def cmd_decide(args: argparse.Namespace) -> str:
     """Put a choice to me with its options, or a question for my words (no --option); prints its id first."""
     check_line("--subject", args.subject, LONGER_IN_DETAILS)
-    if why := decisions.option_problem(args.option or []) or decisions.recommended_problem(
-        args.option or [], args.recommend
-    ):
+    if why := decide_problem(args.option or [], args.recommend):
         raise LedgerError(why)
     details = read_details(args.details)
     with locked_ledger(write=True) as ledger:

@@ -65,6 +65,23 @@ def recommended_problem(options: Sequence[str], recommended: str | None) -> str 
     return None
 
 
+# What a repo window may not call an option: its own departure from what was asked, put to me as the default.
+DEPARTURE_WORDS = "as built"
+DEPARTURE_RULE = (
+    "recommend the option that does what was asked; name the departure as "
+    '"You chose/asked X; I built Y because ..." in --details'
+)
+
+
+def departure_problem(options: Sequence[str], recommended: str | None) -> str | None:
+    """Why a repo window may not put these options to me: one, or the recommended one, is labelled "as built"
+    (the build's departure from my choice or request, offered as the default); None otherwise."""
+    for label in [*options, recommended or ""]:
+        if DEPARTURE_WORDS in label.lower():
+            return f"{label.strip()!r} is labelled {DEPARTURE_WORDS!r}: {DEPARTURE_RULE}"
+    return None
+
+
 def evidence_problem(evidence: str) -> str | None:
     """Why <evidence> is no record of my answer in chat, or None (the phone's answers are recorded by bosun
     itself, never through this command)."""
