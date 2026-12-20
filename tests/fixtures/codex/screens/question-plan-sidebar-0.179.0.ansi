@@ -1,0 +1,29 @@
+[1;2m[38;2;238;238;238m[48;2;68;68;68m› [0m[38;2;238;238;238m[48;2;68;68;68mBefore anything else, ask me exactly one question with your question tool: "Which colour should the acme invoice header use?", with the options Teal and Amber. Do not ask in pl…
+[39m[49m  [38;2;148;226;213m• [39mAmber
+
+[38;2;238;238;238m[48;2;68;68;68m
+[38;2;121;180;249m↪ [2mRe: Which colour should the acme invoice header use?[0m[48;2;68;68;68m
+[38;2;238;238;238m
+[39m  [38;2;238;238;238mAmber[39m
+[38;2;238;238;238m
+[39m[49m
+[2m• [0mCX-ASIDE Amber
+
+[2m  Worked for 7s • 6:00 PM
+[0m
+[2m• [0mModel changed to gpt-6.3-astra medium for Plan mode.
+
+[38;2;238;238;238m[48;2;68;68;68m
+[1;2m› [0m[38;2;238;238;238m[48;2;68;68;68mBefore anything else, ask me exactly one question with your question tool: "Which colour should the acme invoice header use?", with the options Teal and Amber. Do not ask in
+  plain text. After my answer, reply with just: CX-PLAN and the colour I chose.
+
+[39m[49m
+
+  [2mQuestion 1/1 (1 unanswered)[0m
+  [38;2;99;168;248mWhich colour should the acme invoice header use?[39m
+
+  [1;7m› 1. Teal               [0;7mUse a cool blue-green header.[1m                                                                                                                           [0m
+    2. Amber              [2mUse a warm golden header.[0m
+    3. None of the above  [2mOptionally, add details in notes (tab)[0m
+
+  [1mtab[0m to add notes[2m | [0;1menter[0m to submit answer[2m | [0;1mesc[0m to interrupt

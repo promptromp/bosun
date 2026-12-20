@@ -498,12 +498,13 @@ Codex's dialog and its questions pane by pane too, and press a key only while th
 keys by the same rule, which `lib/codex_panes.py` holds for both (`others_without_keys`). The live `codex-asks` part
 showed what else to know there: the approval dialog is drawn over the whole screen, the sidebar hidden, and Esc and
 Enter reach it even after `⌃x s` gave the hidden sidebar the keys (Codex routes keys to its own dialogs and panels
-first); afterwards the sidebar comes back, with the keys or without. The default mode's question stays beside the
+first); afterwards the sidebar comes back, with the keys or without. Plan mode's question panel hides it the same
+way. The default mode's question stays beside the
 sidebar, and once its panel is open the sidebar's hints at its foot go blank. So beside Codex's own panel or
 dialog a pane with no hints at its foot counts as one without the keys; for `send`, with no panel up, it does not.
 The part answers the approval with the sidebar open, and both questions beside it; its screens are fixtures
 (`approval-sidebar-open-0.179.0.ansi`, `question-aside-sidebar-0.179.0.ansi`,
-`question-aside-open-sidebar-0.179.0.ansi`).
+`question-aside-open-sidebar-0.179.0.ansi`, `question-plan-sidebar-0.179.0.ansi`).
 
 ### Whose a session is
 

@@ -38,6 +38,7 @@ BESIDE = "touch /Users/admin/cx-beside"
 # the conversation has the keys), then its panel open, the sidebar's hints gone.
 CLOSED_BESIDE = screen("question-aside-sidebar-0.179.0.ansi")
 OPEN_BESIDE = screen("question-aside-open-sidebar-0.179.0.ansi")
+PLAN_SIDEBAR_OPEN = screen("question-plan-sidebar-0.179.0.ansi")  # Plan mode's panel: the sidebar hidden
 BLANK_FOOT = [*SIDEBAR[:-1], ""]  # the sidebar's hints gone
 
 
@@ -130,6 +131,10 @@ class LiveQuestionTest(unittest.TestCase):
         self.assertTrue(codex_asks.ready_for(question_card(True), OPEN_BESIDE, "2"))
         self.assertTrue(codex_asks.codex_modal(codex_panes.pane_screens(OPEN_BESIDE)[0]))
         self.assertFalse(codex_asks.codex_modal(codex_panes.pane_screens(CLOSED_BESIDE)[0]))
+
+    def test_plan_mode_s_panel_hides_the_sidebar(self) -> None:
+        self.assertEqual(len(codex_panes.pane_screens(PLAN_SIDEBAR_OPEN)), 1)
+        self.assertTrue(codex_asks.ready_for(question_card(False), PLAN_SIDEBAR_OPEN, "2"))
 
     def test_the_phone_answers_it(self) -> None:
         ask = question_card(True)
