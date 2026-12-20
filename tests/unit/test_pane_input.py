@@ -114,6 +114,78 @@ class CodexBoxTest(unittest.TestCase):
         self.assertEqual(codex_typed(capture), "")
 
 
+# Codex 0.179's screen with a pane beside the conversation, as its paint_divider draws it (Codex's
+# tui/src/app/side_pane.rs): a `│` drawn dim on every row, at the same column. Built after its source, as no
+# capture of one was kept.
+DIM_BAR = "\x1b[2m\u2502\x1b[0m"
+RULE = f"\x1b[38;2;128;128;128m{'─' * 60}\x1b[39m"
+EMPTY_BOX = f"\x1b[1m\x1b[39m{CODEX}\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m"
+CONVERSATION = ["  >_ OpenAI Codex (v0.179.0)", "", "• Wrote Findings.md.", "", "", RULE, EMPTY_BOX, RULE]
+CONVERSATION += ["  GPT-6-Luna default · ~/work/acme-timings", "  ← for agents · ? for shortcuts"]
+# A file shown in the sidebar, whose table drew its own bars; its row beside the box is what send read as
+# typed text (the box's placeholder and the divider are dim, so only the sidebar's text was left on that row).
+SIDEBAR = ["\u2039  1:Findings.md \u00d7   +  \u203a", "## Timings", "", "┌────────┬──────────────────┐"]
+SIDEBAR += ["│  C / D │ 0:41.02 / 0:44.90 │  Spread %  31 → 33", "├────────┼──────────────────┤"]
+SIDEBAR += ["│  A / B │ 0:55.44 / 1:04.43 │  Spread %  50 → 54", "└────────┴──────────────────┘"]
+SIDEBAR += ["esc close · c copy path", "↑/↓ read · f3 find"]
+
+
+def pad(row: str, columns: int) -> str:
+    """<row> filled with spaces to <columns> columns, its escape sequences not counted."""
+    return row + " " * (columns - len(screen_text.SGR.sub("", row)))
+
+
+def beside(left: list[str], right: list[str], columns: int) -> str:
+    """Two panes side by side, <left> <columns> wide, then the divider and one column of padding."""
+    return "\n".join(f"{pad(a, columns)}{DIM_BAR} {b}" for a, b in zip(left, right, strict=True)) + "\n"
+
+
+class CodexPanesTest(unittest.TestCase):
+    def test_a_sidebar_beside_an_empty_box_is_no_typed_text(self) -> None:
+        capture = beside(CONVERSATION, SIDEBAR, 60)
+        self.assertEqual(codex_typed(capture), "")
+        self.assertEqual(pane_input.typed_text(capture, "codex"), "")
+        self.assertFalse(CODEX_SCREEN.question(capture))
+
+    def test_what_was_typed_beside_a_sidebar_is_read_alone(self) -> None:
+        typed = [
+            f"\x1b[1m{CODEX}\x1b[0m half typed words" if row == EMPTY_BOX else row for row in CONVERSATION
+        ]
+        self.assertEqual(codex_typed(beside(typed, SIDEBAR, 60)), "half typed words")
+
+    def test_the_command_center_on_the_left_is_not_the_box(self) -> None:
+        # Its list marks the chosen agent with the same mark, higher up than the box.
+        center = ["Agents", f"{CODEX} acme-timings", "  acme-exporter", *[""] * 7]
+        self.assertEqual(codex_typed(beside(center, CONVERSATION, 36)), "")
+
+    def test_a_question_beside_a_sidebar_is_still_a_question(self) -> None:
+        asking = [
+            *CONVERSATION[:5],
+            "  Would you like to run the following command?",
+            f"{CODEX} 1. Yes, proceed (y)",
+        ]
+        asking += ["  2. No", "", "  Press enter to confirm or esc to cancel"]
+        capture = beside(asking, SIDEBAR, 60)
+        self.assertTrue(CODEX_SCREEN.question(capture))
+        self.assertIsNone(codex_typed(capture))
+
+    def test_a_table_in_the_conversation_is_no_divider(self) -> None:
+        table = ["│ a │ b │", "│ 1 │ 2 │", *[f"{CODEX} typed" if i == 5 else "" for i in range(8)]]
+        self.assertEqual(screen_text.divider_columns(table), [])
+        self.assertEqual(codex_typed("\n".join(table)), "typed")
+
+    def test_wide_characters_before_the_divider(self) -> None:
+        wide = ["结果 done" if row.startswith("•") else row for row in CONVERSATION]
+        capture = beside(wide, SIDEBAR, 60).replace("结果 done" + " " * 51, "结果 done" + " " * 49)
+        self.assertEqual(screen_text.divider_columns(capture.splitlines()), [60])
+        self.assertEqual(codex_typed(capture), "")
+
+    def test_what_is_drawn_faint_stays_faint_in_the_pane_after_a_divider(self) -> None:
+        # The faint run starts before the divider and goes on after it.
+        left, right = screen_text.split_row("ab \x1b[2m\u2502 placeholder\x1b[0m typed", [3])
+        self.assertEqual((screen_text.visible(left), screen_text.visible(right)), ("ab ", " typed"))
+
+
 class CodexQuestionTest(unittest.TestCase):
     def test_approving_a_command(self) -> None:
         question = "  Would you like to run the following command?"

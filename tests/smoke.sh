@@ -8793,6 +8793,15 @@ check "send delivers to the Claude Code window" mx send --no-item mix-cl "$(mx_w
 check "... which gets it as a prompt" wait_for 30 mx_said mix-cl "$(mx_which mix-cl)"
 check "send delivers to the Codex window" mx send --no-item mix-cx "$(mx_which mix-cx)"
 check "... which gets it as a turn" wait_for 30 mx_codex_said "$(mx_which mix-cx)"
+# Codex 0.179 with a file in its sidebar: the box's row ends with the file's table row, beyond a dim divider (the
+# stand-in's codex-sidebar). send read that as unsent text and refused every prompt until the sidebar was closed.
+touch "$HOME/.sandbox/codex-sidebar"
+check "send delivers to a Codex window, which then shows a file in its sidebar" mx send --no-item mix-cx "say sidebar-1"
+mx_sidebar_shown() { mx_screen mix-cx | grep -qE "^› +.*│  A / B │"; }
+check "... whose box sits beside the file's table row" wait_for 30 mx_sidebar_shown
+check "... and send delivers to it there, not taking the sidebar's text for unsent text" mx send --no-item mix-cx "say sidebar-2"
+check "... which gets it as a turn" wait_for 30 mx_codex_said "say sidebar-2"
+rm -f "$HOME/.sandbox/codex-sidebar"
 check "send delivers to the agy window" mx send --no-item mix-ag "$(mx_which mix-ag)"
 check "... which gets it, and runs it" wait_for 30 grep -qF "PreToolUse command -v bosun >$WORK/mix/which-bosun-mix-ag:" "$BOSUN_LOG_DIR/agy-mix-ag.log"
 mx_safe=0

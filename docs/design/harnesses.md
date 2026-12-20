@@ -453,6 +453,20 @@ The recorded screens and rollouts are in `tests/fixtures/codex/` (`edits-*`, `qu
   questions by their digit and leaves edits at the Mac (`docs/design/prompt-answers.md`, "Codex's edits and
   questions").
 
+### What Codex 0.179 showed: a sidebar beside the conversation
+
+Codex 0.179's sidebar (a file it shows, in tabs, opened from a link in the conversation) and its Command Center (the
+agents' list) are panes beside the conversation, each behind a `│` drawn dim on every row of the screen
+(`paint_divider`, in its `tui/src/app/side_pane.rs`), with one column of padding after it. A capture of the pane gives
+each row whole, the conversation's text and then the sidebar's. On 2026-12-20 a window with `Findings.md` in its
+sidebar refused every `bosun send` and `refresh --restart-idle`, saying its input line held unsent text: the box's
+placeholder and the divider are dim, so the box's row read as the sidebar's table row beside it, until the sidebar
+was closed by hand. bosun now splits a screen at a column that holds `│` on nearly every row (`panes` in
+`lib/screen_text.py`) and reads the box in the pane that holds it (the lowest on the screen), and a question pane by
+pane (`codex_typed_text` and `codex_question` in `lib/codex_state.py`). The phone's readers of a window's dialogs and
+questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole rows; a sidebar there makes the screen
+check refuse an answer rather than type a wrong one.
+
 ### Whose a session is
 
 One question every agent answers (`whose_conversation` in `Agent`, `lib/agent_state.py`; `agent_state.py whose
