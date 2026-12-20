@@ -312,6 +312,20 @@ job ended, and an agent's own replies came slowly whenever the Mac was busy. A t
 started with: one a morning run started before this change keeps its throttling until bosun is stopped and
 started again (an update alone does not restart the server).
 
+### Checkouts: a repo window starts on the current default branch
+
+A repo window reads its repository's own instructions from the folder it starts in when it starts: `CLAUDE.md` (or
+`AGENTS.md`), and on Claude Code the project settings in `.claude/settings.json` with their hooks. A checkout left on
+`main` while `main` moved on upstream gives the window the old ones. So before a repo window's agent starts, `bosun
+launch` fetches the checkout's default branch and fast-forwards the checkout to it (`git merge --ff-only`), and logs
+what it did. It does that only while the checkout is on its default branch (the branch `origin/HEAD` names), has no
+changes in tracked files and is not the folder bosun itself runs from; a checkout on another branch is the window's
+own work, and one with changes is left as it is, with a line in the log. A fetch never waits for a password: one
+that fails is a line too, and the window starts as it is. Never for the orchestrator. `BOSUN_FAST_FORWARD_CHECKOUTS=0`
+in `bosun.env` leaves checkouts alone. Either way, `bosun doctor` lists each repo window's checkout on its default
+branch, and warns of one behind it (as of its last fetch, since doctor fetches nothing), with the pull that brings
+it up to date. Design: [design/window-checkouts.md](design/window-checkouts.md).
+
 ## Running repo sessions on Codex
 
 [Codex](https://developers.openai.com/codex/cli) can run the repo windows. The orchestrator stays on Claude Code,

@@ -194,6 +194,7 @@ TERMINAL_ONLY = (
     "BOSUN_WAKE",  # whose the Mac's wake is (bosun settings set moves it)
     "BOSUN_HARNESS",  # which agent runs in a window
     "BOSUN_CLEAR_DOWNLOAD_MARKS",  # macOS's marks on downloaded programs
+    "BOSUN_FAST_FORWARD_CHECKOUTS",  # what bosun does to my own checkouts
 )
 # What an agent's session may set, by name: the rest (a key added later too) only I set, until a key is put
 # here or in TERMINAL_ONLY (tests/unit/test_config_change.py holds every known key to one of them).
