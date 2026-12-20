@@ -1225,8 +1225,8 @@ text, and refused until the sidebar was closed by hand. bosun now reads the box 
 while every pane beside it says at its foot that the conversation has the keys: a sidebar with them takes a paste
 in its search, so then `send` refuses and says why. In a pane narrower than 100 columns the sidebar with the keys
 fills the screen; there, and with any other view in the box's place, `send` refuses too ([Agents](docs/design/harnesses.md#what-codex-0179-showed-a-sidebar-beside-the-conversation)).
-The phone's readers of a window's dialogs and questions read them in the conversation's pane too, and press a key
-only while the sidebar says it lacks the keys ([Prompt answers](docs/design/prompt-answers.md#codexs-edits-and-questions)).
+The phone's readers of a window's dialogs and questions read them in the pane that shows them too, and press a key
+only while the sidebar lacks the keys ([Prompt answers](docs/design/prompt-answers.md#codexs-edits-and-questions)).
 Open: what the Command Center and a side chat say at their foot (until then `send` and the phone refuse beside
 them).
 

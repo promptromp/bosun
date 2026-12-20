@@ -2569,8 +2569,9 @@ codex_asks_sidebar() {
 # The phone's answers with the sidebar open (lib/codex_asks.py reads each pane, lib/codex_panes.py which has the
 # keys). What a live 0.179 showed (2026-12-20): its approval dialog is drawn over the whole screen, the sidebar
 # hidden, and takes the keys even after ⌃x s gave them to the hidden sidebar (the phone's Esc cancelled it); the
-# sidebar comes back after it, with the keys if it had them. So the dialog is answered from the phone after ⌃x s,
-# the sidebar closed and opened again, and the questions asked beside it. The screens are facts (ca_sidebar_fact).
+# sidebar comes back after it, with the keys or without (two runs saw both). So the dialog is answered from the phone
+# after ⌃x s, the sidebar closed and opened again, and the questions asked beside it; with a question's panel open the
+# sidebar's hints are gone. The screens are facts (ca_sidebar_fact).
 ca_sidebar_keys() { # the sidebar has the keys: its foot no longer says how to give them to it
   ca_lacks "focus sidebar"
 }
