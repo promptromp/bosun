@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 
 
@@ -124,16 +125,20 @@ def cells(line: str) -> dict[int, str]:
 
 
 def divider_columns(lines: list[str]) -> list[int]:
-    """The columns that hold DIVIDER on nearly every row of <lines> (a screen), left to right; none for a
-    screen of one pane."""
-    rows = [cells(line) for line in lines]
+    """The columns that hold DIVIDER on nearly every row of <lines> (a screen) down to its last row with
+    anything on it, and on that row, left to right; none for a screen of one pane. A table in the
+    conversation can be tall, but the box and the status lines are drawn below it."""
+    rows = drawn([cells(line) for line in lines])
+    last = rows[-1] if rows else {}
     needed = max(MIN_DIVIDER_ROWS, math.ceil(DIVIDER_SHARE * len(rows)))
-    counts: dict[int, int] = {}
-    for row in rows:
-        for column, char in row.items():
-            if char == DIVIDER and column > 0:
-                counts[column] = counts.get(column, 0) + 1
-    return sorted(column for column, count in counts.items() if count >= needed)
+    counts = Counter(column for row in rows for column, char in row.items() if char == DIVIDER and column > 0)
+    return sorted(column for column, n in counts.items() if n >= needed and last.get(column) == DIVIDER)
+
+
+def drawn(rows: list[dict[int, str]]) -> list[dict[int, str]]:
+    """<rows> (cells by column) down to the last with anything on it."""
+    end = next((i for i in range(len(rows), 0, -1) if "".join(rows[i - 1].values()).strip()), 0)
+    return rows[:end]
 
 
 def placed(line: str) -> Iterator[tuple[str, int | None]]:

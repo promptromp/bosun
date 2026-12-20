@@ -2505,16 +2505,19 @@ recorded_restart() { # <name> <listed: 1 or 0>
   [ "$2" = "1" ] || RESTART_DIR="$(record_field "$record" dir)"
 }
 
-INPUT_TYPED=3 # lib/pane_input.py typed: the input line holds text
+INPUT_TYPED=3     # lib/pane_input.py typed: the input line holds text
+INPUT_ELSEWHERE=5 # lib/pane_input.py typed: a paste would not reach the input line, and it printed why
 
 # The text in the agent's input line in window or pane <id> (lib/pane_input.py); exit 0 empty, 3 text, 4 no
-# input line found (not a screen we can read: the checks are skipped).
+# input line found (not a screen we can read: the checks are skipped), 5 a paste would not reach it (another
+# pane beside it may have the keys), printing why.
 input_line() { tmux_cmd capture-pane -e -p -t "$1" 2>/dev/null | python3 "$BOSUN_ROOT/lib/pane_input.py" typed; }
 
 # Prints why nothing should be pasted into window <window_id> now, or fails if it may be: someone typed
 # there within BOSUN_SEND_TYPING_MINUTES (their text and our Enter would merge into one prompt), or
-# the input line of its pane <pane_id> (by default the active one) holds unsent text. `send` waits on
-# it; an update's restart leaves the window be.
+# the input line of its pane <pane_id> (by default the active one) holds unsent text, or a paste would not
+# reach that line (another pane beside it may have the keys). `send` waits on it; an update's restart leaves
+# the window be.
 paste_blocker() { # <window_id> [pane_id]
   local minutes typed
   if [ "$BOSUN_SEND_TYPING_MINUTES" -gt 0 ] && minutes="$(minutes_since_client_input "$1")" &&
@@ -2523,10 +2526,16 @@ paste_blocker() { # <window_id> [pane_id]
     return 0
   fi
   typed="$(input_line "${2:-$1}")"
-  if [ $? -eq "$INPUT_TYPED" ]; then
-    echo "its input line holds unsent text ($(printf '%s' "$typed" | head -c 80 | tr '\n' ' '))"
-    return 0
-  fi
+  case $? in
+    "$INPUT_TYPED")
+      echo "its input line holds unsent text ($(printf '%s' "$typed" | head -c 80 | tr '\n' ' '))"
+      return 0
+      ;;
+    "$INPUT_ELSEWHERE")
+      echo "$typed"
+      return 0
+      ;;
+  esac
   return 1
 }
 

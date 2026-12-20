@@ -10,6 +10,7 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import codex_state
 import pane_input
 import screen_text
 from agent_state import AGENTS
@@ -115,8 +116,8 @@ class CodexBoxTest(unittest.TestCase):
 
 
 # Codex 0.179's screen with a pane beside the conversation, as its paint_divider draws it (Codex's
-# tui/src/app/side_pane.rs): a `│` drawn dim on every row, at the same column. Built after its source, as no
-# capture of one was kept.
+# tui/src/app/side_pane.rs): a `│` drawn dim on every row, at the same column, then one column of padding.
+# Built after its source and its own snapshots (sidebar-chooser-0.179.0.txt is one, a whole frame).
 DIM_BAR = "\x1b[2m\u2502\x1b[0m"
 RULE = f"\x1b[38;2;128;128;128m{'─' * 60}\x1b[39m"
 EMPTY_BOX = f"\x1b[1m\x1b[39m{CODEX}\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m"
@@ -124,10 +125,13 @@ CONVERSATION = ["  >_ OpenAI Codex (v0.179.0)", "", "• Wrote Findings.md.", ""
 CONVERSATION += ["  GPT-6-Luna default · ~/work/acme-timings", "  ← for agents · ? for shortcuts"]
 # A file shown in the sidebar, whose table drew its own bars; its row beside the box is what send read as
 # typed text (the box's placeholder and the divider are dim, so only the sidebar's text was left on that row).
+# Its foot says how to give it the keys, so the conversation has them.
 SIDEBAR = ["\u2039  1:Findings.md \u00d7   +  \u203a", "## Timings", "", "┌────────┬──────────────────┐"]
 SIDEBAR += ["│  C / D │ 0:41.02 / 0:44.90 │  Spread %  31 → 33", "├────────┼──────────────────┤"]
-SIDEBAR += ["│  A / B │ 0:55.44 / 1:04.43 │  Spread %  50 → 54", "└────────┴──────────────────┘"]
-SIDEBAR += ["esc close · c copy path", "↑/↓ read · f3 find"]
+SIDEBAR += ["│  A / B │ 0:55.44 / 1:04.43 │  Spread %  50 → 54", "└────────┴──────────────────┘", ""]
+SIDEBAR += ["\u2303x s focus sidebar"]
+# The same file with the keys: its foot names its own (0.179's sidebar_document_tests snapshot).
+FOCUSED = [*SIDEBAR[:-2], "esc close · c copy path · p show path", "↑/↓ read · f3 find · Tab link …"]
 
 
 def pad(row: str, columns: int) -> str:
@@ -140,11 +144,16 @@ def beside(left: list[str], right: list[str], columns: int) -> str:
     return "\n".join(f"{pad(a, columns)}{DIM_BAR} {b}" for a, b in zip(left, right, strict=True)) + "\n"
 
 
+def keys_elsewhere(capture: str) -> str | None:
+    return CODEX_SCREEN.elsewhere(capture.splitlines())
+
+
 class CodexPanesTest(unittest.TestCase):
     def test_a_sidebar_beside_an_empty_box_is_no_typed_text(self) -> None:
-        capture = beside(CONVERSATION, SIDEBAR, 60)
+        capture = beside(CONVERSATION, SIDEBAR, 60) + "\n\n"  # a capture's blank rows under the frame
         self.assertEqual(codex_typed(capture), "")
         self.assertEqual(pane_input.typed_text(capture, "codex"), "")
+        self.assertIsNone(keys_elsewhere(capture))
         self.assertFalse(CODEX_SCREEN.question(capture))
 
     def test_what_was_typed_beside_a_sidebar_is_read_alone(self) -> None:
@@ -153,10 +162,27 @@ class CodexPanesTest(unittest.TestCase):
         ]
         self.assertEqual(codex_typed(beside(typed, SIDEBAR, 60)), "half typed words")
 
-    def test_the_command_center_on_the_left_is_not_the_box(self) -> None:
-        # Its list marks the chosen agent with the same mark, higher up than the box.
+    def test_a_sidebar_with_the_keys_takes_a_paste(self) -> None:
+        # Its search takes a paste (Codex's TuiEvent::Paste in sidebar_document.rs), and Enter its links.
+        capture = beside(CONVERSATION, FOCUSED, 60)
+        self.assertEqual(keys_elsewhere(capture), codex_state.KEYS_ELSEWHERE)
+        self.assertEqual(codex_typed(capture), "")
+
+    def test_the_command_center_on_the_left_says_nothing_of_the_keys(self) -> None:
+        # Its list marks the chosen agent with the same mark, so two panes hold one.
         center = ["Agents", f"{CODEX} acme-timings", "  acme-exporter", *[""] * 7]
-        self.assertEqual(codex_typed(beside(center, CONVERSATION, 36)), "")
+        self.assertEqual(keys_elsewhere(beside(center, CONVERSATION, 36)), codex_state.KEYS_ELSEWHERE)
+        plain = ["Agents", "  acme-timings", "  acme-exporter", *[""] * 7]
+        self.assertEqual(keys_elsewhere(beside(plain, CONVERSATION, 36)), codex_state.KEYS_ELSEWHERE)
+
+    def test_codex_own_frame_of_a_focused_chooser(self) -> None:
+        # Codex 0.179's key_chords snapshot: its chooser beside a draft, the chooser with the keys.
+        lines = (CODEX_SCREENS / "sidebar-chooser-0.179.0.txt").read_text().splitlines()
+        self.assertEqual(screen_text.divider_columns(lines), [79])
+        conversation, chooser = screen_text.panes(lines)
+        self.assertEqual(codex_state.box_in(conversation), (8, "parent draft"))
+        self.assertEqual(chooser[-1].strip(), "f5 g open · esc back · ↑/↓ move …")
+        self.assertEqual(CODEX_SCREEN.elsewhere(lines), codex_state.KEYS_ELSEWHERE)
 
     def test_a_question_beside_a_sidebar_is_still_a_question(self) -> None:
         asking = [
@@ -173,6 +199,11 @@ class CodexPanesTest(unittest.TestCase):
         table = ["│ a │ b │", "│ 1 │ 2 │", *[f"{CODEX} typed" if i == 5 else "" for i in range(8)]]
         self.assertEqual(screen_text.divider_columns(table), [])
         self.assertEqual(codex_typed("\n".join(table)), "typed")
+
+    def test_a_tall_table_that_stops_above_the_box_is_no_divider(self) -> None:
+        tall = [f"│ row {i} │" for i in range(40)] + [f"{CODEX} typed", "", "  status"]
+        self.assertEqual(screen_text.divider_columns(tall), [])
+        self.assertEqual(codex_typed("\n".join(tall)), "typed")
 
     def test_wide_characters_before_the_divider(self) -> None:
         wide = ["结果 done" if row.startswith("•") else row for row in CONVERSATION]
@@ -259,6 +290,15 @@ class MainTest(unittest.TestCase):
             self.run_main("typed", codex, "codex"), (pane_input.EXIT_TYPED, "half typed words\n")
         )
         self.assertEqual(self.run_main("typed", codex, "claude")[0], pane_input.EXIT_NO_BOX)
+
+    def test_typed_says_why_when_another_pane_may_have_the_keys(self) -> None:
+        capture = beside(CONVERSATION, FOCUSED, 60)
+        self.assertEqual(
+            self.run_main("typed", capture, "codex"),
+            (pane_input.EXIT_ELSEWHERE, codex_state.KEYS_ELSEWHERE + "\n"),
+        )
+        self.assertEqual(self.run_main("typed", capture)[0], pane_input.EXIT_ELSEWHERE)
+        self.assertEqual(self.run_main("typed", beside(CONVERSATION, SIDEBAR, 60), "codex"), (0, "\n"))
 
     def test_rejected_with_harness(self) -> None:
         capture = "Unknown command: /x\n"

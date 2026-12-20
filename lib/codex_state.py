@@ -90,7 +90,8 @@ Seen in Codex 0.179.0 (its source, tui/src/app/side_pane.rs, and a window on 202
 file it shows, in tabs) and its Command Center sit beside the conversation, behind a `│` drawn dim on every
 row, so a row of the screen holds the conversation's text and then the sidebar's. The box and the questions
 are read in the conversation's pane (screen_text.panes); read whole, a file's table beside the empty box was
-taken for typed text.
+taken for typed text. A sidebar with the keys takes a paste in its search, and says so only at its foot
+(codex_keys_elsewhere).
 """
 
 from __future__ import annotations
@@ -171,6 +172,36 @@ def codex_typed_text(lines: list[str]) -> str | None:
         return None
     boxes = [box for pane in panes(lines) if (box := box_in(pane)) is not None]
     return max(boxes)[1] if boxes else None
+
+
+# 0.179's sidebar says at its foot how to give it the keys while the conversation has them ("⌃x s focus
+# sidebar"); with them its foot names its own keys ("esc close · c copy path"), and a paste goes to its
+# search.
+SIDEBAR_UNFOCUSED = "focus sidebar"
+KEYS_ELSEWHERE = (
+    "a pane beside its input box (Codex's sidebar, Command Center or a side chat) may have the keys, so a "
+    "paste could go there; nothing is pasted until that pane is closed, or says at its foot that it does not "
+    "have them"
+)
+
+
+def codex_keys_elsewhere(lines: list[str]) -> str | None:
+    """Why a paste would not reach Codex's box on this screen, or None if it would. With panes side by side
+    (screen_text.panes) the keys go to the pane that has the focus, which Codex shows only at the foot of a
+    pane beside the conversation's: a paste goes ahead when exactly one pane holds a box and every other
+    pane says it does not have the keys (SIDEBAR_UNFOCUSED)."""
+    split = panes(lines)
+    holding = [pane for pane in split if box_in(pane) is not None]
+    others = [pane for pane in split if box_in(pane) is None]
+    if len(holding) == 1 and all(SIDEBAR_UNFOCUSED in foot(pane) for pane in others):
+        return None
+    return KEYS_ELSEWHERE if holding else None
+
+
+def foot(pane: list[str]) -> str:
+    """The last two lines with anything on them in <pane>, as shown."""
+    shown = [text for line in pane if (text := visible(line).strip())]
+    return "\n".join(shown[-2:])
 
 
 def box_in(lines: list[str]) -> tuple[int, str] | None:
@@ -1041,7 +1072,7 @@ PROFILE = Profile(
         "check that decides when something may go past it, with no prompts. The orchestrator stays on "
         "Claude Code."
     ),
-    screen=Screen(codex_typed_text, codex_question, never_rejects),
+    screen=Screen(codex_typed_text, codex_question, never_rejects, codex_keys_elsewhere),
     asks=codex_asks.READER,
     connectors="connectors_codex",
     plugins="connectors_codex",

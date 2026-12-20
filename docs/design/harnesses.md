@@ -455,17 +455,30 @@ The recorded screens and rollouts are in `tests/fixtures/codex/` (`edits-*`, `qu
 
 ### What Codex 0.179 showed: a sidebar beside the conversation
 
-Codex 0.179's sidebar (a file it shows, in tabs, opened from a link in the conversation) and its Command Center (the
-agents' list) are panes beside the conversation, each behind a `│` drawn dim on every row of the screen
-(`paint_divider`, in its `tui/src/app/side_pane.rs`), with one column of padding after it. A capture of the pane gives
-each row whole, the conversation's text and then the sidebar's. On 2026-12-20 a window with `Findings.md` in its
-sidebar refused every `bosun send` and `refresh --restart-idle`, saying its input line held unsent text: the box's
-placeholder and the divider are dim, so the box's row read as the sidebar's table row beside it, until the sidebar
-was closed by hand. bosun now splits a screen at a column that holds `│` on nearly every row (`panes` in
-`lib/screen_text.py`) and reads the box in the pane that holds it (the lowest on the screen), and a question pane by
-pane (`codex_typed_text` and `codex_question` in `lib/codex_state.py`). The phone's readers of a window's dialogs and
-questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole rows; a sidebar there makes the screen
-check refuse an answer rather than type a wrong one.
+Codex 0.179's sidebar (a file it shows, in tabs, opened from a link in the conversation or by the model; a side chat;
+its chooser) and its Command Center (the agents' list) are panes beside the conversation, each behind a `│` drawn dim
+on every row of the screen (`paint_divider`, in its `tui/src/app/side_pane.rs`), with one column of padding after it.
+A capture of the pane gives each row whole, the conversation's text and then the sidebar's. On 2026-12-20 a window with
+`Findings.md` in its sidebar refused every `bosun send` and `refresh --restart-idle`, saying its input line held unsent
+text: the box's placeholder and the divider are dim, so the box's row read as the sidebar's table row beside it, until
+the sidebar was closed by hand.
+
+Which pane takes the keys is the focus, and the screen shows it only at the sidebar's foot: without the keys it says how
+to give it them (`⌃x s focus sidebar`), with them it names its own (`esc close · c copy path`, `esc back`), and the
+conversation's composer looks the same either way. A paste while a file in the sidebar has the keys goes to that file's
+search (`TuiEvent::Paste` in its `tui/src/app/sidebar_document.rs`), and Enter follows a link; a side chat has a
+composer of its own. So bosun splits a screen at a column that holds `│` on nearly every row and on its last row with
+anything on it (`panes` in `lib/screen_text.py`; a table in the conversation stops above the box), reads the box in the
+pane that holds it and a question pane by pane (`codex_typed_text`, `codex_question` in `lib/codex_state.py`), and
+pastes only while exactly one pane holds a box and every other pane says at its foot that it does not have the keys
+(`codex_keys_elsewhere`, the agent's `Screen.elsewhere`). Otherwise `pane_input.py typed` exits 5 with the reason, and
+`send` waits and then refuses, and `refresh` puts the restart off, saying that a pane beside the input box may have the
+keys. What the Command Center and a side chat say at their foot is not known yet, so bosun refuses beside them too.
+
+The screens in the unit tests are built from that source and one whole frame from Codex's own snapshots
+(`tests/fixtures/codex/screens/sidebar-chooser-0.179.0.txt`); no live window with a sidebar has been recorded yet. The
+phone's readers of a window's dialogs and questions (`lib/codex_asks.py`, `lib/codex_questions.py`) still read whole
+rows, a follow-up.
 
 ### Whose a session is
 
