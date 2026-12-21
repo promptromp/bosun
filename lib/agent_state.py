@@ -331,8 +331,9 @@ def cmd_starting(args: list[str]) -> int:
     pid = int(args[1])
     # BOSUN_START_SCREEN_SECONDS: for tests only (lib/wait_knobs.py), as BOSUN_AGENT_SETTLE_SECONDS is
     settle = wait_knobs.seconds("BOSUN_START_SCREEN_SECONDS", agent_files.START_SCREEN_SECONDS)
-    # One bosun's launch did not start writes no record bosun can rely on, however long it runs.
-    outside = not AGENTS[args[0]].launch_settings(str(pid)).by_bosun
+    # One bosun's launch did not start, of an agent that has a record only then, never gets one.
+    agent = AGENTS[args[0]]
+    outside = agent.PROFILE.records_only_launched and not agent.launch_settings(str(pid)).by_bosun
     shown = agent_files.start_screen(
         args[0], pid, agent_files.process_start(pid), time.time(), settle, outside=outside
     )

@@ -589,8 +589,10 @@ refresh_window() { # <name> <dir> <kind> <model> <effort>
   if ! agent_pid="$(agent_pid_under "$pane_pid")"; then
     still_starting "$name" "$pane_pid" && return 0
     if started_outside "$name" "$pane_pid"; then
-      [ -z "$UPDATE_PROMPT" ] # an update's restart did not reach it: its summary says so
-      return
+      [ -n "$UPDATE_PROMPT" ] || return 0
+      # an update's restart did not reach it: the update says so, from the last line on stderr
+      printf "it runs an agent typed in its shell, not started by bosun: quit it there, then bosun refresh %s\n" "$name" >&2
+      return 1
     fi
     choose_start_prompt "$name" "${dir:-$(tmux_cmd display-message -p -t "$window_id" '#{pane_current_path}')}"
     act "$name" "relaunch Claude (not running)" relaunch_in_window "$window_id" "$name" "$start_prompt" "$dir" "$(launch_mode "$name")" \

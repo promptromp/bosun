@@ -42,10 +42,10 @@ by a window's status (`send`, `sessions`, check-ins, the watchdog) works for eve
 has. Adapters share `lib/agent_files.py`, and neither imports the other. A waiting record's `waitingFor` says when
 the agent waits at a screen of its own (`agent_files.OWN_SCREENS`): Claude Code writes `dialog open` itself, and
 `bosun sessions` lists any agent that has run `START_SCREEN_SECONDS` (30) without a record as waiting at its
-`start screen` (folder trust, sign-in, first run), so that the menu, the console and the phone show it. One that
-its module's `launch_settings` says bosun's launch did not start (no mark of bosun's on its command line: an agent
-typed in the window's shell) is listed at once, at `started outside bosun`: an agent with no record of its own then
-(`agy`) runs none of bosun's hooks, so `send` refuses it, `refresh` leaves it alone and the watchdog says how it
+`start screen` (folder trust, sign-in, first run), so that the menu, the console and the phone show it. One of an
+agent that has a record only under bosun's launch (`Profile.records_only_launched`: `agy`) that its module's
+`launch_settings` says bosun did not start (no mark of bosun's on its command line: typed in the window's shell) is
+listed at once, at `started outside bosun`: it runs none of bosun's hooks, so `send` refuses it, `refresh` leaves it alone and the watchdog says how it
 comes back under bosun (quit it there, then `bosun refresh <window>`).
 
 What only one agent has stays out of the interface and is called by name: Claude Code's login checks

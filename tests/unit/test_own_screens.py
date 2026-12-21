@@ -99,13 +99,6 @@ class StartScreenTest(unittest.TestCase):
         self.assertIsNone(agent_files.start_screen("claude", 41, None, STARTED))
 
     def test_the_command(self) -> None:
-        by_bosun = mock.patch.object(
-            agent_state.AGENTS["claude"],
-            "launch_settings",
-            return_value=agent_files.LaunchSettings(None, None, True),
-        )
-        by_bosun.start()
-        self.addCleanup(by_bosun.stop)
         with (
             mock.patch.object(agent_files, "process_start", return_value=STARTED),
             mock.patch("agent_state.time.time", return_value=STARTED + 60),
@@ -132,6 +125,18 @@ class StartScreenTest(unittest.TestCase):
         ):
             self.assertEqual(agent_state.main(["starting", "agy", "41"]), 0)
         self.assertIn('"waitingFor": "started outside bosun"', printed.call_args.args[0])
+
+    def test_an_agent_with_a_record_of_its_own_is_at_its_start_screen_however_started(self) -> None:
+        """A Claude typed in a window's shell gets a record of its own once past its start screen."""
+        typed = agent_files.LaunchSettings(None, None, False)
+        with (
+            mock.patch.object(agent_state.AGENTS["claude"], "launch_settings", return_value=typed),
+            mock.patch.object(agent_files, "process_start", return_value=STARTED),
+            mock.patch("agent_state.time.time", return_value=STARTED + 60),
+            mock.patch("builtins.print") as printed,
+        ):
+            self.assertEqual(agent_state.main(["starting", "claude", "41"]), 0)
+        self.assertIn('"waitingFor": "start screen"', printed.call_args.args[0])
 
 
 if __name__ == "__main__":

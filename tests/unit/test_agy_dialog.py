@@ -16,6 +16,7 @@ from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import agent_files
 import agy_asks
 import agy_state
 import phone_answer
@@ -86,6 +87,15 @@ class CardTest(unittest.TestCase):
             ask = agy_asks.read_ask(agent(None), Path(state), WINDOW)
         assert ask is not None
         self.assertEqual((ask.kind, ask.yes, ask.body), ("dialog", None, agy_asks.DIALOG_BODY))
+
+    def test_an_agy_typed_in_the_shell_says_so_on_its_card(self) -> None:
+        """What `bosun sessions` lists for an agy bosun's launch did not start (task:2026-12-21/srf21m)."""
+        started = agent_files.start_screen("agy", 41, 1_800_000_000.0, 1_800_000_001.0, outside=True)
+        assert started is not None
+        with tempfile.TemporaryDirectory() as state:
+            ask = agy_asks.read_ask(started, Path(state), WINDOW)
+        assert ask is not None
+        self.assertEqual((ask.kind, ask.yes, ask.body), ("dialog", None, agent_files.STARTED_OUTSIDE_BODY))
 
     def test_a_command_too_long_or_with_a_secret_stays_at_the_mac(self) -> None:
         for command in ("echo " + "x" * agy_asks.BODY_CHARS, REDACTED):

@@ -48,10 +48,15 @@ OWN_DIALOG = "dialog open"
 START_SCREEN = "start screen"
 START_SCREEN_SECONDS = 30  # a ready agent writes its record within a few seconds of starting
 # An agent in a window's pane that bosun's launch did not start (its own command typed in the window's shell,
-# say after it exited): it runs none of bosun's hooks and none of the window's launch settings, and an agent
-# that writes no record of its own (agy) is one bosun can neither read nor send to. `bosun sessions` stands in
-# one for it at once (start_screen's outside), from what its module's launch_settings says (by_bosun).
+# say after it exited), of one that has a record only under bosun's launch (Profile.records_only_launched,
+# agy): it runs none of bosun's hooks, and bosun can neither read it nor send to it. `bosun sessions` stands
+# in one for it at once (start_screen's outside), from what its module's launch_settings says (by_bosun).
 STARTED_OUTSIDE = "started outside bosun"
+# What the phone's card says of it, for every agent.
+STARTED_OUTSIDE_BODY = (
+    "Its agent was typed in the window's shell, not started by bosun, so bosun can neither read nor send to"
+    " it. Quit it at the Mac, then bosun refresh starts it again under bosun."
+)
 OWN_SCREENS = {
     OWN_DIALOG: "a dialog of its agent's own (a setup or consent screen only you can answer)",
     START_SCREEN: "its agent's start screen (folder trust, sign-in or first run; only you can answer it)",
@@ -474,6 +479,11 @@ class Profile:
     # asking, as the launch grants it: where `bosun delegate --attach` copies a file for them, as
     # lib/delegate_attach.py does
     reads_worktrees_folder: bool = False
+    # whether it has a record only when bosun's launch started it (its mark on the command line, agy's
+    # --log-file): one typed in a window's shell is then no window's agent, however long it runs, and `bosun
+    # sessions` lists it at STARTED_OUTSIDE (start_screen's outside). One that writes a record of its own
+    # (Claude Code, Codex) is a window's agent once it has one, and before that at its start screen.
+    records_only_launched: bool = False
 
 
 def command_line(pid: int | str) -> str:

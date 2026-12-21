@@ -2595,8 +2595,7 @@ no_session
 wait_for 30 has_windows "alpha beta gamma "
 windows="$(tmux -L "$SOCKET" list-windows -t "=smoke" -F '#{window_name}' 2>/dev/null | tr '\n' ' ')"
 check "start creates one window per session" test "$windows" = "alpha beta gamma "
-# with bosun's --remote-control, as its launch starts one (one without is an agent started outside bosun)
-tmux -L "$SOCKET" new-window -d -t "=smoke" -n at-a-screen "bash -c '(exec -a \"fake-claude --remote-control at-a-screen\" sleep 60); true'"
+tmux -L "$SOCKET" new-window -d -t "=smoke" -n at-a-screen "bash -c '(exec -a fake-claude sleep 60); true'"
 check "the watchdog sees a Claude that has no session yet" wait_for 30 bash -c '"$1" watchdog --facts | jq -e ".windows[] | select(.name == \"at-a-screen\") | .starting_pid > 0 and .agent_pid == null" >/dev/null' _ "$BOSUN"
 check "... and sessions lists it waiting at its start screen, with no session" wait_for 30 bash -c 'BOSUN_START_SCREEN_SECONDS=0.01 "$1" sessions --json | jq -e ".[] | select(.name == \"at-a-screen\") | .agent | .status == \"waiting\" and .waitingFor == \"start screen\" and .sessionId == null and .harness == \"claude\"" >/dev/null' _ "$BOSUN"
 check "... though not before it has run that long" bash -c 'BOSUN_START_SCREEN_SECONDS=3600 "$1" sessions --json | jq -e ".[] | select(.name == \"at-a-screen\") | .agent == null" >/dev/null' _ "$BOSUN"
@@ -7729,6 +7728,8 @@ FAKE
   check "... which send's list says" bash -c 'grep -Eq "^agyl +agy:outside " <<<"$1"' _ "$(al send --list)"
   check "... and send refuses, saying how it comes back under bosun" fails_with "bosun refresh agyl starts it again under bosun" al send --no-item agyl "hello"
   check "... and refresh leaves it alone, never taking it for a window with no agent" contains "$(al refresh --dry-run agyl)" "leaving it alone"
+  echo "the update's prompt" >"$WORK/agy-update-prompt"
+  check "... and an update's restart of it fails, saying why" fails_with "quit it there, then bosun refresh agyl" al refresh --dry-run --update-restart "$WORK/agy-update-prompt" agyl
   al_window agyl /exit Enter
   check "... until it is quit there" wait_for 60 al_has agyl none
   # A resume that agy turns into a fresh conversation (an id it does not have), with the marker bosun's launch sets.
