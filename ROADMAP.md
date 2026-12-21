@@ -1145,8 +1145,8 @@ waited out its 600 s.
 on 2026-12-14. On 2026-12-21 the orchestrator's screen showed its first turn (`/bosun:chores morning`) stopped on
 "Invalid API key", reading busy for about 250 s, and the sandbox's Anthropic key answers 401. `tests/sandbox.sh mac
 live|try` now checks each key with its service before a clone boots, and the check, on every agent, shows the end of
-the orchestrator's screen and the statuses it read. Open: a working key in the Keychain, then one live run to see
-the check pass again; whether the 2026-12-16 to 2026-12-20 failures were the same key is not on record.
+the orchestrator's screen and the statuses it read. With a new key stored, live agy passed whole on 2026-12-21
+(136 checks, this one among them). Whether the 2026-12-16 to 2026-12-20 failures were the same key is not on record.
 
 **In review (2026-12-15): a `bosun pr-wait` no longer holds the day's start back** (learn:2026-12-14/408ekd). From
 00:09 the orchestrator stayed on yesterday's conversation for hours only because a pr-wait ran in the background
