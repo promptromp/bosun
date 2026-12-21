@@ -369,7 +369,7 @@ real_windows() {
   local before
   echo "real windows"
   bosun start >/dev/null 2>&1
-  check "the orchestrator reaches a session" wait_for 120 idle orchestrator
+  check "the orchestrator reaches a session" orchestrator_idle 120
   check "the repo window reaches a session" wait_for 120 idle exporter
   check "the repo window runs $AGENT" test "$(repo_agent)" = "$AGENT"
   if [ "$AGENT" = "codex" ]; then codex_marks_taken_off; fi
@@ -521,6 +521,21 @@ sys.exit(1 if work else 0)
 PY
 }
 pid_of() { window "$1" pid; }
+# The orchestrator idle within <seconds>; else the end of its screen and the statuses it read meanwhile, which
+# say why (its first turn stopped on an API error, or still running), last, since check shows only the end.
+orchestrator_idle() { # <seconds>
+  local deadline=$((SECONDS + $1)) started=$SECONDS status last="-" trail=""
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    status="$(window orchestrator status)"
+    [ "$status" = "$last" ] || trail="$trail $((SECONDS - started))s:${status:-none}"
+    last="$status"
+    [ "$status" = idle ] && return 0
+    sleep 2
+  done
+  screen_of orchestrator | tail -12
+  echo "the statuses it read:$trail"
+  return 1
+}
 screen_of() { # <window>: what it shows, as notes
   tmux -L bosun capture-pane -p -t "=bosun:=$1" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -25 | cut -c1-110 | sed "s/^/  $1  /"
 }

@@ -421,33 +421,6 @@ agy_refresh_and_resume() {
   check "... and it recalls the word it was given before the restart (shown in lowercase: it was given in capitals)" wait_for 30 agy_screen_has "$(tr '[:upper:]' '[:lower:]' <<<"$CODE_WORD")"
 }
 
-# The orchestrator idle within <seconds>; else its statuses meanwhile and its screen, and how long it then took
-# to read idle (up to 10 more minutes), as facts. DIAGNOSTIC (task:2026-12-21/zx382k).
-agy_orchestrator_idle() { # <seconds>
-  local deadline=$((SECONDS + $1)) started=$SECONDS status last="" trail=""
-  while [ "$SECONDS" -lt "$deadline" ]; do
-    status="$(window orchestrator status)"
-    [ "$status" = "$last" ] || trail="$trail $((SECONDS - started))s:${status:-none}"
-    last="$status"
-    [ "$status" = idle ] && return 0
-    sleep 2
-  done
-  echo "statuses:$trail"
-  screen_of orchestrator
-  deadline=$((SECONDS + 600))
-  while [ "$SECONDS" -lt "$deadline" ]; do
-    status="$(window orchestrator status)"
-    [ "$status" = "$last" ] || trail="$trail $((SECONDS - started))s:${status:-none}"
-    last="$status"
-    [ "$status" = idle ] && break
-    sleep 5
-  done
-  fact orchestrator-statuses "$trail"
-  fact orchestrator-ledger "$(bosun ledger list 2>&1 | head -5 | tr '\n' ' ')"
-  screen_of orchestrator
-  return 1
-}
-
 agy_first_window() {
   local id
   echo "a window on agy, started by bosun's launchd job in the desktop session"
@@ -457,7 +430,7 @@ agy_first_window() {
   check "launchd runs bosun's morning job, which starts the windows" agy_kickstart
   check "... its morning run ran agy update (a line in its log)" agy_update_logged
   fact agy-update "$(grep -hE 'updated Antigravity|could not update Antigravity' "$STATE"/logs/morning-*.log | tail -1 | cut -c1-200); agy is now $(agy --version 2>&1 | head -1)"
-  check "the orchestrator reaches a session" agy_orchestrator_idle 120
+  check "the orchestrator reaches a session" orchestrator_idle 120
   check "the repo window reaches a session" wait_for 240 idle "$AGY_WINDOW"
   # 1.5.30's "Auto is now the default agent mode ... esc to dismiss" notice kept a new window's first prompt from
   # going out: what agy keeps of the notices it has shown, for the fix

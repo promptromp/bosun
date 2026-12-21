@@ -1000,7 +1000,10 @@ printf 'add-generic-password -U -a "%s" -s bosun-sandbox-gemini -w "%s"\n' "$USE
 A key only ever goes through a pipe: never a variable, an argument or the screen. In the clone it is a `0600`
 file that `apiKeyHelper` reads, or Codex's own login. What comes back through ssh has anything shaped like a
 key masked, and the clone is deleted at the end, even on failure. The clone holds no ssh key, no GitHub
-token and no shared folder of yours, and an image with a key in it is never saved.
+token and no shared folder of yours, and an image with a key in it is never saved. Before a clone boots, `live` and `try`
+ask each key's service for its list of models, which costs nothing, and stop on a key it refuses (HTTP 401 or 403)
+and say which Keychain item it is; a key whose credit ran out may still pass. Without it a refused Anthropic key
+showed only as an orchestrator that never read idle (its first turn on "Invalid API key").
 
 Tart is OpenAI's since it acquired Cirrus Labs in 2026. The repository's licence is FSL-1.1-ALv2, which
 allows internal use and becomes Apache 2.0 after two years (the licensing page on tart.run still shows the
