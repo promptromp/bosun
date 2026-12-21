@@ -154,6 +154,16 @@ class Screens161Test(unittest.TestCase):
         placeholder = "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"
         self.assertEqual(agy_state.agy_typed_text(lines), placeholder)
 
+    def test_the_live_run_on_a_key_in_the_default_colours(self) -> None:
+        # tests/sandbox.sh mac live agy, BOSUN_SANDBOX_AGY_ONLY=screens (2026-12-21): agy's default mode, as
+        # on a Gemini key (no `auto ·` in the footer, no placeholder), text typed in the default colour
+        expected = {"idle-after-turn": ("idle", ""), "typed": (None, "typed words never sent")}
+        for name, (status, typed) in expected.items():
+            with self.subTest(name):
+                capture = "\n".join(ansi(f"{name}-1.6.1"))
+                self.assertEqual(agy_state.screen_status(capture), status)
+                self.assertEqual(agy_state.agy_typed_text(capture.splitlines()), typed)
+
     def test_a_footer_with_no_colour_reads_the_box_as_before(self) -> None:
         lines = self.screen()
         lines[-1] = SGR.sub("", lines[-1])

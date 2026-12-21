@@ -856,12 +856,84 @@ agy_recording_phase() {
     agy_permissions_probe
     return 0
   fi
+  if [ "$AGY_ONLY" = screens ]; then
+    agy_screens_probe
+    return 0
+  fi
   [ "$AGY_ONLY" != phone ] || return 0
   agy_approvals
   agy_dialog
   agy_environment
   agy_facts_window
   agy_subagent_turn
+}
+
+# ---- screens (BOSUN_SANDBOX_AGY_ONLY=screens): what agy draws in its box ------------------------------------------
+# lib/agy_state.py's reader of the box rests on agy's colours: its placeholder drawn in the faint colour the footer
+# ends with, text typed in another (is_placeholder). Recorded as facts, each screen whole with its escapes: the box
+# after a turn and after a restart, text typed and never sent, the box cleared again, and a prompt pasted by bosun
+# send with whatever banner agy shows over the box (1.6.1 showed one on a Mac: "Introducing ... esc to dismiss").
+SCREEN_TYPED="typed words never sent"
+SCREEN_PASTED="AGY-SCREENS-PASTED"
+agy_screen_fact() { # <name>: the visible pane whole, with its escapes, as a fact (base64, one line)
+  echo "  fact  agy-screen-$1.ansi: $(tmux -L bosun capture-pane -e -p -t "=bosun:=$AGY_WINDOW" | base64 | tr -d '\n')"
+}
+agy_box_reads() { # <text>: bosun's reader of the window's box finds <text> in it ("" for an empty box)
+  # The installed bosun's reader: the run's copy of the tree holds only its tests. Exit 0: empty, 3: text in it.
+  local typed reader="$HOME/.local/share/bosun/lib/pane_input.py"
+  typed="$(tmux -L bosun capture-pane -e -p -t "=bosun:=$AGY_WINDOW" | python3 "$reader" typed --harness agy)"
+  case $? in
+    0 | 3) ;;
+    *)
+      echo "no box read: $typed"
+      return 1
+      ;;
+  esac
+  [ "$typed" = "$1" ] || {
+    echo "the box reads '$typed', not '$1'"
+    return 1
+  }
+}
+agy_banner_shown() { agy_screen_has "esc to dismiss"; }
+agy_send_refused_typed() { # send refuses, saying the box holds unsent text, and leaves it there
+  local out
+  out="$(BOSUN_SEND_WAIT_SECONDS=0 bosun send --no-item "$AGY_WINDOW" "Reply with just: AGY-NOT-SENT" 2>&1)" && {
+    echo "bosun send pasted onto typed text: $out"
+    return 1
+  }
+  grep -qF "unsent text" <<<"$out" || {
+    echo "it refused for another reason: $out"
+    return 1
+  }
+  agy_box_reads "$SCREEN_TYPED"
+}
+agy_screens_typed() { # text typed into the box, never sent: read as typed, then wiped with backspaces
+  tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" -l "$SCREEN_TYPED"
+  check "text typed into the box reads as typed text" wait_for 10 agy_box_reads "$SCREEN_TYPED"
+  agy_screen_fact typed
+  check "... which bosun send will not paste onto" agy_send_refused_typed
+  local _i
+  for _i in $(seq 1 ${#SCREEN_TYPED}); do tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" BSpace; done
+  check "... wiped, the box reads empty again" wait_for 10 agy_box_reads ""
+  agy_screen_fact cleared
+}
+agy_screens_probe() {
+  fact agy-version "$(agy --version </dev/null 2>&1 | sed $'s/\x1b\\[[0-9;]*m//g' | head -1)"
+  check "after a turn, the box reads empty" agy_box_reads ""
+  agy_screen_fact after-turn
+  fact placeholder-after-turn "$(agy_screen_has "Auto mode:" && echo shown || echo 'not shown')"
+  agy_screens_typed
+  check "a restarted window comes back, idle" agy_restart "$AGY_WINDOW"
+  check "... its box reads empty" wait_for 20 agy_box_reads ""
+  agy_screen_fact restarted
+  fact placeholder-restarted "$(agy_screen_has "Auto mode:" && echo shown || echo 'not shown')"
+  fact banner "$(agy_banner_shown && echo 'shown over the box' || echo 'not shown')"
+  check "a prompt pasted by bosun send runs, banner or not" agy_ask "Reply with just: $SCREEN_PASTED" 180
+  agy_note_seen
+  check "... and its reply is on the screen" wait_for 30 agy_screen_has "$SCREEN_PASTED"
+  agy_screen_fact after-paste
+  fact banner-after-paste "$(agy_banner_shown && echo 'still shown' || echo gone)"
+  fact placeholder-after-paste "$(agy_screen_has "Auto mode:" && echo shown || echo 'not shown')"
 }
 
 # ---- git-local (lib/relaxed.py): a bundle into the conversation's scratch folder, as a window wrote one ---------

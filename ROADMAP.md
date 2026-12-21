@@ -1236,8 +1236,10 @@ no unsent text.** 1.6.1 draws in true colour, and in the Solarized dark scheme i
 ...") is no grey, so `send` and `delegate --update` refused an idle window for unsent text. The box now holds only
 the placeholder when all its text is in the colour that ends the footer and the footer shows its hint, in any colour
 scheme; the banner 1.6.1 shows above the box changes nothing in the reading ([Antigravity](docs/design/antigravity.md)).
-Open, for a hand run of `tests/sandbox.sh mac live agy` on 1.6.1: how it colours text typed into the box, whether
-the placeholder comes back after a turn, and whether a paste and Enter with the banner up reach the box.
+The live run on a key (`BOSUN_SANDBOX_AGY_ONLY=screens`) showed typed text in the default colour, which `send` will
+not paste onto, and a pasted prompt run; on a key agy runs in its default mode, with no placeholder and no banner.
+Open, for a signed-in run (a person signs in): the Auto mode placeholder after a turn, and a paste and Enter with
+the banner up.
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
