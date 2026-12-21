@@ -430,7 +430,7 @@ agy_first_window() {
   check "launchd runs bosun's morning job, which starts the windows" agy_kickstart
   check "... its morning run ran agy update (a line in its log)" agy_update_logged
   fact agy-update "$(grep -hE 'updated Antigravity|could not update Antigravity' "$STATE"/logs/morning-*.log | tail -1 | cut -c1-200); agy is now $(agy --version 2>&1 | head -1)"
-  check "the orchestrator reaches a session" wait_for 120 idle orchestrator
+  check "the orchestrator reaches a session" orchestrator_idle 120
   check "the repo window reaches a session" wait_for 240 idle "$AGY_WINDOW"
   # 1.5.30's "Auto is now the default agent mode ... esc to dismiss" notice kept a new window's first prompt from
   # going out: what agy keeps of the notices it has shown, for the fix

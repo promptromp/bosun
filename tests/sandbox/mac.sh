@@ -642,6 +642,29 @@ need_key() { # <Keychain item>: without -w, this asks whether it is there and no
     die "no key in your Keychain as $1. How to store one: docs/development.md"
 }
 
+# A key the Keychain holds that its service refuses (revoked, its credit gone) would fail a paid run late and
+# only by what it leads to: the orchestrator's first turn reads busy for minutes on "Invalid API key". One read
+# of the service's model list, which costs nothing, says so before a VM boots. The key goes through a pipe as a
+# header (curl -H @-), and only the HTTP status comes back; with no answer at all, the run goes on.
+key_accepted() { # <Keychain item> <header up to the key> <URL>
+  local code
+  code="$(security find-generic-password -s "$1" -w | sed "s/^/$2/" |
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H @- -H 'anthropic-version: 2023-06-01' "$3" 2>/dev/null)" ||
+    true
+  case "$code" in
+    2??) ;;
+    401 | 403) die "the key in your Keychain as $1 is refused (HTTP $code): store a working one (docs/development.md)" ;;
+    *) say "could not check the key in your Keychain as $1 (HTTP ${code:-none}): going on" ;;
+  esac
+}
+
+keys_accepted() { # <agent>: the keys the run will use
+  key_accepted "$ANTHROPIC_ITEM" 'x-api-key: ' https://api.anthropic.com/v1/models
+  [ "$1" != "codex" ] || key_accepted "$OPENAI_ITEM" 'Authorization: Bearer ' https://api.openai.com/v1/models
+  [ "$1" != "agy" ] || ! agy_on_key ||
+    key_accepted "$GEMINI_ITEM" 'x-goog-api-key: ' https://generativelanguage.googleapis.com/v1beta/models
+}
+
 # A key only ever goes through a pipe, so it is never in a variable, an argument or a screen, and goes into
 # a file only the VM's user can read: what apiKeyHelper reads, or Codex's own login. Anything coming back
 # that looks like a key is masked.
@@ -718,6 +741,7 @@ live() { # [claude|codex|agy]
   fi
   need_key "$ANTHROPIC_ITEM"
   [ "$agent" = "codex" ] && need_key "$OPENAI_ITEM"
+  keys_accepted "$agent"
   prepare_clone "$DEV_MAC"
   say "booting a clone of $DEV_MAC, for real $agent"
   boot_for "$agent"
@@ -829,6 +853,7 @@ try() { # [--from release|checkout] [--run <script>] [claude|codex]
   case "$from" in release | checkout) ;; *) die "--from takes release or checkout" ;; esac
   need_key "$ANTHROPIC_ITEM"
   [ "$agent" = "codex" ] && need_key "$OPENAI_ITEM"
+  keys_accepted "$agent"
   repo="$(releases_repo)" || exit 1
   if [ -n "$script" ]; then clone_for_a_person --no-graphics; else clone_for_a_person; fi
   in_vm_masked prepare "$agent" || die "preparing it failed"
