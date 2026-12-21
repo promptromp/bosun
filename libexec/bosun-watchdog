@@ -111,7 +111,8 @@ collect_facts() {
       windows: [$windows | split("\n")[] | select(length > 0) | split("\t")
         | {name: .[0], agent_pid: ((.[1] // "") | if . == "" then null else tonumber end),
            starting_pid: ((.[2] // "") | if . == "" then null else tonumber end),
-           launching_pid: ((.[3] // "") | if . == "" then null else tonumber end)}],
+           launching_pid: ((.[3] // "") | if . == "" then null else tonumber end),
+           outside_pid: ((.[4] // "") | if . == "" then null else tonumber end)}],
       checkin_window: $checkin_window,
       checkin_loop: $checkin_loop,
       morning_job: ($job | split("\t") | {state: .[0], last_exit_code: .[1]}),

@@ -141,6 +141,13 @@ sandbox.
     run given bosun's log-file name would read as that window. `BOSUN_WINDOW=<window>` is in `agy`'s environment too, which reaches
     every hook (`agy` passes its environment through): that is for the hooks, never read from the process. The
     launch writes the window's tmux pane and server socket into the window's status file.
+  - An `agy` without the marker in a window's pane (one typed in its shell after `agy` exited, as on 2026-12-21:
+    `agy --conversation=<id>`, which resumed the window's conversation) is no window's agent: it runs none of
+    bosun's hooks (no `BOSUN_HOOK_CMD` in its environment), so its status file stays where the last launch left it,
+    and with `permissions: skip` gone it stops at its own dialogs. bosun says what it is rather than adopt it:
+    `bosun sessions` lists it at `started outside bosun` (`agent_files.STARTED_OUTSIDE`, from the module's
+    `launch_settings`), `send --list` as `agy:outside`, `send` refuses it, `refresh` leaves it alone, and the
+    watchdog says to quit it there and run `bosun refresh <window>`.
   - Model and effort: `agy models` lists names with the effort in them (`gemini-3.8-flash-low`). bosun passes
     the base name and `--effort`, and an effort above `high` as `high`: `xhigh` silently switched a model to
     another. `/model` is never pasted into a window, since `agy` saves it for every later session, as Claude

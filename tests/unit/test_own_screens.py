@@ -84,10 +84,28 @@ class StartScreenTest(unittest.TestCase):
         self.assertEqual(shown["statusUpdatedAt"], int(STARTED * 1000))
         self.assertTrue(agent_files.at_own_dialog(shown))
 
+    def test_an_agent_bosun_did_not_start_is_one_at_once(self) -> None:
+        """An agent typed in a window's shell (task:2026-12-21/srf21m): no settling makes it bosun's."""
+        shown = agent_files.start_screen("agy", 41, STARTED, STARTED + 1, outside=True)
+        assert shown is not None
+        self.assertEqual((shown["status"], shown["waitingFor"]), ("waiting", agent_files.STARTED_OUTSIDE))
+        self.assertEqual(shown["statusUpdatedAt"], int(STARTED * 1000))
+        self.assertTrue(agent_files.at_own_dialog(shown))
+        self.assertIn("bosun refresh", agent_files.waits_at(shown))
+        # One that has gone (its start unknown) is none.
+        self.assertIsNone(agent_files.start_screen("agy", 41, None, STARTED + 1, outside=True))
+
     def test_an_unknown_start_is_no_wait(self) -> None:
         self.assertIsNone(agent_files.start_screen("claude", 41, None, STARTED))
 
     def test_the_command(self) -> None:
+        by_bosun = mock.patch.object(
+            agent_state.AGENTS["claude"],
+            "launch_settings",
+            return_value=agent_files.LaunchSettings(None, None, True),
+        )
+        by_bosun.start()
+        self.addCleanup(by_bosun.stop)
         with (
             mock.patch.object(agent_files, "process_start", return_value=STARTED),
             mock.patch("agent_state.time.time", return_value=STARTED + 60),
@@ -103,6 +121,17 @@ class StartScreenTest(unittest.TestCase):
         with mock.patch("builtins.print"):
             self.assertEqual(agent_state.main(["starting", "nope", "41"]), agent_files.USAGE)
             self.assertEqual(agent_state.main(["starting", "claude", "x"]), agent_files.USAGE)
+
+    def test_the_command_names_an_agent_bosun_did_not_start(self) -> None:
+        outside = agent_files.LaunchSettings(None, None, False)
+        with (
+            mock.patch.object(agent_state.AGENTS["agy"], "launch_settings", return_value=outside),
+            mock.patch.object(agent_files, "process_start", return_value=STARTED),
+            mock.patch("agent_state.time.time", return_value=STARTED + 5),
+            mock.patch("builtins.print") as printed,
+        ):
+            self.assertEqual(agent_state.main(["starting", "agy", "41"]), 0)
+        self.assertIn('"waitingFor": "started outside bosun"', printed.call_args.args[0])
 
 
 if __name__ == "__main__":

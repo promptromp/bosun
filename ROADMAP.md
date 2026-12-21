@@ -1249,6 +1249,15 @@ not paste onto, and a pasted prompt run; on a key agy runs in its default mode, 
 Open, for a signed-in run (a person signs in): the Auto mode placeholder after a turn, and a paste and Enter with
 the banner up.
 
+**Done (2026-12-21): an agent typed in a window's shell reads as one started outside bosun, not as no agent.** agy
+1.6.1 exited in a window and was started again there by hand (`agy --conversation=<id>`), with none of bosun's launch
+mark, hooks or settings: `send --list` said `no-agent`, `send` and `delegate --update` refused "not running an
+agent", `refresh` would have counted a failed relaunch, and the watchdog guessed at a trust screen. Such an agent is
+now `started outside bosun` in `bosun sessions` (from each module's `launch_settings`), `agy:outside` in `send
+--list`, and `send`, `refresh` and the watchdog each say to quit it there and run `bosun refresh <window>`
+([Antigravity](docs/design/antigravity.md)). bosun still never adopts it. Open: why agy 1.6.1 exited at 10:21 that
+day (its log says only "CLI program exited").
+
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
 its sessions in the Impact stats and the learning digest (`Harness` in `lib/learn_digest.py`); a real GitHub

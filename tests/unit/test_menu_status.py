@@ -732,7 +732,7 @@ class AttentionTestCase(unittest.TestCase):
         )
 
     def test_a_window_at_its_agents_own_screen_is_named_as_such(self) -> None:
-        for waiting_for in (agent_files.OWN_DIALOG, agent_files.START_SCREEN):
+        for waiting_for in (agent_files.OWN_DIALOG, agent_files.START_SCREEN, agent_files.STARTED_OUTSIDE):
             with self.subTest(waiting_for=waiting_for):
                 exporter = window("exporter", "waiting")
                 exporter["agent"]["waitingFor"] = waiting_for

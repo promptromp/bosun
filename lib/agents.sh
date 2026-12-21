@@ -221,6 +221,18 @@ agent_pid_starting() {                          # <pane_pid>
   return 1
 }
 
+# The pid of window <window>'s agent under its pane <pane_pid> when bosun's launch did not start it: its own
+# command typed in the window's shell, say after it exited (agent_files.STARTED_OUTSIDE). An agent with no
+# record of its own then (agy) is one agent_pid_under misses, though it runs: nothing may take the pane for
+# an empty one, nor paste into an agent that runs none of bosun's hooks.
+agent_pid_outside() { # <pane_pid> <window>
+  local pid
+  pid="$(agent_pid_starting "$1")" || return 1
+  agent_state starting "$(window_harness "$2")" "$pid" |
+    jq -e '.waitingFor == "started outside bosun"' >/dev/null || return 1
+  echo "$pid"
+}
+
 # The pane's process, while it is still the shell build_launch_command starts (`<shell> -lic '<bosun> launch
 # <window> ; exec <shell> -l'`): your startup files have not finished, or bosun's launch has not started its
 # agent. Once the launch ends, however it ends, the shell becomes `<shell> -l` and this says nothing; the
@@ -233,19 +245,22 @@ launch_shell_waiting() { # <pane_pid>
 }
 
 # One line per window of the session: its name, the pid of the agent with a session in it, if any, the pid of
-# one that has none yet, and, with no agent at all, the pid of the shell that has not got as far as starting one.
+# one that has none yet, and, with no agent at all, the pid of the shell that has not got as far as starting one;
+# last, the agent's pid again when bosun's launch did not start it (agent_pid_outside).
 window_agent_facts() {
-  local name pane_pid pid starting launching
+  local name pane_pid pid starting launching outside
   need_profiles # once, before the substitutions below
   tmux_cmd list-windows -t "=$BOSUN_SESSION_NAME" -F '#{window_name}	#{pane_pid}' 2>/dev/null |
     while IFS=$'\t' read -r name pane_pid; do
       starting=""
       launching=""
+      outside=""
       pid="$(agent_pid_under "$pane_pid")" || {
         pid=""
         starting="$(agent_pid_starting "$pane_pid")" || launching="$(launch_shell_waiting "$pane_pid")"
+        [ -z "$starting" ] || outside="$(agent_pid_outside "$pane_pid" "$name")" || outside=""
       }
-      printf '%s\t%s\t%s\t%s\n' "$name" "$pid" "$starting" "$launching"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$pid" "$starting" "$launching" "$outside"
     done
 }
 
