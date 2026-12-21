@@ -117,7 +117,11 @@ The screen:
     `esc to cancel` when a turn runs (already when PreInvocation runs). 1.5.13 draws the idle hint, and a
     placeholder in the empty box of a session that has had no prompt yet ("Auto mode: edits & safe commands
     auto-approved (shift+tab to cycle)"), in a 256-colour grey (246): the placeholder is no typed text, and
-    the footer is read with its escapes taken off. The mode starts the model part (`auto · ...`). Text in the
+    the footer is read with its escapes taken off. 1.6.1 draws in true colour, and in the Solarized dark
+    scheme its faint (the placeholder, the hint, the model part) is 131;148;150, no grey: the box holds only
+    the placeholder when all its text is in the colour that ends the footer (`is_placeholder`). 1.6.1 showed
+    it with a conversation's history above, under a banner over the box's rule ("Introducing ... esc to
+    dismiss"), which the box's reading passes by. The mode starts the model part (`auto · ...`). Text in the
     box blanks the hint. A background task adds `task(s)` and `/tasks` to the idle footer (`· 1 task(s) ·
     /tasks`), and a message queued with a turn running changes it to `Press up to edit queued messages`. The
     model name, drawn faint, ends the line.
@@ -183,7 +187,7 @@ from agent_files import (
     showable,
     write_atomically,
 )
-from screen_text import NBSP, OTHER_ESCAPES, SGR, is_rule, visible
+from screen_text import NBSP, OTHER_ESCAPES, SGR, foreground_runs, is_rule, visible
 
 
 HARNESS = "agy"
@@ -247,24 +251,38 @@ BOX_INDENT = "  "  # what the lines of a box under its first line are indented b
 # ---- the screen --------------------------------------------------------------------------------
 
 
-def agy_box(lines: list[str]) -> list[str] | None:
-    """The lines of agy's box: from the last line with the mark under a rule down to the next rule, which has
-    a footer or a task line right under it. None if there is none: a dialog's choices also have the mark,
-    and a rule above them, but its rule has a blank line under it (the trust screen has no rule at all)."""
+def agy_box(lines: list[str]) -> tuple[list[str], str] | None:
+    """The lines of agy's box, from the last line with the mark under a rule down to the next rule, which has
+    a footer or a task line right under it, and that line. None if there is none: a dialog's choices also have
+    the mark, and a rule above them, but its rule has a blank line under it (the trust screen has no rule at
+    all)."""
     for start in range(len(lines) - 1, 0, -1):
         if SGR.sub("", lines[start]).lstrip().startswith(AGY_MARK) and is_rule(lines[start - 1]):
             end = next((i for i in range(start + 1, len(lines)) if is_rule(lines[i])), None)
             if end is None or end + 1 >= len(lines) or not lines[end + 1].strip():
                 return None
-            return lines[start:end]
+            return lines[start:end], lines[end + 1]
     return None
+
+
+def is_placeholder(box: list[str], footer: str) -> bool:
+    """Whether all the box holds is agy's placeholder: its text drawn in the colour that ends the footer (the
+    model part, faint in every colour scheme seen), which is not the terminal's default. 1.6.1 draws in true
+    colour, where Solarized's faint grey is no grey (131;148;150), so visible() keeps it."""
+    tail = foreground_runs(footer)
+    faint = tail[-1][0] if tail else ()
+    runs = [run for line in box for run in foreground_runs(line.replace(AGY_MARK, " ", 1))]
+    return bool(faint) and bool(runs) and all(colour == faint for colour, _ in runs)
 
 
 def agy_typed_text(lines: list[str]) -> str | None:
     """The text in agy's box, if this screen has one."""
-    box = agy_box(lines)
-    if box is None:
+    found = agy_box(lines)
+    if found is None:
         return None
+    box, footer = found
+    if is_placeholder(box, footer):
+        return ""
     first, *rest = (visible(line).replace(NBSP, " ") for line in box)
     first = first.lstrip().removeprefix(AGY_MARK).removeprefix(" ")
     return "\n".join([first, *(text.removeprefix(BOX_INDENT) for text in rest)]).strip()

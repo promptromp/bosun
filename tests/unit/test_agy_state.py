@@ -115,6 +115,46 @@ class Screens1513Test(unittest.TestCase):
                 self.assertEqual(agy_state.agy_typed_text(capture.splitlines()), typed)
 
 
+class Screens161Test(unittest.TestCase):
+    """agy 1.6.1's empty box (2026-12-21, a real window in the Solarized dark scheme, its last rows only): it
+    draws in true colour, its placeholder and footer in Solarized's faint 131;148;150, which is no grey,
+    under a banner ("Introducing ... esc to dismiss") above the box's rule."""
+
+    FAINT = "\x1b[38;2;131;148;150m"
+
+    def screen(self) -> list[str]:
+        return ansi("idle-1.6.1")
+
+    def test_the_placeholder_is_no_typed_text_and_the_banner_changes_nothing(self) -> None:
+        capture = "\n".join(self.screen())
+        self.assertEqual(agy_state.agy_typed_text(self.screen()), "")
+        self.assertEqual(agy_state.screen_status(capture), "idle")
+        self.assertFalse(agy_state.agy_question(capture))
+
+    def test_in_another_colour_scheme_too(self) -> None:
+        other = [line.replace(self.FAINT, "\x1b[38;2;101;123;131m") for line in self.screen()]
+        self.assertEqual(agy_state.agy_typed_text(other), "")
+
+    def with_box(self, box: str) -> list[str]:
+        lines = self.screen()
+        index = next(i for i, line in enumerate(lines) if "Auto mode" in line)
+        return [*lines[:index], box, *lines[index + 1 :]]
+
+    def test_text_in_another_colour_is_typed_text(self) -> None:
+        mark = "\x1b[38;2;38;139;210m>\x1b[39m "
+        for box in (f"{mark}fix the build", f"{mark}\x1b[38;2;238;232;213mfix the build\x1b[39m"):
+            with self.subTest(box):
+                self.assertEqual(agy_state.agy_typed_text(self.with_box(box)), "fix the build")
+        mixed = f"{mark}{self.FAINT}Auto mode\x1b[39m and more"
+        self.assertEqual(agy_state.agy_typed_text(self.with_box(mixed)), "Auto mode and more")
+
+    def test_a_footer_with_no_colour_reads_the_box_as_before(self) -> None:
+        lines = self.screen()
+        lines[-1] = SGR.sub("", lines[-1])
+        placeholder = "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"
+        self.assertEqual(agy_state.agy_typed_text(lines), placeholder)
+
+
 class ScreenStatusTest(unittest.TestCase):
     def test_each_capture(self) -> None:
         expected = {

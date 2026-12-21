@@ -73,6 +73,41 @@ def visible(line: str) -> str:
     return "".join(kept)
 
 
+def foreground_after(params: list[int], colour: tuple[int, ...]) -> tuple[int, ...]:
+    """The foreground after an SGR sequence with <params>: its colour's parameters (38;5;n, 38;2;r;g;b or
+    one code), () for the terminal's default."""
+    i = 0
+    while i < len(params):
+        code = params[i]
+        if code == FG_EXTENDED:
+            _, used = extended_faint(params[i + 1 :])
+            colour = tuple(params[i : i + 1 + used]) if used else colour
+            i += used
+        elif code in (RESET, FG_DEFAULT):
+            colour = ()
+        elif code in FG_COLOURS or code == FG_BRIGHT_BLACK:
+            colour = (code,)
+        i += 1
+    return colour
+
+
+def foreground_runs(line: str) -> list[tuple[tuple[int, ...], str]]:
+    """The text of <line> in runs, each with the foreground it is drawn in (foreground_after's), escape
+    sequences taken off; runs of spaces only left out."""
+    line = OTHER_ESCAPES.sub("", line)
+    runs: list[tuple[tuple[int, ...], str]] = []
+    colour: tuple[int, ...] = ()
+    pos = 0
+    for match in [*SGR.finditer(line), None]:
+        text = line[pos : match.start() if match else len(line)]
+        if text.strip():
+            runs.append((colour, text))
+        if match:
+            colour = foreground_after([int(p) for p in match.group(1).split(";") if p] or [RESET], colour)
+            pos = match.end()
+    return runs
+
+
 def is_rule(line: str) -> bool:
     text = SGR.sub("", line).strip()
     return text.startswith(RULE_CHAR * MIN_RULE_LENGTH)
