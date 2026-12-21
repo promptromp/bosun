@@ -295,6 +295,21 @@ class CodexQuestionTest(unittest.TestCase):
         self.assertFalse(CODEX_SCREEN.question(said))
 
 
+class ForegroundRunsTest(unittest.TestCase):
+    def test_each_run_with_its_foreground(self) -> None:
+        line = "\x1b[38;2;1;2;3m> \x1b[39mtyped \x1b[38;5;246mgrey\x1b[0m \x1b[1;32mgreen\x1b[90mdark"
+        runs = [((38, 2, 1, 2, 3), "> "), ((), "typed "), ((38, 5, 246), "grey"), ((32,), "green")]
+        self.assertEqual(screen_text.foreground_runs(line), [*runs, ((90,), "dark")])
+
+    def test_spaces_and_bold_keep_the_colour_and_are_no_run(self) -> None:
+        line = "\x1b[38;2;9;9;9m   \x1b[1mbold\x1b[22m  \x1b[0m   "
+        self.assertEqual(screen_text.foreground_runs(line), [((38, 2, 9, 9, 9), "bold")])
+
+    def test_an_unreadable_extended_colour_keeps_the_last(self) -> None:
+        runs = screen_text.foreground_runs("\x1b[31mred\x1b[38mstill")
+        self.assertEqual(runs, [((31,), "red"), ((31,), "still")])
+
+
 class MainTest(unittest.TestCase):
     def run_main(self, command: str, capture: str, *harness: str) -> tuple[int, str]:
         out = io.StringIO()

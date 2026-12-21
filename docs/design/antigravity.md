@@ -362,7 +362,17 @@ sandbox.
   when the log folder has a space in it: the adapter finds a window by the one-word path after `--log-file` in
   its command line.
 - **Reading its screen.** Readers for `pane_input`, from the run's captures. The box is the line starting with
-  `>` between two grey rules, and text in it blanks the footer's hint. A question is a dialog ("↑/↓ Navigate",
+  `>` between two grey rules, and text in it blanks the footer's hint. The empty box's placeholder ("Auto mode:
+  edits & safe commands auto-approved (shift+tab to cycle)") is drawn faint, as are the footer's hint and the
+  model part that ends the footer. 1.5.13 drew them in a 256-colour grey, which the shared reader drops; 1.6.1
+  draws in true colour, where the faint of the owner's Solarized dark scheme is no grey (131;148;150), so `bosun
+  send` read the placeholder as unsent text and refused (2026-12-21, with a conversation's history above the box).
+  The box therefore holds only the placeholder when all its text is drawn in the colour that ends the footer, not
+  the terminal's default, whatever the scheme, and the footer shows its hint (`? for shortcuts` or `esc to
+  cancel`, which text in the box blanks); text in any other colour is typed text, and a capture with no colours
+  is read as before. How 1.6.1 colours text typed into the box is not yet seen live (its history draws sent
+  prompts in the default colour, as 1.5.13 drew typed text). A banner 1.6.1 shows above the box's rule ("Introducing ... esc to dismiss") changes
+  nothing in this reading (`tests/fixtures/agy/screens/idle-1.6.1.ansi`). A question is a dialog ("↑/↓ Navigate",
   whose footer also says "esc to cancel", so it is checked before busy), the trust screen ("Do you trust the
   contents of this project?") or the sign-in screen ("You are currently not signed in"). `bosun send` refuses a
   window at a question, as for Codex. One Enter submits a paste; a paste while busy is queued by `agy` and sent
