@@ -1231,6 +1231,14 @@ Open: what the Command Center and a side chat say at their foot (until then `sen
 them, but beside the default mode's question panel, which keeps the keys while open: there the phone answers
 unless the pane beside it names keys of its own).
 
+**Done (2026-12-21), from a real agy 1.6.1 window, read only, and against the stand-in: agy 1.6.1's placeholder is
+no unsent text.** 1.6.1 draws in true colour, and in the Solarized dark scheme its faint placeholder ("Auto mode:
+...") is no grey, so `send` and `delegate --update` refused an idle window for unsent text. The box now holds only
+the placeholder when all its text is in the colour that ends the footer and the footer shows its hint, in any colour
+scheme; the banner 1.6.1 shows above the box changes nothing in the reading ([Antigravity](docs/design/antigravity.md)).
+Open, for a hand run of `tests/sandbox.sh mac live agy` on 1.6.1: how it colours text typed into the box, whether
+the placeholder comes back after a turn, and whether a paste and Enter with the banner up reach the box.
+
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
 its sessions in the Impact stats and the learning digest (`Harness` in `lib/learn_digest.py`); a real GitHub

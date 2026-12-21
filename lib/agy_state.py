@@ -245,6 +245,7 @@ AGY_QUESTIONS = (
 )
 IDLE_HINT = "? for shortcuts"  # the footer's start when nothing runs
 TASK_HINT = "task(s)"  # in the idle footer while a background task runs
+BUSY_HINT = "esc to cancel"  # the footer's start while a turn runs, also at a dialog
 BOX_INDENT = "  "  # what the lines of a box under its first line are indented by
 
 
@@ -267,8 +268,11 @@ def agy_box(lines: list[str]) -> tuple[list[str], str] | None:
 
 def is_placeholder(box: list[str], footer: str) -> bool:
     """Whether all the box holds is agy's placeholder: its text drawn in the colour that ends the footer (the
-    model part, faint in every colour scheme seen), which is not the terminal's default. 1.6.1 draws in true
-    colour, where Solarized's faint grey is no grey (131;148;150), so visible() keeps it."""
+    model part, faint in every colour scheme seen), which is not the terminal's default, with the footer's
+    hint shown (text in the box blanks it). 1.6.1 draws in true colour, where Solarized's faint grey is no
+    grey (131;148;150), so visible() keeps it."""
+    if not plain_text(footer).lstrip().startswith((IDLE_HINT, BUSY_HINT)):
+        return False
     tail = foreground_runs(footer)
     faint = tail[-1][0] if tail else ()
     runs = [run for line in box for run in foreground_runs(line.replace(AGY_MARK, " ", 1))]

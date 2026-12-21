@@ -368,8 +368,10 @@ sandbox.
   draws in true colour, where the faint of the owner's Solarized dark scheme is no grey (131;148;150), so `bosun
   send` read the placeholder as unsent text and refused (2026-12-21, with a conversation's history above the box).
   The box therefore holds only the placeholder when all its text is drawn in the colour that ends the footer, not
-  the terminal's default, whatever the scheme; text in any other colour is typed text, and a capture with no
-  colours is read as before. A banner 1.6.1 shows above the box's rule ("Introducing ... esc to dismiss") changes
+  the terminal's default, whatever the scheme, and the footer shows its hint (`? for shortcuts` or `esc to
+  cancel`, which text in the box blanks); text in any other colour is typed text, and a capture with no colours
+  is read as before. How 1.6.1 colours text typed into the box is not yet seen live (its history draws sent
+  prompts in the default colour, as 1.5.13 drew typed text). A banner 1.6.1 shows above the box's rule ("Introducing ... esc to dismiss") changes
   nothing in this reading (`tests/fixtures/agy/screens/idle-1.6.1.ansi`). A question is a dialog ("↑/↓ Navigate",
   whose footer also says "esc to cancel", so it is checked before busy), the trust screen ("Do you trust the
   contents of this project?") or the sign-in screen ("You are currently not signed in"). `bosun send` refuses a

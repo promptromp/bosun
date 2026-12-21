@@ -148,6 +148,12 @@ class Screens161Test(unittest.TestCase):
         mixed = f"{mark}{self.FAINT}Auto mode\x1b[39m and more"
         self.assertEqual(agy_state.agy_typed_text(self.with_box(mixed)), "Auto mode and more")
 
+    def test_faint_text_with_the_hint_blanked_is_typed_text(self) -> None:
+        lines = self.screen()
+        lines[-1] = lines[-1].replace("? for shortcuts", " " * 15)
+        placeholder = "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"
+        self.assertEqual(agy_state.agy_typed_text(lines), placeholder)
+
     def test_a_footer_with_no_colour_reads_the_box_as_before(self) -> None:
         lines = self.screen()
         lines[-1] = SGR.sub("", lines[-1])
