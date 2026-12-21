@@ -370,8 +370,12 @@ sandbox.
   The box therefore holds only the placeholder when all its text is drawn in the colour that ends the footer, not
   the terminal's default, whatever the scheme, and the footer shows its hint (`? for shortcuts` or `esc to
   cancel`, which text in the box blanks); text in any other colour is typed text, and a capture with no colours
-  is read as before. How 1.6.1 colours text typed into the box is not yet seen live (its history draws sent
-  prompts in the default colour, as 1.5.13 drew typed text). A banner 1.6.1 shows above the box's rule ("Introducing ... esc to dismiss") changes
+  is read as before. The live run of 2026-12-21 (`BOSUN_SANDBOX_AGY_ONLY=screens`, 1.6.1 on a Gemini key, the
+  default colours) showed text typed into the box in the terminal's default colour, with the hint blanked, and
+  `bosun send` refusing to paste onto it; a pasted prompt ran. On a key `agy` runs in its default mode (no `auto ·`
+  in the footer), and there it drew no placeholder at all, after a turn, a restart or a paste, and no banner: the
+  placeholder names Auto mode, and the banner over the box and a paste under it are seen only in a signed-in
+  window (`tests/fixtures/agy/screens/*-1.6.1.ansi`). A banner 1.6.1 shows above the box's rule ("Introducing ... esc to dismiss") changes
   nothing in this reading (`tests/fixtures/agy/screens/idle-1.6.1.ansi`). A question is a dialog ("↑/↓ Navigate",
   whose footer also says "esc to cancel", so it is checked before busy), the trust screen ("Do you trust the
   contents of this project?") or the sign-in screen ("You are currently not signed in"). `bosun send` refuses a

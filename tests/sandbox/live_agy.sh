@@ -879,8 +879,16 @@ agy_screen_fact() { # <name>: the visible pane whole, with its escapes, as a fac
   echo "  fact  agy-screen-$1.ansi: $(tmux -L bosun capture-pane -e -p -t "=bosun:=$AGY_WINDOW" | base64 | tr -d '\n')"
 }
 agy_box_reads() { # <text>: bosun's reader of the window's box finds <text> in it ("" for an empty box)
-  local typed
-  typed="$(tmux -L bosun capture-pane -e -p -t "=bosun:=$AGY_WINDOW" | python3 "$ROOT/lib/pane_input.py" typed --harness agy)"
+  # The installed bosun's reader: the run's copy of the tree holds only its tests. Exit 0: empty, 3: text in it.
+  local typed reader="$HOME/.local/share/bosun/lib/pane_input.py"
+  typed="$(tmux -L bosun capture-pane -e -p -t "=bosun:=$AGY_WINDOW" | python3 "$reader" typed --harness agy)"
+  case $? in
+    0 | 3) ;;
+    *)
+      echo "no box read: $typed"
+      return 1
+      ;;
+  esac
   [ "$typed" = "$1" ] || {
     echo "the box reads '$typed', not '$1'"
     return 1
