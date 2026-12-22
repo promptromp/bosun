@@ -4336,6 +4336,74 @@ lose_server
 check "a hook for a window whose session is gone changes nothing" bash -c '"$1" hook window-closed --socket "$2" --session smoke --window alpha; jq -e ".open == false" "$3/alpha.json" >/dev/null' _ "$BOSUN" "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCKET" "$BOSUN_STATE_DIR/launches/smoke"
 check "... and one missing its arguments exits 0, an ERROR in the hook log" bash -c '"$1" hook window-closed --socket x && grep -q "ERROR: bosun hook window-closed needs" "$2"/hook-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
 
+section agent-exit "an agent exits: its time and status in the window and the lists, and how it is started again" needs folder-trust covers 'lib/agent_exit.py,lib/launch_record.py,libexec/bosun-hook,libexec/bosun-launch,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-status,libexec/bosun-phone,libexec/bosun-trust,lib/menu_status.py,lib/phone_live.py,lib/phone_report.py'
+no_session
+cat >"$WORK/leaving-claude" <<'FAKE'
+#!/bin/bash
+# An agent that leaves when its line says so: "leave <status>".
+if [ "$1" = "--version" ]; then echo "2.0.0 (Claude Code)"; exit 0; fi
+printf '{"pid":%d,"status":"idle","version":"2.0.0","statusUpdatedAt":%d}' $$ "$(date +%s)000" >"$HOME/.claude/sessions/$$.json"
+while read -r word status; do [ "$word" = leave ] && exit "$status"; done
+FAKE
+chmod +x "$WORK/leaving-claude"
+LEAVING=(env BOSUN_LAUNCH_DRY_RUN=0 BOSUN_RESTART_MIN_IDLE_SECONDS=0 BOSUN_START_TIMEOUT=120 BOSUN_CLAUDE_BIN="$WORK/leaving-claude")
+exit_file() { echo "$BOSUN_STATE_DIR/launches/smoke/$1.exit"; }
+agent_of() { # <window>: the pid of the agent now in it
+  "$BOSUN" sessions --json | jq -er --arg w "$1" '.[] | select(.name == $w) | .agent.pid // empty'
+}
+exit_says() { jq -e "$2" "$(exit_file "$1")" >/dev/null 2>&1; } # <window> <jq test>
+window_shows() { tmux -L "$SOCKET" capture-pane -p -J -S - -t "=smoke:=$1" | grep -qF -- "$2"; }
+type_in() { tmux -L "$SOCKET" send-keys -t "=smoke:=$1" "$2" Enter; } # <window> <line>
+"$BOSUN" trust --any "$REPO_A" >/dev/null
+"$BOSUN" trust --any "$REPO_B" >/dev/null
+"${LEAVING[@]}" "$BOSUN" start >/dev/null 2>&1
+check "a window's agent runs, marked as started" wait_for 60 agent_of alpha
+check "... with no exit on record" exit_says alpha 'has("pid") and (has("at") | not)'
+alpha_was="$(agent_of alpha)"
+type_in alpha "leave 3"
+check "an agent that leaves is recorded with its status" wait_for 60 exit_says alpha '.status == 3 and has("at")'
+check "... and the window says when, and how to start it again" wait_for 60 window_shows alpha "(status 3). To start it again under bosun: bosun refresh alpha"
+check "... its shell still there" wait_for 60 launch_ended alpha
+check "... and nothing started it again" bash -c '! "$1" sessions --json | jq -e ".[] | select(.name == \"alpha\") | .agent.pid" >/dev/null' _ "$BOSUN"
+check "bosun sessions shows it" bash -c '"$1" sessions | grep "^alpha " | grep -qE "no-agent .*\(agent exited [0-9:]+ \(status 3\)\)$"' _ "$BOSUN"
+check "... and in its JSON, beside a null agent" bash -c '"$1" sessions --json | jq -e ".[] | select(.name == \"alpha\") | .agent == null and .exit.status == 3 and .exit.byBosun == false" >/dev/null' _ "$BOSUN"
+wait_for 60 agent_of gamma
+check "... with none for a window whose agent runs" bash -c '"$1" sessions --json | jq -e ".[] | select(.name == \"gamma\") | .agent != null and .exit == null" >/dev/null' _ "$BOSUN"
+check "bosun send's list shows it" bash -c '"$1" send --list | grep "^alpha " | grep -qF "(status 3)"' _ "$BOSUN"
+check "... and its refusal says so, with what starts it again" fails_with "(status 3); bosun refresh alpha starts it again" "$BOSUN" send alpha "hello"
+check "the menu bar app's status has a line for it" bash -c '"$1" status --json | jq -e "any(.detail[]; test(\"^alpha: agent exited .*status 3\"))" >/dev/null' _ "$BOSUN"
+check "the phone's report has it among what windows do, never among those it can send to" bash -c '"$1" phone report | jq -e ".mac.status | any(.activity[]; .window == \"alpha\" and .state == \"exited\") and (.windows | index(\"alpha\") == null)" >/dev/null' _ "$BOSUN"
+kill -TERM "$(agent_of gamma)"
+check "an agent a signal ends is recorded with it" wait_for 60 exit_says gamma '.status == 143'
+check "... and named in the window" wait_for 60 window_shows gamma "(status 143, SIGTERM)"
+wait_for 60 launch_ended gamma
+cp "$(exit_file gamma)" "$WORK/gamma.exit"
+tmux -L "$SOCKET" respawn-pane -k -t "=smoke:=gamma" -e BOSUN_CLAUDE_BIN=/nonexistent/claude -- "$SHELL" -lic "$(printf '%q ' "$BOSUN" launch gamma); $(printf '%q ' "$BOSUN" hook agent-exit --window gamma --status)\$?; exec $SHELL -l"
+wait_for 60 launch_ended gamma
+check "a launch that starts no agent is no exit: the record stays the last agent's" cmp -s "$(exit_file gamma)" "$WORK/gamma.exit"
+check "... and its window names none" bash -c '! tmux -L "$1" capture-pane -p -t "=smoke:=gamma" | grep -q "exited at"' _ "$SOCKET"
+type_in alpha "$BOSUN refresh alpha"
+check "the restart line typed in that very window starts its agent again" wait_for 60 agent_of alpha
+check "... another one, its exit no longer on record" bash -c '[ "$1" != "$2" ] && [ "$(jq "has(\"at\")" "$3")" = false ]' _ "$(agent_of alpha)" "$alpha_was" "$(exit_file alpha)"
+alpha_was="$(agent_of alpha)"
+"${LEAVING[@]}" "$BOSUN" refresh --restart-idle alpha >/dev/null 2>&1
+check "a restart by bosun leaves no exit behind" wait_for 60 bash -c 'now="$("$1" sessions --json | jq -r ".[] | select(.name == \"alpha\") | .agent.pid // empty")"; [ -n "$now" ] && [ "$now" != "$2" ]' _ "$BOSUN" "$alpha_was"
+check "... nor a line in the window" bash -c '! tmux -L "$1" capture-pane -p -t "=smoke:=alpha" | grep -q "exited at"' _ "$SOCKET"
+tmux -L "$SOCKET" split-window -d -t "=smoke:=alpha" # which a relaunch refuses, its agent stopped by then
+"${LEAVING[@]}" "$BOSUN" refresh --restart-idle alpha >/dev/null 2>&1
+check "an agent bosun stopped and could not start again reads as stopped by bosun, never as one that exited" wait_for 60 bash -c '"$1" sessions | grep "^alpha " | grep -q "(bosun stopped its agent [0-9:]*)$"' _ "$BOSUN"
+"${LEAVING[@]}" "$BOSUN" send --new scratch "$REPO_A" "Reply with one word." >/dev/null
+wait_for 60 agent_of scratch
+type_in scratch "leave 0"
+wait_for 60 launch_ended scratch
+check "a window outside the list says the same" window_shows scratch "bosun refresh scratch"
+out="$("${LEAVING[@]}" "$BOSUN" refresh --drain-only 2>&1)"
+check "... which a refresh of every window leaves as it is" bash -c 'grep -q "^.*scratch: its agent is not running" <<<"$1" && ! "$2" sessions --json | jq -e ".[] | select(.name == \"scratch\") | .agent.pid" >/dev/null' _ "$out" "$BOSUN"
+"${LEAVING[@]}" "$BOSUN" refresh scratch >/dev/null 2>&1
+check "... and one that names it starts again" wait_for 60 agent_of scratch
+check "bosun hook agent-exit missing its status exits 0, an ERROR in the hook log" bash -c '"$1" hook agent-exit --window alpha && grep -q "ERROR: could not record how the agent of window .alpha. exited" "$2"/hook-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
+"$BOSUN" stop >/dev/null 2>&1
+
 section phone-send "send from the phone relay (BOSUN_VIA_RELAY): the phone's note, never a /command, at most 2,000" covers 'libexec/bosun-send,libexec/bosun-start,libexec/bosun-stop,bin/bosun,lib/events.py,lib/activity.py,lib/phone_live.py'
 no_session
 BOSUN_VIA_RELAY=1 "$BOSUN" start >/dev/null 2>&1

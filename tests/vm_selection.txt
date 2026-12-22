@@ -162,6 +162,7 @@ none libexec/bosun-wake-test
 # Functions of lib/common.sh no part rests on: the processes a log line names, a notification no check reads, and the
 # repository mask.
 none lib/common.sh#describe_processes
+none lib/common.sh#agent_exit_words
 none lib/common.sh#notify
 none lib/common.sh#repo_in_mask
 none lib/common.sh#repo_mask_filter
@@ -220,6 +221,7 @@ minutes run/console-job 0.3
 minutes run/launchd 0.3
 minutes run/now-job 0.3
 minutes run/tmux-job 0.4
+minutes run/agent-exit 0.4
 minutes run/login-job 0.1
 minutes run/quit 0.4
 minutes run/releases 0.4

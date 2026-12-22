@@ -202,9 +202,11 @@ final class RelayReportTests: XCTestCase {
     XCTAssertEqual(status.running, true)
     XCTAssertEqual(status.schedule?.days, "MTWRF")
     XCTAssertEqual(status.agents.map(\.agent), ["claude"])
-    XCTAssertEqual(status.activity.map(\.window), ["orchestrator", "acme-api", "acme-docs", "acme-web"])
-    XCTAssertEqual(status.activity.map(\.state), [.waiting, .waiting, .waiting, .working])
-    XCTAssertEqual(status.activity.last?.doing, "Running the invoice-exporter tests")
+    XCTAssertEqual(
+      status.activity.map(\.window), ["orchestrator", "acme-api", "acme-docs", "acme-web", "acme-tools"])
+    XCTAssertEqual(status.activity.map(\.state), [.waiting, .waiting, .waiting, .working, .exited])
+    XCTAssertEqual(status.activity[3].doing, "Running the invoice-exporter tests")
+    XCTAssertEqual(status.activity.last?.doing, "agent exited 10:12 (status 0)")
     XCTAssertEqual(status.closed, [])
   }
 

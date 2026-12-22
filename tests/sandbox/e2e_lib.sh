@@ -391,6 +391,35 @@ tmux_job_loss_and_restart() {
   "$bosun" stop >/dev/null 2>&1
 }
 
+# A window's agent ends in a real pane, under the Mac's own login shell: `bosun launch`'s mark and `bosun hook
+# agent-exit` record when and with which status, the pane says how to start it again, the lists show it, nothing
+# starts it by itself, and the line the pane names does (install_e2e.sh; docs/design/harnesses.md, "An agent that
+# exits").
+exit_record() { echo "$HOME/.local/state/bosun/launches/bosun/$1.exit"; } # <window>
+window_agent() { "$HOME/.local/bin/bosun" sessions --json | jq -er --arg w "$1" '.[] | select(.name == $w) | .agent.pid // empty'; }
+window_says() { tmux -L bosun capture-pane -p -J -S - -t "=bosun:=$1" | grep -qF -- "$2"; } # <window> <text>
+agent_exit_for_real() {
+  local bosun="$HOME/.local/bin/bosun" repo="$HOME/Development/acme-api" was
+  echo "an agent that exits: recorded, said in its window and in the lists, started again only by the line it names"
+  "$bosun" start >/dev/null 2>&1
+  "$bosun" send --new leaving "$repo" "Reply with one word." >/dev/null 2>&1
+  check "a window's agent runs" wait_for 60 window_agent leaving
+  was="$(window_agent leaving)"
+  check "... its mark names it, the agent itself (launch execs it)" jq -e --argjson pid "${was:-0}" '.pid == $pid and (has("at") | not)' "$(exit_record leaving)"
+  kill -TERM "$was"
+  check "ended by a signal, its exit is recorded with the time and the status" wait_for 60 jq -e 'has("at") and .status == 143' "$(exit_record leaving)"
+  sed 's/^/  note  /' "$(exit_record leaving)"
+  check "... the window says so, and how to start it again" wait_for 30 window_says leaving "(status 143, SIGTERM). To start it again under bosun: bosun refresh leaving"
+  check "... and is a shell again" wait_for 30 bash -c 'case "$(tmux -L bosun display-message -p -t "=bosun:=leaving" "#{pane_current_command}")" in *zsh | *bash) ;; *) exit 1 ;; esac'
+  check "... bosun sessions shows it" bash -c '"$1" sessions | grep "^leaving " | grep -q "agent exited .*status 143, SIGTERM"' _ "$bosun"
+  check "... bosun send refuses it, saying so" bash -c '! "$1" send --no-item leaving hello >"$2" 2>&1 && grep -q "status 143, SIGTERM" "$2"' _ "$bosun" "$OUT/send-exited.txt"
+  check "... and nothing started it again" bash -c '! "$1" sessions --json | jq -e ".[] | select(.name == \"leaving\") | .agent.pid" >/dev/null' _ "$bosun"
+  tmux -L bosun send-keys -t "=bosun:=leaving" "$bosun refresh leaving" Enter
+  check "the line it names, typed in that window, starts its agent again" wait_for 90 window_agent leaving
+  check "... with no exit on record any more" jq -e 'has("at") | not' "$(exit_record leaving)"
+  "$bosun" stop >/dev/null 2>&1
+}
+
 launchd_for_real() {
   echo "launchd and pmset, for real"
   for job in "$LABEL" "$LABEL.watchdog" "$LABEL.learn"; do

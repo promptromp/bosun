@@ -38,7 +38,7 @@ Working on bosun itself? `bosun app install --build` builds the app on your Mac 
 ## The menu
 
 The first line is a coloured dot and one sentence, with lines under it that are sentences too ("3 windows are
-open", "acme-web is waiting for you", "Keeping your Mac awake: 7 h 35 min left, until 18:00"), as dark and as large
+open", "acme-web is waiting for you", "acme-docs: agent exited 10:21 (status 0)", "Keeping your Mac awake: 7 h 35 min left, until 18:00"), as dark and as large
 as the items:
 
 - **Green** while bosun runs, with how many windows wait for you, a sign-in setup still waits for you on after the

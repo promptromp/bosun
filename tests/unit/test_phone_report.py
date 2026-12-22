@@ -243,6 +243,18 @@ def test_activity_states_and_doing() -> None:
     assert act["w"]["doing"] == "Which?"
 
 
+def test_an_exited_agents_window_is_in_activity_alone() -> None:
+    gone = phone_report.ExitFacts("web", NOW, "agent exited 10:21 (status 0)")
+    status = phone_report.report(_facts(_window("api", status="idle"), exits=(gone,)))["mac"]["status"]
+    assert status["windows"] == ["api"]
+    assert status["activity"][-1] == {
+        "window": "web",
+        "state": "exited",
+        "doing": "agent exited 10:21 (status 0)",
+        "since": "2026-12-04T09:30:00Z",
+    }
+
+
 def test_since_falls_back_to_call_start() -> None:
     started = NOW - timedelta(seconds=30)
     w = _window(status="waiting", ask=_ask(started=started), status_since=NOW - timedelta(seconds=10))

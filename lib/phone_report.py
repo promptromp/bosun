@@ -87,6 +87,15 @@ class WindowFacts:
 
 
 @dataclass(frozen=True)
+class ExitFacts:
+    """A window whose agent exited and left its shell (lib/agent_exit.py)."""
+
+    window: str
+    at: datetime
+    words: str  # "agent exited 10:21 (status 0)"
+
+
+@dataclass(frozen=True)
 class ProposalFacts:
     """A pending proposal that needs you (approvals.needs_you), on an open ledger item. The texts are already
     redacted; every datetime is tz-aware (a naive one is taken as UTC)."""
@@ -203,6 +212,7 @@ class PhoneFacts:
     composed: tuple[ComposedFacts, ...] | None = None  # None: not read (the report leaves compose out)
     projects: tuple[str, ...] = ()  # what a compose may hint at: each repo window's folder name
     settled: tuple[SettledFacts, ...] | None = None  # None: not read (the report leaves `settled` out)
+    exits: tuple[ExitFacts, ...] = ()
 
 
 def _aware(moment: datetime) -> datetime:
@@ -256,6 +266,21 @@ def _activity(window: WindowFacts, now: datetime) -> dict[str, Any]:
     return entry
 
 
+def _exited(gone: ExitFacts) -> dict[str, Any]:
+    """In `activity` alone: a window with no agent takes no message, so `windows` leaves it out. A phone older
+    than the state counts it as idle."""
+    return {
+        "window": gone.window,
+        "state": "exited",
+        "doing": doing_line(gone.words),
+        "since": _time(gone.at),
+    }
+
+
+def _activities(facts: PhoneFacts) -> list[dict[str, Any]]:
+    return [_activity(w, facts.now) for w in facts.windows] + [_exited(e) for e in facts.exits]
+
+
 def _status(facts: PhoneFacts) -> dict[str, Any]:
     status: dict[str, Any] = {"version": STATUS_VERSION}
     name = (facts.mac_name or "").strip()
@@ -270,7 +295,7 @@ def _status(facts: PhoneFacts) -> dict[str, Any]:
         status["schedule"] = dict(facts.schedule)
     status["windows"] = [w.name for w in facts.windows]
     status["agents"] = _agents(facts.windows)
-    status["activity"] = [_activity(w, facts.now) for w in facts.windows]
+    status["activity"] = _activities(facts)
     if facts.update_available:  # the phone decodes a String (phone/Shared/Codec/Macs.swift)
         status["updateAvailable"] = facts.update_available
     if facts.wake_locked is not None:

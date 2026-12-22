@@ -9,6 +9,8 @@ struct WorkingRow: Equatable, Sendable {
     case waitsAtMac
     /// The Mac says it waits, and the phone could not read the requests to say on what.
     case waitingUnknown
+    /// Its agent ended, in the Mac's words ("agent exited 10:21 (status 0)"); nil when it sent none.
+    case exited(words: String?)
   }
 
   var deployment: String
@@ -31,7 +33,8 @@ struct WorkingList: Equatable, Sendable {
 }
 
 enum WorkingRule {
-  /// The working windows by `since` (newest first), then the waiting ones the same way; idle windows are counted.
+  /// The working windows by `since` (newest first), then the waiting ones and those whose agent exited the same
+  /// way; idle windows are counted.
   /// A Mac whose report is older than `WaitingRule.maxAge` is left out whole. `asksRead` is false when the
   /// requests could not be read: a waiting window the phone knows no request of then reads `waitingUnknown`.
   static func list(
@@ -43,7 +46,8 @@ enum WorkingRule {
       tally.add(mac, now: now, known: known)
     }
     return WorkingList(
-      rows: newestFirst(tally.working) + newestFirst(tally.waiting), idle: tally.idle,
+      rows: newestFirst(tally.working) + newestFirst(tally.waiting) + newestFirst(tally.exited),
+      idle: tally.idle,
       working: tally.counted, reported: tally.reported)
   }
 
@@ -73,6 +77,7 @@ enum WorkingRule {
   private struct Tally {
     var working: [WorkingRow] = []
     var waiting: [WorkingRow] = []
+    var exited: [WorkingRow] = []
     var idle = 0
     /// The working windows of Macs with a fresh report.
     var counted = 0
@@ -95,6 +100,7 @@ enum WorkingRule {
           working.append(row(.working(doing: entry.doing)))
           if fresh { counted += 1 }
         case .waiting: waiting.append(row(known.reading(deployment, window)))
+        case .exited: exited.append(row(.exited(words: entry.doing)))
         }
       }
     }

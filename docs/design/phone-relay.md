@@ -149,7 +149,9 @@ Developer ID copy of the stand-in, started by launchd, read the Production conta
 **`bosun phone report --json`** prints one object with `"contract": 1`. Its fields are only ever added to.
 
 - **`mac`:** this Mac's `id`, `name` and `status`, the phone's `MacStatus` JSON:
-  - bosun's version, the schedule, the windows and their `activity`;
+  - bosun's version, the schedule, the windows and their `activity` (a window whose agent exited is there with the
+    state `exited` and, in `doing`, when and with which status, and not among the windows it can send to; a phone build
+    from before that state counts it as idle);
   - the agents and any update;
   - whether a wake change needs the password (no once `sudo -n` runs the wake helper's `--check` for the
     configured days and start: `bosun settings allow-wake`);

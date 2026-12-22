@@ -1042,8 +1042,10 @@ BOSUN_PASSTHROUGH_VARS="BOSUN_CONFIG_DIR BOSUN_SESSION_NAME BOSUN_TMUX_SOCKET BO
 # environment, and that shell stays in the pane after Claude exits. Without a prompt, launch sends
 # the drain prompt. That launch shell never shows a prompt, so helpers your startup files fork off
 # would outlive it; launch stops them (reap_shell_helpers).
+# Between the two, `bosun hook agent-exit` records when and with which status the agent exited, and says in the
+# pane how to start it again (lib/agent_exit.py); it starts nothing itself.
 build_launch_command() { # <window> [prompt] [kind] [model] [effort] [quiet] [harness]
-  local window="$1" prompt="${2:-}" prompt_dir prompt_file shell var
+  local window="$1" prompt="${2:-}" prompt_dir prompt_file shell var exit_hook=""
   local launch=("$BOSUN_CMD" launch)
   [ -n "${4:-}" ] && launch+=(--model "$4")
   [ -n "${5:-}" ] && launch+=(--effort "$5")
@@ -1070,8 +1072,31 @@ build_launch_command() { # <window> [prompt] [kind] [model] [effort] [quiet] [ha
   for var in $BOSUN_PASSTHROUGH_VARS; do
     if is_env_override "$var"; then launch_cmd+=(-e "$var=${!var}"); fi
   done
-  launch_cmd+=(-- "$shell" -lic "$(printf '%q ' "${launch[@]}"); exec $(printf '%q' "$shell") -l")
+  [ "${3:-}" = "checkin" ] ||
+    exit_hook="$(printf '%q ' "$BOSUN_CMD" hook agent-exit --window "$window" --status)$(last_status_of "$shell"); "
+  launch_cmd+=(-- "$shell" -lic "$(printf '%q ' "${launch[@]}"); ${exit_hook}exec $(printf '%q' "$shell") -l")
 }
+
+# How <shell> writes the last command's exit status. fish refuses a whole command with $? in it, so the window
+# would start nothing; csh and tcsh know both.
+last_status_of() { # <shell>
+  case "$(basename "$1")" in
+    fish | csh | tcsh) printf '%s' "\$status" ;;
+    *) printf '%s' "\$?" ;;
+  esac
+}
+
+# lib/agent_exit.py <command> for <window> of this session: the mark of its agent and the exit recorded in it.
+agent_exit() { # <started|stopping|kept|exited|show> <window> [argument...]
+  local command="$1" window="$2"
+  shift 2
+  python3 "$BOSUN_ROOT/lib/agent_exit.py" "$command" --state-dir "$BOSUN_STATE_DIR" --session "$BOSUN_SESSION_NAME" \
+    --window "$window" "$@"
+}
+
+# What the lists say of the exit recorded for <window>'s agent ("agent exited 10:21 (status 0)"); nothing without
+# one. Asked only of a window with no agent in it.
+agent_exit_words() { agent_exit show "$1" 2>/dev/null | jq -r '.text // empty' 2>/dev/null; } # <window>
 
 # Whether the pane whose process is <pane_pid> still runs its launch command (build_launch_command's
 # `<shell> -lic '... launch <window> ; exec <shell> -l'`), rather than the plain shell it execs after it.
@@ -1103,7 +1128,8 @@ RELAUNCH_SETTLE_SECONDS="${BOSUN_RELAUNCH_SETTLE_SECONDS:-8}" # the variable is 
 # Replace the process in a window's pane with a fresh `bosun launch`, in <dir> (default: the
 # pane's current directory), with [model], [effort] and [harness] if given; with kind "checkin", the
 # check-in loop (build_launch_command). Refuses split windows and panes that run anything besides
-# their shell, so it never kills your work.
+# their shell, so it never kills your work. RELAUNCH_FROM_PANE, when set, is the pid of a command that does not
+# count, with what it runs: `bosun refresh <window>` typed in that very pane, which is replaced with it.
 relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [model] [effort] [harness]
   local window_id="$1" panes pane_id pane_pid children workdir
   panes="$(tmux_cmd list-panes -t "$window_id" -F '#{pane_id} #{pane_pid}')" || return 1
@@ -1116,7 +1142,7 @@ relaunch_in_window() { # <window_id> <window> [prompt] [dir] [quiet] [kind] [mod
   # (prompt and git-status workers); give it a few seconds to settle before calling it busy, saying so once.
   local deadline=$((SECONDS + RELAUNCH_SETTLE_SECONDS)) said=0
   while :; do
-    children="$(descendants "$pane_pid")" || {
+    children="$(descendants "$pane_pid" "${RELAUNCH_FROM_PANE:-}")" || {
       log "$2: could not list the pane's processes; not replacing it"
       return 1
     }
@@ -2007,13 +2033,14 @@ checkin_loop_pid() {
   return 1
 }
 
-descendants() {
-  ps -Ao pid=,ppid= | awk -v root="$1" '
+# The processes under <pid>, one a line; without <skip> and those under it.
+descendants() { # <pid> [skip]
+  ps -Ao pid=,ppid= | awk -v root="$1" -v skip="${2:-}" '
     { parent[$1] = $2 }
     END {
       for (pid in parent) {
         p = pid
-        while (p in parent && p != root && p > 1) p = parent[p]
+        while (p in parent && p != root && p != skip && p > 1) p = parent[p]
         if (p == root && pid != root) print pid
       }
     }'

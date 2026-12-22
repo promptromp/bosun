@@ -62,6 +62,8 @@ struct WindowActivity: Codable, Equatable, Sendable {
   /// What a window is doing. An unknown string reads `.idle`.
   enum State: String, Codable, Sendable {
     case working, waiting, idle
+    /// Its agent ended and left the window a shell; `doing` says when and how.
+    case exited
 
     init(from decoder: Decoder) throws {
       let raw = try decoder.singleValueContainer().decode(String.self)

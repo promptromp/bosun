@@ -120,7 +120,7 @@ struct WaitingList: View {
       unfolded = true
       scrollTarget = askId
     case .waitsSnoozed: onShowSnoozed()
-    case .working, .waitsAtMac, .waitingUnknown: onOpenMac(row.deployment)
+    case .working, .waitsAtMac, .waitingUnknown, .exited: onOpenMac(row.deployment)
     }
   }
 

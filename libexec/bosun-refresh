@@ -30,9 +30,10 @@
 #
 # A window outside the window list gets the same, with what its last launch recorded (its directory,
 # its --model / --effort, its agent), except: it is never moved to the configured model, effort or
-# agent, nor to a fresh conversation; one whose agent is not running is left as it is (only an update
-# starts it again); and one with no launch recorded (a shell, an agent started by hand) was not started
-# by bosun and is left as it is. A window name that is neither listed nor open is an error.
+# agent, nor to a fresh conversation; one whose agent is not running is started again only when you name the
+# window, or by an update, and otherwise left as it is; and one with no launch recorded (a shell, an agent
+# started by hand) was not started by bosun and is left as it is. A window name that is neither listed nor open
+# is an error.
 #
 # The drain prompt (also the one launch sends after a restart or relaunch) goes only to a window
 # with something in flight: the orchestrator, a window in "shell", or one holding a handed-over
@@ -43,6 +44,9 @@
 # BOSUN_RESTART_MIN_IDLE_SECONDS, holds nothing in flight and whose conversation grew past
 # BOSUN_FRESH_CONTEXT_TOKENS gets a fresh conversation, named <window>-<date>-<n>: the ledger
 # and its memory notes carry what it needs. A dry run lists such windows even with the flag off.
+#
+# One window named alone comes back from its own pane too: typed there, after its agent exited, refresh replaces the
+# pane it runs in. (With more windows to do it leaves that pane alone, since it would end before the rest.)
 #
 #   --dry-run        print the action for each window without doing it
 #   --drain-only     never restart; idle windows get the drain prompt whatever their version
@@ -275,7 +279,12 @@ restart_in() { # <window_id> <dir> <name> <agent_pid> [prompt]
     left_running=1
     return 0
   fi
-  stop_process "$name" "$pid" "$(agent_name_of "$pid")" || return 1
+  # Said before it ends, so that its exit is recorded as bosun's (lib/agent_exit.py).
+  agent_exit stopping "$name" --pid "$pid"
+  stop_process "$name" "$pid" "$(agent_name_of "$pid")" || {
+    agent_exit kept "$name" --pid "$pid"
+    return 1
+  }
   if [ -n "${5:-}" ]; then
     relaunch_in_window "$window_id" "$name" "$5" "$2" "" "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"
   else
@@ -716,7 +725,8 @@ wanted() { # <name>
 
 # Window <name>, open outside the window list: its agent as refresh_agent brings a listed one along, started again
 # as its last launch recorded (recorded_restart: its directory, --model / --effort and agent). Left as it is, saying
-# why, when bosun did not start it (no launch recorded) or its agent is not running (only an update starts it again).
+# why, when bosun did not start it (no launch recorded) or its agent is not running and the command line does not
+# name the window (its agent may have been quit for good; an update starts it again).
 refresh_unlisted() { # <name>
   local name="$1" pane_pid window_id agent_pid code=0
   if ! recorded_restart "$name" 0; then
@@ -729,11 +739,24 @@ refresh_unlisted() { # <name>
     refresh_agent "$name" "$RESTART_DIR" "$window_id" "$agent_pid" "" "" || code=$?
     UNLISTED=0
   elif [ -z "$agent_pid" ]; then
-    still_starting "$name" "$pane_pid" ||
-      log "$name: its agent is not running (outside the window list, only an update starts it again); leaving it as it is"
+    start_unlisted "$name" "$pane_pid" "$window_id" || code=$?
   fi
   RESTART_HARNESS="" RESTART_MODEL="" RESTART_EFFORT="" RESTART_DIR=""
   return "$code"
+}
+
+# The agent of window <name>, open outside the window list, not running: started again as its last launch recorded
+# it, idle unless something is in flight, when the command line names the window.
+start_unlisted() { # <name> <pane_pid> <window_id>
+  still_starting "$1" "$2" && return 0
+  started_outside "$1" "$2" && return 0
+  if [ ${#windows[@]} -eq 0 ]; then
+    log "$1: its agent is not running (outside the window list, it starts again only by name: bosun refresh $1, or with an update); leaving it as it is"
+    return 0
+  fi
+  window_dir_missing "$1" "$RESTART_DIR" && return 0
+  act "$1" "relaunch its agent (not running)" relaunch_in_window "$3" "$1" "" "$RESTART_DIR" "$(launch_mode "$1")" \
+    "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"
 }
 
 # Whether refresh may handle the agent <agent_pid> in window <name> (<window_id>), outside the window list: a restart
@@ -775,6 +798,7 @@ refresh_all() {
 }
 
 check_update_modes
+[ "${#windows[@]}" -ne 1 ] || RELAUNCH_FROM_PANE=$$ # relaunch_in_window (lib/common.sh)
 session_exists || die "no tmux session '$SESSION'; use: bosun start"
 [ "$DRY_RUN" = "1" ] || set_window_hooks # what a lost server took comes back, what you closed does not
 if [ "$CHECKIN_LOOP" = "1" ]; then

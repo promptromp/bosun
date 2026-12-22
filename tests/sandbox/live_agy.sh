@@ -860,6 +860,10 @@ agy_recording_phase() {
     agy_screens_probe
     return 0
   fi
+  if [ "$AGY_ONLY" = exits ]; then
+    agy_exits_probe
+    return 0
+  fi
   [ "$AGY_ONLY" != phone ] || return 0
   agy_approvals
   agy_dialog
@@ -934,6 +938,59 @@ agy_screens_probe() {
   agy_screen_fact after-paste
   fact banner-after-paste "$(agy_banner_shown && echo 'still shown' || echo gone)"
   fact placeholder-after-paste "$(agy_screen_has "Auto mode:" && echo shown || echo 'not shown')"
+}
+
+# ---- exits (BOSUN_SANDBOX_AGY_ONLY=exits): how agy ends, and what bosun records of it ---------------------------
+# Each way out of a real agy window, one after the other: the keys that quit it on an empty box, its /exit (agy
+# ending by itself), and signals. For each: what was recorded (lib/agent_exit.py), what the pane says and shows, and
+# that `bosun refresh` starts it again. Nothing is sent to the model, so the probe costs about nothing.
+agy_exit_record() { echo "$HOME/.local/state/bosun/launches/bosun/$AGY_WINDOW.exit"; }
+agy_exit_window() { tmux -L bosun list-windows -t "=bosun" -F '#{window_name}' | grep -qx "$AGY_WINDOW" && echo 'still there' || echo gone; }
+agy_exit_recorded() { jq -e 'has("at")' "$(agy_exit_record)" >/dev/null 2>&1; }
+agy_exit_keys() { # <key>...: pressed a moment apart
+  local key
+  for key in "$@"; do
+    tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" "$key"
+    sleep 1
+  done
+}
+agy_exit_typed() { # <line>
+  tmux -L bosun send-keys -t "=bosun:=$AGY_WINDOW" -l "$1"
+  sleep 1 # agy's menu of commands opens on the slash
+  agy_exit_keys Enter
+}
+agy_exit_signal() { kill -s "$1" "$(pid_of "$AGY_WINDOW")"; } # <signal>
+# The window's agent started again by the line the pane names.
+agy_exit_back() {
+  bosun refresh "$AGY_WINDOW" >>"$OUT/refresh.txt" 2>&1
+  wait_for 150 agy_ui_ready "$AGY_WINDOW" && wait_for 60 idle "$AGY_WINDOW"
+}
+agy_exit_one() { # <name> <command...>: one way out
+  local name="$1" pid
+  shift
+  pid="$(pid_of "$AGY_WINDOW")"
+  "$@"
+  check "$name ends agy" wait_for 40 bash -c '! kill -0 "$1" 2>/dev/null' _ "$pid"
+  check "... its exit is recorded, with a time and a status" wait_for 20 agy_exit_recorded
+  fact "exit-$name" "$(jq -c '{status, at, stopping}' "$(agy_exit_record)" 2>&1), the window $(agy_exit_window)"
+  check "... the pane says when and how to start it again" wait_for 20 agy_screen_has "To start it again under bosun: bosun refresh $AGY_WINDOW"
+  fact "exit-$name-list" "$(bosun sessions | grep "^$AGY_WINDOW ")"
+  fact "exit-$name-log" "$(agy_last_log_line)"
+  check "... and bosun refresh starts it again" agy_exit_back
+}
+agy_last_log_line() { # what agy's own newest log ends with
+  local log
+  log="$(find "$AGY_HOME/antigravity-cli" -name '*.log' -type f -exec stat -f '%m %N' {} + 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"
+  [ -n "$log" ] && tail -1 "$log" | cut -c1-200
+}
+agy_exits_probe() {
+  fact agy-version "$(agy --version </dev/null 2>&1 | sed $'s/\x1b\\[[0-9;]*m//g' | head -1)"
+  agy_exit_one ctrl-c-twice agy_exit_keys C-c C-c
+  agy_exit_one ctrl-d-twice agy_exit_keys C-d C-d
+  agy_exit_one slash-exit agy_exit_typed /exit
+  agy_exit_one sigterm agy_exit_signal TERM
+  agy_exit_one sighup agy_exit_signal HUP
+  agy_exit_one sigint agy_exit_signal INT
 }
 
 # ---- git-local (lib/relaxed.py): a bundle into the conversation's scratch folder, as a window wrote one ---------

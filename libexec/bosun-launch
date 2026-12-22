@@ -12,6 +12,8 @@
 # uses it for a window with nothing in flight: every prompt re-reads the whole conversation).
 # A launch that fails leaves its last error line in launches/<session>/<window>.error in the state
 # folder (cleared as each launch starts), which `bosun refresh --update-restart` reads to say why.
+# As the last thing before the agent it marks it as started in launches/<session>/<window>.exit, where
+# `bosun hook agent-exit` records its exit.
 # Model and effort: --model / --effort, else the window's sessions.yml entry, else
 # BOSUN_MODEL / BOSUN_EFFORT (orchestrator: BOSUN_ORCHESTRATOR_MODEL / _EFFORT; Codex: BOSUN_CODEX_MODEL).
 # The agent: --harness, else the configured one; an update restarts a window on the agent it was
@@ -300,6 +302,9 @@ run_agent() {
   make_worktrees_folder
   lower_window_priority
   show_window_permissions "$name"
+  # The last thing before the agent: an exit is recorded only for one that was started (lib/agent_exit.py).
+  agent_exit started "$name" --harness "$harness" --pid $$ --shell "$PPID" ||
+    log "warning: '$name': could not mark its agent as started, so its exit will not be recorded"
   # exec: no bash process stays behind reading this script while the agent runs, so editing the
   # script can never make a running launcher execute the wrong lines when the agent exits.
   exec "$AGENT_BIN" "$@"

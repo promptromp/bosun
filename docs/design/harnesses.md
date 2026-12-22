@@ -548,6 +548,25 @@ conversation in place of an adopted one that no longer resolves.
 - **`agy`** answers unsupported for a conversation it has (`conversations/<id>.db`), and none for an id it has
   not: bosun has not yet seen what in it tells a person's from one `agy` ran for itself.
 
+### An agent that exits
+
+A window's command is `bosun launch <window> ; bosun hook agent-exit --window <window> --status $? ; exec <shell> -l`.
+`launch` becomes the agent with `exec`, so only the pane's shell can say how it ended, and it does so in the step after
+(`$status` in fish and csh). `lib/agent_exit.py` keeps one file per window, `launches/<session>/<window>.exit`:
+
+- `launch` writes the mark (agent, pid, the pane shell's pid) as its last act before `exec`, in place of the last
+  one's. The hook adds the time and status only to a mark of its own shell whose process is gone: a launch that was
+  refused is no exit, and neither is an agent suspended with Ctrl-Z.
+- `bosun refresh` says in the mark that it is about to stop the agent, so one it could not start again reads "bosun
+  stopped its agent", never as one that quit.
+- The lists show it only for a window that is there with no agent in it, read, starting or typed by hand.
+- Nothing starts it by itself, the owner's choice: an agent you quit stays quit, and one that dies at each start
+  would otherwise do so all night. `bosun refresh <window>` does, also for a window outside `sessions.yml`, and also
+  typed in that very window (its own processes are left out of what must end first).
+
+Not recorded: the `checkin` window, which runs no agent; one started by hand with `bosun launch` in a pane's shell,
+which has no step after it; a window closed with its agent (`kill-window`, a lost server), where the shell goes too.
+
 ## What windows do not have yet
 
 What a Claude Code window has and the others lack. The `agy` column is a preview's: what the build found,

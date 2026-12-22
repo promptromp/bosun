@@ -62,6 +62,12 @@ private let none: [ItemID] = [.awakeMenu, .changeHours]
     #expect(menu.topIDs == held + [.openConsole, .openOrchestrator, .attachSession] + tail)
   }
 
+  @Test func aWindowWhoseAgentExitedIsALineOfTheHeaderAndStaysGreen() throws {
+    let menu = model(try loaded("status-agent-exited"))
+    #expect(menu.header.dot == .green)
+    #expect(menu.header.detail.contains("acme-exporter: agent exited 09:41 (status 0)"))
+  }
+
   @Test func aWarningIsYellowAndOffersWhatIsWrong() throws {
     let menu = model(try loaded("status-warning"))
     #expect(menu.header.dot == .yellow)

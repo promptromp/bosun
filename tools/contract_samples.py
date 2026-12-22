@@ -55,6 +55,7 @@ from phone_report import (
     ChildFacts,
     ComposedFacts,
     DecisionFacts,
+    ExitFacts,
     PhoneFacts,
     ProposalFacts,
     SettledFacts,
@@ -209,8 +210,22 @@ def status_samples() -> dict[str, Sample]:
                 "the AWS SSO login for SSO session acme (approve it in the browser)", NOW.replace(minute=4)
             )
         ),
+        "status-agent-exited": agent_exited_sample(),
         **update_status_samples(),
     }
+
+
+def agent_exited_sample() -> Sample:
+    """acme-exporter's agent was quit, and its window is a shell."""
+    exited = {
+        "harness": "claude",
+        "at": "2026-11-11T09:41:00+00:00",
+        "status": 0,
+        "byBosun": False,
+        "text": "agent exited 09:41 (status 0)",
+    }
+    gone = {**window("acme-exporter"), "agent": None, "exit": exited}
+    return snapshot(windows=[window("acme-orchestrator"), gone, window("acme-web")])
 
 
 def update_status_samples() -> dict[str, Sample]:
@@ -591,6 +606,7 @@ def _phone_facts() -> PhoneFacts:
             ),
         ),
         watch=("/Users/me/.local/state/bosun/signals",),
+        exits=(ExitFacts("acme-tools", _at("09:12:00"), "agent exited 10:12 (status 0)"),),
     )
 
 

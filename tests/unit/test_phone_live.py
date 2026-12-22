@@ -165,6 +165,14 @@ def test_window_facts_skip_windows_without_an_agent() -> None:
     assert found[0].status_since == datetime.fromtimestamp(1_796_400_000, UTC)
 
 
+def test_exit_facts_are_the_windows_whose_agent_exited() -> None:
+    gone = {"at": "2026-12-21T10:21:00+02:00", "text": "agent exited 10:21 (status 0)"}
+    entries: list[dict[str, Any]] = [{"name": "a", "exit": None}, {"name": "b"}, {"name": "w", "exit": gone}]
+    (found,) = phone_live.exit_facts(entries)
+    assert (found.window, found.words) == ("w", "agent exited 10:21 (status 0)")
+    assert found.at == datetime(2026, 12, 21, 8, 21, tzinfo=UTC)
+
+
 def _waiting(**agent: Any) -> list[dict[str, Any]]:
     return [
         {

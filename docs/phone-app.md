@@ -259,7 +259,8 @@ this phone's: another phone, the iPad or a Mac does not see it. It never extends
 another device clears it. When everything left is snoozed, the line says "Nothing needs you · 2 snoozed", and Siri
 says how many are snoozed and when the next is back.
 
-**Working** lists the windows on your Macs that are working or that wait, working first. A row has the window's
+**Working** lists the windows on your Macs that are working or that wait, working first, and last those whose agent
+exited ("agent exited 10:21 (status 0)"): start one again at its Mac with `bosun refresh <window>`. A row has the window's
 name, the Mac and what it is doing ("Work · running the tests"), and on the right how long. A window the Mac says
 waits reads one of three ways (a fourth when iCloud cannot be read, below):
 

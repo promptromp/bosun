@@ -422,6 +422,12 @@ class StateTestCase(unittest.TestCase):
         self.assertEqual(until.astimezone().replace(tzinfo=None), NOW.replace(hour=10, minute=5))
         self.assertEqual(out["level"], "ok")
 
+    def test_a_window_whose_agent_exited_is_a_line_and_sets_no_level(self) -> None:
+        gone = {**window("web"), "agent": None, "exit": {"text": "agent exited 10:21 (status 0)"}}
+        out = snap(windows=[window("orch"), gone])
+        self.assertIn("web: agent exited 10:21 (status 0)", out["detail"])
+        self.assertEqual(out["level"], "ok")
+
     def test_nothing_waiting_in_setup_is_null_and_no_line(self) -> None:
         out = snap(windows=[window("orch")])
         self.assertIsNone(out["setup_waits"])

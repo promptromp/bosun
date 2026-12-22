@@ -157,6 +157,13 @@ class SessionsTestCase(unittest.TestCase):
         self.assertEqual(cards()["docs"]["state"], console_sessions.NO_WINDOW)
         self.assertIsNone(cards()["docs"]["agent"])
 
+    def test_an_agent_that_exited(self) -> None:
+        gone = {**window("w"), "exit": {"status": 0, "text": "agent exited 10:21 (status 0)"}}
+        card = cards(facts(windows=[gone]))["w"]
+        self.assertEqual(card["state"], console_sessions.NO_AGENT)
+        self.assertEqual(card["exit"], "agent exited 10:21 (status 0)")
+        self.assertIsNone(cards()["checkin"]["exit"])
+
     def test_a_record_without_a_status_time(self) -> None:
         running = claude("idle", 0)
         del running["statusUpdatedAt"]

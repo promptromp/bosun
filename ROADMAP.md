@@ -1262,7 +1262,14 @@ agent", `refresh` would have counted a failed relaunch, and the watchdog guessed
 now `started outside bosun` in `bosun sessions` (from each module's `launch_settings`), `agy:outside` in `send
 --list`, and `send`, `refresh` and the watchdog each say to quit it there and run `bosun refresh <window>`
 ([Antigravity](docs/design/antigravity.md)). bosun still never adopts it. Open: why agy 1.6.1 exited at 10:21 that
-day (its log says only "CLI program exited").
+day (its log says only "CLI program exited"; it may have been quit by hand).
+
+**Done (2026-12-22): an agent that exits in a window leaves its time and status, and the line that starts it again.**
+Nothing recorded why a window had no agent, and the shell left there invited typing the agent's own command, which
+starts one outside bosun. The window's launch command now goes on to `bosun hook agent-exit`, which records the time
+and the exit status and prints `bosun refresh <window>` there; `bosun sessions`, `send`, the menu bar app, the
+console and the phone show it (`lib/agent_exit.py`; [Agents](docs/design/harnesses.md#an-agent-that-exits)). Nothing
+starts it again by itself: an agent you quit stays quit.
 
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;

@@ -785,6 +785,7 @@ def window(
         "conversation": name,
         "window": True,
         "agent": agent,
+        "exit": None,
     }
 
 
