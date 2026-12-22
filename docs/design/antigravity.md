@@ -147,7 +147,10 @@ sandbox.
     and with `permissions: skip` gone it stops at its own dialogs. bosun says what it is rather than adopt it:
     `bosun sessions` lists it at `started outside bosun` (`agent_files.STARTED_OUTSIDE`, from the module's
     `launch_settings`), `send --list` as `agy:outside`, `send` refuses it, `refresh` leaves it alone, and the
-    watchdog says to quit it there and run `bosun refresh <window>`.
+    watchdog says to quit it there and run `bosun refresh <window>`. A dialog it waits at is read from its screen
+    alone (`agy_asks.permission_asks`, the `permission` reader of `agy`'s `Screen`; a 1.6.1 one, which hides a long
+    command's lines: `tests/fixtures/agy/screens/dialog-1.6.1.txt`): the watchdog's `waiting` check alerts once when
+    the same one has been there for 15 minutes ([watchdog.md](../watchdog.md#the-checks)).
   - Model and effort: `agy models` lists names with the effort in them (`gemini-3.8-flash-low`). bosun passes
     the base name and `--effort`, and an effort above `high` as `high`: `xhigh` silently switched a model to
     another. `/model` is never pasted into a window, since `agy` saves it for every later session, as Claude

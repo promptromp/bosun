@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,6 +60,12 @@ DIALOG_QUESTION = "Run this command?"
 DIALOG_YES_ROW = re.compile(r"^\s*>\s*\d+\.\s*Yes, run command\s*$")
 DIALOG_FOOTER = "↑/↓ Navigate"
 DIALOG_CANCEL = "esc to cancel"
+DIALOG_FEET = (DIALOG_FOOTER, DIALOG_CANCEL)
+DIALOG_FIRST_ROW = re.compile(r"^\s*(?:>\s*)?1\.\s")
+# The question of a dialog about a command, and those agy 1.6.1's binary has for a file, a URL and a tool
+# ("Allow access to this file?", "Allow calling this tool?"), which were never seen live.
+DIALOG_PERMISSION = re.compile(r"^(?:Run this command\?|Allow .*\?)$")
+DIALOG_HIDDEN = re.compile(r"^\u22ef \(\d+ lines? hidden\)$")  # a long command's cut lines (1.6.1)
 DIALOG_YES_KEYS = ("Enter",)
 DIALOG_NO_KEYS = ("Escape",)
 DIALOG_EFFECT = (
@@ -275,6 +281,42 @@ def dialog_rows(screen: str, command: str) -> list[str] | None:
     if question is None or squeezed("\n".join(after[:question])) != squeezed(command):
         return None
     return after[question + 1 :]
+
+
+def last_row(lines: Sequence[str], matches: Callable[[str], object], before: int | None = None) -> int | None:
+    """The index of the last of <lines> (above <before>) that <matches>; None when none does."""
+    end = len(lines) if before is None else before
+    return next((n for n in range(end - 1, -1, -1) if matches(lines[n])), None)
+
+
+def permission_question(lines: Sequence[str]) -> int | None:
+    """The index of the question of the permission dialog open on <lines>: one of DIALOG_PERMISSION's (not the
+    trust screen's, nor one the model asks) right above the first choice, highlighted or not, with the
+    dialog's footer below; None with no such dialog."""
+    first = last_row(lines, DIALOG_FIRST_ROW.match)
+    below = "\n".join(lines[first:]) if first is not None else ""
+    if not all(foot in below for foot in DIALOG_FEET):
+        return None
+    asks = last_row(lines, str.strip, first)
+    return asks if asks is not None and DIALOG_PERMISSION.match(lines[asks].strip()) else None
+
+
+def shown_row(row: str) -> str:
+    """One row of a dialog's command, without the backslash that carries it on; "..." where agy hides rows."""
+    return "..." if DIALOG_HIDDEN.match(row) else row.removesuffix("\\").strip()
+
+
+def permission_asks(screen: str) -> str | None:
+    """What the permission dialog open on <screen> asks about, on one line: the command under the last
+    "Requesting permission for:" (as much as agy shows of it), or the question itself when no such line says;
+    None with no such dialog. By the screen alone, so also for an agy bosun did not start."""
+    lines = [plain(line) for line in screen.splitlines()]
+    asks = permission_question(lines)
+    if asks is None:
+        return None
+    start = last_row(lines, lambda line: line.strip() == DIALOG_ASKS, asks)
+    about = map(str.strip, lines[start + 1 : asks]) if start is not None else ()
+    return " ".join(shown_row(row) for row in about if row) or lines[asks].strip()
 
 
 def dialog_on_screen(screen: str, command: str) -> bool:

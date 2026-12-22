@@ -7587,7 +7587,7 @@ FAKE
   check "... and bosun context lists none" contains "$(BOSUN_SESSION_NAME=perm-border "$BOSUN" context 2>&1 | grep -A2 "widened permissions")" "(none)"
   tmux -L "$SOCKET" kill-session -t =perm-border 2>/dev/null
 
-  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-refresh,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py'
+  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-refresh,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py,libexec/bosun-watchdog,lib/watchdog.py,lib/dialog_waits.py'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"
   AL_STATE="$BOSUN_STATE_DIR"
@@ -7730,6 +7730,20 @@ FAKE
   check "... and refresh leaves it alone, never taking it for a window with no agent" contains "$(al refresh --dry-run agyl)" "leaving it alone"
   echo "the update's prompt" >"$WORK/agy-update-prompt"
   check "... and an update's restart of it fails, saying why" fails_with "quit it there, then bosun refresh agyl" al refresh --dry-run --update-restart "$WORK/agy-update-prompt" agyl
+  # A permission dialog there, which no record tells of: the watchdog reads it from the screen, on a pinned clock.
+  al_noon="$(date -j -f '%Y-%m-%d %H:%M:%S' "$(date +%F) 12:00:00" +%s)"
+  al_waits() { BOSUN_DAYS=MTWRFSU BOSUN_WATCHDOG_NOW=$((al_noon + $1 * 60)) al watchdog --only waiting "${@:2}"; } # <minutes after noon> [<options>]
+  al_window agyl ask Enter
+  check "... which stops at a permission dialog of its own" wait_for 60 bash -c 'tmux -L "$1" capture-pane -p -t "=agy-live:=agyl" | grep -q "Run this command?"' _ "$AL_SOCKET"
+  al_waits 0 >/dev/null
+  check "... which the watchdog times from the first look at it" bash -c 'jq -e ".dialogs.agyl.asks == \"ask\"" "$1/watchdog.json" >/dev/null' _ "$AL_STATE"
+  check "... with nothing to say before 15 minutes" bash -c '! grep -q "permission dialog for 14 min" <<<"$1"' _ "$(al_waits 14 --dry-run)"
+  al_alert="$(al_waits 15 --dry-run)"
+  check "... then an alert naming the window, its command and the wait" contains "$al_alert" "The agyl window is waiting at a permission dialog for 15 min: ask (answer it there: bosun attach agyl)"
+  check "... and how it comes back under bosun" contains "$al_alert" "quit it there, then bosun refresh agyl puts the window back under bosun"
+  al_window agyl Escape
+  al_no_dialog() { al_waits 16 >/dev/null && jq -e '.dialogs == {}' "$AL_STATE/watchdog.json" >/dev/null; }
+  check "... and nothing once it is answered" wait_for 60 al_no_dialog
   al_window agyl /exit Enter
   check "... until it is quit there" wait_for 60 al_has agyl none
   # A resume that agy turns into a fresh conversation (an id it does not have), with the marker bosun's launch sets.

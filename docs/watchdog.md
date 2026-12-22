@@ -37,7 +37,7 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `checkin-missing` | The session runs, but the `checkin` window is gone or not running the check-in loop | day |
 | `orchestrator-down` | After the morning run, the orchestrator's window is gone, or no Claude runs in it, for `BOSUN_WATCHDOG_ORCHESTRATOR_DOWN_MINUTES` (15) awake minutes; it restarts it once per outage | outage |
 | `stalled-start` | A window has been starting for 5 minutes: its agent is on a first-run, trust or similar screen only you can answer, or its shell is waiting at a question of your startup files; or a restart (a refresh's or an update's) found the shell still running a command after the agent stopped, and no agent has started there for 5 minutes | process (window and pid) |
-| `waiting` | A Claude window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at a permission prompt or a question, or at a dialog of Claude Code's own (such as auto mode's setup), which the alert names as such | prompt (pid and status time) |
+| `waiting` | A repo window has shown the same permission dialog for 15 minutes, also when its agent was started outside bosun; or a window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at any other prompt or question, or at a dialog of Claude Code's own (such as auto mode's setup), which the alert names as such | dialog or prompt |
 | `log-errors` | New `ERROR` or `FAIL` lines in bosun's logs since the last look, mainly the check-in logs and `launchd.err`, grouped into one alert | batch of lines |
 | `ledger-stuck` | A ledger item has been `delegated` to a repo window for `BOSUN_WATCHDOG_DELEGATED_HOURS` (8) awake hours without a report or a new hand-over | item and delegation |
 | `long-shell` | A background command has kept a Claude window in `shell` (its turn over, the command still running) for `BOSUN_LONG_SHELL_HOURS` (4) awake hours: check it is still wanted | episode (pid and since when) |
@@ -82,6 +82,14 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   (`launches/<session>/<window>.restart-blocked` in the state folder). Five minutes later with still no agent there,
   this alert names the window. Once the shell is free, `bosun send --start <window>` starts it, and any launch in
   the window clears the mark.
+- **`waiting`**: the alert names the window, what the permission dialog asks about (its command, with secrets
+  redacted) and how long it has waited. The dialog is read from the window's screen, for Claude Code, Codex and
+  `agy`, so it is seen in an agent bosun did not start too; for one of those the alert also says to quit it there and
+  run `bosun refresh <window>`, which puts the window back under bosun. An `agy` started outside bosun keeps no
+  record of when it began to wait, so its wait counts from the watchdog's first look at the dialog (up to 5 minutes
+  late), and from anew when another dialog takes its place. The orchestrator's own prompt keeps the 30 minutes. With
+  `BOSUN_ALERT_WAITING_MINUTES` below 15, dialogs alert that soon too; 0 turns the whole check off. With
+  [events](events.md) on, the alert's line about a dialog is also queued once for the orchestrator.
 - **`waiting`**: any Claude window, the orchestrator or a repo window, with what it was asked when a hook signal says
   ([signals](design/signals.md)). The check-in loop runs this check itself (`bosun watchdog --only waiting`, the same
   state) until the watchdog's job is installed, then leaves it to the job.

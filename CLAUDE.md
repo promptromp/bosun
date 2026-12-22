@@ -144,7 +144,9 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   launch (`update_checkout` in `libexec/bosun-launch`, `BOSUN_FAST_FORWARD_CHECKOUTS`) and doctor's line for one behind
   (`check_window_checkouts`); design `docs/design/window-checkouts.md`. `lib/watchdog.py`: the watchdog's table of checks (`CHECKS`),
   awake window, de-dup state and alert sinks; `libexec/bosun-watchdog` only collects the live
-  facts (tmux windows, the Claude in each, the check-in loop, launchd) for it; `lib/disk_space.py` is its disk
+  facts (tmux windows, the Claude in each, the check-in loop, launchd) for it; `lib/dialog_waits.py` is its `waiting`
+  check's side for a permission dialog (read from the screen by each agent's `Screen.permission`, timed there for an agent
+  with no record); `lib/disk_space.py` is its disk
   checks' side (the free space, bosun's biggest folders, `du` only for an alert about to go out).
   `bosun worktrees` (`libexec/bosun-worktrees`): `lib/worktree_prune.py` (pure: which worktrees may go and
   why, the offer's decision and what each answer does) and `lib/worktree_prune_live.py` (git, gh, lsof, the

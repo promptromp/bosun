@@ -288,6 +288,26 @@ def shown_command(screen: str) -> str | None:
     return squeezed("\n".join(head[starts[0] :]))[len(COMMAND_MARK) :] or None
 
 
+def head_command(head: Iterable[str]) -> str | None:
+    """The command a dialog's <head> shows, on one line: from its "$ " row on; None when it has none."""
+    rows = [line.strip() for line in head if line.strip()]
+    start = next((n for n, row in enumerate(rows) if row.startswith(COMMAND_MARK + " ")), None)
+    return " ".join(rows[start:]).removeprefix(COMMAND_MARK).strip() if start is not None else None
+
+
+def permission_asks(screen: str) -> str | None:
+    """What the approval dialog open on <screen> asks about, on one line: its command, the files of its edits,
+    or its question for any other; None with no such dialog. Each pane is read on its own, as a sidebar may be
+    beside the conversation's."""
+    rows = next((rows for pane in pane_screens(screen) if (rows := dialog_rows(pane))), None)
+    if rows is None:
+        return None
+    question, head, _choices = rows
+    if question == EDITS_QUESTION and (files := destinations(head)):
+        return f"edits to {', '.join(files)}"
+    return (head_command(head) if question == DIALOG_QUESTION else None) or question
+
+
 def shown_edits(screen: str) -> tuple[str, ...] | None:
     """The files <screen>'s edits dialog names, ready for its keys; None when it shows no such dialog."""
     rows = dialog_rows(screen)
