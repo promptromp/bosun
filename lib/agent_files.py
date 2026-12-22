@@ -151,6 +151,11 @@ def keys_in_box(_lines: list[str]) -> str | None:
     return None
 
 
+def no_permission(_capture: str) -> str | None:
+    """For an agent whose permission dialog bosun has no reader for."""
+    return None
+
+
 @dataclass(frozen=True)
 class Screen:
     """How an agent's window is read from a capture of its pane (pure; lib/screen_text.py has the helpers)."""
@@ -161,6 +166,9 @@ class Screen:
     # why a paste would not reach its input box though the screen shows one (another pane may have the keys),
     # from a capture's lines; None: it would
     elsewhere: Callable[[list[str]], str | None] = keys_in_box
+    # what the permission dialog open on it asks about (the command, or the question of one about something
+    # else), from a capture alone: no record or launch mark needed; None: no such dialog
+    permission: Callable[[str], str | None] = no_permission
 
 
 class Whose(StrEnum):

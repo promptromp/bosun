@@ -223,7 +223,12 @@ PROFILE = Profile(
     state_files=(NAMES_FILE, NAMES_LOCK),
     display_name="Claude Code",
     setup_preview=("One Claude Code session per repo, and the orchestrator runs on it too.",),
-    screen=Screen(claude_typed_text, never_asks, unknown_command_lines),
+    screen=Screen(
+        claude_typed_text,
+        never_asks,
+        unknown_command_lines,
+        permission=claude_prompts.permission_asks,
+    ),
     connectors="connectors_claude",
     plugins="plugins_claude",
     verifies_quotes=True,

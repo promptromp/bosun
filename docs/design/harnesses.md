@@ -560,9 +560,10 @@ A window's command is `bosun launch <window> ; bosun hook agent-exit --window <w
 - `bosun refresh` says in the mark that it is about to stop the agent, so one it could not start again reads "bosun
   stopped its agent", never as one that quit.
 - The lists show it only for a window that is there with no agent in it, read, starting or typed by hand.
-- Nothing starts it by itself, the owner's choice: an agent you quit stays quit, and one that dies at each start
-  would otherwise do so all night. `bosun refresh <window>` does, also for a window outside `sessions.yml`, and also
-  typed in that very window (its own processes are left out of what must end first).
+- The exit starts nothing, the owner's choice: one that dies at each start would otherwise do so all night. What
+  starts it again is what did before: `bosun refresh` of every window (the morning run's) and an update, for a
+  window in `sessions.yml`. `bosun refresh <window>` does at once, also for a window outside `sessions.yml`, and
+  also typed in that very window (its own processes are left out of what must end first).
 
 The status says less on `agy`. On a real 1.6.2 (22 December 2026, `BOSUN_SANDBOX_AGY_ONLY=exits`), Ctrl-C twice and
 Ctrl-D twice on an empty box, `/exit`, SIGTERM, SIGHUP and SIGINT each ended it with status 0 and "CLI program

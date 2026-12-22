@@ -42,6 +42,7 @@ import agent_state
 import app_release
 import awake
 import claude_state
+import dialog_waits
 import disk_space
 import event_model
 import events
@@ -245,6 +246,18 @@ class WindowFact:
     starting_pid: int | None = None  # a Claude in this window with no session record yet
     launching_pid: int | None = None  # no agent at all: the window's shell, which has not started one yet
     outside_pid: int | None = None  # the starting agent, when bosun's launch did not start it (typed by hand)
+    pane: str = ""  # its pane's id, for a look at its screen; "" unknown
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> WindowFact:
+        return cls(
+            str(data["name"]),
+            optional_pid(data.get("agent_pid")),
+            optional_pid(data.get("starting_pid")),
+            optional_pid(data.get("launching_pid")),
+            optional_pid(data.get("outside_pid")),
+            str(data.get("pane") or ""),
+        )
 
 
 def optional_pid(value: Any) -> int | None:
@@ -263,27 +276,20 @@ class Facts:
     morning_job_exit: str = ""  # its "last exit code"
     # bosun's own big folders, which a disk alert names: the windows' worktrees folders, the VM runs' keep
     bosun_folders: tuple[str, ...] = ()
+    tmux_socket: str = ""  # the tmux server the windows are on (BOSUN_TMUX_SOCKET)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Facts:
         job = data.get("morning_job") or {}
         return cls(
             session_exists=bool(data.get("session_exists")),
-            windows=tuple(
-                WindowFact(
-                    str(w["name"]),
-                    optional_pid(w.get("agent_pid")),
-                    optional_pid(w.get("starting_pid")),
-                    optional_pid(w.get("launching_pid")),
-                    optional_pid(w.get("outside_pid")),
-                )
-                for w in data.get("windows") or []
-            ),
+            windows=tuple(map(WindowFact.from_json, data.get("windows") or [])),
             checkin_window=bool(data.get("checkin_window")),
             checkin_loop=bool(data.get("checkin_loop")),
             morning_job_state=str(job.get("state") or ""),
             morning_job_exit=str(job.get("last_exit_code") or ""),
             bosun_folders=tuple(str(f) for f in data.get("bosun_folders") or [] if f),
+            tmux_socket=str(data.get("tmux_socket") or ""),
         )
 
 
@@ -414,6 +420,7 @@ class State:
     last_alert: str | None = None
     shells: dict[str, dict[str, int]] = field(default_factory=dict)  # window -> its shell episode
     limits: dict[str, dict[str, Any]] = field(default_factory=dict)  # window -> its usage-limit stop
+    dialogs: dict[str, dict[str, Any]] = field(default_factory=dict)  # window -> dialog_waits.Episode
     limit_probe: dict[str, str] | None = None  # the last probe while a window was stopped: at, outcome
     orchestrator_down: dict[str, str] = field(default_factory=dict)  # since, reason, restart_at
     # The findings you cleared (`bosun status --clear`, the menu's Clear): key -> when. Kept while a full run
@@ -438,6 +445,7 @@ class State:
             last_alert=data.get("last_alert"),
             shells=dict(data.get("shells") or {}),
             limits=dict(data.get("limits") or {}),
+            dialogs=dict(data.get("dialogs") or {}),
             limit_probe=data.get("limit_probe"),
             orchestrator_down=dict(data.get("orchestrator_down") or {}),
             acknowledged=dict(data.get("acknowledged") or {}),
@@ -492,6 +500,8 @@ class Finding:
     # problems): it may be cleared even at severity error, and shows again once it happens again (a later time
     # under the same key). None: a condition that holds now, which only a warning's clear hides (clearable).
     happened: datetime | None = None
+    # What its alert also queues for the orchestrator, once (a `waiting` event about <window>); "": nothing.
+    event: str = ""
 
 
 @dataclass
@@ -502,6 +512,14 @@ class Result:
     shells: dict[str, dict[str, int]] | None = None  # the windows' shell episodes after this run
     limits: dict[str, dict[str, Any]] | None = None  # the windows a usage limit stops now
     down: dict[str, str] | None = None  # the orchestrator's outage after this run ({}: running)
+    dialogs: dict[str, dict[str, Any]] | None = None  # the dialogs open now that no record tells of
+
+
+def started_outside(pid: int) -> bool:
+    """Whether agent <pid>, one with a record, was started by hand and not by bosun's launch: only when its
+    command line can be read and has no mark of the launch, never when it cannot be told."""
+    settings = agent_state.launch_settings(str(pid))
+    return settings is not None and not settings.by_bosun and bool(agent_files.command_line(pid))
 
 
 @dataclass
@@ -516,6 +534,8 @@ class Context:
     disk_free: Callable[[Path], int] = disk_space.free_bytes
     # How big a folder is, for a disk alert about to go out; None (a status read, the console): not measured.
     measure: disk_space.Measure | None = None
+    screen: Callable[[str, str], str | None] = dialog_waits.capture  # (tmux server, pane) -> what it shows
+    outside: Callable[[int], bool] = started_outside
     morning_run: MorningRun | None = field(init=False)
     # Each Claude window's login verdict, read once a run by the first check that asks (window_verdicts).
     login_verdicts: dict[str, login.Verdict] | None = field(default=None, init=False)
@@ -629,13 +649,81 @@ def attach_hint(window: str) -> str:
     return f"bosun attach {shlex.quote(window)}"
 
 
+def waiting_key(window: str, pid: int | None, since: float) -> str:
+    """One wait's key, whether its record or its screen told of it: so one prompt never alerts twice."""
+    return f"waiting:{window}:{pid}:{int(since)}"
+
+
+def dialog_finding(
+    ctx: Context, window: WindowFact, episode: dialog_waits.Episode, outside: bool
+) -> Finding | None:
+    """A permission dialog open in a repo window for DIALOG_MINUTES, unchanged. <outside>: its agent was
+    started outside bosun."""
+    waited = ctx.now.timestamp() - episode.since / 1000
+    if waited < dialog_waits.threshold(ctx.config.waiting_minutes) * SECONDS_PER_MINUTE:
+        return None
+    said = dialog_waits.line(
+        episode.asks,
+        int(waited // SECONDS_PER_MINUTE),
+        attach_hint(window.name),
+        f"bosun refresh {shlex.quote(window.name)}" if outside else None,
+    )
+    return Finding(
+        waiting_key(window.name, episode.pid, episode.since),
+        f"The {window.name} window is {said}",
+        window=window.name,
+        event=said,
+    )
+
+
+def recorded_dialog(ctx: Context, window: WindowFact, updated: float) -> dialog_waits.Episode | None:
+    """The permission dialog on the screen of a repo window whose agent's record waits since <updated>."""
+    if window.name == ctx.config.orchestrator or window.agent_pid is None or not window.pane:
+        return None
+    screen = ctx.screen(ctx.facts.tmux_socket, window.pane)
+    asks = dialog_waits.asks_about(screen) if screen is not None else None
+    return dialog_waits.Episode(window.agent_pid, asks, int(updated)) if asks is not None else None
+
+
+def outside_agent(ctx: Context, window: WindowFact, record: dict[str, Any] | None) -> int | None:
+    """The agent of a repo window that was started outside bosun and whose record tells of no wait: one with
+    no record at all (agy), or one whose record says busy all through a dialog, as it cannot know its window
+    (Codex). None: no such agent."""
+    if window.name == ctx.config.orchestrator or not window.pane:
+        return None
+    if record is None:
+        return window.outside_pid
+    pid = window.agent_pid
+    return pid if pid is not None and record.get("status") == "busy" and ctx.outside(pid) else None
+
+
+def unrecorded_dialog(ctx: Context, window: WindowFact, pid: int) -> dialog_waits.Episode | None:
+    """The permission dialog on the screen of <pid>, an outside_agent."""
+    prior = dialog_waits.Episode.of(ctx.state.dialogs.get(window.name))
+    screen = ctx.screen(ctx.facts.tmux_socket, window.pane)
+    return dialog_waits.episode(prior, pid, screen, int(ctx.now.timestamp() * 1000))
+
+
 def waiting_finding(ctx: Context, window: WindowFact, record: dict[str, Any]) -> Finding | None:
+    """A recorded agent waiting: at a permission dialog its screen shows (a repo window's), after
+    DIALOG_MINUTES; at anything else, after BOSUN_ALERT_WAITING_MINUTES."""
     updated = record.get("statusUpdatedAt")
     if record.get("status") != "waiting" or not isinstance(updated, (int, float)):
         return None
-    waited = max(0.0, (ctx.now - datetime.fromtimestamp(updated / 1000)).total_seconds())
+    waited = max(0.0, ctx.now.timestamp() - updated / 1000)
+    if waited < dialog_waits.threshold(ctx.config.waiting_minutes) * SECONDS_PER_MINUTE:
+        return None
+    if not agent_files.at_own_dialog(record) and (dialog := recorded_dialog(ctx, window, updated)):
+        return dialog_finding(ctx, window, dialog, ctx.outside(dialog.pid))
     if waited < ctx.config.waiting_minutes * SECONDS_PER_MINUTE:
         return None
+    return prompt_finding(ctx, window, record, updated)
+
+
+def prompt_finding(ctx: Context, window: WindowFact, record: dict[str, Any], updated: float) -> Finding:
+    """A wait at a prompt the screen does not tell as a permission dialog: a question, a dialog of the
+    agent's own, the orchestrator's prompt."""
+    waited = ctx.now.timestamp() - updated / 1000
     orchestrator = window.name == ctx.config.orchestrator
     paused = "; check-ins are paused until you answer it" if orchestrator else ""
     since = datetime.fromtimestamp(updated / 1000) - signals.WAITING_SLACK
@@ -650,7 +738,7 @@ def waiting_finding(ctx: Context, window: WindowFact, record: dict[str, Any]) ->
         f"{agent_files.waits_at(record)}{question}{paused} ({attach_hint(window.name)}, or Remote Control)."
     )
     return Finding(
-        f"waiting:{window.name}:{window.agent_pid}:{updated}",
+        waiting_key(window.name, window.agent_pid, updated),
         message,
         legacy_marker=ctx.config.state_dir / f"alerted-{window.name}" if orchestrator else None,
         legacy_value=f"{window.agent_pid}:{updated}",
@@ -746,17 +834,25 @@ def check_stalled_start(ctx: Context) -> Result:
 
 def check_waiting(ctx: Context) -> Result:
     if ctx.config.waiting_minutes <= 0:
-        return Result("off (BOSUN_ALERT_WAITING_MINUTES=0)")
+        return Result("off (BOSUN_ALERT_WAITING_MINUTES=0)", dialogs={})
     if not ctx.facts.session_exists:
-        return Result("no tmux session")
-    findings = []
+        return Result("no tmux session", dialogs={})
+    findings: list[Finding | None] = []
+    dialogs = {}
     for window in ctx.facts.windows:
         record = ctx.record(window.agent_pid) if window.agent_pid else None
-        finding = waiting_finding(ctx, window, record) if record else None
-        if finding:
-            findings.append(finding)
+        pid = outside_agent(ctx, window, record)
+        if pid is not None and (dialog := unrecorded_dialog(ctx, window, pid)):
+            dialogs[window.name] = dialog.data()
+            findings.append(dialog_finding(ctx, window, dialog, outside=True))
+        elif record:
+            findings.append(waiting_finding(ctx, window, record))
     minutes = int(ctx.config.waiting_minutes)
-    return Result(f"no Claude window waiting at a prompt for {minutes}+ min", findings)
+    dialog_minutes = int(dialog_waits.threshold(ctx.config.waiting_minutes))
+    note = (
+        f"no window waiting at a permission dialog for {dialog_minutes}+ min, or at a prompt for {minutes}+"
+    )
+    return Result(note, [finding for finding in findings if finding], dialogs=dialogs)
 
 
 def scanned_logs(log_dir: Path) -> list[Path]:
@@ -1706,7 +1802,8 @@ CHECKS: tuple[Check, ...] = (
     Check(
         "waiting",
         "warn",
-        "a Claude window waits at a prompt for BOSUN_ALERT_WAITING_MINUTES+; once per prompt",
+        "a repo window shows a permission dialog for 15+ min, also of an agent started outside bosun, or a "
+        "window waits at a prompt for BOSUN_ALERT_WAITING_MINUTES+; once per prompt",
         check_waiting,
     ),
     Check(
@@ -1977,6 +2074,8 @@ def commit(ctx: Context, report: Report, checks: tuple[Check, ...], full_run: bo
             ctx.state.limits = merge_limits(ctx.state.limits, result.limits)
         if result.down is not None:
             ctx.state.orchestrator_down = result.down
+        if result.dialogs is not None:
+            ctx.state.dialogs = result.dialogs
     if full_run:
         ctx.state.last_run = stamp(ctx.now)
         record_acknowledged(ctx.state, report)
@@ -2042,6 +2141,8 @@ class Inputs:
     restart: Callable[[str], bool] = bosun_restart
     disk_free: Callable[[Path], int] = disk_space.free_bytes
     measure: disk_space.Measure | None = None
+    screen: Callable[[str, str], str | None] = dialog_waits.capture
+    outside: Callable[[int], bool] = started_outside
 
     def context(self, state: State) -> Context:
         return Context(
@@ -2054,6 +2155,8 @@ class Inputs:
             self.auth_status,
             self.disk_free,
             self.measure,
+            self.screen,
+            self.outside,
         )
 
 
@@ -2170,6 +2273,23 @@ def restart_orchestrator(inputs: Inputs) -> None:
     log(f"{ORCHESTRATOR_DOWN}: ran bosun refresh --unless-active {config.orchestrator}: {outcome}")
 
 
+def queue_events(config: Config, sent: Iterable[Verdict]) -> None:
+    """Queue what the alerts going out also tell the orchestrator (Finding.event): once each, as the alert.
+    A queue that cannot be written never stops the alert."""
+    if not config.events_enabled:
+        return
+    for verdict in sent:
+        finding = verdict.finding
+        if not finding.event:
+            continue
+        window = finding.window or ""
+        event = event_model.new_event("waiting", window=window, origin=window, summary=finding.event)
+        try:
+            events.append(config.state_dir, event)
+        except (OSError, event_model.EventsError) as exc:
+            log(f"could not queue the event for {window}: {exc}")
+
+
 def run_once(
     inputs: Inputs, checks: tuple[Check, ...], full_run: bool, sinks: tuple[Sink, ...] = SINKS
 ) -> int:
@@ -2185,6 +2305,7 @@ def run_once(
     to_send = report.to_send()
     if not to_send:
         return 0
+    queue_events(inputs.config, to_send)
     log(f"alerting: {', '.join(v.finding.key for v in to_send)}")
     return 0 if deliver(compose(to_send), False, sinks) else 1
 

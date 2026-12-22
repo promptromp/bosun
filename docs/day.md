@@ -227,18 +227,19 @@ starts it again. A window bosun did not
 start, such as a shell you opened in the session, is left as it is, as is an agent you started by hand in one of
 these windows, a window split into panes, and one whose folder is gone.
 
-**A window whose agent exited** says so where the agent was, and nothing starts it by itself:
+**A window whose agent exited** says so where the agent was. Its exit starts nothing: the agent stays off until you
+start it, or until the next `bosun refresh` of every window, such as the morning run's (the table above):
 
 ```text
 [bosun] Claude Code exited at 10:21 (status 0). To start it again under bosun: bosun refresh acme-api
 ```
 
 Type that line there or in any other terminal. Typing the agent's own command instead starts one that bosun can
-neither read nor send to. A status over 128 names the signal that ended the agent (`status 137, SIGKILL`). Status 0 is an agent
-that ended in order, which need not have been you: `agy` ends with 0 on its quit keys and `/exit`, and also when a
-SIGTERM, SIGHUP or SIGINT ends it. `bosun sessions`, `bosun send --list`, the menu bar app, the console and
-the phone show the same time and status until the window's agent runs again. A window opened before bosun had this
-records its exits from its next restart on.
+neither read nor send to. A status over 128 names the signal that ended the agent (`status 137, SIGKILL`). Status 0
+is an agent that ended in order, which need not have been you: `agy` ends with 0 on its quit keys and `/exit`, and
+also when a SIGTERM, SIGHUP or SIGINT ends it. `bosun sessions`, `bosun send --list`, the menu bar app, the console
+and the phone show the same time and status until the window's agent runs again. A window opened before bosun had
+this records its exits from its next restart on.
 
 The drain prompt, which a restart also sends, goes only to a window with something in flight: the orchestrator, a
 Claude in `shell`, or a window holding a handed-over item whose work is not done (`bosun ledger in-flight

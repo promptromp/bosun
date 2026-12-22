@@ -1076,7 +1076,13 @@ PROFILE = Profile(
         "check that decides when something may go past it, with no prompts. The orchestrator stays on "
         "Claude Code."
     ),
-    screen=Screen(codex_typed_text, codex_question, never_rejects, codex_keys_elsewhere),
+    screen=Screen(
+        codex_typed_text,
+        codex_question,
+        never_rejects,
+        codex_keys_elsewhere,
+        codex_asks.permission_asks,
+    ),
     asks=codex_asks.READER,
     connectors="connectors_codex",
     plugins="connectors_codex",
