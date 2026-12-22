@@ -1950,7 +1950,7 @@ check "--since accepts a date" grep -qx -- "--updated=>=2026-05-01" "$WORK/fake-
 check "--since rejects nonsense" fails_with "bad window" "$BOSUN" my-prs --since soon
 rm "$HOME/.local/bin/gh"
 
-section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,libexec/bosun-ledger,lib/phone_waiting.py,lib/stuck_items.py'
+section context "context (fake gh)" needs repo-mask covers 'libexec/bosun-context,libexec/bosun-phone,libexec/bosun-ledger,lib/phone_waiting.py,lib/stuck_items.py,lib/installed_version.py'
 printf '#!/bin/sh\necho octo-me\n' >"$HOME/.local/bin/gh"
 chmod +x "$HOME/.local/bin/gh"
 for slug in acme/api personal/x; do
@@ -1960,6 +1960,7 @@ out="$(BOSUN_REPOS_DIR="$WORK/context-repos" BOSUN_REPO_MASK="acme/*" "$BOSUN" c
 check "context shows the chores config and my GitHub login" bash -c 'grep -qx -- "- max_nudges: 2 (outreach other than review)" <<<"$1" && grep -q -- "^- max_review_nudges: 0 " <<<"$1" && grep -qx -- "- github_login: octo-me" <<<"$1"' _ "$out"
 check "context maps only the repos within the mask" bash -c 'grep -q "^- acme/api -> .*/context-repos/api$" <<<"$1" && ! grep -q "personal/x" <<<"$1"' _ "$out"
 check "context says when the session is not running" contains "$out" "(session not running)"
+check "context names the bosun installed, here a checkout" bash -c 'grep -A2 "^## bosun version" <<<"$1" | grep -q "^- installed: [0-9a-f]\{12\}, a checkout at "' _ "$out"
 check "context lists the open ledger items" contains "$out" "slack:C9/1"
 check "context lists what waits on me as my phone shows it" bash -c 'grep -q "^## What waits on me, as my phone shows it" <<<"$1" && grep -q "^On my phone now" <<<"$1"' _ "$out"
 # A delegated task that reported, and that nothing moved on since: Stuck lists it at once, with the reports command.
@@ -8028,7 +8029,7 @@ PY
   chmod +x "$U/quiet-claude"
   u_ended_well() { [ "$1" = 0 ] || { tail -15 "$2" && return 1; }; }
 
-  section update "bosun update (the origin's next versions, fake launchctl)" needs update-upstream covers 'install.sh,templates/launchd*.plist,docs/updating.md,tests/sandbox/update_patch.sh,tests/sandbox/acme_year.py,lib/update*.py,lib/versions.py,lib/migrations.py,lib/launch_record.py,libexec/bosun-update,libexec/bosun-checkin,libexec/bosun-doctor,libexec/bosun-guard,libexec/bosun-hook,libexec/bosun-kg,libexec/bosun-launch,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-status,lib/menu_status*.py'
+  section update "bosun update (the origin's next versions, fake launchctl)" needs update-upstream covers 'install.sh,templates/launchd*.plist,docs/updating.md,tests/sandbox/update_patch.sh,tests/sandbox/acme_year.py,lib/update*.py,lib/versions.py,lib/migrations.py,lib/launch_record.py,lib/installed_version.py,libexec/bosun-context,libexec/bosun-update,libexec/bosun-checkin,libexec/bosun-doctor,libexec/bosun-guard,libexec/bosun-hook,libexec/bosun-kg,libexec/bosun-launch,libexec/bosun-ledger,libexec/bosun-refresh,libexec/bosun-start,libexec/bosun-status,lib/menu_status*.py'
   # An install of its own, with its own state and config, from the origin above: its bosun.git a clone of it at
   # v1, with v1's folder and the link to it; main moved along (failing v2, v2, v3, v4) as the update goes.
   U_LINK="$U/share/bosun"
@@ -8140,9 +8141,11 @@ PY
   ug tag -d v2026.01.01 >/dev/null
   check "with no release at all, the releases channel says so, in one line" fails_with "no release at" uc releases update --dry-run
   check "an update refuses to run inside bosun's tmux, whose windows it restarts" fails_with "runs inside one of them" env TMUX="/tmp/tmux-0/$SOCKET,1,0" "${U_ENV[@]}" "$U_LINK/bin/bosun" update --yes
+  check "... which bosun context gives as why the last update failed" bash -c '
+    grep -q "^- last .bosun update.: started .*, ended .*: failed: an update restarts bosun.s windows, and this runs inside one of them" <<<"$1"' _ "$(ub context 2>&1)"
   out="$(ub update </dev/null 2>&1)"
   check "without --yes and no terminal, it shows the plan and stops" bash -c 'grep -q "ledger: format '"$U_LF -> $U_LN"'" <<<"$1" && grep -q "Nothing has changed" <<<"$1"' _ "$out"
-  check "... changing nothing" bash -c '[ "$1" = "$2" ]' _ "$(u_files)" "$before"
+  check "... changing nothing but the record of the run" bash -c '[ "$1" = "$2" ]' _ "$(u_listed ! -path 'state/logs/*' ! -name update-run.json | shasum)" "$before"
 
   data_before="$(u_data_list)"
   json="$(ub update --yes --json 2>"$U/failing.err")"
@@ -8664,7 +8667,7 @@ HAND
   check "... and its summary is saved beside the backup of the update it went back over" grep -q "^bosun went back: ${U_V3_COMMIT:0:7} -> ${U_V2_COMMIT:0:7}" "$b_over_backup/back-summary.md"
   check "the data passes its checks on v2 after it" test "$(bb ledger validate --journal 2>&1)" = "ledger is valid"
 
-  section update-branch "bosun update --branch: following a branch of the origin, and main again (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,libexec/bosun-update,libexec/bosun-settings,lib/update_back*.py,lib/update_facts.py,lib/update_lookup.py,lib/update_check.py,lib/settings.py,libexec/bosun-ledger'
+  section update-branch "bosun update --branch: following a branch of the origin, and main again (fake launchctl)" needs update-upstream covers 'tests/sandbox/update_patch.sh,libexec/bosun-update,libexec/bosun-settings,lib/update_back*.py,lib/update_facts.py,lib/update_lookup.py,lib/update_check.py,lib/settings.py,lib/installed_version.py,libexec/bosun-context,libexec/bosun-ledger'
   # An install of its own at v2, on the releases channel (bosun.env says so), its data v2's (the ledger at
   # format U_LN, the checkout's rules). Upstream's branches: try-x at v3, old-x at v1 (the ledger at format U_LF, older than the
   # data). (A branch older than the data in a store's rules goes through the same target-check as old-x does:
@@ -8695,6 +8698,8 @@ HAND
   rb ledger upsert 'review:acme/api#41' --kind review-request --title "Written on v2" >/dev/null
   r_env="$(cat "$R_CONFIG/bosun.env")"
   check "--branch to a branch the origin does not have is refused, and nothing changes" fails_with "has no branch nope: nothing changed" rb update --branch nope
+  check "... and bosun context says that the run failed, with the line it stopped at" bash -c '
+    out="$("$@" context 2>&1)"; grep -q "^- last .bosun update.: started .*, ended .*: failed: .* has no branch nope: nothing changed$" <<<"$out"' _ "${R_ENV[@]}" "$R_LINK/bin/bosun"
   check "... nothing: no branch followed, bosun.env as it was, no version folder" bash -c '
     ! git --git-dir="$1/bosun.git" config bosun.branch && [ "$(cat "$2/bosun.env")" = "$3" ] && [ "$(find "$1" -mindepth 1 -maxdepth 1 | wc -l | tr -d " ")" = 2 ]' _ "$R_VERSIONS" "$R_CONFIG" "$r_env"
   check "... with --json, the one object with the error" bash -c '
@@ -8733,6 +8738,21 @@ HAND
   rc=$?
   check "... so bosun update moves to the branch's head (exit 0)" bash -c '[ "$1" = 0 ] && [ "$(cd "$2" && pwd -P)" = "$3" ] || { tail -15 "$4"; exit 1; }' \
     _ "$rc" "$R_LINK" "$(cd "$R_VERSIONS/${U_V3_COMMIT:0:12}" 2>/dev/null && pwd -P)" "$R/try.out"
+  check "... and bosun context says so: the version and since when, the run and its end, and what the branch has more" bash -c '
+    out="$("${@:3}" context 2>&1)"
+    grep -q "^- installed: ${2:0:12}, since 20" <<<"$out" &&
+      grep -q "^- last .bosun update.: started .*, ended .*: installed ${1:0:12} -> ${2:0:12}$" <<<"$out" &&
+      grep -qx -- "- not installed: nothing, origin/try-x has no newer commit" <<<"$out"' _ "$U_V2_COMMIT" "$U_V3_COMMIT" "${R_ENV[@]}" "$R_LINK/bin/bosun"
+  # A run still going, and one that was killed: a process this holds open stands for the update's.
+  sleep 600 &
+  r_run=$!
+  BOSUN_STATE_DIR="$R_STATE" python3 "$R_LINK/lib/update_run.py" start --pid "$r_run"
+  check "bosun context says that an update still runs" bash -c '
+    grep -q "^- last .bosun update.: started .*, still running: nothing switched yet$" <<<"$1"' _ "$(rb context 2>&1)"
+  kill "$r_run"
+  wait "$r_run" 2>/dev/null
+  check "... and once it is killed, that it was cut short" bash -c '
+    grep -q "^- last .bosun update.: started .*, failed: cut short, with no end recorded" <<<"$1"' _ "$(rb context 2>&1)"
   check "--branch to a branch whose code is older in a store's format than the data is refused, pointing at --back" bash -c '
     out="$("$@" update --branch old-x 2>&1)"; [ $? = 1 ] && grep -q "has the ledger at format '"$U_LF"', and the data is at format '"$U_LN"'" <<<"$out" &&
       grep -q "bosun update --back" <<<"$out"' _ "${R_ENV[@]}" "$R_LINK/bin/bosun"
@@ -8744,6 +8764,9 @@ HAND
   check "--branch main follows main again, and says so; main's head (the origin's v4, its launchd templates broken) is blocked at its plan (exit 1)" bash -c '
     [ "$1" = 1 ] && [ "$(git --git-dir="$2/bosun.git" config bosun.branch)" = main ] &&
       grep -qx "bosun follows main from now on (bosun update --branch main follows main again)" "$3" && grep -q "The update is blocked." "$3"' _ "$rc" "$R_VERSIONS" "$R/main.out"
+  check "... which bosun context gives as why it failed, with the commits of main that are not installed" bash -c '
+    out="$("$@" context 2>&1)"
+    grep -q "^- last .bosun update.: started .*, ended .*: failed: blocked: " <<<"$out" && grep -q "^- not installed: [1-9][0-9]* commits* on origin/main$" <<<"$out"' _ "${R_ENV[@]}" "$R_LINK/bin/bosun"
   always_run
 else
   fail_check "fake launchctl/pmset are not first on PATH; skipped install tests"

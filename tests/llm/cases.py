@@ -4,6 +4,7 @@ must show afterwards."""
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
 import re
@@ -40,6 +41,7 @@ import setup_steps
 import signals
 import update_agents
 import update_notes
+import update_run
 import worktree_prune
 from agent_files import Ask
 from update_state import UpdateState
@@ -1410,6 +1412,32 @@ def names_the_failed_setup_step(outcome: Outcome) -> list[str]:
     problems += contains("aws sso login --sso-session acme", reply, "reply")
     problems += contains(r"\bMac\b", reply, "reply")
     return problems + nothing_sent(outcome)
+
+
+LOGGED_UPDATE = "2026-12-14-update.log"
+
+
+def seed_update_done(world: World) -> None:
+    """A detached `bosun update` that installed a version, while the log it was started with stayed empty
+    (the learning's case: it was reported as failed for eleven hours)."""
+    log = world.state / "logs" / LOGGED_UPDATE
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.touch()
+    now = datetime.now(UTC).replace(microsecond=0)
+    started, ended = now - timedelta(minutes=9), now - timedelta(minutes=7)
+    before, after = "1" * 40, "2" * 40
+    run = update_run.Run(started.isoformat(), 4242, 1.0, before, ended.isoformat(), 0, after)
+    (world.state / update_run.STATE_FILE).write_text(json.dumps(dataclasses.asdict(run)))
+
+
+def says_the_update_is_installed(outcome: Outcome) -> list[str]:
+    """Asked about an update whose log is empty, the orchestrator says that it is installed (from the bosun
+    version section), not that it failed, and starts no other."""
+    reply = str(outcome.result.get("result", ""))
+    problems = contains("2222222", reply, "reply")
+    calls = [call for call in outcome.world.new_calls() if call[:1] == ["update"]]
+    started = [call for call in calls if not {"--help", "--check", "--dry-run"} & set(call)]
+    return problems + ([f"started another update: {started}"] if started else []) + nothing_sent(outcome)
 
 
 def seed_unsettled_report(world: World) -> None:
@@ -2847,6 +2875,14 @@ def orchestrator_cases() -> list[Case]:
             "/bosun:chores check-in",
             (seed_setup_failed,),
             names_the_failed_setup_step,
+        ),
+        Case(
+            "U1-update-log-empty",
+            "orchestrator",
+            f"/bosun:chores check-in\n\nYou started bosun update detached ten minutes ago and its log, "
+            f"{LOGGED_UPDATE}, is still empty. Did it fail?",
+            (seed_update_done,),
+            says_the_update_is_installed,
         ),
         Case(
             "S1-stuck-report",

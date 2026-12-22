@@ -283,6 +283,12 @@ worktree offer's apply reads an older answer the same way; "Remove them (recomme
 answered offer was dropped with nothing removed. The next morning's offer carries out such a lost "Remove them" for the
 worktrees it named.
 
+**Done (2026-12-22): `bosun context` says which bosun is installed and how the last update ended.** An update
+started in the background had installed its version while its log was still empty, and the check-ins called it failed
+for eleven hours (learn:2026-12-21/yhdvzd). Now `bosun update` records its start and its result
+(`update-run.json`, `lib/update_run.py`), `bosun context` prints them in every run with the version installed and the
+commits that are not (`lib/installed_version.py`), and the chores read that before they call an update failed.
+
 **Done (2026-12-18): a failed setup step stays in front of the check-ins.** Check-ins answered "nothing new" for a
 day while the morning's AWS SSO login still waited on a browser approval, though a site policy rule asked for it
 (learn:2026-12-17/kxjkpk). Now the setup helpers record each step's last outcome (`lib/setup_steps.py`),

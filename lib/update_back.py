@@ -47,6 +47,7 @@ import update_check
 import update_facts
 import update_gate
 import update_plan
+import update_run
 import update_state
 import versions
 from journal import Journal, JournalError
@@ -478,8 +479,10 @@ def _back(where: Folders, args: argparse.Namespace, said: Said) -> int:
     found = facts(where)
     said.plan = found.plan
     _show(found, args.json)
-    if found.plan.blockers or not update._go_ahead(args.yes, BACK_AHEAD, QUESTION):
-        return update.BLOCKED if found.plan.blockers else 0
+    if found.plan.blockers:
+        return update._blocked(found.plan)
+    if not update._go_ahead(args.yes, BACK_AHEAD, QUESTION):
+        return 0
     state = carried_out(found, where)
     if state.step not in update.ENDED:
         return update._failed(state)
@@ -512,21 +515,12 @@ def run(args: argparse.Namespace, said: Said) -> int:
 
 
 def _said(args: argparse.Namespace, said: Said) -> int:
-    """run, with what stops it said in one line (exit 1)."""
-    try:
-        return run(args, said)
-    except update_state.RecordUnreadable as exc:
-        print(f"bosun update: {update._unreadable(exc)}", file=sys.stderr)
-    except (UpdateRefused, update_state.UpdateRunning) as exc:
-        print(f"bosun update: {exc}", file=sys.stderr)
-    except update_backups.BackupError as exc:
-        print(f"bosun update: {exc}", file=sys.stderr)
-    except (KeyboardInterrupt, EOFError):
-        print(
-            "\nbosun update: stopped; run bosun update again: it carries on, or puts back, what it started",
-            file=sys.stderr,
-        )
-    return 1
+    """run, with what stops it said in one line (exit 1); its end recorded, but for a dry run's."""
+    if args.dry_run:
+        return update.stopped_in_one_line(lambda: run(args, said), "")
+    return update_run.closing(
+        lambda: update.stopped_in_one_line(lambda: run(args, said), ""), lambda: Output.last
+    )
 
 
 def target_check(argv: Sequence[str]) -> int:

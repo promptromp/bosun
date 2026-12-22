@@ -115,6 +115,22 @@ doctor` lists what the last update left for you to do.
 
 An update cut short (Ctrl-C, a crash, a power cut) is put back, or finished, by the next `bosun update`.
 
+### Whether an update went through
+
+`bosun context` starts with it, so the orchestrator knows in every run, and you can ask it. This is for an update
+started in the background, whose log can stay empty while it runs:
+
+```text
+- installed: 6f5e4d3c2b1a, since 2026-12-14 10:27:20
+- last `bosun update`: started 2026-12-14 10:26:05, ended 2026-12-14 10:27:31: installed 1a2b3c4d5e6f -> 6f5e4d3c2b1a
+- not installed: 2 commits on origin/main
+```
+
+The second line says `still running`, with its step, until the update ends, and `failed:` with the last line it said
+when it did not go through. The update writes its start and its end to `update-run.json` in the state folder
+(`--dry-run` writes nothing). The last line counts the commits of the branch bosun follows (`main`, unless you
+chose another with `--branch`), also when you update by releases.
+
 **Your config.** A new key needs nothing: its default applies, and where that changes what you see (a new check,
 a window at a lower priority), the plan and the summary say so in a line. A key that was renamed or removed is
 changed in `bosun.env` for you, and so is a key whose new default would change what your install did: the update

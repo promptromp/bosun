@@ -73,6 +73,7 @@ import update_gate
 import update_lookup
 import update_notes
 import update_plan
+import update_run
 import update_state
 import update_summary
 import update_windows
@@ -100,13 +101,21 @@ class Output:
     """Where the update's lines go: stdout, or stderr when stdout carries --json's one object."""
 
     to_stderr = False
+    last = ""  # the last line said, or what stopped it: what the run's record keeps (lib/update_run.py)
 
     @classmethod
     def say(cls, line: str) -> None:
         """A reader that went away (an update started detached, its output going nowhere) is no reason to
         stop before the hold is lifted."""
+        cls.last = line.strip().rpartition("\n")[2]
         with contextlib.suppress(BrokenPipeError):
             print(line, file=sys.stderr if cls.to_stderr else sys.stdout, flush=True)
+
+    @classmethod
+    def problem(cls, line: str) -> None:
+        """What stopped the command, on stderr."""
+        cls.last = line
+        print(f"bosun update: {line}", file=sys.stderr)
 
 
 # ---- the rehearsal -----------------------------------------------------------------------------
@@ -828,12 +837,21 @@ class Said:
     summary: update_summary.Summary | None = None
 
 
+def _blocked(plan: Plan) -> int:
+    """The plan, shown already, stops it: the first reason is what the run's record says."""
+    more = len(plan.blockers) - 1
+    Output.last = f"blocked: {plan.blockers[0]}" + (f" (and {more} more)" if more else "")
+    return BLOCKED
+
+
 def _update(old_root: Path, where: Folders, args: argparse.Namespace, said: Said) -> int:
     """Under update.lock: the plan, shown; then, said yes to, carried out."""
     plan = said.plan = update_facts.plan_for(old_root, ROOT, where.state_dir, where.config_dir)
     _show(plan, args.json)
-    if plan.blockers or not _go_ahead(args.yes):
-        return BLOCKED if plan.blockers else 0
+    if plan.blockers:
+        return _blocked(plan)
+    if not _go_ahead(args.yes):
+        return 0
     state = _carried_out(plan, old_root, ROOT, where)
     if state.step not in ENDED:
         return _failed(state)
@@ -1137,20 +1155,28 @@ def main(argv: Sequence[str]) -> int:
 
 
 def _said(args: argparse.Namespace, said: Said) -> int:
-    """run, with what stops it said in one line (exit 1)."""
+    """run, with what stops it said in one line (exit 1); its end recorded, but for a dry run's."""
+    if args.dry_run:
+        return stopped_in_one_line(lambda: run(args, said))
+    return update_run.closing(lambda: stopped_in_one_line(lambda: run(args, said)), lambda: Output.last)
+
+
+def stopped_in_one_line(
+    command: Callable[[], int], cut_short: str = "an update cut short could not be put back: "
+) -> int:
+    """<command>'s exit status; 1, with one line, when what an update expects stops it (<cut_short>: how a
+    backup's error is introduced)."""
     try:
-        return run(args, said)
+        return command()
     except update_state.RecordUnreadable as exc:
-        print(f"bosun update: {_unreadable(exc)}", file=sys.stderr)
+        Output.problem(_unreadable(exc))
     except (UpdateRefused, update_state.UpdateRunning) as exc:
-        print(f"bosun update: {exc}", file=sys.stderr)
+        Output.problem(str(exc))
     except update_backups.BackupError as exc:
-        print(f"bosun update: an update cut short could not be put back: {exc}", file=sys.stderr)
+        Output.problem(f"{cut_short}{exc}")
     except (KeyboardInterrupt, EOFError):
-        print(
-            "\nbosun update: stopped; run bosun update again: it carries on, or puts back, what it started",
-            file=sys.stderr,
-        )
+        print(file=sys.stderr)
+        Output.problem("stopped; run bosun update again: it carries on, or puts back, what it started")
     return 1
 
 
