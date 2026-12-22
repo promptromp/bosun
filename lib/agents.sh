@@ -246,12 +246,12 @@ launch_shell_waiting() { # <pane_pid>
 
 # One line per window of the session: its name, the pid of the agent with a session in it, if any, the pid of
 # one that has none yet, and, with no agent at all, the pid of the shell that has not got as far as starting one;
-# last, the agent's pid again when bosun's launch did not start it (agent_pid_outside).
+# then the agent's pid again when bosun's launch did not start it (agent_pid_outside), and last its pane's id.
 window_agent_facts() {
-  local name pane_pid pid starting launching outside
+  local name pane_pid pane pid starting launching outside
   need_profiles # once, before the substitutions below
-  tmux_cmd list-windows -t "=$BOSUN_SESSION_NAME" -F '#{window_name}	#{pane_pid}' 2>/dev/null |
-    while IFS=$'\t' read -r name pane_pid; do
+  tmux_cmd list-windows -t "=$BOSUN_SESSION_NAME" -F '#{window_name}	#{pane_pid}	#{pane_id}' 2>/dev/null |
+    while IFS=$'\t' read -r name pane_pid pane; do
       starting=""
       launching=""
       outside=""
@@ -260,7 +260,7 @@ window_agent_facts() {
         starting="$(agent_pid_starting "$pane_pid")" || launching="$(launch_shell_waiting "$pane_pid")"
         [ -z "$starting" ] || outside="$(agent_pid_outside "$pane_pid" "$name")" || outside=""
       }
-      printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$pid" "$starting" "$launching" "$outside"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$pid" "$starting" "$launching" "$outside" "$pane"
     done
 }
 

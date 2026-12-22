@@ -85,6 +85,9 @@ PERMISSION_MARKERS = (
     f"{PERMISSION_YES[0]}. {PERMISSION_YES_LABEL}",
     f"{PERMISSION_TEXT[0]}. {PERMISSION_NO_LABEL}",  # the row PERMISSION_TEXT picks
 )
+PERMISSION_START = "Do you want to "  # every permission dialog's question, whatever its tool
+PERMISSION_FIRST_ROW = re.compile(r"^1\. Yes\b")
+PERMISSION_NO_ROW = re.compile(r"^\d\. No\b")
 QUESTION_OTHER_ROW = "Type something."
 COMMAND_RULE = "\u254c"  # the dashed rule above and below a permission's command
 REDACTED = re.compile(r"<(?:redacted|key|aws-key|token|jwt|email)>")  # lib/redact.py's placeholders
@@ -631,6 +634,37 @@ def permission_shows(lines: Sequence[str], body: str) -> bool:
     if command is None or asks < 0:
         return False
     return command_in_dialog(lines, command, asks) and rows_are_permissions(lines[asks:])
+
+
+def permission_question(lines: Sequence[str]) -> int | None:
+    """The index of the question of the permission dialog open on <lines>: "Do you want to ..." with "1. Yes",
+    selected or not, right below it and a "No" row; None with no such dialog."""
+    asks = next((n for n in range(len(lines) - 1, -1, -1) if lines[n].startswith(PERMISSION_START)), None)
+    rows = [line for line in lines[asks + 1 :] if line] if asks is not None else []
+    if not rows or not PERMISSION_FIRST_ROW.match(rows[0]):
+        return None
+    return asks if any(map(PERMISSION_NO_ROW.match, rows)) else None
+
+
+def dialog_box(lines: Sequence[str], asks: int) -> list[str]:
+    """What the dialog shows between the rule at its top and its question (at <asks>)."""
+    top = next((n for n in range(asks - 1, -1, -1) if is_rule(lines[n])), asks)
+    return [line for line in lines[top + 1 : asks] if line]
+
+
+def permission_asks(screen_text: str) -> str | None:
+    """What the permission dialog open on the pane asks about, on one line: its command (between the dashed
+    rules), else the title of its box, or the question where it says what it is about ("Do you want to make
+    this edit to notes.txt?"); None with no such dialog. By the screen alone, so also for a Claude bosun did
+    not start, whose hooks tell nothing."""
+    lines = screen_lines(screen_text)
+    asks = permission_question(lines)
+    if asks is None or lines[asks] != PERMISSION_MARKERS[0]:
+        return None if asks is None else lines[asks]
+    box = dialog_box(lines, asks)
+    rules = [n for n, line in enumerate(box) if line.startswith(COMMAND_RULE)]
+    shown = box[rules[0] + 1 : rules[1]] if len(rules) > 1 else box[:2]
+    return joined(shown) or lines[asks]
 
 
 VERIFIED_TOOLS = ("Bash",)  # the tools whose permission dialog was recorded: the command between dashed rules

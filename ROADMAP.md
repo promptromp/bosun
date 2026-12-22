@@ -1264,6 +1264,13 @@ now `started outside bosun` in `bosun sessions` (from each module's `launch_sett
 ([Antigravity](docs/design/antigravity.md)). bosun still never adopts it. Open: why agy 1.6.1 exited at 10:21 that
 day (its log says only "CLI program exited").
 
+**Done (2026-12-22): a permission dialog left open for 15 minutes alerts once, also in an agent started outside
+bosun.** Such an agent has no record and no hook, so a dialog in its window stopped unattended work for hours with no
+alert. The watchdog's `waiting` check now reads the dialog from the window's screen (`Screen.permission`, one reader
+per agent; `lib/dialog_waits.py`), names the window, the command and the wait, and queues the same line once for the
+orchestrator ([Watchdog](docs/watchdog.md#the-checks)). Open: `agy`'s dialogs about a file, a URL or a tool are read
+by the words in its program, never seen live.
+
 **Next on Codex:** the orchestrator (a system prompt, chores without a plugin, the guard and approvals on its
 own hooks and sandbox; hooks stop at a review screen, so this needs thought); noticing a revoked login;
 its sessions in the Impact stats and the learning digest (`Harness` in `lib/learn_digest.py`); a real GitHub

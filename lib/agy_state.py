@@ -322,7 +322,7 @@ def screen_status(capture: str) -> str | None:
     return "shell" if TASK_HINT in footer else "idle"
 
 
-SCREEN = Screen(agy_typed_text, agy_question, never_rejects)
+SCREEN = Screen(agy_typed_text, agy_question, never_rejects, permission=agy_asks.permission_asks)
 
 
 # ---- the status files ---------------------------------------------------------------------------
