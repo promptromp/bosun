@@ -978,11 +978,15 @@ agy_exit_one() { # <name> <command...>: one way out
   fact "exit-$name-log" "$(agy_exit_log)"
   check "... and bosun refresh starts it again" agy_exit_back
 }
-agy_exit_log() { # what agy's own log of the window (bosun's launch names it) says of its end, the times cut off
-  grep -hiE "signal|exited|shutting down" "$HOME/.local/state/bosun/logs/agy-$AGY_WINDOW"*.log 2>&1 |
-    tail -3 | sed -E 's/^[A-Z][0-9]+ [0-9:.]+ +[0-9]+ //' | tr '\n' '|' | cut -c1-300
+agy_exit_log() { # agy's own logs of the window (bosun's launch names them): how often each line about an end is there so far
+  local line
+  for line in "Received signal" "CLI program exited"; do
+    printf "%s '%s'; " "$(cat "$HOME/.local/state/bosun/logs/agy-$AGY_WINDOW"*.log 2>/dev/null | grep -cF "$line")" "$line"
+  done
+  grep -hF "Received signal" "$HOME/.local/state/bosun/logs/agy-$AGY_WINDOW"*.log 2>/dev/null | tail -1 | cut -c1-160
 }
 agy_exits_probe() {
+  fact exit-none-log "$(agy_exit_log)"
   fact agy-version "$(agy --version </dev/null 2>&1 | sed $'s/\x1b\\[[0-9;]*m//g' | head -1)"
   agy_exit_one ctrl-c-twice agy_exit_keys C-c C-c
   agy_exit_one ctrl-d-twice agy_exit_keys C-d C-d

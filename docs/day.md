@@ -234,8 +234,9 @@ these windows, a window split into panes, and one whose folder is gone.
 ```
 
 Type that line there or in any other terminal. Typing the agent's own command instead starts one that bosun can
-neither read nor send to. Status 0 is an agent that quit, by itself or by your keys; 143 (SIGTERM), 129 (SIGHUP) or
-137 (SIGKILL) is one that something ended. `bosun sessions`, `bosun send --list`, the menu bar app, the console and
+neither read nor send to. A status over 128 names the signal that ended the agent (`status 137, SIGKILL`). Status 0 is an agent
+that ended in order, which need not have been you: `agy` ends with 0 on its quit keys and `/exit`, and also when a
+SIGTERM, SIGHUP or SIGINT ends it. `bosun sessions`, `bosun send --list`, the menu bar app, the console and
 the phone show the same time and status until the window's agent runs again. A window opened before bosun had this
 records its exits from its next restart on.
 
