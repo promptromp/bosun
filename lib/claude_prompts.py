@@ -40,7 +40,15 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import signals
-from agent_files import OWN_DIALOG, START_SCREEN, Ask, CallEnd, PendingCall
+from agent_files import (
+    OWN_DIALOG,
+    START_SCREEN,
+    STARTED_OUTSIDE,
+    STARTED_OUTSIDE_BODY,
+    Ask,
+    CallEnd,
+    PendingCall,
+)
 from redact import redact
 from screen_text import NBSP, OTHER_ESCAPES, SGR, is_rule
 
@@ -690,6 +698,7 @@ OWN_SCREEN_BODIES = {
         "Claude Code has not started its session: it shows its start screen (folder trust, sign-in or first"
         " run). Only you can answer it, at the Mac."
     ),
+    STARTED_OUTSIDE: STARTED_OUTSIDE_BODY,
 }
 
 

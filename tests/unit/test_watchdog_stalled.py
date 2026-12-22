@@ -41,6 +41,25 @@ class StalledStartTest(unittest.TestCase):
         self.assertIn("(bosun attach api)", findings[0].message)
         self.assertIn("Do not just press Return", findings[0].message)
 
+    def test_an_agent_started_outside_bosun_says_so_and_how_it_comes_back(self) -> None:
+        """agy typed in a window's shell after it exited: no trust screen to answer
+        (task:2026-12-21/srf21m)."""
+        started = NOW.timestamp() - 9 * 60
+        outside = watchdog.WindowFact("exporter", None, 123, None, 123)
+        with mock.patch.object(agent_files, "process_start", return_value=started):
+            findings = watchdog.check_stalled_start(context(outside)).findings
+        self.assertEqual(len(findings), 1)
+        message = findings[0].message
+        self.assertIn("bosun's launch did not start", message)
+        self.assertIn("bosun refresh exporter", message)
+        self.assertNotIn("trust screen", message)
+
+    def test_the_facts_carry_an_agent_started_outside(self) -> None:
+        facts = watchdog.Facts.from_json(
+            {"windows": [{"name": "exporter", "agent_pid": None, "starting_pid": 123, "outside_pid": 123}]}
+        )
+        self.assertEqual(facts.windows[0].outside_pid, 123)
+
     def test_a_normal_start_gets_time(self) -> None:
         self.assertEqual(self.check(1).findings, [])
 

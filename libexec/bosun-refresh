@@ -559,6 +559,15 @@ still_starting() { # <name> <pane_pid>
   log "$1: still starting (its launch runs, no session yet); leaving alone"
 }
 
+# Whether window <name>'s pane, whose process is <pane_pid>, runs an agent bosun's launch did not start (typed in its
+# shell): its relaunch would only find the pane busy and count the window as failed, and stopping it could stop work
+# of yours. Left alone, saying how it comes back under bosun.
+started_outside() { # <name> <pane_pid>
+  local pid
+  pid="$(agent_pid_outside "$2" "$1")" || return 1
+  log "$1: runs an agent bosun's launch did not start (pid $pid, typed in its shell); leaving it alone: quit it there, then bosun refresh $1 starts it again under bosun"
+}
+
 # A window's start gets UPDATE_PROMPT: the update's prompt with --update-restart (unless the start
 # begins a new conversation: choose_start_prompt), else none (launch then sends the drain prompt, or
 # nothing when quiet).
@@ -579,6 +588,12 @@ refresh_window() { # <name> <dir> <kind> <model> <effort>
   [ "$kind" = "checkin" ] && return 0 # runs the check-in loop, not Claude
   if ! agent_pid="$(agent_pid_under "$pane_pid")"; then
     still_starting "$name" "$pane_pid" && return 0
+    if started_outside "$name" "$pane_pid"; then
+      [ -n "$UPDATE_PROMPT" ] || return 0
+      # an update's restart did not reach it: the update says so, from the last line on stderr
+      printf "it runs an agent typed in its shell, not started by bosun: quit it there, then bosun refresh %s\n" "$name" >&2
+      return 1
+    fi
     choose_start_prompt "$name" "${dir:-$(tmux_cmd display-message -p -t "$window_id" '#{pane_current_path}')}"
     act "$name" "relaunch Claude (not running)" relaunch_in_window "$window_id" "$name" "$start_prompt" "$dir" "$(launch_mode "$name")" \
       "" "$RESTART_MODEL" "$RESTART_EFFORT" "$RESTART_HARNESS"

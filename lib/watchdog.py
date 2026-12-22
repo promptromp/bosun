@@ -244,6 +244,7 @@ class WindowFact:
     agent_pid: int | None
     starting_pid: int | None = None  # a Claude in this window with no session record yet
     launching_pid: int | None = None  # no agent at all: the window's shell, which has not started one yet
+    outside_pid: int | None = None  # the starting agent, when bosun's launch did not start it (typed by hand)
 
 
 def optional_pid(value: Any) -> int | None:
@@ -274,6 +275,7 @@ class Facts:
                     optional_pid(w.get("agent_pid")),
                     optional_pid(w.get("starting_pid")),
                     optional_pid(w.get("launching_pid")),
+                    optional_pid(w.get("outside_pid")),
                 )
                 for w in data.get("windows") or []
             ),
@@ -715,7 +717,13 @@ def stalled_finding(ctx: Context, window: WindowFact) -> Finding | None:
         return None
     minutes = int(waited // SECONDS_PER_MINUTE)
     attach = attach_hint(window.name)
-    if window.starting_pid is None:
+    if window.outside_pid is not None:
+        message = (
+            f"The {window.name} window runs an agent bosun's launch did not start (typed in its shell "
+            f"{minutes} min ago): bosun can neither read it nor send to it. Quit it there ({attach}), then "
+            f"bosun refresh {window.name} starts it again under bosun."
+        )
+    elif window.starting_pid is None:
         message = (
             f"The {window.name} window's shell started {minutes} min ago and has not started its agent: your "
             "shell's startup files are probably waiting for an answer (an update question, or zsh's insecure "

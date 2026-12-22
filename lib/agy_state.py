@@ -2545,6 +2545,7 @@ PROFILE = Profile(
     hooks=HOOKS,
     setup=SETUP,
     update_args=("update",),
+    records_only_launched=True,
 )
 
 

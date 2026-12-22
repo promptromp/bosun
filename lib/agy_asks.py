@@ -33,7 +33,7 @@ import agy_hold
 import agy_safe
 import prompt_bridge
 import screen_text
-from agent_files import AnswerKeys, Ask, AskReader, Decision, showable
+from agent_files import STARTED_OUTSIDE, STARTED_OUTSIDE_BODY, AnswerKeys, Ask, AskReader, Decision, showable
 
 
 TOOL = "run_command"
@@ -204,6 +204,12 @@ def command_ask(window: str, request: Mapping[str, Any]) -> Ask:
     )
 
 
+def dialog_body(agent: Mapping[str, Any]) -> str:
+    """An agy typed in the window's shell (STARTED_OUTSIDE) is no dialog of agy's: its card says what it
+    is."""
+    return STARTED_OUTSIDE_BODY if agent.get("waitingFor") == STARTED_OUTSIDE else DIALOG_BODY
+
+
 def dialog_ask(agent: Mapping[str, Any], window: str) -> Ask:
     """agy's own dialog: its key the wait's start (wait-<ms>), as before agy had a reader. When the record
     names the command bosun's hook left to agy at that start (`askedCommand`, only while the screen shows the
@@ -218,7 +224,7 @@ def dialog_ask(agent: Mapping[str, Any], window: str) -> Ask:
         kind="dialog",
         tool="",
         title=f"{window} waits for you",
-        body=TOO_LONG_BODY if command else DIALOG_BODY,
+        body=TOO_LONG_BODY if command else dialog_body(agent),
         options=(),
         yes=None,
         no=None,

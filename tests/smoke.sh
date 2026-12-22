@@ -7587,7 +7587,7 @@ FAKE
   check "... and bosun context lists none" contains "$(BOSUN_SESSION_NAME=perm-border "$BOSUN" context 2>&1 | grep -A2 "widened permissions")" "(none)"
   tmux -L "$SOCKET" kill-session -t =perm-border 2>/dev/null
 
-  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py'
+  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-refresh,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"
   AL_STATE="$BOSUN_STATE_DIR"
@@ -7716,6 +7716,22 @@ FAKE
   check "a window whose conversation is gone starts a new one" wait_for 90 al_renamed "$conversation"
   check "... never under the old id: that conversation stays gone" test ! -e "$AL_HOME/conversations/$conversation.db"
   check "... and reads idle" wait_for 90 al_has agyl idle
+  # agy quit, and typed again in the window's shell by hand (task:2026-12-21/srf21m): an agent bosun's launch did not
+  # start, which runs none of bosun's hooks.
+  typed_conversation="$(al_conversation agyl)"
+  al_window agyl /exit Enter
+  check "agy quit in a window leaves it with no agent, only its shell" wait_for 60 al_has agyl none
+  # (with this run's python: the login shell's own may be older than the stand-in's)
+  al_window agyl "$(command -v python3) $AGY_STAND_IN --conversation $typed_conversation" Enter
+  al_outside() { al sessions --json | jq -e '.[] | select(.name == "agyl") | .agent.waitingFor == "started outside bosun"' >/dev/null; }
+  check "... an agy typed there by hand reads as one started outside bosun, at once" wait_for 60 al_outside
+  check "... which send's list says" bash -c 'grep -Eq "^agyl +agy:outside " <<<"$1"' _ "$(al send --list)"
+  check "... and send refuses, saying how it comes back under bosun" fails_with "bosun refresh agyl starts it again under bosun" al send --no-item agyl "hello"
+  check "... and refresh leaves it alone, never taking it for a window with no agent" contains "$(al refresh --dry-run agyl)" "leaving it alone"
+  echo "the update's prompt" >"$WORK/agy-update-prompt"
+  check "... and an update's restart of it fails, saying why" fails_with "quit it there, then bosun refresh agyl" al refresh --dry-run --update-restart "$WORK/agy-update-prompt" agyl
+  al_window agyl /exit Enter
+  check "... until it is quit there" wait_for 60 al_has agyl none
   # A resume that agy turns into a fresh conversation (an id it does not have), with the marker bosun's launch sets.
   al_tmux new-window -d -n guard -c "$AGY_REPO" "env BOSUN_WINDOW=guard BOSUN_CONVERSATION=guard BOSUN_HOOK_CMD='$BOSUN' BOSUN_RESUMED=ghost-conversation '$AGY_STAND_IN' --log-file '$BOSUN_LOG_DIR/agy-guard.log' --conversation ghost-conversation '--prompt-interactive=hello'"
   check "a resume that agy makes a fresh conversation of says so on its screen" wait_for 60 bash -c 'tmux -L "$1" capture-pane -p -t "=agy-live:=guard" | grep -q "conversation \"ghost-conversation\" not found"' _ "$AL_SOCKET"

@@ -47,9 +47,23 @@ OWN_DIALOG = "dialog open"
 # `bosun sessions` stands in one (start_screen) for an agent that has run that long without one.
 START_SCREEN = "start screen"
 START_SCREEN_SECONDS = 30  # a ready agent writes its record within a few seconds of starting
+# An agent in a window's pane that bosun's launch did not start (its own command typed in the window's shell,
+# say after it exited), of one that has a record only under bosun's launch (Profile.records_only_launched,
+# agy): it runs none of bosun's hooks, and bosun can neither read it nor send to it. `bosun sessions` stands
+# in one for it at once (start_screen's outside), from what its module's launch_settings says (by_bosun).
+STARTED_OUTSIDE = "started outside bosun"
+# What the phone's card says of it, for every agent.
+STARTED_OUTSIDE_BODY = (
+    "Its agent was typed in the window's shell, not started by bosun, so bosun can neither read nor send to"
+    " it. Quit it at the Mac, then bosun refresh starts it again under bosun."
+)
 OWN_SCREENS = {
     OWN_DIALOG: "a dialog of its agent's own (a setup or consent screen only you can answer)",
     START_SCREEN: "its agent's start screen (folder trust, sign-in or first run; only you can answer it)",
+    STARTED_OUTSIDE: (
+        "an agent typed in its shell rather than started by bosun, which bosun can neither read nor send to"
+        " (only you can answer it: quit it there, then bosun refresh starts it again under bosun)"
+    ),
 }
 PROMPT_WORDS = "a permission prompt or question"
 # A command bosun's hook holds for the phone's Allow or Deny (agy's, lib/agy_asks.py): the agent waits on the
@@ -86,14 +100,28 @@ def waits_at(record: Mapping[str, Any] | None) -> str:
 
 
 def start_screen(
-    harness: str, pid: int, started: float | None, now: float, settle: float = START_SCREEN_SECONDS
+    harness: str,
+    pid: int,
+    started: float | None,
+    now: float,
+    settle: float = START_SCREEN_SECONDS,
+    outside: bool = False,
 ) -> dict[str, Any] | None:
     """What `bosun sessions` lists for agent <pid> of <harness>, running since <started> (epoch seconds)
     with no record: waiting at its start screen once it has run <settle> seconds (START_SCREEN_SECONDS),
-    since then (statusUpdatedAt, epoch ms); None before, or with its start unknown. The fields of a
-    described record, with no session."""
-    if started is None or now - started < settle:
+    since then (statusUpdatedAt, epoch ms); None before, or with its start unknown (it has gone). An agent
+    bosun's launch did not start (<outside>) is one at once, at STARTED_OUTSIDE: no settling makes it
+    bosun's. The fields of a described record, with no session."""
+    if started is None:
         return None
+    if outside:
+        return {**_no_session(harness, pid, started), "waitingFor": STARTED_OUTSIDE}
+    if now - started < settle:
+        return None
+    return _no_session(harness, pid, started)
+
+
+def _no_session(harness: str, pid: int, started: float) -> dict[str, Any]:
     return {
         "pid": pid,
         "sessionId": None,
@@ -451,6 +479,11 @@ class Profile:
     # asking, as the launch grants it: where `bosun delegate --attach` copies a file for them, as
     # lib/delegate_attach.py does
     reads_worktrees_folder: bool = False
+    # whether it has a record only when bosun's launch started it (its mark on the command line, agy's
+    # --log-file): one typed in a window's shell is then no window's agent, however long it runs, and `bosun
+    # sessions` lists it at STARTED_OUTSIDE (start_screen's outside). One that writes a record of its own
+    # (Claude Code, Codex) is a window's agent once it has one, and before that at its start screen.
+    records_only_launched: bool = False
 
 
 def command_line(pid: int | str) -> str:

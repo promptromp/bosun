@@ -72,7 +72,8 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   `BOSUN_WATCHDOG_ORCHESTRATOR_RESTART=1` (the default) a full run restarts the orchestrator once per outage with
   `bosun refresh --unless-active <orchestrator>`, which never replaces a running command or acts while you type.
 - **`stalled-start`**: its agent (Claude Code, Codex or `agy`) never reached a session, so it is on a screen only you
-  can answer (`bosun attach <window>` opens it); or its shell never got as far as starting the agent, because your
+  can answer (`bosun attach <window>` opens it); or it was typed in the window's shell rather than started by bosun,
+  so bosun can neither read it nor send to it (quit it there, then `bosun refresh <window>`); or its shell never got as far as starting the agent, because your
   shell's startup files wait for an answer (an update question, zsh's insecure directories; bosun turns oh-my-zsh's
   update question off in its windows). Don't just press Return: on several of Claude Code's screens the default is to
   exit, and on Codex's it says yes. A restart (`bosun refresh`, or the one after `bosun update`) stops the agent and
