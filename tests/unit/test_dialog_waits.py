@@ -10,12 +10,16 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import agent_files
+import agent_state
 import claude_prompts
 import dialog_waits
+import event_model
+import event_summary
 import events
 import watchdog
 from test_watchdog import MONDAY, REPO_PID, WatchdogCase, at, ms
@@ -262,6 +266,98 @@ class RecordedTest(DialogCase):
         self.facts = replace(self.facts, windows=(WindowFact("orch", REPO_PID, pane="%1"),))
         self.assertEqual(self.look("10:20"), [])
         self.assertIn("check-ins are paused", self.look("10:30")[0])
+
+
+class OutsideCodexTest(DialogCase):
+    """A Codex typed in the window's shell: its record says busy through a dialog (its window is unknown)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.facts = replace(self.facts, windows=(WindowFact("alpha", REPO_PID, pane="%7"),))
+        self.waiting(REPO_PID, at(MONDAY, "09:00"))
+        self.records[REPO_PID]["status"] = "busy"
+        self.shown = screen("codex/screens/edits-two-0.178.0.txt")
+
+    def test_its_dialog_is_timed_from_the_screen(self) -> None:
+        self.outside = True
+        self.assertEqual(self.look("10:00") + self.look("10:14"), [])
+        sent = self.look("10:15") + self.look("10:45")
+        self.assertEqual(len(sent), 1)
+        self.assertIn("for 15 min: edits to /Users/admin/fx-edit-2.txt", sent[0])
+        self.assertIn("then bosun refresh alpha puts the window back", sent[0])
+
+    def test_a_busy_agent_of_bosun_s_is_left_to_its_record(self) -> None:
+        self.assertEqual(self.look("10:00") + self.look("10:45"), [])
+        self.assertEqual(self.state()["dialogs"], {})
+
+
+class AgentRecordsTest(DialogCase):
+    """The records each agent's module writes at a permission dialog, of a window bosun started."""
+
+    def test_each_is_read_from_its_screen(self) -> None:
+        self.facts = replace(self.facts, windows=(WindowFact("alpha", REPO_PID, pane="%7"),))
+        for number, (name, fields) in enumerate(
+            {
+                AGY: {"askedCommand": "make publish-report"},  # agy_state.build_record
+                "codex/screens/edits-two-0.178.0.txt": {"name": "alpha"},  # codex_state.asking
+                "claude/prompts/2.1.337/screens/perm-shown.txt": {"waitingFor": "permission prompt"},
+            }.items()
+        ):
+            with self.subTest(name):
+                self.waiting(REPO_PID, at(MONDAY, f"1{number}:00"))
+                self.records[REPO_PID].update(fields)
+                self.shown = screen(name)
+                sent = self.look(f"1{number}:15")
+                self.assertEqual(len(sent), 1)
+                self.assertIn("permission dialog for 15 min", sent[0])
+
+    def test_a_command_held_for_the_phone_is_no_dialog(self) -> None:
+        self.facts = replace(self.facts, windows=(WindowFact("alpha", REPO_PID, pane="%7"),))
+        self.waiting(REPO_PID, at(MONDAY, "10:00"))
+        self.records[REPO_PID]["waitingFor"] = agent_files.PHONE_HOOK
+        self.shown = screen("agy/screens/busy.ansi")
+        self.assertEqual(self.look("10:20"), [])
+        self.assertEqual(len(self.look("10:30")), 1)
+
+
+class StartedOutsideTest(unittest.TestCase):
+    """watchdog.started_outside itself: only a readable command line without the launch's mark says so."""
+
+    def outside(self, by_bosun: bool | None, line: str = "codex resume") -> bool:
+        settings = None if by_bosun is None else agent_files.LaunchSettings(None, None, by_bosun)
+        with (
+            mock.patch.object(agent_state, "launch_settings", return_value=settings),
+            mock.patch.object(agent_files, "command_line", return_value=line),
+        ):
+            return watchdog.started_outside(OUTSIDE_PID)
+
+    def test_what_says_so(self) -> None:
+        self.assertTrue(self.outside(False))
+        self.assertFalse(self.outside(True))
+        self.assertFalse(self.outside(None))
+        self.assertFalse(self.outside(False, line=""))
+
+
+class DeliveredTest(DialogCase):
+    """The queued line as the orchestrator reads it, beside an earlier waiting event of the same window."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.facts = replace(
+            self.facts, windows=(WindowFact("alpha", None, OUTSIDE_PID, None, OUTSIDE_PID, "%7"),)
+        )
+
+    def test_the_summary_says_it_beside_the_first_event(self) -> None:
+        first = event_model.new_event(
+            "waiting", window="alpha", origin="alpha", summary="waiting at a permission prompt for 2 min"
+        )
+        events.append(self.state_dir, first)
+        self.look("10:00")
+        self.look("10:15")
+        queued = events.read_queue(events.events_dir(self.state_dir))
+        text = event_summary.compose(queued, event_summary.Render(600, 10))
+        self.assertIn("alpha is waiting at a permission prompt for 2 min", text)
+        self.assertIn(f"alpha is waiting at a permission dialog for 15 min: {AGY_ASKS}", text)
 
 
 class FactsTest(unittest.TestCase):

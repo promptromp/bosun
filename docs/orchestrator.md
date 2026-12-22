@@ -127,8 +127,8 @@ skip it.
 
 A permission prompt or question left open in the orchestrator pauses the check-ins until you answer it, and so does a
 dialog of Claude Code's own (such as auto mode's setup, which asks your consent to read your shell history). The
-[watchdog](watchdog.md#watchdog) alerts you when it, or any other Claude window, has waited
-`BOSUN_ALERT_WAITING_MINUTES` (30).
+[watchdog](watchdog.md#watchdog) alerts you when it, or any other window, has waited
+`BOSUN_ALERT_WAITING_MINUTES` (30), and after 15 minutes at a permission dialog in a repo window.
 
 <details class="note" markdown>
 <summary>More on when a check-in goes out</summary>

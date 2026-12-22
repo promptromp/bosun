@@ -85,8 +85,8 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 - **`waiting`**: the alert names the window, what the permission dialog asks about (its command, with secrets
   redacted) and how long it has waited. The dialog is read from the window's screen, for Claude Code, Codex and
   `agy`, so it is seen in an agent bosun did not start too; for one of those the alert also says to quit it there and
-  run `bosun refresh <window>`, which puts the window back under bosun. An `agy` started outside bosun keeps no
-  record of when it began to wait, so its wait counts from the watchdog's first look at the dialog (up to 5 minutes
+  run `bosun refresh <window>`, which puts the window back under bosun. An `agy` or a Codex started outside bosun keeps
+  no record of when it began to wait, so its wait counts from the watchdog's first look at the dialog (up to 5 minutes
   late), and from anew when another dialog takes its place. The orchestrator's own prompt keeps the 30 minutes. With
   `BOSUN_ALERT_WAITING_MINUTES` below 15, dialogs alert that soon too; 0 turns the whole check off. With
   [events](events.md) on, the alert's line about a dialog is also queued once for the orchestrator.

@@ -7587,7 +7587,7 @@ FAKE
   check "... and bosun context lists none" contains "$(BOSUN_SESSION_NAME=perm-border "$BOSUN" context 2>&1 | grep -A2 "widened permissions")" "(none)"
   tmux -L "$SOCKET" kill-session -t =perm-border 2>/dev/null
 
-  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-refresh,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py,libexec/bosun-watchdog,lib/watchdog.py,lib/dialog_waits.py'
+  section agy-windows "windows on agy (real windows, with the stand-in: tests/sandbox/agy-stand-in)" needs agy-launch covers 'libexec/bosun-launch,libexec/bosun-send,libexec/bosun-refresh,libexec/bosun-quit,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,tests/sandbox/agy-stand-in,tests/fixtures/agy/**,agents/agy-plugin/**,lib/agy_*.py,lib/relaxed.py,libexec/bosun-phone,lib/phone_answer.py,lib/prompt_bridge.py,libexec/bosun-watchdog,lib/watchdog.py,lib/dialog_waits.py,libexec/bosun-events'
   AGY_STAND_IN="$ROOT/tests/sandbox/agy-stand-in"
   AL_SOCKET="$SOCKET-agy"
   AL_STATE="$BOSUN_STATE_DIR"
@@ -7741,6 +7741,11 @@ FAKE
   al_alert="$(al_waits 15 --dry-run)"
   check "... then an alert naming the window, its command and the wait" contains "$al_alert" "The agyl window is waiting at a permission dialog for 15 min: ask (answer it there: bosun attach agyl)"
   check "... and how it comes back under bosun" contains "$al_alert" "quit it there, then bosun refresh agyl puts the window back under bosun"
+  # (al turns events off, so these two runs turn them on again themselves)
+  for al_minute in 15 20; do
+    "${AL[@]}" BOSUN_EVENTS_ENABLED=1 BOSUN_DAYS=MTWRFSU BOSUN_WATCHDOG_NOW=$((al_noon + al_minute * 60)) "$BOSUN" watchdog --only waiting >/dev/null 2>&1
+  done
+  check "... and with events on, its line is queued once for the orchestrator" test "$(al events --list | grep -c "waiting at a permission dialog for")" -eq 1
   al_window agyl Escape
   al_no_dialog() { al_waits 16 >/dev/null && jq -e '.dialogs == {}' "$AL_STATE/watchdog.json" >/dev/null; }
   check "... and nothing once it is answered" wait_for 60 al_no_dialog

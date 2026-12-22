@@ -512,13 +512,14 @@ class Result:
     shells: dict[str, dict[str, int]] | None = None  # the windows' shell episodes after this run
     limits: dict[str, dict[str, Any]] | None = None  # the windows a usage limit stops now
     down: dict[str, str] | None = None  # the orchestrator's outage after this run ({}: running)
-    dialogs: dict[str, dict[str, Any]] | None = None  # the dialogs open now in agents without a record
+    dialogs: dict[str, dict[str, Any]] | None = None  # the dialogs open now that no record tells of
 
 
 def started_outside(pid: int) -> bool:
-    """Whether agent <pid>, one with a record, was started by hand and not by bosun's launch."""
+    """Whether agent <pid>, one with a record, was started by hand and not by bosun's launch: only when its
+    command line can be read and has no mark of the launch, never when it cannot be told."""
     settings = agent_state.launch_settings(str(pid))
-    return settings is not None and not settings.by_bosun
+    return settings is not None and not settings.by_bosun and bool(agent_files.command_line(pid))
 
 
 @dataclass
@@ -650,15 +651,17 @@ def attach_hint(window: str) -> str:
 
 def waiting_key(window: str, pid: int | None, since: float) -> str:
     """One wait's key, whether its record or its screen told of it: so one prompt never alerts twice."""
-    return f"waiting:{window}:{pid}:{since}"
+    return f"waiting:{window}:{pid}:{int(since)}"
 
 
-def dialog_finding(ctx: Context, window: WindowFact, episode: dialog_waits.Episode) -> Finding | None:
-    """A permission dialog open in a repo window for DIALOG_MINUTES, unchanged."""
+def dialog_finding(
+    ctx: Context, window: WindowFact, episode: dialog_waits.Episode, outside: bool
+) -> Finding | None:
+    """A permission dialog open in a repo window for DIALOG_MINUTES, unchanged. <outside>: its agent was
+    started outside bosun."""
     waited = ctx.now.timestamp() - episode.since / 1000
     if waited < dialog_waits.threshold(ctx.config.waiting_minutes) * SECONDS_PER_MINUTE:
         return None
-    outside = window.outside_pid is not None or ctx.outside(episode.pid)
     said = dialog_waits.line(
         episode.asks,
         int(waited // SECONDS_PER_MINUTE),
@@ -682,13 +685,23 @@ def recorded_dialog(ctx: Context, window: WindowFact, updated: float) -> dialog_
     return dialog_waits.Episode(window.agent_pid, asks, int(updated)) if asks is not None else None
 
 
-def unrecorded_dialog(ctx: Context, window: WindowFact) -> dialog_waits.Episode | None:
-    """The permission dialog on the screen of an agent started outside bosun that keeps no record (agy)."""
-    if window.outside_pid is None or not window.pane or window.name == ctx.config.orchestrator:
+def outside_agent(ctx: Context, window: WindowFact, record: dict[str, Any] | None) -> int | None:
+    """The agent of a repo window that was started outside bosun and whose record tells of no wait: one with
+    no record at all (agy), or one whose record says busy all through a dialog, as it cannot know its window
+    (Codex). None: no such agent."""
+    if window.name == ctx.config.orchestrator or not window.pane:
         return None
+    if record is None:
+        return window.outside_pid
+    pid = window.agent_pid
+    return pid if pid is not None and record.get("status") == "busy" and ctx.outside(pid) else None
+
+
+def unrecorded_dialog(ctx: Context, window: WindowFact, pid: int) -> dialog_waits.Episode | None:
+    """The permission dialog on the screen of <pid>, an outside_agent."""
     prior = dialog_waits.Episode.of(ctx.state.dialogs.get(window.name))
     screen = ctx.screen(ctx.facts.tmux_socket, window.pane)
-    return dialog_waits.episode(prior, window.outside_pid, screen, int(ctx.now.timestamp() * 1000))
+    return dialog_waits.episode(prior, pid, screen, int(ctx.now.timestamp() * 1000))
 
 
 def waiting_finding(ctx: Context, window: WindowFact, record: dict[str, Any]) -> Finding | None:
@@ -701,7 +714,7 @@ def waiting_finding(ctx: Context, window: WindowFact, record: dict[str, Any]) ->
     if waited < dialog_waits.threshold(ctx.config.waiting_minutes) * SECONDS_PER_MINUTE:
         return None
     if not agent_files.at_own_dialog(record) and (dialog := recorded_dialog(ctx, window, updated)):
-        return dialog_finding(ctx, window, dialog)
+        return dialog_finding(ctx, window, dialog, ctx.outside(dialog.pid))
     if waited < ctx.config.waiting_minutes * SECONDS_PER_MINUTE:
         return None
     return prompt_finding(ctx, window, record, updated)
@@ -828,11 +841,12 @@ def check_waiting(ctx: Context) -> Result:
     dialogs = {}
     for window in ctx.facts.windows:
         record = ctx.record(window.agent_pid) if window.agent_pid else None
-        if record:
-            findings.append(waiting_finding(ctx, window, record))
-        elif dialog := unrecorded_dialog(ctx, window):
+        pid = outside_agent(ctx, window, record)
+        if pid is not None and (dialog := unrecorded_dialog(ctx, window, pid)):
             dialogs[window.name] = dialog.data()
-            findings.append(dialog_finding(ctx, window, dialog))
+            findings.append(dialog_finding(ctx, window, dialog, outside=True))
+        elif record:
+            findings.append(waiting_finding(ctx, window, record))
     minutes = int(ctx.config.waiting_minutes)
     dialog_minutes = int(dialog_waits.threshold(ctx.config.waiting_minutes))
     note = (

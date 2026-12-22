@@ -2,9 +2,9 @@
 what the watchdog's `waiting` check says of it (lib/watchdog.py; guide: docs/watchdog.md).
 
 The screen is read by each agent's own reader (`Screen.permission`, lib/agent_files.py), so it needs no
-record: an agy started outside bosun has none (agent_files.STARTED_OUTSIDE). A recorded agent says since when
-it waits; for one without a record the wait is timed here, from the first run that saw the dialog, for as
-long as the same dialog stays on the screen.
+record: of the agents started outside bosun, agy has none (agent_files.STARTED_OUTSIDE), and Codex's says
+busy through a dialog. A recorded wait says since when it is; without one the wait is timed here, from the
+first run that saw the dialog, for as long as the same dialog stays on the screen.
 
 Pure, but for `capture`."""
 
@@ -27,8 +27,8 @@ CAPTURE_TIMEOUT_SECONDS = 5
 
 @dataclass(frozen=True)
 class Episode:
-    """One dialog in the window of an agent without a record: which agent, what it asks about, and since
-    when (epoch ms, as a record's statusUpdatedAt)."""
+    """One dialog in the window of an agent whose record does not tell of it: which agent, what it asks about,
+    and since when (epoch ms, as a record's statusUpdatedAt)."""
 
     pid: int
     asks: str
