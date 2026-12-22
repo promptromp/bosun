@@ -32,7 +32,9 @@ after a Bash command that names a `.py` file: `tools/edit_lint_hook.py`, from `.
   wrapper: fetch the newest release, or on `BOSUN_UPDATE_CHANNEL=main` the branch, into its own version folder,
   hand over to that version; `--check` and `--skip`), `lib/update_check.py` (pure: the release tag rule, which
   `tools/release.py` uses too, and the check's answer) with `lib/update_lookup.py` (its git side: read-only, no
-  version folder, no lock) and
+  version folder, no lock), `lib/update_run.py` (the last run, when it started and how it ended, `update-run.json`:
+  the wrapper starts it, whoever ends the run closes it) with `lib/installed_version.py` (`bosun context`'s section
+  on it) and
   `lib/update_facts.py` (the facts the plan is made from, and what stops it there) and `lib/update.py`
   (the command: the rehearsal, the hold, the freeze and its put-back, the release, an update cut
   short carried on; `update note` and `update advance`), `lib/update_back.py` (`bosun update --back`: back to

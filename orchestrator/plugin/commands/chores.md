@@ -20,6 +20,8 @@ Run the bosun chores in **$ARGUMENTS** mode, following the orchestrator policy.
    unless `bosun ledger said` shows I already answered it there; when it asks me to choose between
    options, or asks me for something only I can say (a budget, a name), and no open decision covers it (`bosun ledger decisions`), record one (on the item the
    window last held, or on none), as the policy's "Decisions for me" says, so that it reaches my phone too.
+   Before you say that a `bosun update` failed, did not start or still waits on me, read its **bosun
+   version** section. If it shows the update installed, say so and continue the steps that waited on it.
 3. Scan window: from the `scan from` time that `mark-run` printed, until now, in both modes. In
    `morning` mode it reaches back to the last scan when that was more than `slack_lookback_hours`
    ago (a failed morning, days away), up to a maximum. It includes some overlap; the `ledger seen`
