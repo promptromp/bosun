@@ -1262,7 +1262,8 @@ agent", `refresh` would have counted a failed relaunch, and the watchdog guessed
 now `started outside bosun` in `bosun sessions` (from each module's `launch_settings`), `agy:outside` in `send
 --list`, and `send`, `refresh` and the watchdog each say to quit it there and run `bosun refresh <window>`
 ([Antigravity](docs/design/antigravity.md)). bosun still never adopts it. Open: why agy 1.6.1 exited at 10:21 that
-day (its log says only "CLI program exited"; it may have been quit by hand).
+day (its log says only "CLI program exited", which it says for its quit keys and for a SIGTERM alike; it may have been
+quit by hand).
 
 **Done (2026-12-22): an agent that exits in a window leaves its time and status, and the line that starts it again.**
 Nothing recorded why a window had no agent, and the shell left there invited typing the agent's own command, which

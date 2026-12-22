@@ -564,6 +564,14 @@ A window's command is `bosun launch <window> ; bosun hook agent-exit --window <w
   would otherwise do so all night. `bosun refresh <window>` does, also for a window outside `sessions.yml`, and also
   typed in that very window (its own processes are left out of what must end first).
 
+The status says less on `agy`. On a real 1.6.2 (22 December 2026, `BOSUN_SANDBOX_AGY_ONLY=exits`), Ctrl-C twice and
+Ctrl-D twice on an empty box, `/exit`, SIGTERM, SIGHUP and SIGINT each ended it with status 0 and "CLI program
+exited" in its log, with no line about a signal; only SIGKILL left another status (137) and no such line. So a 0
+there says that `agy` ended in order, never who ended it.
+
+A Ctrl-C that kills the agent itself, before it reads its keys, also stops zsh and tcsh from going on to the next
+step: the window closes, as it did before this step was there, and nothing is recorded (bash goes on, status 130).
+
 Not recorded: the `checkin` window, which runs no agent; one started by hand with `bosun launch` in a pane's shell,
 which has no step after it; a window closed with its agent (`kill-window`, a lost server), where the shell goes too.
 
