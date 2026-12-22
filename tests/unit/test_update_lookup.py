@@ -373,5 +373,37 @@ class CommandTest(unittest.TestCase):
             self.assertTrue(err.getvalue().startswith("bosun update: "), err.getvalue())
 
 
+class NotInstalledTest(LookupTest):
+    """What `bosun context` says of the branch: its commits that are not installed, with no ref written."""
+
+    def refs(self) -> str:
+        return git(self.tmp, "--git-dir", str(self.repo), "for-each-ref")
+
+    def test_the_commits_of_the_branch_are_counted_and_no_ref_moves(self) -> None:
+        before = self.refs()
+        (self.repo / "FETCH_HEAD").unlink()  # the setup's own fetches left it
+        self.assertEqual(update_lookup.commits_not_installed(), ("main", 2))
+        self.assertEqual(update_lookup.commits_not_installed(), ("main", 2))  # its objects are here now
+        self.assertEqual(self.refs(), before)
+        self.assertFalse((self.repo / "FETCH_HEAD").exists())
+
+    def test_none_when_the_head_is_installed(self) -> None:
+        self.install(2)
+        self.assertEqual(update_lookup.commits_not_installed(), ("main", 0))
+
+    def test_the_branch_the_install_follows(self) -> None:
+        git(self.up, "branch", "try-x", self.commits[1])
+        git(self.tmp, "--git-dir", str(self.repo), "config", "bosun.branch", "try-x")
+        self.assertEqual(update_lookup.commits_not_installed(), ("try-x", 1))
+
+    def test_a_branch_that_is_gone_and_an_origin_that_is(self) -> None:
+        git(self.tmp, "--git-dir", str(self.repo), "config", "bosun.branch", "gone")
+        with self.assertRaisesRegex(update_lookup.LookupFailed, "has no branch gone"):
+            update_lookup.commits_not_installed()
+        self.up.rename(self.tmp / "elsewhere")
+        with self.assertRaisesRegex(update_lookup.LookupFailed, "could not reach"):
+            update_lookup.commits_not_installed()
+
+
 if __name__ == "__main__":
     unittest.main()

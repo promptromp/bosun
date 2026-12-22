@@ -65,6 +65,8 @@ STATE_FILES = (
     ("update.json", WORKING),  # the update's record (docs/design/update.md)
     ("update.json.tmp", WORKING),
     ("update.lock", WORKING),
+    ("update-run.json", WORKING),  # the last `bosun update` run and how it ended (lib/update_run.py)
+    (".update-run.json.*", WORKING),
     ("phone-slow.json", WORKING),  # what `bosun phone report` learned slowly (a newer bosun, the wake)
     (".phone-slow.json.*", WORKING),
     ("phone-slow.lock", WORKING),  # held by the refresh that finds those out

@@ -1042,6 +1042,15 @@ Decided while building it:
   could not be reloaded); and for the summary, the plan, the migrations that ran, what changed in
   `bosun.env`, the jobs reloaded and what `bosun doctor` failed at while planning. Each step is recorded before it starts, and the backup once it is taken, so
   no step past `backed-up` is recorded without it.
+- **The last run**, `update-run.json` (`lib/update_run.py`, 2026-12-22): when a run started and ended, its exit
+  status, the commits installed before and after, and the last line it said. `update.json` cannot tell this: it
+  begins once the plan was accepted, so a run that is fetching, was refused or failed before that is not in it. The
+  wrapper starts the record and closes it when it stops the run itself; `update.py` and `update_back.py` close it
+  otherwise. Every hand-over is an exec, so the pid with its start time names the run from end to end. A run refused
+  because another goes on leaves that one's record alone. Nothing decides by this file, and one that cannot be written
+  stops no update. `bosun context` prints it (`lib/installed_version.py`): a version installed is told by the commits
+  before and after, never by the log, and a run with no end whose process is gone was cut short. Its count of
+  commits not installed fetches objects only and writes no ref, as an update may be fetching the same branch.
 - **The launchd jobs:** a job is reloaded only where its rendered plist differs or it is not loaded,
   and each rendered plist is checked before the job is touched. One that cannot be rendered, or renders
   invalid, blocks the plan, and in the release it is a finding while the installed job stays loaded. The job

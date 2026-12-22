@@ -42,6 +42,9 @@ ROOT = Path(__file__).resolve().parents[1]  # the version running: the one insta
 SKIP_FILE = "update-skip.json"
 GIT_SECONDS = 120  # the most any one git call over the network may take
 LOCAL_SECONDS = 30
+CONTEXT_SECONDS = (
+    20  # the most either network call of commits_not_installed may take: `bosun context` waits on it
+)
 USAGE = 2  # the exit status of a command line that makes no sense
 # Where the release looked at is fetched to: a remote ref, one that each fetch overwrites, never
 # refs/tags. Uninstall (lib/checkout_work.py) counts what a branch or tag of the versions' repository
@@ -53,16 +56,19 @@ class LookupFailed(Exception):
     """Something the lookup could not do: what it says is shown as it is."""
 
 
-def _git(repo: Path, *args: str, network: str | None = None, why: bool = False) -> str:
-    """<args> in <repo>; its output. A failure is LookupFailed: <network>, when the call went over the
-    network (with <why>, and git's last line of complaint, credentials taken off), else git's own words."""
+def _git(
+    repo: Path, *args: str, network: str | None = None, why: bool = False, seconds: int = GIT_SECONDS
+) -> str:
+    """<args> in <repo>; its output (within <seconds>, over the network). A failure is LookupFailed:
+    <network>, when the call went over the network (with <why>, and git's last line of complaint,
+    credentials taken off), else git's own words."""
     try:
         done = versions.git(
             *(versions.SLOW if network else ()),
             "--git-dir",
             str(repo),
             *args,
-            timeout=GIT_SECONDS if network else LOCAL_SECONDS,
+            timeout=seconds if network else LOCAL_SECONDS,
         )
     except subprocess.TimeoutExpired:
         done = None
@@ -199,6 +205,24 @@ def _main_answer(repo: Path, installed: str, skipped: str | None) -> dict[str, A
     if head != installed and not ahead:
         notes = _bullets(_git(repo, "log", "--format=%s", f"{installed}..{head}"))
     return update_check.check(installed, version, newest, skipped, ahead, channel="main", notes=notes)
+
+
+def commits_not_installed() -> tuple[str, int]:
+    """The branch the install follows (main, unless --branch named another) and how many commits its head at
+    the origin has that are not installed, on either channel; LookupFailed when that cannot be told. It
+    writes no ref: `bosun context` asks in every run, and an update may be fetching the same branch."""
+    repo, installed = _repo(), _installed_commit()
+    if installed is None:
+        raise LookupFailed(f"cannot read the commit of {ROOT}")
+    branch, network = _branch(repo), f"could not reach {origin_url(repo)}"
+    out = _git(repo, "ls-remote", "origin", f"refs/heads/{branch}", network=network, seconds=CONTEXT_SECONDS)
+    head = out.partition("\t")[0].strip()
+    if not head:
+        raise LookupFailed(f"{origin_url(repo)} has no branch {branch}")
+    if not versions.has_commit(repo, head):
+        only_objects = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=")
+        _git(repo, *only_objects, "origin", f"refs/heads/{branch}", network=network, seconds=CONTEXT_SECONDS)
+    return branch, int(_git(repo, "rev-list", "--count", f"{installed}..{head}"))
 
 
 def _channel(channel: str) -> str:

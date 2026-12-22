@@ -1,7 +1,9 @@
 #!/bin/bash
 # Usage: bosun context
 #
-# Print what the orchestrator needs at the start of a chores run: the time, what today's morning setup failed at
+# Print what the orchestrator needs at the start of a chores run: the time, the version of bosun installed and
+# since when, how the last `bosun update` ended (or that it still runs) and whether the branch has commits that are
+# not installed, what today's morning setup failed at
 # and has not done since (each with its fix and whether that needs the Mac itself), chores config, my GitHub login,
 # tmux windows with each one's agent and status, the owner/repo -> directory map (limited to
 # BOSUN_REPO_MASK), the open ledger items with pending proposals, the delegated items nobody moved on (Stuck: a
@@ -38,6 +40,10 @@ esac
 
 echo "## Now"
 date '+%F %T %Z (%A)'
+echo
+echo "## bosun version: what is installed, and how the last bosun update ended"
+echo "(From what the update itself records, not its log, which can stay empty while it runs. Read it before you say that an update failed, did not start or waits on me.)"
+python3 "$BOSUN_ROOT/lib/installed_version.py" --state-dir "$BOSUN_STATE_DIR" || echo "(could not read it)"
 echo
 echo "## Morning setup: what today's morning run and setup failed at and has not done since"
 echo "(Each line is pending until it is gone: name it to me in every check-in and morning run, with its fix and whether it needs the Mac itself. A step fixed by hand stays listed until setup checks it again, as its fix says.)"
