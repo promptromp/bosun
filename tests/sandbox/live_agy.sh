@@ -975,13 +975,12 @@ agy_exit_one() { # <name> <command...>: one way out
   fact "exit-$name" "$(jq -c '{status, at, stopping}' "$(agy_exit_record)" 2>&1), the window $(agy_exit_window)"
   check "... the pane says when and how to start it again" wait_for 20 agy_screen_has "To start it again under bosun: bosun refresh $AGY_WINDOW"
   fact "exit-$name-list" "$(bosun sessions | grep "^$AGY_WINDOW ")"
-  fact "exit-$name-log" "$(agy_last_log_line)"
+  fact "exit-$name-log" "$(agy_exit_log)"
   check "... and bosun refresh starts it again" agy_exit_back
 }
-agy_last_log_line() { # what agy's own newest log ends with
-  local log
-  log="$(find "$AGY_HOME/antigravity-cli" -name '*.log' -type f -exec stat -f '%m %N' {} + 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"
-  [ -n "$log" ] && tail -1 "$log" | cut -c1-200
+agy_exit_log() { # what agy's own log of the window (bosun's launch names it) says of its end, the times cut off
+  grep -hiE "signal|exited|shutting down" "$HOME/.local/state/bosun/logs/agy-$AGY_WINDOW"*.log 2>&1 |
+    tail -3 | sed -E 's/^[A-Z][0-9]+ [0-9:.]+ +[0-9]+ //' | tr '\n' '|' | cut -c1-300
 }
 agy_exits_probe() {
   fact agy-version "$(agy --version </dev/null 2>&1 | sed $'s/\x1b\\[[0-9;]*m//g' | head -1)"
@@ -991,6 +990,7 @@ agy_exits_probe() {
   agy_exit_one sigterm agy_exit_signal TERM
   agy_exit_one sighup agy_exit_signal HUP
   agy_exit_one sigint agy_exit_signal INT
+  agy_exit_one sigkill agy_exit_signal KILL
 }
 
 # ---- git-local (lib/relaxed.py): a bundle into the conversation's scratch folder, as a window wrote one ---------
