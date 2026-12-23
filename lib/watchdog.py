@@ -37,6 +37,7 @@ from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_exit
 import agent_files
 import agent_state
 import app_release
@@ -63,6 +64,7 @@ BOSUN = Path(__file__).resolve().parent.parent / "bin" / "bosun"
 STAMP = "%Y-%m-%d %H:%M:%S"
 SECONDS_PER_MINUTE = 60
 STALLED_START_MINUTES = 5  # well past any normal start, which takes seconds
+AGENT_EXITED_MINUTES = 10  # time to start it again yourself, before a window with open work alerts
 SECONDS_PER_HOUR = 3600
 # A `confirm` finding alerts once it has been seen for CONFIRM_SECONDS by runs at most
 # CONFIRM_MAX_GAP_SECONDS apart (launchd runs the watchdog every 300s). A longer gap means the
@@ -1569,6 +1571,12 @@ def held_items(state_dir: Path) -> dict[str, list[str]]:
     return held
 
 
+def held_words(items: list[str]) -> str:
+    """<items> as an alert lists them, the first MAX_HELD_ITEMS by id."""
+    more = f" and {len(items) - MAX_HELD_ITEMS} more" if len(items) > MAX_HELD_ITEMS else ""
+    return f"{', '.join(items[:MAX_HELD_ITEMS])}{more}"
+
+
 def stop_finding(window: str, stop: dict[str, Any], items: list[str]) -> Finding:
     since = datetime.strptime(stop["since"], STAMP)
     who = "it" if stop["main"] else "its subagents"
@@ -1576,8 +1584,7 @@ def stop_finding(window: str, stop: dict[str, Any], items: list[str]) -> Finding
         who = f"it and {stop['subagents']} subagent(s)"
     elif not stop["main"]:
         who = f"{stop['subagents']} of its subagent(s)"
-    more = f" and {len(items) - MAX_HELD_ITEMS} more" if len(items) > MAX_HELD_ITEMS else ""
-    holds = f"; it holds {', '.join(items[:MAX_HELD_ITEMS])}{more}" if items else ""
+    holds = f"; it holds {held_words(items)}" if items else ""
     message = (
         f"{window}: {who} stopped on a usage limit (spend limit) at {since:%a %H:%M}{holds}. Raise "
         "the limit (/usage-credits in a Claude window asks your admin) or wait for it to reset; the "
@@ -1602,6 +1609,61 @@ def check_spend_limit(ctx: Context) -> Result:
     held = held_items(ctx.config.state_dir)
     findings = [stop_finding(window, stop, held.get(window, [])) for window, stop in stops.items()]
     return Result(probe_note(ctx.state.limit_probe), findings, limits=stops)
+
+
+# An agent that exited in a repo window that holds open work, and has not been started again: nothing works
+# on the items meanwhile, and `bosun send` only says so to whoever sends. bosun starts nothing itself (the
+# owner's choice: docs/design/harnesses.md, "An agent that exits").
+AGENT_EXITED = "agent-exited"
+
+
+def exit_gate(ctx: Context) -> str:
+    """Why an exit is not judged now, or "": bosun is not expected to run, or its morning run, which starts
+    the windows' agents again, is still to come or going. A day without one judges them all the same."""
+    if not ctx.facts.session_exists:
+        return "no tmux session"
+    gate = session_gate_kind(ctx)
+    return gate[1] if gate and gate[0] != GATE_NO_MORNING else ""
+
+
+def left_without_agent(ctx: Context, window: WindowFact) -> agent_exit.Exit | None:
+    """The exit after which repo window <window> has had no agent for AGENT_EXITED_MINUTES: none that bosun
+    reads, starting, or typed by hand. Not one whose restart found the shell busy (stalled-start says so)."""
+    pids = (window.agent_pid, window.starting_pid, window.launching_pid, window.outside_pid)
+    if window.name == ctx.config.orchestrator or any(pid is not None for pid in pids):
+        return None
+    found = agent_exit.recorded(agent_exit.path_of(ctx.config.state_dir, ctx.config.session, window.name))
+    limit = AGENT_EXITED_MINUTES * SECONDS_PER_MINUTE
+    if found is None or ctx.now.timestamp() - found.at.timestamp() < limit:
+        return None
+    return None if restart_blocked(ctx.config, window.name) else found
+
+
+def exited_finding(ctx: Context, window: str, found: agent_exit.Exit, items: list[str]) -> Finding:
+    """One per exit. An exit from before today's awake window is confirmed first: on a Mac that woke late, the
+    morning run may be about to start the agent again."""
+    said = agent_exit.unfinished_line(
+        found, held_words(items), f"bosun refresh {shlex.quote(window)}", ctx.now.astimezone()
+    )
+    today = ctx.config.awake.current(ctx.now)
+    return Finding(
+        f"{AGENT_EXITED}:{window}:{found.at.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}",
+        f"The {window} window is {said}",
+        confirm=today is not None and found.at.timestamp() < today[0].timestamp(),
+        window=window,
+        event=said,
+    )
+
+
+def check_agent_exited(ctx: Context) -> Result:
+    gate = exit_gate(ctx)
+    if gate:
+        return Result(gate)
+    gone = {w.name: found for w in ctx.facts.windows if (found := left_without_agent(ctx, w))}
+    held = held_items(ctx.config.state_dir) if gone else {}
+    findings = [exited_finding(ctx, name, found, held[name]) for name, found in gone.items() if name in held]
+    note = f"no window with open work whose agent has been gone for {AGENT_EXITED_MINUTES}+ min"
+    return Result(note, findings)
 
 
 def merge_limits(
@@ -1806,6 +1868,13 @@ CHECKS: tuple[Check, ...] = (
         "a repo window shows a permission dialog for 15+ min, also of an agent started outside bosun, or a "
         "window waits at a prompt for BOSUN_ALERT_WAITING_MINUTES+; once per prompt",
         check_waiting,
+    ),
+    Check(
+        AGENT_EXITED,
+        "warn",
+        f"a repo window that holds open work has had no agent for {AGENT_EXITED_MINUTES}+ min since its last "
+        "one exited; starts nothing; once per exit",
+        check_agent_exited,
     ),
     Check(
         "log-errors",

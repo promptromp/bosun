@@ -4347,7 +4347,7 @@ lose_server
 check "a hook for a window whose session is gone changes nothing" bash -c '"$1" hook window-closed --socket "$2" --session smoke --window alpha; jq -e ".open == false" "$3/alpha.json" >/dev/null' _ "$BOSUN" "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCKET" "$BOSUN_STATE_DIR/launches/smoke"
 check "... and one missing its arguments exits 0, an ERROR in the hook log" bash -c '"$1" hook window-closed --socket x && grep -q "ERROR: bosun hook window-closed needs" "$2"/hook-*.log' _ "$BOSUN" "$BOSUN_LOG_DIR"
 
-section agent-exit "an agent exits: its time and status in the window and the lists, and how it is started again" needs folder-trust covers 'lib/agent_exit.py,lib/launch_record.py,libexec/bosun-hook,libexec/bosun-launch,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-status,libexec/bosun-phone,libexec/bosun-trust,lib/menu_status.py,lib/phone_live.py,lib/phone_report.py'
+section agent-exit "an agent exits: its time and status in the window and the lists, and how it is started again" needs folder-trust covers 'lib/agent_exit.py,lib/launch_record.py,lib/event_summary.py,lib/watchdog.py,libexec/bosun-events,libexec/bosun-ledger,libexec/bosun-watchdog,libexec/bosun-hook,libexec/bosun-launch,libexec/bosun-refresh,libexec/bosun-send,libexec/bosun-sessions,libexec/bosun-start,libexec/bosun-stop,libexec/bosun-status,libexec/bosun-phone,libexec/bosun-trust,lib/menu_status.py,lib/phone_live.py,lib/phone_report.py'
 no_session
 cat >"$WORK/leaving-claude" <<'FAKE'
 #!/bin/bash
@@ -4384,6 +4384,25 @@ check "bosun send's list shows it" bash -c '"$1" send --list | grep "^alpha " | 
 check "... and its refusal says so, with what starts it again" fails_with "(status 3); bosun refresh alpha starts it again" "$BOSUN" send alpha "hello"
 check "the menu bar app's status has a line for it" bash -c '"$1" status --json | jq -e "any(.detail[]; test(\"^alpha: agent exited .*status 3\"))" >/dev/null' _ "$BOSUN"
 check "the phone's report has it among what windows do, never among those it can send to" bash -c '"$1" phone report | jq -e ".mac.status | any(.activity[]; .window == \"alpha\" and .state == \"exited\") and (.windows | index(\"alpha\") == null)" >/dev/null' _ "$BOSUN"
+"$BOSUN" ledger upsert 'slack:C00000000/1.000021' --kind mention --title "why the export stops" >/dev/null
+"$BOSUN" ledger record-delegation 'slack:C00000000/1.000021' --window alpha --task investigate >/dev/null
+exit_noon="$(date -j -f '%Y-%m-%d %H:%M:%S' "$(date +%F) 12:00:00" +%s)" # the pinned clock; the exit moves before it
+exited_ago() {                                                           # <minutes before noon>
+  jq --arg at "$(date -u -r $((exit_noon - $1 * 60)) +%Y-%m-%dT%H:%M:%S+00:00)" '.at = $at' "$(exit_file alpha)" >"$WORK/alpha.exit" &&
+    cp "$WORK/alpha.exit" "$(exit_file alpha)"
+}
+exit_watch() { env BOSUN_WATCHDOG_NOW="$exit_noon" BOSUN_DAYS=MTWRFSU BOSUN_START_TIME=08:00 BOSUN_AWAKE_UNTIL=20:00 BOSUN_EVENTS_ENABLED=1 "$BOSUN" watchdog --only agent-exited "$@" 2>&1; }
+cp "$(exit_file alpha)" "$WORK/alpha-real.exit"
+exited_ago 9
+check "9 minutes after the exit, its open work alerts nobody" bash -c '! grep -q "The alpha window" <<<"$1"' _ "$(exit_watch --dry-run)"
+exited_ago 11
+check "11 minutes after, with still no agent, the watchdog would alert" contains "$(exit_watch --dry-run)" "The alpha window is without an agent while it holds"
+exit_watch >/dev/null
+check "... and the orchestrator gets it as an event" contains "$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --list 2>&1)" "without an agent while it holds slack:C00000000/1.000021"
+check "... delivered with its next prompt, in words that read on" contains "$(BOSUN_EVENTS_ENABLED=1 "$BOSUN" events --prompt <<<'{"prompt":"what is left?"}' 2>&1)" "alpha is without an agent while it holds slack:C00000000/1.000021: Claude Code exited there at 11:49 (status 3). bosun refresh alpha starts it again."
+check "... once per exit" test -z "$(exit_watch)"
+"$BOSUN" ledger transition 'slack:C00000000/1.000021' dismissed --note "answered elsewhere" >/dev/null
+cp "$WORK/alpha-real.exit" "$(exit_file alpha)"
 kill -TERM "$(agent_of gamma)"
 check "an agent a signal ends is recorded with it" wait_for 60 exit_says gamma '.status == 143'
 check "... and named in the window" wait_for 60 window_shows gamma "(status 143, SIGTERM)"
@@ -5286,7 +5305,7 @@ write_quit paused
 cp "$BOSUN_STATE_DIR/watchdog.json" "$WORK/watchdog-before-quit.json"
 out="$("$BOSUN" watchdog 2>&1)"
 check "the watchdog skips its run while bosun is stopped, saying since when" bash -c 'grep -qE "^bosun is stopped \(bosun quit at [0-9]{2}:[0-9]{2}\): skipping this run$" <<<"$1"' _ "$out"
-check "... also the check-in loop's partial run" contains "$("$BOSUN" watchdog --only waiting 2>&1)" "bosun is stopped (bosun quit at"
+check "... also the check-in loop's partial run" contains "$("$BOSUN" watchdog --only waiting,agent-exited 2>&1)" "bosun is stopped (bosun quit at"
 check "... changing no state" cmp -s "$BOSUN_STATE_DIR/watchdog.json" "$WORK/watchdog-before-quit.json"
 check "... but its read-only modes still answer" not_contains "$("$BOSUN" watchdog --status 2>&1)" "skipping this run"
 out="$(BOSUN_LEARN_ENABLED=1 "$BOSUN" learn --scheduled 2>&1)"

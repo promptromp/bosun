@@ -21,7 +21,10 @@ TYPES = {
     "reach-out": "a repo session recorded outreach (a draft for me to approve)",
     "spawn": "a repo session recorded a follow-up task",
     "decision": "a decision was put to me (`bosun ledger decide`), which my phone shows",
-    "waiting": "a repo window waits at a permission prompt or a question",
+    "waiting": (
+        "a repo window waits at a permission prompt or a question, or has had no agent since its last one "
+        "exited while it holds open work"
+    ),
     "slack": "new Slack activity for me: a mention, a DM or a reply in my thread (`bosun slack-watch`)",
     "review": "a new review on my PR after its last hand-over or report (`bosun review-watch`)",
     "merge-queue": "my PR whose approved merge was run left the merge queue (`bosun queue-watch`)",
