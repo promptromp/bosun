@@ -21,9 +21,10 @@
 #
 # It also alerts you (`bosun alert`: macOS notification, Slack DM) once per prompt when a Claude
 # window has waited BOSUN_ALERT_WAITING_MINUTES at a permission prompt, a question or a dialog of its own, or a
-# repo window has shown a permission dialog for 15 minutes (check-ins skip the orchestrator until you answer): it
-# runs `bosun watchdog --only waiting`, every few minutes with --loop. Once the watchdog's own launchd agent is
-# installed, it leaves that to it. As often, while the morning's offer to remove the worktrees that are done
+# repo window has shown a permission dialog for 15 minutes (check-ins skip the orchestrator until you answer),
+# and once per exit when a repo window that holds open work has had no agent for 10 minutes since: it runs
+# `bosun watchdog --only waiting,agent-exited`, every few minutes with --loop. Once the watchdog's own launchd
+# agent is installed, it leaves that to it. As often, while the morning's offer to remove the worktrees that are done
 # waits, it carries out your answer once you gave it
 # (`bosun worktrees apply`).
 #
@@ -345,16 +346,16 @@ review_watch_once() {
   } >>"$(checkin_log)" &
 }
 
-# Alert once per prompt when a Claude window waits for you. This is the watchdog's `waiting` check,
-# with its de-dup state, so the loop and the watchdog's launchd agent never alert twice. Once that
-# agent is installed it covers this every 5 minutes, also when this session is gone, and the loop
-# leaves it to the agent.
+# Alert once per prompt when a Claude window waits for you, and once per exit when one with open work lost its
+# agent. These are the watchdog's `waiting` and `agent-exited` checks, with its de-dup state, so the loop and
+# the watchdog's launchd agent never alert twice. Once that agent is installed it covers this every 5 minutes,
+# also when this session is gone, and the loop leaves it to the agent.
 alert_if_stuck() {
   [ -f "$(watchdog_plist)" ] && return 0
   if [ "$DRY_RUN" = "1" ]; then
-    "$BOSUN" watchdog --dry-run --only waiting
+    "$BOSUN" watchdog --dry-run --only waiting,agent-exited
   else
-    "$BOSUN" watchdog --only waiting
+    "$BOSUN" watchdog --only waiting,agent-exited
   fi
 }
 

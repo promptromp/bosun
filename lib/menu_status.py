@@ -61,9 +61,9 @@ no level: a sign-in that fails is the morning run's problem.
 
 `attention` lists the windows that need you, each as `{"window", "problem"}`, so the app can offer to open one
 (`bosun attach <window>`): first the problems about one window (a watchdog finding that names its window:
-stalled-start, waiting, long-shell, spend-limit, context-size, no-credit), in the order of `problems`, then
-each window waiting at a prompt that the waiting check has not named yet (`waiting`, which no level counts),
-with a line of its own. A window can be listed more than once, one entry per problem.
+stalled-start, waiting, agent-exited, long-shell, spend-limit, context-size, no-credit), in the order of
+`problems`, then each window waiting at a prompt that the waiting check has not named yet (`waiting`, which no
+level counts), with a line of its own. A window can be listed more than once, one entry per problem.
 """
 
 from __future__ import annotations

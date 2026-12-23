@@ -237,7 +237,7 @@ turn() { # <prompt>
 }
 
 session() {
-	local resumed=startup line
+	local resumed=startup line held=""
 	parse_session_args "$@"
 	case " $* " in *" --resume "*) resumed=resume ;; esac
 	mkdir -p "$HOME/.claude/sessions" "$SANDBOX"
@@ -257,7 +257,10 @@ session() {
 	printf '\e[?2004h' # bracketed paste on, as Claude Code asks for it
 	while :; do
 		if IFS= read -r -t 1 line; then
+			line="$held$line" held=""
 			typed "$line"
+		else # its second ended partway through a line: that part is the start of the next read's (not in bash 3.2)
+			held="$held$line"
 		fi
 		record
 	done

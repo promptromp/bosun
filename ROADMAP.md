@@ -1277,6 +1277,11 @@ and the exit status and prints `bosun refresh <window>` there; `bosun sessions`,
 console and the phone show it (`lib/agent_exit.py`; [Agents](docs/design/harnesses.md#an-agent-that-exits)). The
 exit itself starts nothing; the morning run starts a listed window's agent again, as before.
 
+**Done (2026-12-23): the orchestrator is told when an agent exited in a window that holds open work.** The exit was
+shown only to whoever looked, so handed-over work could sit in a window with no agent. The watchdog's `agent-exited`
+check now sends one alert and queues one event per exit, 10 minutes after it, if the window still has no agent and
+holds an open ledger item. It starts nothing ([Watchdog](docs/watchdog.md#the-checks)).
+
 **Done (2026-12-22): a permission dialog left open for 15 minutes alerts once, also in an agent started outside
 bosun.** Such an agent has no record and no hook, so a dialog in its window stopped unattended work for hours with no
 alert. The watchdog's `waiting` check now reads the dialog from the window's screen (`Screen.permission`, one reader

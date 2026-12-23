@@ -238,7 +238,9 @@ Type that line there or in any other terminal. Typing the agent's own command in
 neither read nor send to. A status over 128 names the signal that ended the agent (`status 137, SIGKILL`). Status 0
 is an agent that ended in order, which need not have been you: `agy` ends with 0 on its quit keys and `/exit`, and
 also when a SIGTERM, SIGHUP or SIGINT ends it. `bosun sessions`, `bosun send --list`, the menu bar app, the console
-and the phone show the same time and status until the window's agent runs again. A window opened before bosun had
+and the phone show the same time and status until the window's agent runs again. When the window holds open work and
+still has no agent after 10 minutes, the watchdog alerts you once and, with [events](events.md) on, tells the
+orchestrator ([`agent-exited`](watchdog.md#the-checks)). A window opened before bosun had
 this records its exits from its next restart on.
 
 The drain prompt, which a restart also sends, goes only to a window with something in flight: the orchestrator, a
