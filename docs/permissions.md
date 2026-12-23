@@ -67,7 +67,9 @@ and an unanswered prompt waits for ever. With `BOSUN_APPROVALS_ENABLED=1` (from 
 
 1. The orchestrator proposes the outward call exactly: the message and where it goes, the command, or the tool and
    its arguments (`bosun ledger propose <id> --send slack --channel C --text -`, `--run '<command>'`, `--tool <tool>
-   --args-json -`), and lists it under *Needs your approval*.
+   --args-json -`), and lists it under *Needs your approval*. A `gh pr merge` or `gh pr ready` with a pull request's
+   URL goes only on that pull request's own `mypr:` item, where your phone can offer it: on any other item bosun
+   refuses it and prints the command with the right one.
 2. You answer in your own words ("1 and 3 yes"), in the terminal or by Claude Code's Remote Control. A message you
    send from bosun's iPhone app is yours, but it never counts as an approval.
 3. It records your words (`ledger approve <id> --quote '1 and 3 yes'`) and makes the call; a PermissionRequest hook

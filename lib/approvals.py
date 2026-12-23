@@ -1096,6 +1096,24 @@ def plain_words(command: str) -> list[str] | None:
         return None
 
 
+def pr_call(command: str) -> tuple[list[str], str] | None:
+    """(GH_READY or GH_MERGE, the PR's ledger id) of one plain `gh pr ready|merge` with a PR's URL, wherever
+    its flags stand; None for any other command (also for a PR named by its number alone: that names no
+    repository)."""
+    words = plain_words(command) or []
+    if words[:3] not in (GH_READY, GH_MERGE):
+        return None
+    match = next(filter(None, map(PR_URL.match, words[3:])), None)
+    return (words[:3], f"mypr:{match['repo']}#{match['number']}") if match else None
+
+
+def pending_call(item: Item) -> list[str] | None:
+    """GH_READY or GH_MERGE when <item>'s proposal is that call and it has not been made yet."""
+    proposal = item.get("proposal") or {}
+    found = pr_call(str((proposal.get("spec") or {}).get("command", "")))
+    return found[0] if found and not used_grant(proposal) else None
+
+
 def phone_flags_problem(words: list[str]) -> str | None:
     flags = set(words[4:])
     if words[:3] == GH_READY:

@@ -212,11 +212,12 @@ class GuardTest(PreApprovalTestCase):
         self.ready()
         for command in [
             f"gh pr merge {PR_URL} --admin",  # past the branch's rules
-            f"gh pr merge {OTHER_URL} --squash",  # another PR's URL on this item
+            f"gh pr merge {OTHER_URL} --squash",  # another PR's URL (an older proposal)
             f"gh pr comment {PR_URL} --body 'merging'",  # another action
         ]:
             with self.subTest(command=command):
-                run("propose", PR, "--run", command)
+                with mock.patch.object(ledger, "check_on_own_pr"):
+                    run("propose", PR, "--run", command)
                 self.assertFalse(self.allowed(self.merge_call(command)))
         self.assertFalse(self.allowed(self.merge_call()))  # proposed nothing: the exact proposal is the gate
 
