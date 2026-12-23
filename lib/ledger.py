@@ -2246,6 +2246,46 @@ def check_spec_fits(item: Item, spec: dict[str, Any] | None) -> None:
         raise LedgerError(f"{item['id']} goes out by {channel}, not Slack; fix its channel first (upsert)")
 
 
+def corrected_propose(pr_id: str, args: argparse.Namespace) -> str:
+    """<args>, a `propose` of a gh call, as the command that proposes it on <pr_id>."""
+    words = ["bosun ledger propose", f"'{pr_id}'", shlex.quote(args.action) if args.action else ""]
+    words += ["--run", shlex.quote(args.run)]
+    words += ["--recap", shlex.quote(args.recap)] if args.recap else []
+    return " ".join(filter(None, words))
+
+
+def own_pr_way(pr_id: str, pr: Item | None, call: list[str], args: argparse.Namespace) -> str:
+    """What to do instead with a gh call of <pr_id> proposed on another item (<pr>: the PR's item, if any)."""
+    corrected = corrected_propose(pr_id, args)
+    if pr is None:
+        url = approvals.pr_url(pr_id)
+        upsert = f"bosun ledger upsert '{pr_id}' --kind my-pr --url '{url}' --title '<PR title>'"
+        return f"the ledger has no {pr_id} yet, so record it first: {upsert} && {corrected}"
+    if not is_open(pr):
+        return f"{pr_id} is {pr['state']}; nothing to propose"
+    if call == approvals.GH_MERGE and approvals.pending_call(pr) == approvals.GH_READY:
+        return (
+            f"{pr_id} has a gh pr ready proposal pending, which the merge would replace: once that call has "
+            f"been made, propose the merge there: {corrected}"
+        )
+    return f"propose it there: {corrected}"
+
+
+def check_on_own_pr(ledger: Ledger, item: Item, args: argparse.Namespace) -> None:
+    """Refuse `gh pr ready|merge <url>` proposed on any item but that PR's own: only there can the phone
+    offer it, a pre-approval cover it and the watches follow it. GitHub's names ignore case, so the ids
+    are compared without it."""
+    found = approvals.pr_call(args.run) if args.run else None
+    if found is None or found[1].casefold() == item["id"].casefold():
+        return
+    call, named = found
+    pr_id = next((known for known in ledger["items"] if known.casefold() == named.casefold()), named)
+    raise LedgerError(
+        f"{' '.join(call)} is proposed only on its PR's own item, {pr_id}, not on {item['id']}, so nothing "
+        f"was recorded; {own_pr_way(pr_id, ledger['items'].get(pr_id), call, args)}"
+    )
+
+
 # A proposal's recap (policy.md, "Presenting a plan"): what it is and why it came up, what each answer
 # leads to, the recommendation and what happens with no answer; shown first on the phone's card and under
 # the proposal in `ledger list`, so the recap in chat and on the phone are one text.
@@ -2315,12 +2355,13 @@ def cmd_propose(args: argparse.Namespace) -> str:
     if args.action == STDIN:
         args.action = read_stdin("propose")
     action = args.action or approvals.describe(spec or {})
-    recap = read_recap(args.recap)
+    args.recap = recap = read_recap(args.recap)
     with locked_ledger(write=True) as ledger:
         item = get_item(ledger, args.id)
         if not is_open(item):
             raise LedgerError(f"{args.id} is {item['state']}; nothing to propose")
         check_spec_fits(item, spec)
+        check_on_own_pr(ledger, item, args)
         existing = item.get("proposal")
         if existing and same_pending(existing, action, spec):
             return same_proposal_again(item, existing, recap)

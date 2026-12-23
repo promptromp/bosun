@@ -118,6 +118,12 @@ A proposal can carry an **action spec**, the exact call it stands for:
     {"issue_key": "EXP-12", "transition_id": "31"}
     EOF
 
+`gh pr merge|ready <URL>` is taken only on that PR's own `mypr:` item (`check_on_own_pr` in `lib/ledger.py`,
+2026-12-23, learn:2026-12-22/cn4p8x: a merge proposed on the task that made the PR could not be offered on the
+phone, though the policy says where it goes). On any other item it is refused with the corrected command, or, when
+that item still has a `gh pr ready` to be made, with the word that the merge is proposed there after it. A PR given
+by its number alone names no repository, so it is not checked.
+
 The action line (shown in listings) defaults to a description of the spec. Free-text proposals
 still work; they just never let a call through. Such a proposal is a plan: my yes to it in chat is recorded
 with the same `ledger approve`, its quote checked the same way, and stored with a hash of the plan's text (as

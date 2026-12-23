@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shlex
 import sys
 import tempfile
 import unittest
@@ -31,6 +32,8 @@ import update_gate
 
 PR = "mypr:acme/exporter#102"
 PR_URL = "https://github.com/acme/exporter/pull/102"
+MERGE = f"gh pr merge {PR_URL} --squash"
+READY = f"gh pr ready {PR_URL}"
 OTHER_PR = "mypr:acme/exporter#103"
 CHANNEL = "C0000000001"
 OTHER_CHANNEL = "C0000000009"
@@ -304,6 +307,66 @@ class ProposeTest(ApprovalsTestCase):
         proposal = self.item(PR)["proposal"]
         self.assertEqual(proposal["spec"], approvals.slack_spec(CHANNEL, "Could you  review?", THREAD))
         self.assertIn(CHANNEL, proposal["action"])
+
+    def task_id(self) -> str:
+        asked = ("--ask", "fix the rounding", "--via", "user: fix it")
+        return str(run("spawn", "--title", "rounding", *asked)).split("\n")[0]
+
+    def refused(self, *argv: str) -> str:
+        """What `propose <argv>` is refused with; nothing is recorded on the item it named."""
+        with self.assertRaises(ledger.LedgerError) as caught:
+            run("propose", *argv)
+        self.assertIsNone(self.item(argv[0])["proposal"])
+        return str(caught.exception)
+
+    def test_a_merge_on_a_task_is_refused_with_the_command_on_the_prs_own_item(self) -> None:
+        for command in (f"gh pr merge {PR_URL} --squash", f"gh pr merge --squash {PR_URL}", READY):
+            with self.subTest(command=command):
+                said = self.refused(self.task_id(), "--run", command)
+                self.assertIn(f"only on its PR's own item, {PR}, not on task:", said)
+                self.assertTrue(said.endswith(f"bosun ledger propose '{PR}' --run '{command}'"), said)
+
+    def test_the_corrected_command_keeps_the_recap_and_the_action(self) -> None:
+        task = self.task_id()
+        with mock.patch("sys.stdin", io.StringIO("What: Dana's fix\nWhy: CI is green\n")):
+            said = self.refused(task, "Merge it", "--run", MERGE, "--recap", "-")
+        run(*shlex.split(said[said.index("propose '") :]))
+        proposal = self.item(PR)["proposal"]
+        self.assertEqual((proposal["action"], proposal["spec"]), ("Merge it", approvals.run_spec(MERGE)))
+        self.assertEqual(proposal["recap"], "What: Dana's fix\nWhy: CI is green")
+
+    def test_a_merge_and_a_ready_on_the_prs_own_item_are_accepted(self) -> None:
+        for command in (READY, MERGE, MERGE.replace("acme/exporter", "Acme/Exporter")):
+            with self.subTest(command=command):
+                self.assertIn(f"ok: proposal pending on {PR}", run("propose", PR, "--run", command))
+                self.assertEqual(self.item(PR)["proposal"]["spec"], approvals.run_spec(command))
+
+    def test_a_merge_waits_for_the_ready_pending_on_the_prs_item(self) -> None:
+        run("propose", PR, "--run", READY)
+        said = self.refused(self.task_id(), "--run", MERGE)
+        self.assertIn(f"{PR} has a gh pr ready proposal pending", said)
+        self.assertIn(
+            f"once that call has been made, propose the merge there: bosun ledger propose '{PR}", said
+        )
+        self.assertEqual(self.item(PR)["proposal"]["spec"], approvals.run_spec(READY))
+
+    def test_a_merge_of_a_pr_the_ledger_does_not_have_says_to_record_it_first(self) -> None:
+        other = MERGE.replace("/pull/", "/pull/9")
+        said = self.refused(PR, "--run", other)
+        other_id = PR.replace("#", "#9")
+        self.assertIn(f"so record it first: bosun ledger upsert '{other_id}' --kind my-pr --url", said)
+        self.assertIn(f"&& bosun ledger propose '{other_id}' --run '{other}'", said)
+
+    def test_a_merge_of_a_pr_already_merged_is_refused_with_its_state(self) -> None:
+        run("transition", PR, "merged", "--note", "merged by hand")
+        said = self.refused(self.task_id(), "--run", MERGE)
+        self.assertTrue(said.endswith(f"{PR} is merged; nothing to propose"), said)
+
+    def test_other_gh_calls_and_a_pr_named_by_number_are_left_alone(self) -> None:
+        task = self.task_id()
+        for command in (f"gh pr comment {PR_URL} --body done", "gh pr merge 7 --squash", "gh release list"):
+            with self.subTest(command=command):
+                self.assertIn(f"ok: proposal pending on {task}", run("propose", task, "--run", command))
 
     def test_free_text_proposals_still_work(self) -> None:
         run("propose", PR, "merge it")
