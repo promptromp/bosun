@@ -16,6 +16,7 @@ With `BOSUN_EVENTS_ENABLED=1`:
 - **Events reach the orchestrator.** Reports, what you said in a window, outreach drafts, follow-up tasks, a
   decision put to you (`bosun ledger decide`, which your phone shows at once), repo windows waiting at a prompt (for
   2 minutes, and once more when a permission dialog has been open for 15, also in an agent started outside bosun),
+  a repo window that holds open work and has had no agent for 10 minutes since its last one exited (once per exit),
   and what you answer or send on the [phone](phone-app.md) (a proposal approved or rejected, a note about one, a
   decision answered, new work from Compose) go to an event queue. The check-in loop delivers them as one summary,
   only to an orchestrator that is idle on today's conversation while you are not typing. Each line carries what was

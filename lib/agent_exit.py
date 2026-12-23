@@ -90,6 +90,18 @@ def pane_line(found: Exit, name: str, restart: str, now: datetime) -> str:
     return f"{how}. To start it again under bosun: {restart}"
 
 
+def unfinished_line(found: Exit, items: str, restart: str, now: datetime) -> str:
+    """What the watchdog's alert and the orchestrator's event both say, after "<window> is", of a window that
+    holds <items> and has had no agent since <found>; <restart>, the command that starts it again."""
+    name = display_name(found.harness)
+    how = (
+        f"bosun stopped {name} there at {clock(found.at, now)} to start it again, and it did not come back"
+        if found.by_bosun
+        else f"{name} exited there at {clock(found.at, now)} ({status_words(found.status)})"
+    )
+    return f"without an agent while it holds {items}: {how}. {restart} starts it again."
+
+
 # ---- the file ----------------------------------------------------------------------------------
 
 

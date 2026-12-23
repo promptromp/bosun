@@ -38,6 +38,7 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
 | `orchestrator-down` | After the morning run, the orchestrator's window is gone, or no Claude runs in it, for `BOSUN_WATCHDOG_ORCHESTRATOR_DOWN_MINUTES` (15) awake minutes; it restarts it once per outage | outage |
 | `stalled-start` | A window has been starting for 5 minutes: its agent is on a first-run, trust or similar screen only you can answer, or its shell is waiting at a question of your startup files; or a restart (a refresh's or an update's) found the shell still running a command after the agent stopped, and no agent has started there for 5 minutes | process (window and pid) |
 | `waiting` | A repo window has shown the same permission dialog for 15 minutes, also when its agent was started outside bosun; or a window has waited `BOSUN_ALERT_WAITING_MINUTES` (30) at any other prompt or question, or at a dialog of Claude Code's own (such as auto mode's setup), which the alert names as such | dialog or prompt |
+| `agent-exited` | A repo window that holds open work has had no agent for 10 minutes since its last one exited, or since bosun stopped it for a restart that then failed; it starts nothing | exit |
 | `log-errors` | New `ERROR` or `FAIL` lines in bosun's logs since the last look, mainly the check-in logs and `launchd.err`, grouped into one alert | batch of lines |
 | `ledger-stuck` | A ledger item has been `delegated` to a repo window for `BOSUN_WATCHDOG_DELEGATED_HOURS` (8) awake hours without a report or a new hand-over | item and delegation |
 | `long-shell` | A background command has kept a Claude window in `shell` (its turn over, the command still running) for `BOSUN_LONG_SHELL_HOURS` (4) awake hours: check it is still wanted | episode (pid and since when) |
@@ -91,8 +92,16 @@ Another destination is one more sink in `lib/watchdog.py` (`SINKS`).
   `BOSUN_ALERT_WAITING_MINUTES` below 15, dialogs alert that soon too; 0 turns the whole check off. With
   [events](events.md) on, the alert's line about a dialog is also queued once for the orchestrator.
 - **`waiting`**: any Claude window, the orchestrator or a repo window, with what it was asked when a hook signal says
-  ([signals](design/signals.md)). The check-in loop runs this check itself (`bosun watchdog --only waiting`, the same
-  state) until the watchdog's job is installed, then leaves it to the job.
+  ([signals](design/signals.md)). The check-in loop runs this check itself (`bosun watchdog --only
+  waiting,agent-exited`, the same state) until the watchdog's job is installed, then leaves it to the job.
+- **`agent-exited`**: open work is the open ledger items handed to that window (`bosun ledger list`); a window that
+  holds none may stay without an agent, and never alerts. The alert names the window, its items, when and how the
+  agent exited, and `bosun refresh <window>`, which starts it again. bosun starts nothing itself: an agent that dies
+  at each start would otherwise do so all night. An agent of any kind there counts, one you typed by hand too. An
+  exit from before today's hours waits for the morning run, which starts the agent of a window in `sessions.yml`
+  again, and for a second look after it. A restart that found the window's shell busy is `stalled-start`'s. With
+  [events](events.md) on, the same line is also queued once for the orchestrator. The check-in loop runs this check
+  too, together with `waiting`, until the watchdog's job is installed.
 - **`log-errors`**: the logs (`*.log`, `*.err`) other than the morning's and the watchdog's own (the morning log
   belongs to the morning checks; lines from `alert` and `watchdog` are left out, or they would alert in a loop, and
   so are `learn`'s and `slack-watch`'s, which have their own checks). A usage error (a mistyped flag) or a refusal of

@@ -14,6 +14,8 @@
 #                    or a restart found its shell still running a command (its startup files) and no agent started since
 #   waiting          a repo window has shown a permission dialog for 15 min (also of an agent started outside
 #                    bosun), or a window has waited BOSUN_ALERT_WAITING_MINUTES at any other prompt
+#   agent-exited     a repo window that holds open work has had no agent for 10 min since its last one exited
+#                    (once per exit; it starts nothing, bosun refresh <window> does)
 #   log-errors       new ERROR lines in the check-in and launchd logs (the first run only baselines)
 #   ledger-stuck     a ledger item delegated for BOSUN_WATCHDOG_DELEGATED_HOURS awake hours
 #   long-shell       a background command has kept a Claude window in "shell" (turn over, the
@@ -52,7 +54,7 @@
 #   --list     the checks, with their severity and de-duplication rule
 #   --facts    the live facts it collects (tmux windows and the Claude in each, the check-in loop,
 #              the morning launchd job, its own) as JSON, read-only; what `bosun console` reads
-#   --only     run only these checks (the check-in loop runs `--only waiting`)
+#   --only     run only these checks (the check-in loop runs `--only waiting,agent-exited`)
 #
 # Alerts go out on scheduled days (BOSUN_DAYS) between BOSUN_START_TIME and
 # BOSUN_AWAKE_UNTIL; anything found outside that window is held until it opens. Each problem

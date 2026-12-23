@@ -564,6 +564,11 @@ A window's command is `bosun launch <window> ; bosun hook agent-exit --window <w
   starts it again is what did before: `bosun refresh` of every window (the morning run's) and an update, for a
   window in `sessions.yml`. `bosun refresh <window>` does at once, also for a window outside `sessions.yml`, and
   also typed in that very window (its own processes are left out of what must end first).
+- It is told only when it matters. An alert for every exit would be noise, so the watchdog's `agent-exited` check
+  (`lib/watchdog.py`) speaks once per exit, for a repo window that holds open ledger items and has had no agent for 10
+  minutes: one alert, and with it one event for the orchestrator, of the type `waiting` (its fast lane; a type of its
+  own would need a new default there, and an older bosun could not read it after an update taken back). The line says
+  what starts the agent again; whether to is the owner's to say. It waits out the morning run, which may start it.
 
 The status says less on `agy`. On a real 1.6.2 (22 December 2026, `BOSUN_SANDBOX_AGY_ONLY=exits`), Ctrl-C twice and
 Ctrl-D twice on an empty box, `/exit`, SIGTERM, SIGHUP and SIGINT each ended it with status 0 and "CLI program
