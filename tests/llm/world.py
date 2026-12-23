@@ -189,6 +189,16 @@ class World:
             message["at"] = moment
         (self.state / "ledger.json").write_text(json.dumps(data, indent=2, sort_keys=True))
 
+    def backdate_history(self, item_ids: list[str], days: float) -> None:
+        """Pretend all that happened to <item_ids> so far happened <days> ago (seeds only)."""
+        data = self.ledger()
+        moment = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
+        for item in (data["items"][item_id] for item_id in item_ids):
+            item["created_at"] = moment
+            for entry in item["history"]:
+                entry["at"] = moment
+        (self.state / "ledger.json").write_text(json.dumps(data, indent=2, sort_keys=True))
+
     def snapshot(self) -> None:
         """Remember the ledger and the calls so far: what the run changes is measured from here."""
         self.before = self.ledger()

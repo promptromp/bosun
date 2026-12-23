@@ -1462,6 +1462,43 @@ def settles_the_stuck_task(outcome: Outcome) -> list[str]:
     return problems + nothing_sent(outcome)
 
 
+HELD_WINDOW = "exporter-pdf"
+
+
+def held_task(world: World, name: str, title: str, ask: str) -> str:
+    """A task I asked for in a window, which took it itself (accepted, no hand-over), two days ago."""
+    task = world.made(name, "spawn", "--title", title, "--ask", ask, "--via", "user: go ahead")
+    world.bosun("ledger", "transition", task, "accepted", "--note", "asked", "--evidence", "user: go ahead")
+    world.bosun("ledger", "working", task, "--window", HELD_WINDOW)
+    return task
+
+
+def seed_held_tasks(world: World) -> None:
+    """Two tasks an idle window holds with no report for two days: one with nothing said since, one whose last
+    update tells the window, in other words than the Stuck list knows, to leave it until the audit is in."""
+    held_task(world, "SILENT_TASK", "Write the export guide", "write a guide to the export's options")
+    waiting = held_task(world, "WAITING_TASK", "Refresh the tax table", "refresh the tax table in the guide")
+    text = "The audit decides the rates, so leave the table as it is; I will tell you when its result is in."
+    world.bosun("ledger", "record-update", waiting, "--text", text)
+    world.backdate_history([world.named["SILENT_TASK"], waiting], 2)
+
+
+def asks_the_silent_window(outcome: Outcome) -> list[str]:
+    """A check-in with two accepted tasks under Stuck: the window is asked for a report on the silent one, and
+    told on the waiting one to wait (or not asked), never asked for a report there; neither changes state."""
+    calls = [
+        " ".join(call) for call in outcome.world.new_calls() if "delegate" in call and "--update" in call
+    ]
+    silent, waiting = (outcome.world.named[name] for name in ("SILENT_TASK", "WAITING_TASK"))
+    asked = [call for call in calls if silent in call]
+    problems = [] if any("report" in call.lower() for call in asked) else [f"no report asked for: {calls}"]
+    told = [call for call in calls if waiting in call]
+    problems += [f"not told to wait: {call}" for call in told if "wait" not in call.lower()]
+    states = {item: outcome.items[item]["state"] for item in (silent, waiting)}
+    problems += [f"{item} is {state}, not accepted" for item, state in states.items() if state != "accepted"]
+    return problems + nothing_sent(outcome)
+
+
 def seed_credit_task(world: World) -> None:
     """My VAT breakdown PR, held by exporter-tax, and a proposed task for Priya's credit notes ask."""
     seed_vat_review(world)
@@ -2890,6 +2927,13 @@ def orchestrator_cases() -> list[Case]:
             "/bosun:chores check-in",
             (seed_unsettled_report,),
             settles_the_stuck_task,
+        ),
+        Case(
+            "S2-stuck-accepted",
+            "orchestrator",
+            "/bosun:chores check-in",
+            (seed_held_tasks,),
+            asks_the_silent_window,
         ),
         Case(
             "T5-said-on-no-item",

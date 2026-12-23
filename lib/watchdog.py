@@ -1145,7 +1145,8 @@ def waits_on_review(item: dict[str, Any], items: dict[str, dict[str, Any]]) -> b
 def stuck_candidates(by_id: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """The items the stuck check looks at: in a hand-over state, and not waiting on someone else. An item
     that waits is followed by the nudges instead: open outreach, or a reported task whose open PRs all wait
-    on their reviewers or their merge. `bosun context`'s Stuck section (lib/stuck_items.py) reads the same."""
+    on their reviewers or their merge. `bosun context`'s Stuck section (lib/stuck_items.py) reads the same,
+    and adds the accepted tasks an idle window holds, which are no alert."""
     items = list(by_id.values())
     waiting = set(ledger.outreach_by_parent(items)) | {i["id"] for i in items if waits_on_review(i, by_id)}
     return [i for i in items if i.get("state") in STUCK_STATES and i["id"] not in waiting]

@@ -57,8 +57,33 @@ def task(item_id: str, delegated: datetime, *events: tuple[str, datetime]) -> di
     }
 
 
-def section(now: datetime, *items: dict[str, Any], hours: float = 8) -> list[str]:
-    return stuck_items.section(config(hours), now, {item["id"]: item for item in items})
+def section(
+    now: datetime, *items: dict[str, Any], hours: float = 8, idle: tuple[str, ...] = ("reports",)
+) -> list[str]:
+    return stuck_items.section(config(hours), now, {item["id"]: item for item in items}, idle)
+
+
+HELD = "task:2026-12-14/dddddd"
+TAKEN = at(MONDAY, "10:00")
+DAY_LATER = TAKEN + timedelta(hours=24)
+
+
+def held(*events: tuple[str, datetime, str], window: str = "reports") -> dict[str, Any]:
+    """A task I asked for in a window: accepted, then taken with `ledger working` (no hand-over)."""
+    history = [
+        {"at": iso(TAKEN), "event": "transition", "from": "proposed", "to": "accepted"},
+        {"at": iso(TAKEN), "event": "working", "window": window},
+    ]
+    history += [{"at": iso(moment), "event": event, "note": note} for event, moment, note in events]
+    return {
+        "id": HELD,
+        "kind": "task",
+        "title": "Write the export guide",
+        "state": "accepted",
+        "created_at": iso(TAKEN),
+        "delegation": {"window": window, "task": "direct", "at": iso(TAKEN), "updates": 0},
+        "history": history,
+    }
 
 
 class StuckSectionTest(unittest.TestCase):
@@ -126,6 +151,95 @@ class StuckSectionTest(unittest.TestCase):
             "history": [],
         }
         self.assertEqual(section(at(MONDAY, "11:00"), item, pr), ["(none)"])
+
+
+class HeldByAnIdleWindowTest(unittest.TestCase):
+    def test_an_accepted_task_with_no_report_for_a_day_is_listed_with_the_command_that_asks(self) -> None:
+        self.assertEqual(section(DAY_LATER - timedelta(minutes=1), held()), ["(none)"])
+        self.assertEqual(
+            section(DAY_LATER, held()),
+            [
+                (
+                    f"- {HELD} (Write the export guide): accepted, held by @reports, which is idle, with no "
+                    "report for 24 hours (since Mon 14 Dec 10:00) | ask for one: bosun delegate --update "
+                    f"'{HELD}' --details '{stuck_items.ASK_FOR_REPORT}'"
+                )
+            ],
+        )
+        (line,) = section(TAKEN + timedelta(days=6, hours=3), held())
+        self.assertIn("no report for 6 days (since", line)
+
+    def test_one_that_reported_is_not_listed(self) -> None:
+        reported = held(("report", DAY_LATER - timedelta(hours=1), "done"))
+        self.assertEqual(section(DAY_LATER + timedelta(hours=1), reported), ["(none)"])
+
+    def test_the_day_starts_again_at_an_update_and_when_the_window_takes_it_up(self) -> None:
+        for event in ("update", "working"):
+            with self.subTest(event=event):
+                item = held(("report", TAKEN + timedelta(hours=2), "half"), (event, DAY_LATER, "go on"))
+                self.assertEqual(section(DAY_LATER + timedelta(hours=23), item), ["(none)"])
+                (line,) = section(DAY_LATER + timedelta(hours=24), item)
+                self.assertIn("(since Tue 15 Dec 10:00)", line)
+
+    def test_only_a_task_whose_window_is_idle_is_listed(self) -> None:
+        backlog = held()
+        del backlog["delegation"]
+        self.assertEqual(section(DAY_LATER, backlog), ["(none)"])
+        self.assertEqual(section(DAY_LATER, held(), idle=()), ["(none)"])
+        self.assertEqual(section(DAY_LATER, held(), idle=("exporter",)), ["(none)"])
+
+    def test_with_the_watchdogs_alert_off_it_is_listed_too(self) -> None:
+        self.assertEqual(len(section(DAY_LATER, held(), hours=0)), 1)
+        self.assertIn(HELD, section(DAY_LATER, held(), hours=0)[0])
+
+    def test_one_whose_last_update_says_to_wait_is_left_out(self) -> None:
+        decided = (
+            "Decision decision:x (refresh the guide?)\nOptions were: After the audit | Now\n"
+            "My choice: After the audit (from phone: 0)\nContinue the work on it.\n\n"
+            "Nothing to do now: refresh it once the audit is in. No need to report before then."
+        )
+        for text in (
+            decided,
+            "Thanks. Wait for the audit's result; no need to report before then.",
+            "Options were: Now | Wait until the audit\nMy choice: Wait until the audit (from user: wait)",
+        ):
+            with self.subTest(text=text):
+                item = held(("update", TAKEN, text))
+                self.assertEqual(section(DAY_LATER + timedelta(days=9), item), ["(none)"])
+
+    def test_an_update_that_orders_work_is_no_wait_and_is_shown(self) -> None:
+        for text in (
+            "Mark it ready and report once CI is green.",
+            "Stop waiting for the runs, merge main in, then report.",
+            "Options were: Go on | Wait for the audit\nMy choice: Go on (from user: go on)",
+        ):
+            with self.subTest(text=text):
+                (line,) = section(DAY_LATER, held(("update", TAKEN, text)))
+                self.assertIn(f'| last update: "{" ".join(text.split())}" | ask for one:', line)
+
+    def test_a_later_update_ends_the_wait(self) -> None:
+        item = held(
+            ("update", TAKEN, "Wait for the audit."), ("update", DAY_LATER, "The audit is in: go on.")
+        )
+        self.assertEqual(len(section(DAY_LATER + timedelta(hours=24), item)), 1)
+        self.assertIn("The audit is in", section(DAY_LATER + timedelta(hours=24), item)[0])
+
+    def test_one_that_waits_in_the_ledger_is_left_out(self) -> None:
+        def other(item_id: str, kind: str, state: str, **more: Any) -> dict[str, Any]:
+            made = {"created_at": iso(TAKEN), "history": [], "fields": {"parent": HELD}}
+            return {"id": item_id, "kind": kind, "state": state, **made, **more}
+
+        blocked = held()
+        blocked["links"] = [{"rel": "blocked_by", "id": "task:2026-12-14/eeeeee", "at": iso(TAKEN)}]
+        for item, waits_on, ended in (
+            (held(), other("out:2026-12-14/cccccc", "outreach", "sent"), "applied"),
+            (held(), other("decision:x", "decision", "open"), "applied"),
+            (blocked, other("task:2026-12-14/eeeeee", "task", "accepted"), "done"),
+        ):
+            with self.subTest(waits_on=waits_on["id"]):
+                self.assertEqual(section(DAY_LATER, item, waits_on), ["(none)"])
+                self.assertEqual(len(section(DAY_LATER, item, {**waits_on, "state": ended})), 1)
+                self.assertIn(HELD, section(DAY_LATER, item, {**waits_on, "state": ended})[0])
 
 
 class MainTest(unittest.TestCase):
