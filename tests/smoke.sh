@@ -4090,6 +4090,13 @@ out="$("$BOSUN" context 2>&1)"
 check "context shows the end of an idle window's screen, where its last reply may ask me something" \
   bash -c 'sed -n "/^## Idle repo windows/,\$p" <<<"$1" | grep -A3 "^### asking$" | grep -q "open the PR as a draft"' _ "$out"
 check "... and of an idle-bg one" bash -c 'sed -n "/^## Idle repo windows/,\$p" <<<"$1" | grep -qx "### bgcmd"' _ "$out"
+# A task I asked for in that window (accepted, never handed over), two days on by Stuck's clock.
+held_task="$(L spawn --title 'Context held probe' --ask 'write the guide' --via 'user: try it' | head -1)"
+L transition "$held_task" accepted --note 'asked' --evidence 'user: try it' >/dev/null
+L working "$held_task" --window asking >/dev/null
+check "context's Stuck lists no accepted task its idle window took just now" bash -c '! grep -q "^- $2 .*held by @asking" <<<"$1"' _ "$("$BOSUN" context 2>&1)" "$held_task"
+check "... and lists it after a day with no report, with the command that asks for one" bash -c 'grep -q -- "^- $2 (Context held probe): accepted, held by @asking, which is idle, with no report for 2 days .* | ask for one: bosun delegate --update .$2. --details " <<<"$1"' _ "$(BOSUN_WATCHDOG_NOW=$(($(date +%s) + 172860)) "$BOSUN" context 2>&1)" "$held_task"
+L transition "$held_task" dropped --note 'probe over' >/dev/null
 tmux -L "$SOCKET" kill-window -t "=smoke:asking"
 tmux -L "$SOCKET" kill-window -t "=smoke:bgcmd"
 # A fake Claude screen: an input box (rule, prompt line, rule) holding $1; with $2=reject, it
