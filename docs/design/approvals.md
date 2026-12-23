@@ -422,7 +422,9 @@ call that a live grant and such a report wait on (`approvals.unchecked_pr`), so 
 list of checks is not enough (`lib/no_ci.py`): GitHub lists a push's checks a little after it, and runs none on a PR
 that conflicts with its base. So the PR must also be mergeable, and the report and the newest commit at least
 `NO_CHECKS_GRACE` old (5 minutes, as for `bosun pr-wait`). A PR with any check listed, even a passed one, or one that
-cannot be read is refused, and the reason says what to do. The same rule holds for a `ready` the grant names.
+cannot be read is refused, and the reason says what to do. One gap stays: GitHub gives the commit's time, not the
+push's, so a commit made earlier and pushed after the report counts as old at once. That is no weaker than a report of
+`--ci green`, which is not tied to the head commit either. The same rule holds for a `ready` the grant names.
 `pr_ready` itself stays green only: the standing classes, `ci-infra-retry` and `queue-watch` do not take a report of
 no CI.
 
