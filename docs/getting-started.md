@@ -132,6 +132,12 @@ For it to work:
 - **The window runs Claude Code.** Only Claude Code sessions show up in the Claude app; Codex and Antigravity
   windows do not.
 
+**Old entries in the list.** The app can still show sessions that have ended, such as a past day's orchestrator.
+Claude Code archives a session's entry when the session ends, also when bosun ends yesterday's orchestrator
+conversation to start today's, but the app's list may show it after that. An entry can also stay unarchived when
+Claude Code could not shut down properly, for example because its process was killed. Either way nothing runs behind
+it, and you can ignore it, or open its **⋯** menu and choose **Archive**. `bosun status` says what really runs.
+
 bosun's own [iPhone app](phone-app.md), where a waiting window's question reaches your Lock Screen, is an early
 version that only its maintainer has for now.
 
